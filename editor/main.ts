@@ -2104,9 +2104,10 @@ function renderComment() {
     h(
       'div',
       { class: 'reasons' },
-      button([t('comment.post'), k('⌘↵')], { class: 'btn primary', title: t('comment.postTitle') }, () => send(false)),
+      h('span', { class: 'spacer' }),
+      button([t('action.cancel'), k('Esc')], { class: 'btn' }, cancel),
       button([t('comment.handOff'), k('⇧⌘↵')], { class: 'btn', title: t('comment.handOffTitle') }, () => send(true)),
-      button([t('action.cancel'), k('Esc')], { class: 'btn' }, cancel)
+      button([t('comment.post'), k('⌘↵')], { class: 'btn primary', title: t('comment.postTitle') }, () => send(false))
     )
   )
 }
