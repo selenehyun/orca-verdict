@@ -460,7 +460,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   // Where the editor's file lives, found once when it opens: every later request names this workspace, so
   // moving the focus (to a bot chat, another worktree) never moves the review's git, checks or files.
-  orca.panels.handle('review.bind', async ({ title, findingIds, workspacePath }) => ({ workspacePath: (await reviewFile(title, findingIds, workspacePath)).ws.path }))
+  orca.panels.handle('review.bind', async ({ title, findingIds, workspacePath }) => {
+    const { file, ws } = await reviewFile(title, findingIds, workspacePath)
+    if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
+    return { workspacePath: ws.path }
+  })
   // The file's text as it is on disk: the editor puts its tab back to it before the hand-off writes.
   orca.panels.handle('review.diskText', async ({ title, findingIds, workspacePath }) => ({ text: await readFile((await reviewFile(title, findingIds, workspacePath)).file, 'utf8') }))
   orca.panels.handle('review.handoff', async ({ title, findingIds, workspacePath, submitted }, { panel }) => {

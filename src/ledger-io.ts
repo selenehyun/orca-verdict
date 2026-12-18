@@ -1,7 +1,7 @@
 /** The decision ledger on disk and the git questions it asks. Node only: the worker and the MCP server. */
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { isSafeRef, parseUnifiedDiff } from './git'
 import { isRepoPath, parseReview, type Review } from './format'
@@ -20,17 +20,26 @@ const excluded = new Map<string, Promise<void>>()
  *  outside git is skipped, and a failure is only logged. */
 export function excludeReviews(root: string, log: (m: string) => void = (m) => console.warn(m)): Promise<void> {
   let p = excluded.get(root)
-  if (!p) excluded.set(root, (p = addExclude(root).catch((e: Error) => log(`verdict: .orca/reviews/ not added to the git exclude: ${e.message}`))))
+  if (!p)
+    excluded.set(
+      root,
+      (p = addExclude(root).catch((e: Error) => {
+        excluded.delete(root) // tried again on the next write or open
+        log(`verdict: .orca/reviews/ not added to the git exclude: ${e.message}`)
+      }))
+    )
   return p
 }
 async function addExclude(root: string): Promise<void> {
-  const out = (await git(root, ['rev-parse', '--git-path', 'info/exclude']).catch(() => '')).trim()
-  if (!out) return
+  const [out, prefix] = await Promise.all([git(root, ['rev-parse', '--git-path', 'info/exclude']), git(root, ['rev-parse', '--show-prefix'])].map((p) => p.then((s) => s.trim(), () => undefined)))
+  if (!out || prefix === undefined) return
+  // Already ignored by any rule (.orca/, a .gitignore, an earlier run): nothing to add.
+  if (await git(root, ['check-ignore', '-q', '--no-index', '.orca/reviews/x.orcareview']).then(() => true, () => false)) return
   const file = resolve(root, out)
   const text = await readFile(file, 'utf8').catch(() => '')
-  if (text.split('\n').some((l) => /^\/?\.orca\/reviews\/?$/.test(l.trim()))) return
   await mkdir(dirname(file), { recursive: true })
-  await writeFile(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}.orca/reviews/\n`)
+  // Appended, never rewritten: a concurrent writer can at worst add the line twice. A workspace below the repo's top gets its own path.
+  await appendFile(file, `${text && !text.endsWith('\n') ? '\n' : ''}${prefix}.orca/reviews/\n`)
 }
 /** The workspace's branch; a detached HEAD falls back to the review's head ref. */
 export async function branchOf(root: string, fallback?: string): Promise<string> {

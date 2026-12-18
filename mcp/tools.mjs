@@ -4898,7 +4898,7 @@ function matchEntry(l, f) {
 // src/ledger-io.ts
 import { execFile as execFile2 } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 // src/git.ts
@@ -4993,17 +4993,24 @@ var reviewsDirOf = (root) => join(root, ".orca", "reviews");
 var excluded = /* @__PURE__ */ new Map();
 function excludeReviews(root, log = (m) => console.warn(m)) {
   let p = excluded.get(root);
-  if (!p) excluded.set(root, p = addExclude(root).catch((e) => log(`verdict: .orca/reviews/ not added to the git exclude: ${e.message}`)));
+  if (!p)
+    excluded.set(
+      root,
+      p = addExclude(root).catch((e) => {
+        excluded.delete(root);
+        log(`verdict: .orca/reviews/ not added to the git exclude: ${e.message}`);
+      })
+    );
   return p;
 }
 async function addExclude(root) {
-  const out = (await git(root, ["rev-parse", "--git-path", "info/exclude"]).catch(() => "")).trim();
-  if (!out) return;
+  const [out, prefix] = await Promise.all([git(root, ["rev-parse", "--git-path", "info/exclude"]), git(root, ["rev-parse", "--show-prefix"])].map((p) => p.then((s) => s.trim(), () => void 0)));
+  if (!out || prefix === void 0) return;
+  if (await git(root, ["check-ignore", "-q", "--no-index", ".orca/reviews/x.orcareview"]).then(() => true, () => false)) return;
   const file = resolve(root, out);
   const text2 = await readFile(file, "utf8").catch(() => "");
-  if (text2.split("\n").some((l) => /^\/?\.orca\/reviews\/?$/.test(l.trim()))) return;
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, `${text2}${text2 && !text2.endsWith("\n") ? "\n" : ""}.orca/reviews/
+  await appendFile(file, `${text2 && !text2.endsWith("\n") ? "\n" : ""}${prefix}.orca/reviews/
 `);
 }
 async function branchOf(root, fallback) {
