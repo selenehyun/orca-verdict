@@ -87,7 +87,13 @@ export declare namespace editor {
     diffWordWrap?: 'off' | 'on' | 'inherit'
     hideUnchangedRegions?: { enabled?: boolean; contextLineCount?: number; minimumLineCount?: number; revealLineCount?: number }
   }
+  type IContentWidgetPosition = { position: { lineNumber: number; column: number } | null; preference: number[] }
+  type IContentWidget = { getId(): string; getDomNode(): HTMLElement; getPosition(): IContentWidgetPosition | null }
+  const ContentWidgetPositionPreference: { EXACT: 0; ABOVE: 1; BELOW: 2 }
   type ICodeEditor = {
+    addContentWidget(widget: IContentWidget): void
+    layoutContentWidget(widget: IContentWidget): void
+    removeContentWidget(widget: IContentWidget): void
     getDomNode(): HTMLElement | null
     getScrolledVisiblePosition(position: { lineNumber: number; column: number }): { top: number; left: number; height: number } | null
     getTargetAtClientPoint(clientX: number, clientY: number): IMouseTarget | null

@@ -49,6 +49,8 @@ test('the system prompt is stable, carries the catalog and the review, and the C
   assert.equal(p, systemPrompt(brief))
   assert.ok(!/\d{4}-\d\d-\d\dT/.test(p), 'no timestamps')
   for (const s of ['btn.accept', 'card.actions', 'scroll-hint', 'Point, do not judge', 'retry-on-4xx [warning] src/api/client.ts L8']) assert.ok(p.includes(s), s)
+  // A guide's words say what to look at, never file:line (the header and gutter show both).
+  assert.ok(!/"text":"[^"]*\.ts:\d/.test(p) && !/근거: /.test(p))
   const words = p.split(/\s+/).length
   assert.ok(words > 1200 && words < 2600, `about 3k tokens, got ${words} words`)
   const args = cliArgs('claude-haiku-5-5', 'low', brief)

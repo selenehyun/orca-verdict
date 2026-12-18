@@ -15,7 +15,13 @@ export type CodeRef = 'base' | 'head'
  *  `content`: whole-file text per side, for reviews without a repo (the walkthrough shows whole files). */
 /** `added` and `untracked` (new, not in git yet) have only a head side, `deleted` only a base side. */
 export type FileStatus = 'modified' | 'added' | 'untracked' | 'deleted'
-export type ReviewFile = { path: string; status?: FileStatus; hunks?: Hunk[]; content?: Partial<Record<CodeRef, string>> }
+/** `note` (a PR opened by URL): why a file shows no lines (binary, no patch from GitHub, a pure rename) or that its
+ *  diff was rebuilt from the base and head blobs. `previousPath`: a renamed file's old path. */
+export type FileNote = 'binary' | 'missing' | 'rebuilt' | 'renamed'
+export const FILE_NOTES: readonly FileNote[] = ['binary', 'missing', 'rebuilt', 'renamed']
+export type ReviewFile = { path: string; status?: FileStatus; hunks?: Hunk[]; content?: Partial<Record<CodeRef, string>>; note?: FileNote; previousPath?: string }
+/** A review of a GitHub PR opened by URL (no checkout): the diff is GitHub's at `headSha`. */
+export type GithubSource = { url: string; owner: string; repo: string; number: number; headSha: string; baseSha: string; filesCapped?: number }
 export type DismissReason = 'false-positive' | 'intended' | 'out-of-scope'
 export type Decision = {
   state: 'accepted' | 'dismissed'
@@ -158,6 +164,7 @@ export type Review = {
   agentUsage?: { review?: AgentUsage; fix?: AgentUsage }
   /** The checks the fix agent last reported it ran (review_attach_fix `checks`). */
   checks?: AgentChecks
+  github?: GithubSource
 }
 /** `repaired`: what reading fixed on the way (duplicate ids); the document differs from the review until it is written back. */
 export type ParseResult = { ok: true; review: Review; repaired?: string[] } | { ok: false; errors: string[]; text: string }
@@ -296,11 +303,20 @@ export function parseReview(text: string): ParseResult {
           err(`${at}.content: expected { base?: string, head?: string }`)
         else content = f.content as ReviewFile['content']
       }
+      const extra: Pick<ReviewFile, 'note' | 'previousPath'> = {}
+      if (f.note !== undefined) {
+        if (!oneOf(FILE_NOTES, f.note)) err(`${at}.note: expected one of ${FILE_NOTES.join(', ')}`)
+        else extra.note = f.note
+      }
+      if (f.previousPath !== undefined) {
+        if (!isRepoPath(f.previousPath)) err(`${at}.previousPath: expected a repository path`)
+        else extra.previousPath = f.previousPath
+      }
       if (f.hunks === undefined) {
         if (!repo) err(`${at}.hunks: required when the review has no repo to read the diff from`)
         if (path) {
           newLines.set(path, undefined)
-          files.push({ path, ...(fstatus ? { status: fstatus } : {}), ...(content ? { content } : {}) })
+          files.push({ path, ...(fstatus ? { status: fstatus } : {}), ...(content ? { content } : {}), ...extra })
         }
         return
       }
@@ -310,7 +326,7 @@ export function parseReview(text: string): ParseResult {
         // A deleted file has no new side: its findings point at the old lines it shows.
         const deleted = fileStatus({ status: fstatus, hunks }) === 'deleted'
         newLines.set(path, deleted ? new Set(hunks.flatMap((x) => x.lines.map((l) => l.oldNo ?? 0)).filter(Boolean)) : seen)
-        files.push({ path, ...(fstatus ? { status: fstatus } : {}), hunks, ...(content ? { content } : {}) })
+        files.push({ path, ...(fstatus ? { status: fstatus } : {}), hunks, ...(content ? { content } : {}), ...extra })
       }
     })
 
@@ -447,6 +463,13 @@ export function parseReview(text: string): ParseResult {
     if (typeof items === 'string') err(`$.checks: ${items}`)
     else checks = { at: (c as Obj).at as string, items }
   }
+  let github: GithubSource | undefined
+  if (data.github !== undefined) {
+    const g = data.github
+    const ok = isObj(g) && typeof g.url === 'string' && /^https:\/\/github\.com\//.test(g.url) && typeof g.owner === 'string' && typeof g.repo === 'string' && Number.isInteger(g.number) && typeof g.headSha === 'string' && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === 'string' && /^[0-9a-f]{40}$/.test(g.baseSha)
+    if (!ok) err('$.github: expected { url: https://github.com/…, owner, repo, number, headSha, baseSha, filesCapped? }')
+    else github = { url: g.url as string, owner: g.owner as string, repo: g.repo as string, number: g.number as number, headSha: g.headSha as string, baseSha: g.baseSha as string, ...(Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped as number } : {}) }
+  }
   let handoff: Handoff | undefined
   if (data.handoff !== undefined) {
     const o = data.handoff
@@ -475,7 +498,7 @@ export function parseReview(text: string): ParseResult {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(rid ? { id: rid } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}) },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(rid ? { id: rid } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}) },
     ...(repaired.length ? { repaired } : {})
   }
 }

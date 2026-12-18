@@ -3,10 +3,11 @@
 import { PRIORITY, type AnchorRef, type Cue, type ElementAnchor } from './cue'
 import { LEVELS, type CursorEvent, type Level } from './screen'
 import { t, type Key } from '../i18n'
+import { repeatsCard } from './interact'
 
 export type RuleContext = {
   level: Level
-  finding?: { id: string; file: string; line: number; endLine?: number; looseFix?: boolean }
+  finding?: { id: string; file: string; line: number; endLine?: number; looseFix?: boolean; /** What to look at on its lines (lookAt). */ look?: string }
   walk?: { path: string; side: 'old' | 'new'; line: number; endLine?: number; note: string; at: number; total: number }
 }
 
@@ -32,6 +33,21 @@ export const shorten = (s: string, n = 48) => {
   return first.length > n ? first.slice(0, n - 1) + '…' : first
 }
 
+/** A few words on what to look at in a finding's lines, or undefined: never its file or line number
+ *  (the header and gutter show both) and never the card's title or claim again. First that fits
+ *  whole in `n` characters: 무슨 일, the basis quote, then the flagged code when the range has more
+ *  than one line (on one line it is the line itself). */
+export function lookAt(
+  f: { title: string; shortTitle?: string; claim?: string; message?: string; basis?: { quote: string }; quote?: string; line: number; endLine?: number },
+  n = 30
+): string | undefined {
+  const card = [f.title, f.shortTitle ?? '', f.claim ?? '']
+  const code = (f.endLine ?? f.line) > f.line ? f.quote?.trim() : undefined
+  return [f.message, f.basis?.quote, code]
+    .map((s) => s && shorten(s, Infinity))
+    .find((s) => !!s && [...s].length <= n && !repeatsCard(s, card))
+}
+
 export function rulesFor(e: CursorEvent, ctx: RuleContext): Cue[] {
   const { level, finding } = ctx
   if (level === 'off') return []
@@ -48,9 +64,10 @@ export function rulesFor(e: CursorEvent, ctx: RuleContext): Cue[] {
       // From normal up the finding's lines are marked when it opens (an off-screen range becomes a guide there).
       return atLeast(level, 'normal') && finding ? [cue({ form: 'highlight', target: linesOf(finding), text: t('cue.flagged'), durationMs: 1800, priority: PRIORITY.move })] : []
     case 'evidence-offscreen':
-      // One chain: a guide pinned at the edge until the lines are back, then a highlight and its words.
+      // One chain: a guide pinned at the edge until the lines are back, then a highlight and, when the
+      // finding has them, words on what to look at there (else the highlight alone).
       return finding
-        ? [cue({ form: 'scroll-hint', target: linesOf(finding), arrive: 'highlight', text: t('cue.evidence', { place: `${finding.file.split('/').pop()}:${finding.line}` }), durationMs: 3000, priority: PRIORITY.offscreen })]
+        ? [cue({ form: 'scroll-hint', target: linesOf(finding), arrive: 'highlight', hint: t('cue.evidence'), ...(finding.look ? { text: finding.look } : {}), durationMs: 3000, priority: PRIORITY.offscreen })]
         : [cue({ form: 'scroll-hint', target: { kind: 'viewport', edge: e.edge }, until: 'scroll', durationMs: 10_000, priority: PRIORITY.offscreen })]
     case 'rest': {
       const key = REST_HINTS[e.target as ElementAnchor]

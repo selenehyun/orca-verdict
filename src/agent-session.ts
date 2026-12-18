@@ -1,0 +1,77 @@
+// "에이전트 열기" and "질문" through a real agent session: the Orca workspace for this review (checkout:
+// the review's own; a PR opened by URL: a local workspace of that repo, on the PR's branch when there is
+// one), its live agent focused, else a new one launched. Questions go through deliver() (src/handoff.ts):
+// the live session first (queued while it works, held while it is blocked), then resume, then launch.
+import type { OrcaWorkerApi } from 'orca/worker'
+import { execFile } from 'node:child_process'
+import { deliver, findReviewFile } from './handoff'
+import { resolveAgent } from './agents'
+import { coded } from './i18n'
+
+type Ws = { id: string; name: string; path: string; branch?: string | null }
+type Deps = { resolveWorkspace: (path?: string) => Promise<Ws> }
+export type SessionAgent = { terminalId: string; agent: string; state: string }
+
+const remoteOf = (cwd: string) =>
+  new Promise<string>((resolve) => execFile('git', ['-C', cwd, 'remote', 'get-url', 'origin'], (e, out) => resolve(e ? '' : String(out).trim())))
+/** `git@github.com:o/r.git`, `https://github.com/o/r(.git)` → `o/r` (lower case). */
+export const repoOfRemote = (url: string) => /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url)?.[1].toLowerCase()
+
+/** The workspace a PR belongs to: same repo (origin), the PR's head branch preferred. */
+export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?: string): Promise<Ws | undefined> {
+  const { workspaces } = await orca.host.call('workspace.list')
+  const local = workspaces.filter((w) => w.hostId === 'local' || w.hostId === null)
+  const same: Ws[] = []
+  for (const w of local) if (repoOfRemote(await remoteOf(w.path)) === repo.toLowerCase()) same.push(w)
+  return same.find((w) => branch && w.branch === branch) ?? same[0]
+}
+
+const IDLE = new Set(['done', 'waiting'])
+async function liveAgent(orca: OrcaWorkerApi, ws: Ws): Promise<SessionAgent | undefined> {
+  const live = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => a.terminalId)
+  const a = live.sort((x, y) => Number(IDLE.has(y.state)) - Number(IDLE.has(x.state)) || y.stateStartedAt - x.stateStartedAt)[0]
+  return a ? { terminalId: a.terminalId!, agent: a.agent ?? 'agent', state: a.state } : undefined
+}
+
+export const SESSION_PROMPT = (pr: string) =>
+  [
+    `You are helping a person review ${pr} in Verdict (Orca).`,
+    'They will send questions here, each with the code or comment they are looking at. Answer briefly, citing file:line.',
+    'Do not change code, commit, push or post anything to GitHub unless they ask in this terminal.'
+  ].join(' ')
+
+export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
+  const place = async (workspacePath?: string, github?: { owner: string; repo: string; headRef?: string }): Promise<Ws> => {
+    if (!github) return deps.resolveWorkspace(workspacePath)
+    const ws = await workspaceForPr(orca, `${github.owner}/${github.repo}`, github.headRef)
+    if (!ws) throw new Error(coded('agent.noWorkspace', { repo: `${github.owner}/${github.repo}` }))
+    return ws
+  }
+
+  orca.panels.handle('agent.attach', async ({ workspacePath, github, start, pr }) => {
+    const ws = await place(workspacePath, github)
+    const live = await liveAgent(orca, ws)
+    if (live || !start) {
+      if (live && start) await orca.host.call('terminal.focus', { terminalId: live.terminalId })
+      return { workspace: { id: ws.id, name: ws.name }, ...(live ? { agent: live } : {}) }
+    }
+    const runner = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), 'explain').agent
+    const { terminalId } = await orca.host.call('agent.launch', { workspaceId: ws.id, agent: runner, prompt: SESSION_PROMPT(pr ?? ws.name) })
+    return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent: runner, state: 'working' }, launched: true }
+  })
+
+  // A question with its context, to the session (never a second mechanism: deliver's live-first rules).
+  orca.panels.handle('agent.ask', async ({ workspacePath, github, prompt, review, findingId }) => {
+    const ws = await place(workspacePath, github)
+    let text = prompt
+    if (review && findingId) {
+      const file = await findReviewFile([ws.path, ...(workspacePath ? [workspacePath] : [])], review.title, review.findingIds)
+      if (file) text += ` Then record your answer in Verdict with the verdict MCP tool review_answer { path: "${file}", findingId: "${findingId}", text }.`
+    }
+    // Orca types into terminals of the focused workspace only: show it first (the person pressed 질문).
+    await orca.host.call('workspace.open', { workspaceId: ws.id })
+    const fixAgent = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), 'explain').agent
+    const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0 })
+    return { ...sent, workspace: { id: ws.id, name: ws.name } }
+  })
+}

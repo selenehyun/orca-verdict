@@ -1,0 +1,460 @@
+/** GitHub PR review sync through the person's own `gh` CLI (`gh api`, `gh api graphql`, `gh pr view`):
+ *  no token is read or stored here. Node only (the worker). Every page is fetched, rate limits are waited
+ *  out (reads) or reported (writes), GraphQL errors count even on HTTP 200, and a write whose outcome is
+ *  unknown is checked by re-reading GitHub, never retried blind. */
+import { execFile } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { coded } from './i18n'
+import { parseUnifiedDiff } from './git'
+import type { ReviewFile, Review } from './format'
+import type { DiffSide, GhComment, GhErrorCode, GhThread, LineAnchor, PrMeta, ViewedState } from './gh-model'
+
+export type ExecResult = { code: number; stdout: string; stderr: string; missing?: boolean }
+export type Exec = (args: string[], stdin?: string) => Promise<ExecResult>
+export type Http = { status: number; headers: Record<string, string>; body: string }
+
+export class GhError extends Error {
+  constructor(public code: GhErrorCode, public detail: string, public extra: { retryAt?: number; url?: string; head?: string } = {}) {
+    super(coded(`gh.err.${code}`, { detail: detail.slice(0, 300), ...(extra.url ? { url: extra.url } : {}), ...(extra.retryAt ? { at: new Date(extra.retryAt).toLocaleTimeString() } : {}) }))
+  }
+}
+
+const GH_PATHS = ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
+/** Runs `gh` (on PATH, then where Homebrew puts it: Orca started from the Dock has a short PATH). */
+export function ghExec(cwd?: string): Exec {
+  let found: string | undefined
+  const once = (bin: string, args: string[], stdin?: string) =>
+    new Promise<ExecResult>((resolve) => {
+      const child = execFile(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout: 60_000, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
+        const code = (error as { code?: unknown } | null)?.code
+        resolve({ code: typeof code === 'number' ? code : error ? -1 : 0, stdout: String(stdout), stderr: String(stderr), ...(code === 'ENOENT' ? { missing: true } : {}) })
+      })
+      child.stdin?.end(stdin ?? '')
+    })
+  return async (args, stdin) => {
+    for (const bin of found ? [found] : GH_PATHS) {
+      const r = await once(bin, args, stdin)
+      if (r.missing) continue
+      found = bin
+      return r
+    }
+    return { code: -1, stdout: '', stderr: '', missing: true }
+  }
+}
+
+/** `gh api --include` output: status line, headers, blank line, body. */
+export function parseIncluded(out: string): Http | undefined {
+  const m = /^HTTP\/[\d.]+ (\d{3})[^\n]*\n/.exec(out)
+  if (!m) return undefined
+  const rest = out.slice(m[0].length)
+  const end = rest.search(/\r?\n\r?\n/)
+  const head = end < 0 ? rest : rest.slice(0, end)
+  const body = end < 0 ? '' : rest.slice(end).replace(/^\r?\n\r?\n/, '')
+  const headers: Record<string, string> = {}
+  for (const line of head.split(/\r?\n/)) {
+    const i = line.indexOf(':')
+    if (i > 0) headers[line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim()
+  }
+  return { status: Number(m[1]), headers, body }
+}
+
+/** `Link: <…?page=2>; rel="next"` → the API path of the next page (only api.github.com). */
+export function nextLink(link: string | undefined): string | undefined {
+  const m = link && /<https:\/\/api\.github\.com\/([^>]+)>;\s*rel="next"/.exec(link)
+  return m ? m[1] : undefined
+}
+
+/** When a rate-limited request may go again: Retry-After, else the reset time when nothing is left,
+ *  else a minute for a secondary limit. Undefined when it is not a rate limit. */
+export function rateLimitUntil(r: Http, now: number): number | undefined {
+  if (r.status !== 403 && r.status !== 429) return undefined
+  const after = Number(r.headers['retry-after'])
+  if (Number.isFinite(after) && r.headers['retry-after'] !== undefined) return now + after * 1000
+  if (r.headers['x-ratelimit-remaining'] === '0' && r.headers['x-ratelimit-reset']) return Number(r.headers['x-ratelimit-reset']) * 1000
+  if (/secondary rate limit|abuse/i.test(r.body)) return now + 60_000
+  return r.status === 429 ? now + 60_000 : undefined
+}
+
+type Opts = { write?: boolean; accept?: string; method?: string; body?: unknown }
+/** Reads wait out a rate limit up to this long (each time, at most 3 times); longer ones are reported. */
+const MAX_WAIT_MS = 65_000
+
+export class GitHub {
+  constructor(
+    private exec: Exec,
+    private sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+    private now: () => number = Date.now
+  ) {}
+
+  /** One HTTP request through `gh api`. Throws GhError for anything but 2xx. */
+  async request(path: string, o: Opts = {}): Promise<Http> {
+    for (let attempt = 0; ; attempt++) {
+      const args = ['api', '--include', '-H', 'X-GitHub-Api-Version: 2022-11-28', ...(o.accept ? ['-H', `Accept: ${o.accept}`] : []), ...(o.method ? ['-X', o.method] : []), ...(o.body !== undefined ? ['--input', '-'] : []), path]
+      const res = await this.exec(args, o.body !== undefined ? JSON.stringify(o.body) : undefined)
+      if (res.missing) throw new GhError('noGh', 'gh')
+      const http = parseIncluded(res.stdout)
+      if (!http) {
+        if (/gh auth login|not logged in|authentication required/i.test(res.stderr)) throw new GhError('auth', res.stderr.trim())
+        // No HTTP answer at all: the request may or may not have reached GitHub.
+        throw new GhError(o.write ? 'unknownOutcome' : 'network', res.stderr.trim() || `gh exited ${res.code}`)
+      }
+      if (http.status >= 200 && http.status < 300) return http
+      const until = rateLimitUntil(http, this.now())
+      if (until !== undefined) {
+        const wait = until - this.now()
+        // A rate-limited write was refused, not done; still, the person decides when to send it again.
+        if (o.write || wait > MAX_WAIT_MS || attempt >= 3) throw new GhError('rateLimited', messageOf(http), { retryAt: until })
+        await this.sleep(Math.max(0, wait))
+        continue
+      }
+      throw errorOf(http, o.write)
+    }
+  }
+
+  async rest<T>(path: string, o: Opts = {}): Promise<T> {
+    const r = await this.request(path, o)
+    return (r.body ? JSON.parse(r.body) : undefined) as T
+  }
+
+  /** Every page of a REST list (Link rel="next"), up to `maxPages`. */
+  async restAll<T>(path: string, maxPages = 30): Promise<{ items: T[]; more: boolean }> {
+    const items: T[] = []
+    let next: string | undefined = path
+    for (let page = 0; next && page < maxPages; page++) {
+      const r = await this.request(next)
+      items.push(...(JSON.parse(r.body) as T[]))
+      next = nextLink(r.headers.link)
+    }
+    return { items, more: !!next }
+  }
+
+  /** A GraphQL call; `errors` fail it even on HTTP 200 (partial data is not used). */
+  async graphql<T>(query: string, variables: Record<string, unknown>, o: { write?: boolean } = {}): Promise<T> {
+    const r = await this.request('graphql', { method: 'POST', body: { query, variables }, write: o.write })
+    let json: { data?: T; errors?: { type?: string; message?: string }[] }
+    try {
+      json = JSON.parse(r.body)
+    } catch {
+      throw new GhError(o.write ? 'unknownOutcome' : 'network', 'GraphQL answer was not JSON')
+    }
+    if (json.errors?.length) {
+      const e = json.errors[0]
+      const msg = json.errors.map((x) => x.message ?? x.type).join('; ')
+      if (e.type === 'RATE_LIMITED') throw new GhError('rateLimited', msg, { retryAt: this.now() + 60_000 })
+      if (/SAML|single sign-on/i.test(msg)) throw new GhError('sso', msg)
+      if (e.type === 'NOT_FOUND') throw new GhError('notFound', msg)
+      if (e.type === 'FORBIDDEN') throw new GhError('forbidden', msg)
+      throw new GhError('graphql', msg)
+    }
+    if (!json.data) throw new GhError(o.write ? 'unknownOutcome' : 'graphql', 'GraphQL answer had no data')
+    return json.data
+  }
+}
+
+const messageOf = (h: Http) => {
+  try {
+    return String((JSON.parse(h.body) as { message?: unknown }).message ?? `HTTP ${h.status}`)
+  } catch {
+    return `HTTP ${h.status}`
+  }
+}
+function errorOf(h: Http, write?: boolean): GhError {
+  const msg = messageOf(h)
+  const sso = h.headers['x-github-sso']
+  if (h.status === 401) return new GhError('auth', msg)
+  if (h.status === 403 && sso) return new GhError('sso', msg, { url: /url=(https:\/\/\S+)/.exec(sso)?.[1] })
+  if (h.status === 403) return new GhError('forbidden', msg)
+  if (h.status === 404) return new GhError('notFound', msg)
+  if (h.status === 422) return new GhError('invalid', msg)
+  // A server error on a write may have happened anyway.
+  return new GhError(write && h.status >= 500 ? 'unknownOutcome' : 'network', msg)
+}
+
+// ---- reads ----
+const COMMENT = 'id body createdAt url state viewerCanUpdate viewerCanDelete diffHunk author { login }'
+const THREAD = `id path subjectType line startLine diffSide startDiffSide originalLine originalStartLine isResolved isOutdated viewerCanReply viewerCanResolve viewerCanUnresolve comments(first: 50) { nodes { ${COMMENT} } pageInfo { hasNextPage endCursor } }`
+type Page<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } }
+type RawComment = Omit<GhComment, 'author' | 'diffHunk'> & { author: { login: string } | null; diffHunk?: string | null }
+type RawThread = Omit<GhThread, 'comments'> & { comments: Page<RawComment> }
+const comment = (c: RawComment): GhComment => ({ id: c.id, ...(c.author ? { author: c.author.login } : {}), body: c.body, createdAt: c.createdAt, url: c.url, state: c.state, viewerCanUpdate: c.viewerCanUpdate, viewerCanDelete: c.viewerCanDelete, ...(c.diffHunk ? { diffHunk: c.diffHunk } : {}) })
+
+export type PrRef = { owner: string; repo: string; number: number }
+const PR_ARGS = '$owner: String!, $repo: String!, $number: Int!'
+const PR_AT = 'repository(owner: $owner, name: $repo) { pullRequest(number: $number) {'
+
+export async function prMeta(gh: GitHub, ref: PrRef): Promise<PrMeta> {
+  type R = { viewer: { login: string }; repository: { pullRequest: { id: string; number: number; url: string; title: string; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; comments: { totalCount: number } }[] } } | null } | null }
+  const d = await gh.graphql<R>(
+    `query(${PR_ARGS}) { viewer { login } ${PR_AT} id number url title state isDraft reviewDecision author { login } baseRefOid headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id comments { totalCount } } } } } }`,
+    { ...ref }
+  )
+  const p = d.repository?.pullRequest
+  if (!p) throw new GhError('notFound', `${ref.owner}/${ref.repo}#${ref.number}`)
+  const pend = p.reviews.nodes[0]
+  return { id: p.id, owner: ref.owner, repo: ref.repo, number: p.number, url: p.url, title: p.title, state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount } } : {}) }
+}
+
+/** Every review thread, with every comment (a thread's own comment pages fetched by its node id). */
+export async function listThreads(gh: GitHub, ref: PrRef): Promise<GhThread[]> {
+  const out: GhThread[] = []
+  let after: string | null = null
+  do {
+    type R = { repository: { pullRequest: { reviewThreads: Page<RawThread> } } }
+    const d: R = await gh.graphql<R>(`query(${PR_ARGS}, $after: String) { ${PR_AT} reviewThreads(first: 50, after: $after) { nodes { ${THREAD} } pageInfo { hasNextPage endCursor } } } } }`, { ...ref, after })
+    const page: Page<RawThread> = d.repository.pullRequest.reviewThreads
+    for (const t of page.nodes) {
+      const comments = t.comments.nodes.map(comment)
+      let more = t.comments.pageInfo
+      while (more.hasNextPage) {
+        type C = { node: { comments: Page<RawComment> } }
+        const c: C = await gh.graphql<C>(`query($id: ID!, $after: String) { node(id: $id) { ... on PullRequestReviewThread { comments(first: 100, after: $after) { nodes { ${COMMENT} } pageInfo { hasNextPage endCursor } } } } }`, { id: t.id, after: more.endCursor })
+        comments.push(...c.node.comments.nodes.map(comment))
+        more = c.node.comments.pageInfo
+      }
+      const { comments: _raw, ...rest } = t
+      out.push({ ...rest, comments })
+    }
+    after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null
+  } while (after)
+  return out
+}
+
+/** Every changed file's Viewed state for the viewer. */
+export async function listViewed(gh: GitHub, ref: PrRef): Promise<Record<string, ViewedState>> {
+  const out: Record<string, ViewedState> = {}
+  let after: string | null = null
+  do {
+    type R = { repository: { pullRequest: { files: Page<{ path: string; viewerViewedState: ViewedState }> } } }
+    const d: R = await gh.graphql<R>(`query(${PR_ARGS}, $after: String) { ${PR_AT} files(first: 100, after: $after) { nodes { path viewerViewedState } pageInfo { hasNextPage endCursor } } } } }`, { ...ref, after })
+    for (const f of d.repository.pullRequest.files.nodes) out[f.path] = f.viewerViewedState
+    after = d.repository.pullRequest.files.pageInfo.hasNextPage ? d.repository.pullRequest.files.pageInfo.endCursor : null
+  } while (after)
+  return out
+}
+
+// ---- writes ----
+export type Mutation =
+  | { op: 'thread'; path: string; body: string; anchor?: LineAnchor }
+  | { op: 'reply'; threadId: string; body: string }
+  | { op: 'resolve' | 'unresolve'; threadId: string }
+  | { op: 'edit'; commentId: string; body: string }
+  | { op: 'delete'; commentId: string }
+  | { op: 'viewed'; path: string; viewed: boolean }
+  | { op: 'submit'; event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; body: string }
+  | { op: 'discard' }
+
+/** What a mutation needs to know about the PR right before it runs. */
+export type WriteContext = { pr: PrMeta; expectedHead: string; localHead?: string }
+
+const M = {
+  addReview: 'mutation($pr: ID!, $commit: GitObjectID!) { addPullRequestReview(input: {pullRequestId: $pr, commitOID: $commit}) { pullRequestReview { id } } }',
+  submitNew: 'mutation($pr: ID!, $commit: GitObjectID!, $event: PullRequestReviewEvent!, $body: String) { addPullRequestReview(input: {pullRequestId: $pr, commitOID: $commit, event: $event, body: $body}) { pullRequestReview { id state } } }',
+  thread: 'mutation($input: AddPullRequestReviewThreadInput!) { addPullRequestReviewThread(input: $input) { thread { id } } }',
+  reply: 'mutation($thread: ID!, $review: ID, $body: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $thread, pullRequestReviewId: $review, body: $body}) { comment { id } } }',
+  resolve: 'mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { id isResolved } } }',
+  unresolve: 'mutation($id: ID!) { unresolveReviewThread(input: {threadId: $id}) { thread { id isResolved } } }',
+  edit: 'mutation($id: ID!, $body: String!) { updatePullRequestReviewComment(input: {pullRequestReviewCommentId: $id, body: $body}) { pullRequestReviewComment { id } } }',
+  delete: 'mutation($id: ID!) { deletePullRequestReviewComment(input: {id: $id}) { clientMutationId } }',
+  viewed: 'mutation($pr: ID!, $path: String!) { markFileAsViewed(input: {pullRequestId: $pr, path: $path}) { clientMutationId } }',
+  unviewed: 'mutation($pr: ID!, $path: String!) { unmarkFileAsViewed(input: {pullRequestId: $pr, path: $path}) { clientMutationId } }',
+  submit: 'mutation($review: ID!, $event: PullRequestReviewEvent!, $body: String) { submitPullRequestReview(input: {pullRequestReviewId: $review, event: $event, body: $body}) { pullRequestReview { id state } } }',
+  discard: 'mutation($review: ID!) { deletePullRequestReview(input: {pullRequestReviewId: $review}) { pullRequestReview { id } } }'
+}
+
+/** Line comments need the PR head to be what the review shows, and (checkout) the local HEAD to be pushed. */
+export function staleness(ctx: WriteContext, m: Mutation): GhError | undefined {
+  if (ctx.pr.headSha !== ctx.expectedHead) return new GhError('stale', ctx.pr.headSha.slice(0, 7), { head: ctx.pr.headSha })
+  const lineWrite = m.op === 'thread' || m.op === 'reply' || m.op === 'submit'
+  if (lineWrite && ctx.localHead && ctx.localHead !== ctx.pr.headSha) return new GhError('localAhead', `${ctx.localHead.slice(0, 7)} ≠ ${ctx.pr.headSha.slice(0, 7)}`)
+  return undefined
+}
+
+export type Applied = { reconciled?: boolean; pendingId?: string }
+
+/** Runs one write against a PR whose state was read right before (`ctx`). On an unknown outcome it reads
+ *  GitHub back once: done counts as done, not done says so (the draft stays with the person), and when even
+ *  that read fails the outcome stays unknown. Never sends the write a second time. */
+export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutation): Promise<Applied> {
+  const stale = staleness(ctx, m)
+  if (stale) throw stale
+  const { pr } = ctx
+  const started = new Date(Date.now() - 5_000).toISOString()
+  const pendingId = async (): Promise<string> => {
+    if (pr.pending) return pr.pending.id
+    try {
+      const d = await gh.graphql<{ addPullRequestReview: { pullRequestReview: { id: string } } }>(M.addReview, { pr: pr.id, commit: ctx.expectedHead }, { write: true })
+      return d.addPullRequestReview.pullRequestReview.id
+    } catch (e) {
+      if (!(e instanceof GhError) || e.code !== 'unknownOutcome') throw e
+      const again = await prMeta(gh, ref).catch(() => undefined)
+      if (again?.pending) return again.pending.id
+      throw again ? new GhError('notApplied', 'pending review') : e
+    }
+  }
+  let check: () => Promise<boolean>
+  let run: () => Promise<unknown>
+  let review: string | undefined
+  switch (m.op) {
+    case 'thread': {
+      review = await pendingId()
+      const a = m.anchor
+      const input = { pullRequestReviewId: review, path: m.path, body: m.body, ...(a ? { subjectType: 'LINE', line: a.line, side: a.side, ...(a.startLine !== undefined ? { startLine: a.startLine, startSide: a.startSide } : {}) } : { subjectType: 'FILE' }) }
+      run = () => gh.graphql(M.thread, { input }, { write: true })
+      check = async () => (await listThreads(gh, ref)).some((t) => t.path === m.path && t.comments.some((c) => c.author === pr.viewer && c.body === m.body && c.createdAt >= started))
+      break
+    }
+    case 'reply':
+      review = pr.pending?.id
+      run = () => gh.graphql(M.reply, { thread: m.threadId, review: review ?? null, body: m.body }, { write: true })
+      check = async () => !!(await listThreads(gh, ref)).find((t) => t.id === m.threadId)?.comments.some((c) => c.author === pr.viewer && c.body === m.body && c.createdAt >= started)
+      break
+    case 'resolve':
+    case 'unresolve':
+      run = () => gh.graphql(M[m.op], { id: m.threadId }, { write: true })
+      check = async () => (await listThreads(gh, ref)).find((t) => t.id === m.threadId)?.isResolved === (m.op === 'resolve')
+      break
+    case 'edit':
+      run = () => gh.graphql(M.edit, { id: m.commentId, body: m.body }, { write: true })
+      check = async () => (await listThreads(gh, ref)).some((t) => t.comments.some((c) => c.id === m.commentId && c.body === m.body))
+      break
+    case 'delete':
+      run = () => gh.graphql(M.delete, { id: m.commentId }, { write: true })
+      check = async () => !(await listThreads(gh, ref)).some((t) => t.comments.some((c) => c.id === m.commentId))
+      break
+    case 'viewed':
+      run = () => gh.graphql(m.viewed ? M.viewed : M.unviewed, { pr: pr.id, path: m.path }, { write: true })
+      check = async () => ((await listViewed(gh, ref))[m.path] === 'VIEWED') === m.viewed
+      break
+    case 'submit':
+      if (pr.pending) {
+        const id = pr.pending.id
+        run = () => gh.graphql(M.submit, { review: id, event: m.event, body: m.body || null }, { write: true })
+        check = async () => (await prMeta(gh, ref)).pending?.id !== id
+      } else {
+        run = () => gh.graphql(M.submitNew, { pr: pr.id, commit: ctx.expectedHead, event: m.event, body: m.body || null }, { write: true })
+        check = async () => (await viewerReviews(gh, ref, pr.viewer)).some((r) => r.submittedAt >= started && r.body === m.body)
+      }
+      break
+    case 'discard': {
+      const id = pr.pending?.id
+      if (!id) return {}
+      run = () => gh.graphql(M.discard, { review: id }, { write: true })
+      check = async () => (await prMeta(gh, ref)).pending?.id !== id
+      break
+    }
+  }
+  try {
+    await run()
+    return review ? { pendingId: review } : {}
+  } catch (e) {
+    if (!(e instanceof GhError) || e.code !== 'unknownOutcome') throw e
+    let done: boolean
+    try {
+      done = await check()
+    } catch {
+      throw e
+    }
+    if (!done) throw new GhError('notApplied', m.op)
+    return { reconciled: true, ...(review ? { pendingId: review } : {}) }
+  }
+}
+
+async function viewerReviews(gh: GitHub, ref: PrRef, viewer: string): Promise<{ submittedAt: string; body: string }[]> {
+  const list = await gh.restAll<{ user: { login: string } | null; submitted_at: string | null; body: string }>(`repos/${ref.owner}/${ref.repo}/pulls/${ref.number}/reviews?per_page=100`)
+  return list.items.filter((r) => r.user?.login === viewer && r.submitted_at).map((r) => ({ submittedAt: r.submitted_at!, body: r.body }))
+}
+
+// ---- a PR as a review file, without a checkout ----
+type RestFile = { filename: string; previous_filename?: string; status: string; additions: number; deletions: number; changes: number; patch?: string }
+export const FILES_CAP = 3000
+/** How many files without a patch are rebuilt from their blobs (each two contents reads). */
+const REBUILD_MAX = 60
+const REBUILD_BYTES = 1024 * 1024
+
+/** A REST `patch` (hunks only, no file headers) → hunks with real line numbers. */
+export function patchHunks(patch: string) {
+  return parseUnifiedDiff(`--- a/x\n+++ b/x\n${patch}`)[0]?.hunks ?? []
+}
+
+/** Two texts → hunks, with git's own diff on temp files (no repository needed). */
+async function diffTexts(base: string, head: string) {
+  const dir = await mkdtemp(join(tmpdir(), 'verdict-'))
+  try {
+    await writeFile(join(dir, 'a'), base)
+    await writeFile(join(dir, 'b'), head)
+    const out = await new Promise<string>((resolve) => execFile('git', ['diff', '--no-index', '--no-color', '--no-ext-diff', '-U3', '--', join(dir, 'a'), join(dir, 'b')], { maxBuffer: 16 * 1024 * 1024 }, (_e, stdout) => resolve(String(stdout))))
+    return parseUnifiedDiff(out)[0]?.hunks ?? []
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review> {
+  type Pull = { title: string; body: string | null; html_url: string; changed_files: number; head: { sha: string }; base: { sha: string } }
+  const pull = await gh.rest<Pull>(`repos/${ref.owner}/${ref.repo}/pulls/${ref.number}`)
+  const { items, more } = await gh.restAll<RestFile>(`repos/${ref.owner}/${ref.repo}/pulls/${ref.number}/files?per_page=100`, FILES_CAP / 100)
+  if (!items.length) throw new GhError('invalid', 'the pull request changes no files')
+  const contents = async (path: string, sha: string) => {
+    const r = await gh.request(`repos/${ref.owner}/${ref.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`, { accept: 'application/vnd.github.raw' })
+    return r.body
+  }
+  let rebuilt = 0
+  const files: ReviewFile[] = []
+  for (const f of items) {
+    const status = f.status === 'added' ? 'added' : f.status === 'removed' ? 'deleted' : undefined
+    const base = { path: f.filename, ...(status ? { status } : {}), ...(f.previous_filename ? { previousPath: f.previous_filename } : {}) } as ReviewFile
+    if (f.patch) {
+      files.push({ ...base, hunks: patchHunks(f.patch) })
+      continue
+    }
+    // GitHub gives a binary file no patch and 0 changes: only its blobs tell it from a pure rename.
+    if (f.status === 'renamed' && f.changes === 0) {
+      files.push({ ...base, hunks: [], note: 'renamed' })
+      continue
+    }
+    if (rebuilt >= REBUILD_MAX) {
+      files.push({ ...base, hunks: [], note: 'missing' })
+      continue
+    }
+    rebuilt++
+    try {
+      const [a, b] = await Promise.all([status === 'added' ? '' : contents(f.previous_filename ?? f.filename, pull.base.sha), status === 'deleted' ? '' : contents(f.filename, pull.head.sha)])
+      if (a.includes('\0') || b.includes('\0')) files.push({ ...base, hunks: [], note: 'binary' })
+      else if (a.length > REBUILD_BYTES || b.length > REBUILD_BYTES) files.push({ ...base, hunks: [], note: 'missing' })
+      else files.push({ ...base, hunks: await diffTexts(a, b), note: 'rebuilt' })
+    } catch (e) {
+      if (e instanceof GhError && ['auth', 'sso', 'rateLimited'].includes(e.code)) throw e
+      files.push({ ...base, hunks: [], note: 'missing' })
+    }
+  }
+  return {
+    version: 4,
+    title: `#${ref.number} ${pull.title}`,
+    summary: (pull.body ?? '').slice(0, 2000),
+    status: 'open',
+    files,
+    findings: [],
+    notes: [],
+    id: `gh-${ref.owner}-${ref.repo}-${ref.number}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80),
+    github: { url: pull.html_url, owner: ref.owner, repo: ref.repo, number: ref.number, headSha: pull.head.sha, baseSha: pull.base.sha, ...(more || pull.changed_files > items.length ? { filesCapped: pull.changed_files } : {}) }
+  }
+}
+
+/** The PR of the branch checked out in `cwd` (`gh pr view`), or undefined when it has none. */
+export async function branchPr(exec: Exec): Promise<PrRef | undefined> {
+  const r = await exec(['pr', 'view', '--json', 'number,url'])
+  if (r.missing) throw new GhError('noGh', 'gh')
+  if (r.code !== 0) {
+    if (/no pull requests? found/i.test(r.stderr)) return undefined
+    if (/gh auth login|not logged in/i.test(r.stderr)) throw new GhError('auth', r.stderr.trim())
+    if (/SAML|single sign-on/i.test(r.stderr)) throw new GhError('sso', r.stderr.trim())
+    return undefined
+  }
+  const j = JSON.parse(r.stdout) as { number: number; url: string }
+  const m = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(j.url)
+  return m ? { owner: m[1], repo: m[2], number: Number(m[3]) } : undefined
+}
+
+export type { DiffSide }

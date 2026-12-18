@@ -1,0 +1,72 @@
+import { assert, test } from 'orca/testing'
+import { buildSides } from './diff-model'
+import { anchorLine, findingDraft, pageOf, parsePrUrl, placeThread, rangeAnchor, threadState, type GhThread } from './gh-model'
+import { parseUnifiedDiff } from './git'
+
+const [file] = parseUnifiedDiff(
+  ['--- a/a.ts', '+++ b/a.ts', '@@ -1,4 +1,4 @@', ' one', '-two', '+TWO', '+two-b', ' three', '@@ -20,2 +21,3 @@', ' twenty', '-gone', '+x', '+y'].join('\n')
+)
+const deleted = { path: 'd.ts', status: 'deleted' as const, hunks: [{ header: '@@ -1,2 +0,0 @@', lines: [{ type: 'del' as const, oldNo: 1, text: 'a' }, { type: 'del' as const, oldNo: 2, text: 'b' }] }] }
+const thread = (over: Partial<GhThread>): GhThread => ({ id: 'PRRT_1', path: 'a.ts', subjectType: 'LINE', line: 2, startLine: null, diffSide: 'RIGHT', startDiffSide: null, originalLine: 2, originalStartLine: null, isResolved: false, isOutdated: false, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: false, comments: [], ...over })
+
+test('PR URLs: github.com links with any tail and owner/repo#n; nothing else', () => {
+  assert.deepEqual(parsePrUrl('https://github.com/selenehyun/orca-verdict/pull/7/files'), { owner: 'selenehyun', repo: 'orca-verdict', number: 7 })
+  assert.deepEqual(parsePrUrl(' github.com/o/r.js/pull/12?x=1 '), { owner: 'o', repo: 'r.js', number: 12 })
+  assert.deepEqual(parsePrUrl('o/r#3'), { owner: 'o', repo: 'r', number: 3 })
+  for (const bad of ['http://github.com/o/r/pull/1', 'https://evil.com/o/r/pull/1', 'https://github.com/o/r/issues/1', 'https://github.com/o/../pull/1', 'https://github.com/o/r/pull/0', '-o/r#1x'])
+    assert.equal(parsePrUrl(bad), undefined, bad)
+})
+
+test('anchor lines match buildSides: RIGHT on its line, LEFT after the line before the deletion', () => {
+  const s = buildSides(file)
+  // model: 1 @@, 2 one, 3 TWO, 4 two-b, 5 three, 6 @@, 7 twenty, 8 x, 9 y
+  assert.equal(anchorLine(file, 'RIGHT', 3), 4)
+  assert.equal(s.newNos[4 - 1], 3)
+  assert.equal(anchorLine(file, 'LEFT', 2), 2, 'deleted "two" sits after "one"')
+  assert.equal(anchorLine(file, 'LEFT', 21), 7, 'deleted "gone" sits after "twenty"')
+  assert.equal(anchorLine(file, 'LEFT', 3), 5, 'a context line on the left is its own line')
+  assert.equal(anchorLine(file, 'RIGHT', 10), undefined, 'not in the diff')
+  assert.equal(anchorLine(deleted, 'LEFT', 2), 3)
+  assert.equal(buildSides(deleted).newNos[3 - 1], 2)
+})
+
+test('threads: current line, file header, or apart (outdated, unanchored, other head, gone file) – never forced', () => {
+  assert.deepEqual(placeThread([file], thread({ line: 3, startLine: 2, startDiffSide: 'RIGHT' }), true), { kind: 'line', path: 'a.ts', afterLine: 4, fromLine: 3 })
+  assert.deepEqual(placeThread([file], thread({ subjectType: 'FILE', line: null }), true), { kind: 'file', path: 'a.ts' })
+  assert.deepEqual(placeThread([file], thread({ isOutdated: true }), true), { kind: 'apart', reason: 'outdated' })
+  assert.deepEqual(placeThread([file], thread({ line: 99 }), true), { kind: 'apart', reason: 'unanchored' })
+  assert.deepEqual(placeThread([file], thread({ line: null }), true), { kind: 'apart', reason: 'unanchored' })
+  assert.deepEqual(placeThread([file], thread({}), false), { kind: 'apart', reason: 'headDiffers' })
+  assert.deepEqual(placeThread([file], thread({ path: 'other.ts' }), true), { kind: 'apart', reason: 'noFile' })
+  assert.equal(threadState(thread({ isOutdated: true, isResolved: true })), 'resolved')
+  assert.equal(threadState(thread({ isOutdated: true })), 'outdated')
+})
+
+test('a selection anchors as line/side with a start only for a range; a hunk header inside refuses', () => {
+  assert.deepEqual(rangeAnchor([3], 'RIGHT'), { line: 3, side: 'RIGHT' })
+  assert.deepEqual(rangeAnchor([2, 3, 4], 'LEFT'), { line: 4, side: 'LEFT', startLine: 2, startSide: 'LEFT' })
+  assert.equal(rangeAnchor([5, undefined, 21], 'RIGHT'), 'crossHunk')
+  assert.equal(rangeAnchor([undefined], 'RIGHT'), 'empty')
+  assert.equal(rangeAnchor([], 'RIGHT'), 'empty')
+})
+
+test('pages stay under the byte budget and always make progress', () => {
+  const items = Array.from({ length: 10 }, (_, i) => ({ i, pad: 'x'.repeat(100) }))
+  const seen: number[] = []
+  let offset: number | undefined = 0
+  let pages = 0
+  while (offset !== undefined) {
+    const p: { items: { i: number }[]; next?: number } = pageOf(items, offset, 250)
+    assert.ok(JSON.stringify(p.items).length <= 260 || p.items.length === 1)
+    seen.push(...p.items.map((x) => x.i))
+    offset = p.next
+    pages++
+  }
+  assert.deepEqual(seen, items.map((x) => x.i))
+  assert.equal(pages, 5)
+  assert.equal(pageOf([{ big: 'y'.repeat(500) }], 0, 10).items.length, 1, 'one oversized item still goes')
+})
+
+test('a finding becomes editable draft text, nothing more', () => {
+  assert.equal(findingDraft({ title: 'Retry loops forever', message: 'No cap.', suggestion: 'Cap at 3.' }), '**Retry loops forever**\n\nNo cap.\n\n\nCap at 3.')
+})

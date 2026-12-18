@@ -362,5 +362,73 @@ body.list-collapsed .list { visibility: hidden; }
 .cost-pop .hint { margin: 8px 0 0; font-size: 11px; color: var(--orca-muted-foreground); max-width: 46ch; }
 .summary .actions { display: flex; gap: 8px; justify-content: flex-end; }
 .error { padding: 24px; overflow: auto; } .error li { font-family: var(--code-font); }
+/* GitHub PR sync (editor/github.ts). Threads are people's comments, not agent findings: a neutral rail, no
+   severity colour, the author first. */
+.btn.sm { height: 26px; padding: 0 10px; font-size: 12px; }
+.btn.danger, .link.danger { color: var(--orca-destructive); }
+.gh-pr { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--orca-muted-foreground); white-space: nowrap; }
+.gh-pr.muted { font-style: italic; }
+.gh-state { padding: 1px 8px; border-radius: 999px; border: 1px solid var(--ctl-line); }
+.gh-state.open { color: var(--add); border-color: color-mix(in srgb, var(--add) 45%, transparent); }
+.gh-state.merged { color: #8250df; } .gh-state.closed { color: var(--orca-destructive); }
+.gh-decision { color: var(--orca-foreground); }
+.gh-banner { display: flex; align-items: center; gap: 8px; margin: 0 16px 8px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--orca-border); background: var(--surface); font-size: 12px; }
+.gh-banner.err { border-color: color-mix(in srgb, var(--orca-destructive) 50%, transparent); }
+.gh-banner.warn { border-color: color-mix(in srgb, var(--tone-caution) 55%, transparent); }
+.gh-banner > span { flex: 1; }
+.gh-apart { margin: 0 16px 8px; }
+.gh-apart > .fold-toggle { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; padding: 6px 0; font-size: 12px; color: var(--orca-muted-foreground); }
+.gh-apart > .fold-toggle b { color: var(--orca-foreground); }
+.gh { font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); white-space: normal; }
+.gh-thread, .gh-compose { margin: 4px 0 8px; background: var(--surface); border: 1px solid var(--orca-border); border-left: 3px solid color-mix(in srgb, var(--orca-foreground) 35%, transparent); border-radius: 6px; padding: 8px 12px; }
+.gh-compose { border-left-color: var(--focus); }
+.gh-thread.resolved { opacity: .8; }
+.gh-thread.folded { padding: 4px 12px; }
+.gh-th-head, .gh-meta, .gh-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gh-th-head { font-size: 12px; color: var(--orca-muted-foreground); }
+.gh-mark { font: 600 10px/16px var(--orca-font-sans); padding: 0 6px; border-radius: 4px; background: var(--orca-foreground); color: var(--orca-background); }
+.gh-where { font-family: var(--code-font); color: var(--orca-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gh-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.spacer { flex: 1; }
+.gh-badge { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--ctl-line); color: var(--orca-muted-foreground); white-space: nowrap; }
+.gh-badge.ok { color: var(--add); } .gh-badge.pending, .gh-badge.warn { color: var(--tone-caution); border-color: color-mix(in srgb, var(--tone-caution) 50%, transparent); }
+.gh-c { padding: 8px 0; border-top: 1px solid var(--line); }
+.gh-c:first-of-type { border-top: 0; }
+.gh-meta { font-size: 12px; } .gh-meta time { color: var(--orca-muted-foreground); }
+.gh-hunk { margin: 8px 0; padding: 8px; border-radius: 4px; background: var(--orca-muted); font: var(--code-size)/var(--code-lh) var(--code-font); overflow-x: auto; white-space: pre; }
+.md p, .md ul, .md ol, .md blockquote, .md h4 { margin: 4px 0; }
+.md h4 { font-size: 13px; }
+.md blockquote { padding-left: 8px; border-left: 2px solid var(--line); color: var(--orca-muted-foreground); }
+.md code { font: 12px var(--code-font); background: var(--orca-muted); padding: 0 4px; border-radius: 3px; }
+.md pre { margin: 4px 0; padding: 8px; background: var(--orca-muted); border-radius: 4px; overflow-x: auto; }
+.md pre code { background: none; padding: 0; white-space: pre; }
+.md pre.suggestion .lang { display: block; font-size: 11px; color: var(--orca-muted-foreground); margin-bottom: 4px; }
+.md a { color: var(--focus); }
+.gh-input { width: 100%; min-height: 56px; resize: vertical; margin: 6px 0; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--ctl-line); background: var(--orca-background); color: inherit; font: 13px/1.5 var(--orca-font-sans); }
+.gh-hint { font-size: 11px; color: var(--orca-muted-foreground); }
+/* An empty reply box rests as one line (like GitHub's "Reply…"); it opens on focus. */
+.gh-reply:not(:focus-within):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: 32px; resize: none; overflow: hidden; }
+.gh-reply:not(:focus-within):has(.gh-input:placeholder-shown) .gh-row { display: none; }
+.gh-top:empty { display: none; }
+.gh-file-threads { padding: 0 0 4px; }
+.gh-viewed { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.gh-sel { padding-left: 16px; margin-top: -2px; }
+.gh-sel-why { font-size: 11px; padding: 2px 6px; border-radius: 4px; background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }
+.gh-submit { width: min(560px, calc(100vw - 32px)); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 8px; }
+.gh-submit h2 { margin: 0; font-size: 14px; }
+.gh-radios { display: flex; flex-direction: column; gap: 6px; }
+.gh-radio { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.gh-radio small { display: block; color: var(--orca-muted-foreground); font-size: 11px; }
+.gh-submit .gh-banner { margin: 0; }
+.gh-open { max-width: 560px; margin: 15vh auto 0; padding: 24px; display: flex; flex-direction: column; gap: 8px; }
+.gh-open h1 { margin: 0; font-size: 16px; }
+.gh-url { flex: 1; height: 32px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--ctl-line); background: var(--orca-background); color: inherit; font: 13px var(--code-font); }
+.agent-chip { gap: 6px; font-size: 12px; }
+.agent-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--orca-muted-foreground); }
+.agent-dot.working { background: var(--focus); } .agent-dot.blocked, .agent-dot.waiting { background: var(--tone-caution); } .agent-dot.done { background: var(--add); }
+.agent-dot.none { background: none; box-shadow: inset 0 0 0 1px var(--orca-muted-foreground); }
+.gh-ask { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: var(--orca-muted); }
+.file-note { color: var(--orca-muted-foreground); font-style: italic; padding: 8px 12px; }
+.file-status.renamed { font-family: var(--code-font); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 `

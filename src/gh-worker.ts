@@ -1,0 +1,120 @@
+// The worker's GitHub requests (src/github.ts over the person's gh). One write per PR at a time (a double
+// press is refused, not queued); every write re-reads the PR first so the head check uses GitHub's state now.
+import type { OrcaWorkerApi } from 'orca/worker'
+import { execFile } from 'node:child_process'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { GhError, GitHub, branchPr, buildRemoteReview, ghExec, listThreads, listViewed, mutate, prMeta, type PrRef } from './github'
+import { pageOf, parsePrUrl, type GhThread, type ViewedState } from './gh-model'
+import { isSafeRef } from './git'
+import { serializeReview } from './format'
+import { coded } from './i18n'
+
+type Workspace = { id: string; name: string; path: string }
+type Deps = { resolveWorkspace: (path?: string) => Promise<Workspace>; openInEditor: (ws: Workspace, rel: string) => Promise<void> }
+type Entry = { ref: PrRef; cwd?: string; threads: GhThread[]; viewed: [string, ViewedState][] }
+
+const revParse = (cwd: string, ref: string) =>
+  isSafeRef(ref)
+    ? new Promise<string | undefined>((resolve) => execFile('git', ['-C', cwd, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], (e, out) => resolve(e ? undefined : String(out).trim())))
+    : Promise.resolve(undefined)
+
+/** Builds the PR's review file from GitHub (no checkout) in the workspace's .orca/reviews and opens it. */
+export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string): Promise<string> {
+  const ws = await deps.resolveWorkspace(workspacePath)
+  const review = await buildRemoteReview(new GitHub(ghExec(ws.path)), ref)
+  const rel = join('.orca', 'reviews', `${review.id}.orcareview`)
+  await mkdir(join(ws.path, '.orca', 'reviews'), { recursive: true })
+  await writeFile(join(ws.path, rel), serializeReview(review))
+  await deps.openInEditor(ws, rel)
+  orca.log(`opened ${ref.owner}/${ref.repo}#${ref.number} as ${rel}`)
+  return rel
+}
+
+/** The focused workspace's branch PR, if it has one (for "open latest review" with no review of its own). */
+export async function branchPrOf(cwd: string): Promise<PrRef | undefined> {
+  return branchPr(ghExec(cwd)).catch(() => undefined)
+}
+
+const firstPages = (e: Entry) => ({ threads: pageOf(e.threads, 0), viewed: pageOf(e.viewed, 0) })
+
+export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
+  const cache = new Map<string, Entry>()
+  const writing = new Set<string>()
+  const entry = (key: string) => {
+    const e = cache.get(key)
+    if (!e) throw new Error(coded('gh.err.notFound', { detail: 'refresh the PR first' }))
+    return e
+  }
+  const toError = (e: unknown) => (e instanceof GhError ? new Error(e.message) : e)
+
+  orca.panels.handle('gh.load', async ({ github, workspacePath, repoHead }) => {
+    const t0 = Date.now()
+    try {
+      let ref: PrRef | undefined = github ? { owner: github.owner, repo: github.repo, number: github.number } : undefined
+      let cwd: string | undefined
+      if (!ref) {
+        cwd = (await deps.resolveWorkspace(workspacePath)).path
+        ref = await branchPr(ghExec(cwd))
+        if (!ref) throw new GhError('noPr', '')
+      }
+      const gh = new GitHub(ghExec(cwd))
+      const [pr, threads, viewed] = await Promise.all([prMeta(gh, ref), listThreads(gh, ref), listViewed(gh, ref)])
+      const key = `${pr.viewer}@${ref.owner}/${ref.repo}#${ref.number}`
+      const entry = { ref, cwd, threads, viewed: Object.entries(viewed) }
+      cache.set(key, entry)
+      const localHead = cwd && repoHead ? await revParse(cwd, repoHead) : undefined
+      const workspaceHead = cwd ? await revParse(cwd, 'HEAD') : undefined
+      orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
+      return { key, pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(entry), ...(localHead ? { localHead } : {}), ...(workspaceHead ? { workspaceHead } : {}) }
+    } catch (e) {
+      orca.log(`gh.load failed in ${Date.now() - t0} ms: ${(e as Error).message}`)
+      throw toError(e)
+    }
+  })
+
+  orca.panels.handle('gh.page', ({ key, kind, offset }) => {
+    const e = entry(key)
+    return pageOf<unknown>(kind === 'threads' ? e.threads : e.viewed, offset)
+  })
+
+  orca.panels.handle('gh.mutate', async ({ key, expectedHead, mutation }) => {
+    const e = entry(key)
+    if (writing.has(key)) throw new Error(coded('gh.err.busy'))
+    writing.add(key)
+    try {
+      const gh = new GitHub(ghExec(e.cwd))
+      const pr = await prMeta(gh, e.ref)
+      const localHead = e.cwd ? await revParse(e.cwd, 'HEAD') : undefined
+      return await mutate(gh, e.ref, { pr, expectedHead, ...(localHead ? { localHead } : {}) }, mutation)
+    } catch (err) {
+      throw toError(err)
+    } finally {
+      writing.delete(key)
+    }
+  })
+
+  orca.panels.handle('gh.openPr', async ({ url, workspacePath }) => {
+    const ref = parsePrUrl(url)
+    if (!ref) throw new Error(coded('gh.badUrl'))
+    try {
+      return { file: await openPullRequest(orca, deps, ref, workspacePath) }
+    } catch (e) {
+      throw toError(e)
+    }
+  })
+
+  // Re-reads only the threads and Viewed states (after a write), keeping the key.
+  orca.panels.handle('gh.reload', async ({ key }) => {
+    const e = entry(key)
+    try {
+      const gh = new GitHub(ghExec(e.cwd))
+      const [pr, threads, viewed] = await Promise.all([prMeta(gh, e.ref), listThreads(gh, e.ref), listViewed(gh, e.ref)])
+      const next = { ...e, threads, viewed: Object.entries(viewed) }
+      cache.set(key, next)
+      return { key, pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(next) }
+    } catch (err) {
+      throw toError(err)
+    }
+  })
+}

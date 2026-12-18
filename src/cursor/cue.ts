@@ -89,6 +89,8 @@ export type Cue = {
   /** A scroll-hint aimed at a place (not a viewport edge) is a guide: it leads there while the
    *  place is off screen, turns into this form on it, then says `text` there as a label. */
   arrive?: Arrive
+  /** A guide's words while it leads (the capsule at the edge), when they differ from `text`. */
+  hint?: string
 }
 export const ARRIVES = ['pointer', 'ring', 'highlight'] as const
 export type Arrive = (typeof ARRIVES)[number]
@@ -177,6 +179,7 @@ export function validateCue(v: unknown): Cue | string {
   const cue: Cue = { id: v.id, form, target, priority: v.priority }
   if (form === 'label' || ((isGuide(cue) || isBox(form)) && text)) cue.text = text
   if (isGuide(cue)) cue.arrive = (v.arrive as Arrive | undefined) ?? (target.kind === 'lines' ? 'highlight' : 'pointer')
+  if (isGuide(cue) && typeof v.hint === 'string' && v.hint.trim()) cue.hint = v.hint.trim()
   if (v.durationMs !== undefined) cue.durationMs = Math.round(Math.min(DURATION.max, Math.max(v.durationMs === 0 ? 0 : DURATION.min, v.durationMs as number)))
   if (v.until !== undefined) cue.until = v.until as Until
   if (dim) cue.dim = dim

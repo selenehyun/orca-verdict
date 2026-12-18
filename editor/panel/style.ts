@@ -69,4 +69,20 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 
 .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 12px 8px 26px; }
 .bulk .d { flex: 1 1 100%; font-size: 12px; color: var(--orca-muted-foreground); }
+.gh-list .gh-sub { padding: 6px 12px 2px; font-size: 11px; color: var(--orca-muted-foreground); }
+.gh-list .row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabs { display: flex; gap: 4px; margin-top: 10px; }
+.tab { padding: 4px 10px; border-radius: 6px; font-size: 12px; color: var(--orca-muted-foreground); }
+.tab[aria-selected="true"] { background: var(--orca-accent); color: var(--orca-accent-foreground); font-weight: 600; }
+.files .dir { padding: 8px 16px 2px; font: 11px var(--orca-font-mono); color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frow { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; }
+.frow.cur { background: var(--orca-accent); }
+.frow.mute .t { color: var(--orca-muted-foreground); }
+.frow input { margin: 0; flex: none; }
+.frow .fname { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 5px 0; text-align: left; font-size: 12px; }
+.frow .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--orca-font-mono); }
+.frow .sp { flex: 1; }
+.frow .plus { color: #1a7f37; font-size: 11px; } .frow .minus { color: var(--orca-destructive); font-size: 11px; }
+html.dark .frow .plus { color: #3fb950; }
+.frow .badge { font-size: 11px; color: var(--orca-muted-foreground); white-space: nowrap; }
 `
