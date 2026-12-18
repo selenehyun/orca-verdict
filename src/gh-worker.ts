@@ -2,7 +2,7 @@
 // press is refused, not queued); every write re-reads the PR first so the head check uses GitHub's state now.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, ghExec, listThreads, listViewed, mutate, openPrOfBranch, prMeta, repoOf, type PrRef } from './github'
 import { pageOf, parsePrInput, type GhThread, type ViewedState } from './gh-model'
@@ -29,10 +29,19 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
     const rel = join('.orca', 'reviews', `${fresh.id}.orcareview`)
     return { rel, next: nextRound(fresh, await readFile(join(ws.path, rel), 'utf8').catch(() => undefined)) }
   }
-  let { rel, next } = await at(review)
-  // The PR's file holds the person's work on another head: this head's round gets its own file.
-  if (!next) ({ rel, next } = await at({ ...review, id: `${review.id!.slice(0, 72)}-${review.github!.headSha.slice(0, 7)}`, previous: review.id }))
-  await writeFile(join(ws.path, rel), serializeReview(next ?? review))
+  let fresh = review
+  let { rel, next } = await at(fresh)
+  if (!next) {
+    // The PR's file holds the person's work on another head: this head's round gets its own file, after the newest round.
+    const dir = join(ws.path, '.orca', 'reviews')
+    const id = `${review.id!.slice(0, 72)}-${review.github!.headSha.slice(0, 7)}`
+    const rounds = (await readdir(dir).catch(() => [] as string[])).filter((n) => n !== `${id}.orcareview` && (n === `${review.id}.orcareview` || (n.startsWith(`${review.id}-`) && /^-[0-9a-f]{7}\.orcareview$/.test(n.slice(review.id!.length)))))
+    const dated = await Promise.all(rounds.map(async (n) => ({ n, t: (await stat(join(dir, n))).mtimeMs })))
+    const previous = dated.sort((a, b) => b.t - a.t)[0]?.n.slice(0, -'.orcareview'.length) ?? review.id
+    fresh = { ...review, id, ...(previous ? { previous } : {}) }
+    ;({ rel, next } = await at(fresh))
+  }
+  await writeFile(join(ws.path, rel), serializeReview(next ?? fresh))
   await deps.openInEditor(ws, rel)
   orca.log(`opened ${ref.owner}/${ref.repo}#${ref.number} as ${rel}`)
   return rel
@@ -42,12 +51,15 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
  *  place (GitHub-derived fields new, everything the person and agents wrote kept); `fresh` when there is no
  *  earlier file or it holds nothing of the person's; undefined when it holds their work on another head,
  *  which is never rewritten (its anchors are that head's lines, its id keys its cost, seen state and ledger). */
+/** Fields only the person, an agent or a round of work fill: a file with any of them is not replaced. */
+const WRITTEN = ['handoff', 'whatItDoes', 'verdict', 'notChecked', 'agentUsage', 'checks', 'createdBy', 'scale'] as const
 export function nextRound(fresh: Review, oldText?: string): Review | undefined {
   const old = oldText === undefined ? undefined : parseReview(oldText)
   if (!old?.ok || !fresh.github) return fresh
   const o = old.review
-  if (o.github?.headSha === fresh.github.headSha) return { ...o, title: fresh.title, summary: fresh.summary, files: fresh.files, github: fresh.github }
-  return o.findings.length || o.notes.length || o.status !== 'open' || o.handoff ? undefined : fresh
+  if (o.github?.headSha === fresh.github.headSha) return { ...o, title: fresh.title, summary: fresh.summary, files: fresh.files, github: fresh.github, ...(o.id ?? fresh.id ? { id: o.id ?? fresh.id } : {}) }
+  const written = o.findings.length || o.notes.length || o.status !== 'open' || WRITTEN.some((k) => o[k] !== undefined)
+  return written ? undefined : fresh
 }
 
 /** The open-PR input as a PR: a bare number is the PR of the repo gh resolves in the workspace. */
