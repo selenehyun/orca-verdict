@@ -382,8 +382,10 @@ function askBox(x: GhThread): HTMLElement {
   const key = `ask:${x.id}`
   const send = async () => {
     const text = draftOf(key)
-    if (!text) return
-    if ((await askAgent(text, threadContext(x))) && draftOf(key) === text) drafts.delete(key), askOpen.delete(x.id), host.render()
+    if (!text || asking.has(key)) return
+    asking.add(key)
+    const sent = await askAgent(text, threadContext(x)).finally(() => asking.delete(key))
+    if (sent && draftOf(key) === text) drafts.delete(key), askOpen.delete(x.id), host.render()
   }
   return h(
     'div',
