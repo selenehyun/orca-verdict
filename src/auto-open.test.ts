@@ -94,7 +94,7 @@ test('opening a PR again: same head refreshes in place; the person’s work on a
   assert.equal(nextRound(pushed, serializeReview(fresh)), pushed, 'an untouched file is simply replaced')
   const baseMoved = nextRound({ ...fresh, github: { ...gh, baseSha: 'c'.repeat(40) } }, old)!
   assert.deepEqual([baseMoved.github!.baseSha, baseMoved.notes.length], ['c'.repeat(40), 1], 'a moved base tip with the same diff refreshes in place')
-  assert.equal(nextRound({ ...fresh, files: [{ path: 'b.ts', hunks: [] }] }, old), undefined, 'a retarget that changes the diff is another round')
+  assert.ok(nextRound({ ...fresh, files: [...fresh.files, { path: 'c.ts', hunks: [] }] }, old), 'a diff that still shows every anchor refreshes in place')
   assert.equal(nextRound(pushed, serializeReview({ ...fresh, verdict: 'ok' })), undefined, 'an agent verdict is work too')
   assert.equal(nextRound(fresh, 'not json'), undefined, 'a file that does not parse is kept')
   assert.equal(nextRound(fresh), fresh)
