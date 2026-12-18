@@ -92,6 +92,6 @@ test('opening a PR again: same head refreshes in place; the person’s work on a
   assert.equal(nextRound(pushed, old), undefined, 'kept: the new head gets its own file')
   assert.equal(nextRound(pushed, serializeReview(fresh)), pushed, 'an untouched file is simply replaced')
   assert.equal(nextRound(pushed, serializeReview({ ...fresh, verdict: 'ok' })), undefined, 'an agent verdict is work too')
-  assert.equal(nextRound(fresh, 'not json'), fresh)
+  assert.equal(nextRound(fresh, 'not json'), undefined, 'a file that does not parse is kept')
   assert.equal(nextRound(fresh), fresh)
 })
