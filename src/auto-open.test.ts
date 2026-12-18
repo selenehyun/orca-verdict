@@ -79,9 +79,10 @@ test('while "로컬 워크트리로 열기" creates, the auto-open stands back (
 
 test('opening a PR again: same head refreshes in place; the person’s work on another head is never rewritten', async () => {
   const { nextRound } = await import('./gh-worker')
+  const { patchHunks } = await import('./github')
   const { serializeReview } = await import('./format')
   const gh = { url: 'https://github.com/o/r/pull/1', owner: 'o', repo: 'r', number: 1, headSha: '1'.repeat(40), baseSha: 'b'.repeat(40) }
-  const fresh = { version: 4, id: 'gh-o-r-1', title: '#1 new', summary: '', status: 'open', files: [{ path: 'a.ts', hunks: [] }], findings: [], notes: [], github: gh } as never as import('./format').Review
+  const fresh = { version: 4, id: 'gh-o-r-1', title: '#1 new', summary: '', status: 'open', files: [{ path: 'a.ts', hunks: patchHunks('@@ -1,3 +1,3 @@\n keep\n-old\n+new\n ctx') }, { path: 'img.png', status: 'added', hunks: [], note: 'binary' }], findings: [], notes: [], github: gh } as never as import('./format').Review
   const note = { id: 'n1', file: 'a.ts', line: 2, text: 'mine', at: '2026-01-01T00:00:00Z' }
   const old = serializeReview({ ...fresh, title: '#1 old', status: 'submitted', notes: [note] })
   const same = nextRound(fresh, old)!
@@ -91,6 +92,9 @@ test('opening a PR again: same head refreshes in place; the person’s work on a
   const pushed = { ...fresh, github: { ...gh, headSha: '2'.repeat(40) } }
   assert.equal(nextRound(pushed, old), undefined, 'kept: the new head gets its own file')
   assert.equal(nextRound(pushed, serializeReview(fresh)), pushed, 'an untouched file is simply replaced')
+  const baseMoved = nextRound({ ...fresh, github: { ...gh, baseSha: 'c'.repeat(40) } }, old)!
+  assert.deepEqual([baseMoved.github!.baseSha, baseMoved.notes.length], ['c'.repeat(40), 1], 'a moved base tip with the same diff refreshes in place')
+  assert.equal(nextRound({ ...fresh, files: [{ path: 'b.ts', hunks: [] }] }, old), undefined, 'a retarget that changes the diff is another round')
   assert.equal(nextRound(pushed, serializeReview({ ...fresh, verdict: 'ok' })), undefined, 'an agent verdict is work too')
   assert.equal(nextRound(fresh, 'not json'), undefined, 'a file that does not parse is kept')
   assert.equal(nextRound(fresh), fresh)
