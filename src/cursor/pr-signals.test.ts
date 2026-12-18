@@ -1,0 +1,87 @@
+import { assert, test } from 'orca/testing'
+import { hunkAt, IDLE_S, PrClock, SKIM_WINDOW_MS } from './pr-signals'
+import { describeEvent, screenKey, summarize, type ScreenState } from './screen'
+
+const hunks = [{ header: '@@ -1,3 +1,4 @@' }, { header: '@@ -20 +21,2 @@ function f()' }, { header: '@@ -40,0 +42,0 @@' }]
+
+test('hunkAt finds the hunk holding a file line on either side', () => {
+  assert.equal(hunkAt(hunks, 'new', 1), 0)
+  assert.equal(hunkAt(hunks, 'new', 4), 0)
+  assert.equal(hunkAt(hunks, 'new', 5), -1)
+  assert.equal(hunkAt(hunks, 'new', 22), 1)
+  assert.equal(hunkAt(hunks, 'old', 20), 1)
+  assert.equal(hunkAt(hunks, 'old', 21), -1)
+  // An empty range holds nothing; a broken header is skipped.
+  assert.equal(hunkAt(hunks, 'new', 42), -1)
+  assert.equal(hunkAt([{ header: 'junk' }], 'new', 1), -1)
+})
+
+test('idle: nothing read since open fires each threshold once, as `open`', () => {
+  const c = new PrClock(0)
+  assert.equal(c.nextIdleAt(), IDLE_S[0] * 1000)
+  assert.deepEqual(c.idle(44_999), [])
+  // Scrolling around before reading anything does not restart the clock.
+  c.activity(30_000)
+  assert.deepEqual(c.idle(45_000), [{ kind: 'idle', seconds: 45, since: 'open' }])
+  assert.deepEqual(c.idle(46_000), [])
+  assert.equal(c.nextIdleAt(), 90_000)
+  assert.deepEqual(c.idle(200_000), [{ kind: 'idle', seconds: 90, since: 'open' }])
+  assert.equal(c.nextIdleAt(), null)
+})
+
+test('idle: after reading, any activity restarts it and it says `activity`', () => {
+  const c = new PrClock(0)
+  c.engage(10_000)
+  c.activity(20_000)
+  assert.deepEqual(c.idle(64_999), [])
+  assert.deepEqual(c.idle(65_000), [{ kind: 'idle', seconds: 45, since: 'activity' }])
+  // A new quiet stretch: the thresholds fire again.
+  c.activity(70_000)
+  assert.deepEqual(c.idle(115_000), [{ kind: 'idle', seconds: 45, since: 'activity' }])
+})
+
+test('skim: three fast-scroll bursts within the window, nothing read between', () => {
+  const c = new PrClock(0)
+  assert.equal(c.burst(0), false)
+  assert.equal(c.burst(5000), false)
+  assert.equal(c.burst(10_000), true)
+  // The count starts over.
+  assert.equal(c.burst(11_000), false)
+  assert.equal(c.burst(12_000), false)
+  // A rest or selection between bursts breaks the run.
+  c.engage(12_500)
+  assert.equal(c.burst(13_000), false)
+  assert.equal(c.burst(14_000), false)
+  // Bursts older than the window drop out.
+  assert.equal(c.burst(14_000 + SKIM_WINDOW_MS + 1), false)
+  assert.equal(c.burst(14_000 + SKIM_WINDOW_MS + 2), false)
+  assert.equal(c.burst(14_000 + SKIM_WINDOW_MS + 3), true)
+})
+
+test('hunk-dwell: once per hunk and threshold', () => {
+  const c = new PrClock(0)
+  const h = { path: 'src/a.ts', header: '@@ -1 +1 @@', index: 2 }
+  assert.deepEqual(c.hunkDwell(h, 8), { kind: 'hunk-dwell', path: 'src/a.ts', hunk: 2, seconds: 8 })
+  assert.equal(c.hunkDwell(h, 8), null)
+  assert.deepEqual(c.hunkDwell(h, 20), { kind: 'hunk-dwell', path: 'src/a.ts', hunk: 2, seconds: 20 })
+  assert.deepEqual(c.hunkDwell({ ...h, header: '@@ -5 +5 @@', index: 3 }, 8), { kind: 'hunk-dwell', path: 'src/a.ts', hunk: 3, seconds: 8 })
+  // A push moved another hunk to index 2: it is a new hunk.
+  assert.deepEqual(c.hunkDwell({ ...h, header: '@@ -9 +9,3 @@' }, 8), { kind: 'hunk-dwell', path: 'src/a.ts', hunk: 2, seconds: 8 })
+})
+
+test('PR events: own plan keys, one line each, and the studied hunk in the summary', () => {
+  const base: ScreenState = { event: { kind: 'skim' }, level: 'normal', visible: [], recent: [], progress: { decided: 0, total: 0, blockingLeft: 0 }, anchors: [] }
+  const keys = [
+    { kind: 'hunk-dwell', path: 'a.ts', hunk: 0, seconds: 8 },
+    { kind: 'hunk-dwell', path: 'a.ts', hunk: 1, seconds: 8 },
+    { kind: 'hunk-dwell', path: 'a.ts', hunk: 0, seconds: 20 },
+    { kind: 'idle', seconds: 45, since: 'open' },
+    { kind: 'idle', seconds: 45, since: 'activity' },
+    { kind: 'skim' }
+  ].map((event) => screenKey({ ...base, event } as ScreenState))
+  assert.equal(new Set(keys).size, keys.length)
+  assert.equal(describeEvent({ kind: 'hunk-dwell', path: 'a.ts', hunk: 0, seconds: 8 }), 'studied hunk 1 of a.ts for 8s')
+  assert.equal(describeEvent({ kind: 'idle', seconds: 45, since: 'open' }), 'nothing read 45s after opening')
+  assert.ok(summarize({ ...base, hunk: { path: 'a.ts', header: '@@ -1 +1,2 @@', index: 0 } }).includes('hunk in view: a.ts @@ -1 +1,2 @@ (#1)'))
+  assert.ok(!summarize(base).includes('hunk in view'))
+})

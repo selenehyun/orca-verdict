@@ -4,6 +4,7 @@ import type { AnchorRef } from '../../src/cursor/cue'
 import type { UserKind } from '../../src/cursor/engine'
 import type { CursorEvent } from '../../src/cursor/screen'
 import { Settle, type Selected } from '../../src/cursor/interact'
+import { PrClock, type HunkInView } from '../../src/cursor/pr-signals'
 import type { Anchors, CodeView } from './anchors'
 import type * as monaco from '../../vendor/monaco/monaco.js'
 
@@ -22,6 +23,8 @@ export type SignalHost = {
   cardInView(): boolean
   /** The diff editors now (fresh each call: their line mapping changes with the hunks). */
   codeViews(): CodeView[]
+  /** PR mode: the hunk at the middle of the code view, if any. */
+  codeInView?(): HunkInView | undefined
   /** The selection went away (or is being changed): what hung on it goes too. */
   selectionCleared(gone: boolean): void
 }
@@ -35,6 +38,10 @@ export class Signals {
   private restTimer = 0
   private dwellTimers: number[] = []
   private dwellFired = new Set<number>()
+  /** PR mode, once prOpen() was called: hunk-dwell, idle and skim. */
+  private pr: PrClock | null = null
+  private hunkTimers: number[] = []
+  private idleTimer = 0
   private offTimer = 0
   private off: 'top' | 'bottom' | null = null
   private scroll = { at: 0, top: 0, el: null as EventTarget | null, fast: false, settle: 0 }
@@ -85,6 +92,16 @@ export class Signals {
 
   get isTyping() {
     return this.typing
+  }
+
+  get prMode() {
+    return !!this.pr
+  }
+
+  /** The review opened as a PR with no findings: idle counts from now. */
+  prOpen() {
+    this.pr = new PrClock(now())
+    this.activity()
   }
 
   /** A new finding: hesitation counts from now, once per threshold. */
@@ -186,7 +203,7 @@ export class Signals {
   }
 
   private onCopy() {
-    if (this.seen && !this.typing) this.emit({ kind: 'select', sel: { ...this.seen, how: 'copy' } })
+    if (this.seen && !this.typing) this.read({ kind: 'select', sel: { ...this.seen, how: 'copy' } })
   }
 
   private changed(sel: Selected | null) {
@@ -204,7 +221,7 @@ export class Signals {
     if (at === null) return
     this.settleTimer = window.setTimeout(() => {
       const sel = this.settle.take(now())
-      if (sel && !this.typing) this.emit({ kind: 'select', sel })
+      if (sel && !this.typing) this.read({ kind: 'select', sel })
     }, Math.max(0, at - now()) + 1)
   }
 
@@ -217,6 +234,7 @@ export class Signals {
     if (typingHere && !(e.key === 'Escape' || ((e.metaKey || e.ctrlKey) && e.key === 'Enter'))) {
       if (!this.typing) {
         this.typing = true
+        this.pr?.engage(now())
         this.emit({ kind: 'typing', on: true })
       }
       clearTimeout(this.typingTimer)
@@ -249,6 +267,7 @@ export class Signals {
     else if (!s.fast && Math.abs(top - s.top) / Math.max(1, now - s.at) > FAST_PX_PER_MS) {
       s.fast = true
       this.emit({ kind: 'fast-scroll' })
+      if (this.pr?.burst(now)) this.emit({ kind: 'skim' })
     }
     s.at = now
     s.top = top
@@ -273,7 +292,9 @@ export class Signals {
       const where = id ?? this.anchors.lineAt(x, y, el)
       if (!where || where === this.rested) return
       this.rested = where
-      this.emit({ kind: 'rest', target: where })
+      // Resting on code is reading; on a button or a header it is not.
+      if (/^(old:)?L\d/.test(where)) this.read({ kind: 'rest', target: where })
+      else this.emit({ kind: 'rest', target: where })
     }, REST_MS)
   }
 
@@ -287,5 +308,35 @@ export class Signals {
         this.emit({ kind: 'dwell', seconds: s })
       }, s * 1000)
     )
+    for (const t of this.hunkTimers) clearTimeout(t)
+    if (!this.pr) return
+    this.pr.activity(now())
+    this.hunkTimers = DWELL_S.map((s) => window.setTimeout(() => this.hunkDwell(s), s * 1000))
+    this.armIdle()
+  }
+
+  /** Something that shows the person reading: PR mode's idle clock starts over. */
+  private read(e: CursorEvent) {
+    this.pr?.engage(now())
+    this.armIdle()
+    this.emit(e)
+  }
+
+  private hunkDwell(seconds: number) {
+    const h = this.typing ? undefined : this.host.codeInView?.()
+    const e = h && this.pr?.hunkDwell(h, seconds)
+    // Not reading by itself: someone who walked away leaves a hunk centered too.
+    if (e) this.emit(e)
+  }
+
+  private armIdle() {
+    clearTimeout(this.idleTimer)
+    const pr = this.pr
+    const at = pr?.nextIdleAt()
+    if (!pr || at == null) return
+    this.idleTimer = window.setTimeout(() => {
+      for (const e of pr.idle(now())) this.emit(e)
+      this.armIdle()
+    }, Math.max(0, at - now()) + 1)
   }
 }

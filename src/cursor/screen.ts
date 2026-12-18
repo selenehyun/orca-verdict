@@ -11,13 +11,20 @@ export const asLevel = (v: unknown): Level | undefined => (LEVELS.includes(v as 
 
 /** Discrete events. The mouse is never followed: only where it rests, and on what. */
 export type CursorEvent =
-  | { kind: 'review-opened'; returning: boolean }
+  /** `pr`: a GitHub PR with no findings (PR mode). */
+  | { kind: 'review-opened'; returning: boolean; pr?: boolean }
   | { kind: 'finding-focused'; id: string }
   | { kind: 'decision'; id: string; state: 'accepted' | 'dismissed'; decided: number; remaining: number }
   /** The pointer stood still ≥600 ms on an anchor (`btn.accept`) or a code line (`L42`). */
   | { kind: 'rest'; target: string }
   /** The card is in view and nothing happened for `seconds`. */
   | { kind: 'dwell'; seconds: number }
+  /** PR mode: hunk `hunk` (index in its file) stayed centered in view with no action for `seconds`. */
+  | { kind: 'hunk-dwell'; path: string; hunk: number; seconds: number }
+  /** PR mode: no action for `seconds`; `open`: nothing read since the review opened. */
+  | { kind: 'idle'; seconds: number; since: 'open' | 'activity' }
+  /** PR mode: several fast scrolls in a row and nothing read between them. */
+  | { kind: 'skim' }
   | { kind: 'evidence-offscreen'; edge: 'top' | 'bottom' }
   | { kind: 'evidence-onscreen' }
   | { kind: 'fast-scroll' }
@@ -36,6 +43,8 @@ export type ScreenState = {
   finding?: { id: string; title: string; severity: string; claim: string; file: string; line: number; endLine?: number; state: string }
   /** Code lines in view, as real file line numbers. */
   visible: { path: string; side: 'old' | 'new'; from: number; to: number }[]
+  /** PR mode: the hunk at the middle of the code view. */
+  hunk?: { path: string; header: string; index: number }
   /** Where the pointer rests now (anchor id or `L42`), if it does. */
   rested?: string
   /** The last 5 things the person did, oldest first. */
@@ -52,7 +61,7 @@ export type ScreenState = {
 export function screenKey(s: ScreenState): string {
   const e = s.event
   const ev =
-    e.kind === 'rest' ? `rest:${e.target}` : e.kind === 'dwell' ? `dwell:${e.seconds}` : e.kind === 'evidence-offscreen' ? `off:${e.edge}` : e.kind === 'walk-step' ? `walk:${e.at}` : e.kind === 'decision' ? `decision:${e.remaining}` : e.kind === 'select' ? `select:${e.sel.how === 'copy' ? 'copy:' : ''}${selKey(e.sel)}` : e.kind
+    e.kind === 'rest' ? `rest:${e.target}` : e.kind === 'dwell' ? `dwell:${e.seconds}` : e.kind === 'hunk-dwell' ? `hunk-dwell:${e.path}#${e.hunk}:${e.seconds}` : e.kind === 'idle' ? `idle:${e.seconds}:${e.since}` : e.kind === 'evidence-offscreen' ? `off:${e.edge}` : e.kind === 'walk-step' ? `walk:${e.at}` : e.kind === 'decision' ? `decision:${e.remaining}` : e.kind === 'select' ? `select:${e.sel.how === 'copy' ? 'copy:' : ''}${selKey(e.sel)}` : e.kind
   return [s.level, s.finding?.id ?? '-', s.finding?.state ?? '-', ev, s.walk ? `w${s.walk.at}` : '', s.tutorial ? `t${s.tutorial.step}` : ''].join('|')
 }
 
@@ -66,6 +75,9 @@ export function describeEvent(e: CursorEvent): string {
     case 'decision': return `${e.state} finding ${e.id} (${e.remaining} left)`
     case 'rest': return `pointer rests on ${e.target}`
     case 'dwell': return `card in view, no action for ${e.seconds}s`
+    case 'hunk-dwell': return `studied hunk ${e.hunk + 1} of ${e.path} for ${e.seconds}s`
+    case 'idle': return e.since === 'open' ? `nothing read ${e.seconds}s after opening` : `no action for ${e.seconds}s`
+    case 'skim': return 'skimming (fast scrolls, nothing read)'
     case 'evidence-offscreen': return `evidence lines scrolled off the ${e.edge}`
     case 'evidence-onscreen': return 'evidence lines back in view'
     case 'fast-scroll': return 'scrolling fast'
@@ -101,6 +113,7 @@ export function summarize(s: ScreenState): string {
     f ? `finding: ${f.id} [${f.severity}, ${f.state}] "${clip(f.title, 80)}" at ${f.file} ${range(f.line, f.endLine)}` : 'finding: none',
     f ? `claim: ${clip(f.claim, 200)}` : '',
     `visible: ${s.visible.length ? s.visible.map((v) => `${v.path}${v.side === 'old' ? ' (old)' : ''} ${range(v.from, v.to)}`).join('; ') : 'no code lines'}`,
+    s.hunk ? `hunk in view: ${s.hunk.path} ${s.hunk.header} (#${s.hunk.index + 1})` : '',
     s.rested ? `pointer rests on: ${s.rested}` : '',
     s.walk ? `walkthrough: step ${s.walk.at + 1}/${s.walk.total} at ${s.walk.path}${s.walk.side === 'old' ? ' (old)' : ''} ${range(s.walk.line, s.walk.endLine)}: "${clip(s.walk.note, 160)}"` : '',
     s.tutorial ? `tutorial: step ${s.tutorial.step}/${s.tutorial.total}` : '',
