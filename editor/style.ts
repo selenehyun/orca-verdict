@@ -53,7 +53,7 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 .host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; box-shadow: 0 0 0 1px var(--orca-border); }
 .host .monaco-editor .cursors-layer { display: none; }
 .host .monaco-editor .hunk-line { background: var(--orca-muted); }
-.host .monaco-editor .hunk-text { color: var(--orca-muted-foreground); font-style: italic; }
+.host .monaco-editor .hunk-text { color: var(--orca-muted-foreground); }
 .hot-line.tone-critical, .hot-edge.tone-critical { --sev: var(--tone-critical); } .hot-line.tone-caution, .hot-edge.tone-caution { --sev: var(--tone-caution); }
 .hot-line.tone-minor, .hot-edge.tone-minor { --sev: var(--tone-minor); } .hot-line.tone-info, .hot-edge.tone-info { --sev: var(--tone-info); } .hot-line.tone-neutral, .hot-edge.tone-neutral { --sev: var(--tone-neutral); }
 /* The evidence lines: a stronger tint and the card's rail colour on their left edge. */
@@ -129,7 +129,7 @@ span.verdict { font-weight: 600; }
 .verdict.v-refuted { color: var(--tone-critical); background: color-mix(in srgb, var(--tone-critical) 14%, transparent); }
 .verdict.v-unknown { color: var(--orca-muted-foreground); background: var(--ctl); }
 .evidence { margin: 0; padding-left: 16px; font-size: 12px; display: grid; gap: 2px; }
-.evidence li { overflow-wrap: anywhere; } .evidence li .link { margin-right: 6px; } .evidence code { white-space: pre-wrap; font-size: 11.5px; }
+.evidence li { overflow-wrap: anywhere; } .evidence li .link { margin-right: 6px; } .evidence code { white-space: pre-wrap; font-size: 11px; }
 .narration .ask-more, .narration .answer-row { margin: 8px 0 0; }
 .answer-earlier { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; font-size: 12px; }
 .claim-line .track-q { color: var(--orca-muted-foreground); font-size: 11px; }
@@ -286,8 +286,8 @@ body.list-collapsed .list { visibility: hidden; }
 /* v4 card: basis line, the four parts, exact edits, decide options, fix hunks under what they serve. */
 .basis { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 10px; font-size: 12.5px; color: var(--orca-muted-foreground); max-width: 960px; }
 .basis .k { font-weight: 600; color: var(--orca-foreground); white-space: nowrap; }
-.basis q { quotes: '“' '”'; font-style: italic; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; flex: 1 1 240px; }
-.basis .ref { font: 11.5px var(--code-font); white-space: nowrap; }
+.basis q { quotes: '“' '”'; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; flex: 1 1 240px; }
+.basis .ref { font: 11px var(--code-font); white-space: nowrap; }
 .basis .link.ref { color: var(--focus); text-decoration: underline; text-underline-offset: 2px; }
 .parts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; max-width: 960px; }
 .parts dt { font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); line-height: 1.55; padding-top: 1px; }
@@ -299,7 +299,7 @@ body.list-collapsed .list { visibility: hidden; }
 div.revisit { display: flex; gap: 8px; align-items: baseline; margin: 0 0 10px; padding: 6px 10px; border-radius: 6px; font-size: 12.5px; background: color-mix(in srgb, var(--tone-caution) 10%, var(--surface)); }
 div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .meta .st.unverified { color: var(--tone-caution); }
-.meta .st.agreed { font-size: 11.5px; padding: 0 6px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--ctl-line); }
+.meta .st.agreed { font-size: 11px; padding: 0 6px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--ctl-line); }
 .card-foot.options .opts { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 100%; }
 .card-foot.options .btn.opt { height: auto; min-height: 28px; padding: 4px 8px 4px 10px; text-align: left; white-space: normal; }
 .card-foot.options .btn.opt[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--focus); background: color-mix(in srgb, var(--focus) 12%, var(--ctl)); }
@@ -381,7 +381,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .cost-pop th { font-weight: 500; color: var(--orca-muted-foreground); text-align: right; padding: 2px 8px; } .cost-pop th:first-child, .cost-pop th:nth-child(2) { text-align: left; }
 .cost-pop td { text-align: right; padding: 3px 8px; vertical-align: top; } .cost-pop td:first-child, .cost-pop td.model { text-align: left; }
 .cost-pop td.model { color: var(--orca-muted-foreground); } .cost-pop td.usd { font-weight: 600; }
-.cost-pop .warm { font-size: 10.5px; color: var(--orca-muted-foreground); }
+.cost-pop .warm { font-size: 11px; color: var(--orca-muted-foreground); }
 .cost-pop .hint { margin: 8px 0 0; font-size: 11px; color: var(--orca-muted-foreground); max-width: 46ch; }
 .summary .actions { display: flex; gap: 8px; justify-content: flex-end; }
 .error { padding: 24px; overflow: auto; } .error li { font-family: var(--code-font); }
@@ -391,7 +391,6 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .btn.sm:has(kbd) { padding: 0 4px 0 8px; }
 .btn.danger, .link.danger { color: var(--orca-destructive); }
 .gh-pr { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--ctl-font); color: var(--orca-muted-foreground); white-space: nowrap; }
-.gh-pr.muted { font-style: italic; }
 .gh-pr .ic { display: inline-flex; width: 14px; height: 14px; } .gh-pr .ic svg { width: 100%; height: 100%; fill: currentColor; }
 .gh-state { border: 1px solid var(--ctl-line); }
 .gh-state.open { color: var(--add); border-color: color-mix(in srgb, var(--add) 45%, transparent); }
@@ -512,7 +511,7 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .skill-chip.done .ic { color: var(--add); } .skill-chip.failed .ic { color: var(--tone-critical, var(--del)); font-weight: 700; }
 .skill-chip.queued, .skill-chip.cancelled { color: var(--orca-muted-foreground); } .skill-chip.cancelled { text-decoration: line-through; }
 .gh-ask { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: var(--orca-muted); }
-.file-note { color: var(--orca-muted-foreground); font-style: italic; padding: 8px 12px; }
+.file-note { color: var(--orca-muted-foreground); padding: 8px 12px; }
 .file-status.renamed { font-family: var(--code-font); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 `
