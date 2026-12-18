@@ -570,6 +570,8 @@ export const fr: Catalog = {
   'agent.sentTerminal': "Envoyé à {agent}. Il répond dans son terminal : appuyez sur le bouton de l'agent pour la lire.",
   'ask.waiting': "L'agent répond… ",
   'ask.late': "Pas encore de réponse ici. Si sa session n'a pas les outils MCP de Verdict, la réponse est dans son terminal.",
+  'ask.lateRestart': "Pas encore de réponse ici. Cette session a peut-être démarré avant que Verdict ait l'outil qui répond ici (review_reply) : la réponse est alors dans son terminal, et une session redémarrée répond ici.",
+  'ask.aboutThread': "Question sur ce fil",
   'ask.toSession': "Voir dans la session",
   'ask.more': "Poser une autre question (ce fil est joint)",
   'ask.cardAria': "Question sur les lignes sélectionnées",

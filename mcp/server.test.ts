@@ -14,7 +14,7 @@ test('the running server imports mcp/tools.mjs again once it changes', async () 
 export const TOOLS = [{ name: 'v${v}', inputSchema: { type: 'object' } }]
 export async function callTool(name) { if (name === 'bad') throw new ToolError('bad v${v}'); return { v: ${v} } }\n`
   await writeFile(join(dir, 'tools.mjs'), stub(1))
-  const child = spawn(process.execPath, [join(dir, 'server.mjs')], { cwd: dir, stdio: ['pipe', 'pipe', 'inherit'] })
+  const child = spawn(process.execPath, [join(dir, 'server.mjs')], { cwd: dir, env: { ...process.env, HOME: dir, CLAUDE_CODE_SESSION_ID: 's1' }, stdio: ['pipe', 'pipe', 'inherit'] })
   let buf = ''
   const waiting = new Map<number, (m: { result: { tools?: { name: string }[]; structuredContent?: unknown; isError?: boolean; content: { text: string }[] } }) => void>()
   child.stdout.on('data', (c) => {
@@ -35,6 +35,8 @@ export async function callTool(name) { if (name === 'bad') throw new ToolError('
     await utimes(join(dir, 'tools.mjs'), later, later)
     assert.deepEqual((await rpc('tools/call', { name: 'x' })).result.structuredContent, { v: 2 })
     assert.deepEqual((await rpc('tools/list')).result.tools?.map((t) => t.name), ['v2'])
+    // What it listed is recorded for its session, so the editor can tell a session that lacks a tool.
+    assert.deepEqual(JSON.parse(await readFile(join(dir, '.verdict', 'sessions', 's1.json'), 'utf8')), { tools: ['v2'] })
     const bad = (await rpc('tools/call', { name: 'bad' })).result
     assert.equal(bad.isError, true)
     assert.equal(bad.content[0].text, 'bad v2')

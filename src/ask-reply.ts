@@ -1,7 +1,7 @@
 // Answers to the inline box's 질문, by question id: the agent writes one with the MCP tool review_reply, the
 // editor takes it through the worker (ask.replies) and shows it under the selected lines. A plugin cannot
 // read a session's output, so the answer comes back through a file, one per question, per machine.
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export type Reply = { text: string; at: string }
@@ -17,7 +17,6 @@ export async function writeReply(home: string, id: string, reply: Reply): Promis
   await rename(tmp, join(dir, `${id}.json`))
 }
 
-// shortcut: a reply nobody takes (card or tab closed first) stays in ~/.verdict/replies; add an age sweep if it piles up.
 /** The replies that arrived for `ids` (others are not touched); each is removed once taken. */
 export async function takeReplies(home: string, ids: string[]): Promise<Record<string, Reply>> {
   const out: Record<string, Reply> = {}
@@ -34,4 +33,40 @@ export async function takeReplies(home: string, ids: string[]): Promise<Record<s
     await rm(file, { force: true })
   }
   return out
+}
+
+/** Replies nobody took (card or tab closed first) and session records older than `maxAgeMs` go. */
+export async function sweep(home: string, now = Date.now(), maxAgeMs = 24 * 3600_000): Promise<number> {
+  let n = 0
+  for (const [dir, age] of [[repliesDir(home), maxAgeMs], [sessionsDir(home), 30 * maxAgeMs]] as const)
+    for (const name of await readdir(dir).catch(() => [] as string[])) {
+      const file = join(dir, name)
+      const st = await stat(file).catch(() => undefined)
+      if (st?.isFile() && now - st.mtimeMs > age) await rm(file, { force: true }).then(() => n++)
+    }
+  return n
+}
+
+// Which Verdict tools each agent session's MCP server listed (by its session id). A server started before
+// review_reply existed never writes one, so its session cannot answer in place until it is restarted.
+export const sessionsDir = (home: string) => join(home, '.verdict', 'sessions')
+export async function recordSession(home: string, sessionId: string, tools: string[]): Promise<void> {
+  if (!ASK_ID_RE.test(sessionId)) return
+  await mkdir(sessionsDir(home), { recursive: true })
+  const file = join(sessionsDir(home), `${sessionId}.json`)
+  await writeFile(`${file}.tmp`, JSON.stringify({ tools }))
+  await rename(`${file}.tmp`, file)
+}
+/** Whether that session's MCP server said it has review_reply; undefined when it never recorded (a server
+ *  from before records existed, or a session id that changed since, e.g. after /clear): probably stale. */
+export async function sessionHasReply(home: string, sessionId: string): Promise<boolean | undefined> {
+  if (!ASK_ID_RE.test(sessionId)) return undefined
+  const raw = await readFile(join(sessionsDir(home), `${sessionId}.json`), 'utf8').catch(() => undefined)
+  if (raw === undefined) return undefined
+  try {
+    const tools = (JSON.parse(raw) as { tools?: unknown }).tools
+    return Array.isArray(tools) && tools.includes('review_reply')
+  } catch {
+    return undefined
+  }
 }

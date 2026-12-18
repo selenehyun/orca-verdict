@@ -104,7 +104,9 @@ const asking = new Set<string>()
 /** Questions about selected lines, each a card under those lines: asked, then answered there (review_reply)
  *  or, after REPLY_WAIT_MS, a hint to look in the session (its answer still lands if it comes later). */
 type Turn = { id: string; q: string; since: number; sent?: boolean; answer?: string; late?: boolean }
-type Asked = { path: string; anchor: LineAnchor; quote: { text: string; where?: string }; turns: Turn[]; terminalId?: string }
+/** Under its lines (`anchor`), or inside a GitHub thread's card (`thread`). `stale`: the session's Verdict
+ *  tools predate review_reply, so its answers go to the terminal until it is restarted. */
+type Asked = { path: string; anchor?: LineAnchor; thread?: string; title: string; context: string; turns: Turn[]; terminalId?: string; stale?: boolean }
 const asked: Asked[] = []
 const REPLY_WAIT_MS = 60_000
 let editing: string | undefined
@@ -344,10 +346,11 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
       x.viewerCanUnresolve && x.isResolved ? btn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy }, () => void write('unresolve', { op: 'unresolve', threadId: x.id })) : null
     ),
     ...(folded
-      ? []
+      ? asked.filter((a) => a.thread === x.id).map(askedEl) // a question in flight stays in view when the thread folds
       : [
           view ? host.snippet(x.id, view) : hunk ? h('pre', { class: 'gh-hunk', 'aria-label': t('gh.originalHunk') }, hunk) : null,
           ...x.comments.map((c) => commentEl(x, c)),
+          ...asked.filter((a) => a.thread === x.id).map(askedEl),
           askOpen.has(x.id) ? askBox(x) : null,
           x.viewerCanReply
             ? h(
@@ -394,8 +397,13 @@ function askBox(x: GhThread): HTMLElement {
     const text = draftOf(key)
     if (!text || asking.has(key)) return
     asking.add(key)
-    const sent = await askAgent(text, threadContext(x)).finally(() => asking.delete(key))
-    if (sent && draftOf(key) === text) drafts.delete(key), askOpen.delete(x.id), host.render()
+    // As the inline box does: a card in the thread at once, the answer in it; a refused send keeps the box.
+    const card: Asked = { path: x.path, thread: x.id, title: t('ask.aboutThread'), context: threadContext(x), turns: [] }
+    asked.push(card)
+    askOpen.delete(x.id)
+    const sent = await askTurn(card, text).finally(() => asking.delete(key))
+    if (!sent) return void (drop(card), askOpen.add(x.id), host.render())
+    if (draftOf(key) === text) drafts.delete(key)
   }
   return h(
     'div',
@@ -432,7 +440,9 @@ function composerEl(c: Composer): HTMLElement {
       return
     }
     // The card takes the box's place at once; a refused send puts the box and its text back.
-    const card: Asked = { path: c.path, anchor: c.anchor, quote: c.quote, turns: [] }
+    const ends = rangeEnds(c.anchor)
+    const title = ends ? t(ends.to ? 'gh.askOnLines' : 'gh.askOnLine', { from: ends.from, to: ends.to ?? '' }) : c.path
+    const card: Asked = { path: c.path, anchor: c.anchor, title, context: `${c.quote.where ?? c.path}:\n\`\`\`\n${c.quote.text}\n\`\`\``, turns: [] }
     asked.push(card)
     if (composer === c) composer = undefined
     let sent: boolean
@@ -513,7 +523,8 @@ function zones(file: ReviewFile): { afterLine: number; fromLine: number; oldLine
     const p = placementOf(x)
     if (p.kind === 'line') out.push({ afterLine: p.afterLine, fromLine: p.fromLine, oldLine: p.oldLine, el: threadEl(x) })
   }
-  for (const a of asked.filter((x) => x.path === file.path)) {
+  for (const a of asked.filter((x) => x.path === file.path && !x.thread)) {
+    if (!a.anchor) continue
     const at = anchorLine(file, a.anchor.side, a.anchor.line)
     const oldLine = oldAnchor(file, a.anchor.side, a.anchor.line)
     if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, el: askedEl(a) })
@@ -708,13 +719,16 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   card.turns.push(turn)
   host.render()
   const before = card.turns.slice(0, -1).map((x) => `Q: ${x.q}\nA: ${x.answer ?? '(no answer yet)'}`).join('\n\n')
-  const context = `${card.quote.where ?? card.path}:\n\`\`\`\n${card.quote.text}\n\`\`\`${before ? `\n\nEarlier in this thread:\n${before}` : ''}`
+  // A thread card asks with the thread as it is now (replies may have come in since).
+  const live = card.thread ? threads.find((x) => x.id === card.thread) : undefined
+  const context = `${live ? threadContext(live) : card.context}${before ? `\n\nEarlier questions here:\n${before}` : ''}`
   const out = await askAgent(q, context, undefined, turn.id)
   if (!out) {
     card.turns.splice(card.turns.indexOf(turn), 1)
     host.render()
     return false
   }
+  if (card.terminalId !== out.terminalId) card.stale = undefined // another session: look again
   card.terminalId = out.terminalId
   turn.since = Date.now()
   turn.sent = true
@@ -736,7 +750,12 @@ function poll() {
     if (!open.length) return void (clearInterval(polling), (polling = undefined))
     for (const el of document.querySelectorAll<HTMLElement>('.gh-asked [data-since]')) el.textContent = elapsed(Number(el.dataset.since))
     let changed = false
-    for (const x of open) if (!x.late && Date.now() - x.since > REPLY_WAIT_MS) (x.late = true), (changed = true)
+    for (const a of asked)
+      for (const x of a.turns)
+        if (x.sent && x.answer === undefined && !x.late && Date.now() - x.since > REPLY_WAIT_MS) {
+          x.late = changed = true
+          if (a.terminalId && a.stale === undefined) void lookStale(a)
+        }
     if (changed) host.render()
     // Once every wait is past the hint, look every 10 s instead of every second.
     if (looking || (open.every((x) => x.late) && ticks++ % 10)) return
@@ -752,10 +771,16 @@ function poll() {
       .finally(() => (looking = false))
   }, 1000)
 }
+/** Whether the session was started before its Verdict tools had review_reply (the worker knows by session id). */
+async function lookStale(a: Asked) {
+  const out = await orca.plugin.request('ask.session', { terminalId: a.terminalId! }).catch(() => undefined)
+  if (out?.stale === undefined) return
+  a.stale = out.stale
+  host.render()
+}
 function askedEl(a: Asked): HTMLElement {
   const key = `ask-more:${a.turns[0]?.id}`
   const last = a.turns[a.turns.length - 1]
-  const ends = rangeEnds(a.anchor)
   const focus = () => a.terminalId && void orca.plugin.request('review.focusTerminal', { terminalId: a.terminalId }).catch((e: Error) => host.flash(t('error.openTerminal', { error: textOf(e.message) })))
   const more = async () => {
     const text = draftOf(key)
@@ -772,16 +797,16 @@ function askedEl(a: Asked): HTMLElement {
       x.answer !== undefined
         ? markdown(x.answer)
         : x.late
-          ? h('div', { class: 'gh-late', role: 'status' }, h('span', {}, t('ask.late')), a.terminalId ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null)
+          ? h('div', { class: 'gh-late', role: 'status' }, h('span', {}, t(a.stale ? 'ask.lateRestart' : 'ask.late')), a.terminalId ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null)
           : h('div', { class: 'gh-waiting', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waiting'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since)))
     )
   return h(
     'section',
-    { class: 'gh gh-asked', 'aria-label': t('ask.cardAria') },
+    { class: 'gh gh-asked', 'aria-label': a.thread ? a.title : t('ask.cardAria') },
     h(
       'header',
       { class: 'gh-th-head' },
-      h('span', { class: 'gh-where' }, ends ? t(ends.to ? 'gh.askOnLines' : 'gh.askOnLine', { from: ends.from, to: ends.to ?? '' }) : a.path),
+      h('span', { class: 'gh-where' }, a.title),
       h('span', { class: 'spacer' }),
       a.terminalId && !(last?.late && last.answer === undefined) ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null,
       btn('×', { class: 'btn sm icon-btn', 'aria-label': t('action.close'), title: t('action.close') }, () => (drop(a), host.render()))

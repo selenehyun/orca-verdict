@@ -2,8 +2,8 @@
 
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { lstat, mkdir as mkdir3, readFile as readFile3, realpath, rename as rename3, stat, writeFile as writeFile3 } from "node:fs/promises";
-import { readdir as readdir2 } from "node:fs/promises";
+import { lstat, mkdir as mkdir3, readFile as readFile3, realpath, rename as rename3, stat as stat2, writeFile as writeFile3 } from "node:fs/promises";
+import { readdir as readdir3 } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join as join3, resolve, sep } from "node:path";
 
 // src/i18n/en.ts
@@ -221,6 +221,7 @@ var en = {
   "cost.none": "No model calls yet.",
   "cost.where": "{estimate} It adds up per review file and stays on this device.",
   "source.cursor": "Cursor",
+  "source.cursor\xB7pr": "Cursor \xB7 PR",
   "source.explain": "Explain",
   "source.investigate": "Check",
   "source.other": "Other",
@@ -262,6 +263,9 @@ var en = {
   "clean.aria": "{path}, no findings{seen, select, yes {, seen} other {}}",
   // The agent cursor
   "cursor.tag": "Agent",
+  "cursor.basisHead": "Basis (quoted from the diff, not generated)",
+  "cursor.detailKeys": "Esc close \xB7 click the quote = its line",
+  "cursor.quieter": "I'll keep quiet on this PR",
   "cursor.preparing": "Getting ready",
   "cursor.noCli": "claude CLI isn't available",
   "cursor.rulesOnly": "Cursor: basic guide only",
@@ -574,6 +578,8 @@ var en = {
   "agent.sentTerminal": "Sent to {agent}. It answers in its terminal: press the agent button to read it.",
   "ask.waiting": "The agent is answering\u2026 ",
   "ask.late": "No answer here yet. If its session has no Verdict MCP tools, the answer is in its terminal.",
+  "ask.lateRestart": "No answer here yet. This session may have started before Verdict had the tool that answers here (review_reply): its answer is then in the terminal, and a restarted session answers here.",
+  "ask.aboutThread": "Question about this thread",
   "ask.toSession": "View in session",
   "ask.more": "Ask a follow-up (this thread goes with it)",
   "ask.cardAria": "Question about the selected lines",
@@ -787,6 +793,7 @@ var es = {
   "cost.none": "A\xFAn no hay llamadas al modelo.",
   "cost.where": "{estimate} Se acumula por archivo de revisi\xF3n y se queda en este dispositivo.",
   "source.cursor": "Cursor",
+  "source.cursor\xB7pr": "Cursor \xB7 PR",
   "source.explain": "Explicaci\xF3n",
   "source.investigate": "Comprobaci\xF3n",
   "source.other": "Otros",
@@ -825,6 +832,9 @@ var es = {
   "clean.seen": "Visto",
   "clean.aria": "{path}, sin observaciones{seen, select, yes {, visto} other {}}",
   "cursor.tag": "Agente",
+  "cursor.basisHead": "Base (citada del diff, no generada)",
+  "cursor.detailKeys": "Esc cerrar \xB7 clic en la cita = su l\xEDnea",
+  "cursor.quieter": "Me quedo en silencio en este PR",
   "cursor.preparing": "Preparando",
   "cursor.noCli": "claude CLI no est\xE1 disponible",
   "cursor.rulesOnly": "Cursor: solo gu\xEDa b\xE1sica",
@@ -1136,6 +1146,8 @@ var es = {
   "agent.sentTerminal": "Enviado a {agent}. Responde en su terminal: pulsa el bot\xF3n del agente para leerla.",
   "ask.waiting": "El agente est\xE1 respondiendo\u2026 ",
   "ask.late": "A\xFAn no lleg\xF3 la respuesta aqu\xED. Si su sesi\xF3n no tiene las herramientas MCP de Verdict, la respuesta est\xE1 en su terminal.",
+  "ask.lateRestart": "A\xFAn no lleg\xF3 la respuesta aqu\xED. Puede que esta sesi\xF3n empezara antes de que Verdict tuviera la herramienta que responde aqu\xED (review_reply): entonces la respuesta est\xE1 en su terminal, y una sesi\xF3n reiniciada responde aqu\xED.",
+  "ask.aboutThread": "Pregunta sobre este hilo",
   "ask.toSession": "Ver en la sesi\xF3n",
   "ask.more": "Haz otra pregunta (este hilo va con ella)",
   "ask.cardAria": "Pregunta sobre las l\xEDneas seleccionadas",
@@ -1349,6 +1361,7 @@ var fr = {
   "cost.none": "Aucun appel de mod\xE8le pour l'instant.",
   "cost.where": "{estimate} Le total s'accumule par fichier de revue et reste sur cet appareil.",
   "source.cursor": "Curseur",
+  "source.cursor\xB7pr": "Curseur \xB7 PR",
   "source.explain": "Explication",
   "source.investigate": "V\xE9rification",
   "source.other": "Autre",
@@ -1387,6 +1400,9 @@ var fr = {
   "clean.seen": "Vu",
   "clean.aria": "{path}, aucune remarque{seen, select, yes {, vu} other {}}",
   "cursor.tag": "Agent",
+  "cursor.basisHead": "Base (cit\xE9e du diff, non g\xE9n\xE9r\xE9e)",
+  "cursor.detailKeys": "\xC9chap fermer \xB7 clic sur la citation = sa ligne",
+  "cursor.quieter": "Je me fais discret sur cette PR",
   "cursor.preparing": "Pr\xE9paration",
   "cursor.noCli": "claude CLI n'est pas disponible",
   "cursor.rulesOnly": "Curseur : guide de base seulement",
@@ -1698,6 +1714,8 @@ var fr = {
   "agent.sentTerminal": "Envoy\xE9 \xE0 {agent}. Il r\xE9pond dans son terminal : appuyez sur le bouton de l'agent pour la lire.",
   "ask.waiting": "L'agent r\xE9pond\u2026 ",
   "ask.late": "Pas encore de r\xE9ponse ici. Si sa session n'a pas les outils MCP de Verdict, la r\xE9ponse est dans son terminal.",
+  "ask.lateRestart": "Pas encore de r\xE9ponse ici. Cette session a peut-\xEAtre d\xE9marr\xE9 avant que Verdict ait l'outil qui r\xE9pond ici (review_reply) : la r\xE9ponse est alors dans son terminal, et une session red\xE9marr\xE9e r\xE9pond ici.",
+  "ask.aboutThread": "Question sur ce fil",
   "ask.toSession": "Voir dans la session",
   "ask.more": "Poser une autre question (ce fil est joint)",
   "ask.cardAria": "Question sur les lignes s\xE9lectionn\xE9es",
@@ -1911,6 +1929,7 @@ var ja = {
   "cost.none": "\u307E\u3060\u30E2\u30C7\u30EB\u306E\u547C\u3073\u51FA\u3057\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
   "cost.where": "{estimate} \u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3054\u3068\u306B\u7A4D\u307F\u4E0A\u304C\u308A\u3001\u3053\u306E\u7AEF\u672B\u306B\u3060\u3051\u4FDD\u5B58\u3055\u308C\u307E\u3059\u3002",
   "source.cursor": "\u30AB\u30FC\u30BD\u30EB",
+  "source.cursor\xB7pr": "\u30AB\u30FC\u30BD\u30EB \xB7 PR",
   "source.explain": "\u8AAC\u660E",
   "source.investigate": "\u78BA\u8A8D",
   "source.other": "\u305D\u306E\u4ED6",
@@ -1949,6 +1968,9 @@ var ja = {
   "clean.seen": "\u78BA\u8A8D\u6E08\u307F",
   "clean.aria": "{path}\u3001\u6307\u6458\u306A\u3057{seen, select, yes {\u3001\u78BA\u8A8D\u6E08\u307F} other {}}",
   "cursor.tag": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8",
+  "cursor.basisHead": "\u6839\u62E0\uFF08diff \u304B\u3089\u306E\u5F15\u7528\u3001\u751F\u6210\u3067\u306F\u3042\u308A\u307E\u305B\u3093\uFF09",
+  "cursor.detailKeys": "Esc \u9589\u3058\u308B \xB7 \u5F15\u7528\u3092\u30AF\u30EA\u30C3\u30AF = \u305D\u306E\u884C",
+  "cursor.quieter": "\u3053\u306E PR \u3067\u306F\u9759\u304B\u306B\u3057\u307E\u3059\u306D",
   "cursor.preparing": "\u6E96\u5099\u4E2D",
   "cursor.noCli": "claude CLI \u3092\u4F7F\u3048\u307E\u305B\u3093",
   "cursor.rulesOnly": "\u30AB\u30FC\u30BD\u30EB: \u57FA\u672C\u306E\u6848\u5185\u306E\u307F",
@@ -2260,6 +2282,8 @@ var ja = {
   "agent.sentTerminal": "{agent} \u306B\u9001\u308A\u307E\u3057\u305F\u3002\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u5C4A\u304D\u307E\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30DC\u30BF\u30F3\u3092\u62BC\u3057\u3066\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044\u3002",
   "ask.waiting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u56DE\u7B54\u4E2D\u2026 ",
   "ask.late": "\u307E\u3060\u3053\u3053\u306B\u56DE\u7B54\u304C\u5C4A\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u306B Verdict MCP \u30C4\u30FC\u30EB\u304C\u306A\u3044\u5834\u5408\u3001\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u3042\u308A\u307E\u3059\u3002",
+  "ask.lateRestart": "\u307E\u3060\u3053\u3053\u306B\u56DE\u7B54\u304C\u5C4A\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u3053\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306F\u3053\u3053\u306B\u56DE\u7B54\u3059\u308B Verdict \u30C4\u30FC\u30EB (review_reply) \u304C\u3067\u304D\u308B\u524D\u306B\u59CB\u307E\u3063\u305F\u306E\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002\u305D\u306E\u5834\u5408\u3001\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u3042\u308A\u3001\u30BB\u30C3\u30B7\u30E7\u30F3\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u6B21\u304B\u3089\u3053\u3053\u306B\u5C4A\u304D\u307E\u3059\u3002",
+  "ask.aboutThread": "\u3053\u306E\u30B9\u30EC\u30C3\u30C9\u306B\u3064\u3044\u3066\u306E\u8CEA\u554F",
   "ask.toSession": "\u30BB\u30C3\u30B7\u30E7\u30F3\u3067\u898B\u308B",
   "ask.more": "\u7D9A\u3051\u3066\u8CEA\u554F (\u3053\u306E\u3084\u308A\u53D6\u308A\u3082\u4E00\u7DD2\u306B\u9001\u3089\u308C\u307E\u3059)",
   "ask.cardAria": "\u9078\u629E\u3057\u305F\u884C\u306B\u3064\u3044\u3066\u306E\u8CEA\u554F",
@@ -2473,6 +2497,7 @@ var ko = {
   "cost.none": "\uC544\uC9C1 \uBAA8\uB378 \uD638\uCD9C\uC774 \uC5C6\uC5B4\uC694.",
   "cost.where": "{estimate} \uC774 \uB9AC\uBDF0 \uD30C\uC77C\uC5D0 \uC313\uC774\uACE0, \uB0B4 \uAE30\uAE30\uC5D0\uB9CC \uC800\uC7A5\uB3FC\uC694.",
   "source.cursor": "\uCEE4\uC11C",
+  "source.cursor\xB7pr": "\uCEE4\uC11C \xB7 PR",
   "source.explain": "\uC124\uBA85",
   "source.investigate": "\uD655\uC778",
   "source.other": "\uAE30\uD0C0",
@@ -2511,6 +2536,9 @@ var ko = {
   "clean.seen": "\uD655\uC778",
   "clean.aria": "{path}, \uC9C0\uC801 \uC5C6\uC74C{seen, select, yes {, \uD655\uC778} other {}}",
   "cursor.tag": "\uC5D0\uC774\uC804\uD2B8",
+  "cursor.basisHead": "\uADFC\uAC70 (diff \uC778\uC6A9, \uC0DD\uC131 \uC544\uB2D8)",
+  "cursor.detailKeys": "Esc \uB2EB\uAE30 \xB7 \uC778\uC6A9 \uD074\uB9AD = \uD574\uB2F9 \uC904",
+  "cursor.quieter": "\uC774 PR\uC5D0\uC11C\uB294 \uC870\uC6A9\uD788 \uD560\uAC8C\uC694",
   "cursor.preparing": "\uC900\uBE44 \uC911",
   "cursor.noCli": "claude CLI\uB97C \uC4F8 \uC218 \uC5C6\uC74C",
   "cursor.rulesOnly": "\uCEE4\uC11C: \uAE30\uBCF8 \uC548\uB0B4\uB9CC",
@@ -2822,6 +2850,8 @@ var ko = {
   "agent.sentTerminal": "{agent}\uC5D0\uAC8C \uBCF4\uB0C8\uC2B5\uB2C8\uB2E4. \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC635\uB2C8\uB2E4. \uC5D0\uC774\uC804\uD2B8 \uBC84\uD2BC\uC744 \uB20C\uB7EC \uBCF4\uC138\uC694.",
   "ask.waiting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uB2F5\uD558\uB294 \uC911\u2026 ",
   "ask.late": "\uC544\uC9C1 \uC5EC\uAE30\uB85C \uB2F5\uC774 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC138\uC158\uC5D0 Verdict MCP \uB3C4\uAD6C\uAC00 \uC5C6\uC73C\uBA74 \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC788\uC5B4\uC694.",
+  "ask.lateRestart": "\uC544\uC9C1 \uC5EC\uAE30\uB85C \uB2F5\uC774 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC774 \uC138\uC158\uC740 \uC5EC\uAE30\uB85C \uB2F5\uD558\uB294 Verdict \uB3C4\uAD6C(review_reply)\uAC00 \uC0DD\uAE30\uAE30 \uC804\uC5D0 \uC2DC\uC791\uB410\uC744 \uC218 \uC788\uC5B4\uC694. \uADF8\uB807\uB2E4\uBA74 \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC788\uACE0, \uC138\uC158\uC744 \uB2E4\uC2DC \uC2DC\uC791\uD558\uBA74 \uB2E4\uC74C\uBD80\uD130 \uC5EC\uAE30\uB85C \uC640\uC694.",
+  "ask.aboutThread": "\uC774 \uC2A4\uB808\uB4DC\uC5D0 \uB300\uD55C \uC9C8\uBB38",
   "ask.toSession": "\uC138\uC158\uC5D0\uC11C \uBCF4\uAE30",
   "ask.more": "\uC774\uC5B4\uC11C \uC9C8\uBB38 (\uC774 \uB300\uD654\uAC00 \uD568\uAED8 \uAC11\uB2C8\uB2E4)",
   "ask.cardAria": "\uC120\uD0DD\uD55C \uC904\uC5D0 \uB300\uD55C \uC9C8\uBB38",
@@ -3035,6 +3065,7 @@ var pt = {
   "cost.none": "Nenhuma chamada de modelo ainda.",
   "cost.where": "{estimate} Soma por arquivo de revis\xE3o e fica s\xF3 neste dispositivo.",
   "source.cursor": "Cursor",
+  "source.cursor\xB7pr": "Cursor \xB7 PR",
   "source.explain": "Explica\xE7\xE3o",
   "source.investigate": "Verifica\xE7\xE3o",
   "source.other": "Outros",
@@ -3073,6 +3104,9 @@ var pt = {
   "clean.seen": "Visto",
   "clean.aria": "{path}, sem apontamentos{seen, select, yes {, visto} other {}}",
   "cursor.tag": "Agente",
+  "cursor.basisHead": "Base (citada do diff, n\xE3o gerada)",
+  "cursor.detailKeys": "Esc fechar \xB7 clique na cita\xE7\xE3o = a linha",
+  "cursor.quieter": "Vou ficar quieto neste PR",
   "cursor.preparing": "Preparando",
   "cursor.noCli": "claude CLI n\xE3o est\xE1 dispon\xEDvel",
   "cursor.rulesOnly": "Cursor: s\xF3 o guia b\xE1sico",
@@ -3384,6 +3418,8 @@ var pt = {
   "agent.sentTerminal": "Enviado para {agent}. A resposta sai no terminal dele: pressione o bot\xE3o do agente para ler.",
   "ask.waiting": "O agente est\xE1 respondendo\u2026 ",
   "ask.late": "Ainda n\xE3o chegou resposta aqui. Se a sess\xE3o n\xE3o tiver as ferramentas MCP do Verdict, a resposta est\xE1 no terminal dela.",
+  "ask.lateRestart": "Ainda n\xE3o chegou resposta aqui. Esta sess\xE3o pode ter come\xE7ado antes de o Verdict ter a ferramenta que responde aqui (review_reply): ent\xE3o a resposta est\xE1 no terminal, e uma sess\xE3o reiniciada responde aqui.",
+  "ask.aboutThread": "Pergunta sobre esta thread",
   "ask.toSession": "Ver na sess\xE3o",
   "ask.more": "Fa\xE7a outra pergunta (esta conversa vai junto)",
   "ask.cardAria": "Pergunta sobre as linhas selecionadas",
@@ -3597,6 +3633,7 @@ var zh = {
   "cost.none": "\u8FD8\u6CA1\u6709\u6A21\u578B\u8C03\u7528\u3002",
   "cost.where": "{estimate} \u6309\u8BC4\u5BA1\u6587\u4EF6\u7D2F\u8BA1\uFF0C\u4EC5\u4FDD\u5B58\u5728\u672C\u8BBE\u5907\u4E0A\u3002",
   "source.cursor": "\u5149\u6807",
+  "source.cursor\xB7pr": "\u5149\u6807 \xB7 PR",
   "source.explain": "\u8BB2\u89E3",
   "source.investigate": "\u6838\u5B9E",
   "source.other": "\u5176\u4ED6",
@@ -3635,6 +3672,9 @@ var zh = {
   "clean.seen": "\u5DF2\u67E5\u770B",
   "clean.aria": "{path}\uFF0C\u65E0\u610F\u89C1{seen, select, yes {\uFF0C\u5DF2\u67E5\u770B} other {}}",
   "cursor.tag": "\u667A\u80FD\u4F53",
+  "cursor.basisHead": "\u4F9D\u636E\uFF08\u5F15\u81EA diff\uFF0C\u975E\u751F\u6210\uFF09",
+  "cursor.detailKeys": "Esc \u5173\u95ED \xB7 \u70B9\u51FB\u5F15\u6587 = \u8DF3\u5230\u8BE5\u884C",
+  "cursor.quieter": "\u8FD9\u4E2A PR \u6211\u4F1A\u5B89\u9759\u4E00\u4E9B",
   "cursor.preparing": "\u51C6\u5907\u4E2D",
   "cursor.noCli": "\u65E0\u6CD5\u4F7F\u7528 claude CLI",
   "cursor.rulesOnly": "\u5149\u6807\uFF1A\u4EC5\u57FA\u672C\u5F15\u5BFC",
@@ -3946,6 +3986,8 @@ var zh = {
   "agent.sentTerminal": "\u5DF2\u53D1\u9001\u7ED9 {agent}\u3002\u5B83\u5728\u7EC8\u7AEF\u4E2D\u56DE\u7B54\uFF1A\u70B9\u51FB\u667A\u80FD\u4F53\u6309\u94AE\u67E5\u770B\u3002",
   "ask.waiting": "\u4EE3\u7406\u6B63\u5728\u56DE\u7B54\u2026 ",
   "ask.late": "\u8FD9\u91CC\u8FD8\u6CA1\u6709\u6536\u5230\u56DE\u7B54\u3002\u5982\u679C\u4F1A\u8BDD\u6CA1\u6709 Verdict MCP \u5DE5\u5177\uFF0C\u56DE\u7B54\u5728\u5B83\u7684\u7EC8\u7AEF\u91CC\u3002",
+  "ask.lateRestart": "\u8FD9\u91CC\u8FD8\u6CA1\u6709\u6536\u5230\u56DE\u7B54\u3002\u6B64\u4F1A\u8BDD\u53EF\u80FD\u5728 Verdict \u6709\u5728\u6B64\u4F5C\u7B54\u7684\u5DE5\u5177 (review_reply) \u4E4B\u524D\u542F\u52A8\uFF1A\u90A3\u6837\u56DE\u7B54\u5728\u7EC8\u7AEF\u91CC\uFF0C\u91CD\u542F\u4F1A\u8BDD\u540E\u56DE\u7B54\u4F1A\u663E\u793A\u5728\u8FD9\u91CC\u3002",
+  "ask.aboutThread": "\u5173\u4E8E\u6B64\u8BA8\u8BBA\u7684\u63D0\u95EE",
   "ask.toSession": "\u5728\u4F1A\u8BDD\u4E2D\u67E5\u770B",
   "ask.more": "\u7EE7\u7EED\u63D0\u95EE\uFF08\u672C\u6B21\u5BF9\u8BDD\u4F1A\u4E00\u8D77\u53D1\u9001\uFF09",
   "ask.cardAria": "\u5173\u4E8E\u6240\u9009\u884C\u7684\u63D0\u95EE",
@@ -4689,6 +4731,7 @@ var needsDecision = (f) => f.kind !== "pre-existing";
 
 // src/cursor/cue.ts
 var FORMS = ["pointer", "label", "ring", "spotlight", "highlight", "scroll-hint", "idle"];
+var PR_KINDS = ["summary", "risk", "test-gap"];
 var ARRIVES = ["pointer", "ring", "highlight"];
 var PRIORITY = { answer: 90, tutorial: 80, walk: 70, offscreen: 60, done: 50, hint: 40, rest: 30, recap: 20, move: 10, idle: 0 };
 var DIRECTOR_PRIORITY = { pointer: PRIORITY.move, label: PRIORITY.hint, ring: PRIORITY.move, spotlight: PRIORITY.move, highlight: PRIORITY.hint, "scroll-hint": PRIORITY.offscreen, idle: PRIORITY.idle };
@@ -4714,6 +4757,20 @@ var PLAN_SCHEMA = {
   },
   required: ["cues"],
   additionalProperties: false
+};
+var ITEM = PLAN_SCHEMA.properties.cues.items;
+var PR_PLAN_SCHEMA = {
+  ...PLAN_SCHEMA,
+  properties: {
+    cues: {
+      type: "array",
+      items: {
+        ...ITEM,
+        properties: { ...ITEM.properties, kind: { type: "string", enum: ["", ...PR_KINDS] }, basis: { type: "string" }, reason: { type: "string" } },
+        required: [...ITEM.required, "kind", "basis", "reason"]
+      }
+    }
+  }
 };
 
 // src/cursor/interact.ts
@@ -5076,7 +5133,7 @@ function progress(review) {
 }
 
 // src/ask-reply.ts
-import { mkdir as mkdir2, readFile as readFile2, rename as rename2, rm, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir as mkdir2, readdir as readdir2, readFile as readFile2, rename as rename2, rm, stat, writeFile as writeFile2 } from "node:fs/promises";
 import { join as join2 } from "node:path";
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var repliesDir = (home) => join2(home, ".verdict", "replies");
@@ -5113,7 +5170,7 @@ async function workspaceRoot(args, ctx) {
   const ws = args.workspace ?? ctx.cwd;
   if (typeof ws !== "string" || !isAbsolute(ws)) fail("workspace: expected an absolute path");
   const root = await realpath(ws).catch(() => fail(`workspace: ${ws} does not exist`));
-  if (!(await stat(root)).isDirectory()) fail("workspace: not a directory");
+  if (!(await stat2(root)).isDirectory()) fail("workspace: not a directory");
   return root;
 }
 async function reviewsDir(args, ctx, create) {
@@ -5404,8 +5461,8 @@ async function reviewSkillDone(args, ctx) {
   return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === "string" ? args.workspace : void 0) } } : { next: null, message: "No skill left to run (the rest were cancelled or all finished). Stop here." };
 }
 async function previousFindings(dir, id, head) {
-  const names = (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
-  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat(join3(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
+  const names = (await readdir3(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
+  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat2(join3(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
   for (const { n } of dated.sort((a, b) => b.t - a.t)) {
     const p = parseReview(await readFile3(join3(dir, n), "utf8").catch(() => ""));
     if (p.ok && p.review.repo?.head === head) return p.review.findings;
