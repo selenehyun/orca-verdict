@@ -420,7 +420,7 @@ function composerEl(c: Composer): HTMLElement {
       asking.delete(key)
     }
     if (!sent) return
-    drafts.delete(key)
+    if (draftOf(key) === text) drafts.delete(key) // not a newer question typed meanwhile
     if (composer === c) close()
   }
   const primary = gh ? () => post(false) : ask

@@ -26,24 +26,25 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   const review = await buildRemoteReview(new GitHub(ghExec(ws.path)), ref)
   const rel = join('.orca', 'reviews', `${review.id}.orcareview`)
   await mkdir(join(ws.path, '.orca', 'reviews'), { recursive: true })
-  const old = await readFile(join(ws.path, rel), 'utf8').catch(() => undefined)
-  await writeFile(join(ws.path, rel), serializeReview(keepPersonState(review, old)))
+  const next = nextRound(review, await readFile(join(ws.path, rel), 'utf8').catch(() => undefined))
+  if (next.archive) await writeFile(join(ws.path, '.orca', 'reviews', `${next.archive.id}.orcareview`), serializeReview(next.archive))
+  await writeFile(join(ws.path, rel), serializeReview(next.review))
   await deps.openInEditor(ws, rel)
   orca.log(`opened ${ref.owner}/${ref.repo}#${ref.number} as ${rel}`)
   return rel
 }
 
-/** Opening a PR again (or rebuilding it after a push) refreshes the GitHub-derived fields and keeps the rest
- *  of the earlier file (findings, notes, status, handoff, usage). A new head is not reviewed yet: it opens
- *  again without the old handoff, and findings and notes on files the PR no longer changes go. */
-export function keepPersonState(fresh: Review, oldText?: string): Review {
+/** Opening a PR again: on the same head the earlier file is refreshed in place (GitHub-derived fields new,
+ *  everything the person and agents wrote kept). On a new head the earlier file is kept as its own round
+ *  (`archive`, renamed by its head) and the new review names it as `previous`, so nothing is lost and no old
+ *  anchor lands on new lines. */
+export function nextRound(fresh: Review, oldText?: string): { review: Review; archive?: Review } {
   const old = oldText === undefined ? undefined : parseReview(oldText)
-  if (!old?.ok) return fresh
-  const merged: Review = { ...old.review, title: fresh.title, summary: fresh.summary, files: fresh.files, ...(fresh.id ? { id: fresh.id } : {}), ...(fresh.github ? { github: fresh.github } : {}) }
-  if (fresh.github && old.review.github?.headSha === fresh.github.headSha) return merged
-  const { handoff: _, ...rest } = merged
-  const inPr = new Set(fresh.files.map((f) => f.path))
-  return { ...rest, status: 'open', findings: rest.findings.filter((f) => inPr.has(f.file)), notes: rest.notes.filter((n) => inPr.has(n.file)) }
+  if (!old?.ok || !fresh.github) return { review: fresh }
+  const was = old.review.github?.headSha
+  if (was === fresh.github.headSha) return { review: { ...old.review, title: fresh.title, summary: fresh.summary, files: fresh.files, github: fresh.github, ...(fresh.id ? { id: fresh.id } : {}) } }
+  const id = `${(fresh.id ?? 'gh').slice(0, 72)}-${(was ?? 'old').slice(0, 7)}`
+  return { review: { ...fresh, previous: id }, archive: { ...old.review, id } }
 }
 
 /** The open-PR input as a PR: a bare number is the PR of the repo gh resolves in the workspace. */

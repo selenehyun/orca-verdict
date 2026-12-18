@@ -385,24 +385,24 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
     }
   }
   // A pending review this call opened for a thread GitHub then refused is deleted again, not left empty.
-  const refused = async (e: unknown) => {
-    // Only while it is still empty: a thread that got through unseen stays.
-    const now = created ? (await prMeta(gh, ref).catch(() => undefined))?.pending : undefined
-    if (now?.id === created && now?.count === 0) await gh.graphql(M.discard, { review: created }, { write: true }).catch(() => undefined)
+  // After a definite refusal the thread is not there; after an unknown outcome only a review read back empty goes.
+  const refused = async (e: unknown, definite: boolean) => {
+    const now = created && !definite ? await prMeta(gh, ref).catch(() => undefined) : undefined
+    if (created && (definite || (now?.pending?.id === created && now.pending.count === 0))) await gh.graphql(M.discard, { review: created }, { write: true }).catch(() => undefined)
     return e
   }
   try {
     await run()
     return review ? { pendingId: review } : {}
   } catch (e) {
-    if (!(e instanceof GhError) || e.code !== 'unknownOutcome') throw await refused(e)
+    if (!(e instanceof GhError) || e.code !== 'unknownOutcome') throw await refused(e, true)
     let done: boolean
     try {
       done = await check()
     } catch {
       throw e
     }
-    if (!done) throw await refused(new GhError('notApplied', m.op))
+    if (!done) throw await refused(new GhError('notApplied', m.op), false)
     return { reconciled: true, ...(review ? { pendingId: review } : {}) }
   }
 }
