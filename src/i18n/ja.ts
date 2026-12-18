@@ -546,6 +546,8 @@ export const ja: Catalog = {
   'agent.noWorkspace': "{repo} をチェックアウトした Orca ワークスペースがありません。追加するかフォルダーを開くと、この PR についてエージェントに質問できます。",
   'skills.refreshing': "更新中…",
   'skills.opensAgent': "実行するとエージェントを先に開きます",
+  'skills.typed': "/ 入力で実行",
+  'skills.typedTitle': "セッションに /名前 を入力したように実行します（エージェントは自分で呼べません）",
   'skills.button': "レビュースキル",
   'skills.title': "エージェントセッションのレビュースキルを選んでこのレビューに実行します",
   'skills.aria': "レビュースキル",

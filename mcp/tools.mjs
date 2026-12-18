@@ -554,6 +554,8 @@ var en = {
   "agent.noWorkspace": "No Orca workspace has {repo} checked out. Add one (or open its folder) to ask an agent about this PR.",
   "skills.refreshing": "Refreshing\u2026",
   "skills.opensAgent": "Runs in a new agent session",
+  "skills.typed": "/ typed",
+  "skills.typedTitle": "Runs as if you typed /name in the session (the agent cannot start it)",
   "skills.button": "Review skills",
   "skills.title": "Run review skills of the agent session on this review",
   "skills.aria": "Review skills",
@@ -1127,6 +1129,8 @@ var es = {
   "agent.noWorkspace": "Ning\xFAn espacio de trabajo de Orca tiene {repo}. A\xF1ade uno (o abre su carpeta) para preguntar a un agente sobre este PR.",
   "skills.refreshing": "Actualizando\u2026",
   "skills.opensAgent": "Se ejecuta en una nueva sesi\xF3n de agente",
+  "skills.typed": "/ tecleada",
+  "skills.typedTitle": "Se ejecuta como si escribieras /nombre en la sesi\xF3n (el agente no puede iniciarla)",
   "skills.button": "Habilidades de revisi\xF3n",
   "skills.title": "Ejecuta en esta revisi\xF3n habilidades de revisi\xF3n de la sesi\xF3n del agente",
   "skills.aria": "Habilidades de revisi\xF3n",
@@ -1700,6 +1704,8 @@ var fr = {
   "agent.noWorkspace": "Aucun espace de travail Orca ne contient {repo}. Ajoutez-en un (ou ouvrez son dossier) pour interroger un agent sur cette PR.",
   "skills.refreshing": "Actualisation\u2026",
   "skills.opensAgent": "S'ex\xE9cute dans une nouvelle session d'agent",
+  "skills.typed": "/ tap\xE9e",
+  "skills.typedTitle": "S'ex\xE9cute comme si vous tapiez /nom dans la session (l'agent ne peut pas la lancer)",
   "skills.button": "Comp\xE9tences de revue",
   "skills.title": "Lancer sur cette revue des comp\xE9tences de revue de la session de l'agent",
   "skills.aria": "Comp\xE9tences de revue",
@@ -2273,6 +2279,8 @@ var ja = {
   "agent.noWorkspace": "{repo} \u3092\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8\u3057\u305F Orca \u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u8FFD\u52A0\u3059\u308B\u304B\u30D5\u30A9\u30EB\u30C0\u30FC\u3092\u958B\u304F\u3068\u3001\u3053\u306E PR \u306B\u3064\u3044\u3066\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u8CEA\u554F\u3067\u304D\u307E\u3059\u3002",
   "skills.refreshing": "\u66F4\u65B0\u4E2D\u2026",
   "skills.opensAgent": "\u5B9F\u884C\u3059\u308B\u3068\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3092\u5148\u306B\u958B\u304D\u307E\u3059",
+  "skills.typed": "/ \u5165\u529B\u3067\u5B9F\u884C",
+  "skills.typedTitle": "\u30BB\u30C3\u30B7\u30E7\u30F3\u306B /\u540D\u524D \u3092\u5165\u529B\u3057\u305F\u3088\u3046\u306B\u5B9F\u884C\u3057\u307E\u3059\uFF08\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306F\u81EA\u5206\u3067\u547C\u3079\u307E\u305B\u3093\uFF09",
   "skills.button": "\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB",
   "skills.title": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB\u3092\u9078\u3093\u3067\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u5B9F\u884C\u3057\u307E\u3059",
   "skills.aria": "\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB",
@@ -2846,6 +2854,8 @@ var ko = {
   "agent.noWorkspace": "{repo}\uB97C \uCCB4\uD06C\uC544\uC6C3\uD55C Orca \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4. \uD558\uB098\uB97C \uCD94\uAC00\uD558\uAC70\uB098 \uD3F4\uB354\uB97C \uC5F4\uBA74 \uC774 PR\uC5D0 \uB300\uD574 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uBB3C\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4.",
   "skills.refreshing": "\uC0C8\uB85C \uBC1B\uB294 \uC911\u2026",
   "skills.opensAgent": "\uC2E4\uD589\uD558\uBA74 \uC5D0\uC774\uC804\uD2B8\uB97C \uBA3C\uC800 \uC5F4\uC5B4\uC694",
+  "skills.typed": "/ \uC785\uB825 \uC2E4\uD589",
+  "skills.typedTitle": "\uC138\uC158\uC5D0 /\uC774\uB984\uC744 \uC9C1\uC811 \uC785\uB825\uD55C \uAC83\uCC98\uB7FC \uC2E4\uD589\uD574\uC694 (\uC5D0\uC774\uC804\uD2B8\uAC00 \uC2A4\uC2A4\uB85C \uBD80\uB97C \uC218 \uC5C6\uB294 \uC2A4\uD0AC)",
   "skills.button": "\uB9AC\uBDF0 \uC2A4\uD0AC",
   "skills.title": "\uC5D0\uC774\uC804\uD2B8 \uC138\uC158\uC758 \uB9AC\uBDF0 \uC2A4\uD0AC\uC744 \uACE8\uB77C \uC774 \uB9AC\uBDF0\uC5D0 \uC2E4\uD589\uD574\uC694",
   "skills.aria": "\uB9AC\uBDF0 \uC2A4\uD0AC",
@@ -3419,6 +3429,8 @@ var pt = {
   "agent.noWorkspace": "Nenhum espa\xE7o de trabalho do Orca tem {repo}. Adicione um (ou abra a pasta dele) para perguntar a um agente sobre este PR.",
   "skills.refreshing": "Atualizando\u2026",
   "skills.opensAgent": "Executa em uma nova sess\xE3o de agente",
+  "skills.typed": "/ digitada",
+  "skills.typedTitle": "Executa como se voc\xEA digitasse /nome na sess\xE3o (o agente n\xE3o pode inici\xE1-la)",
   "skills.button": "Habilidades de revis\xE3o",
   "skills.title": "Executar nesta revis\xE3o habilidades de revis\xE3o da sess\xE3o do agente",
   "skills.aria": "Habilidades de revis\xE3o",
@@ -3992,6 +4004,8 @@ var zh = {
   "agent.noWorkspace": "\u6CA1\u6709\u68C0\u51FA {repo} \u7684 Orca \u5DE5\u4F5C\u533A\u3002\u6DFB\u52A0\u4E00\u4E2A\uFF08\u6216\u6253\u5F00\u5176\u6587\u4EF6\u5939\uFF09\u5373\u53EF\u5C31\u6B64 PR \u8BE2\u95EE\u667A\u80FD\u4F53\u3002",
   "skills.refreshing": "\u6B63\u5728\u5237\u65B0\u2026",
   "skills.opensAgent": "\u8FD0\u884C\u65F6\u4F1A\u5148\u6253\u5F00\u667A\u80FD\u4F53",
+  "skills.typed": "/ \u8F93\u5165\u8FD0\u884C",
+  "skills.typedTitle": "\u50CF\u4F60\u5728\u4F1A\u8BDD\u4E2D\u8F93\u5165 /\u540D\u79F0 \u4E00\u6837\u8FD0\u884C\uFF08\u667A\u80FD\u4F53\u65E0\u6CD5\u81EA\u884C\u8C03\u7528\uFF09",
   "skills.button": "\u5BA1\u67E5\u6280\u80FD",
   "skills.title": "\u9009\u62E9\u667A\u80FD\u4F53\u4F1A\u8BDD\u7684\u5BA1\u67E5\u6280\u80FD\u5E76\u5728\u6B64\u5BA1\u67E5\u4E0A\u8FD0\u884C",
   "skills.aria": "\u5BA1\u67E5\u6280\u80FD",
@@ -4195,7 +4209,7 @@ function parseSkillRun(raw) {
   const items = [];
   for (const [i, x] of raw.items.entries()) {
     if (!isObj2(x) || !isName(x.name) || !STATUSES.includes(x.status)) return `items[${i}]: expected { name, status: ${STATUSES.join("|")} }`;
-    items.push({ name: x.name, status: x.status });
+    items.push({ name: x.name, status: x.status, ...x.typed === true ? { typed: true } : {} });
   }
   return { session: raw.session, items };
 }
@@ -4207,7 +4221,7 @@ function finishSkill(r, name, status) {
   if (at2 < 0) return `${name} is not running in this review (running: ${runningSkill(r)?.name ?? "none"})`;
   const nextAt = items.findIndex((x) => x.status === "queued");
   const next = items.map((x, i) => i === at2 ? { ...x, status } : i === nextAt ? { ...x, status: "running" } : x);
-  return { review: { ...r, skillRun: { ...r.skillRun, items: next } }, ...nextAt >= 0 ? { next: items[nextAt].name } : {} };
+  return { review: { ...r, skillRun: { ...r.skillRun, items: next } }, ...nextAt >= 0 ? { next: items[nextAt].name, ...items[nextAt].typed ? { nextTyped: true } : {} } : {} };
 }
 var at = (path, workspace) => `${workspace ? `workspace: "${workspace}", ` : ""}path: "${path}"`;
 var runSkillPrompt = (path, name, workspace) => [
@@ -5487,12 +5501,15 @@ async function reviewSkillDone(args, ctx) {
   const status = args.status ?? "done";
   if (status !== "done" && status !== "failed") fail('status: expected "done" or "failed"');
   let next;
+  let typed = false;
   await updateReview(file, (r) => {
     const out = finishSkill(r, name, status);
     if (typeof out === "string") return out;
     next = out.next;
+    typed = !!out.nextTyped;
     return out.review;
   });
+  if (next && typed) return { next: { name: next, typed: true, instruction: `Verdict starts /${next} in this session itself. Stop here and do nothing more.` } };
   return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === "string" ? args.workspace : void 0) } } : { next: null, message: "No skill left to run (the rest were cancelled or all finished). Stop here." };
 }
 async function previousFindings(dir, id, head) {

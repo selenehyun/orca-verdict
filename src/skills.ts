@@ -3,11 +3,14 @@
 // with review_skill_done, whose result names the next one. Both live in the review file, written only by
 // the MCP tools and the worker, so every open editor sees them through its outside-write merge.
 
-export type Skill = { name: string; description: string }
+/** `userOnly`: found in a skill folder with disable-model-invocation (src/skill-scan.ts): the model cannot
+ *  call it, so Verdict types /name into the session as a person would. */
+export type Skill = { name: string; description: string; userOnly?: true }
 /** What the session reported; `session` is the terminal Verdict asked, so another session asks again. */
 export type SkillList = { session: string; at: string; list: Skill[] }
 export type SkillStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
-export type SkillRun = { session: string; items: { name: string; status: SkillStatus }[] }
+/** `typed`: a user-only skill, started by typing /name (the worker's driver, src/skill-driver.ts). */
+export type SkillRun = { session: string; items: { name: string; status: SkillStatus; typed?: true }[] }
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -41,7 +44,7 @@ export function parseSkillRun(raw: unknown): SkillRun | string {
   const items: SkillRun['items'] = []
   for (const [i, x] of raw.items.entries()) {
     if (!isObj(x) || !isName(x.name) || !STATUSES.includes(x.status as SkillStatus)) return `items[${i}]: expected { name, status: ${STATUSES.join('|')} }`
-    items.push({ name: x.name, status: x.status as SkillStatus })
+    items.push({ name: x.name, status: x.status as SkillStatus, ...(x.typed === true ? { typed: true as const } : {}) })
   }
   return { session: raw.session, items }
 }
@@ -52,12 +55,12 @@ export const runningSkill = (r: WithRun) => r.skillRun?.items.find((x) => x.stat
 export const runActive = (r: WithRun) => !!r.skillRun?.items.some((x) => x.status === 'running' || x.status === 'queued')
 
 /** A new run: the first skill runs now, the rest wait. Refused while one is still going. */
-export function startRun<R extends WithRun>(r: R, session: string, names: string[]): R | string {
+export function startRun<R extends WithRun>(r: R, session: string, names: string[], typed: string[] = []): R | string {
   if (runActive(r)) return 'a skill run is still going; cancel it first'
   if (!isSession(session)) return 'session: the terminal the skills run in'
   const uniq = [...new Set(names)]
   if (!uniq.length || uniq.some((n) => !isName(n))) return 'names: one or more skill names'
-  return { ...r, skillRun: { session, items: uniq.map((name, i) => ({ name, status: i ? 'queued' : 'running' })) } }
+  return { ...r, skillRun: { session, items: uniq.map((name, i) => ({ name, status: i ? 'queued' : 'running', ...(typed.includes(name) ? { typed: true as const } : {}) })) } }
 }
 
 /** Everything not finished is dropped, the running one too (a stuck agent must not keep the run open);
@@ -68,14 +71,21 @@ export function cancelRun<R extends WithRun>(r: R): R {
 }
 
 /** `name` finished: marked, and the next queued one starts. */
-export function finishSkill<R extends WithRun>(r: R, name: string, status: 'done' | 'failed'): { review: R; next?: string } | string {
+export function finishSkill<R extends WithRun>(r: R, name: string, status: 'done' | 'failed'): { review: R; next?: string; nextTyped?: true } | string {
   const items = r.skillRun?.items ?? []
   const at = items.findIndex((x) => x.name === name && x.status === 'running')
   if (at < 0 && items.some((x) => x.name === name && x.status === 'cancelled')) return { review: r }
   if (at < 0) return `${name} is not running in this review (running: ${runningSkill(r)?.name ?? 'none'})`
   const nextAt = items.findIndex((x) => x.status === 'queued')
   const next = items.map((x, i) => (i === at ? { ...x, status } : i === nextAt ? { ...x, status: 'running' as const } : x))
-  return { review: { ...r, skillRun: { ...r.skillRun!, items: next } }, ...(nextAt >= 0 ? { next: items[nextAt].name } : {}) }
+  return { review: { ...r, skillRun: { ...r.skillRun!, items: next } }, ...(nextAt >= 0 ? { next: items[nextAt].name, ...(items[nextAt].typed ? { nextTyped: true as const } : {}) } : {}) }
+}
+
+/** The agent's report (its descriptions win), then the skill folders' review skills it did not report.
+ *  A reported skill is one the model can invoke, so it is never user-only. */
+export function mergeSkills(reported: Skill[] | undefined, scanned: Skill[]): Skill[] {
+  const base = (reported ?? []).map(({ name, description }) => ({ name, description }))
+  return [...base, ...scanned.filter((s) => !base.some((x) => x.name === s.name))]
 }
 
 /** Asks the session for its review skills (sent through deliver()). */
@@ -87,6 +97,14 @@ export const askSkillsPrompt = (path: string, session: string, workspace?: strin
     '[Verdict] List the review skills you can invoke in this session: built-in, user, project and plugin skills that review code (code review, security review, simplify, ...), only ones you can actually run.',
     `Report them with the verdict MCP tool review_skills_report { ${at(path, workspace)}, session: "${session}", skills: [{ name, description }] } (name as you invoke it; description one line, in the user's language).`,
     'Do not run any of them now and do not reply otherwise.'
+  ].join(' ')
+
+/** After a typed /name finished: its report goes into the review, then review_skill_done. */
+export const importPrompt = (path: string, name: string, workspace?: string) =>
+  [
+    `[Verdict] The /${name} skill you just ran has finished. Put the findings it reported into the review at ${path}:`,
+    `review_import { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", data (its findings or report), repo } or review_create { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", findings }.`,
+    `Then call review_skill_done { ${at(path, workspace)}, name: "${name}", status: "done" } ("failed" if it produced nothing usable). Do not change code.`
   ].join(' ')
 
 /** Runs one skill and says how to report it; review_skill_done returns the next one's prompt. */

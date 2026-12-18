@@ -360,12 +360,16 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
   const status = args.status ?? 'done'
   if (status !== 'done' && status !== 'failed') fail('status: expected "done" or "failed"')
   let next: string | undefined
+  let typed = false
   await updateReview(file, (r) => {
     const out = finishSkill(r, name, status as 'done' | 'failed')
     if (typeof out === 'string') return out
     next = out.next
+    typed = !!out.nextTyped
     return out.review
   })
+  // A user-only skill: the model cannot invoke it; Verdict types /name into this session itself.
+  if (next && typed) return { next: { name: next, typed: true, instruction: `Verdict starts /${next} in this session itself. Stop here and do nothing more.` } }
   return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === 'string' ? args.workspace : undefined) } } : { next: null, message: 'No skill left to run (the rest were cancelled or all finished). Stop here.' }
 }
 

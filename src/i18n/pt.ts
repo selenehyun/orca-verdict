@@ -546,6 +546,8 @@ export const pt: Catalog = {
   'agent.noWorkspace': "Nenhum espaço de trabalho do Orca tem {repo}. Adicione um (ou abra a pasta dele) para perguntar a um agente sobre este PR.",
   'skills.refreshing': "Atualizando…",
   'skills.opensAgent': "Executa em uma nova sessão de agente",
+  'skills.typed': "/ digitada",
+  'skills.typedTitle': "Executa como se você digitasse /nome na sessão (o agente não pode iniciá-la)",
   'skills.button': "Habilidades de revisão",
   'skills.title': "Executar nesta revisão habilidades de revisão da sessão do agente",
   'skills.aria': "Habilidades de revisão",

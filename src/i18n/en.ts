@@ -558,6 +558,8 @@ export const en = {
   'agent.noWorkspace': "No Orca workspace has {repo} checked out. Add one (or open its folder) to ask an agent about this PR.",
   'skills.refreshing': "Refreshing…",
   'skills.opensAgent': "Runs in a new agent session",
+  'skills.typed': "/ typed",
+  'skills.typedTitle': "Runs as if you typed /name in the session (the agent cannot start it)",
   'skills.button': "Review skills",
   'skills.title': "Run review skills of the agent session on this review",
   'skills.aria': "Review skills",

@@ -108,7 +108,9 @@ declare module 'orca' {
      *  comes back into the review file through review_skills_report. `home`: the review's own workspace. */
     'skills.ask': { input: SkillsWhere & { session: string }; output: { agent: string; terminalId: string } }
     /** Starts running `names` one at a time in that session: written to the review, the first one sent. */
-    'skills.run': { input: SkillsWhere & { session: string; names: string[] }; output: { agent: string; terminalId: string } }
+    'skills.run': { input: SkillsWhere & { session: string; names: string[]; typed?: string[] }; output: { agent: string; terminalId: string } }
+    /** The review skills in the folders `agent` reads for the workspace (src/skill-scan.ts), user-only ones marked. */
+    'skills.scan': { input: { workspacePath: string; agent: string }; output: { list: Skill[] } }
     /** Before a session reports: one claude -p in the review's workspace lists the review skills it can invoke. */
     'skills.list': { input: { workspacePath: string; locale: string }; output: { list: Skill[]; agent: string } }
     /** Drops the queued skills of the run (the running one finishes). */

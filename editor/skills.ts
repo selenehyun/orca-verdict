@@ -2,7 +2,7 @@
 // reported, the run's chips (queued, running, done, failed) and the finding filter by skill. The list and
 // the run live in the review file (the MCP tools and the worker write them); this module only reads them.
 import type { Finding, Review } from '../src/format'
-import { runActive, type Skill, type SkillStatus } from '../src/skills'
+import { mergeSkills, runActive, type Skill, type SkillStatus } from '../src/skills'
 import type { SkillsWhere } from '../src/protocol'
 import { t, text as textOf } from '../src/i18n'
 import { btn, h } from './github'
@@ -113,6 +113,22 @@ function sessionLooked() {
     if (s) void ask()
     if (!s || (s.agent === 'claude' && !cache.claude)) void background()
   })
+  void scan()
+}
+/** The skill folders' review skills for this workspace and agent, user-only ones included (once each). */
+let scanned: Skill[] = []
+let scannedFor = ''
+async function scan() {
+  const at = home()
+  const agent = host.session()?.agent ?? 'claude'
+  const key = `${at}|${agent}`
+  if (!at || scannedFor === key) return
+  scannedFor = key
+  scanned = [] // another workspace's or agent's skills never show here
+  const out = await orca.plugin.request('skills.scan', { workspacePath: at, agent }).catch(() => undefined)
+  if (scannedFor !== key) return
+  if (!out) scannedFor = '' // asked again on the next look
+  else (scanned = out.list), host.render()
 }
 /** What the popover shows: the session's own report, else the cached or background list (refreshing while a newer one is on its way). */
 function shown(r: Review): { list?: Skill[]; refreshing: boolean } {
@@ -120,16 +136,19 @@ function shown(r: Review): { list?: Skill[]; refreshing: boolean } {
   const fresh = listOf(r)
   if (s && fresh) {
     remember(s.agent, fresh)
-    return { list: fresh, refreshing: false }
+    return { list: mergeSkills(fresh, scanned), refreshing: false }
   }
   const list = cache[s?.agent ?? 'claude']?.list
-  return { list, refreshing: !!list && (s ? asked.has(s.terminalId) : bg === 'running') }
+  const pending = s ? asked.has(s.terminalId) : bg === 'running'
+  return list || scanned.length ? { list: mergeSkills(list, scanned), refreshing: pending } : { refreshing: false }
 }
 
 async function run() {
   const r = host.review()
   if (!r || busy) return
-  const names = (shown(r).list ?? []).map((x) => x.name).filter((n) => picked.has(n))
+  const list = shown(r).list ?? []
+  const names = list.map((x) => x.name).filter((n) => picked.has(n))
+  const typed = list.filter((x) => x.userOnly && picked.has(x.name)).map((x) => x.name)
   if (!names.length) return
   busy = true
   try {
@@ -140,7 +159,7 @@ async function run() {
     if (!s) return
     // Another agent opened (the runner setting): its own list must come first, the skills may differ.
     if (!had && s.agent !== 'claude' && !listOf(r)) return void (await ask(), host.flash(t('skills.loading')))
-    const out = await orca.plugin.request('skills.run', { ...whereOf(r), session: s.terminalId, names })
+    const out = await orca.plugin.request('skills.run', { ...whereOf(r), session: s.terminalId, names, ...(typed.length ? { typed } : {}) })
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
     picked.clear()
@@ -188,7 +207,9 @@ function popover(r: Review): HTMLElement {
   for (const sk of list) {
     const box = h('input', { type: 'checkbox', checked: picked.has(sk.name) }) as HTMLInputElement
     box.addEventListener('change', () => (box.checked ? picked.add(sk.name) : picked.delete(sk.name), paint()))
-    ul.append(h('li', {}, h('label', {}, box, h('span', { class: 'skills-name' }, sk.name), sk.description ? h('span', { class: 'skills-desc' }, sk.description) : null)))
+    // A user-only skill: Verdict types /name into the session, as the person would.
+    const typedMark = sk.userOnly ? h('span', { class: 'skills-typed', title: t('skills.typedTitle'), 'aria-label': t('skills.typedTitle') }, t('skills.typed')) : null
+    ul.append(h('li', {}, h('label', {}, box, h('span', { class: 'skills-name' }, sk.name, typedMark), sk.description ? h('span', { class: 'skills-desc' }, sk.description) : null)))
   }
   paint()
   pop.append(ul, h('div', { class: 'skills-foot' }, runActive(r) ? h('span', { class: 'hint' }, t('skills.running')) : !s ? h('span', { class: 'hint' }, t('skills.opensAgent')) : null, h('span', { class: 'spacer' }), runBtn))

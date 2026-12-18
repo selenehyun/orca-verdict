@@ -7,7 +7,11 @@ import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies } from './ask-reply'
 import { deliver, findReviewFile } from './handoff'
-import { askSkillsPrompt, cancelRun, runSkillPrompt, startRun } from './skills'
+import { askSkillsPrompt, cancelRun, finishSkill, importPrompt, runSkillPrompt, startRun } from './skills'
+import { driveRun, DRIVE } from './skill-driver'
+import { scanSkills } from './skill-scan'
+import { readFile } from 'node:fs/promises'
+import { parseReview } from './format'
 import { updateReview } from '../mcp/tools'
 import type { SkillsWhere } from './protocol'
 import { resolveAgent } from './agents'
@@ -115,15 +119,64 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     const { ws, file, workspace } = await reviewOf(where)
     return send(ws, askSkillsPrompt(file, where.session, workspace), where.session)
   })
+  /** Review files with a run whose typed skills the driver is starting (one driver per file). */
+  const driving = new Set<string>()
+  const drive = (ws: Ws, file: string, workspace?: string) => {
+    if (driving.has(file)) return
+    driving.add(file)
+    void driveRun({
+      run: async () => {
+        const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
+        return p.ok ? p.review.skillRun : undefined
+      },
+      state: async (session) => (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.find((a) => a.terminalId === session)?.state,
+      // Orca types into terminals of the focused workspace only.
+      type: async (session, text) => {
+        await orca.host.call('workspace.open', { workspaceId: ws.id })
+        await orca.host.call('terminal.sendText', { terminalId: session, text, enter: true })
+      },
+      followUp: async (session, name) => void (await send(ws, importPrompt(file, name, workspace), session)),
+      // As review_skill_done would: marked, and a next skill the agent runs itself gets its prompt.
+      fail: async (name, why) => {
+        orca.log(`skill ${name} failed: ${why}`)
+        let next: { name: string; typed: boolean } | undefined
+        const r = await updateReview(file, (r) => {
+          const out = finishSkill(r, name, 'failed')
+          if (typeof out === 'string') return out
+          if (out.next) next = { name: out.next, typed: !!out.nextTyped }
+          return out.review
+        }).catch(() => undefined)
+        if (r?.skillRun && next && !next.typed) await send(ws, runSkillPrompt(file, next.name, workspace), r.skillRun.session).catch(() => undefined)
+      },
+      sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+      now: () => Date.now()
+    }, DRIVE)
+      .catch((e: unknown) => orca.log(`skill run ${file}: ${String(e)}`))
+      .finally(() => driving.delete(file))
+  }
   orca.panels.handle('skills.run', async (where) => {
     const { ws, file, workspace } = await reviewOf(where)
-    await updateReview(file, (r) => startRun(r, where.session, where.names))
-    // Not delivered: the run is dropped again, so it does not wait for an agent that never got it.
+    const typed = where.typed ?? []
+    await updateReview(file, (r) => startRun(r, where.session, where.names, typed))
+    // A typed first skill is the driver's, in a session that must be there; else it goes as a prompt.
+    // Not delivered: the run is dropped again.
+    if (typed.includes(where.names[0])) {
+      const live = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.find((a) => a.terminalId === where.session)
+      if (!live) {
+        await updateReview(file, cancelRun).catch(() => undefined)
+        throw new Error(coded('skills.noSession'))
+      }
+      drive(ws, file, workspace)
+      return { agent: live.agent ?? 'claude', terminalId: where.session }
+    }
+    if (typed.length) drive(ws, file, workspace)
     return send(ws, runSkillPrompt(file, where.names[0], workspace), where.session).catch(async (e: unknown) => {
       await updateReview(file, cancelRun).catch(() => undefined)
       throw e
     })
   })
+  // The skill folders' review skills (user-only ones too), merged into the agent's report by the editor.
+  orca.panels.handle('skills.scan', async ({ workspacePath, agent }) => ({ list: await scanSkills(workspacePath, agent) }))
   orca.panels.handle('skills.cancel', async (where) => {
     const { file } = await reviewOf(where)
     await updateReview(file, cancelRun)

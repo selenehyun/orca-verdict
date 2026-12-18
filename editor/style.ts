@@ -504,6 +504,7 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .skills-list label:hover { background: var(--orca-accent); }
 .skills-list input { grid-row: span 2; margin: 2px 0 0; }
 .skills-name { font-family: var(--orca-font-mono, monospace); font-weight: 500; }
+.skills-typed { margin-left: 6px; padding: 0 5px; border: 1px solid var(--orca-border); border-radius: 8px; font-family: var(--orca-font-sans, system-ui); font-size: 10px; font-weight: 400; color: var(--orca-muted-foreground); cursor: help; vertical-align: 1px; }
 .skills-desc { color: var(--orca-muted-foreground); grid-column: 2; }
 .skill-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .skill-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 1px solid var(--orca-border); border-radius: 11px; background: none; color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
