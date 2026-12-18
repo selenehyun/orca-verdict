@@ -20,11 +20,6 @@ const revParse = (cwd: string, ref: string) =>
     ? new Promise<string | undefined>((resolve) => execFile('git', ['-C', cwd, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], (e, out) => resolve(e ? undefined : String(out).trim())))
     : Promise.resolve(undefined)
 
-const mergeBase = (cwd: string, a: string, b: string) =>
-  isSafeRef(a) && isSafeRef(b)
-    ? new Promise<string | undefined>((resolve) => execFile('git', ['-C', cwd, 'merge-base', a, b], (e, out) => resolve(e ? undefined : String(out).trim())))
-    : Promise.resolve(undefined)
-
 /** Builds the PR's review file from GitHub (no checkout) in the workspace's .orca/reviews and opens it. */
 export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string): Promise<string> {
   const ws = await deps.resolveWorkspace(workspacePath)
@@ -39,10 +34,13 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
 }
 
 /** Opening a PR again (or rebuilding it after a push) refreshes files and GitHub fields, but keeps what the
- *  person wrote in the earlier file: its findings, notes and status. */
+ *  person wrote in the earlier file: its findings and notes, and its status while the PR head is the same
+ *  (a new head is not reviewed yet, so it opens again). */
 export function keepPersonState(fresh: Review, oldText?: string): Review {
   const old = oldText === undefined ? undefined : parseReview(oldText)
-  return old?.ok ? { ...fresh, findings: old.review.findings, notes: old.review.notes, status: old.review.status } : fresh
+  if (!old?.ok) return fresh
+  const sameHead = !!fresh.github && old.review.github?.headSha === fresh.github.headSha
+  return { ...fresh, findings: old.review.findings, notes: old.review.notes, ...(sameHead ? { status: old.review.status } : {}) }
 }
 
 /** The open-PR input as a PR: a bare number is the PR of the repo gh resolves in the workspace. */
@@ -95,7 +93,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   const toError = (e: unknown) => (e instanceof GhError ? new Error(e.message) : e)
 
-  orca.panels.handle('gh.load', async ({ github, workspacePath, repoHead, repoBase }) => {
+  orca.panels.handle('gh.load', async ({ github, workspacePath, repoHead }) => {
     const t0 = Date.now()
     try {
       let ref: PrRef | undefined = github ? { owner: github.owner, repo: github.repo, number: github.number } : undefined
@@ -112,11 +110,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       cache.set(key, entry)
       const localHead = cwd && repoHead ? await revParse(cwd, repoHead) : undefined
       const workspaceHead = cwd ? await revParse(cwd, 'HEAD') : undefined
-      // The review diffs base..head (src/git.ts); GitHub diffs from the merge base. Unknown (not fetched) is not a mismatch.
-      const [localBase, prBase] = cwd && repoBase ? await Promise.all([revParse(cwd, repoBase), mergeBase(cwd, pr.baseSha, pr.headSha)]) : []
-      const baseDiffers = !!localBase && !!prBase && localBase !== prBase
       orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
-      return { key, pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(entry), ...(localHead ? { localHead } : {}), ...(workspaceHead ? { workspaceHead } : {}), ...(baseDiffers ? { baseDiffers } : {}) }
+      return { key, pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(entry), ...(localHead ? { localHead } : {}), ...(workspaceHead ? { workspaceHead } : {}) }
     } catch (e) {
       orca.log(`gh.load failed in ${Date.now() - t0} ms: ${(e as Error).message}`)
       throw toError(e)

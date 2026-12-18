@@ -116,7 +116,7 @@ const r = () => host.review()
 const active = () => status === 'ready' && !!load
 const remote = () => !!r()?.github
 /** The review's diff is the PR head's: else line threads and line comments would land on other lines. */
-const headMatches = () => !!load && (remote() ? r()!.github!.headSha === load.pr.headSha : load.localHead === load.pr.headSha && !load.baseDiffers)
+const headMatches = () => !!load && (remote() ? r()!.github!.headSha === load.pr.headSha : load.localHead === load.pr.headSha)
 
 /** Loads the PR when the review (or its GitHub head) changes; no-op otherwise. */
 function sync(review: Review) {
@@ -163,8 +163,8 @@ async function refresh(full: boolean) {
   try {
     const next: GhLoad =
       full || !load
-        ? await orca.plugin.request('gh.load', review.github ? { github: review.github } : { ...host.where(), ...(review.repo?.head ? { repoHead: review.repo.head } : {}), ...(review.repo?.base ? { repoBase: review.repo.base } : {}) })
-        : { ...(await orca.plugin.request('gh.reload', { key: load.key })), ...(load.localHead ? { localHead: load.localHead } : {}), ...(load.workspaceHead ? { workspaceHead: load.workspaceHead } : {}), ...(load.baseDiffers ? { baseDiffers: true } : {}) }
+        ? await orca.plugin.request('gh.load', review.github ? { github: review.github } : { ...host.where(), ...(review.repo?.head ? { repoHead: review.repo.head } : {}) })
+        : { ...(await orca.plugin.request('gh.reload', { key: load.key })), ...(load.localHead ? { localHead: load.localHead } : {}), ...(load.workspaceHead ? { workspaceHead: load.workspaceHead } : {}) }
     const got = await pages(next)
     delete next.first
     load = next

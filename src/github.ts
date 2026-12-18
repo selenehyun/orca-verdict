@@ -309,11 +309,13 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
   if (stale) throw stale
   const { pr } = ctx
   const started = new Date(Date.now() - 5_000).toISOString()
+  // The pending review this call itself opened (not one read back after an unknown outcome, which may be the person's own).
+  let created: string | undefined
   const pendingId = async (): Promise<string> => {
     if (pr.pending) return pr.pending.id
     try {
       const d = await gh.graphql<{ addPullRequestReview: { pullRequestReview: { id: string } } }>(M.addReview, { pr: pr.id, commit: ctx.expectedHead }, { write: true })
-      return d.addPullRequestReview.pullRequestReview.id
+      return (created = d.addPullRequestReview.pullRequestReview.id)
     } catch (e) {
       if (!(e instanceof GhError) || e.code !== 'unknownOutcome') throw e
       const again = await prMeta(gh, ref).catch(() => undefined)
@@ -383,7 +385,6 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
     }
   }
   // A pending review this call opened for a thread GitHub then refused is deleted again, not left empty.
-  const created = m.op === 'thread' && !pr.pending ? review : undefined
   const refused = async (e: unknown) => {
     if (created) await gh.graphql(M.discard, { review: created }, { write: true }).catch(() => undefined)
     return e
@@ -445,7 +446,7 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
   }
   // GitHub's PR diff is against the merge base, not base's tip: rebuilt files read their old side there.
   let mergeBase: Promise<string> | undefined
-  const oldSha = () => (mergeBase ??= gh.rest<{ merge_base_commit: { sha: string } }>(`repos/${ref.owner}/${ref.repo}/compare/${pull.base.sha}...${pull.head.sha}`).then((c) => c.merge_base_commit.sha))
+  const oldSha = () => (mergeBase ??= gh.rest<{ merge_base_commit: { sha: string } }>(`repos/${ref.owner}/${ref.repo}/compare/${pull.base.sha}...${pull.head.sha}?per_page=1`).then((c) => c.merge_base_commit.sha, () => pull.base.sha))
   let rebuilt = 0
   const files: ReviewFile[] = []
   for (const f of items) {

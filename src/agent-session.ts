@@ -12,9 +12,9 @@ type Ws = { id: string; name: string; path: string; branch?: string | null }
 type Deps = { resolveWorkspace: (path?: string) => Promise<Ws> }
 export type SessionAgent = { terminalId: string; agent: string; state: string }
 
-/** Every remote URL of the folder (a fork checkout has the PR's repo as upstream, not origin). */
+/** Every remote of the folder as [name, url] (a fork checkout has the PR's repo as upstream, not origin). */
 const remotesOf = (cwd: string) =>
-  new Promise<string[]>((resolve) => execFile('git', ['-C', cwd, 'remote', '-v'], (e, out) => resolve(e ? [] : String(out).split('\n').map((l) => l.split(/\s+/)[1]).filter(Boolean))))
+  new Promise<string[][]>((resolve) => execFile('git', ['-C', cwd, 'remote', '-v'], (e, out) => resolve(e ? [] : String(out).split('\n').map((l) => l.split(/\s+/)).filter((r) => r[1]))))
 /** `git@github.com:o/r.git`, `https://github.com/o/r(.git)` → `o/r` (lower case). */
 export const repoOfRemote = (url: string) => /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url)?.[1].toLowerCase()
 
@@ -22,9 +22,12 @@ export const repoOfRemote = (url: string) => /github\.com[:/]([^/]+\/[^/]+?)(?:\
 export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?: string): Promise<Ws | undefined> {
   const { workspaces } = await orca.host.call('workspace.list')
   const local = workspaces.filter((w) => w.hostId === 'local' || w.hostId === null)
-  const same: Ws[] = []
-  for (const w of local) if ((await remotesOf(w.path)).some((u) => repoOfRemote(u) === repo.toLowerCase())) same.push(w)
-  return same.find((w) => branch && w.branch?.replace(/^refs\/heads\//, '') === branch) ?? same[0]
+  const same: (Ws & { origin: boolean })[] = []
+  for (const w of local) {
+    const hits = (await remotesOf(w.path)).filter(([, u]) => repoOfRemote(u) === repo.toLowerCase())
+    if (hits.length) same.push({ ...w, origin: hits.some(([n]) => n === 'origin') })
+  }
+  return same.find((w) => branch && w.branch?.replace(/^refs\/heads\//, '') === branch) ?? same.find((w) => w.origin) ?? same[0]
 }
 
 const IDLE = new Set(['done', 'waiting'])

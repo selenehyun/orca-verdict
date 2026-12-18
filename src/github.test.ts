@@ -222,7 +222,7 @@ test('a PR by URL: REST patches, blobs rebuilt where the patch is missing, binar
       ] : [{ filename: `f${page}.ts`, status: 'modified', additions: 0, deletions: 0, changes: 0 }]
       return http(200, files, next)
     }
-    if (c.path === `repos/o/r/compare/${'b'.repeat(40)}...${'a'.repeat(40)}`) return http(200, { merge_base_commit: { sha: 'c'.repeat(40) } })
+    if (c.path === `repos/o/r/compare/${'b'.repeat(40)}...${'a'.repeat(40)}?per_page=1`) return http(200, { merge_base_commit: { sha: 'c'.repeat(40) } })
     if (c.path.startsWith('repos/o/r/contents/big.ts')) return http(200, c.path.endsWith('c'.repeat(40)) ? 'x\ny\n' : 'x\nY\n')
     if (c.path.startsWith('repos/o/r/contents/img.png')) return http(200, 'PNG\0\0')
     return http(404, { message: 'nope' })
