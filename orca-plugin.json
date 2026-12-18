@@ -1,9 +1,19 @@
 {
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
   "manifestVersion": 2,
   "id": "verdict",
   "name": "Verdict",
   "version": "0.3.0",
   "description": "Judge an agent's code review in Orca: accept, dismiss or question each finding on the diff, then hand the decisions back to the agent through its MCP tools.",
+  "author": { "name": "selenehyun", "url": "https://github.com/selenehyun" },
+  "repository": "https://github.com/selenehyun/orca-verdict",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "cover": { "path": "assets/screenshot-dark.png", "alt": "Verdict reviewing a pull request in split view: the findings list on the left, the open finding's card under its lines in the diff." },
+  "screenshots": [
+    { "path": "assets/screenshot-dark.png", "alt": "Verdict in a dark theme: findings grouped by severity on the left, a split diff with the open finding's card and its step chain.", "theme": "dark" },
+    { "path": "assets/screenshot-light.png", "alt": "Verdict in a light theme: findings grouped by severity on the left, a split diff with the open finding's card and its step chain.", "theme": "light" }
+  ],
   "engines": {
     "orca": ">=1.4.276"
   },
@@ -81,7 +91,7 @@
       {
         "key": "directorModel",
         "title": "Agent cursor: director model",
-        "description": "The model that decides what the cursor shows (always on claude: codex is too slow for it). \"recommended\" (에이전트 권장 모델) = each agent's recommended model: claude claude-haiku-5-5; codex its own default model. Type a model name to override.",
+        "description": "The model that decides what the cursor shows (always on claude: codex is too slow for it). \"recommended\" = each agent's recommended model: claude claude-haiku-5-5; codex its own default model. Type a model name to override.",
         "type": "string",
         "default": "recommended"
       },
@@ -97,7 +107,7 @@
       {
         "key": "explainModel",
         "title": "Explain on the spot: model",
-        "description": "The model that answers 이해 안 됨 on the spot with walkthrough steps. \"recommended\" (에이전트 권장 모델) = each agent's recommended model: claude claude-sonnet-5-5; codex its own default model. Type a model name to override.",
+        "description": "The model that explains a finding on the spot with walkthrough steps. \"recommended\" = each agent's recommended model: claude claude-sonnet-5-5; codex its own default model. Type a model name to override.",
         "type": "string",
         "default": "recommended"
       },
@@ -113,7 +123,7 @@
       {
         "key": "investigateModel",
         "title": "Check on the spot: model",
-        "description": "The model that runs a check you hand over in the ask box, in the review's workspace, read-only. \"recommended\" (에이전트 권장 모델) = each agent's recommended model: claude claude-sonnet-5-5; codex its own default model. Type a model name to override.",
+        "description": "The model that runs a check you hand over in the ask box, in the review's workspace, read-only. \"recommended\" = each agent's recommended model: claude claude-sonnet-5-5; codex its own default model. Type a model name to override.",
         "type": "string",
         "default": "recommended"
       },
@@ -142,7 +152,7 @@
       },
       {
         "key": "fixAgent",
-        "title": "에이전트에게 고치게 하기: new agent",
+        "title": "Hand to agent: new agent",
         "description": "The agent started when neither the session that wrote the review nor an earlier one in its workspace can take the fix (claude, codex, ...).",
         "type": "string",
         "default": "claude"
