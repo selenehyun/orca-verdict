@@ -126,7 +126,7 @@ const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textCon
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}` })
 await sleep(4000)
 if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'rt-debug.png'), Buffer.from(s.data, 'base64')); console.log(logs.join('\n')); process.exit(0) }
 const results = {}
@@ -756,6 +756,45 @@ if (process.argv[5] === 'restart') {
   if (fails.length) { console.error('FAIL:\n- ' + fails.join('\n- ')); process.exit(1) }
   console.log(`PASS: a ${how} inside the sweeping highlight took over without a replay (${forms.join(' → ')}), one response (${inst.join(', ')})`)
   process.exit(0)
+}
+// Tab switch (PERSIST=1 node real.mjs quiet sample.orcareview unified tabswitch <prefix> [outdir]): the owner's
+// case. Orca unmounts a custom editor's frame when another file tab is shown, so coming back is a fresh load
+// with only orca.storage kept: here a reload with the stub's storage kept. The person scrolls the diff and the
+// list, switches away and back; logs each frame's layout until it holds still, and saves frames to outdir.
+if (process.argv[5] === 'tabswitch') {
+  const fs = await import('node:fs')
+  const prefix = process.argv[6] ?? 'tab'
+  const dir = process.argv[7] ?? OUT
+  fs.mkdirSync(dir, { recursive: true })
+  const save = async (name) => { const s = await cdp('Page.captureScreenshot'); fs.writeFileSync(join(dir, `${prefix}-${name}.png`), Buffer.from(s.data, 'base64')) }
+  // What the person sees, each animation frame from the page's start: scroll offsets, the text at the top of
+  // the diff, the band above it and each editor's height. A change is a visible jump.
+  const LOOK = `(() => { const d = document.querySelector('.diff'), l = document.querySelector('.list'); if (!d || !window.__verdict?.renders) return null; const b = d.getBoundingClientRect(); const at = (x, y) => { const e = document.elementFromPoint(x, y); return e ? (e.closest('.view-line, .card, .file-head, .item') ?? e).textContent.trim().slice(0, 50) : '' }; return { shown: d.style.opacity !== '0', diff: Math.round(d.scrollTop), list: Math.round(l?.scrollTop ?? 0), top: at(b.left + 200, b.top + 60), y: Math.round(b.top), tracks: [...document.querySelectorAll('.diff .track')].map(t => t.offsetHeight).join(',') } })()`
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__frames = []; const tick = () => { if (window.__frames.length < 2000) { const v = ${LOOK}; const k = JSON.stringify(v); const f = window.__frames; if (!f.length || f[f.length - 1].k !== k) f.push({ ms: Math.round(performance.now()), k, v }) } requestAnimationFrame(tick) }; requestAnimationFrame(tick)` })
+  const box = await ev(`(() => { const b = document.querySelector('.diff').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`)
+  for (let i = 0; i < Number(process.env.WHEELS ?? 6); i++) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box[0], y: box[1], deltaX: 0, deltaY: -120 }); await sleep(40) }
+  const lbox = await ev(`(() => { const l = document.querySelector('.list'); if (!l || l.scrollHeight <= l.clientHeight) return null; const b = l.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`)
+  if (lbox) for (let i = 0; i < 3; i++) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: lbox[0], y: lbox[1], deltaX: 0, deltaY: 120 }); await sleep(40) }
+  await sleep(1500)
+  const before = await ev(LOOK)
+  await save('0-before')
+  // Screenshots as fast as Chrome gives them from the reload on, named by the page's own clock (the ms in
+  // the frame log), as <prefix>-p<ms>.png.
+  const shots = []
+  await cdp('Page.reload')
+  for (const end = Date.now() + 2500; Date.now() < end;) { const s = await Promise.race([cdp('Page.captureScreenshot', { format: 'jpeg', quality: 70, optimizeForSpeed: true }), sleep(500)]); if (s?.data) shots.push([Date.now(), s.data]) }
+  const origin = await ev('performance.timeOrigin')
+  for (const [at, data] of shots) fs.writeFileSync(join(dir, `${prefix}-p${String(Math.max(0, Math.round(at - origin))).padStart(4, '0')}.jpg`), Buffer.from(data, 'base64'))
+  await sleep(1500)
+  const after = await ev(LOOK)
+  const counts = await ev('window.__verdict')
+  await save('9-after')
+  const frames = (await ev('window.__frames')).map((f) => ({ ms: f.ms, ...(f.v ?? { blank: true }) }))
+  const first = frames.find((f) => !f.blank)?.ms
+  const stable = frames.at(-1)?.ms ?? 'never (no frame recorded)'
+  console.log(JSON.stringify({ before, after, counts, frames }, null, 1))
+  console.log(`TABSWITCH ${prefix}: diff ${before.diff}→${after.diff}, list ${before.list}→${after.list}, top "${before.top}" → "${after.top}", first drawn ${first} ms, still from ${stable} ms, ${frames.length - 2} visible changes after the first, ${counts.renders} renders, ${counts.editors} editors`)
+  ws.close(); chrome.kill(); process.exit(0)
 }
 // 1. drag over code (real Monaco)
 // A point in the visible code line whose text contains `has`, at the start (or end) of `tok` in it.

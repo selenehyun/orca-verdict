@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { assert, mockEditorHost, test } from 'orca/testing'
 import { reduce } from '../src/decisions'
-import { parseReview, serializeReview, type Review } from '../src/format'
-import { mergeReview, revertToDisk, start } from './sync'
+import { parseReview, serializeReview, type ParseResult, type Review } from '../src/format'
+import { mergeReview, revertToDisk, sameAsShown, start } from './sync'
 
 const text = readFileSync(new URL('../examples/sample.orcareview', import.meta.url), 'utf8')
 const at = '2026-12-17T10:00:00Z'
@@ -42,6 +42,25 @@ test('an outside write with no pending edit replaces the view', async () => {
   host.replace(serializeReview(agentAnswers(parse(text))))
   await host.flush()
   assert.equal(seen?.findings.find((f) => f.id === 'magic-retries')?.thread.length, 1)
+  doc.dispose()
+  host.dispose()
+})
+
+test('an outside write of the review on screen, as written, is unchanged; any other text redraws', async () => {
+  const host = mockEditorHost({ text })
+  const doc = await start()
+  const seen: ParseResult[] = []
+  doc.onReplace((v) => seen.push(v))
+  const shown = parse(text)
+  host.replace(serializeReview(shown)) // a write that changed nothing (what a skipped no-op save looks like)
+  await host.flush()
+  host.replace(serializeReview(agentAnswers(shown)))
+  await host.flush()
+  assert.equal(seen.length, 2)
+  assert.ok(sameAsShown(seen[0], shown))
+  assert.ok(!sameAsShown(seen[1], shown))
+  assert.ok(!sameAsShown(seen[0], undefined)) // nothing on screen yet: draw it
+  assert.ok(!sameAsShown({ ok: false, errors: ['x'], text: '' }, shown))
   doc.dispose()
   host.dispose()
 })

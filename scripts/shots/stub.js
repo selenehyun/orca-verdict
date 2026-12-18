@@ -3,7 +3,8 @@
 const q = new URLSearchParams(location.search)
 const file = q.get('file') ?? 'interact-demo.orcareview'
 const text = await (await fetch('./' + file)).text()
-const mem = { 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, focusMode: false }
+// ?persist=1: storage outlives a reload, as orca.storage outlives an editor tab Orca tore down (scene tabswitch).
+const mem = (q.get('persist') && JSON.parse(sessionStorage.getItem('mem') ?? 'null')) || { 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, focusMode: false }
 // ?skillsCache=1: the list the last open reported for this workspace (shown at once, then refreshed).
 if (q.get('skillsCache')) mem['skills:/ws/sample'] = { claude: { at: '2026-12-17T10:00:00Z', list: [{ name: 'code-review', description: '변경의 정확성 버그를 찾아요' }, { name: 'simplify', description: '재사용·단순화 관점의 정리 제안' }] } }
 const settings = { cursorColor: q.get('color') ?? 'purple', cursorLevel: q.get('level') ?? 'normal', defaultDiffMode: q.get('mode') ?? 'unified', directorTrace: true }
@@ -70,7 +71,7 @@ globalThis.orca = {
   on: () => disposable,
   // ?wrap=on: Orca's editor typography with word wrap on (the owner's setting), through the real host call.
   host: { has: (n) => n === 'editor.readTypography' && q.get('wrap') === 'on', call: async () => ({ cssFontFamily: 'Menlo, monospace', fontSize: 13, lineHeight: 20, fontLigatures: false, wordWrap: 'on' }) },
-  storage: { get: async (k) => mem[k] ?? null, set: async (k, v) => void (mem[k] = v), onDidChange: () => disposable },
+  storage: { get: async (k) => mem[k] ?? null, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), onDidChange: () => disposable },
   settings: { get: async (k) => settings[k], set: async (k, v) => void (settings[k] = v), onDidChange: () => disposable },
   plugin: { request: async (name, input) => (handlers[name] ? handlers[name](input) : null), on: (ev, fn) => (((window.__pon ??= {})[ev] ??= []).push(fn), disposable) },
   document: {
