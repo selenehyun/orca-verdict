@@ -1,5 +1,5 @@
 // The editor <-> worker contract, declared once: editor/main.ts and src/worker.ts both read it.
-import type { ReviewFile, Step } from './format'
+import type { Review, ReviewFile, Step } from './format'
 import type { ProjectCheck } from './checks'
 import type { HandoffResult } from './handoff'
 import type { Skill } from './skills'
@@ -85,6 +85,8 @@ declare module 'orca' {
     'gh.page': { input: { key: string; kind: 'threads' | 'viewed'; offset: number }; output: { items: unknown[]; next?: number } }
     /** One write; refused when the PR head is not `expectedHead`, or while another write to it runs. */
     'gh.mutate': { input: { key: string; expectedHead: string; mutation: Mutation }; output: Applied }
+    /** 새로고침: the PR's review built from GitHub at its current head (the PR named, else the workspace branch's); nothing written. */
+    'gh.fresh': { input: { github?: { owner: string; repo: string; number: number }; workspacePath?: string }; output: { review: Review } }
     /** Builds the PR's review from GitHub (no checkout) in the workspace and opens it. */
     'gh.openPr': { input: { url: string; workspacePath?: string }; output: { file: string } }
     /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */

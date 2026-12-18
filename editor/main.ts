@@ -474,6 +474,13 @@ const hub = mountGithub({
   where: () => inWorkspace(review),
   render: () => render(),
   flash: (text) => flash(text, 4000),
+  replace: (next, changed) => {
+    // The view state follows the new file list (its key hashes the paths); a changed file is not seen any more.
+    prefs.opened = prefs.opened.filter((p) => !changed.includes(p))
+    prefsKey = viewKey(next)
+    savePrefs()
+    setReview(next)
+  },
   openFiles: (paths) => {
     for (const p of paths) if (review?.files.some((f) => f.path === p)) expanded.add(p)
     render()

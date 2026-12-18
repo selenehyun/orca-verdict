@@ -1,0 +1,47 @@
+// 새로고침's carry-over (src/pr-refresh.ts): the new diff and head in, the person's work kept.
+import { assert, test } from 'orca/testing'
+import type { Finding, Review, ReviewFile } from './format'
+import { carryReview, changedFiles } from './pr-refresh'
+
+const file = (path: string, lines: string[], from = 1): ReviewFile => ({ path, hunks: [{ header: `@@ -0,0 +${from},${lines.length} @@`, lines: lines.map((text, i) => ({ type: 'add' as const, newNo: from + i, text })) }] })
+const gh = (headSha: string) => ({ url: 'https://github.com/o/r/pull/1', owner: 'o', repo: 'r', number: 1, headSha, baseSha: 'b'.repeat(40) })
+const finding = (over: Partial<Finding>): Finding => ({ id: 'f1', file: 'a.ts', line: 2, severity: 'important', title: 'T', message: 'M', thread: [], ...over }) as Finding
+
+const old: Review = {
+  version: 4,
+  title: 'PR',
+  summary: '',
+  status: 'open',
+  id: 'pr-1',
+  github: gh('1'.repeat(40)),
+  files: [file('a.ts', ['x', 'bad()']), file('b.ts', ['same'])],
+  findings: [finding({ quote: 'bad()', decision: { state: 'accepted' } as Finding['decision'] }), finding({ id: 'f2', file: 'b.ts', line: 1, quote: 'same' })],
+  notes: [{ id: 'n1', text: 'my note' }]
+} as unknown as Review
+const fresh = { ...old, id: 'other', findings: [], notes: [], github: gh('2'.repeat(40)), files: [file('a.ts', ['new', 'x', 'bad()']), file('b.ts', ['same']), file('c.ts', ['added'])] } as Review
+
+test('carryReview takes the new diff and head and keeps the id, decisions and notes', () => {
+  const { review, changed } = carryReview(old, fresh)
+  assert.equal(review.github!.headSha, '2'.repeat(40))
+  assert.equal(review.id, 'pr-1')
+  assert.deepEqual(review.notes, old.notes)
+  assert.deepEqual(review.findings[0]!.decision, { state: 'accepted' })
+  assert.deepEqual(review.files, fresh.files)
+  // a.ts changed and c.ts is new: their viewed marks clear; b.ts is the same diff and keeps its mark.
+  assert.deepEqual(changed.sort(), ['a.ts', 'c.ts'])
+})
+
+test('a finding on a changed file follows its quoted line; one on an unchanged file stays', () => {
+  const { review } = carryReview(old, fresh)
+  assert.equal(review.findings[0]!.line, 3)
+  assert.equal(review.findings[1]!.line, 1)
+})
+
+test('a finding whose quote is gone keeps its line', () => {
+  const gone = { ...fresh, files: [file('a.ts', ['rewritten'])] } as Review
+  assert.equal(carryReview(old, gone).review.findings[0]!.line, 2)
+})
+
+test('changedFiles sees dropped files', () => {
+  assert.deepEqual(changedFiles(old.files, [old.files[0]!]), ['b.ts'])
+})
