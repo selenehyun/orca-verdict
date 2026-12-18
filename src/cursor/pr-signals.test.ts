@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { hunkAt, IDLE_S, PrClock, SKIM_WINDOW_MS } from './pr-signals'
+import { firstChange, hunkAt, hunkDiff, IDLE_S, PrClock, SKIM_WINDOW_MS } from './pr-signals'
 import { describeEvent, screenKey, summarize, type ScreenState } from './screen'
 
 const hunks = [{ header: '@@ -1,3 +1,4 @@' }, { header: '@@ -20 +21,2 @@ function f()' }, { header: '@@ -40,0 +42,0 @@' }]
@@ -84,4 +84,19 @@ test('PR events: own plan keys, one line each, and the studied hunk in the summa
   assert.equal(describeEvent({ kind: 'idle', seconds: 45, since: 'open' }), 'nothing read 45s after opening')
   assert.ok(summarize({ ...base, hunk: { path: 'a.ts', header: '@@ -1 +1,2 @@', index: 0 } }).includes('hunk in view: a.ts @@ -1 +1,2 @@ (#1)'))
   assert.ok(!summarize(base).includes('hunk in view'))
+})
+
+test('a studied hunk: its lines with markers (capped), and where a remark on it sits', () => {
+  const lines = [
+    { type: 'ctx' as const, oldNo: 1, newNo: 1, text: 'a' },
+    { type: 'del' as const, oldNo: 2, text: 'b' },
+    { type: 'add' as const, newNo: 2, text: 'c' },
+    { type: 'add' as const, newNo: 3, text: 'd' },
+    { type: 'add' as const, newNo: 4, text: 'e' },
+    { type: 'add' as const, newNo: 5, text: 'f' }
+  ]
+  assert.equal(hunkDiff({ lines }, 3), ' a\n-b\n+c')
+  assert.deepEqual(firstChange('x.ts', { lines }), { kind: 'lines', path: 'x.ts', side: 'new', line: 2, endLine: 4 }, 'the first added run, at most 3 lines')
+  assert.deepEqual(firstChange('x.ts', { lines: lines.slice(0, 2) }), { kind: 'lines', path: 'x.ts', side: 'old', line: 2, endLine: 2 }, 'only removals: the old side')
+  assert.equal(firstChange('x.ts', { lines: lines.slice(0, 1) }), undefined)
 })

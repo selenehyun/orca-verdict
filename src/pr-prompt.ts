@@ -1,9 +1,11 @@
 /** PR mode (design item 169, §2 and §5): the director's system prompt for a GitHub PR with no findings, and the
  *  warm-up turn that precomputes the start order and one-line hunk summaries, so the start card and the first
  *  summaries need no turn of their own. Pure: no DOM, no `orca`, no Node. */
-import { PLAN_SCHEMA, TEXT_MAX } from './cursor/cue'
+import { PR_PLAN_SCHEMA, TEXT_MAX } from './cursor/cue'
 import type { ReviewBrief } from './director'
+import type { GithubSource, ReviewFile } from './format'
 import { LANGUAGE_NAME, resolveLocale } from './i18n'
+import { prDigest } from './pr-digest'
 
 /** What the director knows about the PR, stable per head (it sits in the system prompt: prompt cache). */
 export type PrBrief = {
@@ -38,20 +40,11 @@ export function fenceUntrusted(text: string, max = PR_BODY_MAX): string {
   return `${FENCE_OPEN}\n${t || '(empty)'}\n${FENCE_CLOSE}`
 }
 
-const ITEM = PLAN_SCHEMA.properties.cues.items
-/** The PR-mode plan: cues that also say their remark kind ('' = none) with a basis and reason for Tab, plus the
- *  warm-up's two lists (empty on every other turn). Cue fields as in #7's PR_PLAN_SCHEMA (src/cursor/cue.ts). */
+/** The PR-mode plan: #7's cues (kind, basis and reason for Tab) plus the warm-up's two lists (empty on every other turn). */
 export const PR_SCHEMA = {
-  ...PLAN_SCHEMA,
+  ...PR_PLAN_SCHEMA,
   properties: {
-    cues: {
-      type: 'array',
-      items: {
-        ...ITEM,
-        properties: { ...ITEM.properties, kind: { type: 'string', enum: ['', 'summary', 'risk', 'test-gap'] }, basis: { type: 'string' }, reason: { type: 'string' } },
-        required: [...ITEM.required, 'kind', 'basis', 'reason']
-      }
-    },
+    ...PR_PLAN_SCHEMA.properties,
     start: {
       type: 'array',
       items: { type: 'object', properties: { path: { type: 'string' }, reason: { type: 'string' } }, required: ['path', 'reason'], additionalProperties: false }
@@ -111,7 +104,8 @@ common answer: the dot stays put.
 
 ## Remarks (field "kind"; "" for a cue that is not a remark)
 - summary: what the hunk does, in under 40 characters ("재시도 횟수를 설정값으로 바꿔요"). Use the
-  warm-up summary of this hunk when there is one. basis and reason "".
+  warm-up summary of this hunk when there is one. basis: the one changed line it is mostly about,
+  copied verbatim, and reason: one sentence on what to read there (Tab shows both); or both "".
 - risk: label "<tag> · <what to look at>" ("에러 · catch가 에러를 삼켜요"), basis and reason set.
 - test-gap: label naming the changed function ("retry 변경, 테스트 변경 없음"), basis the changed line
   that declares it, reason saying which test file would usually cover it.
@@ -145,7 +139,7 @@ most ${TEXT_MAX} characters (aim for 40).
 
 ## Examples
 Snapshot: event: studied hunk 2 of src/api/client.ts for 8s / level: normal / hunk in view: src/api/client.ts @@ -20,6 +20,9 @@ (#2)
-Plan: {"cues":[{"form":"label","target":"L21-23","text":"재시도 횟수를 설정값으로 바꿔요","durationMs":3500,"until":"time","arrive":"","kind":"summary","basis":"","reason":""}],"start":[],"summaries":[]}
+Plan: {"cues":[{"form":"label","target":"L21-23","text":"재시도 횟수를 설정값으로 바꿔요","durationMs":3500,"until":"time","arrive":"","kind":"summary","basis":"const retries = config.retries ?? 3","reason":"기본값 3이 예전 고정값과 같은지 보세요"}],"start":[],"summaries":[]}
 
 Snapshot: event: pointer rests on L31 / level: normal / hunk in view: src/api/client.ts @@ -28,4 +28,7 @@ (#3) [error]
 Plan: {"cues":[{"form":"label","target":"L31","text":"에러 · catch가 에러를 삼켜요","durationMs":4000,"until":"time","arrive":"","kind":"risk","basis":"} catch { return null }","reason":"실패가 null로 바뀌어 호출한 쪽이 재시도 여부를 알 수 없는지 보세요"}],"start":[],"summaries":[]}
@@ -199,4 +193,18 @@ function staticStart(pr: PrBrief): StartRow[] {
     .sort((a, b) => b.threads - a.threads || Number(TESTISH.test(a.path)) - Number(TESTISH.test(b.path)) || b.add + b.del - (a.add + a.del))
     .slice(0, START_MAX)
     .map((f) => ({ path: f.path, reason: '' }))
+}
+
+/** What GitHub says about the PR beyond its diff: the description, the viewer's Viewed boxes, open threads. */
+export type PrFacts = { body?: string; viewed(path: string): boolean; threads(path: string): number }
+/** The director's PR brief for this head: the files with their counts, Viewed state and open threads, and the digest. */
+export function prBriefOf(github: Pick<GithubSource, 'url' | 'headSha'>, files: ReviewFile[], facts: PrFacts): PrBrief {
+  const count = (f: ReviewFile, type: 'add' | 'del') => (f.hunks ?? []).reduce((n, h) => n + h.lines.filter((l) => l.type === type).length, 0)
+  return {
+    url: github.url,
+    headSha: github.headSha,
+    ...(facts.body ? { body: facts.body } : {}),
+    files: files.map((f) => ({ path: f.path, status: f.status ?? 'modified', add: count(f, 'add'), del: count(f, 'del'), viewed: facts.viewed(f.path), threads: facts.threads(f.path) })),
+    digest: prDigest(files).text
+  }
 }

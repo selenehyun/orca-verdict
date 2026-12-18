@@ -53,6 +53,8 @@ export const BACKOFF_AFTER = 2
 export const QUIET_AFTER = 3
 /** What a cue said, for "never twice": a PR remark by hunk and kind, other words by target and text. */
 const saidKey = (c: Pick<Cue, 'target' | 'text' | 'kind' | 'hunk'>) => (c.kind && c.hunk ? `${c.hunk}|${c.kind}` : `${anchorKey(c.target)}|${c.text}`)
+/** A PR remark with a detail stays at least this long (it may still be preempted): time to read it and press Tab. */
+export const DETAIL_MS = 7000
 /** A cue that started stays at least this long (unless the person acts or its target goes). */
 export const MIN_HOLD_MS = 1200
 /** The first cue after the person brought a new screen may follow the last one this soon. */
@@ -175,7 +177,10 @@ export class CueEngine {
     let planned = cues
       .map((c): Planned => ({ ...c, source, screen, batch }))
       .filter((c) => {
-        const said = speaks(c) && !manual(c) && this.said.has(saidKey(c))
+        // The playing rule remark on this hunk (the warm-up's summary) may still take the director's words for it.
+        const a = this.active?.cue
+        const takes = source === 'director' && !!c.kind && a?.source === 'rule' && a.screen === screen && a.kind === c.kind && a.hunk === c.hunk
+        const said = speaks(c) && !manual(c) && !takes && this.said.has(saidKey(c))
         if (said) this.onDrop(c, 'repeat')
         return !said
       })
@@ -202,6 +207,7 @@ export class CueEngine {
           }
           // A PR remark keeps what it is (Tab, Esc and once-per-hunk go by it).
           if (first.kind) Object.assign(a.cue, { kind: first.kind, hunk: first.hunk, detail: first.detail })
+          if (first.detail && a.end !== null) a.end = Math.max(a.end, a.start + DETAIL_MS)
           this.onDrop(first, 'replaced')
           planned = planned.slice(1)
           this.liveBatch = batch // the rest of the plan follows as this cue's own
@@ -423,7 +429,7 @@ export class CueEngine {
     const hold = manual(c) ? 0 : holdFor(c)
     const left = this.paused.get(c)
     this.paused.delete(c)
-    this.active = { cue: c, start: t, end: left !== undefined ? (left === null ? null : t + left) : ms > 0 ? t + Math.max(ms, hold) : null, holdUntil: t + hold }
+    this.active = { cue: c, start: t, end: left !== undefined ? (left === null ? null : t + left) : ms > 0 ? t + Math.max(ms, hold, c.detail ? DETAIL_MS : 0) : null, holdUntil: t + hold }
     if (!manual(c)) {
       this.lastStart = t
       this.startedScreen = c.screen

@@ -1,7 +1,7 @@
 // PR mode (a GitHub PR with no findings): when the person studies a hunk, sits idle, or only skims.
 // Pure, with the clock passed in: editor/cursor/signals.ts runs the timers, the tests run this.
 import type { Hunk } from '../format'
-import type { Side } from './cue'
+import type { AnchorRef, Side } from './cue'
 import type { CursorEvent } from './screen'
 
 /** Idle thresholds after the review opened (or after the last activity once the person engaged). The
@@ -13,6 +13,23 @@ export const SKIM_WINDOW_MS = 20_000
 
 /** The hunk at the middle of the code view. */
 export type HunkInView = { path: string; header: string; index: number }
+
+/** A studied hunk's lines for the director (`+`/`-`/` ` markers), at most this many. */
+export const HUNK_LINES = 80
+export const hunkDiff = (h: Pick<Hunk, 'lines'>, max = HUNK_LINES) =>
+  h.lines.slice(0, max).map((l) => `${l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}${l.text}`).join('\n')
+
+/** Where a remark about the hunk sits: its first run of added lines (at most 3), else of removed ones. */
+export function firstChange(path: string, h: Pick<Hunk, 'lines'>): AnchorRef | undefined {
+  for (const [type, side, no] of [['add', 'new', 'newNo'], ['del', 'old', 'oldNo']] as const) {
+    const i = h.lines.findIndex((l) => l.type === type && l[no])
+    if (i < 0) continue
+    let end = i
+    while (end + 1 < h.lines.length && end - i < 2 && h.lines[end + 1].type === type && h.lines[end + 1][no]) end++
+    return { kind: 'lines', path, side, line: h.lines[i][no]!, endLine: h.lines[end][no]! }
+  }
+  return undefined
+}
 
 /** The index of the hunk whose `side` range holds file line `line`, or -1. */
 export function hunkAt(hunks: Pick<Hunk, 'header'>[], side: Side, line: number): number {

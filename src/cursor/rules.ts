@@ -9,6 +9,8 @@ export type RuleContext = {
   level: Level
   finding?: { id: string; file: string; line: number; endLine?: number; looseFix?: boolean; /** What to look at on its lines (lookAt). */ look?: string }
   walk?: { path: string; side: 'old' | 'new'; line: number; endLine?: number; note: string; at: number; total: number }
+  /** PR mode: the hunk being studied (`path#n`), where a remark on it sits, and the warm-up's summary of it. */
+  hunk?: { key: string; target?: AnchorRef; summary?: string }
 }
 
 /** Resting on a control says what its key does. Text from the card's own buttons, nothing new. */
@@ -101,6 +103,12 @@ export function rulesFor(e: CursorEvent, ctx: RuleContext): Cue[] {
         cue({ form: 'label', target: lines, text: `${w.at + 1}/${w.total} · ${shorten(w.note, 52)}`, until: 'key', durationMs: 7000, priority: PRIORITY.walk })
       ]
     }
+    case 'hunk-dwell': {
+      // The warm-up's one-liner, at once (no turn); the director's plan for the same moment may replace it.
+      const h = ctx.hunk
+      return atLeast(level, 'normal') && h?.summary && h.target ? [cue({ form: 'label', target: h.target, text: h.summary, durationMs: 3500, priority: PRIORITY.hint, kind: 'summary', hunk: h.key })] : []
+    }
+    // idle and skim: the start card answers them (editor/cursor/start-card.ts), not a cue.
     default:
       return []
   }

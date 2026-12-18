@@ -24,6 +24,8 @@ export type HubHost = {
   snippet(id: string, view: NonNullable<ReturnType<typeof hunkView>>): HTMLElement
   /** Each session lookup ended (with or without one): 리뷰 스킬 asks the session, or the background call, for its skills. */
   sessionLooked?(): void
+  /** A file was just checked Viewed (V, the files tab or its header box): the person is reviewing. */
+  viewed?(): void
 }
 
 type Child = Node | string | false | undefined | null
@@ -135,7 +137,7 @@ let openedOnce = false
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, active, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy('agent.open'), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+  return { sync, active, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy('agent.open'), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prBody: () => load?.pr.body, composing: () => !!composer, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
 }
 
 const r = () => host.review()
@@ -227,6 +229,7 @@ async function rebuild() {
 
 async function write(label: string, m: Mutation, draftKey?: string, done?: () => void) {
   if (busy || !load) return
+  if (m.op === 'viewed' && m.viewed) host.viewed?.()
   busy = label
   notice = ''
   host.render()

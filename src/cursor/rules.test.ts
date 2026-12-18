@@ -194,3 +194,16 @@ test('the director snapshot is a few plain lines', () => {
     'anchors on screen: card btn.accept'
   ])
 })
+
+test('PR mode: a studied hunk gets the warm-up summary at once from normal up, as a once-per-hunk remark', () => {
+  const target = { kind: 'lines' as const, path: 'src/a.ts', side: 'new' as const, line: 4, endLine: 5 }
+  const e = { kind: 'hunk-dwell' as const, path: 'src/a.ts', hunk: 1, seconds: 8 }
+  const hunk = { key: 'src/a.ts#1', target, summary: '재시도 횟수를 설정값으로 바꿔요' }
+  const [c, ...rest] = rulesFor(e, { level: 'normal', hunk })
+  assert.deepEqual(rest, [])
+  assert.deepEqual([c.form, c.target, c.text, c.kind, c.hunk], ['label', target, hunk.summary, 'summary', 'src/a.ts#1'])
+  assert.deepEqual(rulesFor(e, { level: 'quiet', hunk }), [])
+  assert.deepEqual(rulesFor(e, { level: 'active', hunk: { key: 'src/a.ts#1', target } }), [], 'no summary from the warm-up: the director may still say one')
+  assert.deepEqual(rulesFor({ kind: 'idle', seconds: 45, since: 'open' }, { level: 'active' }), [], 'the start card answers idle')
+  assert.deepEqual(rulesFor({ kind: 'skim' }, { level: 'active' }), [])
+})

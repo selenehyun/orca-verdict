@@ -43,8 +43,9 @@ export type ScreenState = {
   finding?: { id: string; title: string; severity: string; claim: string; file: string; line: number; endLine?: number; state: string }
   /** Code lines in view, as real file line numbers. */
   visible: { path: string; side: 'old' | 'new'; from: number; to: number }[]
-  /** PR mode: the hunk at the middle of the code view. */
-  hunk?: { path: string; header: string; index: number }
+  /** PR mode: the hunk being studied (a selection's, else the one at the middle of the code view), with its
+   *  lines (`+`/`-`/` ` markers, at most HUNK_LINES) so a remark's basis can be checked against it. */
+  hunk?: { path: string; header: string; index: number; diff?: string }
   /** Where the pointer rests now (anchor id or `L42`), if it does. */
   rested?: string
   /** The last 5 things the person did, oldest first. */
@@ -114,6 +115,7 @@ export function summarize(s: ScreenState): string {
     f ? `claim: ${clip(f.claim, 200)}` : '',
     `visible: ${s.visible.length ? s.visible.map((v) => `${v.path}${v.side === 'old' ? ' (old)' : ''} ${range(v.from, v.to)}`).join('; ') : 'no code lines'}`,
     s.hunk ? `hunk in view: ${s.hunk.path} ${s.hunk.header} (#${s.hunk.index + 1})` : '',
+    s.hunk?.diff ? `hunk lines:\n${s.hunk.diff}` : '',
     s.rested ? `pointer rests on: ${s.rested}` : '',
     s.walk ? `walkthrough: step ${s.walk.at + 1}/${s.walk.total} at ${s.walk.path}${s.walk.side === 'old' ? ' (old)' : ''} ${range(s.walk.line, s.walk.endLine)}: "${clip(s.walk.note, 160)}"` : '',
     s.tutorial ? `tutorial: step ${s.tutorial.step}/${s.tutorial.total}` : '',

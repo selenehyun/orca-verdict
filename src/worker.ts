@@ -88,7 +88,7 @@ const CURSOR_TRACE_KEEP = 2000
 /** PR mode: the warm-up's start order and summaries by `url@headSha` (`orca.storage`), the newest heads kept. */
 export const PR_WARM_KEY = 'director.prWarm'
 const PR_WARM_KEEP = 30
-type Session = { director: Director; status: DirectorStatus; used: number; /** PR mode: `url@headSha` of the brief it started with. */ head?: string; trace?: { path: string; doc: { startedAt: string; model: string; effort: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
+type Session = { director: Director; status: DirectorStatus; used: number; /** PR mode: `url@headSha` of the brief it started with. */ head?: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { path: string; doc: { startedAt: string; model: string; effort: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
 const sessions = new Map<string, Session>()
 /** The on-the-spot explainer, per review editor (its own process and model). */
 const explainers = new Map<string, { explainer: Explainer; used: number }>()
@@ -154,6 +154,8 @@ function directorRequests(orca: OrcaWorkerApi) {
     if (s && s.status.model === model && s.status.effort === effort && s.head === head) {
       s.director.setBrief(brief)
       s.used = Date.now()
+      // The editor asks again for the PR warm-up's answer: it waits here, not on its first open.
+      await s.warming
       return s.status
     }
     s?.director.close()
@@ -181,9 +183,23 @@ function directorRequests(orca: OrcaWorkerApi) {
     orca.log(`director warm in ${Math.round(performance.now() - t0)} ms (${model}, ${effort}, ${cli})`)
     if (director.unavailable) s.status = { ...s.status, available: false, reason: director.unavailable }
     if (head && brief.pr) {
+      const pr = brief.pr
+      const sess = s
       // No answer (signed out, crashed): the static order now, not stored, so the next open asks again.
-      s.status = { ...s.status, prWarm: director.prWarm ?? validateWarm(undefined, brief.pr) }
-      if (!stored && director.prWarm) void storePrWarm(head, director.prWarm)
+      const settle = () => {
+        const { warming: _w, ...status } = sess.status
+        sess.status = { ...status, prWarm: director.prWarm ?? validateWarm(undefined, pr) }
+        if (!stored && director.prWarm) void storePrWarm(head, director.prWarm)
+      }
+      settle()
+      // Still answering: the cursor starts now with the static order and asks again for the model's.
+      if (director.prReady && !director.prWarm && !director.unavailable) {
+        sess.status = { ...sess.status, warming: true }
+        sess.warming = director.prReady.then(() => {
+          delete sess.warming
+          settle()
+        })
+      }
     }
     return s.status
   })

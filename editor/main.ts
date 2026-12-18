@@ -469,6 +469,7 @@ function lineCounts(file: ReviewFile) {
 // GitHub PR sync (editor/github.ts): the PR's threads, Viewed and pending review, beside the findings.
 const hub = mountGithub({
   sessionLooked: () => skills.sessionLooked(),
+  viewed: () => cursor?.viewed(),
   review: () => review,
   where: () => inWorkspace(review),
   render: () => render(),
@@ -2582,6 +2583,9 @@ cursor = mountCursor({
     return f && walkStop ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop } : undefined
   },
   blocked: () => mode.kind === 'finish',
+  // A key mode (dismiss, comment, ask) or the inline GitHub box: the person is writing, not reading.
+  composing: () => (mode.kind !== 'none' && mode.kind !== 'finish') || hub.composing(),
+  pr: () => (hub.active() ? { body: hub.prBody(), viewed: (p) => hub.viewedOf(p) === 'VIEWED', threads: hub.threadCount } : undefined),
   ensure: ensureTarget,
   reveal: revealTarget,
   ask: (text) => requestMore(text),
