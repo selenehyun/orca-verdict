@@ -4,7 +4,7 @@
 export const cursorCss = String.raw`
 :root { --agent: 167, 139, 250; --agent-ink: 27, 20, 51; --agent-deep: 109, 40, 217; --agent-line: var(--agent-deep); }
 html.dark { --agent-line: var(--agent); }
-.ac, .ac-dim, .ac-tag, .ac-cap { position: fixed; left: 0; top: 0; pointer-events: none; }
+.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det { position: fixed; left: 0; top: 0; pointer-events: none; }
 .ac { z-index: 30; will-change: transform, width, height, border-radius; box-sizing: border-box; border: 1.5px solid rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.35); overflow: hidden; display: flex; align-items: center; color: rgb(var(--agent-ink)); font: 600 13px/1 var(--orca-font-sans); white-space: nowrap; }
 .ac[hidden], .ac-tag[hidden] { display: none; }
 .ac.spot { border: 2px solid rgb(var(--agent-line)); box-shadow: 0 0 0 1px rgba(255,255,255,.35), 0 2px 8px rgba(0,0,0,.25); }
@@ -21,6 +21,14 @@ html.dark .ac.hl { mix-blend-mode: screen; }
 /* A box's caption (geometry.labelBox sizes it, at most 4 lines): the label's look, beside the box. */
 .ac-cap { z-index: 30; box-sizing: border-box; max-width: 320px; padding: 5px 12px 5px 13px; border-radius: 12px; border: 1.5px solid rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.35); background: rgb(var(--agent)); color: rgb(var(--agent-ink)); font: 600 13px/17px var(--orca-font-sans); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; opacity: 0; transition: opacity 120ms linear; }
 .ac-cap.in { opacity: 1; transition-delay: 120ms; }
+/* A PR remark's detail (Tab): the basis quoted from the diff in mono (click = that line), one reason, the keys. Clickable, so it takes pointer events. */
+.ac-det { z-index: 30; box-sizing: border-box; max-width: 440px; padding: 8px 12px; border-radius: 10px; border: 1.5px solid rgb(var(--agent-line)); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 4px 16px rgba(0,0,0,.35); font: 500 12px/1.5 var(--orca-font-sans); display: grid; gap: 4px; opacity: 0; visibility: hidden; transition: opacity 120ms linear, visibility 0s 120ms; }
+.ac-det.in { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 120ms linear; }
+.ac-det-head, .ac-det-keys { font-size: 11px; color: var(--orca-muted-foreground); }
+.ac-det .ac-basis { all: unset; cursor: pointer; white-space: pre-wrap; overflow-wrap: anywhere; font: 500 12px/1.45 var(--orca-font-mono, monospace); color: rgb(var(--agent)); border-radius: 4px; }
+html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
+.ac-det .ac-basis:hover, .ac-det .ac-basis:focus-visible { background: rgba(var(--agent), .14); }
+.ac-det-why { word-break: keep-all; overflow-wrap: anywhere; }
 @keyframes ac-wait { 0%, 100% { opacity: .25; transform: scale(.7); } 50% { opacity: 1; transform: scale(1); } }
 .ac .ac-txt small { font-weight: 500; opacity: .72; margin-left: 6px; }
 .ac .ac-arrow { width: 100%; text-align: center; font-size: 18px; opacity: 0; }

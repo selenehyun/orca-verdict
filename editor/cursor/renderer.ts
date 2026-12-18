@@ -31,6 +31,10 @@ export class CursorRenderer {
   /** A box's caption: why this area. Its own bubble beside the box (the box keeps its outline). */
   private capEl = document.createElement('div')
   private capAt: { x: number; y: number } | null = null
+  /** A PR remark's detail, opened with Tab under its label: the quoted basis (click = its line) and one reason. */
+  private detEl = document.createElement('div')
+  private detAt: { x: number; y: number } | null = null
+  private reveal: (() => void) | null = null
   private s = Object.fromEntries(SHAPE_KEYS.map((k) => [k, { v: 0, vel: 0, t: 0 }])) as Record<(typeof SHAPE_KEYS)[number], SpringState>
   private frame = 0
   private last = 0
@@ -49,9 +53,21 @@ export class CursorRenderer {
     this.tagEl.textContent = t('cursor.tag')
     this.tagEl.hidden = true
     this.capEl.className = 'ac-cap'
-    document.body.append(this.dimEl, this.el, this.tagEl, this.capEl)
+    this.detEl.className = 'ac-det'
+    document.body.append(this.dimEl, this.el, this.tagEl, this.capEl, this.detEl)
     // The only per-move work: one distance check against the spring values (no layout read).
     document.addEventListener('mousemove', (e) => this.pointerAt(e.clientX, e.clientY), { passive: true })
+    // A press in the open detail is not "the person moved on": taken on the window, before the cursor's
+    // signals (document, capture) would end the remark. On the quote it opens that line.
+    addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!this.detAt || !this.detEl.contains(e.target as Node)) return
+        e.stopPropagation()
+        if ((e.target as HTMLElement).closest('.ac-basis')) this.reveal?.()
+      },
+      true
+    )
   }
 
   get reduced() {
@@ -108,6 +124,7 @@ export class CursorRenderer {
     this.s.y.v += dy
     this.s.y.t += dy
     if (this.capAt) this.caption(this.capEl.textContent, { ...this.capAt, x: this.capAt.x + dx, y: this.capAt.y + dy })
+    if (this.detAt) this.placeDetail(this.detAt.x + dx, this.detAt.y + dy)
     this.kick(true)
   }
 
@@ -130,6 +147,30 @@ export class CursorRenderer {
     }
   }
 
+  /** Shows (or with null hides) a PR remark's detail under its label (`at`: the label's box), above it when the view ends first. */
+  detail(d: { head: string; basis: string; reason: string; keys: string; reveal: () => void } | null, at?: Rect) {
+    if (!d || !at) {
+      this.detAt = null
+      this.detEl.classList.remove('in')
+      return
+    }
+    const basis = document.createElement('button')
+    basis.className = 'ac-basis'
+    basis.textContent = d.basis
+    this.reveal = d.reveal
+    const line = (cls: string, text: string) => Object.assign(document.createElement('div'), { className: cls, textContent: text })
+    this.detEl.replaceChildren(line('ac-det-head', d.head), basis, line('ac-det-why', d.reason), line('ac-det-keys', d.keys))
+    const { width: w, height: h } = this.detEl.getBoundingClientRect()
+    const below = at.y + at.h + 6
+    this.placeDetail(Math.max(8, Math.min(at.x, innerWidth - w - 8)), below + h > innerHeight - 8 ? Math.max(8, at.y - h - 6) : below)
+    this.detEl.classList.remove('in')
+    this.fadeIn(this.detEl)
+  }
+  private placeDetail(x: number, y: number) {
+    this.detAt = { x, y }
+    this.detEl.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
+  }
+
   hide() {
     this.clearTimers()
     if (!this.shown) return
@@ -138,6 +179,7 @@ export class CursorRenderer {
     this.txt.classList.remove('in')
     this.tagEl.classList.remove('in')
     this.caption(null)
+    this.detail(null)
     this.set({ op: 0 })
     this.dim(null)
   }

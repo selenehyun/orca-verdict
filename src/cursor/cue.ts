@@ -96,6 +96,32 @@ export type Cue = {
   arrive?: Arrive
   /** A guide's words while it leads (the capsule at the edge), when they differ from `text`. */
   hint?: string
+  /** PR mode: what the remark is and which hunk it is about. Each kind is said once per hunk. */
+  kind?: PrKind
+  hunk?: string
+  /** PR mode: what Tab expands under the label: the diff lines it rests on, verbatim, and one reason. */
+  detail?: CueDetail
+}
+/** PR mode (no findings): the unprompted remarks the cursor may make on a hunk. */
+export const PR_KINDS = ['summary', 'risk', 'test-gap'] as const
+export type PrKind = (typeof PR_KINDS)[number]
+export type CueDetail = { basis: string; reason: string }
+export const BASIS_MAX = 400
+export const REASON_MAX = 160
+/** Code lines of a diff without their +/-/space marker and indentation; blank lines and @@ headers out. */
+const diffText = (s: string) =>
+  s
+    .split('\n')
+    .filter((l) => !l.startsWith('@@'))
+    .map((l) => l.replace(/^[+\- ]/, '').trim())
+    .filter(Boolean)
+    .join('\n')
+/** A quote shorter than this (spaces aside) proves nothing: `)` is in every hunk. */
+export const BASIS_MIN = 8
+/** Whether `basis` is quoted verbatim from `hunk`'s code (markers and indentation aside). */
+export function inHunk(basis: string, hunk: string): boolean {
+  const b = diffText(basis)
+  return b.replace(/\s/g, '').length >= BASIS_MIN && diffText(hunk).includes(b)
 }
 export const ARRIVES = ['pointer', 'ring', 'highlight'] as const
 export type Arrive = (typeof ARRIVES)[number]
@@ -192,14 +218,16 @@ export function validateCue(v: unknown): Cue | string {
 }
 
 /** A cue as the director writes it (schema below): target in the compact syntax, no id. */
-export type DirectorCue = { form: string; target: string; text?: string; durationMs?: number; until?: string; arrive?: string }
+export type DirectorCue = { form: string; target: string; text?: string; durationMs?: number; until?: string; arrive?: string; kind?: string; basis?: string; reason?: string }
+/** PR mode: the hunk the person is studying, so a remark's basis can be checked against it. */
+export type PlanHunk = { key: string; diff: string }
 
 /** Director form → priority: it never outranks the tutorial or the person's walkthrough. */
 const DIRECTOR_PRIORITY: Record<Form, number> = { pointer: PRIORITY.move, label: PRIORITY.hint, ring: PRIORITY.move, spotlight: PRIORITY.move, highlight: PRIORITY.hint, 'scroll-hint': PRIORITY.offscreen, idle: PRIORITY.idle }
 export const PLAN_MAX = 4
 
 /** The director's plan, validated: what survives, and one line per cue dropped. */
-export function validatePlan(raw: unknown, path: string | undefined, idPrefix: string, side: Side = 'new'): { cues: Cue[]; dropped: string[] } {
+export function validatePlan(raw: unknown, path: string | undefined, idPrefix: string, side: Side = 'new', hunk?: PlanHunk): { cues: Cue[]; dropped: string[] } {
   const list = isObj(raw) && Array.isArray(raw.cues) ? raw.cues : Array.isArray(raw) ? raw : null
   if (!list) return { cues: [], dropped: ['plan has no cues array'] }
   const cues: Cue[] = []
@@ -221,8 +249,10 @@ export function validatePlan(raw: unknown, path: string | undefined, idPrefix: s
       ...(typeof c.arrive === 'string' && c.arrive ? { arrive: c.arrive } : {}),
       priority: DIRECTOR_PRIORITY[form] ?? 0
     })
-    if (typeof cue === 'string') dropped.push(`#${i}: ${cue}`)
-    else cues.push(cue)
+    if (typeof cue === 'string') return void dropped.push(`#${i}: ${cue}`)
+    const pr = hunk && prPart(c, hunk)
+    if (typeof pr === 'string') return void dropped.push(`#${i}: ${pr}`)
+    cues.push(pr ? { ...cue, ...pr } : cue)
   })
   // A mark with nothing to say is left out (its label, if any, still plays).
   const kept = cues.filter((c, i) => {
@@ -231,6 +261,18 @@ export function validatePlan(raw: unknown, path: string | undefined, idPrefix: s
     return !why
   })
   return { cues: kept, dropped }
+}
+
+/** A PR remark's kind, hunk and detail, or why it goes. A risk or test gap must quote its basis from
+ *  the hunk verbatim (the model phrases, it does not claim); a summary just loses a detail that does not. */
+function prPart(c: Record<string, unknown>, hunk: PlanHunk): Pick<Cue, 'kind' | 'hunk' | 'detail'> | string | undefined {
+  if (!PR_KINDS.includes(c.kind as PrKind)) return undefined
+  const kind = c.kind as PrKind
+  const basis = typeof c.basis === 'string' ? c.basis.trim() : ''
+  const reason = typeof c.reason === 'string' ? c.reason.replace(/\s+/g, ' ').trim() : ''
+  const ok = basis.length <= BASIS_MAX && reason.length <= REASON_MAX && !!reason && inHunk(basis, hunk.diff)
+  if (!ok && kind !== 'summary') return `${kind} basis is not quoted from the hunk`
+  return { kind, hunk: hunk.key, ...(ok ? { detail: { basis, reason } } : {}) }
 }
 
 /** Strict JSON schema for the CLI's `--json-schema`: the root must be an object, so cues sit under `cues`. */
@@ -256,4 +298,20 @@ export const PLAN_SCHEMA = {
   },
   required: ['cues'],
   additionalProperties: false
+} as const
+
+/** PR mode's plan schema: each cue also says its kind ('' = not a remark) and, for Tab, its basis and reason. */
+const ITEM = PLAN_SCHEMA.properties.cues.items
+export const PR_PLAN_SCHEMA = {
+  ...PLAN_SCHEMA,
+  properties: {
+    cues: {
+      type: 'array',
+      items: {
+        ...ITEM,
+        properties: { ...ITEM.properties, kind: { type: 'string', enum: ['', ...PR_KINDS] }, basis: { type: 'string' }, reason: { type: 'string' } },
+        required: [...ITEM.required, 'kind', 'basis', 'reason']
+      }
+    }
+  }
 } as const

@@ -39,6 +39,8 @@ export type CursorHost = AnchorHost & {
   reveal(ref: AnchorRef): void
   /** Opens the ask box (the card's, or the step's in the walkthrough) with this code quoted in it. */
   ask(quote: Quote): void
+  /** A short message in the bottom bar. */
+  flash(text: string): void
 }
 export type CursorApi = {
   signal(e: CursorEvent): void
@@ -89,6 +91,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   const ensured = new Set<string>()
   let wake = 0
   let askTimer = 0
+  /** The PR remark whose detail Tab opened (it stays until the person acts). */
+  let expanded: Planned | null = null
 
   // ---- the passive trace (directorTrace on): what showed, how long it stayed, what replaced it and why ----
   const trace: Record<string, unknown>[] = []
@@ -251,6 +255,14 @@ export function mountCursor(host: CursorHost): CursorApi {
     return m ? { text: m[1], aside: m[2] } : { text, aside: undefined }
   }
   const windowRect = (): Rect => ({ x: 0, y: 0, w: innerWidth, h: innerHeight })
+  /** The quoted lines: painted where they are, or scrolled to when off screen (scrolling there on
+   *  screen would read as the person moving on and end the remark). */
+  const showLines = (ref: AnchorRef) => (anchors.rect(ref) && !anchors.offscreen(ref) ? anchors.paint(ref) : host.reveal(ref))
+  /** A cue's words; a PR remark with a detail not yet open says so after its aside: Tab opens it. */
+  const wordsOf = (cue: Planned, own: string) => {
+    const w = splitAside(own)
+    return cue.detail && !cue.phase && expanded !== cue ? { ...w, aside: w.aside ? `${w.aside} ⇥` : '⇥' } : w
+  }
 
   const repeated = new Set<string>()
   const onScreen = (id: 'card' | 'walk.note' | 'walk.claim') => !!anchors.element(id) && !anchors.offscreen({ kind: 'element', id })
@@ -390,7 +402,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   function present(cue: Planned | null, form: Cue['form'], rect: Rect, edge?: 'top' | 'bottom', override?: Words) {
     const appearing = !renderer.visible
     const own = cue && !cue.phase ? fresh(cue) : cue?.text
-    let words = override ?? (own ? splitAside(own) : undefined)
+    let words = override ?? (cue && own ? wordsOf(cue, own) : undefined)
     // A label that only repeats the card shows as the pointer alone.
     if (form === 'label' && !words) form = 'pointer'
     const busy = cue?.id === THINKING // the waiting dot before the words
@@ -427,6 +439,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     })
     renderer.dim(cue?.dim ? anchors.rect(cue.dim) : null)
     captionFor(isBox(form) && words ? words.text : null, shape, cue?.target)
+    const d = form === 'label' && cue && expanded === cue ? cue.detail : undefined
+    renderer.detail(d ? { head: t('cursor.basisHead'), basis: d.basis, reason: d.reason, keys: t('cursor.detailKeys'), reveal: () => showLines(cue!.target) } : null, shape)
     shown = { cue, rect, form, at: { x: shape.x, y: shape.y }, label, text: words && `${words.text}|${words.aside ?? ''}` }
   }
 
@@ -497,7 +511,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!now) return false
     // A guide's words come with its frame; a cue's own may change in place (the director's words for the same cue).
     const own = shown.cue && fresh(shown.cue)
-    const words = 'words' in now ? now.words : own ? splitAside(own) : undefined
+    const words = 'words' in now ? now.words : own ? wordsOf(shown.cue!, own) : undefined
     const text = words && `${words.text}|${words.aside ?? ''}`
     const edge = 'edge' in now ? now.edge : undefined
     if (followStep({ form: shown.form, rect: shown.rect, text: shown.text }, { form: now.form, rect: now.rect, text }) === 'present') {
@@ -843,10 +857,39 @@ export function mountCursor(host: CursorHost): CursorApi {
     true
   )
 
+  // On a PR remark, Tab opens its detail and Esc dismisses it ("not now"; the third time in a row:
+  // quiet for this review, not saved, said once). On the window, before the signals see the key (any
+  // key ends the cue) and the review keys (Esc means something else there).
+  addEventListener(
+    'keydown',
+    (e) => {
+      if ((e.key !== 'Tab' && e.key !== 'Escape') || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return
+      const el = e.target as HTMLElement
+      // Only from the page or the (read-only) code: Tab on a control moves focus as usual.
+      if (el !== document.body && !el.closest?.('.monaco-editor, .ac-det')) return
+      const c = engine.current()
+      if (!c?.kind || c.phase) return
+      if (e.key === 'Tab') {
+        if (c === expanded || !engine.expand()) return
+        expanded = c
+        if (shown?.cue === c && shown.rect) present(c, shown.form, shown.rect)
+      } else {
+        if (engine.dismiss() === 'quiet') {
+          setLevel('quiet', false)
+          host.flash(t('cursor.quieter'))
+        }
+        draw()
+      }
+      e.preventDefault()
+      e.stopPropagation()
+    },
+    true
+  )
+
   // H: tutorial, L: next level, Esc: skip the tutorial. Only when the review keys did not take the key.
   document.addEventListener('keydown', (e) => {
-    const t = e.target as HTMLElement
-    if (t.matches?.('textarea, input') && !t.classList.contains('inputarea')) return
+    const el = e.target as HTMLElement
+    if (el.matches?.('textarea, input') && !el.classList.contains('inputarea')) return
     if (e.key === 'Escape') {
       clearSelection()
       if (!menu.hidden) openMenu(false)

@@ -23,13 +23,16 @@
 //   first one after the person brought a new screen: RESPONSE_GAP_MS). The director's plan replaces a
 //   rule cue only when it differs (target or form); otherwise the cue stays and takes its words. A plan
 //   asked before the person's last action is dropped.
+// - PR mode: a remark on a hunk (`kind`) is said once per hunk and kind, at most one per PR_GAP_MS
+//   unless the person asked (a selection). Esc on one twice in a row doubles that gap; the third time
+//   the level drops to quiet for this review (dismiss()).
 import { anchorKey, DEFAULT_MS, isBox, isGuide, PRIORITY, type Cue } from './cue'
 import type { Level } from './screen'
 
 export type Source = 'rule' | 'director' | 'tutorial' | 'walk'
 export type Phase = 'hint' | 'arrive' | 'say'
 export type Planned = Cue & { source: Source; screen: number; batch: number; /** Guides only: where the chain is. */ phase?: Phase }
-export type EndReason = 'done' | 'until' | 'input' | 'preempted' | 'replaced' | 'stale' | 'cancelled' | 'typing' | 'off'
+export type EndReason = 'done' | 'until' | 'input' | 'preempted' | 'replaced' | 'stale' | 'cancelled' | 'typing' | 'off' | 'dismissed'
 export type Ended = { cue: Planned; reason: EndReason }
 export type DropReason = 'stale' | 'off' | 'typing' | 'repeat' | 'rate' | 'replaced' | 'cancelled' | 'input'
 export type UserKind = 'click' | 'key' | 'scroll' | 'dwell' | 'decision'
@@ -43,6 +46,13 @@ export const POLICY: Record<Exclude<Level, 'off'>, Policy> = {
   normal: { speakGapMs: 15_000, moveGapMs: 1500 },
   active: { speakGapMs: 6000, moveGapMs: 1000 }
 }
+/** PR mode: two unprompted remarks on hunks at least this far apart, per level. */
+export const PR_GAP_MS: Record<Exclude<Level, 'off'>, number> = { quiet: 45_000, normal: 20_000, active: 10_000 }
+/** Esc on a PR remark this many times in a row doubles PR_GAP_MS; QUIET_AFTER times drops to quiet. */
+export const BACKOFF_AFTER = 2
+export const QUIET_AFTER = 3
+/** What a cue said, for "never twice": a PR remark by hunk and kind, other words by target and text. */
+const saidKey = (c: Pick<Cue, 'target' | 'text' | 'kind' | 'hunk'>) => (c.kind && c.hunk ? `${c.hunk}|${c.kind}` : `${anchorKey(c.target)}|${c.text}`)
 /** A cue that started stays at least this long (unless the person acts or its target goes). */
 export const MIN_HOLD_MS = 1200
 /** The first cue after the person brought a new screen may follow the last one this soon. */
@@ -90,6 +100,10 @@ export class CueEngine {
   /** A paused tutorial or walkthrough label and the time it had left (null: it waits on its `until`). */
   private paused = new WeakMap<Planned, number | null>()
   private lastSpeak = -Infinity
+  /** PR remarks: when the last one started, Esc on them in a row, whether the level was dropped for it. */
+  private lastRemark = -Infinity
+  private dismissals = 0
+  private quieted = false
   private lastStart = -Infinity
   /** The batch admitted last (its later members skip the gap), and the screen whose rule cue was
    *  admitted (the director's plan for that screen takes its slot). */
@@ -161,7 +175,7 @@ export class CueEngine {
     let planned = cues
       .map((c): Planned => ({ ...c, source, screen, batch }))
       .filter((c) => {
-        const said = speaks(c) && !manual(c) && this.said.has(`${anchorKey(c.target)}|${c.text}`)
+        const said = speaks(c) && !manual(c) && this.said.has(saidKey(c))
         if (said) this.onDrop(c, 'repeat')
         return !said
       })
@@ -181,11 +195,13 @@ export class CueEngine {
           if (first.text && first.text !== a.cue.text) {
             a.cue.text = first.text
             if (a.cue.form === 'label' || a.cue.phase === 'say') {
-              this.said.add(`${anchorKey(a.cue.target)}|${first.text}`)
+              this.said.add(saidKey({ target: a.cue.target, text: first.text, kind: first.kind, hunk: first.hunk }))
               a.holdUntil = Math.max(a.holdUntil, t + readMs(first.text))
               if (a.end !== null) a.end = Math.max(a.end, a.holdUntil)
             }
           }
+          // A PR remark keeps what it is (Tab, Esc and once-per-hunk go by it).
+          if (first.kind) Object.assign(a.cue, { kind: first.kind, hunk: first.hunk, detail: first.detail })
           this.onDrop(first, 'replaced')
           planned = planned.slice(1)
           this.liveBatch = batch // the rest of the plan follows as this cue's own
@@ -278,6 +294,29 @@ export class CueEngine {
     else this.awaySince = null
   }
 
+  /** Esc on the playing PR remark: it ends, and the person's "not now" counts toward the back-off.
+   *  'quiet' the first time the level drops for it (show the one-time notice); null when the playing
+   *  cue is not a remark (Esc means something else). */
+  dismiss(): 'backoff' | 'quiet' | null {
+    if (!this.active?.cue.kind) return null
+    this.finish('dismissed')
+    this.dismissals++
+    if (this.dismissals < QUIET_AFTER || this.quieted) return 'backoff'
+    this.quieted = true
+    if (this.level !== 'off') this.setLevel('quiet')
+    return 'quiet'
+  }
+
+  /** Tab on the playing PR remark: its detail opens and it stays until the person acts. The person
+   *  engaged, so the run of dismissals is broken. False when there is no detail to open. */
+  expand(): boolean {
+    const a = this.active
+    if (!a?.cue.detail || a.cue.phase) return false
+    a.end = null
+    this.dismissals = 0
+    return true
+  }
+
   /** Ends the playing cue (its target is not on screen). */
   cancelActive() {
     this.finish('cancelled')
@@ -362,8 +401,9 @@ export class CueEngine {
     if (this.level === 'off' && !manual(c)) return 'off'
     if (this.typingNow && !manual(c)) return 'typing'
     if (c.screen < this.screen && !manual(c)) return 'stale'
-    if (speaks(c) && !manual(c) && this.said.has(`${anchorKey(c.target)}|${c.text}`)) return 'repeat'
+    if (speaks(c) && !manual(c) && this.said.has(saidKey(c))) return 'repeat'
     if (exempt(c) || this.level === 'off') return null
+    if (c.kind && c.batch !== this.liveBatch && c.screen !== this.settledScreen && t - this.lastRemark < PR_GAP_MS[this.level] * (this.dismissals >= BACKOFF_AFTER ? 2 : 1)) return 'rate'
     const rides = c.batch === this.liveBatch || (c.source === 'director' && this.ruleSlot === c.screen)
     if (rides) return null
     // An answer to what the person just selected was asked for: the speak budget is for unprompted words.
@@ -389,7 +429,8 @@ export class CueEngine {
       this.startedScreen = c.screen
     }
     if (!exempt(c) && c.form === 'label') this.lastSpeak = t
-    if (speaks(c)) this.said.add(`${anchorKey(c.target)}|${c.text}`)
+    if (speaks(c)) this.said.add(saidKey(c))
+    if (c.kind && !exempt(c)) this.lastRemark = t
     // A director plan that took this screen's slot does not open a new one.
     if (c.batch !== this.liveBatch && c.source === 'rule') this.ruleSlot = c.screen
     this.liveBatch = c.batch
@@ -402,11 +443,13 @@ export class CueEngine {
     a.cue.phase = 'say'
     a.holdUntil = t + Math.max(MIN_HOLD_MS, readMs(a.cue.text))
     a.end = Math.max(t + (a.cue.durationMs ?? SAY_MS), a.holdUntil)
-    this.said.add(`${anchorKey(a.cue.target)}|${a.cue.text}`)
+    this.said.add(saidKey(a.cue))
   }
 
   private finish(reason: EndReason) {
     if (!this.active) return
+    // Dismissals count in a row: a remark that ended any other way breaks the run.
+    if (this.active.cue.kind && reason !== 'dismissed') this.dismissals = 0
     this.ended.push({ cue: this.active.cue, reason })
     this.active = null
   }

@@ -255,6 +255,9 @@ export const ko: Catalog = {
   'clean.aria': '{path}, 지적 없음{seen, select, yes {, 확인} other {}}',
 
   'cursor.tag': '에이전트',
+  'cursor.basisHead': "근거 (diff 인용, 생성 아님)",
+  'cursor.detailKeys': "Esc 닫기 · 인용 클릭 = 해당 줄",
+  'cursor.quieter': "이 PR에서는 조용히 할게요",
   'cursor.preparing': '준비 중',
   'cursor.noCli': 'claude CLI를 쓸 수 없음',
   'cursor.rulesOnly': '커서: 기본 안내만',

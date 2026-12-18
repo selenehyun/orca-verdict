@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { Cue } from './cue'
-import { ARRIVE_MS, AWAY_MS, AWAY_PX, COALESCE_MS, CueEngine, MIN_HOLD_MS, NAV_MS, POLICY, RESPONSE_GAP_MS, SAY_MS, readMs, type DropReason } from './engine'
+import { ARRIVE_MS, AWAY_MS, AWAY_PX, COALESCE_MS, CueEngine, MIN_HOLD_MS, NAV_MS, POLICY, PR_GAP_MS, RESPONSE_GAP_MS, SAY_MS, readMs, type DropReason } from './engine'
 import type { Level } from './screen'
 
 function setup(level: Level = 'quiet') {
@@ -479,4 +479,103 @@ test("moving to a finding: the key or click that did it, the scroll to it and la
   s.e.user('key')
   assert.equal(s.now().cue?.id, 'hl2')
   assert.ok(!s.drops.some((d) => d.startsWith('hl2:')))
+})
+
+const remark = (id: string, hunk: string, kind: Cue['kind'], text = id): Cue => ({ id, form: 'label', target: { kind: 'lines', path: 'a.ts', side: 'new', line: 3, endLine: 4 }, text, priority: 40, durationMs: 2000, kind, hunk, detail: { basis: '+x', reason: 'why' } })
+
+test('PR remarks: one of each kind per hunk, whatever the words; at most one per PR gap unless asked', () => {
+  const s = setup('active')
+  s.e.offer([remark('a', 'a.ts#0', 'summary')], 'director')
+  assert.equal(s.now().cue?.id, 'a')
+  s.at(2000)
+  // The same hunk and kind in other words is a repeat; another kind of the same hunk is not, but waits for the gap.
+  s.e.offer([remark('b', 'a.ts#0', 'summary', 'other words')], 'director')
+  s.now()
+  assert.ok(s.drops.includes('b:repeat'))
+  s.e.offer([remark('c', 'a.ts#0', 'risk')], 'director')
+  assert.equal(s.at(1000).cue, null)
+  assert.ok(s.drops.includes('c:rate'))
+  s.at(PR_GAP_MS.active)
+  s.e.offer([remark('d', 'a.ts#0', 'risk')], 'director')
+  assert.equal(s.now().cue?.id, 'd')
+  s.at(2000)
+  // A selection's answer was asked for: no gap.
+  s.e.changeScreen(true)
+  s.e.offer([remark('e', 'a.ts#1', 'summary')], 'director')
+  assert.equal(s.now().cue?.id, 'e')
+})
+
+test('Esc on PR remarks backs off: twice doubles the gap, three times drops to quiet once; Tab opens the detail and breaks the run', () => {
+  const s = setup('active')
+  let h = 0
+  const play = () => {
+    s.e.offer([remark(`r${h}`, `a.ts#${h++}`, 'summary')], 'director')
+    return s.now().cue
+  }
+  assert.equal(play()?.id, 'r0')
+  assert.equal(s.e.dismiss(), 'backoff')
+  assert.deepEqual(s.now().ended.map((x) => x.reason), ['dismissed'])
+  s.at(PR_GAP_MS.active)
+  assert.equal(play()?.id, 'r1')
+  assert.equal(s.e.dismiss(), 'backoff')
+  s.now()
+  // Two in a row: the next one needs twice the gap.
+  s.at(PR_GAP_MS.active)
+  assert.equal(play(), null)
+  s.at(PR_GAP_MS.active)
+  assert.equal(play()?.id, 'r3')
+  assert.equal(s.e.dismiss(), 'quiet')
+  assert.equal(s.e.level, 'quiet')
+  // Not a remark: Esc is not ours.
+  s.e.offer([cue('label', 40, { id: 'plain' })], 'rule')
+  s.at(POLICY.quiet.speakGapMs)
+  assert.equal(s.e.current()?.id, 'plain')
+  assert.equal(s.e.dismiss(), null)
+  assert.equal(s.e.expand(), false)
+  s.e.cancelActive()
+  s.now()
+
+  const t = setup('normal')
+  t.e.offer([remark('x', 'a.ts#0', 'risk')], 'director')
+  t.now()
+  t.e.dismiss()
+  t.at(PR_GAP_MS.normal)
+  t.e.offer([remark('y', 'a.ts#1', 'risk')], 'director')
+  assert.equal(t.now().cue?.id, 'y')
+  // Tab: it stays past its time, and the person engaged, so the next dismissals start from zero.
+  assert.equal(t.e.expand(), true)
+  assert.equal(t.at(60_000).cue?.id, 'y')
+  assert.equal(t.e.nextWakeAt(), null)
+  t.e.dismiss()
+  t.at(PR_GAP_MS.normal)
+  t.e.offer([remark('z', 'a.ts#2', 'risk')], 'director')
+  assert.equal(t.now().cue?.id, 'z') // one dismissal since the Tab: the gap is not doubled
+  assert.equal(t.e.dismiss(), 'backoff')
+})
+
+test('PR remarks: dismissals count only in a row, and a remark that takes over a playing rule cue keeps its kind and detail', () => {
+  const s = setup('active')
+  let h = 0
+  const play = () => {
+    s.at(PR_GAP_MS.active * 2)
+    s.e.offer([remark(`q${h}`, `a.ts#${h++}`, 'summary')], 'director')
+    return s.now().cue
+  }
+  play()
+  s.e.dismiss()
+  play()
+  s.at(2000) // played out: the run is broken
+  play()
+  assert.equal(s.e.dismiss(), 'backoff')
+  play()
+  assert.equal(s.e.dismiss(), 'backoff')
+  assert.equal(s.e.level, 'active')
+
+  const r = setup('active')
+  r.e.offer([{ ...remark('rule', 'x', undefined, 'rule words'), kind: undefined, hunk: undefined, detail: undefined }], 'rule')
+  r.now()
+  r.e.offer([remark('d', 'a.ts#5', 'risk', 'risk words')], 'director')
+  const c = r.now().cue!
+  assert.deepEqual([c.id, c.text, c.kind, c.hunk, c.detail?.reason], ['rule', 'risk words', 'risk', 'a.ts#5', 'why'])
+  assert.equal(r.e.expand(), true)
 })
