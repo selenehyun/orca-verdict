@@ -5,7 +5,8 @@ import type { Finding, Review } from '../src/format'
 import { mergeSkills, runActive, type Skill, type SkillStatus } from '../src/skills'
 import type { SkillsWhere } from '../src/protocol'
 import { t, text as textOf } from '../src/i18n'
-import { btn, h } from './github'
+import { btn, busyBtn, failNote, h } from './github'
+import { pendingActions } from './pending'
 
 export type SkillsHost = {
   review(): Review | undefined
@@ -26,12 +27,13 @@ const askTimers = new Map<string, ReturnType<typeof setTimeout>>()
 /** Sessions asked for their list by this editor (a refresh asks again). */
 const asked = new Set<string>()
 let filter: string | undefined
-let busy = false
 /** Why the last ask did not reach the session; shown instead of the endless 받는 중. */
 let failed = ''
 
+let pending = pendingActions(() => {})
 export function mountSkills(next: SkillsHost) {
   host = next
+  pending = pendingActions(() => host.render())
   addEventListener('pointerdown', (e) => {
     if (open && !(e.target as Element | null)?.closest?.('.skills-wrap')) (open = false), host.render()
   })
@@ -143,15 +145,15 @@ function shown(r: Review): { list?: Skill[]; refreshing: boolean } {
   return list || scanned.length ? { list: mergeSkills(list, scanned), refreshing: pending } : { refreshing: false }
 }
 
-async function run() {
+/** 실행: the button shows it is sending at once; opening the agent and the send run behind it. */
+function run() {
   const r = host.review()
-  if (!r || busy) return
+  if (!r) return
   const list = shown(r).list ?? []
   const names = list.map((x) => x.name).filter((n) => picked.has(n))
   const typed = list.filter((x) => x.userOnly && picked.has(x.name)).map((x) => x.name)
   if (!names.length) return
-  busy = true
-  try {
+  void pending.run('run', async () => {
     // A list from the background call (claude's): the session the skills run in opens first.
     const had = !!host.session()
     if (!had) await host.openAgent()
@@ -163,12 +165,7 @@ async function run() {
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
     picked.clear()
-  } catch (e) {
-    host.flash(textOf((e as Error).message))
-  } finally {
-    busy = false
-    host.render()
-  }
+  })
 }
 
 function popover(r: Review): HTMLElement {
@@ -196,11 +193,12 @@ function popover(r: Review): HTMLElement {
     return pop
   }
   if (!list.length) pop.append(h('p', { class: 'hint' }, t('skills.empty')))
-  const runBtn = btn('', { class: 'btn sm primary' }, () => void run()) as HTMLButtonElement
+  const sending = pending.busy('run')
+  const runBtn = busyBtn(h('span', {}), { class: 'btn sm primary' }, sending, run) as HTMLButtonElement
   const paint = () => {
     const n = list.filter((x) => picked.has(x.name)).length
-    runBtn.textContent = t('skills.run', { n })
-    runBtn.disabled = !n || busy || runActive(r)
+    runBtn.lastElementChild!.textContent = t('skills.run', { n })
+    runBtn.disabled = !n || sending || runActive(r)
     runBtn.title = runActive(r) ? t('skills.running') : ''
   }
   const ul = h('ul', { class: 'skills-list' })
@@ -212,7 +210,7 @@ function popover(r: Review): HTMLElement {
     ul.append(h('li', {}, h('label', {}, box, h('span', { class: 'skills-name' }, sk.name, typedMark), sk.description ? h('span', { class: 'skills-desc' }, sk.description) : null)))
   }
   paint()
-  pop.append(ul, h('div', { class: 'skills-foot' }, runActive(r) ? h('span', { class: 'hint' }, t('skills.running')) : !s ? h('span', { class: 'hint' }, t('skills.opensAgent')) : null, h('span', { class: 'spacer' }), runBtn))
+  pop.append(ul, h('div', { class: 'skills-foot' }, runActive(r) ? h('span', { class: 'hint' }, t('skills.running')) : !s ? h('span', { class: 'hint' }, t('skills.opensAgent')) : null, h('span', { class: 'spacer' }), failNote(pending, 'run', run), runBtn))
   return pop
 }
 
@@ -252,12 +250,14 @@ function chips(): HTMLElement | null {
         () => ((filter = filter === x.name ? undefined : x.name), host.render())
       )
     ),
-    queued
-      ? btn(t('skills.cancel'), { class: 'btn sm' }, () => {
-          void orca.plugin.request('skills.cancel', whereOf(r)).catch((e: Error) => host.flash(textOf(e.message)))
-        })
-      : null
+    queued ? busyBtn(t('skills.cancel'), { class: 'btn sm' }, pending.busy('cancel'), cancel) : null,
+    queued ? failNote(pending, 'cancel', cancel) : null
   )
+}
+
+const cancel = () => {
+  const r = host.review()
+  if (r) void pending.run('cancel', () => orca.plugin.request('skills.cancel', whereOf(r)))
 }
 
 /** The review the finding list shows: only the chosen skill's findings while a chip is pressed. */

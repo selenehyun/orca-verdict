@@ -451,6 +451,28 @@ if (process.argv[5] === 'gh') {
     await sleep(800); await shot('skills-chips')
     await press('.skill-chip.done'); await sleep(600); await shot('skills-filtered')
   }
+  // Presses whose host call is slow (editor/pending.ts), each delayed 4 s: the control shows it at once and the
+  // rest of the screen stays live. skills.run fails once (the note with 다시 시도), then the retry goes through.
+  if (scene === 'nowait') {
+    await ev(`(() => {
+      const write = (patch) => window.__replace(JSON.stringify(Object.assign(JSON.parse(window.__text), patch)))
+      const slow = () => new Promise((r) => setTimeout(r, 4000))
+      let runs = 0
+      window.__handlers['skills.run'] = async ({ session, names }) => { await slow(); if (!runs++) throw new Error('터미널에 보내지 못했어요'); write({ skillRun: { session, items: names.map((name, i) => ({ name, status: i ? 'queued' : 'running' })) } }); return { agent: 'claude', terminalId: session } }
+      window.__handlers['skills.cancel'] = async () => (await slow(), { ok: true })
+      const attach = window.__handlers['agent.attach']
+      window.__handlers['agent.attach'] = async (x) => (x.start && await slow(), attach(x))
+    })()`)
+    await press('header button', '리뷰 스킬'); await sleep(7000)
+    await press('.skills-list label', 'code-review'); await press('.skills-list label', 'security-review')
+    await press('.skills-pop button.primary'); await sleep(150); await shot('nowait-skills-pending')
+    await sleep(4300); await shot('nowait-skills-failed')
+    await press('.skills-pop .fail-note button'); await sleep(150); await shot('nowait-skills-retry')
+    await sleep(4500)
+    await press('.skill-chips button', '남은'); await sleep(150); await shot('nowait-cancel-pending')
+    await press('.agent-chip'); await sleep(150); await shot('nowait-agent-pending')
+    await sleep(4500); await shot('nowait-after')
+  }
   if (scene === 'resolve') {
     await scrollTo('.gh-c', 'kept range'); await sleep(400)
     await press('button', '해결'); await sleep(900); await shot('resolved')
