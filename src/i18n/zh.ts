@@ -264,6 +264,8 @@ export const zh: Catalog = {
   'cursor.rulesOnly': '光标：仅基本引导',
   'cursor.rulesOnlyTitle': '{reason}。光标只提供基本引导',
   'cursor.explaining': '正在生成讲解…{what, select, none {} other { · {what}}}{n, plural, =0 {} =1 {} other {（第 {n} 次）}}',
+  'start.title': '从这里开始看？',
+  'start.keys': '点击 = 跳转 · {n, plural, =1 {1} other {1–#}} · Esc 不再显示',
   'help.button': '使用说明',
   'help.title': '再看一遍使用说明 (H)',
   'help.again': '再看一遍使用说明',

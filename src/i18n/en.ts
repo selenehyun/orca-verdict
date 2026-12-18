@@ -274,6 +274,8 @@ export const en = {
   'cursor.rulesOnly': 'Cursor: basic guide only',
   'cursor.rulesOnlyTitle': '{reason}. The cursor gives only the basic guide.',
   'cursor.explaining': 'Writing the explanation…{what, select, none {} other { · {what}}}{n, plural, =0 {} =1 {} other { (try #)}}',
+  'start.title': 'Where to start?',
+  'start.keys': "Click = open · {n, plural, =1 {1} other {1–#}} · Esc: don't show again",
   'help.button': 'Guide',
   'help.title': 'Show the guide again (H)',
   'help.again': 'Show the guide again',

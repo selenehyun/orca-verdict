@@ -264,6 +264,8 @@ export const ko: Catalog = {
   'cursor.rulesOnly': '커서: 기본 안내만',
   'cursor.rulesOnlyTitle': '{reason}. 커서는 기본 안내만 해요',
   'cursor.explaining': '설명 생성 중…{what, select, none {} other { · {what}}}{n, plural, =0 {} =1 {} other { ({n}번째)}}',
+  'start.title': '여기서 시작해볼까요?',
+  'start.keys': '클릭 = 이동 · {n, plural, =1 {1} other {1–#}} · Esc 다시 안 보기',
   'help.button': '사용법',
   'help.title': '사용법 다시 보기 (H)',
   'help.again': '사용법 다시 보기',

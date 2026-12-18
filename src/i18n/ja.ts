@@ -264,6 +264,8 @@ export const ja: Catalog = {
   'cursor.rulesOnly': 'カーソル: 基本の案内のみ',
   'cursor.rulesOnlyTitle': '{reason}。カーソルは基本の案内だけをします',
   'cursor.explaining': '説明を生成中…{what, select, none {} other { · {what}}}{n, plural, =0 {} =1 {} other {（{n} 回目）}}',
+  'start.title': 'ここから始めませんか？',
+  'start.keys': 'クリック = 移動 · {n, plural, =1 {1} other {1–#}} · Esc もう表示しない',
   'help.button': '使い方',
   'help.title': '使い方をもう一度見る (H)',
   'help.again': '使い方をもう一度見る',
