@@ -106,12 +106,12 @@ export function mountCursor(host: CursorHost): CursorApi {
     const f = host.current()
     return f && !host.walk() ? { kind: 'lines', path: f.file, side: 'new', line: f.line, endLine: f.endLine ?? f.line } : undefined
   }
-  /** The hunk at the middle of the code view: of the editors in view, the one showing the most lines. */
+  /** The hunk at the middle of the code view, unless a modal or the walkthrough is in front of it. */
   const codeInView = (): HunkInView | undefined => {
-    const v = anchors.visible().sort((a, b) => b.to - b.from - (a.to - a.from))[0]
+    const v = host.blocked() || host.walk() ? undefined : anchors.centre()
     const hunks = v && host.review()?.files.find((f) => f.path === v.path)?.hunks
-    const index = hunks ? hunkAt(hunks, v.side, Math.floor((v.from + v.to) / 2)) : -1
-    return index < 0 ? undefined : { path: v.path, header: hunks![index].header, index }
+    const index = v && hunks ? hunkAt(hunks, v.side, v.line) : -1
+    return v && hunks && index >= 0 ? { path: v.path, header: hunks[index].header, index } : undefined
   }
   const signals = new Signals(
     anchors,

@@ -292,7 +292,9 @@ export class Signals {
       const where = id ?? this.anchors.lineAt(x, y, el)
       if (!where || where === this.rested) return
       this.rested = where
-      this.read({ kind: 'rest', target: where })
+      // Resting on code is reading; on a button or a header it is not.
+      if (/^(old:)?L\d/.test(where)) this.read({ kind: 'rest', target: where })
+      else this.emit({ kind: 'rest', target: where })
     }, REST_MS)
   }
 
@@ -323,7 +325,8 @@ export class Signals {
   private hunkDwell(seconds: number) {
     const h = this.typing ? undefined : this.host.codeInView?.()
     const e = h && this.pr?.hunkDwell(h, seconds)
-    if (e) this.read(e)
+    // Not reading by itself: someone who walked away leaves a hunk centered too.
+    if (e) this.emit(e)
   }
 
   private armIdle() {

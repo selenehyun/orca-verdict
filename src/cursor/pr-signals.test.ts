@@ -64,7 +64,9 @@ test('hunk-dwell: once per hunk and threshold', () => {
   assert.deepEqual(c.hunkDwell(h, 8), { kind: 'hunk-dwell', path: 'src/a.ts', hunk: 2, seconds: 8 })
   assert.equal(c.hunkDwell(h, 8), null)
   assert.deepEqual(c.hunkDwell(h, 20), { kind: 'hunk-dwell', path: 'src/a.ts', hunk: 2, seconds: 20 })
-  assert.deepEqual(c.hunkDwell({ ...h, index: 3 }, 8), { kind: 'hunk-dwell', path: 'src/a.ts', hunk: 3, seconds: 8 })
+  assert.deepEqual(c.hunkDwell({ ...h, header: '@@ -5 +5 @@', index: 3 }, 8), { kind: 'hunk-dwell', path: 'src/a.ts', hunk: 3, seconds: 8 })
+  // A push moved another hunk to index 2: it is a new hunk.
+  assert.deepEqual(c.hunkDwell({ ...h, header: '@@ -9 +9,3 @@' }, 8), { kind: 'hunk-dwell', path: 'src/a.ts', hunk: 2, seconds: 8 })
 })
 
 test('PR events: own plan keys, one line each, and the studied hunk in the summary', () => {

@@ -125,6 +125,19 @@ export class Anchors {
     return out
   }
 
+  /** The code line at the vertical middle of the code view (a hunk header: the line below it), or undefined. */
+  centre(): { path: string; side: Side; line: number } | undefined {
+    const v = this.view()
+    const y = v.y + v.h / 2
+    for (const cv of this.host.codeViews()) {
+      const box = cv.editor.getDomNode()?.getBoundingClientRect()
+      if (!box || !box.width || y < box.top || y > box.bottom) continue
+      const line = this.fileLine(cv, cv.editor.getTargetAtClientPoint(box.left + cv.editor.getLayoutInfo().contentLeft + 4, y)?.position?.lineNumber, 1)
+      if (line) return { path: cv.path, side: cv.side, line }
+    }
+    return undefined
+  }
+
   /** The code line under a point, as `L42` (`old:L42` on the removed side), or undefined. */
   lineAt(x: number, y: number, el: Element | null): string | undefined {
     for (const cv of this.host.codeViews()) {

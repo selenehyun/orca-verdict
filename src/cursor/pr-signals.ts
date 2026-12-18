@@ -40,7 +40,7 @@ export class PrClock {
     if (this.engaged) this.restart(now)
   }
 
-  /** A rest, a selection or a hunk-dwell: the person is reading. */
+  /** A rest on code, a selection or typing: the person is reading. */
   engage(now: number) {
     this.engaged = true
     this.bursts = []
@@ -75,7 +75,8 @@ export class PrClock {
 
   /** The hunk-dwell for this hunk and threshold, once each. */
   hunkDwell(h: HunkInView, seconds: number): CursorEvent | null {
-    const key = `${h.path}|${h.index}|${seconds}`
+    // By header, not index: a pushed commit shifts the indexes, and a changed hunk is a new one.
+    const key = `${h.path}|${h.header}|${seconds}`
     if (this.hunkFired.has(key)) return null
     this.hunkFired.add(key)
     return { kind: 'hunk-dwell', path: h.path, hunk: h.index, seconds }
