@@ -31,13 +31,14 @@ test('the queue: one runs, the next starts when it is done, cancel drops only wh
   if (typeof a === 'string') return
   assert.equal(a.next, 'security-review')
   assert.deepEqual(a.review.skillRun!.items.map((x) => x.status), ['done', 'running', 'queued'])
-  const c = cancelRun(a.review)
-  assert.deepEqual(c.skillRun!.items.map((x) => x.status), ['done', 'running', 'cancelled'])
-  const b = finishSkill(c, 'security-review', 'failed')
-  assert.ok(typeof b !== 'string' && b.next === undefined)
+  const b = finishSkill(a.review, 'security-review', 'failed')
+  assert.ok(typeof b !== 'string' && b.next === 'simplify')
   if (typeof b === 'string') return
-  assert.deepEqual(b.review.skillRun!.items.map((x) => x.status), ['done', 'failed', 'cancelled'])
-  assert.ok(typeof startRun(b.review, 't1', ['simplify']) !== 'string', 'a finished run makes room for a new one')
+  const c = cancelRun(b.review)
+  assert.deepEqual(c.skillRun!.items.map((x) => x.status), ['done', 'failed', 'cancelled'], 'a stuck running one is dropped too')
+  const late = finishSkill(c, 'simplify', 'done')
+  assert.ok(typeof late !== 'string' && late.next === undefined, 'the cancelled one reporting done just ends the chain')
+  assert.ok(typeof startRun(c, 't1', ['simplify']) !== 'string', 'a finished run makes room for a new one')
 })
 
 test('MCP: the session reports its skills, each skill adds tagged findings into the review, done hands over the next', async () => {

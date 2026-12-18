@@ -25,6 +25,8 @@ const picked = new Set<string>()
 const asked = new Set<string>()
 let filter: string | undefined
 let busy = false
+/** Why the last ask did not reach the session; shown instead of the endless 받는 중. */
+let failed = ''
 
 export function mountSkills(next: SkillsHost) {
   host = next
@@ -45,8 +47,13 @@ async function ask(force = false) {
   const r = host.review()
   const s = host.session()
   if (!r || !s || (!force && (asked.has(s.terminalId) || listOf(r)))) return
+  failed = ''
   asked.add(s.terminalId)
-  await orca.plugin.request('skills.ask', { ...whereOf(r), session: s.terminalId }).catch((e: Error) => host.flash(textOf(e.message)))
+  await orca.plugin.request('skills.ask', { ...whereOf(r), session: s.terminalId }).catch((e: Error) => {
+    asked.delete(s.terminalId) // the next open asks again
+    failed = textOf(e.message)
+    host.flash(failed)
+  })
 }
 /** 에이전트 열기 pressed on the review screen: the new or focused session is asked for its skills. */
 function sessionOpened() {
@@ -56,8 +63,9 @@ function sessionOpened() {
 async function run() {
   const r = host.review()
   const s = host.session()
-  const names = (listOf(r!) ?? []).map((x) => x.name).filter((n) => picked.has(n))
-  if (!r || !s || !names.length || busy) return
+  if (!r || !s || busy) return
+  const names = (listOf(r) ?? []).map((x) => x.name).filter((n) => picked.has(n))
+  if (!names.length) return
   busy = true
   try {
     const out = await orca.plugin.request('skills.run', { ...whereOf(r), session: s.terminalId, names })
@@ -91,7 +99,7 @@ function popover(r: Review): HTMLElement {
   }
   pop.append(h('div', { class: 'skills-head' }, h('b', {}, t('skills.button')), refresh))
   if (!list) {
-    pop.append(h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.loading')))
+    pop.append(failed && !asked.has(s.terminalId) ? h('p', { class: 'hint', role: 'alert' }, failed) : h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.loading')))
     return pop
   }
   if (!list.length) pop.append(h('p', { class: 'hint' }, t('skills.empty')))
@@ -132,14 +140,17 @@ const ICON: Record<SkillStatus, string> = { queued: '·', running: '', done: '�
 /** The run's chips: a press shows only that skill's findings (again: all). Cancel drops what still waits. */
 function chips(): HTMLElement | null {
   const r = host.review()
-  const run = r?.skillRun
-  if (!r || !run?.items.length) return null
-  if (filter && !run.items.some((x) => x.name === filter)) filter = undefined
-  const queued = run.items.some((x) => x.status === 'queued')
+  if (!r) return null
+  // The run's skills, then those whose tagged findings an earlier run left (still filterable).
+  const items = [...(r.skillRun?.items ?? [])]
+  for (const f of r.findings) if (f.skill && !items.some((x) => x.name === f.skill)) items.push({ name: f.skill, status: 'done' })
+  if (!items.length) return null
+  if (filter && !items.some((x) => x.name === filter)) filter = undefined
+  const queued = runActive(r)
   return h(
     'span',
     { class: 'skill-chips', role: 'group', 'aria-label': t('skills.chipsAria') },
-    ...run.items.map((x) =>
+    ...items.map((x) =>
       btn(
         [x.status === 'running' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : h('span', { class: 'ic', 'aria-hidden': 'true' }, ICON[x.status]), x.name],
         { class: `skill-chip ${x.status}`, 'aria-pressed': String(filter === x.name), title: t('skills.chipTitle', { name: x.name, status: t(`skills.status.${x.status}`) }) },

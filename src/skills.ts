@@ -22,9 +22,10 @@ export function skillsOf(raw: unknown): Skill[] | string {
   if (!Array.isArray(raw) || raw.length > 100) return 'expected an array of at most 100 { name, description }'
   const out: Skill[] = []
   for (const [i, s] of raw.entries()) {
-    if (!isObj(s) || !isName(s.name)) return `[${i}].name: a skill name (at most ${NAME_MAX} characters, no quotes or newlines)`
-    const description = typeof s.description === 'string' ? s.description.trim().split('\n')[0].slice(0, DESC_MAX) : ''
-    if (!out.some((x) => x.name === s.name)) out.push({ name: s.name.trim(), description })
+    const name = isObj(s) && typeof s.name === 'string' ? s.name.trim() : undefined
+    if (!isName(name)) return `[${i}].name: a skill name (at most ${NAME_MAX} characters, no quotes or newlines)`
+    const description = typeof (s as Obj).description === 'string' ? ((s as Obj).description as string).trim().split('\n')[0].slice(0, DESC_MAX) : ''
+    if (!out.some((x) => x.name === name)) out.push({ name, description })
   }
   return out
 }
@@ -59,16 +60,18 @@ export function startRun<R extends WithRun>(r: R, session: string, names: string
   return { ...r, skillRun: { session, items: uniq.map((name, i) => ({ name, status: i ? 'queued' : 'running' })) } }
 }
 
-/** The queued skills are dropped; the running one finishes (it is already in the agent's hands). */
+/** Everything not finished is dropped, the running one too (a stuck agent must not keep the run open);
+ *  its findings still come in, and its review_skill_done just ends the chain. */
 export function cancelRun<R extends WithRun>(r: R): R {
   if (!r.skillRun) return r
-  return { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => (x.status === 'queued' ? { ...x, status: 'cancelled' as const } : x)) } }
+  return { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => (x.status === 'queued' || x.status === 'running' ? { ...x, status: 'cancelled' as const } : x)) } }
 }
 
 /** `name` finished: marked, and the next queued one starts. */
 export function finishSkill<R extends WithRun>(r: R, name: string, status: 'done' | 'failed'): { review: R; next?: string } | string {
   const items = r.skillRun?.items ?? []
   const at = items.findIndex((x) => x.name === name && x.status === 'running')
+  if (at < 0 && items.some((x) => x.name === name && x.status === 'cancelled')) return { review: r }
   if (at < 0) return `${name} is not running in this review (running: ${runningSkill(r)?.name ?? 'none'})`
   const nextAt = items.findIndex((x) => x.status === 'queued')
   const next = items.map((x, i) => (i === at ? { ...x, status } : i === nextAt ? { ...x, status: 'running' as const } : x))

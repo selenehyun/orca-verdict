@@ -4101,9 +4101,10 @@ function skillsOf(raw) {
   if (!Array.isArray(raw) || raw.length > 100) return "expected an array of at most 100 { name, description }";
   const out = [];
   for (const [i, s] of raw.entries()) {
-    if (!isObj2(s) || !isName(s.name)) return `[${i}].name: a skill name (at most ${NAME_MAX} characters, no quotes or newlines)`;
+    const name = isObj2(s) && typeof s.name === "string" ? s.name.trim() : void 0;
+    if (!isName(name)) return `[${i}].name: a skill name (at most ${NAME_MAX} characters, no quotes or newlines)`;
     const description = typeof s.description === "string" ? s.description.trim().split("\n")[0].slice(0, DESC_MAX) : "";
-    if (!out.some((x) => x.name === s.name)) out.push({ name: s.name.trim(), description });
+    if (!out.some((x) => x.name === name)) out.push({ name, description });
   }
   return out;
 }
@@ -4125,6 +4126,7 @@ var runningSkill = (r) => r.skillRun?.items.find((x) => x.status === "running");
 function finishSkill(r, name, status) {
   const items = r.skillRun?.items ?? [];
   const at2 = items.findIndex((x) => x.name === name && x.status === "running");
+  if (at2 < 0 && items.some((x) => x.name === name && x.status === "cancelled")) return { review: r };
   if (at2 < 0) return `${name} is not running in this review (running: ${runningSkill(r)?.name ?? "none"})`;
   const nextAt = items.findIndex((x) => x.status === "queued");
   const next = items.map((x, i) => i === at2 ? { ...x, status } : i === nextAt ? { ...x, status: "running" } : x);
@@ -5207,6 +5209,7 @@ var FINDING_KEYS = ["id", "file", "line", "endLine", "severity", "title", "short
 async function createReview(args, ctx, opts = { strict: true }) {
   const target = args.into === void 0 ? void 0 : await locate({ path: args.into, ...args.workspace !== void 0 ? { workspace: args.workspace } : {} }, ctx);
   const into = target && await load(target.file);
+  if (into && into.status !== "open") fail(`into: the review is ${into.status}, no longer open for findings`);
   const skill = args.skill === void 0 ? void 0 : text(args, "skill", { max: 120 });
   const title = into ? into.title : text(args, "title", { max: 200 });
   const summary = text(args, "summary", { optional: true, max: 2e3 });

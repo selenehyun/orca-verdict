@@ -161,6 +161,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   // into: the findings join an existing review (a review skill's run), checked against its diff.
   const target = args.into === undefined ? undefined : await locate({ path: args.into, ...(args.workspace !== undefined ? { workspace: args.workspace } : {}) }, ctx)
   const into = target && (await load(target.file))
+  if (into && into.status !== 'open') fail(`into: the review is ${into.status}, no longer open for findings`)
   const skill = args.skill === undefined ? undefined : text(args, 'skill', { max: 120 })
   const title = into ? into.title : text(args, 'title', { max: 200 })
   const summary = text(args, 'summary', { optional: true, max: 2000 })

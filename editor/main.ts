@@ -549,7 +549,7 @@ function render() {
   const banners = hub.banners()
   sweepSnips()
   slots.hint.replaceChildren(...renderBrief(r), ...banners, ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
-  const side = panel.render(skills.filtered(r))
+  const side = panel.render(r, skills.filtered(r))
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   renderDiff(r)
   renderWalk()

@@ -94,20 +94,27 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     const home2 = [home, workspacePath].find((d) => d && d !== ws.path && file.startsWith(d + '/'))
     return { ws, file, workspace: home2 }
   }
-  const send = async (ws: Ws, text: string) => {
+  // To the session the editor names (by its agent session id), else the workspace's live one as agent.ask does.
+  const send = async (ws: Ws, text: string, terminalId: string) => {
     await orca.host.call('workspace.open', { workspaceId: ws.id })
     const fixAgent = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), 'explain').agent
-    const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0 })
+    const named = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.find((a) => a.terminalId === terminalId)
+    const to = named?.sessionId ? { sessionId: named.sessionId, ...(named.agent ? { agent: named.agent } : {}) } : { anyLive: true }
+    const sent = await deliver(orca, ws, text, { ...to, fixAgent, focused: async () => true, idleWaitMs: 0 })
     return { agent: sent.agent, terminalId: sent.terminalId }
   }
   orca.panels.handle('skills.ask', async (where) => {
     const { ws, file, workspace } = await reviewOf(where)
-    return send(ws, askSkillsPrompt(file, where.session, workspace))
+    return send(ws, askSkillsPrompt(file, where.session, workspace), where.session)
   })
   orca.panels.handle('skills.run', async (where) => {
     const { ws, file, workspace } = await reviewOf(where)
     await updateReview(file, (r) => startRun(r, where.session, where.names))
-    return send(ws, runSkillPrompt(file, where.names[0], workspace))
+    // Not delivered: the run is dropped again, so it does not wait for an agent that never got it.
+    return send(ws, runSkillPrompt(file, where.names[0], workspace), where.session).catch(async (e: unknown) => {
+      await updateReview(file, cancelRun).catch(() => undefined)
+      throw e
+    })
   })
   orca.panels.handle('skills.cancel', async (where) => {
     const { file } = await reviewOf(where)
