@@ -4,6 +4,8 @@
 // the live session first (queued while it works, held while it is blocked), then resume, then launch.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
+import { homedir } from 'node:os'
+import { takeReplies } from './ask-reply'
 import { deliver, findReviewFile } from './handoff'
 import { resolveAgent } from './agents'
 import { coded } from './i18n'
@@ -78,4 +80,6 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0 })
     return { ...sent, workspace: { id: ws.id, name: ws.name } }
   })
+
+  orca.panels.handle('ask.replies', async ({ ids }) => ({ replies: await takeReplies(homedir(), Array.isArray(ids) ? ids.slice(0, 50) : []) }))
 }

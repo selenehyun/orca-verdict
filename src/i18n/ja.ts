@@ -545,5 +545,10 @@ export const ja: Catalog = {
   'agent.send': "送信",
   'agent.sentCard': "{agent} に送りました。回答はこの指摘のスレッドに届きます。",
   'agent.sentTerminal': "{agent} に送りました。回答はターミナルに届きます。エージェントボタンを押して読んでください。",
+  'ask.waiting': "エージェントが回答中… ",
+  'ask.late': "まだここに回答が届いていません。セッションに Verdict MCP ツールがない場合、回答はターミナルにあります。",
+  'ask.toSession': "セッションで見る",
+  'ask.more': "続けて質問 (このやり取りも一緒に送られます)",
+  'ask.cardAria': "選択した行についての質問",
   'agent.explainFinding': "この指摘を説明してください。"
 }

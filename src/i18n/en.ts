@@ -557,5 +557,10 @@ export const en = {
   'agent.send': "Send",
   'agent.sentCard': "Sent to {agent}. Its answer comes into this finding's thread.",
   'agent.sentTerminal': "Sent to {agent}. It answers in its terminal: press the agent button to read it.",
+  'ask.waiting': "The agent is answering… ",
+  'ask.late': "No answer here yet. If its session has no Verdict MCP tools, the answer is in its terminal.",
+  'ask.toSession': "View in session",
+  'ask.more': "Ask a follow-up (this thread goes with it)",
+  'ask.cardAria': "Question about the selected lines",
   'agent.explainFinding': "Explain this finding."
 } as const

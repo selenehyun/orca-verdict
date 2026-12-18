@@ -408,8 +408,13 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .gh-apart-list:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh { font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); white-space: normal; }
-.gh-thread, .gh-compose { margin: 4px 0 8px; background: var(--surface); border: 1px solid var(--orca-border); border-left: 3px solid color-mix(in srgb, var(--orca-foreground) 35%, transparent); border-radius: 6px; padding: 8px 12px; }
-.gh-compose { border-left-color: var(--focus); }
+.gh-thread, .gh-compose, .gh-asked { margin: 4px 0 8px; background: var(--surface); border: 1px solid var(--orca-border); border-left: 3px solid color-mix(in srgb, var(--orca-foreground) 35%, transparent); border-radius: 6px; padding: 8px 12px; }
+.gh-compose, .gh-asked { border-left-color: var(--focus); }
+.gh-asked .gh-where { font-family: var(--orca-font-sans); }
+.gh-turn + .gh-turn { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--orca-border); }
+.gh-q { margin: 4px 0; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gh-waiting, .gh-late { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--orca-muted-foreground); font-size: 12px; }
+.gh-elapsed { font-variant-numeric: tabular-nums; }
 .gh-compose .gh-where { font-family: var(--orca-font-sans); }
 .gh-thread.resolved { opacity: .8; }
 .gh-thread.folded { padding: 4px 12px; }

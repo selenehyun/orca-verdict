@@ -97,6 +97,12 @@ let notice = ''
 let composer: Composer | undefined
 /** Inline ask boxes whose question is on its way (a second press is ignored). */
 const asking = new Set<string>()
+/** Questions about selected lines, each a card under those lines: asked, then answered there (review_reply)
+ *  or, after REPLY_WAIT_MS, a hint to look in the session (its answer still lands if it comes later). */
+type Turn = { id: string; q: string; since: number; sent?: boolean; answer?: string; late?: boolean }
+type Asked = { path: string; anchor: LineAnchor; quote: { text: string; where?: string }; turns: Turn[]; terminalId?: string }
+const asked: Asked[] = []
+const REPLY_WAIT_MS = 60_000
 let editing: string | undefined
 let submitOpen = false
 let submitEvent: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES' = 'COMMENT'
@@ -413,18 +419,30 @@ function composerEl(c: Composer): HTMLElement {
   const ask = async () => {
     const text = draftOf(key)
     if (!text || !c.quote || asking.has(key)) return
+    if (host.ask(c.quote, text)) return void (drafts.delete(key), composer === c && close())
     asking.add(key)
+    // A file-level box has no lines to hold a card: the answer stays in the terminal.
+    if (!c.anchor) {
+      const sent = await askAgent(text, `${c.quote.where ?? c.path}:\n\`\`\`\n${c.quote.text}\n\`\`\``).finally(() => asking.delete(key))
+      if (sent && draftOf(key) === text) drafts.delete(key), composer === c && close()
+      return
+    }
+    // The card takes the box's place at once; a refused send puts the box and its text back.
+    const card: Asked = { path: c.path, anchor: c.anchor, quote: c.quote, turns: [] }
+    asked.push(card)
+    if (composer === c) composer = undefined
     let sent: boolean
     try {
-      // A refused send keeps the box and its text, as askBox does.
-      sent = host.ask(c.quote, text) || (await askAgent(text, `${c.quote.where ?? c.path}:\n\`\`\`\n${c.quote.text}\n\`\`\``))
+      sent = await askTurn(card, text)
     } finally {
       asking.delete(key)
     }
-    if (!sent) return
-    if (draftOf(key) !== text) return // a newer question typed meanwhile stays in its box
-    drafts.delete(key)
-    if (composer === c) close()
+    if (!sent) {
+      drop(card)
+      composer = c
+      return host.render()
+    }
+    if (draftOf(key) === text) drafts.delete(key) // a newer question typed meanwhile stays in its box
   }
   const primary = gh ? () => post(false) : ask
   return h(
@@ -490,6 +508,11 @@ function zones(file: ReviewFile): { afterLine: number; fromLine: number; oldLine
   for (const x of active() ? threads.filter((y) => y.path === file.path) : []) {
     const p = placementOf(x)
     if (p.kind === 'line') out.push({ afterLine: p.afterLine, fromLine: p.fromLine, oldLine: p.oldLine, el: threadEl(x) })
+  }
+  for (const a of asked.filter((x) => x.path === file.path)) {
+    const at = anchorLine(file, a.anchor.side, a.anchor.line)
+    const oldLine = oldAnchor(file, a.anchor.side, a.anchor.line)
+    if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, el: askedEl(a) })
   }
   if (composer?.path === file.path && composer.anchor) {
     const at = anchorLine(file, composer.anchor.side, composer.anchor.line)
@@ -665,8 +688,105 @@ function overlay(): HTMLElement | null {
 /** Everything a file's cards depend on, so its editor redraws when they change (never on typing). */
 function sig(path: string): string {
   // Without GitHub the box (질문 about selected lines) is still a card.
-  if (!active()) return composer?.path === path ? JSON.stringify(composer) : ''
-  return JSON.stringify([threads.filter((x) => x.path === path), composer?.path === path && composer, editing, !!busy, [...openResolved], [...askOpen], sessionReady() && session.agent?.agent, headMatches(), load?.pr.pending?.id])
+  const mine = asked.filter((x) => x.path === path)
+  if (!active()) return composer?.path === path || mine.length ? JSON.stringify([composer?.path === path && composer, mine]) : ''
+  return JSON.stringify([mine, threads.filter((x) => x.path === path), composer?.path === path && composer, editing, !!busy, [...openResolved], [...askOpen], sessionReady() && session.agent?.agent, headMatches(), load?.pr.pending?.id])
+}
+
+// ---- questions about selected lines, answered in place ----
+const elapsed = (since: number) => {
+  const s = Math.max(0, Math.floor((Date.now() - since) / 1000))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+/** Sends one question of a card (the first, or a follow-up with the earlier ones as context). */
+async function askTurn(card: Asked, q: string): Promise<boolean> {
+  const turn: Turn = { id: `q-${crypto.randomUUID()}`, q, since: Date.now() }
+  card.turns.push(turn)
+  host.render()
+  const before = card.turns.slice(0, -1).map((x) => `Q: ${x.q}\nA: ${x.answer ?? '(no answer yet)'}`).join('\n\n')
+  const context = `${card.quote.where ?? card.path}:\n\`\`\`\n${card.quote.text}\n\`\`\`${before ? `\n\nEarlier in this thread:\n${before}` : ''}`
+  const out = await askAgent(q, context, undefined, turn.id)
+  if (!out) {
+    card.turns.splice(card.turns.indexOf(turn), 1)
+    host.render()
+    return false
+  }
+  card.terminalId = out.terminalId
+  turn.since = Date.now()
+  turn.sent = true
+  poll()
+  host.render()
+  return true
+}
+const drop = (card: Asked) => asked.includes(card) && asked.splice(asked.indexOf(card), 1)
+let polling: ReturnType<typeof setInterval> | undefined
+let ticks = 0
+// Newest first: the worker looks at 50 ids at most.
+const waiting = () => asked.flatMap((a) => a.turns).filter((x) => x.sent && x.answer === undefined).reverse()
+/** While any question waits: takes its answer (by id), ticks the elapsed time, and turns late ones into the hint. */
+function poll() {
+  if (polling) return
+  let looking = false
+  polling = setInterval(() => {
+    const open = waiting()
+    if (!open.length) return void (clearInterval(polling), (polling = undefined))
+    for (const el of document.querySelectorAll<HTMLElement>('.gh-asked [data-since]')) el.textContent = elapsed(Number(el.dataset.since))
+    let changed = false
+    for (const x of open) if (!x.late && Date.now() - x.since > REPLY_WAIT_MS) (x.late = true), (changed = true)
+    if (changed) host.render()
+    // Once every wait is past the hint, look every 10 s instead of every second.
+    if (looking || (open.every((x) => x.late) && ticks++ % 10)) return
+    looking = true
+    void orca.plugin
+      .request('ask.replies', { ids: open.map((x) => x.id) })
+      .then(({ replies }) => {
+        let got = false
+        for (const x of open) if (replies[x.id]) (x.answer = replies[x.id].text), (got = true)
+        if (got) host.render()
+      })
+      .catch(() => null)
+      .finally(() => (looking = false))
+  }, 1000)
+}
+function askedEl(a: Asked): HTMLElement {
+  const key = `ask-more:${a.turns[0]?.id}`
+  const last = a.turns[a.turns.length - 1]
+  const ends = rangeEnds(a.anchor)
+  const focus = () => a.terminalId && void orca.plugin.request('review.focusTerminal', { terminalId: a.terminalId }).catch((e: Error) => host.flash(t('error.openTerminal', { error: textOf(e.message) })))
+  const more = async () => {
+    const text = draftOf(key)
+    if (!text || asking.has(key)) return
+    asking.add(key)
+    const sent = await askTurn(a, text).finally(() => asking.delete(key))
+    if (sent && draftOf(key) === text) drafts.delete(key), host.render()
+  }
+  const turnEl = (x: Turn) =>
+    h(
+      'div',
+      { class: 'gh-turn' },
+      h('p', { class: 'gh-q' }, x.q),
+      x.answer !== undefined
+        ? markdown(x.answer)
+        : x.late
+          ? h('div', { class: 'gh-late', role: 'status' }, h('span', {}, t('ask.late')), a.terminalId ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null)
+          : h('div', { class: 'gh-waiting', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waiting'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since)))
+    )
+  return h(
+    'section',
+    { class: 'gh gh-asked', 'aria-label': t('ask.cardAria') },
+    h(
+      'header',
+      { class: 'gh-th-head' },
+      h('span', { class: 'gh-where' }, ends ? t(ends.to ? 'gh.askOnLines' : 'gh.askOnLine', { from: ends.from, to: ends.to ?? '' }) : a.path),
+      h('span', { class: 'spacer' }),
+      a.terminalId && !(last?.late && last.answer === undefined) ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null,
+      btn('×', { class: 'btn sm icon-btn', 'aria-label': t('action.close'), title: t('action.close') }, () => (drop(a), host.render()))
+    ),
+    ...a.turns.map(turnEl),
+    last?.answer !== undefined
+      ? h('div', { class: 'gh-ask' }, textBox(key, t('ask.more'), () => void more()), h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), btn([t('agent.ask'), h('kbd', {}, '⌘↵')], { class: 'btn sm primary' }, () => void more())))
+      : null
+  )
 }
 
 // ---- the agent session: "에이전트 열기" and questions with context (src/agent-session.ts) ----
@@ -708,19 +828,24 @@ function sessionChip(): HTMLElement | null {
   return btn([h('span', { class: `agent-dot ${a ? a.state : 'none'}`, 'aria-hidden': 'true' }), label], { class: 'btn agent-chip', title, 'data-anchor': 'header.agent' }, () => void lookSession(true))
 }
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
-async function askAgent(question: string, context: string, finding?: { id: string; review: { title: string; findingIds: string[] } }): Promise<boolean> {
+async function askAgent(question: string, context: string, finding?: { id: string; review: { title: string; findingIds: string[] } }, replyId?: string): Promise<{ terminalId: string } | undefined> {
   const review = r()
   const pr = load ? `${load.pr.url} (head ${shortSha(load.pr.headSha)})` : review?.title ?? ''
-  const prompt = [`[Verdict] The reviewer asks about ${pr}:`, question, context ? `Context:\n${context}` : '', finding ? '' : 'Answer here in the terminal.', 'Do not change code, commit, push or post to GitHub.'].filter(Boolean).join('\n\n')
+  const how = finding
+    ? ''
+    : replyId
+      ? `Answer with the verdict MCP tool review_reply { id: "${replyId}", text } (Markdown, brief, citing file:line): the reviewer reads it in the review, under the code. Only if you do not have that tool, answer here in the terminal.`
+      : 'Answer here in the terminal.'
+  const prompt = [`[Verdict] The reviewer asks about ${pr}:`, question, context ? `Context:\n${context}` : '', how, 'Do not change code, commit, push or post to GitHub.'].filter(Boolean).join('\n\n')
   try {
     const out = await orca.plugin.request('agent.ask', { ...sessionWhere(), prompt, ...(finding ? { review: finding.review, findingId: finding.id } : {}) })
     session = { ...session, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
-    host.flash(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
+    if (!replyId) host.flash(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
     host.render()
-    return true
+    return out
   } catch (e) {
     host.flash(textOf((e as Error).message))
-    return false
+    return undefined
   }
 }
 function threadContext(x: GhThread): string {

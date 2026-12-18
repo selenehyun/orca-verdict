@@ -545,5 +545,10 @@ export const fr: Catalog = {
   'agent.send': "Envoyer",
   'agent.sentCard': "Envoyé à {agent}. Sa réponse arrive dans le fil de cette remarque.",
   'agent.sentTerminal': "Envoyé à {agent}. Il répond dans son terminal : appuyez sur le bouton de l'agent pour la lire.",
+  'ask.waiting': "L'agent répond… ",
+  'ask.late': "Pas encore de réponse ici. Si sa session n'a pas les outils MCP de Verdict, la réponse est dans son terminal.",
+  'ask.toSession': "Voir dans la session",
+  'ask.more': "Poser une autre question (ce fil est joint)",
+  'ask.cardAria': "Question sur les lignes sélectionnées",
   'agent.explainFinding': "Explique cette remarque."
 }
