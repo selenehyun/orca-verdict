@@ -70,6 +70,10 @@ declare module 'node:readline' {
 declare module 'node:url' {
   export function fileURLToPath(url: URL | string): string
 }
+declare module 'node:util' {
+  // shortcut: untyped result, enough for the one test that wraps execFile.
+  export function promisify(fn: Function): (...args: any[]) => Promise<any>
+}
 declare var process: {
   cwd(): string
   argv: string[]
