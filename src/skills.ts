@@ -100,7 +100,8 @@ export const runSkillPrompt = (path: string, name: string, workspace?: string) =
 // ---- no session yet: a one-shot `claude -p` in the review's workspace reports the skills it can invoke.
 // The director cannot: it runs with --setting-sources '' and --disable-slash-commands, so it sees no skills.
 const LIST_SCHEMA = { type: 'object', properties: { skills: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' } }, required: ['name', 'description'] } } }, required: ['skills'] }
-/** Only the Skill tool (its listing carries every user, project and plugin skill), no MCP, nothing persisted. */
+/** Only the Skill tool (its listing carries every user, project and plugin skill), no MCP, nothing persisted,
+ *  and no hooks: it runs when a review opens, and a checkout's own hooks must not run without the person. */
 export const listArgs = (model: string, effort: string, locale: string) => [
   '-p',
   '--model', model,
@@ -109,6 +110,7 @@ export const listArgs = (model: string, effort: string, locale: string) => [
   '--tools', 'Skill',
   '--strict-mcp-config',
   '--no-session-persistence',
+  '--settings', '{"disableAllHooks":true}',
   '--json-schema', JSON.stringify(LIST_SCHEMA),
   `List the review skills you can invoke: skills in your Skill tool list that review code (code review, security review, simplify, quality or PR review). Do not invoke any. description: one line in the language of the locale ${locale}.`
 ]

@@ -22,6 +22,7 @@ let host: SkillsHost
 let open = false
 const picked = new Set<string>()
 const ASK_WAIT_MS = 120_000
+const askTimers = new Map<string, ReturnType<typeof setTimeout>>()
 /** Sessions asked for their list by this editor (a refresh asks again). */
 const asked = new Set<string>()
 let filter: string | undefined
@@ -51,10 +52,11 @@ async function ask(force = false) {
   failed = ''
   asked.add(s.terminalId)
   // A session that never reports (busy, or it ignored the ask) stops counting as on its way: refresh shows again.
-  setTimeout(() => {
+  clearTimeout(askTimers.get(s.terminalId))
+  askTimers.set(s.terminalId, setTimeout(() => {
     const now = host.review()
     if (asked.has(s.terminalId) && !(now && now.skills?.session === s.terminalId)) (asked.delete(s.terminalId), host.render())
-  }, ASK_WAIT_MS)
+  }, ASK_WAIT_MS))
   await orca.plugin.request('skills.ask', { ...whereOf(r), session: s.terminalId }).catch((e: Error) => {
     asked.delete(s.terminalId) // the next open asks again
     failed = textOf(e.message)
@@ -66,18 +68,26 @@ async function ask(force = false) {
 type Cache = Record<string, { list: Skill[]; at: string }>
 let cache: Cache = {}
 let cacheKey = ''
+let loading: Promise<void> | undefined
 let bg: 'idle' | 'running' | 'done' = 'idle'
 const home = () => host.where().home
-async function loadCache() {
+/** Once per workspace; callers meanwhile wait for the same read. */
+function loadCache(): Promise<void> {
   const key = home() ? `skills:${home()}` : ''
-  if (!key || key === cacheKey) return
+  if (!key || key === cacheKey) return loading ?? Promise.resolve()
   cacheKey = key
-  const v = await orca.storage.get(key).catch(() => null)
-  cache = v && typeof v === 'object' && !Array.isArray(v) ? (v as Cache) : {}
-  host.render()
+  return (loading = orca.storage.get(key).then(
+    (v) => {
+      if (cacheKey !== key) return
+      cache = v && typeof v === 'object' && !Array.isArray(v) ? (v as Cache) : {}
+      loading = undefined
+      host.render()
+    },
+    () => void (loading = undefined)
+  ))
 }
 function remember(agent: string, list: Skill[]) {
-  if (!cacheKey || JSON.stringify(cache[agent]?.list) === JSON.stringify(list)) return
+  if (!cacheKey || loading || JSON.stringify(cache[agent]?.list) === JSON.stringify(list)) return
   cache = { ...cache, [agent]: { list, at: new Date().toISOString() } }
   void orca.storage.set(cacheKey, cache).catch(() => null)
 }
@@ -123,10 +133,13 @@ async function run() {
   if (!names.length) return
   busy = true
   try {
-    // A list from the background call: the session the skills run in opens first.
-    if (!host.session()) await host.openAgent()
+    // A list from the background call (claude's): the session the skills run in opens first.
+    const had = !!host.session()
+    if (!had) await host.openAgent()
     const s = host.session()
     if (!s) return
+    // Another agent opened (the runner setting): its own list must come first, the skills may differ.
+    if (!had && s.agent !== 'claude' && !listOf(r)) return void (await ask(), host.flash(t('skills.loading')))
     const out = await orca.plugin.request('skills.run', { ...whereOf(r), session: s.terminalId, names })
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false

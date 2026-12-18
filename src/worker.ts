@@ -281,7 +281,7 @@ function directorRequests(orca: OrcaWorkerApi) {
     if (!cli) throw new Error(missing)
     if (!isAbsolute(workspacePath)) throw new Error('workspacePath: expected an absolute path')
     const stdout = await new Promise<string>((resolve, fail) => {
-      const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: workspacePath, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (out ? resolve(String(out)) : fail(e ?? new Error('no output'))))
+      const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: workspacePath, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (!e || /^\s*\{[\s\S]*\}\s*$/.test(String(out)) ? resolve(String(out)) : fail(e)))
       child.stdin?.end() // the CLI otherwise waits for stdin before it starts
     })
     const out = parseListOutput(stdout)

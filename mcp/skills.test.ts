@@ -94,6 +94,7 @@ test('the background list: only the Skill tool, the CLI json result parsed and c
   const args = listArgs('claude-haiku-5-5', 'low', 'ko')
   assert.deepEqual(args.slice(args.indexOf('--tools'), args.indexOf('--tools') + 2), ['--tools', 'Skill'])
   assert.ok(!args.includes('--disable-slash-commands') && !args.includes('--setting-sources'), 'skills load as in a session')
+  assert.equal(args[args.indexOf('--settings') + 1], '{"disableAllHooks":true}', 'opening a review runs no hooks')
   const ok = parseListOutput(JSON.stringify({ type: 'result', total_cost_usd: 0.0058, structured_output: { skills: [{ name: 'code-review', description: '정확성 리뷰' }] } }))
   assert.ok(typeof ok !== 'string' && ok.list[0].name === 'code-review' && ok.result.total_cost_usd === 0.0058)
   assert.match(parseListOutput('Error: not logged in') as string, /not JSON/)
