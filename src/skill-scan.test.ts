@@ -67,8 +67,8 @@ function fake(states: string[], onFollowUp: (run: { skillRun?: SkillRun }) => vo
   const d: DriverDeps = {
     run: async () => doc.skillRun,
     state: async () => states[Math.min(i++, states.length - 1)],
-    type: async (text) => void did.push(`type ${text}`),
-    followUp: async (name) => (did.push(`follow ${name}`), onFollowUp(doc)),
+    type: async (_s, text) => void did.push(`type ${text}`),
+    followUp: async (_s, name) => (did.push(`follow ${name}`), onFollowUp(doc)),
     fail: async (name) => {
       did.push(`fail ${name}`)
       const out = finishSkill(doc, name, 'failed')
@@ -109,4 +109,12 @@ test('driver: a typed skill that never starts fails, and the run goes on; untype
   await driveRun(f.d, { pollMs: 1000, startMs: 3000, maxMs: 60_000 })
   assert.deepEqual(f.did, ['type /self-review', 'fail self-review'])
   assert.deepEqual(f.get().skillRun!.items.map((x) => x.status), ['failed', 'done'])
+})
+
+test('driver: a closed session fails the typed skill instead of waiting for hours; plain descriptions keep their continuation', async () => {
+  const f = fake([undefined as unknown as string], () => {})
+  f.set(startRun({}, 't1', ['self-review'], ['self-review']) as { skillRun?: SkillRun })
+  await driveRun(f.d, { pollMs: 1000, startMs: 3000, maxMs: 60_000 })
+  assert.deepEqual(f.did, ['fail self-review'])
+  assert.equal(frontmatter('---\ndescription: Reviews\n  the branch diff\n---').description, 'Reviews the branch diff')
 })

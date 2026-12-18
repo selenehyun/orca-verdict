@@ -121,10 +121,14 @@ let scannedFor = ''
 async function scan() {
   const at = home()
   const agent = host.session()?.agent ?? 'claude'
-  if (!at || scannedFor === `${at}|${agent}`) return
-  scannedFor = `${at}|${agent}`
-  const { list } = await orca.plugin.request('skills.scan', { workspacePath: at, agent }).catch(() => ({ list: [] as Skill[] }))
-  if (scannedFor === `${at}|${agent}`) (scanned = list), host.render()
+  const key = `${at}|${agent}`
+  if (!at || scannedFor === key) return
+  scannedFor = key
+  scanned = [] // another workspace's or agent's skills never show here
+  const out = await orca.plugin.request('skills.scan', { workspacePath: at, agent }).catch(() => undefined)
+  if (scannedFor !== key) return
+  if (!out) scannedFor = '' // asked again on the next look
+  else (scanned = out.list), host.render()
 }
 /** What the popover shows: the session's own report, else the cached or background list (refreshing while a newer one is on its way). */
 function shown(r: Review): { list?: Skill[]; refreshing: boolean } {

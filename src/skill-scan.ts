@@ -17,11 +17,10 @@ export function frontmatter(text: string): Record<string, string> {
     const kv = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(lines[i])
     if (!kv) continue
     let v = kv[2].trim()
-    if (/^[|>][-+]?$/.test(v)) {
-      const block: string[] = []
-      while (i + 1 < lines.length && /^\s+\S|^\s*$/.test(lines[i + 1])) block.push(lines[++i].trim())
-      v = block.filter(Boolean).join(' ')
-    }
+    // A `|` / `>` block, or a plain value continued on indented lines: joined into one line.
+    const block: string[] = /^[|>][-+]?$/.test(v) ? [] : [v]
+    while (i + 1 < lines.length && /^\s+\S|^\s*$/.test(lines[i + 1])) block.push(lines[++i].trim())
+    v = block.filter(Boolean).join(' ')
     out[kv[1]] = v.replace(/^(['"])([\s\S]*)\1$/, '$2')
   }
   return out
@@ -48,17 +47,21 @@ async function readSkills(dir: string, prefix = ''): Promise<Found[]> {
 }
 
 type Installed = { plugins?: Record<string, { scope?: string; projectPath?: string; installPath?: string }[]> }
-/** Installed Claude Code plugins' skills, as plugin:name: user scope, or project scope for this workspace. */
-async function pluginSkills(config: string, workspace: string): Promise<Found[]> {
-  const raw = await readFile(join(config, 'plugins', 'installed_plugins.json'), 'utf8').catch(() => '')
-  let data: Installed = {}
+const json = async <T>(path: string): Promise<T | undefined> => {
   try {
-    data = JSON.parse(raw || '{}') as Installed
+    return JSON.parse(await readFile(path, 'utf8')) as T
   } catch {
-    return []
+    return undefined
   }
+}
+/** Installed Claude Code plugins' skills, as plugin:name: user scope, or project scope for this workspace;
+ *  not one the settings turn off (enabledPlugins false). */
+async function pluginSkills(config: string, workspace: string): Promise<Found[]> {
+  const data = (await json<Installed>(join(config, 'plugins', 'installed_plugins.json'))) ?? {}
+  const off = { ...(await json<{ enabledPlugins?: Record<string, boolean> }>(join(config, 'settings.json')))?.enabledPlugins, ...(await json<{ enabledPlugins?: Record<string, boolean> }>(join(workspace, '.claude', 'settings.json')))?.enabledPlugins }
   const out: Found[] = []
   for (const [key, installs] of Object.entries(data.plugins ?? {})) {
+    if (off[key] === false) continue
     const at = (Array.isArray(installs) ? installs : []).find((x) => x.installPath && (x.scope !== 'project' || x.projectPath === workspace))
     if (at?.installPath) out.push(...(await readSkills(join(at.installPath, 'skills'), `${key.split('@')[0]}:`)))
   }
