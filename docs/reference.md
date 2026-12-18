@@ -313,6 +313,10 @@ There is no build step for the editor and the worker. Two things are bundled and
 
 The diff view is Monaco's `DiffEditor`, one per file. Each file keeps a track as tall as its content, so the page has one scroll area (J/K scroll it to the card); the editor inside is at most one screen tall, sticks to the top while its track passes and is scrolled in step with the page, so Monaco draws only the lines on screen. `render()` redoes a file's editor only when what it shows changed. Cards and notes are view zones under their line in the new side; the current finding's lines, gutter markers and focus dimming are decorations. The editors are read-only and bind none of the review keys; the review keys are a capturing listener on the frame, and all typing (questions, notes, dismiss text) happens in the bottom bar, outside Monaco. The theme is built from the `--orca-*` variables and rebuilt on `orca.on('theme')`; font, size, line height, ligatures and word wrap come from `editor.readTypography` and `editor.typography.changed`. Diffs are computed in Monaco's web worker, loaded from `vendor/monaco/editor.worker.js` inside the isolated frame (no main-thread fallback).
 
+## Releasing
+
+After you tag a new version, run `orca plugin install selenehyun/orca-verdict --json` without `--approve`. Put the fingerprint it prints into the install command in the README.
+
 ## Known limits
 
 - A call cancelled or cut off by its time limit before its `result` event (취소, 시간 초과) is not counted: the CLI reports usage only at the end of a turn.

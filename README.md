@@ -9,10 +9,12 @@ _The sample review from `examples/`, shown in Orca's Korean UI. Verdict uses Orc
 ## Install
 
 ```sh
-orca plugin install selenehyun/orca-verdict
+orca plugin install selenehyun/orca-verdict --approve ap1-39e85ace3d2d37662701d77a1858e076
 ```
 
-Verdict runs its own code (a worker, a custom editor and an MCP server), so Orca asks you to approve it the first time. The command prints the access it needs and the same command with `--approve <fingerprint>`.
+This one line installs Verdict and approves it. The fingerprint is for v0.3.0. Orca ties an approval to this exact version, its files and the access it asks for, so the fingerprint changes with every release.
+
+Verdict runs its own code (a worker, a custom editor and an MCP server). Orca always asks you to approve plugins that run code; this is on purpose. To see the access list first, run the command without `--approve`. Orca prints the access it would grant and the exact approve command, and installs nothing. "Nothing was installed" is expected there, not an error.
 
 After you approve it, leave the plugin enabled. Then start a new agent session, or restart one, so that the agent gets the `verdict` MCP server.
 
