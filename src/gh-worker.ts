@@ -45,7 +45,7 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
 
 /** A diff's identity: paths and every line's type, numbers and text (not fields a newer build may add). */
 const diffKey = (files: Review['files']) =>
-  JSON.stringify(files.map((f) => [f.path, (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]))
+  JSON.stringify(files.map((f) => [f.path, f.previousPath ?? '', (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]))
 /** Fields only the person, an agent or a round of work fill: a file with any of them is not replaced. */
 const WRITTEN = ['handoff', 'whatItDoes', 'verdict', 'notChecked', 'agentUsage', 'checks', 'createdBy', 'scale'] as const
 
@@ -58,13 +58,10 @@ export function nextRound(fresh: Review, oldText?: string): Review | undefined {
   const old = parseReview(oldText)
   if (!old.ok) return undefined
   const o = old.review
-  // The very same diff, line for line: every anchor (either side) still holds. A retarget is another round;
-  // the earlier file stays as it is.
-  // A file the rebuild could not read this time keeps the lines read before.
-  const before = new Map(o.files.map((f) => [f.path, f]))
-  const files = fresh.files.map((f) => (f.note === 'missing' && before.get(f.path)?.hunks?.length ? before.get(f.path)! : f))
-  if (o.github?.headSha === fresh.github.headSha && diffKey(o.files) === diffKey(files))
-    return { ...o, title: fresh.title, summary: fresh.summary, files, github: fresh.github, ...(o.id ?? fresh.id ? { id: o.id ?? fresh.id } : {}) }
+  // The very same diff, line for line: every anchor (either side) still holds. A retarget or a file the rebuild
+  // could not read this time is another round; the earlier file stays as it is.
+  if (o.github?.headSha === fresh.github.headSha && diffKey(o.files) === diffKey(fresh.files))
+    return { ...o, title: fresh.title, summary: fresh.summary, github: fresh.github, ...(o.id ?? fresh.id ? { id: o.id ?? fresh.id } : {}) }
   const written = o.findings.length || o.notes.length || o.status !== 'open' || WRITTEN.some((k) => o[k] !== undefined)
   return written ? undefined : fresh
 }
