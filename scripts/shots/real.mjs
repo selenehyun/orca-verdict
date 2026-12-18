@@ -17,14 +17,15 @@ mkdirSync(OUT, { recursive: true })
 process.chdir(here)
 const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.ttf': 'font/ttf' }
 const server = createServer((req, res) => {
-  let path
+  let body, path
   try {
     path = join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname))
     if (relative(root, path).startsWith('..') || !statSync(path).isFile()) throw new Error('not a file')
+    body = readFileSync(path)
   } catch {
     return res.writeHead(404).end()
   }
-  res.writeHead(200, { 'content-type': MIME[extname(path)] ?? 'text/plain', 'cache-control': 'no-store' }).end(readFileSync(path))
+  res.writeHead(200, { 'content-type': MIME[extname(path)] ?? 'text/plain', 'cache-control': 'no-store' }).end(body)
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 server.unref()
@@ -277,7 +278,7 @@ if (process.argv[5] === 'gh') {
     }
   }
   // The first comment starts the pending review (리뷰 시작); later ones join it (리뷰에 추가).
-  const addToReview = async () => press('button', (await rectOf('button', '리뷰 시작')) ? '리뷰 시작' : '리뷰에 추가')
+  const addToReview = async () => press('button', (await ev(`[...document.querySelectorAll('button')].some((e) => e.getBoundingClientRect().width && e.textContent.trim().startsWith('리뷰 시작'))`)) ? '리뷰 시작' : '리뷰에 추가')
   if (scene === 'comment') {
     await comment(); await shot('select-comment')
     await addToReview(); await sleep(900); await shot('pending-added')
