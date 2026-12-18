@@ -668,7 +668,7 @@ const SKILL = { type: 'string', description: 'Optional: the review skill that pr
 /** The full agent guide. The server's instructions stay short and point here, so a session pays for it only when it works with Verdict. */
 export const GUIDE = `# Verdict: the review loop
 
-Verdict is a code review inbox in Orca. You write findings on a diff, the person decides on each one in Orca, and you answer their questions and fix what they accepted. Every tool takes the review as id (in <workspace>/.orca/reviews) or path (any .orcareview inside the workspace); workspace defaults to your working directory.
+Verdict is a code review inbox in Orca. You write findings on a diff, the person decides on each one in Orca, and you answer their questions and fix what they accepted. The tools that read or change a review take it as id (in <workspace>/.orca/reviews) or path (any .orcareview inside the workspace); review_reply's id is the question's id instead. workspace defaults to your working directory.
 
 ## 1. Write the review
 - Call review_get_ledger first: what the person already dismissed or decided on this branch. Do not raise those again; review_create drops a match anyway unless its place changed since (then it comes back as "decide again").
@@ -697,7 +697,7 @@ Once status is "submitted": fix the accepted findings (a decide finding: the opt
 export const TOOLS = [
   {
     name: 'review_guide',
-    description: 'The full guide to working with Verdict: how to write findings, read the person\'s decisions, answer, and attach fixes. Call it once before your first Verdict step in a session.',
+    description: 'The full guide to working with Verdict: how to write findings, read the person\'s decisions, answer, and attach fixes. Call it before your first Verdict step, and again when its text is no longer in your context.',
     inputSchema: { type: 'object', properties: {} }
   },
   {
