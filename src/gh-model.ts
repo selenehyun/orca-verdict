@@ -98,6 +98,57 @@ export function anchorLine(file: ReviewFile, side: DiffSide, line: number): numb
   return undefined
 }
 
+type Row = { type: 'ctx' | 'add' | 'del' | 'note'; oldNo?: number; newNo?: number }
+const onSide = (l: Row, side: DiffSide, no: number) => (side === 'RIGHT' ? (l.type === 'ctx' || l.type === 'add') && l.newNo === no : (l.type === 'ctx' || l.type === 'del') && l.oldNo === no)
+/** Indexes of the diff rows a comment covers: GitHub's range is every row from its start line to its line. */
+function rowsBetween(rows: readonly Row[], side: DiffSide, line: number, startSide: DiffSide | null, startLine: number | null): number[] {
+  const from = startLine !== null ? rows.findIndex((l) => onSide(l, startSide ?? side, startLine)) : -1
+  const to = rows.findIndex((l, i) => i >= Math.max(from, 0) && onSide(l, side, line))
+  if (to < 0) return []
+  return Array.from({ length: to - (from < 0 ? to : from) + 1 }, (_, k) => (from < 0 ? to : from) + k).filter((i) => rows[i].type !== 'note')
+}
+
+/** Model lines (buildSides' two models) a line thread on the current diff covers; the editor marks them. */
+export function threadLines(file: ReviewFile, t: GhThread): { original: number[]; modified: number[] } {
+  const out = { original: [] as number[], modified: [] as number[] }
+  if (t.line === null || !t.diffSide) return out
+  // buildSides puts a deleted file's old lines on the modified side, numbered by their old numbers.
+  const deleted = fileStatus(file) === 'deleted'
+  const rows: (Row & { o?: number; m?: number })[] = []
+  let o = 0
+  let m = 0
+  for (const hunk of file.hunks ?? []) {
+    o++
+    m++
+    for (const l of hunk.lines) {
+      if (deleted) rows.push({ type: 'del', oldNo: l.oldNo, m: ++m })
+      else rows.push({ ...l, o: l.type !== 'add' ? ++o : undefined, m: l.type !== 'del' ? ++m : undefined })
+    }
+  }
+  for (const i of rowsBetween(rows, t.diffSide, t.line, t.startDiffSide, t.startLine)) {
+    if (rows[i].o) out.original.push(rows[i].o!)
+    if (rows[i].m) out.modified.push(rows[i].m!)
+  }
+  return out
+}
+
+/** Lines of a comment's own diff hunk (index into its text, header = 0) that the comment covers, by its
+ *  original lines: the snippet an outdated thread shows apart. */
+export function hunkLines(diffHunk: string, t: GhThread): number[] {
+  const text = diffHunk.split('\n')
+  const head = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(text[0] ?? '')
+  if (!head || t.originalLine === null || !t.diffSide) return []
+  let oldNo = Number(head[1])
+  let newNo = Number(head[2])
+  const rows: Row[] = text.slice(1).map((l) => {
+    if (l.startsWith('+')) return { type: 'add', newNo: newNo++ }
+    if (l.startsWith('-')) return { type: 'del', oldNo: oldNo++ }
+    if (l.startsWith('\\')) return { type: 'note' }
+    return { type: 'ctx', oldNo: oldNo++, newNo: newNo++ }
+  })
+  return rowsBetween(rows, t.diffSide, t.originalLine, t.startDiffSide, t.originalStartLine).map((i) => i + 1)
+}
+
 export type Placement =
   | { kind: 'line'; path: string; afterLine: number; fromLine: number }
   | { kind: 'file'; path: string }

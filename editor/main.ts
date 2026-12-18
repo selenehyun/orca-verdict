@@ -843,6 +843,13 @@ function decorate(s: Section, path: string, r: Review) {
       orig.push({ range: wholeLines(models.original, hr.old[0], hr.old[1]), options: { inlineClassName: 'dim' } })
     })
   }
+  // GitHub line threads: the lines each comment covers, on the side it was made on.
+  const ghFile = r.files.find((f) => f.path === path)
+  for (const m of ghFile ? hub.marks(ghFile) : []) {
+    const opts = { isWholeLine: true, className: `gh-range ${m.cls}`, marginClassName: `gh-range gh-range-edge ${m.cls}` }
+    for (const n of m.modified) mod.push({ range: new monaco.Range(n, 1, n, 1), options: opts })
+    for (const n of m.original) orig.push({ range: new monaco.Range(n, 1, n, 1), options: opts })
+  }
   deco.modified.set(mod)
   deco.original.set(orig)
 }

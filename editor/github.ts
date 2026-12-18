@@ -4,7 +4,7 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { Finding, Review, ReviewFile } from '../src/format'
-import { anchorLine, findingDraft, placeThread, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
+import { anchorLine, findingDraft, hunkLines, placeThread, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/markdown'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
@@ -104,7 +104,7 @@ let openedOnce = false
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, active, sessionChip, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, listSection, fileHeadExtras, fileThreads, zones, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+  return { sync, active, sessionChip, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
 }
 
 const r = () => host.review()
@@ -289,7 +289,8 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
     if (text) void write('reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
   }
   const hunk = apart ? x.comments[0]?.diffHunk : undefined
-  return h(
+  const covered = new Set(hunk ? hunkLines(hunk, x) : [])
+  const el = h(
     'section',
     { class: `gh gh-thread ${state}${folded ? ' folded' : ''}`, id: `ght-${x.id}`, 'aria-label': t('gh.threadAria', { where: lineLabel(x), state: stateLabel(state) }) },
     h(
@@ -310,7 +311,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
     ...(folded
       ? []
       : [
-          hunk ? h('pre', { class: 'gh-hunk', 'aria-label': t('gh.originalHunk') }, hunk) : null,
+          hunk ? h('pre', { class: 'gh-hunk', 'aria-label': t('gh.originalHunk') }, ...hunk.split('\n').map((l, i) => h('span', { class: covered.has(i) ? 'gh-hl' : '' }, l))) : null,
           ...x.comments.map((c) => commentEl(x, c)),
           askOpen.has(x.id) ? askBox(x) : null,
           x.viewerCanReply
@@ -323,6 +324,28 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
             : null
         ])
   )
+  for (const [on, off] of [['mouseenter', 'mouseleave'], ['focusin', 'focusout']] as const) {
+    el.addEventListener(on, () => hover(x.id))
+    el.addEventListener(off, (e) => (e as FocusEvent).relatedTarget instanceof Node && el.contains((e as FocusEvent).relatedTarget as Node) ? null : hover(undefined))
+  }
+  return el
+}
+
+/** The commented lines on the diff: every line thread's model lines, drawn faint by the editor; the thread
+ *  under the pointer or focus (else the one picked in the list) is drawn strong through a class rule, so
+ *  hovering a card never re-renders. */
+const markClass = (id: string) => `ghr-${id.replace(/[^\w-]/g, '_')}`
+function marks(file: ReviewFile): { cls: string; original: number[]; modified: number[] }[] {
+  if (!active()) return []
+  return threads.filter((x) => x.path === file.path && placementOf(x).kind === 'line').map((x) => ({ cls: markClass(x.id), ...threadLines(file, x) }))
+}
+let hovered: string | undefined
+let picked: string | undefined
+const hotStyle = document.head.appendChild(document.createElement('style'))
+function hover(id: string | undefined) {
+  hovered = id
+  const hot = hovered ?? picked
+  hotStyle.textContent = hot ? `.host .monaco-editor .gh-range.${markClass(hot)} { --gh-k: 1; }` : ''
 }
 
 const askOpen = new Set<string>()
@@ -528,6 +551,8 @@ function reveal(id: string) {
   if (!x) return
   const p = placementOf(x)
   if (p.kind === 'apart') apartOpen = true
+  picked = id
+  hover(hovered)
   if (x.isResolved) openResolved.add(id)
   if (p.kind !== 'apart') host.openFiles([x.path])
   host.render()

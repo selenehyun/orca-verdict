@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, findingDraft, pageOf, parsePrUrl, placeThread, rangeAnchor, threadState, type GhThread } from './gh-model'
+import { anchorLine, findingDraft, hunkLines, pageOf, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 
 const [file] = parseUnifiedDiff(
@@ -40,6 +40,31 @@ test('threads: current line, file header, or apart (outdated, unanchored, other 
   assert.deepEqual(placeThread([file], thread({ path: 'other.ts' }), true), { kind: 'apart', reason: 'noFile' })
   assert.equal(threadState(thread({ isOutdated: true, isResolved: true })), 'resolved')
   assert.equal(threadState(thread({ isOutdated: true })), 'outdated')
+})
+
+test('a thread marks the model lines it covers: one line, a range, the LEFT side, both sides, a deleted file', () => {
+  // original model: 1 @@, 2 one, 3 two, 4 three, 5 @@, 6 twenty, 7 gone; modified: as above
+  const at = (over: Partial<GhThread>, f = file) => threadLines(f, thread(over))
+  assert.deepEqual(at({ line: 3 }), { original: [], modified: [4] }, 'single RIGHT line')
+  assert.deepEqual(at({ line: 3, startLine: 2, startDiffSide: 'RIGHT' }), { original: [], modified: [3, 4] }, 'RIGHT range')
+  assert.deepEqual(at({ line: 2, diffSide: 'LEFT' }), { original: [3], modified: [] }, 'a deleted line is on the old side only')
+  assert.deepEqual(at({ line: 2, diffSide: 'LEFT', startLine: 1, startDiffSide: 'LEFT' }), { original: [2, 3], modified: [2] }, 'LEFT range: context shows on both sides')
+  assert.deepEqual(at({ line: 3, startLine: 2, startDiffSide: 'LEFT' }), { original: [3], modified: [3, 4] }, 'LEFT start to RIGHT end: every row between')
+  assert.deepEqual(at({ line: 22, startLine: 21, startDiffSide: 'RIGHT' }), { original: [6, 7], modified: [7, 8] }, 'rows between include the deletion in the second hunk (new 21 = twenty)')
+  assert.deepEqual(at({ line: 2, diffSide: 'LEFT', startLine: 1, startDiffSide: 'LEFT' }, deleted), { original: [], modified: [2, 3] }, 'a deleted file shows on the modified side')
+  assert.deepEqual(at({ line: 99 }), { original: [], modified: [] })
+  assert.deepEqual(at({ line: null }), { original: [], modified: [] })
+})
+
+test('an outdated thread marks its original lines inside its own hunk', () => {
+  const hunk = ['@@ -10,4 +10,5 @@', ' a', '-b', '+B', '+B2', ' c', '\\ No newline at end of file'].join('\n')
+  const at = (over: Partial<GhThread>) => hunkLines(hunk, thread({ isOutdated: true, line: null, ...over }))
+  assert.deepEqual(at({ originalLine: 12 }), [4], 'single RIGHT line')
+  assert.deepEqual(at({ originalLine: 12, originalStartLine: 11, startDiffSide: 'RIGHT' }), [3, 4], 'RIGHT range')
+  assert.deepEqual(at({ originalLine: 11, diffSide: 'LEFT' }), [2], 'LEFT line')
+  assert.deepEqual(at({ originalLine: 13, originalStartLine: 10, startDiffSide: 'RIGHT' }), [1, 2, 3, 4, 5], 'range across the deletion')
+  assert.deepEqual(at({ originalLine: 40 }), [])
+  assert.deepEqual(hunkLines('not a hunk', thread({ originalLine: 1 })), [])
 })
 
 test('a selection anchors as line/side with a start only for a range; a hunk header inside refuses', () => {

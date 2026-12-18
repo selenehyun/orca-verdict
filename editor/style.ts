@@ -417,7 +417,15 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 /* Text actions (질문, 수정, 삭제, 접기): links, with a 24px hit area. */
 .gh .link, .gh-pr .link { min-height: var(--ctl-h-sm); padding: 0 4px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); }
 .gh .link:hover, .gh-pr .link:hover { background: var(--ctl-hover); } .gh-meta time { color: var(--orca-muted-foreground); }
-.gh-hunk { margin: 8px 0; padding: 8px; border-radius: 4px; background: var(--orca-muted); font: var(--code-size)/var(--code-lh) var(--code-font); overflow-x: auto; white-space: pre; }
+/* A GitHub comment's lines: a faint grey line and gutter with a 2px bar at the gutter's outer edge (the
+   finding's 3px edge sits by the code); --gh-k 1 (card
+   hovered or focused, or picked in the list) makes them strong. Grey keeps them apart from the finding's
+   severity tint and the cursor's colour. */
+.host .monaco-editor .gh-range { --gh-k: 0; background: color-mix(in srgb, var(--orca-foreground) calc(5% + var(--gh-k) * 9%), transparent); }
+.host .monaco-editor .gh-range-edge { box-shadow: inset calc(2px + var(--gh-k) * 1px) 0 0 color-mix(in srgb, var(--orca-foreground) calc(45% + var(--gh-k) * 55%), transparent); }
+.gh-hunk > span { display: block; padding: 0 8px; }
+.gh-hunk .gh-hl { background: color-mix(in srgb, var(--orca-foreground) 10%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--orca-foreground) 60%, transparent); }
+.gh-hunk { margin: 8px 0; padding: 8px 0; border-radius: 4px; background: var(--orca-muted); font: var(--code-size)/var(--code-lh) var(--code-font); overflow-x: auto; white-space: pre; }
 .md p, .md ul, .md ol, .md blockquote, .md h4 { margin: 4px 0; }
 .md h4 { font-size: 13px; }
 .md blockquote { padding-left: 8px; border-left: 2px solid var(--line); color: var(--orca-muted-foreground); }
