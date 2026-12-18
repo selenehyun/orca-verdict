@@ -113,6 +113,8 @@ test('PR mode: a risk or test gap must quote its basis from the hunk; a summary 
   assert.ok(inHunk("await db.query('COMMIT')", hunk.diff))
   assert.ok(!inHunk('  \n', hunk.diff))
   assert.ok(!inHunk('', hunk.diff))
+  assert.ok(!inHunk(')', hunk.diff)) // too short to prove anything
+  assert.ok(!inHunk('@@ -10,3 +10,4', hunk.diff)) // the header is not code
   assert.match((validatePlan({ cues: [c('risk', '+ DROP COLUMN legacy_state', '')] }, 'db.ts', 'd:', 'new', hunk).dropped[0]), /not quoted/)
   // Outside PR mode the fields are ignored and the normal schema is unchanged.
   assert.equal(validatePlan({ cues: [c('risk', 'x')] }, 'db.ts', 'd:').cues[0].kind, undefined)

@@ -34,6 +34,7 @@ export class CursorRenderer {
   /** A PR remark's detail, opened with Tab under its label: the quoted basis (click = its line) and one reason. */
   private detEl = document.createElement('div')
   private detAt: { x: number; y: number } | null = null
+  private reveal: (() => void) | null = null
   private s = Object.fromEntries(SHAPE_KEYS.map((k) => [k, { v: 0, vel: 0, t: 0 }])) as Record<(typeof SHAPE_KEYS)[number], SpringState>
   private frame = 0
   private last = 0
@@ -56,6 +57,17 @@ export class CursorRenderer {
     document.body.append(this.dimEl, this.el, this.tagEl, this.capEl, this.detEl)
     // The only per-move work: one distance check against the spring values (no layout read).
     document.addEventListener('mousemove', (e) => this.pointerAt(e.clientX, e.clientY), { passive: true })
+    // A press in the open detail is not "the person moved on": taken on the window, before the cursor's
+    // signals (document, capture) would end the remark. On the quote it opens that line.
+    addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!this.detAt || !this.detEl.contains(e.target as Node)) return
+        e.stopPropagation()
+        if ((e.target as HTMLElement).closest('.ac-basis')) this.reveal?.()
+      },
+      true
+    )
   }
 
   get reduced() {
@@ -145,7 +157,7 @@ export class CursorRenderer {
     const basis = document.createElement('button')
     basis.className = 'ac-basis'
     basis.textContent = d.basis
-    basis.addEventListener('click', d.reveal)
+    this.reveal = d.reveal
     const line = (cls: string, text: string) => Object.assign(document.createElement('div'), { className: cls, textContent: text })
     this.detEl.replaceChildren(line('ac-det-head', d.head), basis, line('ac-det-why', d.reason), line('ac-det-keys', d.keys))
     const { width: w, height: h } = this.detEl.getBoundingClientRect()

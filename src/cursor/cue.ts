@@ -108,17 +108,20 @@ export type PrKind = (typeof PR_KINDS)[number]
 export type CueDetail = { basis: string; reason: string }
 export const BASIS_MAX = 400
 export const REASON_MAX = 160
-/** Diff lines without their +/-/space marker and indentation, blank lines out: the form a quote is compared in. */
+/** Code lines of a diff without their +/-/space marker and indentation; blank lines and @@ headers out. */
 const diffText = (s: string) =>
   s
     .split('\n')
+    .filter((l) => !l.startsWith('@@'))
     .map((l) => l.replace(/^[+\- ]/, '').trim())
     .filter(Boolean)
     .join('\n')
-/** Whether `basis` is quoted verbatim from `hunk` (markers and indentation aside). */
+/** A quote shorter than this (spaces aside) proves nothing: `)` is in every hunk. */
+export const BASIS_MIN = 8
+/** Whether `basis` is quoted verbatim from `hunk`'s code (markers and indentation aside). */
 export function inHunk(basis: string, hunk: string): boolean {
   const b = diffText(basis)
-  return !!b && diffText(hunk).includes(b)
+  return b.replace(/\s/g, '').length >= BASIS_MIN && diffText(hunk).includes(b)
 }
 export const ARRIVES = ['pointer', 'ring', 'highlight'] as const
 export type Arrive = (typeof ARRIVES)[number]

@@ -195,11 +195,13 @@ export class CueEngine {
           if (first.text && first.text !== a.cue.text) {
             a.cue.text = first.text
             if (a.cue.form === 'label' || a.cue.phase === 'say') {
-              this.said.add(saidKey({ ...a.cue, text: first.text }))
+              this.said.add(saidKey({ target: a.cue.target, text: first.text, kind: first.kind, hunk: first.hunk }))
               a.holdUntil = Math.max(a.holdUntil, t + readMs(first.text))
               if (a.end !== null) a.end = Math.max(a.end, a.holdUntil)
             }
           }
+          // A PR remark keeps what it is (Tab, Esc and once-per-hunk go by it).
+          if (first.kind) Object.assign(a.cue, { kind: first.kind, hunk: first.hunk, detail: first.detail })
           this.onDrop(first, 'replaced')
           planned = planned.slice(1)
           this.liveBatch = batch // the rest of the plan follows as this cue's own
@@ -446,6 +448,8 @@ export class CueEngine {
 
   private finish(reason: EndReason) {
     if (!this.active) return
+    // Dismissals count in a row: a remark that ended any other way breaks the run.
+    if (this.active.cue.kind && reason !== 'dismissed') this.dismissals = 0
     this.ended.push({ cue: this.active.cue, reason })
     this.active = null
   }

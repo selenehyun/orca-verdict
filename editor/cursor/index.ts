@@ -255,6 +255,14 @@ export function mountCursor(host: CursorHost): CursorApi {
     return m ? { text: m[1], aside: m[2] } : { text, aside: undefined }
   }
   const windowRect = (): Rect => ({ x: 0, y: 0, w: innerWidth, h: innerHeight })
+  /** The quoted lines: painted where they are, or scrolled to when off screen (scrolling there on
+   *  screen would read as the person moving on and end the remark). */
+  const showLines = (ref: AnchorRef) => (anchors.rect(ref) && !anchors.offscreen(ref) ? anchors.paint(ref) : host.reveal(ref))
+  /** A cue's words; a PR remark with a detail not yet open says so after its aside: Tab opens it. */
+  const wordsOf = (cue: Planned, own: string) => {
+    const w = splitAside(own)
+    return cue.detail && !cue.phase && expanded !== cue ? { ...w, aside: w.aside ? `${w.aside} ⇥` : '⇥' } : w
+  }
 
   const repeated = new Set<string>()
   const onScreen = (id: 'card' | 'walk.note' | 'walk.claim') => !!anchors.element(id) && !anchors.offscreen({ kind: 'element', id })
@@ -394,9 +402,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   function present(cue: Planned | null, form: Cue['form'], rect: Rect, edge?: 'top' | 'bottom', override?: Words) {
     const appearing = !renderer.visible
     const own = cue && !cue.phase ? fresh(cue) : cue?.text
-    let words = override ?? (own ? splitAside(own) : undefined)
-    // A PR remark with a detail says so: Tab opens it.
-    if (words && form === 'label' && cue?.detail && expanded !== cue) words = { ...words, aside: '⇥' }
+    let words = override ?? (cue && own ? wordsOf(cue, own) : undefined)
     // A label that only repeats the card shows as the pointer alone.
     if (form === 'label' && !words) form = 'pointer'
     const busy = cue?.id === THINKING // the waiting dot before the words
@@ -434,7 +440,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     renderer.dim(cue?.dim ? anchors.rect(cue.dim) : null)
     captionFor(isBox(form) && words ? words.text : null, shape, cue?.target)
     const d = form === 'label' && cue && expanded === cue ? cue.detail : undefined
-    renderer.detail(d ? { head: t('cursor.basisHead'), basis: d.basis, reason: d.reason, keys: t('cursor.detailKeys'), reveal: () => host.reveal(cue!.target) } : null, shape)
+    renderer.detail(d ? { head: t('cursor.basisHead'), basis: d.basis, reason: d.reason, keys: t('cursor.detailKeys'), reveal: () => showLines(cue!.target) } : null, shape)
     shown = { cue, rect, form, at: { x: shape.x, y: shape.y }, label, text: words && `${words.text}|${words.aside ?? ''}` }
   }
 
@@ -505,7 +511,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!now) return false
     // A guide's words come with its frame; a cue's own may change in place (the director's words for the same cue).
     const own = shown.cue && fresh(shown.cue)
-    const words = 'words' in now ? now.words : own ? splitAside(own) : undefined
+    const words = 'words' in now ? now.words : own ? wordsOf(shown.cue!, own) : undefined
     const text = words && `${words.text}|${words.aside ?? ''}`
     const edge = 'edge' in now ? now.edge : undefined
     if (followStep({ form: shown.form, rect: shown.rect, text: shown.text }, { form: now.form, rect: now.rect, text }) === 'present') {
@@ -851,19 +857,31 @@ export function mountCursor(host: CursorHost): CursorApi {
     true
   )
 
-  // Tab on a PR remark: its detail opens under it. Before the signals see the key (it would end the cue).
+  // On a PR remark, Tab opens its detail and Esc dismisses it ("not now"; the third time in a row:
+  // quiet for this review, not saved, said once). On the window, before the signals see the key (any
+  // key ends the cue) and the review keys (Esc means something else there).
   addEventListener(
     'keydown',
     (e) => {
-      if (e.key !== 'Tab' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return
+      if ((e.key !== 'Tab' && e.key !== 'Escape') || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return
       const el = e.target as HTMLElement
-      if (el.closest?.('textarea, input, [contenteditable]') && !el.classList.contains('inputarea')) return
+      // Only from the page or the (read-only) code: Tab on a control moves focus as usual.
+      if (el !== document.body && !el.closest?.('.monaco-editor, .ac-det')) return
       const c = engine.current()
-      if (!c || c === expanded || !engine.expand()) return
+      if (!c?.kind || c.phase) return
+      if (e.key === 'Tab') {
+        if (c === expanded || !engine.expand()) return
+        expanded = c
+        if (shown?.cue === c && shown.rect) present(c, shown.form, shown.rect)
+      } else {
+        if (engine.dismiss() === 'quiet') {
+          setLevel('quiet', false)
+          host.flash(t('cursor.quieter'))
+        }
+        draw()
+      }
       e.preventDefault()
       e.stopPropagation()
-      expanded = c
-      if (shown?.cue === c && shown.rect) present(c, shown.form, shown.rect)
     },
     true
   )
@@ -877,13 +895,6 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (!menu.hidden) openMenu(false)
       else if (engine.has('tutorial')) {
         engine.cancel('tutorial')
-        draw()
-      } else if (engine.current()?.kind && !e.defaultPrevented) {
-        // A PR remark: "not now". Third time in a row: quiet for this review (not saved), said once.
-        if (engine.dismiss() === 'quiet') {
-          setLevel('quiet', false)
-          host.flash(t('cursor.quieter'))
-        }
         draw()
       } else if (engine.current()?.phase && !e.defaultPrevented) {
         engine.cancelActive()

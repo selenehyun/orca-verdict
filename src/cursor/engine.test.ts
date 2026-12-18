@@ -552,3 +552,30 @@ test('Esc on PR remarks backs off: twice doubles the gap, three times drops to q
   assert.equal(t.now().cue?.id, 'z') // one dismissal since the Tab: the gap is not doubled
   assert.equal(t.e.dismiss(), 'backoff')
 })
+
+test('PR remarks: dismissals count only in a row, and a remark that takes over a playing rule cue keeps its kind and detail', () => {
+  const s = setup('active')
+  let h = 0
+  const play = () => {
+    s.at(PR_GAP_MS.active * 2)
+    s.e.offer([remark(`q${h}`, `a.ts#${h++}`, 'summary')], 'director')
+    return s.now().cue
+  }
+  play()
+  s.e.dismiss()
+  play()
+  s.at(2000) // played out: the run is broken
+  play()
+  assert.equal(s.e.dismiss(), 'backoff')
+  play()
+  assert.equal(s.e.dismiss(), 'backoff')
+  assert.equal(s.e.level, 'active')
+
+  const r = setup('active')
+  r.e.offer([{ ...remark('rule', 'x', undefined, 'rule words'), kind: undefined, hunk: undefined, detail: undefined }], 'rule')
+  r.now()
+  r.e.offer([remark('d', 'a.ts#5', 'risk', 'risk words')], 'director')
+  const c = r.now().cue!
+  assert.deepEqual([c.id, c.text, c.kind, c.hunk, c.detail?.reason], ['rule', 'risk words', 'risk', 'a.ts#5', 'why'])
+  assert.equal(r.e.expand(), true)
+})

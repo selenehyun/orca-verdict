@@ -359,6 +359,13 @@ if (process.argv[5] === 'gh') {
     await drag(...ends); await sleep(2800); await shot('remark-label')
     await key('Tab', 'Tab'); await sleep(700); await shot('remark-detail')
     console.log('DETAIL', await ev(`document.querySelector('.ac-det.in')?.textContent ?? 'none'`))
+    // The quote opens its line and the remark stays; Esc then dismisses it.
+    const q = await ev(`(() => { const b = document.querySelector('.ac-det.in .ac-basis')?.getBoundingClientRect(); return b && [b.left + 20, b.top + 8] })()`)
+    await click(...q); await sleep(500)
+    console.log('AFTER QUOTE CLICK detail open:', await ev(`!!document.querySelector('.ac-det.in')`))
+    await key('Escape', 'Escape'); await sleep(500)
+    await sleep(4500) // the trace flushes every 5 s
+    console.log('AFTER ESC ended:', await ev(`(window.__log||[]).filter(e => e.ev === 'end' && e.source === 'director').map(e => e.reason).join(',')`))
   }
   if (scene === 'finding') {
     await shot('findings-tab')
