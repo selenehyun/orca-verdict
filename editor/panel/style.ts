@@ -22,7 +22,7 @@ body.list-collapsed .panel { visibility: hidden; }
 .panel .row .g { color: var(--orca-muted-foreground); font-size: 12px; line-height: 19px; text-align: center; }
 .panel .row .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 19px; }
 .panel .row .x { color: var(--orca-muted-foreground); font-size: 12px; line-height: 19px; }
-.panel .row .m { grid-column: 2 / 4; display: flex; gap: 8px; font-size: 11.5px; color: var(--orca-muted-foreground); opacity: .85; }
+.panel .row .m { grid-column: 2 / 4; display: flex; gap: 8px; font-size: 11px; color: var(--orca-muted-foreground); opacity: .85; }
 .panel .row .m .verify { color: var(--orca-foreground); }
 /* A handed-over finding stays in place: the badge says it waits on the agent; an answer is news. */
 .panel .row .m .badge { white-space: nowrap; }
@@ -31,7 +31,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .panel .row .m .badge.answered { color: var(--orca-foreground); font-weight: 600; }
 .panel .row .m .badge.unverified { color: var(--tone-caution); }
 .panel .row .m .badge.revisit { color: var(--tone-caution); font-weight: 600; }
-.panel .row .m .badge.agreed { font: 10.5px var(--code-font); padding: 0 4px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--ctl-line); }
+.panel .row .m .badge.agreed { font: 11px var(--code-font); padding: 0 4px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--ctl-line); }
 .panel .row.outside::before { background: var(--orca-muted-foreground); opacity: .4; }
 .panel .row.outside .m { grid-column: 3; opacity: .7; font: 11px var(--code-font); }
 .panel .row[aria-current="true"] { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); }
