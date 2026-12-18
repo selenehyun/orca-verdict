@@ -14,7 +14,7 @@ export type StartCardHost = {
   /** The start order from the PR warm-up (`DirectorStatus.prWarm.start`); undefined while it has none. */
   order(): readonly StartRow[] | undefined
   reveal(ref: AnchorRef): void
-  /** A modal (the finish summary) is open. */
+  /** A modal (the finish summary) or another key mode (ask, comment) is up: the card steps back for good. */
   blocked(): boolean
   /** The code view's box: the card sits at its top-right. */
   view(): Rect
@@ -24,6 +24,8 @@ export type StartCardApi = {
   event(e: CursorEvent, level: Level): void
   /** A file was marked viewed. */
   viewed(): void
+  /** Removes the card and its listeners (the review closed). */
+  dispose(): void
 }
 
 const MARGIN = 12
@@ -58,13 +60,14 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
 
   async function show() {
     const r = host.review()
-    rows = r?.github ? startRows(host.order(), r.files.map((f) => f.path)) : []
+    // Only files a row can jump to: a binary or rename-only file has no changed line.
+    rows = r?.github ? startRows(host.order(), r.files.filter((f) => fileStart(r, f.path)).map((f) => f.path)) : []
     if (!r?.github || !rows.length || host.blocked()) return gate.close()
     const key = startKey(r.github)
     if (await orca.storage.get(key).catch(() => null)) return gate.close()
-    // A selection or a viewed file while storage answered: they started, so it stays away.
-    if (!gate.shown) return
     void orca.storage.set(key, 'shown').catch(() => {})
+    // A selection, a viewed file or a modal while storage answered: they started, so it stays away.
+    if (!gate.shown || host.blocked()) return gate.close()
     const title = t('start.title')
     el.replaceChildren()
     const h = Object.assign(document.createElement('h3'), { textContent: title })
@@ -104,22 +107,21 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
   }
 
   // Capture, before the review keys and the cursor's own Esc: while the card is up, 1-3 and Esc are its.
-  window.addEventListener(
-    'keydown',
-    (e) => {
-      if (el.hidden || e.metaKey || e.ctrlKey || e.altKey) return
-      const tg = e.target as HTMLElement
-      if ((tg.matches?.('textarea, input') && !tg.classList.contains('inputarea')) || tg.isContentEditable) return
-      const n = Number(e.key)
-      if (e.key === 'Escape') hide()
-      else if (n >= 1 && n <= rows.length) pick(n - 1)
-      else return
-      e.preventDefault()
-      e.stopPropagation()
-    },
-    true
-  )
-  window.addEventListener('resize', () => !el.hidden && place())
+  const onKey = (e: KeyboardEvent) => {
+    if (el.hidden || e.metaKey || e.ctrlKey || e.altKey) return
+    if (host.blocked()) return hide()
+    const tg = e.target as HTMLElement
+    if ((tg.matches?.('textarea, input') && !tg.classList.contains('inputarea')) || tg.isContentEditable) return
+    const n = Number(e.key)
+    if (e.key === 'Escape') hide()
+    else if (n >= 1 && n <= rows.length) pick(n - 1)
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  const onResize = () => !el.hidden && place()
+  window.addEventListener('keydown', onKey, true)
+  window.addEventListener('resize', onResize)
 
   return {
     event(e, level) {
@@ -129,6 +131,11 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     },
     viewed() {
       if (gate.viewed()) hide()
+    },
+    dispose() {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('resize', onResize)
+      el.remove()
     }
   }
 }

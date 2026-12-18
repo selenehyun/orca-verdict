@@ -12,6 +12,7 @@ const ORDER = [
   { path: 'src/text.ts', reason: '금액 표시 형식' }
 ]
 window.__startCard = async (level) => {
+  window.__startDispose?.()
   const q = new URLSearchParams(location.search)
   const review = await (await fetch(`./${q.get('file')}`)).json()
   const card = mountStartCard({
@@ -25,6 +26,7 @@ window.__startCard = async (level) => {
   const clock = new PrClock(performance.now())
   const timer = setInterval(() => { for (const e of clock.idle(performance.now())) { window.__events = [...(window.__events ?? []), e]; card.event(e, level) } }, 100)
   window.__startStop = () => clearInterval(timer)
+  window.__startDispose = () => (clearInterval(timer), card.dispose())
   // FAST=1 in the scene: the 45 s (quiet: 90 s) idle now, the same event the clock sends.
   window.__startIdle = () => card.event({ kind: 'idle', seconds: level === 'quiet' ? 90 : 45, since: 'open' }, level)
   return true

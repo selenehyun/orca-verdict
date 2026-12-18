@@ -265,7 +265,7 @@ export const es: Catalog = {
   'cursor.rulesOnlyTitle': '{reason}. El cursor solo da la guía básica.',
   'cursor.explaining': 'Escribiendo la explicación…{what, select, none {} other { · {what}}}{n, plural, =0 {} =1 {} other { (intento #)}}',
   'start.title': '¿Por dónde empezar?',
-  'start.keys': 'Clic = abrir · 1–{n} · Esc: no volver a mostrar',
+  'start.keys': 'Clic = abrir · {n, plural, =1 {1} other {1–#}} · Esc: no volver a mostrar',
   'help.button': 'Guía',
   'help.title': 'Ver la guía otra vez (H)',
   'help.again': 'Ver la guía otra vez',

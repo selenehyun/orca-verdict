@@ -78,8 +78,8 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 .ac-start button { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 5px 6px; margin: 0 -6px; box-sizing: content-box; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ac-start button:hover, .ac-start button:focus-visible { background: rgba(var(--agent), .16); outline: none; }
 .ac-start kbd { flex: none; min-width: 16px; padding: 1px 0; border-radius: 4px; background: rgba(var(--agent), .22); color: inherit; font: 600 11px/14px var(--orca-font-mono, monospace); text-align: center; }
-.ac-start b { font-weight: 600; }
-.ac-start span { color: var(--orca-muted-foreground); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.ac-start b { flex: none; max-width: 60%; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.ac-start span { flex: 1; min-width: 0; color: var(--orca-muted-foreground); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .ac-start p { margin: 8px 0 0; color: var(--orca-muted-foreground); font-size: 11px; }
 .ac-notice { font-size: 11px; color: var(--orca-muted-foreground); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) {
