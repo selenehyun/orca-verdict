@@ -14,6 +14,8 @@ export type SkillsHost = {
   session(): { terminalId: string; agent: string } | undefined
   /** 에이전트 열기: focuses the session, or launches one. */
   openAgent(): Promise<void>
+  /** 에이전트 열기 is on its way (the chip's press or this popover's). */
+  opening(): boolean
   where(): Omit<SkillsWhere, 'review'>
   render(): void
   flash(text: string): void
@@ -30,10 +32,10 @@ let filter: string | undefined
 /** Why the last ask did not reach the session; shown instead of the endless 받는 중. */
 let failed = ''
 
-let pending = pendingActions(() => {})
+let presses = pendingActions(() => {})
 export function mountSkills(next: SkillsHost) {
   host = next
-  pending = pendingActions(() => host.render())
+  presses = pendingActions(() => host.render())
   addEventListener('pointerdown', (e) => {
     if (open && !(e.target as Element | null)?.closest?.('.skills-wrap')) (open = false), host.render()
   })
@@ -153,7 +155,7 @@ function run() {
   const names = list.map((x) => x.name).filter((n) => picked.has(n))
   const typed = list.filter((x) => x.userOnly && picked.has(x.name)).map((x) => x.name)
   if (!names.length) return
-  void pending.run('run', async () => {
+  void presses.run('run', async () => {
     // A list from the background call (claude's): the session the skills run in opens first.
     const had = !!host.session()
     if (!had) await host.openAgent()
@@ -165,7 +167,7 @@ function run() {
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
     picked.clear()
-  })
+  }).then((ok) => !ok && !open && host.flash(textOf(presses.error('run') ?? ''))) // the popover with its note was closed
 }
 
 function popover(r: Review): HTMLElement {
@@ -189,11 +191,11 @@ function popover(r: Review): HTMLElement {
     if (failed && !pending) pop.append(h('p', { class: 'hint', role: 'alert' }, failed))
     else if (pending) pop.append(h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.loading')))
     // Nothing to list and nothing on its way (no workspace for the background call): open the agent.
-    if (!s && !pending) pop.append(h('p', { class: 'hint' }, t('skills.noSession')), h('div', { class: 'skills-foot' }, btn(t('agent.open'), { class: 'btn sm primary' }, () => void host.openAgent())))
+    if (!s && !pending) pop.append(h('p', { class: 'hint' }, t('skills.noSession')), h('div', { class: 'skills-foot' }, busyBtn(t('agent.open'), { class: 'btn sm primary' }, host.opening(), () => void host.openAgent())))
     return pop
   }
   if (!list.length) pop.append(h('p', { class: 'hint' }, t('skills.empty')))
-  const sending = pending.busy('run')
+  const sending = presses.busy('run')
   const runBtn = busyBtn(h('span', {}), { class: 'btn sm primary' }, sending, run) as HTMLButtonElement
   const paint = () => {
     const n = list.filter((x) => picked.has(x.name)).length
@@ -210,7 +212,7 @@ function popover(r: Review): HTMLElement {
     ul.append(h('li', {}, h('label', {}, box, h('span', { class: 'skills-name' }, sk.name, typedMark), sk.description ? h('span', { class: 'skills-desc' }, sk.description) : null)))
   }
   paint()
-  pop.append(ul, h('div', { class: 'skills-foot' }, runActive(r) ? h('span', { class: 'hint' }, t('skills.running')) : !s ? h('span', { class: 'hint' }, t('skills.opensAgent')) : null, h('span', { class: 'spacer' }), failNote(pending, 'run', run), runBtn))
+  pop.append(ul, h('div', { class: 'skills-foot' }, runActive(r) ? h('span', { class: 'hint' }, t('skills.running')) : !s ? h('span', { class: 'hint' }, t('skills.opensAgent')) : null, h('span', { class: 'spacer' }), failNote(presses, 'run', run), runBtn))
   return pop
 }
 
@@ -250,14 +252,14 @@ function chips(): HTMLElement | null {
         () => ((filter = filter === x.name ? undefined : x.name), host.render())
       )
     ),
-    queued ? busyBtn(t('skills.cancel'), { class: 'btn sm' }, pending.busy('cancel'), cancel) : null,
-    queued ? failNote(pending, 'cancel', cancel) : null
+    queued ? busyBtn(t('skills.cancel'), { class: 'btn sm' }, presses.busy('cancel'), cancel) : null,
+    queued ? failNote(presses, 'cancel', cancel) : null
   )
 }
 
 const cancel = () => {
   const r = host.review()
-  if (r) void pending.run('cancel', () => orca.plugin.request('skills.cancel', whereOf(r)))
+  if (r) void presses.run('cancel', () => orca.plugin.request('skills.cancel', whereOf(r)))
 }
 
 /** The review the finding list shows: only the chosen skill's findings while a chip is pressed. */

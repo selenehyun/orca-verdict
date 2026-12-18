@@ -32,6 +32,7 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
   const { workspaces } = await orca.host.call('workspace.list')
   const local = workspaces.filter((w) => w.hostId === 'local' || w.hostId === null)
   // Every folder's remotes at once: one git call per workspace, in sequence, held up each 질문 and 실행.
+  // shortcut: one git process per workspace at once, unbounded; cap it if people keep dozens of workspaces.
   const remotes = await Promise.all(local.map((w) => remotesOf(w.path)))
   const same: (Ws & { origin: boolean })[] = []
   local.forEach((w, i) => {
@@ -81,7 +82,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     // Orca types into terminals of the focused workspace only: show it first (the person pressed 질문).
     // The review file and the runner setting are looked up meanwhile; deliver still comes after all three.
     const [file, runner] = await Promise.all([
-      review && findingId ? findReviewFile([ws.path, ...(workspacePath ? [workspacePath] : [])], review.title, review.findingIds) : undefined,
+      review && findingId ? findReviewFile([ws.path, ...(workspacePath ? [workspacePath] : [])], review.title, review.findingIds).catch(() => undefined) : undefined,
       orca.settings.get('agentRunner').catch(() => undefined),
       orca.host.call('workspace.open', { workspaceId: ws.id })
     ])
@@ -111,13 +112,10 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   // To the session the editor names (by its agent session id), else the workspace's live one as agent.ask does.
   const send = async (ws: Ws, text: string, terminalId: string) => {
-    const [, runner, { agents }] = await Promise.all([
-      orca.host.call('workspace.open', { workspaceId: ws.id }),
-      orca.settings.get('agentRunner').catch(() => undefined),
-      orca.host.call('agents.list', { workspaceId: ws.id })
-    ])
+    // The setting is read while the workspace opens; agents.list waits for the open (it may restore terminals).
+    const [, runner] = await Promise.all([orca.host.call('workspace.open', { workspaceId: ws.id }), orca.settings.get('agentRunner').catch(() => undefined)])
     const fixAgent = resolveAgent(runner, 'explain').agent
-    const named = agents.find((a) => a.terminalId === terminalId)
+    const named = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.find((a) => a.terminalId === terminalId)
     const to = named?.sessionId ? { sessionId: named.sessionId, ...(named.agent ? { agent: named.agent } : {}) } : { anyLive: true }
     const sent = await deliver(orca, ws, text, { ...to, fixAgent, focused: async () => true, idleWaitMs: 0 })
     return { agent: sent.agent, terminalId: sent.terminalId }

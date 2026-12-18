@@ -135,7 +135,7 @@ let openedOnce = false
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, active, sessionChip, sessionAgent: () => session.agent, openSession, sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+  return { sync, active, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy('agent.open'), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
 }
 
 const r = () => host.review()
@@ -717,8 +717,10 @@ function overlay(): HTMLElement | null {
 function sig(path: string): string {
   // Without GitHub the box (질문 about selected lines) is still a card.
   const mine = asked.filter((x) => x.path === path)
-  if (!active()) return composer?.path === path || mine.length ? JSON.stringify([composer?.path === path && composer, mine, [...asking]]) : ''
-  return JSON.stringify([mine, [...asking], threads.filter((x) => x.path === path), composer?.path === path && composer, editing, !!busy, [...openResolved], [...askOpen], sessionReady() && session.agent?.agent, headMatches(), load?.pr.pending?.id])
+  // The file-level box's 질문 on its way (its button spins); other boxes' asks show as cards, already in `mine`.
+  const sending = composer?.path === path && !composer.anchor && asking.has(`new:${path}:file`)
+  if (!active()) return composer?.path === path || mine.length ? JSON.stringify([composer?.path === path && composer, mine, sending]) : ''
+  return JSON.stringify([mine, sending, threads.filter((x) => x.path === path), composer?.path === path && composer, editing, !!busy, [...openResolved], [...askOpen], sessionReady() && session.agent?.agent, headMatches(), load?.pr.pending?.id])
 }
 
 // ---- questions about selected lines, answered in place ----
