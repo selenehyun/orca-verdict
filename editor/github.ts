@@ -383,7 +383,7 @@ function askBox(x: GhThread): HTMLElement {
   const send = async () => {
     const text = draftOf(key)
     if (!text) return
-    if (await askAgent(text, threadContext(x))) drafts.delete(key), askOpen.delete(x.id), host.render()
+    if ((await askAgent(text, threadContext(x))) && draftOf(key) === text) drafts.delete(key), askOpen.delete(x.id), host.render()
   }
   return h(
     'div',
@@ -420,7 +420,8 @@ function composerEl(c: Composer): HTMLElement {
       asking.delete(key)
     }
     if (!sent) return
-    if (draftOf(key) === text) drafts.delete(key) // not a newer question typed meanwhile
+    if (draftOf(key) !== text) return // a newer question typed meanwhile stays in its box
+    drafts.delete(key)
     if (composer === c) close()
   }
   const primary = gh ? () => post(false) : ask

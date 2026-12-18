@@ -385,24 +385,26 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
     }
   }
   // A pending review this call opened for a thread GitHub then refused is deleted again, not left empty.
-  // After a definite refusal the thread is not there; after an unknown outcome only a review read back empty goes.
-  const refused = async (e: unknown, definite: boolean) => {
-    const now = created && !definite ? await prMeta(gh, ref).catch(() => undefined) : undefined
-    if (created && (definite || (now?.pending?.id === created && now.pending.count === 0))) await gh.graphql(M.discard, { review: created }, { write: true }).catch(() => undefined)
+  // Only while it reads back empty; unreadable, only after a plain refusal (the thread surely is not there).
+  const refused = async (e: unknown) => {
+    if (!created) return e
+    const now = await prMeta(gh, ref).catch(() => undefined)
+    const empty = now ? now.pending?.id === created && now.pending.count === 0 : e instanceof GhError && ['invalid', 'forbidden', 'notFound'].includes(e.code)
+    if (empty) await gh.graphql(M.discard, { review: created }, { write: true }).catch(() => undefined)
     return e
   }
   try {
     await run()
     return review ? { pendingId: review } : {}
   } catch (e) {
-    if (!(e instanceof GhError) || e.code !== 'unknownOutcome') throw await refused(e, true)
+    if (!(e instanceof GhError) || e.code !== 'unknownOutcome') throw await refused(e)
     let done: boolean
     try {
       done = await check()
     } catch {
       throw e
     }
-    if (!done) throw await refused(new GhError('notApplied', m.op), false)
+    if (!done) throw await refused(new GhError('notApplied', m.op))
     return { reconciled: true, ...(review ? { pendingId: review } : {}) }
   }
 }

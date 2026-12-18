@@ -77,23 +77,20 @@ test('while "로컬 워크트리로 열기" creates, the auto-open stands back (
   }
 })
 
-test('opening a PR again: same head refreshes in place, a new head keeps the old file as its own round', async () => {
+test('opening a PR again: same head refreshes in place; the person’s work on another head is never rewritten', async () => {
   const { nextRound } = await import('./gh-worker')
   const { serializeReview } = await import('./format')
   const gh = { url: 'https://github.com/o/r/pull/1', owner: 'o', repo: 'r', number: 1, headSha: '1'.repeat(40), baseSha: 'b'.repeat(40) }
   const fresh = { version: 4, id: 'gh-o-r-1', title: '#1 new', summary: '', status: 'open', files: [{ path: 'a.ts', hunks: [] }], findings: [], notes: [], github: gh } as never as import('./format').Review
   const note = { id: 'n1', file: 'a.ts', line: 2, text: 'mine', at: '2026-01-01T00:00:00Z' }
   const old = serializeReview({ ...fresh, title: '#1 old', status: 'submitted', notes: [note] })
-  const same = nextRound(fresh, old)
-  assert.equal(same.archive, undefined)
-  assert.equal(same.review.title, '#1 new')
-  assert.equal(same.review.status, 'submitted')
-  assert.deepEqual(same.review.notes.map((n) => n.text), ['mine'])
-  const pushed = nextRound({ ...fresh, github: { ...gh, headSha: '2'.repeat(40) } }, old)
-  assert.equal(pushed.archive?.id, 'gh-o-r-1-1111111')
-  assert.deepEqual(pushed.archive?.notes.map((n) => n.text), ['mine'], 'the old round keeps what the person wrote')
-  assert.equal(pushed.review.previous, 'gh-o-r-1-1111111')
-  assert.deepEqual([pushed.review.status, pushed.review.notes.length], ['open', 0])
-  assert.equal(nextRound(fresh, 'not json').review, fresh)
-  assert.equal(nextRound(fresh).review, fresh)
+  const same = nextRound(fresh, old)!
+  assert.equal(same.title, '#1 new')
+  assert.equal(same.status, 'submitted')
+  assert.deepEqual(same.notes.map((n) => n.text), ['mine'])
+  const pushed = { ...fresh, github: { ...gh, headSha: '2'.repeat(40) } }
+  assert.equal(nextRound(pushed, old), undefined, 'kept: the new head gets its own file')
+  assert.equal(nextRound(pushed, serializeReview(fresh)), pushed, 'an untouched file is simply replaced')
+  assert.equal(nextRound(fresh, 'not json'), fresh)
+  assert.equal(nextRound(fresh), fresh)
 })

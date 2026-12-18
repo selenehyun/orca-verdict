@@ -24,27 +24,30 @@ const revParse = (cwd: string, ref: string) =>
 export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string): Promise<string> {
   const ws = await deps.resolveWorkspace(workspacePath)
   const review = await buildRemoteReview(new GitHub(ghExec(ws.path)), ref)
-  const rel = join('.orca', 'reviews', `${review.id}.orcareview`)
   await mkdir(join(ws.path, '.orca', 'reviews'), { recursive: true })
-  const next = nextRound(review, await readFile(join(ws.path, rel), 'utf8').catch(() => undefined))
-  if (next.archive) await writeFile(join(ws.path, '.orca', 'reviews', `${next.archive.id}.orcareview`), serializeReview(next.archive))
-  await writeFile(join(ws.path, rel), serializeReview(next.review))
+  const at = async (fresh: Review) => {
+    const rel = join('.orca', 'reviews', `${fresh.id}.orcareview`)
+    return { rel, next: nextRound(fresh, await readFile(join(ws.path, rel), 'utf8').catch(() => undefined)) }
+  }
+  let { rel, next } = await at(review)
+  // The PR's file holds the person's work on another head: this head's round gets its own file.
+  if (!next) ({ rel, next } = await at({ ...review, id: `${review.id!.slice(0, 72)}-${review.github!.headSha.slice(0, 7)}`, previous: review.id }))
+  await writeFile(join(ws.path, rel), serializeReview(next ?? review))
   await deps.openInEditor(ws, rel)
   orca.log(`opened ${ref.owner}/${ref.repo}#${ref.number} as ${rel}`)
   return rel
 }
 
-/** Opening a PR again: on the same head the earlier file is refreshed in place (GitHub-derived fields new,
- *  everything the person and agents wrote kept). On a new head the earlier file is kept as its own round
- *  (`archive`, renamed by its head) and the new review names it as `previous`, so nothing is lost and no old
- *  anchor lands on new lines. */
-export function nextRound(fresh: Review, oldText?: string): { review: Review; archive?: Review } {
+/** What to write when a PR's review file is opened again: on the same head the earlier file refreshed in
+ *  place (GitHub-derived fields new, everything the person and agents wrote kept); `fresh` when there is no
+ *  earlier file or it holds nothing of the person's; undefined when it holds their work on another head,
+ *  which is never rewritten (its anchors are that head's lines, its id keys its cost, seen state and ledger). */
+export function nextRound(fresh: Review, oldText?: string): Review | undefined {
   const old = oldText === undefined ? undefined : parseReview(oldText)
-  if (!old?.ok || !fresh.github) return { review: fresh }
-  const was = old.review.github?.headSha
-  if (was === fresh.github.headSha) return { review: { ...old.review, title: fresh.title, summary: fresh.summary, files: fresh.files, github: fresh.github, ...(fresh.id ? { id: fresh.id } : {}) } }
-  const id = `${(fresh.id ?? 'gh').slice(0, 72)}-${(was ?? 'old').slice(0, 7)}`
-  return { review: { ...fresh, previous: id }, archive: { ...old.review, id } }
+  if (!old?.ok || !fresh.github) return fresh
+  const o = old.review
+  if (o.github?.headSha === fresh.github.headSha) return { ...o, title: fresh.title, summary: fresh.summary, files: fresh.files, github: fresh.github }
+  return o.findings.length || o.notes.length || o.status !== 'open' || o.handoff ? undefined : fresh
 }
 
 /** The open-PR input as a PR: a bare number is the PR of the repo gh resolves in the workspace. */
