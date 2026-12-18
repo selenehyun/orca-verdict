@@ -13,6 +13,8 @@ import { progress, findingState } from '../src/decisions'
 import { gitDiff, gitShow, gitWorkingDiff, isSafeRef } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
 import { checksOf } from '../src/checks'
+import { writeReply } from '../src/ask-reply'
+import { homedir } from 'node:os'
 
 export class ToolError extends Error {
   override name = "ToolError"
@@ -408,6 +410,15 @@ async function reviewAnswer(args: Obj, ctx: Context) {
   return { findingId, entryId: entry.id, thread: next.findings.find((f) => f.id === findingId)!.thread.length }
 }
 
+/** The answer to a question asked from the inline box (its id is in the prompt); not tied to a review file. */
+async function reviewReply(args: Obj, ctx: Context) {
+  const id = text(args, 'id', { max: 80 })!
+  if (!ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)')
+  // The same ~ the MCP launcher (orca-plugin.json) and the worker read; tests pass their own.
+  await writeReply(ctx.env?.HOME ?? homedir(), id, { text: text(args, 'text')!, at: ctx.now?.() ?? new Date().toISOString() })
+  return { id, delivered: true }
+}
+
 async function reviewAttachFix(args: Obj, ctx: Context) {
   const { file, root } = await locate(args, ctx)
   const commit = args.commit
@@ -733,6 +744,11 @@ export const TOOLS = [
     }
   },
   {
+    name: 'review_reply',
+    description: 'Answer a question the reviewer asked from Verdict\'s inline box (the prompt gives its id). Markdown, brief, in the reviewer\'s language, citing file:line. It shows at once under the code they selected in Orca.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' } }, required: ['id', 'text'] }
+  },
+  {
     name: 'review_attach_fix',
     description:
       'Attach your fixes for accepted findings (for a decide finding, apply the option in decision.choice) and set status fixing or done. Run the project checks first and report them in checks. Without commit (the usual case: the owner reviews before anything is committed) it records each finding file’s uncommitted working-tree diff against HEAD, shown as an uncommitted change; with a commit it takes that commit’s diff. hunks override either. Explain every changed hunk in changes: the finding it serves, or a one-line reason; a hunk without either is refused, and a reason without a finding is marked for the person.',
@@ -797,6 +813,7 @@ const HANDLERS: Record<string, (args: Obj, ctx: Context) => Promise<unknown>> = 
   review_import: reviewImport,
   review_get_decisions: reviewGetDecisions,
   review_answer: reviewAnswer,
+  review_reply: reviewReply,
   review_attach_fix: reviewAttachFix,
   review_get_explain_requests: reviewGetExplainRequests,
   review_add_explain_steps: reviewAddExplainSteps

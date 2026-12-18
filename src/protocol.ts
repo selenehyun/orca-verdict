@@ -92,11 +92,13 @@ declare module 'orca' {
       output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean }
     }
     /** 질문 to that session, through deliver(): live first, then resume, then launch. With a finding, the agent
-     *  is told to answer into its thread too (review_answer). */
+     *  is told to answer into its thread too (review_answer); with a question id, through review_reply. */
     'agent.ask': {
       input: { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; prompt: string; review?: { title: string; findingIds: string[] }; findingId?: string }
       output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } }
     }
+    /** Answers that arrived (review_reply) for these question ids; each is handed over once. */
+    'ask.replies': { input: { ids: string[] }; output: { replies: Record<string, { text: string; at: string }> } }
     /** Ends this editor's director process. */
     'director.close': { input: Record<string, never>; output: { ok: true } }
   }

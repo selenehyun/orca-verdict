@@ -545,5 +545,10 @@ export const ko: Catalog = {
   'agent.send': "보내기",
   'agent.sentCard': "{agent}에게 보냈습니다. 답은 이 지적의 스레드로 옵니다.",
   'agent.sentTerminal': "{agent}에게 보냈습니다. 답은 터미널에 옵니다. 에이전트 버튼을 눌러 보세요.",
+  'ask.waiting': "에이전트가 답하는 중… ",
+  'ask.late': "아직 여기로 답이 오지 않았어요. 세션에 Verdict MCP 도구가 없으면 답은 터미널에 있어요.",
+  'ask.toSession': "세션에서 보기",
+  'ask.more': "이어서 질문 (이 대화가 함께 갑니다)",
+  'ask.cardAria': "선택한 줄에 대한 질문",
   'agent.explainFinding': "이 지적을 설명해 주세요."
 }

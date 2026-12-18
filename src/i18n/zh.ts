@@ -545,5 +545,10 @@ export const zh: Catalog = {
   'agent.send': "发送",
   'agent.sentCard': "已发送给 {agent}。回答会出现在此意见的讨论中。",
   'agent.sentTerminal': "已发送给 {agent}。它在终端中回答：点击智能体按钮查看。",
+  'ask.waiting': "代理正在回答… ",
+  'ask.late': "这里还没有收到回答。如果会话没有 Verdict MCP 工具，回答在它的终端里。",
+  'ask.toSession': "在会话中查看",
+  'ask.more': "继续提问（本次对话会一起发送）",
+  'ask.cardAria': "关于所选行的提问",
   'agent.explainFinding': "请解释这条意见。"
 }

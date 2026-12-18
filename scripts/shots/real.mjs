@@ -240,6 +240,29 @@ if (process.argv[5] === 'gh') {
     console.log('ASK ?', JSON.stringify(await box())); await shot('ask-key')
     if (process.env.SEND) { await press('.gh-compose button', '질문'); await sleep(1200); console.log('ASK sent', JSON.stringify(await box()), await ev(`[...document.querySelectorAll('.ask-q, .q, .card .quote, blockquote')].map(e => e.textContent.trim().slice(0, 80)).join(' | ')`)); await shot('ask-sent') }
   }
+  // Ask in place (gh asked): select, 질문, the card waits (spinner, elapsed); the stubbed review_reply answers it
+  // by the id in the prompt; a second question gets no answer and, a minute later, the hint with 세션에서 보기.
+  if (scene === 'asked') {
+    const ask = async (ta, tb, q) => {
+      await scrollTo('.editor.modified .view-line', ta.replace(/ /g, '\u00a0')); await ev(`document.querySelector('.diff').scrollBy(0, -200)`); await sleep(500)
+      const a = await at(ta, ta.trim().split(' ')[0]), b = await at(tb, tb.trim().split(' ').pop(), true)
+      if (!a || !b) throw new Error('lines not on screen ' + JSON.stringify([a, b]))
+      await drag(a, b); await sleep(600)
+      await key('?', 'Slash', 8); await sleep(600)
+      await type(q); await press('.gh-compose button', '질문'); await sleep(100)
+    }
+    const show = async (t) => { await ev(`(() => { const c = [...document.querySelectorAll('.gh-asked')].find(e => e.textContent.includes(${JSON.stringify(t)})); c && document.querySelector('.diff').scrollBy(0, c.getBoundingClientRect().top - 260) })()`); await sleep(700) }
+    const cards = () => ev(`[...document.querySelectorAll('.gh-asked')].map(c => c.innerText.replace(/\\s+/g, ' ').slice(0, 160))`)
+    await ask('export function discount', "'VIP'", '이 세 줄은 왜 이렇게 바뀌었나요?')
+    console.log('ASKED loading', JSON.stringify(await cards())); await sleep(1500); await shot('asked-loading')
+    const id = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
+    await ask('return Math.max(0, total', 'return Math.max(0, total', 'clamp 위치가 맞나요?')
+    console.log('ASKED two', JSON.stringify(await cards())); await show('이 세 줄'); await shot('asked-two')
+    await ev(`window.__replies = { ${JSON.stringify(id)}: 'VIP 할인이 **끝에서 한 번만** 적용되도록 바뀌었어요.\\n\\n- \`cart.ts:14\` 에서 \`Math.max(0, total)\` 로 clamp\\n- 이전에는 HALF 다음에 VIP가 또 곱해졌어요' }`)
+    await sleep(1600); console.log('ASKED answered', JSON.stringify(await cards())); await show('이 세 줄'); await shot('asked-answered')
+    await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await sleep(1600)
+    console.log('ASKED late', JSON.stringify(await cards())); await show('clamp'); await shot('asked-late')
+  }
   // Open-PR form: each input shape shows what Enter would open (or why not) as it is typed.
   if (scene === 'openform') {
     for (const [i, v] of ['https://github.com/selenehyun/verdict-sandbox/pull/1', 'selenehyun/verdict-sandbox 1', '#1', 'o/r x'].entries()) {

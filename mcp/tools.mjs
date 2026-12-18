@@ -2,9 +2,9 @@
 
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { lstat, mkdir as mkdir2, readFile as readFile2, realpath, rename as rename2, stat, writeFile as writeFile2 } from "node:fs/promises";
+import { lstat, mkdir as mkdir3, readFile as readFile3, realpath, rename as rename3, stat, writeFile as writeFile3 } from "node:fs/promises";
 import { readdir as readdir2 } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join as join2, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join as join3, resolve, sep } from "node:path";
 
 // src/i18n/en.ts
 var en = {
@@ -405,7 +405,8 @@ var en = {
   "gh.err.notApplied": "It didn't reach GitHub. Your text is kept; send it again when ready.",
   "gh.err.busy": "Still sending the previous request.",
   "gh.err.noPr": "This branch has no pull request on GitHub.",
-  "gh.badUrl": "That isn't a GitHub pull request URL (https://github.com/owner/repo/pull/123).",
+  "gh.badUrl": "That isn't a pull request: use a PR URL, owner/repo#123, owner/repo 123 or 123.",
+  "gh.noRepo": "This workspace has no GitHub repo gh can find: type owner/repo#123.",
   "file.renamedFrom": "from {path}",
   "file.note.binary": "Binary file: no lines to show or comment on.",
   "file.note.missing": "GitHub sent no patch for this file (too large, or too many files) and it wasn't rebuilt. Open it on GitHub.",
@@ -416,6 +417,7 @@ var en = {
   "gh.failed": "GitHub: not connected",
   "gh.retry": "Try again",
   "gh.refresh": "Refresh from GitHub",
+  "gh.openInBrowser": "Open the PR in the browser",
   "gh.sending": "Sending to GitHub\u2026",
   "gh.reconciled": "The connection dropped, but GitHub shows it went through.",
   "gh.pr.open": "Open",
@@ -469,6 +471,16 @@ var en = {
   "gh.composePlaceholder": "Write a comment (Markdown). Nothing posts until you submit the review.",
   "gh.pendingHint": "Added to your pending review: only you see it until you submit.",
   "gh.addPending": "Add to review",
+  "gh.commentOnLine": "Comment on line {from}",
+  "gh.commentOnLines": "Comment on lines {from} to {to}",
+  "gh.askOnLine": "Ask about line {from}",
+  "gh.askOnLines": "Ask about lines {from} to {to}",
+  "gh.askPlaceholder": "Ask the agent about these lines",
+  "gh.askHint": "The agent answers about these lines.",
+  "gh.singleHint": "Add single comment posts now; Start a review keeps it pending until you submit.",
+  "gh.addSingle": "Add single comment",
+  "gh.startReview": "Start a review",
+  "gh.addReviewComment": "Add review comment",
   "gh.fileComment": "file",
   "gh.fileCommentBtn": "Comment on file",
   "gh.fileCommentTitle": "A comment on the whole file (added to your pending review)",
@@ -493,7 +505,22 @@ var en = {
   "gh.discard": "Discard pending review",
   "gh.discardConfirm": "Press again to delete {n} pending comments",
   "gh.openTitle": "Open a pull request",
-  "gh.openDesc": "Paste a GitHub PR URL. Verdict reads it through your gh CLI; nothing is checked out.",
+  "gh.openDesc": "Paste a PR URL, or type owner/repo#123, owner/repo 123, or just 123 for this workspace's repo.",
+  "gh.local.open": "Open as local worktree",
+  "gh.local.remote": "View without checkout",
+  "gh.local.noProject": "No Orca project has {repo} as a remote, so it can't open as a local worktree. You can view it without checkout.",
+  "gh.local.pick": "Several Orca projects have {repo} as a remote. Pick one.",
+  "gh.local.project": "Project",
+  "gh.local.existing": "Workspace {name} is already on this PR's branch; it opens there.",
+  "gh.local.forkPush": "A fork's PR: pushes go to the author's fork branch (they allow maintainer edits).",
+  "gh.local.forkNoPush": "A fork's PR and the author does not allow maintainer edits: your pushes will not reach the PR.",
+  "gh.local.step.fetch": "Fetching the PR head\u2026",
+  "gh.local.step.create": "Creating the workspace (setup runs)\u2026",
+  "gh.local.step.checkout": "Checking out the PR branch\u2026",
+  "gh.local.step.open": "Opening the review\u2026",
+  "gh.local.done": "Opened the review in the local worktree.",
+  "gh.local.lost": "The new workspace could not be found.",
+  "gh.local.looking": "Looking up the PR\u2026",
   "gh.openUrlAria": "Pull request URL",
   "gh.open": "Open",
   "gh.opening": "Reading the PR from GitHub\u2026",
@@ -520,6 +547,11 @@ var en = {
   "agent.send": "Send",
   "agent.sentCard": "Sent to {agent}. Its answer comes into this finding's thread.",
   "agent.sentTerminal": "Sent to {agent}. It answers in its terminal: press the agent button to read it.",
+  "ask.waiting": "The agent is answering\u2026 ",
+  "ask.late": "No answer here yet. If its session has no Verdict MCP tools, the answer is in its terminal.",
+  "ask.toSession": "View in session",
+  "ask.more": "Ask a follow-up (this thread goes with it)",
+  "ask.cardAria": "Question about the selected lines",
   "agent.explainFinding": "Explain this finding."
 };
 
@@ -910,7 +942,8 @@ var es = {
   "gh.err.notApplied": "No lleg\xF3 a GitHub. Tu texto se conserva; reenv\xEDalo cuando quieras.",
   "gh.err.busy": "Todav\xEDa se est\xE1 enviando la petici\xF3n anterior.",
   "gh.err.noPr": "Esta rama no tiene pull request en GitHub.",
-  "gh.badUrl": "No es una URL de pull request de GitHub (https://github.com/owner/repo/pull/123).",
+  "gh.badUrl": "Eso no es un pull request: usa una URL de PR, owner/repo#123, owner/repo 123 o 123.",
+  "gh.noRepo": "gh no encuentra un repo de GitHub en este espacio de trabajo: escribe owner/repo#123.",
   "file.renamedFrom": "desde {path}",
   "file.note.binary": "Archivo binario: no hay l\xEDneas que mostrar ni comentar.",
   "file.note.missing": "GitHub no envi\xF3 el parche de este archivo (demasiado grande o demasiados archivos) y no se reconstruy\xF3. \xC1brelo en GitHub.",
@@ -921,6 +954,7 @@ var es = {
   "gh.failed": "GitHub: sin conexi\xF3n",
   "gh.retry": "Reintentar",
   "gh.refresh": "Actualizar desde GitHub",
+  "gh.openInBrowser": "Abrir la PR en el navegador",
   "gh.sending": "Enviando a GitHub\u2026",
   "gh.reconciled": "Se cort\xF3 la conexi\xF3n, pero GitHub muestra que se aplic\xF3.",
   "gh.pr.open": "Abierto",
@@ -974,6 +1008,16 @@ var es = {
   "gh.composePlaceholder": "Escribe un comentario (Markdown). No se publica nada hasta que env\xEDes la revisi\xF3n.",
   "gh.pendingHint": "Se a\xF1ade a tu revisi\xF3n pendiente: solo t\xFA lo ves hasta enviarla.",
   "gh.addPending": "A\xF1adir a la revisi\xF3n",
+  "gh.commentOnLine": "Comentar la l\xEDnea {from}",
+  "gh.commentOnLines": "Comentar las l\xEDneas {from} a {to}",
+  "gh.askOnLine": "Preguntar por la l\xEDnea {from}",
+  "gh.askOnLines": "Preguntar por las l\xEDneas {from} a {to}",
+  "gh.askPlaceholder": "Pregunta al agente por estas l\xEDneas",
+  "gh.askHint": "El agente responde sobre estas l\xEDneas.",
+  "gh.singleHint": "Un comentario \xFAnico se publica ya; Iniciar revisi\xF3n lo deja pendiente hasta que la env\xEDes.",
+  "gh.addSingle": "A\xF1adir comentario \xFAnico",
+  "gh.startReview": "Iniciar revisi\xF3n",
+  "gh.addReviewComment": "A\xF1adir comentario de revisi\xF3n",
   "gh.fileComment": "archivo",
   "gh.fileCommentBtn": "Comentar archivo",
   "gh.fileCommentTitle": "Un comentario sobre todo el archivo (se a\xF1ade a tu revisi\xF3n pendiente)",
@@ -998,7 +1042,22 @@ var es = {
   "gh.discard": "Descartar revisi\xF3n pendiente",
   "gh.discardConfirm": "Pulsa otra vez para borrar {n} comentarios pendientes",
   "gh.openTitle": "Abrir un pull request",
-  "gh.openDesc": "Pega la URL de un PR de GitHub. Verdict lo lee con tu CLI gh; no se hace checkout de nada.",
+  "gh.openDesc": "Pega la URL de un PR, o escribe owner/repo#123, owner/repo 123, o solo 123 para el repo de este espacio de trabajo.",
+  "gh.local.open": "Abrir como worktree local",
+  "gh.local.remote": "Ver sin checkout",
+  "gh.local.noProject": "Ning\xFAn proyecto de Orca tiene {repo} como remoto, as\xED que no se puede abrir como worktree local. Puedes verlo sin checkout.",
+  "gh.local.pick": "Varios proyectos de Orca tienen {repo} como remoto. Elige uno.",
+  "gh.local.project": "Proyecto",
+  "gh.local.existing": "El espacio de trabajo {name} ya est\xE1 en la rama de este PR; se abre all\xED.",
+  "gh.local.forkPush": "PR de un fork: los push van a la rama del fork del autor (permite ediciones de mantenedores).",
+  "gh.local.forkNoPush": "PR de un fork y el autor no permite ediciones de mantenedores: tus push no llegar\xE1n al PR.",
+  "gh.local.step.fetch": "Obteniendo el head del PR\u2026",
+  "gh.local.step.create": "Creando el espacio de trabajo (se ejecuta el setup)\u2026",
+  "gh.local.step.checkout": "Haciendo checkout de la rama del PR\u2026",
+  "gh.local.step.open": "Abriendo la revisi\xF3n\u2026",
+  "gh.local.done": "Se abri\xF3 la revisi\xF3n en el worktree local.",
+  "gh.local.lost": "No se encontr\xF3 el nuevo espacio de trabajo.",
+  "gh.local.looking": "Buscando el PR\u2026",
   "gh.openUrlAria": "URL del pull request",
   "gh.open": "Abrir",
   "gh.opening": "Leyendo el PR desde GitHub\u2026",
@@ -1025,6 +1084,11 @@ var es = {
   "agent.send": "Enviar",
   "agent.sentCard": "Enviado a {agent}. Su respuesta llega al hilo de esta observaci\xF3n.",
   "agent.sentTerminal": "Enviado a {agent}. Responde en su terminal: pulsa el bot\xF3n del agente para leerla.",
+  "ask.waiting": "El agente est\xE1 respondiendo\u2026 ",
+  "ask.late": "A\xFAn no lleg\xF3 la respuesta aqu\xED. Si su sesi\xF3n no tiene las herramientas MCP de Verdict, la respuesta est\xE1 en su terminal.",
+  "ask.toSession": "Ver en la sesi\xF3n",
+  "ask.more": "Haz otra pregunta (este hilo va con ella)",
+  "ask.cardAria": "Pregunta sobre las l\xEDneas seleccionadas",
   "agent.explainFinding": "Explica esta observaci\xF3n."
 };
 
@@ -1415,7 +1479,8 @@ var fr = {
   "gh.err.notApplied": "Ce n'est pas arriv\xE9 sur GitHub. Votre texte est conserv\xE9 ; renvoyez-le quand vous voulez.",
   "gh.err.busy": "La requ\xEAte pr\xE9c\xE9dente est encore en cours d'envoi.",
   "gh.err.noPr": "Cette branche n'a pas de pull request sur GitHub.",
-  "gh.badUrl": "Ce n'est pas une URL de pull request GitHub (https://github.com/owner/repo/pull/123).",
+  "gh.badUrl": "Ce n'est pas une pull request : utilisez une URL de PR, owner/repo#123, owner/repo 123 ou 123.",
+  "gh.noRepo": "gh ne trouve aucun d\xE9p\xF4t GitHub dans cet espace de travail : tapez owner/repo#123.",
   "file.renamedFrom": "depuis {path}",
   "file.note.binary": "Fichier binaire : aucune ligne \xE0 afficher ni \xE0 commenter.",
   "file.note.missing": "GitHub n'a pas envoy\xE9 de patch pour ce fichier (trop gros, ou trop de fichiers) et il n'a pas \xE9t\xE9 reconstruit. Ouvrez-le sur GitHub.",
@@ -1426,6 +1491,7 @@ var fr = {
   "gh.failed": "GitHub : non connect\xE9",
   "gh.retry": "R\xE9essayer",
   "gh.refresh": "Actualiser depuis GitHub",
+  "gh.openInBrowser": "Ouvrir la PR dans le navigateur",
   "gh.sending": "Envoi \xE0 GitHub\u2026",
   "gh.reconciled": "La connexion a coup\xE9, mais GitHub montre que c'est pass\xE9.",
   "gh.pr.open": "Ouverte",
@@ -1479,6 +1545,16 @@ var fr = {
   "gh.composePlaceholder": "\xC9crivez un commentaire (Markdown). Rien n'est publi\xE9 avant l'envoi de la revue.",
   "gh.pendingHint": "Ajout\xE9 \xE0 votre revue en attente : vous seul le voyez avant l'envoi.",
   "gh.addPending": "Ajouter \xE0 la revue",
+  "gh.commentOnLine": "Commenter la ligne {from}",
+  "gh.commentOnLines": "Commenter les lignes {from} \xE0 {to}",
+  "gh.askOnLine": "Demander \xE0 propos de la ligne {from}",
+  "gh.askOnLines": "Demander \xE0 propos des lignes {from} \xE0 {to}",
+  "gh.askPlaceholder": "Posez une question \xE0 l'agent sur ces lignes",
+  "gh.askHint": "L'agent r\xE9pond \xE0 propos de ces lignes.",
+  "gh.singleHint": "Un commentaire unique est publi\xE9 tout de suite ; Commencer une revue le garde en attente jusqu'\xE0 l'envoi.",
+  "gh.addSingle": "Ajouter un commentaire unique",
+  "gh.startReview": "Commencer une revue",
+  "gh.addReviewComment": "Ajouter un commentaire de revue",
   "gh.fileComment": "fichier",
   "gh.fileCommentBtn": "Commenter le fichier",
   "gh.fileCommentTitle": "Un commentaire sur tout le fichier (ajout\xE9 \xE0 votre revue en attente)",
@@ -1503,7 +1579,22 @@ var fr = {
   "gh.discard": "Abandonner la revue en attente",
   "gh.discardConfirm": "Appuyez encore pour supprimer {n} commentaires en attente",
   "gh.openTitle": "Ouvrir une pull request",
-  "gh.openDesc": "Collez l'URL d'une PR GitHub. Verdict la lit avec votre CLI gh ; rien n'est extrait.",
+  "gh.openDesc": "Collez l'URL d'une PR, ou tapez owner/repo#123, owner/repo 123, ou juste 123 pour le d\xE9p\xF4t de cet espace de travail.",
+  "gh.local.open": "Ouvrir comme worktree local",
+  "gh.local.remote": "Voir sans checkout",
+  "gh.local.noProject": "Aucun projet Orca n'a {repo} comme remote : impossible d'ouvrir en worktree local. Vous pouvez la voir sans checkout.",
+  "gh.local.pick": "Plusieurs projets Orca ont {repo} comme remote. Choisissez-en un.",
+  "gh.local.project": "Projet",
+  "gh.local.existing": "L'espace de travail {name} est d\xE9j\xE0 sur la branche de cette PR ; elle s'ouvre l\xE0.",
+  "gh.local.forkPush": "PR d'un fork : les push vont sur la branche du fork de l'auteur (il autorise les modifications des mainteneurs).",
+  "gh.local.forkNoPush": "PR d'un fork dont l'auteur n'autorise pas les modifications des mainteneurs : vos push n'atteindront pas la PR.",
+  "gh.local.step.fetch": "R\xE9cup\xE9ration du head de la PR\u2026",
+  "gh.local.step.create": "Cr\xE9ation de l'espace de travail (le setup s'ex\xE9cute)\u2026",
+  "gh.local.step.checkout": "Checkout de la branche de la PR\u2026",
+  "gh.local.step.open": "Ouverture de la revue\u2026",
+  "gh.local.done": "Revue ouverte dans le worktree local.",
+  "gh.local.lost": "Le nouvel espace de travail est introuvable.",
+  "gh.local.looking": "Recherche de la PR\u2026",
   "gh.openUrlAria": "URL de la pull request",
   "gh.open": "Ouvrir",
   "gh.opening": "Lecture de la PR sur GitHub\u2026",
@@ -1530,6 +1621,11 @@ var fr = {
   "agent.send": "Envoyer",
   "agent.sentCard": "Envoy\xE9 \xE0 {agent}. Sa r\xE9ponse arrive dans le fil de cette remarque.",
   "agent.sentTerminal": "Envoy\xE9 \xE0 {agent}. Il r\xE9pond dans son terminal : appuyez sur le bouton de l'agent pour la lire.",
+  "ask.waiting": "L'agent r\xE9pond\u2026 ",
+  "ask.late": "Pas encore de r\xE9ponse ici. Si sa session n'a pas les outils MCP de Verdict, la r\xE9ponse est dans son terminal.",
+  "ask.toSession": "Voir dans la session",
+  "ask.more": "Poser une autre question (ce fil est joint)",
+  "ask.cardAria": "Question sur les lignes s\xE9lectionn\xE9es",
   "agent.explainFinding": "Explique cette remarque."
 };
 
@@ -1920,7 +2016,8 @@ var ja = {
   "gh.err.notApplied": "GitHub \u306B\u53CD\u6620\u3055\u308C\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u5165\u529B\u3057\u305F\u6587\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002\u6E96\u5099\u304C\u3067\u304D\u305F\u3089\u518D\u9001\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "gh.err.busy": "\u524D\u306E\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u307E\u3060\u9001\u4FE1\u4E2D\u3067\u3059\u3002",
   "gh.err.noPr": "\u3053\u306E\u30D6\u30E9\u30F3\u30C1\u306B\u306F GitHub \u306E PR \u304C\u3042\u308A\u307E\u305B\u3093\u3002",
-  "gh.badUrl": "GitHub \u306E\u30D7\u30EB\u30EA\u30AF\u30A8\u30B9\u30C8 URL \u3067\u306F\u3042\u308A\u307E\u305B\u3093 (https://github.com/owner/repo/pull/123)\u3002",
+  "gh.badUrl": "\u30D7\u30EB\u30EA\u30AF\u30A8\u30B9\u30C8\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002PR \u306E URL\u3001owner/repo#123\u3001owner/repo 123\u3001\u307E\u305F\u306F 123 \u3092\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "gh.noRepo": "\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3067 gh \u304C GitHub \u30EA\u30DD\u30B8\u30C8\u30EA\u3092\u898B\u3064\u3051\u3089\u308C\u307E\u305B\u3093\u3002owner/repo#123 \u3068\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "file.renamedFrom": "{path} \u304B\u3089\u79FB\u52D5",
   "file.note.binary": "\u30D0\u30A4\u30CA\u30EA\u30D5\u30A1\u30A4\u30EB: \u8868\u793A\u3084\u30B3\u30E1\u30F3\u30C8\u3067\u304D\u308B\u884C\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
   "file.note.missing": "GitHub \u304C\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u30D1\u30C3\u30C1\u3092\u8FD4\u3055\u305A (\u5927\u304D\u3059\u304E\u308B\u304B\u30D5\u30A1\u30A4\u30EB\u304C\u591A\u3059\u304E\u308B)\u3001\u518D\u69CB\u6210\u3082\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002GitHub \u3067\u958B\u3044\u3066\u304F\u3060\u3055\u3044\u3002",
@@ -1931,6 +2028,7 @@ var ja = {
   "gh.failed": "GitHub: \u672A\u63A5\u7D9A",
   "gh.retry": "\u518D\u8A66\u884C",
   "gh.refresh": "GitHub \u304B\u3089\u66F4\u65B0",
+  "gh.openInBrowser": "\u30D6\u30E9\u30A6\u30B6\u3067 PR \u3092\u958B\u304F",
   "gh.sending": "GitHub \u306B\u9001\u4FE1\u4E2D\u2026",
   "gh.reconciled": "\u63A5\u7D9A\u304C\u5207\u308C\u307E\u3057\u305F\u304C\u3001GitHub \u306B\u306F\u53CD\u6620\u3055\u308C\u3066\u3044\u307E\u3057\u305F\u3002",
   "gh.pr.open": "\u30AA\u30FC\u30D7\u30F3",
@@ -1984,6 +2082,16 @@ var ja = {
   "gh.composePlaceholder": "\u30B3\u30E1\u30F3\u30C8\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044 (Markdown)\u3002\u30EC\u30D3\u30E5\u30FC\u3092\u9001\u4FE1\u3059\u308B\u307E\u3067\u6295\u7A3F\u3055\u308C\u307E\u305B\u3093\u3002",
   "gh.pendingHint": "\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u8FFD\u52A0\u3055\u308C\u307E\u3059\u3002\u9001\u4FE1\u3059\u308B\u307E\u3067\u81EA\u5206\u306B\u3060\u3051\u898B\u3048\u307E\u3059\u3002",
   "gh.addPending": "\u30EC\u30D3\u30E5\u30FC\u306B\u8FFD\u52A0",
+  "gh.commentOnLine": "{from} \u884C\u306B\u30B3\u30E1\u30F3\u30C8",
+  "gh.commentOnLines": "{from}\u301C{to} \u884C\u306B\u30B3\u30E1\u30F3\u30C8",
+  "gh.askOnLine": "{from} \u884C\u306B\u3064\u3044\u3066\u8CEA\u554F",
+  "gh.askOnLines": "{from}\u301C{to} \u884C\u306B\u3064\u3044\u3066\u8CEA\u554F",
+  "gh.askPlaceholder": "\u3053\u306E\u884C\u306B\u3064\u3044\u3066\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u8CEA\u554F",
+  "gh.askHint": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u3053\u306E\u884C\u306B\u3064\u3044\u3066\u7B54\u3048\u307E\u3059\u3002",
+  "gh.singleHint": "\u5358\u4E00\u30B3\u30E1\u30F3\u30C8\u306F\u3059\u3050\u306B\u6295\u7A3F\u3055\u308C\u3001\u30EC\u30D3\u30E5\u30FC\u958B\u59CB\u306F\u9001\u4FE1\u307E\u3067\u4FDD\u7559\u3055\u308C\u307E\u3059\u3002",
+  "gh.addSingle": "\u5358\u4E00\u30B3\u30E1\u30F3\u30C8\u3092\u8FFD\u52A0",
+  "gh.startReview": "\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u59CB",
+  "gh.addReviewComment": "\u30EC\u30D3\u30E5\u30FC\u30B3\u30E1\u30F3\u30C8\u3092\u8FFD\u52A0",
   "gh.fileComment": "\u30D5\u30A1\u30A4\u30EB",
   "gh.fileCommentBtn": "\u30D5\u30A1\u30A4\u30EB\u306B\u30B3\u30E1\u30F3\u30C8",
   "gh.fileCommentTitle": "\u30D5\u30A1\u30A4\u30EB\u5168\u4F53\u3078\u306E\u30B3\u30E1\u30F3\u30C8 (\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u8FFD\u52A0)",
@@ -2008,7 +2116,22 @@ var ja = {
   "gh.discard": "\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u7834\u68C4",
   "gh.discardConfirm": "\u4FDD\u7559\u4E2D\u306E\u30B3\u30E1\u30F3\u30C8 {n} \u4EF6\u3092\u524A\u9664\u3059\u308B\u306B\u306F\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044",
   "gh.openTitle": "\u30D7\u30EB\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u958B\u304F",
-  "gh.openDesc": "GitHub \u306E PR URL \u3092\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002Verdict \u306F gh CLI \u3067\u8AAD\u307F\u8FBC\u307F\u3001\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8\u306F\u3057\u307E\u305B\u3093\u3002",
+  "gh.openDesc": "PR \u306E URL \u3092\u8CBC\u308A\u4ED8\u3051\u308B\u304B\u3001owner/repo#123\u3001owner/repo 123\u3001\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u306A\u3089 123 \u3060\u3051\u3092\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "gh.local.open": "\u30ED\u30FC\u30AB\u30EB worktree \u3067\u958B\u304F",
+  "gh.local.remote": "\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8\u305B\u305A\u306B\u898B\u308B",
+  "gh.local.noProject": "{repo} \u3092\u30EA\u30E2\u30FC\u30C8\u306B\u6301\u3064 Orca \u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u304C\u306A\u3044\u305F\u3081\u3001\u30ED\u30FC\u30AB\u30EB worktree \u3067\u306F\u958B\u3051\u307E\u305B\u3093\u3002\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8\u305B\u305A\u306B\u898B\u308B\u3053\u3068\u306F\u3067\u304D\u307E\u3059\u3002",
+  "gh.local.pick": "{repo} \u3092\u30EA\u30E2\u30FC\u30C8\u306B\u6301\u3064 Orca \u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u304C\u8907\u6570\u3042\u308A\u307E\u3059\u30021 \u3064\u9078\u3093\u3067\u304F\u3060\u3055\u3044\u3002",
+  "gh.local.project": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8",
+  "gh.local.existing": "\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9 {name} \u304C\u3059\u3067\u306B\u3053\u306E PR \u306E\u30D6\u30E9\u30F3\u30C1\u306B\u3042\u308A\u307E\u3059\u3002\u305D\u3053\u3067\u958B\u304D\u307E\u3059\u3002",
+  "gh.local.forkPush": "fork \u306E PR \u3067\u3059\u3002push \u306F\u4F5C\u6210\u8005\u306E fork \u30D6\u30E9\u30F3\u30C1\u306B\u5C4A\u304D\u307E\u3059\uFF08\u30E1\u30F3\u30C6\u30CA\u30FC\u306E\u7DE8\u96C6\u304C\u8A31\u53EF\u3055\u308C\u3066\u3044\u307E\u3059\uFF09\u3002",
+  "gh.local.forkNoPush": "fork \u306E PR \u3067\u3001\u4F5C\u6210\u8005\u304C\u30E1\u30F3\u30C6\u30CA\u30FC\u306E\u7DE8\u96C6\u3092\u8A31\u53EF\u3057\u3066\u3044\u307E\u305B\u3093\u3002push \u3057\u3066\u3082 PR \u306B\u306F\u53CD\u6620\u3055\u308C\u307E\u305B\u3093\u3002",
+  "gh.local.step.fetch": "PR \u306E head \u3092\u53D6\u5F97\u4E2D\u2026",
+  "gh.local.step.create": "\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u4F5C\u6210\u4E2D\uFF08setup \u5B9F\u884C\u4E2D\uFF09\u2026",
+  "gh.local.step.checkout": "PR \u306E\u30D6\u30E9\u30F3\u30C1\u3092\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8\u4E2D\u2026",
+  "gh.local.step.open": "\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u3044\u3066\u3044\u307E\u3059\u2026",
+  "gh.local.done": "\u30ED\u30FC\u30AB\u30EB worktree \u3067\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u304D\u307E\u3057\u305F\u3002",
+  "gh.local.lost": "\u4F5C\u6210\u3057\u305F\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3002",
+  "gh.local.looking": "PR \u3092\u8ABF\u3079\u3066\u3044\u307E\u3059\u2026",
   "gh.openUrlAria": "\u30D7\u30EB\u30EA\u30AF\u30A8\u30B9\u30C8 URL",
   "gh.open": "\u958B\u304F",
   "gh.opening": "GitHub \u304B\u3089 PR \u3092\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026",
@@ -2035,6 +2158,11 @@ var ja = {
   "agent.send": "\u9001\u4FE1",
   "agent.sentCard": "{agent} \u306B\u9001\u308A\u307E\u3057\u305F\u3002\u56DE\u7B54\u306F\u3053\u306E\u6307\u6458\u306E\u30B9\u30EC\u30C3\u30C9\u306B\u5C4A\u304D\u307E\u3059\u3002",
   "agent.sentTerminal": "{agent} \u306B\u9001\u308A\u307E\u3057\u305F\u3002\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u5C4A\u304D\u307E\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30DC\u30BF\u30F3\u3092\u62BC\u3057\u3066\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044\u3002",
+  "ask.waiting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u56DE\u7B54\u4E2D\u2026 ",
+  "ask.late": "\u307E\u3060\u3053\u3053\u306B\u56DE\u7B54\u304C\u5C4A\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u306B Verdict MCP \u30C4\u30FC\u30EB\u304C\u306A\u3044\u5834\u5408\u3001\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u3042\u308A\u307E\u3059\u3002",
+  "ask.toSession": "\u30BB\u30C3\u30B7\u30E7\u30F3\u3067\u898B\u308B",
+  "ask.more": "\u7D9A\u3051\u3066\u8CEA\u554F (\u3053\u306E\u3084\u308A\u53D6\u308A\u3082\u4E00\u7DD2\u306B\u9001\u3089\u308C\u307E\u3059)",
+  "ask.cardAria": "\u9078\u629E\u3057\u305F\u884C\u306B\u3064\u3044\u3066\u306E\u8CEA\u554F",
   "agent.explainFinding": "\u3053\u306E\u6307\u6458\u3092\u8AAC\u660E\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
 };
 
@@ -2425,7 +2553,8 @@ var ko = {
   "gh.err.notApplied": "GitHub\uC5D0 \uBC18\uC601\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC73C\uB2C8 \uC900\uBE44\uB418\uBA74 \uB2E4\uC2DC \uBCF4\uB0B4\uC138\uC694.",
   "gh.err.busy": "\uC774\uC804 \uC694\uCCAD\uC744 \uC544\uC9C1 \uBCF4\uB0B4\uB294 \uC911\uC785\uB2C8\uB2E4.",
   "gh.err.noPr": "\uC774 \uBE0C\uB79C\uCE58\uC5D0\uB294 GitHub PR\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.",
-  "gh.badUrl": "GitHub PR URL\uC774 \uC544\uB2D9\uB2C8\uB2E4 (https://github.com/owner/repo/pull/123).",
+  "gh.badUrl": "PR\uC774 \uC544\uB2D9\uB2C8\uB2E4. PR URL, owner/repo#123, owner/repo 123, \uB610\uB294 123\uC744 \uC785\uB825\uD558\uC138\uC694.",
+  "gh.noRepo": "\uC774 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0\uC11C gh\uAC00 GitHub \uC800\uC7A5\uC18C\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. owner/repo#123\uC73C\uB85C \uC785\uB825\uD558\uC138\uC694.",
   "file.renamedFrom": "{path}\uC5D0\uC11C \uC774\uB3D9",
   "file.note.binary": "\uBC14\uC774\uB108\uB9AC \uD30C\uC77C: \uBCF4\uC5EC\uC8FC\uAC70\uB098 \uCF54\uBA58\uD2B8\uD560 \uC904\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.",
   "file.note.missing": "GitHub\uAC00 \uC774 \uD30C\uC77C\uC758 \uD328\uCE58\uB97C \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uACE0(\uB108\uBB34 \uD06C\uAC70\uB098 \uD30C\uC77C\uC774 \uB108\uBB34 \uB9CE\uC74C) \uB2E4\uC2DC \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. GitHub\uC5D0\uC11C \uC5EC\uC138\uC694.",
@@ -2436,6 +2565,7 @@ var ko = {
   "gh.failed": "GitHub: \uC5F0\uACB0 \uC548 \uB428",
   "gh.retry": "\uB2E4\uC2DC \uC2DC\uB3C4",
   "gh.refresh": "GitHub\uC5D0\uC11C \uC0C8\uB85C\uACE0\uCE68",
+  "gh.openInBrowser": "\uBE0C\uB77C\uC6B0\uC800\uC5D0\uC11C PR \uC5F4\uAE30",
   "gh.sending": "GitHub\uC5D0 \uBCF4\uB0B4\uB294 \uC911\u2026",
   "gh.reconciled": "\uC5F0\uACB0\uC774 \uB04A\uACBC\uC9C0\uB9CC GitHub\uC5D0\uB294 \uBC18\uC601\uB410\uC2B5\uB2C8\uB2E4.",
   "gh.pr.open": "\uC5F4\uB9BC",
@@ -2489,6 +2619,16 @@ var ko = {
   "gh.composePlaceholder": "\uCF54\uBA58\uD2B8\uB97C \uC4F0\uC138\uC694 (Markdown). \uB9AC\uBDF0\uB97C \uC81C\uCD9C\uD558\uAE30 \uC804\uC5D0\uB294 \uAC8C\uC2DC\uB418\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.",
   "gh.pendingHint": "\uBCF4\uB958 \uC911 \uB9AC\uBDF0\uC5D0 \uCD94\uAC00\uB429\uB2C8\uB2E4. \uC81C\uCD9C \uC804\uAE4C\uC9C0\uB294 \uB098\uB9CC \uBD05\uB2C8\uB2E4.",
   "gh.addPending": "\uB9AC\uBDF0\uC5D0 \uCD94\uAC00",
+  "gh.commentOnLine": "{from} \uC904\uC5D0 \uCF54\uBA58\uD2B8",
+  "gh.commentOnLines": "{from}~{to} \uC904\uC5D0 \uCF54\uBA58\uD2B8",
+  "gh.askOnLine": "{from} \uC904\uC5D0 \uB300\uD574 \uC9C8\uBB38",
+  "gh.askOnLines": "{from}~{to} \uC904\uC5D0 \uB300\uD574 \uC9C8\uBB38",
+  "gh.askPlaceholder": "\uC774 \uC904\uB4E4\uC5D0 \uB300\uD574 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC9C8\uBB38\uD558\uC138\uC694",
+  "gh.askHint": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uC774 \uC904\uB4E4\uC5D0 \uB300\uD574 \uB2F5\uD569\uB2C8\uB2E4.",
+  "gh.singleHint": "\uB2E8\uC77C \uCF54\uBA58\uD2B8\uB294 \uBC14\uB85C \uAC8C\uC2DC\uB418\uACE0, \uB9AC\uBDF0 \uC2DC\uC791\uC740 \uC81C\uCD9C \uC804\uAE4C\uC9C0 \uBCF4\uB958\uB429\uB2C8\uB2E4.",
+  "gh.addSingle": "\uB2E8\uC77C \uCF54\uBA58\uD2B8 \uCD94\uAC00",
+  "gh.startReview": "\uB9AC\uBDF0 \uC2DC\uC791",
+  "gh.addReviewComment": "\uB9AC\uBDF0 \uCF54\uBA58\uD2B8 \uCD94\uAC00",
   "gh.fileComment": "\uD30C\uC77C",
   "gh.fileCommentBtn": "\uD30C\uC77C \uCF54\uBA58\uD2B8",
   "gh.fileCommentTitle": "\uD30C\uC77C \uC804\uCCB4\uC5D0 \uB300\uD55C \uCF54\uBA58\uD2B8 (\uBCF4\uB958 \uC911 \uB9AC\uBDF0\uC5D0 \uCD94\uAC00)",
@@ -2513,7 +2653,22 @@ var ko = {
   "gh.discard": "\uBCF4\uB958 \uC911 \uB9AC\uBDF0 \uC0AD\uC81C",
   "gh.discardConfirm": "\uBCF4\uB958 \uC911 \uCF54\uBA58\uD2B8 {n}\uAC1C\uB97C \uC9C0\uC6B0\uB824\uBA74 \uD55C \uBC88 \uB354 \uB204\uB974\uC138\uC694",
   "gh.openTitle": "Pull request \uC5F4\uAE30",
-  "gh.openDesc": "GitHub PR URL\uC744 \uBD99\uC5EC\uB123\uC73C\uC138\uC694. Verdict\uAC00 gh CLI\uB85C \uC77D\uC73C\uBA70, \uCCB4\uD06C\uC544\uC6C3\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.",
+  "gh.openDesc": "PR URL\uC744 \uBD99\uC5EC\uB123\uAC70\uB098 owner/repo#123, owner/repo 123, \uC774 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 \uC800\uC7A5\uC18C\uB77C\uBA74 123\uB9CC \uC785\uB825\uD558\uC138\uC694.",
+  "gh.local.open": "\uB85C\uCEEC \uC6CC\uD06C\uD2B8\uB9AC\uB85C \uC5F4\uAE30",
+  "gh.local.remote": "\uCCB4\uD06C\uC544\uC6C3 \uC5C6\uC774 \uBCF4\uAE30",
+  "gh.local.noProject": "{repo}\uB97C \uC6D0\uACA9\uC73C\uB85C \uAC00\uC9C4 Orca \uD504\uB85C\uC81D\uD2B8\uAC00 \uC5C6\uC5B4 \uB85C\uCEEC \uC6CC\uD06C\uD2B8\uB9AC\uB85C \uC5F4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uCCB4\uD06C\uC544\uC6C3 \uC5C6\uC774 \uBCFC \uC218\uB294 \uC788\uC2B5\uB2C8\uB2E4.",
+  "gh.local.pick": "{repo}\uB97C \uC6D0\uACA9\uC73C\uB85C \uAC00\uC9C4 Orca \uD504\uB85C\uC81D\uD2B8\uAC00 \uC5EC\uB7EC \uAC1C\uC785\uB2C8\uB2E4. \uD558\uB098\uB97C \uACE0\uB974\uC138\uC694.",
+  "gh.local.project": "\uD504\uB85C\uC81D\uD2B8",
+  "gh.local.existing": "{name} \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uAC00 \uC774\uBBF8 \uC774 PR \uBE0C\uB79C\uCE58\uC5D0 \uC788\uC5B4 \uADF8\uACF3\uC5D0\uC11C \uC5FD\uB2C8\uB2E4.",
+  "gh.local.forkPush": "fork\uC758 PR\uC785\uB2C8\uB2E4. \uD478\uC2DC\uB294 \uC791\uC131\uC790\uC758 fork \uBE0C\uB79C\uCE58\uB85C \uAC11\uB2C8\uB2E4(\uAD00\uB9AC\uC790 \uC218\uC815 \uD5C8\uC6A9).",
+  "gh.local.forkNoPush": "fork\uC758 PR\uC774\uACE0 \uC791\uC131\uC790\uAC00 \uAD00\uB9AC\uC790 \uC218\uC815\uC744 \uD5C8\uC6A9\uD558\uC9C0 \uC54A\uC544, \uD478\uC2DC\uD574\uB3C4 PR\uC5D0 \uBC18\uC601\uB418\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.",
+  "gh.local.step.fetch": "PR head\uB97C \uAC00\uC838\uC624\uB294 \uC911\u2026",
+  "gh.local.step.create": "\uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uB9CC\uB4DC\uB294 \uC911(setup \uC2E4\uD589)\u2026",
+  "gh.local.step.checkout": "PR \uBE0C\uB79C\uCE58\uB85C \uCCB4\uD06C\uC544\uC6C3\uD558\uB294 \uC911\u2026",
+  "gh.local.step.open": "\uB9AC\uBDF0\uB97C \uC5EC\uB294 \uC911\u2026",
+  "gh.local.done": "\uB85C\uCEEC \uC6CC\uD06C\uD2B8\uB9AC\uC5D0\uC11C \uB9AC\uBDF0\uB97C \uC5F4\uC5C8\uC2B5\uB2C8\uB2E4.",
+  "gh.local.lost": "\uB9CC\uB4E0 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.",
+  "gh.local.looking": "PR\uC744 \uCC3E\uB294 \uC911\u2026",
   "gh.openUrlAria": "Pull request URL",
   "gh.open": "\uC5F4\uAE30",
   "gh.opening": "GitHub\uC5D0\uC11C PR\uC744 \uC77D\uB294 \uC911\u2026",
@@ -2540,6 +2695,11 @@ var ko = {
   "agent.send": "\uBCF4\uB0B4\uAE30",
   "agent.sentCard": "{agent}\uC5D0\uAC8C \uBCF4\uB0C8\uC2B5\uB2C8\uB2E4. \uB2F5\uC740 \uC774 \uC9C0\uC801\uC758 \uC2A4\uB808\uB4DC\uB85C \uC635\uB2C8\uB2E4.",
   "agent.sentTerminal": "{agent}\uC5D0\uAC8C \uBCF4\uB0C8\uC2B5\uB2C8\uB2E4. \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC635\uB2C8\uB2E4. \uC5D0\uC774\uC804\uD2B8 \uBC84\uD2BC\uC744 \uB20C\uB7EC \uBCF4\uC138\uC694.",
+  "ask.waiting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uB2F5\uD558\uB294 \uC911\u2026 ",
+  "ask.late": "\uC544\uC9C1 \uC5EC\uAE30\uB85C \uB2F5\uC774 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC138\uC158\uC5D0 Verdict MCP \uB3C4\uAD6C\uAC00 \uC5C6\uC73C\uBA74 \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC788\uC5B4\uC694.",
+  "ask.toSession": "\uC138\uC158\uC5D0\uC11C \uBCF4\uAE30",
+  "ask.more": "\uC774\uC5B4\uC11C \uC9C8\uBB38 (\uC774 \uB300\uD654\uAC00 \uD568\uAED8 \uAC11\uB2C8\uB2E4)",
+  "ask.cardAria": "\uC120\uD0DD\uD55C \uC904\uC5D0 \uB300\uD55C \uC9C8\uBB38",
   "agent.explainFinding": "\uC774 \uC9C0\uC801\uC744 \uC124\uBA85\uD574 \uC8FC\uC138\uC694."
 };
 
@@ -2930,7 +3090,8 @@ var pt = {
   "gh.err.notApplied": "N\xE3o chegou ao GitHub. Seu texto foi mantido; reenvie quando quiser.",
   "gh.err.busy": "A requisi\xE7\xE3o anterior ainda est\xE1 sendo enviada.",
   "gh.err.noPr": "Este branch n\xE3o tem pull request no GitHub.",
-  "gh.badUrl": "N\xE3o \xE9 uma URL de pull request do GitHub (https://github.com/owner/repo/pull/123).",
+  "gh.badUrl": "Isso n\xE3o \xE9 um pull request: use uma URL de PR, owner/repo#123, owner/repo 123 ou 123.",
+  "gh.noRepo": "O gh n\xE3o encontra um reposit\xF3rio do GitHub neste workspace: digite owner/repo#123.",
   "file.renamedFrom": "de {path}",
   "file.note.binary": "Arquivo bin\xE1rio: n\xE3o h\xE1 linhas para mostrar nem comentar.",
   "file.note.missing": "O GitHub n\xE3o enviou o patch deste arquivo (grande demais, ou arquivos demais) e ele n\xE3o foi reconstru\xEDdo. Abra-o no GitHub.",
@@ -2941,6 +3102,7 @@ var pt = {
   "gh.failed": "GitHub: n\xE3o conectado",
   "gh.retry": "Tentar de novo",
   "gh.refresh": "Atualizar do GitHub",
+  "gh.openInBrowser": "Abrir o PR no navegador",
   "gh.sending": "Enviando ao GitHub\u2026",
   "gh.reconciled": "A conex\xE3o caiu, mas o GitHub mostra que foi aplicado.",
   "gh.pr.open": "Aberto",
@@ -2994,6 +3156,16 @@ var pt = {
   "gh.composePlaceholder": "Escreva um coment\xE1rio (Markdown). Nada \xE9 publicado at\xE9 voc\xEA enviar a revis\xE3o.",
   "gh.pendingHint": "Entra na sua revis\xE3o pendente: s\xF3 voc\xEA v\xEA at\xE9 enviar.",
   "gh.addPending": "Adicionar \xE0 revis\xE3o",
+  "gh.commentOnLine": "Comentar a linha {from}",
+  "gh.commentOnLines": "Comentar as linhas {from} a {to}",
+  "gh.askOnLine": "Perguntar sobre a linha {from}",
+  "gh.askOnLines": "Perguntar sobre as linhas {from} a {to}",
+  "gh.askPlaceholder": "Pergunte ao agente sobre estas linhas",
+  "gh.askHint": "O agente responde sobre estas linhas.",
+  "gh.singleHint": "Um coment\xE1rio \xFAnico \xE9 publicado j\xE1; Iniciar revis\xE3o o deixa pendente at\xE9 voc\xEA enviar.",
+  "gh.addSingle": "Adicionar coment\xE1rio \xFAnico",
+  "gh.startReview": "Iniciar revis\xE3o",
+  "gh.addReviewComment": "Adicionar coment\xE1rio de revis\xE3o",
   "gh.fileComment": "arquivo",
   "gh.fileCommentBtn": "Comentar arquivo",
   "gh.fileCommentTitle": "Um coment\xE1rio sobre o arquivo inteiro (entra na sua revis\xE3o pendente)",
@@ -3018,7 +3190,22 @@ var pt = {
   "gh.discard": "Descartar revis\xE3o pendente",
   "gh.discardConfirm": "Pressione de novo para excluir {n} coment\xE1rios pendentes",
   "gh.openTitle": "Abrir um pull request",
-  "gh.openDesc": "Cole a URL de um PR do GitHub. O Verdict l\xEA com seu CLI gh; nada \xE9 feito checkout.",
+  "gh.openDesc": "Cole a URL de um PR, ou digite owner/repo#123, owner/repo 123, ou s\xF3 123 para o reposit\xF3rio deste workspace.",
+  "gh.local.open": "Abrir como worktree local",
+  "gh.local.remote": "Ver sem checkout",
+  "gh.local.noProject": "Nenhum projeto do Orca tem {repo} como remoto, ent\xE3o n\xE3o d\xE1 para abrir como worktree local. Voc\xEA pode ver sem checkout.",
+  "gh.local.pick": "V\xE1rios projetos do Orca t\xEAm {repo} como remoto. Escolha um.",
+  "gh.local.project": "Projeto",
+  "gh.local.existing": "O workspace {name} j\xE1 est\xE1 na branch deste PR; ele abre l\xE1.",
+  "gh.local.forkPush": "PR de um fork: os pushes v\xE3o para a branch do fork do autor (ele permite edi\xE7\xF5es de mantenedores).",
+  "gh.local.forkNoPush": "PR de um fork e o autor n\xE3o permite edi\xE7\xF5es de mantenedores: seus pushes n\xE3o chegar\xE3o ao PR.",
+  "gh.local.step.fetch": "Buscando o head do PR\u2026",
+  "gh.local.step.create": "Criando o workspace (o setup roda)\u2026",
+  "gh.local.step.checkout": "Fazendo checkout da branch do PR\u2026",
+  "gh.local.step.open": "Abrindo a revis\xE3o\u2026",
+  "gh.local.done": "Revis\xE3o aberta no worktree local.",
+  "gh.local.lost": "O novo workspace n\xE3o foi encontrado.",
+  "gh.local.looking": "Procurando o PR\u2026",
   "gh.openUrlAria": "URL do pull request",
   "gh.open": "Abrir",
   "gh.opening": "Lendo o PR do GitHub\u2026",
@@ -3045,6 +3232,11 @@ var pt = {
   "agent.send": "Enviar",
   "agent.sentCard": "Enviado para {agent}. A resposta chega na thread deste apontamento.",
   "agent.sentTerminal": "Enviado para {agent}. A resposta sai no terminal dele: pressione o bot\xE3o do agente para ler.",
+  "ask.waiting": "O agente est\xE1 respondendo\u2026 ",
+  "ask.late": "Ainda n\xE3o chegou resposta aqui. Se a sess\xE3o n\xE3o tiver as ferramentas MCP do Verdict, a resposta est\xE1 no terminal dela.",
+  "ask.toSession": "Ver na sess\xE3o",
+  "ask.more": "Fa\xE7a outra pergunta (esta conversa vai junto)",
+  "ask.cardAria": "Pergunta sobre as linhas selecionadas",
   "agent.explainFinding": "Explique este apontamento."
 };
 
@@ -3435,7 +3627,8 @@ var zh = {
   "gh.err.notApplied": "\u672A\u9001\u8FBE GitHub\u3002\u4F60\u5199\u7684\u5185\u5BB9\u5DF2\u4FDD\u7559\uFF0C\u51C6\u5907\u597D\u540E\u518D\u53D1\u9001\u3002",
   "gh.err.busy": "\u4E0A\u4E00\u4E2A\u8BF7\u6C42\u4ECD\u5728\u53D1\u9001\u4E2D\u3002",
   "gh.err.noPr": "\u8BE5\u5206\u652F\u5728 GitHub \u4E0A\u6CA1\u6709\u62C9\u53D6\u8BF7\u6C42\u3002",
-  "gh.badUrl": "\u8FD9\u4E0D\u662F GitHub \u62C9\u53D6\u8BF7\u6C42\u7684 URL (https://github.com/owner/repo/pull/123)\u3002",
+  "gh.badUrl": "\u8FD9\u4E0D\u662F\u62C9\u53D6\u8BF7\u6C42\uFF1A\u8BF7\u8F93\u5165 PR URL\u3001owner/repo#123\u3001owner/repo 123 \u6216 123\u3002",
+  "gh.noRepo": "gh \u5728\u6B64\u5DE5\u4F5C\u533A\u627E\u4E0D\u5230 GitHub \u4ED3\u5E93\uFF1A\u8BF7\u8F93\u5165 owner/repo#123\u3002",
   "file.renamedFrom": "\u7531 {path} \u91CD\u547D\u540D",
   "file.note.binary": "\u4E8C\u8FDB\u5236\u6587\u4EF6\uFF1A\u6CA1\u6709\u53EF\u663E\u793A\u6216\u8BC4\u8BBA\u7684\u884C\u3002",
   "file.note.missing": "GitHub \u6CA1\u6709\u8FD4\u56DE\u6B64\u6587\u4EF6\u7684\u8865\u4E01\uFF08\u8FC7\u5927\u6216\u6587\u4EF6\u8FC7\u591A\uFF09\uFF0C\u4E5F\u672A\u80FD\u91CD\u5EFA\u3002\u8BF7\u5728 GitHub \u4E0A\u6253\u5F00\u3002",
@@ -3446,6 +3639,7 @@ var zh = {
   "gh.failed": "GitHub\uFF1A\u672A\u8FDE\u63A5",
   "gh.retry": "\u91CD\u8BD5",
   "gh.refresh": "\u4ECE GitHub \u5237\u65B0",
+  "gh.openInBrowser": "\u5728\u6D4F\u89C8\u5668\u4E2D\u6253\u5F00 PR",
   "gh.sending": "\u6B63\u5728\u53D1\u9001\u5230 GitHub\u2026",
   "gh.reconciled": "\u8FDE\u63A5\u4E2D\u65AD\u4E86\uFF0C\u4F46 GitHub \u663E\u793A\u5DF2\u7ECF\u6210\u529F\u3002",
   "gh.pr.open": "\u5F00\u653E",
@@ -3499,6 +3693,16 @@ var zh = {
   "gh.composePlaceholder": "\u64B0\u5199\u8BC4\u8BBA (Markdown)\u3002\u63D0\u4EA4\u8BC4\u5BA1\u524D\u4E0D\u4F1A\u53D1\u5E03\u3002",
   "gh.pendingHint": "\u52A0\u5165\u4F60\u5F85\u63D0\u4EA4\u7684\u8BC4\u5BA1\uFF1A\u63D0\u4EA4\u524D\u53EA\u6709\u4F60\u80FD\u770B\u5230\u3002",
   "gh.addPending": "\u52A0\u5165\u8BC4\u5BA1",
+  "gh.commentOnLine": "\u8BC4\u8BBA\u7B2C {from} \u884C",
+  "gh.commentOnLines": "\u8BC4\u8BBA\u7B2C {from} \u81F3 {to} \u884C",
+  "gh.askOnLine": "\u8BE2\u95EE\u7B2C {from} \u884C",
+  "gh.askOnLines": "\u8BE2\u95EE\u7B2C {from} \u81F3 {to} \u884C",
+  "gh.askPlaceholder": "\u5C31\u8FD9\u4E9B\u884C\u5411\u4EE3\u7406\u63D0\u95EE",
+  "gh.askHint": "\u4EE3\u7406\u4F1A\u5C31\u8FD9\u4E9B\u884C\u4F5C\u7B54\u3002",
+  "gh.singleHint": "\u5355\u6761\u8BC4\u8BBA\u4F1A\u7ACB\u5373\u53D1\u5E03\uFF1B\u5F00\u59CB\u8BC4\u5BA1\u4F1A\u4FDD\u7559\u5230\u63D0\u4EA4\u4E3A\u6B62\u3002",
+  "gh.addSingle": "\u6DFB\u52A0\u5355\u6761\u8BC4\u8BBA",
+  "gh.startReview": "\u5F00\u59CB\u8BC4\u5BA1",
+  "gh.addReviewComment": "\u6DFB\u52A0\u8BC4\u5BA1\u8BC4\u8BBA",
   "gh.fileComment": "\u6587\u4EF6",
   "gh.fileCommentBtn": "\u8BC4\u8BBA\u6587\u4EF6",
   "gh.fileCommentTitle": "\u5BF9\u6574\u4E2A\u6587\u4EF6\u7684\u8BC4\u8BBA\uFF08\u52A0\u5165\u5F85\u63D0\u4EA4\u7684\u8BC4\u5BA1\uFF09",
@@ -3523,7 +3727,22 @@ var zh = {
   "gh.discard": "\u4E22\u5F03\u5F85\u63D0\u4EA4\u7684\u8BC4\u5BA1",
   "gh.discardConfirm": "\u518D\u6309\u4E00\u6B21\u4EE5\u5220\u9664 {n} \u6761\u5F85\u63D0\u4EA4\u8BC4\u8BBA",
   "gh.openTitle": "\u6253\u5F00\u62C9\u53D6\u8BF7\u6C42",
-  "gh.openDesc": "\u7C98\u8D34 GitHub PR \u7684 URL\u3002Verdict \u901A\u8FC7\u4F60\u7684 gh CLI \u8BFB\u53D6\uFF0C\u4E0D\u4F1A\u68C0\u51FA\u4EE3\u7801\u3002",
+  "gh.openDesc": "\u7C98\u8D34 PR \u7684 URL\uFF0C\u6216\u8F93\u5165 owner/repo#123\u3001owner/repo 123\uFF1B\u82E5\u662F\u6B64\u5DE5\u4F5C\u533A\u7684\u4ED3\u5E93\uFF0C\u53EA\u8F93\u5165 123 \u5373\u53EF\u3002",
+  "gh.local.open": "\u4F5C\u4E3A\u672C\u5730 worktree \u6253\u5F00",
+  "gh.local.remote": "\u4E0D\u68C0\u51FA\u76F4\u63A5\u67E5\u770B",
+  "gh.local.noProject": "\u6CA1\u6709\u4EE5 {repo} \u4E3A\u8FDC\u7A0B\u4ED3\u5E93\u7684 Orca \u9879\u76EE\uFF0C\u65E0\u6CD5\u4F5C\u4E3A\u672C\u5730 worktree \u6253\u5F00\u3002\u53EF\u4EE5\u4E0D\u68C0\u51FA\u76F4\u63A5\u67E5\u770B\u3002",
+  "gh.local.pick": "\u6709\u591A\u4E2A Orca \u9879\u76EE\u4EE5 {repo} \u4E3A\u8FDC\u7A0B\u4ED3\u5E93\u3002\u8BF7\u9009\u62E9\u4E00\u4E2A\u3002",
+  "gh.local.project": "\u9879\u76EE",
+  "gh.local.existing": "\u5DE5\u4F5C\u533A {name} \u5DF2\u5728\u6B64 PR \u7684\u5206\u652F\u4E0A\uFF0C\u5C06\u5728\u90A3\u91CC\u6253\u5F00\u3002",
+  "gh.local.forkPush": "\u6765\u81EA fork \u7684 PR\uFF1A\u63A8\u9001\u4F1A\u5230\u4F5C\u8005\u7684 fork \u5206\u652F\uFF08\u4F5C\u8005\u5141\u8BB8\u7EF4\u62A4\u8005\u4FEE\u6539\uFF09\u3002",
+  "gh.local.forkNoPush": "\u6765\u81EA fork \u7684 PR\uFF0C\u4E14\u4F5C\u8005\u4E0D\u5141\u8BB8\u7EF4\u62A4\u8005\u4FEE\u6539\uFF1A\u4F60\u7684\u63A8\u9001\u4E0D\u4F1A\u8FDB\u5165\u8BE5 PR\u3002",
+  "gh.local.step.fetch": "\u6B63\u5728\u83B7\u53D6 PR head\u2026",
+  "gh.local.step.create": "\u6B63\u5728\u521B\u5EFA\u5DE5\u4F5C\u533A\uFF08\u8FD0\u884C setup\uFF09\u2026",
+  "gh.local.step.checkout": "\u6B63\u5728\u68C0\u51FA PR \u5206\u652F\u2026",
+  "gh.local.step.open": "\u6B63\u5728\u6253\u5F00\u8BC4\u5BA1\u2026",
+  "gh.local.done": "\u5DF2\u5728\u672C\u5730 worktree \u4E2D\u6253\u5F00\u8BC4\u5BA1\u3002",
+  "gh.local.lost": "\u627E\u4E0D\u5230\u65B0\u5EFA\u7684\u5DE5\u4F5C\u533A\u3002",
+  "gh.local.looking": "\u6B63\u5728\u67E5\u627E PR\u2026",
   "gh.openUrlAria": "\u62C9\u53D6\u8BF7\u6C42 URL",
   "gh.open": "\u6253\u5F00",
   "gh.opening": "\u6B63\u5728\u4ECE GitHub \u8BFB\u53D6 PR\u2026",
@@ -3550,6 +3769,11 @@ var zh = {
   "agent.send": "\u53D1\u9001",
   "agent.sentCard": "\u5DF2\u53D1\u9001\u7ED9 {agent}\u3002\u56DE\u7B54\u4F1A\u51FA\u73B0\u5728\u6B64\u610F\u89C1\u7684\u8BA8\u8BBA\u4E2D\u3002",
   "agent.sentTerminal": "\u5DF2\u53D1\u9001\u7ED9 {agent}\u3002\u5B83\u5728\u7EC8\u7AEF\u4E2D\u56DE\u7B54\uFF1A\u70B9\u51FB\u667A\u80FD\u4F53\u6309\u94AE\u67E5\u770B\u3002",
+  "ask.waiting": "\u4EE3\u7406\u6B63\u5728\u56DE\u7B54\u2026 ",
+  "ask.late": "\u8FD9\u91CC\u8FD8\u6CA1\u6709\u6536\u5230\u56DE\u7B54\u3002\u5982\u679C\u4F1A\u8BDD\u6CA1\u6709 Verdict MCP \u5DE5\u5177\uFF0C\u56DE\u7B54\u5728\u5B83\u7684\u7EC8\u7AEF\u91CC\u3002",
+  "ask.toSession": "\u5728\u4F1A\u8BDD\u4E2D\u67E5\u770B",
+  "ask.more": "\u7EE7\u7EED\u63D0\u95EE\uFF08\u672C\u6B21\u5BF9\u8BDD\u4F1A\u4E00\u8D77\u53D1\u9001\uFF09",
+  "ask.cardAria": "\u5173\u4E8E\u6240\u9009\u884C\u7684\u63D0\u95EE",
   "agent.explainFinding": "\u8BF7\u89E3\u91CA\u8FD9\u6761\u610F\u89C1\u3002"
 };
 
@@ -4622,7 +4846,22 @@ function progress(review) {
   return { decided, total, blockingLeft, mustLabel, text: text2 };
 }
 
+// src/ask-reply.ts
+import { mkdir as mkdir2, readFile as readFile2, rename as rename2, rm, writeFile as writeFile2 } from "node:fs/promises";
+import { join as join2 } from "node:path";
+var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+var repliesDir = (home) => join2(home, ".verdict", "replies");
+async function writeReply(home, id, reply) {
+  if (!ASK_ID_RE.test(id)) throw new Error('id: letters, digits, "-" and "_" only (max 80)');
+  const dir = repliesDir(home);
+  await mkdir2(dir, { recursive: true });
+  const tmp = join2(dir, `${id}.json.tmp`);
+  await writeFile2(tmp, JSON.stringify(reply));
+  await rename2(tmp, join2(dir, `${id}.json`));
+}
+
 // mcp/tools.ts
+import { homedir } from "node:os";
 var ToolError = class extends Error {
   name = "ToolError";
 };
@@ -4650,8 +4889,8 @@ async function workspaceRoot(args, ctx) {
 }
 async function reviewsDir(args, ctx, create) {
   const root = await workspaceRoot(args, ctx);
-  const dir = join2(root, ".orca", "reviews");
-  if (create) await mkdir2(dir, { recursive: true });
+  const dir = join3(root, ".orca", "reviews");
+  if (create) await mkdir3(dir, { recursive: true });
   const real = await realpath(dir).catch(() => fail(`no reviews in ${root} (.orca/reviews is missing)`));
   if (real !== dir) fail(".orca/reviews must be a real folder inside the workspace, not a link");
   return { root, dir };
@@ -4673,13 +4912,13 @@ async function locate(args, ctx) {
   }
   if (typeof id !== "string" || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
   const { root, dir } = await reviewsDir(args, ctx, false);
-  const file = join2(dir, `${id}${EXT}`);
+  const file = join3(dir, `${id}${EXT}`);
   const st = await lstat(file).catch(() => fail(`review ${id} not found in ${dir}`));
   if (st.isSymbolicLink() || !st.isFile()) fail("the review must be a regular file, not a link");
   return { root, file, id };
 }
 async function load(file) {
-  const raw = await readFile2(file, "utf8");
+  const raw = await readFile3(file, "utf8");
   if (raw.length > MAX_FILE_BYTES) fail("review file is too large");
   const parsed = parseReview(raw);
   if (!parsed.ok) return fail(`review file is invalid:
@@ -4691,12 +4930,12 @@ async function save(file, review, exclusive = false) {
   if (!check.ok) fail(`refusing to write an invalid review:
 ${check.errors.join("\n")}`);
   if (exclusive) {
-    await writeFile2(file, serializeReview(review), { flag: "wx" }).catch(() => fail(`${basename(file)} already exists`));
+    await writeFile3(file, serializeReview(review), { flag: "wx" }).catch(() => fail(`${basename(file)} already exists`));
     return;
   }
-  const tmp = join2(dirname(file), `.${basename(file)}.${randomUUID2()}.tmp`);
-  await writeFile2(tmp, serializeReview(review), { flag: "wx" });
-  await rename2(tmp, file);
+  const tmp = join3(dirname(file), `.${basename(file)}.${randomUUID2()}.tmp`);
+  await writeFile3(tmp, serializeReview(review), { flag: "wx" });
+  await rename3(tmp, file);
 }
 var pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== void 0).map((k) => [k, o[k]]));
 async function linesOf(root, repo, files, path, side) {
@@ -4711,7 +4950,7 @@ async function linesOf(root, repo, files, path, side) {
     const text2 = await gitShow(root, ref, path).catch(() => void 0);
     if (text2 !== void 0) return whole(text2, `${path} at ${ref}`);
     if (side === "head" && isRepoPath(path)) {
-      const wt = await readFile2(join2(root, path), "utf8").catch(() => void 0);
+      const wt = await readFile3(join3(root, path), "utf8").catch(() => void 0);
       if (wt !== void 0) return whole(wt, `${path} (working tree)`);
     }
   }
@@ -4813,7 +5052,7 @@ ${shaped.errors.join("\n")}`);
     }
     if (isObj4(f.basis) && f.basis.kind === "rule" && typeof f.basis.ref === "string" && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === "string") {
       const [gpath, gline] = [f.basis.ref.replace(/:\d+$/, ""), Number(/:(\d+)$/.exec(f.basis.ref)[1])];
-      const gtext = isRepoPath(gpath) ? await readFile2(join2(root, gpath), "utf8").catch(() => void 0) : void 0;
+      const gtext = isRepoPath(gpath) ? await readFile3(join3(root, gpath), "utf8").catch(() => void 0) : void 0;
       const gl = gtext === void 0 ? void 0 : { at: (n) => gtext.split("\n")[n - 1], from: gpath };
       const found = gl && findQuote(gl, gline, f.basis.quote);
       if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace`);
@@ -4877,7 +5116,7 @@ ${errors.join("\n")}`);
   const parsed = parseReview(JSON.stringify(doc));
   if (!parsed.ok) return fail(`invalid review:
 ${parsed.errors.join("\n")}`);
-  const file = join2(dir, `${id}${EXT}`);
+  const file = join3(dir, `${id}${EXT}`);
   await save(file, parsed.review, true);
   const revisits = parsed.review.findings.filter((f) => f.revisit).map((f) => f.id);
   return { id, path: file, files: parsed.review.files.length, findings: parsed.review.findings.length, ...warnings.length ? { warnings } : {}, ...dropped.length ? { dropped } : {}, ...revisits.length ? { revisits } : {}, ledger: { branch, entries: ledger.entries.length } };
@@ -4885,9 +5124,9 @@ ${parsed.errors.join("\n")}`);
 var reviewCreate = (args, ctx) => createReview(args, ctx);
 async function previousFindings(dir, id, head) {
   const names = (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
-  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat(join2(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
+  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat(join3(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
   for (const { n } of dated.sort((a, b) => b.t - a.t)) {
-    const p = parseReview(await readFile2(join2(dir, n), "utf8").catch(() => ""));
+    const p = parseReview(await readFile3(join3(dir, n), "utf8").catch(() => ""));
     if (p.ok && p.review.repo?.head === head) return p.review.findings;
   }
   return [];
@@ -4900,7 +5139,7 @@ async function reviewImport(args, ctx) {
     const root = await workspaceRoot(args, ctx);
     const real = await realpath(p).catch(() => fail(`path: ${p} does not exist`));
     if (!real.startsWith(root + sep)) fail(`path: must be inside the workspace ${root}`);
-    const raw = await readFile2(real, "utf8");
+    const raw = await readFile3(real, "utf8");
     if (raw.length > MAX_FILE_BYTES) fail("report is too large");
     try {
       data = JSON.parse(raw);
@@ -4972,6 +5211,12 @@ async function reviewAnswer(args, ctx) {
   const next = { ...r, findings: r.findings.map((f) => f.id === findingId ? { ...f, thread: [...f.thread, entry] } : f) };
   await save(file, next);
   return { findingId, entryId: entry.id, thread: next.findings.find((f) => f.id === findingId).thread.length };
+}
+async function reviewReply(args, ctx) {
+  const id = text(args, "id", { max: 80 });
+  if (!ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
+  await writeReply(ctx.env?.HOME ?? homedir(), id, { text: text(args, "text"), at: ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString() });
+  return { id, delivered: true };
 }
 async function reviewAttachFix(args, ctx) {
   const { file, root } = await locate(args, ctx);
@@ -5269,6 +5514,11 @@ var TOOLS = [
     }
   },
   {
+    name: "review_reply",
+    description: "Answer a question the reviewer asked from Verdict's inline box (the prompt gives its id). Markdown, brief, in the reviewer's language, citing file:line. It shows at once under the code they selected in Orca.",
+    inputSchema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" } }, required: ["id", "text"] }
+  },
+  {
     name: "review_attach_fix",
     description: "Attach your fixes for accepted findings (for a decide finding, apply the option in decision.choice) and set status fixing or done. Run the project checks first and report them in checks. Without commit (the usual case: the owner reviews before anything is committed) it records each finding file\u2019s uncommitted working-tree diff against HEAD, shown as an uncommitted change; with a commit it takes that commit\u2019s diff. hunks override either. Explain every changed hunk in changes: the finding it serves, or a one-line reason; a hunk without either is refused, and a reason without a finding is marked for the person.",
     inputSchema: {
@@ -5329,6 +5579,7 @@ var HANDLERS = {
   review_import: reviewImport,
   review_get_decisions: reviewGetDecisions,
   review_answer: reviewAnswer,
+  review_reply: reviewReply,
   review_attach_fix: reviewAttachFix,
   review_get_explain_requests: reviewGetExplainRequests,
   review_add_explain_steps: reviewAddExplainSteps
