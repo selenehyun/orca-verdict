@@ -1,6 +1,6 @@
 // The gh adapter against recorded-shape fixtures: a fake `gh` that answers like `gh api --include`.
 import { assert, test } from 'orca/testing'
-import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, listThreads, listViewed, mutate, nextLink, parseIncluded, patchHunks, rateLimitUntil, staleness, type Exec, type Mutation, type WriteContext } from './github'
+import { GhError, GitHub, branchPr, repoOf, buildRemoteReview, fetchAvatar, listThreads, listViewed, mutate, nextLink, parseIncluded, patchHunks, rateLimitUntil, staleness, type Exec, type Mutation, type WriteContext } from './github'
 import { codeOf } from './i18n'
 import { parseReview, serializeReview } from './format'
 import type { PrMeta } from './gh-model'
@@ -238,6 +238,8 @@ test('patch hunks keep real line numbers across hunks and the no-newline marker'
 })
 
 test('the branch PR via gh pr view; none found is not an error', async () => {
+  assert.deepEqual(await repoOf(async (args) => (assert.deepEqual(args, ['repo', 'view', '--json', 'owner,name']), { code: 0, stdout: '{"owner":{"login":"o"},"name":"r"}', stderr: '' })), { owner: 'o', repo: 'r' })
+  assert.equal(await repoOf(async () => ({ code: 1, stdout: '', stderr: 'none of the git remotes point to a known GitHub host' })), undefined)
   assert.deepEqual(await branchPr(async () => ({ code: 0, stdout: '{"number":5,"url":"https://github.com/o/r/pull/5"}', stderr: '' })), { owner: 'o', repo: 'r', number: 5 })
   assert.equal(await branchPr(async () => ({ code: 1, stdout: '', stderr: 'no pull requests found for branch "x"' })), undefined)
   assert.equal(((await branchPr(async () => ({ code: -1, stdout: '', stderr: '', missing: true })).catch((e: GhError) => e)) as GhError).code, 'noGh')

@@ -480,6 +480,15 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
 }
 
 /** The PR of the branch checked out in `cwd` (`gh pr view`), or undefined when it has none. */
+/** The GitHub repo gh resolves for this folder (its remote), for a bare PR number. */
+export async function repoOf(exec: Exec): Promise<{ owner: string; repo: string } | undefined> {
+  const r = await exec(['repo', 'view', '--json', 'owner,name'])
+  if (r.missing) throw new GhError('noGh', 'gh')
+  if (r.code !== 0) return undefined
+  const j = JSON.parse(r.stdout) as { owner?: { login?: string }; name?: string }
+  return j.owner?.login && j.name ? { owner: j.owner.login, repo: j.name } : undefined
+}
+
 export async function branchPr(exec: Exec): Promise<PrRef | undefined> {
   const r = await exec(['pr', 'view', '--json', 'number,url'])
   if (r.missing) throw new GhError('noGh', 'gh')

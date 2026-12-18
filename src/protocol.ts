@@ -84,6 +84,7 @@ declare module 'orca' {
     'gh.openPr': { input: { url: string; workspacePath?: string }; output: { file: string } }
     /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */
     'gh.avatar': { input: { url: string }; output: { data?: string } }
+    'gh.repo': { input: { workspacePath?: string }; output: { owner?: string; repo?: string } }
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
     'agent.attach': {
       input: { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; start: boolean; pr?: string }

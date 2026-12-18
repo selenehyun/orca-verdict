@@ -78,6 +78,17 @@ export function parsePrUrl(input: string): { owner: string; repo: string; number
   return Number.isSafeInteger(number) && number > 0 ? { owner: m[1], repo: m[2], number } : undefined
 }
 
+/** What the open-PR input takes: a PR URL, owner/repo#123, owner/repo 123, or 123 / #123, which is the
+ *  workspace repo's PR (`{ number }` alone: the caller resolves the repo). */
+export function parsePrInput(input: string): { owner: string; repo: string; number: number } | { owner?: undefined; repo?: undefined; number: number } | undefined {
+  const s = input.trim()
+  const full = parsePrUrl(s.replace(/^([^/\s]+\/[^/\s]+)\s+#?(\d+)$/, '$1#$2'))
+  if (full) return full
+  const m = /^#?(\d+)$/.exec(s)
+  const number = m ? Number(m[1]) : 0
+  return Number.isSafeInteger(number) && number > 0 ? { number } : undefined
+}
+
 /** The modified-model line (as src/diff-model.ts buildSides numbers it) a real line sits at or right after.
  *  RIGHT: the line showing that new line. LEFT: a deleted line has no modified line, so the one before the
  *  deletion (the hunk header when it opens the hunk); a context line is on both sides. A deleted file shows

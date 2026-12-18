@@ -24,9 +24,8 @@ import { roundDone } from './decisions'
 import { recordDecisions } from './ledger-io'
 import { importId } from './import'
 import { callTool } from '../mcp/tools'
-import { branchPrOf, githubRequests, openPullRequest } from './gh-worker'
+import { branchPrOf, githubRequests, openPullRequest, resolvePrInput } from './gh-worker'
 import { sessionRequests } from './agent-session'
-import { parsePrUrl } from './gh-model'
 
 const STATUS_ITEM = 'review'
 /** A review editor's status report counts this long; its editor re-sends every 30 s while visible. */
@@ -576,8 +575,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     const url = typeof args === 'string' ? args : typeof (args as { url?: unknown } | null)?.url === 'string' ? (args as { url: string }).url : ''
     try {
       const ws = await resolveWorkspace(orca)
-      const ref = url ? parsePrUrl(url) : undefined
-      if (url && !ref) return notice(t('gh.badUrl'), url, 'warning')
+      const ref = url ? await resolvePrInput(url, async () => ws.path).catch((e: Error) => e) : undefined
+      if (ref instanceof Error) return notice(textOf(ref.message), url, 'warning')
       if (ref) return `Opened ${await openPullRequest(orca, ghDeps, ref, ws.path)}`
       const rel = join(REVIEWS, 'open-pull-request.orcareview')
       await mkdir(join(ws.path, REVIEWS), { recursive: true })

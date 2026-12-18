@@ -4,8 +4,8 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, ghExec, listThreads, listViewed, mutate, prMeta, type PrRef } from './github'
-import { pageOf, parsePrUrl, type GhThread, type ViewedState } from './gh-model'
+import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, ghExec, listThreads, listViewed, mutate, prMeta, repoOf, type PrRef } from './github'
+import { pageOf, parsePrInput, type GhThread, type ViewedState } from './gh-model'
 import { isSafeRef } from './git'
 import { serializeReview } from './format'
 import { coded } from './i18n'
@@ -29,6 +29,16 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   await deps.openInEditor(ws, rel)
   orca.log(`opened ${ref.owner}/${ref.repo}#${ref.number} as ${rel}`)
   return rel
+}
+
+/** The open-PR input as a PR: a bare number is the PR of the repo gh resolves in the workspace. */
+export async function resolvePrInput(input: string, cwd: () => Promise<string>): Promise<PrRef> {
+  const got = parsePrInput(input)
+  if (!got) throw new Error(coded('gh.badUrl'))
+  if (got.owner) return got
+  const repo = await repoOf(ghExec(await cwd())).catch(() => undefined)
+  if (!repo) throw new Error(coded('gh.noRepo'))
+  return { ...repo, number: got.number }
 }
 
 /** The focused workspace's branch PR, if it has one (for "open latest review" with no review of its own). */
@@ -95,14 +105,16 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
 
   orca.panels.handle('gh.openPr', async ({ url, workspacePath }) => {
-    const ref = parsePrUrl(url)
-    if (!ref) throw new Error(coded('gh.badUrl'))
+    const ref = await resolvePrInput(url, async () => (await deps.resolveWorkspace(workspacePath)).path)
     try {
       return { file: await openPullRequest(orca, deps, ref, workspacePath) }
     } catch (e) {
       throw toError(e)
     }
   })
+
+  // The repo a bare PR number means here, for the open form's "opens owner/repo#n" line.
+  orca.panels.handle('gh.repo', async ({ workspacePath }) => (await repoOf(ghExec((await deps.resolveWorkspace(workspacePath)).path)).catch(() => undefined)) ?? {})
 
   // Avatars per URL for this worker's life: one fetch each, failures too (the editor shows the initial).
   const avatars = new Map<string, Promise<string | undefined>>()

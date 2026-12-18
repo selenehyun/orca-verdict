@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, dragLines, findingDraft, hunkLines, oldAnchor, rangeEnds, pageOf, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, dragLines, findingDraft, hunkLines, oldAnchor, rangeEnds, pageOf, parsePrInput, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 
 const [file] = parseUnifiedDiff(
@@ -15,6 +15,16 @@ test('PR URLs: github.com links with any tail and owner/repo#n; nothing else', (
   assert.deepEqual(parsePrUrl('o/r#3'), { owner: 'o', repo: 'r', number: 3 })
   for (const bad of ['http://github.com/o/r/pull/1', 'https://evil.com/o/r/pull/1', 'https://github.com/o/r/issues/1', 'https://github.com/o/../pull/1', 'https://github.com/o/r/pull/0', '-o/r#1x'])
     assert.equal(parsePrUrl(bad), undefined, bad)
+})
+
+test('the open-PR input: a URL, owner/repo#n, owner/repo n, or a bare n / #n for the workspace repo', () => {
+  const ref = { owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }
+  for (const s of ['https://github.com/selenehyun/verdict-sandbox/pull/1', 'github.com/selenehyun/verdict-sandbox/pull/1/files', 'selenehyun/verdict-sandbox#1', 'selenehyun/verdict-sandbox 1', ' selenehyun/verdict-sandbox   #1 '])
+    assert.deepEqual(parsePrInput(s), ref, s)
+  assert.deepEqual(parsePrInput('123'), { number: 123 })
+  assert.deepEqual(parsePrInput(' #45 '), { number: 45 })
+  for (const bad of ['', '#', '0', '#0', '12a', 'o/r', 'o/r x', 'o/r 1 2', 'a b 1', 'https://evil.com/o/r/pull/1', '9'.repeat(20)])
+    assert.equal(parsePrInput(bad), undefined, bad)
 })
 
 test('anchor lines match buildSides: RIGHT on its line, LEFT after the line before the deletion', () => {

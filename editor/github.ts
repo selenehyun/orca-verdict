@@ -4,7 +4,7 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { Finding, Review, ReviewFile } from '../src/format'
-import { anchorLine, findingDraft, hunkLines, oldAnchor, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
+import { anchorLine, findingDraft, hunkLines, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/markdown'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
@@ -726,15 +726,33 @@ const isLauncher = (text: string) => {
 }
 let formBusy = false
 let formError = ''
+/** The repo a bare number means in this workspace (asked once). */
+let formRepo: Promise<{ owner?: string; repo?: string }> | undefined
 function openForm(): HTMLElement {
-  const input = h('input', { type: 'url', class: 'gh-url', placeholder: 'https://github.com/owner/repo/pull/123', 'aria-label': t('gh.openUrlAria'), spellcheck: 'false' }) as HTMLInputElement
+  const input = h('input', { type: 'text', class: 'gh-url', placeholder: 'owner/repo#123 · https://github.com/owner/repo/pull/123 · 123', 'aria-label': t('gh.openUrlAria'), spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement
+  // As they type: what Enter would open, or why it would not.
+  const preview = async () => {
+    const v = input.value
+    const got = v.trim() ? parsePrInput(v) : undefined
+    let line = ''
+    if (v.trim() && !got) line = t('gh.badUrl')
+    else if (got?.owner) line = t('gh.willOpen', { pr: `${got.owner}/${got.repo}#${got.number}` })
+    else if (got) {
+      const r = await (formRepo ??= orca.plugin.request('gh.repo', host.where()).catch((): { owner?: string; repo?: string } => ({})))
+      if (input.value !== v) return
+      line = r.owner ? t('gh.willOpen', { pr: `${r.owner}/${r.repo}#${got.number}` }) : t('gh.noRepo')
+    }
+    if (!formBusy) status.textContent = line
+  }
+  input.addEventListener('input', () => void preview())
   const go = async () => {
     if (formBusy || !input.value.trim()) return
+    if (!parsePrInput(input.value)) return void (status.textContent = t('gh.badUrl'))
     formBusy = true
     formError = ''
     status.textContent = t('gh.opening')
     try {
-      await orca.plugin.request('gh.openPr', { url: input.value.trim() })
+      await orca.plugin.request('gh.openPr', { url: input.value.trim(), ...host.where() })
       status.textContent = t('gh.opened')
     } catch (e) {
       formError = textOf((e as Error).message)

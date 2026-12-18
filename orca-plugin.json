@@ -35,6 +35,7 @@
       { "id": "review.openPr", "title": "Verdict: open pull request…", "when": "workspace" },
       { "id": "review.finish", "title": "Verdict: finish" }
     ],
+    "keybindings": [{ "command": "review.openPr", "key": "Mod+Alt+G", "when": "workspace" }],
     "statusBarItems": [
       { "id": "review", "text": "Review", "icon": "check", "tooltip": "Verdict: open the latest review", "command": "review.openLatest" }
     ],
