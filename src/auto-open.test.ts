@@ -95,7 +95,10 @@ test('opening a PR again: same head refreshes in place; the person’s work on a
   const baseMoved = nextRound({ ...fresh, github: { ...gh, baseSha: 'c'.repeat(40) } }, old)!
   assert.deepEqual([baseMoved.github!.baseSha, baseMoved.notes.length], ['c'.repeat(40), 1], 'a moved base tip with the same diff refreshes in place')
   assert.equal(nextRound({ ...fresh, files: [{ path: 'b.ts', hunks: [] }] }, old), undefined, 'a retarget that changes the diff is another round')
-  assert.ok(nextRound({ ...fresh, files: fresh.files.map((f) => ({ ...f, note: undefined })) }, old), 'a field the build adds or drops is not another diff')
+  const relabelled = nextRound({ ...fresh, files: fresh.files.map((f) => (f.note ? { ...f, note: 'renamed' as const } : f)) }, old)!
+  assert.deepEqual([relabelled.files[1].note, relabelled.notes.length], ['renamed', 1], 'a label the build changes is not another diff, and it is taken')
+  const unread = nextRound({ ...fresh, files: [{ path: 'a.ts', hunks: [], note: 'missing' as const }, fresh.files[1]] }, old)!
+  assert.deepEqual([unread.files[0].hunks!.length, unread.notes.length], [1, 1], 'a file not read this time keeps its lines; the work stays in place')
   assert.equal(nextRound(pushed, serializeReview({ ...fresh, verdict: 'ok' })), undefined, 'an agent verdict is work too')
   assert.equal(nextRound(fresh, 'not json'), undefined, 'a file that does not parse is kept')
   assert.equal(nextRound(fresh), fresh)
