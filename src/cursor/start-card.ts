@@ -2,13 +2,9 @@
 // skimming), so one card offers up to three files to start with. Shown once per PR head. Pure: the
 // editor (editor/cursor/start-card.ts) draws it, the tests run this.
 import type { GithubSource } from '../format'
+import type { StartRow } from '../pr-prompt'
 import type { CursorEvent, Level } from './screen'
 import { IDLE_S } from './pr-signals'
-
-/** One row of the start order: a file and why to read it there (≤6 words, from the digest). */
-export type StartFile = { path: string; reason: string }
-/** The files to start with, best first. The PR prompt's warm-up turn computes it at PR open. */
-export type StartOrder = StartFile[]
 
 export const START_ROWS = 3
 const REASON_WORDS = 6
@@ -17,9 +13,9 @@ const REASON_WORDS = 6
 export const startKey = (gh: Pick<GithubSource, 'url' | 'headSha'>) => `pr-start:${gh.url}@${gh.headSha}`
 
 /** The rows to show: files the PR really has (the order is model output), each once, reasons cut to 6 words. */
-export function startRows(order: StartOrder | undefined, paths: readonly string[]): StartOrder {
+export function startRows(order: readonly StartRow[] | undefined, paths: readonly string[]): StartRow[] {
   const seen = new Set<string>()
-  const rows: StartOrder = []
+  const rows: StartRow[] = []
   for (const f of order ?? []) {
     if (rows.length === START_ROWS) break
     if (typeof f?.path !== 'string' || !paths.includes(f.path) || seen.has(f.path)) continue

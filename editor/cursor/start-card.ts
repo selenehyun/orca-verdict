@@ -4,14 +4,15 @@
 import type { AnchorRef } from '../../src/cursor/cue'
 import type { Rect } from '../../src/cursor/geometry'
 import type { CursorEvent, Level } from '../../src/cursor/screen'
-import { startKey, startRows, StartGate, type StartOrder } from '../../src/cursor/start-card'
+import { startKey, startRows, StartGate } from '../../src/cursor/start-card'
+import type { StartRow } from '../../src/pr-prompt'
 import type { Review } from '../../src/format'
 import { t } from '../../src/i18n'
 
 export type StartCardHost = {
   review(): Review | undefined
-  /** The start order the PR prompt's warm-up computed at open; undefined while it has none. */
-  order(): StartOrder | undefined
+  /** The start order from the PR warm-up (`DirectorStatus.prWarm.start`); undefined while it has none. */
+  order(): readonly StartRow[] | undefined
   reveal(ref: AnchorRef): void
   /** A modal (the finish summary) is open. */
   blocked(): boolean
@@ -47,7 +48,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
   el.hidden = true
   el.setAttribute('aria-live', 'polite')
   document.body.append(el)
-  let rows: StartOrder = []
+  let rows: StartRow[] = []
 
   function place() {
     const v = host.view()
