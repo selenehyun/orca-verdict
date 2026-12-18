@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, dragLines, findingDraft, hunkLines, oldAnchor, rangeEnds, pageOf, parsePrInput, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, dragLines, findingDraft, hunkLines, hunkView, oldAnchor, rangeEnds, pageOf, parsePrInput, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 
 const [file] = parseUnifiedDiff(
@@ -86,6 +86,14 @@ test('an outdated thread marks its original lines inside its own hunk', () => {
   assert.deepEqual(at({ originalLine: 13, originalStartLine: 10, startDiffSide: 'RIGHT' }), [1, 2, 3, 4, 5], 'range across the deletion')
   assert.deepEqual(at({ originalLine: 40 }), [])
   assert.deepEqual(hunkLines('not a hunk', thread({ originalLine: 1 })), [])
+})
+
+test('an outdated thread\'s hunk becomes a one-hunk file with its covered model lines per side', () => {
+  const hunk = ['@@ -10,4 +10,5 @@', ' a', '-b', '+B', '+B2', ' c', '\\ No newline at end of file'].join('\n')
+  const v = hunkView('x.ts', hunk, thread({ isOutdated: true, line: null, originalLine: 13, originalStartLine: 10, startDiffSide: 'RIGHT' }))!
+  assert.deepEqual(v.file.hunks![0].lines.map((l) => [l.type, l.oldNo, l.newNo, l.text]), [['ctx', 10, 10, 'a'], ['del', 11, undefined, 'b'], ['add', undefined, 11, 'B'], ['add', undefined, 12, 'B2'], ['ctx', 12, 13, 'c']])
+  assert.deepEqual([v.original, v.modified], [[2, 3, 4], [2, 3, 4, 5]], 'model lines after the header, both sides')
+  assert.equal(hunkView('x.ts', 'not a hunk', thread({ originalLine: 1 })), undefined)
 })
 
 test('a selection anchors as line/side with a start only for a range; a hunk header inside refuses', () => {

@@ -4,7 +4,7 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { Finding, Review, ReviewFile } from '../src/format'
-import { anchorLine, findingDraft, hunkLines, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
+import { anchorLine, findingDraft, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/markdown'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
@@ -19,6 +19,8 @@ export type HubHost = {
   /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
   ask(quote: { text: string; where?: string }, text: string): boolean
   canAsk(): boolean
+  /** An outdated thread's own hunk as a small read-only diff editor, kept by thread across renders. */
+  snippet(id: string, view: NonNullable<ReturnType<typeof hunkView>>): HTMLElement
 }
 
 type Child = Node | string | false | undefined | null
@@ -320,7 +322,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
     if (text) void write('reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
   }
   const hunk = apart ? x.comments[0]?.diffHunk : undefined
-  const covered = new Set(hunk ? hunkLines(hunk, x) : [])
+  const view = hunk ? hunkView(x.path, hunk, x) : undefined
   const el = h(
     'section',
     { class: `gh gh-thread ${state}${folded ? ' folded' : ''}`, id: `ght-${x.id}`, 'aria-label': t('gh.threadAria', { where: lineLabel(x), state: stateLabel(state) }) },
@@ -342,7 +344,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
     ...(folded
       ? []
       : [
-          hunk ? h('pre', { class: 'gh-hunk', 'aria-label': t('gh.originalHunk') }, ...hunk.split('\n').map((l, i) => h('span', { class: covered.has(i) ? 'gh-hl' : '' }, l))) : null,
+          view ? host.snippet(x.id, view) : hunk ? h('pre', { class: 'gh-hunk', 'aria-label': t('gh.originalHunk') }, hunk) : null,
           ...x.comments.map((c) => commentEl(x, c)),
           askOpen.has(x.id) ? askBox(x) : null,
           x.viewerCanReply

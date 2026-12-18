@@ -179,8 +179,8 @@ if (process.argv[5] === 'gh') {
     console.log('RANGE picked', await count()); await shot('range-picked')
     if (process.env.LEFT) { await scrollTo('.gh-c', 'left range'); await ev(`document.querySelector('.diff').scrollBy(0, -160)`); await sleep(600); await shot('range-left') }
     await press('.gh-list .row', '✓selenehyun: kept 03'); await sleep(900)
-    await scrollTo('.gh-hunk', ''); await sleep(400)
-    console.log('RANGE snippet', await ev(`[...document.querySelectorAll('.gh-hunk .gh-hl')].map(e => e.textContent).join(' / ')`)); await shot('range-apart')
+    await scrollTo('.gh-snip', ''); await sleep(800)
+    console.log('RANGE snippet', await ev(`[...document.querySelectorAll('.gh-snip .view-overlays .gh-range')].length + ' marked lines'`)); await shot('range-apart')
   }
   // LEFT card (LEFT=1 ... gh leftcard): the thread on deleted old 4-5 sits under "for (const item of items)".
   if (scene === 'leftcard') {
@@ -307,9 +307,11 @@ if (process.argv[5] === 'gh') {
   }
   if (scene === 'apart') { await press('.gh-apart summary, .gh-apart .fold-toggle, .gh-apart button'); await sleep(500); await press('.gh-apart button', '펼치기').catch(() => null); await sleep(500); await shot('apart-outdated')
     // Many threads: the list scrolls on its own (wheel and keyboard), the diff stays below.
-    const m = () => ev(`(() => { const l = document.querySelector('.gh-apart-list'), d = document.querySelector('.diff'); const b = (e) => e && Math.round(e.getBoundingClientRect().height); const hk = [...document.querySelectorAll('.gh-apart-list .gh-hunk')].find(e => e.textContent.includes('veryLong')); return { list: b(l), scrollH: l?.scrollHeight, top: l?.scrollTop, focusable: l?.tabIndex, label: l?.getAttribute('aria-label'), diffH: b(d), vh: innerHeight, hunkScrollW: hk?.scrollWidth, hunkW: hk?.clientWidth } })()`)
+    const m = () => ev(`(() => { const l = document.querySelector('.gh-apart-list'), d = document.querySelector('.diff'); const b = (e) => e && Math.round(e.getBoundingClientRect().height); const sn = document.querySelectorAll('.gh-apart-list .gh-snip'); return { list: b(l), scrollH: l?.scrollHeight, top: l?.scrollTop, focusable: l?.tabIndex, label: l?.getAttribute('aria-label'), diffH: b(d), vh: innerHeight, snips: sn.length, drawn: document.querySelectorAll('.gh-apart-list .gh-snip .monaco-diff-editor').length } })()`)
     console.log('APART open', JSON.stringify(await m()))
     if (process.env.MANY) {
+      await ev(`document.querySelector('[data-snip="PRRT_many0"]')?.scrollIntoView({ block: 'center' })`); await sleep(1200); await shot('apart-long')
+      await ev(`document.querySelector('.gh-apart-list').scrollTop = 0`); await sleep(300)
       const r = await rectOf('.gh-apart-list', ''); if (r) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: r[0], y: r[1], deltaX: 0, deltaY: 400 }); await sleep(400) }
       console.log('APART wheel', JSON.stringify(await m())); await shot('apart-wheel')
       await ev(`document.querySelector('.gh-apart-list').focus()`); for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'End', code: 'End', windowsVirtualKeyCode: 35 }); await sleep(600)

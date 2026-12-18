@@ -1,7 +1,7 @@
 /** GitHub PR sync as the editor sees it: the shapes the worker sends, where a thread sits on the diff,
  *  and what a selection anchors to. Pure (no Node): the editor, the worker and the tests share it.
  *  Anchors are GitHub's line/side (real blob line numbers), never the deprecated diff `position`. */
-import { fileStatus, type ReviewFile } from './format'
+import { fileStatus, type DiffLine, type ReviewFile } from './format'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
 export type DiffSide = 'LEFT' | 'RIGHT'
@@ -162,6 +162,37 @@ export function hunkLines(diffHunk: string, t: GhThread): number[] {
     return { type: 'ctx', oldNo: oldNo++, newNo: newNo++ }
   })
   return rowsBetween(rows, t.diffSide, t.originalLine, t.startDiffSide, t.originalStartLine).map((i) => i + 1)
+}
+
+/** An outdated thread's own hunk as a one-hunk file (the snippet editor's input, through buildSides) and the
+ *  model lines its comment covers on each side; model line 1 is the `@@` header on both. */
+export function hunkView(path: string, diffHunk: string, t: GhThread): { file: ReviewFile; original: number[]; modified: number[] } | undefined {
+  const text = diffHunk.split('\n')
+  const head = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(text[0] ?? '')
+  if (!head) return undefined
+  let oldNo = Number(head[1])
+  let newNo = Number(head[2])
+  let o = 1
+  let m = 1
+  const lines: DiffLine[] = []
+  const at: { o?: number; m?: number }[] = [{}]
+  for (const l of text.slice(1)) {
+    const body = l.slice(1)
+    if (l.startsWith('\\')) {
+      at.push({})
+    } else if (l.startsWith('+')) {
+      lines.push({ type: 'add', newNo: newNo++, text: body })
+      at.push({ m: ++m })
+    } else if (l.startsWith('-')) {
+      lines.push({ type: 'del', oldNo: oldNo++, text: body })
+      at.push({ o: ++o })
+    } else {
+      lines.push({ type: 'ctx', oldNo: oldNo++, newNo: newNo++, text: body })
+      at.push({ o: ++o, m: ++m })
+    }
+  }
+  const covered = hunkLines(diffHunk, t).map((i) => at[i])
+  return { file: { path, hunks: [{ header: text[0], lines }] }, original: covered.flatMap((c) => c.o ?? []), modified: covered.flatMap((c) => c.m ?? []) }
 }
 
 /** A LEFT line that is a deleted row: its original-model line (buildSides). Unified shows deleted rows in
