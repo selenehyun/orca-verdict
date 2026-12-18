@@ -61,6 +61,8 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     if (!r?.github || !rows.length || host.blocked()) return gate.close()
     const key = startKey(r.github)
     if (await orca.storage.get(key).catch(() => null)) return gate.close()
+    // A selection or a viewed file while storage answered: they started, so it stays away.
+    if (!gate.shown) return
     void orca.storage.set(key, 'shown').catch(() => {})
     const title = t('start.title')
     el.replaceChildren()

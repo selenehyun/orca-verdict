@@ -67,3 +67,11 @@ test('gate: a selection or a viewed file cancels it, and hides it when up', () =
   c.close()
   assert.equal(c.event({ kind: 'skim' }, 'normal'), null)
 })
+
+test('gate: shown stays true only until it is closed', () => {
+  const g = new StartGate()
+  g.event({ kind: 'skim' }, 'normal')
+  assert.ok(g.shown)
+  g.viewed()
+  assert.ok(!g.shown)
+})
