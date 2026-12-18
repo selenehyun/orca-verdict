@@ -316,6 +316,45 @@ if (process.argv[5] === 'gh') {
       await key('ArrowDown', 'ArrowDown'); await sleep(1300) // any input ends an until:input step
     }
   }
+  // PR mode's start card (START=1 sh build.sh; node real.mjs normal sandbox-pr1.orcareview unified gh start).
+  // The idle clock runs on real time: the card comes up 45 s after open (FAST=1: at once). FRAMES=1 saves the
+  // idle-to-card moment frame by frame; ACT=click|key|esc then picks row 1, presses 2, or hides it, and a
+  // second open of the same head (storage kept) must not show it again.
+  if (scene === 'start') {
+    const card = () => ev(`(() => { const e = [...document.querySelectorAll('.ac-start')].find((e) => !e.hidden); return e ? e.className + ' ' + e.textContent : null })()`)
+    await ev(`window.__startCard(${JSON.stringify(level)})`)
+    const t0 = await ev('performance.now()')
+    if (process.env.FRAMES) {
+      // A clock badge on each frame (harness only): seconds since the review opened.
+      const badge = (ms) => ev(`(() => { const b = document.getElementById('__t') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: '__t', style: 'position:fixed;right:24px;top:360px;z-index:99;padding:4px 8px;border-radius:6px;background:#000c;color:#fff;font:600 13px/1.3 var(--orca-font-sans)' })); b.textContent = '열고 나서 ${(ms / 1000).toFixed(2)}s · 읽은 것 없음' })()`)
+      await badge(0)
+      await shot('start-frame-0000')
+      await sleep(44_500)
+      for (let i = 0; i < 14; i++) {
+        const ms = Math.round((await ev('performance.now()')) - t0)
+        await badge(ms)
+        await shot(`start-frame-${String(ms).padStart(5, '0')}`)
+        await sleep(40)
+      }
+    } else if (process.env.FAST) await ev('window.__startIdle()')
+    else await sleep(45_600)
+    await sleep(500)
+    console.log('START shown', Math.round((await ev('performance.now()')) - t0), 'ms:', await card())
+    console.log('START events', JSON.stringify(await ev('window.__events ?? []')))
+    await shot('start-card')
+    const act = process.env.ACT
+    if (act === 'click') await press('.ac-start button')
+    if (act === 'key') await key('2', 'Digit2')
+    if (act === 'esc') await key('Escape', 'Escape')
+    if (act) {
+      await sleep(900)
+      console.log('START after', act, ':', await card(), 'revealed', JSON.stringify(await ev('window.__revealed ?? null')))
+      await shot(`start-${act}`)
+      await ev(`window.__startStop(); window.__startCard(${JSON.stringify(level)}).then(() => window.__startIdle())`)
+      await sleep(800)
+      console.log('START reopened same head:', await card())
+    }
+  }
   if (scene === 'files') {
     await shot('files-default')
     await key('j', 'KeyJ'); await sleep(400); await key('j', 'KeyJ'); await sleep(400)

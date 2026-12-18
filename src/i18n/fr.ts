@@ -264,6 +264,8 @@ export const fr: Catalog = {
   'cursor.rulesOnly': 'Curseur : guide de base seulement',
   'cursor.rulesOnlyTitle': '{reason}. Le curseur ne donne que le guide de base.',
   'cursor.explaining': "Rédaction de l'explication…{what, select, none {} other { · {what}}}{n, plural, =0 {} =1 {} other { (essai #)}}",
+  'start.title': 'Par où commencer ?',
+  'start.keys': 'Clic = ouvrir · 1–{n} · Échap : ne plus afficher',
   'help.button': 'Guide',
   'help.title': 'Revoir le guide (H)',
   'help.again': 'Revoir le guide',

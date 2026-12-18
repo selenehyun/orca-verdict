@@ -1,0 +1,131 @@
+// PR mode's start card (design §4, mock D): up to three files to start with, top-right of the code view,
+// for someone who opened a PR and is not reviewing. Click or 1-3 reveals a file, Esc hides it; once per
+// PR head (orca.storage `pr-start:<url@head>`). When it shows is src/cursor/start-card.ts.
+import type { AnchorRef } from '../../src/cursor/cue'
+import type { Rect } from '../../src/cursor/geometry'
+import type { CursorEvent, Level } from '../../src/cursor/screen'
+import { startKey, startRows, StartGate, type StartOrder } from '../../src/cursor/start-card'
+import type { Review } from '../../src/format'
+import { t } from '../../src/i18n'
+
+export type StartCardHost = {
+  review(): Review | undefined
+  /** The start order the PR prompt's warm-up computed at open; undefined while it has none. */
+  order(): StartOrder | undefined
+  reveal(ref: AnchorRef): void
+  /** A modal (the finish summary) is open. */
+  blocked(): boolean
+  /** The code view's box: the card sits at its top-right. */
+  view(): Rect
+}
+export type StartCardApi = {
+  /** Every cursor event, with the level now (PR mode only: the caller checks). */
+  event(e: CursorEvent, level: Level): void
+  /** A file was marked viewed. */
+  viewed(): void
+}
+
+const MARGIN = 12
+/** The sticky file head (.file-head, min-height 44px) keeps its viewed box on the right: the card sits below it. */
+const HEAD_PX = 44
+
+/** Where a file's changes start, as a target for reveal. */
+export function fileStart(review: Review, path: string): AnchorRef | null {
+  const header = review.files.find((f) => f.path === path)?.hunks?.[0]?.header
+  const m = header && /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(header)
+  if (!m) return null
+  // A deleted file has no new side: its old lines.
+  const [side, line] = m[4] === '0' ? (['old', +m[1]] as const) : (['new', +m[3]] as const)
+  return { kind: 'lines', path, side, line, endLine: line }
+}
+
+export function mountStartCard(host: StartCardHost): StartCardApi {
+  const gate = new StartGate()
+  // Not a dialog: it never takes focus (the person may be about to type), the keys work from anywhere.
+  const el = document.createElement('aside')
+  el.className = 'ac-start'
+  el.hidden = true
+  el.setAttribute('aria-live', 'polite')
+  document.body.append(el)
+  let rows: StartOrder = []
+
+  function place() {
+    const v = host.view()
+    el.style.top = `${v.y + HEAD_PX + MARGIN}px`
+    el.style.right = `${Math.max(MARGIN, innerWidth - (v.x + v.w) + MARGIN)}px`
+  }
+
+  async function show() {
+    const r = host.review()
+    rows = r?.github ? startRows(host.order(), r.files.map((f) => f.path)) : []
+    if (!r?.github || !rows.length || host.blocked()) return gate.close()
+    const key = startKey(r.github)
+    if (await orca.storage.get(key).catch(() => null)) return gate.close()
+    void orca.storage.set(key, 'shown').catch(() => {})
+    const title = t('start.title')
+    el.replaceChildren()
+    const h = Object.assign(document.createElement('h3'), { textContent: title })
+    const ol = document.createElement('ol')
+    rows.forEach((f, i) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      const name = Object.assign(document.createElement('b'), { textContent: f.path.split('/').pop()! })
+      b.title = f.path
+      b.append(Object.assign(document.createElement('kbd'), { textContent: String(i + 1) }), name)
+      if (f.reason) b.append(Object.assign(document.createElement('span'), { textContent: ` — ${f.reason}` }))
+      b.addEventListener('click', () => pick(i))
+      const li = document.createElement('li')
+      li.append(b)
+      ol.append(li)
+    })
+    const foot = Object.assign(document.createElement('p'), { textContent: t('start.keys', { n: rows.length }) })
+    el.setAttribute('aria-label', title)
+    el.append(h, ol, foot)
+    place()
+    el.hidden = false
+    // Next frame: the entrance transition starts from the hidden state.
+    requestAnimationFrame(() => el.classList.add('in'))
+  }
+
+  function hide() {
+    gate.close()
+    el.classList.remove('in')
+    el.hidden = true
+  }
+
+  function pick(i: number) {
+    const r = host.review()
+    const ref = r && rows[i] && fileStart(r, rows[i].path)
+    hide()
+    if (ref) host.reveal(ref)
+  }
+
+  // Capture, before the review keys and the cursor's own Esc: while the card is up, 1-3 and Esc are its.
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (el.hidden || e.metaKey || e.ctrlKey || e.altKey) return
+      const tg = e.target as HTMLElement
+      if ((tg.matches?.('textarea, input') && !tg.classList.contains('inputarea')) || tg.isContentEditable) return
+      const n = Number(e.key)
+      if (e.key === 'Escape') hide()
+      else if (n >= 1 && n <= rows.length) pick(n - 1)
+      else return
+      e.preventDefault()
+      e.stopPropagation()
+    },
+    true
+  )
+  window.addEventListener('resize', () => !el.hidden && place())
+
+  return {
+    event(e, level) {
+      const d = gate.event(e, level)
+      if (d === 'show') void show()
+      else if (d === 'hide') hide()
+    },
+    viewed() {
+      if (gate.viewed()) hide()
+    }
+  }
+}

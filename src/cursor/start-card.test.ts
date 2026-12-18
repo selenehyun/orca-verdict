@@ -1,0 +1,69 @@
+import { assert, test } from 'orca/testing'
+import { startKey, startRows, StartGate } from './start-card'
+
+const paths = ['src/gh-model.ts', 'src/worker.ts', 'src/github.test.ts', 'README.md']
+
+test('startKey is per PR head', () => {
+  assert.equal(startKey({ url: 'https://github.com/o/r/pull/1', headSha: 'abc' }), 'pr-start:https://github.com/o/r/pull/1@abc')
+})
+
+test('startRows keeps real files once, three at most, reasons cut to six words', () => {
+  const rows = startRows(
+    [
+      { path: 'src/gh-model.ts', reason: '핵심 변경, 스레드 2' },
+      { path: 'src/nope.ts', reason: 'not in the PR' },
+      { path: 'src/gh-model.ts', reason: 'again' },
+      { path: 'src/worker.ts', reason: 'one two three four five six seven' },
+      { path: 'src/github.test.ts', reason: '  ' },
+      { path: 'README.md', reason: 'fourth' }
+    ],
+    paths
+  )
+  assert.deepEqual(rows, [
+    { path: 'src/gh-model.ts', reason: '핵심 변경, 스레드 2' },
+    { path: 'src/worker.ts', reason: 'one two three four five six…' },
+    { path: 'src/github.test.ts', reason: '' }
+  ])
+  assert.deepEqual(startRows(undefined, paths), [])
+  // Model output: junk rows are skipped, not thrown on.
+  assert.deepEqual(startRows([null, { path: 3 }] as never, paths), [])
+})
+
+test('gate: idle since open shows it at 45 s, quiet at 90 s, off never', () => {
+  const g = new StartGate()
+  assert.equal(g.event({ kind: 'idle', seconds: 45, since: 'open' }, 'quiet'), null)
+  assert.equal(g.event({ kind: 'idle', seconds: 90, since: 'open' }, 'quiet'), 'show')
+  assert.ok(g.shown)
+  // Once per open.
+  assert.equal(new StartGate().event({ kind: 'idle', seconds: 45, since: 'open' }, 'normal'), 'show')
+  assert.equal(new StartGate().event({ kind: 'idle', seconds: 45, since: 'open' }, 'off'), null)
+  // Idle after reading is thinking, not being lost.
+  assert.equal(new StartGate().event({ kind: 'idle', seconds: 45, since: 'activity' }, 'normal'), null)
+})
+
+test('gate: a skim shows it only before anything was read', () => {
+  const g = new StartGate()
+  g.event({ kind: 'hunk-dwell', path: 'a', hunk: 0, seconds: 8 }, 'quiet')
+  g.event({ kind: 'rest', target: 'btn.viewed' }, 'quiet')
+  assert.equal(g.event({ kind: 'skim' }, 'quiet'), 'show')
+  const r = new StartGate()
+  r.event({ kind: 'rest', target: 'old:L12' }, 'quiet')
+  assert.equal(r.event({ kind: 'skim' }, 'quiet'), null)
+})
+
+test('gate: a selection or a viewed file cancels it, and hides it when up', () => {
+  const g = new StartGate()
+  assert.equal(g.viewed(), null)
+  assert.equal(g.event({ kind: 'skim' }, 'normal'), null)
+  const s = new StartGate()
+  s.event({ kind: 'skim' }, 'normal')
+  const sel = { how: 'drag', text: 'x', where: 'code' } as never
+  assert.equal(s.event({ kind: 'select', sel }, 'normal'), 'hide')
+  assert.equal(s.event({ kind: 'idle', seconds: 45, since: 'open' }, 'normal'), null)
+  const v = new StartGate()
+  v.event({ kind: 'skim' }, 'normal')
+  assert.equal(v.viewed(), 'hide')
+  const c = new StartGate()
+  c.close()
+  assert.equal(c.event({ kind: 'skim' }, 'normal'), null)
+})

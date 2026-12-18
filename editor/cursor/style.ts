@@ -69,11 +69,24 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 .ac-menu .ac-colors button { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 0; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
 .ac-menu .ac-colors button::before { content: none !important; }
 .ac-menu .ac-colors button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 3.5px var(--orca-foreground); }
+/* PR mode's start card (editor/cursor/start-card.ts): the agent's outline on a popover, top-right of the code. */
+.ac-start { position: fixed; z-index: 32; width: max-content; max-width: min(360px, calc(100vw - 24px)); box-sizing: border-box; padding: 12px 14px 10px; border-radius: 10px; border: 1.5px solid rgb(var(--agent-line)); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 8px 24px rgba(0,0,0,.28); font: 13px/1.4 var(--orca-font-sans); opacity: 0; transform: translateY(-6px); transition: opacity 180ms ease, transform 220ms cubic-bezier(.2,.8,.2,1); }
+.ac-start.in { opacity: 1; transform: none; }
+.ac-start[hidden] { display: none; }
+.ac-start h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.ac-start ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 1px; }
+.ac-start button { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 5px 6px; margin: 0 -6px; box-sizing: content-box; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ac-start button:hover, .ac-start button:focus-visible { background: rgba(var(--agent), .16); outline: none; }
+.ac-start kbd { flex: none; min-width: 16px; padding: 1px 0; border-radius: 4px; background: rgba(var(--agent), .22); color: inherit; font: 600 11px/14px var(--orca-font-mono, monospace); text-align: center; }
+.ac-start b { font-weight: 600; }
+.ac-start span { color: var(--orca-muted-foreground); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.ac-start p { margin: 8px 0 0; color: var(--orca-muted-foreground); font-size: 11px; }
 .ac-notice { font-size: 11px; color: var(--orca-muted-foreground); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) {
   .ac .ac-txt.busy::before { animation: none; }
   .ac.idle, .ac .ac-arrow.in { animation: none; }
   .ac-dim { transition: opacity 120ms; }
+  .ac-start { transform: none; transition: opacity 120ms; }
   .monaco-editor .ac-hl.in { animation: none; }
 }
 `
