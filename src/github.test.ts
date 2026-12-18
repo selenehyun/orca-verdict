@@ -170,6 +170,16 @@ test('a new line comment starts the pending review at the snapshot head, then ad
   assert.deepEqual(file.calls[0].vars, { input: { pullRequestReviewId: 'PRR_0', path: 'a.ts', body: 'f', subjectType: 'FILE' } }, 'a file comment; the pending review is reused')
 })
 
+test('a thread GitHub refuses deletes the pending review this call opened', async () => {
+  const { exec, calls } = fake((c) =>
+    c.query!.includes('addPullRequestReview(') ? http(200, { data: { addPullRequestReview: { pullRequestReview: { id: 'PRR_1' } } } })
+      : c.query!.includes('deletePullRequestReview(') ? http(200, { data: {} })
+      : http(422, { message: 'line not in diff' })
+  )
+  await assert.rejects(mutate(new GitHub(exec), ref, ctx(), { op: 'thread', path: 'a.ts', body: 'b', anchor: { line: 99, side: 'RIGHT' } }))
+  assert.deepEqual(calls[2]?.vars, { review: 'PRR_1' })
+})
+
 test('unknown outcome: read back once — done is done, not done says so, a failed read stays unknown; never resent', async () => {
   const m: Mutation = { op: 'reply', threadId: 'T1', body: 'hello' }
   const run = async (readBack: 'done' | 'not' | 'fail') => {
@@ -212,7 +222,8 @@ test('a PR by URL: REST patches, blobs rebuilt where the patch is missing, binar
       ] : [{ filename: `f${page}.ts`, status: 'modified', additions: 0, deletions: 0, changes: 0 }]
       return http(200, files, next)
     }
-    if (c.path.startsWith('repos/o/r/contents/big.ts')) return http(200, c.path.endsWith('b'.repeat(40)) ? 'x\ny\n' : 'x\nY\n')
+    if (c.path === `repos/o/r/compare/${'b'.repeat(40)}...${'a'.repeat(40)}`) return http(200, { merge_base_commit: { sha: 'c'.repeat(40) } })
+    if (c.path.startsWith('repos/o/r/contents/big.ts')) return http(200, c.path.endsWith('c'.repeat(40)) ? 'x\ny\n' : 'x\nY\n')
     if (c.path.startsWith('repos/o/r/contents/img.png')) return http(200, 'PNG\0\0')
     return http(404, { message: 'nope' })
   })

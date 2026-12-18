@@ -76,3 +76,17 @@ test('while "로컬 워크트리로 열기" creates, the auto-open stands back (
     holdAutoOpen.n--
   }
 })
+
+test('opening a PR again keeps the notes, findings and status of its earlier file', async () => {
+  const { keepPersonState } = await import('./gh-worker')
+  const { serializeReview } = await import('./format')
+  const fresh = { version: 4, title: '#1 new', summary: '', status: 'open', files: [{ path: 'a.ts', hunks: [] }], findings: [], notes: [] } as never as import('./format').Review
+  const note = { id: 'n1', file: 'a.ts', line: 2, text: 'mine', at: '2026-01-01T00:00:00Z' }
+  const old = serializeReview({ ...fresh, title: '#1 old', status: 'submitted', notes: [note] })
+  const kept = keepPersonState(fresh, old)
+  assert.equal(kept.title, '#1 new')
+  assert.equal(kept.status, 'submitted')
+  assert.deepEqual(kept.notes.map((n) => n.text), ['mine'])
+  assert.equal(keepPersonState(fresh, 'not json'), fresh)
+  assert.equal(keepPersonState(fresh), fresh)
+})

@@ -64,6 +64,8 @@ export type GhLoad = {
   files: number
   localHead?: string
   workspaceHead?: string
+  /** Checkout mode: the review's base is not the PR's merge base, so its old line numbers are not GitHub's. */
+  baseDiffers?: boolean
   /** The first page of each list, in the same answer (fewer frame messages); the rest via gh.page. */
   first?: { threads: { items: GhThread[]; next?: number }; viewed: { items: [string, ViewedState][]; next?: number } }
 }

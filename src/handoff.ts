@@ -49,7 +49,8 @@ const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 
 async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, found: string[] = []): Promise<string[]> {
   for (const e of await readdir(root, { withFileTypes: true }).catch(() => [])) {
     if (--budget.n < 0) break
-    if (e.isFile() && e.name.endsWith('.orcareview')) found.push(join(root, e.name))
+    // open-pull-request.orcareview is the open-PR form (review.openPr), not a review.
+    if (e.isFile() && e.name.endsWith('.orcareview') && e.name !== 'open-pull-request.orcareview') found.push(join(root, e.name))
     else if (e.isDirectory() && depth > 0 && !SKIP.has(e.name) && (!e.name.startsWith('.') || e.name === '.orca')) await reviewFiles(join(root, e.name), depth - 1, budget, found)
   }
   return found

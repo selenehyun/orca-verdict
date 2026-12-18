@@ -382,18 +382,24 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
       break
     }
   }
+  // A pending review this call opened for a thread GitHub then refused is deleted again, not left empty.
+  const created = m.op === 'thread' && !pr.pending ? review : undefined
+  const refused = async (e: unknown) => {
+    if (created) await gh.graphql(M.discard, { review: created }, { write: true }).catch(() => undefined)
+    return e
+  }
   try {
     await run()
     return review ? { pendingId: review } : {}
   } catch (e) {
-    if (!(e instanceof GhError) || e.code !== 'unknownOutcome') throw e
+    if (!(e instanceof GhError) || e.code !== 'unknownOutcome') throw await refused(e)
     let done: boolean
     try {
       done = await check()
     } catch {
       throw e
     }
-    if (!done) throw new GhError('notApplied', m.op)
+    if (!done) throw await refused(new GhError('notApplied', m.op))
     return { reconciled: true, ...(review ? { pendingId: review } : {}) }
   }
 }
@@ -437,6 +443,9 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
     const r = await gh.request(`repos/${ref.owner}/${ref.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`, { accept: 'application/vnd.github.raw' })
     return r.body
   }
+  // GitHub's PR diff is against the merge base, not base's tip: rebuilt files read their old side there.
+  let mergeBase: Promise<string> | undefined
+  const oldSha = () => (mergeBase ??= gh.rest<{ merge_base_commit: { sha: string } }>(`repos/${ref.owner}/${ref.repo}/compare/${pull.base.sha}...${pull.head.sha}`).then((c) => c.merge_base_commit.sha))
   let rebuilt = 0
   const files: ReviewFile[] = []
   for (const f of items) {
@@ -457,7 +466,7 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
     }
     rebuilt++
     try {
-      const [a, b] = await Promise.all([status === 'added' ? '' : contents(f.previous_filename ?? f.filename, pull.base.sha), status === 'deleted' ? '' : contents(f.filename, pull.head.sha)])
+      const [a, b] = await Promise.all([status === 'added' ? '' : contents(f.previous_filename ?? f.filename, await oldSha()), status === 'deleted' ? '' : contents(f.filename, pull.head.sha)])
       if (a.includes('\0') || b.includes('\0')) files.push({ ...base, hunks: [], note: 'binary' })
       else if (a.length > REBUILD_BYTES || b.length > REBUILD_BYTES) files.push({ ...base, hunks: [], note: 'missing' })
       else files.push({ ...base, hunks: await diffTexts(a, b), note: 'rebuilt' })

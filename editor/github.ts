@@ -116,7 +116,7 @@ const r = () => host.review()
 const active = () => status === 'ready' && !!load
 const remote = () => !!r()?.github
 /** The review's diff is the PR head's: else line threads and line comments would land on other lines. */
-const headMatches = () => !!load && (remote() ? r()!.github!.headSha === load.pr.headSha : load.localHead === load.pr.headSha)
+const headMatches = () => !!load && (remote() ? r()!.github!.headSha === load.pr.headSha : load.localHead === load.pr.headSha && !load.baseDiffers)
 
 /** Loads the PR when the review (or its GitHub head) changes; no-op otherwise. */
 function sync(review: Review) {
@@ -163,8 +163,8 @@ async function refresh(full: boolean) {
   try {
     const next: GhLoad =
       full || !load
-        ? await orca.plugin.request('gh.load', review.github ? { github: review.github } : { ...host.where(), ...(review.repo?.head ? { repoHead: review.repo.head } : {}) })
-        : { ...(await orca.plugin.request('gh.reload', { key: load.key })), ...(load.localHead ? { localHead: load.localHead } : {}), ...(load.workspaceHead ? { workspaceHead: load.workspaceHead } : {}) }
+        ? await orca.plugin.request('gh.load', review.github ? { github: review.github } : { ...host.where(), ...(review.repo?.head ? { repoHead: review.repo.head } : {}), ...(review.repo?.base ? { repoBase: review.repo.base } : {}) })
+        : { ...(await orca.plugin.request('gh.reload', { key: load.key })), ...(load.localHead ? { localHead: load.localHead } : {}), ...(load.workspaceHead ? { workspaceHead: load.workspaceHead } : {}), ...(load.baseDiffers ? { baseDiffers: true } : {}) }
     const got = await pages(next)
     delete next.first
     load = next
@@ -406,10 +406,11 @@ function composerEl(c: Composer): HTMLElement {
     void write(single ? 'single' : 'thread', m, key, () => (composer = undefined))
   }
   const canAsk = !!c.quote && (host.canAsk() || active())
-  const ask = () => {
+  const ask = async () => {
     const text = draftOf(key)
     if (!text || !c.quote) return
-    if (!host.ask(c.quote, text)) void askAgent(text, `${c.quote.where ?? c.path}:\n\`\`\`\n${c.quote.text}\n\`\`\``)
+    // A refused send keeps the box and its text, as askBox does.
+    if (!host.ask(c.quote, text) && !(await askAgent(text, `${c.quote.where ?? c.path}:\n\`\`\`\n${c.quote.text}\n\`\`\``))) return
     drafts.delete(key)
     close()
   }

@@ -2,12 +2,12 @@
 // press is refused, not queued); every write re-reads the PR first so the head check uses GitHub's state now.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, ghExec, listThreads, listViewed, mutate, openPrOfBranch, prMeta, repoOf, type PrRef } from './github'
 import { pageOf, parsePrInput, type GhThread, type ViewedState } from './gh-model'
 import { isSafeRef } from './git'
-import { serializeReview } from './format'
+import { parseReview, serializeReview, type Review } from './format'
 import { coded } from './i18n'
 import { holdAutoOpen, openPrLocally, prInfo } from './pr-local'
 
@@ -20,16 +20,29 @@ const revParse = (cwd: string, ref: string) =>
     ? new Promise<string | undefined>((resolve) => execFile('git', ['-C', cwd, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], (e, out) => resolve(e ? undefined : String(out).trim())))
     : Promise.resolve(undefined)
 
+const mergeBase = (cwd: string, a: string, b: string) =>
+  isSafeRef(a) && isSafeRef(b)
+    ? new Promise<string | undefined>((resolve) => execFile('git', ['-C', cwd, 'merge-base', a, b], (e, out) => resolve(e ? undefined : String(out).trim())))
+    : Promise.resolve(undefined)
+
 /** Builds the PR's review file from GitHub (no checkout) in the workspace's .orca/reviews and opens it. */
 export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string): Promise<string> {
   const ws = await deps.resolveWorkspace(workspacePath)
   const review = await buildRemoteReview(new GitHub(ghExec(ws.path)), ref)
   const rel = join('.orca', 'reviews', `${review.id}.orcareview`)
   await mkdir(join(ws.path, '.orca', 'reviews'), { recursive: true })
-  await writeFile(join(ws.path, rel), serializeReview(review))
+  const old = await readFile(join(ws.path, rel), 'utf8').catch(() => undefined)
+  await writeFile(join(ws.path, rel), serializeReview(keepPersonState(review, old)))
   await deps.openInEditor(ws, rel)
   orca.log(`opened ${ref.owner}/${ref.repo}#${ref.number} as ${rel}`)
   return rel
+}
+
+/** Opening a PR again (or rebuilding it after a push) refreshes files and GitHub fields, but keeps what the
+ *  person wrote in the earlier file: its findings, notes and status. */
+export function keepPersonState(fresh: Review, oldText?: string): Review {
+  const old = oldText === undefined ? undefined : parseReview(oldText)
+  return old?.ok ? { ...fresh, findings: old.review.findings, notes: old.review.notes, status: old.review.status } : fresh
 }
 
 /** The open-PR input as a PR: a bare number is the PR of the repo gh resolves in the workspace. */
@@ -82,7 +95,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   const toError = (e: unknown) => (e instanceof GhError ? new Error(e.message) : e)
 
-  orca.panels.handle('gh.load', async ({ github, workspacePath, repoHead }) => {
+  orca.panels.handle('gh.load', async ({ github, workspacePath, repoHead, repoBase }) => {
     const t0 = Date.now()
     try {
       let ref: PrRef | undefined = github ? { owner: github.owner, repo: github.repo, number: github.number } : undefined
@@ -99,8 +112,11 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       cache.set(key, entry)
       const localHead = cwd && repoHead ? await revParse(cwd, repoHead) : undefined
       const workspaceHead = cwd ? await revParse(cwd, 'HEAD') : undefined
+      // The review diffs base..head (src/git.ts); GitHub diffs from the merge base. Unknown (not fetched) is not a mismatch.
+      const [localBase, prBase] = cwd && repoBase ? await Promise.all([revParse(cwd, repoBase), mergeBase(cwd, pr.baseSha, pr.headSha)]) : []
+      const baseDiffers = !!localBase && !!prBase && localBase !== prBase
       orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
-      return { key, pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(entry), ...(localHead ? { localHead } : {}), ...(workspaceHead ? { workspaceHead } : {}) }
+      return { key, pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(entry), ...(localHead ? { localHead } : {}), ...(workspaceHead ? { workspaceHead } : {}), ...(baseDiffers ? { baseDiffers } : {}) }
     } catch (e) {
       orca.log(`gh.load failed in ${Date.now() - t0} ms: ${(e as Error).message}`)
       throw toError(e)

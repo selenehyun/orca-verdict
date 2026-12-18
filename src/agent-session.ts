@@ -12,18 +12,19 @@ type Ws = { id: string; name: string; path: string; branch?: string | null }
 type Deps = { resolveWorkspace: (path?: string) => Promise<Ws> }
 export type SessionAgent = { terminalId: string; agent: string; state: string }
 
-const remoteOf = (cwd: string) =>
-  new Promise<string>((resolve) => execFile('git', ['-C', cwd, 'remote', 'get-url', 'origin'], (e, out) => resolve(e ? '' : String(out).trim())))
+/** Every remote URL of the folder (a fork checkout has the PR's repo as upstream, not origin). */
+const remotesOf = (cwd: string) =>
+  new Promise<string[]>((resolve) => execFile('git', ['-C', cwd, 'remote', '-v'], (e, out) => resolve(e ? [] : String(out).split('\n').map((l) => l.split(/\s+/)[1]).filter(Boolean))))
 /** `git@github.com:o/r.git`, `https://github.com/o/r(.git)` → `o/r` (lower case). */
 export const repoOfRemote = (url: string) => /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url)?.[1].toLowerCase()
 
-/** The workspace a PR belongs to: same repo (origin), the PR's head branch preferred. */
+/** The workspace a PR belongs to: same repo (any remote), the PR's head branch preferred. */
 export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?: string): Promise<Ws | undefined> {
   const { workspaces } = await orca.host.call('workspace.list')
   const local = workspaces.filter((w) => w.hostId === 'local' || w.hostId === null)
   const same: Ws[] = []
-  for (const w of local) if (repoOfRemote(await remoteOf(w.path)) === repo.toLowerCase()) same.push(w)
-  return same.find((w) => branch && w.branch === branch) ?? same[0]
+  for (const w of local) if ((await remotesOf(w.path)).some((u) => repoOfRemote(u) === repo.toLowerCase())) same.push(w)
+  return same.find((w) => branch && w.branch?.replace(/^refs\/heads\//, '') === branch) ?? same[0]
 }
 
 const IDLE = new Set(['done', 'waiting'])
