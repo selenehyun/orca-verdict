@@ -51,6 +51,8 @@ sequenceDiagram
 | `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
+| `scripts/docs.mjs`, `src/docs.ts` | Write the generated parts of this file: the [settings table](#settings) from `orca-plugin.json` and the MCP tool table from `mcp/tools.ts` (via the bundle). `src/docs.test.ts` fails while they are out of date |
+| `assets/` | The plugin icon and the light and dark screenshots on its Orca page (taken with `scripts/shots/`) |
 | `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
 | `examples/sample.orcareview` | A v4 review: header, 8 findings in all four action sections plus one pre-existing, a rule basis, a decide finding with options, a re-decide, a suggested edit, a fix with hunk notes |
 | `src/fixtures/v3.orcareview` | The v3 sample kept as is, to check old files open unchanged |
@@ -72,9 +74,35 @@ The UI follows Orca's language (`orca.locale`): English, 한국어, 日本語, �
 - **The `.orcareview` document** holds everything shared with the agent: findings, diff, decisions, threads, notes, fixes, status.
 - **`<workspace>/.orca/reviews/<branch>.decisions.json`** is the decision ledger (`orca-review-decisions/1`, `/` in the branch becomes `__`): every submitted dismissal and option choice with the commit it was made at. It sits beside the reviews because the MCP server reads it and cannot read plugin storage. It is rebuilt from the submitted reviews in the folder when read, and written on hand-off and on `review_get_decisions` after submit.
 - **`orca.storage`** (`storage:own`) holds per-person view state: the review-wide diff layout (`diffMode`) and focus view (`focusMode`) across reviews, and per review the per-file layout overrides, list collapsed, last focused finding and finding-free files already opened.
-- **Settings** (`settings:own`): `fixAgent` (default `claude`): the agent 에이전트에게 고치게 하기 starts when no earlier session can take the fix. `defaultDiffMode` (`unified` or `split`), only the starting layout until the person picks one with S. The agent cursor's `cursorLevel` (`off` / `quiet` / `normal` / `active`, default `quiet`), `directorModel` (default `claude-haiku-5-5`), `directorEffort` (default `low`), `directorCliPath` (empty = find `claude` on PATH, then `~/.local/bin`) and `directorTrace` (write each director call to `<workspace>/.orca/traces/`). 묻기 explains with `explainModel` (default `claude-sonnet-5-5`) at `explainEffort` (default `low`) through the same CLI; checks use `investigateModel` / `investigateEffort` (default `claude-sonnet-5-5`, `medium`).
+- **Settings** (`settings:own`): the [settings table](#settings) below.
 - The cursor also keeps in `orca.storage`: `cursor.tutorial` (`done`, `skipped`, `told`), `cursor.tagSeen` and `director.latency` (the last 200 director calls: ms, first cue, source). The reviews folder is fixed at `<workspace>/.orca/reviews/` because the MCP server cannot read plugin settings and its path checks depend on it.
 - When Verdict writes a review or the ledger, or opens a review under `.orca/reviews/`, in a git workspace where that folder is not ignored yet, it appends `.orca/reviews/` (prefixed with the workspace's path below the repo's top) to the repo's local exclude (`git rev-parse --git-path info/exclude`, shared by its worktrees; never `.gitignore`). It does this once per workspace per run. Review files then do not count as uncommitted; Orca's delete-workspace dialog lists them as local-only instead. A failure is logged and retried on the next write or open.
+
+### Settings
+
+Under Settings → Plugins → Verdict; the worker and editor read them with `settings.get`.
+
+<!-- generated:settings (scripts/docs.mjs; do not edit) -->
+
+| Setting | Default | Values | What it does |
+| --- | --- | --- | --- |
+| `defaultDiffMode` | `unified` | `unified`, `split` | **Default diff layout.** How files open before you press S to switch one. |
+| `cursorLevel` | `quiet` | `off`, `quiet`, `normal`, `active` | **Agent cursor: how often it steps in.** Off hides the purple agent cursor. Quiet (default) points only at off-screen evidence, long hesitations and the end. Normal and Active step in more. The tutorial plays once at Normal. Also the header control and L. |
+| `cursorColor` | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` | **Agent cursor: colour.** The cursor's colour (its labels, rings and highlighter). Theme accent follows Orca's accent colour. Every choice keeps its words readable in light and dark themes. Also in the header's cursor menu. |
+| `agentRunner` | `auto` | `auto`, `claude`, `codex` | **Agent for the plugin's own calls.** Which agent CLI runs explain and check on the spot. Auto = the agent that wrote the review when it is claude or codex, else claude. The cursor's director always runs on claude. |
+| `directorModel` | `recommended` | string | **Agent cursor: director model.** The model that decides what the cursor shows (always on claude: codex is too slow for it). "recommended" = each agent's recommended model: claude claude-haiku-5-5; codex its own default model. Type a model name to override. |
+| `directorEffort` | `low` | `low`, `medium`, `high` | **Agent cursor: director effort.** Reasoning effort for each cue plan. Low keeps the first cue near 1 s. |
+| `explainModel` | `recommended` | string | **Explain on the spot: model.** The model that explains a finding on the spot with walkthrough steps. "recommended" = each agent's recommended model: claude claude-sonnet-5-5; codex its own default model. Type a model name to override. |
+| `explainEffort` | `low` | `low`, `medium`, `high` | **Explain on the spot: effort.** Reasoning effort for on-the-spot explanations. Low keeps the first step near 2 s. |
+| `investigateModel` | `recommended` | string | **Check on the spot: model.** The model that runs a check you hand over in the ask box, in the review's workspace, read-only. "recommended" = each agent's recommended model: claude claude-sonnet-5-5; codex its own default model. Type a model name to override. |
+| `investigateEffort` | `medium` | `low`, `medium`, `high` | **Check on the spot: effort.** Reasoning effort for checks. Each check stops after 3 minutes. |
+| `directorCliPath` | empty | string | **claude CLI path.** Leave empty to find `claude` on PATH, then ~/.local/bin, ~/.claude/local, /opt/homebrew/bin and /usr/local/bin. Used by every claude call (cursor, explain, check). |
+| `codexCliPath` | empty | string | **codex CLI path.** Leave empty to find `codex` on PATH, then ~/.local/bin, /opt/homebrew/bin and /usr/local/bin. |
+| `fixAgent` | `claude` | string | **Hand to agent: new agent.** The agent started when neither the session that wrote the review nor an earlier one in its workspace can take the fix (claude, codex, ...). |
+| `autoOpenPr` | `true` | boolean | **Open the PR's review in a new workspace.** When Orca creates a workspace whose branch heads an open GitHub PR (for example its worktree palette's create from a PR), Verdict opens that PR's review in it, without switching to it. |
+| `directorTrace` | `false` | boolean | **Agent cursor: record director traces.** Writes each director call (event in, plan out, latency) to &lt;workspace>/.orca/traces/director-&lt;time>.json, for tuning. |
+
+<!-- /generated:settings -->
 
 ## Using it
 
@@ -298,6 +326,25 @@ scale?: [{ id: string, label?: string, rank: number, tone: 'critical' | 'caution
 
 The plugin's MCP server is `verdict`. Its `instructions`, which every agent session carries, are kept short (what Verdict is, the order of the tools, and to call the guide); the full guide for agents is **`review_guide`** `{}`, which returns `{ guide }` (Markdown, `GUIDE` in `mcp/tools.ts`), so a session pays for it only when it works with Verdict. A plugin cannot contribute skills (the manifest's `skills` field is reserved), so this tool stands in for one. Every tool works only on `<workspace>/.orca/reviews/<id>.orcareview`; `workspace` defaults to the server's working directory (your workspace). Ids are letters, digits, `-` and `_`.
 
+<!-- generated:tools (scripts/docs.mjs; do not edit) -->
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `review_guide` |  | The full guide to working with Verdict: how to write findings, read the person's decisions, answer, and attach fixes. |
+| `review_create` | `workspace?` `id?` `into?` `skill?` `previous?` `title?` `summary?` `whatItDoes?` `verdict?` `notChecked?` `repo?` `usage?` `scale?` `createdBy?` `files?` `findings` | Write a code review for a human to judge in Orca: findings on a diff, saved as &lt;workspace>/.orca/reviews/&lt;id>.orcareview. |
+| `review_get_ledger` | `workspace?` `branch?` | Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). |
+| `review_import` | `workspace?` `path?` `into?` `skill?` `data?` `id?` `title?` `whatItDoes?` `verdict?` `notChecked?` `repo?` | Open a review another tool already wrote, without retyping it: a self-review 10_report.json (schema self-review-report/1: sections, background/what/consequence, fix text and edits, options, agreement) or Claude Code code-review findings ({ file, line, summary, failure_scenario, severity important\|pre_existing\|nit, verdict CONFIRMED\|PLAUSIBLE, category }). |
+| `review_get_decisions` | `workspace?` `id?` `path?` | Read what the human decided: status (open = still reviewing, submitted = finished, act on it), each finding’s state and decision, and the human’s comments. |
+| `review_answer` | `workspace?` `id?` `path?` `findingId` `text` | Reply on a finding, in the user's language: answer a comment you classified as a question, or acknowledge a handed-over instruction. |
+| `review_reply` | `id` `text` | Answer a question the reviewer asked from Verdict's inline box (the prompt gives its id). |
+| `review_attach_fix` | `workspace?` `id?` `path?` `commit?` `usage?` `checks?` `status?` `fixes` | Attach your fixes for accepted findings (for a decide finding, apply the option in decision.choice) and set status fixing or done. |
+| `review_get_explain_requests` | `workspace?` `id?` `path?` | Open requests from the human (a question or a check asked at a walkthrough step, "show the path", more detail), across findings, with each finding’s current steps. |
+| `review_add_explain_steps` | `workspace?` `id?` `path?` `findingId` `steps` `answers?` | Append explanation steps to a finding (code steps and traces with snippets copied from the real files; a wrong path, line or snippet shows as failed verification; notes in the user's language) and mark the requests they answer. |
+| `review_skills_report` | `workspace?` `id?` `path?` `session` `skills` | Only when Verdict asks: report the review skills you can invoke in this session (built-in, user, project and plugin skills that review code), each { name as you invoke it, description: one line in the user's language }. |
+| `review_skill_done` | `workspace?` `id?` `path?` `name` `status?` `reason?` | A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). |
+
+<!-- /generated:tools -->
+
 0. **`review_get_ledger`** `{ branch? }` first: what the person already dismissed or chose on this branch. Do not raise those again; `review_create` drops a match anyway unless `git diff` since the decision's commit touches its line (±3) or quote, then keeps it with `revisit` (다시 정하기) and the old finding id. A finding that matches one in an earlier review of the same head keeps that id.
    To open another tool's review as is, **`review_import`** `{ path | data, repo?, id?, title? }` takes a self-review `10_report.json` or Claude Code code-review findings (`repo` required for those); basis and quote are not required, findings outside the diff are dropped and listed.
 1. **`review_create`** `{ title, summary?, scale?, createdBy?: { agent, sessionId }, repo: { base, head }, files?: [{ path, status?, hunks?, content?: { base?, head? } }], whatItDoes?, verdict?, notChecked?, findings: [{ id, file, line, endLine?, quote, severity, title, summary, message, suggestion, basis, reach, kind?, background?, consequence?, edits?, options?, confidence?, agreedBy?, groupId?, explain: { steps: [{ kind: 'claim', text }] } }] }`. The title is the consequence, not the defect's name; no line numbers in sentences. `quote` is the flagged line as written: the server looks for it within 20 lines and corrects `line`, or rejects the finding with the line it found. A rule's quote is checked in the guide file the same way. Edits whose `before` does not match are dropped with a warning. All problems come back in one error and nothing is written; soft warnings (long title or message, a defect-name title, a Never Review category) come back in `warnings`. Give every finding a claim: the one sentence a reviewer says first ("X하면 이상한데 Y처럼 바꿔야 하지 않나요?"). With `repo` the diff is read from git; or pass `files` with hunks. Mark new, untracked and deleted files with `status` (they show as one full-width editor labelled 새 파일 / 삭제된 파일 in Unified and Split alike; a deleted file's findings use old line numbers), and give `content` for files git cannot show (no `repo`, or untracked). Give findings with one cause and one fix the same `groupId`; without it, only identical severity and title group. `createdBy` (filled in from `CLAUDE_CODE_SESSION_ID` under Claude Code) lets 에이전트에게 고치게 하기 hand the fix back to your session. It returns `{ id, path }`. Tell the person: open it in Orca (**Verdict: open latest review**).
@@ -317,6 +364,7 @@ orca plugin check . --json
 orca plugin validate . --json       # must show no warnings: src/validate.test.ts fails the tests otherwise
 scripts/build-mcp.sh               # mcp/server.mjs (stable entry) + mcp/tools.mjs (reloaded by a running server on change)
 node scripts/smoke.mjs             # the bundled server over stdio, against a temp git repo
+node scripts/docs.mjs              # after changing settings or tools (and scripts/build-mcp.sh): regenerate the tables here
 orca plugin dev watch . --check --shot ./.orca/shots --json   # needs approval the first time
 orca plugin shot local.verdict --editor examples/sample.orcareview --theme dark --json
 ```

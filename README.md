@@ -58,6 +58,7 @@ Find these under Settings → Plugins → Verdict.
 | `investigateModel` / `investigateEffort` | `recommended` / `medium` | The model and effort for checks, which run read-only in the review's workspace. |
 | `directorCliPath` / `codexCliPath` | empty | The paths to `claude` and `codex`. Empty means search the locations listed under Requirements. |
 | `fixAgent` | `claude` | The agent to start for a fix when no earlier session can take it. |
+| `autoOpenPr` | on | Opens a PR's review in a workspace Orca creates for that PR's branch. |
 | `directorTrace` | off | Writes each director call to `<workspace>/.orca/traces/`, for tuning. |
 
 ## How the MCP server is found
