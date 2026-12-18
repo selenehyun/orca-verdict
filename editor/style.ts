@@ -480,7 +480,7 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-open p { margin: 0; }
 .gh-actions { justify-content: flex-end; }
 .gh-pick-row:not([hidden]) { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-.gh-pick { flex: 1; width: auto; height: var(--ctl-h); }
+.gh-pick { flex: 1; width: auto; height: 34px; }
 .gh-open [role=alert] { color: var(--orca-destructive); }
 .gh-open h1 { margin: 0; font-size: 16px; }
 .gh-url { flex: 1; height: 34px; }
