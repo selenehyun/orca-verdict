@@ -43,24 +43,25 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   return rel
 }
 
+/** A diff's identity: paths and every line's type, numbers and text (not fields a newer build may add). */
+const diffKey = (files: Review['files']) =>
+  JSON.stringify(files.map((f) => [f.path, f.previousPath ?? '', (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]))
 /** Fields only the person, an agent or a round of work fill: a file with any of them is not replaced. */
 const WRITTEN = ['handoff', 'whatItDoes', 'verdict', 'notChecked', 'agentUsage', 'checks', 'createdBy', 'scale'] as const
 
-/** What to write when a PR's review file is opened again: on the same head the earlier file refreshed in
+/** What to write when a PR's review file is opened again: on the same head and diff the earlier file refreshed in
  *  place (GitHub-derived fields new, everything the person and agents wrote kept); `fresh` when there is no
- *  earlier file or it holds nothing of the person's; undefined when it holds their work on another head (or anchors the rebuilt diff no longer shows), or
+ *  earlier file or it holds nothing of the person's; undefined when it holds their work on another head or diff, or
  *  does not parse (a newer format, a hand edit), which is never rewritten (its anchors are that head's lines, its id keys its cost, seen state and ledger). */
 export function nextRound(fresh: Review, oldText?: string): Review | undefined {
   if (oldText === undefined || !fresh.github) return fresh
   const old = parseReview(oldText)
   if (!old.ok) return undefined
   const o = old.review
-  // Same head: new-side lines are the same code, so the person's anchors hold wherever the rebuilt diff still
-  // shows them (a retarget or a file now missing may not); the merged file's own validation tells.
-  if (o.github?.headSha === fresh.github.headSha) {
-    const merged = { ...o, title: fresh.title, summary: fresh.summary, files: fresh.files, github: fresh.github, ...(o.id ?? fresh.id ? { id: o.id ?? fresh.id } : {}) }
-    if (parseReview(serializeReview(merged)).ok) return merged
-  }
+  // The very same diff, line for line: every anchor (either side) still holds. A retarget or a file the rebuild
+  // could not read this time is another round; the earlier file stays as it is.
+  if (o.github?.headSha === fresh.github.headSha && diffKey(o.files) === diffKey(fresh.files))
+    return { ...o, title: fresh.title, summary: fresh.summary, github: fresh.github, ...(o.id ?? fresh.id ? { id: o.id ?? fresh.id } : {}) }
   const written = o.findings.length || o.notes.length || o.status !== 'open' || WRITTEN.some((k) => o[k] !== undefined)
   return written ? undefined : fresh
 }
