@@ -330,6 +330,7 @@ The plugin's MCP server is `verdict`. Its `instructions`, which every agent sess
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
+| `review_guide` |  | The full guide to working with Verdict: how to write findings, read the person's decisions, answer, and attach fixes. |
 | `review_create` | `workspace?` `id?` `into?` `skill?` `previous?` `title?` `summary?` `whatItDoes?` `verdict?` `notChecked?` `repo?` `usage?` `scale?` `createdBy?` `files?` `findings` | Write a code review for a human to judge in Orca: findings on a diff, saved as &lt;workspace>/.orca/reviews/&lt;id>.orcareview. |
 | `review_get_ledger` | `workspace?` `branch?` | Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). |
 | `review_import` | `workspace?` `path?` `into?` `skill?` `data?` `id?` `title?` `whatItDoes?` `verdict?` `notChecked?` `repo?` | Open a review another tool already wrote, without retyping it: a self-review 10_report.json (schema self-review-report/1: sections, background/what/consequence, fix text and edits, options, agreement) or Claude Code code-review findings ({ file, line, summary, failure_scenario, severity important\|pre_existing\|nit, verdict CONFIRMED\|PLAUSIBLE, category }). |
