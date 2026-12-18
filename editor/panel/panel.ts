@@ -177,7 +177,7 @@ function fileTree(rows: FileRow[]): HTMLElement {
           [
             h('span', { class: 't', title: f.path }, short(f.path)),
             f.viewed === 'DISMISSED' ? h('span', { class: 'badge warn', title: t('gh.dismissedTitle') }, t('gh.dismissed')) : null,
-            f.threads ? h('span', { class: 'badge', title: t('files.threads', { n: f.threads }) }, `💬 ${f.threads}`) : null,
+            f.threads ? h('span', { class: 'badge', title: t('files.threads', { n: f.threads }) }, commentIcon(), String(f.threads)) : null,
             h('span', { class: 'sp' }),
             h('span', { class: 'plus' }, `+${f.plus}`),
             h('span', { class: 'minus' }, `−${f.minus}`)
@@ -189,6 +189,13 @@ function fileTree(rows: FileRow[]): HTMLElement {
     )
   }
   return box
+}
+
+/** Octicons comment-16 (MIT): an SVG sized to the line box, where the 💬 emoji sat on its own baseline. */
+function commentIcon() {
+  const el = h('span', { class: 'ic', 'aria-hidden': 'true' })
+  el.innerHTML = '<svg viewBox="0 0 16 16"><path d="M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg>'
+  return el
 }
 
 function row(f: Finding, cur: string | undefined, opts: { group?: Group } = {}) {

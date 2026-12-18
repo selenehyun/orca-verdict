@@ -341,8 +341,9 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .compose.in-card { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); }
 .compose .label { font-size: 11px; color: var(--orca-muted-foreground); }
 .bar { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px 0 20px; min-width: 0; }
-.bar .keys { color: var(--orca-muted-foreground); font-size: var(--ctl-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.bar .keys kbd { margin-right: 2px; }
+.bar .keys { color: var(--orca-muted-foreground); font-size: var(--ctl-font); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* Inline kbds sit on the 18px line box (the kbd's height), not on the text baseline. */
+.bar .keys kbd { margin-right: 2px; vertical-align: top; }
 .bar .msg-line { font-size: 12px; color: var(--focus); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .bar .spacer { flex: 1; }
 .bar .st { font-size: var(--ctl-font); }
@@ -354,7 +355,8 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .summary dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0 0 16px; }
 .summary dt { color: var(--orca-muted-foreground); } .summary dd { margin: 0; }
 .summary .hint { font-size: 11px; color: var(--orca-muted-foreground); }
-.warn { padding: 8px; border-radius: var(--orca-radius); background: color-mix(in srgb, var(--tone-caution) 14%, transparent); margin-bottom: 16px; }
+/* Block notices only: the 확인 후 변경됨 chips also carry .warn and must not take this margin/padding. */
+.warn:where(:not(.badge, .gh-badge)) { padding: 8px; border-radius: var(--orca-radius); background: color-mix(in srgb, var(--tone-caution) 14%, transparent); margin-bottom: 16px; }
 .summary .handoff { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; margin: 0 0 16px; }
 .summary .handoff .who { grid-row: 2; font-size: 11px; color: var(--orca-muted-foreground); } .summary .handoff .btn { grid-row: 1 / 3; grid-column: 2; }
 .cost-wrap { position: relative; }
