@@ -24,7 +24,7 @@ import { withQuote, type Quote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { mountGithub } from './github'
+import { mountGithub, type HubHost } from './github'
 import { dragLines, rangeAnchor, type DiffSide, type LineAnchor } from '../src/gh-model'
 import { isStructured, looseHunks } from '../src/finding-rules'
 import { listTitle } from '../src/panel-model'
@@ -482,7 +482,8 @@ const hub = mountGithub({
     if (!f) return false
     void askLive(f, 'more', withQuote(text, quote), walk && walkStop ? walkStop.stepId : undefined)
     return true
-  }
+  },
+  snippet
 })
 
 /** Handoff error codes that only mean "open the review's workspace and press again". */
@@ -531,7 +532,10 @@ function render() {
     : list.cramped
       ? t('narrow.split')
       : ''
-  slots.hint.replaceChildren(...renderBrief(r), ...hub.banners(), ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
+  snipsShown.clear()
+  const banners = hub.banners()
+  sweepSnips()
+  slots.hint.replaceChildren(...renderBrief(r), ...banners, ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
   const side = panel.render(r)
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   renderDiff(r)
@@ -754,6 +758,91 @@ function updateEditor(s: Section, file: ReviewFile, r: Review) {
   decorate(s, file.path, r)
   placeZones(s, file.path, r)
   fitHeight(s)
+}
+
+// ---- Outdated threads' own hunks ("no current line" panel): one small read-only diff editor each ----
+type Snip = { el: HTMLElement; view: Parameters<HubHost['snippet']>[1]; editor?: monaco.editor.IStandaloneDiffEditor; models?: { original: monaco.editor.ITextModel; modified: monaco.editor.ITextModel }; opts?: string; split?: boolean }
+/** By thread id: the element (and its editor) is the same node across renders, so it is not rebuilt each time. */
+const snips = new Map<string, Snip>()
+const snipsShown = new Set<string>()
+// Made when first in view (the list clips it): a PR with many outdated threads does not build every editor up front.
+const snipSeen = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue
+    snipSeen.unobserve(e.target)
+    const id = (e.target as HTMLElement).dataset.snip!
+    const sn = snips.get(id)
+    if (sn) drawSnip(id, sn)
+  }
+})
+
+function snippet(id: string, view: Snip['view']): HTMLElement {
+  snipsShown.add(id)
+  let sn = snips.get(id)
+  if (sn && JSON.stringify(sn.view) !== JSON.stringify(view)) {
+    disposeSnip(id, sn)
+    sn = undefined
+  }
+  if (!sn) {
+    const rows = view.file.hunks![0].lines.length + 1
+    sn = { el: h('div', { class: 'host gh-snip', 'data-snip': id, role: 'group', 'aria-label': t('gh.originalHunk') }), view }
+    const lh = (typography.lineHeight ?? 0) >= 8 ? typography.lineHeight! : Math.round((typography.fontSize ?? 13) * 1.5)
+    sn.el.style.height = `${rows * lh}px` // a placeholder until it is drawn
+    snips.set(id, sn)
+    snipSeen.observe(sn.el)
+  }
+  sn.view = view
+  sn.el.setAttribute('aria-label', t('gh.originalHunk'))
+  if (sn.editor) drawSnip(id, sn)
+  return sn.el
+}
+
+function drawSnip(id: string, sn: Snip) {
+  const split = splitIn(viewState(), sn.view.file.path) && !isOneSided({ hunks: sn.view.file.hunks }) // by its lines: the file is marked modified (hunkView)
+  const sides = buildSides(sn.view.file)
+  if (!sn.editor) {
+    const uri = (side: string) => monaco.Uri.parse(`snip-${side}:/${encodeURIComponent(id)}/${encodeURI(sn.view.file.path)}`)
+    sn.models = { original: monaco.editor.createModel(sides.original, undefined, uri('original')), modified: monaco.editor.createModel(sides.modified, undefined, uri('modified')) }
+    sn.editor = monaco.editor.createDiffEditor(sn.el, { ...editorOptions(), glyphMargin: false, hideUnchangedRegions: { enabled: false }, automaticLayout: true, theme: 'orca' })
+    sn.editor.setModel(sn.models)
+    const ed = sn.editor
+    // The panel scrolls, not the editor; a sideways wheel scrolls its long lines (as the file diffs do).
+    sn.el.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
+      e.preventDefault()
+      for (const side of [ed.getModifiedEditor(), ed.getOriginalEditor()]) side.setScrollLeft(side.getScrollLeft() + e.deltaX)
+    }, { passive: false })
+    const fit = () => (sn.el.style.height = `${Math.max(ed.getModifiedEditor().getContentHeight(), sn.split ? ed.getOriginalEditor().getContentHeight() : 0)}px`)
+    ed.getOriginalEditor().onDidContentSizeChange(fit)
+    ed.getModifiedEditor().onDidContentSizeChange(fit)
+    ed.onDidUpdateDiff(fit)
+    ed.getOriginalEditor().updateOptions({ lineNumbers: (n) => String(sides.oldNos[n - 1] ?? '') })
+    ed.getModifiedEditor().updateOptions({ lineNumbers: (n) => String(sides.newNos[n - 1] ?? '') })
+    const mark = (lines: number[]) => [
+      { range: new monaco.Range(1, 1, 1, 1), options: { isWholeLine: true, className: 'hunk-line', inlineClassName: 'hunk-text' } },
+      ...lines.map((n) => ({ range: new monaco.Range(n, 1, n, 1), options: { isWholeLine: true, className: 'gh-range', marginClassName: 'gh-range gh-range-edge' } }))
+    ]
+    ed.getOriginalEditor().createDecorationsCollection(mark(sn.view.original))
+    ed.getModifiedEditor().createDecorationsCollection(mark(sn.view.modified))
+  }
+  const opts = JSON.stringify([typography, split])
+  if (sn.opts !== opts) {
+    sn.opts = opts
+    sn.split = split
+    sn.editor.updateOptions({ ...editorOptions(), glyphMargin: false, hideUnchangedRegions: { enabled: false }, renderSideBySide: split })
+  }
+}
+
+function disposeSnip(id: string, sn: Snip) {
+  snipSeen.unobserve(sn.el)
+  sn.editor?.dispose()
+  sn.models?.original.dispose()
+  sn.models?.modified.dispose()
+  snips.delete(id)
+}
+/** After a render: editors of threads it no longer shows (panel folded, thread resolved or gone) go. */
+function sweepSnips() {
+  for (const [id, sn] of snips) if (!snipsShown.has(id)) disposeSnip(id, sn)
 }
 
 /** A selection of lines gets a Comment button at its end: a GitHub comment on those lines (pending review).
