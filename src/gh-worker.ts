@@ -4,7 +4,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, ghExec, listThreads, listViewed, mutate, prMeta, repoOf, type PrRef } from './github'
+import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, ghExec, listThreads, listViewed, mutate, openPrOfBranch, prMeta, repoOf, type PrRef } from './github'
 import { pageOf, parsePrInput, type GhThread, type ViewedState } from './gh-model'
 import { isSafeRef } from './git'
 import { serializeReview } from './format'
@@ -40,6 +40,27 @@ export async function resolvePrInput(input: string, cwd: () => Promise<string>):
   if (!repo) throw new Error(coded('gh.noRepo'))
   return { ...repo, number: got.number }
 }
+
+/** A workspace Orca just created (its worktree palette's smart create from a PR, or any other create): when
+ *  its branch heads an open PR, that PR's review opens in it. In the background: editor.open alone does not
+ *  switch workspaces, so whoever moved on stays where they are. No PR, a folder, the setting off: nothing.
+ *  `seen` keeps one open per workspace. */
+export async function openCreatedPr(
+  orca: OrcaWorkerApi,
+  deps: Deps,
+  e: { workspaceId: string; kind: string; path: string; branch: string },
+  seen: Set<string>,
+  prOf = (cwd: string, branch: string) => openPrOfBranch(ghExec(cwd), branch),
+  open = (ref: PrRef, path: string) => openPullRequest(orca, { ...deps, openInEditor: openQuietly(orca) }, ref, path)
+): Promise<string | undefined> {
+  if (e.kind !== 'worktree' || !isSafeRef(e.branch) || seen.has(e.workspaceId)) return undefined
+  if ((await orca.settings.get('autoOpenPr').catch(() => true)) === false) return undefined
+  seen.add(e.workspaceId)
+  const ref = await prOf(e.path, e.branch)
+  return ref ? open(ref, e.path) : undefined
+}
+/** Opens the file in that workspace's editor without showing the workspace. */
+export const openQuietly = (orca: OrcaWorkerApi) => async (ws: Workspace, rel: string) => void (await orca.host.call('editor.open', { workspaceId: ws.id, path: rel }))
 
 /** The focused workspace's branch PR, if it has one (for "open latest review" with no review of its own). */
 export async function branchPrOf(cwd: string): Promise<PrRef | undefined> {

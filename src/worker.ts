@@ -24,7 +24,7 @@ import { roundDone } from './decisions'
 import { recordDecisions } from './ledger-io'
 import { importId } from './import'
 import { callTool } from '../mcp/tools'
-import { branchPrOf, githubRequests, openPullRequest, resolvePrInput } from './gh-worker'
+import { branchPrOf, githubRequests, openCreatedPr, openPullRequest, resolvePrInput } from './gh-worker'
 import { sessionRequests } from './agent-session'
 
 const STATUS_ITEM = 'review'
@@ -565,6 +565,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (pr) return `Opened ${await openPullRequest(orca, ghDeps, pr, ws.path)}`
     return notice(t('statusbar.none'), t('statusbar.noneHow'), 'info')
   }
+  // Orca's own create (its worktree palette's smart create from a PR, the CLI, a plugin): the PR's review opens.
+  const created = new Set<string>()
+  orca.hooks.on('workspace.create.after', (e) => {
+    void openCreatedPr(orca, ghDeps, e, created).then(
+      (rel) => rel && orca.log(`opened ${rel} for the new workspace ${e.path}`),
+      (x: Error) => orca.log(`auto-open for ${e.path} failed: ${x.message}`)
+    )
+  })
+
   orca.commands.register('review.openLatest', () =>
     openLatest().catch((e: Error) => (orca.log(`open latest failed: ${e.message}`), notice(t('statusbar.failed'), textOf(e.message), 'warning')))
   )

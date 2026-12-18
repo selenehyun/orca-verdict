@@ -489,6 +489,14 @@ export async function repoOf(exec: Exec): Promise<{ owner: string; repo: string 
   return j.owner?.login && j.name ? { owner: j.owner.login, repo: j.name } : undefined
 }
 
+/** The open PR whose head is `branch` in the repo gh resolves here (newest first), for a new workspace. */
+export async function openPrOfBranch(exec: Exec, branch: string): Promise<PrRef | undefined> {
+  const r = await exec(['pr', 'list', '--head', branch, '--state', 'open', '--json', 'number,url', '--limit', '1'])
+  if (r.missing || r.code !== 0) return undefined
+  const m = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec((JSON.parse(r.stdout) as { url: string }[])[0]?.url ?? '')
+  return m ? { owner: m[1], repo: m[2], number: Number(m[3]) } : undefined
+}
+
 export async function branchPr(exec: Exec): Promise<PrRef | undefined> {
   const r = await exec(['pr', 'view', '--json', 'number,url'])
   if (r.missing) throw new GhError('noGh', 'gh')

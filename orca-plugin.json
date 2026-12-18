@@ -36,6 +36,7 @@
       { "id": "review.finish", "title": "Verdict: finish" }
     ],
     "keybindings": [{ "command": "review.openPr", "key": "Mod+Alt+G", "when": "workspace" }],
+    "hooks": [{ "event": "workspace.create.after" }],
     "statusBarItems": [
       { "id": "review", "text": "Review", "icon": "check", "tooltip": "Verdict: open the latest review", "command": "review.openLatest" }
     ],
@@ -144,6 +145,13 @@
         "description": "The agent started when neither the session that wrote the review nor an earlier one in its workspace can take the fix (claude, codex, ...).",
         "type": "string",
         "default": "claude"
+      },
+      {
+        "key": "autoOpenPr",
+        "title": "Open the PR's review in a new workspace",
+        "description": "When Orca creates a workspace whose branch heads an open GitHub PR (for example its worktree palette's create from a PR), Verdict opens that PR's review in it, without switching to it.",
+        "type": "boolean",
+        "default": true
       },
       {
         "key": "directorTrace",
