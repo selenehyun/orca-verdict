@@ -1,0 +1,689 @@
+// The finding cards, the comment and dismiss boxes and the bottom bar; 마치기 and the hand-off to an agent
+// (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
+import { type Answer, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, type Review, serializeReview } from '../src/format'
+import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, type Stop, verdictLabel, walkStops } from '../src/explain'
+import { finishSummary, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine } from '../src/decisions'
+import { toggleAll } from '../src/diff-model'
+import { isStructured, looseHunks } from '../src/finding-rules'
+import { listTitle } from '../src/panel-model'
+import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
+import { revertToDisk } from './sync'
+import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { button, codeSel, h, now } from './diff'
+import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
+
+// 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
+let handoff: { text?: string; result?: HandoffResult; error?: string } | undefined
+const handoffBusy = () => !!handoff && !handoff.result && !handoff.error
+/** The last hand-off: this session's, else the one the file records. Its key is the set of decisions it sent. */
+const lastHandoff = () => handoff?.result ?? review?.handoff
+/** Send is refused while one is in flight and for the same decisions again (double click, ⌘↵ repeat). */
+const blocked = () => (review ? sendBlocked(review, lastHandoff()?.key, handoffBusy()) : 'busy')
+/** ⌘↵, the finish command: nothing new to send says so instead of opening the dialog again. */
+export function openFinish() {
+  if (blocked() === 'same') return flash(t('handoff.duplicate'), 2500, false)
+  openMode({ kind: 'finish' })
+}
+function finish(handOff: boolean) {
+  if (!handOff) {
+    setMode({ kind: 'none' })
+    return render()
+  }
+  const why = blocked()
+  if (why === 'same') flash(t('handoff.duplicate'), 2500, false)
+  if (why || !review) return
+  act({ type: 'submit', at: now() })
+  const r = review
+  handoff = { text: coded('handoff.sending') }
+  render()
+  const where = { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r) }
+  // The worker writes the file; the tab goes back to the file's text first so Orca shows no unsaved dot.
+  // A failure puts the review back into the tab (a refused revert: the submitted one), so nothing is lost.
+  orca.plugin
+    .request('review.diskText', where)
+    .then(async ({ text: base }) => {
+      await revertToDisk(docApi, base).catch(() => setReview(r))
+      return orca.plugin.request('review.handoff', { ...where, submitted: { text: serializeReview(r), base } })
+    })
+    .catch((e: Error) => {
+      if (review) docApi.change({ ok: true, review })
+      handoffEnded({ error: e.message })
+    })
+}
+function handoffEnded(done: { result?: HandoffResult; error?: string }) {
+  // The worker refused a duplicate: a short note, nothing else changes.
+  if (codeOf(done.error) === 'handoff.duplicate') {
+    handoff = undefined
+    flash(t('handoff.duplicate'), 2500, false)
+  } else handoff = done
+  // Sent: the dialog closes; the header says who has it.
+  if (done.result && mode.kind === 'finish') setMode({ kind: 'none' })
+  render()
+}
+const sentText = (last: { agent: string; at: string }) => t('handoff.sentChip', { agent: last.agent, time: new Date(last.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) })
+/** The review's state in words: after a hand-off, who has it and since when (unless sentChip already says so). */
+export function statusPill(r: Review) {
+  if (r.status === 'open') return null
+  const last = lastHandoff()
+  if (r.status === 'submitted' && last && !resend(r, last.key).changed) return null
+  const label = r.status === 'submitted' && last ? sentText(last) : t(`reviewStatus.${r.status}`)
+  return h('span', { class: 'st', 'aria-label': t('header.status', { status: label }) }, h('span', { class: 'dot', style: 'background: var(--add)', 'aria-hidden': 'true' }), label)
+}
+// ---- 다시 리뷰 요청: a finished round asks the same agent session for the next one ----
+export let againBusy = false
+export function againButton(r: Review) {
+  if (!roundDone(r) && !againBusy) return null
+  return button(againBusy ? t('again.busy') : t('again.offer'), { class: 'btn cta', title: t(againBusy ? 'again.busyHow' : 'again.offerHow'), disabled: againBusy, 'data-anchor': 'header.again' }, () => {
+    againBusy = true
+    render()
+    orca.plugin
+      .request('review.again', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r) })
+      .then(() => flash(t('again.busyHow'), 4000, false))
+      .catch((e: Error) => ((againBusy = false), flash(textOf(e.message)), render()))
+  })
+}
+/** The header's hand-off state: sent and unchanged (who has it, since when), or how many decisions changed since. */
+export function sentChip(r: Review) {
+  const last = lastHandoff()
+  if (!last || handoffBusy()) return null
+  const { changed } = resend(r, last.key)
+  if (changed) return button([t('handoff.resend', { n: changed }), h('kbd', {}, '⌘↵')], { class: 'btn primary cta', 'aria-keyshortcuts': 'Meta+Enter', 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
+  return h('span', { class: 'progress', role: 'status', 'data-anchor': 'header.status' }, sentText(last))
+}
+export function listenHandoff() {
+  orca.plugin.on('handoff.progress', ({ text }) => {
+    if (handoffBusy()) (handoff = { text }), render()
+  })
+  orca.plugin.on('handoff.done', handoffEnded)
+}
+function renderHandoff(r: Review) {
+  const done = handoff?.result ?? (r.status === 'submitted' ? r.handoff : undefined)
+  if (done)
+    return h(
+      'div',
+      { class: 'handoff', role: 'status' },
+      h('span', {}, t('handoff.where', { path: t(done.queued ? 'handoff.queued' : `handoff.path.${done.path}`), workspace: done.workspace })),
+      h('span', { class: 'who' }, `${done.agent}${done.sessionId ? ` · ${t('handoff.session', { id: done.sessionId.slice(0, 8) })}` : ''} · ${new Date(done.at).toLocaleTimeString(locale())}`),
+      button(t('handoff.showTerminal'), { class: 'btn' }, () => {
+        orca.plugin.request('review.focusTerminal', { terminalId: done.terminalId }).catch((e: Error) => flash(t('error.openTerminal', { error: textOf(e.message) })))
+      }),
+      // The worker wrote the file and the tab reloaded it: nothing to save.
+      h('span', { class: 'who' }, t('handoff.noSave'))
+    )
+  const code = codeOf(handoff?.error)
+  if (code && RETRY_IN_WORKSPACE.includes(code)) return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error)) // only the focus was wrong
+  if (handoff?.error) return h('div', { class: 'warn', role: 'alert' }, t('handoff.failed', { error: textOf(handoff.error).replace(/[.。．]\s*$/, '') || 'none' }))
+  if (handoff?.text) return h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), textOf(handoff.text))
+  return h('p', { class: 'hint' }, t('handoff.savedNote'))
+}
+
+function miniDiff(text: string) {
+  const lines = text.split('\n')
+  const isDiff = lines.some((l) => /^[+-]/.test(l))
+  return h(
+    'div',
+    { class: 'rows' },
+    ...lines.map((l) => {
+      const t = isDiff && l[0] === '+' ? 'add' : isDiff && l[0] === '-' ? 'del' : 'ctx'
+      return h('div', { class: `row ${t}` }, h('span', { class: 'sign' }, t === 'add' ? '+' : t === 'del' ? '−' : ' '), h('span', { class: 'code' }, isDiff ? l.slice(1) : l))
+    })
+  )
+}
+export function hunksDiff(hunks: Hunk[]) {
+  return h(
+    'div',
+    { class: 'rows' },
+    ...hunks.flatMap((hk) => hk.lines.map((l) => h('div', { class: `row ${l.type}` }, h('span', { class: 'sign' }, l.type === 'add' ? '+' : l.type === 'del' ? '−' : ' '), h('span', { class: 'code' }, l.text))))
+  )
+}
+
+/** The fix, hunk by hunk, each under what it serves: another finding, or a reason (marked: it serves none),
+ *  or nothing (marked: unexplained). Fixes attached before hunks were explained show plain. */
+function fixHunks(f: Finding) {
+  const fix = f.fix!
+  const loose = looseHunks(fix)
+  return h(
+    'div',
+    { class: 'fix-hunks' },
+    ...fix.hunks.map((hk, i) => {
+      const note = fix.notes?.[i]
+      const other = note?.findingId && note.findingId !== f.id ? review?.findings.find((x) => x.id === note.findingId) : undefined
+      const label = other ? t('fix.serves', { title: listTitle(other) }) : note && !note.findingId && note.reason ? t('fix.reason', { reason: note.reason }) : fix.notes && !note ? t('fix.unexplained') : ''
+      const isLoose = loose.includes(i)
+      return h('div', { class: `fix-hunk${isLoose ? ' loose' : ''}`, 'data-anchor': isLoose && loose[0] === i ? 'card.fix.loose' : undefined }, label ? h('div', { class: 'hunk-note' }, label) : null, hunksDiff([hk]))
+    })
+  )
+}
+/** 배경 / 무슨 일 / 결과 / 고치려면, each only when written; exact edits under 고치려면. */
+function cardParts(f: Finding) {
+  const part = (k: Key, v?: string | HTMLElement | null) => (v ? [h('dt', {}, t(k)), h('dd', {}, v)] : [])
+  const sugg = f.suggestion ? (f.suggestion.split('\n').some((l) => /^[+-]/.test(l)) ? miniDiff(f.suggestion) : f.suggestion) : null
+  const edits = (f.edits ?? []).map((e) =>
+    h('div', { class: 'edit' }, h('div', { class: 'label' }, t('part.edit', { place: `${e.path.split('/').pop()}:${e.line}` })), miniDiff([...e.before.split('\n').map((l) => `-${l}`), ...e.after.split('\n').map((l) => `+${l}`)].join('\n')))
+  )
+  return h(
+    'dl',
+    { class: 'parts', 'data-anchor': 'card.parts' },
+    ...part('part.background', f.background),
+    ...part('part.what', f.message),
+    ...part('part.result', f.consequence),
+    ...part('part.fix', sugg || edits.length ? h('div', {}, sugg, ...edits) : null)
+  )
+}
+/** The one line the finding rests on: the rule (its place opens the guide), the requirement, or the scenario. */
+function basisLine(f: Finding) {
+  const b = f.basis
+  if (!b) return null
+  const ref = b.ref
+    ? b.kind === 'rule'
+      ? button(b.ref, { class: 'link ref', title: t('basis.open') }, () => openInOrca(b.ref!.replace(/:\d+$/, '')))
+      : h('span', { class: 'ref' }, b.ref)
+    : null
+  return h('div', { class: 'basis', 'data-anchor': 'card.basis' }, h('span', { class: 'k' }, t(`basis.${b.kind}`)), h('q', {}, b.quote.replace(/\s+/g, ' ').trim()), ref)
+}
+function revisitLine(f: Finding) {
+  const v = f.revisit
+  if (!v) return null
+  const what = v.state === 'chosen' ? t('revisit.chose', { choice: v.choice ?? '' }) : t('revisit.dismissed', { reason: reasonLabel(v.reason ?? 'false-positive') }) + (v.text ? ` — ${v.text}` : '')
+  return h('div', { class: 'revisit', role: 'note' }, h('b', {}, t('row.revisit')), h('span', {}, t('revisit.line', { decision: what, commit: v.commit.slice(0, 7) })))
+}
+
+export const kbtn = (label: string, key: string, attrs: Record<string, string | boolean | undefined>, onClick: () => void) =>
+  button([label, h('kbd', {}, key)], { class: 'btn', ...attrs }, onClick)
+export const openSuggestions = new Set<string>() // the person opened the suggestion; kept across re-renders
+
+/** The current finding is the one open card; every other finding is a one-line row. */
+export function renderCard(f: Finding) {
+  const where = `${f.file.split('/').pop()}:${f.line}${f.endLine && f.endLine !== f.line ? `–${f.endLine}` : ''}`
+  const status = statusLine(f)
+  if (f.id !== currentId) {
+    const st = status.join(' · ') || t('status.undecided')
+    return button(
+      [h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 't' }, f.title), h('span', { class: 'st' }, st)],
+      { class: `chip${f.decision ? ' muted' : ''}`, id: `card-${f.id}`, 'data-anchor': `chip.${f.id}`, style: sevVar(f), 'aria-label': t('card.openAria', { level: lvl(f).label, title: f.title, status: st }) },
+      () => focusFinding(f.id, false)
+    )
+  }
+  if (isStructured(f)) return renderPartsCard(f, where, status)
+  const claim = claimOf(f)
+  const lead = claim?.text ?? f.message
+  const more = claim ? [f.message, claim.suggestion].filter((x): x is string => !!x && x !== claim.text) : []
+  const textOpen = openTexts.has(f.id)
+  const long = lead.length > 200 || more.length > 0
+  const suggLines = f.suggestion?.split('\n').length ?? 0
+  const sugg = f.suggestion ? h('details', { class: 'sugg', open: openSuggestions.has(f.id), 'data-anchor': 'card.suggestion' }, h('summary', {}, t('card.suggestion', { n: suggLines })), miniDiff(f.suggestion)) : null
+  sugg?.addEventListener('toggle', () => ((sugg as HTMLDetailsElement).open ? openSuggestions.add(f.id) : openSuggestions.delete(f.id)))
+  return h(
+    'article',
+    { class: `card${f.decision ? ' decided' : ''}`, id: `card-${f.id}`, style: sevVar(f), 'aria-label': t('card.aria', { level: lvl(f).label, title: f.title }), tabindex: '-1', 'data-anchor': 'card' },
+    h(
+      'div',
+      { class: 'card-body' },
+      h('h3', { 'data-anchor': 'card.title' }, f.title),
+      h(
+        'div',
+        { class: 'meta' },
+        h('span', { class: 'st' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), lvl(f).label),
+        h('span', { class: 'st' }, where),
+        ...status.map((x, i) => h('span', { class: `st${f.fix && i === status.length - 1 ? ' fixed' : ''}` }, x))
+      ),
+      h('p', { class: `claim${textOpen ? '' : ' clamp'}`, 'data-anchor': 'card.claim' }, lead),
+      ...(textOpen ? more.map((x) => h('p', { class: 'claim-more' }, x)) : []),
+      long
+        ? button(textOpen ? t('card.less') : t('card.more'), { class: 'more', 'aria-expanded': String(textOpen) }, () => {
+            textOpen ? openTexts.delete(f.id) : openTexts.add(f.id)
+            render()
+          })
+        : null,
+      ...explainParts(f),
+      sugg,
+      f.fix && f.fix.hunks.length
+        ? h(
+            'div',
+            { class: `fix${delta().fixed.includes(f.id) || fixPending(f) ? ' new' : ''}`, 'data-anchor': 'card.fix' },
+            h(
+              'div',
+              { class: 'label' },
+              fixPending(f) ? h('b', { class: 'fixed-tag' }, t('fix.fixed')) : null,
+              f.fix.commit ? t('card.fixCommit', { hash: f.fix.commit.slice(0, 7) }) : t('card.fixUncommitted', { base: f.fix.base?.slice(0, 7) ?? 'HEAD' }),
+              f.fix.verdict ? h('span', { class: 'verdict' }, t(f.fix.verdict === 'ok' ? 'fix.okDone' : 'fix.reopenedDone')) : null
+            ),
+            fixHunks(f)
+          )
+        : null,
+      f.thread.length
+        ? h('div', { class: 'thread', role: 'log', 'aria-label': t('aria.comments'), 'data-anchor': 'card.thread' }, ...f.thread.map((m) => h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? (m.handoff === false ? t('who.me') : t('who.meHanded')) : t('who.agent')), m.text)))
+        : null
+    ),
+    mode.kind === 'comment' && mode.id === f.id ? renderComment() : null,
+    cardFoot(f)
+  )
+}
+
+/** A v4 card: the title says what happens; the basis in one line; the four parts; then as before. */
+function renderPartsCard(f: Finding, where: string, status: string[]) {
+  const card = renderLegacyTail(f)
+  return h(
+    'article',
+    { class: `card parts-card${f.decision ? ' decided' : ''}`, id: `card-${f.id}`, style: sevVar(f), 'aria-label': t('card.aria', { level: lvl(f).label, title: f.title }), tabindex: '-1', 'data-anchor': 'card' },
+    h(
+      'div',
+      { class: 'card-body' },
+      h('h3', { 'data-anchor': 'card.title' }, f.title),
+      h(
+        'div',
+        { class: 'meta' },
+        h('span', { class: 'st' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), lvl(f).label),
+        h('span', { class: 'st' }, where),
+        f.confidence === 'plausible' ? h('span', { class: 'st unverified', title: t('conf.plausibleTitle') }, t('conf.plausible')) : null,
+        f.agreedBy?.length ? h('span', { class: 'st agreed', title: t('agreed.title', { who: f.agreedBy.join(', ') }) }, t('agreed.badge', { who: f.agreedBy.join('·') })) : null,
+        ...status.map((x, i) => h('span', { class: `st${f.fix && i === status.length - 1 ? ' fixed' : ''}` }, x))
+      ),
+      revisitLine(f),
+      basisLine(f),
+      cardParts(f),
+      ...card
+    ),
+    mode.kind === 'comment' && mode.id === f.id ? renderComment() : null,
+    cardFoot(f)
+  )
+}
+/** What every card shows after its text: the step chain and ask row, the fix, the thread. */
+function renderLegacyTail(f: Finding): (HTMLElement | null)[] {
+  return [
+    ...explainParts(f),
+    f.fix && f.fix.hunks.length
+      ? h(
+          'div',
+          { class: `fix${delta().fixed.includes(f.id) || fixPending(f) ? ' new' : ''}`, 'data-anchor': 'card.fix' },
+          h(
+            'div',
+            { class: 'label' },
+            fixPending(f) ? h('b', { class: 'fixed-tag' }, t('fix.fixed')) : null,
+            f.fix.commit ? t('card.fixCommit', { hash: f.fix.commit.slice(0, 7) }) : t('card.fixUncommitted', { base: f.fix.base?.slice(0, 7) ?? 'HEAD' }),
+            f.fix.verdict ? h('span', { class: 'verdict' }, t(f.fix.verdict === 'ok' ? 'fix.okDone' : 'fix.reopenedDone')) : null
+          ),
+          fixHunks(f)
+        )
+      : null,
+    f.thread.length
+      ? h('div', { class: 'thread', role: 'log', 'aria-label': t('aria.comments'), 'data-anchor': 'card.thread' }, ...f.thread.map((m) => h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? (m.handoff === false ? t('who.me') : t('who.meHanded')) : t('who.agent')), m.text)))
+      : null
+  ]
+}
+
+/** The card's last row: what to do in one sentence, then the buttons, all the same weight. */
+function cardFoot(f: Finding) {
+  if (mode.kind === 'dismiss') {
+    const m = mode
+    return h(
+      'div',
+      { class: 'card-foot', role: 'group', 'aria-label': t('aria.dismissReason'), 'data-anchor': 'card.actions' },
+      h('span', { class: 'say' }, t('card.dismissSay', { n: m.ids.length })),
+      h('span', { class: 'spacer' }),
+      ...DISMISS_REASONS.map((r, i) => kbtn(reasonLabel(r), String(i + 1), { 'aria-keyshortcuts': String(i + 1), 'data-autofocus': i === 0 }, () => dismiss(i, draft))),
+      kbtn(t('action.cancel'), 'Esc', { 'aria-keyshortcuts': 'Escape' }, cancel)
+    )
+  }
+  const stops = walkStops(f)
+  if (fixPending(f))
+    return h(
+      'div',
+      { class: 'card-foot', role: 'toolbar', 'aria-label': t('aria.decision'), 'data-anchor': 'card.actions' },
+      h('span', { class: 'say' }, t('fix.say')),
+      h('span', { class: 'spacer' }),
+      kbtn(t('fix.ok'), 'A', { 'aria-keyshortcuts': 'A', 'data-anchor': 'btn.fixOk' }, () => fixVerdict(f.id, 'ok')),
+      kbtn(t('fix.reopen'), 'R', { 'aria-keyshortcuts': 'R', 'data-anchor': 'btn.reopen' }, () => fixVerdict(f.id, 'reopened')),
+      kbtn(t('action.comment'), 'C', { 'aria-keyshortcuts': 'C', 'data-anchor': 'btn.ask' }, startComment)
+    )
+  if (f.options?.length)
+    return h(
+      'div',
+      { class: 'card-foot options', role: 'toolbar', 'aria-label': t('aria.decision'), 'data-anchor': 'card.actions' },
+      h('span', { class: 'say' }, f.decision?.choice ? t('card.sayDecided') : t('decide.say')),
+      h(
+        'div',
+        { class: 'opts', 'data-anchor': 'card.options' },
+        ...f.options.slice(0, 9).map((o, i) => kbtn(o, String(i + 1), { class: 'btn opt', 'aria-keyshortcuts': String(i + 1), 'aria-pressed': String(f.decision?.choice === o) }, () => choose(f.id, o)))
+      ),
+      h('span', { class: 'spacer' }),
+      stops.length ? kbtn(t('action.explain'), 'E', { 'aria-keyshortcuts': 'E', 'data-anchor': 'btn.explain' }, () => openWalk(f.id)) : null,
+      kbtn(t('action.comment'), 'C', { 'aria-keyshortcuts': 'C', 'data-anchor': 'btn.ask' }, startComment)
+    )
+  return h(
+    'div',
+    { class: 'card-foot', role: 'toolbar', 'aria-label': t('aria.decision'), 'data-anchor': 'card.actions' },
+    h('span', { class: 'say' }, f.decision ? t('card.sayDecided') : t('card.say')),
+    h('span', { class: 'spacer' }),
+    stops.length ? kbtn(t('action.explain'), 'E', { 'aria-keyshortcuts': 'E', 'data-anchor': 'btn.explain' }, () => openWalk(f.id)) : null,
+    kbtn(t('action.accept'), 'A', { 'aria-keyshortcuts': 'A', 'data-anchor': 'btn.accept' }, accept),
+    kbtn(t('action.dismiss'), 'D', { 'aria-keyshortcuts': 'D', 'aria-haspopup': 'true', 'data-anchor': 'btn.dismiss' }, () => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 })),
+    kbtn(t('action.comment'), 'C', { 'aria-keyshortcuts': 'C', 'data-anchor': 'btn.ask' }, startComment),
+    hub.findingButton(f)
+  )
+}
+
+/** The steps as a compact numbered chain, unverified reasons, and the way to ask for more. */
+function explainParts(f: Finding): HTMLElement[] {
+  const stops = walkStops(f)
+  checkStops(f)
+  const bad = stops.map((s) => checkOf(f, s)).filter((c): c is Extract<Check, { ok: false }> => !!c && c !== 'pending' && !c.ok)
+  const asked = openRequests(f).length > 0
+  const l = live?.id === f.id ? live : undefined
+  const choosing = mode.kind === 'more' && mode.id === f.id && !mode.stepId
+  const parts: (HTMLElement | null)[] = [
+    h(
+      'div',
+      { class: 'explain-row', 'data-anchor': 'card.steps' },
+      stops.length > 1 ? stopStrip(f, stops) : null,
+      choosing || l?.state === 'thinking'
+        ? null // the live row below shows the progress
+        : l?.state === 'error'
+          ? liveError(f, l)
+          : h(
+              'span',
+              { class: 'more-row' },
+              button([t('ask.button'), h('kbd', {}, '?')], { class: 'link', 'aria-keyshortcuts': '?', 'data-anchor': 'btn.more' }, () => requestMore()),
+              asked ? h('span', { class: 'asked' }, t('ask.alsoAgent')) : null
+            )
+    ),
+    l?.state === 'thinking' && !l.got ? liveRow(l) : null,
+    ...answerRows(f),
+    choosing ? askMoreRow() : null,
+    bad.length ? h('div', { class: 'unverified-why' }, t('check.failed', { reason: bad.map((c) => textOf(c.reason)).join(' · ') })) : null
+  ]
+  return parts.filter((x): x is HTMLElement => !!x)
+}
+
+function liveError(f: Finding, l: Live) {
+  return h(
+    'span',
+    { class: 'live-error', role: 'alert' },
+    t(l.investigate ? 'live.failedCheck' : 'live.failedExplain', { error: textOf(l.error) }),
+    button(t('action.retry'), { class: 'btn', 'data-autofocus': true }, () => void askLive(f, l.choice, l.text, l.stepId)),
+    button(t('action.close'), { class: 'link' }, () => (setLive(undefined), render()))
+  )
+}
+
+/** A question still being answered, before anything landed: what it is doing now, and 취소. */
+function liveRow(l: Live) {
+  const doing = textOf(l.progress?.at(-1)) || t(l.investigate ? 'live.checkStart' : 'live.explaining')
+  return h(
+    'div',
+    { class: 'answer-row live' },
+    h('div', { class: 'answer-head' }, l.text ? `“${l.text}”` : l.choice === 'more' ? t('answer.more') : choiceLabel(l.choice)),
+    h('div', { class: 'progress', role: 'status', 'aria-live': 'polite' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', doing, button(t('action.cancel'), { class: 'link' }, cancelLive))
+  )
+}
+
+/** The step an answer was asked at, as its number in the finding's chain: "② 단계에서". */
+function stepLabel(f: Finding, stepId?: string) {
+  const at = stepId ? walkStops(f).findIndex((s) => s.stepId === stepId) : -1
+  return at >= 0 ? t('answer.step', { n: CIRCLED[at] ?? at + 1 }) : ''
+}
+
+function answerRow(f: Finding, a: Answer) {
+  const stops = walkStops(f, a.id)
+  const l = live?.answerId === a.id ? live : undefined
+  const head = a.mode === 'investigate' ? t('answer.check', { q: a.question ?? '' }) : questionLabel(a)
+  return h(
+    'div',
+    { class: 'answer-row' },
+    h(
+      'div',
+      { class: 'answer-head', role: 'status' },
+      `${stepLabel(f, a.stepId)}${head}${stops.length ? ` · ${t('answer.steps', { n: stops.length })}` : ''}`,
+      l?.state === 'thinking' ? h('span', { class: 'more-coming' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ` ${t('answer.coming')}`) : null
+    ),
+    a.answer || a.verdict ? h('div', { class: 'answer-text' }, a.verdict ? h('span', { class: `verdict v-${a.verdict}` }, verdictLabel(a.verdict)) : null, a.verdict ? ' ' : null, a.answer ?? '') : null,
+    a.evidence?.length
+      ? h(
+          'ul',
+          { class: 'evidence', 'aria-label': t('evidence.aria') },
+          ...a.evidence.map((e) =>
+            h('li', {}, e.url ? button(e.url, { class: 'link', title: t('evidence.open') }, () => void orca.shell?.openExternal(e.url!).catch(() => null)) : null, e.url && e.text !== e.url ? h('span', {}, e.text) : e.url ? null : h('code', {}, e.text))
+          )
+        )
+      : null,
+    l?.state === 'partial'
+      ? h(
+          'div',
+          { class: 'live-error', role: 'alert' },
+          t('answer.partial', { n: stops.length, error: textOf(l.error) }),
+          button(t('action.retry'), { class: 'btn' }, () => void askLive(f, l.choice, l.text, l.stepId)),
+          button(t('action.close'), { class: 'link' }, () => (setLive(undefined), render()))
+        )
+      : null,
+    stops.length ? stopStrip(f, stops, walk?.id === f.id && walk.track === a.id ? walk.at : undefined, a.id) : null
+  )
+}
+
+/** Findings whose earlier answers are unfolded. */
+export const earlierOpen = new Set<string>()
+/** Below the chain: the latest on-the-spot answer as its own short row (question, answer, its own steps),
+ *  and the earlier ones behind a "이전 답 n개" fold. */
+function answerRows(f: Finding): HTMLElement[] {
+  const answers = answersOf(f)
+  if (!answers.length) return []
+  const earlier = answers.slice(0, -1)
+  const open = earlierOpen.has(f.id)
+  const rows: (HTMLElement | null)[] = [
+    answerRow(f, answers[answers.length - 1]),
+    earlier.length
+      ? h(
+          'div',
+          { class: 'answer-earlier' },
+          button(`${open ? '▾' : '▸'} ${t('answer.earlier', { n: earlier.length })}`, { class: 'link', 'aria-expanded': String(open) }, () => (open ? earlierOpen.delete(f.id) : earlierOpen.add(f.id), render())),
+          ...(open ? earlier.reverse().map((a) => answerRow(f, a)) : [])
+        )
+      : null
+  ]
+  return rows.filter((x): x is HTMLElement => !!x)
+}
+
+/** In the walkthrough, under the step on screen: its ask box, the question being answered, its answers. */
+export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
+  const l = live?.id === f.id && live.stepId === stop.stepId ? live : undefined
+  const asking = mode.kind === 'more' && mode.id === f.id && mode.stepId === stop.stepId
+  return [
+    asking ? askMoreRow(true) : null,
+    l?.state === 'thinking' && !l.got ? liveRow(l) : l?.state === 'error' ? liveError(f, l) : null,
+    ...answersOf(f).filter((a) => a.stepId === stop.stepId).slice(-2).map((a) => answerRow(f, a))
+  ].filter((x): x is HTMLElement => !!x)
+}
+
+/** The one ask box: three quick choices (1/2/3) or the person's own line, which can also ask for a check
+ *  ("배포된 번들에 이 값이 있는지 확인해 봐"); empty ↵ = more detail. */
+function askMoreRow(atStep = false) {
+  const say = atStep ? t('ask.sayStep') : t('ask.sayFinding')
+  const input = h('textarea', { rows: '1', 'aria-label': say, placeholder: say, 'aria-describedby': 'ask-keys', 'data-autofocus': true })
+  input.value = draft
+  // Grows with its lines up to the CSS max-height, then scrolls.
+  const grow = () => ((input.style.height = 'auto'), (input.style.height = `${input.scrollHeight + 2}px`))
+  input.addEventListener('input', () => (setDraft(input.value), grow()))
+  requestAnimationFrame(grow)
+  const q = mode.kind === 'more' ? mode.quote : undefined
+  const dropQuote = () => {
+    if (mode.kind !== 'more') return
+    setMode({ kind: 'more', id: mode.id, ...(mode.stepId ? { stepId: mode.stepId } : {}) })
+    render()
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-autofocus]')?.focus())
+  }
+  return h(
+    'div',
+    { class: 'ask-more', role: 'group', 'aria-label': say },
+    q ? h('figure', { class: 'ask-quote' }, h('figcaption', {}, q.where ?? t('ask.quoted'), button('×', { class: 'link', 'aria-label': t('ask.dropQuote'), title: t('ask.dropQuote') }, dropQuote)), h('pre', {}, q.text)) : null,
+    input,
+    h('div', { class: 'hint', id: 'ask-keys' }, t('ask.keys')),
+    h('div', { class: 'choices' }, ...CHOICES.map((c, i) => kbtn(choiceLabel(c.choice), String(i + 1), { 'aria-keyshortcuts': String(i + 1) }, () => sendMore(c.choice))))
+  )
+}
+
+export function renderNote(n: Note) {
+  return h('div', { class: 'note', role: 'note' }, h('b', {}, t('note.label')), n.text, n.exportToPr ? t('note.export') : '')
+}
+
+// Typing (questions, notes, dismiss reasons) happens in the bar, outside Monaco, so the editor's own
+// key handling never sees it.
+/** The card's one comment box: a question or a note, the agent tells which. ⌘↵ leaves it for the agent
+ *  (the finding stays the person's); ⇧⌘↵ hands the finding over (it moves to 에이전트 until a reply). */
+function renderComment() {
+  const ta = h('textarea', { rows: '2', 'aria-label': t('aria.comments'), placeholder: t('comment.placeholder'), 'data-autofocus': true })
+  ta.value = draft
+  ta.addEventListener('input', () => setDraft(ta.value))
+  const k = (key: string) => h('kbd', {}, key)
+  return h(
+    'div',
+    { class: 'compose in-card' },
+    ta,
+    h(
+      'div',
+      { class: 'reasons' },
+      h('span', { class: 'spacer' }),
+      button([t('action.cancel'), k('Esc')], { class: 'btn' }, cancel),
+      button([t('comment.handOff'), k('⇧⌘↵')], { class: 'btn', title: t('comment.handOffTitle') }, () => send(true)),
+      button([t('comment.post'), k('⌘↵')], { class: 'btn primary', title: t('comment.postTitle') }, () => send(false))
+    )
+  )
+}
+function renderDismiss() {
+  if (mode.kind !== 'dismiss') return null
+  const input = h('input', { type: 'text', 'aria-label': t('dismiss.noteAria'), placeholder: t('dismiss.notePlaceholder') })
+  input.value = draft
+  input.addEventListener('input', () => setDraft(input.value))
+  return h('div', { class: 'compose' }, input)
+}
+
+export function renderBar() {
+  const k = (key: string) => h('kbd', {}, key)
+  const p = review ? progress(review) : undefined
+  const done = !!p && p.total > 0 && p.decided === p.total
+  const composer =
+    mode.kind === 'dismiss'
+      ? renderDismiss()
+      : null
+  const left = p ? p.total - p.decided : 0
+  return h(
+    'footer',
+    { class: 'bar-wrap', 'data-anchor': 'bar' },
+    composer,
+    h(
+      'div',
+      { class: 'bar' },
+      h('span', { class: 'keys', 'data-anchor': 'bar.keys' }, ...(
+        [['J/K', 'keys.finding'], ['⇧J/⇧K', 'keys.file'], ['X', 'keys.select'], ['Enter', 'keys.expand'], ['E', 'keys.explain'], ['C', 'keys.comment'], ['U', 'keys.undo']] as const
+      ).flatMap(([key, label], i) => [i ? ' · ' : '', k(key), ` ${t(label)}`])),
+      h('span', { class: 'msg-line', role: 'status', 'aria-live': 'polite', 'data-anchor': 'bar.message' }, message),
+      h('span', { class: 'spacer' }),
+      costButton(),
+      h('span', { class: 'st' }, t('bar.status', { selected: selected.size, decided: p?.decided ?? 0, left })),
+      sendButton(done)
+    )
+  )
+}
+/** The bar's send: 마치기, or 변경 n개 다시 보내기 after a hand-off, or a disabled 전달됨 while nothing changed. */
+function sendButton(done: boolean) {
+  const last = review && lastHandoff()
+  const changed = last ? resend(review!, last.key).changed : 0
+  const label = !last ? t('finish') : changed ? t('handoff.resend', { n: changed }) : t('handoff.sent')
+  const same = !!last && !changed
+  return button([label, h('kbd', {}, '⌘↵')], { class: `btn send${done && !same ? ' primary' : ''}`, 'aria-keyshortcuts': 'Meta+Enter', 'data-anchor': 'bar.send', disabled: same || handoffBusy() }, () => openMode({ kind: 'finish' }))
+}
+function startComment() {
+  if (currentId) openMode({ kind: 'comment', id: currentId })
+}
+
+export function renderSummary(r: Review) {
+  const s = finishSummary(r, new Set(prefs.opened))
+  const reasons = DISMISS_REASONS.filter((x) => s.byReason[x]).map((x) => `${reasonLabel(x)} ${s.byReason[x]}`).join(', ')
+  const last = lastHandoff()
+  const changed = last ? resend(r, last.key).changed : 0
+  const label = !last ? t('summary.handOff') : changed ? t('handoff.resend', { n: changed }) : t('handoff.sent')
+  const handOff = button(label, { class: 'btn primary', 'data-autofocus': true, disabled: !!blocked() }, () => finish(true))
+  return h(
+    'div',
+    { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sum-title' },
+    h(
+      'div',
+      { class: 'summary' },
+      h('h2', { id: 'sum-title' }, t('finish')),
+      h(
+        'dl',
+        {},
+        h('dt', {}, t('summary.accepted')), h('dd', {}, t('summary.acceptedN', { n: s.accepted, k: s.acceptedWithSuggestion })),
+        h('dt', {}, t('summary.dismissed')), h('dd', {}, t('summary.dismissedN', { n: s.dismissed, reasons: reasons || 'none' })),
+        h('dt', {}, t('summary.comments')), h('dd', {}, t('summary.commentsN', { n: s.comments, q: s.questions })),
+        s.undecided ? h('dt', {}, t('summary.undecided')) : null, s.undecided ? h('dd', {}, t('summary.n', { n: s.undecided })) : null
+      ),
+      s.unopenedFiles.length ? h('div', { class: 'warn', role: 'note' }, t('summary.unseen', { n: s.unopenedFiles.length, list: s.unopenedFiles.join(', ') })) : null,
+      renderHandoff(r),
+      h('div', { class: 'actions' }, button(t('action.cancel'), { class: 'btn' }, cancel), button(t('summary.save'), { class: 'btn' }, () => finish(false)), handOff)
+    )
+  )
+}
+
+// ---- keys ----
+// One capturing listener on the frame, so these keys win over Monaco's bindings. Monaco's own input area
+// (focused when the person clicks into code) is read-only and is not typing; its find box is.
+export function bindKeys() {
+  document.addEventListener('keydown', (e) => {
+    if (!review || e.defaultPrevented) return
+    const t = e.target as HTMLElement
+    const typing = t.matches('textarea, input') && !t.classList.contains('inputarea')
+    if (typing && t.closest('.gh')) return
+    const mod = e.metaKey || e.ctrlKey
+    if (walk && mode.kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
+      if (e.key === 'Escape') closeWalk()
+      else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
+    } else if (e.key === 'Escape') {
+      if (mode.kind === 'none' && !selected.size) return
+      cancel()
+    } else if (mod && e.key === 'Enter') {
+      if (mode.kind === 'comment') send(e.shiftKey)
+      else if (mode.kind === 'more') sendMore()
+      else if (mode.kind !== 'finish') openFinish()
+      else finish(true)
+    } else if (typing) {
+      if (mode.kind === 'dismiss' && e.key === 'Enter') dismiss(mode.reason, draft)
+      else if (mode.kind === 'more' && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim()) sendMore()
+      else if (mode.kind === 'more' && /^[123]$/.test(e.key) && !draft) sendMore(CHOICES[Number(e.key) - 1].choice)
+      else return
+    } else if (mod || e.altKey) return
+    else if (mode.kind === 'dismiss' && /^[123]$/.test(e.key)) dismiss(Number(e.key) - 1, draft)
+    else if (mode.kind === 'more' && /^[123]$/.test(e.key)) sendMore(CHOICES[Number(e.key) - 1].choice)
+    else if (mode.kind === 'finish') return
+    else {
+      const key = e.key
+      const files = listTab() === 'files'
+      if (files && (key === 'j' || key === 'k')) stepFile(key === 'j' ? 1 : -1)
+      else if ((key === 'v' || key === 'V') && hub.active()) hub.toggleViewed(currentLine?.file ?? current()?.file ?? review.files[0].path)
+      else if (key === 'j') stepFinding(1)
+      else if (key === 'k') stepFinding(-1)
+      else if (key === 'J') stepFile(1)
+      else if (key === 'K') stepFile(-1)
+      else if ((key === 'a' || key === 'A') && current() && fixPending(current()!)) fixVerdict(currentId!, 'ok')
+      else if ((key === 'r' || key === 'R') && current() && fixPending(current()!)) fixVerdict(currentId!, 'reopened')
+      else if (key === 'n' || key === 'N') stepDelta()
+      else if (/^[1-9]$/.test(key) && current()?.options?.[Number(key) - 1]) choose(currentId!, current()!.options![Number(key) - 1])
+      // A decide card is decided by picking an option, not by A or D.
+      else if ('aAdD'.includes(key) && current()?.options?.length) return
+      else if (key === 'a' || key === 'A') accept()
+      else if (key === 'd' || key === 'D') targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 })
+      else if (key === 'c' || key === 'C') startComment()
+      else if (key === 'u' || key === 'U') undo()
+      else if (key === 'x' || key === 'X') {
+        if (!currentId) return
+        selected.has(currentId) ? selected.delete(currentId) : selected.add(currentId)
+        render()
+      } else if (key === 's') setView(toggleAll(viewState()))
+      else if (key === 'S') toggleFileSplit()
+      else if (key === 'o' || key === 'O') openInOrca()
+      else if (key === 'f' || key === 'F') toggleFocus()
+      else if (key === 'e' || key === 'E') (walk ? closeWalk() : currentId && openWalk(currentId))
+      else if (key === '?') codeSel ? codeSel.open() : requestMore()
+      else return
+    }
+    e.preventDefault()
+    e.stopPropagation()
+  }, true)
+}

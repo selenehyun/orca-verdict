@@ -30,9 +30,8 @@ sequenceDiagram
 | `src/ledger.ts`, `src/ledger-io.ts` | The per-branch decision ledger: entries from submitted decisions, matching a new finding to an old decision (`sameSymptom`), and (Node) reading, writing and `git diff` since the decision's commit |
 | `src/import.ts` | Maps a self-review `10_report.json` or Claude Code code-review findings to `review_create` input |
 | `src/git.ts` | `git diff base..head` → files and hunks (worker and MCP only) |
-| `src/diff-view.ts` | The unified/split toggle state (review-wide mode, per-file overrides) |
 | `src/explain.ts` | Walkthrough stops (claim, code, each trace hop) and the check that a step's file, lines and snippet are real |
-| `src/diff-model.ts` | A file's hunks as Monaco's two texts, real line numbers per model line, where each card's view zone goes |
+| `src/diff-model.ts` | A file's hunks as Monaco's two texts, real line numbers per model line, where each card's view zone goes; the unified/split toggle state (review-wide mode, per-file overrides) |
 | `src/panel-model.ts` | The left panel as data: sections (one per scale level, `batch` levels last / 판단 완료), same-cause groups, the waiting and answered marks, answered groups first (`groupId`, else same title), counts, what a `batch` level's accept-all / dismiss-all acts on (`bulkIds`) and the finding-free files (seen = opened) |
 | `src/delta.ts`, `src/checks.ts` | 마지막으로 본 이후 (what is new since the person's snapshot) and the header's project checks (validation, gh rows, the one-word summary) |
 | `editor/panel/` | The left panel's DOM, keys (J/K, Enter, Tab), resize handle and its CSS |
@@ -45,7 +44,11 @@ sequenceDiagram
 | `src/director.ts` | The director: one `claude -p --input-format stream-json` process per open review, prompt, deadline, cache, prefetch |
 | `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer), `anchors.ts` (targets → screen rects), `signals.ts` (discrete events), `index.ts` (wiring, header controls), `style.ts` |
 | `editor/sync.ts` | The only code that talks to the document: `session({ decode, encode, merge })`, merge by id |
-| `editor/main.ts`, `editor/style.ts` | The view and its CSS. The diff is one Monaco diff editor per file |
+| `editor/main.ts` | The editor's entry: session state, actions, `render()` and the Orca wiring. The other editor modules import from it and assign its state only through its setters |
+| `editor/diff.ts` | The DOM helpers (`h`, `button`) and the diff: one Monaco diff editor per file, with cards, threads and outdated snippets as zones; the Monaco theme |
+| `editor/cards.ts` | The finding cards, comment and dismiss boxes, the bottom bar, 마치기 and the hand-off, and the editor's keys |
+| `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기) and the indicators: 예상 비용, 검사, 마지막으로 본 이후 |
+| `editor/style.ts` | The editor's CSS |
 | `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS, codicon font and editor worker; `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
 | `scripts/vendor-monaco.sh`, `scripts/monaco-entry.js` | Rebuild `vendor/monaco/` in a scratch npm folder: editor core, diff editor, and Monarch grammars for TS/JS/CSS/HTML/Markdown/shell/YAML/Python/Go/Rust plus a JSON tokenizer |
 | `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
@@ -397,6 +400,8 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 One worktree per task, each on its own branch with a PR into `main`. A new worktree gets `orca plugin types .` from `orca.yaml`, so `npx tsc -p .`, `orca plugin test`, `check` and `validate` work at once; use `scripts/shots/` for anything visual.
 
 Only the main checkout is loaded in Orca. The dev plugin key `local.verdict` is the same for every folder, so the last folder loaded wins, and `~/.verdict/mcp-server` (the path every agent's MCP entry reads) is one per machine. Never run `orca plugin dev load` (or `dev watch`) from a task worktree: it would swap the plugin and MCP server everyone is using to that branch. Live checks in Orca happen on `main` after the PR is merged.
+
+`orca plugin validate` checks host calls only in the first 64 files the entries load (it does not follow a folder import such as `./cursor`), and the repo is at that limit: `src/validate.test.ts` fails on the warning. A change that adds a loaded file folds a small helper into its neighbour instead.
 
 ## Releasing
 
