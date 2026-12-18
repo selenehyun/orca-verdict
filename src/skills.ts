@@ -1,0 +1,98 @@
+// 리뷰 스킬: review skills the person runs from the review screen. The agent session reports which skills it
+// can invoke (review_skills_report), and runs the chosen ones one at a time in that session: each finishes
+// with review_skill_done, whose result names the next one. Both live in the review file, written only by
+// the MCP tools and the worker, so every open editor sees them through its outside-write merge.
+
+export type Skill = { name: string; description: string }
+/** What the session reported; `session` is the terminal Verdict asked, so another session asks again. */
+export type SkillList = { session: string; at: string; list: Skill[] }
+export type SkillStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+export type SkillRun = { session: string; items: { name: string; status: SkillStatus }[] }
+
+type Obj = Record<string, unknown>
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
+const STATUSES: readonly SkillStatus[] = ['queued', 'running', 'done', 'failed', 'cancelled']
+const NAME_MAX = 120
+const DESC_MAX = 300
+const isName = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.length <= NAME_MAX && !/[\n`"]/.test(v)
+export const isSession = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.length <= 200 && !/[\n"]/.test(v)
+
+/** The reported skills, checked; a string says what is wrong. Duplicate names keep the first. */
+export function skillsOf(raw: unknown): Skill[] | string {
+  if (!Array.isArray(raw) || raw.length > 100) return 'expected an array of at most 100 { name, description }'
+  const out: Skill[] = []
+  for (const [i, s] of raw.entries()) {
+    const name = isObj(s) && typeof s.name === 'string' ? s.name.trim() : undefined
+    if (!isName(name)) return `[${i}].name: a skill name (at most ${NAME_MAX} characters, no quotes or newlines)`
+    const description = typeof (s as Obj).description === 'string' ? ((s as Obj).description as string).trim().split('\n')[0].slice(0, DESC_MAX) : ''
+    if (!out.some((x) => x.name === name)) out.push({ name, description })
+  }
+  return out
+}
+
+export function parseSkillList(raw: unknown): SkillList | string {
+  if (!isObj(raw) || !isSession(raw.session) || typeof raw.at !== 'string') return 'expected { session, at, list }'
+  const list = skillsOf(raw.list)
+  return typeof list === 'string' ? `list${list}` : { session: raw.session, at: raw.at, list }
+}
+
+export function parseSkillRun(raw: unknown): SkillRun | string {
+  if (!isObj(raw) || !isSession(raw.session) || !Array.isArray(raw.items)) return 'expected { session, items: [{ name, status }] }'
+  const items: SkillRun['items'] = []
+  for (const [i, x] of raw.items.entries()) {
+    if (!isObj(x) || !isName(x.name) || !STATUSES.includes(x.status as SkillStatus)) return `items[${i}]: expected { name, status: ${STATUSES.join('|')} }`
+    items.push({ name: x.name, status: x.status as SkillStatus })
+  }
+  return { session: raw.session, items }
+}
+
+type WithRun = { skillRun?: SkillRun }
+export const runningSkill = (r: WithRun) => r.skillRun?.items.find((x) => x.status === 'running')
+/** Still going: one running, or some queued. */
+export const runActive = (r: WithRun) => !!r.skillRun?.items.some((x) => x.status === 'running' || x.status === 'queued')
+
+/** A new run: the first skill runs now, the rest wait. Refused while one is still going. */
+export function startRun<R extends WithRun>(r: R, session: string, names: string[]): R | string {
+  if (runActive(r)) return 'a skill run is still going; cancel it first'
+  if (!isSession(session)) return 'session: the terminal the skills run in'
+  const uniq = [...new Set(names)]
+  if (!uniq.length || uniq.some((n) => !isName(n))) return 'names: one or more skill names'
+  return { ...r, skillRun: { session, items: uniq.map((name, i) => ({ name, status: i ? 'queued' : 'running' })) } }
+}
+
+/** Everything not finished is dropped, the running one too (a stuck agent must not keep the run open);
+ *  its findings still come in, and its review_skill_done just ends the chain. */
+export function cancelRun<R extends WithRun>(r: R): R {
+  if (!r.skillRun) return r
+  return { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => (x.status === 'queued' || x.status === 'running' ? { ...x, status: 'cancelled' as const } : x)) } }
+}
+
+/** `name` finished: marked, and the next queued one starts. */
+export function finishSkill<R extends WithRun>(r: R, name: string, status: 'done' | 'failed'): { review: R; next?: string } | string {
+  const items = r.skillRun?.items ?? []
+  const at = items.findIndex((x) => x.name === name && x.status === 'running')
+  if (at < 0 && items.some((x) => x.name === name && x.status === 'cancelled')) return { review: r }
+  if (at < 0) return `${name} is not running in this review (running: ${runningSkill(r)?.name ?? 'none'})`
+  const nextAt = items.findIndex((x) => x.status === 'queued')
+  const next = items.map((x, i) => (i === at ? { ...x, status } : i === nextAt ? { ...x, status: 'running' as const } : x))
+  return { review: { ...r, skillRun: { ...r.skillRun!, items: next } }, ...(nextAt >= 0 ? { next: items[nextAt].name } : {}) }
+}
+
+/** Asks the session for its review skills (sent through deliver()). */
+/** The review's place as the MCP tools take it; `workspace` when the review is not in the agent's own. */
+const at = (path: string, workspace?: string) => `${workspace ? `workspace: "${workspace}", ` : ''}path: "${path}"`
+
+export const askSkillsPrompt = (path: string, session: string, workspace?: string) =>
+  [
+    '[Verdict] List the review skills you can invoke in this session: built-in, user, project and plugin skills that review code (code review, security review, simplify, ...), only ones you can actually run.',
+    `Report them with the verdict MCP tool review_skills_report { ${at(path, workspace)}, session: "${session}", skills: [{ name, description }] } (name as you invoke it; description one line, in the user's language).`,
+    'Do not run any of them now and do not reply otherwise.'
+  ].join(' ')
+
+/** Runs one skill and says how to report it; review_skill_done returns the next one's prompt. */
+export const runSkillPrompt = (path: string, name: string, workspace?: string) =>
+  [
+    `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base..head, or its files), reviewing only, without changing code.`,
+    `Put its findings into that review: review_import { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
+    `When it has finished, also with no findings, call review_skill_done { ${at(path, workspace)}, name: "${name}", status: "done" } ("failed" if it could not run). Its result names the next skill to run, if any; run nothing else.`
+  ].join(' ')

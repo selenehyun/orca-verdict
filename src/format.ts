@@ -3,6 +3,7 @@
 import { agentUsageOf, type AgentUsage } from './cost'
 import { checksOf, type AgentChecks } from './checks'
 import { TONES, type Level } from './scale'
+import { parseSkillList, parseSkillRun, type SkillList, type SkillRun } from './skills'
 
 export type LineType = 'add' | 'del' | 'ctx'
 /** A level id of the review's scale (`scale`, src/scale.ts), or any word when it declares none. */
@@ -126,6 +127,8 @@ export type Finding = {
   confidence?: Confidence
   /** Other reviewers that found it too (codex, claude-code, ...). */
   agreedBy?: string[]
+  /** The review skill whose run added it (리뷰 스킬, src/skills.ts). */
+  skill?: string
   revisit?: Revisit
   decision?: Decision
   thread: ThreadEntry[]
@@ -165,6 +168,9 @@ export type Review = {
   /** The checks the fix agent last reported it ran (review_attach_fix `checks`). */
   checks?: AgentChecks
   github?: GithubSource
+  /** The review skills the agent session reported, and the run of the chosen ones (src/skills.ts). */
+  skills?: SkillList
+  skillRun?: SkillRun
 }
 /** `repaired`: what reading fixed on the way (duplicate ids); the document differs from the review until it is written back. */
 export type ParseResult = { ok: true; review: Review; repaired?: string[] } | { ok: false; errors: string[]; text: string }
@@ -470,6 +476,10 @@ export function parseReview(text: string): ParseResult {
     if (!ok) err('$.github: expected { url: https://github.com/…, owner, repo, number, headSha, baseSha, filesCapped? }')
     else github = { url: g.url as string, owner: g.owner as string, repo: g.repo as string, number: g.number as number, headSha: g.headSha as string, baseSha: g.baseSha as string, ...(Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped as number } : {}) }
   }
+  const skills = data.skills === undefined ? undefined : parseSkillList(data.skills)
+  if (typeof skills === 'string') err(`$.skills: ${skills}`)
+  const skillRun = data.skillRun === undefined ? undefined : parseSkillRun(data.skillRun)
+  if (typeof skillRun === 'string') err(`$.skillRun: ${skillRun}`)
   let handoff: Handoff | undefined
   if (data.handoff !== undefined) {
     const o = data.handoff
@@ -498,7 +508,7 @@ export function parseReview(text: string): ParseResult {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(rid ? { id: rid } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}) },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(rid ? { id: rid } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
     ...(repaired.length ? { repaired } : {})
   }
 }
@@ -514,6 +524,7 @@ function parseV4(f: Obj, at: string, err: (m: string) => void): Partial<Finding>
   s('background')
   s('consequence')
   s('quote')
+  if (f.skill !== undefined) typeof f.skill === 'string' && f.skill.trim() && f.skill.length <= 120 ? (out.skill = f.skill) : err(`${at}.skill: expected a skill name`)
   if (f.kind !== undefined) oneOf(FINDING_KINDS, f.kind) ? (out.kind = f.kind) : err(`${at}.kind: expected one of ${FINDING_KINDS.join(', ')}`)
   if (f.reach !== undefined) oneOf(REACHES, f.reach) ? (out.reach = f.reach) : err(`${at}.reach: expected one of ${REACHES.join(', ')}`)
   if (f.confidence !== undefined) oneOf(CONFIDENCES, f.confidence) ? (out.confidence = f.confidence) : err(`${at}.confidence: expected one of ${CONFIDENCES.join(', ')}`)

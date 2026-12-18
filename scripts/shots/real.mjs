@@ -355,6 +355,29 @@ if (process.argv[5] === 'gh') {
     await shot('findings-tab')
     await press('button', 'PR 코멘트로'); await sleep(600); await shot('finding-to-pr')
   }
+  // 리뷰 스킬 (editor/skills.ts): the session reports its skills, two run one after another, a chip filters.
+  if (scene === 'skills') {
+    await ev(`(() => {
+      const base = JSON.parse(window.__text)
+      const write = (patch) => window.__replace(JSON.stringify(Object.assign(base, patch)))
+      window.__skillsWrite = write
+      window.__handlers['skills.ask'] = async ({ session }) => (setTimeout(() => write({ skills: { session, at: '2026-12-18T10:00:00Z', list: [
+        { name: 'code-review', description: '변경의 정확성 버그를 찾아요' },
+        { name: 'security-review', description: '보안 취약점을 검토해요' },
+        { name: 'ponytail:ponytail-review', description: '로직·안전·부하·테스트·필요성을 평가해요' },
+        { name: 'simplify', description: '재사용·단순화 관점의 정리 제안' }] } }), 1500), { agent: 'claude', terminalId: session })
+      window.__handlers['skills.run'] = async ({ session, names }) => (write({ skillRun: { session, items: names.map((name, i) => ({ name, status: i ? 'queued' : 'running' })) } }), { agent: 'claude', terminalId: session })
+      window.__handlers['skills.cancel'] = async () => ({ ok: true })
+    })()`)
+    await press('header button', '리뷰 스킬'); await sleep(300); await shot('skills-loading')
+    await sleep(1600); await shot('skills-popover')
+    await press('.skills-list label', 'code-review'); await press('.skills-list label', 'security-review'); await shot('skills-picked')
+    await press('.skills-pop button.primary'); await sleep(600); await shot('skills-running')
+    // The agent finished code-review with one finding (tagged) and security-review runs.
+    await ev(`(() => { const r = JSON.parse(window.__text); const f = r.findings[0]; window.__skillsWrite({ findings: [...r.findings, { ...f, id: 'cr-1', skill: 'code-review', title: 'code-review가 찾은 지적', shortTitle: 'code-review가 찾은 지적', thread: [] }], skillRun: { session: 't1', items: [{ name: 'code-review', status: 'done' }, { name: 'security-review', status: 'running' }] } }) })()`)
+    await sleep(800); await shot('skills-chips')
+    await press('.skill-chip.done'); await sleep(600); await shot('skills-filtered')
+  }
   if (scene === 'resolve') {
     await scrollTo('.gh-c', 'kept range'); await sleep(400)
     await press('button', '해결'); await sleep(900); await shot('resolved')

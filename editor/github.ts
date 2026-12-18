@@ -21,10 +21,12 @@ export type HubHost = {
   canAsk(): boolean
   /** An outdated thread's own hunk as a small read-only diff editor, kept by thread across renders. */
   snippet(id: string, view: NonNullable<ReturnType<typeof hunkView>>): HTMLElement
+  /** 에이전트 열기 reached a session (리뷰 스킬 asks it for its skills). */
+  sessionOpened?(): void
 }
 
 type Child = Node | string | false | undefined | null
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string | boolean | undefined> = {}, ...children: Child[]) {
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string | boolean | undefined> = {}, ...children: Child[]) {
   const el = document.createElement(tag)
   for (const [k, v] of Object.entries(attrs)) {
     if (v === undefined || v === false) continue
@@ -46,7 +48,7 @@ function extIcon() {
   el.innerHTML = '<svg viewBox="0 0 16 16"><path d="M3.75 2h3.5a.75.75 0 0 1 0 1.5h-3.5a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-3.5a.75.75 0 0 1 1.5 0v3.5A1.75 1.75 0 0 1 12.25 14h-8.5A1.75 1.75 0 0 1 2 12.25v-8.5C2 2.784 2.784 2 3.75 2Zm6.854-1h4.146a.25.25 0 0 1 .25.25v4.146a.25.25 0 0 1-.427.177L13.03 4.03 9.28 7.78a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042l3.75-3.75-1.543-1.543A.25.25 0 0 1 10.604 1Z"/></svg>'
   return el
 }
-function btn(label: Child | Child[], attrs: Record<string, string | boolean | undefined>, onClick: () => void) {
+export function btn(label: Child | Child[], attrs: Record<string, string | boolean | undefined>, onClick: () => void) {
   const b = h('button', { type: 'button', ...attrs }, ...(Array.isArray(label) ? label : [label]))
   b.addEventListener('click', (e) => {
     e.stopPropagation()
@@ -119,7 +121,7 @@ let openedOnce = false
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, active, sessionChip, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+  return { sync, active, sessionChip, sessionAgent: () => session.agent, openSession: () => lookSession(true), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
 }
 
 const r = () => host.review()
@@ -805,6 +807,7 @@ async function lookSession(start: boolean) {
   try {
     const out = await orca.plugin.request('agent.attach', { ...sessionWhere(), start, ...(load ? { pr: load.pr.url } : {}) })
     session = { workspace: out.workspace, ...(out.agent ? { agent: out.agent } : {}) }
+    if (start && out.agent) host.sessionOpened?.()
   } catch (e) {
     session = { error: (e as Error).message }
     if (start) host.flash(textOf(session.error!))

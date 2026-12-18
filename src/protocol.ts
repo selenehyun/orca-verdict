@@ -11,6 +11,9 @@ import type { GithubSource } from './format'
 import type { GhLoad } from './gh-model'
 import type { Applied, Mutation } from './github'
 
+/** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
+export type SkillsWhere = { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; home?: string; review: { title: string; findingIds: string[] } }
+
 /** The director as the editor sees it: whether plans can come, and from what. */
 export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string }
 
@@ -99,6 +102,13 @@ declare module 'orca' {
     }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */
     'ask.replies': { input: { ids: string[] }; output: { replies: Record<string, { text: string; at: string }> } }
+    /** 리뷰 스킬 (src/skills.ts): asks the session (`session`, its terminal) for its review skills; the answer
+     *  comes back into the review file through review_skills_report. `home`: the review's own workspace. */
+    'skills.ask': { input: SkillsWhere & { session: string }; output: { agent: string; terminalId: string } }
+    /** Starts running `names` one at a time in that session: written to the review, the first one sent. */
+    'skills.run': { input: SkillsWhere & { session: string; names: string[] }; output: { agent: string; terminalId: string } }
+    /** Drops the queued skills of the run (the running one finishes). */
+    'skills.cancel': { input: SkillsWhere; output: { ok: true } }
     /** Ends this editor's director process. */
     'director.close': { input: Record<string, never>; output: { ok: true } }
   }

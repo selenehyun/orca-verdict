@@ -545,6 +545,25 @@ var en = {
   "agent.state.waiting": "needs you",
   "agent.state.done": "ready",
   "agent.noWorkspace": "No Orca workspace has {repo} checked out. Add one (or open its folder) to ask an agent about this PR.",
+  "skills.button": "Review skills",
+  "skills.title": "Run review skills of the agent session on this review",
+  "skills.aria": "Review skills",
+  "skills.loading": "Getting the list\u2026",
+  "skills.refresh": "Refresh",
+  "skills.empty": "This session reported no review skills",
+  "skills.run": "Run ({n})",
+  "skills.running": "Skills are still running",
+  "skills.noSession": "No agent session is open. Open the agent first and it sends its skill list.",
+  "skills.sent": "Sent {name} to {agent}",
+  "skills.cancel": "Cancel the rest",
+  "skills.chipsAria": "Review skill runs",
+  "skills.chipTitle": "{name} \xB7 {status} \xB7 press to show only its findings",
+  "skills.status.queued": "Queued",
+  "skills.status.running": "Running",
+  "skills.status.done": "Done",
+  "skills.status.failed": "Failed",
+  "skills.status.cancelled": "Cancelled",
+  "skills.noFile": "This review's file is not in the workspace",
   "agent.ask": "Ask",
   "agent.askTitle": "Ask the agent session about this thread",
   "agent.askPlaceholder": "Your question (the thread and its code go with it)",
@@ -1088,6 +1107,25 @@ var es = {
   "agent.state.waiting": "te necesita",
   "agent.state.done": "lista",
   "agent.noWorkspace": "Ning\xFAn espacio de trabajo de Orca tiene {repo}. A\xF1ade uno (o abre su carpeta) para preguntar a un agente sobre este PR.",
+  "skills.button": "Habilidades de revisi\xF3n",
+  "skills.title": "Ejecuta en esta revisi\xF3n habilidades de revisi\xF3n de la sesi\xF3n del agente",
+  "skills.aria": "Habilidades de revisi\xF3n",
+  "skills.loading": "Obteniendo la lista\u2026",
+  "skills.refresh": "Actualizar",
+  "skills.empty": "Esta sesi\xF3n no inform\xF3 habilidades de revisi\xF3n",
+  "skills.run": "Ejecutar ({n})",
+  "skills.running": "Las habilidades siguen ejecut\xE1ndose",
+  "skills.noSession": "No hay ninguna sesi\xF3n de agente abierta. Abre el agente primero y enviar\xE1 su lista de habilidades.",
+  "skills.sent": "{name} enviado a {agent}",
+  "skills.cancel": "Cancelar el resto",
+  "skills.chipsAria": "Ejecuciones de habilidades",
+  "skills.chipTitle": "{name} \xB7 {status} \xB7 pulsa para ver solo sus hallazgos",
+  "skills.status.queued": "En cola",
+  "skills.status.running": "En ejecuci\xF3n",
+  "skills.status.done": "Hecho",
+  "skills.status.failed": "Fall\xF3",
+  "skills.status.cancelled": "Cancelado",
+  "skills.noFile": "El archivo de esta revisi\xF3n no est\xE1 en el espacio de trabajo",
   "agent.ask": "Preguntar",
   "agent.askTitle": "Preguntar a la sesi\xF3n de agente sobre este hilo",
   "agent.askPlaceholder": "Tu pregunta (el hilo y su c\xF3digo van con ella)",
@@ -1631,6 +1669,25 @@ var fr = {
   "agent.state.waiting": "a besoin de vous",
   "agent.state.done": "pr\xEAte",
   "agent.noWorkspace": "Aucun espace de travail Orca ne contient {repo}. Ajoutez-en un (ou ouvrez son dossier) pour interroger un agent sur cette PR.",
+  "skills.button": "Comp\xE9tences de revue",
+  "skills.title": "Lancer sur cette revue des comp\xE9tences de revue de la session de l'agent",
+  "skills.aria": "Comp\xE9tences de revue",
+  "skills.loading": "R\xE9cup\xE9ration de la liste\u2026",
+  "skills.refresh": "Actualiser",
+  "skills.empty": "Cette session n'a signal\xE9 aucune comp\xE9tence de revue",
+  "skills.run": "Lancer ({n})",
+  "skills.running": "Des comp\xE9tences sont en cours",
+  "skills.noSession": "Aucune session d'agent ouverte. Ouvrez d'abord l'agent : il enverra sa liste de comp\xE9tences.",
+  "skills.sent": "{name} envoy\xE9 \xE0 {agent}",
+  "skills.cancel": "Annuler le reste",
+  "skills.chipsAria": "Ex\xE9cutions des comp\xE9tences",
+  "skills.chipTitle": "{name} \xB7 {status} \xB7 cliquez pour n'afficher que ses constats",
+  "skills.status.queued": "En attente",
+  "skills.status.running": "En cours",
+  "skills.status.done": "Termin\xE9",
+  "skills.status.failed": "\xC9chec",
+  "skills.status.cancelled": "Annul\xE9",
+  "skills.noFile": "Le fichier de cette revue n'est pas dans l'espace de travail",
   "agent.ask": "Demander",
   "agent.askTitle": "Interroger la session d'agent sur ce fil",
   "agent.askPlaceholder": "Votre question (le fil et son code sont joints)",
@@ -2174,6 +2231,25 @@ var ja = {
   "agent.state.waiting": "\u8981\u5BFE\u5FDC",
   "agent.state.done": "\u5F85\u6A5F\u4E2D",
   "agent.noWorkspace": "{repo} \u3092\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8\u3057\u305F Orca \u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u8FFD\u52A0\u3059\u308B\u304B\u30D5\u30A9\u30EB\u30C0\u30FC\u3092\u958B\u304F\u3068\u3001\u3053\u306E PR \u306B\u3064\u3044\u3066\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u8CEA\u554F\u3067\u304D\u307E\u3059\u3002",
+  "skills.button": "\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB",
+  "skills.title": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB\u3092\u9078\u3093\u3067\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u5B9F\u884C\u3057\u307E\u3059",
+  "skills.aria": "\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB",
+  "skills.loading": "\u4E00\u89A7\u3092\u53D6\u5F97\u4E2D\u2026",
+  "skills.refresh": "\u66F4\u65B0",
+  "skills.empty": "\u3053\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u304C\u5831\u544A\u3057\u305F\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB\u306F\u3042\u308A\u307E\u305B\u3093",
+  "skills.run": "\u5B9F\u884C ({n}\u4EF6)",
+  "skills.running": "\u30B9\u30AD\u30EB\u3092\u5B9F\u884C\u4E2D\u3067\u3059",
+  "skills.noSession": "\u958B\u3044\u3066\u3044\u308B\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30BB\u30C3\u30B7\u30E7\u30F3\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u5148\u306B\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3092\u958B\u304F\u3068\u30B9\u30AD\u30EB\u4E00\u89A7\u304C\u5C4A\u304D\u307E\u3059\u3002",
+  "skills.sent": "{agent} \u306B {name} \u3092\u9001\u308A\u307E\u3057\u305F",
+  "skills.cancel": "\u6B8B\u308A\u3092\u53D6\u308A\u6D88\u3059",
+  "skills.chipsAria": "\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB\u306E\u5B9F\u884C",
+  "skills.chipTitle": "{name} \xB7 {status} \xB7 \u62BC\u3059\u3068\u3053\u306E\u30B9\u30AD\u30EB\u306E\u6307\u6458\u3060\u3051\u3092\u8868\u793A",
+  "skills.status.queued": "\u5F85\u6A5F\u4E2D",
+  "skills.status.running": "\u5B9F\u884C\u4E2D",
+  "skills.status.done": "\u5B8C\u4E86",
+  "skills.status.failed": "\u5931\u6557",
+  "skills.status.cancelled": "\u53D6\u308A\u6D88\u3057\u6E08\u307F",
+  "skills.noFile": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306E\u30D5\u30A1\u30A4\u30EB\u304C\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306B\u3042\u308A\u307E\u305B\u3093",
   "agent.ask": "\u8CEA\u554F",
   "agent.askTitle": "\u3053\u306E\u30B9\u30EC\u30C3\u30C9\u306B\u3064\u3044\u3066\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30BB\u30C3\u30B7\u30E7\u30F3\u306B\u8CEA\u554F",
   "agent.askPlaceholder": "\u8CEA\u554F (\u30B9\u30EC\u30C3\u30C9\u3068\u30B3\u30FC\u30C9\u3082\u4E00\u7DD2\u306B\u9001\u3089\u308C\u307E\u3059)",
@@ -2717,6 +2793,25 @@ var ko = {
   "agent.state.waiting": "\uD655\uC778 \uD544\uC694",
   "agent.state.done": "\uB300\uAE30",
   "agent.noWorkspace": "{repo}\uB97C \uCCB4\uD06C\uC544\uC6C3\uD55C Orca \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4. \uD558\uB098\uB97C \uCD94\uAC00\uD558\uAC70\uB098 \uD3F4\uB354\uB97C \uC5F4\uBA74 \uC774 PR\uC5D0 \uB300\uD574 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uBB3C\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4.",
+  "skills.button": "\uB9AC\uBDF0 \uC2A4\uD0AC",
+  "skills.title": "\uC5D0\uC774\uC804\uD2B8 \uC138\uC158\uC758 \uB9AC\uBDF0 \uC2A4\uD0AC\uC744 \uACE8\uB77C \uC774 \uB9AC\uBDF0\uC5D0 \uC2E4\uD589\uD574\uC694",
+  "skills.aria": "\uB9AC\uBDF0 \uC2A4\uD0AC",
+  "skills.loading": "\uBAA9\uB85D\uC744 \uBC1B\uB294 \uC911\u2026",
+  "skills.refresh": "\uC0C8\uB85C\uACE0\uCE68",
+  "skills.empty": "\uC774 \uC138\uC158\uC774 \uC54C\uB824\uC900 \uB9AC\uBDF0 \uC2A4\uD0AC\uC774 \uC5C6\uC5B4\uC694",
+  "skills.run": "\uC2E4\uD589 ({n}\uAC1C)",
+  "skills.running": "\uC2A4\uD0AC\uC744 \uC2E4\uD589\uD558\uB294 \uC911\uC774\uC5D0\uC694",
+  "skills.noSession": "\uC5F4\uB9B0 \uC5D0\uC774\uC804\uD2B8 \uC138\uC158\uC774 \uC5C6\uC5B4\uC694. \uC5D0\uC774\uC804\uD2B8\uB97C \uBA3C\uC800 \uC5F4\uBA74 \uC2A4\uD0AC \uBAA9\uB85D\uC744 \uBCF4\uB0B4\uC694.",
+  "skills.sent": "{agent}\uC5D0\uAC8C {name}\uC744(\uB97C) \uBCF4\uB0C8\uC5B4\uC694",
+  "skills.cancel": "\uB0A8\uC740 \uC2A4\uD0AC \uCDE8\uC18C",
+  "skills.chipsAria": "\uB9AC\uBDF0 \uC2A4\uD0AC \uC2E4\uD589",
+  "skills.chipTitle": "{name} \xB7 {status} \xB7 \uB20C\uB7EC\uC11C \uC774 \uC2A4\uD0AC\uC758 \uC9C0\uC801\uB9CC \uBCF4\uAE30",
+  "skills.status.queued": "\uB300\uAE30",
+  "skills.status.running": "\uC2E4\uD589 \uC911",
+  "skills.status.done": "\uC644\uB8CC",
+  "skills.status.failed": "\uC2E4\uD328",
+  "skills.status.cancelled": "\uCDE8\uC18C\uB428",
+  "skills.noFile": "\uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0\uC11C \uC774 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694",
   "agent.ask": "\uC9C8\uBB38",
   "agent.askTitle": "\uC774 \uC2A4\uB808\uB4DC\uC5D0 \uB300\uD574 \uC5D0\uC774\uC804\uD2B8 \uC138\uC158\uC5D0 \uC9C8\uBB38",
   "agent.askPlaceholder": "\uC9C8\uBB38 (\uC2A4\uB808\uB4DC\uC640 \uCF54\uB4DC\uAC00 \uD568\uAED8 \uAC11\uB2C8\uB2E4)",
@@ -3260,6 +3355,25 @@ var pt = {
   "agent.state.waiting": "precisa de voc\xEA",
   "agent.state.done": "pronta",
   "agent.noWorkspace": "Nenhum espa\xE7o de trabalho do Orca tem {repo}. Adicione um (ou abra a pasta dele) para perguntar a um agente sobre este PR.",
+  "skills.button": "Habilidades de revis\xE3o",
+  "skills.title": "Executar nesta revis\xE3o habilidades de revis\xE3o da sess\xE3o do agente",
+  "skills.aria": "Habilidades de revis\xE3o",
+  "skills.loading": "Obtendo a lista\u2026",
+  "skills.refresh": "Atualizar",
+  "skills.empty": "Esta sess\xE3o n\xE3o informou habilidades de revis\xE3o",
+  "skills.run": "Executar ({n})",
+  "skills.running": "As habilidades ainda est\xE3o em execu\xE7\xE3o",
+  "skills.noSession": "Nenhuma sess\xE3o de agente aberta. Abra o agente primeiro e ele enviar\xE1 a lista de habilidades.",
+  "skills.sent": "{name} enviado para {agent}",
+  "skills.cancel": "Cancelar o restante",
+  "skills.chipsAria": "Execu\xE7\xF5es de habilidades",
+  "skills.chipTitle": "{name} \xB7 {status} \xB7 clique para ver s\xF3 seus achados",
+  "skills.status.queued": "Na fila",
+  "skills.status.running": "Em execu\xE7\xE3o",
+  "skills.status.done": "Conclu\xEDdo",
+  "skills.status.failed": "Falhou",
+  "skills.status.cancelled": "Cancelado",
+  "skills.noFile": "O arquivo desta revis\xE3o n\xE3o est\xE1 no espa\xE7o de trabalho",
   "agent.ask": "Perguntar",
   "agent.askTitle": "Perguntar \xE0 sess\xE3o de agente sobre esta thread",
   "agent.askPlaceholder": "Sua pergunta (a thread e o c\xF3digo v\xE3o junto)",
@@ -3803,6 +3917,25 @@ var zh = {
   "agent.state.waiting": "\u9700\u8981\u4F60",
   "agent.state.done": "\u5C31\u7EEA",
   "agent.noWorkspace": "\u6CA1\u6709\u68C0\u51FA {repo} \u7684 Orca \u5DE5\u4F5C\u533A\u3002\u6DFB\u52A0\u4E00\u4E2A\uFF08\u6216\u6253\u5F00\u5176\u6587\u4EF6\u5939\uFF09\u5373\u53EF\u5C31\u6B64 PR \u8BE2\u95EE\u667A\u80FD\u4F53\u3002",
+  "skills.button": "\u5BA1\u67E5\u6280\u80FD",
+  "skills.title": "\u9009\u62E9\u667A\u80FD\u4F53\u4F1A\u8BDD\u7684\u5BA1\u67E5\u6280\u80FD\u5E76\u5728\u6B64\u5BA1\u67E5\u4E0A\u8FD0\u884C",
+  "skills.aria": "\u5BA1\u67E5\u6280\u80FD",
+  "skills.loading": "\u6B63\u5728\u83B7\u53D6\u5217\u8868\u2026",
+  "skills.refresh": "\u5237\u65B0",
+  "skills.empty": "\u6B64\u4F1A\u8BDD\u672A\u62A5\u544A\u5BA1\u67E5\u6280\u80FD",
+  "skills.run": "\u8FD0\u884C\uFF08{n} \u4E2A\uFF09",
+  "skills.running": "\u6280\u80FD\u4ECD\u5728\u8FD0\u884C",
+  "skills.noSession": "\u6CA1\u6709\u6253\u5F00\u7684\u667A\u80FD\u4F53\u4F1A\u8BDD\u3002\u5148\u6253\u5F00\u667A\u80FD\u4F53\uFF0C\u5B83\u4F1A\u53D1\u9001\u6280\u80FD\u5217\u8868\u3002",
+  "skills.sent": "\u5DF2\u5C06 {name} \u53D1\u9001\u7ED9 {agent}",
+  "skills.cancel": "\u53D6\u6D88\u5176\u4F59",
+  "skills.chipsAria": "\u5BA1\u67E5\u6280\u80FD\u8FD0\u884C",
+  "skills.chipTitle": "{name} \xB7 {status} \xB7 \u70B9\u51FB\u53EA\u663E\u793A\u5176\u53D1\u73B0",
+  "skills.status.queued": "\u6392\u961F\u4E2D",
+  "skills.status.running": "\u8FD0\u884C\u4E2D",
+  "skills.status.done": "\u5B8C\u6210",
+  "skills.status.failed": "\u5931\u8D25",
+  "skills.status.cancelled": "\u5DF2\u53D6\u6D88",
+  "skills.noFile": "\u5DE5\u4F5C\u533A\u4E2D\u627E\u4E0D\u5230\u6B64\u5BA1\u67E5\u6587\u4EF6",
   "agent.ask": "\u63D0\u95EE",
   "agent.askTitle": "\u5C31\u6B64\u8BA8\u8BBA\u8BE2\u95EE\u667A\u80FD\u4F53\u4F1A\u8BDD",
   "agent.askPlaceholder": "\u4F60\u7684\u95EE\u9898\uFF08\u8BA8\u8BBA\u53CA\u5176\u4EE3\u7801\u4F1A\u4E00\u8D77\u53D1\u9001\uFF09",
@@ -3957,12 +4090,61 @@ function scaleOf(r) {
 }
 var mustLevels = (r) => scaleOf(r).filter((l) => l.tone === "critical");
 
+// src/skills.ts
+var isObj2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var STATUSES = ["queued", "running", "done", "failed", "cancelled"];
+var NAME_MAX = 120;
+var DESC_MAX = 300;
+var isName = (v) => typeof v === "string" && !!v.trim() && v.length <= NAME_MAX && !/[\n`"]/.test(v);
+var isSession = (v) => typeof v === "string" && !!v.trim() && v.length <= 200 && !/[\n"]/.test(v);
+function skillsOf(raw) {
+  if (!Array.isArray(raw) || raw.length > 100) return "expected an array of at most 100 { name, description }";
+  const out = [];
+  for (const [i, s] of raw.entries()) {
+    const name = isObj2(s) && typeof s.name === "string" ? s.name.trim() : void 0;
+    if (!isName(name)) return `[${i}].name: a skill name (at most ${NAME_MAX} characters, no quotes or newlines)`;
+    const description = typeof s.description === "string" ? s.description.trim().split("\n")[0].slice(0, DESC_MAX) : "";
+    if (!out.some((x) => x.name === name)) out.push({ name, description });
+  }
+  return out;
+}
+function parseSkillList(raw) {
+  if (!isObj2(raw) || !isSession(raw.session) || typeof raw.at !== "string") return "expected { session, at, list }";
+  const list = skillsOf(raw.list);
+  return typeof list === "string" ? `list${list}` : { session: raw.session, at: raw.at, list };
+}
+function parseSkillRun(raw) {
+  if (!isObj2(raw) || !isSession(raw.session) || !Array.isArray(raw.items)) return "expected { session, items: [{ name, status }] }";
+  const items = [];
+  for (const [i, x] of raw.items.entries()) {
+    if (!isObj2(x) || !isName(x.name) || !STATUSES.includes(x.status)) return `items[${i}]: expected { name, status: ${STATUSES.join("|")} }`;
+    items.push({ name: x.name, status: x.status });
+  }
+  return { session: raw.session, items };
+}
+var runningSkill = (r) => r.skillRun?.items.find((x) => x.status === "running");
+function finishSkill(r, name, status) {
+  const items = r.skillRun?.items ?? [];
+  const at2 = items.findIndex((x) => x.name === name && x.status === "running");
+  if (at2 < 0 && items.some((x) => x.name === name && x.status === "cancelled")) return { review: r };
+  if (at2 < 0) return `${name} is not running in this review (running: ${runningSkill(r)?.name ?? "none"})`;
+  const nextAt = items.findIndex((x) => x.status === "queued");
+  const next = items.map((x, i) => i === at2 ? { ...x, status } : i === nextAt ? { ...x, status: "running" } : x);
+  return { review: { ...r, skillRun: { ...r.skillRun, items: next } }, ...nextAt >= 0 ? { next: items[nextAt].name } : {} };
+}
+var at = (path, workspace) => `${workspace ? `workspace: "${workspace}", ` : ""}path: "${path}"`;
+var runSkillPrompt = (path, name, workspace) => [
+  `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base..head, or its files), reviewing only, without changing code.`,
+  `Put its findings into that review: review_import { ${workspace ? `workspace: "${workspace}", ` : ""}into: "${path}", skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${workspace ? `workspace: "${workspace}", ` : ""}into: "${path}", skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
+  `When it has finished, also with no findings, call review_skill_done { ${at(path, workspace)}, name: "${name}", status: "done" } ("failed" if it could not run). Its result names the next skill to run, if any; run nothing else.`
+].join(" ");
+
 // src/format.ts
 var FILE_NOTES = ["binary", "missing", "rebuilt", "renamed"];
 var VERDICTS = ["confirmed", "refuted", "unknown"];
 var FORMAT_VERSION = 4;
 var DISMISS_REASONS = ["false-positive", "intended", "out-of-scope"];
-var STATUSES = ["open", "submitted", "fixing", "done"];
+var STATUSES2 = ["open", "submitted", "fixing", "done"];
 var LINE_TYPES = ["add", "del", "ctx"];
 var REFS = ["base", "head"];
 var BASIS_KINDS = ["rule", "requirement", "scenario"];
@@ -3983,7 +4165,7 @@ var REQUEST_KINDS = ["more", "trace", "question"];
 var ANSWER_CHOICES = ["why", "path", "fix", "more"];
 var isRepoPath = (v) => typeof v === "string" && v.trim() !== "" && !/^[\\/]|^[A-Za-z]:|^-/.test(v) && !v.split(/[\\/]/).includes("..") && !v.includes("\0");
 var MAX_ERRORS = 20;
-var isObj2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isLineNo = (v) => Number.isInteger(v) && v > 0;
 var oneOf = (list, v) => typeof v === "string" && list.includes(v);
 function parseReview(text2) {
@@ -3998,30 +4180,30 @@ function parseReview(text2) {
   const err = (msg) => {
     if (errors.length < MAX_ERRORS) errors.push(msg);
   };
-  const str2 = (o, key, at, optional = false) => {
+  const str2 = (o, key, at2, optional = false) => {
     const v = o[key];
     if (v === void 0 && optional) return void 0;
     if (typeof v !== "string" || !optional && v.trim() === "") {
-      err(`${at}.${key}: expected ${optional ? "a string" : "a non-empty string"}`);
+      err(`${at2}.${key}: expected ${optional ? "a string" : "a non-empty string"}`);
       return void 0;
     }
     return v;
   };
-  const parseHunks = (raw, at, seen) => {
+  const parseHunks = (raw, at2, seen) => {
     const hunks = [];
     if (!Array.isArray(raw)) {
-      err(`${at}: expected an array`);
+      err(`${at2}: expected an array`);
       return hunks;
     }
     raw.forEach((h, hi) => {
-      const hat = `${at}[${hi}]`;
-      if (!isObj2(h)) return err(`${hat}: expected an object`);
+      const hat = `${at2}[${hi}]`;
+      if (!isObj3(h)) return err(`${hat}: expected an object`);
       const header = str2(h, "header", hat, true) ?? "";
       if (!Array.isArray(h.lines)) return err(`${hat}.lines: expected an array`);
       const lines = [];
       h.lines.forEach((l, li) => {
         const lat = `${hat}.lines[${li}]`;
-        if (!isObj2(l)) return err(`${lat}: expected an object`);
+        if (!isObj3(l)) return err(`${lat}: expected an object`);
         if (!oneOf(LINE_TYPES, l.type)) return err(`${lat}.type: expected "add", "del" or "ctx"`);
         if (typeof l.text !== "string") return err(`${lat}.text: expected a string`);
         for (const key of ["oldNo", "newNo"])
@@ -4040,7 +4222,7 @@ function parseReview(text2) {
     });
     return hunks;
   };
-  if (!isObj2(data)) return { ok: false, errors: ["The document must be a JSON object."], text: text2 };
+  if (!isObj3(data)) return { ok: false, errors: ["The document must be a JSON object."], text: text2 };
   const version = data.version ?? 1;
   if (typeof version === "number" && version > FORMAT_VERSION)
     err(`$.version: this file was written by a newer Verdict (format ${version}); this one reads up to ${FORMAT_VERSION}. Update the plugin, then restart the agent session (or reconnect its verdict MCP server) to load the current tools.`);
@@ -4048,10 +4230,10 @@ function parseReview(text2) {
   const title = str2(data, "title", "$");
   const summary = str2(data, "summary", "$", true) ?? "";
   const status = data.status ?? "open";
-  if (!oneOf(STATUSES, status)) err(`$.status: expected one of ${STATUSES.join(", ")}`);
+  if (!oneOf(STATUSES2, status)) err(`$.status: expected one of ${STATUSES2.join(", ")}`);
   let repo;
   if (data.repo !== void 0) {
-    if (!isObj2(data.repo)) err("$.repo: expected an object");
+    if (!isObj3(data.repo)) err("$.repo: expected an object");
     else {
       const base = str2(data.repo, "base", "$.repo");
       const head2 = str2(data.repo, "head", "$.repo");
@@ -4064,32 +4246,32 @@ function parseReview(text2) {
   if (!Array.isArray(data.files) || data.files.length === 0) err("$.files: expected a non-empty array");
   else
     data.files.forEach((f, fi) => {
-      const at = `files[${fi}]`;
-      if (!isObj2(f)) return err(`${at}: expected an object`);
-      const path = str2(f, "path", at);
-      if (path && newLines.has(path)) err(`${at}.path: "${path}" is listed twice`);
+      const at2 = `files[${fi}]`;
+      if (!isObj3(f)) return err(`${at2}: expected an object`);
+      const path = str2(f, "path", at2);
+      if (path && newLines.has(path)) err(`${at2}.path: "${path}" is listed twice`);
       let fstatus;
       if (f.status !== void 0) {
-        if (!oneOf(FILE_STATUSES, f.status)) err(`${at}.status: expected one of ${FILE_STATUSES.join(", ")}`);
+        if (!oneOf(FILE_STATUSES, f.status)) err(`${at2}.status: expected one of ${FILE_STATUSES.join(", ")}`);
         else fstatus = f.status;
       }
       let content;
       if (f.content !== void 0) {
-        if (!isObj2(f.content) || Object.entries(f.content).some(([k, v]) => !oneOf(REFS, k) || typeof v !== "string"))
-          err(`${at}.content: expected { base?: string, head?: string }`);
+        if (!isObj3(f.content) || Object.entries(f.content).some(([k, v]) => !oneOf(REFS, k) || typeof v !== "string"))
+          err(`${at2}.content: expected { base?: string, head?: string }`);
         else content = f.content;
       }
       const extra = {};
       if (f.note !== void 0) {
-        if (!oneOf(FILE_NOTES, f.note)) err(`${at}.note: expected one of ${FILE_NOTES.join(", ")}`);
+        if (!oneOf(FILE_NOTES, f.note)) err(`${at2}.note: expected one of ${FILE_NOTES.join(", ")}`);
         else extra.note = f.note;
       }
       if (f.previousPath !== void 0) {
-        if (!isRepoPath(f.previousPath)) err(`${at}.previousPath: expected a repository path`);
+        if (!isRepoPath(f.previousPath)) err(`${at2}.previousPath: expected a repository path`);
         else extra.previousPath = f.previousPath;
       }
       if (f.hunks === void 0) {
-        if (!repo) err(`${at}.hunks: required when the review has no repo to read the diff from`);
+        if (!repo) err(`${at2}.hunks: required when the review has no repo to read the diff from`);
         if (path) {
           newLines.set(path, void 0);
           files.push({ path, ...fstatus ? { status: fstatus } : {}, ...content ? { content } : {}, ...extra });
@@ -4097,7 +4279,7 @@ function parseReview(text2) {
         return;
       }
       const seen = /* @__PURE__ */ new Set();
-      const hunks = parseHunks(f.hunks, `${at}.hunks`, seen);
+      const hunks = parseHunks(f.hunks, `${at2}.hunks`, seen);
       if (path) {
         const deleted = fileStatus({ status: fstatus, hunks }) === "deleted";
         newLines.set(path, deleted ? new Set(hunks.flatMap((x) => x.lines.map((l) => l.oldNo ?? 0)).filter(Boolean)) : seen);
@@ -4109,51 +4291,51 @@ function parseReview(text2) {
   if (!Array.isArray(data.findings)) err("$.findings: expected an array");
   else
     data.findings.forEach((f, i) => {
-      const at = `findings[${i}]`;
-      if (!isObj2(f)) return err(`${at}: expected an object`);
-      const id = str2(f, "id", at);
-      if (id && ids.has(id)) err(`${at}.id: "${id}" is used twice`);
+      const at2 = `findings[${i}]`;
+      if (!isObj3(f)) return err(`${at2}: expected an object`);
+      const id = str2(f, "id", at2);
+      if (id && ids.has(id)) err(`${at2}.id: "${id}" is used twice`);
       if (id) ids.add(id);
-      const file = str2(f, "file", at);
+      const file = str2(f, "file", at2);
       const outside = f.kind === "pre-existing";
       const lines = file === void 0 || outside ? void 0 : newLines.get(file);
-      if (file !== void 0 && !outside && !newLines.has(file)) err(`${at}.file: "${file}" is not one of files[].path`);
-      if (file !== void 0 && outside && !isRepoPath(file)) err(`${at}.file: expected a path inside the repository`);
+      if (file !== void 0 && !outside && !newLines.has(file)) err(`${at2}.file: "${file}" is not one of files[].path`);
+      if (file !== void 0 && outside && !isRepoPath(file)) err(`${at2}.file: expected a path inside the repository`);
       const line = f.line;
-      if (!isLineNo(line)) err(`${at}.line: expected a positive integer`);
-      else if (lines && !lines.has(line)) err(`${at}.line: ${line} is not a new-side line shown in ${file}`);
+      if (!isLineNo(line)) err(`${at2}.line: expected a positive integer`);
+      else if (lines && !lines.has(line)) err(`${at2}.line: ${line} is not a new-side line shown in ${file}`);
       const endLine = f.endLine;
       if (endLine !== void 0) {
-        if (!isLineNo(endLine) || isLineNo(line) && endLine < line) err(`${at}.endLine: expected an integer >= line`);
-        else if (lines && !lines.has(endLine)) err(`${at}.endLine: ${endLine} is not a new-side line shown in ${file}`);
+        if (!isLineNo(endLine) || isLineNo(line) && endLine < line) err(`${at2}.endLine: expected an integer >= line`);
+        else if (lines && !lines.has(endLine)) err(`${at2}.endLine: ${endLine} is not a new-side line shown in ${file}`);
       }
-      if (typeof f.severity !== "string" || !f.severity.trim() || f.severity.length > 40) err(`${at}.severity: expected a level id (a short word, such as one of the review's scale)`);
-      const ftitle = str2(f, "title", at);
-      const shortTitle = str2(f, "shortTitle", at, true);
-      const groupId = str2(f, "groupId", at, true);
-      const message = str2(f, "message", at);
-      const suggestion = str2(f, "suggestion", at, true);
-      const decision = f.decision === void 0 ? void 0 : parseDecision(f.decision, `${at}.decision`, err);
-      const thread = parseThread(f.thread, `${at}.thread`, err);
+      if (typeof f.severity !== "string" || !f.severity.trim() || f.severity.length > 40) err(`${at2}.severity: expected a level id (a short word, such as one of the review's scale)`);
+      const ftitle = str2(f, "title", at2);
+      const shortTitle = str2(f, "shortTitle", at2, true);
+      const groupId = str2(f, "groupId", at2, true);
+      const message = str2(f, "message", at2);
+      const suggestion = str2(f, "suggestion", at2, true);
+      const decision = f.decision === void 0 ? void 0 : parseDecision(f.decision, `${at2}.decision`, err);
+      const thread = parseThread(f.thread, `${at2}.thread`, err);
       let fix;
       if (f.fix !== void 0) {
-        if (!isObj2(f.fix)) err(`${at}.fix: expected an object`);
+        if (!isObj3(f.fix)) err(`${at2}.fix: expected an object`);
         else {
-          const commit = str2(f.fix, "commit", `${at}.fix`, true);
-          const fbase = str2(f.fix, "base", `${at}.fix`, true);
-          const hunks = parseHunks(f.fix.hunks, `${at}.fix.hunks`);
-          const fat = str2(f.fix, "at", `${at}.fix`, true);
+          const commit = str2(f.fix, "commit", `${at2}.fix`, true);
+          const fbase = str2(f.fix, "base", `${at2}.fix`, true);
+          const hunks = parseHunks(f.fix.hunks, `${at2}.fix.hunks`);
+          const fat = str2(f.fix, "at", `${at2}.fix`, true);
           const verdict = f.fix.verdict;
-          if (verdict !== void 0 && verdict !== "ok" && verdict !== "reopened") err(`${at}.fix.verdict: expected "ok" or "reopened"`);
-          if (!commit && !fbase) err(`${at}.fix: expected a commit, or the base of an uncommitted fix`);
+          if (verdict !== void 0 && verdict !== "ok" && verdict !== "reopened") err(`${at2}.fix.verdict: expected "ok" or "reopened"`);
+          if (!commit && !fbase) err(`${at2}.fix: expected a commit, or the base of an uncommitted fix`);
           else {
-            const notes2 = f.fix.notes === void 0 ? void 0 : parseFixNotes(f.fix.notes, hunks.length, `${at}.fix.notes`, err);
+            const notes2 = f.fix.notes === void 0 ? void 0 : parseFixNotes(f.fix.notes, hunks.length, `${at2}.fix.notes`, err);
             fix = { ...commit ? { commit } : { base: fbase }, hunks, ...fat ? { at: fat } : {}, ...verdict === "ok" || verdict === "reopened" ? { verdict } : {}, ...notes2 ? { notes: notes2 } : {} };
           }
         }
       }
-      const explain = f.explain === void 0 ? void 0 : parseExplain(f.explain, `${at}.explain`, err, (m) => repaired.push(m));
-      const v4 = parseV4(f, at, err);
+      const explain = f.explain === void 0 ? void 0 : parseExplain(f.explain, `${at2}.explain`, err, (m) => repaired.push(m));
+      const v4 = parseV4(f, at2, err);
       if (id && file && isLineNo(line) && ftitle && message !== void 0)
         findings.push({
           id,
@@ -4177,21 +4359,21 @@ function parseReview(text2) {
   if (data.notes !== void 0 && !Array.isArray(data.notes)) err("$.notes: expected an array");
   else
     (data.notes ?? []).forEach((n, i) => {
-      const at = `notes[${i}]`;
-      if (!isObj2(n)) return err(`${at}: expected an object`);
-      const id = str2(n, "id", at);
-      const file = str2(n, "file", at);
-      const ntext = str2(n, "text", at);
-      const nat = str2(n, "at", at);
-      if (!isLineNo(n.line)) err(`${at}.line: expected a positive integer`);
-      if (n.exportToPr !== void 0 && typeof n.exportToPr !== "boolean") err(`${at}.exportToPr: expected a boolean`);
+      const at2 = `notes[${i}]`;
+      if (!isObj3(n)) return err(`${at2}: expected an object`);
+      const id = str2(n, "id", at2);
+      const file = str2(n, "file", at2);
+      const ntext = str2(n, "text", at2);
+      const nat = str2(n, "at", at2);
+      if (!isLineNo(n.line)) err(`${at2}.line: expected a positive integer`);
+      if (n.exportToPr !== void 0 && typeof n.exportToPr !== "boolean") err(`${at2}.exportToPr: expected a boolean`);
       if (id && file && ntext && nat && isLineNo(n.line))
         notes.push({ id, file, line: n.line, text: ntext, at: nat, ...n.exportToPr === true ? { exportToPr: true } : {} });
     });
   const opt = (o, k) => typeof o[k] === "string" && o[k].trim() ? { [k]: o[k] } : {};
   let createdBy;
   if (data.createdBy !== void 0) {
-    if (!isObj2(data.createdBy)) err("$.createdBy: expected { agent?, sessionId? }");
+    if (!isObj3(data.createdBy)) err("$.createdBy: expected { agent?, sessionId? }");
     else createdBy = { ...opt(data.createdBy, "agent"), ...opt(data.createdBy, "sessionId") };
   }
   let scale;
@@ -4201,7 +4383,7 @@ function parseReview(text2) {
       scale = [];
       data.scale.forEach((l, i) => {
         const lat = `$.scale[${i}]`;
-        if (!isObj2(l)) return err(`${lat}: expected an object`);
+        if (!isObj3(l)) return err(`${lat}: expected an object`);
         if (typeof l.id !== "string" || !l.id.trim() || l.id.length > 40) return err(`${lat}.id: expected a short word`);
         if (scale.some((x) => x.id === l.id)) return err(`${lat}.id: "${l.id}" is declared twice`);
         if (typeof l.rank !== "number" || !Number.isFinite(l.rank)) return err(`${lat}.rank: expected a number (lower = more important)`);
@@ -4218,7 +4400,7 @@ function parseReview(text2) {
   if (data.previous !== void 0 && !previous) err('$.previous: a review id (letters, digits, "-" and "_", max 80)');
   let agentUsage;
   if (data.agentUsage !== void 0) {
-    if (!isObj2(data.agentUsage)) err("$.agentUsage: expected { review?, fix? }");
+    if (!isObj3(data.agentUsage)) err("$.agentUsage: expected { review?, fix? }");
     else
       for (const k of ["review", "fix"]) {
         if (data.agentUsage[k] === void 0) continue;
@@ -4230,21 +4412,25 @@ function parseReview(text2) {
   let checks;
   if (data.checks !== void 0) {
     const c = data.checks;
-    const items = isObj2(c) && typeof c.at === "string" ? checksOf(c.items) : "expected { at, items }";
+    const items = isObj3(c) && typeof c.at === "string" ? checksOf(c.items) : "expected { at, items }";
     if (typeof items === "string") err(`$.checks: ${items}`);
     else checks = { at: c.at, items };
   }
   let github;
   if (data.github !== void 0) {
     const g = data.github;
-    const ok = isObj2(g) && typeof g.url === "string" && /^https:\/\/github\.com\//.test(g.url) && typeof g.owner === "string" && typeof g.repo === "string" && Number.isInteger(g.number) && typeof g.headSha === "string" && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === "string" && /^[0-9a-f]{40}$/.test(g.baseSha);
+    const ok = isObj3(g) && typeof g.url === "string" && /^https:\/\/github\.com\//.test(g.url) && typeof g.owner === "string" && typeof g.repo === "string" && Number.isInteger(g.number) && typeof g.headSha === "string" && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === "string" && /^[0-9a-f]{40}$/.test(g.baseSha);
     if (!ok) err("$.github: expected { url: https://github.com/\u2026, owner, repo, number, headSha, baseSha, filesCapped? }");
     else github = { url: g.url, owner: g.owner, repo: g.repo, number: g.number, headSha: g.headSha, baseSha: g.baseSha, ...Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped } : {} };
   }
+  const skills = data.skills === void 0 ? void 0 : parseSkillList(data.skills);
+  if (typeof skills === "string") err(`$.skills: ${skills}`);
+  const skillRun = data.skillRun === void 0 ? void 0 : parseSkillRun(data.skillRun);
+  if (typeof skillRun === "string") err(`$.skillRun: ${skillRun}`);
   let handoff;
   if (data.handoff !== void 0) {
     const o = data.handoff;
-    if (!isObj2(o) || !["live", "resume", "launch"].includes(o.path) || ["at", "agent", "terminalId", "workspace", "key"].some((k) => typeof o[k] !== "string"))
+    if (!isObj3(o) || !["live", "resume", "launch"].includes(o.path) || ["at", "agent", "terminalId", "workspace", "key"].some((k) => typeof o[k] !== "string"))
       err("$.handoff: expected { at, path: live|resume|launch, agent, sessionId?, terminalId, workspace, key }");
     else handoff = { at: o.at, path: o.path, agent: o.agent, ...opt(o, "sessionId"), terminalId: o.terminalId, workspace: o.workspace, key: o.key, ...o.queued === true ? { queued: true } : {} };
   }
@@ -4265,49 +4451,50 @@ function parseReview(text2) {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...rid ? { id: rid } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {} },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...rid ? { id: rid } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
     ...repaired.length ? { repaired } : {}
   };
 }
-function parseV4(f, at, err) {
+function parseV4(f, at2, err) {
   const out = {};
   const s = (k) => {
     if (f[k] === void 0) return;
-    if (typeof f[k] !== "string") return err(`${at}.${k}: expected a string`);
+    if (typeof f[k] !== "string") return err(`${at2}.${k}: expected a string`);
     if (f[k].trim()) out[k] = f[k];
   };
   s("background");
   s("consequence");
   s("quote");
-  if (f.kind !== void 0) oneOf(FINDING_KINDS, f.kind) ? out.kind = f.kind : err(`${at}.kind: expected one of ${FINDING_KINDS.join(", ")}`);
-  if (f.reach !== void 0) oneOf(REACHES, f.reach) ? out.reach = f.reach : err(`${at}.reach: expected one of ${REACHES.join(", ")}`);
-  if (f.confidence !== void 0) oneOf(CONFIDENCES, f.confidence) ? out.confidence = f.confidence : err(`${at}.confidence: expected one of ${CONFIDENCES.join(", ")}`);
+  if (f.skill !== void 0) typeof f.skill === "string" && f.skill.trim() && f.skill.length <= 120 ? out.skill = f.skill : err(`${at2}.skill: expected a skill name`);
+  if (f.kind !== void 0) oneOf(FINDING_KINDS, f.kind) ? out.kind = f.kind : err(`${at2}.kind: expected one of ${FINDING_KINDS.join(", ")}`);
+  if (f.reach !== void 0) oneOf(REACHES, f.reach) ? out.reach = f.reach : err(`${at2}.reach: expected one of ${REACHES.join(", ")}`);
+  if (f.confidence !== void 0) oneOf(CONFIDENCES, f.confidence) ? out.confidence = f.confidence : err(`${at2}.confidence: expected one of ${CONFIDENCES.join(", ")}`);
   if (f.basis !== void 0) {
     const b = f.basis;
-    if (!isObj2(b) || !oneOf(BASIS_KINDS, b.kind) || typeof b.quote !== "string" || !b.quote.trim() || b.ref !== void 0 && typeof b.ref !== "string")
-      err(`${at}.basis: expected { kind: ${BASIS_KINDS.join("|")}, quote, ref? }`);
+    if (!isObj3(b) || !oneOf(BASIS_KINDS, b.kind) || typeof b.quote !== "string" || !b.quote.trim() || b.ref !== void 0 && typeof b.ref !== "string")
+      err(`${at2}.basis: expected { kind: ${BASIS_KINDS.join("|")}, quote, ref? }`);
     else out.basis = { kind: b.kind, quote: b.quote, ...typeof b.ref === "string" && b.ref.trim() ? { ref: b.ref } : {} };
   }
   const strings = (k) => {
     if (f[k] === void 0) return;
     const v = f[k];
-    if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !x.trim())) return err(`${at}.${k}: expected an array of non-empty strings`);
+    if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !x.trim())) return err(`${at2}.${k}: expected an array of non-empty strings`);
     if (v.length) out[k] = v;
   };
   strings("options");
   strings("agreedBy");
   if (f.edits !== void 0) {
-    if (!Array.isArray(f.edits)) err(`${at}.edits: expected an array`);
+    if (!Array.isArray(f.edits)) err(`${at2}.edits: expected an array`);
     else
       out.edits = f.edits.flatMap((e, i) => {
-        if (!isObj2(e) || !isRepoPath(e.path) || !isLineNo(e.line) || typeof e.before !== "string" || typeof e.after !== "string")
-          return err(`${at}.edits[${i}]: expected { path, line, before, after }`), [];
+        if (!isObj3(e) || !isRepoPath(e.path) || !isLineNo(e.line) || typeof e.before !== "string" || typeof e.after !== "string")
+          return err(`${at2}.edits[${i}]: expected { path, line, before, after }`), [];
         return [{ path: e.path, line: e.line, before: e.before, after: e.after }];
       });
   }
   if (f.revisit !== void 0) {
     const r = f.revisit;
-    if (!isObj2(r) || r.state !== "dismissed" && r.state !== "chosen" || typeof r.commit !== "string" || typeof r.at !== "string") err(`${at}.revisit: expected { state: dismissed|chosen, commit, at, reason?, text?, choice? }`);
+    if (!isObj3(r) || r.state !== "dismissed" && r.state !== "chosen" || typeof r.commit !== "string" || typeof r.at !== "string") err(`${at2}.revisit: expected { state: dismissed|chosen, commit, at, reason?, text?, choice? }`);
     else
       out.revisit = {
         state: r.state,
@@ -4320,22 +4507,22 @@ function parseV4(f, at, err) {
   }
   return out;
 }
-function parseFixNotes(raw, hunks, at, err) {
-  if (!Array.isArray(raw) || raw.length !== hunks) return err(`${at}: expected one entry per hunk (${hunks})`), void 0;
+function parseFixNotes(raw, hunks, at2, err) {
+  if (!Array.isArray(raw) || raw.length !== hunks) return err(`${at2}: expected one entry per hunk (${hunks})`), void 0;
   return raw.map((n, i) => {
     if (n === null) return null;
-    if (!isObj2(n) || n.findingId !== void 0 && typeof n.findingId !== "string" || n.reason !== void 0 && typeof n.reason !== "string") return err(`${at}[${i}]: expected { findingId?, reason? } or null`), null;
+    if (!isObj3(n) || n.findingId !== void 0 && typeof n.findingId !== "string" || n.reason !== void 0 && typeof n.reason !== "string") return err(`${at2}[${i}]: expected { findingId?, reason? } or null`), null;
     const note = { ...typeof n.findingId === "string" && n.findingId ? { findingId: n.findingId } : {}, ...typeof n.reason === "string" && n.reason.trim() ? { reason: n.reason } : {} };
     return note.findingId || note.reason ? note : null;
   });
 }
-function parseDecision(raw, at, err) {
-  if (!isObj2(raw)) return err(`${at}: expected an object`), void 0;
-  if (raw.state !== "accepted" && raw.state !== "dismissed") return err(`${at}.state: expected "accepted" or "dismissed"`), void 0;
-  if (typeof raw.at !== "string") return err(`${at}.at: expected a string`), void 0;
+function parseDecision(raw, at2, err) {
+  if (!isObj3(raw)) return err(`${at2}: expected an object`), void 0;
+  if (raw.state !== "accepted" && raw.state !== "dismissed") return err(`${at2}.state: expected "accepted" or "dismissed"`), void 0;
+  if (typeof raw.at !== "string") return err(`${at2}.at: expected a string`), void 0;
   if (raw.reason !== void 0 && !oneOf(DISMISS_REASONS, raw.reason))
-    return err(`${at}.reason: expected one of ${DISMISS_REASONS.join(", ")}`), void 0;
-  if (raw.text !== void 0 && typeof raw.text !== "string") return err(`${at}.text: expected a string`), void 0;
+    return err(`${at2}.reason: expected one of ${DISMISS_REASONS.join(", ")}`), void 0;
+  if (raw.text !== void 0 && typeof raw.text !== "string") return err(`${at2}.text: expected a string`), void 0;
   return {
     state: raw.state,
     ...raw.reason ? { reason: raw.reason } : {},
@@ -4345,13 +4532,13 @@ function parseDecision(raw, at, err) {
     ...raw.submitted === true ? { submitted: true } : {}
   };
 }
-function parseThread(raw, at, err) {
+function parseThread(raw, at2, err) {
   if (raw === void 0) return [];
-  if (!Array.isArray(raw)) return err(`${at}: expected an array`), [];
+  if (!Array.isArray(raw)) return err(`${at2}: expected an array`), [];
   const out = [];
   raw.forEach((e, i) => {
-    const eat = `${at}[${i}]`;
-    if (!isObj2(e)) return err(`${eat}: expected an object`);
+    const eat = `${at2}[${i}]`;
+    if (!isObj3(e)) return err(`${eat}: expected an object`);
     if (e.from !== "human" && e.from !== "agent") return err(`${eat}.from: expected "human" or "agent"`);
     if (typeof e.text !== "string" || !e.text.trim()) return err(`${eat}.text: expected a non-empty string`);
     if (typeof e.at !== "string") return err(`${eat}.at: expected a string`);
@@ -4361,10 +4548,10 @@ function parseThread(raw, at, err) {
   });
   return out;
 }
-function parseExplain(raw, at, err, fix = () => {
+function parseExplain(raw, at2, err, fix = () => {
 }) {
-  if (!isObj2(raw)) return err(`${at}: expected { steps, requests }`), void 0;
-  const list = (key) => raw[key] === void 0 ? [] : Array.isArray(raw[key]) ? raw[key] : (err(`${at}.${key}: expected an array`), []);
+  if (!isObj3(raw)) return err(`${at2}: expected { steps, requests }`), void 0;
+  const list = (key) => raw[key] === void 0 ? [] : Array.isArray(raw[key]) ? raw[key] : (err(`${at2}.${key}: expected an array`), []);
   const place = (o, pat) => {
     const bad = (m) => (err(`${pat}${m}`), void 0);
     if (!isRepoPath(o.path)) return bad(".path: expected a path inside the repository");
@@ -4389,7 +4576,7 @@ function parseExplain(raw, at, err, fix = () => {
     const steps2 = [];
     raw2.forEach((s, i) => {
       const sat = `${sat0}[${i}]`;
-      if (!isObj2(s)) return err(`${sat}: expected an object`);
+      if (!isObj3(s)) return err(`${sat}: expected an object`);
       const id = idOf(s, `${prefix}${i + 1}`, sat);
       const live = s.live === true ? { live: true } : {};
       if (s.kind === "claim") {
@@ -4404,7 +4591,7 @@ function parseExplain(raw, at, err, fix = () => {
         const hops = [];
         s.hops.forEach((h, hi) => {
           const hat = `${sat}.hops[${hi}]`;
-          if (!isObj2(h)) return err(`${hat}: expected an object`);
+          if (!isObj3(h)) return err(`${hat}: expected an object`);
           if (h.symbol !== void 0 && typeof h.symbol !== "string") return err(`${hat}.symbol: expected a string`);
           const p = place(h, hat);
           if (p) hops.push({ ...p, ...typeof h.symbol === "string" && h.symbol ? { symbol: h.symbol } : {} });
@@ -4414,18 +4601,18 @@ function parseExplain(raw, at, err, fix = () => {
     });
     return steps2;
   };
-  const steps = parseSteps(list("steps"), `${at}.steps`, "step-");
+  const steps = parseSteps(list("steps"), `${at2}.steps`, "step-");
   const answers = [];
   list("answers").forEach((a, i) => {
-    const aat = `${at}.answers[${i}]`;
-    if (!isObj2(a)) return err(`${aat}: expected an object`);
+    const aat = `${at2}.answers[${i}]`;
+    if (!isObj3(a)) return err(`${aat}: expected an object`);
     const id = plainId(a, `answer-${i + 1}`);
     if (!oneOf(ANSWER_CHOICES, a.choice)) return err(`${aat}.choice: expected one of ${ANSWER_CHOICES.join(", ")}`);
     if (typeof a.at !== "string") return err(`${aat}.at: expected a string`);
     for (const k2 of ["requestId", "question", "answer", "stepId"]) if (a[k2] !== void 0 && typeof a[k2] !== "string") return err(`${aat}.${k2}: expected a string`);
     if (a.mode !== void 0 && a.mode !== "investigate") return err(`${aat}.mode: expected "investigate"`);
     if (a.verdict !== void 0 && !oneOf(VERDICTS, a.verdict)) return err(`${aat}.verdict: expected one of ${VERDICTS.join(", ")}`);
-    const evidence = Array.isArray(a.evidence) ? a.evidence.filter((e) => isObj2(e) && typeof e.text === "string" && !!e.text.trim()).map((e) => ({ text: e.text, ...typeof e.url === "string" && /^https?:\/\//.test(e.url) ? { url: e.url } : {} })) : [];
+    const evidence = Array.isArray(a.evidence) ? a.evidence.filter((e) => isObj3(e) && typeof e.text === "string" && !!e.text.trim()).map((e) => ({ text: e.text, ...typeof e.url === "string" && /^https?:\/\//.test(e.url) ? { url: e.url } : {} })) : [];
     const asteps = a.steps === void 0 ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`) : (err(`${aat}.steps: expected an array`), []);
     const opt = (k2) => typeof a[k2] === "string" && a[k2].trim() ? { [k2]: a[k2] } : {};
     const next = {
@@ -4448,8 +4635,8 @@ function parseExplain(raw, at, err, fix = () => {
   });
   const requests = [];
   list("requests").forEach((q, i) => {
-    const qat = `${at}.requests[${i}]`;
-    if (!isObj2(q)) return err(`${qat}: expected an object`);
+    const qat = `${at2}.requests[${i}]`;
+    if (!isObj3(q)) return err(`${qat}: expected an object`);
     const id = plainId(q, `request-${i + 1}`);
     if (!oneOf(REQUEST_KINDS, q.kind)) return err(`${qat}.kind: expected "more", "trace" or "question"`);
     if (typeof q.at !== "string") return err(`${qat}.at: expected a string`);
@@ -4487,15 +4674,15 @@ function neverReview(f) {
   return NEVER.find(([re]) => re.test(text2))?.[1];
 }
 function softWarnings(f) {
-  const at = `finding ${f.id}`;
+  const at2 = `finding ${f.id}`;
   const out = [];
-  if (f.title.length > TITLE_SOFT_MAX) out.push(`${at}: title is ${f.title.length} characters; say in one short sentence what happens if it stays (\u2264 ${TITLE_SOFT_MAX}).`);
-  if (readsAsDefectName(f.title)) out.push(`${at}: title "${f.title}" names the defect; write the consequence instead ("\uC774\uB300\uB85C \uB450\uBA74 \uBB34\uC2A8 \uC77C": e.g. "\uC7AC\uC2DC\uB3C4 \uB54C \uACB0\uC81C\uAC00 \uB450 \uBC88 \uB098\uAC11\uB2C8\uB2E4").`);
-  if (f.message.length > MESSAGE_SOFT_MAX) out.push(`${at}: message (\uBB34\uC2A8 \uC77C) is ${f.message.length} characters; keep it to the concrete situation in 1-3 sentences (\u2264 ${MESSAGE_SOFT_MAX}).`);
+  if (f.title.length > TITLE_SOFT_MAX) out.push(`${at2}: title is ${f.title.length} characters; say in one short sentence what happens if it stays (\u2264 ${TITLE_SOFT_MAX}).`);
+  if (readsAsDefectName(f.title)) out.push(`${at2}: title "${f.title}" names the defect; write the consequence instead ("\uC774\uB300\uB85C \uB450\uBA74 \uBB34\uC2A8 \uC77C": e.g. "\uC7AC\uC2DC\uB3C4 \uB54C \uACB0\uC81C\uAC00 \uB450 \uBC88 \uB098\uAC11\uB2C8\uB2E4").`);
+  if (f.message.length > MESSAGE_SOFT_MAX) out.push(`${at2}: message (\uBB34\uC2A8 \uC77C) is ${f.message.length} characters; keep it to the concrete situation in 1-3 sentences (\u2264 ${MESSAGE_SOFT_MAX}).`);
   for (const k of ["title", "background", "message", "consequence"])
-    if (hasLineRef(f[k])) out.push(`${at}: ${k} has a line number in a sentence; the card shows the place, so say "the flagged line" instead.`);
+    if (hasLineRef(f[k])) out.push(`${at2}: ${k} has a line number in a sentence; the card shows the place, so say "the flagged line" instead.`);
   const never = neverReview(f);
-  if (never) out.push(`${at}: looks like ${never}, which is on the Never Review list; leave it to the tool unless no tool catches it here.`);
+  if (never) out.push(`${at2}: looks like ${never}, which is on the Never Review list; leave it to the tool unless no tool catches it here.`);
   return out;
 }
 var needsDecision = (f) => f.kind !== "pre-existing";
@@ -4762,7 +4949,7 @@ async function placeChanged(root, e) {
 }
 
 // src/import.ts
-var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObj4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var str = (v) => typeof v === "string" && v.trim() ? v : void 0;
 var clip = (s, n = SUMMARY_MAX) => {
   const one = s.replace(/\s+/g, " ").trim();
@@ -4780,9 +4967,9 @@ var CODE_REVIEW_SCALE = [
   { id: "pre_existing", label: "pre-existing", rank: 2, tone: "info", batch: true }
 ];
 function detectImport(data) {
-  if (isObj3(data) && data.schema === "self-review-report/1") return "self-review";
-  const list = Array.isArray(data) ? data : isObj3(data) ? data.findings : void 0;
-  if (Array.isArray(list) && list.every((f) => isObj3(f) && typeof f.file === "string" && typeof f.summary === "string")) return "code-review";
+  if (isObj4(data) && data.schema === "self-review-report/1") return "self-review";
+  const list = Array.isArray(data) ? data : isObj4(data) ? data.findings : void 0;
+  if (Array.isArray(list) && list.every((f) => isObj4(f) && typeof f.file === "string" && typeof f.summary === "string")) return "code-review";
   return void 0;
 }
 function importReview(data) {
@@ -4796,9 +4983,9 @@ function fromSelfReview(r) {
   const skipped = [];
   const findings = [];
   for (const it of Array.isArray(r.items) ? r.items : []) {
-    if (!isObj3(it)) continue;
+    if (!isObj4(it)) continue;
     const n = it.n;
-    const loc = Array.isArray(it.locations) ? it.locations.find(isObj3) : void 0;
+    const loc = Array.isArray(it.locations) ? it.locations.find(isObj4) : void 0;
     const title = str(it.title);
     if (!loc || typeof loc.path !== "string" || !Number.isInteger(loc.line) || !title) {
       skipped.push(`item ${String(n)}: no location in the code${title ? ` ("${clip(title, 40)}")` : ""}`);
@@ -4807,8 +4994,8 @@ function fromSelfReview(r) {
     const section = String(it.section);
     const sev = typeof it.severity === "string" ? it.severity : "none";
     const kind = SECTION_KIND[section] ?? (sev === "red" || sev === "yellow" ? "defect" : "improvement");
-    const fix = isObj3(it.fix) ? it.fix : {};
-    const ag = isObj3(it.agreement) ? it.agreement : {};
+    const fix = isObj4(it.fix) ? it.fix : {};
+    const ag = isObj4(it.agreement) ? it.agreement : {};
     const agreedBy = [ag.codex === true ? "codex" : "", ag.claudeCode === true ? "claude-code" : ""].filter(Boolean);
     findings.push({
       // The report's numbers never repeat on a target, so they are stable ids across re-reviews.
@@ -4830,7 +5017,7 @@ function fromSelfReview(r) {
       ...agreedBy.length ? { agreedBy } : {}
     });
   }
-  const ild = isObj3(r.ildukm) ? r.ildukm : void 0;
+  const ild = isObj4(r.ildukm) ? r.ildukm : void 0;
   return {
     input: {
       title: `self-review \u2014 ${str(r.target) ?? "report"}`,
@@ -4844,7 +5031,7 @@ function fromSelfReview(r) {
   };
 }
 function fromCodeReview(data) {
-  const list = (Array.isArray(data) ? data : data.findings).filter(isObj3);
+  const list = (Array.isArray(data) ? data : data.findings).filter(isObj4);
   const skipped = [];
   const findings = [];
   list.forEach((f, i) => {
@@ -4910,7 +5097,7 @@ var ToolError = class extends Error {
 var fail = (message) => {
   throw new ToolError(message);
 };
-var isObj4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObj5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var EXT = ".orcareview";
 var MAX_TEXT = 1e4;
@@ -5010,35 +5197,39 @@ var squash = (s) => s.replace(/\s+/g, " ").trim();
 function findQuote(lines, line, quote) {
   const want = quote.split("\n").map(squash).filter(Boolean);
   if (!want.length) return void 0;
-  const hit = (at) => want.every((q, i) => {
-    const got = squash(lines.at(at + i) ?? "");
+  const hit = (at2) => want.every((q, i) => {
+    const got = squash(lines.at(at2 + i) ?? "");
     return q.length < 8 ? got === q : got.includes(q);
   });
-  for (let d = 0; d <= QUOTE_SEARCH; d++) for (const at of d ? [line - d, line + d] : [line]) if (at >= 1 && hit(at)) return at;
+  for (let d = 0; d <= QUOTE_SEARCH; d++) for (const at2 of d ? [line - d, line + d] : [line]) if (at2 >= 1 && hit(at2)) return at2;
   return void 0;
 }
 var showLine = (lines, n) => JSON.stringify((lines.at(n) ?? "(no such line)").trim().slice(0, 120));
 var FINDING_KEYS = ["id", "file", "line", "endLine", "severity", "title", "shortTitle", "groupId", "message", "suggestion", "background", "consequence", "kind", "basis", "reach", "quote", "edits", "options", "confidence", "agreedBy"];
 async function createReview(args, ctx, opts = { strict: true }) {
-  const title = text(args, "title", { max: 200 });
+  const target = args.into === void 0 ? void 0 : await locate({ path: args.into, ...args.workspace !== void 0 ? { workspace: args.workspace } : {} }, ctx);
+  const into = target && await load(target.file);
+  if (into && into.status !== "open") fail(`into: the review is ${into.status}, no longer open for findings`);
+  const skill = args.skill === void 0 ? void 0 : text(args, "skill", { max: 120 });
+  const title = into ? into.title : text(args, "title", { max: 200 });
   const summary = text(args, "summary", { optional: true, max: 2e3 });
   const head = {};
   for (const k of ["whatItDoes", "verdict", "notChecked"]) {
     const v = text(args, k, { optional: true, max: k === "whatItDoes" ? 1e3 : 300 });
     if (v) head[k] = v;
   }
-  const id = args.id ?? `review-${(ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString()).replace(/[^0-9]/g, "").slice(0, 14)}`;
+  const id = into ? into.id ?? target.id : args.id ?? `review-${(ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString()).replace(/[^0-9]/g, "").slice(0, 14)}`;
   if (typeof id !== "string" || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
   if (args.previous !== void 0 && (typeof args.previous !== "string" || !ID_RE.test(args.previous))) fail("previous: the earlier review's id");
   if (!Array.isArray(args.findings) || args.findings.length > 500) fail("findings: expected an array of at most 500");
-  let repo;
-  if (args.repo !== void 0) {
-    if (!isObj4(args.repo) || !isSafeRef(args.repo.base) || !isSafeRef(args.repo.head)) fail("repo: expected { base, head } git refs");
+  let repo = into?.repo;
+  if (!into && args.repo !== void 0) {
+    if (!isObj5(args.repo) || !isSafeRef(args.repo.base) || !isSafeRef(args.repo.head)) fail("repo: expected { base, head } git refs");
     repo = { base: args.repo.base, head: args.repo.head };
   }
-  const { root, dir } = await reviewsDir(args, ctx, true);
-  if (repo) repo = { workspacePath: root, ...repo };
-  let files = args.files;
+  const { root, dir } = into ? { root: target.root, dir: dirname(target.file) } : await reviewsDir(args, ctx, true);
+  if (repo && !into) repo = { workspacePath: root, ...repo };
+  let files = into ? into.files : args.files;
   if (files === void 0) {
     if (!repo) fail("files: give the diff, or repo { base, head } to read it from git");
     files = await gitDiff(root, repo.base, repo.head);
@@ -5054,26 +5245,26 @@ ${shaped.errors.join("\n")}`);
   const dropped = [];
   const branch = await branchOf(root, repo?.head);
   const ledger = await syncedLedger(root, branch);
-  const earlier = await previousFindings(dir, id, repo?.head);
+  const earlier = into ? [] : await previousFindings(dir, id, repo?.head);
   const taken = /* @__PURE__ */ new Set();
   const findings = [];
   for (const [i, raw] of args.findings.entries()) {
-    if (!isObj4(raw)) {
+    if (!isObj5(raw)) {
       findings.push(raw);
       continue;
     }
     const f = { ...raw };
-    const at = `findings[${i}]${typeof f.id === "string" ? ` (${f.id})` : ""}`;
-    const bad = (m) => void errors.push(`${at}.${m}`);
+    const at2 = `findings[${i}]${typeof f.id === "string" ? ` (${f.id})` : ""}`;
+    const bad = (m) => void errors.push(`${at2}.${m}`);
     if (f.summary !== void 0 || f.shortTitle !== void 0) f.shortTitle = f.summary ?? f.shortTitle;
     if (f.shortTitle !== void 0 && (typeof f.shortTitle !== "string" || f.shortTitle.length > SUMMARY_MAX)) bad(`summary: at most ${SUMMARY_MAX} characters (it is the list row and the cursor label); it has ${String(f.shortTitle).length}`);
-    if (typeof f.basis === "object" && isObj4(f.basis) && f.basis.kind === "rule" && (typeof f.basis.ref !== "string" || !/^[^:\s]+:\d+$/.test(f.basis.ref)))
+    if (typeof f.basis === "object" && isObj5(f.basis) && f.basis.kind === "rule" && (typeof f.basis.ref !== "string" || !/^[^:\s]+:\d+$/.test(f.basis.ref)))
       bad(`basis.ref: a rule needs the guide's place as path:line, e.g. "AGENTS.md:42"`);
     if (f.kind === "decide" && (!Array.isArray(f.options) || f.options.length < 2)) bad("options: a decide finding needs at least 2 options for the person to pick from");
     if (opts.strict) {
       if (typeof f.shortTitle !== "string" || !f.shortTitle.trim()) bad(`summary: required, at most ${SUMMARY_MAX} characters, in the user's language (the list row and the cursor label)`);
       if (typeof f.suggestion !== "string" || !f.suggestion.trim()) bad("suggestion: required (\uACE0\uCE58\uB824\uBA74): what to change and how");
-      if (!isObj4(f.basis) || !["rule", "requirement", "scenario"].includes(f.basis.kind) || typeof f.basis.quote !== "string" || !f.basis.quote.trim())
+      if (!isObj5(f.basis) || !["rule", "requirement", "scenario"].includes(f.basis.kind) || typeof f.basis.quote !== "string" || !f.basis.quote.trim())
         bad('basis: required, { kind: rule|requirement|scenario, quote, ref? }: a guide rule quoted verbatim with ref path:line, a requirement quoted with its id, or a scenario "this input or state \u2192 this wrong result"');
       if (!["observed", "reachable", "hypothetical"].includes(f.reach)) bad("reach: required, observed (it happened), reachable (a real path leads there) or hypothetical (it only could)");
       if (typeof f.quote !== "string" || !f.quote.trim()) bad("quote: required, the flagged line copied verbatim from the file");
@@ -5089,10 +5280,10 @@ ${shaped.errors.join("\n")}`);
       else if (found !== line) {
         f.line = found;
         if (Number.isInteger(f.endLine)) f.endLine = f.endLine + found - line;
-        warnings.push(`${at}: line ${line} corrected to ${found}, where the quote is`);
+        warnings.push(`${at2}: line ${line} corrected to ${found}, where the quote is`);
       }
     }
-    if (isObj4(f.basis) && f.basis.kind === "rule" && typeof f.basis.ref === "string" && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === "string") {
+    if (isObj5(f.basis) && f.basis.kind === "rule" && typeof f.basis.ref === "string" && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === "string") {
       const [gpath, gline] = [f.basis.ref.replace(/:\d+$/, ""), Number(/:(\d+)$/.exec(f.basis.ref)[1])];
       const gtext = isRepoPath(gpath) ? await readFile3(join3(root, gpath), "utf8").catch(() => void 0) : void 0;
       const gl = gtext === void 0 ? void 0 : { at: (n) => gtext.split("\n")[n - 1], from: gpath };
@@ -5104,15 +5295,15 @@ ${shaped.errors.join("\n")}`);
     if (Array.isArray(f.edits)) {
       const kept = [];
       for (const [j, e] of f.edits.entries()) {
-        if (!isObj4(e) || typeof e.path !== "string" || !Number.isInteger(e.line) || typeof e.before !== "string" || typeof e.after !== "string") {
-          warnings.push(`${at}.edits[${j}]: expected { path, line, before, after }; dropped`);
+        if (!isObj5(e) || typeof e.path !== "string" || !Number.isInteger(e.line) || typeof e.before !== "string" || typeof e.after !== "string") {
+          warnings.push(`${at2}.edits[${j}]: expected { path, line, before, after }; dropped`);
           continue;
         }
         const lines2 = await linesOf(root, repo, reviewFiles, e.path, "head");
         const want = e.before.split("\n");
         const ok = !!lines2 && want.every((b, k) => (lines2.at(e.line + k) ?? "\0").trimEnd() === b.trimEnd());
         if (ok) kept.push({ path: e.path, line: e.line, before: e.before, after: e.after });
-        else warnings.push(`${at}.edits[${j}]: before does not match ${e.path}:${String(e.line)}${lines2 ? ` (that line is ${showLine(lines2, e.line)})` : ""}; edit dropped`);
+        else warnings.push(`${at2}.edits[${j}]: before does not match ${e.path}:${String(e.line)}${lines2 ? ` (that line is ${showLine(lines2, e.line)})` : ""}; edit dropped`);
       }
       f.edits = kept.length ? kept : void 0;
     }
@@ -5136,22 +5327,24 @@ ${shaped.errors.join("\n")}`);
       }
       const same = !f.revisit && earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle, quote: x.quote }, probe));
       if (same && !taken.has(same.id) && same.id !== f.id) {
-        warnings.push(`${at}: id ${String(f.id)} \u2192 ${same.id}, the same finding in the previous review`);
+        warnings.push(`${at2}: id ${String(f.id)} \u2192 ${same.id}, the same finding in the previous review`);
         f.id = same.id;
       }
     }
     if (typeof f.id === "string") taken.add(f.id);
     findings.push({
       ...pick(f, FINDING_KEYS),
+      ...skill ? { skill } : {},
       thread: [],
-      ...isObj4(f.revisit) ? { revisit: f.revisit } : {},
-      ...isObj4(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {}
+      ...isObj5(f.revisit) ? { revisit: f.revisit } : {},
+      ...isObj5(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {}
     });
   }
   if (errors.length) fail(`fix these findings and call again (nothing was written):
 ${errors.join("\n")}`);
+  if (into) return appendFindings(target.file, findings, { warnings, dropped });
   const sid = (ctx.env ?? process.env).CLAUDE_CODE_SESSION_ID;
-  const createdBy = isObj4(args.createdBy) ? pick(args.createdBy, ["agent", "sessionId"]) : sid ? { agent: "claude", sessionId: sid } : void 0;
+  const createdBy = isObj5(args.createdBy) ? pick(args.createdBy, ["agent", "sessionId"]) : sid ? { agent: "claude", sessionId: sid } : void 0;
   const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
   if (typeof usage === "string") fail(usage);
   const doc = { version: 4, id, ...args.previous ? { previous: args.previous } : {}, title, ...summary ? { summary } : {}, ...head, status: "open", ...createdBy ? { createdBy } : {}, ...usage ? { agentUsage: { review: usage } } : {}, ...args.scale !== void 0 ? { scale: args.scale } : {}, ...repo ? { repo } : {}, files, findings, notes: [] };
@@ -5164,6 +5357,52 @@ ${parsed.errors.join("\n")}`);
   return { id, path: file, files: parsed.review.files.length, findings: parsed.review.findings.length, ...warnings.length ? { warnings } : {}, ...dropped.length ? { dropped } : {}, ...revisits.length ? { revisits } : {}, ledger: { branch, entries: ledger.entries.length } };
 }
 var reviewCreate = (args, ctx) => createReview(args, ctx);
+async function appendFindings(file, findings, extra) {
+  const r = await load(file);
+  const ids = new Set(r.findings.map((f) => f.id));
+  for (const f of findings) {
+    const want = String(f.id);
+    let id = want;
+    for (let n = 2; ids.has(id); n++) id = `${want}-${n}`;
+    if (id !== want) extra.warnings.push(`id ${want} \u2192 ${id}: the review already has ${want}`);
+    ids.add(id);
+    f.id = id;
+  }
+  const parsed = parseReview(JSON.stringify({ ...r, findings: [...r.findings, ...findings] }));
+  if (!parsed.ok) return fail(`invalid review:
+${parsed.errors.join("\n")}`);
+  await save(file, parsed.review);
+  return { id: r.id, path: file, added: findings.map((f) => f.id), findings: parsed.review.findings.length, ...extra.warnings.length ? { warnings: extra.warnings } : {}, ...extra.dropped.length ? { dropped: extra.dropped } : {} };
+}
+async function updateReview(file, change) {
+  const next = change(await load(file));
+  if (typeof next === "string") return fail(next);
+  await save(file, next);
+  return next;
+}
+async function reviewSkillsReport(args, ctx) {
+  const { file } = await locate(args, ctx);
+  if (!isSession(args.session)) fail("session: the session string Verdict gave you");
+  const list = skillsOf(args.skills);
+  if (typeof list === "string") fail(`skills${list}`);
+  const at2 = ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString();
+  await updateReview(file, (r) => ({ ...r, skills: { session: args.session, at: at2, list } }));
+  return { path: file, skills: list.length };
+}
+async function reviewSkillDone(args, ctx) {
+  const { file } = await locate(args, ctx);
+  const name = text(args, "name", { max: 120 });
+  const status = args.status ?? "done";
+  if (status !== "done" && status !== "failed") fail('status: expected "done" or "failed"');
+  let next;
+  await updateReview(file, (r) => {
+    const out = finishSkill(r, name, status);
+    if (typeof out === "string") return out;
+    next = out.next;
+    return out.review;
+  });
+  return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === "string" ? args.workspace : void 0) } } : { next: null, message: "No skill left to run (the rest were cancelled or all finished). Stop here." };
+}
 async function previousFindings(dir, id, head) {
   const names = (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
   const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat(join3(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
@@ -5196,8 +5435,8 @@ async function reviewImport(args, ctx) {
     return fail(e.message);
   }
   const repo = args.repo ?? imported.input.repo;
-  if (!repo) fail("repo: code-review findings carry no base/head; give repo { base, head } (the branch the review read)");
-  const out = await createReview({ ...imported.input, ...pick(args, ["workspace", "id", "title", "whatItDoes", "verdict", "notChecked"]), repo }, ctx, { strict: false, skipped: imported.skipped });
+  if (!repo && args.into === void 0) fail("repo: code-review findings carry no base/head; give repo { base, head } (the branch the review read)");
+  const out = await createReview({ ...imported.input, ...pick(args, ["workspace", "id", "title", "whatItDoes", "verdict", "notChecked", "into", "skill"]), repo }, ctx, { strict: false, skipped: imported.skipped });
   return { source: imported.source, ...out };
 }
 async function reviewGetLedger(args, ctx) {
@@ -5275,7 +5514,7 @@ async function reviewAttachFix(args, ctx) {
   const unexplained = [];
   const unlinked = [];
   for (const fx of args.fixes) {
-    if (!isObj4(fx) || typeof fx.findingId !== "string") fail("fixes[]: expected { findingId, hunks?, changes }");
+    if (!isObj5(fx) || typeof fx.findingId !== "string") fail("fixes[]: expected { findingId, hunks?, changes }");
     const f = r.findings.find((x) => x.id === fx.findingId) ?? fail(`fixes[]: no finding ${fx.findingId}`);
     let hunks = fx.hunks;
     if (commit === void 0) {
@@ -5292,7 +5531,7 @@ async function reviewAttachFix(args, ctx) {
   if (unexplained.length)
     fail(`explain every changed hunk: give fixes[].changes [{ line, findingId }] (the finding it serves) or [{ line, reason }] (one line why), with line a new-side line inside the hunk. Not explained:
 ${unexplained.join("\n")}`);
-  const at = ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString();
+  const at2 = ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString();
   const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
   if (typeof usage === "string") fail(usage);
   const checks = args.checks === void 0 ? void 0 : checksOf(args.checks);
@@ -5300,9 +5539,9 @@ ${unexplained.join("\n")}`);
   const next = {
     ...r,
     ...usage && typeof usage !== "string" ? { agentUsage: { ...r.agentUsage, fix: addAgentUsage(r.agentUsage?.fix, usage) } } : {},
-    ...checks && typeof checks !== "string" ? { checks: { at, items: checks } } : {},
+    ...checks && typeof checks !== "string" ? { checks: { at: at2, items: checks } } : {},
     status,
-    findings: r.findings.map((f) => byId.has(f.id) ? { ...f, fix: { ...commit === void 0 ? { base } : { commit }, hunks: byId.get(f.id), at, notes: notesById.get(f.id) } } : f)
+    findings: r.findings.map((f) => byId.has(f.id) ? { ...f, fix: { ...commit === void 0 ? { base } : { commit }, hunks: byId.get(f.id), at: at2, notes: notesById.get(f.id) } } : f)
   };
   await save(file, next);
   return { status, fixed: [...byId.keys()], ...unlinked.length ? { warnings: unlinked.map((u) => `${u}: serves no finding; the person sees it marked`) } : {} };
@@ -5315,7 +5554,7 @@ function hunkRange(h) {
   return [start, start + Math.max(len, 1) - 1];
 }
 function explainHunks(f, hunks, raw, r, unexplained, unlinked) {
-  const changes = Array.isArray(raw) ? raw.filter(isObj4) : [];
+  const changes = Array.isArray(raw) ? raw.filter(isObj5) : [];
   return hunks.map((h) => {
     const [a, b] = hunkRange(h);
     const where = `${f.file} ${h.header || `lines ${a}-${b}`} (new lines ${a}-${b})`;
@@ -5355,12 +5594,12 @@ async function reviewAddExplainSteps(args, ctx) {
   const f = r.findings.find((x) => x.id === findingId) ?? fail(`findingId: no finding ${findingId}`);
   const requests = f.explain?.requests ?? [];
   for (const a of answers) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`);
-  const steps = args.steps.map((s) => isObj4(s) ? { ...s, id: typeof s.id === "string" && ID_RE.test(s.id) ? s.id : randomUUID2() } : s);
-  const at = ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString();
+  const steps = args.steps.map((s) => isObj5(s) ? { ...s, id: typeof s.id === "string" && ID_RE.test(s.id) ? s.id : randomUUID2() } : s);
+  const at2 = ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString();
   const explain = {
     ...f.explain,
     steps: [...f.explain?.steps ?? [], ...steps],
-    requests: requests.map((q) => answers.includes(q.id) ? { ...q, answeredAt: at } : q)
+    requests: requests.map((q) => answers.includes(q.id) ? { ...q, answeredAt: at2 } : q)
   };
   await save(file, { ...r, findings: r.findings.map((x) => x.id === f.id ? { ...x, explain } : x) });
   return { findingId, steps: explain.steps.length, answered: answers };
@@ -5411,6 +5650,8 @@ var USAGE = {
   description: "Optional: what you spent on this (from your own session, if you can tell). Shown in Verdict as the review agent / fix agent rows next to the editor\u2019s own calls.",
   properties: { costUsd: { type: "number" }, inputTokens: { type: "number" }, outputTokens: { type: "number" }, cacheReadTokens: { type: "number" }, cacheCreationTokens: { type: "number" }, model: { type: "string" }, durationMs: { type: "number" } }
 };
+var INTO = { type: "string", description: "Optional: the absolute path of an existing review to add these findings to (a review skill's run that Verdict asked for); its diff is used, so repo, files and title are not needed." };
+var SKILL = { type: "string", description: "Optional: the review skill that produced these findings (as Verdict named it); every finding is tagged with it." };
 var TOOLS = [
   {
     name: "review_create",
@@ -5420,6 +5661,8 @@ var TOOLS = [
       properties: {
         workspace: LOCATE.workspace,
         id: { type: "string", description: "Optional id; default review-<timestamp>. Must not exist yet." },
+        into: INTO,
+        skill: SKILL,
         previous: { type: "string", description: "A re-review: the earlier round's review id, so Orca compares this round with it." },
         title: { type: "string" },
         summary: { type: "string" },
@@ -5515,7 +5758,7 @@ var TOOLS = [
           }
         }
       },
-      required: ["title", "findings"]
+      required: ["findings"]
     }
   },
   {
@@ -5531,6 +5774,8 @@ var TOOLS = [
       properties: {
         workspace: LOCATE.workspace,
         path: { type: "string", description: "Absolute path of the .json report inside the workspace." },
+        into: INTO,
+        skill: SKILL,
         data: { description: "Or the report itself (the 10_report.json object, or the code-review findings array)." },
         id: { type: "string" },
         title: { type: "string" },
@@ -5613,6 +5858,28 @@ var TOOLS = [
       },
       required: ["findingId", "steps"]
     }
+  },
+  {
+    name: "review_skills_report",
+    description: "Only when Verdict asks: report the review skills you can invoke in this session (built-in, user, project and plugin skills that review code), each { name as you invoke it, description: one line in the user's language }. Verdict shows them for the person to run.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...LOCATE,
+        session: { type: "string", description: "The session string Verdict gave you." },
+        skills: { type: "array", items: { type: "object", properties: { name: { type: "string" }, description: { type: "string" } }, required: ["name"] } }
+      },
+      required: ["session", "skills"]
+    }
+  },
+  {
+    name: "review_skill_done",
+    description: "A review skill Verdict asked you to run has finished (status done, or failed when it could not run); call it after its findings went into the review (review_import / review_create with into and skill). The result names the next skill to run with its instruction, or says to stop.",
+    inputSchema: {
+      type: "object",
+      properties: { ...LOCATE, name: { type: "string" }, status: { enum: ["done", "failed"] } },
+      required: ["name"]
+    }
   }
 ];
 var HANDLERS = {
@@ -5624,15 +5891,18 @@ var HANDLERS = {
   review_reply: reviewReply,
   review_attach_fix: reviewAttachFix,
   review_get_explain_requests: reviewGetExplainRequests,
-  review_add_explain_steps: reviewAddExplainSteps
+  review_add_explain_steps: reviewAddExplainSteps,
+  review_skills_report: reviewSkillsReport,
+  review_skill_done: reviewSkillDone
 };
 async function callTool(name, args, ctx) {
   const handler = HANDLERS[name] ?? fail(`unknown tool ${name}`);
-  if (args !== void 0 && !isObj4(args)) fail("arguments: expected an object");
+  if (args !== void 0 && !isObj5(args)) fail("arguments: expected an object");
   return handler(args ?? {}, ctx);
 }
 export {
   TOOLS,
   ToolError,
-  callTool
+  callTool,
+  updateReview
 };

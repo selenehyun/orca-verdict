@@ -107,7 +107,8 @@ function targets(id: string): string[] {
 
 // ---- drawing ----
 
-function paint(r: Review): HTMLElement {
+/** `rows`: the review whose findings the list shows (a skill chip's filter); counts and coverage stay r's. */
+function paint(r: Review, rows: Review = r): HTMLElement {
   const m = panelModel(r)
   const cur = host?.currentId()
   labelFixed()
@@ -115,7 +116,7 @@ function paint(r: Review): HTMLElement {
   const scroll = list.scrollTop
   const gh = [host?.github?.()].filter((x): x is HTMLElement => !!x)
   if (host?.tab() === 'files') list.replaceChildren(fileTree(host.files()), ...gh)
-  else list.replaceChildren(...findingRows(m, cur), ...gh, ...cleanRows(r))
+  else list.replaceChildren(...findingRows(rows === r ? m : panelModel(rows), cur), ...gh, ...cleanRows(r))
   list.scrollTop = scroll
   const cov = cleanFiles(r, seenPaths())
   const covLine = cov.total
