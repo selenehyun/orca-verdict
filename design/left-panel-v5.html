@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Verdict 좌측 패널 v5 시안 (지적 30개)</title>
+<style>
+  :root {
+    --bg: #17191d; --panel: #1b1e23; --line: #2a2e35; --text: #d7dbe0; --dim: #8a919b; --faint: #5d646e;
+    --accent: #4c8dff; --accent-soft: rgba(76,141,255,.14);
+    --blocking: #f0605a; --warning: #e9a23b; --nit: #8a919b; --info: #58a6ff; --ok: #3fb68b; --agent: #a78bfa;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d0e10; color: var(--text); font: 13px/1.45 var(--sans); }
+  .page { padding: 32px; display: flex; flex-direction: column; gap: 56px; align-items: center; }
+  .intro { width: 1600px; color: var(--dim); line-height: 1.7; }
+  .intro b { color: var(--text); }
+  .cap { width: 1600px; margin-bottom: 10px; }
+  .cap h2 { margin: 0 0 4px; font-size: 18px; }
+  .cap p { margin: 0; color: var(--dim); font-size: 14px; line-height: 1.6; }
+  .cap p b { color: var(--text); }
+
+  .frame { width: 1600px; height: 1000px; background: var(--bg); border: 1px solid var(--line); display: grid; grid-template-rows: 48px 3px 1fr 48px; overflow: hidden; }
+  .frame.old { grid-template-columns: 272px 1fr; } .frame.new { grid-template-columns: 340px 1fr; }
+  .hdr { grid-column: 1 / 3; display: flex; align-items: center; gap: 16px; padding: 0 16px 0 20px; border-bottom: 1px solid var(--line); }
+  .hdr .t { flex: 1; font-weight: 600; font-size: 14px; }
+  .hdr .s { color: var(--dim); } .hdr .s b { color: var(--text); }
+  .prog { grid-column: 1 / 3; display: flex; background: #23272e; } .prog i { height: 100%; display: block; }
+  .main { overflow: hidden; padding: 12px 24px 0; }
+  .foot { grid-column: 1 / 3; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 14px; padding: 0 16px 0 20px; }
+  .foot .keys { flex: 1; color: var(--faint); display: flex; gap: 10px; align-items: center; flex-wrap: nowrap; white-space: nowrap; }
+  .foot .keys span { color: var(--dim); }
+
+  .btn { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px 0 10px; border: 1px solid #4a515c; border-radius: 6px; background: #22262c; color: var(--text); white-space: nowrap; font: inherit; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary .k { border-color: rgba(255,255,255,.55); color: #fff; }
+  .btn.sm { height: 24px; font-size: 12px; padding: 0 6px 0 8px; }
+  .k { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 17px; padding: 0 4px; border: 1px solid #5a626e; border-radius: 4px; font: 10.5px/1 var(--mono); color: var(--dim); }
+  .seg { display: inline-flex; border: 1px solid #4a515c; border-radius: 6px; overflow: hidden; }
+  .seg span { padding: 4px 10px; color: var(--dim); display: inline-flex; gap: 6px; align-items: center; }
+  .seg span.on { background: #343a44; color: var(--text); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+
+  /* ── OLD panel (reproduction) ── */
+  .old .side { background: var(--panel); border-right: 1px solid var(--line); overflow: hidden; padding: 8px 0; position: relative; }
+  .o-grp { display: flex; gap: 6px; align-items: center; padding: 10px 16px 4px; font-size: 12px; }
+  .o-row { display: grid; grid-template-columns: 16px 1fr; gap: 6px; padding: 5px 14px 5px 14px; border-left: 2px solid transparent; }
+  .o-row .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .o-row .l { grid-column: 2; color: var(--faint); font-size: 12px; }
+  .o-row.sel { background: var(--accent-soft); border-left-color: var(--accent); }
+  .o-row.done .t { color: var(--faint); }
+  .o-more { position: absolute; left: 0; right: 0; bottom: 0; padding: 30px 16px 10px; background: linear-gradient(transparent, var(--panel) 55%); color: var(--blocking); font-size: 12px; }
+
+  /* ── NEW panel ── */
+  .new .side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .ph { padding: 14px 16px 12px; border-bottom: 1px solid var(--line); }
+  .ph .big { display: flex; align-items: baseline; gap: 8px; }
+  .ph .big b { font-size: 26px; line-height: 1; font-weight: 700; }
+  .ph .big span { color: var(--dim); }
+  .sevbar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin: 10px 0 8px; background: #2a2e35; gap: 2px; }
+  .sevbar i { display: block; height: 100%; }
+  .sevlegend { display: flex; gap: 12px; color: var(--dim); font-size: 12px; margin-bottom: 10px; }
+  .sevlegend span { display: inline-flex; gap: 5px; align-items: center; }
+  .sevlegend b { color: var(--text); font-weight: 600; }
+  .ph .seg { width: 100%; } .ph .seg > span { flex: 1; justify-content: center; }
+  .focus-note { font-size: 11px; color: var(--accent); margin-top: 8px; display: flex; gap: 6px; align-items: center; }
+  .list { flex: 1; overflow: hidden; padding: 4px 0 8px; }
+  .sec { display: flex; align-items: center; gap: 8px; padding: 10px 16px 4px; font-size: 12px; color: var(--dim); text-transform: none; }
+  .sec .name { font-weight: 700; letter-spacing: .02em; }
+  .sec .cnt { color: var(--text); font-weight: 600; }
+  .sec .sp { flex: 1; }
+  .sec.first .name::after { content: ' · 먼저'; color: var(--faint); font-weight: 400; }
+  .row { position: relative; display: grid; grid-template-columns: 16px 1fr auto; column-gap: 8px; padding: 5px 14px 5px 16px; margin: 0 6px; border-radius: 6px; }
+  .row::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--sev); }
+  .row .g { color: var(--dim); font-size: 12px; line-height: 19px; text-align: center; }
+  .row .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 19px; }
+  .row .m { grid-column: 2 / 4; color: var(--faint); font-size: 11.5px; margin-top: 0; display: flex; gap: 8px; }
+  .row .x { color: var(--dim); font-size: 12px; line-height: 19px; }
+  .row.sel { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+  .row.cursor { box-shadow: inset 0 0 0 1px #6a7280; }
+  .row.dup .x { color: var(--text); font-weight: 600; }
+  .row.mute .t { color: var(--dim); }
+  .sub { margin: 0 6px 4px 36px; border-left: 1px dashed #3a404a; padding-left: 10px; }
+  .sub div { color: var(--dim); font-size: 12px; padding: 2px 0; font-family: var(--mono); }
+  .fold { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin: 2px 6px; border-radius: 6px; border: 1px solid #30353d; background: #1f2328; }
+  .fold::before { content: '▸'; color: var(--dim); }
+  .fold.open::before { content: '▾'; }
+  .fold .n { font-weight: 600; }
+  .fold .d { color: var(--faint); font-size: 12px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fold.agent { border-color: #3a3550; } .fold.agent .n { color: var(--agent); }
+  .done-line { display: flex; gap: 8px; align-items: center; padding: 6px 16px; color: var(--ok); font-size: 12px; }
+  .cov { border-top: 1px solid var(--line); padding: 10px 16px; display: flex; align-items: center; gap: 10px; }
+  .cov .bar { flex: 1; height: 4px; border-radius: 2px; background: #2a2e35; overflow: hidden; } .cov .bar i { display: block; height: 100%; background: var(--ok); }
+  .cov .tx { color: var(--dim); font-size: 12px; white-space: nowrap; } .cov .tx b { color: var(--text); }
+  .resize { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; }
+  .resize::after { content: ''; position: absolute; left: 2px; top: 50%; height: 28px; margin-top: -14px; width: 2px; border-radius: 1px; background: #4a515c; }
+
+  /* batch */
+  .chk { width: 14px; height: 14px; border: 1.5px solid #6a7280; border-radius: 3px; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; margin-top: 2px; }
+  .chk.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row.compact { padding: 4px 12px 4px 16px; grid-template-columns: 16px 1fr auto; }
+  .row.compact .t { -webkit-line-clamp: 1; }
+  .row.compact .m { display: none; }
+  .row.picked { background: rgba(76,141,255,.08); }
+  .batchbar { border-top: 1px solid var(--accent); background: #1d2532; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .batchbar .top { display: flex; align-items: center; gap: 8px; } .batchbar .top b { flex: 1; }
+  .batchbar .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+
+  /* files */
+  .tree .dir { padding: 8px 16px 4px; color: var(--dim); font-family: var(--mono); font-size: 12px; }
+  .frow { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; padding: 6px 12px 6px 16px; margin: 0 6px; border-radius: 6px; }
+  .frow .nm { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .frow .ct { display: flex; gap: 6px; align-items: center; font-size: 11.5px; color: var(--dim); }
+  .frow .ct span { display: inline-flex; gap: 3px; align-items: center; }
+  .frow.none .nm { color: var(--dim); }
+  .frow.none .ct { color: var(--warning); }
+  .frow.sel { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+  .frow.viewed .nm { color: var(--faint); }
+  .fsub .row { margin-left: 30px; }
+
+  /* right side: confirmed card shape (no radius, top 2px blue, left severity band) */
+  .file { display: flex; align-items: center; gap: 14px; padding: 8px 0; font-family: var(--mono); }
+  .file .n { flex: 1; font-weight: 600; }
+  .code { font: 13px/22px var(--mono); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .ln { display: grid; grid-template-columns: 44px 44px 1fr; white-space: pre; }
+  .ln .n { color: var(--faint); text-align: right; padding-right: 10px; }
+  .ln.add { background: rgba(63,182,139,.12); } .ln.del { background: rgba(240,96,90,.12); } .ln.dim { opacity: .4; }
+  .ln.ev { background: rgba(240,96,90,.14); }
+  .card { margin: 0 0 0 88px; border-top: 2px solid var(--accent); border-left: 4px solid var(--sev); background: #1f2329; padding: 14px 18px 0; font-family: var(--sans); white-space: normal; }
+  .card h3 { margin: 0; font-size: 15px; }
+  .card .meta { color: var(--dim); margin: 3px 0 8px; display: flex; gap: 12px; align-items: center; }
+  .card p { margin: 0 0 12px; }
+  .card .act { border-top: 1px solid var(--line); margin: 0 -18px; padding: 10px 18px; display: flex; gap: 8px; align-items: center; }
+  .card .act .say { flex: 1; color: var(--dim); }
+  .batchmain h3 { margin: 6px 0 4px; font-size: 16px; }
+  .batchmain .sub2 { color: var(--dim); margin-bottom: 14px; }
+  .bm { border: 1px solid var(--line); border-left: 3px solid var(--nit); background: #1c1f24; margin-bottom: 8px; }
+  .bm .h { display: flex; gap: 10px; padding: 7px 12px; align-items: center; } .bm .h .t { flex: 1; } .bm .h .l { color: var(--faint); font-family: var(--mono); font-size: 12px; }
+  .bm .c { font: 12.5px/20px var(--mono); padding: 4px 12px 6px; background: #181b1f; white-space: pre; color: #c3c8cf; }
+
+  body.only .page { padding: 0; gap: 0; }
+  body.only .cap, body.only .intro, body.only section { display: none; }
+  body.only section.show { display: block; }
+  body.only .frame { border: 0; }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <div class="intro">
+    <b>Verdict 좌측 패널 v5 시안 · 지적 30개(blocking 2, warning 8, nit 15, info 5), 파일 13개</b><br>
+    a는 지금 패널을 같은 30개로 재현한 것이고, b~e가 새 패널입니다. 오른쪽 카드 영역은 확정된 카드 모양을 간단히 그린 것입니다.<br>
+    규칙(v4와 같음): 상자가 있는 것만 누를 수 있고, 상태는 상자 없는 기호와 글자로 표시합니다. 행 왼쪽 3px 띠는 심각도이고 카드의 왼쪽 띠와 같은 색입니다. 파란 테두리는 키보드 포커스입니다.
+  </div>
+</div>
+
+<script>
+// ── data: 30 findings, 13 files ──
+const F = [
+  // id, sev, title, file, line, state, dup group
+  ['b1','blocking','POST is retried without an idempotency key','src/api/client.ts',20],
+  ['b2','blocking','Retry loop never stops when maxAttempts is 0','src/api/retry.ts',14],
+  ['w1','warning','fetch resolves on HTTP errors, so 5xx is never retried','src/api/client.ts',8],
+  ['w2','warning','Already-aborted signal still waits for the backoff delay','src/api/retry.ts',9],
+  ['w3','warning','Abort listener is never removed','src/api/retry.ts',10,'leak'],
+  ['w4','warning','Abort listener is never removed','src/utils/sleep.ts',6,'leak'],
+  ['w5','warning','Abort listener is never removed','src/hooks/useApi.ts',33,'leak'],
+  ['w6','warning','Retry-After header is ignored on 429 and 503','src/api/backoff.ts',12],
+  ['w7','warning','Jitter makes retry tests flaky without a seeded random','test/retry.test.ts',22],
+  ['w8','warning','Wrapped error drops the original cause','src/api/errors.ts',7],
+  ['n1','nit','Name the POST retry count','src/api/client.ts',27],
+  ['n2','nit','Magic number 250 for the base delay','src/api/backoff.ts',3],
+  ['n3','nit','Prefer const for delay','src/api/backoff.ts',5],
+  ['n4','nit','Unused import of config','src/api/retry.ts',1],
+  ['n5','nit',"Typo 'atempts' in comment",'src/api/retry.ts',30],
+  ['n6','nit','Use Number.isFinite instead of isFinite','src/api/backoff.ts',18],
+  ['n7','nit','Inline the single-use sleep helper','src/utils/sleep.ts',2],
+  ['n8','nit','Sort imports','src/api/client.ts',1],
+  ['n9','nit','Rename r to response','src/api/client.ts',10],
+  ['n10','nit','Test name does not say what it checks','test/client.test.ts',12],
+  ['n11','nit','Duplicate setup in two describe blocks','test/retry.test.ts',5],
+  ['n12','nit','Export the RetryOptions type','src/api/retry.ts',4],
+  ['n13','nit','Docs example uses the old get signature','docs/api.md',40],
+  ['n14','nit','Missing trailing newline','docs/api.md',88],
+  ['n15','nit','Pin the version range','package.json',18],
+  ['i1','info','The final error does not say how many attempts ran','src/api/retry.ts',31],
+  ['i2','info','Consider exposing an onRetry hook','src/api/retry.ts',6],
+  ['i3','info','Backoff caps at 30s, which may be long for UI calls','src/api/backoff.ts',20],
+  ['i4','info','useApi re-renders on every retry attempt','src/hooks/useApi.ts',40],
+  ['i5','info','Config allows retries: 0 without a warning','src/config.ts',12],
+].map(([id, sev, t, file, line, dup]) => ({ id, sev, t, file, line, dup, st: 'todo' }));
+const byId = Object.fromEntries(F.map(f => [f.id, f]));
+const short = (p) => p.split('/').pop();
+const SEV = { blocking: 'var(--blocking)', warning: 'var(--warning)', nit: 'var(--nit)', info: 'var(--info)' };
+const GLY = { todo: '○', verify: '◐', agent: '⋯', draft: '●', closed: '✓' };
+const FILES = ['src/api/client.ts','src/api/retry.ts','src/api/backoff.ts','src/api/errors.ts','src/api/index.ts','src/types.ts','src/config.ts','src/hooks/useApi.ts','src/utils/sleep.ts','test/retry.test.ts','test/client.test.ts','docs/api.md','package.json'];
+
+function state(overrides) { F.forEach(f => f.st = 'todo'); Object.entries(overrides).forEach(([ids, st]) => ids.split(',').forEach(id => byId[id].st = st)); }
+
+// ── shared chrome ──
+const hdr = (s) => `<div class="hdr"><span class="t">Add retry with exponential backoff to ApiClient</span><span class="s">${s}</span><span class="seg"><span class="on">Unified</span><span>Split</span></span></div>`;
+const prog = (done, draft, agent) => `<div class="prog"><i style="width:${done}%;background:var(--ok)"></i><i style="width:${draft}%;background:rgba(76,141,255,.55)"></i><i style="width:${agent}%;background:#59606b"></i></div>`;
+const foot = (keys, right) => `<div class="foot"><span class="keys">${keys}</span>${right}</div>`;
+const NEWKEYS = `<span class="k">J</span><span class="k">K</span><span>지적</span> <span class="k">⇧J</span><span class="k">⇧K</span><span>파일</span> <span class="k">X</span><span>선택</span> <span class="k">⇧X</span><span>묶음 전체</span> <span class="k">Enter</span><span>펼치기</span> <span class="k">V</span><span>봤음</span> <span class="k">⌘1</span><span class="k">⌘2</span><span>지적·파일</span>`;
+
+function mainCard(f, why, lines) {
+  return `<div class="main"><div class="file"><span class="n">${f.file}</span><span style="font-size:12px"><span style="color:var(--ok)">+12</span> <span style="color:var(--blocking)">−7</span></span><span class="btn">↗ 파일 열기 <span class="k">O</span></span></div>
+    <div class="code">${lines}
+      <div class="card" style="--sev:${SEV[f.sev]}"><h3>${f.t}</h3>
+        <div class="meta"><span><span class="dot" style="background:${SEV[f.sev]}"></span> ${f.sev}</span><span>${short(f.file)}:${f.line}</span><span>Claude · 미검증</span></div>
+        <p>${why}</p>
+        <div class="act"><span class="say">이 주장이 맞으면 수락, 아니면 기각하세요. 판단하면 다음으로 넘어갑니다.</span>
+          <span class="btn">설명 따라가기 <span class="k">E</span></span><span class="btn">수락 <span class="k">A</span></span><span class="btn">기각 <span class="k">D</span></span><span class="btn">질문 <span class="k">Q</span></span><span class="btn">메모 <span class="k">C</span></span></div></div>
+      ${lines.includes('19 ') ? '' : ''}
+    </div></div>`;
+}
+const L = (o, n, t, c = '') => `<div class="ln ${c}"><span class="n">${o}</span><span class="n">${n}</span><span>${t}</span></div>`;
+const POST_LINES = L(18, 19, '  async post&lt;T&gt;(path: string, body: unknown): Promise&lt;T&gt; {', 'dim') + L(19, '', '    const res = await fetch(this.baseUrl + path, {', 'del') + L('', 20, '    const res = await withRetry(() =&gt; fetch(this.baseUrl + path, {', 'add ev') + L('', 21, "      method: 'POST', body: JSON.stringify(body),", 'add ev') + L('', 22, '    }), { retries: 5 })', 'add ev');
+const POST_WHY = 'POST를 재시도하면 같은 주문이 두 번 생길 수 있습니다. 멱등 키를 붙이거나 POST는 재시도하지 않아야 합니다.';
+const RA_LINES = L(10, 10, '  const delay = base * 2 ** attempt', 'dim') + L(11, '', '  return delay', 'del') + L('', 12, '  return Math.min(delay + jitter(), MAX_DELAY)', 'add ev');
+const RA_WHY = '429와 503 응답의 Retry-After 값을 무시하고 자체 backoff만 씁니다. 서버가 지정한 대기 시간보다 일찍 다시 요청하게 됩니다.';
+
+// ── a) OLD panel reproduction ──
+function oldPanel() {
+  state({});
+  const groups = ['blocking','warning','nit','info'];
+  let h = '';
+  groups.forEach(g => {
+    const items = F.filter(f => f.sev === g);
+    h += `<div class="o-grp" style="color:${SEV[g]}"><span class="dot" style="background:${SEV[g]}"></span>${g} ${items.length}</div>`;
+    items.forEach(f => h += `<div class="o-row ${f.id === 'b1' ? 'sel' : ''}"><span style="color:var(--dim)">○</span><span class="t">${f.t}</span><span class="l">${short(f.file)}:${f.line}</span></div>`);
+  });
+  h += `<div class="o-grp" style="color:var(--dim)">지적 없는 변경 2</div><div class="o-row"><span></span><span class="t">src/api/index.ts</span></div><div class="o-row"><span></span><span class="t">src/types.ts</span></div>`;
+  return `<div class="side">${h}<div class="o-more">↓ 아래로 18개 더 · nit 15개 중 4개, info 5개, 지적 없는 파일이 화면 밖</div></div>`;
+}
+
+// ── new panel pieces ──
+function panelHead(mine, agent, done, remainBySev, view = 'f', focusIn = true) {
+  const tot = Object.values(remainBySev).reduce((a, b) => a + b, 0) || 1;
+  const bar = ['blocking','warning','info','nit'].map(s => `<i style="flex:${remainBySev[s] || 0};background:${SEV[s]}"></i>`).join('') + `<i style="flex:${done};background:#3a4048"></i>`;
+  return `<div class="ph">
+    <div class="big"><b>${mine}</b><span>내 차례 · 에이전트 ${agent} · 끝냄 ${done}</span></div>
+    <div class="sevbar">${bar}</div>
+    <div class="sevlegend">${['blocking','warning','info','nit'].map(s => `<span><span class="dot" style="background:${SEV[s]}"></span>${s} <b>${remainBySev[s] || 0}</b></span>`).join('')}</div>
+    <div class="seg"><span class="${view === 'f' ? 'on' : ''}">지적 <span class="k">⌘1</span></span><span class="${view === 'file' ? 'on' : ''}">파일 <span class="k">⌘2</span></span></div>
+    ${focusIn ? '<div class="focus-note">● 키보드: 목록 · Tab으로 카드</div>' : ''}
+  </div>`;
+}
+function row(f, { sel, cursor, count, compact, chk } = {}) {
+  const meta = `<span>${short(f.file)}:${f.line}</span>${f.st === 'verify' ? '<span style="color:var(--text)">◐ 수정됨 · 확인 필요</span>' : ''}`;
+  return `<div class="row ${sel ? 'sel' : ''} ${cursor ? 'cursor' : ''} ${count ? 'dup' : ''} ${compact ? 'compact' : ''} ${chk === true ? 'picked' : ''}" style="--sev:${SEV[f.sev]}">
+    <span class="g">${chk !== undefined ? `<span class="chk ${chk ? 'on' : ''}">${chk ? '✓' : ''}</span>` : GLY[f.st]}</span>
+    <span class="t">${f.t}</span><span class="x">${count ? '×' + count : compact ? `<span style="color:var(--faint);font:11px var(--mono)">${short(f.file)}</span>` : ''}</span>
+    <span class="m">${count ? `<span>${count}곳 · ${[...new Set(F.filter(x => x.dup === f.dup).map(x => short(x.file)))].join(', ')}</span>` : meta}</span></div>`;
+}
+function fold(label, n, desc, cls = '', right = '') {
+  return `<div class="fold ${cls}"><span class="n">${label} ${n}</span><span class="d">${desc}</span>${right}</div>`;
+}
+function cov(seen, total, unseenNone) {
+  return `<div class="cov"><span class="tx">파일 <b>${seen}/${total}</b> 봄</span><span class="bar"><i style="width:${seen / total * 100}%"></i></span><span class="tx" style="color:var(--warning)">지적 없는 파일 ${unseenNone}개 안 봄</span></div>`;
+}
+// Queue list: severity sections with only "mine" items; dup groups collapse; nit and info folded; agent and done folded at the bottom
+function queue(selId, opts = {}) {
+  const mine = F.filter(f => f.st === 'todo' || f.st === 'verify');
+  let h = '';
+  const sections = [['blocking', true], ['warning', false]];
+  sections.forEach(([s, first]) => {
+    const items = mine.filter(f => f.sev === s);
+    const all = F.filter(f => f.sev === s);
+    if (!items.length) { h += `<div class="done-line">✓ ${s} ${all.length}개 모두 판단함</div>`; return; }
+    h += `<div class="sec ${first ? 'first' : ''}"><span class="dot" style="background:${SEV[s]}"></span><span class="name" style="color:${SEV[s]}">${s}</span><span class="cnt">${items.length}</span><span class="sp"></span>${items.length < all.length ? `<span>${all.length - items.length}개 끝냄</span>` : ''}</div>`;
+    const seen = new Set();
+    items.forEach(f => {
+      if (f.dup) { if (seen.has(f.dup)) return; seen.add(f.dup); const n = items.filter(x => x.dup === f.dup).length; h += row(f, { sel: f.id === selId, count: n > 1 ? n : 0 }); if (opts.openDup === f.dup) h += `<div class="sub">${items.filter(x => x.dup === f.dup).map(x => `<div>${short(x.file)}:${x.line}</div>`).join('')}</div>`; return; }
+      h += row(f, { sel: f.id === selId });
+    });
+  });
+  const info = mine.filter(f => f.sev === 'info'), nit = mine.filter(f => f.sev === 'nit');
+  h += `<div class="sec"><span class="name">한꺼번에 볼 것</span><span class="sp"></span></div>`;
+  if (info.length) h += fold('info', info.length, '참고 · 고치지 않아도 됨', '', '<span class="btn sm">훑기</span>');
+  if (nit.length) h += fold('nit', nit.length, '사소함 · 여러 개 골라 한 번에 처리', '', '<span class="btn sm">한꺼번에 <span class="k">⇧X</span></span>');
+  const agent = F.filter(f => f.st === 'agent'), draft = F.filter(f => f.st === 'draft'), closed = F.filter(f => f.st === 'closed');
+  h += `<div class="sec"><span class="name">내 차례 아님</span><span class="sp"></span></div>`;
+  h += `<div style="display:flex;gap:6px;margin:0 6px">${fold('에이전트', agent.length, '', 'agent').replace('class="fold', 'style="flex:1;margin:0" class="fold')}${fold('판단함', draft.length + closed.length, draft.length ? '보낼 것 ' + draft.length : '').replace('class="fold', 'style="flex:1;margin:0" class="fold')}</div>`;
+  return h;
+}
+function newPanel(head, list, bottom) {
+  return `<div class="side">${head}<div class="list">${list}</div>${bottom}<span class="resize" title="너비 조절"></span></div>`;
+}
+const remain = () => { const r = {}; F.filter(f => f.st === 'todo' || f.st === 'verify').forEach(f => r[f.sev] = (r[f.sev] || 0) + 1); return r; };
+const counts = () => ({ mine: F.filter(f => f.st === 'todo' || f.st === 'verify').length, agent: F.filter(f => f.st === 'agent').length, done: F.filter(f => f.st === 'draft' || f.st === 'closed').length });
+
+// ── files view ──
+function filesView(selFile) {
+  const viewed = new Set(['src/api/client.ts','src/api/errors.ts','src/config.ts','test/client.test.ts','package.json']);
+  const dirs = {};
+  FILES.forEach(p => { const d = p.includes('/') ? p.slice(0, p.lastIndexOf('/') + 1) : './'; (dirs[d] = dirs[d] || []).push(p); });
+  let h = '<div class="tree">';
+  Object.entries(dirs).forEach(([d, ps]) => {
+    h += `<div class="dir">${d}</div>`;
+    ps.forEach(p => {
+      const fs = F.filter(f => f.file === p), left = fs.filter(f => f.st === 'todo' || f.st === 'verify');
+      const bySev = ['blocking','warning','info','nit'].map(s => { const n = left.filter(f => f.sev === s).length; return n ? `<span><span class="dot" style="background:${SEV[s]}"></span>${n}</span>` : ''; }).join('');
+      const v = viewed.has(p);
+      const none = !fs.length;
+      h += `<div class="frow ${p === selFile ? 'sel' : ''} ${none ? 'none' : ''} ${v ? 'viewed' : ''}"><span class="chk ${v ? 'on' : ''}">${v ? '✓' : ''}</span><span class="nm">${short(p)}</span><span class="ct">${none ? (v ? '<span style="color:var(--faint)">지적 없음</span>' : '지적 없음 · 안 봄') : (left.length ? bySev : '<span style="color:var(--ok)">✓ 끝</span>')}</span></div>`;
+      if (p === selFile) h += `<div class="fsub">${fs.filter(f => f.st === 'todo' || f.st === 'verify').map(f => row(f, { sel: f.id === 'w6', compact: true })).join('')}</div>`;
+    });
+  });
+  return h + '</div>';
+}
+
+// ── batch view ──
+function batchList(picked) {
+  const mine = F.filter(f => f.st === 'todo' || f.st === 'verify');
+  let h = `<div class="sec"><span class="dot" style="background:var(--nit)"></span><span class="name">nit</span><span class="cnt">${mine.filter(f => f.sev === 'nit').length}</span><span class="sp"></span><span>파일 순</span></div>`;
+  mine.filter(f => f.sev === 'nit').sort((a, b) => a.file.localeCompare(b.file)).forEach((f, i) => h += row(f, { compact: true, chk: picked.includes(f.id), cursor: f.id === 'n6' }));
+  h += fold('info', mine.filter(f => f.sev === 'info').length, '참고');
+  h += fold('판단함', counts().done, '보낼 것 · 되돌리기 U');
+  return h;
+}
+function batchBar(n) {
+  return `<div class="batchbar"><div class="top"><b>${n}개 선택</b><span class="btn sm">선택 해제 <span class="k">Esc</span></span></div>
+    <div class="acts"><span class="btn">모두 수락 <span class="k">A</span></span><span class="btn">모두 기각 <span class="k">D</span></span><span class="btn">메모 하나로 <span class="k">C</span></span></div>
+    <div style="color:var(--dim);font-size:12px">기각은 이유를 한 번만 고릅니다(1 오탐 · 2 의도한 선택 · 3 범위 밖 · 4 중복).</div></div>`;
+}
+function batchMain(ids) {
+  const code = { n2: 'const BASE_DELAY = 250', n3: 'let delay = base * 2 ** attempt', n6: 'if (!isFinite(retryAfter)) return delay', n4: "import { config } from '../config'", n5: '// retry up to N atempts', n12: 'type RetryOptions = { retries?: number }' };
+  return `<div class="main batchmain"><h3>선택한 6개 · nit</h3><div class="sub2">한꺼번에 처리하기 전에 각 지적의 근거 줄을 한 화면에서 훑습니다. 목록에서 X로 빼거나 넣을 수 있습니다.</div>
+    ${ids.map(id => { const f = byId[id]; return `<div class="bm"><div class="h"><span class="chk on">✓</span><span class="t">${f.t}</span><span class="l">${short(f.file)}:${f.line}</span></div><div class="c">${code[id] || ''}</div></div>`; }).join('')}
+  </div>`;
+}
+
+// ── frames ──
+const frames = [
+  { h: 'a. 지금 패널 (비교용, 같은 30개)', p: '같은 지적 30개를 지금 구조에 넣은 모습입니다. <b>제목이 한 줄에서 잘리고, 화면에 12개만 보이며, nit 15개가 info와 지적 없는 파일을 화면 밖으로 밀어냅니다.</b> 같은 원인의 지적 3개가 따로 3줄을 차지하고, 얼마나 남았는지는 머리의 "0/30"을 읽어야 압니다.',
+    cls: 'old', html: () => { state({}); return hdr('<b>0/30</b> 판단 · blocking 2 남음') + prog(0, 0, 0) + oldPanel() + mainCard(byId.b1, POST_WHY, POST_LINES) + foot('J/K 이동 · E 설명 · U 되돌리기 · X 선택 · F 집중 · S 보기', '<span style="color:var(--dim)">판단 0 · 30개 남음</span><span class="btn">지금까지 보내기 <span class="k">⌘↵</span></span>'); } },
+  { h: 'b. 새 패널 · 처음 연 상태', p: '<b>1초 안에 보이는 것: 큰 숫자 "28 내 차례"와 심각도 막대.</b> 목록은 "먼저 볼 것"(blocking·warning)만 행으로 펼치고, nit 15와 info 5는 각각 한 줄 묶음으로 접어서 스크롤 없이 위험한 것이 모두 보입니다. 같은 원인 3개는 "×3" 한 행이고, 제목은 두 줄까지 보입니다. 아래 "파일 0/13 봄"이 지적 없는 파일까지 봐야 한다는 것을 늘 알려 줍니다.',
+    cls: 'new', html: () => { state({ w1: 'verify', 'i2,w8': 'agent' }); const c = counts(); return hdr(`<b>내 차례 ${c.mine}</b> · 에이전트 ${c.agent}`) + prog(0, 0, 7) + newPanel(panelHead(c.mine, c.agent, c.done, remain()), queue('b1'), cov(0, 13, 2)) + mainCard(byId.b1, POST_WHY, POST_LINES) + foot(NEWKEYS, `<span style="color:var(--dim)">보낼 것 0</span><span class="btn">지금까지 보내기 <span class="k">⌘↵</span></span>`); } },
+  { h: 'c. 새 패널 · 절반쯤 처리한 상태', p: '<b>판단한 지적은 목록에서 빠져 "판단함 13"으로 접히므로 목록이 실제로 줄어듭니다.</b> blocking은 "✓ 모두 판단함" 한 줄로 남고, warning 머리에 "5개 끝냄"이 붙습니다. 큰 숫자가 28에서 15로 줄고 막대의 회색 부분이 커져, 진행을 읽지 않고도 느낍니다.',
+    cls: 'new', html: () => { state({ 'b1,b2,w2,w3,w4,w5,n1,n2,n3,n4,n5,n6': 'draft', 'w1': 'closed', 'i2,w8': 'agent' }); const c = counts(); return hdr(`<b>내 차례 ${c.mine}</b> · 에이전트 ${c.agent} · 끝냄 ${c.done}`) + prog(3, 40, 7) + newPanel(panelHead(c.mine, c.agent, c.done, remain()), queue('w6'), cov(6, 13, 1)) + mainCard(byId.w6, RA_WHY, RA_LINES) + foot(NEWKEYS, `<span style="color:var(--dim)">보낼 것 12</span><span class="btn">지금까지 보내기 <span class="k">⌘↵</span></span>`); } },
+  { h: 'd. 새 패널 · 파일 보기 (⌘2)', p: '<b>같은 지적을 파일 트리로 다시 보는 보기입니다. 파일마다 남은 지적을 심각도별 개수로 보여 주고, 왼쪽 체크로 "봤음"을 표시합니다.</b> 지적 없는 파일도 같은 트리에 있어서 "지적 없음 · 안 봄"이 주황으로 남습니다(과신 방지). 고른 파일만 펼쳐 그 파일의 남은 지적이 나오고, ⇧J/⇧K로 파일 단위로 이동합니다.',
+    cls: 'new', html: () => { state({ 'b1,b2,w2,w3,w4,w5,n1,n2,n3,n4,n5,n6': 'draft', 'w1': 'closed', 'i2,w8': 'agent' }); const c = counts(); return hdr(`<b>내 차례 ${c.mine}</b> · 에이전트 ${c.agent} · 끝냄 ${c.done}`) + prog(3, 40, 7) + newPanel(panelHead(c.mine, c.agent, c.done, remain(), 'file'), filesView('src/api/backoff.ts'), cov(5, 13, 2)) + mainCard(byId.w6, RA_WHY, RA_LINES) + foot(NEWKEYS, `<span style="color:var(--dim)">보낼 것 12</span><span class="btn">지금까지 보내기 <span class="k">⌘↵</span></span>`); } },
+  { h: 'e. 새 패널 · nit 여러 개를 한꺼번에 처리하는 순간', p: '<b>nit 묶음을 열면(⇧X) 한 줄짜리 체크 목록으로 바뀌고, X로 고른 지적의 근거 줄이 오른쪽에 한 화면으로 모여서 하나씩 열지 않고 확인할 수 있습니다.</b> 패널 아래 묶음 바에서 모두 수락 A 또는 모두 기각 D를 누르고, 기각 이유는 한 번만 고릅니다. 근거를 보지 않고 일괄 처리하는 일을 막으면서도 15개를 몇 번의 키 입력으로 끝냅니다.',
+    cls: 'new', html: () => { state({ 'b1,b2,w2,w3,w4,w5,w6,w7,n1': 'draft', 'w1': 'closed', 'i2,w8': 'agent' }); const c = counts(); const picked = ['n2','n3','n4','n5','n6','n12']; return hdr(`<b>내 차례 ${c.mine}</b> · 에이전트 ${c.agent} · 끝냄 ${c.done}`) + prog(3, 30, 7) + newPanel(panelHead(c.mine, c.agent, c.done, remain()), batchList(picked), batchBar(picked.length)) + batchMain(picked) + foot(`<span class="k">J</span><span class="k">K</span><span>이동</span> <span class="k">X</span><span>넣기·빼기</span> <span class="k">⇧X</span><span>모두 선택</span> <span class="k">A</span><span>모두 수락</span> <span class="k">D</span><span>모두 기각</span> <span class="k">Esc</span><span>해제</span>`, `<span style="color:var(--dim)">보낼 것 9</span><span class="btn">지금까지 보내기 <span class="k">⌘↵</span></span>`); } },
+];
+
+const page = document.getElementById('page');
+const only = new URLSearchParams(location.search).get('f');
+if (only) document.body.classList.add('only');
+frames.forEach((f, i) => {
+  const s = document.createElement('section');
+  if (only === 'abcde'[i]) s.className = 'show';
+  s.innerHTML = `<div class="cap"><h2>${f.h}</h2><p>${f.p}</p></div><div class="frame ${f.cls}">${f.html()}</div>`;
+  page.appendChild(s);
+});
+</script>
+</body>
+</html>

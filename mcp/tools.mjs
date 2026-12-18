@@ -1,0 +1,4410 @@
+// Generated from mcp/tools.ts by esbuild (scripts/build-mcp.sh). Do not edit.
+
+// mcp/tools.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { lstat, mkdir as mkdir2, readFile as readFile2, realpath, rename as rename2, stat, writeFile as writeFile2 } from "node:fs/promises";
+import { readdir as readdir2 } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join as join2, resolve, sep } from "node:path";
+
+// src/i18n/en.ts
+var en = {
+  // Toasts and plain errors
+  "toast.accepted": "{n, plural, one {Accepted} other {Accepted #}} \xB7 U to undo",
+  "toast.dismissed": "{n, plural, one {Dismissed} other {Dismissed #}} ({reason}) \xB7 U to undo",
+  "toast.undone": "Undone",
+  "error.openFile": "Can't open the file: {error}",
+  "error.openTerminal": "Can't open the terminal: {error}",
+  "error.diff": "Couldn't load the changes: {error}",
+  "error.noSource": "The review has neither repository info nor file contents",
+  "error.cantShow": "Can't show this review file",
+  "error.fixInSource": "Fix it in the source view and it shows again right away.",
+  // Handing the fix to an agent
+  "handoff.sending": "Handing over to the agent",
+  "handoff.path.live": "Handed to the open session",
+  "handoff.path.resume": "Reopened the earlier session and handed it over",
+  "handoff.path.launch": "Started a new agent and handed it over",
+  "handoff.queued": "Handed to the working agent \xB7 it reads it when it finishes what it's doing",
+  "handoff.where": "{path} \xB7 {workspace} terminal",
+  "handoff.session": "session {id}",
+  "handoff.showTerminal": "Show terminal",
+  "handoff.noSave": "Handed over \xB7 no need to save",
+  "handoff.failed": `{error, select, none {Couldn't hand it to the agent.} other {Couldn't hand it to the agent: {error}.}} To do it yourself, tell this workspace's agent: "Read the decisions with review_get_decisions and fix only the accepted findings."`,
+  "handoff.savedNote": "Your decisions are in the document. Save with \u2318S so the agent can read them.",
+  "handoff.retryInWorkspace": "Open the review workspace, then press it again.",
+  "handoff.notFocused": "The review workspace ({workspace}) isn't open, so it can't go to the earlier session. Open the review workspace, then press it again.",
+  "handoff.notSubmitted": "Couldn't write the decisions into the review file",
+  "handoff.agentBusy": "The agent that wrote the review is waiting for an answer in its terminal, so it wasn't handed over",
+  "handoff.agentBusyWait": "The agent that wrote the review is waiting for an answer in its terminal. It's handed over once that's answered",
+  "handoff.noFile": "No .orcareview file with this review's title and findings was found in the open workspaces",
+  "handoff.duplicate": "These decisions were already handed to the agent",
+  "handoff.sentChip": "Sent \xB7 {agent} working \xB7 {time}",
+  "handoff.resend": "{n, plural, one {Resend # change} other {Resend # changes}}",
+  "handoff.sent": "Sent",
+  "worker.noWorkspace": "Couldn't find the review's workspace in Orca",
+  // claude CLI problems (cursor, explanations, checks)
+  "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI not found ({where})",
+  "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI is not signed in",
+  "cli.error": "{agent, select, codex {codex} other {claude}} CLI error: {error}",
+  "cli.failing": "{agent, select, codex {codex} other {claude}} CLI keeps failing: {error}",
+  // Header and layout
+  "aria.changes": "Changes",
+  "aria.walk": "Step-by-step explanation",
+  "list.expand": "Expand the finding list",
+  "list.collapse": "Collapse the finding list",
+  "finish": "Finish review",
+  "progress.decided": "{decided}/{total} decided",
+  "progress.left": "{label} {n} left",
+  "header.status": "Status: {status}",
+  "reviewStatus.submitted": "Submitted",
+  "reviewStatus.fixing": "Being fixed",
+  "reviewStatus.done": "Done",
+  "focus.label": "Focus view",
+  "focus.title": "Light up only where to look (F)",
+  "diff.modeAria": "View mode (S)",
+  "diff.unified": "Unified",
+  "diff.split": "Split",
+  "meter.aria": "Decision progress",
+  "narrow.folded": "The window is narrow, so the list is folded \xB7 \u2261 to open",
+  "narrow.split": "Split view needs a wider window \xB7 \u2261 to fold the list \xB7 S for unified",
+  "diff.loading": "Loading the changes\u2026",
+  "file.added": "New file",
+  "file.untracked": "New file \xB7 not tracked by Git",
+  "file.deleted": "Deleted file",
+  "file.expand": "Expand {path}",
+  "file.collapse": "Collapse {path}",
+  "file.open": "\u2197 Open file",
+  "file.openAria": "Open {path} in the Orca editor (O)",
+  // Step-by-step explanation
+  "step.claim": "Claim",
+  "step.code": "Code",
+  "step.path": "Path",
+  "steps.aria": "Explanation steps",
+  "check.failed": "Verification failed: {reason}",
+  "check.noFile": "File not found",
+  "check.missingAt": "{what} ({ref}:{path})",
+  "check.noLines": "Line {range} missing (the file has {n})",
+  "check.mismatch": "Line {line} differs from the quote",
+  "walk.done": "You've seen the explanation. Now decide",
+  "walk.where": "Step {at}/{n} \xB7 {place}",
+  "walk.prev": "\u2190 Previous",
+  "walk.close": "Close explanation",
+  "walk.next": "Next \u2192",
+  "walk.back": "Back to changes",
+  "walk.unreadable": "// Can't read {ref}:{path}: {error}",
+  "walk.liveTag": "Instant explanation",
+  "walk.liveTagTitle": "Made on the spot for your question. Not a step the agent wrote.",
+  "side.base": "Before",
+  "side.head": "After",
+  // Asking (an explanation on the spot, or a check run for you)
+  "ask.button": "Ask",
+  "ask.sayStep": "Ask about this step, or ask for a check",
+  "ask.sayFinding": "Ask about this finding, or ask for a check",
+  "ask.keys": "\u2318\u21B5 send \xB7 \u21B5 new line \xB7 empty \u21B5 for more detail \xB7 Esc to cancel",
+  "ask.quoted": "Selected code",
+  "ask.dropQuote": "Remove the quote",
+  "ask.alsoAgent": "Also asked the agent",
+  "ask.checking": "Checking",
+  "choice.why": "Why it is a problem",
+  "choice.path": "How it breaks",
+  "choice.fix": "How to fix it",
+  "answer.to": "Answer: \u201C{q}\u201D",
+  "answer.more": "More detail",
+  "answer.choice": "Answer: {choice}",
+  "answer.check": "Check: \u201C{q}\u201D",
+  "answer.step": "Step {n} \xB7 ",
+  "answer.steps": "{n, plural, one {# step} other {# steps}}",
+  "answer.coming": "answer coming",
+  "answer.partial": "Partial answer ({n, plural, one {# step} other {# steps}}) \xB7 {error}",
+  "answer.earlier": "Earlier answers ({n})",
+  "evidence.aria": "Evidence",
+  "evidence.open": "Open in browser",
+  "verdict.confirmed": "True",
+  "verdict.refuted": "Not true",
+  "verdict.unknown": "Couldn't tell",
+  "live.failedCheck": "Couldn't check it: {error}. The agent has the request too.",
+  "live.failedExplain": "Couldn't write the explanation: {error}. The agent has the request too.",
+  "live.checkStart": "Starting the check\u2026",
+  "live.explaining": "Writing the explanation\u2026",
+  "live.timeout": "Timed out ({s}s)",
+  "live.unfinished": "The answer didn't finish in time ({s}s)",
+  "live.superseded": "Stopped for a new question",
+  "live.stopped": "Stopped",
+  "live.cancelled": "Cancelled",
+  "live.noAnswer": "No usable answer",
+  "live.noAnswerWhy": "No usable answer: {why}",
+  "live.noVerdict": "Ended without a conclusion",
+  "live.notStarted": "Couldn't start the check",
+  "tool.webFetch": "Open {url}",
+  "tool.webSearch": "Search: {q}",
+  "tool.read": "Read {path}",
+  "tool.grep": 'Find "{p}"',
+  "tool.glob": "Find files {p}",
+  "tool.bash": "Run: {cmd}",
+  // The finding card
+  "status.undecided": "\u25CB Undecided",
+  "status.accepted": "\u2713 Accepted",
+  "status.dismissed": "\u2715 Dismissed \xB7 {reason}",
+  "status.submitted": " \xB7 handed over",
+  "status.question": "? Waiting for the agent",
+  "status.answered": "\u2022 New answer",
+  "status.fix": "\u25D0 Fix commit {hash}",
+  "status.fixUncommitted": "\u25D0 Fix (uncommitted)",
+  "statusbar.open": "Review \xB7 {progress}",
+  "statusbar.openTitle": "{title}. Click: the next finding to decide",
+  "statusbar.none": "No review to open",
+  "statusbar.noneHow": "Ask the agent in this workspace to review the branch into Verdict.",
+  "again.offer": "Request another review",
+  "again.offerHow": "The fixes are in: ask the agent session that wrote this review to review the branch again. The new round opens here and keeps your decisions.",
+  "again.busy": "Agent is reviewing again",
+  "again.busyHow": "The new round opens here once the agent writes it.",
+  "statusbar.noWorkspace": "Pick a workspace first",
+  "statusbar.noWorkspaceHow": "Verdict opens the focused workspace's reviews. Choose a workspace in the sidebar, then click again.",
+  "statusbar.converting": "Agent is moving the review into Verdict",
+  "statusbar.convertingHow": "The {target} self-review went to an agent. The review opens here once it exists.",
+  "statusbar.failed": "Couldn't open a review",
+  "reason.false-positive": "False positive",
+  "reason.intended": "Intended",
+  "reason.out-of-scope": "Out of scope",
+  "card.openAria": "Open {level} finding: {title}, {status}",
+  "card.aria": "{level} finding: {title}",
+  "card.suggestion": "Suggested change ({n, plural, one {# line} other {# lines}})",
+  "card.less": "Less",
+  "card.more": "More",
+  "card.fixCommit": "Fix commit {hash}",
+  "card.fixUncommitted": "Uncommitted change \xB7 on {base}",
+  "card.say": "Accept if the claim holds, dismiss if not. Deciding moves to the next finding.",
+  "card.sayDecided": "To change it, pick again or press U to undo.",
+  "card.dismissSay": "{n, plural, one {Pick the reason by number.} other {Pick the reason for these # by number.}}",
+  "aria.comments": "Comments",
+  "aria.dismissReason": "Dismiss reason",
+  "aria.decision": "Decision",
+  "who.me": "Me",
+  "who.meHanded": "Me \xB7 handed over",
+  "who.agent": "Agent",
+  "action.explain": "Step-by-step",
+  "action.accept": "Accept",
+  "action.dismiss": "Dismiss",
+  "action.comment": "Comment",
+  "action.cancel": "Cancel",
+  "action.retry": "Try again",
+  "action.close": "Close",
+  "note.label": "Note",
+  "note.export": " \xB7 for the PR export",
+  "comment.placeholder": "Leave a question or a note. The agent answers questions and uses notes when fixing.",
+  "comment.post": "Post",
+  "comment.postTitle": "The agent reads it. The finding stays your turn",
+  "comment.handOff": "Post and hand over",
+  "comment.handOffTitle": "The finding becomes the agent's turn until it answers",
+  "dismiss.noteAria": "Note for the dismiss reason (optional)",
+  "dismiss.notePlaceholder": "Optional note. Pick a reason with 1/2/3 and it goes along",
+  // Bottom bar and cost
+  "keys.finding": "Finding",
+  "keys.file": "File",
+  "keys.select": "Select",
+  "keys.expand": "Expand",
+  "keys.explain": "Step-by-step",
+  "keys.comment": "Comment",
+  "keys.undo": "Undo",
+  "bar.status": "{selected, plural, =0 {} other {# selected \xB7 }}Decided {decided} \xB7 {left} left",
+  "cost.label": "Est. cost",
+  "cost.estimate": "An estimate at API list prices, as the claude CLI reports them. On a subscription it isn't what you're billed.",
+  "cost.aria": "Estimated cost breakdown",
+  "cost.head": "Estimated cost {usd}",
+  "cost.col.model": "Model",
+  "cost.col.calls": "Calls",
+  "cost.col.tokens": "Tokens",
+  "cost.col.cache": "Cache",
+  "cost.col.time": "Time",
+  "cost.col.cost": "Cost",
+  "cost.warm": "incl. {n, plural, one {# warm-up} other {# warm-ups}} {usd}",
+  "cost.seconds": "{s}s",
+  "cost.none": "No model calls yet.",
+  "cost.where": "{estimate} It adds up per review file and stays on this device.",
+  "source.cursor": "Cursor",
+  "source.explain": "Explain",
+  "source.investigate": "Check",
+  "source.other": "Other",
+  "source.review": "Review agent",
+  "source.fix": "Fix agent",
+  // Finish
+  "summary.handOff": "Hand to agent",
+  "summary.save": "Save",
+  "summary.accepted": "Accepted",
+  "summary.acceptedN": "{n} ({k} with a suggested change)",
+  "summary.dismissed": "Dismissed",
+  "summary.dismissedN": "{n}{reasons, select, none {} other { \u2014 {reasons}}}",
+  "summary.comments": "Comments",
+  "summary.commentsN": "{n}{q, plural, =0 {} other { ({q} handed over)}}",
+  "summary.undecided": "Undecided",
+  "summary.n": "{n}",
+  "summary.unseen": "{n, plural, one {# file} other {# files}} not seen: {list}. You can finish without them.",
+  // The finding list
+  "panel.aria": "Findings",
+  "panel.widthAria": "List width",
+  "panel.widthTitle": "Drag to resize",
+  "panel.seenFiles": "Seen files {seen}/{total}",
+  "panel.cleanOpen": "Open the files without findings",
+  "panel.count": "to decide \xB7 {agent} waiting for the agent \xB7 {done} decided",
+  "row.places": "Same cause, {n} places \xB7 {files}",
+  "row.verify": "\u25D0 Check the fix",
+  "row.answered": "\u2022 New answer",
+  "row.waiting": "\u22EF Waiting for the agent",
+  "row.ariaGroup": "{level}: {title}, same cause in {n} places",
+  "row.ariaOne": "{level}: {title}, {file} line {line}",
+  "sec.done": "{n} done",
+  "sec.allDone": "\u2713 {level}: all {n} decided",
+  "fold.decided": "Decided",
+  "fold.drafts": "{n} to hand over",
+  "fold.clean": "Files without findings",
+  "clean.unseen": "{n} unseen",
+  "clean.allSeen": "All seen",
+  "clean.seen": "Seen",
+  "clean.aria": "{path}, no findings{seen, select, yes {, seen} other {}}",
+  // The agent cursor
+  "cursor.tag": "Agent",
+  "cursor.preparing": "Getting ready",
+  "cursor.noCli": "claude CLI isn't available",
+  "cursor.rulesOnly": "Cursor: basic guide only",
+  "cursor.rulesOnlyTitle": "{reason}. The cursor gives only the basic guide.",
+  "cursor.explaining": "Writing the explanation\u2026{what, select, none {} other { \xB7 {what}}}{n, plural, =0 {} =1 {} other { (try #)}}",
+  "help.button": "Guide",
+  "help.title": "Show the guide again (H)",
+  "help.again": "Show the guide again",
+  "level.button": "Cursor guide: {level}",
+  "level.title": "Cursor guide level: {level} (L)",
+  "level.off": "Off",
+  "level.quiet": "Minimal",
+  "level.normal": "Normal",
+  "level.active": "Detailed",
+  "level.help.off": "Hides the cursor",
+  "level.help.quiet": "Only when the evidence is off screen, after a long pause, and at the end",
+  "level.help.normal": "Also when a finding opens and after each decision",
+  "level.help.active": "Also progress recaps and evidence highlights",
+  "hint.btn.accept": "A \xB7 Accept and go to the next finding",
+  "hint.btn.dismiss": "D \xB7 Dismiss (reason 1/2/3)",
+  "hint.btn.ask": "C \xB7 Comment (a question or a note)",
+  "hint.btn.explain": "E \xB7 Step-by-step",
+  "hint.btn.more": "? \xB7 Ask, or ask for a check",
+  "hint.bar.send": "\u2318\u21B5 \xB7 Finish review",
+  "hint.header.level": "L \xB7 Cursor guide level",
+  "hint.header.help": "H \xB7 Guide",
+  "cue.help": "The guide is here \xB7 H",
+  "cue.evidence": "Evidence: {place}",
+  "cue.unsure": "Not sure? Press C to leave a comment and ask",
+  "cue.lines": "The evidence lines are here. A if right, D if not",
+  "cue.allDone": "All decided. Press \u2318\u21B5 to finish the review",
+  "cue.left": "{n} left",
+  "cue.filesAway": "{arrow} {n, plural, one {# file} other {# files}} {edge, select, top {above} other {below}}",
+  "cue.linesAway": "{arrow} {n, plural, one {# line} other {# lines}}",
+  "cue.jump": "Enter to go there",
+  "cue.retryFixed": "The retry count is fixed here",
+  "cue.twoLines": "These two lines are the evidence",
+  "cue.askC": "Not sure? Press C to ask",
+  "cue.uses": "{n, plural, one {# use} other {# uses}} in this diff",
+  "cue.useOne": "One of {n} uses in this diff",
+  "cue.flagged": "Finding is about this range",
+  "color.title": "Cursor colour",
+  "color.purple": "Purple",
+  "color.blue": "Blue",
+  "color.teal": "Teal",
+  "color.green": "Green",
+  "color.amber": "Amber",
+  "color.orange": "Orange",
+  "color.pink": "Pink",
+  "color.accent": "Theme accent",
+  "cue.usesDef": "{n, plural, one {# use} other {# uses}} \xB7 to the definition",
+  "cue.value": "Was {was} \u2192 now {now}",
+  "cue.keyValue": "{key}: was {was} \u2192 now {now}",
+  "cue.findingHere": "Finding on these lines: {title}",
+  "cue.ref": "Mentioned: {place}",
+  "select.ask": "Ask about the selection",
+  "select.askTitle": "Opens Ask with the selected text quoted (?)",
+  "tut.1": "{n, plural, one {# finding} other {# findings}} to decide. I'll show them in order, most important first {step} \xB7 Esc to skip",
+  "tut.2": "A finding is a claim about this line. Look at the code and decide if it holds {step}",
+  "tut.3": "A to accept if it holds, D to dismiss if not. Try one now {step}",
+  "tut.4": "Moved to the next finding. Pressed the wrong one? U undoes it {step}",
+  "tut.comment": "Not sure? C opens a comment. 'Post and hand over' sends it to the agent, and the finding shows 'Waiting for the agent' until it answers {step}",
+  "tut.5": "When everything is decided, finish the review here. H shows the guide again {step}",
+  "fix.fixed": "New fix",
+  "fix.ok": "Fix OK",
+  "fix.reopen": "Fix again",
+  "fix.okDone": "Fix confirmed",
+  "fix.reopenedDone": "Sent back for another fix",
+  "fix.say": "Look at the agent's fix, then confirm it or ask for another fix.",
+  "fix.okToast": "Fix confirmed.",
+  "fix.reopenToast": "It goes back to the agent with the next hand-off.",
+  "delta.since": "Since you last looked",
+  "delta.fixed": "{n, plural, one {# new fix} other {# new fixes}}",
+  "delta.answered": "{n, plural, one {# new answer} other {# new answers}}",
+  "delta.outside": "{n, plural, one {# changed line outside findings} other {# changed lines outside findings}}",
+  "delta.next": "Next new ({n})",
+  "delta.clear": "Mark all as seen",
+  "delta.outsideAt": "Outside findings \xB7 {path}:{line} (+{adds} \u2212{dels})",
+  "checks.pass": "Checks passed",
+  "checks.fail": "{n, plural, one {# check failed} other {# checks failed}}",
+  "checks.pending": "Checks running",
+  "checks.aria": "Project checks",
+  "checks.agent": "Run by the fix agent \xB7 {time}",
+  "checks.github": "GitHub \xB7 PR of {head}",
+  "checks.noGh": "GitHub checks aren't shown: gh wasn't found.",
+  "checks.st.pass": "passed",
+  "checks.st.fail": "failed",
+  "checks.st.pending": "running",
+  "checks.st.skipped": "skipped",
+  "bulk.desc": "Fine to decide together",
+  "bulk.descInfo": "Don't need fixing",
+  "bulk.accept": "Accept all {n}",
+  "bulk.dismiss": "Dismiss all {n}\u2026",
+  "section.fix": "To fix",
+  "section.decide": "Needs a decision",
+  "section.note": "For reference",
+  "section.together": "Might happen",
+  "section.outside": "Seen outside the change",
+  "outside.desc": "Listed, not decided",
+  "part.background": "Background",
+  "part.what": "What happens",
+  "part.result": "Result",
+  "part.fix": "To fix",
+  "part.edit": "Exact edit \xB7 {place}",
+  "basis.rule": "Rule",
+  "basis.requirement": "Requirement",
+  "basis.scenario": "Scenario",
+  "basis.open": "Open the guide",
+  "conf.plausible": "Unverified",
+  "conf.plausibleTitle": "The reviewer did not verify this one",
+  "agreed.badge": "also {who}",
+  "agreed.title": "Also raised by {who}",
+  "row.revisit": "Decide again",
+  "revisit.line": "Decided before: {decision} at {commit}. This place changed since.",
+  "revisit.dismissed": "dismissed ({reason})",
+  "revisit.chose": "chose \u201C{choice}\u201D",
+  "decide.say": "Pick one",
+  "status.chosen": "\u2713 Chose: {choice}",
+  "toast.chosen": "Chose: {choice} \xB7 U to undo",
+  "fix.serves": "For: {title}",
+  "fix.reason": "Serves no finding: {reason}",
+  "fix.unexplained": "Not explained",
+  "cue.looseFix": "This change serves no finding",
+  "head.whatItDoes": "What this change does",
+  "head.verdict": "Verdict",
+  "head.notChecked": "Not checked",
+  "head.aria": "Review summary"
+};
+
+// src/i18n/es.ts
+var es = {
+  "toast.accepted": "{n, plural, one {Aceptado} other {# aceptados}} \xB7 U para deshacer",
+  "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 U para deshacer",
+  "toast.undone": "Deshecho",
+  "error.openFile": "No se puede abrir el archivo: {error}",
+  "error.openTerminal": "No se puede abrir la terminal: {error}",
+  "error.diff": "No se pudieron cargar los cambios: {error}",
+  "error.noSource": "La revisi\xF3n no tiene ni datos del repositorio ni contenido de archivos",
+  "error.cantShow": "No se puede mostrar este archivo de revisi\xF3n",
+  "error.fixInSource": "Corr\xEDgelo en la vista de c\xF3digo fuente y se volver\xE1 a mostrar al instante.",
+  "handoff.sending": "Entregando al agente",
+  "handoff.path.live": "Entregado a la sesi\xF3n abierta",
+  "handoff.path.resume": "Se reabri\xF3 la sesi\xF3n anterior y se entreg\xF3",
+  "handoff.path.launch": "Se inici\xF3 un agente nuevo y se entreg\xF3",
+  "handoff.queued": "Entregado al agente que est\xE1 trabajando \xB7 lo leer\xE1 cuando termine lo que est\xE1 haciendo",
+  "handoff.where": "{path} \xB7 terminal de {workspace}",
+  "handoff.session": "sesi\xF3n {id}",
+  "handoff.showTerminal": "Mostrar terminal",
+  "handoff.noSave": "Entregado \xB7 no hace falta guardar",
+  "handoff.failed": '{error, select, none {No se pudo entregar al agente.} other {No se pudo entregar al agente: {error}.}} Para hacerlo t\xFA, dile al agente de este espacio de trabajo: "Lee las decisiones con review_get_decisions y corrige solo las observaciones aceptadas."',
+  "handoff.savedNote": "Tus decisiones est\xE1n en el documento. Guarda con \u2318S para que el agente pueda leerlas.",
+  "handoff.retryInWorkspace": "Abre el espacio de trabajo de la revisi\xF3n y vuelve a pulsarlo.",
+  "handoff.notFocused": "El espacio de trabajo de la revisi\xF3n ({workspace}) no est\xE1 abierto, as\xED que no puede ir a la sesi\xF3n anterior. Abre el espacio de trabajo de la revisi\xF3n y vuelve a pulsarlo.",
+  "handoff.notSubmitted": "No se pudieron escribir las decisiones en el archivo de la revisi\xF3n",
+  "handoff.agentBusy": "El agente que escribi\xF3 la revisi\xF3n espera una respuesta en su terminal, as\xED que no se entreg\xF3",
+  "handoff.agentBusyWait": "El agente que escribi\xF3 la revisi\xF3n espera una respuesta en su terminal. Se entregar\xE1 cuando se responda",
+  "handoff.noFile": "No se encontr\xF3 en los espacios de trabajo abiertos ning\xFAn archivo .orcareview con el t\xEDtulo y las observaciones de esta revisi\xF3n",
+  "handoff.duplicate": "Estas decisiones ya se entregaron al agente",
+  "handoff.sentChip": "Enviado \xB7 {agent} trabajando \xB7 {time}",
+  "handoff.resend": "{n, plural, one {Reenviar # cambio} other {Reenviar # cambios}}",
+  "handoff.sent": "Enviado",
+  "worker.noWorkspace": "No se encontr\xF3 el espacio de trabajo de la revisi\xF3n en Orca",
+  "cli.notFound": "No se encontr\xF3 {agent, select, codex {codex} other {claude}} CLI ({where})",
+  "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI no tiene la sesi\xF3n iniciada",
+  "cli.error": "Error de {agent, select, codex {codex} other {claude}} CLI: {error}",
+  "cli.failing": "{agent, select, codex {codex} other {claude}} CLI sigue fallando: {error}",
+  "aria.changes": "Cambios",
+  "aria.walk": "Explicaci\xF3n paso a paso",
+  "list.expand": "Expandir la lista de observaciones",
+  "list.collapse": "Contraer la lista de observaciones",
+  "finish": "Terminar revisi\xF3n",
+  "progress.decided": "{decided}/{total} decididas",
+  "progress.left": "{label}: quedan {n}",
+  "header.status": "Estado: {status}",
+  "reviewStatus.submitted": "Enviada",
+  "reviewStatus.fixing": "En correcci\xF3n",
+  "reviewStatus.done": "Terminada",
+  "focus.label": "Vista de enfoque",
+  "focus.title": "Ilumina solo d\xF3nde mirar (F)",
+  "diff.modeAria": "Modo de vista (S)",
+  "diff.unified": "Unificada",
+  "diff.split": "Dividida",
+  "meter.aria": "Progreso de las decisiones",
+  "narrow.folded": "La ventana es estrecha, as\xED que la lista est\xE1 plegada \xB7 \u2261 para abrirla",
+  "narrow.split": "La vista dividida necesita una ventana m\xE1s ancha \xB7 \u2261 para plegar la lista \xB7 S para la vista unificada",
+  "diff.loading": "Cargando los cambios\u2026",
+  "file.added": "Archivo nuevo",
+  "file.untracked": "Archivo nuevo \xB7 sin seguimiento en Git",
+  "file.deleted": "Archivo eliminado",
+  "file.expand": "Expandir {path}",
+  "file.collapse": "Contraer {path}",
+  "file.open": "\u2197 Abrir archivo",
+  "file.openAria": "Abrir {path} en el editor de Orca (O)",
+  "step.claim": "Afirmaci\xF3n",
+  "step.code": "C\xF3digo",
+  "step.path": "Ruta",
+  "steps.aria": "Pasos de la explicaci\xF3n",
+  "check.failed": "Verificaci\xF3n fallida: {reason}",
+  "check.missingAt": "{what} ({ref}:{path})",
+  "check.noFile": "Archivo no encontrado",
+  "check.noLines": "Falta la l\xEDnea {range} (el archivo tiene {n})",
+  "check.mismatch": "La l\xEDnea {line} no coincide con la cita",
+  "walk.done": "Ya viste la explicaci\xF3n. Ahora decide",
+  "walk.where": "Paso {at}/{n} \xB7 {place}",
+  "walk.prev": "\u2190 Anterior",
+  "walk.close": "Cerrar explicaci\xF3n",
+  "walk.next": "Siguiente \u2192",
+  "walk.back": "Volver a los cambios",
+  "walk.unreadable": "// No se puede leer {ref}:{path}: {error}",
+  "walk.liveTag": "Explicaci\xF3n al momento",
+  "walk.liveTagTitle": "Creada al momento para tu pregunta. No es un paso que escribi\xF3 el agente.",
+  "side.base": "Antes",
+  "side.head": "Despu\xE9s",
+  "ask.button": "Preguntar",
+  "ask.sayStep": "Pregunta sobre este paso o pide una comprobaci\xF3n",
+  "ask.sayFinding": "Pregunta sobre esta observaci\xF3n o pide una comprobaci\xF3n",
+  "ask.keys": "\u2318\u21B5 enviar \xB7 \u21B5 nueva l\xEDnea \xB7 \u21B5 vac\xEDo para m\xE1s detalle \xB7 Esc para cancelar",
+  "ask.quoted": "C\xF3digo seleccionado",
+  "ask.dropQuote": "Quitar la cita",
+  "ask.alsoAgent": "Tambi\xE9n se le pidi\xF3 al agente",
+  "ask.checking": "Comprobando",
+  "choice.why": "Por qu\xE9 es un problema",
+  "choice.path": "C\xF3mo falla",
+  "choice.fix": "C\xF3mo corregirlo",
+  "answer.to": "Respuesta: \xAB{q}\xBB",
+  "answer.more": "M\xE1s detalle",
+  "answer.choice": "Respuesta: {choice}",
+  "answer.check": "Comprobaci\xF3n: \xAB{q}\xBB",
+  "answer.step": "Paso {n} \xB7 ",
+  "answer.steps": "{n, plural, one {# paso} other {# pasos}}",
+  "answer.coming": "respuesta en camino",
+  "answer.partial": "Respuesta parcial ({n, plural, one {# paso} other {# pasos}}) \xB7 {error}",
+  "answer.earlier": "Respuestas anteriores ({n})",
+  "evidence.aria": "Evidencia",
+  "evidence.open": "Abrir en el navegador",
+  "verdict.confirmed": "Cierto",
+  "verdict.refuted": "No es cierto",
+  "verdict.unknown": "No se pudo saber",
+  "live.failedCheck": "No se pudo comprobar: {error}. El agente tambi\xE9n tiene la solicitud.",
+  "live.failedExplain": "No se pudo escribir la explicaci\xF3n: {error}. El agente tambi\xE9n tiene la solicitud.",
+  "live.checkStart": "Iniciando la comprobaci\xF3n\u2026",
+  "live.explaining": "Escribiendo la explicaci\xF3n\u2026",
+  "live.timeout": "Tiempo de espera agotado ({s} s)",
+  "live.unfinished": "La respuesta no termin\xF3 a tiempo ({s} s)",
+  "live.superseded": "Detenida por una pregunta nueva",
+  "live.stopped": "Detenida",
+  "live.cancelled": "Cancelada",
+  "live.noAnswer": "Sin respuesta utilizable",
+  "live.noAnswerWhy": "Sin respuesta utilizable: {why}",
+  "live.noVerdict": "Termin\xF3 sin conclusi\xF3n",
+  "live.notStarted": "No se pudo iniciar la comprobaci\xF3n",
+  "tool.webFetch": "Abrir {url}",
+  "tool.webSearch": "Buscar: {q}",
+  "tool.read": "Leer {path}",
+  "tool.grep": 'Buscar "{p}"',
+  "tool.glob": "Buscar archivos {p}",
+  "tool.bash": "Ejecutar: {cmd}",
+  "status.undecided": "\u25CB Sin decidir",
+  "status.accepted": "\u2713 Aceptada",
+  "status.dismissed": "\u2715 Descartada \xB7 {reason}",
+  "status.submitted": " \xB7 entregada",
+  "status.question": "? Esperando al agente",
+  "status.answered": "\u2022 Respuesta nueva",
+  "status.fix": "\u25D0 Commit de correcci\xF3n {hash}",
+  "status.fixUncommitted": "\u25D0 Correcci\xF3n (sin commit)",
+  "statusbar.open": "Revisi\xF3n \xB7 {progress}",
+  "statusbar.openTitle": "{title}. Clic: la siguiente observaci\xF3n por decidir",
+  "statusbar.none": "No hay ninguna revisi\xF3n para abrir",
+  "statusbar.noneHow": "Pide al agente de este espacio de trabajo que revise la rama en Verdict.",
+  "again.offer": "Pedir otra revisi\xF3n",
+  "again.offerHow": "Las correcciones ya est\xE1n: pide a la sesi\xF3n del agente que escribi\xF3 esta revisi\xF3n que revise la rama otra vez. La nueva ronda se abre aqu\xED y conserva tus decisiones.",
+  "again.busy": "El agente est\xE1 revisando de nuevo",
+  "again.busyHow": "La nueva ronda se abre aqu\xED en cuanto el agente la escriba.",
+  "statusbar.noWorkspace": "Elige primero un espacio de trabajo",
+  "statusbar.noWorkspaceHow": "Verdict abre las revisiones del espacio de trabajo enfocado. Elige uno en la barra lateral y vuelve a pulsar.",
+  "statusbar.converting": "El agente est\xE1 pasando la revisi\xF3n a Verdict",
+  "statusbar.convertingHow": "La autorrevisi\xF3n de {target} pas\xF3 a un agente. La revisi\xF3n se abrir\xE1 aqu\xED cuando exista.",
+  "statusbar.failed": "No se pudo abrir una revisi\xF3n",
+  "reason.false-positive": "Falso positivo",
+  "reason.intended": "Intencionado",
+  "reason.out-of-scope": "Fuera de alcance",
+  "card.openAria": "Abrir observaci\xF3n {level}: {title}, {status}",
+  "card.aria": "Observaci\xF3n {level}: {title}",
+  "card.suggestion": "Cambio sugerido ({n, plural, one {# l\xEDnea} other {# l\xEDneas}})",
+  "card.less": "Menos",
+  "card.more": "M\xE1s",
+  "card.fixCommit": "Commit de correcci\xF3n {hash}",
+  "card.fixUncommitted": "Cambio sin commit \xB7 sobre {base}",
+  "card.say": "Acepta si la afirmaci\xF3n es cierta y descarta si no. Al decidir pasas a la siguiente observaci\xF3n.",
+  "card.sayDecided": "Para cambiarla, elige otra vez o pulsa U para deshacer.",
+  "card.dismissSay": "{n, plural, one {Elige el motivo con un n\xFAmero.} other {Elige con un n\xFAmero el motivo para estas #.}}",
+  "aria.comments": "Comentarios",
+  "aria.dismissReason": "Motivo del descarte",
+  "aria.decision": "Decisi\xF3n",
+  "who.me": "Yo",
+  "who.meHanded": "Yo \xB7 entregado",
+  "who.agent": "Agente",
+  "action.explain": "Paso a paso",
+  "action.accept": "Aceptar",
+  "action.dismiss": "Descartar",
+  "action.comment": "Comentar",
+  "action.cancel": "Cancelar",
+  "action.retry": "Reintentar",
+  "action.close": "Cerrar",
+  "note.label": "Nota",
+  "note.export": " \xB7 para exportar al PR",
+  "comment.placeholder": "Deja una pregunta o una nota. El agente responde las preguntas y usa las notas al corregir.",
+  "comment.post": "Publicar",
+  "comment.postTitle": "El agente la lee. La observaci\xF3n sigue siendo tu turno",
+  "comment.handOff": "Publicar y entregar",
+  "comment.handOffTitle": "La observaci\xF3n pasa a ser turno del agente hasta que responda",
+  "dismiss.noteAria": "Nota para el motivo del descarte (opcional)",
+  "dismiss.notePlaceholder": "Nota opcional. Elige un motivo con 1/2/3 y se env\xEDa junto",
+  "keys.finding": "Observaci\xF3n",
+  "keys.file": "Archivo",
+  "keys.select": "Seleccionar",
+  "keys.expand": "Expandir",
+  "keys.explain": "Paso a paso",
+  "keys.comment": "Comentar",
+  "keys.undo": "Deshacer",
+  "bar.status": "{selected, plural, =0 {} one {# seleccionada \xB7 } other {# seleccionadas \xB7 }}Decididas {decided} \xB7 quedan {left}",
+  "cost.label": "Costo est.",
+  "cost.estimate": "Estimaci\xF3n a precio de lista de la API, seg\xFAn lo informa claude CLI. Con una suscripci\xF3n no es lo que se te factura.",
+  "cost.aria": "Desglose del costo estimado",
+  "cost.head": "Costo estimado {usd}",
+  "cost.col.model": "Modelo",
+  "cost.col.calls": "Llamadas",
+  "cost.col.tokens": "Tokens",
+  "cost.col.cache": "Cach\xE9",
+  "cost.col.time": "Tiempo",
+  "cost.col.cost": "Costo",
+  "cost.warm": "incl. {n, plural, one {# preparaci\xF3n} other {# preparaciones}} {usd}",
+  "cost.seconds": "{s} s",
+  "cost.none": "A\xFAn no hay llamadas al modelo.",
+  "cost.where": "{estimate} Se acumula por archivo de revisi\xF3n y se queda en este dispositivo.",
+  "source.cursor": "Cursor",
+  "source.explain": "Explicaci\xF3n",
+  "source.investigate": "Comprobaci\xF3n",
+  "source.other": "Otros",
+  "source.review": "Agente revisor",
+  "source.fix": "Agente de correcci\xF3n",
+  "summary.handOff": "Entregar al agente",
+  "summary.save": "Guardar",
+  "summary.accepted": "Aceptadas",
+  "summary.acceptedN": "{n} ({k} con cambio sugerido)",
+  "summary.dismissed": "Descartadas",
+  "summary.dismissedN": "{n}{reasons, select, none {} other { \u2014 {reasons}}}",
+  "summary.comments": "Comentarios",
+  "summary.commentsN": "{n}{q, plural, =0 {} other { ({q} entregados)}}",
+  "summary.undecided": "Sin decidir",
+  "summary.n": "{n}",
+  "summary.unseen": "{n, plural, one {# archivo sin ver} other {# archivos sin ver}}: {list}. Puedes terminar sin verlos.",
+  "panel.aria": "Observaciones",
+  "panel.widthAria": "Ancho de la lista",
+  "panel.widthTitle": "Arrastra para cambiar el ancho",
+  "panel.seenFiles": "Archivos vistos {seen}/{total}",
+  "panel.cleanOpen": "Abrir los archivos sin observaciones",
+  "panel.count": "por decidir \xB7 {agent} esperando al agente \xB7 {done} decididas",
+  "row.places": "Misma causa, {n} lugares \xB7 {files}",
+  "row.verify": "\u25D0 Revisa la correcci\xF3n",
+  "row.answered": "\u2022 Respuesta nueva",
+  "row.waiting": "\u22EF Esperando al agente",
+  "row.ariaGroup": "{level}: {title}, misma causa en {n} lugares",
+  "row.ariaOne": "{level}: {title}, {file} l\xEDnea {line}",
+  "sec.done": "{n} hechas",
+  "sec.allDone": "\u2713 {level}: las {n} decididas",
+  "fold.decided": "Decididas",
+  "fold.drafts": "{n} por entregar",
+  "fold.clean": "Archivos sin observaciones",
+  "clean.unseen": "{n} sin ver",
+  "clean.allSeen": "Todos vistos",
+  "clean.seen": "Visto",
+  "clean.aria": "{path}, sin observaciones{seen, select, yes {, visto} other {}}",
+  "cursor.tag": "Agente",
+  "cursor.preparing": "Preparando",
+  "cursor.noCli": "claude CLI no est\xE1 disponible",
+  "cursor.rulesOnly": "Cursor: solo gu\xEDa b\xE1sica",
+  "cursor.rulesOnlyTitle": "{reason}. El cursor solo da la gu\xEDa b\xE1sica.",
+  "cursor.explaining": "Escribiendo la explicaci\xF3n\u2026{what, select, none {} other { \xB7 {what}}}{n, plural, =0 {} =1 {} other { (intento #)}}",
+  "help.button": "Gu\xEDa",
+  "help.title": "Ver la gu\xEDa otra vez (H)",
+  "help.again": "Ver la gu\xEDa otra vez",
+  "level.button": "Gu\xEDa del cursor: {level}",
+  "level.title": "Nivel de gu\xEDa del cursor: {level} (L)",
+  "level.off": "Apagada",
+  "level.quiet": "M\xEDnima",
+  "level.normal": "Normal",
+  "level.active": "Detallada",
+  "level.help.off": "Oculta el cursor",
+  "level.help.quiet": "Solo cuando la evidencia est\xE1 fuera de pantalla, tras una pausa larga y al final",
+  "level.help.normal": "Tambi\xE9n al abrir una observaci\xF3n y despu\xE9s de cada decisi\xF3n",
+  "level.help.active": "Tambi\xE9n res\xFAmenes de progreso y resaltado de la evidencia",
+  "hint.btn.accept": "A \xB7 Aceptar e ir a la siguiente",
+  "hint.btn.dismiss": "D \xB7 Descartar (motivo 1/2/3)",
+  "hint.btn.ask": "C \xB7 Comentar (pregunta o nota)",
+  "hint.btn.explain": "E \xB7 Paso a paso",
+  "hint.btn.more": "? \xB7 Preguntar o pedir una comprobaci\xF3n",
+  "hint.bar.send": "\u2318\u21B5 \xB7 Terminar revisi\xF3n",
+  "hint.header.level": "L \xB7 Nivel de gu\xEDa del cursor",
+  "hint.header.help": "H \xB7 Gu\xEDa",
+  "cue.help": "La gu\xEDa est\xE1 aqu\xED \xB7 H",
+  "cue.evidence": "Evidencia: {place}",
+  "cue.unsure": "\xBFNo est\xE1s seguro? Pulsa C para comentar y preguntar",
+  "cue.lines": "Aqu\xED est\xE1n las l\xEDneas de evidencia. A si es correcto, D si no",
+  "cue.allDone": "Todo decidido. Pulsa \u2318\u21B5 para terminar la revisi\xF3n",
+  "cue.left": "Quedan {n}",
+  "cue.filesAway": "{arrow} {n, plural, one {# archivo} other {# archivos}} {edge, select, top {arriba} other {abajo}}",
+  "cue.linesAway": "{arrow} {n, plural, one {# l\xEDnea} other {# l\xEDneas}}",
+  "cue.jump": "Enter para ir",
+  "cue.retryFixed": "Aqu\xED se fija el n\xFAmero de reintentos",
+  "cue.twoLines": "Estas dos l\xEDneas son la evidencia",
+  "cue.askC": "\xBFNo est\xE1s seguro? Pulsa C para preguntar",
+  "cue.uses": "{n, plural, one {# uso} other {# usos}} en este diff",
+  "cue.useOne": "Uno de {n} usos en este diff",
+  "cue.flagged": "El hallazgo trata de este rango",
+  "color.title": "Color del cursor",
+  "color.purple": "Morado",
+  "color.blue": "Azul",
+  "color.teal": "Verde azulado",
+  "color.green": "Verde",
+  "color.amber": "\xC1mbar",
+  "color.orange": "Naranja",
+  "color.pink": "Rosa",
+  "color.accent": "Acento del tema",
+  "cue.usesDef": "{n, plural, one {# uso} other {# usos}} \xB7 a la definici\xF3n",
+  "cue.value": "Antes {was} \u2192 ahora {now}",
+  "cue.keyValue": "{key}: antes {was} \u2192 ahora {now}",
+  "cue.findingHere": "Observaci\xF3n sobre estas l\xEDneas: {title}",
+  "cue.ref": "Mencionado: {place}",
+  "select.ask": "Preguntar sobre la selecci\xF3n",
+  "select.askTitle": "Abre Preguntar con el texto seleccionado citado (?)",
+  "tut.1": "{n, plural, one {# observaci\xF3n} other {# observaciones}} por decidir. Te las muestro en orden, de la m\xE1s importante a la menos {step} \xB7 Esc para saltar",
+  "tut.2": "Una observaci\xF3n es una afirmaci\xF3n sobre esta l\xEDnea. Mira el c\xF3digo y decide si se sostiene {step}",
+  "tut.3": "A para aceptar si se sostiene, D para descartar si no. Prueba una ahora {step}",
+  "tut.4": "Pasaste a la siguiente observaci\xF3n. \xBFTe equivocaste? U lo deshace {step}",
+  "tut.comment": "\xBFNo est\xE1s seguro? C abre un comentario. 'Publicar y entregar' lo env\xEDa al agente y la observaci\xF3n muestra 'Esperando al agente' hasta que responda {step}",
+  "tut.5": "Cuando todo est\xE9 decidido, termina la revisi\xF3n aqu\xED. H muestra la gu\xEDa otra vez {step}",
+  "fix.fixed": "Correcci\xF3n nueva",
+  "fix.ok": "Correcci\xF3n correcta",
+  "fix.reopen": "Pedir otra correcci\xF3n",
+  "fix.okDone": "Correcci\xF3n confirmada",
+  "fix.reopenedDone": "Devuelta para otra correcci\xF3n",
+  "fix.say": "Mira la correcci\xF3n del agente y conf\xEDrmala o pide otra.",
+  "fix.okToast": "Correcci\xF3n confirmada.",
+  "fix.reopenToast": "Vuelve al agente en la pr\xF3xima entrega.",
+  "delta.since": "Desde la \xFAltima vez",
+  "delta.fixed": "{n, plural, one {# correcci\xF3n nueva} other {# correcciones nuevas}}",
+  "delta.answered": "{n, plural, one {# respuesta nueva} other {# respuestas nuevas}}",
+  "delta.outside": "{n, plural, one {# l\xEDnea cambiada fuera de los hallazgos} other {# l\xEDneas cambiadas fuera de los hallazgos}}",
+  "delta.next": "Siguiente novedad ({n})",
+  "delta.clear": "Marcar todo como visto",
+  "delta.outsideAt": "Fuera de los hallazgos \xB7 {path}:{line} (+{adds} \u2212{dels})",
+  "checks.pass": "Comprobaciones superadas",
+  "checks.fail": "{n, plural, one {# comprobaci\xF3n fall\xF3} other {# comprobaciones fallaron}}",
+  "checks.pending": "Comprobaciones en curso",
+  "checks.aria": "Comprobaciones del proyecto",
+  "checks.agent": "Ejecutadas por el agente de correcci\xF3n \xB7 {time}",
+  "checks.github": "GitHub \xB7 PR de {head}",
+  "checks.noGh": "No se muestran las comprobaciones de GitHub: no se encontr\xF3 gh.",
+  "checks.st.pass": "superada",
+  "checks.st.fail": "fall\xF3",
+  "checks.st.pending": "en curso",
+  "checks.st.skipped": "omitida",
+  "bulk.desc": "Se pueden decidir juntas",
+  "bulk.descInfo": "No necesitan correcci\xF3n",
+  "bulk.accept": "Aceptar las {n}",
+  "bulk.dismiss": "Descartar las {n}\u2026",
+  "section.fix": "Por corregir",
+  "section.decide": "Requiere una decisi\xF3n",
+  "section.note": "Para tener en cuenta",
+  "section.together": "Solo posible",
+  "section.outside": "Visto fuera del cambio",
+  "outside.desc": "Se listan, no se deciden",
+  "part.background": "Contexto",
+  "part.what": "Qu\xE9 pasa",
+  "part.result": "Resultado",
+  "part.fix": "Para corregirlo",
+  "part.edit": "Edici\xF3n exacta \xB7 {place}",
+  "basis.rule": "Regla",
+  "basis.requirement": "Requisito",
+  "basis.scenario": "Escenario",
+  "basis.open": "Abrir la gu\xEDa",
+  "conf.plausible": "Sin verificar",
+  "conf.plausibleTitle": "El revisor no verific\xF3 esta observaci\xF3n",
+  "agreed.badge": "tambi\xE9n {who}",
+  "agreed.title": "Tambi\xE9n lo se\xF1al\xF3 {who}",
+  "row.revisit": "Decidir de nuevo",
+  "revisit.line": "Decisi\xF3n anterior: {decision} en {commit}. Este lugar cambi\xF3 desde entonces.",
+  "revisit.dismissed": "descartada ({reason})",
+  "revisit.chose": "elegiste \u201C{choice}\u201D",
+  "decide.say": "Elige una",
+  "status.chosen": "\u2713 Elegido: {choice}",
+  "toast.chosen": "Elegido: {choice} \xB7 U para deshacer",
+  "fix.serves": "Para: {title}",
+  "fix.reason": "No responde a ninguna observaci\xF3n: {reason}",
+  "fix.unexplained": "Sin explicar",
+  "cue.looseFix": "Este cambio no responde a ninguna observaci\xF3n",
+  "head.whatItDoes": "Qu\xE9 hace este cambio",
+  "head.verdict": "Veredicto",
+  "head.notChecked": "Sin comprobar",
+  "head.aria": "Resumen de la revisi\xF3n"
+};
+
+// src/i18n/fr.ts
+var fr = {
+  "toast.accepted": "{n, plural, one {Accept\xE9e} other {# accept\xE9es}} \xB7 U pour annuler",
+  "toast.dismissed": "{n, plural, one {Rejet\xE9e} other {# rejet\xE9es}} ({reason}) \xB7 U pour annuler",
+  "toast.undone": "Annul\xE9",
+  "error.openFile": "Impossible d'ouvrir le fichier : {error}",
+  "error.openTerminal": "Impossible d'ouvrir le terminal : {error}",
+  "error.diff": "Impossible de charger les modifications : {error}",
+  "error.noSource": "La revue n'a ni informations de d\xE9p\xF4t ni contenu de fichiers",
+  "error.cantShow": "Impossible d'afficher ce fichier de revue",
+  "error.fixInSource": "Corrigez-le dans la vue source et il s'affiche de nouveau aussit\xF4t.",
+  "handoff.sending": "Transmission \xE0 l'agent",
+  "handoff.path.live": "Transmis \xE0 la session ouverte",
+  "handoff.path.resume": "Session pr\xE9c\xE9dente rouverte et transmise",
+  "handoff.path.launch": "Nouvel agent d\xE9marr\xE9 et transmis",
+  "handoff.queued": "Transmis \xE0 l'agent en cours de travail \xB7 il le lira quand il aura fini sa t\xE2che",
+  "handoff.where": "{path} \xB7 terminal {workspace}",
+  "handoff.session": "session {id}",
+  "handoff.showTerminal": "Afficher le terminal",
+  "handoff.noSave": "Transmis \xB7 inutile d'enregistrer",
+  "handoff.failed": "{error, select, none {Impossible de transmettre \xE0 l'agent.} other {Impossible de transmettre \xE0 l'agent : {error}.}} Pour le faire vous-m\xEAme, dites \xE0 l'agent de cet espace de travail : \xAB Lis les d\xE9cisions avec review_get_decisions et corrige uniquement les remarques accept\xE9es. \xBB",
+  "handoff.savedNote": "Vos d\xE9cisions sont dans le document. Enregistrez avec \u2318S pour que l'agent puisse les lire.",
+  "handoff.retryInWorkspace": "Ouvrez l'espace de travail de la revue, puis appuyez de nouveau.",
+  "handoff.notFocused": "L'espace de travail de la revue ({workspace}) n'est pas ouvert : impossible de transmettre \xE0 la session pr\xE9c\xE9dente. Ouvrez l'espace de travail de la revue, puis appuyez de nouveau.",
+  "handoff.notSubmitted": "Impossible d'\xE9crire les d\xE9cisions dans le fichier de la revue",
+  "handoff.agentBusy": "L'agent qui a \xE9crit la revue attend une r\xE9ponse dans son terminal : rien n'a \xE9t\xE9 transmis",
+  "handoff.agentBusyWait": "L'agent qui a \xE9crit la revue attend une r\xE9ponse dans son terminal. Ce sera transmis une fois la r\xE9ponse donn\xE9e",
+  "handoff.noFile": "Aucun fichier .orcareview avec le titre et les remarques de cette revue dans les espaces de travail ouverts",
+  "handoff.duplicate": "Ces d\xE9cisions ont d\xE9j\xE0 \xE9t\xE9 confi\xE9es \xE0 l'agent",
+  "handoff.sentChip": "Envoy\xE9 \xB7 {agent} au travail \xB7 {time}",
+  "handoff.resend": "{n, plural, one {Renvoyer # modification} other {Renvoyer # modifications}}",
+  "handoff.sent": "Envoy\xE9",
+  "worker.noWorkspace": "Espace de travail de la revue introuvable dans Orca",
+  "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI introuvable ({where})",
+  "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI n'est pas connect\xE9",
+  "cli.error": "Erreur de {agent, select, codex {codex} other {claude}} CLI : {error}",
+  "cli.failing": "{agent, select, codex {codex} other {claude}} CLI \xE9choue encore : {error}",
+  "aria.changes": "Modifications",
+  "aria.walk": "Explication pas \xE0 pas",
+  "list.expand": "D\xE9plier la liste des remarques",
+  "list.collapse": "Replier la liste des remarques",
+  "finish": "Terminer la revue",
+  "progress.decided": "{decided}/{total} d\xE9cid\xE9es",
+  "progress.left": "{label} : {n} restantes",
+  "header.status": "\xC9tat : {status}",
+  "reviewStatus.submitted": "Soumise",
+  "reviewStatus.fixing": "En correction",
+  "reviewStatus.done": "Termin\xE9e",
+  "focus.label": "Vue concentr\xE9e",
+  "focus.title": "\xC9claire seulement l\xE0 o\xF9 regarder (F)",
+  "diff.modeAria": "Mode d'affichage (S)",
+  "diff.unified": "Unifi\xE9e",
+  "diff.split": "C\xF4te \xE0 c\xF4te",
+  "meter.aria": "Progression des d\xE9cisions",
+  "narrow.folded": "La fen\xEAtre est \xE9troite : la liste est repli\xE9e \xB7 \u2261 pour l\u2019ouvrir",
+  "narrow.split": "La vue c\xF4te \xE0 c\xF4te demande une fen\xEAtre plus large \xB7 \u2261 pour replier la liste \xB7 S pour la vue unifi\xE9e",
+  "diff.loading": "Chargement des modifications\u2026",
+  "file.added": "Nouveau fichier",
+  "file.untracked": "Nouveau fichier \xB7 non suivi par Git",
+  "file.deleted": "Fichier supprim\xE9",
+  "file.expand": "D\xE9plier {path}",
+  "file.collapse": "Replier {path}",
+  "file.open": "\u2197 Ouvrir le fichier",
+  "file.openAria": "Ouvrir {path} dans l'\xE9diteur Orca (O)",
+  "step.claim": "Affirmation",
+  "step.code": "Code",
+  "step.path": "Chemin",
+  "steps.aria": "\xC9tapes de l'explication",
+  "check.failed": "V\xE9rification \xE9chou\xE9e : {reason}",
+  "check.missingAt": "{what} ({ref}:{path})",
+  "check.noFile": "Fichier introuvable",
+  "check.noLines": "Ligne {range} absente (le fichier en compte {n})",
+  "check.mismatch": "La ligne {line} diff\xE8re de la citation",
+  "walk.done": "Vous avez vu l'explication. \xC0 vous de d\xE9cider",
+  "walk.where": "\xC9tape {at}/{n} \xB7 {place}",
+  "walk.prev": "\u2190 Pr\xE9c\xE9dent",
+  "walk.close": "Fermer l'explication",
+  "walk.next": "Suivant \u2192",
+  "walk.back": "Retour aux modifications",
+  "walk.unreadable": "// Impossible de lire {ref}:{path} : {error}",
+  "walk.liveTag": "Explication imm\xE9diate",
+  "walk.liveTagTitle": "Cr\xE9\xE9e sur le moment pour votre question. Ce n'est pas une \xE9tape \xE9crite par l'agent.",
+  "side.base": "Avant",
+  "side.head": "Apr\xE8s",
+  "ask.button": "Demander",
+  "ask.sayStep": "Posez une question sur cette \xE9tape ou demandez une v\xE9rification",
+  "ask.sayFinding": "Posez une question sur cette remarque ou demandez une v\xE9rification",
+  "ask.keys": "\u2318\u21B5 envoyer \xB7 \u21B5 nouvelle ligne \xB7 \u21B5 \xE0 vide pour plus de d\xE9tails \xB7 \xC9chap pour annuler",
+  "ask.quoted": "Code s\xE9lectionn\xE9",
+  "ask.dropQuote": "Retirer la citation",
+  "ask.alsoAgent": "Demand\xE9 aussi \xE0 l'agent",
+  "ask.checking": "V\xE9rification",
+  "choice.why": "Pourquoi c'est un probl\xE8me",
+  "choice.path": "Comment \xE7a casse",
+  "choice.fix": "Comment corriger",
+  "answer.to": "R\xE9ponse : \xAB {q} \xBB",
+  "answer.more": "Plus de d\xE9tails",
+  "answer.choice": "R\xE9ponse : {choice}",
+  "answer.check": "V\xE9rification : \xAB {q} \xBB",
+  "answer.step": "\xC9tape {n} \xB7 ",
+  "answer.steps": "{n, plural, one {# \xE9tape} other {# \xE9tapes}}",
+  "answer.coming": "r\xE9ponse en cours",
+  "answer.partial": "R\xE9ponse partielle ({n, plural, one {# \xE9tape} other {# \xE9tapes}}) \xB7 {error}",
+  "answer.earlier": "R\xE9ponses pr\xE9c\xE9dentes ({n})",
+  "evidence.aria": "\xC9l\xE9ments",
+  "evidence.open": "Ouvrir dans le navigateur",
+  "verdict.confirmed": "Vrai",
+  "verdict.refuted": "Faux",
+  "verdict.unknown": "Impossible \xE0 dire",
+  "live.failedCheck": "Impossible de v\xE9rifier : {error}. L'agent a aussi la demande.",
+  "live.failedExplain": "Impossible d'\xE9crire l'explication : {error}. L'agent a aussi la demande.",
+  "live.checkStart": "D\xE9but de la v\xE9rification\u2026",
+  "live.explaining": "R\xE9daction de l'explication\u2026",
+  "live.timeout": "D\xE9lai d\xE9pass\xE9 ({s} s)",
+  "live.unfinished": "La r\xE9ponse n'a pas fini \xE0 temps ({s} s)",
+  "live.superseded": "Arr\xEAt\xE9e pour une nouvelle question",
+  "live.stopped": "Arr\xEAt\xE9e",
+  "live.cancelled": "Annul\xE9e",
+  "live.noAnswer": "Aucune r\xE9ponse utilisable",
+  "live.noAnswerWhy": "Aucune r\xE9ponse utilisable : {why}",
+  "live.noVerdict": "Termin\xE9 sans conclusion",
+  "live.notStarted": "Impossible de lancer la v\xE9rification",
+  "tool.webFetch": "Ouvrir {url}",
+  "tool.webSearch": "Rechercher : {q}",
+  "tool.read": "Lire {path}",
+  "tool.grep": "Chercher \xAB {p} \xBB",
+  "tool.glob": "Chercher les fichiers {p}",
+  "tool.bash": "Ex\xE9cuter : {cmd}",
+  "status.undecided": "\u25CB Non d\xE9cid\xE9e",
+  "status.accepted": "\u2713 Accept\xE9e",
+  "status.dismissed": "\u2715 Rejet\xE9e \xB7 {reason}",
+  "status.submitted": " \xB7 transmise",
+  "status.question": "? En attente de l'agent",
+  "status.answered": "\u2022 Nouvelle r\xE9ponse",
+  "status.fix": "\u25D0 Commit de correction {hash}",
+  "status.fixUncommitted": "\u25D0 Correction (non commit\xE9e)",
+  "statusbar.open": "Revue \xB7 {progress}",
+  "statusbar.openTitle": "{title}. Clic : la prochaine remarque \xE0 d\xE9cider",
+  "statusbar.none": "Aucune revue \xE0 ouvrir",
+  "statusbar.noneHow": "Demandez \xE0 l'agent de cet espace de travail de faire la revue de la branche dans Verdict.",
+  "again.offer": "Demander une nouvelle revue",
+  "again.offerHow": "Les corrections sont faites : demandez \xE0 la session de l'agent qui a \xE9crit cette revue de relire la branche. La nouvelle manche s'ouvre ici et garde vos d\xE9cisions.",
+  "again.busy": "L'agent refait la revue",
+  "again.busyHow": "La nouvelle manche s'ouvre ici d\xE8s que l'agent l'a \xE9crite.",
+  "statusbar.noWorkspace": "Choisissez d'abord un espace de travail",
+  "statusbar.noWorkspaceHow": "Verdict ouvre les revues de l'espace de travail actif. Choisissez-en un dans la barre lat\xE9rale, puis cliquez \xE0 nouveau.",
+  "statusbar.converting": "L'agent transf\xE8re la revue dans Verdict",
+  "statusbar.convertingHow": "L'auto-revue {target} a \xE9t\xE9 confi\xE9e \xE0 un agent. La revue s'ouvrira ici d\xE8s qu'elle existera.",
+  "statusbar.failed": "Impossible d'ouvrir une revue",
+  "reason.false-positive": "Faux positif",
+  "reason.intended": "Voulu",
+  "reason.out-of-scope": "Hors p\xE9rim\xE8tre",
+  "card.openAria": "Ouvrir la remarque {level} : {title}, {status}",
+  "card.aria": "Remarque {level} : {title}",
+  "card.suggestion": "Modification sugg\xE9r\xE9e ({n, plural, one {# ligne} other {# lignes}})",
+  "card.less": "Moins",
+  "card.more": "Plus",
+  "card.fixCommit": "Commit de correction {hash}",
+  "card.fixUncommitted": "Modification non commit\xE9e \xB7 sur {base}",
+  "card.say": "Acceptez si l'affirmation tient, rejetez sinon. D\xE9cider passe \xE0 la remarque suivante.",
+  "card.sayDecided": "Pour changer, choisissez de nouveau ou appuyez sur U pour annuler.",
+  "card.dismissSay": "{n, plural, one {Choisissez le motif par son num\xE9ro.} other {Choisissez par son num\xE9ro le motif pour ces #.}}",
+  "aria.comments": "Commentaires",
+  "aria.dismissReason": "Motif du rejet",
+  "aria.decision": "D\xE9cision",
+  "who.me": "Moi",
+  "who.meHanded": "Moi \xB7 transmis",
+  "who.agent": "Agent",
+  "action.explain": "Pas \xE0 pas",
+  "action.accept": "Accepter",
+  "action.dismiss": "Rejeter",
+  "action.comment": "Commenter",
+  "action.cancel": "Annuler",
+  "action.retry": "R\xE9essayer",
+  "action.close": "Fermer",
+  "note.label": "Note",
+  "note.export": " \xB7 pour l'export de la PR",
+  "comment.placeholder": "Laissez une question ou une note. L'agent r\xE9pond aux questions et utilise les notes pour corriger.",
+  "comment.post": "Publier",
+  "comment.postTitle": "L'agent la lit. La remarque reste \xE0 votre tour",
+  "comment.handOff": "Publier et transmettre",
+  "comment.handOffTitle": "La remarque passe au tour de l'agent jusqu'\xE0 sa r\xE9ponse",
+  "dismiss.noteAria": "Note pour le motif du rejet (facultatif)",
+  "dismiss.notePlaceholder": "Note facultative. Choisissez un motif avec 1/2/3 et elle part avec",
+  "keys.finding": "Remarque",
+  "keys.file": "Fichier",
+  "keys.select": "S\xE9lectionner",
+  "keys.expand": "D\xE9plier",
+  "keys.explain": "Pas \xE0 pas",
+  "keys.comment": "Commenter",
+  "keys.undo": "Annuler",
+  "bar.status": "{selected, plural, =0 {} one {# s\xE9lectionn\xE9e \xB7 } other {# s\xE9lectionn\xE9es \xB7 }}D\xE9cid\xE9es {decided} \xB7 {left} restantes",
+  "cost.label": "Co\xFBt est.",
+  "cost.estimate": "Estimation au prix catalogue de l'API, tel que claude CLI l'indique. Avec un abonnement, ce n'est pas ce qui vous est factur\xE9.",
+  "cost.aria": "D\xE9tail du co\xFBt estim\xE9",
+  "cost.head": "Co\xFBt estim\xE9 {usd}",
+  "cost.col.model": "Mod\xE8le",
+  "cost.col.calls": "Appels",
+  "cost.col.tokens": "Jetons",
+  "cost.col.cache": "Cache",
+  "cost.col.time": "Dur\xE9e",
+  "cost.col.cost": "Co\xFBt",
+  "cost.warm": "dont {n, plural, one {# pr\xE9chauffage} other {# pr\xE9chauffages}} {usd}",
+  "cost.seconds": "{s} s",
+  "cost.none": "Aucun appel de mod\xE8le pour l'instant.",
+  "cost.where": "{estimate} Le total s'accumule par fichier de revue et reste sur cet appareil.",
+  "source.cursor": "Curseur",
+  "source.explain": "Explication",
+  "source.investigate": "V\xE9rification",
+  "source.other": "Autre",
+  "source.review": "Agent de revue",
+  "source.fix": "Agent de correction",
+  "summary.handOff": "Transmettre \xE0 l'agent",
+  "summary.save": "Enregistrer",
+  "summary.accepted": "Accept\xE9es",
+  "summary.acceptedN": "{n} ({k} avec une modification sugg\xE9r\xE9e)",
+  "summary.dismissed": "Rejet\xE9es",
+  "summary.dismissedN": "{n}{reasons, select, none {} other { \u2014 {reasons}}}",
+  "summary.comments": "Commentaires",
+  "summary.commentsN": "{n}{q, plural, =0 {} other { ({q} transmis)}}",
+  "summary.undecided": "Non d\xE9cid\xE9es",
+  "summary.n": "{n}",
+  "summary.unseen": "{n, plural, one {# fichier non vu} other {# fichiers non vus}} : {list}. Vous pouvez terminer sans eux.",
+  "panel.aria": "Remarques",
+  "panel.widthAria": "Largeur de la liste",
+  "panel.widthTitle": "Faites glisser pour redimensionner",
+  "panel.seenFiles": "Fichiers vus {seen}/{total}",
+  "panel.cleanOpen": "Ouvrir les fichiers sans remarque",
+  "panel.count": "\xE0 d\xE9cider \xB7 {agent} en attente de l'agent \xB7 {done} d\xE9cid\xE9es",
+  "row.places": "M\xEAme cause, {n} endroits \xB7 {files}",
+  "row.verify": "\u25D0 V\xE9rifier la correction",
+  "row.answered": "\u2022 Nouvelle r\xE9ponse",
+  "row.waiting": "\u22EF En attente de l'agent",
+  "row.ariaGroup": "{level} : {title}, m\xEAme cause \xE0 {n} endroits",
+  "row.ariaOne": "{level} : {title}, {file} ligne {line}",
+  "sec.done": "{n} faites",
+  "sec.allDone": "\u2713 {level} : les {n} d\xE9cid\xE9es",
+  "fold.decided": "D\xE9cid\xE9es",
+  "fold.drafts": "{n} \xE0 transmettre",
+  "fold.clean": "Fichiers sans remarque",
+  "clean.unseen": "{n} non vus",
+  "clean.allSeen": "Tous vus",
+  "clean.seen": "Vu",
+  "clean.aria": "{path}, aucune remarque{seen, select, yes {, vu} other {}}",
+  "cursor.tag": "Agent",
+  "cursor.preparing": "Pr\xE9paration",
+  "cursor.noCli": "claude CLI n'est pas disponible",
+  "cursor.rulesOnly": "Curseur : guide de base seulement",
+  "cursor.rulesOnlyTitle": "{reason}. Le curseur ne donne que le guide de base.",
+  "cursor.explaining": "R\xE9daction de l'explication\u2026{what, select, none {} other { \xB7 {what}}}{n, plural, =0 {} =1 {} other { (essai #)}}",
+  "help.button": "Guide",
+  "help.title": "Revoir le guide (H)",
+  "help.again": "Revoir le guide",
+  "level.button": "Guide du curseur : {level}",
+  "level.title": "Niveau du guide du curseur : {level} (L)",
+  "level.off": "D\xE9sactiv\xE9",
+  "level.quiet": "Minimal",
+  "level.normal": "Normal",
+  "level.active": "D\xE9taill\xE9",
+  "level.help.off": "Masque le curseur",
+  "level.help.quiet": "Seulement quand les \xE9l\xE9ments sont hors \xE9cran, apr\xE8s une longue pause et \xE0 la fin",
+  "level.help.normal": "Aussi \xE0 l'ouverture d'une remarque et apr\xE8s chaque d\xE9cision",
+  "level.help.active": "Aussi les bilans de progression et le surlignage des \xE9l\xE9ments",
+  "hint.btn.accept": "A \xB7 Accepter et passer \xE0 la suivante",
+  "hint.btn.dismiss": "D \xB7 Rejeter (motif 1/2/3)",
+  "hint.btn.ask": "C \xB7 Commenter (question ou note)",
+  "hint.btn.explain": "E \xB7 Pas \xE0 pas",
+  "hint.btn.more": "? \xB7 Demander ou faire v\xE9rifier",
+  "hint.bar.send": "\u2318\u21B5 \xB7 Terminer la revue",
+  "hint.header.level": "L \xB7 Niveau du guide du curseur",
+  "hint.header.help": "H \xB7 Guide",
+  "cue.help": "Le guide est ici \xB7 H",
+  "cue.evidence": "\xC9l\xE9ments : {place}",
+  "cue.unsure": "Pas s\xFBr ? Appuyez sur C pour commenter et demander",
+  "cue.lines": "Les lignes concern\xE9es sont ici. A si c\u2019est juste, D sinon",
+  "cue.allDone": "Tout est d\xE9cid\xE9. Appuyez sur \u2318\u21B5 pour terminer la revue",
+  "cue.left": "Encore {n}",
+  "cue.filesAway": "{arrow} {n, plural, one {# fichier} other {# fichiers}} {edge, select, top {plus haut} other {plus bas}}",
+  "cue.linesAway": "{arrow} {n, plural, one {# ligne} other {# lignes}}",
+  "cue.jump": "Entr\xE9e pour y aller",
+  "cue.retryFixed": "Le nombre de tentatives est fix\xE9 ici",
+  "cue.twoLines": "Ces deux lignes sont les \xE9l\xE9ments",
+  "cue.askC": "Pas s\xFBr ? Appuyez sur C pour demander",
+  "cue.uses": "{n, plural, one {# utilisation} other {# utilisations}} dans ce diff",
+  "cue.useOne": "Une des {n} utilisations dans ce diff",
+  "cue.flagged": "La remarque porte sur ces lignes",
+  "color.title": "Couleur du curseur",
+  "color.purple": "Violet",
+  "color.blue": "Bleu",
+  "color.teal": "Sarcelle",
+  "color.green": "Vert",
+  "color.amber": "Ambre",
+  "color.orange": "Orange",
+  "color.pink": "Rose",
+  "color.accent": "Couleur d'accent du th\xE8me",
+  "cue.usesDef": "{n, plural, one {# utilisation} other {# utilisations}} \xB7 vers la d\xE9finition",
+  "cue.value": "Avant {was} \u2192 maintenant {now}",
+  "cue.keyValue": "{key} : avant {was} \u2192 maintenant {now}",
+  "cue.findingHere": "Remarque sur ces lignes : {title}",
+  "cue.ref": "Mentionn\xE9 : {place}",
+  "select.ask": "Demander sur la s\xE9lection",
+  "select.askTitle": "Ouvre Demander avec le texte s\xE9lectionn\xE9 cit\xE9 (?)",
+  "tut.1": "{n, plural, one {# remarque} other {# remarques}} \xE0 d\xE9cider. Je vous les montre dans l\u2019ordre, de la plus importante \xE0 la moins importante {step} \xB7 \xC9chap pour passer",
+  "tut.2": "Une remarque est une affirmation sur cette ligne. Lisez le code et d\xE9cidez si elle tient {step}",
+  "tut.3": "A pour accepter si elle tient, D pour rejeter sinon. Essayez maintenant {step}",
+  "tut.4": "Vous \xEAtes pass\xE9 \xE0 la remarque suivante. Une erreur ? U l\u2019annule {step}",
+  "tut.comment": "Pas s\xFBr ? C ouvre un commentaire. \xAB Publier et transmettre \xBB l'envoie \xE0 l'agent, et la remarque affiche \xAB En attente de l'agent \xBB jusqu'\xE0 sa r\xE9ponse {step}",
+  "tut.5": "Quand tout est d\xE9cid\xE9, terminez la revue ici. H affiche de nouveau le guide {step}",
+  "fix.fixed": "Nouvelle correction",
+  "fix.ok": "Correction valid\xE9e",
+  "fix.reopen": "Redemander une correction",
+  "fix.okDone": "Correction confirm\xE9e",
+  "fix.reopenedDone": "Renvoy\xE9e pour une nouvelle correction",
+  "fix.say": "Regardez la correction de l'agent, puis validez-la ou demandez-en une autre.",
+  "fix.okToast": "Correction valid\xE9e.",
+  "fix.reopenToast": "Elle repart \xE0 l'agent \xE0 la prochaine transmission.",
+  "delta.since": "Depuis votre dernier passage",
+  "delta.fixed": "{n, plural, one {# nouvelle correction} other {# nouvelles corrections}}",
+  "delta.answered": "{n, plural, one {# nouvelle r\xE9ponse} other {# nouvelles r\xE9ponses}}",
+  "delta.outside": "{n, plural, one {# ligne modifi\xE9e hors des remarques} other {# lignes modifi\xE9es hors des remarques}}",
+  "delta.next": "Nouveaut\xE9 suivante ({n})",
+  "delta.clear": "Tout marquer comme vu",
+  "delta.outsideAt": "Hors des remarques \xB7 {path}:{line} (+{adds} \u2212{dels})",
+  "checks.pass": "V\xE9rifications r\xE9ussies",
+  "checks.fail": "{n, plural, one {# v\xE9rification en \xE9chec} other {# v\xE9rifications en \xE9chec}}",
+  "checks.pending": "V\xE9rifications en cours",
+  "checks.aria": "V\xE9rifications du projet",
+  "checks.agent": "Lanc\xE9es par l'agent de correction \xB7 {time}",
+  "checks.github": "GitHub \xB7 PR de {head}",
+  "checks.noGh": "Les v\xE9rifications GitHub ne s'affichent pas : gh est introuvable.",
+  "checks.st.pass": "r\xE9ussie",
+  "checks.st.fail": "en \xE9chec",
+  "checks.st.pending": "en cours",
+  "checks.st.skipped": "ignor\xE9e",
+  "bulk.desc": "Peuvent \xEAtre d\xE9cid\xE9es ensemble",
+  "bulk.descInfo": "Pas besoin de corriger",
+  "bulk.accept": "Accepter les {n}",
+  "bulk.dismiss": "Rejeter les {n}\u2026",
+  "section.fix": "\xC0 corriger",
+  "section.decide": "D\xE9cision n\xE9cessaire",
+  "section.note": "Pour information",
+  "section.together": "Seulement possible",
+  "section.outside": "Vu hors du changement",
+  "outside.desc": "List\xE9es, pas \xE0 d\xE9cider",
+  "part.background": "Contexte",
+  "part.what": "Ce qui se passe",
+  "part.result": "Cons\xE9quence",
+  "part.fix": "Pour corriger",
+  "part.edit": "Modification exacte \xB7 {place}",
+  "basis.rule": "R\xE8gle",
+  "basis.requirement": "Exigence",
+  "basis.scenario": "Sc\xE9nario",
+  "basis.open": "Ouvrir le guide",
+  "conf.plausible": "Non v\xE9rifi\xE9e",
+  "conf.plausibleTitle": "Le relecteur n'a pas v\xE9rifi\xE9 cette remarque",
+  "agreed.badge": "aussi {who}",
+  "agreed.title": "Aussi signal\xE9e par {who}",
+  "row.revisit": "D\xE9cider \xE0 nouveau",
+  "revisit.line": "D\xE9cision pr\xE9c\xE9dente : {decision} \xE0 {commit}. Cet endroit a chang\xE9 depuis.",
+  "revisit.dismissed": "rejet\xE9e ({reason})",
+  "revisit.chose": "choix \xAB {choice} \xBB",
+  "decide.say": "Choisissez-en une",
+  "status.chosen": "\u2713 Choix : {choice}",
+  "toast.chosen": "Choix : {choice} \xB7 U pour annuler",
+  "fix.serves": "Pour : {title}",
+  "fix.reason": "Ne sert aucune remarque : {reason}",
+  "fix.unexplained": "Non expliqu\xE9e",
+  "cue.looseFix": "Ce changement ne sert aucune remarque",
+  "head.whatItDoes": "Ce que fait ce changement",
+  "head.verdict": "Verdict",
+  "head.notChecked": "Non v\xE9rifi\xE9",
+  "head.aria": "R\xE9sum\xE9 de la revue"
+};
+
+// src/i18n/ja.ts
+var ja = {
+  "toast.accepted": "{n, plural, =1 {\u627F\u8A8D\u3057\u307E\u3057\u305F} other {#\u4EF6\u627F\u8A8D\u3057\u307E\u3057\u305F}} \xB7 U \u3067\u5143\u306B\u623B\u3059",
+  "toast.dismissed": "{n, plural, =1 {\u5374\u4E0B\u3057\u307E\u3057\u305F} other {#\u4EF6\u5374\u4E0B\u3057\u307E\u3057\u305F}}\uFF08{reason}\uFF09 \xB7 U \u3067\u5143\u306B\u623B\u3059",
+  "toast.undone": "\u5143\u306B\u623B\u3057\u307E\u3057\u305F",
+  "error.openFile": "\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u3051\u307E\u305B\u3093: {error}",
+  "error.openTerminal": "\u30BF\u30FC\u30DF\u30CA\u30EB\u3092\u958B\u3051\u307E\u305B\u3093: {error}",
+  "error.diff": "\u5909\u66F4\u5185\u5BB9\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F: {error}",
+  "error.noSource": "\u30EC\u30D3\u30E5\u30FC\u306B\u30EA\u30DD\u30B8\u30C8\u30EA\u60C5\u5831\u3082\u30D5\u30A1\u30A4\u30EB\u5185\u5BB9\u3082\u3042\u308A\u307E\u305B\u3093",
+  "error.cantShow": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u8868\u793A\u3067\u304D\u307E\u305B\u3093",
+  "error.fixInSource": "\u30BD\u30FC\u30B9\u8868\u793A\u3067\u4FEE\u6B63\u3059\u308B\u3068\u3001\u3059\u3050\u306B\u518D\u8868\u793A\u3055\u308C\u307E\u3059\u3002",
+  "handoff.sending": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u6E21\u3057\u3066\u3044\u307E\u3059",
+  "handoff.path.live": "\u958B\u3044\u3066\u3044\u308B\u30BB\u30C3\u30B7\u30E7\u30F3\u306B\u6E21\u3057\u307E\u3057\u305F",
+  "handoff.path.resume": "\u4EE5\u524D\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u3092\u518D\u958B\u3057\u3066\u6E21\u3057\u307E\u3057\u305F",
+  "handoff.path.launch": "\u65B0\u3057\u3044\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3092\u8D77\u52D5\u3057\u3066\u6E21\u3057\u307E\u3057\u305F",
+  "handoff.queued": "\u4F5C\u696D\u4E2D\u306E\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u6E21\u3057\u307E\u3057\u305F \xB7 \u4ECA\u306E\u4F5C\u696D\u304C\u7D42\u308F\u3063\u305F\u3089\u8AAD\u307F\u307E\u3059",
+  "handoff.where": "{path} \xB7 {workspace} \u306E\u30BF\u30FC\u30DF\u30CA\u30EB",
+  "handoff.session": "\u30BB\u30C3\u30B7\u30E7\u30F3 {id}",
+  "handoff.showTerminal": "\u30BF\u30FC\u30DF\u30CA\u30EB\u3092\u8868\u793A",
+  "handoff.noSave": "\u6E21\u3057\u307E\u3057\u305F \xB7 \u4FDD\u5B58\u306F\u4E0D\u8981\u3067\u3059",
+  "handoff.failed": "{error, select, none {\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u6E21\u305B\u307E\u305B\u3093\u3067\u3057\u305F\u3002} other {\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u6E21\u305B\u307E\u305B\u3093\u3067\u3057\u305F: {error}\u3002}}\u81EA\u5206\u3067\u6E21\u3059\u306B\u306F\u3001\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u300Creview_get_decisions \u3067\u5224\u65AD\u3092\u8AAD\u307F\u3001\u627F\u8A8D\u3057\u305F\u6307\u6458\u3060\u3051\u4FEE\u6B63\u3057\u3066\u300D\u3068\u4F1D\u3048\u3066\u304F\u3060\u3055\u3044\u3002",
+  "handoff.savedNote": "\u5224\u65AD\u306F\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u306B\u8A18\u9332\u3055\u308C\u3066\u3044\u307E\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u8AAD\u3081\u308B\u3088\u3046 \u2318S \u3067\u4FDD\u5B58\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "handoff.retryInWorkspace": "\u30EC\u30D3\u30E5\u30FC\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u958B\u3044\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "handoff.notFocused": "\u30EC\u30D3\u30E5\u30FC\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\uFF08{workspace}\uFF09\u304C\u958B\u3044\u3066\u3044\u306A\u3044\u305F\u3081\u3001\u4EE5\u524D\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306B\u6E21\u305B\u307E\u305B\u3093\u3002\u30EC\u30D3\u30E5\u30FC\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u958B\u3044\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "handoff.notSubmitted": "\u5224\u65AD\u3092\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u306B\u66F8\u304D\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F",
+  "handoff.agentBusy": "\u30EC\u30D3\u30E5\u30FC\u3092\u66F8\u3044\u305F\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u30BF\u30FC\u30DF\u30CA\u30EB\u3067\u56DE\u7B54\u3092\u5F85\u3063\u3066\u3044\u308B\u305F\u3081\u3001\u6E21\u305B\u307E\u305B\u3093\u3067\u3057\u305F",
+  "handoff.agentBusyWait": "\u30EC\u30D3\u30E5\u30FC\u3092\u66F8\u3044\u305F\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u30BF\u30FC\u30DF\u30CA\u30EB\u3067\u56DE\u7B54\u3092\u5F85\u3063\u3066\u3044\u307E\u3059\u3002\u56DE\u7B54\u3057\u305F\u3089\u6E21\u3057\u307E\u3059",
+  "handoff.noFile": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u3068\u540C\u3058\u30BF\u30A4\u30C8\u30EB\u3068\u6307\u6458\u3092\u6301\u3064 .orcareview \u30D5\u30A1\u30A4\u30EB\u304C\u3001\u958B\u3044\u3066\u3044\u308B\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306B\u898B\u3064\u304B\u308A\u307E\u305B\u3093",
+  "handoff.duplicate": "\u3053\u306E\u5224\u65AD\u306F\u3059\u3067\u306B\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u6E21\u3057\u307E\u3057\u305F",
+  "handoff.sentChip": "\u9001\u4FE1\u6E08\u307F \xB7 {agent} \u4F5C\u696D\u4E2D \xB7 {time}",
+  "handoff.resend": "\u5909\u66F4 {n} \u4EF6\u3092\u518D\u9001",
+  "handoff.sent": "\u9001\u4FE1\u6E08\u307F",
+  "worker.noWorkspace": "\u30EC\u30D3\u30E5\u30FC\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u304C Orca \u306B\u898B\u3064\u304B\u308A\u307E\u305B\u3093",
+  "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI \u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\uFF08{where}\uFF09",
+  "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u3066\u3044\u307E\u305B\u3093",
+  "cli.error": "{agent, select, codex {codex} other {claude}} CLI \u306E\u30A8\u30E9\u30FC: {error}",
+  "cli.failing": "{agent, select, codex {codex} other {claude}} CLI \u306E\u30A8\u30E9\u30FC\u304C\u7D9A\u3044\u3066\u3044\u307E\u3059: {error}",
+  "aria.changes": "\u5909\u66F4\u5185\u5BB9",
+  "aria.walk": "\u30B9\u30C6\u30C3\u30D7\u3054\u3068\u306E\u8AAC\u660E",
+  "list.expand": "\u6307\u6458\u4E00\u89A7\u3092\u5C55\u958B",
+  "list.collapse": "\u6307\u6458\u4E00\u89A7\u3092\u6298\u308A\u305F\u305F\u3080",
+  "finish": "\u30EC\u30D3\u30E5\u30FC\u5B8C\u4E86",
+  "progress.decided": "\u5224\u65AD {decided}/{total}",
+  "progress.left": "{label} \u6B8B\u308A {n}",
+  "header.status": "\u72B6\u614B: {status}",
+  "reviewStatus.submitted": "\u63D0\u51FA\u6E08\u307F",
+  "reviewStatus.fixing": "\u4FEE\u6B63\u4E2D",
+  "reviewStatus.done": "\u5B8C\u4E86",
+  "focus.label": "\u96C6\u4E2D\u8868\u793A",
+  "focus.title": "\u898B\u308B\u3079\u304D\u5834\u6240\u3060\u3051\u3092\u660E\u308B\u304F\u8868\u793A\u3057\u307E\u3059 (F)",
+  "diff.modeAria": "\u8868\u793A\u65B9\u6CD5 (S)",
+  "diff.unified": "\u7D71\u5408",
+  "diff.split": "\u4E26\u5217",
+  "meter.aria": "\u5224\u65AD\u306E\u9032\u307F\u5177\u5408",
+  "narrow.folded": "\u30A6\u30A3\u30F3\u30C9\u30A6\u304C\u72ED\u3044\u305F\u3081\u4E00\u89A7\u3092\u6298\u308A\u305F\u305F\u307F\u307E\u3057\u305F \xB7 \u2261 \u3067\u958B\u304F",
+  "narrow.split": "\u4E26\u5217\u8868\u793A\u306B\u306F\u30A6\u30A3\u30F3\u30C9\u30A6\u304C\u72ED\u3059\u304E\u307E\u3059 \xB7 \u2261 \u3067\u4E00\u89A7\u3092\u6298\u308A\u305F\u305F\u3080 \xB7 S \u3067\u7D71\u5408\u8868\u793A",
+  "diff.loading": "\u5909\u66F4\u5185\u5BB9\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026",
+  "file.added": "\u65B0\u898F\u30D5\u30A1\u30A4\u30EB",
+  "file.untracked": "\u65B0\u898F\u30D5\u30A1\u30A4\u30EB \xB7 Git \u672A\u8FFD\u8DE1",
+  "file.deleted": "\u524A\u9664\u3055\u308C\u305F\u30D5\u30A1\u30A4\u30EB",
+  "file.expand": "{path} \u3092\u5C55\u958B",
+  "file.collapse": "{path} \u3092\u6298\u308A\u305F\u305F\u3080",
+  "file.open": "\u2197 \u30D5\u30A1\u30A4\u30EB\u3092\u958B\u304F",
+  "file.openAria": "{path} \u3092 Orca \u306E\u30A8\u30C7\u30A3\u30BF\u3067\u958B\u304F (O)",
+  "step.claim": "\u4E3B\u5F35",
+  "step.code": "\u30B3\u30FC\u30C9",
+  "step.path": "\u7D4C\u8DEF",
+  "steps.aria": "\u8AAC\u660E\u306E\u30B9\u30C6\u30C3\u30D7",
+  "check.failed": "\u691C\u8A3C\u5931\u6557: {reason}",
+  "check.missingAt": "{what}\uFF08{ref}:{path}\uFF09",
+  "check.noFile": "\u30D5\u30A1\u30A4\u30EB\u306A\u3057",
+  "check.noLines": "{range} \u884C\u76EE\u304C\u3042\u308A\u307E\u305B\u3093\uFF08\u30D5\u30A1\u30A4\u30EB\u306F {n} \u884C\uFF09",
+  "check.mismatch": "{line} \u884C\u76EE\u306E\u30B3\u30FC\u30C9\u304C\u5F15\u7528\u3068\u4E00\u81F4\u3057\u307E\u305B\u3093",
+  "walk.done": "\u8AAC\u660E\u3092\u6700\u5F8C\u307E\u3067\u898B\u307E\u3057\u305F\u3002\u5224\u65AD\u3057\u3066\u304F\u3060\u3055\u3044",
+  "walk.where": "\u30B9\u30C6\u30C3\u30D7 {at}/{n} \xB7 {place}",
+  "walk.prev": "\u2190 \u524D\u3078",
+  "walk.close": "\u8AAC\u660E\u3092\u9589\u3058\u308B",
+  "walk.next": "\u6B21\u3078 \u2192",
+  "walk.back": "\u5909\u66F4\u5185\u5BB9\u3078\u623B\u308B",
+  "walk.unreadable": "// {ref}:{path} \u3092\u8AAD\u3081\u307E\u305B\u3093: {error}",
+  "walk.liveTag": "\u305D\u306E\u5834\u306E\u8AAC\u660E",
+  "walk.liveTagTitle": "\u8CEA\u554F\u3092\u53D7\u3051\u3066\u305D\u306E\u5834\u3067\u4F5C\u3063\u305F\u8AAC\u660E\u3067\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u66F8\u3044\u305F\u30B9\u30C6\u30C3\u30D7\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
+  "side.base": "\u5909\u66F4\u524D",
+  "side.head": "\u5909\u66F4\u5F8C",
+  "ask.button": "\u8CEA\u554F",
+  "ask.sayStep": "\u3053\u306E\u30B9\u30C6\u30C3\u30D7\u306B\u3064\u3044\u3066\u8CEA\u554F\u3059\u308B\u304B\u3001\u78BA\u8A8D\u3092\u4F9D\u983C\u3057\u3066\u304F\u3060\u3055\u3044",
+  "ask.sayFinding": "\u3053\u306E\u6307\u6458\u306B\u3064\u3044\u3066\u8CEA\u554F\u3059\u308B\u304B\u3001\u78BA\u8A8D\u3092\u4F9D\u983C\u3057\u3066\u304F\u3060\u3055\u3044",
+  "ask.keys": "\u2318\u21B5 \u9001\u4FE1 \xB7 \u21B5 \u6539\u884C \xB7 \u7A7A\u306E\u307E\u307E \u21B5 \u3067\u8A73\u3057\u304F \xB7 Esc \u3067\u30AD\u30E3\u30F3\u30BB\u30EB",
+  "ask.quoted": "\u9078\u629E\u3057\u305F\u30B3\u30FC\u30C9",
+  "ask.dropQuote": "\u5F15\u7528\u3092\u5916\u3059",
+  "ask.alsoAgent": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u3082\u4F9D\u983C\u3057\u307E\u3057\u305F",
+  "ask.checking": "\u78BA\u8A8D\u4E2D",
+  "choice.why": "\u306A\u305C\u554F\u984C\u304B",
+  "choice.path": "\u554F\u984C\u304C\u8D77\u304D\u308B\u7D4C\u8DEF",
+  "choice.fix": "\u76F4\u3057\u65B9",
+  "answer.to": "\u56DE\u7B54: \u300C{q}\u300D",
+  "answer.more": "\u8A73\u3057\u3044\u8AAC\u660E",
+  "answer.choice": "\u56DE\u7B54: {choice}",
+  "answer.check": "\u78BA\u8A8D\u7D50\u679C: \u300C{q}\u300D",
+  "answer.step": "\u30B9\u30C6\u30C3\u30D7 {n} \xB7 ",
+  "answer.steps": "{n} \u30B9\u30C6\u30C3\u30D7",
+  "answer.coming": "\u56DE\u7B54\u3092\u751F\u6210\u4E2D",
+  "answer.partial": "\u9014\u4E2D\u307E\u3067\u306E\u56DE\u7B54\uFF08{n} \u30B9\u30C6\u30C3\u30D7\uFF09 \xB7 {error}",
+  "answer.earlier": "\u4EE5\u524D\u306E\u56DE\u7B54 {n} \u4EF6",
+  "evidence.aria": "\u6839\u62E0",
+  "evidence.open": "\u30D6\u30E9\u30A6\u30B6\u3067\u958B\u304F",
+  "verdict.confirmed": "\u4E8B\u5B9F",
+  "verdict.refuted": "\u4E8B\u5B9F\u3067\u306F\u306A\u3044",
+  "verdict.unknown": "\u5224\u5B9A\u4E0D\u80FD",
+  "live.failedCheck": "\u78BA\u8A8D\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F: {error}\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u306F\u4F9D\u983C\u3092\u6B8B\u3057\u307E\u3057\u305F\u3002",
+  "live.failedExplain": "\u8AAC\u660E\u3092\u4F5C\u308C\u307E\u305B\u3093\u3067\u3057\u305F: {error}\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u306F\u4F9D\u983C\u3092\u6B8B\u3057\u307E\u3057\u305F\u3002",
+  "live.checkStart": "\u78BA\u8A8D\u3092\u958B\u59CB\u2026",
+  "live.explaining": "\u8AAC\u660E\u3092\u751F\u6210\u4E2D\u2026",
+  "live.timeout": "\u5FDC\u7B54\u30BF\u30A4\u30E0\u30A2\u30A6\u30C8\uFF08{s} \u79D2\uFF09",
+  "live.unfinished": "\u5FDC\u7B54\u304C\u7D42\u308F\u308A\u307E\u305B\u3093\u3067\u3057\u305F\uFF08\u30BF\u30A4\u30E0\u30A2\u30A6\u30C8\u3001{s} \u79D2\uFF09",
+  "live.superseded": "\u65B0\u3057\u3044\u8CEA\u554F\u306E\u305F\u3081\u4E2D\u65AD",
+  "live.stopped": "\u4E2D\u65AD",
+  "live.cancelled": "\u30AD\u30E3\u30F3\u30BB\u30EB",
+  "live.noAnswer": "\u4F7F\u3048\u308B\u56DE\u7B54\u304C\u3042\u308A\u307E\u305B\u3093",
+  "live.noAnswerWhy": "\u4F7F\u3048\u308B\u56DE\u7B54\u304C\u3042\u308A\u307E\u305B\u3093: {why}",
+  "live.noVerdict": "\u7D50\u8AD6\u306A\u3057\u3067\u7D42\u4E86",
+  "live.notStarted": "\u78BA\u8A8D\u3092\u958B\u59CB\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F",
+  "tool.webFetch": "Web \u3092\u958B\u304F {url}",
+  "tool.webSearch": "\u691C\u7D22: {q}",
+  "tool.read": "\u8AAD\u3080 {path}",
+  "tool.grep": "\u63A2\u3059\u300C{p}\u300D",
+  "tool.glob": "\u30D5\u30A1\u30A4\u30EB\u3092\u63A2\u3059 {p}",
+  "tool.bash": "\u5B9F\u884C: {cmd}",
+  "status.undecided": "\u25CB \u5224\u65AD\u524D",
+  "status.accepted": "\u2713 \u627F\u8A8D",
+  "status.dismissed": "\u2715 \u5374\u4E0B \xB7 {reason}",
+  "status.submitted": " \xB7 \u5F15\u304D\u6E21\u3057\u6E08\u307F",
+  "status.question": "? \u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u56DE\u7B54\u5F85\u3061",
+  "status.answered": "\u2022 \u65B0\u3057\u3044\u56DE\u7B54",
+  "status.fix": "\u25D0 \u4FEE\u6B63\u30B3\u30DF\u30C3\u30C8 {hash}",
+  "status.fixUncommitted": "\u25D0 \u4FEE\u6B63\uFF08\u30B3\u30DF\u30C3\u30C8\u524D\uFF09",
+  "statusbar.open": "\u30EC\u30D3\u30E5\u30FC \xB7 {progress}",
+  "statusbar.openTitle": "{title}\u3002\u30AF\u30EA\u30C3\u30AF: \u6B21\u306B\u5224\u65AD\u3059\u308B\u6307\u6458\u3078",
+  "statusbar.none": "\u958B\u3051\u308B\u30EC\u30D3\u30E5\u30FC\u304C\u3042\u308A\u307E\u305B\u3093",
+  "statusbar.noneHow": "\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u3001\u30D6\u30E9\u30F3\u30C1\u3092 Verdict \u3067\u30EC\u30D3\u30E5\u30FC\u3059\u308B\u3088\u3046\u983C\u3093\u3067\u304F\u3060\u3055\u3044\u3002",
+  "again.offer": "\u3082\u3046\u4E00\u5EA6\u30EC\u30D3\u30E5\u30FC\u3092\u4F9D\u983C",
+  "again.offerHow": "\u4FEE\u6B63\u304C\u5165\u308A\u307E\u3057\u305F\u3002\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u66F8\u3044\u305F\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306B\u3001\u30D6\u30E9\u30F3\u30C1\u3092\u3082\u3046\u4E00\u5EA6\u30EC\u30D3\u30E5\u30FC\u3059\u308B\u3088\u3046\u983C\u307F\u307E\u3059\u3002\u65B0\u3057\u3044\u30E9\u30A6\u30F3\u30C9\u306F\u3053\u3053\u3067\u958B\u304D\u3001\u3053\u308C\u307E\u3067\u306E\u5224\u65AD\u3092\u5F15\u304D\u7D99\u304E\u307E\u3059\u3002",
+  "again.busy": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u518D\u30EC\u30D3\u30E5\u30FC\u4E2D",
+  "again.busyHow": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u65B0\u3057\u3044\u30E9\u30A6\u30F3\u30C9\u3092\u66F8\u3044\u305F\u3089\u3001\u3053\u3053\u3067\u958B\u304D\u307E\u3059\u3002",
+  "statusbar.noWorkspace": "\u5148\u306B\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044",
+  "statusbar.noWorkspaceHow": "Verdict \u306F\u8868\u793A\u4E2D\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u304D\u307E\u3059\u3002\u30B5\u30A4\u30C9\u30D0\u30FC\u3067\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u9078\u3093\u3067\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "statusbar.converting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u30EC\u30D3\u30E5\u30FC\u3092 Verdict \u306B\u79FB\u3057\u3066\u3044\u307E\u3059",
+  "statusbar.convertingHow": "{target} \u306E\u30BB\u30EB\u30D5\u30EC\u30D3\u30E5\u30FC\u3092\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u6E21\u3057\u307E\u3057\u305F\u3002\u30EC\u30D3\u30E5\u30FC\u304C\u3067\u304D\u305F\u3089\u3053\u3053\u3067\u958B\u304D\u307E\u3059\u3002",
+  "statusbar.failed": "\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u3051\u307E\u305B\u3093\u3067\u3057\u305F",
+  "reason.false-positive": "\u8AA4\u691C\u77E5",
+  "reason.intended": "\u610F\u56F3\u3057\u305F\u52D5\u4F5C",
+  "reason.out-of-scope": "\u7BC4\u56F2\u5916",
+  "card.openAria": "{level} \u306E\u6307\u6458\u3092\u958B\u304F: {title}\u3001{status}",
+  "card.aria": "{level} \u306E\u6307\u6458: {title}",
+  "card.suggestion": "\u63D0\u6848\u3055\u308C\u305F\u5909\u66F4\uFF08{n} \u884C\uFF09",
+  "card.less": "\u9589\u3058\u308B",
+  "card.more": "\u3082\u3063\u3068\u898B\u308B",
+  "card.fixCommit": "\u4FEE\u6B63\u30B3\u30DF\u30C3\u30C8 {hash}",
+  "card.fixUncommitted": "\u30B3\u30DF\u30C3\u30C8\u524D\u306E\u5909\u66F4 \xB7 {base} \u57FA\u6E96",
+  "card.say": "\u4E3B\u5F35\u304C\u6B63\u3057\u3051\u308C\u3070\u627F\u8A8D\u3001\u305D\u3046\u3067\u306A\u3051\u308C\u3070\u5374\u4E0B\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u5224\u65AD\u3059\u308B\u3068\u6B21\u306E\u6307\u6458\u306B\u9032\u307F\u307E\u3059\u3002",
+  "card.sayDecided": "\u5224\u65AD\u3092\u5909\u3048\u308B\u306B\u306F\u9078\u3073\u76F4\u3059\u304B\u3001U \u3067\u5143\u306B\u623B\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "card.dismissSay": "{n, plural, =1 {\u5374\u4E0B\u306E\u7406\u7531\u3092\u756A\u53F7\u3067\u9078\u3093\u3067\u304F\u3060\u3055\u3044\u3002} other {#\u4EF6\u3092\u5374\u4E0B\u3059\u308B\u7406\u7531\u3092\u756A\u53F7\u3067\u9078\u3093\u3067\u304F\u3060\u3055\u3044\u3002}}",
+  "aria.comments": "\u30B3\u30E1\u30F3\u30C8",
+  "aria.dismissReason": "\u5374\u4E0B\u306E\u7406\u7531",
+  "aria.decision": "\u5224\u65AD",
+  "who.me": "\u81EA\u5206",
+  "who.meHanded": "\u81EA\u5206 \xB7 \u5F15\u304D\u6E21\u3057",
+  "who.agent": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8",
+  "action.explain": "\u30B9\u30C6\u30C3\u30D7\u8AAC\u660E",
+  "action.accept": "\u627F\u8A8D",
+  "action.dismiss": "\u5374\u4E0B",
+  "action.comment": "\u30B3\u30E1\u30F3\u30C8",
+  "action.cancel": "\u30AD\u30E3\u30F3\u30BB\u30EB",
+  "action.retry": "\u518D\u8A66\u884C",
+  "action.close": "\u9589\u3058\u308B",
+  "note.label": "\u30E1\u30E2",
+  "note.export": " \xB7 PR \u30A8\u30AF\u30B9\u30DD\u30FC\u30C8\u5BFE\u8C61",
+  "comment.placeholder": "\u8CEA\u554F\u304B\u30E1\u30E2\u3092\u6B8B\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u8CEA\u554F\u306B\u306F\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u7B54\u3048\u3001\u30E1\u30E2\u306F\u4FEE\u6B63\u6642\u306B\u53CD\u6620\u3055\u308C\u307E\u3059\u3002",
+  "comment.post": "\u6295\u7A3F",
+  "comment.postTitle": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u8AAD\u307F\u307E\u3059\u3002\u6307\u6458\u306F\u3042\u306A\u305F\u306E\u756A\u306E\u307E\u307E\u3067\u3059",
+  "comment.handOff": "\u6295\u7A3F\u3057\u3066\u5F15\u304D\u6E21\u3057",
+  "comment.handOffTitle": "\u6307\u6458\u306F\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u756A\u306B\u306A\u308A\u3001\u56DE\u7B54\u3092\u5F85\u3061\u307E\u3059",
+  "dismiss.noteAria": "\u5374\u4E0B\u7406\u7531\u3078\u306E\u88DC\u8DB3\uFF08\u4EFB\u610F\uFF09",
+  "dismiss.notePlaceholder": "\u88DC\u8DB3\uFF08\u4EFB\u610F\uFF09\u30021/2/3 \u3067\u7406\u7531\u3092\u9078\u3076\u3068\u4E00\u7DD2\u306B\u9001\u3089\u308C\u307E\u3059",
+  "keys.finding": "\u6307\u6458",
+  "keys.file": "\u30D5\u30A1\u30A4\u30EB",
+  "keys.select": "\u9078\u629E",
+  "keys.expand": "\u5C55\u958B",
+  "keys.explain": "\u30B9\u30C6\u30C3\u30D7\u8AAC\u660E",
+  "keys.comment": "\u30B3\u30E1\u30F3\u30C8",
+  "keys.undo": "\u5143\u306B\u623B\u3059",
+  "bar.status": "{selected, plural, =0 {} other {#\u4EF6\u9078\u629E \xB7 }}\u5224\u65AD {decided} \xB7 \u6B8B\u308A {left}",
+  "cost.label": "\u63A8\u5B9A\u8CBB\u7528",
+  "cost.estimate": "claude CLI \u304C\u5831\u544A\u3057\u305F API \u5B9A\u4FA1\u306B\u3082\u3068\u3065\u304F\u63A8\u5B9A\u3067\u3059\u3002\u30B5\u30D6\u30B9\u30AF\u30EA\u30D7\u30B7\u30E7\u30F3\u3067\u306F\u5B9F\u969B\u306E\u8ACB\u6C42\u984D\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
+  "cost.aria": "\u63A8\u5B9A\u8CBB\u7528\u306E\u5185\u8A33",
+  "cost.head": "\u63A8\u5B9A\u8CBB\u7528 {usd}",
+  "cost.col.model": "\u30E2\u30C7\u30EB",
+  "cost.col.calls": "\u547C\u3073\u51FA\u3057",
+  "cost.col.tokens": "\u30C8\u30FC\u30AF\u30F3",
+  "cost.col.cache": "\u30AD\u30E3\u30C3\u30B7\u30E5",
+  "cost.col.time": "\u6642\u9593",
+  "cost.col.cost": "\u8CBB\u7528",
+  "cost.warm": "\u6E96\u5099 {n} \u56DE {usd} \u3092\u542B\u3080",
+  "cost.seconds": "{s} \u79D2",
+  "cost.none": "\u307E\u3060\u30E2\u30C7\u30EB\u306E\u547C\u3073\u51FA\u3057\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
+  "cost.where": "{estimate} \u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3054\u3068\u306B\u7A4D\u307F\u4E0A\u304C\u308A\u3001\u3053\u306E\u7AEF\u672B\u306B\u3060\u3051\u4FDD\u5B58\u3055\u308C\u307E\u3059\u3002",
+  "source.cursor": "\u30AB\u30FC\u30BD\u30EB",
+  "source.explain": "\u8AAC\u660E",
+  "source.investigate": "\u78BA\u8A8D",
+  "source.other": "\u305D\u306E\u4ED6",
+  "source.review": "\u30EC\u30D3\u30E5\u30FC\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8",
+  "source.fix": "\u4FEE\u6B63\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8",
+  "summary.handOff": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u5F15\u304D\u6E21\u3059",
+  "summary.save": "\u4FDD\u5B58",
+  "summary.accepted": "\u627F\u8A8D",
+  "summary.acceptedN": "{n} \u4EF6\uFF08\u63D0\u6848\u3055\u308C\u305F\u5909\u66F4\u3064\u304D {k}\uFF09",
+  "summary.dismissed": "\u5374\u4E0B",
+  "summary.dismissedN": "{n} \u4EF6{reasons, select, none {} other { \u2014 {reasons}}}",
+  "summary.comments": "\u30B3\u30E1\u30F3\u30C8",
+  "summary.commentsN": "{n} \u4EF6{q, plural, =0 {} other {\uFF08\u5F15\u304D\u6E21\u3057 {q}\uFF09}}",
+  "summary.undecided": "\u5224\u65AD\u524D",
+  "summary.n": "{n} \u4EF6",
+  "summary.unseen": "\u78BA\u8A8D\u3057\u3066\u3044\u306A\u3044\u30D5\u30A1\u30A4\u30EB {n} \u4EF6: {list}\u3002\u78BA\u8A8D\u3057\u306A\u304F\u3066\u3082\u5B8C\u4E86\u3067\u304D\u307E\u3059\u3002",
+  "panel.aria": "\u6307\u6458\u4E00\u89A7",
+  "panel.widthAria": "\u4E00\u89A7\u306E\u5E45",
+  "panel.widthTitle": "\u30C9\u30E9\u30C3\u30B0\u3057\u3066\u5E45\u3092\u8ABF\u6574",
+  "panel.seenFiles": "\u78BA\u8A8D\u3057\u305F\u30D5\u30A1\u30A4\u30EB {seen}/{total}",
+  "panel.cleanOpen": "\u6307\u6458\u306E\u306A\u3044\u30D5\u30A1\u30A4\u30EB\u306E\u4E00\u89A7\u3092\u958B\u304F",
+  "panel.count": "\u5224\u65AD\u524D \xB7 \u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u56DE\u7B54\u5F85\u3061 {agent} \xB7 \u5224\u65AD\u6E08\u307F {done}",
+  "row.places": "\u540C\u3058\u539F\u56E0 {n} \u304B\u6240 \xB7 {files}",
+  "row.verify": "\u25D0 \u4FEE\u6B63\u306E\u78BA\u8A8D\u304C\u5FC5\u8981",
+  "row.answered": "\u2022 \u65B0\u3057\u3044\u56DE\u7B54",
+  "row.waiting": "\u22EF \u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u56DE\u7B54\u5F85\u3061",
+  "row.ariaGroup": "{level}: {title}\u3001\u540C\u3058\u539F\u56E0 {n} \u304B\u6240",
+  "row.ariaOne": "{level}: {title}\u3001{file} {line} \u884C\u76EE",
+  "sec.done": "{n} \u4EF6\u5B8C\u4E86",
+  "sec.allDone": "\u2713 {level} {n} \u4EF6\u3059\u3079\u3066\u5224\u65AD\u6E08\u307F",
+  "fold.decided": "\u5224\u65AD\u6E08\u307F",
+  "fold.drafts": "\u5F15\u304D\u6E21\u3057\u524D {n}",
+  "fold.clean": "\u6307\u6458\u306E\u306A\u3044\u30D5\u30A1\u30A4\u30EB",
+  "clean.unseen": "\u672A\u78BA\u8A8D {n}",
+  "clean.allSeen": "\u3059\u3079\u3066\u78BA\u8A8D\u6E08\u307F",
+  "clean.seen": "\u78BA\u8A8D\u6E08\u307F",
+  "clean.aria": "{path}\u3001\u6307\u6458\u306A\u3057{seen, select, yes {\u3001\u78BA\u8A8D\u6E08\u307F} other {}}",
+  "cursor.tag": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8",
+  "cursor.preparing": "\u6E96\u5099\u4E2D",
+  "cursor.noCli": "claude CLI \u3092\u4F7F\u3048\u307E\u305B\u3093",
+  "cursor.rulesOnly": "\u30AB\u30FC\u30BD\u30EB: \u57FA\u672C\u306E\u6848\u5185\u306E\u307F",
+  "cursor.rulesOnlyTitle": "{reason}\u3002\u30AB\u30FC\u30BD\u30EB\u306F\u57FA\u672C\u306E\u6848\u5185\u3060\u3051\u3092\u3057\u307E\u3059",
+  "cursor.explaining": "\u8AAC\u660E\u3092\u751F\u6210\u4E2D\u2026{what, select, none {} other { \xB7 {what}}}{n, plural, =0 {} =1 {} other {\uFF08{n} \u56DE\u76EE\uFF09}}",
+  "help.button": "\u4F7F\u3044\u65B9",
+  "help.title": "\u4F7F\u3044\u65B9\u3092\u3082\u3046\u4E00\u5EA6\u898B\u308B (H)",
+  "help.again": "\u4F7F\u3044\u65B9\u3092\u3082\u3046\u4E00\u5EA6\u898B\u308B",
+  "level.button": "\u30AB\u30FC\u30BD\u30EB\u6848\u5185: {level}",
+  "level.title": "\u30AB\u30FC\u30BD\u30EB\u6848\u5185\u306E\u30EC\u30D9\u30EB: {level} (L)",
+  "level.off": "\u30AA\u30D5",
+  "level.quiet": "\u6700\u5C0F",
+  "level.normal": "\u6A19\u6E96",
+  "level.active": "\u8A73\u3057\u304F",
+  "level.help.off": "\u30AB\u30FC\u30BD\u30EB\u3092\u96A0\u3057\u307E\u3059",
+  "level.help.quiet": "\u6839\u62E0\u304C\u753B\u9762\u5916\u306E\u3068\u304D\u3001\u9577\u304F\u6B62\u307E\u3063\u305F\u3068\u304D\u3001\u6700\u5F8C\u3060\u3051",
+  "level.help.normal": "\u6307\u6458\u3092\u958B\u3044\u305F\u3068\u304D\u3068\u5224\u65AD\u306E\u5F8C\u306B\u3082",
+  "level.help.active": "\u9032\u307F\u5177\u5408\u306E\u307E\u3068\u3081\u3068\u6839\u62E0\u306E\u30CF\u30A4\u30E9\u30A4\u30C8\u307E\u3067",
+  "hint.btn.accept": "A \xB7 \u627F\u8A8D\u3057\u3066\u6B21\u306E\u6307\u6458\u3078",
+  "hint.btn.dismiss": "D \xB7 \u5374\u4E0B\uFF08\u7406\u7531 1/2/3\uFF09",
+  "hint.btn.ask": "C \xB7 \u30B3\u30E1\u30F3\u30C8\uFF08\u8CEA\u554F\u304B\u30E1\u30E2\uFF09",
+  "hint.btn.explain": "E \xB7 \u30B9\u30C6\u30C3\u30D7\u8AAC\u660E",
+  "hint.btn.more": "? \xB7 \u8CEA\u554F\u3084\u78BA\u8A8D\u306E\u4F9D\u983C",
+  "hint.bar.send": "\u2318\u21B5 \xB7 \u30EC\u30D3\u30E5\u30FC\u5B8C\u4E86",
+  "hint.header.level": "L \xB7 \u30AB\u30FC\u30BD\u30EB\u6848\u5185\u306E\u30EC\u30D9\u30EB",
+  "hint.header.help": "H \xB7 \u4F7F\u3044\u65B9",
+  "cue.help": "\u4F7F\u3044\u65B9\u306F\u3053\u3053\u3067\u3059 \xB7 H",
+  "cue.evidence": "\u6839\u62E0: {place}",
+  "cue.unsure": "\u81EA\u4FE1\u304C\u306A\u3051\u308C\u3070 C \u3067\u30B3\u30E1\u30F3\u30C8\u3057\u3066\u805E\u3044\u3066\u304F\u3060\u3055\u3044",
+  "cue.lines": "\u6839\u62E0\u306E\u884C\u306F\u3053\u3053\u3067\u3059\u3002\u6B63\u3057\u3051\u308C\u3070 A\u3001\u9055\u3048\u3070 D",
+  "cue.allDone": "\u3059\u3079\u3066\u5224\u65AD\u3057\u307E\u3057\u305F\u3002\u2318\u21B5 \u3067\u30EC\u30D3\u30E5\u30FC\u3092\u5B8C\u4E86\u3057\u3066\u304F\u3060\u3055\u3044",
+  "cue.left": "\u6B8B\u308A {n} \u4EF6\u3067\u3059",
+  "cue.filesAway": "{arrow} {n} \u30D5\u30A1\u30A4\u30EB{edge, select, top {\u4E0A} other {\u4E0B}}",
+  "cue.linesAway": "{arrow} {n} \u884C",
+  "cue.jump": "Enter \u3067\u79FB\u52D5",
+  "cue.retryFixed": "\u3053\u3053\u3067\u518D\u8A66\u884C\u306E\u56DE\u6570\u304C\u56FA\u5B9A\u3055\u308C\u307E\u3059",
+  "cue.twoLines": "\u3053\u306E 2 \u884C\u304C\u6839\u62E0\u3067\u3059",
+  "cue.askC": "\u308F\u304B\u3089\u306A\u3051\u308C\u3070 C \u3067\u805E\u3044\u3066\u304F\u3060\u3055\u3044",
+  "cue.uses": "\u4F7F\u7528\u7B87\u6240 {n} \u4EF6",
+  "cue.useOne": "\u4F7F\u7528\u7B87\u6240 {n} \u4EF6\u306E\u3046\u3061\u306E1\u3064",
+  "cue.flagged": "\u3053\u306E\u7BC4\u56F2\u304C\u6307\u6458\u306E\u5BFE\u8C61",
+  "color.title": "\u30AB\u30FC\u30BD\u30EB\u306E\u8272",
+  "color.purple": "\u7D2B",
+  "color.blue": "\u9752",
+  "color.teal": "\u30C6\u30A3\u30FC\u30EB",
+  "color.green": "\u7DD1",
+  "color.amber": "\u7425\u73C0",
+  "color.orange": "\u30AA\u30EC\u30F3\u30B8",
+  "color.pink": "\u30D4\u30F3\u30AF",
+  "color.accent": "\u30C6\u30FC\u30DE\u306E\u30A2\u30AF\u30BB\u30F3\u30C8",
+  "cue.usesDef": "\u4F7F\u7528\u7B87\u6240 {n} \u4EF6 \xB7 \u5B9A\u7FA9\u3078",
+  "cue.value": "\u5909\u66F4\u524D {was} \u2192 \u5909\u66F4\u5F8C {now}",
+  "cue.keyValue": "{key}: \u5909\u66F4\u524D {was} \u2192 \u5909\u66F4\u5F8C {now}",
+  "cue.findingHere": "\u3053\u306E\u884C\u306E\u6307\u6458: {title}",
+  "cue.ref": "\u8A00\u53CA\u7B87\u6240: {place}",
+  "select.ask": "\u9078\u629E\u3057\u305F\u30B3\u30FC\u30C9\u3067\u8CEA\u554F",
+  "select.askTitle": "\u9078\u629E\u3057\u305F\u30C6\u30AD\u30B9\u30C8\u3092\u5F15\u7528\u3057\u3066\u8CEA\u554F\u3092\u958B\u304D\u307E\u3059 (?)",
+  "tut.1": "\u5224\u65AD\u3059\u308B\u6307\u6458\u306F {n} \u4EF6\u3067\u3059\u3002\u91CD\u8981\u306A\u3082\u306E\u304B\u3089\u9806\u306B\u898B\u305B\u307E\u3059 {step} \xB7 Esc \u3067\u30B9\u30AD\u30C3\u30D7",
+  "tut.2": "\u6307\u6458\u306F\u3053\u306E\u884C\u306B\u3064\u3044\u3066\u306E\u4E3B\u5F35\u3067\u3059\u3002\u30B3\u30FC\u30C9\u3092\u898B\u3066\u6B63\u3057\u3044\u304B\u5224\u65AD\u3057\u3066\u304F\u3060\u3055\u3044 {step}",
+  "tut.3": "\u6B63\u3057\u3051\u308C\u3070 A \u3067\u627F\u8A8D\u3001\u9055\u3048\u3070 D \u3067\u5374\u4E0B\u3002\u3044\u307E\u4E00\u3064\u62BC\u3057\u3066\u307F\u3066\u304F\u3060\u3055\u3044 {step}",
+  "tut.4": "\u6B21\u306E\u6307\u6458\u306B\u9032\u307F\u307E\u3057\u305F\u3002\u62BC\u3057\u9593\u9055\u3048\u305F\u3089 U \u3067\u5143\u306B\u623B\u305B\u307E\u3059 {step}",
+  "tut.comment": "\u81EA\u4FE1\u304C\u306A\u3051\u308C\u3070 C \u3067\u30B3\u30E1\u30F3\u30C8\u3092\u3002\u300C\u6295\u7A3F\u3057\u3066\u5F15\u304D\u6E21\u3057\u300D\u3092\u62BC\u3059\u3068\u3001\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u7B54\u3048\u308B\u307E\u3067\u6307\u6458\u306B\u300C\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u56DE\u7B54\u5F85\u3061\u300D\u3068\u8868\u793A\u3055\u308C\u307E\u3059 {step}",
+  "tut.5": "\u3059\u3079\u3066\u5224\u65AD\u3057\u305F\u3089\u3001\u3053\u3053\u3067\u30EC\u30D3\u30E5\u30FC\u3092\u5B8C\u4E86\u3057\u307E\u3059\u3002\u4F7F\u3044\u65B9\u306F H \u3067\u3082\u3046\u4E00\u5EA6\u898B\u3089\u308C\u307E\u3059 {step}",
+  "fix.fixed": "\u65B0\u3057\u3044\u4FEE\u6B63",
+  "fix.ok": "\u4FEE\u6B63\u3092\u78BA\u8A8D",
+  "fix.reopen": "\u518D\u4FEE\u6B63\u3092\u4F9D\u983C",
+  "fix.okDone": "\u4FEE\u6B63\u78BA\u8A8D\u6E08\u307F",
+  "fix.reopenedDone": "\u518D\u4FEE\u6B63\u3092\u4F9D\u983C\u6E08\u307F",
+  "fix.say": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u4FEE\u6B63\u3092\u898B\u3066\u3001\u78BA\u8A8D\u3059\u308B\u304B\u518D\u4FEE\u6B63\u3092\u4F9D\u983C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "fix.okToast": "\u4FEE\u6B63\u3092\u78BA\u8A8D\u3057\u307E\u3057\u305F\u3002",
+  "fix.reopenToast": "\u6B21\u306E\u5F15\u304D\u6E21\u3057\u3067\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u623B\u3057\u307E\u3059\u3002",
+  "delta.since": "\u524D\u56DE\u898B\u305F\u5F8C\u306E\u5909\u66F4",
+  "delta.fixed": "\u65B0\u3057\u3044\u4FEE\u6B63 {n}",
+  "delta.answered": "\u65B0\u3057\u3044\u56DE\u7B54 {n}",
+  "delta.outside": "\u6307\u6458\u5916\u306E\u5909\u66F4 {n} \u884C",
+  "delta.next": "\u6B21\u306E\u65B0\u7740 ({n})",
+  "delta.clear": "\u3059\u3079\u3066\u78BA\u8A8D\u6E08\u307F\u306B\u3059\u308B",
+  "delta.outsideAt": "\u6307\u6458\u5916\u306E\u5909\u66F4 \xB7 {path}:{line} (+{adds} \u2212{dels})",
+  "checks.pass": "\u30C1\u30A7\u30C3\u30AF\u6210\u529F",
+  "checks.fail": "\u30C1\u30A7\u30C3\u30AF {n} \u4EF6\u5931\u6557",
+  "checks.pending": "\u30C1\u30A7\u30C3\u30AF\u5B9F\u884C\u4E2D",
+  "checks.aria": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u30C1\u30A7\u30C3\u30AF",
+  "checks.agent": "\u4FEE\u6B63\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u5B9F\u884C \xB7 {time}",
+  "checks.github": "GitHub \xB7 {head} \u306E PR",
+  "checks.noGh": "gh \u304C\u898B\u3064\u304B\u3089\u306A\u3044\u305F\u3081 GitHub \u306E\u30C1\u30A7\u30C3\u30AF\u306F\u8868\u793A\u3067\u304D\u307E\u305B\u3093\u3002",
+  "checks.st.pass": "\u6210\u529F",
+  "checks.st.fail": "\u5931\u6557",
+  "checks.st.pending": "\u5B9F\u884C\u4E2D",
+  "checks.st.skipped": "\u30B9\u30AD\u30C3\u30D7",
+  "bulk.desc": "\u307E\u3068\u3081\u3066\u5224\u65AD\u3057\u3066\u3088\u3044\u6307\u6458",
+  "bulk.descInfo": "\u4FEE\u6B63\u3057\u306A\u304F\u3066\u3088\u3044\u6307\u6458",
+  "bulk.accept": "{n} \u4EF6\u3059\u3079\u3066\u627F\u8A8D",
+  "bulk.dismiss": "{n} \u4EF6\u3059\u3079\u3066\u5374\u4E0B\u2026",
+  "section.fix": "\u76F4\u3059\u3079\u304D\u3082\u306E",
+  "section.decide": "\u5224\u65AD\u304C\u5FC5\u8981\u306A\u3082\u306E",
+  "section.note": "\u53C2\u8003",
+  "section.together": "\u53EF\u80FD\u6027\u3060\u3051\u306E\u6307\u6458",
+  "section.outside": "\u5909\u66F4\u7BC4\u56F2\u5916\u3067\u898B\u305F\u3082\u306E",
+  "outside.desc": "\u5224\u65AD\u306F\u4E0D\u8981\u3067\u3059",
+  "part.background": "\u80CC\u666F",
+  "part.what": "\u4F55\u304C\u8D77\u304D\u308B\u304B",
+  "part.result": "\u7D50\u679C",
+  "part.fix": "\u76F4\u3059\u306B\u306F",
+  "part.edit": "\u63D0\u6848\u7DE8\u96C6 \xB7 {place}",
+  "basis.rule": "\u30EB\u30FC\u30EB",
+  "basis.requirement": "\u8981\u4EF6",
+  "basis.scenario": "\u30B7\u30CA\u30EA\u30AA",
+  "basis.open": "\u30AC\u30A4\u30C9\u3092\u958B\u304F",
+  "conf.plausible": "\u672A\u691C\u8A3C",
+  "conf.plausibleTitle": "\u30EC\u30D3\u30E5\u30A2\u30FC\u304C\u691C\u8A3C\u3057\u3066\u3044\u306A\u3044\u6307\u6458\u3067\u3059",
+  "agreed.badge": "{who}\u3082\u6307\u6458",
+  "agreed.title": "{who}\u3082\u6307\u6458\u3057\u307E\u3057\u305F",
+  "row.revisit": "\u5224\u65AD\u3057\u76F4\u3059",
+  "revisit.line": "\u4EE5\u524D\u306E\u5224\u65AD: {decision}\uFF08{commit}\uFF09\u3002\u305D\u306E\u5F8C\u3053\u306E\u7B87\u6240\u304C\u5909\u308F\u308A\u307E\u3057\u305F\u3002",
+  "revisit.dismissed": "\u5374\u4E0B\uFF08{reason}\uFF09",
+  "revisit.chose": "\u300C{choice}\u300D\u3092\u9078\u629E",
+  "decide.say": "\u4E00\u3064\u9078\u3093\u3067\u304F\u3060\u3055\u3044",
+  "status.chosen": "\u2713 \u9078\u629E: {choice}",
+  "toast.chosen": "\u9078\u629E: {choice} \xB7 U \u3067\u5143\u306B\u623B\u3059",
+  "fix.serves": "\u2192 {title}",
+  "fix.reason": "\u6307\u6458\u3068\u7121\u95A2\u4FC2\u306A\u5909\u66F4: {reason}",
+  "fix.unexplained": "\u8AAC\u660E\u306E\u306A\u3044\u5909\u66F4",
+  "cue.looseFix": "\u3069\u306E\u6307\u6458\u306B\u3082\u3064\u306A\u304C\u3089\u306A\u3044\u5909\u66F4\u3067\u3059",
+  "head.whatItDoes": "\u3053\u306E\u5909\u66F4\u304C\u3059\u308B\u3053\u3068",
+  "head.verdict": "\u5224\u5B9A",
+  "head.notChecked": "\u78BA\u8A8D\u3067\u304D\u306A\u304B\u3063\u305F\u3053\u3068",
+  "head.aria": "\u30EC\u30D3\u30E5\u30FC\u306E\u8981\u7D04"
+};
+
+// src/i18n/ko.ts
+var ko = {
+  "toast.accepted": "{n, plural, =1 {\uC218\uB77D\uD588\uC5B4\uC694} other {#\uAC1C \uC218\uB77D\uD588\uC5B4\uC694}} \xB7 U \uB418\uB3CC\uB9AC\uAE30",
+  "toast.dismissed": "{n, plural, =1 {\uAE30\uAC01\uD588\uC5B4\uC694} other {#\uAC1C \uAE30\uAC01\uD588\uC5B4\uC694}} ({reason}) \xB7 U \uB418\uB3CC\uB9AC\uAE30",
+  "toast.undone": "\uB418\uB3CC\uB838\uC5B4\uC694",
+  "error.openFile": "\uD30C\uC77C\uC744 \uC5F4 \uC218 \uC5C6\uC5B4\uC694: {error}",
+  "error.openTerminal": "\uD130\uBBF8\uB110\uC744 \uC5F4 \uC218 \uC5C6\uC5B4\uC694: {error}",
+  "error.diff": "\uBCC0\uACBD \uB0B4\uC6A9\uC744 \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC5B4\uC694: {error}",
+  "error.noSource": "\uB9AC\uBDF0\uC5D0 \uC800\uC7A5\uC18C \uC815\uBCF4\uC640 \uD30C\uC77C \uB0B4\uC6A9\uC774 \uBAA8\uB450 \uC5C6\uC5B4\uC694",
+  "error.cantShow": "\uC774 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uD45C\uC2DC\uD560 \uC218 \uC5C6\uC5B4\uC694",
+  "error.fixInSource": "\uC18C\uC2A4 \uBCF4\uAE30\uC5D0\uC11C \uACE0\uCE58\uBA74 \uBC14\uB85C \uB2E4\uC2DC \uD45C\uC2DC\uB3FC\uC694.",
+  "handoff.sending": "\uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC804\uB2EC\uD558\uB294 \uC911",
+  "handoff.path.live": "\uC5F4\uB824 \uC788\uB294 \uC138\uC158\uC5D0 \uC804\uB2EC\uD588\uC5B4\uC694",
+  "handoff.path.resume": "\uC774\uC804 \uC138\uC158\uC744 \uB2E4\uC2DC \uC5F4\uC5B4 \uC804\uB2EC\uD588\uC5B4\uC694",
+  "handoff.path.launch": "\uC0C8 \uC5D0\uC774\uC804\uD2B8\uB97C \uC2DC\uC791\uD574 \uC804\uB2EC\uD588\uC5B4\uC694",
+  "handoff.queued": "\uC791\uC5C5 \uC911\uC778 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC804\uB2EC\uD588\uC5B4\uC694 \xB7 \uC9C0\uAE08 \uD558\uB358 \uC77C\uC744 \uB9C8\uCE58\uBA74 \uC77D\uC5B4\uC694",
+  "handoff.where": "{path} \xB7 {workspace} \uD130\uBBF8\uB110",
+  "handoff.session": "\uC138\uC158 {id}",
+  "handoff.showTerminal": "\uD130\uBBF8\uB110 \uBCF4\uAE30",
+  "handoff.noSave": "\uC804\uB2EC\uB428 \xB7 \uC800\uC7A5\uD560 \uD544\uC694 \uC5C6\uC74C",
+  "handoff.failed": '{error, select, none {\uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC804\uB2EC\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694.} other {\uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC804\uB2EC\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694: {error}.}} \uC9C1\uC811 \uC804\uB2EC\uD558\uB824\uBA74 \uC774 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC758 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C "review_get_decisions\uB85C \uD310\uB2E8\uC744 \uC77D\uACE0 \uC218\uB77D\uD55C \uC9C0\uC801\uB9CC \uACE0\uCCD0 \uC918"\uB77C\uACE0 \uB9D0\uD558\uC138\uC694.',
+  "handoff.savedNote": "\uD310\uB2E8\uC740 \uBB38\uC11C\uC5D0 \uAE30\uB85D\uB410\uC5B4\uC694. \u2318S\uB85C \uC800\uC7A5\uD574\uC57C \uC5D0\uC774\uC804\uD2B8\uAC00 \uC77D\uC744 \uC218 \uC788\uC5B4\uC694.",
+  "handoff.retryInWorkspace": "\uB9AC\uBDF0 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uC5F0 \uB4A4 \uB2E4\uC2DC \uB20C\uB7EC \uC8FC\uC138\uC694.",
+  "handoff.notFocused": "\uB9AC\uBDF0 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4({workspace})\uAC00 \uC5F4\uB824 \uC788\uC9C0 \uC54A\uC544 \uC774\uC804 \uC138\uC158\uC5D0 \uC804\uB2EC\uD560 \uC218 \uC5C6\uC5B4\uC694. \uB9AC\uBDF0 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uC5F0 \uB4A4 \uB2E4\uC2DC \uB20C\uB7EC \uC8FC\uC138\uC694.",
+  "handoff.notSubmitted": "\uD310\uB2E8\uC744 \uB9AC\uBDF0 \uD30C\uC77C\uC5D0 \uAE30\uB85D\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694",
+  "handoff.agentBusy": "\uB9AC\uBDF0\uB97C \uC4F4 \uC5D0\uC774\uC804\uD2B8\uAC00 \uD130\uBBF8\uB110\uC5D0\uC11C \uB2F5\uC744 \uAE30\uB2E4\uB9AC\uACE0 \uC788\uC5B4 \uC804\uB2EC\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694",
+  "handoff.agentBusyWait": "\uB9AC\uBDF0\uB97C \uC4F4 \uC5D0\uC774\uC804\uD2B8\uAC00 \uD130\uBBF8\uB110\uC5D0\uC11C \uB2F5\uC744 \uAE30\uB2E4\uB9AC\uACE0 \uC788\uC5B4\uC694. \uB2F5\uD558\uBA74 \uC804\uB2EC\uD560\uAC8C\uC694",
+  "handoff.noFile": "\uC5F4\uB9B0 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0\uC11C \uC774 \uB9AC\uBDF0\uC640 \uC81C\uBAA9\xB7\uC9C0\uC801\uC774 \uAC19\uC740 .orcareview \uD30C\uC77C\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694",
+  "handoff.duplicate": "\uC774 \uD310\uB2E8\uC740 \uC774\uBBF8 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC804\uB2EC\uD588\uC5B4\uC694",
+  "handoff.sentChip": "\uC804\uB2EC\uB428 \xB7 {agent} \uC791\uC5C5 \uC911 \xB7 {time}",
+  "handoff.resend": "\uBCC0\uACBD {n}\uAC1C \uB2E4\uC2DC \uBCF4\uB0B4\uAE30",
+  "handoff.sent": "\uC804\uB2EC\uB428",
+  "worker.noWorkspace": "\uB9AC\uBDF0\uC758 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C Orca\uC5D0\uC11C \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694",
+  "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC74C ({where})",
+  "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI\uC5D0 \uB85C\uADF8\uC778\uB418\uC5B4 \uC788\uC9C0 \uC54A\uC74C",
+  "cli.error": "{agent, select, codex {codex} other {claude}} CLI \uC624\uB958: {error}",
+  "cli.failing": "{agent, select, codex {codex} other {claude}} CLI \uC624\uB958\uAC00 \uC774\uC5B4\uC9D0: {error}",
+  "aria.changes": "\uBCC0\uACBD \uB0B4\uC6A9",
+  "aria.walk": "\uB2E8\uACC4\uBCC4 \uC124\uBA85",
+  "list.expand": "\uC9C0\uC801 \uBAA9\uB85D \uD3BC\uCE58\uAE30",
+  "list.collapse": "\uC9C0\uC801 \uBAA9\uB85D \uC811\uAE30",
+  "finish": "\uB9AC\uBDF0 \uC644\uB8CC",
+  "progress.decided": "\uD310\uB2E8 {decided}/{total}",
+  "progress.left": "{label} {n}\uAC1C \uB0A8\uC74C",
+  "header.status": "\uC0C1\uD0DC {status}",
+  "reviewStatus.submitted": "\uC81C\uCD9C\uB428",
+  "reviewStatus.fixing": "\uC218\uC815 \uC911",
+  "reviewStatus.done": "\uC644\uB8CC",
+  "focus.label": "\uC9D1\uC911 \uBCF4\uAE30",
+  "focus.title": "\uC9C0\uAE08 \uBCFC \uACF3\uB9CC \uBC1D\uAC8C \uBCF4\uC5EC \uC918\uC694 (F)",
+  "diff.modeAria": "\uBCF4\uAE30 \uBC29\uC2DD (S)",
+  "diff.unified": "\uD1B5\uD569",
+  "diff.split": "\uBD84\uD560",
+  "meter.aria": "\uD310\uB2E8 \uC9C4\uD589",
+  "narrow.folded": "\uCC3D\uC774 \uC881\uC544 \uBAA9\uB85D\uC744 \uC811\uC5C8\uC5B4\uC694 \xB7 \u2261\uB85C \uC5F4\uAE30",
+  "narrow.split": "\uBD84\uD560 \uBCF4\uAE30\uC5D0\uB294 \uCC3D\uC774 \uC881\uC544\uC694 \xB7 \u2261 \uBAA9\uB85D \uC811\uAE30 \xB7 S \uD1B5\uD569 \uBCF4\uAE30",
+  "diff.loading": "\uBCC0\uACBD \uB0B4\uC6A9\uC744 \uBD88\uB7EC\uC624\uB294 \uC911\u2026",
+  "file.added": "\uC0C8 \uD30C\uC77C",
+  "file.untracked": "\uC0C8 \uD30C\uC77C \xB7 Git \uBBF8\uCD94\uC801",
+  "file.deleted": "\uC0AD\uC81C\uB41C \uD30C\uC77C",
+  "file.expand": "{path} \uD3BC\uCE58\uAE30",
+  "file.collapse": "{path} \uC811\uAE30",
+  "file.open": "\u2197 \uD30C\uC77C \uC5F4\uAE30",
+  "file.openAria": "{path} Orca \uD3B8\uC9D1\uAE30\uC5D0\uC11C \uC5F4\uAE30 (O)",
+  "step.claim": "\uC8FC\uC7A5",
+  "step.code": "\uCF54\uB4DC",
+  "step.path": "\uACBD\uB85C",
+  "steps.aria": "\uC124\uBA85 \uB2E8\uACC4",
+  "check.failed": "\uAC80\uC99D \uC2E4\uD328: {reason}",
+  "check.noFile": "\uD30C\uC77C \uC5C6\uC74C",
+  "check.missingAt": "{what} ({ref}:{path})",
+  "check.noLines": "{range}\uD589 \uC5C6\uC74C (\uD30C\uC77C {n}\uD589)",
+  "check.mismatch": "{line}\uD589 \uCF54\uB4DC\uAC00 \uC778\uC6A9\uACFC \uB2E4\uB984",
+  "walk.done": "\uC124\uBA85\uC744 \uB2E4 \uBD24\uC5B4\uC694. \uC774\uC81C \uD310\uB2E8\uD574 \uC8FC\uC138\uC694",
+  "walk.where": "\uB2E8\uACC4 {at}/{n} \xB7 {place}",
+  "walk.prev": "\u2190 \uC774\uC804",
+  "walk.close": "\uC124\uBA85 \uB2EB\uAE30",
+  "walk.next": "\uB2E4\uC74C \u2192",
+  "walk.back": "\uBCC0\uACBD \uB0B4\uC6A9\uC73C\uB85C",
+  "walk.unreadable": "// {ref}:{path}\uB97C \uC77D\uC744 \uC218 \uC5C6\uC5B4\uC694: {error}",
+  "walk.liveTag": "\uC989\uC11D \uC124\uBA85",
+  "walk.liveTagTitle": "\uC9C8\uBB38\uC5D0 \uBC14\uB85C \uB9CC\uB4E0 \uC124\uBA85\uC774\uC5D0\uC694. \uC5D0\uC774\uC804\uD2B8\uAC00 \uC4F4 \uB2E8\uACC4\uAC00 \uC544\uB2C8\uC5D0\uC694.",
+  "side.base": "\uBCC0\uACBD \uC804",
+  "side.head": "\uBCC0\uACBD \uD6C4",
+  "ask.button": "\uC9C8\uBB38",
+  "ask.sayStep": "\uC774 \uB2E8\uACC4\uC5D0 \uB300\uD574 \uC9C8\uBB38\uD558\uAC70\uB098 \uD655\uC778\uC744 \uC694\uCCAD\uD558\uC138\uC694",
+  "ask.sayFinding": "\uC774 \uC9C0\uC801\uC5D0 \uB300\uD574 \uC9C8\uBB38\uD558\uAC70\uB098 \uD655\uC778\uC744 \uC694\uCCAD\uD558\uC138\uC694",
+  "ask.keys": "\u2318\u21B5 \uC694\uCCAD \xB7 \u21B5 \uC904\uBC14\uAFC8 \xB7 \uBE48 \uCE78\uC5D0\uC11C \u21B5 \uD558\uBA74 \uB354 \uC790\uC138\uD788 \xB7 Esc \uCDE8\uC18C",
+  "ask.quoted": "\uC120\uD0DD\uD55C \uCF54\uB4DC",
+  "ask.dropQuote": "\uC778\uC6A9 \uBE7C\uAE30",
+  "ask.alsoAgent": "\uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C\uB3C4 \uC694\uCCAD\uD588\uC5B4\uC694",
+  "ask.checking": "\uD655\uC778 \uC911",
+  "choice.why": "\uBB38\uC81C\uC778 \uC774\uC720",
+  "choice.path": "\uBB38\uC81C\uAC00 \uC0DD\uAE30\uB294 \uACBD\uB85C",
+  "choice.fix": "\uACE0\uCE58\uB294 \uBC29\uBC95",
+  "answer.to": "\uB2F5\uBCC0: \u201C{q}\u201D",
+  "answer.more": "\uCD94\uAC00 \uC124\uBA85",
+  "answer.choice": "\uB2F5\uBCC0: {choice}",
+  "answer.check": "\uD655\uC778 \uACB0\uACFC: \u201C{q}\u201D",
+  "answer.step": "{n} \uB2E8\uACC4 \xB7 ",
+  "answer.steps": "{n}\uB2E8\uACC4",
+  "answer.coming": "\uB2F5\uBCC0 \uC0DD\uC131 \uC911",
+  "answer.partial": "\uC77C\uBD80 \uB2F5\uBCC0 ({n}\uB2E8\uACC4) \xB7 {error}",
+  "answer.earlier": "\uC774\uC804 \uB2F5\uBCC0 {n}\uAC1C",
+  "evidence.aria": "\uADFC\uAC70",
+  "evidence.open": "\uBE0C\uB77C\uC6B0\uC800\uC5D0\uC11C \uC5F4\uAE30",
+  "verdict.confirmed": "\uC0AC\uC2E4",
+  "verdict.refuted": "\uC0AC\uC2E4 \uC544\uB2D8",
+  "verdict.unknown": "\uD655\uC778 \uBD88\uAC00",
+  "live.failedCheck": "\uD655\uC778\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694: {error}. \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C\uB294 \uC694\uCCAD\uC744 \uB0A8\uACBC\uC5B4\uC694.",
+  "live.failedExplain": "\uC124\uBA85\uC744 \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC5B4\uC694: {error}. \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C\uB294 \uC694\uCCAD\uC744 \uB0A8\uACBC\uC5B4\uC694.",
+  "live.checkStart": "\uD655\uC778 \uC2DC\uC791\u2026",
+  "live.explaining": "\uC124\uBA85 \uC0DD\uC131 \uC911\u2026",
+  "live.timeout": "\uC751\uB2F5 \uC2DC\uAC04 \uCD08\uACFC ({s}\uCD08)",
+  "live.unfinished": "\uC751\uB2F5\uC774 \uB05D\uB098\uC9C0 \uC54A\uC74C (\uC2DC\uAC04 \uCD08\uACFC, {s}\uCD08)",
+  "live.superseded": "\uC0C8 \uC9C8\uBB38\uC73C\uB85C \uC911\uB2E8",
+  "live.stopped": "\uC911\uB2E8",
+  "live.cancelled": "\uCDE8\uC18C",
+  "live.noAnswer": "\uC0AC\uC6A9\uD560 \uC218 \uC788\uB294 \uB2F5\uBCC0 \uC5C6\uC74C",
+  "live.noAnswerWhy": "\uC0AC\uC6A9\uD560 \uC218 \uC788\uB294 \uB2F5\uBCC0 \uC5C6\uC74C: {why}",
+  "live.noVerdict": "\uACB0\uB860 \uC5C6\uC774 \uB05D\uB0A8",
+  "live.notStarted": "\uD655\uC778\uC744 \uC2DC\uC791\uD558\uC9C0 \uBABB\uD568",
+  "tool.webFetch": "\uC6F9 \uC5F4\uAE30 {url}",
+  "tool.webSearch": "\uAC80\uC0C9: {q}",
+  "tool.read": "\uC77D\uAE30 {path}",
+  "tool.grep": '\uCC3E\uAE30 "{p}"',
+  "tool.glob": "\uD30C\uC77C \uCC3E\uAE30 {p}",
+  "tool.bash": "\uC2E4\uD589: {cmd}",
+  "status.undecided": "\u25CB \uD310\uB2E8 \uC804",
+  "status.accepted": "\u2713 \uC218\uB77D",
+  "status.dismissed": "\u2715 \uAE30\uAC01 \xB7 {reason}",
+  "status.submitted": " \xB7 \uC804\uB2EC \uC644\uB8CC",
+  "status.question": "? \uC5D0\uC774\uC804\uD2B8 \uB2F5\uBCC0 \uB300\uAE30",
+  "status.answered": "\u2022 \uC0C8 \uB2F5\uBCC0",
+  "status.fix": "\u25D0 \uC218\uC815 \uCEE4\uBC0B {hash}",
+  "status.fixUncommitted": "\u25D0 \uC218\uC815 (\uCEE4\uBC0B \uC804)",
+  "statusbar.open": "\uB9AC\uBDF0 \xB7 {progress}",
+  "statusbar.openTitle": "{title}. \uD074\uB9AD: \uD310\uB2E8\uD560 \uB2E4\uC74C \uC9C0\uC801\uC73C\uB85C",
+  "statusbar.none": "\uC5F4 \uB9AC\uBDF0\uAC00 \uC5C6\uC5B4\uC694",
+  "statusbar.noneHow": "\uC774 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC758 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uBE0C\uB79C\uCE58\uB97C Verdict\uB85C \uB9AC\uBDF0\uD574 \uB2EC\uB77C\uACE0 \uD558\uC138\uC694.",
+  "again.offer": "\uB2E4\uC2DC \uB9AC\uBDF0 \uC694\uCCAD",
+  "again.offerHow": "\uC218\uC815\uC774 \uB05D\uB0AC\uC5B4\uC694. \uC774 \uB9AC\uBDF0\uB97C \uC4F4 \uC5D0\uC774\uC804\uD2B8 \uC138\uC158\uC5D0\uAC8C \uBE0C\uB79C\uCE58\uB97C \uB2E4\uC2DC \uB9AC\uBDF0\uD574 \uB2EC\uB77C\uACE0 \uD574\uC694. \uC0C8 \uB77C\uC6B4\uB4DC\uB294 \uC5EC\uAE30\uC11C \uC5F4\uB9AC\uACE0 \uC9C0\uAE08\uAE4C\uC9C0\uC758 \uD310\uB2E8\uC744 \uC774\uC5B4\uBC1B\uC544\uC694.",
+  "again.busy": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uB2E4\uC2DC \uB9AC\uBDF0\uD558\uB294 \uC911",
+  "again.busyHow": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uC0C8 \uB77C\uC6B4\uB4DC\uB97C \uC4F0\uBA74 \uC5EC\uAE30\uC11C \uBC14\uB85C \uC5F4\uB824\uC694.",
+  "statusbar.noWorkspace": "\uC791\uC5C5 \uACF5\uAC04\uC744 \uBA3C\uC800 \uACE0\uB974\uC138\uC694",
+  "statusbar.noWorkspaceHow": "Verdict\uB294 \uC9C0\uAE08 \uBCF4\uACE0 \uC788\uB294 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC758 \uB9AC\uBDF0\uB97C \uC5F4\uC5B4\uC694. \uC0AC\uC774\uB4DC\uBC14\uC5D0\uC11C \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uACE0\uB978 \uB4A4 \uB2E4\uC2DC \uB204\uB974\uC138\uC694.",
+  "statusbar.converting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uB9AC\uBDF0\uB97C Verdict\uB85C \uC62E\uAE30\uB294 \uC911",
+  "statusbar.convertingHow": "{target} \uC140\uD504 \uB9AC\uBDF0\uB97C \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uB118\uACBC\uC5B4\uC694. \uB9AC\uBDF0\uAC00 \uB9CC\uB4E4\uC5B4\uC9C0\uBA74 \uBC14\uB85C \uC5F4\uB824\uC694.",
+  "statusbar.failed": "\uB9AC\uBDF0\uB97C \uC5F4\uC9C0 \uBABB\uD588\uC5B4\uC694",
+  "reason.false-positive": "\uC624\uD0D0",
+  "reason.intended": "\uC758\uB3C4\uB41C \uB3D9\uC791",
+  "reason.out-of-scope": "\uBC94\uC704 \uBC16",
+  "card.openAria": "{level} \uC9C0\uC801 \uC5F4\uAE30: {title}, {status}",
+  "card.aria": "{level} \uC9C0\uC801: {title}",
+  "card.suggestion": "\uC81C\uC548\uB41C \uBCC0\uACBD ({n}\uC904)",
+  "card.less": "\uC811\uAE30",
+  "card.more": "\uB354 \uBCF4\uAE30",
+  "card.fixCommit": "\uC218\uC815 \uCEE4\uBC0B {hash}",
+  "card.fixUncommitted": "\uCEE4\uBC0B \uC804 \uBCC0\uACBD \xB7 {base} \uAE30\uC900",
+  "card.say": "\uC8FC\uC7A5\uC774 \uB9DE\uC73C\uBA74 \uC218\uB77D, \uC544\uB2C8\uBA74 \uAE30\uAC01\uD558\uC138\uC694. \uD310\uB2E8\uD558\uBA74 \uB2E4\uC74C \uC9C0\uC801\uC73C\uB85C \uB118\uC5B4\uAC00\uC694.",
+  "card.sayDecided": "\uD310\uB2E8\uC744 \uBC14\uAFB8\uB824\uBA74 \uB2E4\uC2DC \uACE0\uB974\uAC70\uB098 U\uB85C \uB418\uB3CC\uB9AC\uC138\uC694.",
+  "card.dismissSay": "{n, plural, =1 {\uAE30\uAC01 \uC774\uC720\uB97C \uC22B\uC790\uB85C \uACE0\uB974\uC138\uC694.} other {#\uAC1C\uB97C \uAE30\uAC01\uD558\uB294 \uC774\uC720\uB97C \uC22B\uC790\uB85C \uACE0\uB974\uC138\uC694.}}",
+  "aria.comments": "\uB313\uAE00",
+  "aria.dismissReason": "\uAE30\uAC01 \uC774\uC720",
+  "aria.decision": "\uD310\uB2E8",
+  "who.me": "\uB098",
+  "who.meHanded": "\uB098 \xB7 \uC804\uB2EC",
+  "who.agent": "\uC5D0\uC774\uC804\uD2B8",
+  "action.explain": "\uB2E8\uACC4\uBCC4 \uC124\uBA85",
+  "action.accept": "\uC218\uB77D",
+  "action.dismiss": "\uAE30\uAC01",
+  "action.comment": "\uB313\uAE00",
+  "action.cancel": "\uCDE8\uC18C",
+  "action.retry": "\uB2E4\uC2DC \uC2DC\uB3C4",
+  "action.close": "\uB2EB\uAE30",
+  "note.label": "\uBA54\uBAA8",
+  "note.export": " \xB7 PR \uB0B4\uBCF4\uB0B4\uAE30 \uB300\uC0C1",
+  "comment.placeholder": "\uC9C8\uBB38\uC774\uB098 \uBA54\uBAA8\uB97C \uB0A8\uAE30\uC138\uC694. \uC9C8\uBB38\uC5D0\uB294 \uC5D0\uC774\uC804\uD2B8\uAC00 \uB2F5\uD558\uACE0, \uBA54\uBAA8\uB294 \uC218\uC815\uD560 \uB54C \uBC18\uC601\uD574\uC694.",
+  "comment.post": "\uB4F1\uB85D",
+  "comment.postTitle": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uC77D\uC5B4\uC694. \uC9C0\uC801\uC740 \uB0B4 \uCC28\uB840\uB85C \uB0A8\uC544\uC694",
+  "comment.handOff": "\uB4F1\uB85D \uD6C4 \uC804\uB2EC",
+  "comment.handOffTitle": "\uC9C0\uC801\uC774 \uC5D0\uC774\uC804\uD2B8 \uCC28\uB840\uB85C \uB118\uC5B4\uAC00\uACE0 \uB2F5\uBCC0\uC744 \uAE30\uB2E4\uB824\uC694",
+  "dismiss.noteAria": "\uAE30\uAC01 \uC774\uC720\uC5D0 \uB367\uBD99\uC77C \uB9D0 (\uC120\uD0DD)",
+  "dismiss.notePlaceholder": "\uB367\uBD99\uC77C \uB9D0 (\uC120\uD0DD). 1/2/3\uC73C\uB85C \uC774\uC720\uB97C \uACE0\uB974\uBA74 \uD568\uAED8 \uC804\uB2EC\uB3FC\uC694",
+  "keys.finding": "\uC9C0\uC801",
+  "keys.file": "\uD30C\uC77C",
+  "keys.select": "\uC120\uD0DD",
+  "keys.expand": "\uD3BC\uCE58\uAE30",
+  "keys.explain": "\uB2E8\uACC4\uBCC4 \uC124\uBA85",
+  "keys.comment": "\uB313\uAE00",
+  "keys.undo": "\uB418\uB3CC\uB9AC\uAE30",
+  "bar.status": "{selected, plural, =0 {} other {#\uAC1C \uC120\uD0DD \xB7 }}\uD310\uB2E8 {decided} \xB7 \uB0A8\uC740 \uC9C0\uC801 {left}",
+  "cost.label": "\uC608\uC0C1 \uBE44\uC6A9",
+  "cost.estimate": "claude CLI\uAC00 \uC54C\uB824 \uC900 API \uC815\uAC00 \uAE30\uC900 \uCD94\uC815\uCE58\uC608\uC694. \uAD6C\uB3C5 \uC694\uAE08\uC81C\uC5D0\uC11C\uB294 \uC2E4\uC81C \uCCAD\uAD6C\uC561\uC774 \uC544\uB2C8\uC5D0\uC694.",
+  "cost.aria": "\uC608\uC0C1 \uBE44\uC6A9 \uB0B4\uC5ED",
+  "cost.head": "\uC608\uC0C1 \uBE44\uC6A9 {usd}",
+  "cost.col.model": "\uBAA8\uB378",
+  "cost.col.calls": "\uD638\uCD9C",
+  "cost.col.tokens": "\uD1A0\uD070",
+  "cost.col.cache": "\uCE90\uC2DC",
+  "cost.col.time": "\uC2DC\uAC04",
+  "cost.col.cost": "\uBE44\uC6A9",
+  "cost.warm": "\uC900\uBE44 {n}\uD68C {usd} \uD3EC\uD568",
+  "cost.seconds": "{s}\uCD08",
+  "cost.none": "\uC544\uC9C1 \uBAA8\uB378 \uD638\uCD9C\uC774 \uC5C6\uC5B4\uC694.",
+  "cost.where": "{estimate} \uC774 \uB9AC\uBDF0 \uD30C\uC77C\uC5D0 \uC313\uC774\uACE0, \uB0B4 \uAE30\uAE30\uC5D0\uB9CC \uC800\uC7A5\uB3FC\uC694.",
+  "source.cursor": "\uCEE4\uC11C",
+  "source.explain": "\uC124\uBA85",
+  "source.investigate": "\uD655\uC778",
+  "source.other": "\uAE30\uD0C0",
+  "source.review": "\uB9AC\uBDF0 \uC5D0\uC774\uC804\uD2B8",
+  "source.fix": "\uC218\uC815 \uC5D0\uC774\uC804\uD2B8",
+  "summary.handOff": "\uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC804\uB2EC",
+  "summary.save": "\uC800\uC7A5",
+  "summary.accepted": "\uC218\uB77D",
+  "summary.acceptedN": "{n}\uAC1C (\uC81C\uC548\uB41C \uBCC0\uACBD \uD3EC\uD568 {k})",
+  "summary.dismissed": "\uAE30\uAC01",
+  "summary.dismissedN": "{n}\uAC1C{reasons, select, none {} other { \u2014 {reasons}}}",
+  "summary.comments": "\uB313\uAE00",
+  "summary.commentsN": "{n}\uAC1C{q, plural, =0 {} other { (\uC804\uB2EC {q})}}",
+  "summary.undecided": "\uD310\uB2E8 \uC804",
+  "summary.n": "{n}\uAC1C",
+  "summary.unseen": "\uD655\uC778\uD558\uC9C0 \uC54A\uC740 \uD30C\uC77C {n}\uAC1C: {list}. \uD655\uC778\uD558\uC9C0 \uC54A\uC544\uB3C4 \uC644\uB8CC\uD560 \uC218 \uC788\uC5B4\uC694.",
+  "panel.aria": "\uC9C0\uC801 \uBAA9\uB85D",
+  "panel.widthAria": "\uBAA9\uB85D \uB108\uBE44",
+  "panel.widthTitle": "\uB04C\uC5B4\uC11C \uB108\uBE44 \uC870\uC808",
+  "panel.seenFiles": "\uD655\uC778\uD55C \uD30C\uC77C {seen}/{total}",
+  "panel.cleanOpen": "\uC9C0\uC801 \uC5C6\uB294 \uD30C\uC77C \uBAA9\uB85D \uC5F4\uAE30",
+  "panel.count": "\uD310\uB2E8 \uC804 \xB7 \uC5D0\uC774\uC804\uD2B8 \uB2F5\uBCC0 \uB300\uAE30 {agent} \xB7 \uD310\uB2E8 \uC644\uB8CC {done}",
+  "row.places": "\uAC19\uC740 \uC6D0\uC778 {n}\uACF3 \xB7 {files}",
+  "row.verify": "\u25D0 \uC218\uC815 \uD655\uC778 \uD544\uC694",
+  "row.answered": "\u2022 \uC0C8 \uB2F5\uBCC0",
+  "row.waiting": "\u22EF \uC5D0\uC774\uC804\uD2B8 \uB2F5\uBCC0 \uB300\uAE30",
+  "row.ariaGroup": "{level}: {title}, \uAC19\uC740 \uC6D0\uC778 {n}\uACF3",
+  "row.ariaOne": "{level}: {title}, {file} {line}\uD589",
+  "sec.done": "{n}\uAC1C \uC644\uB8CC",
+  "sec.allDone": "\u2713 {level} {n}\uAC1C \uD310\uB2E8 \uC644\uB8CC",
+  "fold.decided": "\uD310\uB2E8 \uC644\uB8CC",
+  "fold.drafts": "\uC804\uB2EC \uC804 {n}",
+  "fold.clean": "\uC9C0\uC801 \uC5C6\uB294 \uD30C\uC77C",
+  "clean.unseen": "\uBBF8\uD655\uC778 {n}",
+  "clean.allSeen": "\uBAA8\uB450 \uD655\uC778",
+  "clean.seen": "\uD655\uC778",
+  "clean.aria": "{path}, \uC9C0\uC801 \uC5C6\uC74C{seen, select, yes {, \uD655\uC778} other {}}",
+  "cursor.tag": "\uC5D0\uC774\uC804\uD2B8",
+  "cursor.preparing": "\uC900\uBE44 \uC911",
+  "cursor.noCli": "claude CLI\uB97C \uC4F8 \uC218 \uC5C6\uC74C",
+  "cursor.rulesOnly": "\uCEE4\uC11C: \uAE30\uBCF8 \uC548\uB0B4\uB9CC",
+  "cursor.rulesOnlyTitle": "{reason}. \uCEE4\uC11C\uB294 \uAE30\uBCF8 \uC548\uB0B4\uB9CC \uD574\uC694",
+  "cursor.explaining": "\uC124\uBA85 \uC0DD\uC131 \uC911\u2026{what, select, none {} other { \xB7 {what}}}{n, plural, =0 {} =1 {} other { ({n}\uBC88\uC9F8)}}",
+  "help.button": "\uC0AC\uC6A9\uBC95",
+  "help.title": "\uC0AC\uC6A9\uBC95 \uB2E4\uC2DC \uBCF4\uAE30 (H)",
+  "help.again": "\uC0AC\uC6A9\uBC95 \uB2E4\uC2DC \uBCF4\uAE30",
+  "level.button": "\uCEE4\uC11C \uC548\uB0B4: {level}",
+  "level.title": "\uCEE4\uC11C \uC548\uB0B4 \uC218\uC900: {level} (L)",
+  "level.off": "\uB054",
+  "level.quiet": "\uCD5C\uC18C",
+  "level.normal": "\uBCF4\uD1B5",
+  "level.active": "\uC790\uC138\uD788",
+  "level.help.off": "\uCEE4\uC11C\uB97C \uC228\uACA8\uC694",
+  "level.help.quiet": "\uADFC\uAC70\uAC00 \uD654\uBA74 \uBC16\uC77C \uB54C, \uC624\uB798 \uBA48\uCDC4\uC744 \uB54C, \uB9AC\uBDF0 \uB05D\uC5D0\uB9CC",
+  "level.help.normal": "\uC9C0\uC801\uC744 \uC5F4 \uB54C\uC640 \uD310\uB2E8\uD55C \uB4A4\uC5D0\uB3C4",
+  "level.help.active": "\uC9C4\uD589 \uC694\uC57D\uACFC \uADFC\uAC70 \uD615\uAD11\uD39C\uAE4C\uC9C0",
+  "hint.btn.accept": "A \xB7 \uC218\uB77D\uD558\uACE0 \uB2E4\uC74C \uC9C0\uC801\uC73C\uB85C",
+  "hint.btn.dismiss": "D \xB7 \uAE30\uAC01 (\uC774\uC720 1/2/3)",
+  "hint.btn.ask": "C \xB7 \uB313\uAE00 (\uC9C8\uBB38\uC774\uB098 \uBA54\uBAA8)",
+  "hint.btn.explain": "E \xB7 \uB2E8\uACC4\uBCC4 \uC124\uBA85",
+  "hint.btn.more": "? \xB7 \uC9C8\uBB38\uC774\uB098 \uD655\uC778 \uC694\uCCAD",
+  "hint.bar.send": "\u2318\u21B5 \xB7 \uB9AC\uBDF0 \uC644\uB8CC",
+  "hint.header.level": "L \xB7 \uCEE4\uC11C \uC548\uB0B4 \uC218\uC900",
+  "hint.header.help": "H \xB7 \uC0AC\uC6A9\uBC95",
+  "cue.help": "\uC0AC\uC6A9\uBC95\uC740 \uC5EC\uAE30 \uC788\uC5B4\uC694 \xB7 H",
+  "cue.evidence": "\uADFC\uAC70: {place}",
+  "cue.unsure": "\uD655\uC2E4\uD558\uC9C0 \uC54A\uC73C\uBA74 C\uB85C \uB313\uAE00\uC744 \uB0A8\uACA8 \uBB3C\uC5B4\uBCF4\uC138\uC694",
+  "cue.lines": "\uADFC\uAC70 \uC904\uC740 \uC5EC\uAE30\uC608\uC694. \uB9DE\uC73C\uBA74 A, \uC544\uB2C8\uBA74 D",
+  "cue.allDone": "\uBAA8\uB450 \uD310\uB2E8\uD588\uC5B4\uC694. \u2318\u21B5\uB85C \uB9AC\uBDF0\uB97C \uC644\uB8CC\uD558\uC138\uC694",
+  "cue.left": "{n}\uAC1C \uB0A8\uC558\uC5B4\uC694",
+  "cue.filesAway": "{arrow} \uD30C\uC77C {n}\uAC1C {edge, select, top {\uC704} other {\uC544\uB798}}",
+  "cue.linesAway": "{arrow} {n}\uC904",
+  "cue.jump": "Enter\uB85C \uC774\uB3D9",
+  "cue.retryFixed": "\uC5EC\uAE30\uC11C \uC7AC\uC2DC\uB3C4 \uD69F\uC218\uAC00 \uACE0\uC815\uB3FC\uC694",
+  "cue.twoLines": "\uC774 \uB450 \uC904\uC774 \uADFC\uAC70\uC608\uC694",
+  "cue.askC": "\uBAA8\uB974\uACA0\uC73C\uBA74 C\uB85C \uBB3C\uC5B4\uBCF4\uC138\uC694",
+  "cue.uses": "\uC0AC\uC6A9\uCC98 {n}\uACF3",
+  "cue.useOne": "\uC0AC\uC6A9\uCC98 {n}\uACF3 \uC911 \uD558\uB098",
+  "cue.flagged": "\uC774 \uBC94\uC704\uAC00 \uC9C0\uC801 \uB300\uC0C1",
+  "color.title": "\uCEE4\uC11C \uC0C9",
+  "color.purple": "\uBCF4\uB77C",
+  "color.blue": "\uD30C\uB791",
+  "color.teal": "\uCCAD\uB85D",
+  "color.green": "\uCD08\uB85D",
+  "color.amber": "\uD638\uBC15\uC0C9",
+  "color.orange": "\uC8FC\uD669",
+  "color.pink": "\uBD84\uD64D",
+  "color.accent": "\uD14C\uB9C8 \uAC15\uC870\uC0C9",
+  "cue.usesDef": "\uC0AC\uC6A9\uCC98 {n}\uACF3 \xB7 \uC815\uC758\uB85C",
+  "cue.value": "\uC774\uC804 {was} \u2192 \uC9C0\uAE08 {now}",
+  "cue.keyValue": "{key}: \uC774\uC804 {was} \u2192 \uC9C0\uAE08 {now}",
+  "cue.findingHere": "\uC774 \uC904\uC744 \uC9DA\uC740 \uC9C0\uC801: {title}",
+  "cue.ref": "\uC5B8\uAE09\uD55C \uACF3: {place}",
+  "select.ask": "\uC120\uD0DD\uD55C \uCF54\uB4DC\uB85C \uC9C8\uBB38",
+  "select.askTitle": "\uC120\uD0DD\uD55C \uBD80\uBD84\uC744 \uC778\uC6A9\uD574\uC11C \uC9C8\uBB38\uC744 \uC5F4\uC5B4\uC694 (?)",
+  "tut.1": "\uD310\uB2E8\uD560 \uC9C0\uC801\uC774 {n}\uAC1C\uC608\uC694. \uC911\uC694\uD55C \uAC83\uBD80\uD130 \uCC28\uB840\uB85C \uBCF4\uC5EC \uB4DC\uB9B4\uAC8C\uC694 {step} \xB7 Esc \uAC74\uB108\uB6F0\uAE30",
+  "tut.2": "\uC9C0\uC801\uC740 \uC774 \uC904\uC5D0 \uB300\uD55C \uC8FC\uC7A5\uC774\uC5D0\uC694. \uCF54\uB4DC\uB97C \uBCF4\uACE0 \uB9DE\uB294\uC9C0 \uD310\uB2E8\uD558\uC138\uC694 {step}",
+  "tut.3": "\uB9DE\uC73C\uBA74 A \uC218\uB77D, \uC544\uB2C8\uBA74 D \uAE30\uAC01. \uC9C0\uAE08 \uD558\uB098 \uB20C\uB7EC \uBCF4\uC138\uC694 {step}",
+  "tut.4": "\uB2E4\uC74C \uC9C0\uC801\uC73C\uB85C \uB118\uC5B4\uAC14\uC5B4\uC694. \uC798\uBABB \uB20C\uB800\uC73C\uBA74 U\uB85C \uB418\uB3CC\uB9AC\uC138\uC694 {step}",
+  "tut.comment": "\uD655\uC2E4\uD558\uC9C0 \uC54A\uC73C\uBA74 C\uB85C \uB313\uAE00\uC744 \uB0A8\uAE30\uC138\uC694. '\uB4F1\uB85D \uD6C4 \uC804\uB2EC'\uC744 \uB204\uB974\uBA74 \uC5D0\uC774\uC804\uD2B8\uAC00 \uB2F5\uD560 \uB54C\uAE4C\uC9C0 \uC9C0\uC801\uC5D0 '\uC5D0\uC774\uC804\uD2B8 \uB2F5\uBCC0 \uB300\uAE30'\uAC00 \uBD99\uC5B4\uC694 {step}",
+  "tut.5": "\uB2E4 \uD310\uB2E8\uD558\uBA74 \uC5EC\uAE30\uC11C \uB9AC\uBDF0\uB97C \uC644\uB8CC\uD574\uC694. \uC0AC\uC6A9\uBC95\uC740 H\uB85C \uB2E4\uC2DC \uBCFC \uC218 \uC788\uC5B4\uC694 {step}",
+  "fix.fixed": "\uC0C8 \uC218\uC815",
+  "fix.ok": "\uC218\uC815 \uD655\uC778",
+  "fix.reopen": "\uB2E4\uC2DC \uC218\uC815 \uC694\uCCAD",
+  "fix.okDone": "\uC218\uC815 \uD655\uC778 \uC644\uB8CC",
+  "fix.reopenedDone": "\uB2E4\uC2DC \uC218\uC815 \uC694\uCCAD",
+  "fix.say": "\uC5D0\uC774\uC804\uD2B8\uC758 \uC218\uC815\uC744 \uBCF4\uACE0 \uD655\uC778\uD558\uAC70\uB098 \uB2E4\uC2DC \uC218\uC815\uC744 \uC694\uCCAD\uD558\uC138\uC694.",
+  "fix.okToast": "\uC218\uC815\uC744 \uD655\uC778\uD588\uC5B4\uC694.",
+  "fix.reopenToast": "\uB2E4\uC74C \uC804\uB2EC \uB54C \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uB2E4\uC2DC \uBCF4\uB0B4\uC694.",
+  "delta.since": "\uB9C8\uC9C0\uB9C9\uC73C\uB85C \uBCF8 \uC774\uD6C4",
+  "delta.fixed": "\uC0C8 \uC218\uC815 {n}",
+  "delta.answered": "\uC0C8 \uB2F5\uBCC0 {n}",
+  "delta.outside": "\uC9C0\uC801 \uBC16 \uBCC0\uACBD {n}\uC904",
+  "delta.next": "\uB2E4\uC74C \uC0C8 \uD56D\uBAA9 ({n})",
+  "delta.clear": "\uBAA8\uB450 \uD655\uC778 \uC644\uB8CC",
+  "delta.outsideAt": "\uC9C0\uC801 \uBC16 \uBCC0\uACBD \xB7 {path}:{line} (+{adds} \u2212{dels})",
+  "checks.pass": "\uAC80\uC0AC \uD1B5\uACFC",
+  "checks.fail": "\uAC80\uC0AC {n}\uAC1C \uC2E4\uD328",
+  "checks.pending": "\uAC80\uC0AC \uC911",
+  "checks.aria": "\uD504\uB85C\uC81D\uD2B8 \uAC80\uC0AC",
+  "checks.agent": "\uC218\uC815 \uC5D0\uC774\uC804\uD2B8\uAC00 \uC2E4\uD589 \xB7 {time}",
+  "checks.github": "GitHub \xB7 {head}\uC758 PR",
+  "checks.noGh": "gh\uB97C \uCC3E\uC9C0 \uBABB\uD574 GitHub \uAC80\uC0AC\uB294 \uBCF4\uC774\uC9C0 \uC54A\uC544\uC694.",
+  "checks.st.pass": "\uD1B5\uACFC",
+  "checks.st.fail": "\uC2E4\uD328",
+  "checks.st.pending": "\uC9C4\uD589 \uC911",
+  "checks.st.skipped": "\uC0DD\uB7B5",
+  "bulk.desc": "\uD55C\uAEBC\uBC88\uC5D0 \uD310\uB2E8\uD574\uB3C4 \uB418\uB294 \uC9C0\uC801",
+  "bulk.descInfo": "\uACE0\uCE58\uC9C0 \uC54A\uC544\uB3C4 \uB418\uB294 \uC9C0\uC801",
+  "bulk.accept": "{n}\uAC1C \uBAA8\uB450 \uC218\uB77D",
+  "bulk.dismiss": "{n}\uAC1C \uBAA8\uB450 \uAE30\uAC01\u2026",
+  "section.fix": "\uACE0\uCCD0\uC57C \uD560 \uAC83",
+  "section.decide": "\uACB0\uC815\uC774 \uD544\uC694\uD55C \uAC83",
+  "section.note": "\uCC38\uACE0",
+  "section.together": "\uAC00\uB2A5\uC131\uB9CC \uC788\uB294 \uC9C0\uC801",
+  "section.outside": "\uBC94\uC704 \uBC16\uC5D0\uC11C \uBCF8 \uAC83",
+  "outside.desc": "\uD310\uB2E8\uD558\uC9C0 \uC54A\uC544\uB3C4 \uB3FC\uC694",
+  "part.background": "\uBC30\uACBD",
+  "part.what": "\uBB34\uC2A8 \uC77C",
+  "part.result": "\uACB0\uACFC",
+  "part.fix": "\uACE0\uCE58\uB824\uBA74",
+  "part.edit": "\uC81C\uC548 \uD3B8\uC9D1 \xB7 {place}",
+  "basis.rule": "\uADDC\uCE59",
+  "basis.requirement": "\uC694\uAD6C\uC0AC\uD56D",
+  "basis.scenario": "\uC2DC\uB098\uB9AC\uC624",
+  "basis.open": "\uAC00\uC774\uB4DC \uC5F4\uAE30",
+  "conf.plausible": "\uBBF8\uAC80\uC99D",
+  "conf.plausibleTitle": "\uB9AC\uBDF0\uC5B4\uAC00 \uAC80\uC99D\uD558\uC9C0 \uC54A\uC740 \uC9C0\uC801\uC774\uC5D0\uC694",
+  "agreed.badge": "{who}\uB3C4 \uC9C0\uC801",
+  "agreed.title": "{who}\uB3C4 \uC9C0\uC801\uD588\uC5B4\uC694",
+  "row.revisit": "\uB2E4\uC2DC \uC815\uD558\uAE30",
+  "revisit.line": "\uC774\uC804 \uACB0\uC815: {decision} ({commit}). \uADF8 \uB4A4 \uC774 \uC790\uB9AC\uAC00 \uBC14\uB00C\uC5C8\uC5B4\uC694.",
+  "revisit.dismissed": "\uAE30\uAC01 ({reason})",
+  "revisit.chose": "\u201C{choice}\u201D \uC120\uD0DD",
+  "decide.say": "\uD558\uB098\uB97C \uACE0\uB974\uC138\uC694",
+  "status.chosen": "\u2713 \uC120\uD0DD: {choice}",
+  "toast.chosen": "\uC120\uD0DD: {choice} \xB7 U \uB418\uB3CC\uB9AC\uAE30",
+  "fix.serves": "\u2192 {title}",
+  "fix.reason": "\uC9C0\uC801\uACFC \uBB34\uAD00\uD55C \uBCC0\uACBD: {reason}",
+  "fix.unexplained": "\uC124\uBA85 \uC5C6\uB294 \uBCC0\uACBD",
+  "cue.looseFix": "\uC5B4\uB290 \uC9C0\uC801\uACFC\uB3C4 \uC774\uC5B4\uC9C0\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC774\uC5D0\uC694",
+  "head.whatItDoes": "\uC774 \uBCC0\uACBD\uC774 \uD558\uB294 \uC77C",
+  "head.verdict": "\uD310\uC815",
+  "head.notChecked": "\uD655\uC778\uD558\uC9C0 \uBABB\uD55C \uAC83",
+  "head.aria": "\uB9AC\uBDF0 \uC694\uC57D"
+};
+
+// src/i18n/pt.ts
+var pt = {
+  "toast.accepted": "{n, plural, one {Aceito} other {# aceitos}} \xB7 U para desfazer",
+  "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 U para desfazer",
+  "toast.undone": "Desfeito",
+  "error.openFile": "N\xE3o foi poss\xEDvel abrir o arquivo: {error}",
+  "error.openTerminal": "N\xE3o foi poss\xEDvel abrir o terminal: {error}",
+  "error.diff": "N\xE3o foi poss\xEDvel carregar as altera\xE7\xF5es: {error}",
+  "error.noSource": "A revis\xE3o n\xE3o tem dados do reposit\xF3rio nem conte\xFAdo de arquivos",
+  "error.cantShow": "N\xE3o foi poss\xEDvel mostrar este arquivo de revis\xE3o",
+  "error.fixInSource": "Corrija na visualiza\xE7\xE3o do c\xF3digo-fonte e ele aparece de novo na hora.",
+  "handoff.sending": "Entregando ao agente",
+  "handoff.path.live": "Entregue \xE0 sess\xE3o aberta",
+  "handoff.path.resume": "A sess\xE3o anterior foi reaberta e recebeu a entrega",
+  "handoff.path.launch": "Um novo agente foi iniciado e recebeu a entrega",
+  "handoff.queued": "Entregue ao agente que est\xE1 trabalhando \xB7 ele l\xEA quando terminar o que est\xE1 fazendo",
+  "handoff.where": "{path} \xB7 terminal de {workspace}",
+  "handoff.session": "sess\xE3o {id}",
+  "handoff.showTerminal": "Mostrar terminal",
+  "handoff.noSave": "Entregue \xB7 n\xE3o precisa salvar",
+  "handoff.failed": '{error, select, none {N\xE3o foi poss\xEDvel entregar ao agente.} other {N\xE3o foi poss\xEDvel entregar ao agente: {error}.}} Para fazer isso voc\xEA mesmo, diga ao agente deste espa\xE7o de trabalho: "Leia as decis\xF5es com review_get_decisions e corrija s\xF3 os apontamentos aceitos."',
+  "handoff.savedNote": "Suas decis\xF5es est\xE3o no documento. Salve com \u2318S para o agente poder l\xEA-las.",
+  "handoff.retryInWorkspace": "Abra o espa\xE7o de trabalho da revis\xE3o e pressione de novo.",
+  "handoff.notFocused": "O espa\xE7o de trabalho da revis\xE3o ({workspace}) n\xE3o est\xE1 aberto, ent\xE3o n\xE3o d\xE1 para entregar \xE0 sess\xE3o anterior. Abra o espa\xE7o de trabalho da revis\xE3o e pressione de novo.",
+  "handoff.notSubmitted": "N\xE3o foi poss\xEDvel gravar as decis\xF5es no arquivo da revis\xE3o",
+  "handoff.agentBusy": "O agente que escreveu a revis\xE3o est\xE1 esperando uma resposta no terminal, ent\xE3o nada foi entregue",
+  "handoff.agentBusyWait": "O agente que escreveu a revis\xE3o est\xE1 esperando uma resposta no terminal. A entrega acontece depois da resposta",
+  "handoff.noFile": "Nenhum arquivo .orcareview com o t\xEDtulo e os apontamentos desta revis\xE3o foi encontrado nos espa\xE7os de trabalho abertos",
+  "handoff.duplicate": "Essas decis\xF5es j\xE1 foram entregues ao agente",
+  "handoff.sentChip": "Enviado \xB7 {agent} trabalhando \xB7 {time}",
+  "handoff.resend": "{n, plural, one {Reenviar # altera\xE7\xE3o} other {Reenviar # altera\xE7\xF5es}}",
+  "handoff.sent": "Enviado",
+  "worker.noWorkspace": "O espa\xE7o de trabalho da revis\xE3o n\xE3o foi encontrado no Orca",
+  "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI n\xE3o encontrado ({where})",
+  "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI n\xE3o est\xE1 conectado",
+  "cli.error": "Erro do {agent, select, codex {codex} other {claude}} CLI: {error}",
+  "cli.failing": "{agent, select, codex {codex} other {claude}} CLI continua falhando: {error}",
+  "aria.changes": "Altera\xE7\xF5es",
+  "aria.walk": "Explica\xE7\xE3o passo a passo",
+  "list.expand": "Expandir a lista de apontamentos",
+  "list.collapse": "Recolher a lista de apontamentos",
+  "finish": "Concluir revis\xE3o",
+  "progress.decided": "{decided}/{total} decididos",
+  "progress.left": "{label}: faltam {n}",
+  "header.status": "Status: {status}",
+  "reviewStatus.submitted": "Enviada",
+  "reviewStatus.fixing": "Em corre\xE7\xE3o",
+  "reviewStatus.done": "Conclu\xEDda",
+  "focus.label": "Vis\xE3o em foco",
+  "focus.title": "Destaca s\xF3 onde olhar (F)",
+  "diff.modeAria": "Modo de visualiza\xE7\xE3o (S)",
+  "diff.unified": "Unificada",
+  "diff.split": "Lado a lado",
+  "meter.aria": "Progresso das decis\xF5es",
+  "narrow.folded": "A janela est\xE1 estreita, ent\xE3o a lista foi recolhida \xB7 \u2261 para abrir",
+  "narrow.split": "A vis\xE3o lado a lado precisa de uma janela mais larga \xB7 \u2261 para recolher a lista \xB7 S para a vis\xE3o unificada",
+  "diff.loading": "Carregando as altera\xE7\xF5es\u2026",
+  "file.added": "Arquivo novo",
+  "file.untracked": "Arquivo novo \xB7 n\xE3o rastreado pelo Git",
+  "file.deleted": "Arquivo exclu\xEDdo",
+  "file.expand": "Expandir {path}",
+  "file.collapse": "Recolher {path}",
+  "file.open": "\u2197 Abrir arquivo",
+  "file.openAria": "Abrir {path} no editor do Orca (O)",
+  "step.claim": "Afirma\xE7\xE3o",
+  "step.code": "C\xF3digo",
+  "step.path": "Caminho",
+  "steps.aria": "Etapas da explica\xE7\xE3o",
+  "check.failed": "Falha na verifica\xE7\xE3o: {reason}",
+  "check.missingAt": "{what} ({ref}:{path})",
+  "check.noFile": "Arquivo n\xE3o encontrado",
+  "check.noLines": "Linha {range} ausente (o arquivo tem {n})",
+  "check.mismatch": "A linha {line} difere da cita\xE7\xE3o",
+  "walk.done": "Voc\xEA viu a explica\xE7\xE3o. Agora decida",
+  "walk.where": "Etapa {at}/{n} \xB7 {place}",
+  "walk.prev": "\u2190 Anterior",
+  "walk.close": "Fechar explica\xE7\xE3o",
+  "walk.next": "Pr\xF3xima \u2192",
+  "walk.back": "Voltar \xE0s altera\xE7\xF5es",
+  "walk.unreadable": "// N\xE3o foi poss\xEDvel ler {ref}:{path}: {error}",
+  "walk.liveTag": "Explica\xE7\xE3o na hora",
+  "walk.liveTagTitle": "Feita na hora para a sua pergunta. N\xE3o \xE9 uma etapa escrita pelo agente.",
+  "side.base": "Antes",
+  "side.head": "Depois",
+  "ask.button": "Perguntar",
+  "ask.sayStep": "Pergunte sobre esta etapa ou pe\xE7a uma verifica\xE7\xE3o",
+  "ask.sayFinding": "Pergunte sobre este apontamento ou pe\xE7a uma verifica\xE7\xE3o",
+  "ask.keys": "\u2318\u21B5 enviar \xB7 \u21B5 nova linha \xB7 \u21B5 vazio para mais detalhes \xB7 Esc para cancelar",
+  "ask.quoted": "C\xF3digo selecionado",
+  "ask.dropQuote": "Remover a cita\xE7\xE3o",
+  "ask.alsoAgent": "Pedido tamb\xE9m ao agente",
+  "ask.checking": "Verificando",
+  "choice.why": "Por que \xE9 um problema",
+  "choice.path": "Como quebra",
+  "choice.fix": "Como corrigir",
+  "answer.to": 'Resposta: "{q}"',
+  "answer.more": "Mais detalhes",
+  "answer.choice": "Resposta: {choice}",
+  "answer.check": 'Verifica\xE7\xE3o: "{q}"',
+  "answer.step": "Etapa {n} \xB7 ",
+  "answer.steps": "{n, plural, one {# etapa} other {# etapas}}",
+  "answer.coming": "resposta a caminho",
+  "answer.partial": "Resposta parcial ({n, plural, one {# etapa} other {# etapas}}) \xB7 {error}",
+  "answer.earlier": "Respostas anteriores ({n})",
+  "evidence.aria": "Evid\xEAncias",
+  "evidence.open": "Abrir no navegador",
+  "verdict.confirmed": "Verdadeiro",
+  "verdict.refuted": "Falso",
+  "verdict.unknown": "N\xE3o deu para saber",
+  "live.failedCheck": "N\xE3o foi poss\xEDvel verificar: {error}. O agente tamb\xE9m recebeu o pedido.",
+  "live.failedExplain": "N\xE3o foi poss\xEDvel escrever a explica\xE7\xE3o: {error}. O agente tamb\xE9m recebeu o pedido.",
+  "live.checkStart": "Iniciando a verifica\xE7\xE3o\u2026",
+  "live.explaining": "Escrevendo a explica\xE7\xE3o\u2026",
+  "live.timeout": "Tempo esgotado ({s} s)",
+  "live.unfinished": "A resposta n\xE3o terminou a tempo ({s} s)",
+  "live.superseded": "Interrompida por uma nova pergunta",
+  "live.stopped": "Interrompida",
+  "live.cancelled": "Cancelada",
+  "live.noAnswer": "Nenhuma resposta utiliz\xE1vel",
+  "live.noAnswerWhy": "Nenhuma resposta utiliz\xE1vel: {why}",
+  "live.noVerdict": "Terminou sem conclus\xE3o",
+  "live.notStarted": "N\xE3o foi poss\xEDvel iniciar a verifica\xE7\xE3o",
+  "tool.webFetch": "Abrir {url}",
+  "tool.webSearch": "Pesquisar: {q}",
+  "tool.read": "Ler {path}",
+  "tool.grep": 'Procurar "{p}"',
+  "tool.glob": "Procurar arquivos {p}",
+  "tool.bash": "Executar: {cmd}",
+  "status.undecided": "\u25CB N\xE3o decidido",
+  "status.accepted": "\u2713 Aceito",
+  "status.dismissed": "\u2715 Descartado \xB7 {reason}",
+  "status.submitted": " \xB7 entregue",
+  "status.question": "? Aguardando o agente",
+  "status.answered": "\u2022 Nova resposta",
+  "status.fix": "\u25D0 Commit de corre\xE7\xE3o {hash}",
+  "status.fixUncommitted": "\u25D0 Corre\xE7\xE3o (sem commit)",
+  "statusbar.open": "Revis\xE3o \xB7 {progress}",
+  "statusbar.openTitle": "{title}. Clique: o pr\xF3ximo apontamento a decidir",
+  "statusbar.none": "Nenhuma revis\xE3o para abrir",
+  "statusbar.noneHow": "Pe\xE7a ao agente deste espa\xE7o de trabalho para revisar a branch no Verdict.",
+  "again.offer": "Pedir outra revis\xE3o",
+  "again.offerHow": "As corre\xE7\xF5es chegaram: pe\xE7a \xE0 sess\xE3o do agente que escreveu esta revis\xE3o para revisar a branch de novo. A nova rodada abre aqui e mant\xE9m suas decis\xF5es.",
+  "again.busy": "O agente est\xE1 revisando de novo",
+  "again.busyHow": "A nova rodada abre aqui assim que o agente a escrever.",
+  "statusbar.noWorkspace": "Escolha primeiro um espa\xE7o de trabalho",
+  "statusbar.noWorkspaceHow": "O Verdict abre as revis\xF5es do espa\xE7o de trabalho em foco. Escolha um na barra lateral e clique de novo.",
+  "statusbar.converting": "O agente est\xE1 levando a revis\xE3o para o Verdict",
+  "statusbar.convertingHow": "A autorrevis\xE3o de {target} foi para um agente. A revis\xE3o abre aqui assim que existir.",
+  "statusbar.failed": "N\xE3o foi poss\xEDvel abrir uma revis\xE3o",
+  "reason.false-positive": "Falso positivo",
+  "reason.intended": "Intencional",
+  "reason.out-of-scope": "Fora do escopo",
+  "card.openAria": "Abrir apontamento {level}: {title}, {status}",
+  "card.aria": "Apontamento {level}: {title}",
+  "card.suggestion": "Altera\xE7\xE3o sugerida ({n, plural, one {# linha} other {# linhas}})",
+  "card.less": "Menos",
+  "card.more": "Mais",
+  "card.fixCommit": "Commit de corre\xE7\xE3o {hash}",
+  "card.fixUncommitted": "Altera\xE7\xE3o sem commit \xB7 sobre {base}",
+  "card.say": "Aceite se a afirma\xE7\xE3o se sustenta, descarte se n\xE3o. Ao decidir, voc\xEA vai para o pr\xF3ximo apontamento.",
+  "card.sayDecided": "Para mudar, escolha de novo ou pressione U para desfazer.",
+  "card.dismissSay": "{n, plural, one {Escolha o motivo pelo n\xFAmero.} other {Escolha pelo n\xFAmero o motivo para estes #.}}",
+  "aria.comments": "Coment\xE1rios",
+  "aria.dismissReason": "Motivo do descarte",
+  "aria.decision": "Decis\xE3o",
+  "who.me": "Eu",
+  "who.meHanded": "Eu \xB7 entregue",
+  "who.agent": "Agente",
+  "action.explain": "Passo a passo",
+  "action.accept": "Aceitar",
+  "action.dismiss": "Descartar",
+  "action.comment": "Comentar",
+  "action.cancel": "Cancelar",
+  "action.retry": "Tentar de novo",
+  "action.close": "Fechar",
+  "note.label": "Nota",
+  "note.export": " \xB7 para exportar ao PR",
+  "comment.placeholder": "Deixe uma pergunta ou uma nota. O agente responde \xE0s perguntas e usa as notas ao corrigir.",
+  "comment.post": "Publicar",
+  "comment.postTitle": "O agente l\xEA. O apontamento continua na sua vez",
+  "comment.handOff": "Publicar e entregar",
+  "comment.handOffTitle": "O apontamento passa para a vez do agente at\xE9 ele responder",
+  "dismiss.noteAria": "Nota para o motivo do descarte (opcional)",
+  "dismiss.notePlaceholder": "Nota opcional. Escolha um motivo com 1/2/3 e ela vai junto",
+  "keys.finding": "Apontamento",
+  "keys.file": "Arquivo",
+  "keys.select": "Selecionar",
+  "keys.expand": "Expandir",
+  "keys.explain": "Passo a passo",
+  "keys.comment": "Comentar",
+  "keys.undo": "Desfazer",
+  "bar.status": "{selected, plural, =0 {} one {# selecionado \xB7 } other {# selecionados \xB7 }}Decididos {decided} \xB7 faltam {left}",
+  "cost.label": "Custo est.",
+  "cost.estimate": "Estimativa pelo pre\xE7o de tabela da API, como o claude CLI informa. Numa assinatura, n\xE3o \xE9 o valor cobrado.",
+  "cost.aria": "Detalhamento do custo estimado",
+  "cost.head": "Custo estimado {usd}",
+  "cost.col.model": "Modelo",
+  "cost.col.calls": "Chamadas",
+  "cost.col.tokens": "Tokens",
+  "cost.col.cache": "Cache",
+  "cost.col.time": "Tempo",
+  "cost.col.cost": "Custo",
+  "cost.warm": "inclui {n, plural, one {# aquecimento} other {# aquecimentos}} {usd}",
+  "cost.seconds": "{s} s",
+  "cost.none": "Nenhuma chamada de modelo ainda.",
+  "cost.where": "{estimate} Soma por arquivo de revis\xE3o e fica s\xF3 neste dispositivo.",
+  "source.cursor": "Cursor",
+  "source.explain": "Explica\xE7\xE3o",
+  "source.investigate": "Verifica\xE7\xE3o",
+  "source.other": "Outros",
+  "source.review": "Agente revisor",
+  "source.fix": "Agente de corre\xE7\xE3o",
+  "summary.handOff": "Entregar ao agente",
+  "summary.save": "Salvar",
+  "summary.accepted": "Aceitos",
+  "summary.acceptedN": "{n} ({k} com altera\xE7\xE3o sugerida)",
+  "summary.dismissed": "Descartados",
+  "summary.dismissedN": "{n}{reasons, select, none {} other { \u2014 {reasons}}}",
+  "summary.comments": "Coment\xE1rios",
+  "summary.commentsN": "{n}{q, plural, =0 {} other { ({q} entregues)}}",
+  "summary.undecided": "N\xE3o decididos",
+  "summary.n": "{n}",
+  "summary.unseen": "{n, plural, one {# arquivo n\xE3o visto} other {# arquivos n\xE3o vistos}}: {list}. Voc\xEA pode concluir sem eles.",
+  "panel.aria": "Apontamentos",
+  "panel.widthAria": "Largura da lista",
+  "panel.widthTitle": "Arraste para ajustar a largura",
+  "panel.seenFiles": "Arquivos vistos {seen}/{total}",
+  "panel.cleanOpen": "Abrir os arquivos sem apontamentos",
+  "panel.count": "a decidir \xB7 {agent} aguardando o agente \xB7 {done} decididos",
+  "row.places": "Mesma causa, {n} lugares \xB7 {files}",
+  "row.verify": "\u25D0 Confira a corre\xE7\xE3o",
+  "row.answered": "\u2022 Nova resposta",
+  "row.waiting": "\u22EF Aguardando o agente",
+  "row.ariaGroup": "{level}: {title}, mesma causa em {n} lugares",
+  "row.ariaOne": "{level}: {title}, {file} linha {line}",
+  "sec.done": "{n} feitos",
+  "sec.allDone": "\u2713 {level}: os {n} decididos",
+  "fold.decided": "Decididos",
+  "fold.drafts": "{n} para entregar",
+  "fold.clean": "Arquivos sem apontamentos",
+  "clean.unseen": "{n} n\xE3o vistos",
+  "clean.allSeen": "Todos vistos",
+  "clean.seen": "Visto",
+  "clean.aria": "{path}, sem apontamentos{seen, select, yes {, visto} other {}}",
+  "cursor.tag": "Agente",
+  "cursor.preparing": "Preparando",
+  "cursor.noCli": "claude CLI n\xE3o est\xE1 dispon\xEDvel",
+  "cursor.rulesOnly": "Cursor: s\xF3 o guia b\xE1sico",
+  "cursor.rulesOnlyTitle": "{reason}. O cursor d\xE1 s\xF3 o guia b\xE1sico.",
+  "cursor.explaining": "Escrevendo a explica\xE7\xE3o\u2026{what, select, none {} other { \xB7 {what}}}{n, plural, =0 {} =1 {} other { (tentativa #)}}",
+  "help.button": "Guia",
+  "help.title": "Ver o guia de novo (H)",
+  "help.again": "Ver o guia de novo",
+  "level.button": "Guia do cursor: {level}",
+  "level.title": "N\xEDvel do guia do cursor: {level} (L)",
+  "level.off": "Desligado",
+  "level.quiet": "M\xEDnimo",
+  "level.normal": "Normal",
+  "level.active": "Detalhado",
+  "level.help.off": "Esconde o cursor",
+  "level.help.quiet": "S\xF3 quando a evid\xEAncia est\xE1 fora da tela, depois de uma pausa longa e no fim",
+  "level.help.normal": "Tamb\xE9m ao abrir um apontamento e depois de cada decis\xE3o",
+  "level.help.active": "Tamb\xE9m resumos do progresso e destaque das evid\xEAncias",
+  "hint.btn.accept": "A \xB7 Aceitar e ir para o pr\xF3ximo",
+  "hint.btn.dismiss": "D \xB7 Descartar (motivo 1/2/3)",
+  "hint.btn.ask": "C \xB7 Comentar (pergunta ou nota)",
+  "hint.btn.explain": "E \xB7 Passo a passo",
+  "hint.btn.more": "? \xB7 Perguntar ou pedir verifica\xE7\xE3o",
+  "hint.bar.send": "\u2318\u21B5 \xB7 Concluir revis\xE3o",
+  "hint.header.level": "L \xB7 N\xEDvel do guia do cursor",
+  "hint.header.help": "H \xB7 Guia",
+  "cue.help": "O guia est\xE1 aqui \xB7 H",
+  "cue.evidence": "Evid\xEAncia: {place}",
+  "cue.unsure": "Na d\xFAvida? Pressione C para comentar e perguntar",
+  "cue.lines": "As linhas de evid\xEAncia est\xE3o aqui. A se estiver certo, D se n\xE3o",
+  "cue.allDone": "Tudo decidido. Pressione \u2318\u21B5 para concluir a revis\xE3o",
+  "cue.left": "Faltam {n}",
+  "cue.filesAway": "{arrow} {n, plural, one {# arquivo} other {# arquivos}} {edge, select, top {acima} other {abaixo}}",
+  "cue.linesAway": "{arrow} {n, plural, one {# linha} other {# linhas}}",
+  "cue.jump": "Enter para ir at\xE9 l\xE1",
+  "cue.retryFixed": "O n\xFAmero de tentativas \xE9 fixado aqui",
+  "cue.twoLines": "Estas duas linhas s\xE3o a evid\xEAncia",
+  "cue.askC": "Na d\xFAvida? Pressione C para perguntar",
+  "cue.uses": "{n, plural, one {# uso} other {# usos}} neste diff",
+  "cue.useOne": "Um de {n} usos neste diff",
+  "cue.flagged": "O apontamento \xE9 sobre este trecho",
+  "color.title": "Cor do cursor",
+  "color.purple": "Roxo",
+  "color.blue": "Azul",
+  "color.teal": "Verde-azulado",
+  "color.green": "Verde",
+  "color.amber": "\xC2mbar",
+  "color.orange": "Laranja",
+  "color.pink": "Rosa",
+  "color.accent": "Destaque do tema",
+  "cue.usesDef": "{n, plural, one {# uso} other {# usos}} \xB7 para a defini\xE7\xE3o",
+  "cue.value": "Antes {was} \u2192 agora {now}",
+  "cue.keyValue": "{key}: antes {was} \u2192 agora {now}",
+  "cue.findingHere": "Apontamento nestas linhas: {title}",
+  "cue.ref": "Mencionado: {place}",
+  "select.ask": "Perguntar sobre a sele\xE7\xE3o",
+  "select.askTitle": "Abre Perguntar com o texto selecionado citado (?)",
+  "tut.1": "{n, plural, one {# apontamento} other {# apontamentos}} para decidir. Vou mostrar em ordem, do mais importante para o menos {step} \xB7 Esc para pular",
+  "tut.2": "Um apontamento \xE9 uma afirma\xE7\xE3o sobre esta linha. Leia o c\xF3digo e decida se ela se sustenta {step}",
+  "tut.3": "A para aceitar se se sustenta, D para descartar se n\xE3o. Experimente agora {step}",
+  "tut.4": "Voc\xEA foi para o pr\xF3ximo apontamento. Errou? U desfaz {step}",
+  "tut.comment": "Na d\xFAvida? C abre um coment\xE1rio. 'Publicar e entregar' envia ao agente, e o apontamento mostra 'Aguardando o agente' at\xE9 ele responder {step}",
+  "tut.5": "Quando tudo estiver decidido, conclua a revis\xE3o aqui. H mostra o guia de novo {step}",
+  "fix.fixed": "Corre\xE7\xE3o nova",
+  "fix.ok": "Corre\xE7\xE3o ok",
+  "fix.reopen": "Pedir nova corre\xE7\xE3o",
+  "fix.okDone": "Corre\xE7\xE3o confirmada",
+  "fix.reopenedDone": "Devolvida para nova corre\xE7\xE3o",
+  "fix.say": "Veja a corre\xE7\xE3o do agente e confirme ou pe\xE7a outra.",
+  "fix.okToast": "Corre\xE7\xE3o confirmada.",
+  "fix.reopenToast": "Volta ao agente na pr\xF3xima entrega.",
+  "delta.since": "Desde a \xFAltima vez",
+  "delta.fixed": "{n, plural, one {# corre\xE7\xE3o nova} other {# corre\xE7\xF5es novas}}",
+  "delta.answered": "{n, plural, one {# resposta nova} other {# respostas novas}}",
+  "delta.outside": "{n, plural, one {# linha alterada fora dos apontamentos} other {# linhas alteradas fora dos apontamentos}}",
+  "delta.next": "Pr\xF3xima novidade ({n})",
+  "delta.clear": "Marcar tudo como visto",
+  "delta.outsideAt": "Fora dos apontamentos \xB7 {path}:{line} (+{adds} \u2212{dels})",
+  "checks.pass": "Verifica\xE7\xF5es aprovadas",
+  "checks.fail": "{n, plural, one {# verifica\xE7\xE3o falhou} other {# verifica\xE7\xF5es falharam}}",
+  "checks.pending": "Verifica\xE7\xF5es em andamento",
+  "checks.aria": "Verifica\xE7\xF5es do projeto",
+  "checks.agent": "Executadas pelo agente de corre\xE7\xE3o \xB7 {time}",
+  "checks.github": "GitHub \xB7 PR de {head}",
+  "checks.noGh": "As verifica\xE7\xF5es do GitHub n\xE3o aparecem: o gh n\xE3o foi encontrado.",
+  "checks.st.pass": "aprovada",
+  "checks.st.fail": "falhou",
+  "checks.st.pending": "em andamento",
+  "checks.st.skipped": "ignorada",
+  "bulk.desc": "Podem ser decididos juntos",
+  "bulk.descInfo": "N\xE3o precisam de corre\xE7\xE3o",
+  "bulk.accept": "Aceitar os {n}",
+  "bulk.dismiss": "Descartar os {n}\u2026",
+  "section.fix": "A corrigir",
+  "section.decide": "Precisa de decis\xE3o",
+  "section.note": "Para refer\xEAncia",
+  "section.together": "Apenas poss\xEDvel",
+  "section.outside": "Visto fora da mudan\xE7a",
+  "outside.desc": "Listados, sem decis\xE3o",
+  "part.background": "Contexto",
+  "part.what": "O que acontece",
+  "part.result": "Resultado",
+  "part.fix": "Para corrigir",
+  "part.edit": "Edi\xE7\xE3o exata \xB7 {place}",
+  "basis.rule": "Regra",
+  "basis.requirement": "Requisito",
+  "basis.scenario": "Cen\xE1rio",
+  "basis.open": "Abrir o guia",
+  "conf.plausible": "N\xE3o verificado",
+  "conf.plausibleTitle": "O revisor n\xE3o verificou este apontamento",
+  "agreed.badge": "tamb\xE9m {who}",
+  "agreed.title": "Tamb\xE9m apontado por {who}",
+  "row.revisit": "Decidir de novo",
+  "revisit.line": "Decis\xE3o anterior: {decision} em {commit}. Este trecho mudou desde ent\xE3o.",
+  "revisit.dismissed": "descartado ({reason})",
+  "revisit.chose": "escolheu \u201C{choice}\u201D",
+  "decide.say": "Escolha uma",
+  "status.chosen": "\u2713 Escolhido: {choice}",
+  "toast.chosen": "Escolhido: {choice} \xB7 U para desfazer",
+  "fix.serves": "Para: {title}",
+  "fix.reason": "N\xE3o atende a nenhum apontamento: {reason}",
+  "fix.unexplained": "Sem explica\xE7\xE3o",
+  "cue.looseFix": "Esta mudan\xE7a n\xE3o atende a nenhum apontamento",
+  "head.whatItDoes": "O que esta mudan\xE7a faz",
+  "head.verdict": "Veredito",
+  "head.notChecked": "N\xE3o verificado",
+  "head.aria": "Resumo da revis\xE3o"
+};
+
+// src/i18n/zh.ts
+var zh = {
+  "toast.accepted": "{n, plural, =1 {\u5DF2\u63A5\u53D7} other {\u5DF2\u63A5\u53D7 # \u6761}} \xB7 \u6309 U \u64A4\u9500",
+  "toast.dismissed": "{n, plural, =1 {\u5DF2\u9A73\u56DE} other {\u5DF2\u9A73\u56DE # \u6761}}\uFF08{reason}\uFF09 \xB7 \u6309 U \u64A4\u9500",
+  "toast.undone": "\u5DF2\u64A4\u9500",
+  "error.openFile": "\u65E0\u6CD5\u6253\u5F00\u6587\u4EF6\uFF1A{error}",
+  "error.openTerminal": "\u65E0\u6CD5\u6253\u5F00\u7EC8\u7AEF\uFF1A{error}",
+  "error.diff": "\u65E0\u6CD5\u52A0\u8F7D\u53D8\u66F4\uFF1A{error}",
+  "error.noSource": "\u8BC4\u5BA1\u4E2D\u65E2\u6CA1\u6709\u4ED3\u5E93\u4FE1\u606F\uFF0C\u4E5F\u6CA1\u6709\u6587\u4EF6\u5185\u5BB9",
+  "error.cantShow": "\u65E0\u6CD5\u663E\u793A\u6B64\u8BC4\u5BA1\u6587\u4EF6",
+  "error.fixInSource": "\u5728\u6E90\u7801\u89C6\u56FE\u4E2D\u4FEE\u6B63\u540E\u4F1A\u7ACB\u5373\u91CD\u65B0\u663E\u793A\u3002",
+  "handoff.sending": "\u6B63\u5728\u4EA4\u7ED9\u667A\u80FD\u4F53",
+  "handoff.path.live": "\u5DF2\u4EA4\u7ED9\u6253\u5F00\u7684\u4F1A\u8BDD",
+  "handoff.path.resume": "\u5DF2\u91CD\u65B0\u6253\u5F00\u4E4B\u524D\u7684\u4F1A\u8BDD\u5E76\u4EA4\u4ED8",
+  "handoff.path.launch": "\u5DF2\u542F\u52A8\u65B0\u7684\u667A\u80FD\u4F53\u5E76\u4EA4\u4ED8",
+  "handoff.queued": "\u5DF2\u4EA4\u7ED9\u6B63\u5728\u5DE5\u4F5C\u7684\u667A\u80FD\u4F53 \xB7 \u5B83\u5B8C\u6210\u5F53\u524D\u5DE5\u4F5C\u540E\u4F1A\u8BFB\u53D6",
+  "handoff.where": "{path} \xB7 {workspace} \u7EC8\u7AEF",
+  "handoff.session": "\u4F1A\u8BDD {id}",
+  "handoff.showTerminal": "\u663E\u793A\u7EC8\u7AEF",
+  "handoff.noSave": "\u5DF2\u4EA4\u4ED8 \xB7 \u65E0\u9700\u4FDD\u5B58",
+  "handoff.failed": "{error, select, none {\u65E0\u6CD5\u4EA4\u7ED9\u667A\u80FD\u4F53\u3002} other {\u65E0\u6CD5\u4EA4\u7ED9\u667A\u80FD\u4F53\uFF1A{error}\u3002}}\u5982\u9700\u624B\u52A8\u4EA4\u4ED8\uFF0C\u8BF7\u544A\u8BC9\u6B64\u5DE5\u4F5C\u533A\u7684\u667A\u80FD\u4F53\uFF1A\u201C\u7528 review_get_decisions \u8BFB\u53D6\u5224\u65AD\uFF0C\u53EA\u4FEE\u590D\u5DF2\u63A5\u53D7\u7684\u610F\u89C1\u3002\u201D",
+  "handoff.savedNote": "\u5224\u65AD\u5DF2\u8BB0\u5F55\u5728\u6587\u6863\u4E2D\u3002\u6309 \u2318S \u4FDD\u5B58\u540E\u667A\u80FD\u4F53\u624D\u80FD\u8BFB\u53D6\u3002",
+  "handoff.retryInWorkspace": "\u8BF7\u6253\u5F00\u8BC4\u5BA1\u5DE5\u4F5C\u533A\u540E\u518D\u6309\u4E00\u6B21\u3002",
+  "handoff.notFocused": "\u8BC4\u5BA1\u5DE5\u4F5C\u533A\uFF08{workspace}\uFF09\u672A\u6253\u5F00\uFF0C\u65E0\u6CD5\u4EA4\u7ED9\u4E4B\u524D\u7684\u4F1A\u8BDD\u3002\u8BF7\u6253\u5F00\u8BC4\u5BA1\u5DE5\u4F5C\u533A\u540E\u518D\u6309\u4E00\u6B21\u3002",
+  "handoff.notSubmitted": "\u65E0\u6CD5\u628A\u5224\u65AD\u5199\u5165\u8BC4\u5BA1\u6587\u4EF6",
+  "handoff.agentBusy": "\u64B0\u5199\u8BC4\u5BA1\u7684\u667A\u80FD\u4F53\u6B63\u5728\u7EC8\u7AEF\u4E2D\u7B49\u5F85\u56DE\u7B54\uFF0C\u672A\u80FD\u4EA4\u4ED8",
+  "handoff.agentBusyWait": "\u64B0\u5199\u8BC4\u5BA1\u7684\u667A\u80FD\u4F53\u6B63\u5728\u7EC8\u7AEF\u4E2D\u7B49\u5F85\u56DE\u7B54\u3002\u56DE\u7B54\u540E\u4F1A\u4EA4\u4ED8",
+  "handoff.noFile": "\u5728\u6253\u5F00\u7684\u5DE5\u4F5C\u533A\u4E2D\u627E\u4E0D\u5230\u6807\u9898\u548C\u610F\u89C1\u4E0E\u6B64\u8BC4\u5BA1\u76F8\u540C\u7684 .orcareview \u6587\u4EF6",
+  "handoff.duplicate": "\u8FD9\u4E9B\u5224\u65AD\u5DF2\u7ECF\u4EA4\u7ED9\u667A\u80FD\u4F53\u4E86",
+  "handoff.sentChip": "\u5DF2\u53D1\u9001 \xB7 {agent} \u5904\u7406\u4E2D \xB7 {time}",
+  "handoff.resend": "\u91CD\u65B0\u53D1\u9001 {n} \u5904\u66F4\u6539",
+  "handoff.sent": "\u5DF2\u53D1\u9001",
+  "worker.noWorkspace": "\u5728 Orca \u4E2D\u627E\u4E0D\u5230\u8BC4\u5BA1\u7684\u5DE5\u4F5C\u533A",
+  "cli.notFound": "\u627E\u4E0D\u5230 {agent, select, codex {codex} other {claude}} CLI\uFF08{where}\uFF09",
+  "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI \u672A\u767B\u5F55",
+  "cli.error": "{agent, select, codex {codex} other {claude}} CLI \u9519\u8BEF\uFF1A{error}",
+  "cli.failing": "{agent, select, codex {codex} other {claude}} CLI \u6301\u7EED\u51FA\u9519\uFF1A{error}",
+  "aria.changes": "\u53D8\u66F4",
+  "aria.walk": "\u5206\u6B65\u8BB2\u89E3",
+  "list.expand": "\u5C55\u5F00\u610F\u89C1\u5217\u8868",
+  "list.collapse": "\u6536\u8D77\u610F\u89C1\u5217\u8868",
+  "finish": "\u5B8C\u6210\u8BC4\u5BA1",
+  "progress.decided": "\u5DF2\u5224\u65AD {decided}/{total}",
+  "progress.left": "{label} \u5269\u4F59 {n}",
+  "header.status": "\u72B6\u6001\uFF1A{status}",
+  "reviewStatus.submitted": "\u5DF2\u63D0\u4EA4",
+  "reviewStatus.fixing": "\u4FEE\u590D\u4E2D",
+  "reviewStatus.done": "\u5DF2\u5B8C\u6210",
+  "focus.label": "\u4E13\u6CE8\u89C6\u56FE",
+  "focus.title": "\u53EA\u9AD8\u4EAE\u9700\u8981\u770B\u7684\u5730\u65B9 (F)",
+  "diff.modeAria": "\u89C6\u56FE\u65B9\u5F0F (S)",
+  "diff.unified": "\u5408\u5E76",
+  "diff.split": "\u5E76\u6392",
+  "meter.aria": "\u5224\u65AD\u8FDB\u5EA6",
+  "narrow.folded": "\u7A97\u53E3\u8F83\u7A84\uFF0C\u5DF2\u6536\u8D77\u5217\u8868 \xB7 \u6309 \u2261 \u6253\u5F00",
+  "narrow.split": "\u5E76\u6392\u89C6\u56FE\u9700\u8981\u66F4\u5BBD\u7684\u7A97\u53E3 \xB7 \u6309 \u2261 \u6536\u8D77\u5217\u8868 \xB7 \u6309 S \u5207\u6362\u4E3A\u5408\u5E76\u89C6\u56FE",
+  "diff.loading": "\u6B63\u5728\u52A0\u8F7D\u53D8\u66F4\u2026",
+  "file.added": "\u65B0\u6587\u4EF6",
+  "file.untracked": "\u65B0\u6587\u4EF6 \xB7 \u672A\u88AB Git \u8DDF\u8E2A",
+  "file.deleted": "\u5DF2\u5220\u9664\u7684\u6587\u4EF6",
+  "file.expand": "\u5C55\u5F00 {path}",
+  "file.collapse": "\u6536\u8D77 {path}",
+  "file.open": "\u2197 \u6253\u5F00\u6587\u4EF6",
+  "file.openAria": "\u5728 Orca \u7F16\u8F91\u5668\u4E2D\u6253\u5F00 {path} (O)",
+  "step.claim": "\u8BBA\u70B9",
+  "step.code": "\u4EE3\u7801",
+  "step.path": "\u8DEF\u5F84",
+  "steps.aria": "\u8BB2\u89E3\u6B65\u9AA4",
+  "check.failed": "\u6821\u9A8C\u5931\u8D25\uFF1A{reason}",
+  "check.missingAt": "{what}\uFF08{ref}:{path}\uFF09",
+  "check.noFile": "\u6587\u4EF6\u4E0D\u5B58\u5728",
+  "check.noLines": "\u7B2C {range} \u884C\u4E0D\u5B58\u5728\uFF08\u6587\u4EF6\u5171 {n} \u884C\uFF09",
+  "check.mismatch": "\u7B2C {line} \u884C\u4EE3\u7801\u4E0E\u5F15\u7528\u4E0D\u4E00\u81F4",
+  "walk.done": "\u8BB2\u89E3\u5DF2\u770B\u5B8C\u3002\u73B0\u5728\u8BF7\u5224\u65AD",
+  "walk.where": "\u6B65\u9AA4 {at}/{n} \xB7 {place}",
+  "walk.prev": "\u2190 \u4E0A\u4E00\u6B65",
+  "walk.close": "\u5173\u95ED\u8BB2\u89E3",
+  "walk.next": "\u4E0B\u4E00\u6B65 \u2192",
+  "walk.back": "\u8FD4\u56DE\u53D8\u66F4",
+  "walk.unreadable": "// \u65E0\u6CD5\u8BFB\u53D6 {ref}:{path}\uFF1A{error}",
+  "walk.liveTag": "\u5373\u65F6\u8BB2\u89E3",
+  "walk.liveTagTitle": "\u9488\u5BF9\u4F60\u7684\u63D0\u95EE\u5373\u65F6\u751F\u6210\u7684\u8BB2\u89E3\uFF0C\u4E0D\u662F\u667A\u80FD\u4F53\u5199\u7684\u6B65\u9AA4\u3002",
+  "side.base": "\u53D8\u66F4\u524D",
+  "side.head": "\u53D8\u66F4\u540E",
+  "ask.button": "\u63D0\u95EE",
+  "ask.sayStep": "\u5C31\u6B64\u6B65\u9AA4\u63D0\u95EE\uFF0C\u6216\u8BF7\u6C42\u6838\u5B9E",
+  "ask.sayFinding": "\u5C31\u6B64\u610F\u89C1\u63D0\u95EE\uFF0C\u6216\u8BF7\u6C42\u6838\u5B9E",
+  "ask.keys": "\u2318\u21B5 \u53D1\u9001 \xB7 \u21B5 \u6362\u884C \xB7 \u7559\u7A7A\u6309 \u21B5 \u83B7\u53D6\u66F4\u591A\u7EC6\u8282 \xB7 Esc \u53D6\u6D88",
+  "ask.quoted": "\u9009\u4E2D\u7684\u4EE3\u7801",
+  "ask.dropQuote": "\u79FB\u9664\u5F15\u7528",
+  "ask.alsoAgent": "\u4E5F\u5DF2\u8BF7\u6C42\u667A\u80FD\u4F53",
+  "ask.checking": "\u6838\u5B9E\u4E2D",
+  "choice.why": "\u4E3A\u4EC0\u4E48\u662F\u95EE\u9898",
+  "choice.path": "\u95EE\u9898\u5982\u4F55\u53D1\u751F",
+  "choice.fix": "\u5982\u4F55\u4FEE\u590D",
+  "answer.to": "\u56DE\u7B54\uFF1A\u201C{q}\u201D",
+  "answer.more": "\u66F4\u591A\u7EC6\u8282",
+  "answer.choice": "\u56DE\u7B54\uFF1A{choice}",
+  "answer.check": "\u6838\u5B9E\u7ED3\u679C\uFF1A\u201C{q}\u201D",
+  "answer.step": "\u6B65\u9AA4 {n} \xB7 ",
+  "answer.steps": "{n} \u6B65",
+  "answer.coming": "\u6B63\u5728\u751F\u6210\u56DE\u7B54",
+  "answer.partial": "\u90E8\u5206\u56DE\u7B54\uFF08{n} \u6B65\uFF09 \xB7 {error}",
+  "answer.earlier": "\u4E4B\u524D\u7684\u56DE\u7B54 {n} \u6761",
+  "evidence.aria": "\u4F9D\u636E",
+  "evidence.open": "\u5728\u6D4F\u89C8\u5668\u4E2D\u6253\u5F00",
+  "verdict.confirmed": "\u5C5E\u5B9E",
+  "verdict.refuted": "\u4E0D\u5C5E\u5B9E",
+  "verdict.unknown": "\u65E0\u6CD5\u5224\u65AD",
+  "live.failedCheck": "\u65E0\u6CD5\u6838\u5B9E\uFF1A{error}\u3002\u5DF2\u7ED9\u667A\u80FD\u4F53\u7559\u4E0B\u8BF7\u6C42\u3002",
+  "live.failedExplain": "\u65E0\u6CD5\u751F\u6210\u8BB2\u89E3\uFF1A{error}\u3002\u5DF2\u7ED9\u667A\u80FD\u4F53\u7559\u4E0B\u8BF7\u6C42\u3002",
+  "live.checkStart": "\u5F00\u59CB\u6838\u5B9E\u2026",
+  "live.explaining": "\u6B63\u5728\u751F\u6210\u8BB2\u89E3\u2026",
+  "live.timeout": "\u54CD\u5E94\u8D85\u65F6\uFF08{s} \u79D2\uFF09",
+  "live.unfinished": "\u56DE\u7B54\u672A\u80FD\u6309\u65F6\u5B8C\u6210\uFF08\u8D85\u65F6\uFF0C{s} \u79D2\uFF09",
+  "live.superseded": "\u56E0\u65B0\u95EE\u9898\u800C\u4E2D\u6B62",
+  "live.stopped": "\u5DF2\u4E2D\u6B62",
+  "live.cancelled": "\u5DF2\u53D6\u6D88",
+  "live.noAnswer": "\u6CA1\u6709\u53EF\u7528\u7684\u56DE\u7B54",
+  "live.noAnswerWhy": "\u6CA1\u6709\u53EF\u7528\u7684\u56DE\u7B54\uFF1A{why}",
+  "live.noVerdict": "\u672A\u5F97\u51FA\u7ED3\u8BBA",
+  "live.notStarted": "\u65E0\u6CD5\u5F00\u59CB\u6838\u5B9E",
+  "tool.webFetch": "\u6253\u5F00\u7F51\u9875 {url}",
+  "tool.webSearch": "\u641C\u7D22\uFF1A{q}",
+  "tool.read": "\u8BFB\u53D6 {path}",
+  "tool.grep": "\u67E5\u627E\u201C{p}\u201D",
+  "tool.glob": "\u67E5\u627E\u6587\u4EF6 {p}",
+  "tool.bash": "\u8FD0\u884C\uFF1A{cmd}",
+  "status.undecided": "\u25CB \u5F85\u5224\u65AD",
+  "status.accepted": "\u2713 \u5DF2\u63A5\u53D7",
+  "status.dismissed": "\u2715 \u5DF2\u9A73\u56DE \xB7 {reason}",
+  "status.submitted": " \xB7 \u5DF2\u4EA4\u4ED8",
+  "status.question": "? \u7B49\u5F85\u667A\u80FD\u4F53\u56DE\u7B54",
+  "status.answered": "\u2022 \u65B0\u56DE\u7B54",
+  "status.fix": "\u25D0 \u4FEE\u590D\u63D0\u4EA4 {hash}",
+  "status.fixUncommitted": "\u25D0 \u4FEE\u590D\uFF08\u672A\u63D0\u4EA4\uFF09",
+  "statusbar.open": "\u8BC4\u5BA1 \xB7 {progress}",
+  "statusbar.openTitle": "{title}\u3002\u70B9\u51FB\uFF1A\u8F6C\u5230\u4E0B\u4E00\u6761\u5F85\u5224\u65AD\u7684\u610F\u89C1",
+  "statusbar.none": "\u6CA1\u6709\u53EF\u6253\u5F00\u7684\u8BC4\u5BA1",
+  "statusbar.noneHow": "\u8BF7\u8BA9\u6B64\u5DE5\u4F5C\u533A\u7684\u667A\u80FD\u4F53\u628A\u8BE5\u5206\u652F\u8BC4\u5BA1\u5230 Verdict\u3002",
+  "again.offer": "\u518D\u6B21\u8BF7\u6C42\u8BC4\u5BA1",
+  "again.offerHow": "\u4FEE\u590D\u5DF2\u5B8C\u6210\uFF1A\u8BF7\u7F16\u5199\u6B64\u8BC4\u5BA1\u7684\u667A\u80FD\u4F53\u4F1A\u8BDD\u518D\u8BC4\u5BA1\u4E00\u6B21\u8BE5\u5206\u652F\u3002\u65B0\u4E00\u8F6E\u4F1A\u5728\u8FD9\u91CC\u6253\u5F00\uFF0C\u5E76\u6CBF\u7528\u4F60\u4E4B\u524D\u7684\u5224\u65AD\u3002",
+  "again.busy": "\u667A\u80FD\u4F53\u6B63\u5728\u91CD\u65B0\u8BC4\u5BA1",
+  "again.busyHow": "\u667A\u80FD\u4F53\u5199\u597D\u65B0\u4E00\u8F6E\u540E\u4F1A\u5728\u8FD9\u91CC\u6253\u5F00\u3002",
+  "statusbar.noWorkspace": "\u8BF7\u5148\u9009\u62E9\u5DE5\u4F5C\u533A",
+  "statusbar.noWorkspaceHow": "Verdict \u4F1A\u6253\u5F00\u5F53\u524D\u5DE5\u4F5C\u533A\u7684\u8BC4\u5BA1\u3002\u8BF7\u5728\u4FA7\u8FB9\u680F\u9009\u62E9\u5DE5\u4F5C\u533A\u540E\u518D\u70B9\u4E00\u6B21\u3002",
+  "statusbar.converting": "\u667A\u80FD\u4F53\u6B63\u5728\u628A\u8BC4\u5BA1\u79FB\u5230 Verdict",
+  "statusbar.convertingHow": "\u5DF2\u628A {target} \u7684\u81EA\u6211\u8BC4\u5BA1\u4EA4\u7ED9\u667A\u80FD\u4F53\u3002\u8BC4\u5BA1\u751F\u6210\u540E\u4F1A\u5728\u8FD9\u91CC\u6253\u5F00\u3002",
+  "statusbar.failed": "\u65E0\u6CD5\u6253\u5F00\u8BC4\u5BA1",
+  "reason.false-positive": "\u8BEF\u62A5",
+  "reason.intended": "\u9884\u671F\u884C\u4E3A",
+  "reason.out-of-scope": "\u8D85\u51FA\u8303\u56F4",
+  "card.openAria": "\u6253\u5F00 {level} \u610F\u89C1\uFF1A{title}\uFF0C{status}",
+  "card.aria": "{level} \u610F\u89C1\uFF1A{title}",
+  "card.suggestion": "\u5EFA\u8BAE\u7684\u53D8\u66F4\uFF08{n} \u884C\uFF09",
+  "card.less": "\u6536\u8D77",
+  "card.more": "\u5C55\u5F00",
+  "card.fixCommit": "\u4FEE\u590D\u63D0\u4EA4 {hash}",
+  "card.fixUncommitted": "\u672A\u63D0\u4EA4\u7684\u53D8\u66F4 \xB7 \u57FA\u4E8E {base}",
+  "card.say": "\u8BBA\u70B9\u6210\u7ACB\u5C31\u63A5\u53D7\uFF0C\u5426\u5219\u9A73\u56DE\u3002\u5224\u65AD\u540E\u4F1A\u8FDB\u5165\u4E0B\u4E00\u6761\u610F\u89C1\u3002",
+  "card.sayDecided": "\u8981\u66F4\u6539\u5224\u65AD\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6216\u6309 U \u64A4\u9500\u3002",
+  "card.dismissSay": "{n, plural, =1 {\u8BF7\u7528\u6570\u5B57\u9009\u62E9\u9A73\u56DE\u7406\u7531\u3002} other {\u8BF7\u7528\u6570\u5B57\u9009\u62E9\u9A73\u56DE\u8FD9 # \u6761\u7684\u7406\u7531\u3002}}",
+  "aria.comments": "\u8BC4\u8BBA",
+  "aria.dismissReason": "\u9A73\u56DE\u7406\u7531",
+  "aria.decision": "\u5224\u65AD",
+  "who.me": "\u6211",
+  "who.meHanded": "\u6211 \xB7 \u5DF2\u4EA4\u4ED8",
+  "who.agent": "\u667A\u80FD\u4F53",
+  "action.explain": "\u5206\u6B65\u8BB2\u89E3",
+  "action.accept": "\u63A5\u53D7",
+  "action.dismiss": "\u9A73\u56DE",
+  "action.comment": "\u8BC4\u8BBA",
+  "action.cancel": "\u53D6\u6D88",
+  "action.retry": "\u91CD\u8BD5",
+  "action.close": "\u5173\u95ED",
+  "note.label": "\u5907\u6CE8",
+  "note.export": " \xB7 \u5BFC\u51FA\u5230 PR",
+  "comment.placeholder": "\u7559\u4E0B\u95EE\u9898\u6216\u5907\u6CE8\u3002\u667A\u80FD\u4F53\u4F1A\u56DE\u7B54\u95EE\u9898\uFF0C\u5E76\u5728\u4FEE\u590D\u65F6\u53C2\u8003\u5907\u6CE8\u3002",
+  "comment.post": "\u53D1\u5E03",
+  "comment.postTitle": "\u667A\u80FD\u4F53\u4F1A\u9605\u8BFB\u3002\u610F\u89C1\u4ECD\u7531\u4F60\u5224\u65AD",
+  "comment.handOff": "\u53D1\u5E03\u5E76\u4EA4\u4ED8",
+  "comment.handOffTitle": "\u610F\u89C1\u8F6C\u4E3A\u667A\u80FD\u4F53\u5904\u7406\uFF0C\u7B49\u5F85\u5176\u56DE\u7B54",
+  "dismiss.noteAria": "\u9A73\u56DE\u7406\u7531\u8865\u5145\uFF08\u53EF\u9009\uFF09",
+  "dismiss.notePlaceholder": "\u8865\u5145\uFF08\u53EF\u9009\uFF09\u3002\u7528 1/2/3 \u9009\u62E9\u7406\u7531\u540E\u4E00\u5E76\u53D1\u9001",
+  "keys.finding": "\u610F\u89C1",
+  "keys.file": "\u6587\u4EF6",
+  "keys.select": "\u9009\u62E9",
+  "keys.expand": "\u5C55\u5F00",
+  "keys.explain": "\u5206\u6B65\u8BB2\u89E3",
+  "keys.comment": "\u8BC4\u8BBA",
+  "keys.undo": "\u64A4\u9500",
+  "bar.status": "{selected, plural, =0 {} other {\u5DF2\u9009 # \u6761 \xB7 }}\u5DF2\u5224\u65AD {decided} \xB7 \u5269\u4F59 {left}",
+  "cost.label": "\u9884\u4F30\u8D39\u7528",
+  "cost.estimate": "\u57FA\u4E8E claude CLI \u62A5\u544A\u7684 API \u6807\u4EF7\u4F30\u7B97\u3002\u8BA2\u9605\u5957\u9910\u4E0B\u5E76\u975E\u5B9E\u9645\u8D26\u5355\u3002",
+  "cost.aria": "\u9884\u4F30\u8D39\u7528\u660E\u7EC6",
+  "cost.head": "\u9884\u4F30\u8D39\u7528 {usd}",
+  "cost.col.model": "\u6A21\u578B",
+  "cost.col.calls": "\u8C03\u7528",
+  "cost.col.tokens": "\u4EE4\u724C",
+  "cost.col.cache": "\u7F13\u5B58",
+  "cost.col.time": "\u65F6\u95F4",
+  "cost.col.cost": "\u8D39\u7528",
+  "cost.warm": "\u542B\u9884\u70ED {n} \u6B21 {usd}",
+  "cost.seconds": "{s} \u79D2",
+  "cost.none": "\u8FD8\u6CA1\u6709\u6A21\u578B\u8C03\u7528\u3002",
+  "cost.where": "{estimate} \u6309\u8BC4\u5BA1\u6587\u4EF6\u7D2F\u8BA1\uFF0C\u4EC5\u4FDD\u5B58\u5728\u672C\u8BBE\u5907\u4E0A\u3002",
+  "source.cursor": "\u5149\u6807",
+  "source.explain": "\u8BB2\u89E3",
+  "source.investigate": "\u6838\u5B9E",
+  "source.other": "\u5176\u4ED6",
+  "source.review": "\u8BC4\u5BA1\u667A\u80FD\u4F53",
+  "source.fix": "\u4FEE\u590D\u667A\u80FD\u4F53",
+  "summary.handOff": "\u4EA4\u7ED9\u667A\u80FD\u4F53",
+  "summary.save": "\u4FDD\u5B58",
+  "summary.accepted": "\u5DF2\u63A5\u53D7",
+  "summary.acceptedN": "{n} \u6761\uFF08\u542B\u5EFA\u8BAE\u53D8\u66F4 {k}\uFF09",
+  "summary.dismissed": "\u5DF2\u9A73\u56DE",
+  "summary.dismissedN": "{n} \u6761{reasons, select, none {} other { \u2014 {reasons}}}",
+  "summary.comments": "\u8BC4\u8BBA",
+  "summary.commentsN": "{n} \u6761{q, plural, =0 {} other {\uFF08\u5DF2\u4EA4\u4ED8 {q}\uFF09}}",
+  "summary.undecided": "\u5F85\u5224\u65AD",
+  "summary.n": "{n} \u6761",
+  "summary.unseen": "\u672A\u67E5\u770B\u7684\u6587\u4EF6 {n} \u4E2A\uFF1A{list}\u3002\u4E0D\u67E5\u770B\u4E5F\u53EF\u4EE5\u5B8C\u6210\u3002",
+  "panel.aria": "\u610F\u89C1\u5217\u8868",
+  "panel.widthAria": "\u5217\u8868\u5BBD\u5EA6",
+  "panel.widthTitle": "\u62D6\u52A8\u8C03\u6574\u5BBD\u5EA6",
+  "panel.seenFiles": "\u5DF2\u67E5\u770B\u6587\u4EF6 {seen}/{total}",
+  "panel.cleanOpen": "\u6253\u5F00\u65E0\u610F\u89C1\u6587\u4EF6\u5217\u8868",
+  "panel.count": "\u5F85\u5224\u65AD \xB7 \u7B49\u5F85\u667A\u80FD\u4F53 {agent} \xB7 \u5DF2\u5224\u65AD {done}",
+  "row.places": "\u540C\u4E00\u539F\u56E0 {n} \u5904 \xB7 {files}",
+  "row.verify": "\u25D0 \u9700\u8981\u786E\u8BA4\u4FEE\u590D",
+  "row.answered": "\u2022 \u65B0\u56DE\u7B54",
+  "row.waiting": "\u22EF \u7B49\u5F85\u667A\u80FD\u4F53\u56DE\u7B54",
+  "row.ariaGroup": "{level}\uFF1A{title}\uFF0C\u540C\u4E00\u539F\u56E0 {n} \u5904",
+  "row.ariaOne": "{level}\uFF1A{title}\uFF0C{file} \u7B2C {line} \u884C",
+  "sec.done": "\u5DF2\u5B8C\u6210 {n}",
+  "sec.allDone": "\u2713 {level} {n} \u6761\u5DF2\u5168\u90E8\u5224\u65AD",
+  "fold.decided": "\u5DF2\u5224\u65AD",
+  "fold.drafts": "\u5F85\u4EA4\u4ED8 {n}",
+  "fold.clean": "\u65E0\u610F\u89C1\u7684\u6587\u4EF6",
+  "clean.unseen": "\u672A\u67E5\u770B {n}",
+  "clean.allSeen": "\u5168\u90E8\u5DF2\u67E5\u770B",
+  "clean.seen": "\u5DF2\u67E5\u770B",
+  "clean.aria": "{path}\uFF0C\u65E0\u610F\u89C1{seen, select, yes {\uFF0C\u5DF2\u67E5\u770B} other {}}",
+  "cursor.tag": "\u667A\u80FD\u4F53",
+  "cursor.preparing": "\u51C6\u5907\u4E2D",
+  "cursor.noCli": "\u65E0\u6CD5\u4F7F\u7528 claude CLI",
+  "cursor.rulesOnly": "\u5149\u6807\uFF1A\u4EC5\u57FA\u672C\u5F15\u5BFC",
+  "cursor.rulesOnlyTitle": "{reason}\u3002\u5149\u6807\u53EA\u63D0\u4F9B\u57FA\u672C\u5F15\u5BFC",
+  "cursor.explaining": "\u6B63\u5728\u751F\u6210\u8BB2\u89E3\u2026{what, select, none {} other { \xB7 {what}}}{n, plural, =0 {} =1 {} other {\uFF08\u7B2C {n} \u6B21\uFF09}}",
+  "help.button": "\u4F7F\u7528\u8BF4\u660E",
+  "help.title": "\u518D\u770B\u4E00\u904D\u4F7F\u7528\u8BF4\u660E (H)",
+  "help.again": "\u518D\u770B\u4E00\u904D\u4F7F\u7528\u8BF4\u660E",
+  "level.button": "\u5149\u6807\u5F15\u5BFC\uFF1A{level}",
+  "level.title": "\u5149\u6807\u5F15\u5BFC\u7A0B\u5EA6\uFF1A{level} (L)",
+  "level.off": "\u5173\u95ED",
+  "level.quiet": "\u6700\u5C11",
+  "level.normal": "\u6807\u51C6",
+  "level.active": "\u8BE6\u7EC6",
+  "level.help.off": "\u9690\u85CF\u5149\u6807",
+  "level.help.quiet": "\u4EC5\u5728\u4F9D\u636E\u4E0D\u5728\u5C4F\u5E55\u5185\u3001\u957F\u65F6\u95F4\u505C\u987F\u548C\u7ED3\u675F\u65F6",
+  "level.help.normal": "\u6253\u5F00\u610F\u89C1\u65F6\u548C\u6BCF\u6B21\u5224\u65AD\u540E\u4E5F\u4F1A\u63D0\u793A",
+  "level.help.active": "\u8FD8\u5305\u62EC\u8FDB\u5EA6\u5C0F\u7ED3\u548C\u4F9D\u636E\u9AD8\u4EAE",
+  "hint.btn.accept": "A \xB7 \u63A5\u53D7\u5E76\u8FDB\u5165\u4E0B\u4E00\u6761",
+  "hint.btn.dismiss": "D \xB7 \u9A73\u56DE\uFF08\u7406\u7531 1/2/3\uFF09",
+  "hint.btn.ask": "C \xB7 \u8BC4\u8BBA\uFF08\u95EE\u9898\u6216\u5907\u6CE8\uFF09",
+  "hint.btn.explain": "E \xB7 \u5206\u6B65\u8BB2\u89E3",
+  "hint.btn.more": "? \xB7 \u63D0\u95EE\u6216\u8BF7\u6C42\u6838\u5B9E",
+  "hint.bar.send": "\u2318\u21B5 \xB7 \u5B8C\u6210\u8BC4\u5BA1",
+  "hint.header.level": "L \xB7 \u5149\u6807\u5F15\u5BFC\u7A0B\u5EA6",
+  "hint.header.help": "H \xB7 \u4F7F\u7528\u8BF4\u660E",
+  "cue.help": "\u4F7F\u7528\u8BF4\u660E\u5728\u8FD9\u91CC \xB7 H",
+  "cue.evidence": "\u4F9D\u636E\uFF1A{place}",
+  "cue.unsure": "\u4E0D\u786E\u5B9A\u7684\u8BDD\uFF0C\u6309 C \u7559\u8A00\u63D0\u95EE",
+  "cue.lines": "\u4F9D\u636E\u884C\u5728\u8FD9\u91CC\u3002\u5BF9\u5C31\u6309 A\uFF0C\u4E0D\u5BF9\u5C31\u6309 D",
+  "cue.allDone": "\u5DF2\u5168\u90E8\u5224\u65AD\u3002\u6309 \u2318\u21B5 \u5B8C\u6210\u8BC4\u5BA1",
+  "cue.left": "\u8FD8\u5269 {n} \u6761",
+  "cue.filesAway": "{arrow} {edge, select, top {\u4E0A\u65B9} other {\u4E0B\u65B9}} {n} \u4E2A\u6587\u4EF6",
+  "cue.linesAway": "{arrow} {n} \u884C",
+  "cue.jump": "\u6309 Enter \u8DF3\u8F6C",
+  "cue.retryFixed": "\u91CD\u8BD5\u6B21\u6570\u5728\u8FD9\u91CC\u88AB\u56FA\u5B9A",
+  "cue.twoLines": "\u8FD9\u4E24\u884C\u5C31\u662F\u4F9D\u636E",
+  "cue.askC": "\u4E0D\u660E\u767D\u7684\u8BDD\uFF0C\u6309 C \u63D0\u95EE",
+  "cue.uses": "{n} \u5904\u4F7F\u7528",
+  "cue.useOne": "{n} \u5904\u4F7F\u7528\u4E4B\u4E00",
+  "cue.flagged": "\u8FD9\u6BB5\u662F\u6307\u51FA\u95EE\u9898\u7684\u8303\u56F4",
+  "color.title": "\u5149\u6807\u989C\u8272",
+  "color.purple": "\u7D2B\u8272",
+  "color.blue": "\u84DD\u8272",
+  "color.teal": "\u9752\u8272",
+  "color.green": "\u7EFF\u8272",
+  "color.amber": "\u7425\u73C0\u8272",
+  "color.orange": "\u6A59\u8272",
+  "color.pink": "\u7C89\u8272",
+  "color.accent": "\u4E3B\u9898\u5F3A\u8C03\u8272",
+  "cue.usesDef": "{n} \u5904\u4F7F\u7528 \xB7 \u8F6C\u5230\u5B9A\u4E49",
+  "cue.value": "\u4E4B\u524D {was} \u2192 \u73B0\u5728 {now}",
+  "cue.keyValue": "{key}\uFF1A\u4E4B\u524D {was} \u2192 \u73B0\u5728 {now}",
+  "cue.findingHere": "\u8FD9\u4E9B\u884C\u7684\u610F\u89C1\uFF1A{title}",
+  "cue.ref": "\u63D0\u5230\u7684\u4F4D\u7F6E\uFF1A{place}",
+  "select.ask": "\u5C31\u6240\u9009\u4EE3\u7801\u63D0\u95EE",
+  "select.askTitle": "\u5F15\u7528\u6240\u9009\u6587\u672C\u6253\u5F00\u63D0\u95EE (?)",
+  "tut.1": "\u6709 {n} \u6761\u610F\u89C1\u9700\u8981\u5224\u65AD\u3002\u6211\u4F1A\u4ECE\u6700\u91CD\u8981\u7684\u5F00\u59CB\u4F9D\u6B21\u5C55\u793A {step} \xB7 Esc \u8DF3\u8FC7",
+  "tut.2": "\u610F\u89C1\u662F\u9488\u5BF9\u8FD9\u4E00\u884C\u7684\u8BBA\u70B9\u3002\u770B\u4EE3\u7801\u5224\u65AD\u5B83\u662F\u5426\u6210\u7ACB {step}",
+  "tut.3": "\u6210\u7ACB\u6309 A \u63A5\u53D7\uFF0C\u5426\u5219\u6309 D \u9A73\u56DE\u3002\u73B0\u5728\u8BD5\u7740\u6309\u4E00\u4E2A {step}",
+  "tut.4": "\u5DF2\u8FDB\u5165\u4E0B\u4E00\u6761\u610F\u89C1\u3002\u6309\u9519\u4E86\u53EF\u4EE5\u6309 U \u64A4\u9500 {step}",
+  "tut.comment": "\u4E0D\u786E\u5B9A\u7684\u8BDD\u6309 C \u5199\u8BC4\u8BBA\u3002\u6309\u201C\u53D1\u5E03\u5E76\u4EA4\u4ED8\u201D\u540E\uFF0C\u5728\u667A\u80FD\u4F53\u56DE\u7B54\u524D\u610F\u89C1\u4E0A\u4F1A\u663E\u793A\u201C\u7B49\u5F85\u667A\u80FD\u4F53\u56DE\u7B54\u201D {step}",
+  "tut.5": "\u5168\u90E8\u5224\u65AD\u540E\uFF0C\u5728\u8FD9\u91CC\u5B8C\u6210\u8BC4\u5BA1\u3002\u6309 H \u53EF\u518D\u770B\u4F7F\u7528\u8BF4\u660E {step}",
+  "fix.fixed": "\u65B0\u4FEE\u590D",
+  "fix.ok": "\u786E\u8BA4\u4FEE\u590D",
+  "fix.reopen": "\u8981\u6C42\u91CD\u65B0\u4FEE\u590D",
+  "fix.okDone": "\u5DF2\u786E\u8BA4\u4FEE\u590D",
+  "fix.reopenedDone": "\u5DF2\u8981\u6C42\u91CD\u65B0\u4FEE\u590D",
+  "fix.say": "\u67E5\u770B\u667A\u80FD\u4F53\u7684\u4FEE\u590D\uFF0C\u7136\u540E\u786E\u8BA4\u6216\u8981\u6C42\u91CD\u65B0\u4FEE\u590D\u3002",
+  "fix.okToast": "\u5DF2\u786E\u8BA4\u4FEE\u590D\u3002",
+  "fix.reopenToast": "\u4E0B\u6B21\u4EA4\u4ED8\u65F6\u4F1A\u9000\u56DE\u7ED9\u667A\u80FD\u4F53\u3002",
+  "delta.since": "\u4E0A\u6B21\u67E5\u770B\u4E4B\u540E",
+  "delta.fixed": "\u65B0\u4FEE\u590D {n}",
+  "delta.answered": "\u65B0\u56DE\u7B54 {n}",
+  "delta.outside": "\u6307\u6458\u4E4B\u5916\u7684\u53D8\u66F4 {n} \u884C",
+  "delta.next": "\u4E0B\u4E00\u4E2A\u65B0\u5185\u5BB9 ({n})",
+  "delta.clear": "\u5168\u90E8\u6807\u4E3A\u5DF2\u770B",
+  "delta.outsideAt": "\u6307\u6458\u4E4B\u5916\u7684\u53D8\u66F4 \xB7 {path}:{line} (+{adds} \u2212{dels})",
+  "checks.pass": "\u68C0\u67E5\u901A\u8FC7",
+  "checks.fail": "{n} \u9879\u68C0\u67E5\u5931\u8D25",
+  "checks.pending": "\u68C0\u67E5\u8FDB\u884C\u4E2D",
+  "checks.aria": "\u9879\u76EE\u68C0\u67E5",
+  "checks.agent": "\u7531\u4FEE\u590D\u667A\u80FD\u4F53\u8FD0\u884C \xB7 {time}",
+  "checks.github": "GitHub \xB7 {head} \u7684 PR",
+  "checks.noGh": "\u672A\u627E\u5230 gh\uFF0C\u65E0\u6CD5\u663E\u793A GitHub \u68C0\u67E5\u3002",
+  "checks.st.pass": "\u901A\u8FC7",
+  "checks.st.fail": "\u5931\u8D25",
+  "checks.st.pending": "\u8FDB\u884C\u4E2D",
+  "checks.st.skipped": "\u5DF2\u8DF3\u8FC7",
+  "bulk.desc": "\u53EF\u4EE5\u4E00\u8D77\u5224\u65AD\u7684\u610F\u89C1",
+  "bulk.descInfo": "\u65E0\u9700\u4FEE\u590D\u7684\u610F\u89C1",
+  "bulk.accept": "\u5168\u90E8\u63A5\u53D7\uFF08{n} \u6761\uFF09",
+  "bulk.dismiss": "\u5168\u90E8\u9A73\u56DE\uFF08{n} \u6761\uFF09\u2026",
+  "section.fix": "\u9700\u8981\u4FEE\u590D",
+  "section.decide": "\u9700\u8981\u51B3\u5B9A",
+  "section.note": "\u53C2\u8003",
+  "section.together": "\u4EC5\u4E3A\u53EF\u80FD",
+  "section.outside": "\u53D8\u66F4\u8303\u56F4\u5916\u770B\u5230\u7684",
+  "outside.desc": "\u65E0\u9700\u5224\u65AD",
+  "part.background": "\u80CC\u666F",
+  "part.what": "\u53D1\u751F\u4EC0\u4E48",
+  "part.result": "\u7ED3\u679C",
+  "part.fix": "\u5982\u4F55\u4FEE\u590D",
+  "part.edit": "\u5EFA\u8BAE\u7F16\u8F91 \xB7 {place}",
+  "basis.rule": "\u89C4\u5219",
+  "basis.requirement": "\u9700\u6C42",
+  "basis.scenario": "\u573A\u666F",
+  "basis.open": "\u6253\u5F00\u6307\u5357",
+  "conf.plausible": "\u672A\u6838\u5B9E",
+  "conf.plausibleTitle": "\u8BC4\u5BA1\u8005\u672A\u6838\u5B9E\u6B64\u610F\u89C1",
+  "agreed.badge": "{who} \u4E5F\u6307\u51FA",
+  "agreed.title": "{who} \u4E5F\u6307\u51FA\u4E86\u8FD9\u4E00\u70B9",
+  "row.revisit": "\u91CD\u65B0\u51B3\u5B9A",
+  "revisit.line": "\u6B64\u524D\u7684\u51B3\u5B9A\uFF1A{decision}\uFF08{commit}\uFF09\u3002\u4E4B\u540E\u6B64\u5904\u6709\u6539\u52A8\u3002",
+  "revisit.dismissed": "\u5DF2\u9A73\u56DE\uFF08{reason}\uFF09",
+  "revisit.chose": "\u9009\u62E9\u4E86\u201C{choice}\u201D",
+  "decide.say": "\u8BF7\u9009\u62E9\u4E00\u9879",
+  "status.chosen": "\u2713 \u5DF2\u9009\u62E9\uFF1A{choice}",
+  "toast.chosen": "\u5DF2\u9009\u62E9\uFF1A{choice} \xB7 \u6309 U \u64A4\u9500",
+  "fix.serves": "\u2192 {title}",
+  "fix.reason": "\u4E0E\u610F\u89C1\u65E0\u5173\u7684\u6539\u52A8\uFF1A{reason}",
+  "fix.unexplained": "\u6CA1\u6709\u8BF4\u660E\u7684\u6539\u52A8",
+  "cue.looseFix": "\u8FD9\u5904\u6539\u52A8\u4E0D\u5BF9\u5E94\u4EFB\u4F55\u610F\u89C1",
+  "head.whatItDoes": "\u6B64\u53D8\u66F4\u505A\u4E86\u4EC0\u4E48",
+  "head.verdict": "\u7ED3\u8BBA",
+  "head.notChecked": "\u672A\u80FD\u6838\u5B9E",
+  "head.aria": "\u8BC4\u5BA1\u6458\u8981"
+};
+
+// src/i18n.ts
+var CATALOGS = { en, ko, ja, zh, es, fr, pt };
+var current = "en";
+function t(key, params = {}, loc = current) {
+  return format(CATALOGS[loc][key] ?? en[key], params, loc);
+}
+function format(msg, params, loc = current, hash) {
+  let out = "";
+  for (let i = 0; i < msg.length; i++) {
+    const c = msg[i];
+    if (c === "#" && hash !== void 0) {
+      out += hash;
+      continue;
+    }
+    if (c !== "{") {
+      out += c;
+      continue;
+    }
+    const end = closing(msg, i);
+    const body = msg.slice(i + 1, end);
+    i = end;
+    const [name, kind, ...rest] = splitTop(body);
+    const v = params[name.trim()];
+    if (kind === void 0) {
+      out += v === void 0 ? "" : String(v);
+      continue;
+    }
+    const cases = parseCases(rest.join(","));
+    if (kind.trim() === "plural") {
+      const n = Number(v ?? 0);
+      const exact = cases.get(`=${n}`);
+      const pick2 = exact ?? cases.get(new Intl.PluralRules(loc).select(n)) ?? cases.get("other") ?? "";
+      out += format(pick2, params, loc, String(n));
+    } else {
+      out += format(cases.get(String(v)) ?? cases.get("other") ?? "", params, loc, hash);
+    }
+  }
+  return out;
+}
+function closing(s, open) {
+  let depth = 0;
+  for (let i = open; i < s.length; i++) {
+    if (s[i] === "{") depth++;
+    else if (s[i] === "}" && --depth === 0) return i;
+  }
+  return s.length - 1;
+}
+function splitTop(body) {
+  const parts = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < body.length && parts.length < 2; i++) {
+    if (body[i] === "{") depth++;
+    else if (body[i] === "}") depth--;
+    else if (body[i] === "," && !depth) {
+      parts.push(body.slice(from, i));
+      from = i + 1;
+    }
+  }
+  parts.push(body.slice(from));
+  return parts;
+}
+function parseCases(s) {
+  const cases = /* @__PURE__ */ new Map();
+  let i = 0;
+  while (i < s.length) {
+    const open = s.indexOf("{", i);
+    if (open < 0) break;
+    const end = closing(s, open);
+    cases.set(s.slice(i, open).trim(), s.slice(open + 1, end));
+    i = end + 1;
+  }
+  return cases;
+}
+
+// src/cost.ts
+var AGENT_KEYS = ["costUsd", "inputTokens", "outputTokens", "cacheReadTokens", "cacheCreationTokens", "durationMs"];
+function agentUsageOf(v) {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return "usage: expected an object";
+  const o = v;
+  const out = {};
+  for (const k of AGENT_KEYS) {
+    if (o[k] === void 0) continue;
+    if (typeof o[k] !== "number" || !Number.isFinite(o[k]) || o[k] < 0) return `usage.${k}: expected a number >= 0`;
+    out[k] = o[k];
+  }
+  if (o.model !== void 0) {
+    if (typeof o.model !== "string") return "usage.model: expected a string";
+    out.model = o.model.slice(0, 80);
+  }
+  return out;
+}
+function addAgentUsage(a, b) {
+  const out = { ...a };
+  for (const k of AGENT_KEYS) if (b[k] !== void 0) out[k] = (out[k] ?? 0) + b[k];
+  if (b.model) out.model = b.model;
+  return out;
+}
+
+// src/checks.ts
+var CHECK_STATUSES = ["pass", "fail", "pending", "skipped"];
+var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function checksOf(v) {
+  if (!Array.isArray(v)) return "expected an array of { name, status, url? }";
+  if (v.length > 100) return "at most 100 checks";
+  const out = [];
+  for (const [i, c] of v.entries()) {
+    if (!isObj(c) || typeof c.name !== "string" || !c.name.trim() || c.name.length > 200) return `[${i}].name: expected a non-empty string (at most 200 characters)`;
+    if (!CHECK_STATUSES.includes(c.status)) return `[${i}].status: expected "pass", "fail", "pending" or "skipped"`;
+    if (c.url !== void 0 && !(typeof c.url === "string" && /^https?:\/\/\S+$/.test(c.url) && c.url.length <= 2e3)) return `[${i}].url: expected an http(s) URL`;
+    out.push({ name: c.name.trim(), status: c.status, ...c.url ? { url: c.url } : {} });
+  }
+  return out;
+}
+
+// src/scale.ts
+var TONES = ["critical", "caution", "minor", "info", "neutral"];
+var KNOWN = [
+  [/^(blocking|blocker|critical|important|p0|must|error|severe|high)$/, { rank: 0, tone: "critical" }],
+  [/^(warning|warn|major|p1|should|medium|bug)$/, { rank: 1, tone: "caution" }],
+  [/^(minor|p2|could|low|suggestion|consider)$/, { rank: 2, tone: "minor" }],
+  [/^(nit|nitpick|nits|style|trivial|cosmetic|optional)$/, { rank: 3, tone: "minor", batch: true }],
+  [/^(info|note|fyi|question|p3|pre[_-]?existing|praise)$/, { rank: 4, tone: "info", batch: true }]
+];
+var known = (id) => KNOWN.find(([re]) => re.test(id.trim().toLowerCase()))?.[1];
+function inferLevel(id, order = 0) {
+  const k = known(id);
+  return k ? { id, label: id, ...k } : { id, label: id, rank: 10 + order, tone: "neutral" };
+}
+function scaleOf(r) {
+  const levels = [...r.scale ?? []];
+  const unknown = [];
+  for (const f of r.findings) if (!levels.some((l) => l.id === f.severity) && !unknown.includes(f.severity)) unknown.push(f.severity);
+  levels.push(...unknown.map((id, i) => inferLevel(id, i)));
+  return levels.sort((a, b) => a.rank - b.rank);
+}
+var mustLevels = (r) => scaleOf(r).filter((l) => l.tone === "critical");
+
+// src/format.ts
+var VERDICTS = ["confirmed", "refuted", "unknown"];
+var FORMAT_VERSION = 4;
+var DISMISS_REASONS = ["false-positive", "intended", "out-of-scope"];
+var STATUSES = ["open", "submitted", "fixing", "done"];
+var LINE_TYPES = ["add", "del", "ctx"];
+var REFS = ["base", "head"];
+var BASIS_KINDS = ["rule", "requirement", "scenario"];
+var REACHES = ["observed", "reachable", "hypothetical"];
+var FINDING_KINDS = ["defect", "improvement", "pre-existing", "decide"];
+var CONFIDENCES = ["confirmed", "plausible"];
+var FILE_STATUSES = ["modified", "added", "untracked", "deleted"];
+function fileStatus(f) {
+  if (f.status) return f.status;
+  const hunks = f.hunks ?? [];
+  const lines = hunks.flatMap((x) => x.lines);
+  if (!lines.length) return "modified";
+  if (lines.every((l) => l.type === "add") && hunks.every((x) => /^@@ -0(,0)? /.test(x.header))) return "added";
+  if (lines.every((l) => l.type === "del") && hunks.every((x) => / \+0(,0)? @@/.test(x.header))) return "deleted";
+  return "modified";
+}
+var REQUEST_KINDS = ["more", "trace", "question"];
+var ANSWER_CHOICES = ["why", "path", "fix", "more"];
+var isRepoPath = (v) => typeof v === "string" && v.trim() !== "" && !/^[\\/]|^[A-Za-z]:|^-/.test(v) && !v.split(/[\\/]/).includes("..") && !v.includes("\0");
+var MAX_ERRORS = 20;
+var isObj2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isLineNo = (v) => Number.isInteger(v) && v > 0;
+var oneOf = (list, v) => typeof v === "string" && list.includes(v);
+function parseReview(text2) {
+  let data;
+  try {
+    data = JSON.parse(text2);
+  } catch (error) {
+    return { ok: false, errors: [`Not valid JSON: ${error.message}`], text: text2 };
+  }
+  const errors = [];
+  const repaired = [];
+  const err = (msg) => {
+    if (errors.length < MAX_ERRORS) errors.push(msg);
+  };
+  const str2 = (o, key, at, optional = false) => {
+    const v = o[key];
+    if (v === void 0 && optional) return void 0;
+    if (typeof v !== "string" || !optional && v.trim() === "") {
+      err(`${at}.${key}: expected ${optional ? "a string" : "a non-empty string"}`);
+      return void 0;
+    }
+    return v;
+  };
+  const parseHunks = (raw, at, seen) => {
+    const hunks = [];
+    if (!Array.isArray(raw)) {
+      err(`${at}: expected an array`);
+      return hunks;
+    }
+    raw.forEach((h, hi) => {
+      const hat = `${at}[${hi}]`;
+      if (!isObj2(h)) return err(`${hat}: expected an object`);
+      const header = str2(h, "header", hat, true) ?? "";
+      if (!Array.isArray(h.lines)) return err(`${hat}.lines: expected an array`);
+      const lines = [];
+      h.lines.forEach((l, li) => {
+        const lat = `${hat}.lines[${li}]`;
+        if (!isObj2(l)) return err(`${lat}: expected an object`);
+        if (!oneOf(LINE_TYPES, l.type)) return err(`${lat}.type: expected "add", "del" or "ctx"`);
+        if (typeof l.text !== "string") return err(`${lat}.text: expected a string`);
+        for (const key of ["oldNo", "newNo"])
+          if (l[key] !== void 0 && !isLineNo(l[key])) err(`${lat}.${key}: expected a positive integer`);
+        if (l.type !== "del" && !isLineNo(l.newNo)) err(`${lat}.newNo: required for "${l.type}" lines`);
+        if (l.type !== "add" && !isLineNo(l.oldNo)) err(`${lat}.oldNo: required for "${l.type}" lines`);
+        const line = { type: l.type, text: l.text };
+        if (isLineNo(l.oldNo) && l.type !== "add") line.oldNo = l.oldNo;
+        if (isLineNo(l.newNo) && l.type !== "del") {
+          line.newNo = l.newNo;
+          seen?.add(l.newNo);
+        }
+        lines.push(line);
+      });
+      hunks.push({ header, lines });
+    });
+    return hunks;
+  };
+  if (!isObj2(data)) return { ok: false, errors: ["The document must be a JSON object."], text: text2 };
+  const version = data.version ?? 1;
+  if (typeof version === "number" && version > FORMAT_VERSION)
+    err(`$.version: this file was written by a newer Verdict (format ${version}); this one reads up to ${FORMAT_VERSION}. Update the plugin, then restart the agent session (or reconnect its verdict MCP server) to load the current tools.`);
+  else if (![1, 2, 3, FORMAT_VERSION].includes(version)) err(`$.version: expected 1 to ${FORMAT_VERSION}, got ${JSON.stringify(version)}`);
+  const title = str2(data, "title", "$");
+  const summary = str2(data, "summary", "$", true) ?? "";
+  const status = data.status ?? "open";
+  if (!oneOf(STATUSES, status)) err(`$.status: expected one of ${STATUSES.join(", ")}`);
+  let repo;
+  if (data.repo !== void 0) {
+    if (!isObj2(data.repo)) err("$.repo: expected an object");
+    else {
+      const base = str2(data.repo, "base", "$.repo");
+      const head2 = str2(data.repo, "head", "$.repo");
+      const workspacePath = str2(data.repo, "workspacePath", "$.repo", true);
+      if (base && head2) repo = { ...workspacePath ? { workspacePath } : {}, base, head: head2 };
+    }
+  }
+  const files = [];
+  const newLines = /* @__PURE__ */ new Map();
+  if (!Array.isArray(data.files) || data.files.length === 0) err("$.files: expected a non-empty array");
+  else
+    data.files.forEach((f, fi) => {
+      const at = `files[${fi}]`;
+      if (!isObj2(f)) return err(`${at}: expected an object`);
+      const path = str2(f, "path", at);
+      if (path && newLines.has(path)) err(`${at}.path: "${path}" is listed twice`);
+      let fstatus;
+      if (f.status !== void 0) {
+        if (!oneOf(FILE_STATUSES, f.status)) err(`${at}.status: expected one of ${FILE_STATUSES.join(", ")}`);
+        else fstatus = f.status;
+      }
+      let content;
+      if (f.content !== void 0) {
+        if (!isObj2(f.content) || Object.entries(f.content).some(([k, v]) => !oneOf(REFS, k) || typeof v !== "string"))
+          err(`${at}.content: expected { base?: string, head?: string }`);
+        else content = f.content;
+      }
+      if (f.hunks === void 0) {
+        if (!repo) err(`${at}.hunks: required when the review has no repo to read the diff from`);
+        if (path) {
+          newLines.set(path, void 0);
+          files.push({ path, ...fstatus ? { status: fstatus } : {}, ...content ? { content } : {} });
+        }
+        return;
+      }
+      const seen = /* @__PURE__ */ new Set();
+      const hunks = parseHunks(f.hunks, `${at}.hunks`, seen);
+      if (path) {
+        const deleted = fileStatus({ status: fstatus, hunks }) === "deleted";
+        newLines.set(path, deleted ? new Set(hunks.flatMap((x) => x.lines.map((l) => l.oldNo ?? 0)).filter(Boolean)) : seen);
+        files.push({ path, ...fstatus ? { status: fstatus } : {}, hunks, ...content ? { content } : {} });
+      }
+    });
+  const findings = [];
+  const ids = /* @__PURE__ */ new Set();
+  if (!Array.isArray(data.findings)) err("$.findings: expected an array");
+  else
+    data.findings.forEach((f, i) => {
+      const at = `findings[${i}]`;
+      if (!isObj2(f)) return err(`${at}: expected an object`);
+      const id = str2(f, "id", at);
+      if (id && ids.has(id)) err(`${at}.id: "${id}" is used twice`);
+      if (id) ids.add(id);
+      const file = str2(f, "file", at);
+      const outside = f.kind === "pre-existing";
+      const lines = file === void 0 || outside ? void 0 : newLines.get(file);
+      if (file !== void 0 && !outside && !newLines.has(file)) err(`${at}.file: "${file}" is not one of files[].path`);
+      if (file !== void 0 && outside && !isRepoPath(file)) err(`${at}.file: expected a path inside the repository`);
+      const line = f.line;
+      if (!isLineNo(line)) err(`${at}.line: expected a positive integer`);
+      else if (lines && !lines.has(line)) err(`${at}.line: ${line} is not a new-side line shown in ${file}`);
+      const endLine = f.endLine;
+      if (endLine !== void 0) {
+        if (!isLineNo(endLine) || isLineNo(line) && endLine < line) err(`${at}.endLine: expected an integer >= line`);
+        else if (lines && !lines.has(endLine)) err(`${at}.endLine: ${endLine} is not a new-side line shown in ${file}`);
+      }
+      if (typeof f.severity !== "string" || !f.severity.trim() || f.severity.length > 40) err(`${at}.severity: expected a level id (a short word, such as one of the review's scale)`);
+      const ftitle = str2(f, "title", at);
+      const shortTitle = str2(f, "shortTitle", at, true);
+      const groupId = str2(f, "groupId", at, true);
+      const message = str2(f, "message", at);
+      const suggestion = str2(f, "suggestion", at, true);
+      const decision = f.decision === void 0 ? void 0 : parseDecision(f.decision, `${at}.decision`, err);
+      const thread = parseThread(f.thread, `${at}.thread`, err);
+      let fix;
+      if (f.fix !== void 0) {
+        if (!isObj2(f.fix)) err(`${at}.fix: expected an object`);
+        else {
+          const commit = str2(f.fix, "commit", `${at}.fix`, true);
+          const fbase = str2(f.fix, "base", `${at}.fix`, true);
+          const hunks = parseHunks(f.fix.hunks, `${at}.fix.hunks`);
+          const fat = str2(f.fix, "at", `${at}.fix`, true);
+          const verdict = f.fix.verdict;
+          if (verdict !== void 0 && verdict !== "ok" && verdict !== "reopened") err(`${at}.fix.verdict: expected "ok" or "reopened"`);
+          if (!commit && !fbase) err(`${at}.fix: expected a commit, or the base of an uncommitted fix`);
+          else {
+            const notes2 = f.fix.notes === void 0 ? void 0 : parseFixNotes(f.fix.notes, hunks.length, `${at}.fix.notes`, err);
+            fix = { ...commit ? { commit } : { base: fbase }, hunks, ...fat ? { at: fat } : {}, ...verdict === "ok" || verdict === "reopened" ? { verdict } : {}, ...notes2 ? { notes: notes2 } : {} };
+          }
+        }
+      }
+      const explain = f.explain === void 0 ? void 0 : parseExplain(f.explain, `${at}.explain`, err, (m) => repaired.push(m));
+      const v4 = parseV4(f, at, err);
+      if (id && file && isLineNo(line) && ftitle && message !== void 0)
+        findings.push({
+          id,
+          file,
+          line,
+          ...isLineNo(endLine) ? { endLine } : {},
+          severity: f.severity,
+          title: ftitle,
+          ...shortTitle?.trim() ? { shortTitle } : {},
+          ...groupId?.trim() ? { groupId: groupId.trim() } : {},
+          message,
+          ...suggestion ? { suggestion } : {},
+          ...decision ? { decision } : {},
+          thread,
+          ...v4,
+          ...fix ? { fix } : {},
+          ...explain ? { explain } : {}
+        });
+    });
+  const notes = [];
+  if (data.notes !== void 0 && !Array.isArray(data.notes)) err("$.notes: expected an array");
+  else
+    (data.notes ?? []).forEach((n, i) => {
+      const at = `notes[${i}]`;
+      if (!isObj2(n)) return err(`${at}: expected an object`);
+      const id = str2(n, "id", at);
+      const file = str2(n, "file", at);
+      const ntext = str2(n, "text", at);
+      const nat = str2(n, "at", at);
+      if (!isLineNo(n.line)) err(`${at}.line: expected a positive integer`);
+      if (n.exportToPr !== void 0 && typeof n.exportToPr !== "boolean") err(`${at}.exportToPr: expected a boolean`);
+      if (id && file && ntext && nat && isLineNo(n.line))
+        notes.push({ id, file, line: n.line, text: ntext, at: nat, ...n.exportToPr === true ? { exportToPr: true } : {} });
+    });
+  const opt = (o, k) => typeof o[k] === "string" && o[k].trim() ? { [k]: o[k] } : {};
+  let createdBy;
+  if (data.createdBy !== void 0) {
+    if (!isObj2(data.createdBy)) err("$.createdBy: expected { agent?, sessionId? }");
+    else createdBy = { ...opt(data.createdBy, "agent"), ...opt(data.createdBy, "sessionId") };
+  }
+  let scale;
+  if (data.scale !== void 0) {
+    if (!Array.isArray(data.scale) || !data.scale.length) err("$.scale: expected a non-empty array of { id, label, rank, tone, batch? }");
+    else {
+      scale = [];
+      data.scale.forEach((l, i) => {
+        const lat = `$.scale[${i}]`;
+        if (!isObj2(l)) return err(`${lat}: expected an object`);
+        if (typeof l.id !== "string" || !l.id.trim() || l.id.length > 40) return err(`${lat}.id: expected a short word`);
+        if (scale.some((x) => x.id === l.id)) return err(`${lat}.id: "${l.id}" is declared twice`);
+        if (typeof l.rank !== "number" || !Number.isFinite(l.rank)) return err(`${lat}.rank: expected a number (lower = more important)`);
+        if (!oneOf(TONES, l.tone)) return err(`${lat}.tone: expected one of ${TONES.join(", ")}`);
+        if (l.batch !== void 0 && typeof l.batch !== "boolean") return err(`${lat}.batch: expected a boolean`);
+        const label = typeof l.label === "string" && l.label.trim() ? l.label.slice(0, 40) : l.id;
+        scale.push({ id: l.id, label, rank: l.rank, tone: l.tone, ...l.batch ? { batch: true } : {} });
+      });
+    }
+  }
+  const rid = typeof data.id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(data.id) ? data.id : void 0;
+  if (data.id !== void 0 && !rid) err('$.id: letters, digits, "-" and "_" only (max 80)');
+  const previous = typeof data.previous === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(data.previous) ? data.previous : void 0;
+  if (data.previous !== void 0 && !previous) err('$.previous: a review id (letters, digits, "-" and "_", max 80)');
+  let agentUsage;
+  if (data.agentUsage !== void 0) {
+    if (!isObj2(data.agentUsage)) err("$.agentUsage: expected { review?, fix? }");
+    else
+      for (const k of ["review", "fix"]) {
+        if (data.agentUsage[k] === void 0) continue;
+        const u = agentUsageOf(data.agentUsage[k]);
+        if (typeof u === "string") err(`$.agentUsage.${k}: ${u}`);
+        else agentUsage = { ...agentUsage, [k]: u };
+      }
+  }
+  let checks;
+  if (data.checks !== void 0) {
+    const c = data.checks;
+    const items = isObj2(c) && typeof c.at === "string" ? checksOf(c.items) : "expected { at, items }";
+    if (typeof items === "string") err(`$.checks: ${items}`);
+    else checks = { at: c.at, items };
+  }
+  let handoff;
+  if (data.handoff !== void 0) {
+    const o = data.handoff;
+    if (!isObj2(o) || !["live", "resume", "launch"].includes(o.path) || ["at", "agent", "terminalId", "workspace", "key"].some((k) => typeof o[k] !== "string"))
+      err("$.handoff: expected { at, path: live|resume|launch, agent, sessionId?, terminalId, workspace, key }");
+    else handoff = { at: o.at, path: o.path, agent: o.agent, ...opt(o, "sessionId"), terminalId: o.terminalId, workspace: o.workspace, key: o.key, ...o.queued === true ? { queued: true } : {} };
+  }
+  const head = {};
+  for (const k of ["whatItDoes", "verdict", "notChecked"]) {
+    const v = str2(data, k, "$", true);
+    if (v?.trim()) head[k] = v;
+  }
+  if (errors.length > 0 || !title) return { ok: false, errors, text: text2 };
+  for (let i = notes.length - 1; i >= 0; i--) {
+    const n = notes[i];
+    const f = findings.find((x) => x.file === n.file && n.line >= x.line && n.line <= (x.endLine ?? x.line));
+    if (!f) continue;
+    if (!f.thread.some((e) => e.id === n.id)) f.thread.push({ id: n.id, from: "human", text: n.text, at: n.at, handoff: false });
+    f.thread.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+    notes.splice(i, 1);
+    repaired.push(`notes[${i}] moved into findings "${f.id}" thread as a comment`);
+  }
+  return {
+    ok: true,
+    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...rid ? { id: rid } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {} },
+    ...repaired.length ? { repaired } : {}
+  };
+}
+function parseV4(f, at, err) {
+  const out = {};
+  const s = (k) => {
+    if (f[k] === void 0) return;
+    if (typeof f[k] !== "string") return err(`${at}.${k}: expected a string`);
+    if (f[k].trim()) out[k] = f[k];
+  };
+  s("background");
+  s("consequence");
+  s("quote");
+  if (f.kind !== void 0) oneOf(FINDING_KINDS, f.kind) ? out.kind = f.kind : err(`${at}.kind: expected one of ${FINDING_KINDS.join(", ")}`);
+  if (f.reach !== void 0) oneOf(REACHES, f.reach) ? out.reach = f.reach : err(`${at}.reach: expected one of ${REACHES.join(", ")}`);
+  if (f.confidence !== void 0) oneOf(CONFIDENCES, f.confidence) ? out.confidence = f.confidence : err(`${at}.confidence: expected one of ${CONFIDENCES.join(", ")}`);
+  if (f.basis !== void 0) {
+    const b = f.basis;
+    if (!isObj2(b) || !oneOf(BASIS_KINDS, b.kind) || typeof b.quote !== "string" || !b.quote.trim() || b.ref !== void 0 && typeof b.ref !== "string")
+      err(`${at}.basis: expected { kind: ${BASIS_KINDS.join("|")}, quote, ref? }`);
+    else out.basis = { kind: b.kind, quote: b.quote, ...typeof b.ref === "string" && b.ref.trim() ? { ref: b.ref } : {} };
+  }
+  const strings = (k) => {
+    if (f[k] === void 0) return;
+    const v = f[k];
+    if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !x.trim())) return err(`${at}.${k}: expected an array of non-empty strings`);
+    if (v.length) out[k] = v;
+  };
+  strings("options");
+  strings("agreedBy");
+  if (f.edits !== void 0) {
+    if (!Array.isArray(f.edits)) err(`${at}.edits: expected an array`);
+    else
+      out.edits = f.edits.flatMap((e, i) => {
+        if (!isObj2(e) || !isRepoPath(e.path) || !isLineNo(e.line) || typeof e.before !== "string" || typeof e.after !== "string")
+          return err(`${at}.edits[${i}]: expected { path, line, before, after }`), [];
+        return [{ path: e.path, line: e.line, before: e.before, after: e.after }];
+      });
+  }
+  if (f.revisit !== void 0) {
+    const r = f.revisit;
+    if (!isObj2(r) || r.state !== "dismissed" && r.state !== "chosen" || typeof r.commit !== "string" || typeof r.at !== "string") err(`${at}.revisit: expected { state: dismissed|chosen, commit, at, reason?, text?, choice? }`);
+    else
+      out.revisit = {
+        state: r.state,
+        ...oneOf(DISMISS_REASONS, r.reason) ? { reason: r.reason } : {},
+        ...typeof r.text === "string" && r.text ? { text: r.text } : {},
+        ...typeof r.choice === "string" && r.choice ? { choice: r.choice } : {},
+        commit: r.commit,
+        at: r.at
+      };
+  }
+  return out;
+}
+function parseFixNotes(raw, hunks, at, err) {
+  if (!Array.isArray(raw) || raw.length !== hunks) return err(`${at}: expected one entry per hunk (${hunks})`), void 0;
+  return raw.map((n, i) => {
+    if (n === null) return null;
+    if (!isObj2(n) || n.findingId !== void 0 && typeof n.findingId !== "string" || n.reason !== void 0 && typeof n.reason !== "string") return err(`${at}[${i}]: expected { findingId?, reason? } or null`), null;
+    const note = { ...typeof n.findingId === "string" && n.findingId ? { findingId: n.findingId } : {}, ...typeof n.reason === "string" && n.reason.trim() ? { reason: n.reason } : {} };
+    return note.findingId || note.reason ? note : null;
+  });
+}
+function parseDecision(raw, at, err) {
+  if (!isObj2(raw)) return err(`${at}: expected an object`), void 0;
+  if (raw.state !== "accepted" && raw.state !== "dismissed") return err(`${at}.state: expected "accepted" or "dismissed"`), void 0;
+  if (typeof raw.at !== "string") return err(`${at}.at: expected a string`), void 0;
+  if (raw.reason !== void 0 && !oneOf(DISMISS_REASONS, raw.reason))
+    return err(`${at}.reason: expected one of ${DISMISS_REASONS.join(", ")}`), void 0;
+  if (raw.text !== void 0 && typeof raw.text !== "string") return err(`${at}.text: expected a string`), void 0;
+  return {
+    state: raw.state,
+    ...raw.reason ? { reason: raw.reason } : {},
+    ...typeof raw.text === "string" && raw.text ? { text: raw.text } : {},
+    ...typeof raw.choice === "string" && raw.choice ? { choice: raw.choice } : {},
+    at: raw.at,
+    ...raw.submitted === true ? { submitted: true } : {}
+  };
+}
+function parseThread(raw, at, err) {
+  if (raw === void 0) return [];
+  if (!Array.isArray(raw)) return err(`${at}: expected an array`), [];
+  const out = [];
+  raw.forEach((e, i) => {
+    const eat = `${at}[${i}]`;
+    if (!isObj2(e)) return err(`${eat}: expected an object`);
+    if (e.from !== "human" && e.from !== "agent") return err(`${eat}.from: expected "human" or "agent"`);
+    if (typeof e.text !== "string" || !e.text.trim()) return err(`${eat}.text: expected a non-empty string`);
+    if (typeof e.at !== "string") return err(`${eat}.at: expected a string`);
+    const id = typeof e.id === "string" && e.id ? e.id : `${e.from}-${e.at}-${i}`;
+    if (e.handoff !== void 0 && typeof e.handoff !== "boolean") return err(`${eat}.handoff: expected a boolean`);
+    out.push({ id, from: e.from, text: e.text, at: e.at, ...typeof e.handoff === "boolean" ? { handoff: e.handoff } : {} });
+  });
+  return out;
+}
+function parseExplain(raw, at, err, fix = () => {
+}) {
+  if (!isObj2(raw)) return err(`${at}: expected { steps, requests }`), void 0;
+  const list = (key) => raw[key] === void 0 ? [] : Array.isArray(raw[key]) ? raw[key] : (err(`${at}.${key}: expected an array`), []);
+  const place = (o, pat) => {
+    const bad = (m) => (err(`${pat}${m}`), void 0);
+    if (!isRepoPath(o.path)) return bad(".path: expected a path inside the repository");
+    if (!oneOf(REFS, o.ref)) return bad('.ref: expected "base" or "head"');
+    if (!isLineNo(o.line)) return bad(".line: expected a positive integer");
+    if (o.endLine !== void 0 && (!isLineNo(o.endLine) || o.endLine < o.line)) return bad(".endLine: expected an integer >= line");
+    if (typeof o.note !== "string" || !o.note.trim()) return bad(".note: expected a non-empty string");
+    if (o.snippet !== void 0 && typeof o.snippet !== "string") return bad(".snippet: expected a string");
+    return { path: o.path, ref: o.ref, line: o.line, ...isLineNo(o.endLine) ? { endLine: o.endLine } : {}, note: o.note, ...typeof o.snippet === "string" ? { snippet: o.snippet } : {} };
+  };
+  const stepIds = /* @__PURE__ */ new Set();
+  const idOf = (o, fallback, pat) => {
+    const want = typeof o.id === "string" && o.id ? o.id : fallback;
+    let id = want;
+    for (let n = 2; stepIds.has(id); n++) id = `${want}-${n}`;
+    if (id !== want) fix(`${pat}.id: "${want}" was used twice; renamed to "${id}"`);
+    stepIds.add(id);
+    return id;
+  };
+  const plainId = (o, fallback) => typeof o.id === "string" && o.id ? o.id : fallback;
+  const parseSteps = (raw2, sat0, prefix) => {
+    const steps2 = [];
+    raw2.forEach((s, i) => {
+      const sat = `${sat0}[${i}]`;
+      if (!isObj2(s)) return err(`${sat}: expected an object`);
+      const id = idOf(s, `${prefix}${i + 1}`, sat);
+      const live = s.live === true ? { live: true } : {};
+      if (s.kind === "claim") {
+        if (typeof s.text !== "string" || !s.text.trim()) return err(`${sat}.text: expected a non-empty string`);
+        if (s.suggestion !== void 0 && typeof s.suggestion !== "string") return err(`${sat}.suggestion: expected a string`);
+        steps2.push({ id, kind: "claim", text: s.text, ...typeof s.suggestion === "string" && s.suggestion ? { suggestion: s.suggestion } : {}, ...live });
+      } else if (s.kind === "code") {
+        const p = place(s, sat);
+        if (p) steps2.push({ id, kind: "code", ...p, ...live });
+      } else if (s.kind === "trace") {
+        if (!Array.isArray(s.hops) || s.hops.length === 0) return err(`${sat}.hops: expected a non-empty array`);
+        const hops = [];
+        s.hops.forEach((h, hi) => {
+          const hat = `${sat}.hops[${hi}]`;
+          if (!isObj2(h)) return err(`${hat}: expected an object`);
+          if (h.symbol !== void 0 && typeof h.symbol !== "string") return err(`${hat}.symbol: expected a string`);
+          const p = place(h, hat);
+          if (p) hops.push({ ...p, ...typeof h.symbol === "string" && h.symbol ? { symbol: h.symbol } : {} });
+        });
+        if (hops.length === s.hops.length) steps2.push({ id, kind: "trace", hops, ...live });
+      } else err(`${sat}.kind: expected "claim", "code" or "trace"`);
+    });
+    return steps2;
+  };
+  const steps = parseSteps(list("steps"), `${at}.steps`, "step-");
+  const answers = [];
+  list("answers").forEach((a, i) => {
+    const aat = `${at}.answers[${i}]`;
+    if (!isObj2(a)) return err(`${aat}: expected an object`);
+    const id = plainId(a, `answer-${i + 1}`);
+    if (!oneOf(ANSWER_CHOICES, a.choice)) return err(`${aat}.choice: expected one of ${ANSWER_CHOICES.join(", ")}`);
+    if (typeof a.at !== "string") return err(`${aat}.at: expected a string`);
+    for (const k2 of ["requestId", "question", "answer", "stepId"]) if (a[k2] !== void 0 && typeof a[k2] !== "string") return err(`${aat}.${k2}: expected a string`);
+    if (a.mode !== void 0 && a.mode !== "investigate") return err(`${aat}.mode: expected "investigate"`);
+    if (a.verdict !== void 0 && !oneOf(VERDICTS, a.verdict)) return err(`${aat}.verdict: expected one of ${VERDICTS.join(", ")}`);
+    const evidence = Array.isArray(a.evidence) ? a.evidence.filter((e) => isObj2(e) && typeof e.text === "string" && !!e.text.trim()).map((e) => ({ text: e.text, ...typeof e.url === "string" && /^https?:\/\//.test(e.url) ? { url: e.url } : {} })) : [];
+    const asteps = a.steps === void 0 ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`) : (err(`${aat}.steps: expected an array`), []);
+    const opt = (k2) => typeof a[k2] === "string" && a[k2].trim() ? { [k2]: a[k2] } : {};
+    const next = {
+      id,
+      ...opt("requestId"),
+      choice: a.choice,
+      ...opt("question"),
+      at: a.at,
+      ...opt("answer"),
+      steps: asteps,
+      ...opt("stepId"),
+      ...a.mode === "investigate" ? { mode: "investigate" } : {},
+      ...a.verdict ? { verdict: a.verdict } : {},
+      ...evidence.length ? { evidence } : {}
+    };
+    const k = answers.findIndex((x) => x.id === id);
+    if (k < 0) return answers.push(next);
+    fix(`${aat}.id: "${id}" was used twice; merged into the first`);
+    answers[k] = { ...answers[k], ...next, at: answers[k].at, steps: [...answers[k].steps, ...asteps] };
+  });
+  const requests = [];
+  list("requests").forEach((q, i) => {
+    const qat = `${at}.requests[${i}]`;
+    if (!isObj2(q)) return err(`${qat}: expected an object`);
+    const id = plainId(q, `request-${i + 1}`);
+    if (!oneOf(REQUEST_KINDS, q.kind)) return err(`${qat}.kind: expected "more", "trace" or "question"`);
+    if (typeof q.at !== "string") return err(`${qat}.at: expected a string`);
+    if (q.text !== void 0 && typeof q.text !== "string") return err(`${qat}.text: expected a string`);
+    if (q.answeredAt !== void 0 && typeof q.answeredAt !== "string") return err(`${qat}.answeredAt: expected a string`);
+    if (q.answeredLive !== void 0 && typeof q.answeredLive !== "string") return err(`${qat}.answeredLive: expected a string`);
+    const next = { id, kind: q.kind, ...typeof q.text === "string" && q.text ? { text: q.text } : {}, at: q.at, ...typeof q.answeredAt === "string" ? { answeredAt: q.answeredAt } : {}, ...typeof q.answeredLive === "string" ? { answeredLive: q.answeredLive } : {} };
+    const k = requests.findIndex((x) => x.id === id);
+    if (k < 0) return requests.push(next);
+    fix(`${qat}.id: "${id}" was used twice; merged into the first`);
+    requests[k] = { ...requests[k], ...next, at: requests[k].at };
+  });
+  return { steps, requests, ...answers.length ? { answers } : {} };
+}
+var serializeReview = (review) => JSON.stringify(review, null, 2) + "\n";
+
+// src/finding-rules.ts
+var SUMMARY_MAX = 60;
+var TITLE_SOFT_MAX = 90;
+var MESSAGE_SOFT_MAX = 500;
+var QUOTE_SEARCH = 20;
+var LINE_REF = /[\w-]+\.[A-Za-z]{1,5}:\d+|\bL\d+\b|\blines? \d+|\d+\s*번(째)?\s*줄|\d+\s*行目|第\s*\d+\s*行/i;
+var hasLineRef = (s) => !!s && LINE_REF.test(s);
+var DEFECT_NAME_END = /(누락|없음|부재|미흡|미비|오류|버그|결함|위반|미처리|미사용|부족|문제)[.。]?$|(?:^|\s)(missing|lacks?|bug|issue|violation|problem|error)[.]?$/i;
+var DEFECT_NAME_START = /^(missing|no|lack of|unused|incorrect|wrong|bad|improper|unhandled|potential)\b/i;
+var readsAsDefectName = (title) => DEFECT_NAME_END.test(title.trim()) || DEFECT_NAME_START.test(title.trim());
+var NEVER = [
+  [/\btype ?(error|check)|\bTS\d{4}\b|타입 (에러|오류)|型エラー|类型错误/i, "a type error (the type checker catches it)"],
+  [/\bformat(ting)?\b|\bindent(ation)?\b|trailing (comma|whitespace)|\bwhitespace\b|포맷|들여쓰기|공백|フォーマット|格式/i, "formatting (the formatter fixes it)"],
+  [/\b(es|ox)?lint\b.*\b(--fix|auto-?fix|fixable|fixer)\b|\b(--fix|auto-?fix|fixable)\b.*\blint/i, "a lint rule with a fixer (the linter fixes it)"],
+  [/import[ /](order|sort)|imports? (are |is )?(not )?(sorted|ordered)|import 순서|インポート順|导入顺序/i, "import order (the linter fixes it)"]
+];
+function neverReview(f) {
+  const text2 = `${f.category ?? ""} ${f.title} ${f.message}`;
+  return NEVER.find(([re]) => re.test(text2))?.[1];
+}
+function softWarnings(f) {
+  const at = `finding ${f.id}`;
+  const out = [];
+  if (f.title.length > TITLE_SOFT_MAX) out.push(`${at}: title is ${f.title.length} characters; say in one short sentence what happens if it stays (\u2264 ${TITLE_SOFT_MAX}).`);
+  if (readsAsDefectName(f.title)) out.push(`${at}: title "${f.title}" names the defect; write the consequence instead ("\uC774\uB300\uB85C \uB450\uBA74 \uBB34\uC2A8 \uC77C": e.g. "\uC7AC\uC2DC\uB3C4 \uB54C \uACB0\uC81C\uAC00 \uB450 \uBC88 \uB098\uAC11\uB2C8\uB2E4").`);
+  if (f.message.length > MESSAGE_SOFT_MAX) out.push(`${at}: message (\uBB34\uC2A8 \uC77C) is ${f.message.length} characters; keep it to the concrete situation in 1-3 sentences (\u2264 ${MESSAGE_SOFT_MAX}).`);
+  for (const k of ["title", "background", "message", "consequence"])
+    if (hasLineRef(f[k])) out.push(`${at}: ${k} has a line number in a sentence; the card shows the place, so say "the flagged line" instead.`);
+  const never = neverReview(f);
+  if (never) out.push(`${at}: looks like ${never}, which is on the Never Review list; leave it to the tool unless no tool catches it here.`);
+  return out;
+}
+var needsDecision = (f) => f.kind !== "pre-existing";
+
+// src/cursor/cue.ts
+var FORMS = ["pointer", "label", "ring", "spotlight", "highlight", "scroll-hint", "idle"];
+var ARRIVES = ["pointer", "ring", "highlight"];
+var PRIORITY = { answer: 90, tutorial: 80, walk: 70, offscreen: 60, done: 50, hint: 40, rest: 30, recap: 20, move: 10, idle: 0 };
+var DIRECTOR_PRIORITY = { pointer: PRIORITY.move, label: PRIORITY.hint, ring: PRIORITY.move, spotlight: PRIORITY.move, highlight: PRIORITY.hint, "scroll-hint": PRIORITY.offscreen, idle: PRIORITY.idle };
+var PLAN_SCHEMA = {
+  type: "object",
+  properties: {
+    cues: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          form: { type: "string", enum: [...FORMS] },
+          target: { type: "string" },
+          text: { type: "string" },
+          durationMs: { type: "integer" },
+          until: { type: "string", enum: ["time", "click", "key", "input", "scroll", "dwell"] },
+          arrive: { type: "string", enum: ["", ...ARRIVES] }
+        },
+        required: ["form", "target", "text", "durationMs", "until", "arrive"],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ["cues"],
+  additionalProperties: false
+};
+
+// src/cursor/interact.ts
+var norm = (s) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function commonRun(a, b) {
+  let best = 0;
+  let prev = new Array(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    const row = new Array(b.length + 1).fill(0);
+    for (let j = 1; j <= b.length; j++) if (a[i - 1] === b[j - 1]) best = Math.max(best, row[j] = prev[j - 1] + 1);
+    prev = row;
+  }
+  return best;
+}
+function repeatsCard(label, card) {
+  const a = norm(label);
+  const pool = card.map(norm).filter(Boolean);
+  if (!a || !pool.length) return false;
+  if (Math.max(...pool.map((b) => commonRun(a, b))) >= Math.max(8, a.length * 0.5)) return true;
+  const known2 = new Set(pool.join(" ").split(" "));
+  const words = a.split(" ");
+  const last = words.length - 1;
+  const hits = words.filter((w, i) => known2.has(w) || i === last && /…$/.test(label.trim()) && [...known2].some((k) => k.startsWith(w))).length;
+  return hits / words.length >= 0.7;
+}
+
+// src/ledger.ts
+var emptyLedger = (branch) => ({ schema: "orca-review-decisions/1", branch, entries: [] });
+var ledgerName = (branch) => `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`;
+function entriesOf(r, commit) {
+  return r.findings.flatMap((f) => {
+    const d = f.decision;
+    if (!d?.submitted || d.state !== "dismissed" && !d.choice) return [];
+    return [
+      {
+        id: `${r.id ?? r.title}/${f.id}`,
+        findingId: f.id,
+        file: f.file,
+        line: f.line,
+        title: f.title,
+        ...f.shortTitle ? { summary: f.shortTitle } : {},
+        ...f.quote ? { quote: f.quote } : {},
+        state: d.choice ? "chosen" : "dismissed",
+        ...d.reason ? { reason: d.reason } : {},
+        ...d.text ? { text: d.text } : {},
+        ...d.choice ? { choice: d.choice } : {},
+        commit,
+        at: d.at
+      }
+    ];
+  });
+}
+function addEntries(l, entries) {
+  const have = new Map(l.entries.map((e) => [e.id, e]));
+  let added = 0;
+  for (const e of entries) {
+    const old = have.get(e.id);
+    if (old && old.at === e.at) continue;
+    have.set(e.id, old ? { ...e, commit: old.commit } : e);
+    added++;
+  }
+  return { ledger: { ...l, entries: [...have.values()] }, added };
+}
+var norm2 = (s) => s.replace(/\s+/g, " ").trim();
+function sameSymptom(e, f) {
+  if (e.file !== f.file) return false;
+  if (e.quote && f.quote && norm2(e.quote) === norm2(f.quote)) return true;
+  const mine = [e.title, e.summary ?? ""].filter(Boolean);
+  const theirs = [f.title, f.shortTitle ?? ""].filter(Boolean);
+  return theirs.some((x) => repeatsCard(x, mine)) || mine.some((x) => repeatsCard(x, theirs));
+}
+function matchEntry(l, f) {
+  return l.entries.filter((e) => sameSymptom(e, f)).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0)[0];
+}
+
+// src/ledger-io.ts
+import { execFile as execFile2 } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+// src/git.ts
+import { execFile } from "node:child_process";
+var isSafeRef = (ref) => typeof ref === "string" && /^[A-Za-z0-9][A-Za-z0-9._/~^@{}-]{0,199}$/.test(ref) && !ref.includes("..");
+function parseUnifiedDiff(diff) {
+  const files = [];
+  let file;
+  let hunk;
+  let oldNo = 0;
+  let newNo = 0;
+  let oldPath = "";
+  for (const raw of diff.split("\n")) {
+    if (raw.startsWith("diff --git ")) {
+      file = void 0;
+      hunk = void 0;
+      oldPath = "";
+      continue;
+    }
+    if (!hunk || !/^[ +\-\\]/.test(raw)) {
+      if (raw.startsWith("--- ")) oldPath = raw.slice(4).replace(/^a\//, "");
+      else if (raw.startsWith("+++ ")) {
+        const newPath = raw.slice(4).replace(/^b\//, "");
+        file = newPath === "/dev/null" ? { path: oldPath, status: "deleted", hunks: [] } : { path: newPath, ...oldPath === "/dev/null" ? { status: "added" } : {}, hunks: [] };
+        files.push(file);
+      } else {
+        const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+        if (m && file) {
+          oldNo = Number(m[1]);
+          newNo = Number(m[2]);
+          hunk = { header: raw, lines: [] };
+          file.hunks.push(hunk);
+        }
+      }
+      continue;
+    }
+    if (raw.startsWith("\\")) continue;
+    const text2 = raw.slice(1);
+    let line;
+    if (raw[0] === "+") line = { type: "add", newNo: newNo++, text: text2 };
+    else if (raw[0] === "-") line = { type: "del", oldNo: oldNo++, text: text2 };
+    else line = { type: "ctx", oldNo: oldNo++, newNo: newNo++, text: text2 };
+    hunk.lines.push(line);
+  }
+  return files;
+}
+function gitShow(cwd, ref, path) {
+  if (!isSafeRef(ref)) return Promise.reject(new Error("ref must be a plain git ref"));
+  if (!isRepoPath(path)) return Promise.reject(new Error("path must be inside the repository"));
+  return new Promise(
+    (resolve2, reject) => execFile(
+      "git",
+      ["-C", cwd, "show", `${ref}:${path}`],
+      { maxBuffer: 8 * 1024 * 1024 },
+      (error, stdout) => error ? reject(new Error(`${path} is not in ${ref}`)) : resolve2(stdout)
+    )
+  );
+}
+function gitDiff(cwd, base, head) {
+  if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error("base and head must be plain git refs"));
+  return new Promise(
+    (resolve2, reject) => execFile(
+      "git",
+      ["-C", cwd, "diff", "--no-color", "--no-ext-diff", "-U3", `${base}..${head}`, "--"],
+      { maxBuffer: 16 * 1024 * 1024 },
+      (error, stdout) => error ? reject(new Error(`git diff failed: ${error.message}`)) : resolve2(parseUnifiedDiff(stdout))
+    )
+  );
+}
+var run = (cwd, args, ok = [0]) => new Promise(
+  (resolve2, reject) => execFile(
+    "git",
+    ["-C", cwd, ...args],
+    { maxBuffer: 16 * 1024 * 1024 },
+    (error, stdout) => error && !ok.includes(Number(error.code)) ? reject(new Error(`git ${args[0]} failed: ${error.message}`)) : resolve2(stdout)
+  )
+);
+async function gitWorkingDiff(cwd, path) {
+  if (!isRepoPath(path)) throw new Error("path must be inside the repository");
+  const base = (await run(cwd, ["rev-parse", "HEAD"])).trim();
+  let out = await run(cwd, ["diff", "--no-color", "--no-ext-diff", "-U3", "HEAD", "--", path]);
+  if (!out.trim() && (await run(cwd, ["ls-files", "--others", "--exclude-standard", "--", path])).trim())
+    out = await run(cwd, ["diff", "--no-color", "--no-ext-diff", "-U3", "--no-index", "--", "/dev/null", path], [0, 1]);
+  return { base, files: parseUnifiedDiff(out) };
+}
+
+// src/ledger-io.ts
+var git = (cwd, args) => new Promise(
+  (resolve2, reject) => execFile2("git", ["-C", cwd, ...args], { maxBuffer: 16 * 1024 * 1024 }, (e, out) => e ? reject(new Error(`git ${args[0]} failed: ${e.message}`)) : resolve2(out))
+);
+var reviewsDirOf = (root) => join(root, ".orca", "reviews");
+async function branchOf(root, fallback) {
+  const b = (await git(root, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "")).trim();
+  return b && b !== "HEAD" ? b : fallback && isSafeRef(fallback) ? fallback : "HEAD";
+}
+var headOf = async (root) => (await git(root, ["rev-parse", "HEAD"]).catch(() => "")).trim();
+var ledgerPath = (root, branch) => join(reviewsDirOf(root), ledgerName(branch));
+async function readLedger(root, branch) {
+  const raw = await readFile(ledgerPath(root, branch), "utf8").catch(() => "");
+  if (!raw) return emptyLedger(branch);
+  try {
+    const l = JSON.parse(raw);
+    return Array.isArray(l.entries) ? { ...emptyLedger(branch), entries: l.entries.filter((e) => e && typeof e.file === "string" && typeof e.title === "string") } : emptyLedger(branch);
+  } catch {
+    return emptyLedger(branch);
+  }
+}
+async function writeLedger(root, l) {
+  const file = ledgerPath(root, l.branch);
+  await mkdir(reviewsDirOf(root), { recursive: true });
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  await writeFile(tmp, JSON.stringify(l, null, 2) + "\n", { flag: "wx" });
+  await rename(tmp, file);
+}
+async function recordDecisions(root, review) {
+  const branch = await branchOf(root, review.repo?.head);
+  const entries = entriesOf(review, await headOf(root) || "HEAD");
+  if (!entries.length) return { branch, added: 0 };
+  const { ledger, added } = addEntries(await readLedger(root, branch), entries);
+  if (added) await writeLedger(root, ledger);
+  return { branch, added };
+}
+async function syncedLedger(root, branch) {
+  const dir = reviewsDirOf(root);
+  let ledger = await readLedger(root, branch);
+  let added = 0;
+  const head = await headOf(root) || "HEAD";
+  for (const name of (await readdir(dir).catch(() => [])).filter((n) => n.endsWith(".orcareview"))) {
+    const parsed = parseReview(await readFile(join(dir, name), "utf8").catch(() => ""));
+    if (!parsed.ok || parsed.review.status === "open") continue;
+    const r = parsed.review;
+    const h = r.repo?.head;
+    if (h && h !== branch && h !== "HEAD" && !/^[0-9a-f]{7,64}$/.test(h)) continue;
+    const next = addEntries(ledger, entriesOf({ ...r, id: r.id ?? name.slice(0, -".orcareview".length) }, head));
+    ledger = next.ledger;
+    added += next.added;
+  }
+  if (added) await writeLedger(root, ledger);
+  return ledger;
+}
+async function placeChanged(root, e) {
+  if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return false;
+  const out = await git(root, ["diff", "--no-color", "--no-ext-diff", "-U0", e.commit, "--", e.file]).catch(() => "");
+  const hunks = parseUnifiedDiff(out).flatMap((f) => f.hunks ?? []);
+  const near = (n) => n !== void 0 && Math.abs(n - e.line) <= 3;
+  const quote = e.quote?.trim();
+  return hunks.some((h) => {
+    const m = /^@@ -(\d+)(?:,(\d+))?/.exec(h.header);
+    const start = Number(m?.[1] ?? 0);
+    const len = m?.[2] === void 0 ? 1 : Number(m[2]);
+    const overlaps = start - 3 <= e.line && e.line <= start + Math.max(len, 1) + 3;
+    return overlaps || h.lines.some((l) => near(l.oldNo) || !!quote && l.text.includes(quote));
+  });
+}
+
+// src/import.ts
+var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var str = (v) => typeof v === "string" && v.trim() ? v : void 0;
+var clip = (s, n = SUMMARY_MAX) => {
+  const one = s.replace(/\s+/g, " ").trim();
+  return one.length > n ? one.slice(0, n - 1) + "\u2026" : one;
+};
+var SELF_REVIEW_SCALE = [
+  { id: "red", label: "\u{1F534}", rank: 0, tone: "critical" },
+  { id: "yellow", label: "\u{1F7E1}", rank: 1, tone: "caution" },
+  { id: "green", label: "\u{1F7E2}", rank: 2, tone: "minor" },
+  { id: "none", label: "\u2014", rank: 3, tone: "neutral" }
+];
+var CODE_REVIEW_SCALE = [
+  { id: "important", label: "important", rank: 0, tone: "critical" },
+  { id: "nit", label: "nit", rank: 1, tone: "minor", batch: true },
+  { id: "pre_existing", label: "pre-existing", rank: 2, tone: "info", batch: true }
+];
+function detectImport(data) {
+  if (isObj3(data) && data.schema === "self-review-report/1") return "self-review";
+  const list = Array.isArray(data) ? data : isObj3(data) ? data.findings : void 0;
+  if (Array.isArray(list) && list.every((f) => isObj3(f) && typeof f.file === "string" && typeof f.summary === "string")) return "code-review";
+  return void 0;
+}
+function importReview(data) {
+  const source = detectImport(data);
+  if (source === "self-review") return { source, ...fromSelfReview(data) };
+  if (source === "code-review") return { source, ...fromCodeReview(data) };
+  throw new Error("not a self-review 10_report.json (schema self-review-report/1) nor a list of code-review findings ({ file, line, summary, failure_scenario, severity, verdict })");
+}
+var SECTION_KIND = { fix: "defect", decide: "decide", note: "improvement" };
+function fromSelfReview(r) {
+  const skipped = [];
+  const findings = [];
+  for (const it of Array.isArray(r.items) ? r.items : []) {
+    if (!isObj3(it)) continue;
+    const n = it.n;
+    const loc = Array.isArray(it.locations) ? it.locations.find(isObj3) : void 0;
+    const title = str(it.title);
+    if (!loc || typeof loc.path !== "string" || !Number.isInteger(loc.line) || !title) {
+      skipped.push(`item ${String(n)}: no location in the code${title ? ` ("${clip(title, 40)}")` : ""}`);
+      continue;
+    }
+    const section = String(it.section);
+    const sev = typeof it.severity === "string" ? it.severity : "none";
+    const kind = SECTION_KIND[section] ?? (sev === "red" || sev === "yellow" ? "defect" : "improvement");
+    const fix = isObj3(it.fix) ? it.fix : {};
+    const ag = isObj3(it.agreement) ? it.agreement : {};
+    const agreedBy = [ag.codex === true ? "codex" : "", ag.claudeCode === true ? "claude-code" : ""].filter(Boolean);
+    findings.push({
+      // The report's numbers never repeat on a target, so they are stable ids across re-reviews.
+      id: `n${String(n)}`,
+      file: loc.path,
+      line: loc.line,
+      ...Number.isInteger(loc.endLine) && loc.endLine >= loc.line ? { endLine: loc.endLine } : {},
+      severity: sev,
+      kind,
+      title,
+      summary: clip(title),
+      ...str(it.background) ? { background: it.background } : {},
+      message: str(it.what) ?? title,
+      ...str(it.consequence) ? { consequence: it.consequence } : {},
+      ...str(fix.text) ? { suggestion: fix.text } : {},
+      ...Array.isArray(fix.edits) && fix.edits.length ? { edits: fix.edits } : {},
+      ...Array.isArray(it.options) && it.options.length ? { options: it.options } : {},
+      confidence: it.isVerified === false ? "plausible" : "confirmed",
+      ...agreedBy.length ? { agreedBy } : {}
+    });
+  }
+  const ild = isObj3(r.ildukm) ? r.ildukm : void 0;
+  return {
+    input: {
+      title: `self-review \u2014 ${str(r.target) ?? "report"}`,
+      ...str(r.summary) ? { summary: r.summary } : {},
+      ...ild && str(ild.verdict) ? { verdict: `${ild.verdict}${str(ild.reason) ? ` \u2014 ${ild.reason}` : ""}` } : {},
+      ...str(r.base) && str(r.head) ? { repo: { base: r.base, head: r.head } } : {},
+      scale: SELF_REVIEW_SCALE,
+      findings
+    },
+    skipped
+  };
+}
+function fromCodeReview(data) {
+  const list = (Array.isArray(data) ? data : data.findings).filter(isObj3);
+  const skipped = [];
+  const findings = [];
+  list.forEach((f, i) => {
+    const summary = str(f.summary);
+    if (!summary || !Number.isInteger(f.line)) return void skipped.push(`finding ${i + 1}: no line`);
+    const scenario = str(f.failure_scenario);
+    const sev = f.severity === "important" || f.severity === "nit" || f.severity === "pre_existing" ? f.severity : "important";
+    findings.push({
+      id: `cc${i + 1}`,
+      file: f.file,
+      line: f.line,
+      severity: sev,
+      kind: sev === "pre_existing" ? "pre-existing" : "defect",
+      title: summary,
+      summary: clip(str(f.short_summary) ?? summary),
+      message: scenario ?? summary,
+      ...scenario ? { basis: { kind: "scenario", quote: scenario } } : {},
+      ...f.verdict === "CONFIRMED" ? { confidence: "confirmed" } : f.verdict === "PLAUSIBLE" ? { confidence: "plausible" } : {},
+      ...str(f.category) ? { category: f.category } : {}
+    });
+  });
+  return { input: { title: "Claude Code code-review", scale: CODE_REVIEW_SCALE, findings }, skipped };
+}
+
+// src/decisions.ts
+function findingState(f) {
+  if (f.decision) return f.decision.state;
+  const last = f.thread.at(-1);
+  if (last?.from === "human" && last.handoff !== false) return "question";
+  if (f.thread.some((e) => e.from === "agent")) return "answered";
+  return "undecided";
+}
+function progress(review) {
+  const own = review.findings.filter(needsDecision);
+  const decided = own.filter((f) => f.decision).length;
+  const total = own.length;
+  const must = mustLevels(review);
+  const blockingLeft = own.filter((f) => must.some((l) => l.id === f.severity) && !f.decision).length;
+  const mustLabel = must.map((l) => l.label).join("\xB7");
+  const text2 = [t("progress.decided", { decided, total }), ...must.length ? [t("progress.left", { label: mustLabel, n: blockingLeft })] : []].join(" \xB7 ");
+  return { decided, total, blockingLeft, mustLabel, text: text2 };
+}
+
+// mcp/tools.ts
+var ToolError = class extends Error {
+  name = "ToolError";
+};
+var fail = (message) => {
+  throw new ToolError(message);
+};
+var isObj4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+var EXT = ".orcareview";
+var MAX_TEXT = 1e4;
+var MAX_FILE_BYTES = 8 * 1024 * 1024;
+function text(args, key, { optional = false, max = MAX_TEXT } = {}) {
+  const v = args[key];
+  if (v === void 0 && optional) return void 0;
+  if (typeof v !== "string" || !v.trim()) return fail(`${key}: expected a non-empty string`);
+  if (v.length > max) return fail(`${key}: longer than ${max} characters`);
+  return v;
+}
+async function workspaceRoot(args, ctx) {
+  const ws = args.workspace ?? ctx.cwd;
+  if (typeof ws !== "string" || !isAbsolute(ws)) fail("workspace: expected an absolute path");
+  const root = await realpath(ws).catch(() => fail(`workspace: ${ws} does not exist`));
+  if (!(await stat(root)).isDirectory()) fail("workspace: not a directory");
+  return root;
+}
+async function reviewsDir(args, ctx, create) {
+  const root = await workspaceRoot(args, ctx);
+  const dir = join2(root, ".orca", "reviews");
+  if (create) await mkdir2(dir, { recursive: true });
+  const real = await realpath(dir).catch(() => fail(`no reviews in ${root} (.orca/reviews is missing)`));
+  if (real !== dir) fail(".orca/reviews must be a real folder inside the workspace, not a link");
+  return { root, dir };
+}
+async function locate(args, ctx) {
+  let id = args.id;
+  if (args.path !== void 0) {
+    if (typeof args.path !== "string" || !isAbsolute(args.path) || !args.path.endsWith(EXT)) fail(`path: expected an absolute ${EXT} path`);
+    const p = args.path;
+    const fromPath = basename(p).slice(0, -EXT.length);
+    if (id !== void 0 && id !== fromPath) fail("id and path name different reviews");
+    const root2 = await workspaceRoot(args, ctx);
+    if (![root2, resolve(String(args.workspace ?? ctx.cwd))].some((r) => resolve(p).startsWith(r + sep))) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
+    const st2 = await lstat(p).catch(() => fail(`path: ${p} does not exist`));
+    if (st2.isSymbolicLink() || !st2.isFile()) fail("the review must be a regular file, not a link");
+    const real = await realpath(p);
+    if (!real.startsWith(root2 + sep)) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
+    return { root: root2, file: real, id: fromPath };
+  }
+  if (typeof id !== "string" || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
+  const { root, dir } = await reviewsDir(args, ctx, false);
+  const file = join2(dir, `${id}${EXT}`);
+  const st = await lstat(file).catch(() => fail(`review ${id} not found in ${dir}`));
+  if (st.isSymbolicLink() || !st.isFile()) fail("the review must be a regular file, not a link");
+  return { root, file, id };
+}
+async function load(file) {
+  const raw = await readFile2(file, "utf8");
+  if (raw.length > MAX_FILE_BYTES) fail("review file is too large");
+  const parsed = parseReview(raw);
+  if (!parsed.ok) return fail(`review file is invalid:
+${parsed.errors.join("\n")}`);
+  return parsed.review;
+}
+async function save(file, review, exclusive = false) {
+  const check = parseReview(serializeReview(review));
+  if (!check.ok) fail(`refusing to write an invalid review:
+${check.errors.join("\n")}`);
+  if (exclusive) {
+    await writeFile2(file, serializeReview(review), { flag: "wx" }).catch(() => fail(`${basename(file)} already exists`));
+    return;
+  }
+  const tmp = join2(dirname(file), `.${basename(file)}.${randomUUID2()}.tmp`);
+  await writeFile2(tmp, serializeReview(review), { flag: "wx" });
+  await rename2(tmp, file);
+}
+var pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== void 0).map((k) => [k, o[k]]));
+async function linesOf(root, repo, files, path, side) {
+  const whole = (text2, from) => {
+    const ls = text2.split("\n");
+    return { at: (n) => ls[n - 1], from };
+  };
+  const f = files.find((x) => x.path === path);
+  if (f?.content?.[side] !== void 0) return whole(f.content[side], `${path} (content.${side})`);
+  if (repo) {
+    const ref = side === "head" ? repo.head : repo.base;
+    const text2 = await gitShow(root, ref, path).catch(() => void 0);
+    if (text2 !== void 0) return whole(text2, `${path} at ${ref}`);
+    if (side === "head" && isRepoPath(path)) {
+      const wt = await readFile2(join2(root, path), "utf8").catch(() => void 0);
+      if (wt !== void 0) return whole(wt, `${path} (working tree)`);
+    }
+  }
+  if (f?.hunks) {
+    const m = /* @__PURE__ */ new Map();
+    for (const l of f.hunks.flatMap((h) => h.lines)) {
+      const n = side === "head" ? l.newNo : l.oldNo;
+      if (n) m.set(n, l.text);
+    }
+    return { at: (n) => m.get(n), from: `${path} (diff lines only)` };
+  }
+  return void 0;
+}
+var squash = (s) => s.replace(/\s+/g, " ").trim();
+function findQuote(lines, line, quote) {
+  const want = quote.split("\n").map(squash).filter(Boolean);
+  if (!want.length) return void 0;
+  const hit = (at) => want.every((q, i) => {
+    const got = squash(lines.at(at + i) ?? "");
+    return q.length < 8 ? got === q : got.includes(q);
+  });
+  for (let d = 0; d <= QUOTE_SEARCH; d++) for (const at of d ? [line - d, line + d] : [line]) if (at >= 1 && hit(at)) return at;
+  return void 0;
+}
+var showLine = (lines, n) => JSON.stringify((lines.at(n) ?? "(no such line)").trim().slice(0, 120));
+var FINDING_KEYS = ["id", "file", "line", "endLine", "severity", "title", "shortTitle", "groupId", "message", "suggestion", "background", "consequence", "kind", "basis", "reach", "quote", "edits", "options", "confidence", "agreedBy"];
+async function createReview(args, ctx, opts = { strict: true }) {
+  const title = text(args, "title", { max: 200 });
+  const summary = text(args, "summary", { optional: true, max: 2e3 });
+  const head = {};
+  for (const k of ["whatItDoes", "verdict", "notChecked"]) {
+    const v = text(args, k, { optional: true, max: k === "whatItDoes" ? 1e3 : 300 });
+    if (v) head[k] = v;
+  }
+  const id = args.id ?? `review-${(ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString()).replace(/[^0-9]/g, "").slice(0, 14)}`;
+  if (typeof id !== "string" || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
+  if (args.previous !== void 0 && (typeof args.previous !== "string" || !ID_RE.test(args.previous))) fail("previous: the earlier review's id");
+  if (!Array.isArray(args.findings) || args.findings.length > 500) fail("findings: expected an array of at most 500");
+  let repo;
+  if (args.repo !== void 0) {
+    if (!isObj4(args.repo) || !isSafeRef(args.repo.base) || !isSafeRef(args.repo.head)) fail("repo: expected { base, head } git refs");
+    repo = { base: args.repo.base, head: args.repo.head };
+  }
+  const { root, dir } = await reviewsDir(args, ctx, true);
+  if (repo) repo = { workspacePath: root, ...repo };
+  let files = args.files;
+  if (files === void 0) {
+    if (!repo) fail("files: give the diff, or repo { base, head } to read it from git");
+    files = await gitDiff(root, repo.base, repo.head);
+    if (files.length === 0) fail(`git diff ${repo.base}..${repo.head} is empty`);
+  }
+  const shaped = parseReview(JSON.stringify({ version: 4, title, files, findings: [], ...repo ? { repo } : {} }));
+  if (!shaped.ok) return fail(`invalid review:
+${shaped.errors.join("\n")}`);
+  const reviewFiles = shaped.review.files;
+  const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (fileStatus(f) === "deleted" ? l.oldNo : l.newNo) ?? 0))) : void 0]));
+  const errors = [];
+  const warnings = [...(opts.skipped ?? []).map((s) => `skipped ${s}`)];
+  const dropped = [];
+  const branch = await branchOf(root, repo?.head);
+  const ledger = await syncedLedger(root, branch);
+  const earlier = await previousFindings(dir, id, repo?.head);
+  const taken = /* @__PURE__ */ new Set();
+  const findings = [];
+  for (const [i, raw] of args.findings.entries()) {
+    if (!isObj4(raw)) {
+      findings.push(raw);
+      continue;
+    }
+    const f = { ...raw };
+    const at = `findings[${i}]${typeof f.id === "string" ? ` (${f.id})` : ""}`;
+    const bad = (m) => void errors.push(`${at}.${m}`);
+    if (f.summary !== void 0 || f.shortTitle !== void 0) f.shortTitle = f.summary ?? f.shortTitle;
+    if (f.shortTitle !== void 0 && (typeof f.shortTitle !== "string" || f.shortTitle.length > SUMMARY_MAX)) bad(`summary: at most ${SUMMARY_MAX} characters (it is the list row and the cursor label); it has ${String(f.shortTitle).length}`);
+    if (typeof f.basis === "object" && isObj4(f.basis) && f.basis.kind === "rule" && (typeof f.basis.ref !== "string" || !/^[^:\s]+:\d+$/.test(f.basis.ref)))
+      bad(`basis.ref: a rule needs the guide's place as path:line, e.g. "AGENTS.md:42"`);
+    if (f.kind === "decide" && (!Array.isArray(f.options) || f.options.length < 2)) bad("options: a decide finding needs at least 2 options for the person to pick from");
+    if (opts.strict) {
+      if (typeof f.shortTitle !== "string" || !f.shortTitle.trim()) bad(`summary: required, at most ${SUMMARY_MAX} characters, in the user's language (the list row and the cursor label)`);
+      if (typeof f.suggestion !== "string" || !f.suggestion.trim()) bad("suggestion: required (\uACE0\uCE58\uB824\uBA74): what to change and how");
+      if (!isObj4(f.basis) || !["rule", "requirement", "scenario"].includes(f.basis.kind) || typeof f.basis.quote !== "string" || !f.basis.quote.trim())
+        bad('basis: required, { kind: rule|requirement|scenario, quote, ref? }: a guide rule quoted verbatim with ref path:line, a requirement quoted with its id, or a scenario "this input or state \u2192 this wrong result"');
+      if (!["observed", "reachable", "hypothetical"].includes(f.reach)) bad("reach: required, observed (it happened), reachable (a real path leads there) or hypothetical (it only could)");
+      if (typeof f.quote !== "string" || !f.quote.trim()) bad("quote: required, the flagged line copied verbatim from the file");
+    }
+    const file2 = typeof f.file === "string" ? f.file : void 0;
+    const line = Number.isInteger(f.line) ? f.line : void 0;
+    if (file2 && line && typeof f.quote === "string" && f.quote.trim()) {
+      const side = reviewFiles.find((x) => x.path === file2) && fileStatus(reviewFiles.find((x) => x.path === file2)) === "deleted" ? "base" : "head";
+      const lines2 = await linesOf(root, repo, reviewFiles, file2, side);
+      const found = lines2 && findQuote(lines2, line, f.quote);
+      if (!lines2) bad(`quote: cannot read ${file2} to check it; give files[].content.${side} or repo`);
+      else if (found === void 0) bad(`quote: ${JSON.stringify(f.quote.trim().slice(0, 120))} is not at ${file2}:${line} (that line is ${showLine(lines2, line)}) nor within ${QUOTE_SEARCH} lines (${lines2.from}). Copy the flagged line verbatim and give its line number.`);
+      else if (found !== line) {
+        f.line = found;
+        if (Number.isInteger(f.endLine)) f.endLine = f.endLine + found - line;
+        warnings.push(`${at}: line ${line} corrected to ${found}, where the quote is`);
+      }
+    }
+    if (isObj4(f.basis) && f.basis.kind === "rule" && typeof f.basis.ref === "string" && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === "string") {
+      const [gpath, gline] = [f.basis.ref.replace(/:\d+$/, ""), Number(/:(\d+)$/.exec(f.basis.ref)[1])];
+      const gtext = isRepoPath(gpath) ? await readFile2(join2(root, gpath), "utf8").catch(() => void 0) : void 0;
+      const gl = gtext === void 0 ? void 0 : { at: (n) => gtext.split("\n")[n - 1], from: gpath };
+      const found = gl && findQuote(gl, gline, f.basis.quote);
+      if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace`);
+      else if (found === void 0) bad(`basis.quote: not found at ${f.basis.ref} (that line is ${showLine(gl, gline)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`);
+      else if (found !== gline) f.basis = { ...f.basis, ref: `${gpath}:${found}` };
+    }
+    if (Array.isArray(f.edits)) {
+      const kept = [];
+      for (const [j, e] of f.edits.entries()) {
+        if (!isObj4(e) || typeof e.path !== "string" || !Number.isInteger(e.line) || typeof e.before !== "string" || typeof e.after !== "string") {
+          warnings.push(`${at}.edits[${j}]: expected { path, line, before, after }; dropped`);
+          continue;
+        }
+        const lines2 = await linesOf(root, repo, reviewFiles, e.path, "head");
+        const want = e.before.split("\n");
+        const ok = !!lines2 && want.every((b, k) => (lines2.at(e.line + k) ?? "\0").trimEnd() === b.trimEnd());
+        if (ok) kept.push({ path: e.path, line: e.line, before: e.before, after: e.after });
+        else warnings.push(`${at}.edits[${j}]: before does not match ${e.path}:${String(e.line)}${lines2 ? ` (that line is ${showLine(lines2, e.line)})` : ""}; edit dropped`);
+      }
+      f.edits = kept.length ? kept : void 0;
+    }
+    if (typeof f.title === "string" && typeof f.message === "string" && typeof f.id === "string")
+      warnings.push(...softWarnings({ id: f.id, title: f.title, message: f.message, ...typeof f.background === "string" ? { background: f.background } : {}, ...typeof f.consequence === "string" ? { consequence: f.consequence } : {}, ...typeof f.category === "string" ? { category: f.category } : {} }));
+    const lines = file2 ? shown.get(file2) : void 0;
+    if (!opts.strict && f.kind !== "pre-existing" && file2 && Number.isInteger(f.line) && (!shown.has(file2) || lines && !lines.has(f.line))) {
+      dropped.push({ id: String(f.id), why: `${file2}:${String(f.line)} is not a line the diff shows` });
+      continue;
+    }
+    if (file2 && typeof f.title === "string") {
+      const probe = { file: file2, title: f.title, ...typeof f.shortTitle === "string" ? { shortTitle: f.shortTitle } : {}, ...typeof f.quote === "string" ? { quote: f.quote } : {} };
+      const e = matchEntry(ledger, probe);
+      if (e && !await placeChanged(root, e)) {
+        dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` });
+        continue;
+      }
+      if (e) {
+        f.revisit = { state: e.state, ...e.reason ? { reason: e.reason } : {}, ...e.text ? { text: e.text } : {}, ...e.choice ? { choice: e.choice } : {}, commit: e.commit, at: e.at };
+        if (!taken.has(e.findingId)) f.id = e.findingId;
+      }
+      const same = !f.revisit && earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle, quote: x.quote }, probe));
+      if (same && !taken.has(same.id) && same.id !== f.id) {
+        warnings.push(`${at}: id ${String(f.id)} \u2192 ${same.id}, the same finding in the previous review`);
+        f.id = same.id;
+      }
+    }
+    if (typeof f.id === "string") taken.add(f.id);
+    findings.push({
+      ...pick(f, FINDING_KEYS),
+      thread: [],
+      ...isObj4(f.revisit) ? { revisit: f.revisit } : {},
+      ...isObj4(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {}
+    });
+  }
+  if (errors.length) fail(`fix these findings and call again (nothing was written):
+${errors.join("\n")}`);
+  const sid = (ctx.env ?? process.env).CLAUDE_CODE_SESSION_ID;
+  const createdBy = isObj4(args.createdBy) ? pick(args.createdBy, ["agent", "sessionId"]) : sid ? { agent: "claude", sessionId: sid } : void 0;
+  const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
+  if (typeof usage === "string") fail(usage);
+  const doc = { version: 4, id, ...args.previous ? { previous: args.previous } : {}, title, ...summary ? { summary } : {}, ...head, status: "open", ...createdBy ? { createdBy } : {}, ...usage ? { agentUsage: { review: usage } } : {}, ...args.scale !== void 0 ? { scale: args.scale } : {}, ...repo ? { repo } : {}, files, findings, notes: [] };
+  const parsed = parseReview(JSON.stringify(doc));
+  if (!parsed.ok) return fail(`invalid review:
+${parsed.errors.join("\n")}`);
+  const file = join2(dir, `${id}${EXT}`);
+  await save(file, parsed.review, true);
+  const revisits = parsed.review.findings.filter((f) => f.revisit).map((f) => f.id);
+  return { id, path: file, files: parsed.review.files.length, findings: parsed.review.findings.length, ...warnings.length ? { warnings } : {}, ...dropped.length ? { dropped } : {}, ...revisits.length ? { revisits } : {}, ledger: { branch, entries: ledger.entries.length } };
+}
+var reviewCreate = (args, ctx) => createReview(args, ctx);
+async function previousFindings(dir, id, head) {
+  const names = (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
+  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat(join2(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
+  for (const { n } of dated.sort((a, b) => b.t - a.t)) {
+    const p = parseReview(await readFile2(join2(dir, n), "utf8").catch(() => ""));
+    if (p.ok && p.review.repo?.head === head) return p.review.findings;
+  }
+  return [];
+}
+async function reviewImport(args, ctx) {
+  let data = args.data;
+  if (data === void 0) {
+    const p = args.path;
+    if (typeof p !== "string" || !isAbsolute(p) || !p.endsWith(".json")) fail("path: expected the absolute path of a .json report (or pass data)");
+    const root = await workspaceRoot(args, ctx);
+    const real = await realpath(p).catch(() => fail(`path: ${p} does not exist`));
+    if (!real.startsWith(root + sep)) fail(`path: must be inside the workspace ${root}`);
+    const raw = await readFile2(real, "utf8");
+    if (raw.length > MAX_FILE_BYTES) fail("report is too large");
+    try {
+      data = JSON.parse(raw);
+    } catch (e) {
+      fail(`path: not JSON: ${e.message}`);
+    }
+  }
+  let imported;
+  try {
+    imported = importReview(data);
+  } catch (e) {
+    return fail(e.message);
+  }
+  const repo = args.repo ?? imported.input.repo;
+  if (!repo) fail("repo: code-review findings carry no base/head; give repo { base, head } (the branch the review read)");
+  const out = await createReview({ ...imported.input, ...pick(args, ["workspace", "id", "title", "whatItDoes", "verdict", "notChecked"]), repo }, ctx, { strict: false, skipped: imported.skipped });
+  return { source: imported.source, ...out };
+}
+async function reviewGetLedger(args, ctx) {
+  const root = await workspaceRoot(args, ctx);
+  if (args.branch !== void 0 && !isSafeRef(args.branch)) fail("branch: expected a branch name");
+  const branch = args.branch ?? await branchOf(root);
+  const l = await syncedLedger(root, branch);
+  return { branch, path: ledgerPath(root, branch), entries: l.entries };
+}
+async function reviewGetDecisions(args, ctx) {
+  const { file, id, root } = await locate(args, ctx);
+  const r = await load(file);
+  if (r.status !== "open") await recordDecisions(root, { ...r, id: r.id ?? id }).catch(() => void 0);
+  return {
+    id,
+    path: file,
+    status: r.status,
+    progress: progress(r).text,
+    // Decisions count only once the human finished (status submitted or later, decision.submitted true).
+    findings: r.findings.map((f) => ({
+      id: f.id,
+      severity: f.severity,
+      file: f.file,
+      line: f.line,
+      title: f.title,
+      ...f.kind ? { kind: f.kind } : {},
+      state: findingState(f),
+      ...f.decision ? { decision: f.decision } : {},
+      ...f.options ? { options: f.options } : {},
+      ...f.edits ? { edits: f.edits } : {},
+      ...f.suggestion ? { suggestion: f.suggestion } : {},
+      ...f.thread.length ? { thread: f.thread } : {},
+      ...f.fix ? { fixed: f.fix.commit ?? "uncommitted", ...f.fix.verdict ? { fixVerdict: f.fix.verdict } : {} } : {}
+    })),
+    pendingQuestions: r.findings.filter((f) => findingState(f) === "question").map((f) => ({ findingId: f.id, question: f.thread.at(-1).text })),
+    // Every comment the person wrote that no agent entry follows yet. One box for questions and notes:
+    // the agent decides which each one is.
+    comments: r.findings.flatMap(
+      (f) => f.thread.flatMap(
+        (e, i) => e.from === "human" && !f.thread.slice(i + 1).some((x) => x.from === "agent") ? [{ findingId: f.id, entryId: e.id, text: e.text, at: e.at, handedOver: e.handoff !== false }] : []
+      )
+    ),
+    notes: r.notes
+  };
+}
+async function reviewAnswer(args, ctx) {
+  const { file } = await locate(args, ctx);
+  const findingId = text(args, "findingId", { max: 80 });
+  const answer = text(args, "text");
+  const r = await load(file);
+  if (!r.findings.some((f) => f.id === findingId)) fail(`findingId: no finding ${findingId}`);
+  const entry = { id: randomUUID2(), from: "agent", text: answer, at: ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString() };
+  const next = { ...r, findings: r.findings.map((f) => f.id === findingId ? { ...f, thread: [...f.thread, entry] } : f) };
+  await save(file, next);
+  return { findingId, entryId: entry.id, thread: next.findings.find((f) => f.id === findingId).thread.length };
+}
+async function reviewAttachFix(args, ctx) {
+  const { file, root } = await locate(args, ctx);
+  const commit = args.commit;
+  if (commit !== void 0 && !isSafeRef(commit)) fail("commit: expected a git ref");
+  const status = args.status ?? "fixing";
+  if (status !== "fixing" && status !== "done") fail('status: expected "fixing" or "done"');
+  if (!Array.isArray(args.fixes) || args.fixes.length === 0) fail("fixes: expected a non-empty array of { findingId, hunks? }");
+  const r = await load(file);
+  let commitDiff;
+  let base;
+  const byId = /* @__PURE__ */ new Map();
+  const notesById = /* @__PURE__ */ new Map();
+  const unexplained = [];
+  const unlinked = [];
+  for (const fx of args.fixes) {
+    if (!isObj4(fx) || typeof fx.findingId !== "string") fail("fixes[]: expected { findingId, hunks?, changes }");
+    const f = r.findings.find((x) => x.id === fx.findingId) ?? fail(`fixes[]: no finding ${fx.findingId}`);
+    let hunks = fx.hunks;
+    if (commit === void 0) {
+      const w = await gitWorkingDiff(root, f.file);
+      base = w.base;
+      hunks ??= w.files.find((d) => d.path === f.file)?.hunks ?? [];
+    } else if (hunks === void 0) {
+      commitDiff ??= await gitDiff(root, `${commit}~1`, commit);
+      hunks = commitDiff.find((d) => d.path === f.file)?.hunks ?? [];
+    }
+    byId.set(f.id, hunks);
+    notesById.set(f.id, explainHunks(f, hunks, fx.changes, r, unexplained, unlinked));
+  }
+  if (unexplained.length)
+    fail(`explain every changed hunk: give fixes[].changes [{ line, findingId }] (the finding it serves) or [{ line, reason }] (one line why), with line a new-side line inside the hunk. Not explained:
+${unexplained.join("\n")}`);
+  const at = ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString();
+  const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
+  if (typeof usage === "string") fail(usage);
+  const checks = args.checks === void 0 ? void 0 : checksOf(args.checks);
+  if (typeof checks === "string") fail(`checks${checks.startsWith("[") ? "" : ": "}${checks}`);
+  const next = {
+    ...r,
+    ...usage && typeof usage !== "string" ? { agentUsage: { ...r.agentUsage, fix: addAgentUsage(r.agentUsage?.fix, usage) } } : {},
+    ...checks && typeof checks !== "string" ? { checks: { at, items: checks } } : {},
+    status,
+    findings: r.findings.map((f) => byId.has(f.id) ? { ...f, fix: { ...commit === void 0 ? { base } : { commit }, hunks: byId.get(f.id), at, notes: notesById.get(f.id) } } : f)
+  };
+  await save(file, next);
+  return { status, fixed: [...byId.keys()], ...unlinked.length ? { warnings: unlinked.map((u) => `${u}: serves no finding; the person sees it marked`) } : {} };
+}
+function hunkRange(h) {
+  const m = /\+(\d+)(?:,(\d+))?/.exec(h.header);
+  const nums = h.lines.map((l) => l.newNo).filter((n) => !!n);
+  const start = m ? Number(m[1]) : nums[0] ?? 0;
+  const len = m ? m[2] === void 0 ? 1 : Number(m[2]) : nums.length;
+  return [start, start + Math.max(len, 1) - 1];
+}
+function explainHunks(f, hunks, raw, r, unexplained, unlinked) {
+  const changes = Array.isArray(raw) ? raw.filter(isObj4) : [];
+  return hunks.map((h) => {
+    const [a, b] = hunkRange(h);
+    const where = `${f.file} ${h.header || `lines ${a}-${b}`} (new lines ${a}-${b})`;
+    const c = changes.find((x) => Number.isInteger(x.line) && x.line >= a && x.line <= b);
+    if (!c) return unexplained.push(`- fix of ${f.id}: ${where}`), null;
+    const findingId = typeof c.findingId === "string" && c.findingId ? c.findingId : void 0;
+    const reason = typeof c.reason === "string" && c.reason.trim() ? c.reason.trim() : void 0;
+    if (findingId && !r.findings.some((x) => x.id === findingId)) fail(`fixes[].changes: no finding ${findingId}`);
+    if (reason && (reason.includes("\n") || reason.length > 160)) fail(`fixes[].changes: reason for ${where} must be one line of at most 160 characters`);
+    if (!findingId && !reason) return unexplained.push(`- fix of ${f.id}: ${where} (neither findingId nor reason)`), null;
+    if (!findingId) unlinked.push(`${where} ("${reason}")`);
+    return { ...findingId ? { findingId } : {}, ...reason ? { reason } : {} };
+  });
+}
+async function reviewGetExplainRequests(args, ctx) {
+  const { file, id } = await locate(args, ctx);
+  const r = await load(file);
+  return {
+    id,
+    requests: r.findings.flatMap(
+      (f) => (f.explain?.requests ?? []).filter((q) => !q.answeredAt).map((q) => {
+        const a = (f.explain?.answers ?? []).find((x) => x.requestId === q.id);
+        const liveAnswer = a && { ...a.stepId ? { stepId: a.stepId } : {}, ...a.mode ? { mode: a.mode } : {}, ...a.answer ? { answer: a.answer } : {}, ...a.verdict ? { verdict: a.verdict } : {}, ...a.evidence ? { evidence: a.evidence } : {}, steps: a.steps.length };
+        return { findingId: f.id, requestId: q.id, kind: q.kind, ...q.text ? { text: q.text } : {}, at: q.at, ...q.answeredLive ? { answeredLive: q.answeredLive } : {}, ...liveAnswer ? { liveAnswer } : {}, title: f.title, file: f.file, line: f.line, steps: f.explain?.steps ?? [] };
+      })
+    )
+  };
+}
+async function reviewAddExplainSteps(args, ctx) {
+  const { file } = await locate(args, ctx);
+  const findingId = text(args, "findingId", { max: 80 });
+  if (!Array.isArray(args.steps) || args.steps.length === 0 || args.steps.length > 50) fail("steps: expected an array of 1 to 50 steps");
+  if (JSON.stringify(args.steps).length > 2e5) fail("steps: too large");
+  const answers = args.answers ?? [];
+  if (!Array.isArray(answers) || answers.some((a) => typeof a !== "string")) fail("answers: expected an array of request ids");
+  const r = await load(file);
+  const f = r.findings.find((x) => x.id === findingId) ?? fail(`findingId: no finding ${findingId}`);
+  const requests = f.explain?.requests ?? [];
+  for (const a of answers) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`);
+  const steps = args.steps.map((s) => isObj4(s) ? { ...s, id: typeof s.id === "string" && ID_RE.test(s.id) ? s.id : randomUUID2() } : s);
+  const at = ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString();
+  const explain = {
+    ...f.explain,
+    steps: [...f.explain?.steps ?? [], ...steps],
+    requests: requests.map((q) => answers.includes(q.id) ? { ...q, answeredAt: at } : q)
+  };
+  await save(file, { ...r, findings: r.findings.map((x) => x.id === f.id ? { ...x, explain } : x) });
+  return { findingId, steps: explain.steps.length, answered: answers };
+}
+var STEP = {
+  type: "object",
+  description: "One explanation step. claim: { kind, text (one question-style sentence), suggestion? }. code: { kind, path, ref: base|head, line, endLine?, note, snippet? (the exact lines you believe are there; checked) }. trace: { kind, hops: [{ path, ref, line, endLine?, symbol?, note, snippet? }] } walks the path where the problem happens, file to file.",
+  properties: {
+    id: { type: "string" },
+    kind: { enum: ["claim", "code", "trace"] },
+    text: { type: "string" },
+    suggestion: { type: "string" },
+    path: { type: "string" },
+    ref: { enum: ["base", "head"] },
+    line: { type: "integer" },
+    endLine: { type: "integer" },
+    note: { type: "string" },
+    snippet: { type: "string" },
+    hops: { type: "array", items: { type: "object" } }
+  },
+  required: ["kind"]
+};
+var LOCATE = {
+  workspace: { type: "string", description: "Absolute workspace path. Defaults to the server\u2019s working directory (the agent\u2019s workspace)." },
+  id: { type: "string", description: "Review id (file name without .orcareview, in <workspace>/.orca/reviews)." },
+  path: { type: "string", description: "Or the absolute path of the review file: the one review_create returned, or the one a hand-off prompt names (any .orcareview inside the workspace)." }
+};
+var HUNKS = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: {
+      header: { type: "string" },
+      lines: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { type: { enum: ["add", "del", "ctx"] }, oldNo: { type: "integer" }, newNo: { type: "integer" }, text: { type: "string" } },
+          required: ["type", "text"]
+        }
+      }
+    },
+    required: ["lines"]
+  }
+};
+var USAGE = {
+  type: "object",
+  description: "Optional: what you spent on this (from your own session, if you can tell). Shown in Verdict as the review agent / fix agent rows next to the editor\u2019s own calls.",
+  properties: { costUsd: { type: "number" }, inputTokens: { type: "number" }, outputTokens: { type: "number" }, cacheReadTokens: { type: "number" }, cacheCreationTokens: { type: "number" }, model: { type: "string" }, durationMs: { type: "number" } }
+};
+var TOOLS = [
+  {
+    name: "review_create",
+    description: `Write a code review for a human to judge in Orca: findings on a diff, saved as <workspace>/.orca/reviews/<id>.orcareview. Call review_get_ledger first: findings the person already dismissed or decided on this branch are dropped here unless their place changed since (then they come back as "decide again"). Each finding needs a basis (a guide rule quoted verbatim with its path:line, a requirement quoted with its id, or a scenario: concrete input or state \u2192 wrong result), its reach, and the flagged line copied verbatim in quote: the server checks quote against the file at line (a small offset is corrected) and refuses the call with what to fix when it is not there. Write the card in four parts: title = what happens if it stays (the consequence, not the defect's name), background (\uBC30\uACBD: what the changed code does and how this diff changed it), message (\uBB34\uC2A8 \uC77C: the concrete situation), consequence (\uACB0\uACFC: what breaks; leave out when message already says it), suggestion (\uACE0\uCE58\uB824\uBA74, required). summary is the list row and cursor label (at most 60 characters). No line numbers inside sentences: the card shows the place. kind says what the person does: defect (the diff made it wrong or left something out: fix it, whatever its severity), improvement (correct but could be better: the author's call), decide (needs the person's choice: give options), pre-existing (seen outside the change: listed, not decided). Severity only orders findings within those groups. Never Review (do not raise): type errors, formatting, lint violations a fixer fixes, import order: tools catch them. A shortcut: comment (or ponytail:) that names its limit is a decision, not a finding, unless the expected load already crosses it. No finding without a concrete case. Header: whatItDoes (\uC774 \uBCC0\uACBD\uC774 \uD558\uB294 \uC77C, 2-3 sentences), verdict (one line, e.g. "\uBC14\uB85C \uBA38\uC9C0 \uAC00\uB2A5" or "1\xB73\uBC88 \uBA3C\uC800"), notChecked (\uD655\uC778\uD558\uC9C0 \uBABB\uD55C \uAC83, one line). Write everything the person reads in the user's language, the one they write to you in; Orca shows its own UI in the person's Orca language. Give repo {base, head} to read the diff from git, or files with hunks. Pass the severity scale your review skill uses as \`scale\`. The result lists warnings (soft limits you crossed: fix them next time), dropped (matched the ledger) and revisits. Returns the path.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        workspace: LOCATE.workspace,
+        id: { type: "string", description: "Optional id; default review-<timestamp>. Must not exist yet." },
+        previous: { type: "string", description: "A re-review: the earlier round's review id, so Orca compares this round with it." },
+        title: { type: "string" },
+        summary: { type: "string" },
+        whatItDoes: { type: "string", description: "\uC774 \uBCC0\uACBD\uC774 \uD558\uB294 \uC77C: what this change does, 2-3 sentences, in the user's language." },
+        verdict: { type: "string", description: 'One line: e.g. "\uBC14\uB85C \uBA38\uC9C0 \uAC00\uB2A5" / "1\xB73\uBC88 \uBA3C\uC800 \uACE0\uCE58\uAE30".' },
+        notChecked: { type: "string", description: "\uD655\uC778\uD558\uC9C0 \uBABB\uD55C \uAC83: one line on what mattered and could not be checked." },
+        repo: { type: "object", properties: { base: { type: "string" }, head: { type: "string" } }, required: ["base", "head"] },
+        usage: USAGE,
+        scale: {
+          type: "array",
+          description: `Optional: the severity levels this review uses, e.g. Claude code-review [{id:"important",label:"\uC911\uC694",rank:0,tone:"critical"},{id:"nit",label:"\uC0AC\uC18C\uD568",rank:1,tone:"minor",batch:true},{id:"pre_existing",label:"\uAE30\uC874 \uBB38\uC81C",rank:2,tone:"info",batch:true}]. rank orders importance within a group (lower first); tone picks Orca's colour.`,
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", description: "What findings put in severity." },
+              label: { type: "string", description: "Shown to the person, in their language." },
+              rank: { type: "number" },
+              tone: { enum: ["critical", "caution", "minor", "info", "neutral"] },
+              batch: { type: "boolean", description: "Offer accept all / dismiss all for this level (for nits and notes)." }
+            },
+            required: ["id", "rank", "tone"]
+          }
+        },
+        createdBy: {
+          type: "object",
+          properties: { agent: { type: "string" }, sessionId: { type: "string" } },
+          description: "Optional: your agent (claude, codex, ...) and its session id, so the fix comes back to this session. Claude Code fills it in."
+        },
+        files: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              path: { type: "string" },
+              status: {
+                enum: ["modified", "added", "untracked", "deleted"],
+                description: "Optional. added/untracked/deleted files show as one full-width editor with a new file / deleted file label. Without it, an all-added hunk from -0,0 reads as added and an all-removed hunk to +0,0 as deleted. Findings on a deleted file use old (base) line numbers."
+              },
+              hunks: HUNKS,
+              content: {
+                type: "object",
+                description: "Optional whole-file text per side, for reviews without repo (or files git cannot show, e.g. untracked): the walkthrough and code checks read it instead of git. Give base for deleted files, head for new ones, both for modified.",
+                properties: { base: { type: "string" }, head: { type: "string" } }
+              }
+            },
+            required: ["path"]
+          }
+        },
+        findings: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", description: "Stable: a re-review of the same finding keeps it (the server reuses the previous review's id for the same symptom)." },
+              file: { type: "string" },
+              line: { type: "integer", description: "The real file line (new side; old side on a deleted file), shown in the diff." },
+              endLine: { type: "integer" },
+              quote: { type: "string", description: "The flagged line, copied verbatim from the file (several lines joined by \\n for a range). Checked." },
+              severity: { type: "string", description: "A level id from scale (or, without one, your skill's own word such as blocking, important, nit). Orders within a group only." },
+              kind: { enum: ["defect", "improvement", "decide", "pre-existing"], description: "Default defect." },
+              title: { type: "string", description: `What happens if it stays, one sentence: the consequence, not the defect's name ("\uC7AC\uC2DC\uB3C4 \uB54C \uACB0\uC81C\uAC00 \uB450 \uBC88 \uB098\uAC11\uB2C8\uB2E4", not "\uBA71\uB4F1 \uD0A4 \uB204\uB77D").` },
+              summary: { type: "string", description: "At most 60 characters, in the user's language: the list row and the cursor label. Must not repeat the title word for word." },
+              background: { type: "string", description: "\uBC30\uACBD: what the changed code does and how this diff changed it, 1-3 sentences." },
+              message: { type: "string", description: "\uBB34\uC2A8 \uC77C: the concrete situation where it shows, 1-3 sentences." },
+              consequence: { type: "string", description: "\uACB0\uACFC: what breaks. Leave out when message already says it." },
+              suggestion: { type: "string", description: "\uACE0\uCE58\uB824\uBA74 (required): what to change and how; lines starting with + or - show as a diff." },
+              edits: {
+                type: "array",
+                description: "Optional exact edits: before = the file's lines starting at line, verbatim (checked; a mismatch drops the edit with a warning). Shown, never applied.",
+                items: { type: "object", properties: { path: { type: "string" }, line: { type: "integer" }, before: { type: "string" }, after: { type: "string" } }, required: ["path", "line", "before", "after"] }
+              },
+              basis: {
+                type: "object",
+                description: 'Why it holds. rule: quote the guide verbatim (AGENTS.md, CLAUDE.md, docs) with ref "path:line" (checked). requirement: quote it, ref its id (R1, AC-2). scenario: "this input or state \u2192 this wrong result".',
+                properties: { kind: { enum: ["rule", "requirement", "scenario"] }, quote: { type: "string" }, ref: { type: "string" } },
+                required: ["kind", "quote"]
+              },
+              reach: { enum: ["observed", "reachable", "hypothetical"], description: "observed: it happened; reachable: a real path leads there; hypothetical: it only could (listed with the findings the person may decide together)." },
+              options: { type: "array", items: { type: "string" }, description: "kind decide: 2 or more choices, each one line with its trade-off. The person picks one." },
+              confidence: { enum: ["confirmed", "plausible"], description: "confirmed: verified (re-read, reproduced); plausible: not verified (shown as \uBBF8\uAC80\uC99D)." },
+              agreedBy: { type: "array", items: { type: "string" }, description: "Other reviewers that raised it too: codex, claude-code, ..." },
+              groupId: {
+                type: "string",
+                description: "Optional. Give findings that share one cause (the same mistake in several places, one fix for all) the same groupId: the list shows them as one row \xD7N and the human can accept or dismiss them together."
+              },
+              explain: {
+                type: "object",
+                description: 'Give every finding at least a claim step: one sentence a reviewer would say first ("X\uD558\uBA74 \uC774\uC0C1\uD55C\uB370 Y\uCC98\uB7FC \uBC14\uAFD4\uC57C \uD558\uC9C0 \uC54A\uB098\uC694?").',
+                properties: { steps: { type: "array", items: STEP } }
+              }
+            },
+            required: ["id", "file", "line", "quote", "severity", "title", "summary", "message", "suggestion", "basis", "reach"]
+          }
+        }
+      },
+      required: ["title", "findings"]
+    }
+  },
+  {
+    name: "review_get_ledger",
+    description: "Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). Do not raise those again unless the code there changed since; review_create drops a match anyway unless the place changed, then it asks the person to decide again.",
+    inputSchema: { type: "object", properties: { workspace: LOCATE.workspace, branch: { type: "string", description: "Default: the workspace's current branch." } } }
+  },
+  {
+    name: "review_import",
+    description: "Open a review another tool already wrote, without retyping it: a self-review 10_report.json (schema self-review-report/1: sections, background/what/consequence, fix text and edits, options, agreement) or Claude Code code-review findings ({ file, line, summary, failure_scenario, severity important|pre_existing|nit, verdict CONFIRMED|PLAUSIBLE, category }). Same checks and ledger as review_create, except basis and quote are not required; findings outside the diff are dropped and listed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workspace: LOCATE.workspace,
+        path: { type: "string", description: "Absolute path of the .json report inside the workspace." },
+        data: { description: "Or the report itself (the 10_report.json object, or the code-review findings array)." },
+        id: { type: "string" },
+        title: { type: "string" },
+        whatItDoes: { type: "string" },
+        verdict: { type: "string" },
+        notChecked: { type: "string" },
+        repo: { type: "object", properties: { base: { type: "string" }, head: { type: "string" } }, required: ["base", "head"], description: "Required for code-review findings (they carry no refs); a self-review report has its own." }
+      }
+    }
+  },
+  {
+    name: "review_get_decisions",
+    description: "Read what the human decided: status (open = still reviewing, submitted = finished, act on it), each finding\u2019s state and decision, and the human\u2019s comments. The human has one comment box per finding, so you must classify each entry of comments[]: a question (asks something, wants an explanation) gets an answer with review_answer; an instruction or note (says what to change or remember) is applied when you fix that finding, no reply needed. handedOver: true means the human handed the finding to you and is waiting: reply with review_answer soon, even for an instruction (say what you will do). pendingQuestions lists those waiting findings (last comment). notes are older line notes outside any finding.",
+    inputSchema: { type: "object", properties: LOCATE }
+  },
+  {
+    name: "review_answer",
+    description: "Reply on a finding, in the user's language: answer a comment you classified as a question, or acknowledge a handed-over instruction. It appears in the finding\u2019s thread in Orca at once and hands the finding back to the human.",
+    inputSchema: {
+      type: "object",
+      properties: { ...LOCATE, findingId: { type: "string" }, text: { type: "string" } },
+      required: ["findingId", "text"]
+    }
+  },
+  {
+    name: "review_attach_fix",
+    description: "Attach your fixes for accepted findings (for a decide finding, apply the option in decision.choice) and set status fixing or done. Run the project checks first and report them in checks. Without commit (the usual case: the owner reviews before anything is committed) it records each finding file\u2019s uncommitted working-tree diff against HEAD, shown as an uncommitted change; with a commit it takes that commit\u2019s diff. hunks override either. Explain every changed hunk in changes: the finding it serves, or a one-line reason; a hunk without either is refused, and a reason without a finding is marked for the person.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...LOCATE,
+        commit: { type: "string", description: "Optional: only when the fix is already committed." },
+        usage: { ...USAGE, description: "Optional: what this fix cost you; added up over calls. Shown as the fix agent row." },
+        checks: {
+          type: "array",
+          description: "The project checks you ran after fixing (tests, type check, lint, build), each { name, status: pass|fail|pending|skipped, url? }. Replaces the last report; the owner sees them in the review header. Report failures too.",
+          items: { type: "object", properties: { name: { type: "string" }, status: { enum: ["pass", "fail", "pending", "skipped"] }, url: { type: "string" } }, required: ["name", "status"] }
+        },
+        status: { enum: ["fixing", "done"] },
+        fixes: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              findingId: { type: "string" },
+              hunks: HUNKS,
+              changes: {
+                type: "array",
+                description: "One per hunk of this file's diff: line (a new-side line inside the hunk) and findingId (the finding it serves) or reason (one line, why the change is needed).",
+                items: { type: "object", properties: { line: { type: "integer" }, findingId: { type: "string" }, reason: { type: "string" } }, required: ["line"] }
+              }
+            },
+            required: ["findingId", "changes"]
+          }
+        }
+      },
+      required: ["fixes"]
+    }
+  },
+  {
+    name: "review_get_explain_requests",
+    description: 'Open requests from the human (a question or a check asked at a walkthrough step, "show the path", more detail), across findings, with each finding\u2019s current steps. liveAnswer is what the person already got on the spot (stepId, answer, and for a check its verdict confirmed/refuted/unknown and evidence): add only what it lacks. Answer each with review_add_explain_steps.',
+    inputSchema: { type: "object", properties: LOCATE }
+  },
+  {
+    name: "review_add_explain_steps",
+    description: "Append explanation steps to a finding (code steps and traces with snippets copied from the real files; a wrong path, line or snippet shows as failed verification; notes in the user's language) and mark the requests they answer. They appear in Orca at once.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...LOCATE,
+        findingId: { type: "string" },
+        steps: { type: "array", items: STEP },
+        answers: { type: "array", items: { type: "string" }, description: "Request ids these steps answer." }
+      },
+      required: ["findingId", "steps"]
+    }
+  }
+];
+var HANDLERS = {
+  review_create: reviewCreate,
+  review_get_ledger: reviewGetLedger,
+  review_import: reviewImport,
+  review_get_decisions: reviewGetDecisions,
+  review_answer: reviewAnswer,
+  review_attach_fix: reviewAttachFix,
+  review_get_explain_requests: reviewGetExplainRequests,
+  review_add_explain_steps: reviewAddExplainSteps
+};
+async function callTool(name, args, ctx) {
+  const handler = HANDLERS[name] ?? fail(`unknown tool ${name}`);
+  if (args !== void 0 && !isObj4(args)) fail("arguments: expected an object");
+  return handler(args ?? {}, ctx);
+}
+export {
+  TOOLS,
+  ToolError,
+  callTool
+};

@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Verdict 2차 설계 와이어프레임 (v4)</title>
+<style>
+  :root {
+    --bg: #17191d; --panel: #1c1f24; --line: #2a2e35; --text: #d7dbe0; --dim: #8a919b; --faint: #5d646e;
+    --accent: #4c8dff; --accent-soft: rgba(76,141,255,.14);
+    --blocking: #f0605a; --warning: #e9a23b; --info: #58a6ff; --ok: #3fb68b;
+    --add: rgba(63,182,139,.13); --del: rgba(240,96,90,.12);
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d0e10; color: var(--text); font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif; }
+  .page { padding: 32px; display: flex; flex-direction: column; gap: 56px; align-items: center; }
+  .legend-top { width: 1600px; color: var(--dim); line-height: 1.7; }
+  .legend-top b { color: var(--text); }
+  .cap { width: 1600px; margin-bottom: 10px; }
+  .cap h2 { margin: 0 0 4px; font-size: 18px; }
+  .cap p { margin: 0; color: var(--dim); font-size: 14px; }
+  .gz { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: #ff3bd4; color: #fff; font: 700 11px/1 sans-serif; margin: 0 6px; flex: none; vertical-align: middle; }
+
+  /* frame */
+  .frame { width: 1600px; height: 1000px; background: var(--bg); display: grid; grid-template-rows: 48px 3px 1fr 48px; grid-template-columns: 272px 1fr; overflow: hidden; border: 1px solid var(--line); position: relative; }
+  .hdr { grid-column: 1 / 3; display: flex; align-items: center; gap: 16px; padding: 0 16px 0 20px; border-bottom: 1px solid var(--line); }
+  .hdr .title { font-weight: 600; font-size: 14px; flex: 1; }
+  .hdr .status { color: var(--dim); }
+  .hdr .status b { color: var(--text); }
+  .prog { grid-column: 1 / 3; display: flex; background: #23272e; }
+  .prog i { display: block; height: 100%; }
+  .side { border-right: 1px solid var(--line); background: var(--panel); overflow: hidden; padding: 10px 0; }
+  .main { overflow: hidden; position: relative; padding: 12px 24px 0; }
+  .foot { grid-column: 1 / 3; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 16px; padding: 0 16px 0 20px; }
+  .foot .keys { color: var(--faint); flex: 1; }
+  .foot .keys span { color: var(--dim); }
+
+  /* clickable language: box + hover + key chip */
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px 0 12px; border: 1px solid #4a515c; border-radius: 6px; background: #22262c; color: var(--text); font: inherit; white-space: nowrap; }
+  .btn.hover { background: #2c313a; border-color: #6a7280; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary .k { border-color: rgba(255,255,255,.5); color: #fff; }
+  .btn.dis { opacity: .45; }
+  .k { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 4px; border: 1px solid #5a626e; border-radius: 4px; font: 11px/1 var(--mono); color: var(--dim); }
+  .seg { display: inline-flex; border: 1px solid #4a515c; border-radius: 6px; overflow: hidden; }
+  .seg span { padding: 4px 10px; color: var(--dim); }
+  .seg span.on { background: #343a44; color: var(--text); }
+  .exp { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 6px; background: #22262c; border: 1px solid #343a43; color: var(--dim); width: fit-content; }
+  .exp::before { content: '▸'; color: var(--dim); }
+
+  /* status: no box, dot + text */
+  .st { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+  .d-blocking { background: var(--blocking); } .d-warning { background: var(--warning); } .d-info { background: var(--info); } .d-ok { background: var(--ok); } .d-faint { background: var(--faint); }
+
+  /* list */
+  .tabs { display: flex; gap: 4px; padding: 0 12px 10px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+  .tab { padding: 4px 10px; border-radius: 6px; color: var(--dim); border: 1px solid transparent; }
+  .tab.on { background: #2c313a; border-color: #4a515c; color: var(--text); font-weight: 600; }
+  .tab .n { color: var(--blocking); font-weight: 700; margin-left: 4px; }
+  .grp { display: flex; align-items: center; gap: 6px; padding: 10px 16px 4px; color: var(--dim); font-size: 12px; }
+  .row { display: grid; grid-template-columns: 16px 1fr; gap: 6px; padding: 6px 16px 6px 14px; border-left: 2px solid transparent; }
+  .row .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .loc { grid-column: 2; color: var(--faint); font-size: 12px; }
+  .row.sel { background: var(--accent-soft); border-left-color: var(--accent); }
+  .row.agent .t, .row.closed .t { color: var(--faint); }
+  .mk { color: var(--dim); text-align: center; }
+  .fold { display: flex; align-items: center; gap: 6px; padding: 7px 16px; color: var(--dim); }
+  .fold::before { content: '▸'; }
+
+  /* file + code */
+  .file { display: flex; align-items: center; gap: 14px; padding: 8px 0; font-family: var(--mono); }
+  .file .name { flex: 1; font-weight: 600; }
+  .file .stat { font-size: 12px; } .file .stat .a { color: var(--ok); } .file .stat .r { color: var(--blocking); }
+  .code { font: 13px/22px var(--mono); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .ln { display: grid; grid-template-columns: 24px 44px 44px 1fr; white-space: pre; }
+  .ln .g { display: flex; align-items: center; justify-content: center; }
+  .ln .n { color: var(--faint); text-align: right; padding-right: 10px; }
+  .ln.dim { opacity: .38; }
+  .ln.add { background: var(--add); } .ln.del { background: var(--del); }
+  .ln.hunk { color: var(--faint); background: #1f2228; }
+  .ln.ev { background: rgba(233,162,59,.16); box-shadow: inset 3px 0 0 var(--warning); }
+  .ring { width: 12px; height: 12px; border-radius: 50%; background: var(--warning); box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--warning); }
+  .gdot { width: 8px; height: 8px; border-radius: 50%; }
+
+  /* card */
+  .zone, .mini { font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif; white-space: normal; }
+  .zone { padding: 8px 12px 10px 68px; }
+  .card { border: 2px solid var(--accent); border-radius: 10px; background: #20242a; box-shadow: inset 4px 0 0 var(--warning); padding: 14px 18px 0 22px; }
+  .card h3 { margin: 0; font-size: 15px; display: flex; align-items: center; }
+  .card .meta { display: flex; gap: 14px; margin: 4px 0 10px; }
+  .card .why { margin: 0 0 10px; max-width: 900px; }
+  .card .blocks { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .act { border-top: 1px solid var(--line); margin: 0 -18px 0 -22px; padding: 10px 18px 12px 22px; display: flex; align-items: center; gap: 8px; }
+  .act .say { color: var(--dim); margin-right: 8px; display: flex; align-items: center; }
+  .act .sp { flex: 1; }
+  .mini { margin: 6px 0 6px 68px; padding: 5px 12px; border-radius: 6px; background: #1f2228; border: 1px solid #343a43; display: flex; align-items: center; gap: 12px; }
+  .mini .t { flex: 1; color: var(--dim); }
+  .fix { font: 13px/21px var(--mono); border: 1px solid var(--line); border-radius: 6px; margin-bottom: 10px; overflow: hidden; }
+  .fix .h { font: 12px/1 sans-serif; color: var(--dim); padding: 8px 10px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; }
+  .fix .l { white-space: pre; padding: 0 10px; }
+  .fix .l.add { background: var(--add); } .fix .l.del { background: var(--del); }
+
+  /* split */
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+  .split .code { border-radius: 0; }
+  .split .ln { grid-template-columns: 24px 44px 1fr; }
+  .fullzone { position: relative; height: 0; }
+
+  /* summary */
+  .sum { max-width: 860px; margin: 40px auto 0; border: 1px solid #3a404a; border-radius: 12px; background: #20242a; padding: 24px 28px; }
+  .sum h3 { margin: 0 0 4px; font-size: 18px; display: flex; align-items: center; }
+  .sum .sub { color: var(--dim); margin-bottom: 18px; }
+  .sum .g { margin-bottom: 14px; }
+  .sum .g h4 { margin: 0 0 6px; font-size: 13px; color: var(--dim); font-weight: 600; }
+  .sum .it { display: flex; gap: 10px; align-items: center; padding: 5px 10px; border-radius: 6px; background: #1b1e23; border: 1px solid #2f343c; margin-bottom: 4px; }
+  .sum .it .t { flex: 1; }
+  .toast { position: absolute; right: 24px; bottom: 16px; background: #2c313a; border: 1px solid #4a515c; border-radius: 8px; padding: 8px 12px; display: flex; gap: 10px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+
+  /* single-frame mode for PNG capture: ?f=N */
+  body.only .page { padding: 0; gap: 0; }
+  body.only .cap, body.only .legend-top, body.only section { display: none; }
+  body.only section.show { display: block; }
+  body.only .frame { border: 0; }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <div class="legend-top">
+    <b>Verdict 2차 설계 · 로우파이 와이어프레임 (1600×1000)</b><br>
+    시각 언어: <span class="btn">수락 <span class="k">A</span></span> 처럼 <b>상자 + 키 칩</b>이면 누를 수 있음 ·
+    <span class="exp">제안된 변경 (5줄)</span> 처럼 <b>▸ 상자</b>는 펼치기 ·
+    <span class="st"><span class="dot d-warning"></span>warning</span> <span class="st">◐ 수정됨 · a1b2c3d</span> 처럼 <b>상자 없는 점+글자</b>는 상태(누를 수 없음).<br>
+    <span class="gz">1</span> 분홍 번호 = 시선이 가는 순서. 강조색(파랑) 면은 한 화면에 하나만.
+  </div>
+</div>
+
+<script>
+const F = (s) => s; // template helper
+const L = (o, n, txt, cls = '', g = '') => `<div class="ln ${cls}"><span class="g">${g}</span><span class="n">${o}</span><span class="n">${n}</span><span>${txt}</span></div>`;
+const S = (n, txt, cls = '', g = '') => `<div class="ln ${cls}"><span class="g">${g}</span><span class="n">${n}</span><span>${txt}</span></div>`;
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const gz = (n) => `<span class="gz">${n}</span>`;
+
+function header(status, split = false) {
+  return `<div class="hdr"><span class="title">Add retry with exponential backoff to ApiClient</span>
+    <span class="status">${status}</span>
+    <span class="seg"><span class="${split ? '' : 'on'}">Unified</span><span class="${split ? 'on' : ''}">Split</span></span></div>`;
+}
+function prog(done, agent, draft) {
+  return `<div class="prog"><i style="width:${done}%;background:var(--ok)"></i><i style="width:${agent}%;background:#59606b"></i><i style="width:${draft}%;background:rgba(76,141,255,.55)"></i></div>`;
+}
+function side(sel, marks, tabs) {
+  const r = (id, sev, mk, t, loc, cls = '') => `<div class="row ${id === sel ? 'sel' : ''} ${cls}"><span class="mk">${mk}</span><span class="t">${t}</span><span class="loc">${loc}</span></div>`;
+  return `<div class="side">
+    <div class="tabs"><span class="tab on">할 일<span class="n">${tabs[0]}</span></span><span class="tab">에이전트 ${tabs[1]}</span><span class="tab">완료 ${tabs[2]}</span></div>
+    <div class="grp"><span class="dot d-blocking"></span>blocking</div>
+    ${r('post', 'b', marks.post, 'POST is retried without an idempotency key', 'src/api/client.ts:20', marks.post === '✓' ? 'closed' : '')}
+    <div class="grp"><span class="dot d-warning"></span>warning</div>
+    ${r('abort', 'w', marks.abort, 'Already-aborted signal still waits for backoff', 'src/api/retry.ts:9', marks.abort === '✓' ? 'closed' : '')}
+    ${r('fetch', 'w', marks.fetch, 'fetch resolves on HTTP errors, so 5xx is never retried', 'src/api/client.ts:8')}
+    <div class="fold">사소함 2</div>
+    <div class="grp"><span class="dot d-info"></span>info</div>
+    ${r('final', 'i', marks.final, 'The final error does not say how many attempts ran', 'src/api/retry.ts:31', marks.final === '✓' ? 'closed' : '')}
+    <div class="fold">지적 없는 파일 1</div>
+    <div style="padding:14px 16px;color:var(--faint);font-size:12px;line-height:1.8">○ 판단 필요 &nbsp;◐ 확인 필요<br>⋯ 에이전트 차례 &nbsp;● 보낼 준비 &nbsp;✓ 닫힘</div>
+  </div>`;
+}
+function foot(right, keys = 'J/K <span>다음·이전</span> · F <span>집중</span> · S <span>보기</span> · ? <span>모든 단축키</span>') {
+  return `<div class="foot"><span class="keys">${keys}</span>${right}</div>`;
+}
+function fileHead(name, a, r) {
+  return `<div class="file"><span class="name">${name}</span><span class="stat"><span class="a">+${a}</span> <span class="r">−${r}</span></span><span class="btn">↗ 파일 열기</span></div>`;
+}
+const cardHead = (meta, mark = '') => `<h3>${mark}fetch resolves on HTTP errors, so 5xx is never retried</h3><div class="meta">${meta}</div>`;
+const WHY = `<p class="why">fetch는 4xx/5xx에서 reject하지 않아서 withRetry가 네트워크 오류만 재시도합니다. task 안에서 <code>!res.ok</code>일 때 throw하세요.</p>`;
+const metaJudge = `<span class="st"><span class="dot d-warning"></span>warning</span><span class="st">Claude · 미검증</span><span class="st">client.ts:8</span>`;
+
+function cardJudge(g = true) {
+  return `<div class="card">${cardHead(metaJudge, g ? gz(2) : '')}${WHY}
+    <div class="blocks"><span class="exp">제안된 변경 (5줄)</span></div>
+    <div class="act"><span class="say">${g ? gz(3) : ''}이 주장이 맞으면 수락, 아니면 기각하세요. 판단하면 다음으로 넘어갑니다.</span><span class="sp"></span>
+      <span class="btn">수락 <span class="k">A</span></span><span class="btn">기각 <span class="k">D</span></span><span class="btn">질문 <span class="k">Q</span></span><span class="btn">메모 <span class="k">C</span></span></div></div>`;
+}
+function cardDismiss() {
+  return `<div class="card">${cardHead(metaJudge)}${WHY}
+    <div class="blocks"><span class="exp">제안된 변경 (5줄)</span></div>
+    <div class="act"><span class="say">${gz(2)}왜 기각하나요? 숫자로 고르세요.</span><span class="sp"></span>
+      <span class="btn hover">오탐 <span class="k">1</span></span><span class="btn">의도한 선택 <span class="k">2</span></span><span class="btn">범위 밖 <span class="k">3</span></span><span class="btn">중복 <span class="k">4</span></span><span class="btn">직접 쓰기 <span class="k">5</span></span><span class="btn">취소 <span class="k">Esc</span></span></div></div>`;
+}
+function cardVerify() {
+  const fx = [
+    ['', 'async get&lt;T&gt;(path: string): Promise&lt;T&gt; {'],
+    ['del', '-   const res = await withRetry(() =&gt; fetch(this.baseUrl + path))'],
+    ['add', '+   const res = await withRetry(async () =&gt; {'],
+    ['add', '+     const r = await fetch(this.baseUrl + path)'],
+    ['add', '+     if (r.status &gt;= 500) throw new Error(`GET ${path}: ${r.status}`)'],
+    ['add', '+     return r'],
+    ['add', '+   })'],
+    ['', '    return (await res.json()) as T'],
+  ].map(([c, t]) => `<div class="l ${c}">${t}</div>`).join('');
+  return `<div class="card">${cardHead(`<span class="st"><span class="dot d-warning"></span>warning</span><span class="st">Claude</span><span class="st">✓ 수락함</span><span class="st" style="color:var(--text)">◐ 수정됨 · a1b2c3d</span><span class="st"><span class="dot d-ok"></span>제안대로 반영</span>`, gz(2))}
+    <div class="fix"><div class="h">${gz(3)}수정 커밋 a1b2c3d · src/api/client.ts</div>${fx}</div>
+    <div class="blocks"><span class="exp">제안과 비교</span><span class="exp">지적 당시 코드</span><span class="exp">대화 1개</span></div>
+    <div class="act"><span class="say">${gz(4)}바뀐 코드가 맞으면 확인, 아니면 무엇이 다른지 적어 다시 요청하세요.</span><span class="sp"></span>
+      <span class="btn">확인 <span class="k">A</span></span><span class="btn">다시 요청 <span class="k">R</span></span><span class="btn">메모 <span class="k">C</span></span></div></div>`;
+}
+const mini = (sev, t, st) => `<div class="mini"><span class="dot d-${sev}"></span><span class="t">${t}</span><span class="st">${st}</span></div>`;
+
+function unifiedBody(card, evRing = true) {
+  return fileHead('src/api/client.ts', 12, 7) + `<div class="code">
+    ${L('', '', '@@ -1,8 +1,9 @@', 'hunk dim')}
+    ${L(1, 1, "import { config } from '../config'", 'dim')}
+    ${L('', 2, "import { withRetry } from './retry'", 'add dim')}
+    ${L(3, 4, 'export class ApiClient {', 'dim')}
+    ${L(6, 7, '  async get&lt;T&gt;(path: string): Promise&lt;T&gt; {', '')}
+    ${L(7, '', '    const res = await fetch(this.baseUrl + path)', 'del')}
+    ${L('', 8, '    const res = await withRetry(() =&gt; fetch(this.baseUrl + path))', 'add ev', evRing ? '<span class="ring"></span>' : '')}
+    <div class="zone">${card}</div>
+    ${L('', 9, '    return (await res.json()) as T', 'add')}
+    ${L(9, 10, '  }', 'dim')}
+    ${L('', '', '@@ -18,12 +19,15 @@ export class ApiClient {', 'hunk dim')}
+    ${L(18, 19, '  async post&lt;T&gt;(path: string, body: unknown): Promise&lt;T&gt; {', 'dim', '<span class="gdot d-blocking"></span>')}
+    ${mini('blocking', 'POST is retried without an idempotency key', '○ 판단 필요')}
+    ${L(19, '', '    const res = await fetch(this.baseUrl + path, {', 'del dim')}
+    ${L('', 20, '    const res = await withRetry(() =&gt; fetch(this.baseUrl + path, {', 'add dim')}
+  </div>`;
+}
+
+const frames = [
+  {
+    h: '1. Unified · 판단 필요',
+    p: '① 머리 문장 "내 차례 4"으로 할 양과 시작점을 안다 → ② 지금 카드 제목(유일한 파랑 테두리)과 바로 위 강조된 근거 줄 → ③ 카드 맨 아래 동작 줄. 시선은 카드 높이 안에서 한 번만 내려간다. 버튼 4개는 같은 무게라 수락을 권하지 않는다.',
+    html: () => header(`${gz(1)}<b>내 차례 4</b> · 에이전트 1 · 완료 2`) + prog(28, 14, 14) + side('fetch', { post: '○', abort: '○', fetch: '○', final: '○' }, [4, 1, 2]) +
+      `<div class="main">${unifiedBody(cardJudge())}</div>` +
+      foot(`<span class="st">보낼 것 1 · 4개 남음</span><span class="btn">지금까지 보내기 <span class="k">⌘↵</span></span>`),
+  },
+  {
+    h: '2. D를 누른 직후 · 기각 이유 고르기',
+    p: '동작 줄이 그 자리에서 이유 버튼 줄로 바뀐다(모달 없음). ① 상단 문장은 그대로 두고 ② 문장 "왜 기각하나요?"와 숫자 키만 보면 된다. 고르면 토스트 "기각함(오탐) · U 되돌리기"와 함께 다음 지적으로 이동.',
+    html: () => header(`<b>내 차례 4</b> · 에이전트 1 · 완료 2`) + prog(28, 14, 14) + side('fetch', { post: '○', abort: '○', fetch: '○', final: '○' }, [4, 1, 2]) +
+      `<div class="main">${unifiedBody(cardDismiss())}</div>` +
+      foot(`<span class="st">보낼 것 1 · 4개 남음</span><span class="btn">지금까지 보내기 <span class="k">⌘↵</span></span>`, `${gz(1)}기각 이유 고르는 중 · 1–5 <span>선택</span> · Esc <span>취소</span>`),
+  },
+  {
+    h: '3. 확인 필요 · 에이전트가 고친 뒤',
+    p: '① 목록의 ◐와 머리 문장이 "확인할 것"을 알린다 → ② 상태 줄 "◐ 수정됨 · 제안대로 반영" → ③ 펼쳐진 수정 커밋 diff 하나만 읽는다(제안 변경·지적 당시 코드는 접힘) → ④ 확인 A / 다시 요청 R. A 자리는 같고 라벨만 바뀐다.',
+    html: () => header(`${gz(1)}<b>내 차례 4</b> (확인할 것 1) · 에이전트 1 · 완료 2`) + prog(42, 14, 0) + side('fetch', { post: '○', abort: '○', fetch: '◐', final: '○' }, [4, 1, 2]) +
+      `<div class="main">${fileHead('src/api/client.ts', 12, 7)}<div class="code">
+        ${L(6, 7, '  async get&lt;T&gt;(path: string): Promise&lt;T&gt; {', 'dim')}
+        ${L('', 8, '    const res = await withRetry(async () =&gt; {', 'add ev', '<span class="ring"></span>')}
+        <div class="zone">${cardVerify()}</div>
+        ${L('', 13, '    return (await res.json()) as T', 'add dim')}
+        ${L(9, 14, '  }', 'dim')}
+      </div></div>` +
+      foot(`<span class="st">보낼 것 0 · 4개 남음</span><span class="btn">지금까지 보내기 <span class="k">⌘↵</span></span>`),
+  },
+  {
+    h: '4. Split · 두 칸을 가로지르는 전체 폭 카드',
+    p: '카드가 원본·수정 두 칸을 모두 덮어 빗금 빈칸과 줄바꿈이 없다. ① 양쪽의 근거 줄(삭제 7 / 추가 8)을 좌우로 비교 → ② 바로 아래 같은 폭의 카드. 구현: 양쪽 에디터에 같은 높이 view zone, 카드 DOM은 위 레이어 하나(onDomNodeTop로 위치 동기화).',
+    html: () => header(`<b>내 차례 4</b> · 에이전트 1 · 완료 2`, true) + prog(28, 14, 14) + side('fetch', { post: '○', abort: '○', fetch: '○', final: '○' }, [4, 1, 2]) +
+      `<div class="main">${fileHead('src/api/client.ts', 12, 7)}
+      <div class="split">
+        <div class="code">
+          ${S('', '@@ -1,8 @@', 'hunk dim')}
+          ${S(1, "import { config } from '../config'", 'dim')}
+          ${S('', '', 'dim')}
+          ${S(3, 'export class ApiClient {', 'dim')}
+          ${S(6, '  async get&lt;T&gt;(path: string): Promise&lt;T&gt; {')}
+          ${S(7, '    const res = await fetch(this.baseUrl + path)', 'del ev', `${gz(1)}`)}
+        </div>
+        <div class="code" style="border-left:0">
+          ${S('', '@@ +1,9 @@', 'hunk dim')}
+          ${S(1, "import { config } from '../config'", 'dim')}
+          ${S(2, "import { withRetry } from './retry'", 'add dim')}
+          ${S(4, 'export class ApiClient {', 'dim')}
+          ${S(7, '  async get&lt;T&gt;(path: string): Promise&lt;T&gt; {')}
+          ${S(8, '    const res = await withRetry(() =&gt; fetch(this.baseUrl + path))', 'add ev', '<span class="ring"></span>')}
+        </div>
+      </div>
+      <div style="padding:8px 0 10px 24px;border-left:1px solid var(--line);border-right:1px solid var(--line)">${cardJudge(false).replace('<h3>', `<h3>${gz(2)}`)}</div>
+      <div class="split">
+        <div class="code">${S(8, '    return res.json() as Promise&lt;T&gt;', 'del')}${S(9, '  }', 'dim')}</div>
+        <div class="code" style="border-left:0">${S(9, '    return (await res.json()) as T', 'add')}${S(10, '  }', 'dim')}</div>
+      </div></div>` +
+      foot(`<span class="st">보낼 것 1 · 4개 남음</span><span class="btn">지금까지 보내기 <span class="k">⌘↵</span></span>`),
+  },
+  {
+    h: '5. 내 차례 0 · 보내기 전 요약',
+    p: '① 카드 자리가 요약으로 바뀌어 "무엇이 나가는지"를 보여준다 → ② 화면에 하나뿐인 채운 주 버튼 "에이전트에게 보내기". 기각은 보내는 순간 닫히고 원장에 남는다. PR에는 올리지 않는다.',
+    html: () => header(`<b>내 차례 0</b> · 보낼 것 6 · 완료 2`) + prog(28, 0, 72) + side('', { post: '●', abort: '●', fetch: '●', final: '●' }, [0, 1, 2]) +
+      `<div class="main"><div class="sum">
+        <h3>${gz(1)}판단 끝. 에이전트에게 6개를 보냅니다.</h3>
+        <div class="sub">보내기 전까지 각 줄을 눌러 판단을 바꿀 수 있습니다. PR에는 올리지 않습니다.</div>
+        <div class="g"><h4>수락 3 · 고쳐 달라고 보냄</h4>
+          <div class="it"><span class="dot d-blocking"></span><span class="t">POST is retried without an idempotency key</span><span class="st">메모 있음</span></div>
+          <div class="it"><span class="dot d-warning"></span><span class="t">fetch resolves on HTTP errors, so 5xx is never retried</span><span class="st"></span></div>
+          <div class="it"><span class="dot d-faint"></span><span class="t">Name the POST retry count</span><span class="st"></span></div></div>
+        <div class="g"><h4>기각 2 · 원장에 남겨 다시 지적하지 않음</h4>
+          <div class="it"><span class="dot d-faint"></span><span class="t">Add jitter to the backoff</span><span class="st">의도한 선택</span></div>
+          <div class="it"><span class="dot d-warning"></span><span class="t">Already-aborted signal still waits for backoff</span><span class="st">오탐</span></div></div>
+        <div class="g"><h4>질문 1 · 답을 기다림</h4>
+          <div class="it"><span class="dot d-info"></span><span class="t">The final error does not say how many attempts ran</span><span class="st">"시도 횟수를 에러 메시지에 넣어도 로그 파서가 깨지지 않나요?"</span></div></div>
+      </div></div>` +
+      foot(`<span class="st">수락 3 · 기각 2 · 질문 1</span><span class="btn primary">${gz(2)}에이전트에게 보내기 <span class="k">⌘↵</span></span>`),
+  },
+];
+
+const page = document.getElementById('page');
+const only = Number(new URLSearchParams(location.search).get('f')) || 0;
+if (only) document.body.classList.add('only');
+frames.forEach((f, i) => {
+  const s = document.createElement('section');
+  if (only === i + 1) s.className = 'show';
+  s.innerHTML = `<div class="cap"><h2>${f.h}</h2><p>${f.p}</p></div><div class="frame">${f.html()}</div>`;
+  page.appendChild(s);
+});
+</script>
+</body>
+</html>

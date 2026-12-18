@@ -1,0 +1,336 @@
+# Verdict: reference
+
+The full reference: layout, keys, data, the review loop and the document format. Korean strings quoted here are the Korean UI. Start with the [README](../README.md).
+
+A desktop "review inbox" for an agent's code review. The agent writes a review with the MCP tools, a person judges each finding on the diff in Orca, and the agent reads the decisions back and fixes. Nothing is ever posted to a PR.
+
+```mermaid
+sequenceDiagram
+  participant A as Agent (MCP: verdict)
+  participant F as .orca/reviews/<id>.orcareview
+  participant E as Verdict editor
+  participant W as Worker
+  A->>F: review_create (findings + diff)
+  E->>F: decisions, questions, notes (orca.document.session)
+  A->>F: review_get_decisions → review_answer
+  F-->>E: answer appears live (onReplace / merge by id)
+  E->>F: finish → status submitted
+  A->>F: review_attach_fix (hunks, checks) → 새 수정, 검사 in the header
+  E->>W: plugin.request: openFile / status / refreshDiff
+```
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `orca-plugin.json` | Manifest: custom editor, worker, commands, status bar item, setting, MCP server |
+| `src/format.ts` | The `.orcareview` format: types, v1→v2 loading, validator. Shared by every part |
+| `src/decisions.ts` | Pure reducer (accept, dismiss, choose, undo, ask, note, submit) and progress counts |
+| `src/finding-rules.ts` | Pure rules for v4 findings: summary length, soft warnings (title too long or a defect name, message too long, Never Review categories), which action section a finding goes to, the fix hunks no finding claims (`looseHunks`) |
+| `src/ledger.ts`, `src/ledger-io.ts` | The per-branch decision ledger: entries from submitted decisions, matching a new finding to an old decision (`sameSymptom`), and (Node) reading, writing and `git diff` since the decision's commit |
+| `src/import.ts` | Maps a self-review `10_report.json` or Claude Code code-review findings to `review_create` input |
+| `src/git.ts` | `git diff base..head` → files and hunks (worker and MCP only) |
+| `src/diff-view.ts` | The unified/split toggle state (review-wide mode, per-file overrides) |
+| `src/explain.ts` | Walkthrough stops (claim, code, each trace hop) and the check that a step's file, lines and snippet are real |
+| `src/diff-model.ts` | A file's hunks as Monaco's two texts, real line numbers per model line, where each card's view zone goes |
+| `src/panel-model.ts` | The left panel as data: sections (one per scale level, `batch` levels last / 판단 완료), same-cause groups, the waiting and answered marks, answered groups first (`groupId`, else same title), counts, what a `batch` level's accept-all / dismiss-all acts on (`bulkIds`) and the finding-free files (seen = opened) |
+| `src/delta.ts`, `src/checks.ts` | 마지막으로 본 이후 (what is new since the person's snapshot) and the header's project checks (validation, gh rows, the one-word summary) |
+| `editor/panel/` | The left panel's DOM, keys (J/K, Enter, Tab), resize handle and its CSS |
+| `src/protocol.ts` | The typed editor ↔ worker contract (`PluginRequests`, `PluginPanelEvents`) |
+| `src/worker.ts` | Worker: `review.bind` (the workspace that holds an editor's file, asked once; every later request names it, never the focus), `review.openFile`, `review.status`, `review.refreshDiff`, palette commands (open latest: the open review, else the focused workspace's newest review, a self-review `10_report.json` imported, or a Markdown-only self-review handed to an agent to `review_create`; every outcome shows on the status item), the director requests |
+| `src/cursor/cue.ts` | The agent cursor's cue language: forms, anchors (`data-anchor` ids, line ranges, viewport edges), validator, the CLI's JSON schema |
+| `src/cursor/engine.ts` | The cue queue and scheduler: priority, rate limits per quietness level, no repeats, yield to typing, stale cancel, rules first then the director's plan |
+| `src/cursor/rules.ts`, `src/cursor/tutorial.ts` | The instant fallback rules per event, and the 6-step tutorial script |
+| `src/cursor/screen.ts`, `src/cursor/geometry.ts` | Events and the screen snapshot the director reads; form shapes, springs and line-rect math |
+| `src/director.ts` | The director: one `claude -p --input-format stream-json` process per open review, prompt, deadline, cache, prefetch |
+| `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer), `anchors.ts` (targets → screen rects), `signals.ts` (discrete events), `index.ts` (wiring, header controls), `style.ts` |
+| `editor/sync.ts` | The only code that talks to the document: `session({ decode, encode, merge })`, merge by id |
+| `editor/main.ts`, `editor/style.ts` | The view and its CSS. The diff is one Monaco diff editor per file |
+| `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS, codicon font and editor worker; `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
+| `scripts/vendor-monaco.sh`, `scripts/monaco-entry.js` | Rebuild `vendor/monaco/` in a scratch npm folder: editor core, diff editor, and Monarch grammars for TS/JS/CSS/HTML/Markdown/shell/YAML/Python/Go/Rust plus a JSON tokenizer |
+| `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
+| `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
+| `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
+| `examples/sample.orcareview` | A v4 review: header, 8 findings in all four action sections plus one pre-existing, a rule basis, a decide finding with options, a re-decide, a suggested edit, a fix with hunk notes |
+| `src/fixtures/v3.orcareview` | The v3 sample kept as is, to check old files open unchanged |
+| `examples/sample-30.orcareview` | 30 findings (blocking 2, warning 8, nit 15, info 5), 13 files, Korean `shortTitle`s, one 3-place same-cause group |
+
+## Languages
+
+The UI follows Orca's language (`orca.locale`): English, 한국어, 日本語, 简体中文, Español, Français, Português (Brasil); anything else (including Traditional Chinese) falls back to English, as Orca does. The Korean texts quoted in this README are the Korean UI.
+
+- `src/i18n/en.ts` is the source catalog; `ko`, `ja`, `zh`, `es`, `fr`, `pt` translate every key. Messages use `{name}` placeholders and ICU-like `{n, plural, one {…} other {…}}` / `{x, select, …}` (`Intl.PluralRules`, no dependency). `src/i18n.ts` holds `t`, `setLocale` and `format`.
+- Korean follows `design/copy-v1.md`; severity labels come from the review's scale. The other five catalogs are **machine-drafted** and not yet reviewed by native speakers; `src/i18n/GLOSSARY.md` fixes the terms per language.
+- Worker and engine messages cross to the editor as codes (`coded(key, params)`), never as finished text, so nothing compares UI strings; the editor renders them in its current language.
+- The director, explainer and investigator prompts name the person's language; the MCP tool descriptions tell the review agent to write claims, notes and answers in the user's language.
+- Orca sets `orca.locale` only when the frame starts and sends no change event, so the editor re-reads it on focus, on theme change and every 2 s; an open review switches language within that time.
+- Tests: every catalog has every key with the same placeholders, plurals format per locale, a runtime switch, and lint tests that fail on Korean/CJK literals or English labels written straight into the UI code (`// i18n-exempt` marks the few data patterns).
+
+## Where data lives
+
+- **The `.orcareview` document** holds everything shared with the agent: findings, diff, decisions, threads, notes, fixes, status.
+- **`<workspace>/.orca/reviews/<branch>.decisions.json`** is the decision ledger (`orca-review-decisions/1`, `/` in the branch becomes `__`): every submitted dismissal and option choice with the commit it was made at. It sits beside the reviews because the MCP server reads it and cannot read plugin storage. It is rebuilt from the submitted reviews in the folder when read, and written on hand-off and on `review_get_decisions` after submit.
+- **`orca.storage`** (`storage:own`) holds per-person view state: the review-wide diff layout (`diffMode`) and focus view (`focusMode`) across reviews, and per review the per-file layout overrides, list collapsed, last focused finding and finding-free files already opened.
+- **Settings** (`settings:own`): `fixAgent` (default `claude`): the agent 에이전트에게 고치게 하기 starts when no earlier session can take the fix. `defaultDiffMode` (`unified` or `split`), only the starting layout until the person picks one with S. The agent cursor's `cursorLevel` (`off` / `quiet` / `normal` / `active`, default `quiet`), `directorModel` (default `claude-haiku-5-5`), `directorEffort` (default `low`), `directorCliPath` (empty = find `claude` on PATH, then `~/.local/bin`) and `directorTrace` (write each director call to `<workspace>/.orca/traces/`). 묻기 explains with `explainModel` (default `claude-sonnet-5-5`) at `explainEffort` (default `low`) through the same CLI; checks use `investigateModel` / `investigateEffort` (default `claude-sonnet-5-5`, `medium`).
+- The cursor also keeps in `orca.storage`: `cursor.tutorial` (`done`, `skipped`, `told`), `cursor.tagSeen` and `director.latency` (the last 200 director calls: ms, first cue, source). The reviews folder is fixed at `<workspace>/.orca/reviews/` because the MCP server cannot read plugin settings and its path checks depend on it.
+
+## Using it
+
+Open any `.orcareview` file, or run **Verdict: open latest review** (also the status bar item). When the newest `_workspace/code-review/<target>/10_report.json` (self-review) is newer than the newest review, open latest imports it into `.orca/reviews/self-review-<target>-<head>.orcareview` (once per report and head; later runs reuse that file) and opens it. The header and the status bar item show `2/7 판단 · blocking 1 남음` (the count is the scale's critical-tone levels; a scale without one shows only `2/7 판단`).
+
+| Key | Action |
+| --- | --- |
+| `J` / `K` | Next / previous finding (list order: the review's scale by rank, e.g. blocking > warning > nit > info, then file order) |
+| `⇧J` / `⇧K` | Next / previous file |
+| `A` | Accept, then jump to the next undecided finding |
+| `D` then `1` / `2` / `3` | Dismiss: the card's footer turns into the reasons (false positive / intended behaviour / out of scope). Optional text goes in the field in the bottom bar |
+| `C` | 댓글: one box in the card for a question or a note (the agent tells which). `⌘↵` 남기기: left for the agent, the finding stays yours. `⇧⌘↵` 에이전트에게 전달: the finding stays in its place with a `⋯ 에이전트 답변 대기` badge (still counted as not decided); when the agent answers it gets `새 답변` and moves to the top of its section. `Esc` cancels. Written at once |
+| `U` | Undo the last decision (a fix verdict too) |
+| `N` | Next thing new since you last looked (the bar below the header) |
+| `A` / `R` on a new fix | 수정 확인 (the fix is right) / 다시 수정 요청 (the finding goes back to the agent with the next hand-off) |
+| `X` | Add the current finding to a selection; `A` / `D` then apply to all of it |
+| `S` | Unified / split for the whole review (also the `Unified | Split` control in the header) |
+| `⇧S` | Override just the current file (key only; the header control is the one button) |
+| `F` | Focus view on/off: dims other hunks and folds unchanged stretches with Monaco's hidden regions; lines with a finding or note stay shown (on by default) |
+| `O` | Open the current file in Orca's editor (also each file's `↗ 파일 열기`) |
+| `E` | Follow the explanation: the diff becomes the whole file of each step, its lines lit and its note under them. `Space` / `→` next, `←` back, `Esc` back to the diff; "이해됐어요" at the last step |
+| `?` | 묻기: a text box that grows to a few lines (⌘↵ sends, ↵ is a new line, ↵ in an empty box = more detail, as the hint under it says), "이 지적에 대해 묻거나 확인을 맡기세요" in the card, "이 단계에 대해 …" in the walkthrough (the answer attaches to the step on screen), with chips 1 왜 문제인지 · 2 어떤 경로로 터지는지 · 3 어떻게 고치는지. Explained or checked on the spot (below) |
+| `H` | Replay the agent cursor tutorial (also the header's `사용법`) |
+| `L` | Cycle how often the agent cursor steps in: off, quiet, normal, active (also the header's `커서 …` menu) |
+| `⌘↵` | Finish: summary, then **에이전트에게 고치게 하기** (marks every decision `submitted`, status `submitted`) or **저장만** (keeps drafts) |
+
+The open card reads top to bottom: title, a muted meta line (severity dot, `file:line`, status as `✓ 수락함` / `◐ 수정됨 · a1b2c3d`), the claim (3 lines, `더 보기`), the step chain, `▸ 제안된 변경 (N줄)`, then a footer with one sentence of what to do and the buttons (`설명 따라가기 E`, `수락 A`, `기각 D`, `댓글 C`, all the same weight; `C` opens the comment box inside the card). The bottom bar keeps the key legend and `지금까지 보내기 ⌘↵`, filled only when nothing is left.
+
+The list on the left shows the big count of findings not decided (handed-over ones included) with `에이전트 답변 대기 n · 판단 완료 n` under it, then one section per scale level in rank order (e.g. blocking, warning, then nit and info). A `batch` level (e.g. nit, info) lists its rows like the others and is headed by one line that says what it does and for how many: `15개 모두 수락` / `15개 모두 기각…` (the dismiss asks for one reason for all of them in the card; `U` undoes either at once; findings waiting on the agent are left out). Then one collapsed 판단 완료 line, and last 지적 없는 파일 k개 (folded, one row per file). Opening such a file (its row, or expanding its section in the diff) marks it seen; the bottom line counts them: `지적 없는 파일 2/6 봄`.
+
+Decisions are written to the document as you make them. Orca keeps custom-editor edits in the tab until it is saved, so save (`⌘S`) for the agent to read them.
+
+### 마지막으로 본 이후
+
+When the review changed while you were away (or while it was open), a bar under the header says what: `새 수정 2 · 새 답변 1 · 지적 밖 변경 3줄`, with `다음 새 항목 (4) N` and `모두 확인 완료`. `N` steps through only those: a finding with a new fix or a new agent answer opens as its card; a change outside every finding (more than 3 lines from any finding and not in any fix) shows its lines in the bar (`지적 밖 변경 · src/config.ts:3 (+2 −1)`). Each mark clears once you look at it, and the bar goes away when nothing is new.
+
+- An accepted finding with a fix you have not judged shows the fix's lines (before and after) tagged `새 수정`, and the footer offers `수정 확인 A` and `다시 수정 요청 R`. 다시 수정 요청 takes the decision out of the submitted set (`fix.verdict: 'reopened'`), so the next 리뷰 완료 hands it back; `review_get_decisions` shows `fixVerdict`.
+- What you last saw is kept per person in `orca.storage` under `seen:<review id>` (`src/delta.ts`): each finding's fix time and agent answer count, and the working tree as a commit. The worker makes that commit with `git stash create` (it writes an object only; no ref, stash entry or working-tree change; a clean tree gives HEAD) and later diffs the working tree against it (`git diff -U0 <sha>`). Untracked files are not in it.
+- The editor sees outside writes without polling: the document session's `onReplace` delivers the file each time the agent's MCP tools write it (Orca watches the file), and the working tree is read again on window focus.
+
+### 검사 in the header
+
+The header shows the project's checks when there are any: `검사 통과`, `검사 n개 실패` or `검사 중`; click for the list (name, status, link opened in the browser). Two sources:
+
+- What the fix agent ran: `review_attach_fix` takes `checks: [{ name, status: pass|fail|pending|skipped, url? }]` (stored as `checks`, replaced on each report). `FIX_PROMPT` and the tool description ask for it.
+- For a review with `repo.head`, GitHub's checks on the PR of that branch: the worker runs `gh pr checks <head> --json name,bucket,link` in the workspace (`gh` on PATH, else `/opt/homebrew/bin` or `/usr/local/bin`). No new capability: the worker already runs git. Without gh the list says so; without a PR nothing shows. It is read when the review opens and when the agent reports, then every 30 s while a check still runs, and stops once all have ended.
+
+### 에이전트에게 고치게 하기
+
+The finish summary's button marks the decisions submitted, then the worker hands the fix to an agent in the review's workspace, once per submission:
+
+1. **기존 세션에 보냈습니다**: the session that wrote the review (`createdBy.sessionId`) is open in an Orca terminal. It gets the prompt with `terminal.sendText` at once, also while it works: the summary then says `작업 중인 에이전트에게 전달했어요 · 지금 하던 일을 마치면 읽어요` (`handoff.queued`). Measured on scratch agents: Claude Code shows the typed prompt as `Queued` and runs it as its next turn when the current one ends; Codex takes it into the running turn and answers it there. Only a `blocked` agent (a permission or question prompt on screen, where typing would answer it) is waited for (15 min at most), and the summary says so.
+2. **이전 세션을 다시 열었습니다**: that session is closed, so it is resumed with `agent.resume`, then given the prompt. A review without `createdBy` resumes the workspace's newest session that no terminal runs; the summary names it.
+3. **에이전트를 시작했습니다**: otherwise a new agent (`fixAgent` setting, default `claude`) with `agent.launch`.
+
+A plugin cannot save a custom editor tab, so on 에이전트에게 고치게 하기 the worker writes the submitted review to the file itself (merged by id with what an agent wrote meanwhile), the tab goes back to the file so there is no unsaved dot, and nothing waits for ⌘S. ⌘S only saves; pressing it before or after the hand-off changes nothing about it. (Only 저장만 leaves the decisions in the tab until ⌘S: `handoff.savedNote`.) The editor's frame is not told its file's path, so the worker finds the file by title and finding ids anywhere in the review's workspace (then the focused one, then the others): `.orca/reviews/` is only where new reviews go, and a review opened from `examples/` hands off the same way. The MCP tools take that `path` for any `.orcareview` inside the workspace (no links out of it); `id` still means `.orca/reviews/<id>.orcareview`. A failed hand-off says what went wrong and how to tell an agent yourself; it never asks for ⌘S, which the hand-off does not need. The prompt is `FIX_PROMPT` in `src/handoff.ts`: read `review_get_decisions`, fix only accepted findings, answer questions with `review_answer`, apply instructions, `review_attach_fix`, run the project's checks, no commit, push or GitHub posting. The handoff (path, agent, session, terminal, time) is written to the review as `handoff`, so a second press or a reopen shows it with a **터미널 보기** button (`terminal.focus`) instead of starting another agent. On failure the summary shows the reason and the manual path.
+
+Capabilities it needs: `agent:read` (`agents.list`: find the author's terminal and whether it is idle), `terminal:send` (`terminal.sendText`: the prompt), `history:read` (`agent.listSessions`: the session to resume), `agent:launch` (`agent.resume`, `agent.launch`).
+
+## The agent cursor
+
+A purple guide (one element, never the person's pointer) that shows where to look; it never says what is right. It moves only on discrete events: a finding focused, a decision, the pointer resting 600 ms on a control or line, the card in view with no action for 8 s or 20 s, the evidence lines off screen for 1.5 s, a walkthrough step. Typing hides it; any key or click ends a hint. On first open (per person) it plays a 6-step tutorial on the real first finding (step 5 points at the comment button: a comment is left for the agent, 에이전트에게 전달 hands the finding over and the row shows the waiting badge until it answers); Esc skips it.
+
+```mermaid
+flowchart LR
+  S[signals.ts: events] --> R[rules.ts: instant cues]
+  S --> D[director.plan in the worker: claude CLI, 2.5 s deadline]
+  R --> E[engine.ts: priority, rate limits, stale cancel]
+  D -->|replaces the rule cues for the same screen| E
+  E --> V[renderer.ts + anchors.ts]
+```
+
+Each event gets the rules' cues at once; the director (when the CLI is there and the level's budget allows a cue) answers about a second later with a plan in the same catalog, which replaces them. Without the CLI, or signed out, the header says `커서: 규칙만` and the rules carry on. The director process starts when the review opens (one warm-up turn), restarts after 30 turns, and is asked only when the screen key changed; when a finding is focused it prefetches the hesitation plan.
+
+### Selections, clicks and copies
+
+A selection in either diff side, or text selected in a card or walkthrough step, is an event once it has held still for 250 ms with the pointer up (a drag still being adjusted triggers nothing; the same selection twice triggers once). Clicks, double-clicks and ⌘C count too. The rules in `src/cursor/interact.ts` answer in under 20 ms, no model:
+
+| What was selected | Instant answer |
+|---|---|
+| an identifier (double-click, or a drag over one word) | its uses in both sides highlighted; a guide to its definition, `사용처 n곳 · 정의로` (on the definition itself: `사용처 n곳`) |
+| a changed value on one line (literal or `key: value`) | `이전 3 → 지금 5` (the paired line of the change block) |
+| lines a finding points at (a drag, not a single identifier) | the ring on that finding's card, or its chip, with `이 줄을 짚은 지적: …` |
+| `file:line` (or `file:a-b`) in a card or step | a guide to that line, `언급한 곳: …` |
+
+Labels on code lines and the offer sit after the end of the selected line, never on code (removed lines included), a card, a finding row or each other: each slides right past what it touches, and goes above or below the lines at the view's right edge only when the row has no room (`placeBeside` in `src/cursor/geometry.ts`). A single click on an identifier only paints its uses. Next to the selection a small `선택한 코드로 질문` (`?`) opens the ask box with the selection quoted as code above the text box (its lines kept, common indent removed, `file:line` on top, a few lines then scroll, × drops it); the request carries it as a fenced block. At normal and active the director then adds at most one label when it adds something; it never replaces the instant answer and is dropped if the selection moved on. At quiet (the default) only the highlight and the offer show, no labels; off does nothing.
+
+A label is a short note: one line up to 320 px, then wrapped at words up to 4 lines with an ellipsis (`labelBox`). A label that only repeats the open card on screen (half of it one run of the card's title or claim, or 70% of its words in them: `repeatsCard` in `src/cursor/interact.ts`) loses its words and shows as its arrival shape or the pointer, for rules and the director alike (`repeat` in the trace). No label covers the ask offer, the open ask box or a finding row: it moves above or below, else shows as the pointer without words.
+
+The real input path (measured with trusted CDP input in headless Chrome on the real bundle; Electron's Chromium takes the same path): Monaco 0.55 focuses its EditContext element on mousedown, and that focus used to scroll the page under the pointer, so the first click or drag in an editor selected nothing; the frame now makes focus inside Monaco `preventScroll`. Pointer events carry `detail` 0, so the click count is read from `mousedown`. Cards and notes in unified view are view zones under Monaco's `.view-lines`: they sit above it (`z-index`) with `suppressMouseDown: false`, so a click or a text selection in a card reaches the card.
+
+### 묻기, answered on the spot
+
+`?` opens one ask box: in the card about the finding, in the walkthrough about the step on screen (the answer is saved with that step's `stepId` and shows under it, headed `② 단계 · …`). The request picks its own mode (`routeMode` in `src/explain.ts`): a line that asks to check something ("확인해 봐", "찾아봐", "실제로", "배포된", check/verify/search/run/fetch) is **investigated**; the quick choices and other questions are **explained** as below.
+
+**Investigate** (`src/investigator.ts`, `explain.investigate`): one `claude -p` in the review's workspace directory (`investigateModel`, default `claude-sonnet-5-5`, `investigateEffort` default `medium`) with read-only tools only: `--permission-mode dontAsk --permission-prompts none`, `--tools Read,Grep,Glob,WebFetch,WebSearch,Bash`, allowed `Read/Grep/Glob(./**)` (the workspace, no `.env*`), WebFetch, WebSearch and Bash only for `gh run list/view`, `gh pr view/checks/diff`, `gh release view`, `gh repo view`; `Edit`, `Write`, `gh api` and `gh auth` denied. Anything else is refused without a prompt (measured: `touch`, redirects, `&&` chains, reads outside the workspace). git, find, rg and curl are left out on purpose: their options can write files or run commands. The row streams what it checks (the model's own line before each tool call, else the tool: `웹 열기 …`, `실행: gh run list …`) with 취소, and ends in a verdict (`확인됨` / `아님` / `확인 못 함`), one or two sentences why, and up to 4 pieces of evidence (URLs open in the browser, file:line, command output excerpts). It stops after 3 minutes; when it needs a login or access it lacks it says so (`확인 못 함`). The answer is saved like any other (`mode: 'investigate', verdict, evidence`); the review agent sees it as `liveAnswer` on `review_get_explain_requests`.
+
+**Explain**:
+
+The card asks "어디가 이해 안 되나요?" at once and starts the explainer's CLI while the person picks. The question goes to the worker (`explain.ask`) with the finding, its claim and steps, and the code around them with line numbers (whole files up to 400 lines, else windows of ±60 lines; the finding's file on both sides and every file its steps point at). `src/explainer.ts` runs it as one turn of its own `claude -p` process (the director's `CliProcess`, its own model and system prompt, a warm-up turn ahead, a fresh process per question) and streams the answer back (`explain.live`): first its one- or two-sentence answer, then each step as soon as it is complete and passes the checks.
+
+The answer is its own track, never part of the finding's chain. It is saved as an answer group in `explain.answers` (`{ id, requestId, choice, question?, at, answer?, steps }`); `explain.steps` stays as the agent wrote it. The card keeps the chain as is and shows the latest answer below it as a short row headed by the question (`어떤 경로로 터지는지에 대한 답 · 3단계`), with its own step strip; the walkthrough runs on that track only. Earlier answers fold behind `이전 답 n개`. The explainer gets the chain (numbered ①②… like the card) and earlier answers' steps, and is told to answer only the question: no claim step (the answer text replaces it), at most 4 steps (1 to 3 typical), and a place the chain already shows is referred to ("②에서 본 chromatic.yml:192"), not repeated. A step at a place already shown is dropped unless its note is clearly new (word overlap under 30%), and the drop is logged in the result's `dropped`. The editor checks each step's code against the real file like any agent step (a wrong one shows `확인 안 됨`), marks it `live: true`, and starts the walkthrough on the answer track at the first step. Reviews written by an earlier build, where live steps were appended to the chain, are fixed on open: those steps move into an answer group (content kept) and the document is saved once. The card shows `설명 만드는 중` and the cursor waits on the answer meanwhile. Nothing in 15 s, the whole answer over 45 s, a missing or signed-out CLI: the card says so and offers 다시 시도. The request is still written for the review agent: with `answeredLive` once an answer came (the finding stays the person's), plain when none did.
+
+Measured with the real CLI on the real review (Sonnet 5.5, low): the first step 1.4–4.4 s after the question (median about 3 s), the whole answer 6–7.5 s; the model's thinking before the first token is most of it.
+
+### 예상 비용
+
+The bottom bar's right side shows what this review's model calls cost so far (`예상 비용 $0.123`, three decimals), with a short green tick when a call lands. Click it for the breakdown: per source (커서 / 설명 / 조사 / 기타) and model, calls (warm-up turns counted and labelled `준비 n회 … 포함`), tokens, cache hit share (cache reads over all input), time and cost; then 리뷰 에이전트 and 수정 에이전트 as the agents reported them.
+
+- Every model call is one `claude -p` turn; its stream-json `result` event carries the numbers. Measured on CLI 2.x: `total_cost_usd` and `modelUsage` add up over the process, while `usage`, `model_usage_since_last_result` (per model: `costUSD`, `inputTokens`, `outputTokens`, `cacheReadInputTokens`, `cacheCreationInputTokens`) and `duration_ms` are the turn's. The plugin reads the per-turn fields (`usageOf` in `src/cost.ts`), so a director process's tenth turn is not charged for the nine before it. A check may use a second model (the CLI summarizes WebFetch pages with Haiku); that shows as its own row.
+- On a Claude subscription the CLI reports the API list price: an estimate, not a bill. The tooltip says so.
+- Kept per person in `orca.storage` under `cost:<review id>` (review_create writes the id into the document; older files use a hash of the title and finding ids), never in the document, so the buffer stays clean. The editor tells the worker its key (`cost.bind`); the worker adds each call in one queue, so two editors on one review never lose a call and a call that ends after its editor closed still counts. Editors redraw from storage's `onDidChange`.
+- Agents may report their own spend: `usage: { costUsd?, inputTokens?, outputTokens?, cacheReadTokens?, cacheCreationTokens?, model?, durationMs? }` on `review_create` (리뷰 에이전트) and `review_attach_fix` (수정 에이전트, added up over calls), stored in the document as `agentUsage`.
+
+### v4 reviews: what to do with each finding
+
+A v4 review (any finding with `kind` or `basis`) lists findings by what the person has to do instead of by severity: **고쳐야 할 것** (`defect`), **결정이 필요한 것** (`decide`, and any finding the ledger asks to decide again), **참고** (`improvement`), and **가능성만 있는 지적** (`reach: 'hypothetical'`, one accept-all / dismiss-all line). `confirmed` findings come before `plausible` ones, which carry `미검증`; `agreedBy` shows as `+N`. `pre-existing` findings fold into **범위 밖에서 본 것** and are not decided or counted.
+
+The header shows 이 변경이 하는 일, 판정 and 확인하지 못한 것 when the agent gave them. The card reads: the consequence as title, one basis line (`규칙` with a link to the guide, `요구사항` or `시나리오`, and the quote), then 배경 / 무슨 일 / 결과 / 고치려면 and any suggested edit as a small diff (never applied). A decide card has the options as buttons (`1`–`9`) instead of accept and dismiss. A fix shows each hunk with the finding it serves or its reason; a hunk with neither is marked 설명 없는 변경 and the cursor points at it.
+
+## Document format (v4)
+
+A `.orcareview` file is one JSON object. Files without `version` are v1 and load with status `open` and no decisions; v2 files are v3 without explanations; v3 files open with the same layout and severity sections (a v3 file has no v4 fields). The editor writes v4 back on the first change.
+
+v4 adds, all optional in the file (`review_create` requires the starred ones):
+
+```ts
+{
+  version: 4,
+  whatItDoes?: string, verdict?: string, notChecked?: string,     // header
+  findings: [{
+    summary*?: string,                 // ≤ 60 chars; list rows and cursor labels
+    background?: string, consequence?: string,                    // 배경, 결과 (message is 무슨 일, suggestion* is 고치려면)
+    kind?: 'defect' | 'improvement' | 'pre-existing' | 'decide',  // pre-existing may sit outside the diff
+    basis*?: { kind: 'rule' | 'requirement' | 'scenario', quote: string, ref?: string },  // rule needs ref 'path:line'
+    reach*?: 'observed' | 'reachable' | 'hypothetical',
+    quote*?: string,                   // the flagged line, verbatim; checked against the file
+    edits?: [{ path, line, before, after }],                       // shown, never applied
+    options?: string[],                // decide: ≥ 2
+    confidence?: 'confirmed' | 'plausible', agreedBy?: string[],
+    revisit?: { entryId, state, reason?, text?, choice?, commit }, // set by the ledger
+    decision?: { …, choice?: string },
+    fix?: { …, notes?: ({ findingId?: string, reason?: string } | null)[] }  // one per hunk
+  }]
+}
+```
+
+The v3 shape below still holds for everything else.
+
+```ts
+{
+  version: 3,                          // v3 base shape; v4 adds the fields above
+  title: string,                       // required, non-empty
+  summary?: string,
+  status: 'open' | 'submitted' | 'fixing' | 'done',  // default 'open'
+  repo?: { workspacePath?: string, base: string, head: string },
+  files: [{                            // required, non-empty; paths unique
+    path: string,
+    status?: 'modified' | 'added' | 'untracked' | 'deleted',  // default: from the hunks (-0,0 → added, +0,0 → deleted)
+    hunks?: [{                         // leave out to have the worker read `git diff base..head` (needs repo)
+      header?: string,                 // e.g. "@@ -18,12 +19,15 @@"
+      lines: [{ type: 'add' | 'del' | 'ctx', oldNo?: number, newNo?: number, text: string }]
+    }],
+    content?: { base?: string, head?: string }  // whole file per side, for reviews without a repo (or untracked files)
+  }],
+  findings: [{
+    id: string,                        // unique; everything merges by this id
+    file: string,                      // one of files[].path
+    line: number,                      // new-side line shown in that file's hunks (old-side on a deleted file)
+    endLine?: number,
+    severity: string,                  // a level id from scale (or any word: see Severity scale)
+    title: string,
+    shortTitle?: string,               // list title in the person's language (~30 chars); the card shows title
+    groupId?: string,                  // same cause, one fix: findings with one groupId (and severity) list as one row ×N
+    message: string,
+    suggestion?: string,               // lines starting with + / - render as a diff
+    decision?: { state: 'accepted' | 'dismissed',
+                 reason?: 'false-positive' | 'intended' | 'out-of-scope',
+                 text?: string, at: string, submitted?: true },
+    thread: [{ id: string, from: 'human' | 'agent', text: string, at: string, handoff?: boolean }],  // human entries are comments; handoff false = left for the agent, true/absent = handed over (older files: every question)
+    fix?: { commit?: string, base?: string, hunks: Hunk[], at?: string },  // commit, or base (HEAD's sha) for an uncommitted fix
+    explain?: {                        // how a reviewer would explain it; the agent writes steps, the editor requests
+      steps: (                         // each has an id (merge key)
+        | { id, kind: 'claim', text: string, suggestion?: string }   // one sentence, said first
+        | { id, kind: 'code', path, ref: 'base' | 'head', line, endLine?, note, snippet? }
+        | { id, kind: 'trace', hops: [{ path, ref, line, endLine?, symbol?, note, snippet? }] }  // A → B → C
+      )[],                             // any step may carry live: true (written by the editor's explainer)
+      requests: [{ id, kind: 'more' | 'trace' | 'question', text?, at, answeredAt?, answeredLive? }],
+      answers?: [{ id, requestId?, choice: 'why' | 'path' | 'fix' | 'more', question?, at, answer?, steps,
+                   stepId?, mode?: 'investigate', verdict?: 'confirmed' | 'refuted' | 'unknown', evidence?: [{ text, url? }] }]  // on-the-spot answers
+    }                                  // steps, requests and answers each keep ids unique; a duplicate is merged or renamed on open and written back
+  }],
+  notes: [{ id: string, file: string, line: number, text: string, at: string, exportToPr?: true }]
+}
+```
+
+Code steps and hops are checked against the real file (`content`, else `git show <ref>:<path>` through the worker): the file must exist, the lines must be in it, and `snippet` must equal those lines after trimming. A step that fails shows muted with `확인 안 됨: <reason>`. `path` must be inside the repository (relative, no `..`).
+
+`exportToPr` is only a flag for later; nothing posts to a PR. Thread entries need an `id` to merge; one without gets a stable id derived from its position and time. Invalid files show each problem by path, for example `findings[2].line: 999 is not a new-side line shown in src/api/retry.ts`.
+
+### Severity scale
+
+A review declares its own levels, so any review skill's words open as written:
+
+```ts
+scale?: [{ id: string, label?: string, rank: number, tone: 'critical' | 'caution' | 'minor' | 'info' | 'neutral', batch?: boolean }]
+```
+
+`rank` orders the list (lower first), `label` is what the person reads (default `id`), `tone` picks one of Orca's colours (never a colour of its own), `batch` gives the level's section an accept-all / dismiss-all line (the level is listed by its rank like any other). Critical-tone levels are what the header counts as `… 남음`. Without `scale` (and for any severity the scale lacks) the levels are inferred from the words in `src/scale.ts`: blocking/critical/important/must/P0 → critical, warning/major/should/P1 → caution, minor/could/P2 → minor, nit/style/trivial → minor + batch, info/note/pre_existing/P3 → info + batch; unknown words keep their text, go neutral, and rank after the known ones in order of first use. Files written before the scale existed open unchanged.
+
+## For agents: the review loop
+
+The plugin's MCP server is `verdict`. Every tool works only on `<workspace>/.orca/reviews/<id>.orcareview`; `workspace` defaults to the server's working directory (your workspace). Ids are letters, digits, `-` and `_`.
+
+0. **`review_get_ledger`** `{ branch? }` first: what the person already dismissed or chose on this branch. Do not raise those again; `review_create` drops a match anyway unless `git diff` since the decision's commit touches its line (±3) or quote, then keeps it with `revisit` (다시 정하기) and the old finding id. A finding that matches one in an earlier review of the same head keeps that id.
+   To open another tool's review as is, **`review_import`** `{ path | data, repo?, id?, title? }` takes a self-review `10_report.json` or Claude Code code-review findings (`repo` required for those); basis and quote are not required, findings outside the diff are dropped and listed.
+1. **`review_create`** `{ title, summary?, scale?, createdBy?: { agent, sessionId }, repo: { base, head }, files?: [{ path, status?, hunks?, content?: { base?, head? } }], whatItDoes?, verdict?, notChecked?, findings: [{ id, file, line, endLine?, quote, severity, title, summary, message, suggestion, basis, reach, kind?, background?, consequence?, edits?, options?, confidence?, agreedBy?, groupId?, explain: { steps: [{ kind: 'claim', text }] } }] }`. The title is the consequence, not the defect's name; no line numbers in sentences. `quote` is the flagged line as written: the server looks for it within 20 lines and corrects `line`, or rejects the finding with the line it found. A rule's quote is checked in the guide file the same way. Edits whose `before` does not match are dropped with a warning. All problems come back in one error and nothing is written; soft warnings (long title or message, a defect-name title, a Never Review category) come back in `warnings`. Give every finding a claim: the one sentence a reviewer says first ("X하면 이상한데 Y처럼 바꿔야 하지 않나요?"). With `repo` the diff is read from git; or pass `files` with hunks. Mark new, untracked and deleted files with `status` (they show as one full-width editor labelled 새 파일 / 삭제된 파일 in Unified and Split alike; a deleted file's findings use old line numbers), and give `content` for files git cannot show (no `repo`, or untracked). Give findings with one cause and one fix the same `groupId`; without it, only identical severity and title group. `createdBy` (filled in from `CLAUDE_CODE_SESSION_ID` under Claude Code) lets 에이전트에게 고치게 하기 hand the fix back to your session. It returns `{ id, path }`. Tell the person: open it in Orca (**Verdict: open latest review**).
+2. Poll **`review_get_decisions`** `{ id }`. The person has one comment box, so classify each `comments[]` entry yourself: a question gets an answer with **`review_answer`** `{ id, findingId, text }` (it appears in the card at once); an instruction or note is applied when you fix that finding. `handedOver: true` means the finding waits on you: reply soon, even to an instruction. `pendingQuestions[]` lists those waiting findings. Older line notes inside a finding's lines are moved into its thread on open; `notes[]` keeps only those outside any finding.
+3. When `status` is `submitted`, fix the findings whose `state` is `accepted` (a `suggestion` is the proposed change). Leave `dismissed` ones; their `decision.reason` says why. Read `notes` too.
+   Also poll **`review_get_explain_requests`** `{ id }`. For each request, add what a person would show next with **`review_add_explain_steps`** `{ id, findingId, steps, answers: [requestId] }`: a `code` step at the line, or a `trace` that walks the path where the problem happens, file by file. Copy `snippet` from the real file; a wrong path, line or snippet shows as "확인 안 됨".
+A `decide` finding comes back `accepted` with `decision.choice`: fix it that way.
+4. **`review_attach_fix`** `{ id, commit?, fixes: [{ findingId, hunks?, changes: [{ line, findingId? | reason? }] }], status: 'done', checks?: [{ name, status, url? }] }`. Every hunk needs a `changes` entry on one of its new lines naming the finding it serves or a one-line reason (≤ 160 chars); unexplained hunks are rejected with a list, and a reason without a finding is shown as such. Run the project's checks first and report them in `checks`; they show in the review header. A finding with `fixVerdict: 'reopened'` was fixed before and the person asked for another fix. Do not commit unless asked: without `commit` it records each finding file's uncommitted working-tree diff against HEAD (and HEAD's sha as `fix.base`), and the card shows it as `커밋 전 수정` so the person can check it before anyone commits. With `commit` it takes that commit's diff. `hunks` override either.
+
+## Develop
+
+```sh
+npx tsc -p .
+orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
+orca plugin check . --json
+orca plugin validate . --json
+scripts/build-mcp.sh               # mcp/server.mjs (stable entry) + mcp/tools.mjs (reloaded by a running server on change)
+node scripts/smoke.mjs             # the bundled server over stdio, against a temp git repo
+orca plugin dev watch . --check --shot ./.orca/shots --json   # needs approval the first time
+orca plugin shot local.verdict --editor examples/sample.orcareview --theme dark --json
+```
+
+There is no build step for the editor and the worker. Two things are bundled and committed: the MCP server, and Monaco (`scripts/vendor-monaco.sh`, run in a `mktemp -d` npm folder). The plugin ships no `node_modules`.
+
+The diff view is Monaco's `DiffEditor`, one per file. Each file keeps a track as tall as its content, so the page has one scroll area (J/K scroll it to the card); the editor inside is at most one screen tall, sticks to the top while its track passes and is scrolled in step with the page, so Monaco draws only the lines on screen. `render()` redoes a file's editor only when what it shows changed. Cards and notes are view zones under their line in the new side; the current finding's lines, gutter markers and focus dimming are decorations. The editors are read-only and bind none of the review keys; the review keys are a capturing listener on the frame, and all typing (questions, notes, dismiss text) happens in the bottom bar, outside Monaco. The theme is built from the `--orca-*` variables and rebuilt on `orca.on('theme')`; font, size, line height, ligatures and word wrap come from `editor.readTypography` and `editor.typography.changed`. Diffs are computed in Monaco's web worker, loaded from `vendor/monaco/editor.worker.js` inside the isolated frame (no main-thread fallback).
+
+## Known limits
+
+- A call cancelled or cut off by its time limit before its `result` event (취소, 시간 초과) is not counted: the CLI reports usage only at the end of a turn.
+- A check can still reach the web: WebFetch is allowed, so a page it reads could in principle steer it to fetch another URL. It cannot read outside the workspace or write anything.
+- The agent is not woken by 묻기; it sees the request (and the live answer) on its next `review_get_explain_requests`.
+- Closing the editor while an on-the-spot explanation is being written drops that request.
+- The walkthrough has no diagrams yet, and its notes are plain text.
+- The ja, zh, es, fr and pt texts are machine-drafted. A language change in Orca reaches an open review only by polling (up to 2 s), and it has not been tried live.
+- Text the agents wrote (claims, notes, answers) stays in the language they wrote it in; only the UI around it is translated.
+- 마지막으로 본 이후 counts tracked files only (untracked new files are not in `git stash create`), and needs `repo` in the review. The snapshot commit is unreferenced, so `git gc` may prune it after a few weeks; the bar then shows nothing until the next snapshot.
+- GitHub checks have only been tried without a PR (nothing shows); a branch with a PR has not been tried live.
+
+- `editor.open` takes no line, so `O` and a rule's guide link open the file at its top.
+- The import has no palette command of its own: open latest picks up the newest self-review report; Claude Code findings come in through `review_import`.
+- The ledger matches by file plus same quote or same title/summary; a reworded finding on a rewritten line is treated as new. The live agent loop with the new required fields has been tried only through tests and the smoke script.
+- New, untracked and deleted files have one side, so they always show as one full-width editor (the Unified/Split choice and `S` do not apply to them); a deleted file's lines are its old lines.
+- The review carries hunks, not whole files, so each editor shows the hunks joined, with each `@@` header as a line on both sides; numbers in the gutter are the real file lines. Unchanged code between hunks cannot be expanded.
+- In split view each card is one layer across both columns: an empty view zone on the new side holds its height (Monaco pads the old side to match) and the card follows that zone's `onDomNodeTop`. The old side's lines are not lit for the current finding.
+- 이전 세션에 보내기와 다시 열기 work only while the review's workspace is the focused one in Orca (Orca types into terminals only there); otherwise the summary says `리뷰 워크스페이스를 연 상태에서 다시 누르세요.` and nothing starts.
+- 에이전트에게 고치게 하기 waits for `⌘S`: a plugin cannot save a custom editor tab. The person can still say 저장만 and tell an agent themselves; then the agent sees `status: submitted` on its next `review_get_decisions`.
+- A resumed or live session has the `verdict` MCP tools only if Orca started it after the plugin was enabled.

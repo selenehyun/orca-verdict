@@ -1,0 +1,274 @@
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, assert, test } from 'orca/testing'
+import { reduce } from '../src/decisions'
+import { parseReview, serializeReview } from '../src/format'
+import { makeRepo, strict } from '../src/test-repo'
+import { callTool } from './tools'
+
+const now = () => '2026-12-17T10:00:00Z'
+const dirs: string[] = []
+afterEach(async () => {
+  for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true })
+})
+async function repo() {
+  const r = await makeRepo()
+  dirs.push(r.root)
+  return r
+}
+const call = (root: string, name: string, args: Record<string, unknown>) => callTool(name, args, { cwd: root, now }) as Promise<Record<string, unknown>>
+const FINDINGS = [
+  strict({ id: 'caps', file: 'src/a.ts', line: 2, severity: 'warning', title: 'Why caps?', shortTitle: '왜 대문자?', message: 'TWO is shouting.', suggestion: '-TWO\n+two', decision: { state: 'accepted', at: 'x' } }, 'TWO'),
+  strict({ id: 'four', file: 'src/a.ts', line: 4, severity: 'nit', title: 'New line', message: 'Needed?' }, 'four')
+]
+
+test('the whole loop: create from git, human decides, read back, answer, attach fix', async () => {
+  const { root, git } = await repo()
+  const created = await call(root, 'review_create', { id: 'r1', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: FINDINGS })
+  assert.equal(created.path, join(root, '.orca/reviews/r1.orcareview'))
+  const file = created.path as string
+  let r = parseReview(await readFile(file, 'utf8'))
+  assert.ok(r.ok)
+  if (!r.ok) return
+  assert.equal(r.review.repo?.workspacePath, root)
+  assert.equal(r.review.findings[0].decision, undefined, 'an agent cannot pre-decide')
+  assert.equal(r.review.findings[0].shortTitle, '왜 대문자?')
+  assert.equal(r.review.findings[1].shortTitle, 'New line', 'summary is the list title')
+
+  // The human, as the editor writes it: a question, an accept, then finish.
+  let human = reduce(r.review, { type: 'ask', handoff: true, id: 'four', entryId: 'q1', text: '필요해요?', at: now() }).review
+  human = reduce(human, { type: 'ask', handoff: false, id: 'caps', entryId: 'c1', text: '소문자로 바꿔 주세요', at: now() }).review
+  human = reduce(human, { type: 'accept', ids: ['caps'], at: now() }).review
+  human = reduce(human, { type: 'submit', at: now() }).review
+  await writeFile(file, serializeReview(human))
+
+  const got = await call(root, 'review_get_decisions', { path: file })
+  assert.equal(got.status, 'submitted')
+  assert.deepEqual(got.pendingQuestions, [{ findingId: 'four', question: '필요해요?' }])
+  // One comment box: both reach the agent, which tells a question from an instruction; only one was handed over.
+  assert.deepEqual((got.comments as { entryId: string; handedOver: boolean }[]).map((c) => [c.entryId, c.handedOver]), [['c1', false], ['q1', true]])
+  assert.deepEqual((got.findings as { id: string; state: string }[]).map((f) => [f.id, f.state]), [['caps', 'accepted'], ['four', 'question']])
+
+  await call(root, 'review_answer', { id: 'r1', findingId: 'four', text: '네, 마지막 줄입니다.' })
+  const after = await call(root, 'review_get_decisions', { id: 'r1' })
+  assert.deepEqual(after.pendingQuestions, [])
+  assert.deepEqual((after.comments as { entryId: string }[]).map((c) => c.entryId), ['c1'], 'the answered one is done; the note stays for the fix')
+
+  await writeFile(join(root, 'src/a.ts'), 'one\ntwo\nthree\nfour\n')
+  await git('commit', '-q', '-am', 'fix caps')
+  const sha = (await git('rev-parse', 'HEAD')).trim()
+  assert.deepEqual(await call(root, 'review_attach_fix', { id: 'r1', commit: sha, fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], status: 'done' }), { status: 'done', fixed: ['caps'] })
+  r = parseReview(await readFile(file, 'utf8'))
+  assert.ok(r.ok)
+  if (!r.ok) return
+  const caps = r.review.findings.find((f) => f.id === 'caps')!
+  assert.equal(caps.fix?.commit, sha)
+  assert.deepEqual(caps.fix?.hunks[0].lines.filter((l) => l.type !== 'ctx').map((l) => l.type + ':' + l.text), ['del:TWO', 'add:two'])
+  assert.equal(caps.decision?.submitted, true, 'the human’s decision survives the agent’s write')
+})
+
+test('create from explicit files, and refuses to overwrite', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'review-ws-')))
+  dirs.push(root)
+  const files = [{ path: 'x.ts', hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }]
+  const args = { id: 'r2', title: 'X', files, findings: [strict({ id: 'f', file: 'x.ts', line: 1, severity: 'info', title: 't', message: 'm' }, 'x')] }
+  assert.equal((await call(root, 'review_create', args)).findings, 1)
+  await assert.rejects(call(root, 'review_create', args), /already exists/)
+  await assert.rejects(call(root, 'review_create', { ...args, id: 'r3', findings: [{ ...args.findings[0], line: 40 }] }), /quote: "x" is not at x.ts:40/)
+  await assert.rejects(call(root, 'review_create', { ...args, id: 'r3', files: [{ ...files[0], content: { head: 'x\nkeep\n' } }], findings: [{ ...args.findings[0], quote: 'keep', line: 2 }] }), /not a new-side line/)
+})
+
+test('create: file status and whole-file content go through; groupId is kept; old files stay valid', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'review-ws-')))
+  dirs.push(root)
+  const add = (n: number) => ({ type: 'add', newNo: n, text: `n${n}` })
+  const files = [
+    { path: 'new.ts', status: 'untracked', hunks: [{ header: '@@ -0,0 +1,2 @@', lines: [add(1), add(2)] }], content: { head: 'n1\nn2\n' } },
+    { path: 'gone.ts', hunks: [{ header: '@@ -1,2 +0,0 @@', lines: [1, 2].map((n) => ({ type: 'del', oldNo: n, text: `o${n}` })) }], content: { base: 'o1\no2\n' } }
+  ]
+  const findings = [
+    strict({ id: 'a', file: 'new.ts', line: 2, severity: 'warning', title: 'One', groupId: 'same-cause', message: 'm' }, 'n2'),
+    strict({ id: 'b', file: 'gone.ts', line: 2, severity: 'warning', title: 'Two', groupId: 'same-cause', message: 'm' }, 'o2')
+  ]
+  const out = await call(root, 'review_create', { id: 'r4', title: 'X', files, findings })
+  const r = parseReview(await readFile(out.path as string, 'utf8'))
+  assert.ok(r.ok)
+  if (!r.ok) return
+  assert.deepEqual(r.review.files.map((f) => [f.path, f.status, f.content]), [['new.ts', 'untracked', { head: 'n1\nn2\n' }], ['gone.ts', undefined, { base: 'o1\no2\n' }]])
+  assert.deepEqual(r.review.findings.map((f) => f.groupId), ['same-cause', 'same-cause'])
+  await assert.rejects(call(root, 'review_create', { id: 'r5', title: 'X', files: [{ ...files[0], status: 'renamed' }], findings: [] }), /status: expected one of/)
+  await assert.rejects(call(root, 'review_create', { id: 'r6', title: 'X', files: [{ ...files[0], content: { head: 1 } }], findings: [] }), /content: expected/)
+})
+
+test('rejects path traversal, links and bad input', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'review-ws-')))
+  const outside = await realpath(await mkdtemp(join(tmpdir(), 'review-out-')))
+  dirs.push(root, outside)
+  const files = [{ path: 'x.ts', hunks: [{ lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }]
+  const base = { title: 'X', files, findings: [] }
+  await call(root, 'review_create', { ...base, id: 'ok' })
+  for (const id of ['../evil', 'a/b', '.hidden', '', 'x'.repeat(81)])
+    await assert.rejects(call(root, 'review_create', { ...base, id }), /id:/)
+  await assert.rejects(call(root, 'review_get_decisions', { id: '../../etc/passwd' }), /id:/)
+  await assert.rejects(call(root, 'review_get_decisions', { path: join(outside, 'ok.orcareview') }), /inside the workspace/)
+  // A review file elsewhere in the workspace is fine by path; a link there to outside is not.
+  await mkdir(join(root, 'examples'))
+  await writeFile(join(root, 'examples/ok.orcareview'), await readFile(join(root, '.orca/reviews/ok.orcareview'), 'utf8'))
+  assert.equal((await call(root, 'review_get_decisions', { path: join(root, 'examples/ok.orcareview') })).path, join(root, 'examples/ok.orcareview'))
+  await writeFile(join(outside, 'ok.orcareview'), await readFile(join(root, '.orca/reviews/ok.orcareview'), 'utf8'))
+  await symlink(join(outside, 'ok.orcareview'), join(root, 'examples/out.orcareview'))
+  await assert.rejects(call(root, 'review_get_decisions', { path: join(root, 'examples/out.orcareview') }), /not a link/)
+  await symlink(outside, join(root, 'linked'))
+  await assert.rejects(call(root, 'review_get_decisions', { path: join(root, 'linked/ok.orcareview') }), /inside the workspace/)
+  await assert.rejects(call(root, 'review_get_decisions', { path: join(root, '.orca/reviews/../../ok.orcareview') }), /must be a file in|does not exist/)
+  await assert.rejects(call(root, 'review_get_decisions', { path: 'relative/ok.orcareview' }), /absolute/)
+  await assert.rejects(call(root, 'review_get_decisions', { workspace: 'relative', id: 'ok' }), /absolute path/)
+  await assert.rejects(call(root, 'review_get_decisions', { id: 'missing' }), /not found/)
+  // A review file that is a link to somewhere else is refused.
+  await writeFile(join(outside, 'secret.orcareview'), 'secret')
+  await symlink(join(outside, 'secret.orcareview'), join(root, '.orca/reviews/link.orcareview'))
+  await assert.rejects(call(root, 'review_get_decisions', { id: 'link' }), /not a link/)
+  // A reviews folder that is a link out of the workspace is refused, for reads and creates.
+  const ws2 = await realpath(await mkdtemp(join(tmpdir(), 'review-ws2-')))
+  dirs.push(ws2)
+  await mkdir(join(ws2, '.orca'))
+  await symlink(outside, join(ws2, '.orca/reviews'))
+  await assert.rejects(call(ws2, 'review_create', { ...base, id: 'x' }), /real folder/)
+  await assert.rejects(call(root, 'review_answer', { id: 'ok', findingId: 'nope', text: 'hi' }), /no finding/)
+  await assert.rejects(call(root, 'review_answer', { id: 'ok', findingId: 'f', text: '' }), /text/)
+  await assert.rejects(call(root, 'review_attach_fix', { id: 'ok', commit: '--exec=x', fixes: [{ findingId: 'f' }] }), /commit/)
+  await assert.rejects(callTool('review_get_decisions', [], { cwd: root }), /arguments/)
+  await assert.rejects(callTool('rm_rf', {}, { cwd: root }), /unknown tool/)
+})
+
+test('explain loop: claim at create, the human asks, the agent appends checked steps and answers', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'review-ws-')))
+  dirs.push(root)
+  const files = [{ path: 'x.ts', hunks: [{ header: '@@ -0,0 +1,2 @@', lines: [{ type: 'add', newNo: 1, text: 'a()' }, { type: 'add', newNo: 2, text: 'b()' }] }] }]
+  const claim = { kind: 'claim', text: 'b()를 두 번 부르지 않나요?' }
+  const finding = strict({ id: 'f', file: 'x.ts', line: 2, severity: 'warning', title: 't', message: 'm', explain: { steps: [claim], requests: [{ id: 'sneaky', kind: 'more', at: 'x' }] } }, 'b()')
+  const { path } = await call(root, 'review_create', { id: 'e1', title: 'E', files, findings: [finding] })
+  assert.deepEqual(await call(root, 'review_get_explain_requests', { id: 'e1' }), { id: 'e1', requests: [] }, 'an agent cannot pre-write requests')
+
+  // The human presses "이해 안 됨", as the editor writes it.
+  const r = parseReview(await readFile(path as string, 'utf8'))
+  if (!r.ok) throw new Error(r.errors.join())
+  await writeFile(path as string, serializeReview(reduce(r.review, { type: 'request', id: 'f', request: { id: 'q1', kind: 'more', at: now() } }).review))
+  const open = await call(root, 'review_get_explain_requests', { id: 'e1' })
+  assert.deepEqual((open.requests as { requestId: string; findingId: string }[]).map((q) => [q.findingId, q.requestId]), [['f', 'q1']])
+
+  const step = { kind: 'code', path: 'x.ts', ref: 'head', line: 2, note: '여기', snippet: 'b()' }
+  assert.deepEqual(await call(root, 'review_add_explain_steps', { id: 'e1', findingId: 'f', steps: [step], answers: ['q1'] }), { findingId: 'f', steps: 2, answered: ['q1'] })
+  assert.deepEqual((await call(root, 'review_get_explain_requests', { id: 'e1' })).requests, [])
+  const after = parseReview(await readFile(path as string, 'utf8'))
+  assert.ok(after.ok)
+  if (after.ok) {
+    const ex = after.review.findings[0].explain!
+    assert.equal(ex.requests[0].answeredAt, now())
+    assert.equal(ex.steps[1].kind, 'code')
+    assert.ok(ex.steps[1].id.length > 8, 'new steps get an id')
+  }
+
+  await assert.rejects(call(root, 'review_add_explain_steps', { id: 'e1', findingId: 'f', steps: [{ ...step, path: '../../etc/passwd' }] }), /inside the repository/)
+  await assert.rejects(call(root, 'review_add_explain_steps', { id: 'e1', findingId: 'f', steps: [{ kind: 'diagram' }] }), /kind/)
+  await assert.rejects(call(root, 'review_add_explain_steps', { id: 'e1', findingId: 'f', steps: [] }), /1 to 50/)
+  await assert.rejects(call(root, 'review_add_explain_steps', { id: 'e1', findingId: 'f', steps: [step], answers: ['nope'] }), /no request/)
+  await assert.rejects(call(root, 'review_add_explain_steps', { id: 'e1', findingId: 'zz', steps: [step] }), /no finding/)
+})
+
+test('review_create records who wrote it: Claude Code’s session id, or createdBy given', async () => {
+  const { root } = await repo()
+  const make = async (id: string, extra: Record<string, unknown>, env: Record<string, string>) => {
+    const out = (await callTool('review_create', { id, title: 'X', repo: { base: 'main', head: 'feature' }, findings: [], ...extra }, { cwd: root, now, env })) as { path: string }
+    const r = parseReview(await readFile(out.path, 'utf8'))
+    return r.ok ? r.review.createdBy : 'invalid'
+  }
+  assert.deepEqual(await make('a', {}, { CLAUDE_CODE_SESSION_ID: 's-1' }), { agent: 'claude', sessionId: 's-1' })
+  assert.deepEqual(await make('b', { createdBy: { agent: 'codex', sessionId: 's-2' } }, { CLAUDE_CODE_SESSION_ID: 's-1' }), { agent: 'codex', sessionId: 's-2' })
+  assert.equal(await make('c', {}, {}), undefined)
+})
+
+test('review_attach_fix without a commit records the uncommitted diff against HEAD, an untracked file too', async () => {
+  const { root, git } = await repo()
+  const findings = [FINDINGS[0], strict({ id: 'new', file: 'src/a.ts', line: 4, severity: 'nit', title: 'n', message: 'm' }, 'four')]
+  await call(root, 'review_create', { id: 'u1', title: 'U', repo: { base: 'main', head: 'feature' }, findings })
+  await writeFile(join(root, 'src/a.ts'), 'one\ntwo\nthree\nfour\n')
+  await writeFile(join(root, 'src/b.ts'), 'b\n')
+  const out = await call(root, 'review_attach_fix', { id: 'u1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], status: 'fixing' })
+  assert.deepEqual(out.fixed, ['caps'])
+  const r = parseReview(await readFile(join(root, '.orca/reviews/u1.orcareview'), 'utf8'))
+  assert.ok(r.ok)
+  if (!r.ok) return
+  const fix = r.review.findings[0].fix!
+  assert.equal(fix.commit, undefined)
+  assert.equal(fix.base, (await git('rev-parse', 'HEAD')).trim())
+  assert.deepEqual(fix.hunks[0].lines.filter((l) => l.type !== 'ctx').map((l) => l.type + ':' + l.text), ['del:TWO', 'add:two'])
+  const got = await call(root, 'review_get_decisions', { id: 'u1' })
+  assert.equal((got.findings as { id: string; fixed?: string }[])[0].fixed, 'uncommitted')
+
+  const { gitWorkingDiff } = await import('../src/git')
+  const w = await gitWorkingDiff(root, 'src/b.ts')
+  assert.deepEqual(w.files[0]?.hunks?.[0].lines.map((l) => l.type + ':' + l.text), ['add:b'])
+})
+
+test('a check answered on the spot reaches the agent: its step, verdict and evidence', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'review-ws-')))
+  dirs.push(root)
+  const files = [{ path: 'x.ts', hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'a()' }] }] }]
+  const finding = strict({ id: 'f', file: 'x.ts', line: 1, severity: 'warning', title: 't', message: 'm', explain: { steps: [{ id: 'c1', kind: 'claim', text: 'a()?' }] } }, 'a()')
+  const { path } = await call(root, 'review_create', { id: 'e2', title: 'E', files, findings: [finding] })
+  const r = parseReview(await readFile(path as string, 'utf8'))
+  if (!r.ok) throw new Error(r.errors.join())
+  const f = r.review.findings[0]
+  const answer = { id: 'a1', requestId: 'q1', choice: 'more' as const, question: '배포본에 있는지 확인해 봐', at: now(), answer: '있어요', steps: [], stepId: 'c1', mode: 'investigate' as const, verdict: 'confirmed' as const, evidence: [{ text: 'bundle.js', url: 'https://x.test/b.js' }] }
+  const next = { ...r.review, findings: [{ ...f, explain: { steps: f.explain!.steps, requests: [{ id: 'q1', kind: 'question' as const, text: answer.question, at: now(), answeredLive: now() }], answers: [answer] } }] }
+  await writeFile(path as string, serializeReview(next))
+  const got = (await call(root, 'review_get_explain_requests', { id: 'e2' })).requests as { liveAnswer?: Record<string, unknown> }[]
+  assert.deepEqual(got[0].liveAnswer, { stepId: 'c1', mode: 'investigate', answer: '있어요', verdict: 'confirmed', evidence: [{ text: 'bundle.js', url: 'https://x.test/b.js' }], steps: 0 })
+})
+
+test('usage the review agent and the fix agent report is kept apart and added up; the review id is written', async () => {
+  const { root } = await repo()
+  const out = await call(root, 'review_create', { id: 'c1', title: 'C', repo: { base: 'main', head: 'feature' }, findings: [FINDINGS[0]], usage: { costUsd: 1.25, outputTokens: 900, model: 'claude-opus-5-5' } })
+  await writeFile(join(root, 'src/a.ts'), 'one\ntwo\nthree\nfour\n')
+  await call(root, 'review_attach_fix', { id: 'c1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], usage: { costUsd: 0.5 } })
+  await call(root, 'review_attach_fix', { id: 'c1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], usage: { costUsd: 0.25, inputTokens: 10 } })
+  await assert.rejects(call(root, 'review_attach_fix', { id: 'c1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], usage: { costUsd: 'free' } }), /usage.costUsd/)
+  const r = parseReview(await readFile(out.path as string, 'utf8'))
+  assert.ok(r.ok)
+  if (!r.ok) return
+  assert.equal(r.review.id, 'c1')
+  assert.deepEqual(r.review.agentUsage, { review: { costUsd: 1.25, outputTokens: 900, model: 'claude-opus-5-5' }, fix: { costUsd: 0.75, inputTokens: 10 } })
+})
+
+test('review_create keeps the scale the agent passes; findings use its ids; a bad scale is refused', async () => {
+  const { root } = await repo()
+  const scale = [{ id: 'important', label: '중요', rank: 0, tone: 'critical' }, { id: 'nit', label: '사소함', rank: 1, tone: 'minor', batch: true }]
+  const out = await call(root, 'review_create', { id: 's1', title: 'S', repo: { base: 'main', head: 'feature' }, scale, findings: [{ ...FINDINGS[0], severity: 'important' }, FINDINGS[1]] })
+  const r = parseReview(await readFile(out.path as string, 'utf8'))
+  assert.ok(r.ok && r.review.scale?.map((l) => l.label).join() === '중요,사소함')
+  await assert.rejects(call(root, 'review_create', { id: 's2', title: 'S', repo: { base: 'main', head: 'feature' }, scale: [{ id: 'x', rank: 0, tone: 'red' }], findings: [FINDINGS[1]] }), /scale\[0\]\.tone/)
+})
+
+test('review_attach_fix stores the checks the agent ran; a bad one is refused; the working tree snapshot sees later edits only', async () => {
+  const { root, git } = await repo()
+  await call(root, 'review_create', { id: 'k1', title: 'K', repo: { base: 'main', head: 'feature' }, findings: [FINDINGS[0]] })
+  await writeFile(join(root, 'src/a.ts'), 'one\ntwo\nthree\nfour\n')
+  await assert.rejects(call(root, 'review_attach_fix', { id: 'k1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], checks: [{ name: 'tsc', status: 'ok' }] }), /checks\[0\]\.status/)
+  await call(root, 'review_attach_fix', { id: 'k1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], checks: [{ name: 'tsc', status: 'pass' }, { name: 'unit', status: 'fail' }] })
+  const r = parseReview(await readFile(join(root, '.orca/reviews/k1.orcareview'), 'utf8'))
+  assert.ok(r.ok && r.ok)
+  if (!r.ok) return
+  assert.deepEqual(r.review.checks, { at: now(), items: [{ name: 'tsc', status: 'pass' }, { name: 'unit', status: 'fail' }] })
+
+  const { gitChangedSince, gitSnapshot } = await import('../src/git')
+  const snap = await gitSnapshot(root)
+  assert.equal((await git('stash', 'list')).trim(), '', 'no stash entry is made')
+  assert.equal((await git('status', '--porcelain')).includes('src/a.ts'), true, 'the uncommitted edit stays')
+  assert.deepEqual(await gitChangedSince(root, snap), [])
+  await writeFile(join(root, 'src/a.ts'), 'one\ntwo\nthree\nfour\nfive\n')
+  const since = await gitChangedSince(root, snap)
+  assert.deepEqual(since.map((f) => [f.path, f.hunks?.[0].lines.map((l) => l.type + ':' + l.text)]), [['src/a.ts', ['add:five']]])
+  await assert.rejects(gitChangedSince(root, '--output=x'), /sha/)
+})

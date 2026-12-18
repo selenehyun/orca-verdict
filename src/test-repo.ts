@@ -1,0 +1,34 @@
+// Test helper (not loaded by Orca): a throwaway git repo with one change between `main` and `HEAD`.
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const git = (cwd: string, ...args: string[]) =>
+  new Promise<string>((resolve, reject) =>
+    execFile('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd }, (e, out) => (e ? reject(e) : resolve(out)))
+  )
+
+export async function makeRepo(): Promise<{ root: string; git: (...args: string[]) => Promise<string> }> {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'review-repo-')))
+  await git(root, 'init', '-q', '-b', 'main')
+  await mkdir(join(root, 'src'), { recursive: true })
+  await writeFile(join(root, 'src/a.ts'), 'one\ntwo\nthree\n')
+  await git(root, 'add', '.')
+  await git(root, 'commit', '-q', '-m', 'base')
+  await git(root, 'checkout', '-q', '-b', 'feature')
+  await writeFile(join(root, 'src/a.ts'), 'one\nTWO\nthree\nfour\n')
+  await git(root, 'commit', '-q', '-am', 'change')
+  return { root, git: (...args) => git(root, ...args) }
+}
+
+/** A finding with what review_create requires on top of the older fields (summary, suggestion, basis,
+ *  reach and the flagged line's text `quote`). */
+export const strict = <T extends { title: string; shortTitle?: string; suggestion?: string }>(f: T, quote: string) => ({
+  summary: f.shortTitle ?? f.title.slice(0, 60),
+  suggestion: f.suggestion ?? 'Change it.',
+  basis: { kind: 'scenario', quote: 'this input → that wrong result' },
+  reach: 'reachable',
+  quote,
+  ...f
+})

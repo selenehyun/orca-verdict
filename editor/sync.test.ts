@@ -1,0 +1,148 @@
+import { readFileSync } from 'node:fs'
+import { assert, mockEditorHost, test } from 'orca/testing'
+import { reduce } from '../src/decisions'
+import { parseReview, serializeReview, type Review } from '../src/format'
+import { mergeReview, revertToDisk, start } from './sync'
+
+const text = readFileSync(new URL('../examples/sample.orcareview', import.meta.url), 'utf8')
+const at = '2026-12-17T10:00:00Z'
+const parse = (t: string | undefined): Review => {
+  const r = parseReview(t ?? '')
+  if (!r.ok) throw new Error(r.errors.join('\n'))
+  return r.review
+}
+/** What review_answer does to the file. */
+const agentAnswers = (r: Review): Review => ({
+  ...r,
+  findings: r.findings.map((f) => (f.id === 'magic-retries' ? { ...f, thread: [...f.thread, { id: 'a9', from: 'agent' as const, text: '상수로 뺄게요', at }] } : f))
+})
+
+test('an agent answer landing while a decision waits keeps both', async () => {
+  const host = mockEditorHost({ text })
+  const doc = await start()
+  assert.ok(doc.value.ok)
+  if (!doc.value.ok) return
+  const mine = reduce(doc.value.review, { type: 'accept', ids: ['post-not-idempotent'], at }).review
+  host.conflictNext(serializeReview(agentAnswers(parse(text)))) // the agent writes first
+  doc.change({ ok: true, review: mine })
+  await host.flush() // as a save: conflict, merge, resend
+  const saved = parse(host.text)
+  const f = (id: string) => saved.findings.find((x) => x.id === id)!
+  assert.equal(f('post-not-idempotent').decision?.state, 'accepted')
+  assert.equal(f('magic-retries').thread.at(-1)?.text, '상수로 뺄게요')
+  doc.dispose()
+  host.dispose()
+})
+
+test('an outside write with no pending edit replaces the view', async () => {
+  const host = mockEditorHost({ text })
+  const doc = await start()
+  let seen: Review | undefined
+  doc.onReplace((v) => (seen = v.ok ? v.review : undefined))
+  host.replace(serializeReview(agentAnswers(parse(text))))
+  await host.flush()
+  assert.equal(seen?.findings.find((f) => f.id === 'magic-retries')?.thread.length, 1)
+  doc.dispose()
+  host.dispose()
+})
+
+test('merge by id under unsaved edits: both sides add thread entries and notes; mine wins decisions and status', () => {
+  const base = parse(text)
+  // Agent: answers, attaches a fix, and reorders findings (merge must not care about position).
+  const outside = agentAnswers({ ...base, status: 'fixing', findings: [...base.findings].reverse() })
+  let mine = reduce(base, { type: 'ask', handoff: true, id: 'magic-retries', entryId: 'h1', text: '왜 5?', at }).review
+  mine = reduce(mine, { type: 'dismiss', ids: ['lost-attempts'], reason: 'false-positive', at }).review
+  mine = { ...mine, notes: [...mine.notes, { id: 'n9', file: 'src/api/retry.ts', line: 1, text: '좋음', at }] } // a note from an older build
+  mine = reduce(mine, { type: 'submit', at }).review
+  const merged = mergeReview(base, outside, mine)
+  const f = (id: string) => merged.findings.find((x) => x.id === id)!
+  assert.deepEqual(f('magic-retries').thread.map((t) => t.id), ['a9', 'h1'])
+  assert.equal(f('lost-attempts').decision?.reason, 'false-positive')
+  assert.equal(f('retry-on-4xx').decision?.submitted, true)
+  assert.deepEqual(merged.notes.map((n) => n.id), ['n1', 'n9'])
+  assert.equal(merged.status, 'submitted')
+  assert.equal(merged.findings[0].id, outside.findings[0].id) // the outside order is kept
+})
+
+test('merge keeps the agent’s status when the human did not change it', () => {
+  const base = parse(text)
+  const outside = { ...base, status: 'done' as const }
+  const mine = reduce(base, { type: 'accept', ids: ['magic-retries'], at }).review
+  assert.equal(mergeReview(base, outside, mine).status, 'done')
+})
+
+test('explain merges by id: the human’s new request and the agent’s new steps both stay; the agent’s answeredAt wins', () => {
+  const base = parse(text)
+  const request = { id: 'q-new', kind: 'more' as const, at }
+  const mine = reduce(base, { type: 'request', id: 'post-not-idempotent', request }).review
+  const outside: Review = {
+    ...base,
+    findings: base.findings.map((f) =>
+      f.id === 'sleep-already-aborted'
+        ? { ...f, explain: { steps: [...f.explain!.steps, { id: 'more-code', kind: 'code' as const, path: 'src/api/retry.ts', ref: 'head' as const, line: 9, note: 'here' }], requests: f.explain!.requests.map((r) => ({ ...r, answeredAt: at })) } }
+        : f
+    )
+  }
+  const merged = mergeReview(base, outside, mine)
+  const f = (id: string) => merged.findings.find((x) => x.id === id)!
+  assert.deepEqual(f('post-not-idempotent').explain!.requests, [request])
+  assert.deepEqual(f('sleep-already-aborted').explain!.steps.map((s) => s.id), ['claim', 'more-code'])
+  assert.equal(f('sleep-already-aborted').explain!.requests[0].answeredAt, at)
+})
+
+test('the worker’s handoff record survives a merge with the human’s unsaved edits', () => {
+  const base = parse(text)
+  const handoff = { at, path: 'launch' as const, agent: 'claude', terminalId: 't-1', workspace: 'feature', key: 'k' }
+  const mine = reduce(base, { type: 'accept', ids: ['post-not-idempotent'], at }).review
+  const merged = mergeReview(base, { ...base, handoff }, mine)
+  assert.equal(merged.handoff?.terminalId, 't-1')
+  assert.equal(merged.findings.find((f) => f.id === 'post-not-idempotent')?.decision?.state, 'accepted')
+})
+
+// Orca marks a custom editor tab clean when its buffer equals the disk text it loaded, and checks only when
+// the editor sends an edit. So at hand-off the editor sends the file's exact text back, then the worker writes.
+test('hand-off: the tab goes back to the file byte for byte, then reloads the worker write as is', async () => {
+  const onDisk = JSON.stringify(JSON.parse(text)) // not how serializeReview writes, so only the raw text matches
+  const host = mockEditorHost({ text: onDisk })
+  const doc = await start()
+  assert.ok(doc.value.ok)
+  if (!doc.value.ok) return
+  const mine = reduce(reduce(doc.value.review, { type: 'accept', ids: ['post-not-idempotent'], at }).review, { type: 'submit', at }).review
+  doc.change({ ok: true, review: mine })
+  await doc.flush()
+  assert.notEqual(host.text, onDisk) // dirty
+  await revertToDisk(doc, onDisk)
+  assert.equal(host.text, onDisk) // byte-identical: Orca's rule says clean
+  let seen: Review | undefined
+  doc.onReplace((v) => (seen = v.ok ? v.review : undefined))
+  const written = serializeReview(mine) // what writeSubmitted puts on disk
+  const edits = host.edits.length
+  host.replace(written)
+  await host.flush()
+  assert.equal(host.text, written) // the buffer is the file: nothing left unsaved
+  assert.equal(seen?.findings.find((f) => f.id === 'post-not-idempotent')?.decision?.submitted, true)
+  assert.equal(host.edits.length, edits) // the reload sends nothing back
+  doc.dispose()
+  host.dispose()
+})
+
+test('hand-off: an edit made after the revert stays in the tab and merges with the worker write', async () => {
+  const host = mockEditorHost({ text })
+  const doc = await start()
+  if (!doc.value.ok) return
+  const mine = reduce(reduce(doc.value.review, { type: 'accept', ids: ['post-not-idempotent'], at }).review, { type: 'submit', at }).review
+  doc.change({ ok: true, review: mine })
+  await doc.flush()
+  await revertToDisk(doc, text)
+  // The person comments before the worker write lands.
+  const later = reduce(mine, { type: 'ask', handoff: false, id: 'magic-retries', entryId: 'h7', text: '나중 메모', at }).review
+  host.conflictNext(serializeReview(mine)) // the worker write lands first
+  doc.change({ ok: true, review: later })
+  await host.flush()
+  const saved = parse(host.text)
+  assert.equal(saved.findings.find((f) => f.id === 'post-not-idempotent')?.decision?.state, 'accepted')
+  assert.equal(saved.findings.find((f) => f.id === 'magic-retries')?.thread.at(-1)?.text, '나중 메모')
+  assert.notEqual(host.text, serializeReview(mine)) // still unsaved: the new comment is not on disk
+  doc.dispose()
+  host.dispose()
+})

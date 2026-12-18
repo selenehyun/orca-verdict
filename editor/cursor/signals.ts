@@ -1,0 +1,291 @@
+// Turns raw input into the few discrete events the cursor reacts to. The mouse is never followed:
+// a move only restarts a 600 ms rest timer; where it rests (as a target id) is the event.
+import type { AnchorRef } from '../../src/cursor/cue'
+import type { UserKind } from '../../src/cursor/engine'
+import type { CursorEvent } from '../../src/cursor/screen'
+import { Settle, type Selected } from '../../src/cursor/interact'
+import type { Anchors, CodeView } from './anchors'
+import type * as monaco from '../../vendor/monaco/monaco.js'
+
+export const REST_MS = 600
+export const DWELL_S = [8, 20] as const
+export const OFFSCREEN_MS = 1500
+export const TYPING_IDLE_MS = 1500
+const FAST_PX_PER_MS = 3 // 3000 px/s
+const SCROLL_SETTLE_MS = 800
+const SCROLL_BURST_GAP_MS = 250
+
+export type SignalHost = {
+  /** The current finding's evidence lines, if there is one. */
+  evidence(): AnchorRef | undefined
+  /** The open card is in view and nothing modal is open: hesitation can count. */
+  cardInView(): boolean
+  /** The diff editors now (fresh each call: their line mapping changes with the hunks). */
+  codeViews(): CodeView[]
+  /** The selection went away (or is being changed): what hung on it goes too. */
+  selectionCleared(gone: boolean): void
+}
+const TEXT_MAX = 2000
+const now = () => performance.now()
+
+export class Signals {
+  rested: string | undefined
+  private typing = false
+  private typingTimer = 0
+  private restTimer = 0
+  private dwellTimers: number[] = []
+  private dwellFired = new Set<number>()
+  private offTimer = 0
+  private off: 'top' | 'bottom' | null = null
+  private scroll = { at: 0, top: 0, el: null as EventTarget | null, fast: false, settle: 0 }
+  private settle = new Settle()
+  private settleTimer = 0
+  private hooked = new WeakSet<object>()
+  /** The last selection seen (code or text), settled or not: what a copy copies. */
+  private seen: Selected | null = null
+  private clicks = 1
+  /** Where the last selection ends on screen now (it moves with scrolling). */
+  private endAt: (() => { x: number; y: number; h: number } | null) | null = null
+
+  constructor(
+    private anchors: Anchors,
+    private host: SignalHost,
+    private emit: (e: CursorEvent) => void,
+    private user: (kind: UserKind, target?: string) => void
+  ) {
+    document.addEventListener('keydown', (e) => this.onKey(e), true)
+    document.addEventListener(
+      'pointerdown',
+      () => {
+        this.settle.pointer(true, now())
+        this.onInput('click')
+      },
+      true
+    )
+    document.addEventListener(
+      'pointerup',
+      () => {
+        this.settle.pointer(false, now())
+        this.arm()
+      },
+      true
+    )
+    // The click count: Chromium's pointerdown always says detail 0 (only synthetic events carried it), mousedown counts.
+    document.addEventListener('mousedown', (e) => (this.clicks = e.detail || 1), true)
+    document.addEventListener('selectionchange', () => this.onTextSelection())
+    document.addEventListener('copy', () => this.onCopy(), true)
+    document.addEventListener('scroll', (e) => this.onScroll(e), { capture: true, passive: true })
+    document.addEventListener('mousemove', (e) => this.onMove(e), { passive: true })
+    document.documentElement.addEventListener('mouseleave', () => {
+      clearTimeout(this.restTimer)
+      this.rested = undefined
+    })
+    this.activity()
+  }
+
+  get isTyping() {
+    return this.typing
+  }
+
+  /** A new finding: hesitation counts from now, once per threshold. */
+  resetDwell() {
+    this.dwellFired.clear()
+    this.activity()
+  }
+
+  /** Targets may have moved (scroll, layout): is the evidence still on screen? */
+  check() {
+    const ref = this.host.evidence()
+    const edge = ref ? this.anchors.offscreen(ref) : null
+    if (edge === this.off) return
+    clearTimeout(this.offTimer)
+    if (edge) {
+      // Only after it stays off for a while: passing scrolls are not an event.
+      this.offTimer = window.setTimeout(() => {
+        this.off = edge
+        this.emit({ kind: 'evidence-offscreen', edge })
+      }, OFFSCREEN_MS)
+    } else if (this.off) {
+      this.off = null
+      this.emit({ kind: 'evidence-onscreen' })
+    }
+  }
+
+  /** Hooks the selection of editors built since (the controller calls it after each render). */
+  watch(views: CodeView[]) {
+    for (const cv of views) {
+      if (this.hooked.has(cv.editor)) continue
+      this.hooked.add(cv.editor)
+      const ed = cv.editor
+      // 'api' is the app's own (focus view puts carets on finding lines): only the person's count.
+      ed.onDidChangeCursorSelection((e) => e.source !== 'api' && this.onCode(ed, e.selection, e.source))
+    }
+  }
+
+  private onCode(ed: monaco.editor.ICodeEditor, sel: monaco.editor.ISelection, source: string) {
+    if (this.typing) return
+    // Fresh mapping: the view objects are rebuilt each render. One editor shows two sides for a deleted file; take the first.
+    const cv = this.host.codeViews().find((v) => v.editor === ed)
+    const model = ed.getModel()
+    if (!cv || !model) return
+    const lineOf = (m: number, dir: 1 | -1) => {
+      for (let i = 0; i < 40 && m >= 1; i++, m += dir) if (cv.fromModel(m)) return cv.fromModel(m)
+      return undefined
+    }
+    let next: Selected | null = null
+    const end = { lineNumber: sel.endLineNumber, column: sel.endColumn }
+    this.endAt = () => {
+      const p = ed.getScrolledVisiblePosition(end)
+      const b = ed.getDomNode()?.getBoundingClientRect()
+      return p && b ? { x: b.left + p.left, y: b.top + p.top, h: p.height } : null
+    }
+    if (sel.isEmpty()) {
+      // A click on a word (not a caret moved by keys): the word is what was pointed at.
+      const w = source === 'mouse' ? model.getWordAtPosition({ lineNumber: sel.startLineNumber, column: sel.startColumn }) : null
+      const line = cv.fromModel(sel.startLineNumber)
+      if (w) end.column = w.endColumn
+      if (w && line) next = { how: this.clicks >= 2 ? 'double' : 'click', text: w.word, where: 'code', path: cv.path, side: cv.side, line, endLine: line }
+    } else {
+      const text = model.getValueInRange(sel).slice(0, TEXT_MAX)
+      // A drag that ends at column 1 does not take that line.
+      const last = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
+      const line = lineOf(sel.startLineNumber, 1)
+      const endLine = lineOf(last, -1)
+      if (text.trim() && line) next = { how: this.clicks >= 2 && !/\s/.test(text.trim()) ? 'double' : 'drag', text, where: 'code', path: cv.path, side: cv.side, line, endLine: Math.max(line, endLine ?? line) }
+    }
+    this.changed(next)
+  }
+
+  /** Text selected in a card or a walkthrough step (DOM text outside the editors and the inputs). */
+  private onTextSelection() {
+    const s = getSelection()
+    const at = s?.anchorNode ? (s.anchorNode instanceof Element ? s.anchorNode : s.anchorNode.parentElement) : null
+    // Cards and notes are view zones inside .monaco-editor (unified view): only Monaco's own code is skipped.
+    const inCode = (el: Element | null | undefined) => !!el?.closest('.monaco-editor') && !el.closest('.zone')
+    if (at?.closest('textarea, input') || inCode(at) || inCode(document.activeElement)) return
+    const text = s && !s.isCollapsed ? s.toString().trim().slice(0, TEXT_MAX) : ''
+    const card = at?.closest<HTMLElement>('article.card')
+    const step = at?.closest('[data-anchor^="walk."], .walk-note')
+    if (!text || (!card && !step)) {
+      // Only a text selection is cleared here: a click into the editor collapses it too.
+      if (this.seen && this.seen.where !== 'code') this.changed(null)
+      return
+    }
+    const range = s!.getRangeAt(0).cloneRange()
+    this.endAt = () => {
+      const rs = range.getClientRects()
+      const r = rs[rs.length - 1]
+      return r ? { x: r.right, y: r.top, h: r.height } : null
+    }
+    this.changed({ how: this.clicks >= 2 && !/\s/.test(text) ? 'double' : 'drag', text, where: card ? 'card' : 'step', ...(card ? { findingId: card.id.replace(/^card-/, '') } : {}) })
+  }
+
+  /** The end of the current selection on screen, for the ask offer beside it. */
+  selectionEnd() {
+    return this.seen ? (this.endAt?.() ?? null) : null
+  }
+
+  private onCopy() {
+    if (this.seen && !this.typing) this.emit({ kind: 'select', sel: { ...this.seen, how: 'copy' } })
+  }
+
+  private changed(sel: Selected | null) {
+    const was = this.seen
+    this.seen = sel
+    this.settle.change(sel, now())
+    if (was && (!sel || sel.text !== was.text)) this.host.selectionCleared(!sel)
+    this.arm()
+  }
+
+  /** Waits for the selection to settle (pointer up, SETTLE_MS unchanged), then says it once. */
+  private arm() {
+    clearTimeout(this.settleTimer)
+    const at = this.settle.dueAt()
+    if (at === null) return
+    this.settleTimer = window.setTimeout(() => {
+      const sel = this.settle.take(now())
+      if (sel && !this.typing) this.emit({ kind: 'select', sel })
+    }, Math.max(0, at - now()) + 1)
+  }
+
+  private onKey(e: KeyboardEvent) {
+    if (['Shift', 'Meta', 'Control', 'Alt', 'CapsLock'].includes(e.key)) return
+    // Copying keeps what the cursor shows: it is about the same selection.
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'c' || e.key === 'C')) return
+    const t = e.target as HTMLElement
+    const typingHere = t.matches?.('textarea, input') && !t.classList.contains('inputarea')
+    if (typingHere && !(e.key === 'Escape' || ((e.metaKey || e.ctrlKey) && e.key === 'Enter'))) {
+      if (!this.typing) {
+        this.typing = true
+        this.emit({ kind: 'typing', on: true })
+      }
+      clearTimeout(this.typingTimer)
+      this.typingTimer = window.setTimeout(() => this.stopTyping(), TYPING_IDLE_MS)
+    } else if (this.typing) {
+      // Sent or cancelled: back after the same pause.
+      clearTimeout(this.typingTimer)
+      this.typingTimer = window.setTimeout(() => this.stopTyping(), TYPING_IDLE_MS)
+    }
+    this.onInput('key')
+  }
+
+  private stopTyping() {
+    if (!this.typing) return
+    this.typing = false
+    this.emit({ kind: 'typing', on: false })
+  }
+
+  private onInput(kind: 'click' | 'key') {
+    this.user(kind)
+    this.activity()
+  }
+
+  private onScroll(e: Event) {
+    const el = e.target as HTMLElement | Document
+    const top = el instanceof HTMLElement ? el.scrollTop : document.scrollingElement?.scrollTop ?? 0
+    const now = performance.now()
+    const s = this.scroll
+    if (now - s.at > SCROLL_BURST_GAP_MS || s.el !== el) this.user('scroll')
+    else if (!s.fast && Math.abs(top - s.top) / Math.max(1, now - s.at) > FAST_PX_PER_MS) {
+      s.fast = true
+      this.emit({ kind: 'fast-scroll' })
+    }
+    s.at = now
+    s.top = top
+    s.el = el
+    clearTimeout(s.settle)
+    s.settle = window.setTimeout(() => {
+      if (!s.fast) return
+      s.fast = false
+      this.emit({ kind: 'scroll-settled' })
+    }, SCROLL_SETTLE_MS)
+    this.activity()
+  }
+
+  private onMove(e: MouseEvent) {
+    clearTimeout(this.restTimer)
+    const { clientX: x, clientY: y, target } = e
+    this.restTimer = window.setTimeout(() => {
+      if (this.typing) return
+      const el = target instanceof Element ? target : null
+      const id = el?.closest<HTMLElement>('[data-anchor]')?.dataset.anchor
+      // A button inside a bigger anchor (the card) is named by the innermost one.
+      const where = id ?? this.anchors.lineAt(x, y, el)
+      if (!where || where === this.rested) return
+      this.rested = where
+      this.emit({ kind: 'rest', target: where })
+    }, REST_MS)
+  }
+
+  /** Any key, click or scroll restarts the hesitation clock. */
+  private activity() {
+    for (const t of this.dwellTimers) clearTimeout(t)
+    this.dwellTimers = DWELL_S.map((s) =>
+      window.setTimeout(() => {
+        if (this.dwellFired.has(s) || this.typing || !this.host.cardInView()) return
+        this.dwellFired.add(s)
+        this.emit({ kind: 'dwell', seconds: s })
+      }, s * 1000)
+    )
+  }
+}

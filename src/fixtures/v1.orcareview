@@ -1,0 +1,398 @@
+{
+  "title": "Add retry with exponential backoff to ApiClient",
+  "summary": "ApiClient.get/post now retry failed fetches through a new withRetry helper. 2 files, +42 −7.",
+  "files": [
+    {
+      "path": "src/api/retry.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,0 +1,32 @@",
+          "lines": [
+            {
+              "type": "add",
+              "newNo": 1,
+              "text": "export type RetryOptions = {"
+            },
+            {
+              "type": "add",
+              "newNo": 2,
+              "text": "  retries?: number"
+            },
+            {
+              "type": "add",
+              "newNo": 3,
+              "text": "  baseDelayMs?: number"
+            },
+            {
+              "type": "add",
+              "newNo": 4,
+              "text": "  signal?: AbortSignal"
+            },
+            {
+              "type": "add",
+              "newNo": 5,
+              "text": "}"
+            },
+            {
+              "type": "add",
+              "newNo": 6,
+              "text": ""
+            },
+            {
+              "type": "add",
+              "newNo": 7,
+              "text": "const sleep = (ms: number, signal?: AbortSignal) =>"
+            },
+            {
+              "type": "add",
+              "newNo": 8,
+              "text": "  new Promise<void>((resolve, reject) => {"
+            },
+            {
+              "type": "add",
+              "newNo": 9,
+              "text": "    const timer = setTimeout(resolve, ms)"
+            },
+            {
+              "type": "add",
+              "newNo": 10,
+              "text": "    signal?.addEventListener('abort', () => {"
+            },
+            {
+              "type": "add",
+              "newNo": 11,
+              "text": "      clearTimeout(timer)"
+            },
+            {
+              "type": "add",
+              "newNo": 12,
+              "text": "      reject(signal.reason)"
+            },
+            {
+              "type": "add",
+              "newNo": 13,
+              "text": "    })"
+            },
+            {
+              "type": "add",
+              "newNo": 14,
+              "text": "  })"
+            },
+            {
+              "type": "add",
+              "newNo": 15,
+              "text": ""
+            },
+            {
+              "type": "add",
+              "newNo": 16,
+              "text": "export async function withRetry<T>("
+            },
+            {
+              "type": "add",
+              "newNo": 17,
+              "text": "  task: () => Promise<T>,"
+            },
+            {
+              "type": "add",
+              "newNo": 18,
+              "text": "  { retries = 3, baseDelayMs = 200, signal }: RetryOptions = {}"
+            },
+            {
+              "type": "add",
+              "newNo": 19,
+              "text": "): Promise<T> {"
+            },
+            {
+              "type": "add",
+              "newNo": 20,
+              "text": "  let lastError: unknown"
+            },
+            {
+              "type": "add",
+              "newNo": 21,
+              "text": "  for (let attempt = 0; attempt <= retries; attempt++) {"
+            },
+            {
+              "type": "add",
+              "newNo": 22,
+              "text": "    try {"
+            },
+            {
+              "type": "add",
+              "newNo": 23,
+              "text": "      return await task()"
+            },
+            {
+              "type": "add",
+              "newNo": 24,
+              "text": "    } catch (error) {"
+            },
+            {
+              "type": "add",
+              "newNo": 25,
+              "text": "      lastError = error"
+            },
+            {
+              "type": "add",
+              "newNo": 26,
+              "text": "      if (attempt === retries) break"
+            },
+            {
+              "type": "add",
+              "newNo": 27,
+              "text": "      const delay = baseDelayMs * Math.pow(2, attempt)"
+            },
+            {
+              "type": "add",
+              "newNo": 28,
+              "text": "      await sleep(delay, signal)"
+            },
+            {
+              "type": "add",
+              "newNo": 29,
+              "text": "    }"
+            },
+            {
+              "type": "add",
+              "newNo": 30,
+              "text": "  }"
+            },
+            {
+              "type": "add",
+              "newNo": 31,
+              "text": "  throw lastError"
+            },
+            {
+              "type": "add",
+              "newNo": 32,
+              "text": "}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/api/client.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,8 +1,9 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 1,
+              "newNo": 1,
+              "text": "import { config } from '../config'"
+            },
+            {
+              "type": "add",
+              "newNo": 2,
+              "text": "import { withRetry } from './retry'"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 2,
+              "newNo": 3,
+              "text": ""
+            },
+            {
+              "type": "ctx",
+              "oldNo": 3,
+              "newNo": 4,
+              "text": "export class ApiClient {"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 4,
+              "newNo": 5,
+              "text": "  constructor(private readonly baseUrl = config.apiUrl) {}"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 5,
+              "newNo": 6,
+              "text": ""
+            },
+            {
+              "type": "ctx",
+              "oldNo": 6,
+              "newNo": 7,
+              "text": "  async get<T>(path: string): Promise<T> {"
+            },
+            {
+              "type": "del",
+              "oldNo": 7,
+              "text": "    const res = await fetch(this.baseUrl + path)"
+            },
+            {
+              "type": "del",
+              "oldNo": 8,
+              "text": "    return res.json() as Promise<T>"
+            },
+            {
+              "type": "add",
+              "newNo": 8,
+              "text": "    const res = await withRetry(() => fetch(this.baseUrl + path))"
+            },
+            {
+              "type": "add",
+              "newNo": 9,
+              "text": "    return (await res.json()) as T"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 9,
+              "newNo": 10,
+              "text": "  }"
+            }
+          ]
+        },
+        {
+          "header": "@@ -18,12 +19,15 @@ export class ApiClient {",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 18,
+              "newNo": 19,
+              "text": "  async post<T>(path: string, body: unknown): Promise<T> {"
+            },
+            {
+              "type": "del",
+              "oldNo": 19,
+              "text": "    const res = await fetch(this.baseUrl + path, {"
+            },
+            {
+              "type": "del",
+              "oldNo": 20,
+              "text": "      method: 'POST',"
+            },
+            {
+              "type": "del",
+              "oldNo": 21,
+              "text": "      headers: { 'content-type': 'application/json' },"
+            },
+            {
+              "type": "del",
+              "oldNo": 22,
+              "text": "      body: JSON.stringify(body)"
+            },
+            {
+              "type": "del",
+              "oldNo": 23,
+              "text": "    })"
+            },
+            {
+              "type": "add",
+              "newNo": 20,
+              "text": "    const res = await withRetry("
+            },
+            {
+              "type": "add",
+              "newNo": 21,
+              "text": "      () =>"
+            },
+            {
+              "type": "add",
+              "newNo": 22,
+              "text": "        fetch(this.baseUrl + path, {"
+            },
+            {
+              "type": "add",
+              "newNo": 23,
+              "text": "          method: 'POST',"
+            },
+            {
+              "type": "add",
+              "newNo": 24,
+              "text": "          headers: { 'content-type': 'application/json' },"
+            },
+            {
+              "type": "add",
+              "newNo": 25,
+              "text": "          body: JSON.stringify(body)"
+            },
+            {
+              "type": "add",
+              "newNo": 26,
+              "text": "        }),"
+            },
+            {
+              "type": "add",
+              "newNo": 27,
+              "text": "      { retries: 5 }"
+            },
+            {
+              "type": "add",
+              "newNo": 28,
+              "text": "    )"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 24,
+              "newNo": 29,
+              "text": "    if (!res.ok) throw new Error(`POST ${path} failed: ${res.status}`)"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 25,
+              "newNo": 30,
+              "text": "    return (await res.json()) as T"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 26,
+              "newNo": 31,
+              "text": "  }"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 27,
+              "newNo": 32,
+              "text": "}"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "post-not-idempotent",
+      "file": "src/api/client.ts",
+      "line": 20,
+      "endLine": 28,
+      "severity": "blocking",
+      "title": "POST is retried without an idempotency key",
+      "message": "POST는 멱등하지 않습니다. 타임아웃 후 재시도하면 같은 주문이 최대 6번 생성될 수 있어요. Retry only safe methods, or send an Idempotency-Key.",
+      "suggestion": "headers: {\n  'content-type': 'application/json',\n  'idempotency-key': crypto.randomUUID()\n}"
+    },
+    {
+      "id": "retry-on-4xx",
+      "file": "src/api/client.ts",
+      "line": 8,
+      "severity": "warning",
+      "title": "fetch resolves on HTTP errors, so 5xx is never retried",
+      "message": "fetch는 4xx/5xx에서도 reject하지 않아서 withRetry가 네트워크 오류만 재시도합니다. Throw on !res.ok inside the task.",
+      "suggestion": "withRetry(async () => {\n  const res = await fetch(this.baseUrl + path)\n  if (res.status >= 500) throw new Error(`GET ${path}: ${res.status}`)\n  return res\n})"
+    },
+    {
+      "id": "abort-listener-leak",
+      "file": "src/api/retry.ts",
+      "line": 10,
+      "endLine": 13,
+      "severity": "warning",
+      "title": "Abort listener is never removed",
+      "message": "재시도마다 signal에 listener가 쌓입니다. Pass { once: true } and remove it when the timer fires.",
+      "suggestion": "signal?.addEventListener('abort', onAbort, { once: true })"
+    },
+    {
+      "id": "no-jitter",
+      "file": "src/api/retry.ts",
+      "line": 27,
+      "severity": "nit",
+      "title": "Add jitter to the backoff",
+      "message": "모든 클라이언트가 같은 간격으로 재시도하면 장애 복구 직후 요청이 몰립니다. Full jitter is one line.",
+      "suggestion": "const delay = Math.random() * baseDelayMs * 2 ** attempt"
+    }
+  ]
+}

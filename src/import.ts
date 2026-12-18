@@ -1,0 +1,139 @@
+/** Reviews other tools already wrote, as review_create input, so nobody retypes them:
+ *  - a self-review `10_report.json` (schema `self-review-report/1`),
+ *  - Claude Code code-review findings ({ file, line, summary, failure_scenario, severity, verdict, category }).
+ *  Pure: the MCP server and the worker's palette command read the file and create the review. */
+import { SUMMARY_MAX } from './finding-rules'
+import type { Level } from './scale'
+
+type Obj = Record<string, unknown>
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
+const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined)
+const clip = (s: string, n = SUMMARY_MAX) => {
+  const one = s.replace(/\s+/g, ' ').trim()
+  return one.length > n ? one.slice(0, n - 1) + '…' : one
+}
+
+/** What review_create takes, as far as an import fills it. */
+export type CreateInput = {
+  title: string
+  summary?: string
+  verdict?: string
+  repo?: { base: string; head: string }
+  scale: Level[]
+  findings: Obj[]
+}
+export type Imported = { source: 'self-review' | 'code-review'; input: CreateInput; skipped: string[] }
+
+export const SELF_REVIEW_SCALE: Level[] = [
+  { id: 'red', label: '🔴', rank: 0, tone: 'critical' },
+  { id: 'yellow', label: '🟡', rank: 1, tone: 'caution' },
+  { id: 'green', label: '🟢', rank: 2, tone: 'minor' },
+  { id: 'none', label: '—', rank: 3, tone: 'neutral' }
+]
+export const CODE_REVIEW_SCALE: Level[] = [
+  { id: 'important', label: 'important', rank: 0, tone: 'critical' },
+  { id: 'nit', label: 'nit', rank: 1, tone: 'minor', batch: true },
+  { id: 'pre_existing', label: 'pre-existing', rank: 2, tone: 'info', batch: true }
+]
+
+export function detectImport(data: unknown): Imported['source'] | undefined {
+  if (isObj(data) && data.schema === 'self-review-report/1') return 'self-review'
+  const list = Array.isArray(data) ? data : isObj(data) ? data.findings : undefined
+  if (Array.isArray(list) && list.every((f) => isObj(f) && typeof f.file === 'string' && typeof f.summary === 'string')) return 'code-review'
+  return undefined
+}
+
+export function importReview(data: unknown): Imported {
+  const source = detectImport(data)
+  if (source === 'self-review') return { source, ...fromSelfReview(data as Obj) }
+  if (source === 'code-review') return { source, ...fromCodeReview(data) }
+  throw new Error('not a self-review 10_report.json (schema self-review-report/1) nor a list of code-review findings ({ file, line, summary, failure_scenario, severity, verdict })')
+}
+
+const SECTION_KIND: Record<string, string> = { fix: 'defect', decide: 'decide', note: 'improvement' }
+
+function fromSelfReview(r: Obj): { input: CreateInput; skipped: string[] } {
+  const skipped: string[] = []
+  const findings: Obj[] = []
+  for (const it of Array.isArray(r.items) ? r.items : []) {
+    if (!isObj(it)) continue
+    const n = it.n
+    const loc = Array.isArray(it.locations) ? it.locations.find(isObj) : undefined
+    const title = str(it.title)
+    if (!loc || typeof loc.path !== 'string' || !Number.isInteger(loc.line) || !title) {
+      skipped.push(`item ${String(n)}: no location in the code${title ? ` ("${clip(title, 40)}")` : ''}`)
+      continue
+    }
+    const section = String(it.section)
+    const sev = typeof it.severity === 'string' ? it.severity : 'none'
+    const kind = SECTION_KIND[section] ?? (sev === 'red' || sev === 'yellow' ? 'defect' : 'improvement')
+    const fix = isObj(it.fix) ? it.fix : {}
+    const ag = isObj(it.agreement) ? it.agreement : {}
+    const agreedBy = [ag.codex === true ? 'codex' : '', ag.claudeCode === true ? 'claude-code' : ''].filter(Boolean)
+    findings.push({
+      // The report's numbers never repeat on a target, so they are stable ids across re-reviews.
+      id: `n${String(n)}`,
+      file: loc.path,
+      line: loc.line,
+      ...(Number.isInteger(loc.endLine) && (loc.endLine as number) >= (loc.line as number) ? { endLine: loc.endLine } : {}),
+      severity: sev,
+      kind,
+      title,
+      summary: clip(title),
+      ...(str(it.background) ? { background: it.background } : {}),
+      message: str(it.what) ?? title,
+      ...(str(it.consequence) ? { consequence: it.consequence } : {}),
+      ...(str(fix.text) ? { suggestion: fix.text } : {}),
+      ...(Array.isArray(fix.edits) && fix.edits.length ? { edits: fix.edits } : {}),
+      ...(Array.isArray(it.options) && it.options.length ? { options: it.options } : {}),
+      confidence: it.isVerified === false ? 'plausible' : 'confirmed',
+      ...(agreedBy.length ? { agreedBy } : {})
+    })
+  }
+  const ild = isObj(r.ildukm) ? r.ildukm : undefined
+  return {
+    input: {
+      title: `self-review — ${str(r.target) ?? 'report'}`,
+      ...(str(r.summary) ? { summary: r.summary as string } : {}),
+      ...(ild && str(ild.verdict) ? { verdict: `${ild.verdict}${str(ild.reason) ? ` — ${ild.reason}` : ''}` } : {}),
+      ...(str(r.base) && str(r.head) ? { repo: { base: r.base as string, head: r.head as string } } : {}),
+      scale: SELF_REVIEW_SCALE,
+      findings
+    },
+    skipped
+  }
+}
+
+function fromCodeReview(data: unknown): { input: CreateInput; skipped: string[] } {
+  const list = (Array.isArray(data) ? data : ((data as Obj).findings as unknown[])).filter(isObj)
+  const skipped: string[] = []
+  const findings: Obj[] = []
+  list.forEach((f, i) => {
+    const summary = str(f.summary)
+    if (!summary || !Number.isInteger(f.line)) return void skipped.push(`finding ${i + 1}: no line`)
+    const scenario = str(f.failure_scenario)
+    const sev = f.severity === 'important' || f.severity === 'nit' || f.severity === 'pre_existing' ? f.severity : 'important'
+    findings.push({
+      id: `cc${i + 1}`,
+      file: f.file,
+      line: f.line,
+      severity: sev,
+      kind: sev === 'pre_existing' ? 'pre-existing' : 'defect',
+      title: summary,
+      summary: clip(str(f.short_summary) ?? summary),
+      message: scenario ?? summary,
+      ...(scenario ? { basis: { kind: 'scenario', quote: scenario } } : {}),
+      ...(f.verdict === 'CONFIRMED' ? { confidence: 'confirmed' } : f.verdict === 'PLAUSIBLE' ? { confidence: 'plausible' } : {}),
+      ...(str(f.category) ? { category: f.category } : {})
+    })
+  })
+  return { input: { title: 'Claude Code code-review', scale: CODE_REVIEW_SCALE, findings }, skipped }
+}
+
+/** The review id an imported self-review report gets: the same report and head always map to one review. */
+export function importId(report: unknown): string | undefined {
+  if (!isObj(report) || report.schema !== 'self-review-report/1') return undefined
+  const target = String(report.target ?? 'report').replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 50)
+  const head = String(report.head ?? '').replace(/[^0-9a-f]/gi, '').slice(0, 12)
+  return `self-review-${target}${head ? `-${head}` : ''}`
+}

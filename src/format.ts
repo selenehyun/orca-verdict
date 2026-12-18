@@ -1,0 +1,681 @@
+/** The `.orcareview` document format (v4, reads v1 to v3) and its validator. Pure: no DOM, no `orca`, no Node.
+ *  Shared by the editor, the worker and the MCP server. */
+import { agentUsageOf, type AgentUsage } from './cost'
+import { checksOf, type AgentChecks } from './checks'
+import { TONES, type Level } from './scale'
+
+export type LineType = 'add' | 'del' | 'ctx'
+/** A level id of the review's scale (`scale`, src/scale.ts), or any word when it declares none. */
+export type Severity = string
+export type DiffLine = { type: LineType; oldNo?: number; newNo?: number; text: string }
+export type Hunk = { header: string; lines: DiffLine[] }
+/** Which side of the diff a code reference points at. */
+export type CodeRef = 'base' | 'head'
+/** `hunks` absent: the file is listed by ref only; the editor asks the worker to fill it from git.
+ *  `content`: whole-file text per side, for reviews without a repo (the walkthrough shows whole files). */
+/** `added` and `untracked` (new, not in git yet) have only a head side, `deleted` only a base side. */
+export type FileStatus = 'modified' | 'added' | 'untracked' | 'deleted'
+export type ReviewFile = { path: string; status?: FileStatus; hunks?: Hunk[]; content?: Partial<Record<CodeRef, string>> }
+export type DismissReason = 'false-positive' | 'intended' | 'out-of-scope'
+export type Decision = {
+  state: 'accepted' | 'dismissed'
+  reason?: DismissReason
+  text?: string
+  /** A `decide` finding: the option the person picked (state `accepted`); it is handed over like a decision. */
+  choice?: string
+  at: string
+  submitted?: boolean
+}
+/** A human entry is a comment (question or note: the agent tells which). `handoff: false` = left for the
+ *  agent to read; true or absent (older files, where every human entry was a question) = handed over, the
+ *  finding waits on the agent until it replies. */
+export type ThreadEntry = { id: string; from: 'human' | 'agent'; text: string; at: string; handoff?: boolean }
+/** A fix the agent attached: a commit, or (no `commit`) the working tree's diff against `base` (HEAD's sha), not committed yet. */
+export type Fix = {
+  commit?: string
+  base?: string
+  hunks: Hunk[]
+  at?: string
+  /** The person looked at the fix: `ok` (수정 확인) or `reopened` (다시 열기: the finding goes back to the agent with the next hand-off). */
+  verdict?: FixVerdict
+  /** Per hunk (same index): the finding it serves, or a one-line reason. null = not explained. Absent on older fixes. */
+  notes?: (FixNote | null)[]
+}
+export type FixNote = { findingId?: string; reason?: string }
+export type FixVerdict = 'ok' | 'reopened'
+/** One place in the code, as the agent believes it is: `snippet` is the exact text it expects there. */
+export type CodePlace = { path: string; ref: CodeRef; line: number; endLine?: number; note: string; snippet?: string }
+export type Hop = CodePlace & { symbol?: string }
+/** An explanation step, from a fixed catalog the editor knows how to draw. `live`: written by the
+ *  editor's on-the-spot explainer (a model answering "이해 안 됨"), not by the review agent. */
+export type Step = (
+  | { id: string; kind: 'claim'; text: string; suggestion?: string }
+  | ({ id: string; kind: 'code' } & CodePlace)
+  | { id: string; kind: 'trace'; hops: Hop[] }
+) & { live?: true }
+/** Written by the editor when the human wants more; the agent marks it answered when it adds steps.
+ *  `answeredLive`: when the editor's on-the-spot explainer answered it (live steps); the agent still sees it. */
+export type ExplainRequest = { id: string; kind: 'more' | 'trace' | 'question'; text?: string; at: string; answeredAt?: string; answeredLive?: string }
+export type AnswerChoice = 'why' | 'path' | 'fix' | 'more'
+/** An on-the-spot answer to one "이해 안 됨" question: its own short track of steps beside the main
+ *  chain (which it never changes). `answer` is the one-sentence reply; steps are code or trace only. */
+export type Verdict = 'confirmed' | 'refuted' | 'unknown'
+/** `stepId`: the walkthrough step it was asked at. `mode: 'investigate'`: a check the model ran (read-only
+ *  tools in the workspace), ending in a verdict with its evidence (a URL, file:line or command output). */
+export type Answer = {
+  id: string
+  requestId?: string
+  choice: AnswerChoice
+  question?: string
+  at: string
+  answer?: string
+  steps: Step[]
+  stepId?: string
+  mode?: 'investigate'
+  verdict?: Verdict
+  evidence?: { text: string; url?: string }[]
+}
+export const VERDICTS: readonly Verdict[] = ['confirmed', 'refuted', 'unknown']
+export type Explain = { steps: Step[]; requests: ExplainRequest[]; answers?: Answer[] }
+/** Why a finding holds: a guide `rule` (verbatim quote, `ref` path:line), a `requirement` (quote, `ref` its id)
+ *  or a `scenario` (concrete input or state → wrong result). */
+export type BasisKind = 'rule' | 'requirement' | 'scenario'
+export type Basis = { kind: BasisKind; quote: string; ref?: string }
+/** How far the agent saw it: it happened, a real path leads there, or it only could. */
+export type Reach = 'observed' | 'reachable' | 'hypothetical'
+/** What the person does with it: fix a defect, weigh an improvement, pick an option, or only note what was there before. */
+export type FindingKind = 'defect' | 'improvement' | 'pre-existing' | 'decide'
+export type Confidence = 'confirmed' | 'plausible'
+/** An exact replacement starting at `line`; `before` was checked against the file when the review was made. */
+export type SuggestedEdit = { path: string; line: number; before: string; after: string }
+/** An earlier decision on the same symptom whose place changed since: the person decides it again. */
+export type Revisit = { state: 'dismissed' | 'chosen'; reason?: DismissReason; text?: string; choice?: string; commit: string; at: string }
+export type Finding = {
+  id: string
+  file: string
+  line: number
+  endLine?: number
+  severity: Severity
+  title: string
+  /** Optional list title in the person's language (about 30 characters); the card keeps `title`. */
+  shortTitle?: string
+  /** Same cause as the other findings with this id: the list shows them as one row (else: identical title). */
+  groupId?: string
+  /** 무슨 일: the concrete situation (the card's second part; older files: the whole text). */
+  message: string
+  /** 고치려면. */
+  suggestion?: string
+  /** 배경: what the changed code does and how this diff changed it. */
+  background?: string
+  /** 결과: what breaks. */
+  consequence?: string
+  kind?: FindingKind
+  basis?: Basis
+  reach?: Reach
+  /** The flagged line's text, as checked against the file. */
+  quote?: string
+  edits?: SuggestedEdit[]
+  /** `decide`: the choices the person picks from. */
+  options?: string[]
+  confidence?: Confidence
+  /** Other reviewers that found it too (codex, claude-code, ...). */
+  agreedBy?: string[]
+  revisit?: Revisit
+  decision?: Decision
+  thread: ThreadEntry[]
+  fix?: Fix
+  explain?: Explain
+}
+export type Note = { id: string; file: string; line: number; text: string; at: string; exportToPr?: boolean }
+export type ReviewStatus = 'open' | 'submitted' | 'fixing' | 'done'
+export type Repo = { workspacePath?: string; base: string; head: string }
+/** The agent session that wrote the review (review_create fills it when it can tell), so the fix goes back to it. */
+export type CreatedBy = { agent?: string; sessionId?: string }
+/** How 에이전트에게 고치게 하기 reached an agent, written by the worker once per submission (`key`). */
+export type Handoff = { at: string; path: 'live' | 'resume' | 'launch'; agent: string; sessionId?: string; terminalId: string; workspace: string; key: string; queued?: boolean }
+export type Review = {
+  version: 4
+  title: string
+  summary: string
+  /** 이 변경이 하는 일 (2-3 sentences), the one-line verdict, and 확인하지 못한 것: the header shows each when present. */
+  whatItDoes?: string
+  verdict?: string
+  notChecked?: string
+  status: ReviewStatus
+  repo?: Repo
+  files: ReviewFile[]
+  findings: Finding[]
+  notes: Note[]
+  createdBy?: CreatedBy
+  handoff?: Handoff
+  /** The review's own severity levels (src/scale.ts); none = inferred from the findings. */
+  scale?: Level[]
+  /** review_create's id: the key the editor keeps this review's running cost under. */
+  id?: string
+  /** The earlier round's id when this is a re-review (다시 리뷰 요청): 마지막으로 본 이후 compares with it. */
+  previous?: string
+  /** What the review agent and the fix agent reported they spent (MCP `usage`), added up. */
+  agentUsage?: { review?: AgentUsage; fix?: AgentUsage }
+  /** The checks the fix agent last reported it ran (review_attach_fix `checks`). */
+  checks?: AgentChecks
+}
+/** `repaired`: what reading fixed on the way (duplicate ids); the document differs from the review until it is written back. */
+export type ParseResult = { ok: true; review: Review; repaired?: string[] } | { ok: false; errors: string[]; text: string }
+
+export const FORMAT_VERSION = 4
+export const DISMISS_REASONS: readonly DismissReason[] = ['false-positive', 'intended', 'out-of-scope']
+export const STATUSES: readonly ReviewStatus[] = ['open', 'submitted', 'fixing', 'done']
+const LINE_TYPES: readonly string[] = ['add', 'del', 'ctx']
+const REFS: readonly CodeRef[] = ['base', 'head']
+export const BASIS_KINDS: readonly BasisKind[] = ['rule', 'requirement', 'scenario']
+export const REACHES: readonly Reach[] = ['observed', 'reachable', 'hypothetical']
+export const FINDING_KINDS: readonly FindingKind[] = ['defect', 'improvement', 'pre-existing', 'decide']
+export const CONFIDENCES: readonly Confidence[] = ['confirmed', 'plausible']
+export const FILE_STATUSES: readonly FileStatus[] = ['modified', 'added', 'untracked', 'deleted']
+
+/** The file's status: the review's own, else read from the hunks (all added from `-0,0`: added; all
+ *  deleted to `+0,0`: deleted). A file with no hunks yet counts as modified. */
+export function fileStatus(f: Pick<ReviewFile, 'status' | 'hunks'>): FileStatus {
+  if (f.status) return f.status
+  const hunks = f.hunks ?? []
+  const lines = hunks.flatMap((x) => x.lines)
+  if (!lines.length) return 'modified'
+  if (lines.every((l) => l.type === 'add') && hunks.every((x) => /^@@ -0(,0)? /.test(x.header))) return 'added'
+  if (lines.every((l) => l.type === 'del') && hunks.every((x) => / \+0(,0)? @@/.test(x.header))) return 'deleted'
+  return 'modified'
+}
+/** One side only: shown as one full-width editor, never split. */
+export const isOneSided = (f: Pick<ReviewFile, 'status' | 'hunks'>) => fileStatus(f) !== 'modified'
+const REQUEST_KINDS: readonly ExplainRequest['kind'][] = ['more', 'trace', 'question']
+export const ANSWER_CHOICES: readonly AnswerChoice[] = ['why', 'path', 'fix', 'more']
+/** A path inside the repository: relative, no `..`, not option-like (it reaches `git show`). */
+export const isRepoPath = (v: unknown): v is string =>
+  typeof v === 'string' && v.trim() !== '' && !/^[\\/]|^[A-Za-z]:|^-/.test(v) && !v.split(/[\\/]/).includes('..') && !v.includes('\0')
+const MAX_ERRORS = 20
+
+type Obj = Record<string, unknown>
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
+const isLineNo = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0
+const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v)
+
+/** Parses v1 (no `version`), v2, v3 or v4 text into a v4 review. A v1 file loads as status `open` with no decisions. */
+export function parseReview(text: string): ParseResult {
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch (error) {
+    return { ok: false, errors: [`Not valid JSON: ${(error as Error).message}`], text }
+  }
+  const errors: string[] = []
+  const repaired: string[] = []
+  const err = (msg: string) => {
+    if (errors.length < MAX_ERRORS) errors.push(msg)
+  }
+  const str = (o: Obj, key: string, at: string, optional = false): string | undefined => {
+    const v = o[key]
+    if (v === undefined && optional) return undefined
+    if (typeof v !== 'string' || (!optional && v.trim() === '')) {
+      err(`${at}.${key}: expected ${optional ? 'a string' : 'a non-empty string'}`)
+      return undefined
+    }
+    return v
+  }
+  const parseHunks = (raw: unknown, at: string, seen?: Set<number>): Hunk[] => {
+    const hunks: Hunk[] = []
+    if (!Array.isArray(raw)) {
+      err(`${at}: expected an array`)
+      return hunks
+    }
+    raw.forEach((h, hi) => {
+      const hat = `${at}[${hi}]`
+      if (!isObj(h)) return err(`${hat}: expected an object`)
+      const header = str(h, 'header', hat, true) ?? ''
+      if (!Array.isArray(h.lines)) return err(`${hat}.lines: expected an array`)
+      const lines: DiffLine[] = []
+      h.lines.forEach((l, li) => {
+        const lat = `${hat}.lines[${li}]`
+        if (!isObj(l)) return err(`${lat}: expected an object`)
+        if (!oneOf(LINE_TYPES, l.type)) return err(`${lat}.type: expected "add", "del" or "ctx"`)
+        if (typeof l.text !== 'string') return err(`${lat}.text: expected a string`)
+        for (const key of ['oldNo', 'newNo'] as const)
+          if (l[key] !== undefined && !isLineNo(l[key])) err(`${lat}.${key}: expected a positive integer`)
+        if (l.type !== 'del' && !isLineNo(l.newNo)) err(`${lat}.newNo: required for "${l.type}" lines`)
+        if (l.type !== 'add' && !isLineNo(l.oldNo)) err(`${lat}.oldNo: required for "${l.type}" lines`)
+        const line: DiffLine = { type: l.type as LineType, text: l.text }
+        if (isLineNo(l.oldNo) && l.type !== 'add') line.oldNo = l.oldNo
+        if (isLineNo(l.newNo) && l.type !== 'del') {
+          line.newNo = l.newNo
+          seen?.add(l.newNo)
+        }
+        lines.push(line)
+      })
+      hunks.push({ header, lines })
+    })
+    return hunks
+  }
+
+  if (!isObj(data)) return { ok: false, errors: ['The document must be a JSON object.'], text }
+  const version = data.version ?? 1
+  if (typeof version === 'number' && version > FORMAT_VERSION)
+    err(`$.version: this file was written by a newer Verdict (format ${version}); this one reads up to ${FORMAT_VERSION}. Update the plugin, then restart the agent session (or reconnect its verdict MCP server) to load the current tools.`)
+  else if (![1, 2, 3, FORMAT_VERSION].includes(version as number)) err(`$.version: expected 1 to ${FORMAT_VERSION}, got ${JSON.stringify(version)}`)
+  const title = str(data, 'title', '$')
+  const summary = str(data, 'summary', '$', true) ?? ''
+  const status = data.status ?? 'open'
+  if (!oneOf(STATUSES, status)) err(`$.status: expected one of ${STATUSES.join(', ')}`)
+
+  let repo: Repo | undefined
+  if (data.repo !== undefined) {
+    if (!isObj(data.repo)) err('$.repo: expected an object')
+    else {
+      const base = str(data.repo, 'base', '$.repo')
+      const head = str(data.repo, 'head', '$.repo')
+      const workspacePath = str(data.repo, 'workspacePath', '$.repo', true)
+      if (base && head) repo = { ...(workspacePath ? { workspacePath } : {}), base, head }
+    }
+  }
+
+  const files: ReviewFile[] = []
+  // path → new-side line numbers shown; undefined for a refs-only file (lines can't be checked yet).
+  const newLines = new Map<string, Set<number> | undefined>()
+  if (!Array.isArray(data.files) || data.files.length === 0) err('$.files: expected a non-empty array')
+  else
+    data.files.forEach((f, fi) => {
+      const at = `files[${fi}]`
+      if (!isObj(f)) return err(`${at}: expected an object`)
+      const path = str(f, 'path', at)
+      if (path && newLines.has(path)) err(`${at}.path: "${path}" is listed twice`)
+      let fstatus: FileStatus | undefined
+      if (f.status !== undefined) {
+        if (!oneOf(FILE_STATUSES, f.status)) err(`${at}.status: expected one of ${FILE_STATUSES.join(', ')}`)
+        else fstatus = f.status
+      }
+      let content: ReviewFile['content']
+      if (f.content !== undefined) {
+        if (!isObj(f.content) || Object.entries(f.content).some(([k, v]) => !oneOf(REFS, k) || typeof v !== 'string'))
+          err(`${at}.content: expected { base?: string, head?: string }`)
+        else content = f.content as ReviewFile['content']
+      }
+      if (f.hunks === undefined) {
+        if (!repo) err(`${at}.hunks: required when the review has no repo to read the diff from`)
+        if (path) {
+          newLines.set(path, undefined)
+          files.push({ path, ...(fstatus ? { status: fstatus } : {}), ...(content ? { content } : {}) })
+        }
+        return
+      }
+      const seen = new Set<number>()
+      const hunks = parseHunks(f.hunks, `${at}.hunks`, seen)
+      if (path) {
+        // A deleted file has no new side: its findings point at the old lines it shows.
+        const deleted = fileStatus({ status: fstatus, hunks }) === 'deleted'
+        newLines.set(path, deleted ? new Set(hunks.flatMap((x) => x.lines.map((l) => l.oldNo ?? 0)).filter(Boolean)) : seen)
+        files.push({ path, ...(fstatus ? { status: fstatus } : {}), hunks, ...(content ? { content } : {}) })
+      }
+    })
+
+  const findings: Finding[] = []
+  const ids = new Set<string>()
+  if (!Array.isArray(data.findings)) err('$.findings: expected an array')
+  else
+    data.findings.forEach((f, i) => {
+      const at = `findings[${i}]`
+      if (!isObj(f)) return err(`${at}: expected an object`)
+      const id = str(f, 'id', at)
+      if (id && ids.has(id)) err(`${at}.id: "${id}" is used twice`)
+      if (id) ids.add(id)
+      const file = str(f, 'file', at)
+      // Found outside the change: its place need not be in the diff, only inside the repository.
+      const outside = f.kind === 'pre-existing'
+      const lines = file === undefined || outside ? undefined : newLines.get(file)
+      if (file !== undefined && !outside && !newLines.has(file)) err(`${at}.file: "${file}" is not one of files[].path`)
+      if (file !== undefined && outside && !isRepoPath(file)) err(`${at}.file: expected a path inside the repository`)
+      const line = f.line
+      if (!isLineNo(line)) err(`${at}.line: expected a positive integer`)
+      else if (lines && !lines.has(line)) err(`${at}.line: ${line} is not a new-side line shown in ${file}`)
+      const endLine = f.endLine
+      if (endLine !== undefined) {
+        if (!isLineNo(endLine) || (isLineNo(line) && endLine < line)) err(`${at}.endLine: expected an integer >= line`)
+        else if (lines && !lines.has(endLine)) err(`${at}.endLine: ${endLine} is not a new-side line shown in ${file}`)
+      }
+      if (typeof f.severity !== 'string' || !f.severity.trim() || f.severity.length > 40) err(`${at}.severity: expected a level id (a short word, such as one of the review's scale)`)
+      const ftitle = str(f, 'title', at)
+      const shortTitle = str(f, 'shortTitle', at, true)
+      const groupId = str(f, 'groupId', at, true)
+      const message = str(f, 'message', at)
+      const suggestion = str(f, 'suggestion', at, true)
+      const decision = f.decision === undefined ? undefined : parseDecision(f.decision, `${at}.decision`, err)
+      const thread = parseThread(f.thread, `${at}.thread`, err)
+      let fix: Fix | undefined
+      if (f.fix !== undefined) {
+        if (!isObj(f.fix)) err(`${at}.fix: expected an object`)
+        else {
+          const commit = str(f.fix, 'commit', `${at}.fix`, true)
+          const fbase = str(f.fix, 'base', `${at}.fix`, true)
+          const hunks = parseHunks(f.fix.hunks, `${at}.fix.hunks`)
+          const fat = str(f.fix, 'at', `${at}.fix`, true)
+          const verdict = f.fix.verdict
+          if (verdict !== undefined && verdict !== 'ok' && verdict !== 'reopened') err(`${at}.fix.verdict: expected "ok" or "reopened"`)
+          if (!commit && !fbase) err(`${at}.fix: expected a commit, or the base of an uncommitted fix`)
+          else {
+            const notes = f.fix.notes === undefined ? undefined : parseFixNotes(f.fix.notes, hunks.length, `${at}.fix.notes`, err)
+            fix = { ...(commit ? { commit } : { base: fbase }), hunks, ...(fat ? { at: fat } : {}), ...(verdict === 'ok' || verdict === 'reopened' ? { verdict } : {}), ...(notes ? { notes } : {}) }
+          }
+        }
+      }
+      const explain = f.explain === undefined ? undefined : parseExplain(f.explain, `${at}.explain`, err, (m) => repaired.push(m))
+      const v4 = parseV4(f, at, err)
+      if (id && file && isLineNo(line) && ftitle && message !== undefined)
+        findings.push({
+          id,
+          file,
+          line,
+          ...(isLineNo(endLine) ? { endLine } : {}),
+          severity: f.severity as Severity,
+          title: ftitle,
+          ...(shortTitle?.trim() ? { shortTitle } : {}),
+          ...(groupId?.trim() ? { groupId: groupId.trim() } : {}),
+          message,
+          ...(suggestion ? { suggestion } : {}),
+          ...(decision ? { decision } : {}),
+          thread,
+          ...v4,
+          ...(fix ? { fix } : {}),
+          ...(explain ? { explain } : {})
+        })
+    })
+
+  const notes: Note[] = []
+  if (data.notes !== undefined && !Array.isArray(data.notes)) err('$.notes: expected an array')
+  else
+    ((data.notes as unknown[] | undefined) ?? []).forEach((n, i) => {
+      const at = `notes[${i}]`
+      if (!isObj(n)) return err(`${at}: expected an object`)
+      const id = str(n, 'id', at)
+      const file = str(n, 'file', at)
+      const ntext = str(n, 'text', at)
+      const nat = str(n, 'at', at)
+      if (!isLineNo(n.line)) err(`${at}.line: expected a positive integer`)
+      if (n.exportToPr !== undefined && typeof n.exportToPr !== 'boolean') err(`${at}.exportToPr: expected a boolean`)
+      if (id && file && ntext && nat && isLineNo(n.line))
+        notes.push({ id, file, line: n.line, text: ntext, at: nat, ...(n.exportToPr === true ? { exportToPr: true } : {}) })
+    })
+
+  const opt = (o: Obj, k: string) => (typeof o[k] === 'string' && (o[k] as string).trim() ? { [k]: o[k] as string } : {})
+  let createdBy: CreatedBy | undefined
+  if (data.createdBy !== undefined) {
+    if (!isObj(data.createdBy)) err('$.createdBy: expected { agent?, sessionId? }')
+    else createdBy = { ...opt(data.createdBy, 'agent'), ...opt(data.createdBy, 'sessionId') }
+  }
+  let scale: Level[] | undefined
+  if (data.scale !== undefined) {
+    if (!Array.isArray(data.scale) || !data.scale.length) err('$.scale: expected a non-empty array of { id, label, rank, tone, batch? }')
+    else {
+      scale = []
+      data.scale.forEach((l, i) => {
+        const lat = `$.scale[${i}]`
+        if (!isObj(l)) return err(`${lat}: expected an object`)
+        if (typeof l.id !== 'string' || !l.id.trim() || l.id.length > 40) return err(`${lat}.id: expected a short word`)
+        if (scale!.some((x) => x.id === l.id)) return err(`${lat}.id: "${l.id}" is declared twice`)
+        if (typeof l.rank !== 'number' || !Number.isFinite(l.rank)) return err(`${lat}.rank: expected a number (lower = more important)`)
+        if (!oneOf(TONES, l.tone)) return err(`${lat}.tone: expected one of ${TONES.join(', ')}`)
+        if (l.batch !== undefined && typeof l.batch !== 'boolean') return err(`${lat}.batch: expected a boolean`)
+        const label = typeof l.label === 'string' && l.label.trim() ? l.label.slice(0, 40) : l.id
+        scale!.push({ id: l.id, label, rank: l.rank, tone: l.tone, ...(l.batch ? { batch: true } : {}) })
+      })
+    }
+  }
+  const rid = typeof data.id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(data.id) ? data.id : undefined
+  if (data.id !== undefined && !rid) err('$.id: letters, digits, "-" and "_" only (max 80)')
+  const previous = typeof data.previous === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(data.previous) ? data.previous : undefined
+  if (data.previous !== undefined && !previous) err('$.previous: a review id (letters, digits, "-" and "_", max 80)')
+  let agentUsage: Review['agentUsage']
+  if (data.agentUsage !== undefined) {
+    if (!isObj(data.agentUsage)) err('$.agentUsage: expected { review?, fix? }')
+    else
+      for (const k of ['review', 'fix'] as const) {
+        if (data.agentUsage[k] === undefined) continue
+        const u = agentUsageOf(data.agentUsage[k])
+        if (typeof u === 'string') err(`$.agentUsage.${k}: ${u}`)
+        else agentUsage = { ...agentUsage, [k]: u }
+      }
+  }
+  let checks: AgentChecks | undefined
+  if (data.checks !== undefined) {
+    const c = data.checks
+    const items = isObj(c) && typeof c.at === 'string' ? checksOf(c.items) : 'expected { at, items }'
+    if (typeof items === 'string') err(`$.checks: ${items}`)
+    else checks = { at: (c as Obj).at as string, items }
+  }
+  let handoff: Handoff | undefined
+  if (data.handoff !== undefined) {
+    const o = data.handoff
+    if (!isObj(o) || !['live', 'resume', 'launch'].includes(o.path as string) || ['at', 'agent', 'terminalId', 'workspace', 'key'].some((k) => typeof o[k] !== 'string'))
+      err('$.handoff: expected { at, path: live|resume|launch, agent, sessionId?, terminalId, workspace, key }')
+    else handoff = { at: o.at as string, path: o.path as Handoff['path'], agent: o.agent as string, ...opt(o, 'sessionId'), terminalId: o.terminalId as string, workspace: o.workspace as string, key: o.key as string, ...(o.queued === true ? { queued: true } : {}) }
+  }
+
+  const head: Pick<Review, 'whatItDoes' | 'verdict' | 'notChecked'> = {}
+  for (const k of ['whatItDoes', 'verdict', 'notChecked'] as const) {
+    const v = str(data, k, '$', true)
+    if (v?.trim()) head[k] = v
+  }
+
+  if (errors.length > 0 || !title) return { ok: false, errors, text }
+  // Notes and questions are one kind of entry now: a note on a finding's lines becomes a comment in its
+  // thread (left for the agent, not handed over). A note on lines without a finding stays a note.
+  for (let i = notes.length - 1; i >= 0; i--) {
+    const n = notes[i]
+    const f = findings.find((x) => x.file === n.file && n.line >= x.line && n.line <= (x.endLine ?? x.line))
+    if (!f) continue
+    if (!f.thread.some((e) => e.id === n.id)) f.thread.push({ id: n.id, from: 'human', text: n.text, at: n.at, handoff: false })
+    f.thread.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+    notes.splice(i, 1)
+    repaired.push(`notes[${i}] moved into findings "${f.id}" thread as a comment`)
+  }
+  return {
+    ok: true,
+    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(rid ? { id: rid } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}) },
+    ...(repaired.length ? { repaired } : {})
+  }
+}
+
+/** The v4 fields of a finding, all optional (older files have none). */
+function parseV4(f: Obj, at: string, err: (m: string) => void): Partial<Finding> {
+  const out: Partial<Finding> = {}
+  const s = (k: 'background' | 'consequence' | 'quote') => {
+    if (f[k] === undefined) return
+    if (typeof f[k] !== 'string') return err(`${at}.${k}: expected a string`)
+    if ((f[k] as string).trim()) out[k] = f[k] as string
+  }
+  s('background')
+  s('consequence')
+  s('quote')
+  if (f.kind !== undefined) oneOf(FINDING_KINDS, f.kind) ? (out.kind = f.kind) : err(`${at}.kind: expected one of ${FINDING_KINDS.join(', ')}`)
+  if (f.reach !== undefined) oneOf(REACHES, f.reach) ? (out.reach = f.reach) : err(`${at}.reach: expected one of ${REACHES.join(', ')}`)
+  if (f.confidence !== undefined) oneOf(CONFIDENCES, f.confidence) ? (out.confidence = f.confidence) : err(`${at}.confidence: expected one of ${CONFIDENCES.join(', ')}`)
+  if (f.basis !== undefined) {
+    const b = f.basis
+    if (!isObj(b) || !oneOf(BASIS_KINDS, b.kind) || typeof b.quote !== 'string' || !b.quote.trim() || (b.ref !== undefined && typeof b.ref !== 'string'))
+      err(`${at}.basis: expected { kind: ${BASIS_KINDS.join('|')}, quote, ref? }`)
+    else out.basis = { kind: b.kind, quote: b.quote, ...(typeof b.ref === 'string' && b.ref.trim() ? { ref: b.ref } : {}) }
+  }
+  const strings = (k: 'options' | 'agreedBy') => {
+    if (f[k] === undefined) return
+    const v = f[k]
+    if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !x.trim())) return err(`${at}.${k}: expected an array of non-empty strings`)
+    if (v.length) out[k] = v as string[]
+  }
+  strings('options')
+  strings('agreedBy')
+  if (f.edits !== undefined) {
+    if (!Array.isArray(f.edits)) err(`${at}.edits: expected an array`)
+    else
+      out.edits = f.edits.flatMap((e, i) => {
+        if (!isObj(e) || !isRepoPath(e.path) || !isLineNo(e.line) || typeof e.before !== 'string' || typeof e.after !== 'string')
+          return err(`${at}.edits[${i}]: expected { path, line, before, after }`), []
+        return [{ path: e.path, line: e.line, before: e.before, after: e.after }]
+      })
+  }
+  if (f.revisit !== undefined) {
+    const r = f.revisit
+    if (!isObj(r) || (r.state !== 'dismissed' && r.state !== 'chosen') || typeof r.commit !== 'string' || typeof r.at !== 'string') err(`${at}.revisit: expected { state: dismissed|chosen, commit, at, reason?, text?, choice? }`)
+    else
+      out.revisit = {
+        state: r.state,
+        ...(oneOf(DISMISS_REASONS, r.reason) ? { reason: r.reason } : {}),
+        ...(typeof r.text === 'string' && r.text ? { text: r.text } : {}),
+        ...(typeof r.choice === 'string' && r.choice ? { choice: r.choice } : {}),
+        commit: r.commit,
+        at: r.at
+      }
+  }
+  return out
+}
+
+function parseFixNotes(raw: unknown, hunks: number, at: string, err: (m: string) => void): (FixNote | null)[] | undefined {
+  if (!Array.isArray(raw) || raw.length !== hunks) return err(`${at}: expected one entry per hunk (${hunks})`), undefined
+  return raw.map((n, i) => {
+    if (n === null) return null
+    if (!isObj(n) || (n.findingId !== undefined && typeof n.findingId !== 'string') || (n.reason !== undefined && typeof n.reason !== 'string')) return err(`${at}[${i}]: expected { findingId?, reason? } or null`), null
+    const note: FixNote = { ...(typeof n.findingId === 'string' && n.findingId ? { findingId: n.findingId } : {}), ...(typeof n.reason === 'string' && n.reason.trim() ? { reason: n.reason } : {}) }
+    return note.findingId || note.reason ? note : null
+  })
+}
+
+function parseDecision(raw: unknown, at: string, err: (m: string) => void): Decision | undefined {
+  if (!isObj(raw)) return err(`${at}: expected an object`), undefined
+  if (raw.state !== 'accepted' && raw.state !== 'dismissed') return err(`${at}.state: expected "accepted" or "dismissed"`), undefined
+  if (typeof raw.at !== 'string') return err(`${at}.at: expected a string`), undefined
+  if (raw.reason !== undefined && !oneOf(DISMISS_REASONS, raw.reason))
+    return err(`${at}.reason: expected one of ${DISMISS_REASONS.join(', ')}`), undefined
+  if (raw.text !== undefined && typeof raw.text !== 'string') return err(`${at}.text: expected a string`), undefined
+  return {
+    state: raw.state,
+    ...(raw.reason ? { reason: raw.reason as DismissReason } : {}),
+    ...(typeof raw.text === 'string' && raw.text ? { text: raw.text } : {}),
+    ...(typeof raw.choice === 'string' && raw.choice ? { choice: raw.choice } : {}),
+    at: raw.at,
+    ...(raw.submitted === true ? { submitted: true } : {})
+  }
+}
+
+function parseThread(raw: unknown, at: string, err: (m: string) => void): ThreadEntry[] {
+  if (raw === undefined) return []
+  if (!Array.isArray(raw)) return err(`${at}: expected an array`), []
+  const out: ThreadEntry[] = []
+  raw.forEach((e, i) => {
+    const eat = `${at}[${i}]`
+    if (!isObj(e)) return err(`${eat}: expected an object`)
+    if (e.from !== 'human' && e.from !== 'agent') return err(`${eat}.from: expected "human" or "agent"`)
+    if (typeof e.text !== 'string' || !e.text.trim()) return err(`${eat}.text: expected a non-empty string`)
+    if (typeof e.at !== 'string') return err(`${eat}.at: expected a string`)
+    // Hand-written entries may lack an id; derive a stable one so merges by id still work.
+    const id = typeof e.id === 'string' && e.id ? e.id : `${e.from}-${e.at}-${i}`
+    if (e.handoff !== undefined && typeof e.handoff !== 'boolean') return err(`${eat}.handoff: expected a boolean`)
+    out.push({ id, from: e.from, text: e.text, at: e.at, ...(typeof e.handoff === 'boolean' ? { handoff: e.handoff } : {}) })
+  })
+  return out
+}
+
+/** `fix` hears each repair made while reading (duplicate ids), so the caller can write the fixed document back. */
+export function parseExplain(raw: unknown, at: string, err: (m: string) => void, fix: (m: string) => void = () => {}): Explain | undefined {
+  if (!isObj(raw)) return err(`${at}: expected { steps, requests }`), undefined
+  const list = (key: string) => (raw[key] === undefined ? [] : Array.isArray(raw[key]) ? (raw[key] as unknown[]) : (err(`${at}.${key}: expected an array`), []))
+  const place = (o: Obj, pat: string): CodePlace | undefined => {
+    const bad = (m: string) => (err(`${pat}${m}`), undefined)
+    if (!isRepoPath(o.path)) return bad('.path: expected a path inside the repository')
+    if (!oneOf(REFS, o.ref)) return bad('.ref: expected "base" or "head"')
+    if (!isLineNo(o.line)) return bad('.line: expected a positive integer')
+    if (o.endLine !== undefined && (!isLineNo(o.endLine) || o.endLine < o.line)) return bad('.endLine: expected an integer >= line')
+    if (typeof o.note !== 'string' || !o.note.trim()) return bad('.note: expected a non-empty string')
+    if (o.snippet !== undefined && typeof o.snippet !== 'string') return bad('.snippet: expected a string')
+    return { path: o.path, ref: o.ref, line: o.line, ...(isLineNo(o.endLine) ? { endLine: o.endLine } : {}), note: o.note, ...(typeof o.snippet === 'string' ? { snippet: o.snippet } : {}) }
+  }
+  // Hand-written steps and requests may lack an id; derive a stable one so merges by id still work.
+  // Steps (the chain's and the answers') share one id space, answers and requests each have their own.
+  // A duplicate never blocks opening: a step gets a fresh id (its content kept), a request or an answer
+  // is merged into the first one with that id (see below).
+  const stepIds = new Set<string>()
+  const idOf = (o: Obj, fallback: string, pat: string) => {
+    const want = typeof o.id === 'string' && o.id ? o.id : fallback
+    let id = want
+    for (let n = 2; stepIds.has(id); n++) id = `${want}-${n}`
+    if (id !== want) fix(`${pat}.id: "${want}" was used twice; renamed to "${id}"`)
+    stepIds.add(id)
+    return id
+  }
+  const plainId = (o: Obj, fallback: string) => (typeof o.id === 'string' && o.id ? o.id : fallback)
+  const parseSteps = (raw: unknown[], sat0: string, prefix: string): Step[] => {
+  const steps: Step[] = []
+  raw.forEach((s, i) => {
+    const sat = `${sat0}[${i}]`
+    if (!isObj(s)) return err(`${sat}: expected an object`)
+    const id = idOf(s, `${prefix}${i + 1}`, sat)
+    const live = s.live === true ? { live: true as const } : {}
+    if (s.kind === 'claim') {
+      if (typeof s.text !== 'string' || !s.text.trim()) return err(`${sat}.text: expected a non-empty string`)
+      if (s.suggestion !== undefined && typeof s.suggestion !== 'string') return err(`${sat}.suggestion: expected a string`)
+      steps.push({ id, kind: 'claim', text: s.text, ...(typeof s.suggestion === 'string' && s.suggestion ? { suggestion: s.suggestion } : {}), ...live })
+    } else if (s.kind === 'code') {
+      const p = place(s, sat)
+      if (p) steps.push({ id, kind: 'code', ...p, ...live })
+    } else if (s.kind === 'trace') {
+      if (!Array.isArray(s.hops) || s.hops.length === 0) return err(`${sat}.hops: expected a non-empty array`)
+      const hops: Hop[] = []
+      s.hops.forEach((h, hi) => {
+        const hat = `${sat}.hops[${hi}]`
+        if (!isObj(h)) return err(`${hat}: expected an object`)
+        if (h.symbol !== undefined && typeof h.symbol !== 'string') return err(`${hat}.symbol: expected a string`)
+        const p = place(h, hat)
+        if (p) hops.push({ ...p, ...(typeof h.symbol === 'string' && h.symbol ? { symbol: h.symbol } : {}) })
+      })
+      if (hops.length === s.hops.length) steps.push({ id, kind: 'trace', hops, ...live })
+    } else err(`${sat}.kind: expected "claim", "code" or "trace"`)
+  })
+  return steps
+  }
+  const steps = parseSteps(list('steps'), `${at}.steps`, 'step-')
+  const answers: Answer[] = []
+  list('answers').forEach((a, i) => {
+    const aat = `${at}.answers[${i}]`
+    if (!isObj(a)) return err(`${aat}: expected an object`)
+    const id = plainId(a, `answer-${i + 1}`)
+    if (!oneOf(ANSWER_CHOICES, a.choice)) return err(`${aat}.choice: expected one of ${ANSWER_CHOICES.join(', ')}`)
+    if (typeof a.at !== 'string') return err(`${aat}.at: expected a string`)
+    for (const k of ['requestId', 'question', 'answer', 'stepId'] as const) if (a[k] !== undefined && typeof a[k] !== 'string') return err(`${aat}.${k}: expected a string`)
+    if (a.mode !== undefined && a.mode !== 'investigate') return err(`${aat}.mode: expected "investigate"`)
+    if (a.verdict !== undefined && !oneOf(VERDICTS, a.verdict)) return err(`${aat}.verdict: expected one of ${VERDICTS.join(', ')}`)
+    const evidence = Array.isArray(a.evidence) ? a.evidence.filter((e): e is Obj => isObj(e) && typeof e.text === 'string' && !!e.text.trim()).map((e) => ({ text: e.text as string, ...(typeof e.url === 'string' && /^https?:\/\//.test(e.url) ? { url: e.url } : {}) })) : []
+    const asteps = a.steps === undefined ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`) : (err(`${aat}.steps: expected an array`), [])
+    const opt = (k: 'requestId' | 'question' | 'answer' | 'stepId') => (typeof a[k] === 'string' && (a[k] as string).trim() ? { [k]: a[k] as string } : {})
+    const next: Answer = {
+      id, ...opt('requestId'), choice: a.choice, ...opt('question'), at: a.at, ...opt('answer'), steps: asteps, ...opt('stepId'),
+      ...(a.mode === 'investigate' ? { mode: 'investigate' as const } : {}), ...(a.verdict ? { verdict: a.verdict as Verdict } : {}), ...(evidence.length ? { evidence } : {})
+    }
+    const k = answers.findIndex((x) => x.id === id)
+    if (k < 0) return answers.push(next)
+    fix(`${aat}.id: "${id}" was used twice; merged into the first`)
+    answers[k] = { ...answers[k], ...next, at: answers[k].at, steps: [...answers[k].steps, ...asteps] }
+  })
+  const requests: ExplainRequest[] = []
+  list('requests').forEach((q, i) => {
+    const qat = `${at}.requests[${i}]`
+    if (!isObj(q)) return err(`${qat}: expected an object`)
+    const id = plainId(q, `request-${i + 1}`)
+    if (!oneOf(REQUEST_KINDS, q.kind)) return err(`${qat}.kind: expected "more", "trace" or "question"`)
+    if (typeof q.at !== 'string') return err(`${qat}.at: expected a string`)
+    if (q.text !== undefined && typeof q.text !== 'string') return err(`${qat}.text: expected a string`)
+    if (q.answeredAt !== undefined && typeof q.answeredAt !== 'string') return err(`${qat}.answeredAt: expected a string`)
+    if (q.answeredLive !== undefined && typeof q.answeredLive !== 'string') return err(`${qat}.answeredLive: expected a string`)
+    const next: ExplainRequest = { id, kind: q.kind, ...(typeof q.text === 'string' && q.text ? { text: q.text } : {}), at: q.at, ...(typeof q.answeredAt === 'string' ? { answeredAt: q.answeredAt } : {}), ...(typeof q.answeredLive === 'string' ? { answeredLive: q.answeredLive } : {}) }
+    const k = requests.findIndex((x) => x.id === id)
+    if (k < 0) return requests.push(next)
+    // The same request written twice: one copy, with every mark either copy has (answeredLive, answeredAt).
+    fix(`${qat}.id: "${id}" was used twice; merged into the first`)
+    requests[k] = { ...requests[k], ...next, at: requests[k].at }
+  })
+  return { steps, requests, ...(answers.length ? { answers } : {}) }
+}
+
+export const serializeReview = (review: Review): string => JSON.stringify(review, null, 2) + '\n'

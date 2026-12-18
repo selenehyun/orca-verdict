@@ -1,0 +1,80 @@
+// Only the Node APIs this plugin's worker, MCP server and tests use: the plugin ships no @types/node.
+declare module 'node:child_process' {
+  export function execFile(
+    file: string,
+    args: string[],
+    options: { maxBuffer?: number; cwd?: string; timeout?: number },
+    callback: (error: Error | null, stdout: string, stderr: string) => void
+  ): unknown
+  export function spawn(
+    command: string,
+    args: string[],
+    options?: { cwd?: string; stdio?: unknown }
+  ): {
+    stdin: { write(chunk: string): boolean; end(): void }
+    stdout: { on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
+    stderr: { on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
+    on(event: 'exit', fn: (code: number | null) => void): void
+    on(event: 'error', fn: (error: Error) => void): void
+    kill(): void
+  }
+}
+declare module 'node:fs/promises' {
+  type Stats = { mtimeMs: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
+  export function readFile(path: string, encoding: 'utf8'): Promise<string>
+  export function writeFile(path: string, data: string, options?: { flag?: string }): Promise<void>
+  export function rename(from: string, to: string): Promise<void>
+  export function mkdir(path: string, options?: { recursive?: boolean }): Promise<unknown>
+  export function mkdtemp(prefix: string): Promise<string>
+  export function readdir(path: string): Promise<string[]>
+  export function readdir(path: string, options: { withFileTypes: true }): Promise<{ name: string; isFile(): boolean; isDirectory(): boolean }[]>
+  export function stat(path: string): Promise<Stats>
+  export function lstat(path: string): Promise<Stats>
+  export function realpath(path: string): Promise<string>
+  export function rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>
+  export function symlink(target: string, path: string): Promise<void>
+  export function chmod(path: string, mode: number): Promise<void>
+  export function utimes(path: string, atime: Date, mtime: Date): Promise<void>
+}
+declare module 'node:fs' {
+  export function readFileSync(path: URL | string, encoding: 'utf8'): string
+  export function readdirSync(path: string): string[]
+  export function statSync(path: string): { isDirectory(): boolean; isFile(): boolean }
+  export function mkdtempSync(prefix: string): string
+  export function writeFileSync(path: string, data: string): void
+}
+declare module 'node:path' {
+  export function join(...parts: string[]): string
+  export function resolve(...parts: string[]): string
+  export function relative(from: string, to: string): string
+  export function dirname(p: string): string
+  export function basename(p: string): string
+  export function isAbsolute(p: string): boolean
+  export const sep: string
+}
+declare module 'node:os' {
+  export function tmpdir(): string
+  export function homedir(): string
+}
+declare module 'node:crypto' {
+  export function randomUUID(): string
+}
+declare module 'node:readline' {
+  export function createInterface(options: { input: unknown }): {
+    on(event: 'line', fn: (line: string) => void): void
+    on(event: 'close', fn: () => void): void
+  }
+}
+declare module 'node:url' {
+  export function fileURLToPath(url: URL | string): string
+}
+declare var process: {
+  cwd(): string
+  argv: string[]
+  execPath: string
+  env: Record<string, string | undefined>
+  stdin: unknown
+  stdout: { write(chunk: string): boolean }
+  stderr: { write(chunk: string): boolean }
+  exitCode?: number
+}

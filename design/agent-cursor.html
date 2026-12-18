@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Verdict · 에이전트 커서 데모</title>
+<style>
+  :root {
+    --bg: #17191d; --panel: #1c1f24; --line: #2a2e35; --text: #d7dbe0; --dim: #8a919b; --faint: #5d646e;
+    --accent: #4c8dff; --warning: #e9a23b; --blocking: #f0605a; --ok: #3fb68b;
+    --agent: 167,139,250; /* #a78bfa 에이전트 전용 보라. 강조(파랑)·심각도 색과 겹치지 않음 */
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d0e10; color: var(--text); font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif; }
+  .wrap { width: 1280px; margin: 24px auto; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--dim); margin: 0 0 14px; }
+  .ctrl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .ctrl .sep { width: 1px; height: 22px; background: var(--line); margin: 0 6px; }
+  .ctrl label { color: var(--dim); display: inline-flex; gap: 6px; align-items: center; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 1px solid #4a515c; border-radius: 6px; background: #22262c; color: var(--text); font: inherit; cursor: pointer; }
+  .btn:hover { background: #2c313a; border-color: #6a7280; }
+  .btn.on { border-color: rgb(var(--agent)); box-shadow: inset 0 0 0 1px rgb(var(--agent)); }
+  .k { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 4px; border: 1px solid #5a626e; border-radius: 4px; font: 11px/1 var(--mono); color: var(--dim); }
+  select { background: #22262c; color: var(--text); border: 1px solid #4a515c; border-radius: 6px; height: 30px; font: inherit; }
+
+  /* mock review screen */
+  .stage { position: relative; height: 640px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; display: grid; grid-template-rows: 44px 1fr 44px; }
+  .hdr { display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid var(--line); gap: 14px; }
+  .hdr .t { flex: 1; font-weight: 600; }
+  .hdr .s { color: var(--dim); padding: 2px 4px; } .hdr .s b { color: var(--text); }
+  .body { position: relative; overflow: hidden; padding: 14px 24px; }
+  .foot { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding: 0 16px; }
+  .foot .keys { flex: 1; color: var(--faint); }
+  .code { font: 13px/22px var(--mono); border: 1px solid var(--line); border-radius: 6px; }
+  .ln { display: grid; grid-template-columns: 44px 1fr; white-space: pre; }
+  .ln .n { color: var(--faint); text-align: right; padding-right: 12px; }
+  .ln.dim { opacity: .4; } .ln.add { background: rgba(63,182,139,.13); } .ln.del { background: rgba(240,96,90,.12); }
+  .ln.ev { background: rgba(233,162,59,.16); box-shadow: inset 3px 0 0 var(--warning); }
+  .card { margin: 8px 12px 10px 56px; border: 2px solid var(--accent); border-radius: 10px; background: #20242a; box-shadow: inset 4px 0 0 var(--warning); padding: 12px 16px 0 20px; font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif; white-space: normal; }
+  .card h3 { margin: 0; font-size: 15px; }
+  .card .meta { color: var(--dim); margin: 2px 0 8px; }
+  .card p { margin: 0 0 10px; }
+  .act { border-top: 1px solid var(--line); margin: 0 -16px 0 -20px; padding: 9px 16px 10px 20px; display: flex; gap: 8px; align-items: center; }
+  .act .say { flex: 1; color: var(--dim); }
+  .toast { position: absolute; right: 20px; bottom: 56px; background: #2c313a; border: 1px solid #4a515c; border-radius: 8px; padding: 8px 12px; display: none; gap: 10px; align-items: center; z-index: 5; }
+  .toast.show { display: flex; }
+
+  /* ── agent cursor: one element, every shape is the same box morphing ── */
+  #ac { position: absolute; left: 0; top: 0; z-index: 20; pointer-events: none; will-change: transform, width, height, border-radius;
+        border: 1.5px solid rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.35); overflow: hidden;
+        display: flex; align-items: center; color: #1b1433; font-weight: 600; white-space: nowrap; }
+  #ac.spot { border: 2px solid rgb(var(--agent)); }
+  #ac.hl { border-color: transparent; box-shadow: none; mix-blend-mode: screen; }
+  #ac .txt { padding: 0 12px 0 14px; opacity: 0; transition: opacity 90ms linear; display: flex; gap: 8px; align-items: center; }
+  #ac .txt.in { opacity: 1; transition-delay: 110ms; }
+  #ac .txt small { font-weight: 500; opacity: .7; }
+  #ac .arrow { width: 100%; text-align: center; font-size: 18px; color: #1b1433; opacity: 0; }
+  #ac .arrow.in { opacity: 1; animation: nudge 1.1s cubic-bezier(.4,0,.2,1) infinite; }
+  @keyframes nudge { 0%,100% { transform: translateY(-4px); } 50% { transform: translateY(5px); } }
+  #ac.idle { animation: breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 0%,100% { filter: brightness(.85); } 50% { filter: brightness(1.15); } }
+  #mask { position: absolute; z-index: 19; pointer-events: none; border-radius: 10px; box-shadow: 0 0 0 200vmax rgba(0,0,0,.45); opacity: 0; transition: opacity 180ms ease, left 260ms cubic-bezier(.2,.8,.2,1), top 260ms cubic-bezier(.2,.8,.2,1), width 260ms cubic-bezier(.2,.8,.2,1), height 260ms cubic-bezier(.2,.8,.2,1); }
+  #mask.in { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { #mask { transition: opacity 120ms; } }
+  .tag { position: absolute; z-index: 21; pointer-events: none; font: 600 10px/1 sans-serif; color: rgb(var(--agent)); letter-spacing: .02em; opacity: 0; transition: opacity 150ms; }
+  .tag.in { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { #ac.idle, #ac .arrow.in { animation: none; } }
+  .note { color: var(--dim); margin-top: 10px; line-height: 1.7; }
+  .note b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>에이전트 커서 · 형태 6개와 튜토리얼 데모</h1>
+  <p class="sub">하나의 요소가 스프링으로 위치·크기·모서리·채움을 바꿔 액체처럼 변합니다. 내 마우스를 에이전트 커서 가까이 가져가면 옅어지며 비켜납니다.</p>
+  <div class="ctrl" id="ctrl">
+    <button class="btn" data-shape="pointer">pointer</button>
+    <button class="btn" data-shape="label">label</button>
+    <button class="btn" data-shape="spotlight">spotlight</button>
+    <button class="btn" data-shape="highlighter">highlighter</button>
+    <button class="btn" data-shape="scroll">scroll-hint</button>
+    <button class="btn" data-shape="idle">idle</button>
+    <span class="sep"></span>
+    <button class="btn" id="tour">튜토리얼 재생 <span class="k">?</span></button>
+    <span class="sep"></span>
+    <label><input type="checkbox" id="rm"> 동작 줄이기 (reduced motion)</label>
+    <label>수준 <select id="lvl"><option>끔</option><option selected>조용</option><option>보통</option><option>적극</option></select></label>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="hdr"><span class="t">Add retry with exponential backoff to ApiClient</span><span class="s" id="status"><b>내 차례 4</b> · 에이전트 1 · 완료 2</span></div>
+    <div class="body" id="body">
+      <div class="code">
+        <div class="ln dim"><span class="n">7</span>  async get&lt;T&gt;(path: string): Promise&lt;T&gt; {</div>
+        <div class="ln del"><span class="n">7</span>    const res = await fetch(this.baseUrl + path)</div>
+        <div class="ln add ev" id="evline"><span class="n">8</span><span>    const res = await <span id="evtok">withRetry(() =&gt; fetch(this.baseUrl + path))</span></span></div>
+        <div class="card" id="card">
+          <h3>fetch resolves on HTTP errors, so 5xx is never retried</h3>
+          <div class="meta">● warning · Claude · 미검증 · client.ts:8</div>
+          <p id="reason">fetch는 <span id="key">4xx/5xx에서 reject하지 않아서</span> withRetry가 네트워크 오류만 재시도합니다. task 안에서 !res.ok일 때 throw하세요.</p>
+          <div class="act" id="actions"><span class="say">맞으면 수락, 아니면 기각. 판단하면 다음으로 넘어갑니다.</span>
+            <button class="btn" data-judge>수락 <span class="k">A</span></button><button class="btn" data-judge>기각 <span class="k">D</span></button><button class="btn">질문 <span class="k">Q</span></button><button class="btn">메모 <span class="k">C</span></button></div>
+        </div>
+        <div class="ln add"><span class="n">9</span>    return (await res.json()) as T</div>
+        <div class="ln dim"><span class="n">10</span>  }</div>
+        <div class="ln dim"><span class="n">19</span>  async post&lt;T&gt;(path: string, body: unknown): Promise&lt;T&gt; {</div>
+        <div class="ln dim"><span class="n">20</span>    const res = await withRetry(() =&gt; fetch(this.baseUrl + path, {</div>
+        <div class="ln dim"><span class="n">21</span>      method: 'POST', body: JSON.stringify(body),</div>
+        <div class="ln dim"><span class="n">22</span>    }))</div>
+      </div>
+    </div>
+    <div class="foot"><span class="keys">J/K 다음·이전 · F 집중 · ? 단축키·튜토리얼</span><button class="btn" id="send">지금까지 보내기 <span class="k">⌘↵</span></button></div>
+    <div class="toast" id="toast">수락함 · 다음: Already-aborted signal… <span class="k">U</span> 되돌리기</div>
+    <div id="mask"></div>
+    <div id="ac"><span class="txt" id="actxt"></span></div>
+    <div class="tag" id="tag">에이전트</div>
+  </div>
+  <div class="note">
+    <b>보는 법</b> · 형태 버튼을 연달아 눌러 보세요: 같은 요소가 늘어나고(label), 감싸고(spotlight), 납작하게 쓸고(highlighter), 세로로 서서(scroll-hint), 점으로 줄어듭니다(idle).
+    위치는 강한 스프링(stiffness 520, damping 40, 거의 안 튐), 모양은 약한 스프링(stiffness 320, damping 22, 살짝 출렁임)이라 "몸이 먼저 도착하고 모양이 뒤따라 출렁이는" 액체감이 납니다.
+    실제 구현에서 코드 줄 형광펜은 오버레이가 아니라 Monaco decoration으로 칠해야 스크롤과 어긋나지 않습니다(이 데모는 정적 화면이라 오버레이로 그림).
+  </div>
+</div>
+
+<script>
+const stage = document.getElementById('stage'), ac = document.getElementById('ac'), txt = document.getElementById('actxt'), tag = document.getElementById('tag');
+const $ = (id) => document.getElementById(id);
+const rel = (el) => { const s = stage.getBoundingClientRect(), r = el.getBoundingClientRect(); return { x: r.left - s.left, y: r.top - s.top, w: r.width, h: r.height }; };
+const RM = () => $('rm').checked || matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// springs: position group (stiff, ~no overshoot) and shape group (softer, slight overshoot = liquid)
+const POS = { k: 520, c: 40 }, SHAPE = { k: 320, c: 22 };
+const keys = { x: POS, y: POS, w: SHAPE, h: SHAPE, r1: SHAPE, r2: SHAPE, r3: SHAPE, r4: SHAPE, fill: SHAPE, op: POS };
+const S = {}; for (const k in keys) S[k] = { v: 0, vel: 0, t: 0 };
+function set(t, snap = RM()) { for (const k in t) { S[k].t = t[k]; if (snap) { S[k].v = t[k]; S[k].vel = 0; } } }
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.032, (now - last) / 1000); last = now;
+  for (const k in S) { const s = S[k], p = keys[k]; const a = -p.k * (s.v - s.t) - p.c * s.vel; s.vel += a * dt; s.v += s.vel * dt; }
+  const v = (k) => S[k].v;
+  ac.style.transform = `translate(${v('x')}px, ${v('y')}px)`;
+  ac.style.width = Math.max(0, v('w')) + 'px'; ac.style.height = Math.max(0, v('h')) + 'px';
+  ac.style.borderRadius = `${Math.max(0, v('r1'))}px ${Math.max(0, v('r2'))}px ${Math.max(0, v('r3'))}px ${Math.max(0, v('r4'))}px`;
+  ac.style.background = `rgba(${getComputedStyle(document.documentElement).getPropertyValue('--agent')}, ${Math.max(0, Math.min(1, v('fill')))})`;
+  ac.style.opacity = Math.max(0, Math.min(1, v('op') * proximity));
+  tag.style.transform = `translate(${v('x')}px, ${v('y') - 14}px)`;
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+// rule: never sit under the user's pointer — fade to 25% within 48px
+let proximity = 1;
+stage.addEventListener('mousemove', (e) => {
+  const s = stage.getBoundingClientRect(), mx = e.clientX - s.left, my = e.clientY - s.top;
+  const cx = S.x.v + S.w.v / 2, cy = S.y.v + S.h.v / 2, far = Math.hypot(mx - cx, my - cy) - Math.max(S.w.v, S.h.v) / 2;
+  proximity = (current === 'spotlight' || current === 'highlighter') ? 1 : (far < 48 ? 0.25 : 1);
+});
+
+function measure(html) { const m = document.createElement('span'); m.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;padding:0 12px 0 14px;display:flex;gap:8px;font-weight:600'; m.style.fontFamily = getComputedStyle(document.body).fontFamily; m.innerHTML = html; document.body.appendChild(m); const w = m.getBoundingClientRect().width; m.remove(); return Math.ceil(w) + 8; }
+function setText(html, cls = 'txt') { txt.className = cls; txt.innerHTML = html || ''; if (html) requestAnimationFrame(() => txt.classList.add('in')); }
+
+let current = 'idle';
+const SHAPES = {
+  // 18px teardrop; tip = top-left corner (radius 3) sits exactly on the point
+  pointer(p) { ac.className = ''; setText(''); set({ x: p.x, y: p.y, w: 18, h: 18, r1: 3, r2: 9, r3: 9, r4: 9, fill: 1, op: 1 }); },
+  // the same teardrop stretches into a speech pill; the sharp corner stays on the point
+  label(p, html) {
+    ac.className = ''; const w = measure(html), sw = stage.clientWidth;
+    const flip = p.x + w > sw - 12; const x = flip ? p.x - w : p.x;
+    set({ x, y: p.y, w, h: 30, r1: flip ? 15 : 3, r2: flip ? 3 : 15, r3: 15, r4: 15, fill: 1, op: 1 });
+    setText(html);
+  },
+  // wraps the target; fill drains to 0 so it becomes a ring. Dimming only in the tutorial.
+  spotlight(r, html, dimOn) {
+    ac.className = 'spot'; setText('');
+    set({ x: r.x - 6, y: r.y - 6, w: r.w + 12, h: r.h + 12, r1: 10, r2: 10, r3: 10, r4: 10, fill: 0, op: 1 });
+    if (dimOn) mask(r);
+  },
+  // collapses to line height at the text start, then the width sweeps out left→right
+  highlighter(r) {
+    ac.className = 'hl'; setText('');
+    set({ x: r.x - 2, y: r.y + 1, w: 6, h: r.h - 2, r1: 3, r2: 3, r3: 3, r4: 3, fill: 0.35, op: 1 });
+    clearTimeout(sweep); sweep = setTimeout(() => set({ w: r.w + 4 }), RM() ? 0 : 140);
+  },
+  // stands up as a vertical capsule at the edge where the hidden content is
+  scroll(dir = 'down') {
+    ac.className = ''; const b = rel($('body'));
+    set({ x: b.x + b.w / 2 - 16, y: dir === 'down' ? b.y + b.h - 58 : b.y + 10, w: 32, h: 48, r1: 16, r2: 16, r3: 16, r4: 16, fill: 0.95, op: 1 });
+    setText(dir === 'down' ? '↓' : '↑', 'arrow');
+  },
+  // shrinks to a 10px dot parked at the current card's top-left gutter (a fixed home, never wandering)
+  idle() {
+    ac.className = 'idle'; setText(''); const c = rel($('card'));
+    set({ x: c.x - 22, y: c.y + 8, w: 10, h: 10, r1: 5, r2: 5, r3: 5, r4: 5, fill: 0.75, op: 1 });
+  },
+};
+let sweep;
+function go(shape, ...a) { current = shape; tag.classList.toggle('in', shape === 'pointer' || shape === 'idle'); SHAPES[shape](...a); document.querySelectorAll('[data-shape]').forEach(b => b.classList.toggle('on', b.dataset.shape === shape)); }
+
+const demo = {
+  pointer: () => { const r = rel($('send')); go('pointer', { x: r.x + r.w / 2, y: r.y + r.h - 6 }); },
+  label: () => { const r = rel($('evline')); go('label', { x: r.x + 560, y: r.y - 30 }, '근거 줄이에요. 5xx가 이 fetch에서 그대로 resolve돼요'); },
+  spotlight: () => go('spotlight', rel($('actions')), '', false),
+  highlighter: () => go('highlighter', rel($('key'))),
+  scroll: () => go('scroll', 'down'),
+  idle: () => go('idle'),
+};
+document.querySelectorAll('[data-shape]').forEach(b => b.onclick = () => { stopTour(); mask(null); demo[b.dataset.shape](); });
+
+// ── tutorial: 5 steps on the real first finding ──
+let step = -1, timer;
+const T = [
+  { run: () => go('spotlight', rel($('status')), '', true), say: () => { const r = rel($('status')); return [{ x: r.x - 40, y: r.y + r.h + 10 }, '할 일은 4개예요. blocking부터 하나씩 보여 드릴게요 <small>1/5 · Esc 건너뛰기</small>']; }, next: 'auto', ms: 3200 },
+  { run: () => go('highlighter', rel($('evtok'))), say: () => { const r = rel($('evline')); return [{ x: r.x + 560, y: r.y - 30 }, '지적은 이 줄에 대한 주장이에요. 코드를 보고 맞는지 판단하세요 <small>2/5</small>']; }, next: 'auto', ms: 4000 },
+  { run: () => go('spotlight', rel($('actions')), '', true), say: () => { const r = rel($('actions')); return [{ x: r.x + r.w - 16, y: r.y - 38 }, '맞으면 A 수락, 아니면 D 기각. 지금 하나 눌러 보세요 <small>3/5</small>']; }, next: 'judge' },
+  { run: () => { $('toast').classList.add('show'); }, say: () => { const r = rel($('toast')); return [{ x: r.x - 10, y: r.y - 40 }, '잘못 눌렀으면 U로 되돌려요. 다음 지적으로 넘어갔어요 <small>4/5</small>']; }, next: 'auto', ms: 3000 },
+  { run: () => {}, say: () => { const r = rel($('send')); return [{ x: r.x + r.w - 10, y: r.y - 40 }, '다 판단하면 여기서 한 번에 에이전트에게 보내요. 다시 보기는 ? <small>5/5</small>']; }, next: 'auto', ms: 3600 },
+];
+function runStep(i) {
+  clearTimeout(timer); step = i;
+  if (i >= T.length) return stopTour(true);
+  const s = T[i]; if (i === 1 || i === 3 || i === 4) mask(null); s.run();
+  // shape first, then the same element morphs into the label (a separate label would be a second cursor)
+  const [p, html] = s.say();
+  timer = setTimeout(() => { go('label', p, html); if (s.next === 'auto') timer = setTimeout(() => runStep(i + 1), s.ms); }, RM() ? 0 : (i === 1 ? 900 : 650));
+}
+// the dim is a separate backdrop (not a cursor): it stays on the target while the cursor morphs from ring into the label beside it
+function mask(r) { const m = $('mask'); if (!r) return m.classList.remove('in'); Object.assign(m.style, { left: r.x - 6 + 'px', top: r.y - 6 + 'px', width: r.w + 12 + 'px', height: r.h + 12 + 'px' }); m.classList.add('in'); }
+function stopTour(done) { if (step < 0) return; clearTimeout(timer); step = -1; mask(null); $('toast').classList.remove('show'); go('idle'); }
+$('tour').onclick = () => { $('toast').classList.remove('show'); runStep(0); };
+document.querySelectorAll('[data-judge]').forEach(b => b.onclick = () => { if (step === 2) runStep(3); });
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') stopTour();
+  if (e.key === '?') { $('toast').classList.remove('show'); runStep(0); }
+  if ((e.key === 'a' || e.key === 'd') && step === 2) runStep(3);
+});
+$('rm').onchange = () => demo[current]?.();
+
+// start: idle at home
+requestAnimationFrame(() => { const c = rel($('card')); set({ x: c.x - 22, y: c.y + 8, w: 10, h: 10, r1: 5, r2: 5, r3: 5, r4: 5, fill: .75, op: 1 }, true); go('idle'); });
+</script>
+</body>
+</html>

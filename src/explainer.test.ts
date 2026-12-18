@@ -1,0 +1,135 @@
+// The on-the-spot explainer against the fake CLI (src/fixtures/fake-claude.mjs): the prompt, step
+// checks, streaming one step at a time, the deadlines and a missing CLI.
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, assert, test } from 'orca/testing'
+import { fileWindows, type ExplainAsk } from './explain'
+import { explainArgs, explainPrompt, Explainer, STEPS_SCHEMA, toStep } from './explainer'
+import type { Step } from './format'
+import { setLocale, text } from './i18n'
+
+// These tests read the Korean catalog (design/copy-v1.md wording).
+setLocale('ko')
+
+const STUB = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url))
+const ask: ExplainAsk = {
+  requestId: 'req-12345678-abcd',
+  choice: 'path',
+  text: '재시도는 왜 안 돼요?',
+  finding: { id: 'retry-on-4xx', title: 'fetch resolves on HTTP errors', severity: 'warning', file: 'src/api/client.ts', line: 8, message: 'fetch는 5xx에서 reject하지 않아요.', claim: 'fetch는 5xx에서 reject하지 않아서 재시도되지 않아요.' },
+  steps: [{ id: 'c1', kind: 'claim', text: 'fetch는 5xx에서 reject하지 않아요.' }],
+  files: [{ path: 'src/api/client.ts', ref: 'head', from: 1, text: 'import x\n\nexport async function get(url) {\n  const res = await fetch(url)\n  return res' }]
+}
+
+let dir = ''
+const explainers: Explainer[] = []
+afterEach(async () => {
+  for (const e of explainers.splice(0)) e.close()
+  if (dir) await rm(dir, { recursive: true, force: true })
+  dir = ''
+})
+async function make(mode: string, delay: number, opts: { firstStepMs?: number; totalMs?: number } = {}) {
+  dir = await mkdtemp(join(tmpdir(), 'explainer-'))
+  const log = join(dir, 'log.jsonl')
+  const e = new Explainer({ command: [process.execPath, STUB, mode, String(delay), log], model: 'claude-sonnet-5-5', effort: 'low', ...opts })
+  explainers.push(e)
+  const lines = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { spawn?: boolean; args?: string[]; user?: string })
+  return { e, lines }
+}
+
+test('the prompt carries the finding, its steps, the question and numbered code', () => {
+  const p = explainPrompt(ask)
+  assert.ok(p.startsWith('EXPLAIN REQUEST req-12345678-abcd'))
+  for (const s of ['[warning] head:src/api/client.ts L8', 'Claim: fetch는 5xx에서 reject하지 않아서', '① claim: fetch는 5xx', 'Trace the calls', '"재시도는 왜 안 돼요?"', '=== head:src/api/client.ts (lines 1-5) ===', '3| export async function get(url) {']) assert.ok(p.includes(s), s)
+  const args = explainArgs('claude-sonnet-5-5', 'low')
+  const at = (flag: string) => args[args.indexOf(flag) + 1]
+  assert.deepEqual([at('--model'), at('--effort'), at('--tools')], ['claude-sonnet-5-5', 'low', ''])
+  assert.deepEqual(JSON.parse(at('--json-schema')), STEPS_SCHEMA)
+})
+
+test('big files are cut to merged windows around the places that matter', () => {
+  const text = Array.from({ length: 1000 }, (_, i) => `line ${i + 1}`).join('\n') + '\n'
+  assert.deepEqual(fileWindows('a\nb\n', [{ line: 1 }]), [{ from: 1, text: 'a\nb' }])
+  const w = fileWindows(text, [{ line: 500 }, { line: 540, endLine: 545 }, { line: 900 }], 20)
+  assert.deepEqual(w.map((x) => [x.from, x.text.split('\n').length]), [[480, 86], [880, 41]])
+  assert.ok(w[0].text.startsWith('line 480\n'))
+})
+
+test('steps are checked against the format and marked live', () => {
+  assert.deepEqual(toStep({ kind: 'code', path: 'src/a.ts', ref: 'head', line: 3, endLine: 0, note: '여기', snippet: '' }, 's1'), { id: 's1', kind: 'code', path: 'src/a.ts', ref: 'head', line: 3, note: '여기', live: true })
+  assert.deepEqual(toStep({ kind: 'claim', text: '쉽게 말하면' }, 's2'), { id: 's2', kind: 'claim', text: '쉽게 말하면', live: true })
+  assert.match(toStep({ kind: 'code', path: '../etc/passwd', ref: 'head', line: 1, note: 'x' }, 's3') as string, /path/)
+  assert.match(toStep({ kind: 'trace', hops: [] }, 's4') as string, /hops/)
+  assert.match(toStep({ kind: 'picture' }, 's5') as string, /kind/)
+})
+
+test('the answer and its steps stream one by one; claims, bad kinds and repeats are dropped', async () => {
+  const { e, lines } = await make('ok', 40)
+  e.warm()
+  const got: { answer?: string; step?: Step; at: number }[] = []
+  const t0 = performance.now()
+  const r = await e.ask(ask, (live) => got.push({ ...live, at: performance.now() - t0 }))
+  assert.equal(r.error, undefined)
+  assert.equal(r.answer, '5xx 응답도 fetch에서는 성공으로 끝나서 재시도 조건에 걸리지 않아요.')
+  assert.equal(got[0].answer, r.answer, 'the answer comes first')
+  assert.deepEqual(r.steps.map((s) => s.kind), ['code', 'trace'], 'no claim step in an answer')
+  assert.deepEqual(got.filter((g) => g.step).map((g) => g.step!.id), ['live-req-1234-2', 'live-req-1234-5'])
+  assert.ok(r.steps.every((s) => s.live))
+  assert.ok(got[1].at < got[2].at - 60, 'the first step arrived before the answer ended')
+  assert.ok(r.firstStepMs !== undefined && r.firstStepMs < r.ms)
+  assert.equal(r.dropped.length, 3)
+  assert.match(r.dropped[0], /claim/)
+  assert.match(r.dropped[2], /^#4: same place as an existing step \(src\/api\/client.ts:8\)/)
+  await new Promise((res) => setTimeout(res, 300))
+  const log = await lines()
+  assert.equal(log.filter((l) => l.spawn).length, 2, 'one process for the turn, a fresh one ready for the next')
+  assert.ok(log[0].args!.includes('claude-sonnet-5-5'))
+  const turns = log.filter((l) => l.user).map((l) => l.user!.split('\n')[0])
+  assert.deepEqual(turns.slice(0, 3).map((t) => t.slice(0, 15)), ['warm-up turn, n', 'EXPLAIN REQUEST', 'warm-up turn, n'], 'warm-up, the question, then the next process warms')
+})
+
+test('a step at a place the chain already shows is dropped (and logged); the earlier answers count too', async () => {
+  const { e } = await make('ok', 10)
+  const chain: Step = { id: 'c2', kind: 'code', path: 'src/api/client.ts', ref: 'head', line: 8, note: 'ok가 아닌 응답을 그대로 돌려줘요.' }
+  const r = await e.ask({ ...ask, steps: [...ask.steps, chain] }, () => {})
+  assert.deepEqual(r.steps.map((s) => s.kind), ['trace'])
+  assert.ok(r.dropped.some((d) => /^#2: same place/.test(d)))
+  const { e: e2 } = await make('ok', 10)
+  const r2 = await e2.ask({ ...ask, earlier: [chain] }, () => {})
+  assert.deepEqual(r2.steps.map((s) => s.kind), ['trace'])
+})
+
+test('the deadline keeps the steps that streamed and says it plainly', async () => {
+  const { e } = await make('slow', 50, { totalMs: 300 })
+  const r = await e.ask(ask, () => {})
+  assert.ok(r.answer, 'the answer that streamed is kept')
+  assert.equal(r.steps.length, 0)
+  assert.match(text(r.error), /^응답이 끝나지 않음/)
+})
+
+test('no step in time is a timeout', async () => {
+  const { e } = await make('ok', 500, { firstStepMs: 100 })
+  const r = await e.ask(ask, () => {})
+  assert.deepEqual(r.steps, [])
+  assert.match(text(r.error), /^응답 시간 초과/)
+})
+
+test('a missing CLI or a signed-out one is named', async () => {
+  const missing = new Explainer({ command: ['/no/such/claude'], model: 'm', effort: 'low' })
+  explainers.push(missing)
+  const r = await missing.ask(ask, () => {})
+  assert.match(text(r.error), /claude CLI를 찾을 수 없음 \(\/no\/such\/claude\)/)
+  const { e } = await make('signedout', 10)
+  assert.equal(text((await e.ask(ask, () => {})).error), 'claude CLI에 로그인되어 있지 않음')
+})
+
+test('a new question cancels the one still running', async () => {
+  const { e } = await make('slow', 80)
+  const one = e.ask(ask, () => {})
+  await new Promise((res) => setTimeout(res, 20))
+  const two = e.ask({ ...ask, requestId: 'req-second' }, () => {})
+  assert.equal(text((await one).error), '새 질문으로 중단')
+  assert.ok((await two).answer)
+})

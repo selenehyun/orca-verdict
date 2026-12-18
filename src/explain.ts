@@ -1,0 +1,182 @@
+/** Walkthrough of a finding's explanation, and the check that keeps it honest. Pure: shared by the
+ *  editor and its tests. */
+import type { Answer, AnswerChoice, CodePlace, CodeRef, ExplainRequest, Finding, Step } from './format'
+import { coded, t } from './i18n'
+
+/** One stop of the walkthrough: a claim, a code step, or one hop of a trace. */
+export type Stop = {
+  key: string
+  stepId: string
+  kind: 'claim' | 'code' | 'hop'
+  /** Hop index inside its trace. */
+  hop?: number
+  path: string
+  ref: CodeRef
+  line: number
+  endLine?: number
+  note: string
+  snippet?: string
+  symbol?: string
+}
+
+/** The stops in order: the claim points at the finding's own lines on the new side. */
+/** `track`: an on-the-spot answer's id; its walkthrough is that answer's steps only. */
+export function walkStops(f: Finding, track?: string): Stop[] {
+  const stops: Stop[] = []
+  const steps = track ? (answerOf(f, track)?.steps ?? []) : (f.explain?.steps ?? [])
+  for (const s of steps) {
+    if (s.kind === 'claim') stops.push({ key: s.id, stepId: s.id, kind: 'claim', path: f.file, ref: 'head', line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}), note: s.text })
+    else if (s.kind === 'code') stops.push({ key: s.id, stepId: s.id, kind: 'code', path: s.path, ref: s.ref, line: s.line, ...(s.endLine ? { endLine: s.endLine } : {}), note: s.note, ...(s.snippet !== undefined ? { snippet: s.snippet } : {}) })
+    else s.hops.forEach((h, i) => stops.push({ ...h, key: `${s.id}#${i}`, stepId: s.id, kind: 'hop', hop: i }))
+  }
+  return stops
+}
+
+export const answersOf = (f: Finding): Answer[] => f.explain?.answers ?? []
+export const answerOf = (f: Finding, id: string) => answersOf(f).find((a) => a.id === id)
+
+export const claimOf = (f: Finding) => f.explain?.steps.find((s) => s.kind === 'claim')
+/** Requests the agent has not answered yet. */
+export const openRequests = (f: Finding) => (f.explain?.requests ?? []).filter((r) => !r.answeredAt)
+
+/** `reason` is coded text (src/i18n): show it with `text`. */
+export type Check = { ok: true } | { ok: false; reason: string }
+
+/** Does the code say what the agent claims? The file must exist at the ref, the lines must be in it,
+ *  and `snippet` (when given) must equal those lines, each trimmed. `text` undefined = file missing. */
+export function verifyPlace(p: Pick<CodePlace, 'path' | 'ref' | 'line' | 'endLine' | 'snippet'>, text: string | undefined, missing = coded('check.noFile')): Check {
+  if (text === undefined) return { ok: false, reason: coded('check.missingAt', { what: missing, ref: p.ref, path: p.path }) }
+  const lines = text.split('\n')
+  if (lines.at(-1) === '') lines.pop()
+  const end = p.endLine ?? p.line
+  if (end > lines.length) return { ok: false, reason: coded('check.noLines', { range: `${p.line}${end !== p.line ? `–${end}` : ''}`, n: lines.length }) }
+  if (p.snippet === undefined) return { ok: true }
+  const want = p.snippet.split('\n').map((l) => l.trim()).filter((l, i, a) => l || (i > 0 && i < a.length - 1))
+  const got = lines.slice(p.line - 1, p.line - 1 + Math.max(want.length, end - p.line + 1)).map((l) => l.trim())
+  return want.join('\n') === got.join('\n') ? { ok: true } : { ok: false, reason: coded('check.mismatch', { line: p.line }) }
+}
+
+// ---- "이해 안 됨", answered on the spot (src/explainer.ts runs the model in the worker) ----
+
+export type ExplainChoice = AnswerChoice
+export const CHOICES: { choice: Exclude<ExplainChoice, 'more'> }[] = [{ choice: 'why' }, { choice: 'path' }, { choice: 'fix' }]
+export const choiceLabel = (c: Exclude<ExplainChoice, 'more'>) => t(`choice.${c}`)
+/** How files written before answers existed spelled the choices in request text (data, read by liftLiveSteps only). */
+const LEGACY_CHOICE_TEXT: Record<Exclude<ExplainChoice, 'more'>, string> = { why: '왜 문제인지', path: '어떤 경로로 터지는지', fix: '어떻게 고치는지' } // i18n-exempt: old file data
+/** A window of one file at one ref, with its first line number. */
+export type ExplainFile = { path: string; ref: CodeRef; from: number; text: string }
+export type ExplainAsk = {
+  requestId: string
+  choice: ExplainChoice
+  /** The person's own words, if any. */
+  text?: string
+  finding: { id: string; title: string; severity: string; file: string; line: number; endLine?: number; message: string; suggestion?: string; claim: string }
+  /** The finding's chain (numbered ①… in the prompt, as on the card) and earlier answers' steps: the
+   *  answer refers to these instead of repeating them. */
+  steps: Step[]
+  earlier?: Step[]
+  files: ExplainFile[]
+  /** The walkthrough step it was asked at; the answer attaches there. */
+  stepId?: string
+  /** `investigate`: run a read-only check in the review's workspace instead of explaining from the files. */
+  mode?: 'explain' | 'investigate'
+  /** Orca's UI language (BCP-47): the answer, notes and progress lines are written in it. */
+  locale?: string
+}
+
+/** A request that asks to check something (run, search, fetch, look at what is deployed) is investigated;
+ *  anything else is explained from the review's files. The three quick choices always explain. */
+const CHECK = /確認して|調べて|検索して|実行して|检查|确认|搜索|运行|查一下|verifica|comprueba|busca|ejecuta|vérifie|cherche|exécute|confere|procura|executa|roda|확인해|확인 ?좀|체크|검사해|찾아|검색|조회|실행|돌려|열어 ?봐|가져와|받아 ?봐|배포된|실제로|들어 ?있는지|있는지 ?봐|맞는지 ?봐|\b(check|verify|search|look ?up|run|fetch|grep|find out|confirm)\b/i // i18n-exempt: words people type
+export const routeMode = (text: string | undefined): 'explain' | 'investigate' => (text && CHECK.test(text) ? 'investigate' : 'explain')
+export const verdictLabel = (v: 'confirmed' | 'refuted' | 'unknown') => t(`verdict.${v}`)
+/** `sentMs`: when the question went to the CLI (after its warm-up); `firstPieceMs`: the first streamed text. */
+export type ExplainResult = { answer?: string; steps: Step[]; dropped: string[]; ms: number; sentMs?: number; firstPieceMs?: number; firstStepMs?: number; error?: string }
+
+/** The lines worth showing: whole small files, else windows around the places that matter, merged. */
+export function fileWindows(text: string, focus: { line: number; endLine?: number }[], pad = 60, whole = 400): { from: number; text: string }[] {
+  const lines = text.split('\n')
+  if (lines.at(-1) === '') lines.pop()
+  if (lines.length <= whole || !focus.length) return [{ from: 1, text: lines.slice(0, whole).join('\n') }]
+  const spans = focus.map((p) => [Math.max(1, p.line - pad), Math.min(lines.length, (p.endLine ?? p.line) + pad)] as [number, number]).sort((x, y) => x[0] - y[0])
+  const merged: [number, number][] = []
+  for (const s of spans) {
+    const last = merged.at(-1)
+    if (last && s[0] <= last[1] + 1) last[1] = Math.max(last[1], s[1])
+    else merged.push([...s])
+  }
+  return merged.map(([a, b]) => ({ from: a, text: lines.slice(a - 1, b).join('\n') }))
+}
+
+
+/** What the person asked, as the answer row's heading: "어떤 경로로 터지는지에 대한 답". */
+export function questionLabel(a: Pick<Answer, 'choice' | 'question'>): string {
+  if (a.question) return t('answer.to', { q: a.question })
+  return a.choice === 'more' ? t('answer.more') : t('answer.choice', { choice: choiceLabel(a.choice) })
+}
+
+// ---- no repeats: an answer step must add a place or a point the chain did not cover ----
+
+type Place = Pick<CodePlace, 'path' | 'ref' | 'line' | 'endLine' | 'note'>
+const placesOf = (s: Step): Place[] => (s.kind === 'code' ? [s] : s.kind === 'trace' ? s.hops : [])
+const sameSpot = (a: Place, b: Place) => a.path === b.path && a.ref === b.ref && a.line === b.line && (a.endLine ?? a.line) === (b.endLine ?? b.line)
+/** Character bigrams (whitespace dropped): close enough for short Korean or English notes. */
+const bigrams = (t: string) => {
+  const c = t.replace(/\s+/g, '').toLowerCase()
+  return new Set(Array.from({ length: Math.max(0, c.length - 1) }, (_, i) => c.slice(i, i + 2)))
+}
+/** Overlap of two notes, 0..1 (Jaccard on bigrams). */
+export function noteOverlap(a: string, b: string): number {
+  const x = bigrams(a)
+  const y = bigrams(b)
+  if (!x.size || !y.size) return 1
+  let both = 0
+  for (const g of x) if (y.has(g)) both++
+  return both / (x.size + y.size - both)
+}
+/** Below this overlap a note at an already-shown place counts as a new point. */
+export const NEW_POINT = 0.3
+
+/** Why an answer step repeats `existing` (claim steps never belong in an answer), or null to keep it.
+ *  A code step at a place already shown is kept only when its note says something clearly new; a trace
+ *  is dropped only when every hop repeats. */
+export function repeatOf(step: Step, existing: Step[]): string | null {
+  if (step.kind === 'claim') return 'a claim step in an answer (the answer text replaces it)'
+  const shown = existing.flatMap(placesOf)
+  const repeats = (p: Place) => shown.find((e) => sameSpot(e, p) && noteOverlap(e.note, p.note) >= NEW_POINT)
+  const hits = placesOf(step).map(repeats)
+  if (hits.every(Boolean)) return `same place as an existing step (${hits.map((h) => `${h!.path}:${h!.line}`).join(', ')})`
+  return null
+}
+
+// ---- migration: live steps appended to the chain (before answers existed) become answers ----
+
+const LIVE_ID = /^live-(.+)-\d+$/
+/** The finding with its appended live steps moved into answers (content kept), or the same object. */
+export function liftLiveSteps(f: Finding): Finding {
+  const steps = f.explain?.steps ?? []
+  if (!steps.some((s) => s.live)) return f
+  const groups = new Map<string, Step[]>()
+  for (const s of steps.filter((x) => x.live)) {
+    const key = LIVE_ID.exec(s.id)?.[1] ?? 'live'
+    groups.set(key, [...(groups.get(key) ?? []), s])
+  }
+  const requests = f.explain?.requests ?? []
+  const lifted: Answer[] = [...groups].map(([key, group]) => {
+    const q: ExplainRequest | undefined = requests.find((r) => r.id.startsWith(key))
+    const label = CHOICES.map((c) => ({ choice: c.choice, label: LEGACY_CHOICE_TEXT[c.choice] })).find((c) => q?.text?.startsWith(c.label))
+    const choice: AnswerChoice = label?.choice ?? (q?.kind === 'trace' ? 'path' : 'more')
+    const question = (label ? q!.text!.slice(label.label.length).replace(/^:\s*/, '') : q?.kind === 'question' ? q.text : '') || undefined
+    const answer = group.filter((s) => s.kind === 'claim').map((s) => (s.kind === 'claim' ? s.text : '')).join(' ') || undefined
+    return {
+      id: `answer-${q?.id ?? key}`,
+      ...(q ? { requestId: q.id } : {}),
+      choice,
+      ...(question ? { question } : {}),
+      at: q?.answeredLive ?? q?.at ?? new Date(0).toISOString(),
+      ...(answer ? { answer } : {}),
+      steps: group.filter((s) => s.kind !== 'claim')
+    }
+  })
+  const explain = f.explain!
+  return { ...f, explain: { ...explain, steps: steps.filter((s) => !s.live), answers: [...(explain.answers ?? []), ...lifted] } }
+}

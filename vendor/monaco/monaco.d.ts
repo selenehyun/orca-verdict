@@ -1,0 +1,143 @@
+// Hand-written: only the parts of monaco-editor 0.55.1 this plugin uses (the package's split .d.ts does not resolve once copied).
+export type IDisposable = { dispose(): void }
+export declare class Range {
+  constructor(startLineNumber: number, startColumn: number, endLineNumber: number, endColumn: number)
+}
+export declare class Selection {
+  constructor(selectionStartLineNumber: number, selectionStartColumn: number, positionLineNumber: number, positionColumn: number)
+}
+export declare const Uri: { parse(value: string): Uri }
+export type Uri = { toString(): string }
+
+export declare namespace editor {
+  type BuiltinTheme = 'vs' | 'vs-dark' | 'hc-black' | 'hc-light'
+  type IStandaloneThemeData = { base: BuiltinTheme; inherit: boolean; rules: { token: string; foreground?: string; fontStyle?: string }[]; colors: Record<string, string> }
+  type ITextModel = IDisposable & {
+    readonly uri: Uri
+    setValue(value: string): void
+    getValue(): string
+    getLineCount(): number
+    getLineMaxColumn(line: number): number
+    getLineContent(line: number): string
+    getValueInRange(range: IRange): string
+    getWordAtPosition(position: { lineNumber: number; column: number }): { word: string; startColumn: number; endColumn: number } | null
+  }
+  type IRange = { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number }
+  type ISelection = IRange & { isEmpty(): boolean }
+  type IModelDecorationOptions = {
+    isWholeLine?: boolean
+    className?: string
+    inlineClassName?: string
+    glyphMarginClassName?: string
+    glyphMarginHoverMessage?: { value: string }
+    linesDecorationsClassName?: string
+    stickiness?: number
+  }
+  type IModelDeltaDecoration = { range: Range; options: IModelDecorationOptions }
+  type IEditorDecorationsCollection = { set(decorations: IModelDeltaDecoration[]): void; clear(): void }
+  type IViewZone = {
+    afterLineNumber: number
+    heightInPx?: number
+    domNode: HTMLElement
+    marginDomNode?: HTMLElement
+    onDomNodeTop?: (top: number) => void
+    suppressMouseDown?: boolean
+    showInHiddenAreas?: boolean
+    ordinal?: number
+  }
+  type IViewZoneChangeAccessor = { addZone(zone: IViewZone): string; removeZone(id: string): void; layoutZone(id: string): void }
+  type IMouseTarget = { type: number; position: { lineNumber: number; column: number } | null }
+  type IEditorMouseEvent = { target: IMouseTarget; event: { browserEvent: MouseEvent } }
+  type IEditorOptions = {
+    readOnly?: boolean
+    domReadOnly?: boolean
+    fontFamily?: string
+    fontSize?: number
+    lineHeight?: number
+    fontLigatures?: boolean | string
+    wordWrap?: 'on' | 'off'
+    lineNumbers?: 'on' | 'off' | ((lineNumber: number) => string)
+    glyphMargin?: boolean
+    folding?: boolean
+    minimap?: { enabled: boolean }
+    scrollBeyondLastLine?: boolean
+    scrollbar?: { vertical?: 'auto' | 'hidden' | 'visible'; horizontal?: 'auto' | 'hidden' | 'visible'; alwaysConsumeMouseWheel?: boolean; handleMouseWheel?: boolean }
+    overviewRulerLanes?: number
+    renderLineHighlight?: 'none' | 'line' | 'gutter' | 'all'
+    contextmenu?: boolean
+    stickyScroll?: { enabled: boolean }
+    occurrencesHighlight?: 'off' | 'singleFile'
+    selectionHighlight?: boolean
+    matchBrackets?: 'never' | 'near' | 'always'
+    guides?: { indentation?: boolean }
+    lineDecorationsWidth?: number
+    automaticLayout?: boolean
+    padding?: { top?: number; bottom?: number }
+  }
+  type IDiffEditorOptions = IEditorOptions & {
+    renderSideBySide?: boolean
+    useInlineViewWhenSpaceIsLimited?: boolean
+    renderSideBySideInlineBreakpoint?: number
+    enableSplitViewResizing?: boolean
+    renderOverviewRuler?: boolean
+    renderIndicators?: boolean
+    renderMarginRevertIcon?: boolean
+    originalEditable?: boolean
+    ignoreTrimWhitespace?: boolean
+    diffWordWrap?: 'off' | 'on' | 'inherit'
+    hideUnchangedRegions?: { enabled?: boolean; contextLineCount?: number; minimumLineCount?: number; revealLineCount?: number }
+  }
+  type ICodeEditor = {
+    getDomNode(): HTMLElement | null
+    getScrolledVisiblePosition(position: { lineNumber: number; column: number }): { top: number; left: number; height: number } | null
+    getTargetAtClientPoint(clientX: number, clientY: number): IMouseTarget | null
+    onDidScrollChange(listener: () => void): IDisposable
+    onDidLayoutChange(listener: () => void): IDisposable
+    getContentHeight(): number
+    getLayoutInfo(): { decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number }
+    getTopForLineNumber(line: number): number
+    setScrollTop(top: number): void
+    getScrollTop(): number
+    setScrollLeft(left: number): void
+    getScrollLeft(): number
+    onDidContentSizeChange(listener: () => void): IDisposable
+    onMouseDown(listener: (e: IEditorMouseEvent) => void): IDisposable
+    onMouseUp(listener: (e: IEditorMouseEvent) => void): IDisposable
+    /** `source`: 'mouse', 'keyboard', 'api', … */
+    onDidChangeCursorSelection(listener: (e: { selection: ISelection; source: string }) => void): IDisposable
+    getSelection(): ISelection | null
+    hasTextFocus(): boolean
+    createDecorationsCollection(decorations?: IModelDeltaDecoration[]): IEditorDecorationsCollection
+    changeViewZones(callback: (accessor: IViewZoneChangeAccessor) => void): void
+    updateOptions(options: IEditorOptions): void
+    setSelections(selections: Selection[]): void
+    getModel(): ITextModel | null
+    setModel(model: ITextModel | null): void
+    saveViewState(): unknown
+    restoreViewState(state: unknown): void
+    revealLinesInCenter(startLine: number, endLine: number, scrollType?: 0 | 1): void
+    setPosition(position: { lineNumber: number; column: number }): void
+    layout(dimension?: { width: number; height: number }): void
+  }
+  type IStandaloneDiffEditor = IDisposable & {
+    setModel(model: { original: ITextModel; modified: ITextModel } | null): void
+    getOriginalEditor(): ICodeEditor
+    getModifiedEditor(): ICodeEditor
+    updateOptions(options: IDiffEditorOptions): void
+    layout(dimension?: { width: number; height: number }): void
+    onDidUpdateDiff(listener: () => void): IDisposable
+  }
+  function create(domElement: HTMLElement, options?: IEditorOptions & { value?: string; language?: string }): ICodeEditor & IDisposable
+  function createDiffEditor(domElement: HTMLElement, options?: IDiffEditorOptions & { theme?: string }): IStandaloneDiffEditor
+  function createModel(value: string, language?: string, uri?: Uri): ITextModel
+  function getModel(uri: Uri): ITextModel | null
+  function defineTheme(name: string, data: IStandaloneThemeData): void
+  function setTheme(name: string): void
+  function colorize(text: string, languageId: string, options?: { tabSize?: number }): Promise<string>
+  /** MouseTargetType values used here. */
+  const MouseTargetType: { GUTTER_GLYPH_MARGIN: 2; GUTTER_LINE_NUMBERS: 3; CONTENT_TEXT: 6; CONTENT_EMPTY: 7 }
+}
+
+export declare namespace languages {
+  function getLanguages(): { id: string; extensions?: string[] }[]
+}

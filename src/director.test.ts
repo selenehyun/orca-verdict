@@ -1,0 +1,208 @@
+// The director against a fake CLI process (src/fixtures/fake-claude.mjs): prompt, plan validation,
+// the deadline with streamed cues, the cache and prefetch, turn order, restarts and sign-in errors.
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, assert, test } from 'orca/testing'
+import { PLAN_SCHEMA } from './cursor/cue'
+import { screenKey, type ScreenState } from './cursor/screen'
+import { cliArgs, completeCues, Director, findCli, isSignedOut, systemPrompt, type ReviewBrief } from './director'
+import { setLocale, text } from './i18n'
+
+// These tests read the Korean catalog (design/copy-v1.md wording).
+setLocale('ko')
+
+const STUB = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url))
+const brief: ReviewBrief = {
+  title: 'Add retry with exponential backoff to ApiClient',
+  findings: [{ id: 'retry-on-4xx', severity: 'warning', title: 'fetch resolves on HTTP errors', claim: 'fetch는 5xx에서 reject하지 않아서 재시도되지 않아요.', file: 'src/api/client.ts', line: 8 }]
+}
+const screen = (event: ScreenState['event']): ScreenState => ({
+  event,
+  level: 'quiet',
+  finding: { id: 'retry-on-4xx', title: 'fetch resolves on HTTP errors', severity: 'warning', claim: 'fetch는 5xx에서 reject하지 않아요.', file: 'src/api/client.ts', line: 8, state: 'undecided' },
+  visible: [{ path: 'src/api/client.ts', side: 'new', from: 1, to: 30 }],
+  recent: [],
+  progress: { decided: 0, total: 7, blockingLeft: 1 },
+  anchors: ['card']
+})
+
+let dir = ''
+const directors: Director[] = []
+afterEach(async () => {
+  for (const d of directors.splice(0)) d.close()
+  if (dir) await rm(dir, { recursive: true, force: true })
+  dir = ''
+})
+async function make(mode: string, delay: number, opts: { turnTimeoutMs?: number; maxTurns?: number } = {}) {
+  dir = await mkdtemp(join(tmpdir(), 'director-'))
+  const log = join(dir, 'log.jsonl')
+  const d = new Director({ command: [process.execPath, STUB, mode, String(delay), log], model: 'claude-haiku-5-5', effort: 'low', brief, turnTimeoutMs: opts.turnTimeoutMs ?? 2000, maxTurns: opts.maxTurns ?? 30 })
+  directors.push(d)
+  const lines = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { spawn?: boolean; args?: string[]; turn?: number; user?: string })
+  return { d, lines }
+}
+
+test('the system prompt is stable, carries the catalog and the review, and the CLI runs with no tools', () => {
+  const p = systemPrompt(brief)
+  assert.equal(p, systemPrompt(brief))
+  assert.ok(!/\d{4}-\d\d-\d\dT/.test(p), 'no timestamps')
+  for (const s of ['btn.accept', 'card.actions', 'scroll-hint', 'Point, do not judge', 'retry-on-4xx [warning] src/api/client.ts L8']) assert.ok(p.includes(s), s)
+  const words = p.split(/\s+/).length
+  assert.ok(words > 1200 && words < 2600, `about 3k tokens, got ${words} words`)
+  const args = cliArgs('claude-haiku-5-5', 'low', brief)
+  const at = (flag: string) => args[args.indexOf(flag) + 1]
+  assert.deepEqual([at('--model'), at('--effort'), at('--input-format'), at('--output-format'), at('--tools'), at('--setting-sources')], ['claude-haiku-5-5', 'low', 'stream-json', 'stream-json', '', ''])
+  assert.deepEqual(JSON.parse(at('--json-schema')), PLAN_SCHEMA)
+  assert.ok(args.includes('--no-session-persistence') && args.includes('--strict-mcp-config'))
+})
+
+test('streamed text yields each cue as soon as it is complete', () => {
+  assert.deepEqual(completeCues('{"cues":[{"form":"ring","target":"card"},{"form":"lab'), [{ form: 'ring', target: 'card' }])
+  assert.deepEqual(completeCues('{"cues":[{"form":"label","text":"a } b \\" c"}]}'), [{ form: 'label', text: 'a } b " c' }])
+  assert.deepEqual(completeCues('{"cu'), [])
+})
+
+test('a plan: one warm-up turn, then the screen summary as the turn, validated cues back', async () => {
+  const { d, lines } = await make('ok', 30)
+  await d.start()
+  const s = screen({ kind: 'dwell', seconds: 8 })
+  const r = await d.plan(s, screenKey(s))
+  assert.equal(r.source, 'director')
+  assert.deepEqual(r.cues.map((c) => [c.form, c.target]), [['highlight', { kind: 'lines', path: 'src/api/client.ts', side: 'new', line: 8, endLine: 8 }], ['label', { kind: 'lines', path: 'src/api/client.ts', side: 'new', line: 8, endLine: 8 }]])
+  assert.equal(r.cues[1].text, '근거 줄은 여기예요 (turn 2)')
+  assert.ok(r.firstCueMs !== undefined && r.firstCueMs <= r.ms)
+  const log = await lines()
+  assert.equal(log.filter((l) => l.spawn).length, 1)
+  assert.ok(log[0].args!.includes('--system-prompt'))
+  assert.match(log[1].user!, /warm-up/)
+  assert.match(log[2].user!, /^event: card in view, no action for 8s\nlevel: quiet/)
+})
+
+test('cues outside the catalog are dropped with a reason', async () => {
+  const { d } = await make('ok', 10)
+  const s = screen({ kind: 'rest', target: 'btn.launch' })
+  const r = await d.plan(s, screenKey(s))
+  assert.deepEqual(r.cues.map((c) => c.form), ['ring'])
+  assert.deepEqual(r.dropped, ['#0: unknown anchor "btn.launch"'])
+})
+
+test('past the deadline: the cues already streamed play, the late answer fills the cache', async () => {
+  const { d } = await make('slow', 60, { turnTimeoutMs: 300 })
+  const s = screen({ kind: 'dwell', seconds: 8 })
+  const r = await d.plan(s, screenKey(s))
+  assert.equal(r.source, 'partial')
+  assert.equal(r.reason, 'timeout')
+  assert.deepEqual(r.cues.map((c) => c.form), ['highlight'])
+  assert.ok(r.ms >= 290 && r.ms < 600, `${r.ms}`)
+  await new Promise((done) => setTimeout(done, 600))
+  const again = await d.plan(s, screenKey(s))
+  assert.equal(again.source, 'cache')
+  assert.deepEqual(again.cues.map((c) => c.form), ['highlight', 'label'])
+  assert.ok(again.ms < 20)
+})
+
+test('nothing streamed by the deadline: a fallback with no cues (the rules stay)', async () => {
+  const { d } = await make('ok', 400, { turnTimeoutMs: 100 })
+  const s = screen({ kind: 'dwell', seconds: 8 })
+  const r = await d.plan(s, screenKey(s))
+  assert.deepEqual([r.source, r.cues, r.reason], ['fallback', [], 'timeout'])
+})
+
+test('prefetch: the likely next screen is asked in the background and answered from cache later', async () => {
+  const { d, lines } = await make('ok', 30)
+  const next = screen({ kind: 'dwell', seconds: 8 })
+  const pre = await d.plan(next, screenKey(next), true)
+  assert.equal(pre.source, 'director')
+  const r = await d.plan(next, screenKey(next))
+  assert.equal(r.source, 'cache')
+  assert.equal((await lines()).filter((l) => l.turn).length, 1, 'one CLI turn for both')
+})
+
+test('turns are serial: the newest waiting request replaces an older one, and a prefetch never displaces a real one', async () => {
+  const { d, lines } = await make('ok', 150)
+  const a = screen({ kind: 'finding-focused', id: 'retry-on-4xx' })
+  const b = screen({ kind: 'rest', target: 'btn.accept' })
+  const c = screen({ kind: 'rest', target: 'btn.dismiss' })
+  const p = screen({ kind: 'dwell', seconds: 8 })
+  const ra = d.plan(a, screenKey(a))
+  const rb = d.plan(b, screenKey(b))
+  const rp = d.plan(p, screenKey(p), true)
+  const rc = d.plan(c, screenKey(c))
+  const [xa, xb, xp, xc] = await Promise.all([ra, rb, rp, rc])
+  assert.equal(xa.source, 'director')
+  assert.deepEqual([xb.source, xb.reason], ['fallback', 'superseded'])
+  assert.deepEqual([xp.source, xp.reason], ['fallback', 'superseded'])
+  assert.equal(xc.source, 'director')
+  const users = (await lines()).filter((l) => l.turn).map((l) => l.user!.split('\n')[0])
+  assert.deepEqual(users, ['event: focused finding retry-on-4xx', 'event: pointer rests on btn.dismiss'])
+})
+
+test('a fresh process after maxTurns, started right away', async () => {
+  const { d, lines } = await make('ok', 10, { maxTurns: 2 })
+  for (const s of [screen({ kind: 'dwell', seconds: 8 }), screen({ kind: 'dwell', seconds: 20 }), screen({ kind: 'rest', target: 'btn.ask' })]) assert.equal((await d.plan(s, screenKey(s))).source, 'director')
+  await new Promise((done) => setTimeout(done, 100))
+  const log = await lines()
+  assert.equal(log.filter((l) => l.spawn).length, 2)
+  assert.deepEqual(log.filter((l) => l.turn).map((l) => l.turn), [1, 2, 1])
+})
+
+test('signed out: the director says so and stops asking', async () => {
+  const { d, lines } = await make('signedout', 10)
+  await d.start()
+  assert.equal(text(d.unavailable ?? undefined), 'claude CLI에 로그인되어 있지 않음')
+  const s = screen({ kind: 'dwell', seconds: 8 })
+  const r = await d.plan(s, screenKey(s))
+  assert.deepEqual([r.source, text(r.reason)], ['fallback', 'claude CLI에 로그인되어 있지 않음'])
+  assert.equal((await lines()).filter((l) => l.turn).length, 1)
+  assert.ok(isSignedOut('Invalid API key · Please run /login') && !isSignedOut('timeout'))
+})
+
+test('a CLI that dies or is missing: fallback with the reason, no hang', async () => {
+  const { d } = await make('die', 10)
+  const s = screen({ kind: 'dwell', seconds: 8 })
+  const r = await d.plan(s, screenKey(s))
+  assert.equal(r.source, 'fallback')
+  assert.match(r.reason!, /exited 3: boom/)
+  const gone = new Director({ command: ['/nonexistent/claude'], model: 'm', effort: 'low', brief })
+  directors.push(gone)
+  await gone.start()
+  assert.match(text(gone.unavailable ?? undefined), /찾을 수 없음/)
+})
+
+test('the CLI is found from the setting, then PATH', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'cli-'))
+  const { writeFile, mkdir } = await import('node:fs/promises')
+  await mkdir(join(dir, 'bin'))
+  await writeFile(join(dir, 'bin', 'claude'), '#!/bin/sh\n')
+  assert.equal(await findCli('', { PATH: `/nonexistent:${join(dir, 'bin')}` }), join(dir, 'bin', 'claude'))
+  assert.equal(await findCli(join(dir, 'bin', 'claude')), join(dir, 'bin', 'claude'))
+  assert.equal(await findCli(join(dir, 'nope')), null)
+})
+
+test('every plan the worker returns is plain JSON: an empty plan or a timeout has no undefined first cue', async () => {
+  // Orca rejects an answer with an `undefined` anywhere ("answered with a non-JSON value"): the plan is lost.
+  const json = (r: object) => {
+    const { raw: _raw, ...out } = r as { raw?: unknown }
+    assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(out))).sort(), Object.keys(out).sort(), "no key holds undefined")
+  }
+  const empty = await make('empty', 10)
+  await empty.d.start()
+  const s = screen({ kind: 'finding-focused', id: 'retry-on-4xx' })
+  const r = await empty.d.plan(s, screenKey(s))
+  assert.equal(r.source, 'director')
+  assert.equal(r.cues.length, 0)
+  json(r)
+})
+
+test('a timeout with nothing streamed is plain JSON too', async () => {
+  const slow = await make('ok', 400, { turnTimeoutMs: 100 })
+  await slow.d.start()
+  const s = screen({ kind: 'finding-focused', id: 'retry-on-4xx' })
+  const t = await slow.d.plan(s, screenKey(s))
+  assert.equal(t.source, 'fallback')
+  assert.equal(t.reason, 'timeout')
+  const { raw: _raw, ...out } = t
+  assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(out))).sort(), Object.keys(out).sort(), "no key holds undefined")
+})

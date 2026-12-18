@@ -1,0 +1,910 @@
+// The agent cursor, wired: signals → rules (instant) + director (a moment later) → engine → renderer.
+// editor/main.ts only reports what happened (`signal`), places the header controls and calls
+// `refresh` after it renders; everything else about the cursor lives here.
+import { anchorKey, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
+import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
+import { edgeOf, followStep, labelBox, overlaps, placeBeside, placeClear, shapeFor, type Beside, type Rect } from '../../src/cursor/geometry'
+import { guideFrame, isJumpKey } from '../../src/cursor/guide'
+import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/palette'
+import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, type Place, type Quote, type Selected } from '../../src/cursor/interact'
+import { atLeast, rulesFor } from '../../src/cursor/rules'
+import { asLevel, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
+import { isLastTutorialCue, TUTORIAL_STEPS, tutorialCues, tutorialStep } from '../../src/cursor/tutorial'
+import { findingState, progress } from '../../src/decisions'
+import { claimOf, type Stop } from '../../src/explain'
+import { looseHunks } from '../../src/finding-rules'
+import { levelOf } from '../../src/scale'
+import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
+import type { Finding, Review } from '../../src/format'
+import type { DirectorStatus } from '../../src/protocol'
+import { Anchors, type AnchorHost } from './anchors'
+import { CursorRenderer } from './renderer'
+import { Signals } from './signals'
+import { cursorCss } from './style'
+import * as monaco from '../../vendor/monaco/monaco.js'
+
+export type CursorHost = AnchorHost & {
+  review(): Review | undefined
+  /** The workspace the review's file lives in, for a worker request. */
+  where(): { workspacePath?: string }
+  current(): Finding | undefined
+  walk(): { finding: Finding; at: number; total: number; stop: Stop } | undefined
+  /** A modal (the finish summary) is open: the cursor steps back. */
+  blocked(): boolean
+  /** Makes a target renderable (opens its collapsed file, unfolds hidden unchanged lines; editors are
+   *  built lazily) and returns the element that stands for it until it is: its file's section. */
+  ensure(ref: AnchorRef): HTMLElement | null
+  /** Scrolls a target into view (smoothly unless reduced motion), building it first if needed. */
+  reveal(ref: AnchorRef): void
+  /** Opens the ask box (the card's, or the step's in the walkthrough) with this code quoted in it. */
+  ask(quote: Quote): void
+}
+export type CursorApi = {
+  signal(e: CursorEvent): void
+  /** The header's cursor controls (the same element each time, so an open menu survives renders). */
+  controls(): HTMLElement
+  /** After the page re-rendered: targets may have new elements or moved. */
+  refresh(): void
+  /** Something the person did that a cue may wait for (asking or noting counts as a decision). */
+  user(kind: UserKind): void
+  /** An on-the-spot explanation is being written: the cursor waits on the card's steps, busy. */
+  thinking(on: boolean, what?: string): void
+  /** The settled selection as a quote for the ask box, while its ask offer shows. */
+  selectionQuote(): Quote | undefined
+}
+const THINKING = 'explain:thinking'
+let asks = 0
+
+const LEVEL_KEY = 'cursorLevel'
+const COLOR_KEY = 'cursorColor'
+const TUTORIAL_KEY = 'cursor.tutorial' // 'done' | 'skipped' | 'told'; absent = never seen
+const TAG_KEY = 'cursor.tagSeen'
+const TAG_TIMES = 3
+/** Events the director is asked about; the rest are handled by rules alone. */
+const ASK = new Set<CursorEvent['kind']>(['review-opened', 'finding-focused', 'decision', 'rest', 'dwell', 'evidence-offscreen', 'select'])
+const PREFETCH_AFTER_MS = 2000
+
+export function mountCursor(host: CursorHost): CursorApi {
+  const style = document.createElement('style')
+  style.textContent = cursorCss
+  document.head.append(style)
+
+  const anchors = new Anchors(host)
+  const renderer = new CursorRenderer()
+  let level: Level = 'quiet'
+  const engine = new CueEngine(() => performance.now(), level, (c, why) => {
+    if (why !== 'stale' && why !== 'replaced') console.debug(`cursor: ${c.source} cue ${c.id} dropped (${why})`)
+    log({ ev: 'drop', id: c.id, source: c.source, form: c.form, reason: why })
+  })
+  let tutorial: string | null | undefined // undefined until loaded
+  let tagSeen = TAG_TIMES
+  let director: DirectorStatus | null = null
+  let lastKey = ''
+  const recent: string[] = []
+  let shown: { cue: Planned | null; rect: Rect | null; form: Cue['form']; at: { x: number; y: number }; label?: { w: number; h: number }; text?: string } | null = null
+  /** Guides whose target was asked to be built (once each). */
+  const ensured = new Set<string>()
+  let wake = 0
+  let askTimer = 0
+
+  // ---- the passive trace (directorTrace on): what showed, how long it stayed, what replaced it and why ----
+  const trace: Record<string, unknown>[] = []
+  const traceT0 = performance.now()
+  const startedAt = new WeakMap<Planned, number>()
+  let flushTimer = 0
+  function log(entry: Record<string, unknown>) {
+    if (!director?.trace) return
+    trace.push({ ms: Math.round(performance.now() - traceT0), ...entry })
+    flushTimer ||= window.setTimeout(() => {
+      flushTimer = 0
+      void orca.plugin.request('cursor.trace', { entries: trace.splice(0) }).catch(() => null)
+    }, 5000)
+  }
+
+  const evidence = (): AnchorRef | undefined => {
+    const f = host.current()
+    return f && !host.walk() ? { kind: 'lines', path: f.file, side: 'new', line: f.line, endLine: f.endLine ?? f.line } : undefined
+  }
+  const signals = new Signals(
+    anchors,
+    { evidence, cardInView: () => !host.blocked() && !host.walk() && !!anchors.element('card') && !anchors.offscreen({ kind: 'element', id: 'card' }), codeViews: () => host.codeViews(), selectionCleared: (gone) => {
+      clearSelection()
+      // Clicked away from the selection: its answer goes with it (a click alone no longer ends it, see CueEngine.user).
+      if (gone && (engine.current()?.priority ?? 0) >= PRIORITY.answer) {
+        engine.cancelActive()
+        draw()
+      }
+    } },
+    onEvent,
+    onUser
+  )
+  anchors.watch(() => {
+    placeOffer()
+    follow()
+    signals.check()
+  })
+
+  // ---- what the person selected: its uses painted, the ask offer beside it ----
+  let selected: Selected | null = null
+  let lastSel = ''
+  const occ = new Map<monaco.editor.ICodeEditor, monaco.editor.IEditorDecorationsCollection>()
+  function paintUses(places: Place[]) {
+    for (const d of occ.values()) d.clear()
+    if (!places.length) return
+    for (const cv of host.codeViews()) {
+      const mine = places.filter((p) => p.path === cv.path && p.side === cv.side)
+      if (!mine.length) continue
+      let d = occ.get(cv.editor)
+      if (!d) occ.set(cv.editor, (d = cv.editor.createDecorationsCollection()))
+      d.set(mine.flatMap((p) => {
+        const m = cv.toModel(p.line)
+        return m ? [{ range: new monaco.Range(m, p.col, m, p.col + p.len), options: { inlineClassName: 'ac-use' } }] : []
+      }))
+    }
+  }
+  const offer = document.createElement('button')
+  offer.type = 'button'
+  offer.className = 'ac-ask'
+  offer.hidden = true
+  // Keep the selection: a press here must not move focus or collapse it.
+  offer.addEventListener('mousedown', (e) => e.preventDefault())
+  offer.addEventListener('click', () => {
+    const q = quote()
+    if (!q) return
+    hideOffer()
+    host.ask(q)
+  })
+  document.body.append(offer)
+  function showOffer() {
+    offer.replaceChildren(t('select.ask'), Object.assign(document.createElement('kbd'), { textContent: '?' }))
+    offer.title = t('select.askTitle')
+    offer.hidden = false
+    placeOffer()
+  }
+  function hideOffer() {
+    offer.hidden = true
+  }
+  /** What a box beside code must leave visible: cards, finding rows, and every code line's text on
+   *  screen (removed lines too: Monaco draws them in view zones, between model lines). */
+  function keepClear(): Rect[] {
+    const view = anchors.view()
+    return [...document.querySelectorAll<HTMLElement>('article.card, .chip, .monaco-editor .view-line > span')]
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.width && r.bottom > view.y && r.top < view.y + view.h)
+      .map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }))
+  }
+  /** Where the selection's text is: code lines (with their neighbours), or the DOM selection's end. */
+  function selectionText() {
+    const s = selected
+    if (s?.where === 'code' && s.path && s.side && s.line) return anchors.text({ kind: 'lines', path: s.path, side: s.side, line: s.line, endLine: s.endLine ?? s.line })
+    const at = signals.selectionEnd()
+    return at ? { text: { x: at.x - 1, y: at.y, w: 1, h: at.h }, line: at.h } : null
+  }
+  /** The offer goes first, after the selection's line end; a label then goes after the offer. */
+  function placeOffer() {
+    if (offer.hidden) return
+    const t = selectionText()
+    const view = anchors.view()
+    if (!t || t.text.y + t.text.h < view.y || t.text.y > view.y + view.h) return void (offer.style.visibility = 'hidden')
+    offer.style.visibility = ''
+    const p = placeBeside({ ...t, avoid: keepClear() }, offer.offsetWidth, offer.offsetHeight, view)
+    offer.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`
+    offerBox = { x: p.x, y: p.y, w: offer.offsetWidth, h: offer.offsetHeight }
+  }
+  let offerBox: Rect | null = null
+  /** A label on code lines sits beside them, clear of the offer too. */
+  function besideFor(ref: AnchorRef | undefined): Beside | undefined {
+    const t = ref ? anchors.text(ref) : null
+    const o = !offer.hidden && offer.style.visibility !== 'hidden' ? offerBox : null
+    return t ? { ...t, avoid: [...keepClear(), ...(o ? [o] : [])] } : undefined
+  }
+  function clearSelection() {
+    selected = null
+    paintUses([])
+    hideOffer()
+  }
+  function quote(): Quote | undefined {
+    return selected && !offer.hidden ? quoteOf(selected) : undefined
+  }
+  /** A settled selection: the instant answer now (no model), the director's meaning a moment later. */
+  function onSelect(e: Extract<CursorEvent, { kind: 'select' }>): CursorEvent {
+    const t0 = performance.now()
+    const r = host.review()
+    const w = host.walk()
+    const sel: Selected = e.sel.where === 'step' && w ? { ...e.sel, findingId: w.finding.id } : e.sel
+    const again = sel.how === 'copy' && selKey(sel) === lastSel
+    lastSel = selKey(sel)
+    selected = sel
+    const ctx = { level, files: r?.files ?? [], findings: r?.findings ?? [], current: host.current()?.id }
+    const inst = instantFor(sel, ctx, again)
+    paintUses(inst.occurrences)
+    const f = sel.findingId ? r?.findings.find((x) => x.id === sel.findingId) : undefined
+    const near = f ? { finding: f, overlaps: true } : nearestFinding(ctx.findings, sel)
+    if (!again) engine.changeScreen(true)
+    if (inst.cues.length) engine.offer(inst.cues, 'rule')
+    if (level !== 'off' && (host.current() || w)) showOffer()
+    const shown = [inst.occurrences.length > 1 ? `${inst.occurrences.length} uses highlighted${inst.definition ? `, definition at ${inst.definition.path}:${inst.definition.line}` : ''}` : '', ...inst.cues.map((c) => c.text ?? '')].filter(Boolean).join('; ')
+    log({ ev: 'instant', kind: inst.kind, how: sel.how, uses: inst.occurrences.length, cues: inst.cues.map((c) => `${c.form}:${anchorKey(c.target)}`), tookMs: Math.round((performance.now() - t0) * 10) / 10 })
+    return { ...e, sel, ...(near ? { near: { id: near.finding.id, overlaps: near.overlaps } } : {}), ...(shown ? { shown } : {}) }
+  }
+
+  // ---- drawing ----
+  const canvas = document.createElement('canvas').getContext('2d')!
+  function textWidth(text: string, weight: number) {
+    canvas.font = `${weight} 13px ${getComputedStyle(document.body).fontFamily}`
+    return canvas.measureText(text).width
+  }
+  /** `…말 3/5 · Esc 건너뛰기` → main text and the muted step counter. */
+  const splitAside = (text: string) => {
+    const m = /^(.*?)\s+(\d+\/\d+(?:\s·.*)?)$/.exec(text)
+    return m ? { text: m[1], aside: m[2] } : { text, aside: undefined }
+  }
+  const windowRect = (): Rect => ({ x: 0, y: 0, w: innerWidth, h: innerHeight })
+
+  const repeated = new Set<string>()
+  const onScreen = (id: 'card' | 'walk.note' | 'walk.claim') => !!anchors.element(id) && !anchors.offscreen({ kind: 'element', id })
+  /** The open card's own words while it is on screen (in the walkthrough: the step's note and the
+   *  claim above it): a label must not say them again. */
+  function cardWords(): string[] {
+    const w = host.walk()
+    const f = w?.finding ?? host.current()
+    if (!f || host.blocked()) return []
+    const claim = [f.title, f.shortTitle ?? '', claimOf(f)?.text ?? f.message, f.message, f.background ?? '', f.consequence ?? '', f.basis?.quote ?? ''].filter(Boolean)
+    if (w) return [...(onScreen('walk.note') ? [w.stop.note] : []), ...(onScreen('walk.claim') || onScreen('walk.note') ? claim : [])]
+    return onScreen('card') ? claim : []
+  }
+  /** A cue's words, unless they repeat the visible card (rules and the director alike). A walkthrough
+   *  step's label keeps only its counter (`1/6`): the step card beside it already says the rest. */
+  function fresh(cue: Planned): string | undefined {
+    if (!cue.text || cue.source === 'tutorial') return cue.text
+    const step = cue.source === 'walk' ? /^(\d+\/\d+) · (.+)$/s.exec(cue.text) : null
+    if (cue.source === 'walk' && !step) return cue.text
+    if (!repeatsCard(step ? step[2] : cue.text, cardWords())) return cue.text
+    if (!repeated.has(cue.id)) log({ ev: 'repeat', id: cue.id, source: cue.source, text: cue.text })
+    repeated.add(cue.id)
+    return step ? step[1] : undefined
+  }
+
+  /** The idle dot's home: the open card's top-left margin (or the walkthrough's note). */
+  function home(): Rect | null {
+    for (const id of ['card', 'walk.note', 'walk.claim'] as const) {
+      const r = anchors.rect({ kind: 'element', id })
+      if (r && !anchors.offscreen({ kind: 'element', id })) return r
+    }
+    return null
+  }
+
+  function draw() {
+    const { cue, hidden, ended } = engine.update()
+    for (const e of ended) {
+      onEnded(e.cue, e.reason)
+      const t = startedAt.get(e.cue)
+      log({ ev: 'end', id: e.cue.id, source: e.cue.source, form: e.cue.form, reason: e.reason, heldMs: t === undefined ? null : Math.round(performance.now() - t), by: cue?.id ?? null })
+    }
+    clearTimeout(wake)
+    const at = engine.nextWakeAt()
+    if (at !== null) wake = window.setTimeout(draw, Math.max(0, at - performance.now()))
+    if (hidden || host.blocked() || (level === 'off' && !cue) || tutorial === undefined) return hide()
+    if (!cue) {
+      // The next cue is about to start: stay where we are rather than going home and straight back.
+      if (shown?.cue && engine.waiting && at !== null && at - performance.now() <= RESPONSE_GAP_MS) return
+      const r = home()
+      if (!r) return hide()
+      if (shown?.form === 'idle' && shown.cue === null && track()) return
+      present(null, 'idle', r)
+      return
+    }
+    if (!cue.phase && offscreenLines(cue)) {
+      // Off-screen code is never pointed at blindly: the cue becomes a guide there.
+      engine.toGuide()
+      return draw()
+    }
+    if (shown?.cue === cue && track()) return
+    if (!cue.phase && isBox(cue.form) && cue.text && !fresh(cue) && cue.source !== 'tutorial' && cue.source !== 'walk') {
+      // Its caption would only repeat the card: a mark with nothing to say is left out.
+      engine.cancelActive()
+      return draw()
+    }
+    const target = resolve(cue)
+    // Tutorial and walk targets are often laid out a frame later: wait (refresh/layout retries) until the cue's time ends.
+    if (!target && (cue.source === 'tutorial' || cue.source === 'walk')) return hide()
+    if (!target) {
+      console.info(`cursor: ${anchorKey(cue.target)} is not on screen; ${cue.source} cue ${cue.id} dropped`)
+      engine.cancelActive()
+      return draw()
+    }
+    present(cue, target.form, target.rect, target.edge, target.words)
+  }
+
+  const offscreenLines = (c: Planned) => {
+    if (c.target.kind !== 'lines' || c.form === 'idle' || c.form === 'scroll-hint') return false
+    const r = anchors.rect(c.target)
+    // The tutorial's and walkthrough's own lines are laid out a frame late: they wait, not guide.
+    return r ? !!edgeOf(r, anchors.view()) : c.source !== 'tutorial' && c.source !== 'walk'
+  }
+
+  type Words = { text: string; aside?: string }
+  type Resolved = { form: Cue['form']; rect: Rect; edge?: 'top' | 'bottom'; words?: Words }
+
+  /** Where a cue lands: its target's box (a guide: the view's edge until its target is reached). */
+  function resolve(cue: Planned): Resolved | null {
+    if (cue.phase) return guide(cue)
+    if (cue.form === 'scroll-hint') {
+      const edge = cue.target.kind === 'viewport' ? cue.target.edge : (anchors.offscreen(cue.target) ?? 'bottom')
+      return { form: 'scroll-hint', rect: anchors.view(), edge }
+    }
+    const rect = anchors.rect(cue.target)
+    return rect ? { form: cue.form === 'label' && !fresh(cue) ? 'pointer' : cue.form, rect } : null
+  }
+
+  /** A guide on screen (src/cursor/guide.ts); its target is asked to be built once, and what stands
+   *  for it meanwhile (its file's section) gives the direction. */
+  function guide(cue: Planned): Resolved | null {
+    if (!ensured.has(cue.id)) {
+      ensured.add(cue.id)
+      host.ensure(cue.target)
+    }
+    const real = anchors.rect(cue.target)
+    const b = real ? null : host.ensure(cue.target)?.getBoundingClientRect()
+    const t = cue.target
+    const inView = t.kind === 'lines' ? anchors.visible().find((v) => v.path === t.path && v.side === t.side) : undefined
+    const { frame, arrived, px } = guideFrame(fresh(cue) === cue.text ? cue : { ...cue, text: fresh(cue) }, real, b ? { x: b.left, y: b.top, w: b.width, h: b.height } : null, anchors.view(), filesAway(t), inView)
+    if (arrived) engine.arrive()
+    if (px !== null) engine.distance(px)
+    if (!frame) return null
+    const words = frame.text ? (frame.form === 'label' ? splitAside(frame.text) : { text: frame.text, aside: frame.aside }) : undefined
+    // Its words were dropped as a repeat of the card: the arrival shape alone.
+    return { form: frame.form === 'label' && !words ? (cue.arrive ?? 'pointer') : frame.form, rect: frame.rect, edge: frame.edge, words }
+  }
+
+  /** How many files lie between the code in view and a lines target in another file. */
+  function filesAway(ref: AnchorRef): number {
+    if (ref.kind !== 'lines') return 0
+    const files = host.review()?.files.map((f) => f.path) ?? []
+    const here = anchors.visible()[0]?.path ?? host.current()?.file
+    const a = here ? files.indexOf(here) : -1
+    const b = files.indexOf(ref.path)
+    return a < 0 || b < 0 ? 0 : Math.abs(b - a)
+  }
+
+  /** Enter or a click on the guide: scroll there; the guide lands as it would when scrolled by hand. */
+  function jump(): boolean {
+    const c = engine.current()
+    if (c?.phase !== 'hint') return false
+    host.reveal(c.target)
+    return true
+  }
+  renderer.el.addEventListener('click', () => jump())
+
+  function present(cue: Planned | null, form: Cue['form'], rect: Rect, edge?: 'top' | 'bottom', override?: Words) {
+    const appearing = !renderer.visible
+    const own = cue && !cue.phase ? fresh(cue) : cue?.text
+    let words = override ?? (own ? splitAside(own) : undefined)
+    // A label that only repeats the card shows as the pointer alone.
+    if (form === 'label' && !words) form = 'pointer'
+    const busy = cue?.id === THINKING // the waiting dot before the words
+    const label = words ? (form === 'label' ? labelBox(words.text, (x) => textWidth(x, 600), (words.aside ? textWidth(words.aside, 500) + 6 : 0) + (busy ? 13 : 0)) : { w: Math.ceil(textWidth(words.text, 600) + (words.aside ? textWidth(words.aside, 500) + 6 : 0) + 28), h: 0 }) : undefined
+    let shape = place(form, rect, label, edge, cue?.target)
+    if (!shape) {
+      // No spot clear of the ask box and the offer: the pointer, without words.
+      words = undefined
+      form = 'pointer'
+      shape = place(form, rect)!
+    }
+    const tag = (form === 'pointer' || form === 'idle') && tagSeen < TAG_TIMES
+    if (appearing && tag) {
+      tagSeen++
+      void orca.storage.set(TAG_KEY, tagSeen).catch(() => {})
+    }
+    const lines = cue?.target.kind === 'lines' ? cue.target : null
+    // These lines are painted already (the same highlight again, or another cue on the same range): hold
+    // the paint, and the cursor waits there unseen instead of landing and sweeping once more.
+    const held = form === 'highlight' && lines && anchors.isPainted(lines)
+    if (held) anchors.paint(lines)
+    if (cue && !startedAt.has(cue)) {
+      startedAt.set(cue, performance.now())
+      log({ ev: 'start', id: cue.id, source: cue.source, form, target: anchorKey(cue.target), text: cue.text })
+    }
+    renderer.show(form, held ? { ...shape, op: 0 } : shape, {
+      text: words?.text,
+      aside: words?.aside,
+      arrow: edge === 'top' ? 'up' : 'down',
+      tag,
+      busy,
+      sweepTo: held ? undefined : rect.w + 4,
+      handoff: form === 'highlight' && lines && !held ? () => anchors.paint(lines) : undefined
+    })
+    renderer.dim(cue?.dim ? anchors.rect(cue.dim) : null)
+    captionFor(isBox(form) && words ? words.text : null, shape, cue?.target)
+    shown = { cue, rect, form, at: { x: shape.x, y: shape.y }, label, text: words && `${words.text}|${words.aside ?? ''}` }
+  }
+
+  /** A box's caption beside it: beside the lines' text for code (clear of all code on screen, the offer
+   *  and the cards), else above, below or beside the box; never over the box, the ask box or a row. */
+  function captionFor(text: string | null, box: Rect, ref?: AnchorRef) {
+    if (!text) return renderer.caption(null)
+    const size = labelBox(text, (x) => textWidth(x, 600))
+    const view = anchors.view()
+    const beside = ref?.kind === 'lines' ? besideFor(ref) : undefined
+    if (beside) {
+      const p = placeBeside({ ...beside, avoid: [...beside.avoid, ...mustClear(box)] }, size.w, size.h, view)
+      return renderer.caption(text, { ...p, w: size.w, h: size.h })
+    }
+    // An element: above or below it at either end, or beside it, clear of the code and cards around it.
+    const avoid = [box, ...mustClear(box), ...keepClear().filter((r) => !overlaps(r, box))]
+    const right = box.x + box.w - size.w
+    const spots = [
+      { x: box.x, y: box.y - size.h - 8 },
+      { x: right, y: box.y - size.h - 8 },
+      { x: box.x, y: box.y + box.h + 8 },
+      { x: right, y: box.y + box.h + 8 },
+      { x: box.x + box.w + 8, y: box.y },
+      { x: box.x - size.w - 8, y: box.y }
+    ]
+    const p = placeClear(spots, size.w, size.h, view, avoid)
+    // Nowhere clear: the box alone rather than words over the code.
+    if (avoid.some((a) => overlaps({ ...p, w: size.w, h: size.h }, a))) return renderer.caption(null)
+    renderer.caption(text, { ...p, w: size.w, h: size.h })
+  }
+
+  /** Boxes a label must never cover: the ask offer, the open ask box, and the finding rows but the one it points at. */
+  function mustClear(target: Rect): Rect[] {
+    const o = !offer.hidden && offer.style.visibility !== 'hidden' ? offerBox : null
+    const box = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].map((el) => el.getBoundingClientRect()).filter((r) => r.width).map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }))
+    return [...(o ? [o] : []), ...box('.ask-more'), ...box('.chip').filter((c) => !overlaps(c, target))]
+  }
+  /** The form's box; a label moves above or below what it would cover, or null when nothing is clear. */
+  function place(form: Cue['form'], rect: Rect, label?: { w: number; h: number }, edge?: 'top' | 'bottom', ref?: AnchorRef) {
+    const beside = form === 'label' && ref?.kind === 'lines' ? besideFor(ref) : undefined
+    const view = form === 'scroll-hint' || form === 'idle' ? anchors.view() : windowRect()
+    const s = shapeFor(form, rect, view, { labelWidth: label?.w, labelHeight: label?.h || undefined, edge, beside })
+    if (form !== 'label') return s
+    const avoid = mustClear(rect)
+    if (!avoid.some((a) => overlaps(s, a))) return s
+    const spots = [{ x: s.x, y: rect.y - s.h - 8 }, { x: s.x, y: rect.y + rect.h + 8 }, ...avoid.flatMap((a) => [{ x: s.x, y: a.y - s.h - 6 }, { x: s.x, y: a.y + a.h + 6 }])]
+    const p = placeClear(spots, s.w, s.h, anchors.view(), avoid)
+    return avoid.some((a) => overlaps({ ...s, ...p }, a)) ? null : { ...s, ...p }
+  }
+
+  function hide() {
+    renderer.hide()
+    shown = null
+  }
+
+  /** Targets moved (scroll, resize, layout): the cursor stays on its target, without spring lag. */
+  function follow() {
+    if (!shown || !track()) draw()
+  }
+
+  /** Keeps the shown cue on its target; false when the target is gone. */
+  function track(): boolean {
+    if (!shown?.rect) return false
+    const now = shown.cue ? resolve(shown.cue) : (() => {
+      const r = home()
+      return r ? { form: 'idle' as const, rect: r } : null
+    })()
+    if (!now) return false
+    // A guide's words come with its frame; a cue's own may change in place (the director's words for the same cue).
+    const own = shown.cue && fresh(shown.cue)
+    const words = 'words' in now ? now.words : own ? splitAside(own) : undefined
+    const text = words && `${words.text}|${words.aside ?? ''}`
+    const edge = 'edge' in now ? now.edge : undefined
+    if (followStep({ form: shown.form, rect: shown.rect, text: shown.text }, { form: now.form, rect: now.rect, text }) === 'present') {
+      // A different shape or words (resized, a guide's distance, its arrival): place it again.
+      present(shown.cue, now.form, now.rect, edge, words)
+      return true
+    }
+    const at = place(now.form, now.rect, shown.label, edge, shown.cue?.target)
+    // Moved onto the ask box with nowhere clear: placed again (as the pointer).
+    if (!at) {
+      present(shown.cue, now.form, now.rect, edge, words)
+      return true
+    }
+    renderer.shift(at.x - shown.at.x, at.y - shown.at.y)
+    shown.at = { x: at.x, y: at.y }
+    if (shown.cue?.dim) renderer.dim(anchors.rect(shown.cue.dim))
+    shown.rect = now.rect
+    return true
+  }
+
+  // ---- events ----
+  function remember(e: CursorEvent) {
+    if (e.kind === 'typing' || e.kind === 'fast-scroll' || e.kind === 'scroll-settled' || e.kind === 'evidence-onscreen') return
+    recent.push(describeEvent(e))
+    if (recent.length > 5) recent.shift()
+  }
+
+  function onEvent(e: CursorEvent) {
+    if (e.kind === 'select') {
+      e = onSelect(e)
+      remember(e)
+      draw()
+      clearTimeout(askTimer)
+      // Quiet stays quiet: the uses are painted, nobody speaks.
+      if (atLeast(level, 'normal')) askTimer = window.setTimeout(() => void ask(e), 0)
+      return
+    }
+    remember(e)
+    if (e.kind !== 'typing') log({ ev: 'event', kind: e.kind })
+    switch (e.kind) {
+      case 'typing':
+        if (e.on) hideOffer()
+        engine.setTyping(e.on)
+        break
+      case 'review-opened':
+      case 'finding-focused':
+        hideOffer()
+        engine.changeScreen()
+        signals.resetDwell()
+        break
+      case 'decision':
+        engine.user('decision')
+        engine.changeScreen()
+        signals.resetDwell()
+        break
+      case 'walk-step':
+        // The walkthrough's editor is built after the render that refreshed the cursor: hook it now.
+        signals.watch(host.codeViews())
+        engine.cancel('walk')
+        engine.changeScreen()
+        break
+      case 'walk-closed':
+        engine.cancel('walk')
+        engine.changeScreen()
+        break
+      case 'fast-scroll':
+        engine.cancel('rule', true)
+        engine.cancel('director', true)
+        break
+      case 'tutorial-requested':
+        startTutorial(true)
+        return
+    }
+    const ctx = ruleContext()
+    const cues = rulesFor(e, ctx)
+    if (cues.length) engine.offer(cues, e.kind === 'walk-step' ? 'walk' : 'rule')
+    draw()
+    if (!ASK.has(e.kind)) return
+    // The pointer resting on the code just selected is not a new moment: it must not supersede the selection's plan.
+    if (e.kind === 'rest' && selected && /^(old:)?L\d/.test(e.target)) return
+    // A burst (J J J) asks once, about where it ended.
+    clearTimeout(askTimer)
+    askTimer = window.setTimeout(() => void ask(e), COALESCE_MS)
+  }
+
+  function onUser(kind: UserKind) {
+    if (kind !== 'scroll') log({ ev: 'user', kind })
+    engine.user(kind)
+    draw()
+  }
+
+  function ruleContext() {
+    const f = host.current()
+    const w = host.walk()
+    return {
+      level,
+      finding: f && { id: f.id, file: f.file, line: f.line, endLine: f.endLine, ...(looseHunks(f.fix).length ? { looseFix: true } : {}) },
+      walk: w && { path: w.stop.path, side: w.stop.ref === 'base' ? ('old' as const) : ('new' as const), line: w.stop.line, endLine: w.stop.endLine, note: w.stop.note, at: w.at, total: w.total }
+    }
+  }
+
+  // ---- the director ----
+  function screen(e: CursorEvent): ScreenState {
+    const r = host.review()
+    const f = host.current()
+    const w = host.walk()
+    const p = r ? progress(r) : { decided: 0, total: 0, blockingLeft: 0 }
+    const step = engine.current()?.source === 'tutorial' ? tutorialStep(engine.current()!.id) : 0
+    return {
+      event: e,
+      level,
+      ...(f ? { finding: { id: f.id, title: f.title, severity: r ? levelOf(r, f.severity).label : f.severity, claim: claimOf(f)?.text ?? f.message, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}), state: findingState(f) } } : {}),
+      visible: anchors.visible(),
+      ...(signals.rested ? { rested: signals.rested } : {}),
+      recent: [...recent],
+      progress: { decided: p.decided, total: p.total, blockingLeft: p.blockingLeft },
+      ...(w ? { walk: { at: w.at, total: w.total, path: w.stop.path, side: w.stop.ref === 'base' ? ('old' as const) : ('new' as const), line: w.stop.line, ...(w.stop.endLine ? { endLine: w.stop.endLine } : {}), note: w.stop.note } } : {}),
+      ...(step ? { tutorial: { step, total: TUTORIAL_STEPS } } : {}),
+      anchors: anchors.present()
+    }
+  }
+
+  async function ask(e: CursorEvent) {
+    if (!director?.available || level === 'off' || !ASK.has(e.kind) || engine.has('tutorial') || engine.typing) return
+    const b = engine.budget()
+    // A selection's meaning rides on its instant answer's slot (the engine still rate-limits a lone label).
+    if (!b.speak && !b.move && e.kind !== 'evidence-offscreen' && e.kind !== 'select') return
+    const s = screen(e)
+    const key = screenKey(s)
+    if (key === lastKey) return // the screen did not change: no call
+    lastKey = key
+    const version = engine.screen
+    const askedAt = performance.now()
+    const r = await orca.plugin.request('director.plan', { screen: s, key }, { timeoutMs: 10_000 }).catch((err: Error) => {
+      // A worker reload drops calls in flight; the next event asks again, so that is not worth a warning.
+      if (!/worker disconnected/.test(err.message)) console.warn('director.plan failed', err)
+      return null
+    })
+    if (!r) return
+    if (r.reason && /CLI/.test(r.reason) && director?.available) {
+      director = { ...director, available: false, reason: r.reason }
+      renderControls()
+    }
+    // Asked again since (the person moved on): this plan is for a screen that is gone.
+    const current = lastKey === key
+    log({ ev: 'plan', event: e.kind, cues: r.cues.map((c) => `${c.form}:${anchorKey(c.target)}`), source: r.source, ms: r.ms, current })
+    // For a selection only one label, after the instant answer (not instead of it).
+    const cues = e.kind === 'select' ? r.cues.filter((c) => c.form === 'label').slice(0, 1).map((c) => ({ ...c, priority: PRIORITY.answer })) : r.cues
+    if (cues.length && current) {
+      engine.offer(cues, 'director', version, askedAt, e.kind === 'select')
+      draw()
+    }
+    if (e.kind === 'finding-focused') {
+      // The likely next state is hesitation on this card: ask for it now, answer from cache later.
+      const next: ScreenState = { ...s, event: { kind: 'dwell', seconds: 8 }, recent: [...s.recent.slice(-4), describeEvent({ kind: 'dwell', seconds: 8 })] }
+      window.setTimeout(() => {
+        if (lastKey !== key || !director?.available) return
+        void orca.plugin.request('director.plan', { screen: next, key: screenKey(next), prefetch: true }, { timeoutMs: 30_000 }).catch(() => null)
+      }, PREFETCH_AFTER_MS)
+    }
+  }
+
+  async function openDirector() {
+    const r = host.review()
+    if (!r || director) return
+    director = { available: false, model: '', effort: '', reason: coded('cursor.preparing') }
+    const brief = {
+      title: r.title,
+      locale: locale(),
+      ...(r.createdBy?.agent ? { agent: r.createdBy.agent } : {}),
+      findings: r.findings.map((f) => ({ id: f.id, severity: levelOf(r, f.severity).label, title: f.title, claim: claimOf(f)?.text ?? f.message, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}) }))
+    }
+    director = await orca.plugin
+      .request('director.open', { brief, ...host.where() }, { timeoutMs: 60_000 })
+      .catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }))
+    if (!director.available) console.warn(`cursor: director unavailable (${director.reason}); rules only`)
+    renderControls()
+  }
+
+  // ---- tutorial ----
+  function startTutorial(manual: boolean) {
+    if (level === 'off' && !manual) return
+    const r = host.review()
+    const f = host.current()
+    if (!r || !f) return
+    engine.cancel('tutorial')
+    engine.offer(tutorialCues({ todo: progress(r).total - progress(r).decided, finding: { file: f.file, line: f.line, endLine: f.endLine } }), 'tutorial')
+    draw()
+  }
+
+  function onEnded(cue: Planned, reason: string) {
+    if (cue.source !== 'tutorial') return
+    if (isLastTutorialCue(cue.id) && (reason === 'done' || reason === 'until')) saveTutorial('done')
+    else if (reason === 'cancelled' && tutorial !== 'done') saveTutorial('skipped')
+  }
+  function saveTutorial(v: string) {
+    tutorial = v
+    void orca.storage.set(TUTORIAL_KEY, v).catch((e: unknown) => console.warn('tutorial state not saved', e))
+  }
+
+  // ---- colour (the cursorColor setting; `accent` follows the theme's primary colour) ----
+  let color: CursorColor = 'purple'
+  function applyColor() {
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--orca-primary')
+    for (const [k, v] of Object.entries(paletteVars(paletteOf(color, accent)))) document.documentElement.style.setProperty(k, v)
+  }
+  function setColor(next: CursorColor, save = true) {
+    color = next
+    applyColor()
+    if (save) void orca.settings.set(COLOR_KEY, next).catch((e: unknown) => console.warn('cursor colour not saved', e))
+    renderControls()
+  }
+  // The theme's variables are rebuilt on a theme change: the accent follows a frame later.
+  orca.on('theme', () => color === 'accent' && requestAnimationFrame(applyColor))
+
+  // ---- quietness and the header controls ----
+  function setLevel(next: Level, save = true) {
+    level = next
+    if (next === 'off') clearSelection()
+    engine.setLevel(next)
+    lastKey = ''
+    if (save) void orca.settings.set(LEVEL_KEY, next).catch((e: unknown) => console.warn('cursor level not saved', e))
+    renderControls()
+    draw()
+  }
+
+  const ctl = document.createElement('span')
+  ctl.className = 'ac-ctl'
+  const notice = document.createElement('span')
+  notice.className = 'ac-notice'
+  const levelBtn = document.createElement('button')
+  levelBtn.type = 'button'
+  levelBtn.className = 'btn'
+  levelBtn.dataset.anchor = 'header.level'
+  levelBtn.setAttribute('aria-haspopup', 'menu')
+  levelBtn.setAttribute('aria-keyshortcuts', 'L')
+  const menu = document.createElement('div')
+  menu.className = 'ac-menu'
+  menu.setAttribute('role', 'menu')
+  menu.hidden = true
+  const helpBtn = document.createElement('button')
+  helpBtn.type = 'button'
+  helpBtn.className = 'btn'
+  helpBtn.dataset.anchor = 'header.help'
+  helpBtn.setAttribute('aria-keyshortcuts', 'H')
+  helpBtn.addEventListener('click', () => startTutorial(true))
+  ctl.append(notice, levelBtn, menu, helpBtn)
+  const openMenu = (open: boolean) => {
+    menu.hidden = !open
+    levelBtn.setAttribute('aria-expanded', String(open))
+    if (open) menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
+  }
+  levelBtn.addEventListener('click', () => openMenu(menu.hidden !== false))
+  document.addEventListener('pointerdown', (e) => !menu.hidden && !ctl.contains(e.target as Node) && openMenu(false), true)
+
+  /** The locale the controls were drawn in: `controls()` redraws them after a language switch. */
+  let drawnIn = ''
+  function renderControls() {
+    drawnIn = locale()
+    helpBtn.title = t('help.title')
+    helpBtn.replaceChildren(t('help.button'), Object.assign(document.createElement('kbd'), { textContent: 'H' }))
+    levelBtn.replaceChildren(
+      Object.assign(document.createElement('span'), { className: `ac-mark${level === 'off' ? ' off' : ''}` }),
+      t('level.button', { level: levelLabel(level) }),
+      Object.assign(document.createElement('kbd'), { textContent: 'L' })
+    )
+    levelBtn.title = t('level.title', { level: levelLabel(level) })
+    levelBtn.setAttribute('aria-expanded', String(!menu.hidden))
+    menu.replaceChildren(
+      ...LEVELS.map((l) => {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.setAttribute('role', 'menuitemradio')
+        b.setAttribute('aria-checked', String(l === level))
+        b.append(levelLabel(l), Object.assign(document.createElement('small'), { textContent: t(`level.help.${l}`) }))
+        b.addEventListener('click', () => {
+          openMenu(false)
+          setLevel(l)
+        })
+        return b
+      }),
+      document.createElement('hr'),
+      (() => {
+        // One row of swatches: the cursor's colour, saved to the same setting as Settings shows.
+        const row = document.createElement('div')
+        row.className = 'ac-colors'
+        row.setAttribute('role', 'group')
+        row.setAttribute('aria-label', t('color.title'))
+        row.append(t('color.title'))
+        for (const c of COLORS) {
+          const b = document.createElement('button')
+          b.type = 'button'
+          b.setAttribute('role', 'menuitemradio')
+          b.setAttribute('aria-checked', String(c === color))
+          b.title = b.ariaLabel = t(`color.${c}`)
+          b.style.background = c === 'accent' ? 'var(--orca-primary, #a78bfa)' : PALETTES[c].fill
+          b.addEventListener('click', () => setColor(c))
+          row.append(b)
+        }
+        return row
+      })(),
+      document.createElement('hr'),
+      (() => {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.setAttribute('role', 'menuitem')
+        b.append(t('help.again'), Object.assign(document.createElement('small'), { textContent: 'H' }))
+        b.addEventListener('click', () => {
+          openMenu(false)
+          startTutorial(true)
+        })
+        return b
+      })()
+    )
+    const off = director && !director.available && codeOf(director.reason) !== 'cursor.preparing'
+    notice.hidden = !off
+    notice.textContent = off ? t('cursor.rulesOnly') : ''
+    notice.title = off ? t('cursor.rulesOnlyTitle', { reason: director!.reason ? textOf(director!.reason) : t('cursor.noCli') }) : ''
+  }
+  renderControls()
+
+  // Enter while a guide leads: go there. On the window, in capture, so it wins over the list's Enter.
+  addEventListener(
+    'keydown',
+    (e) => {
+      if (!isJumpKey(e)) return
+      const t = e.target as HTMLElement
+      if (t.closest?.('textarea, input, button, a, summary, [contenteditable]') && !t.classList.contains('inputarea')) return
+      if (!jump()) return
+      e.preventDefault()
+      e.stopPropagation()
+    },
+    true
+  )
+
+  // H: tutorial, L: next level, Esc: skip the tutorial. Only when the review keys did not take the key.
+  document.addEventListener('keydown', (e) => {
+    const t = e.target as HTMLElement
+    if (t.matches?.('textarea, input') && !t.classList.contains('inputarea')) return
+    if (e.key === 'Escape') {
+      clearSelection()
+      if (!menu.hidden) openMenu(false)
+      else if (engine.has('tutorial')) {
+        engine.cancel('tutorial')
+        draw()
+      } else if (engine.current()?.phase && !e.defaultPrevented) {
+        engine.cancelActive()
+        draw()
+      }
+      return
+    }
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || host.blocked()) return
+    if (e.key === 'h' || e.key === 'H') startTutorial(true)
+    else if (e.key === 'l' || e.key === 'L') setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length])
+    else return
+    e.preventDefault()
+  })
+
+  // ---- start ----
+  void (async () => {
+    const [lv, tut, tags, col] = await Promise.all([
+      orca.settings.get(LEVEL_KEY).catch(() => undefined),
+      orca.storage.get(TUTORIAL_KEY).catch(() => null),
+      orca.storage.get(TAG_KEY).catch(() => null),
+      orca.settings.get(COLOR_KEY).catch(() => undefined)
+    ])
+    setColor(asColor(col), false)
+    tagSeen = typeof tags === 'number' ? tags : 0
+    tutorial = typeof tut === 'string' ? tut : null
+    setLevel(asLevel(lv) ?? 'quiet', false)
+  })()
+  orca.settings.onDidChange(({ key }) => {
+    if (key === COLOR_KEY) void orca.settings.get(COLOR_KEY).then((v) => asColor(v) !== color && setColor(asColor(v), false))
+    if (key !== LEVEL_KEY) return
+    void orca.settings.get(LEVEL_KEY).then((v) => asLevel(v) && asLevel(v) !== level && setLevel(asLevel(v)!, false))
+  })
+
+  let opened = false
+  return {
+    signal(e) {
+      if (e.kind === 'review-opened') {
+        if (opened) return
+        opened = true
+        void openDirector()
+        // First open: the tutorial, once the page has settled. Skipped before: one pointer to where it lives.
+        window.setTimeout(function first() {
+          if (tutorial === undefined) return void window.setTimeout(first, 100)
+          if (tutorial === null && level !== 'off') startTutorial(false)
+          else if (tutorial === 'skipped' && level !== 'off') {
+            engine.offer([{ id: 'rule:help', form: 'label', target: { kind: 'element', id: 'header.help' }, text: t('cue.help'), durationMs: 4000, priority: 40 }], 'rule')
+            saveTutorial('told')
+            draw()
+          }
+        }, 700)
+      }
+      onEvent(e)
+    },
+    controls: () => (drawnIn !== locale() && renderControls(), ctl),
+    user: onUser,
+    selectionQuote: () => {
+      const q = quote()
+      if (q) hideOffer()
+      return q
+    },
+    thinking(on, what) {
+      if (on) {
+        // A label is never said twice in a session (engine): each ask gets its own words.
+        const text = t('cursor.explaining', { what: what ?? 'none', n: ++asks })
+        engine.cancel('walk')
+        engine.offer([{ id: THINKING, form: 'label', target: { kind: 'element', id: 'card.steps' }, text, durationMs: 12_000, until: 'time', priority: PRIORITY.walk }], 'walk')
+      } else if (engine.current()?.id === THINKING) engine.cancel('walk')
+      draw()
+    },
+    refresh() {
+      anchors.refresh()
+      signals.watch(host.codeViews())
+      follow()
+      signals.check()
+    }
+  }
+}

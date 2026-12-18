@@ -1,0 +1,49 @@
+# Glossary
+
+One word per concept in each language; a catalog never uses another word for the same thing. English (`en.ts`) is the source; Korean follows `design/copy-v1.md`. Japanese, Chinese, Spanish, French and Portuguese are machine-drafted: a native speaker should review them before release.
+
+Severity names are not here: each review declares its own scale (`scale[].label`, written by the agent in the user's language).
+
+| Concept | en | ko | ja | zh | es | fr | pt |
+|---|---|---|---|---|---|---|---|
+| product name (never translated) | Verdict | Verdict | Verdict | Verdict | Verdict | Verdict | Verdict |
+| finding | finding | 지적 | 指摘 | 意见 | observación | remarque | apontamento |
+| decide (the act) | decide / decision | 판단 | 判断 | 判断 | decidir / decisión | décider / décision | decidir / decisão |
+| undecided | Undecided | 판단 전 | 判断前 | 待判断 | Sin decidir | Non décidée | Não decidido |
+| decided | Decided | 판단 완료 | 判断済み | 已判断 | Decididas | Décidées | Decididos |
+| accept / dismiss | Accept / Dismiss | 수락 / 기각 | 承認 / 却下 | 接受 / 驳回 | Aceptar / Descartar | Accepter / Rejeter | Aceitar / Descartar |
+| dismiss reasons | False positive / Intended / Out of scope | 오탐 / 의도된 동작 / 범위 밖 | 誤検知 / 意図した動作 / 範囲外 | 误报 / 预期行为 / 超出范围 | Falso positivo / Intencionado / Fuera de alcance | Faux positif / Voulu / Hors périmètre | Falso positivo / Intencional / Fora do escopo |
+| comment (one box) | Comment | 댓글 | コメント | 评论 | Comentar / comentario | Commenter / commentaire | Comentar / comentário |
+| note (PR export) | Note | 메모 | メモ | 备注 | Nota | Note | Nota |
+| hand over to the agent | hand over | 전달 | 引き渡し | 交付 | entregar | transmettre | entregar |
+| waiting for the agent (badge) | Waiting for the agent | 에이전트 답변 대기 | エージェントの回答待ち | 等待智能体回答 | Esperando al agente | En attente de l'agent | Aguardando o agente |
+| new answer (badge) | New answer | 새 답변 | 新しい回答 | 新回答 | Respuesta nueva | Nouvelle réponse | Nova resposta |
+| finish the review | Finish review | 리뷰 완료 | レビュー完了 | 完成评审 | Terminar revisión | Terminer la revue | Concluir revisão |
+| seen file | Seen | 확인 | 確認済み | 已查看 | Visto | Vu | Visto |
+| fix by the agent | Fix commit / Fix (uncommitted) | 수정 커밋 / 수정 (커밋 전) | 修正コミット / 修正（コミット前） | 修复提交 / 修复（未提交） | Commit de corrección / Corrección (sin commit) | Commit de correction / Correction (non commitée) | Commit de correção / Correção (sem commit) |
+| step | step | 단계 | ステップ | 步骤 | paso | étape | etapa |
+| walkthrough | Step-by-step | 단계별 설명 | ステップ説明 | 分步讲解 | Paso a paso | Pas à pas | Passo a passo |
+| ask box (question or check) | Ask | 질문 | 質問 | 提问 | Preguntar | Demander | Perguntar |
+| ask about a selection (opens the ask box quoting it) | Ask about the selection | 선택한 코드로 질문 | 選択したコードで質問 | 就所选代码提问 | Preguntar sobre la selección | Demander sur la sélection | Perguntar sobre a seleção |
+| check (investigate) | check | 확인 | 確認 | 核实 | comprobación | vérification | verificação |
+| verdict | True / Not true / Couldn't tell | 사실 / 사실 아님 / 확인 불가 | 事実 / 事実ではない / 判定不能 | 属实 / 不属实 / 无法判断 | Cierto / No es cierto / No se pudo saber | Vrai / Faux / Impossible à dire | Verdadeiro / Falso / Não deu para saber |
+| verification failed | Verification failed | 검증 실패 | 検証失敗 | 校验失败 | Verificación fallida | Vérification échouée | Falha na verificação |
+| accept / dismiss all of a level | Accept all {n} / Dismiss all {n}… | {n}개 모두 수락 / {n}개 모두 기각… | {n} 件すべて承認 / {n} 件すべて却下… | 全部接受 / 全部驳回 | Aceptar las {n} / Descartar las {n}… | Accepter les {n} / Rejeter les {n}… | Aceitar os {n} / Descartar os {n}… |
+| same cause | Same cause | 같은 원인 | 同じ原因 | 同一原因 | Misma causa | Même cause | Mesma causa |
+| diff modes | Unified / Split | 통합 / 분할 | 統合 / 並列 | 合并 / 并排 | Unificada / Dividida | Unifiée / Côte à côte | Unificada / Lado a lado |
+| focus view | Focus view | 집중 보기 | 集中表示 | 专注视图 | Vista de enfoque | Vue concentrée | Visão em foco |
+| cursor guide level | Off / Minimal / Normal / Detailed | 끔 / 최소 / 보통 / 자세히 | オフ / 最小 / 標準 / 詳しく | 关闭 / 最少 / 标准 / 详细 | Apagada / Mínima / Normal / Detallada | Désactivé / Minimal / Normal / Détaillé | Desligado / Mínimo / Normal / Detalhado |
+| tutorial | Guide | 사용법 | 使い方 | 使用说明 | Guía | Guide | Guia |
+| agent | Agent | 에이전트 | エージェント | 智能体 | Agente | Agent | Agente |
+| estimated cost | Est. cost | 예상 비용 | 推定費用 | 预估费用 | Costo est. | Coût est. | Custo est. |
+| action sections | To fix / Needs a decision / For reference / Might happen | 고쳐야 할 것 / 결정이 필요한 것 / 참고 / 가능성만 있는 지적 | 直すべきもの / 判断が必要なもの / 参考 / 可能性だけの指摘 | 需要修复 / 需要决定 / 参考 / 仅为可能 | Por corregir / Requiere una decisión / Para tener en cuenta / Solo posible | À corriger / Décision nécessaire / Pour information / Seulement possible | A corrigir / Precisa de decisão / Para referência / Apenas possível |
+| pre-existing (outside the change) | Seen outside the change | 범위 밖에서 본 것 | 変更範囲外で見たもの | 变更范围外看到的 | Visto fuera del cambio | Vu hors du changement | Visto fora da mudança |
+| card parts | Background / What happens / Result / To fix | 배경 / 무슨 일 / 결과 / 고치려면 | 背景 / 何が起きるか / 結果 / 直すには | 背景 / 发生什么 / 结果 / 如何修复 | Contexto / Qué pasa / Resultado / Para corregirlo | Contexte / Ce qui se passe / Conséquence / Pour corriger | Contexto / O que acontece / Resultado / Para corrigir |
+| basis kinds | Rule / Requirement / Scenario | 규칙 / 요구사항 / 시나리오 | ルール / 要件 / シナリオ | 规则 / 需求 / 场景 | Regla / Requisito / Escenario | Règle / Exigence / Scénario | Regra / Requisito / Cenário |
+| plausible (not verified) | Unverified | 미검증 | 未検証 | 未核实 | Sin verificar | Non vérifiée | Não verificado |
+| decide again (ledger) | Decide again | 다시 정하기 | 判断し直す | 重新决定 | Decidir de nuevo | Décider à nouveau | Decidir de novo |
+| pick an option | Pick one | 하나를 고르세요 | 一つ選んでください | 请选择一项 | Elige una | Choisissez-en une | Escolha uma |
+| unexplained fix hunk | Not explained | 설명 없는 변경 | 説明のない変更 | 没有说明的改动 | Sin explicar | Non expliquée | Sem explicação |
+| review header | What this change does / Verdict / Not checked | 이 변경이 하는 일 / 판정 / 확인하지 못한 것 | この変更がすること / 判定 / 確認できなかったこと | 此变更做了什么 / 结论 / 未能核实 | Qué hace este cambio / Veredicto / Sin comprobar | Ce que fait ce changement / Verdict / Non vérifié | O que esta mudança faz / Veredito / Não verificado |
+
+Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; fr vous; pt você (Brazil).

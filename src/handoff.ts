@@ -1,0 +1,204 @@
+// "에이전트에게 고치게 하기": once the submitted review is on disk, give the fix to an agent in the
+// review's workspace: (1) the live agent session that wrote the review, at once (queued if it works); (2) else that
+// session (or the workspace's newest one) resumed; (3) else a new agent. Recorded in the review file
+// once per submission, so a second press or a reopen shows the same handoff.
+import type { OrcaWorkerApi } from 'orca/worker'
+import { readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { parseReview, serializeReview, type Handoff, type Review } from './format'
+import { coded } from './i18n'
+import { mergeReview } from './merge'
+import { submissionKey } from './decisions'
+
+/** The one prompt every fixing agent gets. Short and stable: the review file says the rest. */
+export const FIX_PROMPT = (file: string) =>
+  [
+    `The human finished judging the code review ${file}.`,
+    'Call the verdict MCP tool review_get_decisions with { path } for that file.',
+    'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones. A finding with fixVerdict "reopened" was fixed before and the owner rejected that fix: fix it again.',
+    'Read every comment: answer questions with review_answer; apply instructions and notes when you fix that finding.',
+    'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran.',
+    'Do not commit, push or post to GitHub: the owner reviews the changes first.'
+  ].join(' ')
+
+/** The prompt that turns a Markdown-only self-review (no 10_report.json) into a review: the agent reads it, not us. */
+export const CONVERT_PROMPT = (dir: string, files: string[], id: string) =>
+  [
+    `A self-review of this branch is in ${dir} (${files.join(', ')}); it has no 10_report.json, so Verdict cannot import it.`,
+    `Turn it into a Verdict review with the verdict MCP tool review_create, id "${id}".`,
+    '06_verified_findings.md is the verified findings; 07/08 cross reviews are unverified (confidence lower, agreedBy names who raised them); use the decisions and requirements files, if present, for background.',
+    'Give each finding its v4 fields: basis, reach, quote (the flagged line verbatim), kind, confidence, agreedBy, written as consequence title / background / message / consequence / suggestion.',
+    'Do not change code, commit or post anything: Verdict opens the review by itself once it exists.'
+  ].join(' ')
+
+/** 다시 리뷰 요청: the same agent session reviews the branch again as a new round, linked to the last one. */
+export const AGAIN_PROMPT = (file: string, id: string, previous: string) =>
+  [
+    `The human judged the code review ${file} and the fixes are in. Review this branch again, as it is now (HEAD and the working tree), as a new round.`,
+    'Call the verdict MCP tool review_get_ledger first: the decisions the person already made on this branch carry over, and review_create drops findings they already dismissed or decided unless their place changed.',
+    `Then call review_create with id "${id}" and previous "${previous}" (the earlier round), with the same v4 fields as before (basis, reach, quote, kind, confidence, agreedBy).`,
+    'Do not change code, commit or post anything: Verdict opens the new round by itself once it exists.'
+  ].join(' ')
+
+export { submissionKey } from './decisions'
+
+/** Folders a review file is not looked for in: dependencies, build output, VCS. */
+const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 'coverage', '.next'])
+/** Every .orcareview file under `root` (hidden folders but .orca, and SKIP, left out).
+ *  shortcut: stops after 20 000 entries per workspace; a review deeper in a huge tree is not found, raise it then. */
+async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, found: string[] = []): Promise<string[]> {
+  for (const e of await readdir(root, { withFileTypes: true }).catch(() => [])) {
+    if (--budget.n < 0) break
+    if (e.isFile() && e.name.endsWith('.orcareview')) found.push(join(root, e.name))
+    else if (e.isDirectory() && depth > 0 && !SKIP.has(e.name) && (!e.name.startsWith('.') || e.name === '.orca')) await reviewFiles(join(root, e.name), depth - 1, budget, found)
+  }
+  return found
+}
+
+/** The review file anywhere in `dirs` (the workspaces, in order) with this title and these finding ids: the
+ *  editor's frame is not told its file's path, so the worker finds it. `.orca/reviews` (where agents write)
+ *  is not required: a review opened from elsewhere in the workspace (examples/…) is found too. The newest wins. */
+export async function findReviewFile(dirs: string[], title: string, ids: string[]): Promise<string | undefined> {
+  const want = [...ids].sort().join('\n')
+  const hits: { file: string; t: number }[] = []
+  for (const dir of new Set(dirs)) {
+    for (const file of await reviewFiles(dir)) {
+      const r = parseReview(await readFile(file, 'utf8').catch(() => ''))
+      if (r.ok && r.review.title === title && r.review.findings.map((f) => f.id).sort().join('\n') === want) hits.push({ file, t: (await stat(file)).mtimeMs })
+    }
+    // The first workspace that has it wins: the review's own comes first.
+    if (hits.length) break
+  }
+  return hits.sort((a, b) => b.t - a.t)[0]?.file
+}
+
+/** The newest review file anywhere in a workspace, found as the hand-off finds files. */
+export async function newestReviewFile(root: string): Promise<string | undefined> {
+  const dated = await Promise.all((await reviewFiles(root)).map(async (file) => ({ file, t: (await stat(file)).mtimeMs })))
+  return dated.sort((a, b) => b.t - a.t)[0]?.file
+}
+
+/** Puts the editor's submitted review on disk, so the agent reads it without the person pressing ⌘S.
+ *  `base` is the file as the editor last loaded it: when the disk moved on since (an agent answered
+ *  meanwhile), the two are merged by id as editor/sync.ts does, never overwritten. */
+export async function writeSubmitted(file: string, mine: string, base: string): Promise<void> {
+  const disk = await readFile(file, 'utf8')
+  let text = mine
+  if (disk !== base) {
+    const [b, o, m] = [parseReview(base), parseReview(disk), parseReview(mine)]
+    if (!b.ok || !o.ok || !m.ok) throw new Error(coded('handoff.notSubmitted'))
+    text = serializeReview(mergeReview(b.review, o.review, m.review))
+  }
+  // shortcut: an agent write landing between the read and the rename is lost; the window is a few ms; re-read after the rename if that is ever seen.
+  await atomicWrite(file, text)
+}
+async function atomicWrite(file: string, text: string) {
+  const tmp = `${file}.${Date.now()}.tmp`
+  await writeFile(tmp, text)
+  await rename(tmp, file)
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+async function readReview(file: string): Promise<Review | undefined> {
+  const r = parseReview(await readFile(file, 'utf8').catch(() => ''))
+  return r.ok ? r.review : undefined
+}
+
+export type HandoffOptions = {
+  fixAgent: string
+  /** Whether the review's workspace is Orca's focused one: Orca types into terminals only there. */
+  focused: () => Promise<boolean>
+  pollMs?: number
+  saveWaitMs?: number
+  idleWaitMs?: number
+  say?: (text: string) => void
+}
+export type HandoffResult = Handoff & { file: string; already?: boolean }
+
+type Ws = { id: string; name: string; path: string }
+const RESUMABLE = new Set(['claude', 'codebuddy', 'codex', 'qoder', 'qoder-cn', 'qwen-code', 'gemini', 'antigravity', 'opencode', 'opencode2', 'pi', 'mimo-code', 'droid', 'grok', 'devin', 'omp', 'prime-agent', 'copilot', 'cursor', 'kimi', 'muse', 'zcode', 'dsh', 'jcode', 'kiro', 'hermes'])
+const IDLE = new Set(['done', 'waiting'])
+
+/** Waits for the saved file to say `submitted`, then hands the fix over once for that submission. */
+export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: HandoffOptions): Promise<HandoffResult> {
+  const poll = o.pollMs ?? 1000
+  // The worker wrote the submitted review first (writeSubmitted); an older editor still waits for ⌘S here.
+  let review = await readReview(file)
+  for (const end = Date.now() + (o.saveWaitMs ?? 10 * 60_000); review?.status !== 'submitted'; review = await readReview(file)) {
+    if (Date.now() > end) throw new Error(coded('handoff.notSubmitted'))
+    await sleep(poll)
+  }
+  const key = submissionKey(review)
+  if (review.handoff?.key === key) return { ...review.handoff, file, already: true }
+
+  const base = { at: new Date().toISOString(), workspace: ws.name, key }
+  const sent = await deliver(orca, ws, FIX_PROMPT(file), { ...o, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) })
+  const handoff: Handoff = { ...base, ...sent }
+
+  // Recorded on disk (the editor merges it in like any outside write), so a reopen shows it.
+  const now = (await readReview(file)) ?? review
+  await atomicWrite(file, serializeReview({ ...now, handoff }))
+  return { ...handoff, file }
+}
+
+export type DeliverOptions = Pick<HandoffOptions, 'fixAgent' | 'focused' | 'pollMs' | 'idleWaitMs' | 'say'> & {
+  /** The session to reach first (the one that wrote the review). */
+  sessionId?: string
+  agent?: string
+  /** Without a sessionId: any agent live in the workspace's terminals first (the newest, an idle one preferred). */
+  anyLive?: boolean
+}
+type Sent = Pick<Handoff, 'path' | 'agent' | 'sessionId' | 'terminalId' | 'queued'>
+
+/** Gets `prompt` to an agent in `ws`: (1) the live session (queued if it works, waits while it is blocked);
+ *  (2) else that session (or the workspace's newest one) resumed; (3) else a new agent. */
+export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: DeliverOptions): Promise<Sent> {
+  const poll = o.pollMs ?? 1000
+  // Checked before anything starts, so a refusal leaves no resumed agent without its prompt.
+  const canType = async () => {
+    if (!(await o.focused())) throw new Error(coded('handoff.notFocused', { workspace: ws.name }))
+  }
+
+  // (1) The session still open in an Orca terminal. A working agent gets it at once: Claude Code queues
+  // typed input until its turn ends, Codex takes it into the running turn (both measured). Only `blocked`
+  // (a permission or question prompt on screen) waits: typing there would answer the prompt.
+  if (o.sessionId || o.anyLive) {
+    const find = async () => {
+      const live = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => a.terminalId && (o.sessionId ? a.sessionId === o.sessionId : true))
+      return live.sort((a, b) => Number(IDLE.has(b.state)) - Number(IDLE.has(a.state)) || b.stateStartedAt - a.stateStartedAt)[0]
+    }
+    let live = await find()
+    for (const end = Date.now() + (o.idleWaitMs ?? 15 * 60_000); live?.state === 'blocked'; live = await find()) {
+      if (Date.now() > end) throw new Error(coded('handoff.agentBusy'))
+      o.say?.(coded('handoff.agentBusyWait'))
+      await sleep(Math.max(poll, 5 * poll))
+    }
+    if (live) {
+      await canType()
+      await orca.host.call('terminal.sendText', { terminalId: live.terminalId!, text: prompt, enter: true })
+      return { path: 'live', agent: live.agent ?? o.agent ?? 'agent', ...(live.sessionId ? { sessionId: live.sessionId } : {}), terminalId: live.terminalId!, ...(IDLE.has(live.state) ? {} : { queued: true }) }
+    }
+  }
+  // (2) Resume an earlier session: the named one, else the workspace's newest that no terminal runs.
+  const { sessions } = await orca.host.call('agent.listSessions', { workspaceId: ws.id, limit: 50 })
+  const pick = sessions.find((s) => s.sessionId === o.sessionId && !s.running) ?? (o.sessionId ? undefined : sessions.find((s) => !s.running && RESUMABLE.has(s.agent)))
+  if (pick && RESUMABLE.has(pick.agent)) {
+    await canType()
+    const r = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: pick.agent as never, sessionId: pick.sessionId })
+    // The resumed agent gets the prompt once it is ready, like a launch prompt.
+    await waitIdle(orca, ws.id, r.terminalId, poll)
+    await orca.host.call('terminal.sendText', { terminalId: r.terminalId, text: prompt, enter: true })
+    return { path: 'resume', agent: pick.agent, sessionId: pick.sessionId, terminalId: r.terminalId }
+  }
+  // (3) A new agent.
+  const { terminalId } = await orca.host.call('agent.launch', { workspaceId: ws.id, agent: o.fixAgent, prompt })
+  return { path: 'launch', agent: o.fixAgent, terminalId }
+}
+
+/** Until the agent in `terminalId` is ready for input (or 60 s). */
+async function waitIdle(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, poll: number) {
+  for (const end = Date.now() + 60_000; Date.now() < end; await sleep(poll)) {
+    const a = (await orca.host.call('agents.list', { workspaceId })).agents.find((x) => x.terminalId === terminalId)
+    if (a && IDLE.has(a.state)) return
+  }
+}

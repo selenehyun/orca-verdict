@@ -1,0 +1,90 @@
+/** A review file's hunks as the two texts Monaco's diff editor compares, plus the maps between real file
+ *  line numbers and model lines. Pure: the editor and its tests share it. */
+import { fileStatus, type Finding, type ReviewFile } from './format'
+
+export type Sides = {
+  original: string
+  modified: string
+  /** Real line number per model line (index = model line - 1); undefined on hunk header lines. */
+  oldNos: (number | undefined)[]
+  newNos: (number | undefined)[]
+  /** Model lines holding a hunk header, the same on both sides. */
+  headers: number[]
+  /** [original, modified] model lines that are the same line on both sides (hunk headers and context), in
+   *  order: split view lines these up, so a card or a wrapped line on one side never paints over the other. */
+  pairs: [number, number][]
+}
+
+/** Hunks are joined without the unchanged lines between them (the review does not carry those); each hunk
+ *  starts with its `@@` header as an identical line on both sides so the jump in numbers is visible.
+ *  A deleted file has nothing on the new side: its old lines go on the modified side, numbered by their
+ *  old line numbers (the numbers its findings use), so it shows as one full-width editor like a new file. */
+export function buildSides(file: ReviewFile): Sides {
+  if (fileStatus(file) === 'deleted') {
+    return buildSides({ ...file, status: 'added', hunks: file.hunks?.map((h) => ({ ...h, lines: h.lines.map((l) => ({ type: 'add' as const, newNo: l.oldNo, text: l.text })) })) })
+  }
+  const orig: string[] = []
+  const mod: string[] = []
+  const s: Sides = { original: '', modified: '', oldNos: [], newNos: [], headers: [], pairs: [] }
+  for (const hunk of file.hunks ?? []) {
+    orig.push(hunk.header)
+    mod.push(hunk.header)
+    s.oldNos.push(undefined)
+    s.newNos.push(undefined)
+    s.headers.push(mod.length)
+    s.pairs.push([orig.length, mod.length])
+    for (const l of hunk.lines) {
+      if (l.type !== 'add') {
+        orig.push(l.text)
+        s.oldNos.push(l.oldNo)
+      }
+      if (l.type !== 'del') {
+        mod.push(l.text)
+        s.newNos.push(l.newNo)
+      }
+      if (l.type === 'ctx') s.pairs.push([orig.length, mod.length])
+    }
+  }
+  s.original = orig.join('\n')
+  s.modified = mod.join('\n')
+  return s
+}
+
+/** The modified model line showing real new line `no`, if the diff shows it. */
+export const modelLine = (s: Sides, no: number): number | undefined => {
+  const i = s.newNos.indexOf(no)
+  return i < 0 ? undefined : i + 1
+}
+
+/** Where each finding's card goes: under its last line (`endLine ?? line`); a finding the diff does not
+ *  show goes under the file's last line, in review order. */
+export function zoneAnchors(s: Sides, findings: Pick<Finding, 'id' | 'line' | 'endLine'>[]): { id: string; afterLine: number }[] {
+  const last = Math.max(s.newNos.length, 1)
+  return findings.map((f) => ({ id: f.id, afterLine: modelLine(s, f.endLine ?? f.line) ?? last }))
+}
+
+/** Model lines a finding covers, start..end, clipped to what the diff shows; undefined when none shows. */
+export function findingLines(s: Sides, f: Pick<Finding, 'line' | 'endLine'>): [number, number] | undefined {
+  const end = f.endLine ?? f.line
+  const shown = s.newNos.map((n, i) => (n !== undefined && n >= f.line && n <= end ? i + 1 : 0)).filter(Boolean)
+  return shown.length ? [shown[0], shown[shown.length - 1]] : undefined
+}
+
+/** Each hunk's model lines (header included) on both sides, in order. */
+export function hunkRanges(s: Sides): { old: [number, number]; new: [number, number] }[] {
+  const starts = (nos: (number | undefined)[]) => nos.flatMap((n, i) => (n === undefined ? [i + 1] : []))
+  const o = starts(s.oldNos)
+  const n = starts(s.newNos)
+  return n.map((start, k) => ({ old: [o[k], (o[k + 1] ?? s.oldNos.length + 1) - 1], new: [start, (n[k + 1] ?? s.newNos.length + 1) - 1] }))
+}
+
+/** Index of the hunk holding modified model line `at`. */
+export const hunkOf = (s: Sides, at: number): number => s.headers.filter((h) => h <= at).length - 1
+
+/** Split view: where a card under modified model line `m` goes on each side. Under `m` when the next line
+ *  is shared (context, a header); inside a change, at the end of the change on both sides, so the card has
+ *  the same lines above it on the left and the right. */
+export function splitAnchor(s: Sides, m: number): { orig: number; mod: number } {
+  const next = s.pairs.find(([, pm]) => pm > m)
+  return next ? { orig: next[0] - 1, mod: next[1] - 1 } : { orig: s.oldNos.length, mod: s.newNos.length }
+}

@@ -1,0 +1,112 @@
+// What happened (discrete events only) and what the screen shows, in the compact form the rules and
+// the director read. Pure: shared by the editor, the worker and the tests.
+
+import { t } from '../i18n'
+import { selKey, type Selected } from './interact'
+
+export const LEVELS = ['off', 'quiet', 'normal', 'active'] as const
+export type Level = (typeof LEVELS)[number]
+export const levelLabel = (l: Level) => t(`level.${l}`)
+export const asLevel = (v: unknown): Level | undefined => (LEVELS.includes(v as Level) ? (v as Level) : undefined)
+
+/** Discrete events. The mouse is never followed: only where it rests, and on what. */
+export type CursorEvent =
+  | { kind: 'review-opened'; returning: boolean }
+  | { kind: 'finding-focused'; id: string }
+  | { kind: 'decision'; id: string; state: 'accepted' | 'dismissed'; decided: number; remaining: number }
+  /** The pointer stood still ≥600 ms on an anchor (`btn.accept`) or a code line (`L42`). */
+  | { kind: 'rest'; target: string }
+  /** The card is in view and nothing happened for `seconds`. */
+  | { kind: 'dwell'; seconds: number }
+  | { kind: 'evidence-offscreen'; edge: 'top' | 'bottom' }
+  | { kind: 'evidence-onscreen' }
+  | { kind: 'fast-scroll' }
+  | { kind: 'scroll-settled' }
+  | { kind: 'typing'; on: boolean }
+  | { kind: 'walk-step'; findingId: string; at: number; total: number }
+  | { kind: 'walk-closed' }
+  | { kind: 'tutorial-requested' }
+  /** A selection settled (drag, click or double-click on a word, copy), in code, a card or a step. `near`:
+   *  the finding it overlaps or is closest to; `shown`: what the instant answer already said. */
+  | { kind: 'select'; sel: Selected; near?: { id: string; overlaps: boolean }; shown?: string }
+
+export type ScreenState = {
+  event: CursorEvent
+  level: Level
+  finding?: { id: string; title: string; severity: string; claim: string; file: string; line: number; endLine?: number; state: string }
+  /** Code lines in view, as real file line numbers. */
+  visible: { path: string; side: 'old' | 'new'; from: number; to: number }[]
+  /** Where the pointer rests now (anchor id or `L42`), if it does. */
+  rested?: string
+  /** The last 5 things the person did, oldest first. */
+  recent: string[]
+  progress: { decided: number; total: number; blockingLeft: number }
+  walk?: { at: number; total: number; path: string; side: 'old' | 'new'; line: number; endLine?: number; note: string }
+  tutorial?: { step: number; total: number }
+  /** Anchor ids on screen now. */
+  anchors: string[]
+}
+
+/** The facts that decide a plan. Two screens with one key get one plan (cache, prefetch, no repeat
+ *  calls); volatile details (exact visible lines, recent actions) stay out of it. */
+export function screenKey(s: ScreenState): string {
+  const e = s.event
+  const ev =
+    e.kind === 'rest' ? `rest:${e.target}` : e.kind === 'dwell' ? `dwell:${e.seconds}` : e.kind === 'evidence-offscreen' ? `off:${e.edge}` : e.kind === 'walk-step' ? `walk:${e.at}` : e.kind === 'decision' ? `decision:${e.remaining}` : e.kind === 'select' ? `select:${e.sel.how === 'copy' ? 'copy:' : ''}${selKey(e.sel)}` : e.kind
+  return [s.level, s.finding?.id ?? '-', s.finding?.state ?? '-', ev, s.walk ? `w${s.walk.at}` : '', s.tutorial ? `t${s.tutorial.step}` : ''].join('|')
+}
+
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+const range = (a: number, b?: number) => (b && b !== a ? `L${a}-${b}` : `L${a}`)
+
+export function describeEvent(e: CursorEvent): string {
+  switch (e.kind) {
+    case 'review-opened': return e.returning ? 'reopened the review' : 'opened the review'
+    case 'finding-focused': return `focused finding ${e.id}`
+    case 'decision': return `${e.state} finding ${e.id} (${e.remaining} left)`
+    case 'rest': return `pointer rests on ${e.target}`
+    case 'dwell': return `card in view, no action for ${e.seconds}s`
+    case 'evidence-offscreen': return `evidence lines scrolled off the ${e.edge}`
+    case 'evidence-onscreen': return 'evidence lines back in view'
+    case 'fast-scroll': return 'scrolling fast'
+    case 'scroll-settled': return 'scrolling stopped'
+    case 'typing': return e.on ? 'started typing' : 'stopped typing'
+    case 'walk-step': return `walkthrough step ${e.at + 1}/${e.total}`
+    case 'walk-closed': return 'closed the walkthrough'
+    case 'tutorial-requested': return 'asked for the tutorial'
+    case 'select': {
+      const verb = { drag: 'selected', click: 'clicked', double: 'double-clicked', copy: 'copied' }[e.sel.how]
+      const where = e.sel.where === 'code' ? `${e.sel.path}${e.sel.side === 'old' ? ' (old)' : ''} ${range(e.sel.line ?? 0, e.sel.endLine)}` : e.sel.where === 'card' ? `the card of ${e.sel.findingId ?? 'a finding'}` : 'the walkthrough step'
+      return `${verb} "${clip(e.sel.text.replace(/\s+/g, ' '), 60)}" in ${where}`
+    }
+  }
+}
+
+function selectLines(e: Extract<CursorEvent, { kind: 'select' }>): string[] {
+  const sel = e.sel
+  return [
+    `selection: ${sel.how} in ${sel.where}${sel.path ? ` at ${sel.path}${sel.side === 'old' ? ' (old)' : ''} ${range(sel.line ?? 0, sel.endLine)}` : ''}: "${clip(sel.text, 240)}"`,
+    e.near ? `nearest finding: ${e.near.id}${e.near.overlaps ? ' (the selection is on its lines)' : ''}` : 'nearest finding: none in this file',
+    e.shown ? `already shown by the app: ${e.shown}` : ''
+  ]
+}
+
+/** The director's user turn: a few short lines, no history (the process keeps its own). */
+export function summarize(s: ScreenState): string {
+  const f = s.finding
+  const lines = [
+    `event: ${describeEvent(s.event)}`,
+    `level: ${s.level}`,
+    `progress: ${s.progress.decided}/${s.progress.total} decided, most important level left ${s.progress.blockingLeft}`,
+    f ? `finding: ${f.id} [${f.severity}, ${f.state}] "${clip(f.title, 80)}" at ${f.file} ${range(f.line, f.endLine)}` : 'finding: none',
+    f ? `claim: ${clip(f.claim, 200)}` : '',
+    `visible: ${s.visible.length ? s.visible.map((v) => `${v.path}${v.side === 'old' ? ' (old)' : ''} ${range(v.from, v.to)}`).join('; ') : 'no code lines'}`,
+    s.rested ? `pointer rests on: ${s.rested}` : '',
+    s.walk ? `walkthrough: step ${s.walk.at + 1}/${s.walk.total} at ${s.walk.path}${s.walk.side === 'old' ? ' (old)' : ''} ${range(s.walk.line, s.walk.endLine)}: "${clip(s.walk.note, 160)}"` : '',
+    s.tutorial ? `tutorial: step ${s.tutorial.step}/${s.tutorial.total}` : '',
+    ...(s.event.kind === 'select' ? selectLines(s.event) : []),
+    `recent: ${s.recent.length ? s.recent.join(' → ') : 'nothing yet'}`,
+    `anchors on screen: ${s.anchors.join(' ')}`
+  ]
+  return lines.filter(Boolean).join('\n')
+}

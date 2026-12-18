@@ -1,0 +1,1565 @@
+{
+  "version": 3,
+  "title": "Add retry with exponential backoff to ApiClient",
+  "summary": "ApiClient now retries failed requests with exponential backoff. 13 files.",
+  "status": "open",
+  "repo": {
+    "base": "main",
+    "head": "feature/api-retry"
+  },
+  "files": [
+    {
+      "path": "src/api/client.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,2 +1,3 @@",
+          "lines": [
+            {
+              "type": "add",
+              "newNo": 1,
+              "text": "import { withRetry } from './retry'"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 1,
+              "newNo": 2,
+              "text": "  // client.ts 2"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 2,
+              "newNo": 3,
+              "text": "  // client.ts 3"
+            }
+          ]
+        },
+        {
+          "header": "@@ -6,5 +6,7 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 6,
+              "newNo": 6,
+              "text": "  // client.ts 6"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 7,
+              "newNo": 7,
+              "text": "  // client.ts 7"
+            },
+            {
+              "type": "add",
+              "newNo": 8,
+              "text": "    const res = await fetch(url, init)"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 8,
+              "newNo": 9,
+              "text": "  // client.ts 9"
+            },
+            {
+              "type": "add",
+              "newNo": 10,
+              "text": "    const r = await res.json()"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 9,
+              "newNo": 11,
+              "text": "  // client.ts 11"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 10,
+              "newNo": 12,
+              "text": "  // client.ts 12"
+            }
+          ]
+        },
+        {
+          "header": "@@ -18,4 +18,5 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 18,
+              "newNo": 18,
+              "text": "  // client.ts 18"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 19,
+              "newNo": 19,
+              "text": "  // client.ts 19"
+            },
+            {
+              "type": "add",
+              "newNo": 20,
+              "text": "    const res = await withRetry(() => fetch(this.baseUrl + path, {"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 20,
+              "newNo": 21,
+              "text": "  // client.ts 21"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 21,
+              "newNo": 22,
+              "text": "  // client.ts 22"
+            }
+          ]
+        },
+        {
+          "header": "@@ -25,4 +25,5 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 25,
+              "newNo": 25,
+              "text": "  // client.ts 25"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 26,
+              "newNo": 26,
+              "text": "  // client.ts 26"
+            },
+            {
+              "type": "add",
+              "newNo": 27,
+              "text": "    }), { retries: 5 })"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 27,
+              "newNo": 28,
+              "text": "  // client.ts 28"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 28,
+              "newNo": 29,
+              "text": "  // client.ts 29"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/api/retry.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,10 +1,16 @@",
+          "lines": [
+            {
+              "type": "add",
+              "newNo": 1,
+              "text": "import { config } from '../config'"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 1,
+              "newNo": 2,
+              "text": "  // retry.ts 2"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 2,
+              "newNo": 3,
+              "text": "  // retry.ts 3"
+            },
+            {
+              "type": "add",
+              "newNo": 4,
+              "text": "type RetryOptions = { retries?: number }"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 3,
+              "newNo": 5,
+              "text": "  // retry.ts 5"
+            },
+            {
+              "type": "add",
+              "newNo": 6,
+              "text": "  signal?: AbortSignal"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 4,
+              "newNo": 7,
+              "text": "  // retry.ts 7"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 5,
+              "newNo": 8,
+              "text": "  // retry.ts 8"
+            },
+            {
+              "type": "add",
+              "newNo": 9,
+              "text": "    const timer = setTimeout(resolve, ms)"
+            },
+            {
+              "type": "add",
+              "newNo": 10,
+              "text": "    signal?.addEventListener('abort', onAbort)"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 6,
+              "newNo": 11,
+              "text": "  // retry.ts 11"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 7,
+              "newNo": 12,
+              "text": "  // retry.ts 12"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 8,
+              "newNo": 13,
+              "text": "  // retry.ts 13"
+            },
+            {
+              "type": "add",
+              "newNo": 14,
+              "text": "  while (attempt !== opts.maxAttempts) {"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 9,
+              "newNo": 15,
+              "text": "  // retry.ts 15"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 10,
+              "newNo": 16,
+              "text": "  // retry.ts 16"
+            }
+          ]
+        },
+        {
+          "header": "@@ -28,4 +28,6 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 28,
+              "newNo": 28,
+              "text": "  // retry.ts 28"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 29,
+              "newNo": 29,
+              "text": "  // retry.ts 29"
+            },
+            {
+              "type": "add",
+              "newNo": 30,
+              "text": "// retry up to N atempts"
+            },
+            {
+              "type": "add",
+              "newNo": 31,
+              "text": "  throw lastError"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 30,
+              "newNo": 32,
+              "text": "  // retry.ts 32"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 31,
+              "newNo": 33,
+              "text": "  // retry.ts 33"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/api/backoff.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,5 +1,7 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 1,
+              "newNo": 1,
+              "text": "  // backoff.ts 1"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 2,
+              "newNo": 2,
+              "text": "  // backoff.ts 2"
+            },
+            {
+              "type": "add",
+              "newNo": 3,
+              "text": "const BASE_DELAY = 250"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 3,
+              "newNo": 4,
+              "text": "  // backoff.ts 4"
+            },
+            {
+              "type": "add",
+              "newNo": 5,
+              "text": "let delay = base * 2 ** attempt"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 4,
+              "newNo": 6,
+              "text": "  // backoff.ts 6"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 5,
+              "newNo": 7,
+              "text": "  // backoff.ts 7"
+            }
+          ]
+        },
+        {
+          "header": "@@ -10,4 +10,5 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 10,
+              "newNo": 10,
+              "text": "  // backoff.ts 10"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 11,
+              "newNo": 11,
+              "text": "  // backoff.ts 11"
+            },
+            {
+              "type": "add",
+              "newNo": 12,
+              "text": "  return Math.min(delay + jitter(), MAX_DELAY)"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 12,
+              "newNo": 13,
+              "text": "  // backoff.ts 13"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 13,
+              "newNo": 14,
+              "text": "  // backoff.ts 14"
+            }
+          ]
+        },
+        {
+          "header": "@@ -16,5 +16,7 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 16,
+              "newNo": 16,
+              "text": "  // backoff.ts 16"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 17,
+              "newNo": 17,
+              "text": "  // backoff.ts 17"
+            },
+            {
+              "type": "add",
+              "newNo": 18,
+              "text": "  if (!isFinite(retryAfter)) return delay"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 18,
+              "newNo": 19,
+              "text": "  // backoff.ts 19"
+            },
+            {
+              "type": "add",
+              "newNo": 20,
+              "text": "const MAX_DELAY = 30_000"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 19,
+              "newNo": 21,
+              "text": "  // backoff.ts 21"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 20,
+              "newNo": 22,
+              "text": "  // backoff.ts 22"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/api/errors.ts",
+      "hunks": [
+        {
+          "header": "@@ -5,4 +5,5 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 5,
+              "newNo": 5,
+              "text": "  // errors.ts 5"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 6,
+              "newNo": 6,
+              "text": "  // errors.ts 6"
+            },
+            {
+              "type": "add",
+              "newNo": 7,
+              "text": "    super(message)"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 7,
+              "newNo": 8,
+              "text": "  // errors.ts 8"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 8,
+              "newNo": 9,
+              "text": "  // errors.ts 9"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/api/index.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,2 +1,4 @@",
+          "lines": [
+            {
+              "type": "add",
+              "newNo": 1,
+              "text": "export { ApiClient } from './client'"
+            },
+            {
+              "type": "add",
+              "newNo": 2,
+              "text": "export { withRetry, type RetryOptions } from './retry'"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 1,
+              "newNo": 3,
+              "text": "  // index.ts 3"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 2,
+              "newNo": 4,
+              "text": "  // index.ts 4"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/types.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,4 +1,6 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 1,
+              "newNo": 1,
+              "text": "  // types.ts 1"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 2,
+              "newNo": 2,
+              "text": "  // types.ts 2"
+            },
+            {
+              "type": "add",
+              "newNo": 3,
+              "text": "export type Json = string | number | boolean | null | Json[] | { [k: string]: Json }"
+            },
+            {
+              "type": "add",
+              "newNo": 4,
+              "text": "export type Method = \"GET\" | \"POST\""
+            },
+            {
+              "type": "ctx",
+              "oldNo": 3,
+              "newNo": 5,
+              "text": "  // types.ts 5"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 4,
+              "newNo": 6,
+              "text": "  // types.ts 6"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/config.ts",
+      "hunks": [
+        {
+          "header": "@@ -10,4 +10,5 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 10,
+              "newNo": 10,
+              "text": "  // config.ts 10"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 11,
+              "newNo": 11,
+              "text": "  // config.ts 11"
+            },
+            {
+              "type": "add",
+              "newNo": 12,
+              "text": "  retries: Number(env.RETRIES ?? 3),"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 12,
+              "newNo": 13,
+              "text": "  // config.ts 13"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 13,
+              "newNo": 14,
+              "text": "  // config.ts 14"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/hooks/useApi.ts",
+      "hunks": [
+        {
+          "header": "@@ -31,4 +31,5 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 31,
+              "newNo": 31,
+              "text": "  // useApi.ts 31"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 32,
+              "newNo": 32,
+              "text": "  // useApi.ts 32"
+            },
+            {
+              "type": "add",
+              "newNo": 33,
+              "text": "    controller.signal.addEventListener('abort', cleanup)"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 33,
+              "newNo": 34,
+              "text": "  // useApi.ts 34"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 34,
+              "newNo": 35,
+              "text": "  // useApi.ts 35"
+            }
+          ]
+        },
+        {
+          "header": "@@ -38,4 +38,5 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 38,
+              "newNo": 38,
+              "text": "  // useApi.ts 38"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 39,
+              "newNo": 39,
+              "text": "  // useApi.ts 39"
+            },
+            {
+              "type": "add",
+              "newNo": 40,
+              "text": "      setState({ status: \"retrying\", attempt })"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 40,
+              "newNo": 41,
+              "text": "  // useApi.ts 41"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 41,
+              "newNo": 42,
+              "text": "  // useApi.ts 42"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/utils/sleep.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,6 +1,8 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 1,
+              "newNo": 1,
+              "text": "  // sleep.ts 1"
+            },
+            {
+              "type": "add",
+              "newNo": 2,
+              "text": "export const sleep = (ms: number) => wait(ms)"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 2,
+              "newNo": 3,
+              "text": "  // sleep.ts 3"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 3,
+              "newNo": 4,
+              "text": "  // sleep.ts 4"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 4,
+              "newNo": 5,
+              "text": "  // sleep.ts 5"
+            },
+            {
+              "type": "add",
+              "newNo": 6,
+              "text": "  signal.addEventListener('abort', () => reject(signal.reason))"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 5,
+              "newNo": 7,
+              "text": "  // sleep.ts 7"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 6,
+              "newNo": 8,
+              "text": "  // sleep.ts 8"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "test/retry.test.ts",
+      "hunks": [
+        {
+          "header": "@@ -3,4 +3,5 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 3,
+              "newNo": 3,
+              "text": "  // retry.test.ts 3"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 4,
+              "newNo": 4,
+              "text": "  // retry.test.ts 4"
+            },
+            {
+              "type": "add",
+              "newNo": 5,
+              "text": "  beforeEach(() => vi.useFakeTimers())"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 5,
+              "newNo": 6,
+              "text": "  // retry.test.ts 6"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 6,
+              "newNo": 7,
+              "text": "  // retry.test.ts 7"
+            }
+          ]
+        },
+        {
+          "header": "@@ -20,4 +20,5 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 20,
+              "newNo": 20,
+              "text": "  // retry.test.ts 20"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 21,
+              "newNo": 21,
+              "text": "  // retry.test.ts 21"
+            },
+            {
+              "type": "add",
+              "newNo": 22,
+              "text": "    expect(delays).toEqual([250, 500, 1000])"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 22,
+              "newNo": 23,
+              "text": "  // retry.test.ts 23"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 23,
+              "newNo": 24,
+              "text": "  // retry.test.ts 24"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "test/client.test.ts",
+      "hunks": [
+        {
+          "header": "@@ -10,4 +10,5 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 10,
+              "newNo": 10,
+              "text": "  // client.test.ts 10"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 11,
+              "newNo": 11,
+              "text": "  // client.test.ts 11"
+            },
+            {
+              "type": "add",
+              "newNo": 12,
+              "text": "  it('works', async () => {"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 12,
+              "newNo": 13,
+              "text": "  // client.test.ts 13"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 13,
+              "newNo": 14,
+              "text": "  // client.test.ts 14"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "docs/api.md",
+      "hunks": [
+        {
+          "header": "@@ -38,4 +38,5 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 38,
+              "newNo": 38,
+              "text": "Line 38 of the retry guide."
+            },
+            {
+              "type": "ctx",
+              "oldNo": 39,
+              "newNo": 39,
+              "text": "Line 39 of the retry guide."
+            },
+            {
+              "type": "add",
+              "newNo": 40,
+              "text": "const user = await client.get('/me', true)"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 40,
+              "newNo": 41,
+              "text": "Line 41 of the retry guide."
+            },
+            {
+              "type": "ctx",
+              "oldNo": 41,
+              "newNo": 42,
+              "text": "Line 42 of the retry guide."
+            }
+          ]
+        },
+        {
+          "header": "@@ -86,4 +86,5 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 86,
+              "newNo": 86,
+              "text": "Line 86 of the retry guide."
+            },
+            {
+              "type": "ctx",
+              "oldNo": 87,
+              "newNo": 87,
+              "text": "Line 87 of the retry guide."
+            },
+            {
+              "type": "add",
+              "newNo": 88,
+              "text": "See also: backoff.md"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 88,
+              "newNo": 89,
+              "text": "Line 89 of the retry guide."
+            },
+            {
+              "type": "ctx",
+              "oldNo": 89,
+              "newNo": 90,
+              "text": "Line 90 of the retry guide."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "package.json",
+      "hunks": [
+        {
+          "header": "@@ -16,4 +16,5 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 16,
+              "newNo": 16,
+              "text": "    \"dep-16\": \"^1.16.0\","
+            },
+            {
+              "type": "ctx",
+              "oldNo": 17,
+              "newNo": 17,
+              "text": "    \"dep-17\": \"^1.17.0\","
+            },
+            {
+              "type": "add",
+              "newNo": 18,
+              "text": "    \"p-retry\": \"*\""
+            },
+            {
+              "type": "ctx",
+              "oldNo": 18,
+              "newNo": 19,
+              "text": "    \"dep-19\": \"^1.19.0\","
+            },
+            {
+              "type": "ctx",
+              "oldNo": 19,
+              "newNo": 20,
+              "text": "    \"dep-20\": \"^1.20.0\","
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "b1",
+      "file": "src/api/client.ts",
+      "line": 20,
+      "severity": "blocking",
+      "title": "POST is retried without an idempotency key",
+      "shortTitle": "POST 재시도에 멱등 키 없음",
+      "message": "POST를 재시도하면 같은 주문이 두 번 생길 수 있습니다. 멱등 키를 붙이거나 POST는 재시도하지 않아야 합니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "POST를 재시도하면 같은 주문이 두 번 생길 수 있습니다. 멱등 키를 붙이거나 POST는 재시도하지 않아야 합니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "b2",
+      "file": "src/api/retry.ts",
+      "line": 14,
+      "severity": "blocking",
+      "title": "Retry loop never stops when maxAttempts is 0",
+      "shortTitle": "maxAttempts 0이면 무한 재시도",
+      "message": "maxAttempts가 0이면 attempt가 1부터 올라가 조건이 영원히 참입니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "maxAttempts가 0이면 attempt가 1부터 올라가 조건이 영원히 참입니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "w1",
+      "file": "src/api/client.ts",
+      "line": 8,
+      "severity": "warning",
+      "title": "fetch resolves on HTTP errors, so 5xx is never retried",
+      "shortTitle": "5xx 응답이 재시도되지 않음",
+      "message": "fetch는 HTTP 오류에도 resolve하므로 res.ok를 보지 않으면 5xx가 재시도되지 않습니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "fetch는 HTTP 오류에도 resolve하므로 res.ok를 보지 않으면 5xx가 재시도되지 않습니다."
+          }
+        ],
+        "requests": []
+      },
+      "fix": {
+        "commit": "a1b2c3d",
+        "hunks": [
+          {
+            "header": "@@ -8,1 +8,2 @@",
+            "lines": [
+              {
+                "type": "add",
+                "newNo": 8,
+                "text": "    const res = await fetch(url, init)"
+              },
+              {
+                "type": "add",
+                "newNo": 9,
+                "text": "    if (res.status >= 500) throw new RetryableError(res)"
+              }
+            ]
+          }
+        ],
+        "at": "2026-12-17T09:00:00Z"
+      }
+    },
+    {
+      "id": "w2",
+      "file": "src/api/retry.ts",
+      "line": 9,
+      "severity": "warning",
+      "title": "Already-aborted signal still waits for the backoff delay",
+      "shortTitle": "이미 취소된 signal도 대기함",
+      "message": "signal이 이미 abort된 상태면 바로 reject해야 하는데 backoff만큼 기다립니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "signal이 이미 abort된 상태면 바로 reject해야 하는데 backoff만큼 기다립니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "w3",
+      "file": "src/api/retry.ts",
+      "line": 10,
+      "severity": "warning",
+      "title": "Abort listener is never removed",
+      "shortTitle": "abort 리스너를 안 지움",
+      "message": "타이머가 끝나도 abort 리스너가 남아 signal이 살아 있는 동안 쌓입니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "타이머가 끝나도 abort 리스너가 남아 signal이 살아 있는 동안 쌓입니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "w4",
+      "file": "src/utils/sleep.ts",
+      "line": 6,
+      "severity": "warning",
+      "title": "Abort listener is never removed",
+      "shortTitle": "abort 리스너를 안 지움",
+      "message": "resolve된 뒤에도 리스너가 남습니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "resolve된 뒤에도 리스너가 남습니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "w5",
+      "file": "src/hooks/useApi.ts",
+      "line": 33,
+      "severity": "warning",
+      "title": "Abort listener is never removed",
+      "shortTitle": "abort 리스너를 안 지움",
+      "message": "effect가 다시 돌 때마다 리스너가 하나씩 늘어납니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "effect가 다시 돌 때마다 리스너가 하나씩 늘어납니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "w6",
+      "file": "src/api/backoff.ts",
+      "line": 12,
+      "severity": "warning",
+      "title": "Retry-After header is ignored on 429 and 503",
+      "shortTitle": "429·503의 Retry-After 무시",
+      "message": "429와 503 응답의 Retry-After 값을 무시하고 자체 backoff만 씁니다. 서버가 지정한 대기 시간보다 일찍 다시 요청하게 됩니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "429와 503 응답의 Retry-After 값을 무시하고 자체 backoff만 씁니다. 서버가 지정한 대기 시간보다 일찍 다시 요청하게 됩니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "w7",
+      "file": "test/retry.test.ts",
+      "line": 22,
+      "severity": "warning",
+      "title": "Jitter makes retry tests flaky without a seeded random",
+      "shortTitle": "jitter 때문에 테스트가 흔들림",
+      "message": "jitter가 Math.random을 쓰므로 고정 값 비교가 가끔 실패합니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "jitter가 Math.random을 쓰므로 고정 값 비교가 가끔 실패합니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "w8",
+      "file": "src/api/errors.ts",
+      "line": 7,
+      "severity": "warning",
+      "title": "Wrapped error drops the original cause",
+      "shortTitle": "감싼 에러가 원래 원인을 버림",
+      "message": "new Error(message)로 감싸며 cause를 넘기지 않아 스택이 사라집니다.",
+      "thread": [
+        {
+          "id": "q-w8",
+          "from": "human",
+          "text": "이 cause는 로깅에도 남나요?",
+          "at": "2026-12-17T09:00:00Z"
+        }
+      ],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "new Error(message)로 감싸며 cause를 넘기지 않아 스택이 사라집니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n1",
+      "file": "src/api/client.ts",
+      "line": 27,
+      "severity": "nit",
+      "title": "Name the POST retry count",
+      "shortTitle": "POST 재시도 횟수에 이름 붙이기",
+      "message": "5를 상수로 빼면 의도가 보입니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "5를 상수로 빼면 의도가 보입니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n2",
+      "file": "src/api/backoff.ts",
+      "line": 3,
+      "severity": "nit",
+      "title": "Magic number 250 for the base delay",
+      "shortTitle": "기본 지연 250 매직 넘버",
+      "message": "단위(ms)가 이름에 없습니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "단위(ms)가 이름에 없습니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n3",
+      "file": "src/api/backoff.ts",
+      "line": 5,
+      "severity": "nit",
+      "title": "Prefer const for delay",
+      "shortTitle": "delay는 const로",
+      "message": "다시 대입하지 않습니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "다시 대입하지 않습니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n4",
+      "file": "src/api/retry.ts",
+      "line": 1,
+      "severity": "nit",
+      "title": "Unused import of config",
+      "shortTitle": "안 쓰는 config import",
+      "message": "config를 쓰지 않습니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "config를 쓰지 않습니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n5",
+      "file": "src/api/retry.ts",
+      "line": 30,
+      "severity": "nit",
+      "title": "Typo 'atempts' in comment",
+      "shortTitle": "주석 오타 'atempts'",
+      "message": "attempts의 오타입니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "attempts의 오타입니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n6",
+      "file": "src/api/backoff.ts",
+      "line": 18,
+      "severity": "nit",
+      "title": "Use Number.isFinite instead of isFinite",
+      "shortTitle": "isFinite 대신 Number.isFinite",
+      "message": "전역 isFinite는 문자열을 숫자로 바꿉니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "전역 isFinite는 문자열을 숫자로 바꿉니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n7",
+      "file": "src/utils/sleep.ts",
+      "line": 2,
+      "severity": "nit",
+      "title": "Inline the single-use sleep helper",
+      "shortTitle": "한 번만 쓰는 sleep 인라인",
+      "message": "한 곳에서만 씁니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "한 곳에서만 씁니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n8",
+      "file": "src/api/client.ts",
+      "line": 1,
+      "severity": "nit",
+      "title": "Sort imports",
+      "shortTitle": "import 정렬",
+      "message": "다른 파일과 순서를 맞추면 좋습니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "다른 파일과 순서를 맞추면 좋습니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n9",
+      "file": "src/api/client.ts",
+      "line": 10,
+      "severity": "nit",
+      "title": "Rename r to response",
+      "shortTitle": "r을 response로",
+      "message": "한 글자 이름입니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "한 글자 이름입니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n10",
+      "file": "test/client.test.ts",
+      "line": 12,
+      "severity": "nit",
+      "title": "Test name does not say what it checks",
+      "shortTitle": "테스트 이름이 검사 내용을 말하지 않음",
+      "message": "무엇을 확인하는지 이름에 쓰면 실패 원인을 바로 압니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "무엇을 확인하는지 이름에 쓰면 실패 원인을 바로 압니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n11",
+      "file": "test/retry.test.ts",
+      "line": 5,
+      "severity": "nit",
+      "title": "Duplicate setup in two describe blocks",
+      "shortTitle": "describe 두 곳의 중복 설정",
+      "message": "바깥 describe로 올릴 수 있습니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "바깥 describe로 올릴 수 있습니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n12",
+      "file": "src/api/retry.ts",
+      "line": 4,
+      "severity": "nit",
+      "title": "Export the RetryOptions type",
+      "shortTitle": "RetryOptions 타입 export",
+      "message": "호출하는 쪽이 옵션 타입을 쓸 수 없습니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "호출하는 쪽이 옵션 타입을 쓸 수 없습니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n13",
+      "file": "docs/api.md",
+      "line": 40,
+      "severity": "nit",
+      "title": "Docs example uses the old get signature",
+      "shortTitle": "문서 예제가 옛 get 시그니처",
+      "message": "두 번째 인자가 이제 옵션 객체입니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "두 번째 인자가 이제 옵션 객체입니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n14",
+      "file": "docs/api.md",
+      "line": 88,
+      "severity": "nit",
+      "title": "Missing trailing newline",
+      "shortTitle": "파일 끝 줄바꿈 없음",
+      "message": "마지막 줄에 줄바꿈이 없습니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "마지막 줄에 줄바꿈이 없습니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "n15",
+      "file": "package.json",
+      "line": 18,
+      "severity": "nit",
+      "title": "Pin the version range",
+      "shortTitle": "버전 범위 고정",
+      "message": "*는 어떤 메이저 버전이든 받아들입니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "*는 어떤 메이저 버전이든 받아들입니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "i1",
+      "file": "src/api/retry.ts",
+      "line": 31,
+      "severity": "info",
+      "title": "The final error does not say how many attempts ran",
+      "shortTitle": "최종 에러에 시도 횟수가 없음",
+      "message": "몇 번 시도했는지 메시지에 넣으면 디버깅이 쉽습니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "몇 번 시도했는지 메시지에 넣으면 디버깅이 쉽습니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "i2",
+      "file": "src/api/retry.ts",
+      "line": 6,
+      "severity": "info",
+      "title": "Consider exposing an onRetry hook",
+      "shortTitle": "onRetry 훅을 열어 두면 좋음",
+      "message": "로그나 지표를 붙일 곳이 없습니다.",
+      "thread": [
+        {
+          "id": "q-i2",
+          "from": "human",
+          "text": "훅 이름은 onRetry가 맞나요?",
+          "at": "2026-12-17T09:00:00Z"
+        }
+      ],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "로그나 지표를 붙일 곳이 없습니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "i3",
+      "file": "src/api/backoff.ts",
+      "line": 20,
+      "severity": "info",
+      "title": "Backoff caps at 30s, which may be long for UI calls",
+      "shortTitle": "backoff 상한 30초는 UI엔 김",
+      "message": "화면에서 기다리기엔 깁니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "화면에서 기다리기엔 깁니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "i4",
+      "file": "src/hooks/useApi.ts",
+      "line": 40,
+      "severity": "info",
+      "title": "useApi re-renders on every retry attempt",
+      "shortTitle": "useApi가 재시도마다 다시 그림",
+      "message": "시도마다 상태를 바꿔 렌더가 늘어납니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "시도마다 상태를 바꿔 렌더가 늘어납니다."
+          }
+        ],
+        "requests": []
+      }
+    },
+    {
+      "id": "i5",
+      "file": "src/config.ts",
+      "line": 12,
+      "severity": "info",
+      "title": "Config allows retries: 0 without a warning",
+      "shortTitle": "retries: 0을 경고 없이 허용",
+      "message": "0이면 재시도를 끄는 것인지 실수인지 알 수 없습니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "0이면 재시도를 끄는 것인지 실수인지 알 수 없습니다."
+          }
+        ],
+        "requests": []
+      }
+    }
+  ],
+  "notes": []
+}

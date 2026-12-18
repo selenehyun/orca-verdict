@@ -1,0 +1,71 @@
+// The agent cursor's CSS. Its colour (purple by default, the cursorColor setting; src/cursor/palette.ts)
+// is used for nothing else on the screen, so the cursor never reads as a severity or the person's own
+// pointer. --agent is the fill, --agent-ink the words on it, --agent-line rings and the name tag.
+export const cursorCss = String.raw`
+:root { --agent: 167, 139, 250; --agent-ink: 27, 20, 51; --agent-deep: 109, 40, 217; --agent-line: var(--agent-deep); }
+html.dark { --agent-line: var(--agent); }
+.ac, .ac-dim, .ac-tag, .ac-cap { position: fixed; left: 0; top: 0; pointer-events: none; }
+.ac { z-index: 30; will-change: transform, width, height, border-radius; box-sizing: border-box; border: 1.5px solid rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.35); overflow: hidden; display: flex; align-items: center; color: rgb(var(--agent-ink)); font: 600 13px/1 var(--orca-font-sans); white-space: nowrap; }
+.ac[hidden], .ac-tag[hidden] { display: none; }
+.ac.spot { border: 2px solid rgb(var(--agent-line)); box-shadow: 0 0 0 1px rgba(255,255,255,.35), 0 2px 8px rgba(0,0,0,.25); }
+.ac.hl { border-color: transparent; box-shadow: none; }
+.ac.go { pointer-events: auto; cursor: pointer; }
+html.dark .ac.hl { mix-blend-mode: screen; }
+.ac .ac-txt { padding: 0 12px 0 13px; opacity: 0; transition: opacity 90ms linear; }
+.ac .ac-txt.in { opacity: 1; transition-delay: 110ms; }
+/* A label wraps like a short note (geometry.labelBox sizes it): up to 4 lines, then an ellipsis. A guide's pill stays one line. */
+.ac.lbl { white-space: normal; }
+.ac.lbl .ac-txt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; line-height: 17px; word-break: keep-all; overflow-wrap: anywhere; }
+.ac.go .ac-txt, .ac:not(.lbl) .ac-txt { overflow: hidden; text-overflow: ellipsis; }
+.ac .ac-txt.busy::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; animation: ac-wait 1s ease-in-out infinite; }
+/* A box's caption (geometry.labelBox sizes it, at most 4 lines): the label's look, beside the box. */
+.ac-cap { z-index: 30; box-sizing: border-box; max-width: 320px; padding: 5px 12px 5px 13px; border-radius: 12px; border: 1.5px solid rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.35); background: rgb(var(--agent)); color: rgb(var(--agent-ink)); font: 600 13px/17px var(--orca-font-sans); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; opacity: 0; transition: opacity 120ms linear; }
+.ac-cap.in { opacity: 1; transition-delay: 120ms; }
+@keyframes ac-wait { 0%, 100% { opacity: .25; transform: scale(.7); } 50% { opacity: 1; transform: scale(1); } }
+.ac .ac-txt small { font-weight: 500; opacity: .72; margin-left: 6px; }
+.ac .ac-arrow { width: 100%; text-align: center; font-size: 18px; opacity: 0; }
+.ac .ac-arrow.in { opacity: 1; animation: ac-nudge 1.1s cubic-bezier(.4,0,.2,1) infinite; }
+@keyframes ac-nudge { 0%, 100% { transform: translateY(-4px); } 50% { transform: translateY(5px); } }
+.ac.idle { animation: ac-breathe 2.4s ease-in-out infinite; }
+@keyframes ac-breathe { 0%, 100% { filter: brightness(.85); } 50% { filter: brightness(1.15); } }
+/* The dim is its own layer, not the cursor: it stays on the target while the cursor turns from ring into label. */
+.ac-dim { z-index: 29; border-radius: 10px; box-shadow: 0 0 0 200vmax rgba(0,0,0,.45); opacity: 0; transition: opacity 180ms ease, transform 260ms cubic-bezier(.2,.8,.2,1), width 260ms cubic-bezier(.2,.8,.2,1), height 260ms cubic-bezier(.2,.8,.2,1); }
+.ac-dim.in { opacity: 1; }
+.ac-tag { z-index: 31; font: 600 10px/1 var(--orca-font-sans); letter-spacing: .02em; color: rgb(var(--agent-line)); opacity: 0; transition: opacity 150ms; }
+.ac-tag.in { opacity: 1; }
+/* The highlighter on code is a Monaco decoration (it scrolls, folds and wraps with the lines): it sweeps in, holds, fades (anchors.paint swaps the classes). */
+.monaco-editor .ac-hl { background: rgba(var(--agent), .30); }
+.monaco-editor .ac-hl.in { animation: ac-sweep 420ms cubic-bezier(.2,.8,.2,1) both; }
+.monaco-editor .ac-hl.out { animation: ac-fade 300ms ease forwards; }
+@keyframes ac-sweep { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes ac-fade { to { opacity: 0; } }
+/* A selected identifier's other uses in the diff (painted at every level but off), and the ask offer beside a selection. */
+.monaco-editor .ac-use { background: rgba(var(--agent), .22); box-shadow: inset 0 -1.5px 0 rgba(var(--agent), .85); border-radius: 2px; }
+.ac-ask { position: fixed; left: 0; top: 0; z-index: 32; display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(var(--agent), .7); background: var(--orca-popover); color: var(--orca-popover-foreground); font: 500 12px/1.4 var(--orca-font-sans); box-shadow: 0 2px 8px rgba(0,0,0,.25); cursor: pointer; white-space: nowrap; }
+.ac-ask[hidden] { display: none; }
+.ac-ask:hover, .ac-ask:focus-visible { background: rgba(var(--agent), .18); }
+.ac-ask kbd { font: 500 11px/1 var(--orca-font-mono, monospace); opacity: .75; }
+/* Header: the quietness control and the tutorial button. */
+.ac-ctl { position: relative; display: inline-flex; align-items: center; gap: 8px; }
+.ac-ctl .ac-mark { width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--agent)); flex: none; }
+.ac-ctl .ac-mark.off { background: transparent; box-shadow: inset 0 0 0 1.5px rgb(var(--agent)); }
+.ac-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 220px; padding: 4px; border-radius: 8px; background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.25); display: grid; }
+.ac-menu[hidden] { display: none; }
+.ac-menu button { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border-radius: 6px; text-align: left; }
+.ac-menu button:hover, .ac-menu button:focus-visible { background: var(--ctl-hover); }
+.ac-menu button[aria-checked="true"]::before { content: '●'; color: rgb(var(--agent)); font-size: 9px; }
+.ac-menu button[aria-checked="false"]::before { content: '●'; visibility: hidden; font-size: 9px; }
+.ac-menu small { color: var(--orca-muted-foreground); font-size: 11px; }
+.ac-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.ac-menu .ac-colors { display: flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: 11px; color: var(--orca-muted-foreground); }
+.ac-menu .ac-colors button { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 0; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+.ac-menu .ac-colors button::before { content: none !important; }
+.ac-menu .ac-colors button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 3.5px var(--orca-foreground); }
+.ac-notice { font-size: 11px; color: var(--orca-muted-foreground); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  .ac .ac-txt.busy::before { animation: none; }
+  .ac.idle, .ac .ac-arrow.in { animation: none; }
+  .ac-dim { transition: opacity 120ms; }
+  .monaco-editor .ac-hl.in { animation: none; }
+}
+`

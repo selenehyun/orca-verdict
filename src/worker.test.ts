@@ -1,0 +1,222 @@
+// Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
+import { makeRepo } from './test-repo'
+import * as main from './worker'
+import { setLocale, text } from './i18n'
+
+// These tests read the Korean catalog (design/copy-v1.md wording).
+setLocale('ko')
+
+let worker: TestWorker | undefined
+let cleanup: string | undefined
+afterEach(async () => {
+  await worker?.deactivate()
+  if (cleanup) await rm(cleanup, { recursive: true, force: true })
+})
+
+const hostFor = (path: string) =>
+  mockHost({
+    results: {
+      'workspace.list': {
+        workspaces: [
+          { id: 'ws-1', kind: 'worktree', name: 'feature', path, branch: 'feature', hostId: 'local' },
+          { id: 'ws-remote', kind: 'worktree', name: 'remote', path: '/srv/remote', branch: 'x', hostId: 'ssh:box' }
+        ],
+        truncated: false
+      },
+      // readContext's id is a different id space here, so the worker must match by name + branch.
+      'workspace.readContext': { workspaceId: 'wt-internal', branch: 'feature', displayName: 'feature', terminals: [] },
+      'editor.open': { opened: true },
+      'workspace.open': { opened: true },
+      'statusBar.update': { ok: true }
+    }
+  })
+
+test('refreshDiff runs git diff in the review’s workspace', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  worker = await mountWorker(main, { host: hostFor(root) })
+  const { files } = await worker.request('review.refreshDiff', { workspacePath: root + '/', base: 'main', head: 'feature' })
+  assert.deepEqual(files.map((f) => f.path), ['src/a.ts'])
+  assert.deepEqual(files[0].hunks![0].lines.filter((l) => l.type !== 'ctx').map((l) => l.type + ':' + l.text), ['del:two', 'add:TWO', 'add:four'])
+  assert.deepEqual(worker.refusals, [])
+})
+
+test('refreshDiff refuses a folder Orca does not list, and option-like refs', async () => {
+  worker = await mountWorker(main, { host: hostFor('/tmp/ws') })
+  await assert.rejects(worker.request('review.refreshDiff', { workspacePath: '/etc', base: 'main', head: 'HEAD' }), /no local Orca workspace/)
+  await assert.rejects(worker.request('review.refreshDiff', { workspacePath: '/srv/remote', base: 'main', head: 'HEAD' }), /no local Orca workspace/)
+  await assert.rejects(worker.request('review.refreshDiff', { workspacePath: '/tmp/ws', base: '--output=/tmp/x', head: 'HEAD' }), /plain git refs/)
+})
+
+test('file.read gives a file at a ref, and refuses missing files, escapes and option-like refs', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  worker = await mountWorker(main, { host: hostFor(root) })
+  assert.deepEqual(await worker.request('file.read', { workspacePath: root, ref: 'main', path: 'src/a.ts' }), { text: 'one\ntwo\nthree\n' })
+  assert.deepEqual(await worker.request('file.read', { workspacePath: root, ref: 'feature', path: 'src/a.ts' }), { text: 'one\nTWO\nthree\nfour\n' })
+  await assert.rejects(worker.request('file.read', { workspacePath: root, ref: 'main', path: 'src/nope.ts' }), /not in main/)
+  await assert.rejects(worker.request('file.read', { workspacePath: root, ref: 'main', path: '../etc/passwd' }), /inside the repository/)
+  await assert.rejects(worker.request('file.read', { workspacePath: root, ref: '--output=x', path: 'src/a.ts' }), /plain git ref/)
+})
+
+test('openFile opens a workspace-relative path and refuses escapes', async () => {
+  const host = hostFor('/tmp/ws')
+  worker = await mountWorker(main, { host })
+  assert.deepEqual(await worker.request('review.openFile', { workspacePath: '/tmp/ws', path: 'src/a.ts' }), { opened: true })
+  assert.deepEqual(host.callsOf('editor.open'), [{ workspaceId: 'ws-1', path: 'src/a.ts' }])
+  await assert.rejects(worker.request('review.openFile', { path: '../secret' }), /relative to the workspace/)
+  await assert.rejects(worker.request('review.openFile', { path: '/etc/passwd' }), /relative to the workspace/)
+  assert.deepEqual(worker.refusals, [])
+})
+
+test('status mirrors the editor’s progress on the status bar item', async () => {
+  const host = hostFor('/tmp/ws')
+  worker = await mountWorker(main, { host })
+  await worker.request('review.status', { text: '2/7 판단 · blocking 1 남음', tone: 'warning' })
+  assert.deepEqual(host.callsOf('statusBar.update'), [
+    { id: 'review', text: '2/7 판단 · blocking 1 남음', tone: 'warning', tooltip: '2/7 판단 · blocking 1 남음', visible: true }
+  ])
+  assert.deepEqual(worker.refusals, [])
+})
+
+test('"open latest review" opens the newest file in the focused workspace', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const dir = join(root, '.orca', 'reviews')
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'old.orcareview'), '{}')
+  await new Promise((r) => setTimeout(r, 20))
+  await writeFile(join(dir, 'new.orcareview'), '{}')
+  await writeFile(join(dir, 'notes.txt'), 'x')
+  const host = hostFor(root)
+  worker = await mountWorker(main, { host })
+  assert.equal(await worker.command('review.openLatest'), `Opened ${join('.orca', 'reviews', 'new.orcareview')}`)
+  assert.deepEqual(host.callsOf('editor.open'), [{ workspaceId: 'ws-1', path: join('.orca', 'reviews', 'new.orcareview') }])
+  assert.deepEqual(worker.refusals, [])
+})
+
+test('the status item: back to the open review and its next finding; a review outside .orca/reviews; a notice when there is none', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const sample = await readFile(fileURLToPath(new URL('../examples/sample.orcareview', import.meta.url)), 'utf8')
+  const r = JSON.parse(sample)
+  await mkdir(join(root, 'examples'), { recursive: true })
+  await writeFile(join(root, 'examples', 'sample.orcareview'), sample)
+  const host = hostFor(root)
+  worker = await mountWorker(main, { host })
+  // No editor open yet: the newest review anywhere in the focused workspace (examples/ here).
+  assert.equal(await worker.command('review.openLatest'), `Opened ${join('examples', 'sample.orcareview')}`)
+  // An open editor reported its review: the click goes back to its tab and the next finding.
+  await worker.request('review.status', { text: '리뷰 · 판단 0/7', tone: 'warning', locale: 'ko', review: { title: r.title, findingIds: r.findings.map((f: { id: string }) => f.id) } })
+  assert.equal(await worker.command('review.openLatest'), `Showing ${join('examples', 'sample.orcareview')}`)
+  assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: join('examples', 'sample.orcareview') })
+  assert.equal(worker.posts.at(-1)?.event, 'review.focusNext')
+  await worker.deactivate()
+  // No review anywhere: a visible notice, in the editor's language, saying how to get one.
+  await rm(join(root, 'examples'), { recursive: true })
+  const empty = hostFor(root)
+  worker = await mountWorker(main, { host: empty })
+  await worker.request('review.status', { text: 'x', tone: 'neutral', locale: 'ko' })
+  assert.match(String(await worker.command('review.openLatest')), /열 리뷰가 없어요/)
+  assert.deepEqual(empty.callsOf('statusBar.update').at(-1), { id: 'review', text: '열 리뷰가 없어요', icon: 'info', tone: 'warning', tooltip: '이 워크스페이스의 에이전트에게 브랜치를 Verdict로 리뷰해 달라고 하세요.', visible: true })
+  assert.deepEqual(worker.refusals, [])
+})
+
+test('"finish" asks open review editors to show their finish screen', async () => {
+  worker = await mountWorker(main, { host: hostFor('/tmp/ws') })
+  await worker.command('review.finish')
+  assert.deepEqual(worker.posts, [{ event: 'review.finish', payload: {} }])
+})
+
+// ---- the agent cursor's director, through the worker with a fake `claude` (src/fixtures/fake-claude.mjs) ----
+async function fakeCli(mode: string) {
+  const { mkdtemp, chmod } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { fileURLToPath } = await import('node:url')
+  const dir = await mkdtemp(join(tmpdir(), 'fake-claude-'))
+  cleanup = dir
+  const bin = join(dir, 'claude')
+  const stub = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url))
+  await writeFile(bin, `#!/bin/sh\nexec "${process.execPath}" "${stub}" ${mode} 20 "${join(dir, 'log.jsonl')}" "$@"\n`)
+  await chmod(bin, 0o755)
+  return bin
+}
+const brief = { title: 'Retry', findings: [{ id: 'f1', severity: 'warning', title: 'fetch resolves', claim: 'fetch는 5xx에서 reject하지 않아요.', file: 'src/api/client.ts', line: 8 }] }
+const screen = {
+  event: { kind: 'dwell' as const, seconds: 8 },
+  level: 'quiet' as const,
+  finding: { id: 'f1', title: 'fetch resolves', severity: 'warning', claim: 'x', file: 'src/api/client.ts', line: 8, state: 'undecided' },
+  visible: [],
+  recent: [],
+  progress: { decided: 0, total: 1, blockingLeft: 0 },
+  anchors: ['card']
+}
+
+test('director: open warms one CLI process per editor, plans come back validated, latency lands in storage', async () => {
+  const bin = await fakeCli('ok')
+  const host = mockHost({ settings: { directorCliPath: bin } })
+  worker = await mountWorker(main, { host })
+  const status = await worker.request('director.open', { brief })
+  assert.deepEqual(status, { available: true, cli: bin, model: 'claude-haiku-5-5', effort: 'low' })
+  const plan = await worker.request('director.plan', { screen, key: 'k1' })
+  assert.equal(plan.source, 'director')
+  assert.deepEqual(plan.cues.map((c) => c.form), ['highlight', 'label'])
+  assert.equal('raw' in plan, false)
+  await worker.request('director.plan', { screen, key: 'k1' })
+  await new Promise((r) => setTimeout(r, 50))
+  const log = host.data().storage[main.LATENCY_KEY] as { source: string; ms: number }[]
+  assert.deepEqual(log.map((x) => x.source), ['director', 'cache'])
+  assert.ok(log.every((x) => typeof x.ms === 'number'))
+  assert.deepEqual(await worker.request('director.close', {}), { ok: true })
+  assert.deepEqual((await worker.request('director.plan', { screen, key: 'k2' })).reason, 'director not open')
+  assert.deepEqual(worker.refusals, [])
+})
+
+test('director: no CLI or signed out → the editor is told, plans fall back to the rules', async () => {
+  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: '/nonexistent/claude' } }) })
+  const none = await worker.request('director.open', { brief })
+  assert.equal(none.available, false)
+  assert.match(text(none.reason), /찾을 수 없음/)
+  await worker.deactivate()
+  const bin = await fakeCli('signedout')
+  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: bin } }) })
+  const out = await worker.request('director.open', { brief })
+  assert.deepEqual([out.available, text(out.reason)], [false, 'claude CLI에 로그인되어 있지 않음'])
+  const plan = await worker.request('director.plan', { screen, key: 'k' })
+  assert.deepEqual([plan.source, plan.cues, text(plan.reason)], ['fallback', [], 'claude CLI에 로그인되어 있지 않음'])
+})
+
+test('director: with tracing on, every call is written to .orca/traces in the review’s workspace', async () => {
+  const { root } = await makeRepo()
+  const bin = await fakeCli('ok')
+  const cliDir = cleanup
+  const host = mockHost({
+    settings: { directorCliPath: bin, directorTrace: true },
+    results: { 'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false } }
+  })
+  worker = await mountWorker(main, { host })
+  const status = await worker.request('director.open', { brief, workspacePath: root })
+  assert.match(status.trace!, /\.orca\/traces\/director-.*\.json$/)
+  await worker.request('director.plan', { screen, key: 'k1' })
+  const { readFile } = await import('node:fs/promises')
+  const trace = JSON.parse(await readFile(status.trace!, 'utf8'))
+  assert.equal(trace.calls.length, 1)
+  assert.equal(trace.calls[0].event.kind, 'dwell')
+  assert.match(trace.calls[0].in, /^event: card in view/)
+  assert.deepEqual(trace.calls[0].out.cues.length, 2)
+  await rm(root, { recursive: true, force: true })
+  cleanup = cliDir
+})
+
+test('delta.changes stays under Orca’s 1 MiB answer limit: files kept, hunks past the budget dropped', () => {
+  const big = (n: number) => ({ header: '@@', lines: Array.from({ length: n }, (_, i) => ({ type: 'add' as const, newNo: i + 1, text: 'x'.repeat(100) })) })
+  const files = [{ path: 'a.lock', hunks: [big(3000), big(3000), big(3000)] }, { path: 'b.ts', hunks: [big(10)] }]
+  const out = main.capFiles(files)
+  assert.ok(JSON.stringify(out).length < 1024 * 1024)
+  assert.deepEqual(out.map((f) => f.path), ['a.lock', 'b.ts'])
+  assert.equal(out[0].hunks!.length, 1)
+})

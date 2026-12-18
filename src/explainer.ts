@@ -1,0 +1,300 @@
+// "이해 안 됨", answered on the spot: one turn of a separate `claude -p` process (the director's
+// CliProcess, its own model) that writes walkthrough steps in the review format. Steps stream out one
+// by one as they complete; each is checked against the format before it leaves the worker. The
+// editor then checks every code place against the real file, like any agent step.
+import { CodexProcess } from './codex'
+import type { Agent } from './agents'
+import { CliProcess, completeCues, isSignedOut, type UsageListener } from './director'
+import { repeatOf, type ExplainAsk, type ExplainChoice, type ExplainResult } from './explain'
+import { parseExplain, type Step } from './format'
+import { codeOf, coded, LANGUAGE_NAME, resolveLocale } from './i18n'
+
+export const EXPLAIN_MODEL = 'claude-sonnet-5-5'
+export const EXPLAIN_EFFORT = 'low'
+/** No step by then: the person is told and can retry. */
+export const FIRST_STEP_MS = 15_000
+/** The whole answer; steps that streamed before it are kept. */
+export const TOTAL_MS = 45_000
+export const MAX_STEPS = 4
+
+const ASKS: Record<ExplainChoice, string> = {
+  why: 'Why is this a problem at all? Show the code that makes it wrong and what goes wrong for a user.',
+  path: 'Which path makes it fail? Trace the calls from the entry point to the failing line, one hop per function.',
+  fix: 'How should it be fixed? Point at the lines to change and say what to change them to.',
+  more: 'Explain it in more detail, in smaller steps than the existing ones.'
+}
+
+// ---------- prompt ----------
+
+/** Stable for the process (prompt cache): the format and the rules, nothing per request. */
+export const EXPLAIN_SYSTEM = `You answer one question a person reviewing code asked about one review finding, on the spot, because they said they do not understand part of it. The finding already has a walkthrough (a chain of numbered steps the person has seen). Your answer is its own short track beside that chain, never a second copy of it.
+
+Output: {"answer": "...", "steps": [...]}.
+- "answer": the reply to their question in one or two plain sentences. It replaces a claim step: never write a claim.
+- "steps": 0 to ${MAX_STEPS} steps that show the answer in the code, in reading order; 1 to 3 is typical. Kinds:
+  - {"kind":"code","path":"src/a.ts","ref":"head","line":12,"endLine":14,"note":"...","snippet":"..."}: one place in the code and what to see there.
+  - {"kind":"trace","hops":[{"path":"...","ref":"head","line":3,"note":"...","snippet":"...","symbol":"fnName"}, ...]}: a call path, one hop per function, in call order.
+
+Rules:
+- Answer only the question. Do not re-walk the chain. To use a place the chain already shows, refer to it by its number in the answer or a note ("②에서 본 chromatic.yml:192"), do not make a step for it. A step must add a place, or a point about a place, that the chain does not cover. Steps at a place already shown are dropped unless their note is clearly new.
+- Use only the files shown in the request, at the ref shown ("base" = before the change, "head" = after). Line numbers are the numbers printed at the start of each line there.
+- "snippet" is the exact text of lines line..endLine, copied character for character without the line numbers (leading spaces may differ). Every snippet is checked against the file; a wrong one is shown to the person as unverified. Keep ranges short: 1 to 6 lines.
+- "answer" and "note": short, in the person's language (the request names the language), plain words, no markdown. Do not judge whether the finding is right beyond what the code shows.
+- The person is waiting with the screen open: start writing at once, with little or no deliberation. Write the answer first; work out the steps while you write them. Nothing outside the JSON.`
+
+/** Strict enough for the CLI's --json-schema; the format check below does the rest. */
+export const STEPS_SCHEMA = {
+  type: 'object',
+  properties: {
+    answer: { type: 'string' },
+    steps: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['code', 'trace'] },
+          path: { type: 'string' },
+          ref: { type: 'string', enum: ['base', 'head'] },
+          line: { type: 'integer' },
+          endLine: { type: 'integer' },
+          note: { type: 'string' },
+          snippet: { type: 'string' },
+          hops: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: { path: { type: 'string' }, ref: { type: 'string', enum: ['base', 'head'] }, line: { type: 'integer' }, endLine: { type: 'integer' }, note: { type: 'string' }, snippet: { type: 'string' }, symbol: { type: 'string' } },
+              required: ['path', 'ref', 'line', 'note', 'snippet'],
+              additionalProperties: false
+            }
+          }
+        },
+        required: ['kind'],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ['answer', 'steps'],
+  additionalProperties: false
+} as const
+
+export function explainArgs(model: string, effort: string): string[] {
+  return [
+    '-p',
+    '--model', model,
+    '--effort', effort,
+    '--input-format', 'stream-json',
+    '--output-format', 'stream-json',
+    '--verbose',
+    '--include-partial-messages',
+    '--system-prompt', EXPLAIN_SYSTEM,
+    '--json-schema', JSON.stringify(STEPS_SCHEMA),
+    '--tools', '',
+    '--strict-mcp-config',
+    '--setting-sources', '',
+    '--disable-slash-commands',
+    '--no-session-persistence'
+  ]
+}
+
+const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
+const range = (line: number, end?: number) => (end && end !== line ? `L${line}-${end}` : `L${line}`)
+const placeText = (p: { path: string; ref: string; line: number; endLine?: number; note: string }) => `${p.ref}:${p.path} ${range(p.line, p.endLine)}: ${p.note}`
+
+/** The turn's text: the finding, its claim and steps, the question, and the code with line numbers. */
+export function explainPrompt(a: ExplainAsk): string {
+  const f = a.finding
+  // Numbered like the card's chain: one number per claim, code step and trace hop.
+  let n = 0
+  const num = () => CIRCLED[n++] ?? `(${n})`
+  const had = a.steps.map((s) => (s.kind === 'claim' ? `${num()} claim: ${s.text}` : s.kind === 'code' ? `${num()} code ${placeText(s)}` : s.hops.map((h) => `${num()} trace hop ${placeText(h)}`).join('\n')))
+  const earlier = (a.earlier ?? []).map((s) => (s.kind === 'code' ? `- code ${placeText(s)}` : s.kind === 'trace' ? `- trace ${s.hops.map(placeText).join(' → ')}` : '')).filter(Boolean)
+  const files = a.files.map((w) => {
+    const lines = w.text.split('\n')
+    const width = String(w.from + lines.length - 1).length
+    return `=== ${w.ref}:${w.path} (lines ${w.from}-${w.from + lines.length - 1}) ===\n${lines.map((l, i) => `${String(w.from + i).padStart(width)}| ${l}`).join('\n')}`
+  })
+  return [
+    `EXPLAIN REQUEST ${a.requestId}`,
+    `Finding ${f.id} [${f.severity}] head:${f.file} ${range(f.line, f.endLine)}: ${f.title}`,
+    `Claim: ${f.claim}`,
+    f.message && f.message !== f.claim ? `Message: ${f.message}` : '',
+    f.suggestion ? `Suggested fix: ${f.suggestion}` : '',
+    had.length ? `The chain the person has seen:\n${had.join('\n')}` : 'It has no chain yet.',
+    earlier.length ? `Earlier answers already showed (do not repeat):\n${earlier.join('\n')}` : '',
+    `The person does not understand it. ${ASKS[a.choice]}`,
+    a.text?.trim() ? `In their words: "${a.text.trim()}"` : '',
+    `Code:\n${files.join('\n\n')}`,
+    `Write "answer" and every "note" in ${LANGUAGE_NAME[resolveLocale(a.locale)]}.`
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+// ---------- steps ----------
+
+/** The `answer` string once its closing quote has streamed. */
+export function completeAnswer(text: string): string | undefined {
+  const m = /"answer"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(text)
+  if (!m) return undefined
+  try {
+    return JSON.parse(m[1]) as string
+  } catch {
+    return undefined
+  }
+}
+
+const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined)
+const int = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : undefined)
+function place(o: Record<string, unknown>) {
+  const line = int(o.line)
+  const end = int(o.endLine)
+  return { path: o.path, ref: o.ref, line: o.line, ...(end && line && end > line ? { endLine: end } : {}), note: o.note, ...(str(o.snippet) ? { snippet: o.snippet } : {}), ...(str(o.symbol) ? { symbol: o.symbol } : {}) }
+}
+
+/** One streamed step in the review format with the given id and `live`, or why it was dropped. */
+export function toStep(raw: unknown, id: string): Step | string {
+  if (typeof raw !== 'object' || raw === null) return 'not an object'
+  const o = raw as Record<string, unknown>
+  const shaped =
+    o.kind === 'claim' ? { kind: 'claim', text: o.text } : o.kind === 'code' ? { kind: 'code', ...place(o) } : o.kind === 'trace' ? { kind: 'trace', hops: Array.isArray(o.hops) ? o.hops.map((h) => (typeof h === 'object' && h ? place(h as Record<string, unknown>) : h)) : o.hops } : { kind: o.kind }
+  const errors: string[] = []
+  const parsed = parseExplain({ steps: [{ id, ...shaped, live: true }] }, 'step', (m) => errors.push(m))
+  const step = parsed?.steps[0]
+  return step && !errors.length ? step : errors.join('; ') || 'not a step'
+}
+
+/** Coded errors after which a fresh process would fail the same way. */
+const CLI_GONE: (string | undefined)[] = ['cli.notFound', 'cli.signedOut']
+
+/** Why the CLI cannot answer, as coded text (src/i18n). */
+export function cliProblem(error: string, cli: string): string {
+  // The agent by its CLI's name (claude, codex); a test stub runs through node.
+  const agent = /codex/i.test(cli.split('/').pop() ?? '') ? 'codex' : 'claude'
+  if (/ENOENT|not found|no such file/i.test(error)) return coded('cli.notFound', { agent, where: cli })
+  if (isSignedOut(error)) return coded('cli.signedOut', { agent })
+  return coded('cli.error', { agent, error: error.replace(/\s+/g, ' ').slice(0, 140) })
+}
+
+// ---------- the explainer of one review editor ----------
+
+/** `agent`: which CLI `command` is (src/agents.ts); an empty `model` lets codex use its own default. */
+export type ExplainerOptions = { command: string[]; agent?: Agent; model: string; effort: string; firstStepMs?: number; totalMs?: number; onUsage?: UsageListener }
+
+/** The first turn of a fresh CLI costs ~3 s more than the next (measured 4.1-4.9 s to the first step
+ *  cold): a tiny turn spent ahead of the question takes it. */
+const WARM_UP = 'warm-up turn, no request yet: answer {"steps": []}'
+
+/** One question per process, after its warm-up turn: the next process starts and warms as a question
+ *  ends, so each answer meets a ready CLI and a clean context. A new question cancels a running one. */
+export class Explainer {
+  private proc: CliProcess | CodexProcess | null = null
+  private ready: Promise<void> = Promise.resolve()
+  private stop: ((why?: string) => void) | null = null
+  constructor(readonly opts: ExplainerOptions) {}
+
+  /** Starts the process and its warm-up turn now, while the person picks a question. */
+  warm() {
+    if (this.proc && !this.proc.exit) return
+    const o = this.opts
+    const proc =
+      o.agent === 'codex'
+        ? new CodexProcess(o.command, { system: EXPLAIN_SYSTEM, schema: STEPS_SCHEMA, model: o.model || undefined, effort: o.effort, onUsage: o.onUsage })
+        : new CliProcess(o.command, explainArgs(o.model || EXPLAIN_MODEL, o.effort), () => {}, { onUsage: o.onUsage })
+    this.proc = proc
+    this.ready = new Promise((done) => proc.send(WARM_UP, () => done(), undefined, undefined, true))
+  }
+
+  /** `onLive` gets the answer sentence once it is complete, then each step that passes the checks. */
+  ask(a: ExplainAsk, onLive: (e: { answer?: string; step?: Step }) => void): Promise<ExplainResult> {
+    this.stop?.()
+    this.warm()
+    const proc = this.proc!
+    const ready = this.ready
+    this.proc = null
+    const t0 = performance.now()
+    const steps: Step[] = []
+    const dropped: string[] = []
+    let seen = 0
+    let answer: string | undefined
+    const shown = [...a.steps, ...(a.earlier ?? [])]
+    let firstStepMs: number | undefined
+    let sentMs: number | undefined
+    let firstPieceMs: number | undefined
+    const since = () => Math.round(performance.now() - t0)
+    const take = (items: unknown[]) => {
+      for (; seen < items.length; seen++) {
+        if (steps.length >= MAX_STEPS) return
+        const s = toStep(items[seen], `live-${a.requestId.slice(0, 8)}-${seen + 1}`)
+        if (typeof s === 'string') {
+          dropped.push(`#${seen + 1}: ${s}`)
+          continue
+        }
+        const repeat = repeatOf(s, [...shown, ...steps])
+        if (repeat) {
+          dropped.push(`#${seen + 1}: ${repeat}`)
+          continue
+        }
+        firstStepMs ??= since()
+        steps.push(s)
+        onLive({ step: s })
+      }
+    }
+    const takeAnswer = (text: string | undefined) => {
+      if (answer !== undefined || !text?.trim()) return
+      answer = text.trim()
+      firstStepMs ??= since()
+      onLive({ answer })
+    }
+    return new Promise<ExplainResult>((resolve) => {
+      let over = false
+      const end = (error?: string) => {
+        if (over) return
+        over = true
+        clearTimeout(first)
+        clearTimeout(total)
+        this.stop = null
+        resolve({ ...(answer ? { answer } : {}), steps, dropped, ms: since(), ...(sentMs !== undefined ? { sentMs } : {}), ...(firstPieceMs !== undefined ? { firstPieceMs } : {}), ...(firstStepMs !== undefined ? { firstStepMs } : {}), ...(error ? { error } : {}) })
+        // A fresh process for the next question, its start-up overlapping the person's reading.
+        if (!proc.exit) proc.kill()
+        if (!error || !CLI_GONE.includes(codeOf(error)!)) this.warm()
+      }
+      const timeout = (key: 'live.timeout' | 'live.unfinished') => () => end(coded(key, { s: Math.round((performance.now() - t0) / 1000) }))
+      const first = setTimeout(() => !steps.length && answer === undefined && timeout('live.timeout')(), this.opts.firstStepMs ?? FIRST_STEP_MS)
+      const total = setTimeout(timeout('live.unfinished'), this.opts.totalMs ?? TOTAL_MS)
+      this.stop = (why = coded('live.superseded')) => end(why)
+      void ready.then(() => {
+        if (over) return
+        if (proc.exit) return end(cliProblem(proc.exit.error ?? `claude exited ${proc.exit.code}: ${proc.stderr.trim().slice(-200)}`, this.opts.command[0]))
+        sentMs = since()
+        send()
+      })
+      const send = () => proc.send(
+        explainPrompt(a),
+        (r) => {
+          if (r.error) return end(r.error === 'killed' ? coded('live.stopped') : cliProblem(r.error, this.opts.command[0]))
+          const raw = r.raw as { answer?: unknown; steps?: unknown } | undefined
+          takeAnswer(typeof raw?.answer === 'string' ? raw.answer : undefined)
+          take(Array.isArray(raw?.steps) ? raw.steps : r.partial)
+          end(steps.length || answer ? undefined : dropped.length ? coded('live.noAnswerWhy', { why: dropped[0] }) : coded('live.noAnswer'))
+        },
+        (text) => {
+          firstPieceMs ??= since()
+          takeAnswer(completeAnswer(text))
+          take(completeCues(text))
+        }
+      )
+    })
+  }
+
+  /** The person cancelled the question being answered. */
+  cancel() {
+    this.stop?.(coded('live.cancelled'))
+  }
+
+  close() {
+    this.stop?.()
+    this.proc?.close()
+    this.proc = null
+  }
+}

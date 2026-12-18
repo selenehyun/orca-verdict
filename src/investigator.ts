@@ -1,0 +1,185 @@
+// "확인을 맡기기": a request that asks to check something (what is deployed, a CI run, a value in a
+// bundle) runs one `claude -p` in the review's workspace with read-only tools, streams what it is
+// checking, and ends in a verdict (확인됨 / 아님 / 확인 못 함) with its evidence.
+import { CliProcess, type UsageListener } from './director'
+import { CodexProcess } from './codex'
+import type { Agent } from './agents'
+import { cliProblem } from './explainer'
+import { coded, LANGUAGE_NAME, resolveLocale } from './i18n'
+import type { ExplainAsk } from './explain'
+import { VERDICTS, type Verdict } from './format'
+
+export const INVESTIGATE_MODEL = 'claude-sonnet-5-5'
+export const INVESTIGATE_EFFORT = 'medium'
+export const INVESTIGATE_MS = 180_000
+
+/** Read-only: file tools confined to the workspace (no .env), the web, and only `gh` subcommands that
+ *  read. No Edit or Write; Bash for nothing else (git, find, rg and curl have options that write or run). */
+export const ALLOWED_TOOLS = [
+  'Read(./**)',
+  'Grep(./**)',
+  'Glob(./**)',
+  'WebFetch',
+  'WebSearch',
+  ...['run list', 'run view', 'pr view', 'pr checks', 'pr diff', 'release view', 'repo view'].map((c) => `Bash(gh ${c}:*)`)
+]
+export const DENIED_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Read(./**/.env*)', 'Grep(./**/.env*)', 'Bash(gh auth:*)', 'Bash(gh api:*)']
+
+export const VERDICT_SCHEMA = {
+  type: 'object',
+  properties: {
+    verdict: { type: 'string', enum: [...VERDICTS] },
+    answer: { type: 'string' },
+    evidence: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, url: { type: 'string' } }, required: ['text'], additionalProperties: false } }
+  },
+  required: ['verdict', 'answer', 'evidence'],
+  additionalProperties: false
+} as const
+
+export const INVESTIGATE_SYSTEM = `A person reviewing code asked you to check something about one review finding. Check it yourself with the tools you have, then report.
+
+Tools: Read, Grep and Glob inside this workspace, WebFetch and WebSearch, and read-only gh commands (gh run list/view, gh pr view/checks/diff, gh release view, gh repo view). Nothing else is allowed: you cannot edit files, run git, install anything or post anywhere. A refused tool stays refused; do not look for a way around it.
+
+- Before each tool call, write one short line in the person's language (the request names it) saying what you are checking ("chromatic 빌드 목록 확인 중…"). The person sees these lines live.
+- If the check needs credentials, a login or access you do not have, say so and stop: verdict "unknown".
+- Never print secrets, tokens or credentials, even if you come across them.
+- You have about three minutes. Stop as soon as you know.
+
+Output: {"verdict": "confirmed" | "refuted" | "unknown", "answer": "...", "evidence": [{"text": "...", "url": "..."}]}.
+- "verdict": confirmed = what they asked about is true, refuted = it is not, unknown = you could not tell.
+- "answer": one or two plain sentences in the person's language: the result and why.
+- "evidence": 1 to 4 items, each what you saw: a URL (also in "url"), file:line, or a short excerpt of command output (a few lines at most).`
+
+export function investigateArgs(model: string, effort: string): string[] {
+  return [
+    '-p',
+    '--model', model,
+    '--effort', effort,
+    '--input-format', 'stream-json',
+    '--output-format', 'stream-json',
+    '--verbose',
+    '--system-prompt', INVESTIGATE_SYSTEM,
+    '--json-schema', JSON.stringify(VERDICT_SCHEMA),
+    '--tools', 'Read,Grep,Glob,WebFetch,WebSearch,Bash',
+    '--allowedTools', ...ALLOWED_TOOLS,
+    '--disallowedTools', ...DENIED_TOOLS,
+    '--permission-mode', 'dontAsk',
+    '--permission-prompts', 'none',
+    '--strict-mcp-config',
+    '--setting-sources', '',
+    '--disable-slash-commands',
+    '--no-session-persistence'
+  ]
+}
+
+const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩'
+export function investigatePrompt(a: ExplainAsk): string {
+  const f = a.finding
+  const at = a.stepId ? a.steps.findIndex((s) => s.id === a.stepId) : -1
+  const step = at >= 0 ? a.steps[at] : undefined
+  const where = step?.kind === 'code' ? `${step.ref}:${step.path} L${step.line}: ${step.note}` : step?.kind === 'trace' ? step.hops.map((h) => `${h.path} L${h.line}`).join(' → ') : step?.kind === 'claim' ? step.text : ''
+  return [
+    `Finding ${f.id} [${f.severity}] ${f.file} L${f.line}: ${f.title}`,
+    `Claim: ${f.claim}`,
+    f.message && f.message !== f.claim ? `Message: ${f.message}` : '',
+    f.suggestion ? `Suggested fix: ${f.suggestion}` : '',
+    step ? `They asked at walkthrough step ${CIRCLED[at] ?? at + 1}: ${where}` : '',
+    `Their request: "${a.text?.trim() ?? ''}"`,
+    `Write the progress lines and "answer" in ${LANGUAGE_NAME[resolveLocale(a.locale)]}.`
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+/** One live line for a tool call the model makes, when it wrote no line of its own. */
+export function toolLine(block: { name?: unknown; input?: unknown }): string | undefined {
+  const i = (block.input ?? {}) as Record<string, unknown>
+  const s = (v: unknown, n = 60) => (typeof v === 'string' ? (v.length > n ? v.slice(0, n) + '…' : v) : '')
+  switch (block.name) {
+    case 'WebFetch': return coded('tool.webFetch', { url: s(i.url) })
+    case 'WebSearch': return coded('tool.webSearch', { q: s(i.query) })
+    case 'Read': return coded('tool.read', { path: s(i.file_path) })
+    case 'Grep': return coded('tool.grep', { p: s(i.pattern, 40) })
+    case 'Glob': return coded('tool.glob', { p: s(i.pattern, 40) })
+    case 'Bash': return coded('tool.bash', { cmd: s(i.command) })
+    default: return undefined // StructuredOutput: the answer itself
+  }
+}
+
+/** The live lines of one assistant message: its own text (last line), else what each tool call does. */
+export function progressLines(content: unknown[]): string[] {
+  const text = content
+    .filter((c): c is { type: 'text'; text: string } => typeof c === 'object' && c !== null && (c as { type?: unknown }).type === 'text' && typeof (c as { text?: unknown }).text === 'string')
+    .map((c) => c.text.trim().split('\n').filter(Boolean).at(-1) ?? '')
+    .filter((t) => t && !t.startsWith('{'))
+  if (text.length) return text.map((t) => (t.length > 100 ? t.slice(0, 100) + '…' : t))
+  return content.flatMap((c) => (typeof c === 'object' && c !== null && (c as { type?: unknown }).type === 'tool_use' ? [toolLine(c as { name?: unknown; input?: unknown })].filter((x): x is string => !!x) : []))
+}
+
+export type InvestigateResult = { verdict?: Verdict; answer?: string; evidence: { text: string; url?: string }[]; ms: number; error?: string }
+
+/** The model's final JSON as a verdict, or why it is not one. */
+export function toVerdict(raw: unknown): Omit<InvestigateResult, 'ms'> {
+  const o = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
+  const verdict = VERDICTS.includes(o.verdict as Verdict) ? (o.verdict as Verdict) : undefined
+  const answer = typeof o.answer === 'string' && o.answer.trim() ? o.answer.trim() : undefined
+  const evidence = (Array.isArray(o.evidence) ? o.evidence : [])
+    .filter((e): e is Record<string, unknown> => typeof e === 'object' && e !== null && typeof (e as { text?: unknown }).text === 'string')
+    .slice(0, 4)
+    .map((e) => ({ text: String(e.text).slice(0, 600), ...(typeof e.url === 'string' && /^https?:\/\//.test(e.url) ? { url: e.url } : {}) }))
+  if (!verdict || !answer) return { evidence, error: coded('live.noVerdict') }
+  return { verdict, answer, evidence }
+}
+
+/** As ExplainerOptions: `agent` picks the runner (codex: its sandbox's read-only mode, no web or gh allow-list). */
+export type InvestigatorOptions = { command: string[]; agent?: Agent; model: string; effort: string; totalMs?: number; onUsage?: UsageListener }
+
+/** Checks in flight, by request id; each is its own CLI process in the workspace. */
+export class Investigator {
+  private running = new Map<string, () => void>()
+  constructor(readonly opts: InvestigatorOptions) {}
+
+  run(a: ExplainAsk, cwd: string, onProgress: (line: string) => void): Promise<InvestigateResult> {
+    const t0 = performance.now()
+    const since = () => Math.round(performance.now() - t0)
+    return new Promise((resolve) => {
+      let over = false
+      const o = this.opts
+      const proc =
+        o.agent === 'codex'
+          ? new CodexProcess(o.command, { system: INVESTIGATE_SYSTEM, schema: VERDICT_SCHEMA, model: o.model || undefined, effort: o.effort, cwd, onUsage: o.onUsage })
+          : new CliProcess(o.command, investigateArgs(o.model || INVESTIGATE_MODEL, o.effort), () => {}, { cwd, onUsage: o.onUsage })
+      const end = (r: Omit<InvestigateResult, 'ms'>) => {
+        if (over) return
+        over = true
+        clearTimeout(timer)
+        this.running.delete(a.requestId)
+        if (!proc.exit) proc.kill()
+        resolve({ ...r, ms: since() })
+      }
+      const timer = setTimeout(() => end({ evidence: [], error: coded('live.timeout', { s: Math.round((this.opts.totalMs ?? INVESTIGATE_MS) / 1000) }) }), this.opts.totalMs ?? INVESTIGATE_MS)
+      this.running.set(a.requestId, () => end({ evidence: [], error: coded('live.cancelled') }))
+      proc.send(
+        investigatePrompt(a),
+        (r) => {
+          if (r.error) {
+            return end({ evidence: [], error: r.error === 'killed' ? coded('live.stopped') : cliProblem(r.error, this.opts.command[0]) })
+          }
+          end(toVerdict(r.raw))
+        },
+        undefined,
+        (content) => progressLines(content).forEach(onProgress)
+      )
+    })
+  }
+
+  cancel(requestId: string): boolean {
+    const stop = this.running.get(requestId)
+    stop?.()
+    return !!stop
+  }
+
+  close() {
+    for (const stop of [...this.running.values()]) stop()
+  }
+}

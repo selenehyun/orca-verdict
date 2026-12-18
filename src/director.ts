@@ -1,0 +1,529 @@
+// The agent cursor's director: one long-lived `claude -p --input-format stream-json` process per open
+// review, asked on each screen change for a cue plan in the cue catalog. Runs in the worker (the
+// signed-in CLI needs no API key). Turns are serial: one in flight, the newest waiting request
+// replaces an older waiting one, and a prefetch never delays a real request. A turn that misses the
+// deadline resolves as a fallback (with any cues already streamed); its late answer still fills the
+// cache, so a prefetched or repeated screen is answered at once.
+import { spawn } from 'node:child_process'
+import { usageOf, type CallUsage } from './cost'
+import { stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, TEXT_MAX, validatePlan, type Cue } from './cursor/cue'
+import { summarize, type ScreenState } from './cursor/screen'
+import { coded, LANGUAGE_NAME, resolveLocale } from './i18n'
+
+export type ReviewBrief = {
+  title: string
+  /** Orca's UI language (BCP-47): the language the cursor's labels are written in. */
+  locale?: string
+  findings: { id: string; severity: string; title: string; claim: string; file: string; line: number; endLine?: number }[]
+  /** The agent that wrote the review (`createdBy.agent`): `auto` runs the plugin's calls on it when it can. */
+  agent?: string
+}
+export type DirectorOptions = {
+  /** The CLI and any leading args (tests run a stub script through node). */
+  command: string[]
+  model: string
+  effort: string
+  brief: ReviewBrief
+  turnTimeoutMs?: number
+  /** Fresh process after this many turns: the session's history grows with each one. */
+  maxTurns?: number
+  /** Each turn's usage (cost, tokens, time); `warm` for the warm-up turn. */
+  onUsage?: UsageListener
+}
+export type UsageListener = (u: CallUsage, warm: boolean) => void
+export type PlanSource = 'director' | 'cache' | 'partial' | 'fallback'
+export type PlanResult = {
+  cues: Cue[]
+  source: PlanSource
+  /** Wall time of this request. */
+  ms: number
+  /** When the first complete cue had streamed, for turns this request sent. */
+  firstCueMs?: number
+  dropped: string[]
+  reason?: string
+  /** What the model wrote, for traces. */
+  raw?: unknown
+}
+
+export const DEFAULT_MODEL = 'claude-haiku-5-5'
+export const DEFAULT_EFFORT = 'low'
+export const TURN_TIMEOUT_MS = 2500
+export const MAX_TURNS = 30
+const CACHE_SIZE = 40
+const PREFETCH_TIMEOUT_MS = 20_000
+
+// ---------- prompt ----------
+
+const anchorList = Object.entries(ELEMENT_ANCHORS)
+  .map(([id, what]) => `- ${id}: ${what}`)
+  .concat('- row.<findingId>, group.<findingId>, file.<path>: one finding row, a same-cause group row, a finding-free file row in the last fold (fold.clean)', '- chip.<findingId>: a closed finding card in the diff, under its lines (the open one is card)')
+  .join('\n')
+
+/** Stable for the whole review session (prompt cache): no timestamps or per-request ids. */
+export function systemPrompt(brief: ReviewBrief): string {
+  return `You direct the "agent cursor" in Verdict, a desktop code review inbox.
+A person judges an AI reviewer's findings one at a time. Each finding is a card placed under the code
+lines it is about (its evidence lines), with buttons Step-by-step E (walkthrough), Accept A,
+Dismiss D, Comment C (a question or a note, left for the agent or handed over; a handed-over finding
+stays in the list with a "waiting for the agent" badge). The bottom bar has Finish review ⌘↵, which
+hands the decisions back to the reviewing agent. The screen shows these names in the person's language.
+
+The agent cursor is one small purple shape that shows the person WHERE to look and WHICH key does
+what. It never says WHAT is right. It moves only when something happened, never follows the mouse,
+and stands still as a small dot beside the open card when it has nothing to show.
+
+On every event you get a short snapshot of the screen. Answer with a cue plan: 0 to ${PLAN_MAX} cues the
+cursor plays in order. An empty plan ({"cues": []}) is a good and common answer: the dot stays put.
+
+## Principles (in order)
+1. Point, do not judge. Never say or imply that a finding is right, wrong, likely, unlikely,
+   important or minor. Never recommend accepting or dismissing. People hand their judgement over to
+   a talkative agent; AI review findings are dismissed more often than accepted, so the person's own
+   reading of the code is the point.
+2. No new claims. Words may only restate what is already on the card (its title or claim), say where
+   something is ("근거 줄은 여기예요"), or say what a key does ("A · 수락하고 다음으로"). For a selection
+   they may also tie it to a finding or to the change, as the snapshot shows (see the events below).
+3. Quiet beats helpful. One cue is usually enough. Prefer the pointer over words. Speak (label) only
+   when the event shows the person is stuck or asked for help.
+4. Follow the person. If they are typing, scrolling fast or just acted, answer with an empty plan.
+5. Each label is one short line in ${LANGUAGE_NAME[resolveLocale(brief.locale)]}, polite and plain, at most 40 characters, no ending
+   period. The quoted examples in this prompt are Korean (해요체): keep their tone, in that language.
+   Never repeat a sentence you already used in this session for the same target.
+6. A mark means something: a ring, spotlight or highlight carries a caption in its text, a few words
+   on why this area ("이 범위가 지적 대상", "여기서 값이 바뀜", "사용처 5곳 중 하나"), unless the very
+   next cue is a label on the same target. It must not restate the card. A mark with nothing to say:
+   leave it out (the app drops a mark with no caption).
+
+## Forms
+- pointer: an 18px drop that flies to the target and points at it. For a button or key, or a line.
+- label: the drop stretches into a one-line speech bubble beside the target. Needs text.
+- ring: a ring around the target with its caption beside it. To say "this, here, because" about one element.
+- spotlight: a ring that frames a whole component, with its caption. Use for a larger part (card.actions).
+- highlight: paints the target code lines like a highlighter pen, its caption beside the lines. Only for line targets.
+- scroll-hint: a guide to something off screen, as ONE cue: target the place itself ("L42-47" or an
+  element id). While it is off screen a capsule stays pinned at the view's edge with an arrow, the
+  distance and your text ("근거: client.ts:20"); the person scrolls (or presses Enter) and on arrival
+  the cursor turns into the "arrive" form on it (pointer, ring or highlight), holds, then shows
+  the text there as a label. Scrolling never ends it. Never split this into separate cues.
+- idle: stand still as the dot for durationMs before the next cue (to give the person a beat).
+Pointer and idle ignore text: send "" for them. A scroll-hint's text says what is there (≤30 chars).
+A caption, like a label, is at most 4 short lines; aim for one.
+
+## Targets (field "target", a string)
+- An element id from this list (only ids listed under "anchors on screen" are visible now):
+${anchorList}
+- Code lines of the current file: "L42" or "L42-47" (new side). "old:L42" for the removed side.
+  Lines not listed under "visible" are off screen: lead there with one scroll-hint cue (target
+  those lines, arrive "highlight" or "pointer"), not with a pointer or highlight.
+- "top" or "bottom": a bare edge arrow (scroll-hint only, no destination). Prefer a real target.
+
+## Fields
+- durationMs: how long the cue holds, 300 to 8000. Pointer and ring 600-1500, highlight 1200-2000,
+  label 2500-5000, idle 400-1500.
+- until: "time" (default; ends after durationMs), "click", "key", "input" (click or key), "scroll",
+  "dwell" (the person's pointer rests on the target). Every cue also ends after durationMs, and any
+  click or key press ends a label at once. A scroll-hint guide ignores until; its durationMs is how
+  long its label speaks after arrival.
+- arrive: scroll-hint only, the form on arrival: "highlight" (lines), "pointer" or "ring"
+  (elements). "" for every other form.
+
+## Quietness level (field "level")
+- quiet (default): step in only when it clearly helps: evidence off screen, a long hesitation, all
+  findings decided. Mostly empty plans. At most one label for a finding.
+- normal: also a ring or pointer when a finding opens or after a decision, a nudge toward Q after a
+  long hesitation, and the walkthrough's steps.
+- active: also restate the claim once per finding with a highlight on its lines, and a recap of
+  what is left every few decisions.
+The app also rate-limits you per level, so a plan may be cut; keep the most useful cue first.
+
+## Events and what usually works
+- opened the review: empty.
+- focused finding: empty (quiet); pointer or highlight on the finding's lines (normal+).
+- pointer rests on a button (btn.*, bar.send): a label on that button saying its key and what it
+  does, e.g. "D · 기각, 이유는 1/2/3으로". On a code line: empty, unless it is the finding's line and
+  the level is active.
+- card in view, no action for 8s: highlight the finding's lines with a caption that points at them
+  ("근거 줄은 여기예요") or restates the claim in a few words.
+- no action for 20s (normal+): pointer on btn.ask, then a label: "확실하지 않으면 C로 댓글을 남겨 물어보세요".
+- evidence lines scrolled off: one scroll-hint on the finding's lines, arrive "highlight", text
+  naming them ("근거: client.ts:20"). Nothing else.
+- accepted/dismissed with 0 left: pointer on bar.send, then a label "다 했어요. 보낼 내용을 확인하고 ⌘↵".
+- accepted/dismissed with some left: empty (quiet); pointer on card.title (the next card) (normal+);
+  every third decision at active a label on header.status: "N개 남았어요".
+- walkthrough step: pointer on the step's lines, highlight them, label with a few words of the step's
+  note (restated, not extended).
+- typing, scrolling fast, scrolling stopped: empty.
+- selected, clicked, double-clicked or copied something (the "selection" line: its text, file and lines
+  or the card/step it is in, and the nearest finding): the app has already answered at once (uses of an
+  identifier, old → new of a changed value, the finding on those lines, a guide to a file:line), see
+  "already shown by the app". Never repeat that. Add one label only when it says what the selection
+  means in this review and the snapshot supports it: how it relates to a finding's claim or to the
+  change, e.g. "이 값이 지적 2의 근거예요", "이 함수는 이번 변경에서 호출 경로가 바뀌었어요". Target the
+  selected lines ("L42-44", "old:L42" on the removed side) or, for a selection in a card or step,
+  card.claim / walk.note. Otherwise (the usual case) an empty plan. Never at quiet.
+
+## Output
+Strict JSON: {"cues": [{"form", "target", "text", "durationMs", "until", "arrive"}]}. All six fields in
+every cue; text "" for pointer and idle; arrive "" except on scroll-hint; text at most ${TEXT_MAX} characters (aim for 40).
+
+## Examples
+Snapshot: event: card in view, no action for 8s / level: quiet / finding: f1 [warning, undecided]
+"fetch resolves on HTTP errors" at src/api/client.ts L8 / visible: src/api/client.ts L1-30
+Plan: {"cues":[{"form":"highlight","target":"L8","text":"근거 줄은 여기예요. 5xx도 resolve돼요","durationMs":4000,"until":"time","arrive":""}]}
+
+Snapshot: event: pointer rests on btn.dismiss / level: quiet
+Plan: {"cues":[{"form":"label","target":"btn.dismiss","text":"D · 기각, 이유는 1/2/3으로","durationMs":2500,"until":"time","arrive":""}]}
+
+Snapshot: event: focused finding f2 / level: quiet
+Plan: {"cues":[]}
+
+Snapshot: event: evidence lines scrolled off the top / finding: f1 at src/api/client.ts L20-28
+Plan: {"cues":[{"form":"scroll-hint","target":"L20-28","text":"근거: client.ts:20","durationMs":3000,"until":"time","arrive":"highlight"}]}
+
+Snapshot: event: accepted finding f5 (0 left) / level: quiet
+Plan: {"cues":[{"form":"pointer","target":"bar.send","text":"","durationMs":800,"until":"time","arrive":""},{"form":"label","target":"bar.send","text":"다 했어요. 보낼 내용을 확인하고 ⌘↵","durationMs":5000,"until":"time","arrive":""}]}
+
+## This review (stable for the session)
+Title: ${brief.title}
+Findings (id, severity, file and lines, title, claim):
+${brief.findings
+  .slice(0, 40)
+  .map((f) => `- ${f.id} [${f.severity}] ${f.file} L${f.line}${f.endLine && f.endLine !== f.line ? `-${f.endLine}` : ''}: ${f.title}. Claim: ${f.claim.replace(/\s+/g, ' ').slice(0, 240)}`)
+  .join('\n')}`
+}
+
+/** CLI arguments: no tools, no MCP, no settings or slash commands, nothing persisted. */
+export function cliArgs(model: string, effort: string, brief: ReviewBrief): string[] {
+  return [
+    '-p',
+    '--model', model,
+    '--effort', effort,
+    '--input-format', 'stream-json',
+    '--output-format', 'stream-json',
+    '--verbose',
+    '--include-partial-messages',
+    '--system-prompt', systemPrompt(brief),
+    '--json-schema', JSON.stringify(PLAN_SCHEMA),
+    '--tools', '',
+    '--strict-mcp-config',
+    '--setting-sources', '',
+    '--disable-slash-commands',
+    '--no-session-persistence'
+  ]
+}
+
+/** The complete objects inside the streamed `cues` array so far (the rest is still arriving). */
+export function completeCues(text: string): unknown[] {
+  const start = text.indexOf('[')
+  if (start < 0) return []
+  const out: unknown[] = []
+  let depth = 0
+  let inString = false
+  let from = -1
+  for (let i = start + 1; i < text.length; i++) {
+    const c = text[i]
+    if (inString) {
+      if (c === '\\') i++
+      else if (c === '"') inString = false
+    } else if (c === '"') inString = true
+    else if (c === '{') {
+      if (depth++ === 0) from = i
+    } else if (c === '}' && --depth === 0) {
+      try {
+        out.push(JSON.parse(text.slice(from, i + 1)))
+      } catch {
+        // a malformed piece: skip it
+      }
+    } else if (c === ']' && depth === 0) break
+  }
+  return out
+}
+
+/** Sign-in problems read differently from a crash: the header says so instead of retrying. */
+export const isSignedOut = (text: string) => /log ?in|logged out|sign(ed)? ?in|auth|credential|api key|oauth/i.test(text)
+
+// ---------- one CLI process ----------
+
+type Turn = {
+  user: string
+  t0: number
+  partial: string
+  firstCueMs?: number
+  /** Called with the whole streamed text after each piece (the explainer streams steps from it). */
+  onPiece?: (text: string) => void
+  warm?: boolean
+  /** Each whole assistant message's content blocks (text, tool_use): the investigator's progress. */
+  onAssistant?: (content: unknown[]) => void
+  done: (r: { raw?: unknown; error?: string; firstCueMs?: number; resultMs: number; partial: unknown[] }) => void
+}
+
+/** One `claude -p` stream-json process; one turn at a time. Shared by the director and the explainer. */
+export class CliProcess {
+  private child: ReturnType<typeof spawn>
+  private buf = ''
+  private turn: Turn | null = null
+  stderr = ''
+  exit: { code: number | null; error?: string } | null = null
+  turns = 0
+
+  /** The process's `total_cost_usd` so far, for a CLI without per-turn usage. */
+  private spent = 0
+  private onUsage?: UsageListener
+
+  constructor(command: string[], args: string[], private onExit: () => void, o: { cwd?: string; onUsage?: UsageListener } = {}) {
+    this.onUsage = o.onUsage
+    this.child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], ...(o.cwd ? { cwd: o.cwd } : {}) })
+    this.child.stderr.on('data', (d) => (this.stderr = (this.stderr + d.toString()).slice(-2000)))
+    this.child.stdout.on('data', (d) => {
+      this.buf += d.toString()
+      let nl: number
+      while ((nl = this.buf.indexOf('\n')) >= 0) {
+        const line = this.buf.slice(0, nl)
+        this.buf = this.buf.slice(nl + 1)
+        let msg: { type?: string; event?: { type?: string; delta?: { type?: string; text?: string; partial_json?: string } }; is_error?: boolean; result?: unknown; subtype?: string; structured_output?: unknown }
+        try {
+          msg = JSON.parse(line)
+        } catch {
+          continue
+        }
+        this.onMessage(msg)
+      }
+    })
+    const ended = (code: number | null, error?: string) => {
+      if (this.exit) return
+      this.exit = { code, ...(error ? { error } : {}) }
+      this.finish({ error: error ?? `claude exited ${code}${this.stderr ? `: ${this.stderr.trim().slice(-300)}` : ''}` })
+      this.onExit()
+    }
+    this.child.on('error', (e: Error) => ended(null, e.message))
+    this.child.on('exit', (code) => ended(code))
+  }
+
+  get busy() {
+    return this.turn !== null
+  }
+
+  send(user: string, done: Turn['done'], onPiece?: Turn['onPiece'], onAssistant?: Turn['onAssistant'], warm = false): { partial(): unknown[] } {
+    const turn: Turn = { user, t0: performance.now(), partial: '', done, warm, ...(onPiece ? { onPiece } : {}), ...(onAssistant ? { onAssistant } : {}) }
+    this.turn = turn
+    this.turns++
+    this.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: user } }) + '\n')
+    return { partial: () => completeCues(turn.partial) }
+  }
+
+  private onMessage(msg: { type?: string; event?: { type?: string; delta?: { type?: string; text?: string; partial_json?: string } }; is_error?: boolean; result?: unknown; subtype?: string; structured_output?: unknown }) {
+    const t = this.turn
+    if (!t) return
+    if (msg.type === 'stream_event') {
+      const d = msg.event?.delta
+      // --json-schema output streams as text or as a structured-output tool's input.
+      const piece = d?.type === 'text_delta' ? d.text : d?.type === 'input_json_delta' ? d.partial_json : undefined
+      if (piece) {
+        t.partial += piece
+        if (t.firstCueMs === undefined && completeCues(t.partial).length) t.firstCueMs = performance.now() - t.t0
+        t.onPiece?.(t.partial)
+      }
+    } else if (msg.type === 'assistant') {
+      const content = (msg as { message?: { content?: unknown } }).message?.content
+      if (Array.isArray(content)) t.onAssistant?.(content)
+    } else if (msg.type === 'result') {
+      const u = usageOf(msg as Record<string, unknown>, this.spent)
+      const total = (msg as { total_cost_usd?: unknown }).total_cost_usd
+      if (typeof total === 'number') this.spent = total
+      if (u) this.onUsage?.(u, !!t.warm)
+      if (msg.is_error) this.finish({ error: String(msg.result ?? msg.subtype ?? 'error').slice(0, 300) })
+      else this.finish({ raw: msg.structured_output ?? safeParse(msg.result) })
+    }
+  }
+
+  private finish(r: { raw?: unknown; error?: string }) {
+    const t = this.turn
+    if (!t) return
+    this.turn = null
+    t.done({ ...r, firstCueMs: t.firstCueMs, resultMs: performance.now() - t.t0, partial: completeCues(t.partial) })
+  }
+
+  /** Ends a turn nobody waits for any more (the explainer's deadline): no answer, no tokens after. */
+  kill() {
+    this.finish({ error: 'killed' })
+    this.child.kill()
+  }
+
+  close() {
+    try {
+      this.child.stdin.end()
+    } catch {
+      // already closed
+    }
+    // shortcut: no kill timer; the CLI exits on stdin end within ~1.5 s, and the worker's exit takes it down anyway.
+  }
+}
+
+function safeParse(v: unknown): unknown {
+  if (typeof v !== 'string') return v
+  try {
+    return JSON.parse(v)
+  } catch {
+    return undefined
+  }
+}
+
+// ---------- the director of one review session ----------
+
+type Job = { key: string; prefetch: boolean; settled: boolean; settle: (r: TurnOutcome) => void; run: () => void }
+type TurnOutcome = { raw?: unknown; error?: string; firstCueMs?: number; resultMs: number; partial: unknown[]; superseded?: boolean }
+
+export class Director {
+  private proc: CliProcess | null = null
+  private waiting: Job | null = null
+  private cache = new Map<string, unknown>()
+  private opts: Required<DirectorOptions>
+  /** Set once the CLI cannot be used (missing, signed out): every plan is a fallback after it. */
+  unavailable: string | null = null
+  private failures = 0
+  private warm: Promise<void> | null = null
+
+  constructor(opts: DirectorOptions) {
+    this.opts = { turnTimeoutMs: TURN_TIMEOUT_MS, maxTurns: MAX_TURNS, onUsage: () => {}, ...opts }
+  }
+
+  /** Starts the process and spends one turn on a warm-up, so the first real plan meets a warm cache. */
+  start(): Promise<void> {
+    if (this.unavailable) return Promise.resolve()
+    this.ensure()
+    this.warm ??= this.enqueue('warm-up', 'event: opened the review\nlevel: quiet\nfinding: none\n(warm-up turn: answer {"cues": []})', false).then((o) => {
+      this.warm = null
+      if (o.error) this.noteError(o.error)
+    })
+    return this.warm
+  }
+
+  setBrief(brief: ReviewBrief) {
+    // Takes effect at the next process (restart after maxTurns): the prompt must stay stable for the cache.
+    this.opts.brief = brief
+  }
+
+  /** A cue plan for this screen, within the turn deadline. */
+  async plan(screen: ScreenState, key: string, prefetch = false): Promise<PlanResult> {
+    const t0 = performance.now()
+    const sel = screen.event.kind === 'select' && screen.event.sel.where === 'code' ? screen.event.sel : undefined
+    const path = sel?.path ?? screen.walk?.path ?? screen.finding?.file
+    const side = sel?.side ?? screen.walk?.side ?? 'new'
+    const validate = (raw: unknown, source: PlanSource, extra: Partial<PlanResult> = {}): PlanResult => {
+      const v = validatePlan(raw, path, `director:${key}:`, side)
+      return { cues: v.cues, dropped: v.dropped, source, ms: Math.round(performance.now() - t0), raw, ...extra }
+    }
+    if (this.cache.has(key)) return validate(this.cache.get(key), 'cache')
+    if (this.unavailable) return { cues: [], dropped: [], source: 'fallback', ms: 0, reason: this.unavailable }
+    const outcome = await this.enqueue(key, summarize(screen), prefetch)
+    if (outcome.superseded) return { cues: [], dropped: [], source: 'fallback', ms: Math.round(performance.now() - t0), reason: 'superseded' }
+    if (outcome.error) {
+      this.noteError(outcome.error)
+      return { cues: [], dropped: [], source: 'fallback', ms: Math.round(performance.now() - t0), reason: outcome.error, ...(outcome.firstCueMs !== undefined ? { firstCueMs: Math.round(outcome.firstCueMs) } : {}) }
+    }
+    this.failures = 0
+    // Never a key with `undefined`: Orca rejects the whole answer as non-JSON (an empty plan has no first cue).
+    const firstCueMs = outcome.firstCueMs !== undefined ? { firstCueMs: Math.round(outcome.firstCueMs) } : {}
+    if (outcome.raw === undefined) {
+      // Deadline: play the cues that already streamed, if any.
+      return outcome.partial.length ? validate({ cues: outcome.partial }, 'partial', { reason: 'timeout', ...firstCueMs }) : { cues: [], dropped: [], source: 'fallback', ms: Math.round(performance.now() - t0), reason: 'timeout', ...firstCueMs }
+    }
+    return validate(outcome.raw, 'director', firstCueMs)
+  }
+
+  close() {
+    this.waiting?.settle({ superseded: true, resultMs: 0, partial: [] })
+    this.waiting = null
+    this.proc?.close()
+    this.proc = null
+  }
+
+  private noteError(error: string) {
+    if (/ENOENT|not found|no such file/i.test(error)) this.unavailable = coded('cli.notFound', { agent: 'claude', where: this.opts.command[0] })
+    else if (isSignedOut(error)) this.unavailable = coded('cli.signedOut', { agent: 'claude' })
+    else if (++this.failures >= 3) this.unavailable = coded('cli.failing', { agent: 'claude', error: error.slice(0, 120) })
+  }
+
+  /** The live process, started now if there is none (or the last one used up its turns). */
+  private ensure(): CliProcess {
+    const p = this.proc
+    if (p && !p.exit && p.turns < this.opts.maxTurns) return p
+    p?.close()
+    const proc = new CliProcess(
+      this.opts.command,
+      cliArgs(this.opts.model, this.opts.effort, this.opts.brief),
+      () => {
+        if (this.proc === proc) this.proc = null
+      },
+      { onUsage: this.opts.onUsage }
+    )
+    this.proc = proc
+    return proc
+  }
+
+  /** One turn through the process, resolved by the deadline (raw undefined, with the cues streamed
+   *  so far) or by the answer. The answer, even a late one, lands in the cache under its key. */
+  private enqueue(key: string, user: string, prefetch: boolean): Promise<TurnOutcome> {
+    return new Promise((resolve) => {
+      const warmUp = key === 'warm-up'
+      let sent: { partial(): unknown[] } | null = null
+      const job: Job = {
+        key,
+        prefetch,
+        settled: false,
+        settle: (o) => {
+          if (job.settled) return
+          job.settled = true
+          clearTimeout(timer)
+          resolve(o)
+        },
+        run: () => {
+          sent = this.ensure().send(user, (r) => {
+            if (r.raw !== undefined && !warmUp) this.remember(key, r.raw)
+            job.settle(r)
+            // Used up: start the next process now, so its start-up overlaps the person's reading.
+            if (this.proc && this.proc.turns >= this.opts.maxTurns && !this.waiting) this.ensure()
+            this.pump()
+          }, undefined, undefined, warmUp)
+        }
+      }
+      const deadline = prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs
+      const timer = warmUp ? undefined : setTimeout(() => job.settle({ resultMs: deadline, partial: sent?.partial() ?? [] }), deadline)
+      if (!this.proc?.busy) return job.run()
+      // Busy: the newest request waits in the one slot; a prefetch never displaces a real request.
+      if (prefetch && this.waiting && !this.waiting.prefetch) return job.settle({ superseded: true, resultMs: 0, partial: [] })
+      this.waiting?.settle({ superseded: true, resultMs: 0, partial: [] })
+      this.waiting = job
+    })
+  }
+
+  private pump(): void {
+    const job = this.waiting
+    if (!job || this.proc?.busy) return
+    this.waiting = null
+    // A request whose deadline already passed is not worth a turn.
+    if (job.settled) return this.pump()
+    job.run()
+  }
+
+  private remember(key: string, raw: unknown) {
+    this.cache.delete(key)
+    this.cache.set(key, raw)
+    if (this.cache.size > CACHE_SIZE) this.cache.delete(this.cache.keys().next().value as string)
+  }
+}
+
+// ---------- finding the CLI ----------
+
+const isFile = (p: string) => stat(p).then((s) => s.isFile(), () => false)
+
+/** The `claude` binary: the setting when given, else PATH, else the installer's usual places. */
+export async function findCli(setting: string | undefined, env: Record<string, string | undefined> = process.env, name: 'claude' | 'codex' = 'claude'): Promise<string | null> {
+  if (setting && setting.trim()) return (await isFile(setting.trim())) ? setting.trim() : null
+  const dirs = [...(env.PATH ?? '').split(':').filter(Boolean), join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local'), '/opt/homebrew/bin', '/usr/local/bin']
+  for (const d of dirs) if (await isFile(join(d, name))) return join(d, name)
+  return null
+}

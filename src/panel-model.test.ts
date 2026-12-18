@@ -1,0 +1,139 @@
+import { readFileSync } from 'node:fs'
+import { assert, test } from 'orca/testing'
+import { reduce } from './decisions'
+import { parseReview, serializeReview, type Review } from './format'
+import {
+  bulkIds,
+  cleanFiles,
+  groupTargets,
+  listTitle,
+  navOrder,
+  panelModel,
+  turnOf
+} from './panel-model'
+
+const load = (name: string): Review => {
+  const r = parseReview(readFileSync(new URL(`../examples/${name}`, import.meta.url), 'utf8'))
+  if (!r.ok) throw new Error(r.errors.join('\n'))
+  return r.review
+}
+const at = '2026-12-17T10:00:00Z'
+const decide = (r: Review, ids: string[]) => reduce(r, { type: 'accept', ids, at }).review
+
+test('sections: blocking and warning first, nit and info folded; handed-over findings stay in place; decided last', () => {
+  const m = panelModel(load('sample-30.orcareview'))
+  assert.deepEqual(m.counts, { open: 30, agent: 2, done: 0, total: 30, left: { blocking: 2, warning: 8, nit: 15, info: 5 } })
+  assert.deepEqual(m.first.map((s) => [s.sev, s.open]), [['blocking', 2], ['warning', 8]])
+  assert.deepEqual(m.batch.map((s) => [s.sev, s.open]), [['nit', 15], ['info', 5]]) // scale rank order: nit (3) before info (4)
+  // w8 and i2 wait on the agent: no section of their own, they stay in their level.
+  const ids = (s: { groups: { members: { id: string }[] }[] }) => s.groups.flatMap((g) => g.members.map((f) => f.id))
+  assert.ok(ids(m.first[1]).includes('w8'))
+  assert.ok(ids(m.batch[1]).includes('i2'))
+  assert.equal(turnOf(m.first[1].groups.find((g) => g.lead.id === 'w1')!.lead), 'verify') // w1 has a fix and no decision
+})
+
+test('an answered finding goes to the top of its section; a waiting one keeps its place', () => {
+  const r = load('sample-30.orcareview')
+  const last = (s: { groups: { lead: { id: string } }[] }) => s.groups.at(-1)!.lead.id
+  const before = panelModel(r).first[1]
+  const tail = last(before)
+  const answered = { ...r, findings: r.findings.map((f) => (f.id === tail ? { ...f, thread: [...f.thread, { id: 'a1', from: 'agent' as const, text: 'yes', at }] } : f)) }
+  assert.equal(panelModel(answered).first[1].groups[0].lead.id, tail)
+  const order = (x: Review) => panelModel(x).first[1].groups.map((g) => g.lead.id)
+  const w8 = order(r).indexOf('w8')
+  assert.ok(w8 > 0, 'w8 waits on the agent and is not moved')
+})
+
+test('a request answered on the spot keeps the finding mine; an open one waits on the agent', () => {
+  const r = load('sample-30.orcareview')
+  const f = r.findings.find((x) => x.id === 'b1')!
+  const ask = { id: 'q1', kind: 'more' as const, at }
+  assert.equal(turnOf({ ...f, explain: { steps: [], requests: [ask] } }), 'agent')
+  assert.equal(turnOf({ ...f, explain: { steps: [], requests: [{ ...ask, answeredLive: at }] } }), 'todo')
+})
+
+test('deciding a finding moves it out; a fully decided severity is empty', () => {
+  let r = load('sample-30.orcareview')
+  r = decide(r, ['b1', 'b2', 'w2'])
+  const m = panelModel(r)
+  assert.equal(m.counts.open, 27)
+  assert.equal(m.counts.done, 3)
+  assert.deepEqual(m.first[0], { sev: 'blocking', level: { id: 'blocking', label: 'blocking', rank: 0, tone: 'critical' }, groups: [], open: 0, total: 2, decided: 2 })
+  assert.equal(m.first[1].decided, 1)
+  assert.deepEqual(m.decided.map((f) => f.id), ['b1', 'b2', 'w2'])
+})
+
+test('same title in one severity is one group; A/D take the whole group', () => {
+  const m = panelModel(load('sample-30.orcareview'))
+  const leak = m.first[1].groups.find((g) => g.members.length > 1)!
+  assert.deepEqual(leak.members.map((f) => f.id), ['w3', 'w5', 'w4']) // file order, then line
+  assert.deepEqual(groupTargets(m, 'w5'), ['w3', 'w5', 'w4'])
+  assert.deepEqual(groupTargets(m, 'b1'), ['b1'])
+  assert.equal(m.first[1].groups.length, 6) // 8 warnings (w8 waits on the agent, in place), 3 of them one row
+  // J/K go through every group lead, the batch levels (nit, info) last: nothing is hidden in a fold.
+  assert.ok(!navOrder(m).includes('w5'))
+  assert.equal(navOrder(m).length, 8 + 5 + 15)
+  assert.deepEqual(navOrder(m).slice(0, 2), ['b1', 'b2'])
+})
+
+test('groupId groups first: different titles join, and a same-titled finding with another groupId stays apart', () => {
+  const r = load('sample-30.orcareview')
+  const ids = new Map([['w1', 'retry'], ['w2', 'retry'], ['w3', 'other']])
+  const m = panelModel({ ...r, findings: r.findings.map((f) => (ids.has(f.id) ? { ...f, groupId: ids.get(f.id) } : f)) })
+  const of = (id: string) => m.first[1].groups.find((g) => g.members.some((f) => f.id === id))!.members.map((f) => f.id).sort()
+  assert.deepEqual(of('w1'), ['w1', 'w2'])
+  assert.deepEqual(of('w3'), ['w3'], 'its title-mates w4/w5 have no groupId')
+  assert.deepEqual(of('w5'), ['w4', 'w5'])
+})
+
+test('a batch level offers its remaining findings at once: every member of each row, not those waiting on the agent; one undo', () => {
+  let r = load('sample-30.orcareview')
+  const m = panelModel(r)
+  const nit = m.batch.find((s) => s.sev === 'nit')!
+  const info = m.batch.find((s) => s.sev === 'info')!
+  assert.equal(bulkIds(nit).length, 15)
+  assert.ok(!bulkIds(info).includes('i2'), 'i2 waits on the agent')
+  assert.equal(bulkIds(info).length, 4)
+  assert.deepEqual(bulkIds(m.first[0]), ['b1', 'b2'])
+  const { review: after, undo } = reduce(r, { type: 'dismiss', ids: bulkIds(nit), reason: 'intended', at })
+  assert.equal(bulkIds(panelModel(after).batch.find((s) => s.sev === 'nit')!).length, 0)
+  r = reduce(after, undo!).review
+  assert.equal(bulkIds(panelModel(r).batch.find((s) => s.sev === 'nit')!).length, 15, 'U puts all 15 back')
+})
+
+test('finding-free files: listed last in review order; seen means opened', () => {
+  const r = load('sample-30.orcareview')
+  const none = cleanFiles(r, [])
+  assert.ok(none.total > 0 && none.seen === 0)
+  assert.ok(none.files.every((f) => !r.findings.some((x) => x.file === f.path)))
+  const one = cleanFiles(r, [none.files[0].path, r.findings[0].file])
+  assert.deepEqual([one.seen, one.total], [1, none.total], 'a file with findings does not count')
+})
+
+test('shortTitle: shown in the list when present, title otherwise; old files still load', () => {
+  const r = load('sample-30.orcareview')
+  const b1 = r.findings.find((f) => f.id === 'b1')!
+  assert.equal(listTitle(b1), 'POST 재시도에 멱등 키 없음')
+  assert.equal(b1.title, 'POST is retried without an idempotency key')
+  const old = load('../src/fixtures/v3.orcareview')
+  assert.ok(old.findings.every((f) => f.shortTitle === undefined && listTitle(f) === f.title))
+  // Round trip keeps it.
+  const again = parseReview(serializeReview(r))
+  assert.ok(again.ok && again.review.findings[0].shortTitle === r.findings[0].shortTitle)
+  // A wrong type is an error, not dropped silently.
+  const doc = JSON.parse(serializeReview(r))
+  doc.findings[0].shortTitle = 3
+  const bad = parseReview(JSON.stringify(doc))
+  assert.ok(!bad.ok && bad.errors.includes('findings[0].shortTitle: expected a string'))
+})
+
+test('a comment alone keeps the finding mine; only a handed-over one (or an older question) moves it to the agent', () => {
+  const r = load('sample-30.orcareview')
+  const f = r.findings.find((x) => !x.decision && !x.fix && !x.thread.length && !x.explain?.requests.length)!
+  const said = (handoff?: boolean) => turnOf({ ...f, thread: [{ id: 'c', from: 'human', text: '음', at: 't', ...(handoff === undefined ? {} : { handoff }) }] })
+  assert.equal(turnOf(f), 'todo')
+  assert.equal(said(false), 'todo')
+  assert.equal(said(true), 'agent')
+  assert.equal(said(), 'agent', 'older files: every human entry was a question')
+  assert.equal(turnOf({ ...f, thread: [{ id: 'c', from: 'human', text: '음', at: 't', handoff: true }, { id: 'a', from: 'agent', text: '네', at: 'u' }] }), 'todo')
+})

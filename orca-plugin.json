@@ -1,0 +1,162 @@
+{
+  "manifestVersion": 2,
+  "id": "verdict",
+  "name": "Verdict",
+  "version": "0.3.0",
+  "description": "Judge an agent's code review in Orca: accept, dismiss or question each finding on the diff, then hand the decisions back to the agent through its MCP tools.",
+  "engines": {
+    "orca": ">=1.4.276"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "storage:own" },
+    { "kind": "settings:own" },
+    { "kind": "agent:launch" },
+    { "kind": "agent:read" },
+    { "kind": "terminal:send" },
+    { "kind": "history:read" }
+  ],
+  "contributes": {
+    "customEditors": [
+      {
+        "id": "review-tour",
+        "title": "Verdict",
+        "extensions": [".orcareview"],
+        "entry": "editor/main.ts",
+        "frame": "isolated"
+      }
+    ],
+    "commands": [
+      { "id": "review.openLatest", "title": "Verdict: open latest review", "when": "workspace" },
+      { "id": "review.finish", "title": "Verdict: finish" }
+    ],
+    "statusBarItems": [
+      { "id": "review", "text": "Review", "icon": "check", "tooltip": "Verdict: open the latest review", "command": "review.openLatest" }
+    ],
+    "settings": [
+      {
+        "key": "defaultDiffMode",
+        "title": "Default diff layout",
+        "description": "How files open before you press S to switch one.",
+        "type": "string",
+        "default": "unified",
+        "enum": ["unified", "split"],
+        "enumLabels": ["Unified", "Split"]
+      },
+      {
+        "key": "cursorLevel",
+        "title": "Agent cursor: how often it steps in",
+        "description": "Off hides the purple agent cursor. Quiet (default) points only at off-screen evidence, long hesitations and the end. Normal and Active step in more. The tutorial plays once at Normal. Also the header control and L.",
+        "type": "string",
+        "default": "quiet",
+        "enum": ["off", "quiet", "normal", "active"],
+        "enumLabels": ["Off", "Quiet", "Normal", "Active"]
+      },
+      {
+        "key": "cursorColor",
+        "title": "Agent cursor: colour",
+        "description": "The cursor's colour (its labels, rings and highlighter). Theme accent follows Orca's accent colour. Every choice keeps its words readable in light and dark themes. Also in the header's cursor menu.",
+        "type": "string",
+        "default": "purple",
+        "enum": ["purple", "blue", "teal", "green", "amber", "orange", "pink", "accent"],
+        "enumLabels": ["Purple (default)", "Blue", "Teal", "Green", "Amber", "Orange", "Pink", "Theme accent"]
+      },
+      {
+        "key": "agentRunner",
+        "title": "Agent for the plugin's own calls",
+        "description": "Which agent CLI runs explain and check on the spot. Auto = the agent that wrote the review when it is claude or codex, else claude. The cursor's director always runs on claude.",
+        "type": "string",
+        "default": "auto",
+        "enum": ["auto", "claude", "codex"],
+        "enumLabels": ["Auto (the review's agent)", "Claude", "Codex"]
+      },
+      {
+        "key": "directorModel",
+        "title": "Agent cursor: director model",
+        "description": "The model that decides what the cursor shows (always on claude: codex is too slow for it). \"recommended\" (에이전트 권장 모델) = each agent's recommended model: claude claude-haiku-5-5; codex its own default model. Type a model name to override.",
+        "type": "string",
+        "default": "recommended"
+      },
+      {
+        "key": "directorEffort",
+        "title": "Agent cursor: director effort",
+        "description": "Reasoning effort for each cue plan. Low keeps the first cue near 1 s.",
+        "type": "string",
+        "default": "low",
+        "enum": ["low", "medium", "high"],
+        "enumLabels": ["Low", "Medium", "High"]
+      },
+      {
+        "key": "explainModel",
+        "title": "Explain on the spot: model",
+        "description": "The model that answers 이해 안 됨 on the spot with walkthrough steps. \"recommended\" (에이전트 권장 모델) = each agent's recommended model: claude claude-sonnet-5-5; codex its own default model. Type a model name to override.",
+        "type": "string",
+        "default": "recommended"
+      },
+      {
+        "key": "explainEffort",
+        "title": "Explain on the spot: effort",
+        "description": "Reasoning effort for on-the-spot explanations. Low keeps the first step near 2 s.",
+        "type": "string",
+        "default": "low",
+        "enum": ["low", "medium", "high"],
+        "enumLabels": ["Low", "Medium", "High"]
+      },
+      {
+        "key": "investigateModel",
+        "title": "Check on the spot: model",
+        "description": "The model that runs a check you hand over in the ask box, in the review's workspace, read-only. \"recommended\" (에이전트 권장 모델) = each agent's recommended model: claude claude-sonnet-5-5; codex its own default model. Type a model name to override.",
+        "type": "string",
+        "default": "recommended"
+      },
+      {
+        "key": "investigateEffort",
+        "title": "Check on the spot: effort",
+        "description": "Reasoning effort for checks. Each check stops after 3 minutes.",
+        "type": "string",
+        "default": "medium",
+        "enum": ["low", "medium", "high"],
+        "enumLabels": ["Low", "Medium", "High"]
+      },
+      {
+        "key": "directorCliPath",
+        "title": "claude CLI path",
+        "description": "Leave empty to find `claude` on PATH, then ~/.local/bin, ~/.claude/local, /opt/homebrew/bin and /usr/local/bin. Used by every claude call (cursor, explain, check).",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "codexCliPath",
+        "title": "codex CLI path",
+        "description": "Leave empty to find `codex` on PATH, then ~/.local/bin, /opt/homebrew/bin and /usr/local/bin.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "fixAgent",
+        "title": "에이전트에게 고치게 하기: new agent",
+        "description": "The agent started when neither the session that wrote the review nor an earlier one in its workspace can take the fix (claude, codex, ...).",
+        "type": "string",
+        "default": "claude"
+      },
+      {
+        "key": "directorTrace",
+        "title": "Agent cursor: record director traces",
+        "description": "Writes each director call (event in, plan out, latency) to <workspace>/.orca/traces/director-<time>.json, for tuning.",
+        "type": "boolean",
+        "default": false
+      }
+    ],
+    "mcpServers": [
+      {
+        "name": "verdict",
+        "command": "node",
+        "args": ["-e", "const{join}=require('path'),f=join(require('os').homedir(),'.verdict','mcp-server');let p;try{p=require('fs').readFileSync(f,'utf8').trim()}catch{console.error('verdict: '+f+' is missing. Enable the Verdict plugin in Orca once so it records where its MCP server is, then restart this agent session.');process.exit(1)}import(require('url').pathToFileURL(p).href)"]
+      }
+    ]
+  }
+}

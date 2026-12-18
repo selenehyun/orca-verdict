@@ -1,0 +1,88 @@
+// The editor <-> worker contract, declared once: editor/main.ts and src/worker.ts both read it.
+import type { ReviewFile, Step } from './format'
+import type { ProjectCheck } from './checks'
+import type { HandoffResult } from './handoff'
+import type { ExplainAsk, ExplainResult } from './explain'
+import type { InvestigateResult } from './investigator'
+import type { Cue } from './cursor/cue'
+import type { ScreenState } from './cursor/screen'
+import type { PlanSource, ReviewBrief } from './director'
+
+/** The director as the editor sees it: whether plans can come, and from what. */
+export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string }
+
+declare module 'orca' {
+  interface PluginRequests {
+    /** Opens one of the review's files in Orca's editor. `path` is relative to the workspace. */
+    'review.openFile': { input: { workspacePath?: string; path: string }; output: { opened: true } }
+    /** Mirrors the review's progress on the status bar item. */
+    'review.status': {
+      input: { text: string; tone: 'neutral' | 'warning' | 'success'; tooltip?: string; /** The editor's language (the worker has none of its own) and which review it shows: the status item's click goes back to it. */ locale?: string; review?: { title: string; findingIds: string[]; workspacePath?: string } }
+      output: { ok: true }
+    }
+    /** Rebuilds the diff with `git diff base..head` in the review's workspace. */
+    'review.refreshDiff': {
+      input: { workspacePath?: string; base: string; head: string }
+      output: { files: ReviewFile[] }
+    }
+    /** One file's whole text at a git ref, for the walkthrough (`git show ref:path` in the workspace). */
+    'file.read': {
+      input: { workspacePath?: string; ref: string; path: string }
+      output: { text: string }
+    }
+    /** Starts (or keeps) this editor's director process and warms it up. Answers once it is warm. */
+    'director.open': { input: { brief: ReviewBrief; workspacePath?: string }; output: DirectorStatus }
+    /** A cue plan for the screen within the turn deadline; `fallback` (no cues) when there is none. */
+    'director.plan': {
+      input: { screen: ScreenState; key: string; prefetch?: boolean }
+      output: { cues: Cue[]; source: PlanSource; ms: number; firstCueMs?: number; dropped: string[]; reason?: string }
+    }
+    /** Starts this editor's explainer process early (the person opened the "이해 안 됨" question). */
+    'explain.warm': { input: Record<string, never>; output: { ok: boolean; reason?: string } }
+    /** Answers "이해 안 됨" on the spot; the answer and each step also arrive as `explain.live` while they stream. */
+    'explain.ask': { input: { ask: ExplainAsk }; output: ExplainResult & { model: string } }
+    /** 확인을 맡기기: starts a read-only check in the review's workspace. It can outlast a request, so it
+     *  streams `explain.live` progress lines and ends as `explain.done`. */
+    'explain.investigate': { input: { ask: ExplainAsk; workspacePath?: string }; output: { started: boolean; error?: string } }
+    /** Which review's ledger this editor's model calls add to (`cost:<review id>`); the worker writes it. */
+    'cost.bind': { input: { key: string }; output: { ok: boolean } }
+    /** Cancels the question or check being answered for this editor. */
+    'explain.cancel': { input: { requestId: string }; output: { ok: boolean } }
+    /** 에이전트에게 고치게 하기: finds this review's file and starts the handoff (it waits for the save, so
+     *  it ends later as `handoff.done`): the session that wrote it, resumed, or a new agent. Once per submission. */
+    /** The workspace that holds this review's file (found by title and finding ids), once per editor: every later request names it. */
+    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string }; output: { workspacePath: string } }
+    /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */
+    'review.again': { input: { title: string; findingIds: string[]; workspacePath?: string }; output: { ok: true } }
+    /** The review file's text on disk, found like review.handoff finds it. */
+    'review.diskText': { input: { title: string; findingIds: string[]; workspacePath?: string }; output: { text: string } }
+    'review.handoff': { input: { title: string; findingIds: string[]; workspacePath?: string; submitted?: { text: string; base: string } }; output: { file: string } }
+    /** Shows the handoff agent's terminal. */
+    'review.focusTerminal': { input: { terminalId: string }; output: { focused: boolean } }
+    /** With directorTrace on: appends what the cursor did (shown, ended and why, dropped) to this editor's trace file. */
+    'cursor.trace': { input: { entries: Record<string, unknown>[] }; output: { ok: boolean } }
+    /** "마지막으로 본 이후": the working tree now, as a commit sha to diff against later. */
+    'delta.snap': { input: { workspacePath?: string }; output: { snap: string } }
+    /** What changed in the working tree since that sha (tracked files, no context lines). */
+    'delta.changes': { input: { workspacePath?: string; snap: string }; output: { files: ReviewFile[] } }
+    /** GitHub's checks for the PR of `head` (`gh pr checks`); `available: false` without gh or a PR. */
+    'checks.pr': { input: { workspacePath?: string; head: string }; output: { available: boolean; reason?: 'noGh' | 'noPr'; items: ProjectCheck[] } }
+    /** Ends this editor's director process. */
+    'director.close': { input: Record<string, never>; output: { ok: true } }
+  }
+  interface PluginPanelEvents {
+    /** The "Review: finish" palette command: open review editors show their finish screen. */
+    'review.finish': Record<string, never>
+    /** The status bar item was clicked while this editor's review is open: show the next finding to decide. */
+    'review.focusNext': Record<string, never>
+    /** For the editor that asked, as soon as each streamed: the answer sentence, then each step that
+     *  passed the format and no-repeat checks. */
+    'explain.live': { requestId: string; answer?: string; step?: Step; progress?: string }
+    /** How an investigation ended: a verdict with evidence, or why there is none. */
+    'explain.done': { requestId: string; result: InvestigateResult }
+    /** While review.handoff waits (for the save, or for a busy agent): what it is waiting for. */
+    'handoff.progress': { text: string }
+    /** How review.handoff ended: the agent that took the fix, or why none did. */
+    'handoff.done': { result?: HandoffResult; error?: string }
+  }
+}
