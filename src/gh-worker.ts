@@ -46,17 +46,17 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
 /** Fields only the person, an agent or a round of work fill: a file with any of them is not replaced. */
 const WRITTEN = ['handoff', 'whatItDoes', 'verdict', 'notChecked', 'agentUsage', 'checks', 'createdBy', 'scale'] as const
 
-/** What to write when a PR's review file is opened again: on the same head and base the earlier file refreshed in
+/** What to write when a PR's review file is opened again: on the same head the earlier file refreshed in
  *  place (GitHub-derived fields new, everything the person and agents wrote kept); `fresh` when there is no
- *  earlier file or it holds nothing of the person's; undefined when it holds their work on another head or base, or
+ *  earlier file or it holds nothing of the person's; undefined when it holds their work on another head or
  *  does not parse (a newer format, a hand edit), which is never rewritten (its anchors are that head's lines, its id keys its cost, seen state and ledger). */
 export function nextRound(fresh: Review, oldText?: string): Review | undefined {
   if (oldText === undefined || !fresh.github) return fresh
   const old = parseReview(oldText)
   if (!old.ok) return undefined
   const o = old.review
-  // Same head and base: the same diff, so every anchor still holds.
-  if (o.github?.headSha === fresh.github.headSha && o.github.baseSha === fresh.github.baseSha) return { ...o, title: fresh.title, summary: fresh.summary, files: fresh.files, github: fresh.github, ...(o.id ?? fresh.id ? { id: o.id ?? fresh.id } : {}) }
+  // Same head: the same diff (taken from the merge base, which a moving base tip does not change).
+  if (o.github?.headSha === fresh.github.headSha) return { ...o, title: fresh.title, summary: fresh.summary, files: fresh.files, github: fresh.github, ...(o.id ?? fresh.id ? { id: o.id ?? fresh.id } : {}) }
   const written = o.findings.length || o.notes.length || o.status !== 'open' || WRITTEN.some((k) => o[k] !== undefined)
   return written ? undefined : fresh
 }

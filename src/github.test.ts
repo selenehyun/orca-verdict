@@ -179,6 +179,14 @@ test('a thread GitHub refuses deletes the pending review this call opened', asyn
   )
   await assert.rejects(mutate(new GitHub(exec), ref, ctx(), { op: 'thread', path: 'a.ts', body: 'b', anchor: { line: 99, side: 'RIGHT' } }))
   assert.deepEqual(calls.at(-1)?.vars, { review: 'PRR_1' }, 'still empty: deleted')
+  const unread = fake((c) =>
+    c.query!.includes('addPullRequestReview(') ? http(200, { data: { addPullRequestReview: { pullRequestReview: { id: 'PRR_2' } } } })
+      : c.query!.includes('deletePullRequestReview(') ? http(200, { data: {} })
+      : c.query!.includes('states: PENDING') ? http(502, { message: 'Bad gateway' })
+      : http(422, { message: 'line not in diff' })
+  )
+  await assert.rejects(mutate(new GitHub(unread.exec), ref, ctx(), { op: 'thread', path: 'a.ts', body: 'b', anchor: { line: 99, side: 'RIGHT' } }))
+  assert.deepEqual(unread.calls.at(-1)?.vars, { review: 'PRR_2' }, 'unreadable after a 422: deleted')
 })
 
 test('unknown outcome: read back once — done is done, not done says so, a failed read stays unknown; never resent', async () => {
