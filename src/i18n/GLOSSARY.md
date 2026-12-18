@@ -33,6 +33,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | diff modes | Unified / Split | 통합 / 분할 | 統合 / 並列 | 合并 / 并排 | Unificada / Dividida | Unifiée / Côte à côte | Unificada / Lado a lado |
 | focus view | Focus view | 집중 보기 | 集中表示 | 专注视图 | Vista de enfoque | Vue concentrée | Visão em foco |
 | cursor guide level | Off / Minimal / Normal / Detailed | 끔 / 최소 / 보통 / 자세히 | オフ / 最小 / 標準 / 詳しく | 关闭 / 最少 / 标准 / 详细 | Apagada / Mínima / Normal / Detallada | Désactivé / Minimal / Normal / Détaillé | Desligado / Mínimo / Normal / Detalhado |
+| evidence (a finding's lines; the cursor's words never name a file or line number, the header and gutter show both) | evidence | 근거 | 根拠 | 依据 | evidencia | lignes concernées | evidência |
 | tutorial | Guide | 사용법 | 使い方 | 使用说明 | Guía | Guide | Guia |
 | agent | Agent | 에이전트 | エージェント | 智能体 | Agente | Agent | Agente |
 | estimated cost | Est. cost | 예상 비용 | 推定費用 | 预估费用 | Costo est. | Coût est. | Custo est. |
@@ -45,5 +46,12 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | pick an option | Pick one | 하나를 고르세요 | 一つ選んでください | 请选择一项 | Elige una | Choisissez-en une | Escolha uma |
 | unexplained fix hunk | Not explained | 설명 없는 변경 | 説明のない変更 | 没有说明的改动 | Sin explicar | Non expliquée | Sem explicação |
 | review header | What this change does / Verdict / Not checked | 이 변경이 하는 일 / 판정 / 확인하지 못한 것 | この変更がすること / 判定 / 確認できなかったこと | 此变更做了什么 / 结论 / 未能核实 | Qué hace este cambio / Veredicto / Sin comprobar | Ce que fait ce changement / Verdict / Non vérifié | O que esta mudança faz / Veredito / Não verificado |
+| GitHub review thread | GitHub thread | GitHub 스레드 | GitHub スレッド | GitHub 讨论 | hilo de GitHub | fil GitHub | thread do GitHub |
+| pending review (comments only you see until submitted) | Pending | 보류 중 | 保留中 | 待提交 | Pendiente | En attente | Pendente |
+| submit a GitHub review | Submit review | 리뷰 제출 | レビューを送信 | 提交评审 | Enviar revisión | Envoyer la revue | Enviar revisão |
+| resolve / unresolve a thread | Resolve / Reopen | 해결 / 해결 취소 | 解決 / 解決を取り消す | 解决 / 取消解决 | Resolver / Reabrir | Résoudre / Rouvrir | Resolver / Reabrir |
+| outdated thread (its line is gone) | Outdated | 이전 코드 | 古いコード | 已过时 | Desactualizados | Obsolètes | Desatualizadas |
+| GitHub Viewed (the "seen file" check when a PR is linked) / changed since | Viewed / Changed since | 확인함 / 확인 후 변경됨 | 確認済み / 確認後に変更あり | 已查看 / 查看后有改动 | Visto / Cambió tras verlo | Vu / Modifié depuis | Visto / Mudou desde então |
+| agent session (the one questions go to) | Open agent | 에이전트 열기 | エージェントを開く | 打开智能体 | Abrir agente | Ouvrir l'agent | Abrir agente |
 
 Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; fr vous; pt você (Brazil).

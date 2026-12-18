@@ -7,6 +7,9 @@ import type { InvestigateResult } from './investigator'
 import type { Cue } from './cursor/cue'
 import type { ScreenState } from './cursor/screen'
 import type { PlanSource, ReviewBrief } from './director'
+import type { GithubSource } from './format'
+import type { GhLoad } from './gh-model'
+import type { Applied, Mutation } from './github'
 
 /** The director as the editor sees it: whether plans can come, and from what. */
 export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string }
@@ -67,6 +70,33 @@ declare module 'orca' {
     'delta.changes': { input: { workspacePath?: string; snap: string }; output: { files: ReviewFile[] } }
     /** GitHub's checks for the PR of `head` (`gh pr checks`); `available: false` without gh or a PR. */
     'checks.pr': { input: { workspacePath?: string; head: string }; output: { available: boolean; reason?: 'noGh' | 'noPr'; items: ProjectCheck[] } }
+    /** GitHub PR sync (src/gh-worker.ts, through the person's gh). A review opened by URL names its PR
+     *  (`github`); else the PR of the branch checked out in the review's workspace (`gh pr view`), and
+     *  `repoHead` (the review's head ref) is resolved there to tell whether the review's diff is the PR head's. */
+    'gh.load': { input: { github?: GithubSource; workspacePath?: string; repoHead?: string }; output: GhLoad }
+    /** Re-reads the PR, its threads and Viewed states after a write (same key). */
+    'gh.reload': { input: { key: string }; output: GhLoad }
+    /** The loaded threads or Viewed states, in pages under Orca's 1 MiB answer limit. */
+    'gh.page': { input: { key: string; kind: 'threads' | 'viewed'; offset: number }; output: { items: unknown[]; next?: number } }
+    /** One write; refused when the PR head is not `expectedHead`, or while another write to it runs. */
+    'gh.mutate': { input: { key: string; expectedHead: string; mutation: Mutation }; output: Applied }
+    /** Builds the PR's review from GitHub (no checkout) in the workspace and opens it. */
+    'gh.openPr': { input: { url: string; workspacePath?: string }; output: { file: string } }
+    /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */
+    'gh.avatar': { input: { url: string }; output: { data?: string } }
+    'gh.prInfo': { input: { url: string; workspacePath?: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
+    'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
+    /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
+    'agent.attach': {
+      input: { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; start: boolean; pr?: string }
+      output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean }
+    }
+    /** 질문 to that session, through deliver(): live first, then resume, then launch. With a finding, the agent
+     *  is told to answer into its thread too (review_answer). */
+    'agent.ask': {
+      input: { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; prompt: string; review?: { title: string; findingIds: string[] }; findingId?: string }
+      output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } }
+    }
     /** Ends this editor's director process. */
     'director.close': { input: Record<string, never>; output: { ok: true } }
   }
@@ -82,6 +112,8 @@ declare module 'orca' {
     'explain.done': { requestId: string; result: InvestigateResult }
     /** While review.handoff waits (for the save, or for a busy agent): what it is waiting for. */
     'handoff.progress': { text: string }
+    /** "로컬 워크트리로 열기" in progress: fetching the PR head, creating the workspace, checking out, opening. */
+    'gh.localStep': { step: 'fetch' | 'create' | 'checkout' | 'open' }
     /** How review.handoff ended: the agent that took the fix, or why none did. */
     'handoff.done': { result?: HandoffResult; error?: string }
   }

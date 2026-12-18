@@ -1,0 +1,844 @@
+// GitHub PR sync in the review editor: the header's PR line and submit, the list's thread section, thread
+// cards on the diff (styled apart from findings), outdated threads with their original hunk, file-level
+// threads in the file header, the comment composer, and the Viewed checkbox. State is this editor
+// session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
+// PR head first; a refused or unsure write keeps the text the person wrote.
+import type { Finding, Review, ReviewFile } from '../src/format'
+import { anchorLine, findingDraft, hunkLines, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
+import type { Mutation } from '../src/github'
+import { parseMarkdown, type Inline } from '../src/markdown'
+import { codeOf, locale, t, text as textOf } from '../src/i18n'
+
+export type HubHost = {
+  review(): Review | undefined
+  where(): { workspacePath?: string }
+  render(): void
+  flash(text: string): void
+  /** Opens a file's section (once threads load, files with threads open). */
+  openFiles(paths: string[]): void
+  /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
+  ask(quote: { text: string; where?: string }, text: string): boolean
+  canAsk(): boolean
+}
+
+type Child = Node | string | false | undefined | null
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string | boolean | undefined> = {}, ...children: Child[]) {
+  const el = document.createElement(tag)
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === false) continue
+    if (k === 'class') el.className = String(v)
+    else el.setAttribute(k, v === true ? '' : v)
+  }
+  for (const c of children) if (c !== false && c !== undefined && c !== null) el.append(c)
+  return el
+}
+/** The source mark on a thread card: GitHub's mark (Octicons mark-github, MIT) in place of a text tag; the name stays as its label. */
+function ghMark() {
+  const el = h('span', { class: 'gh-mark', role: 'img', 'aria-label': 'GitHub', title: 'GitHub' })
+  el.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>'
+  return el
+}
+/** Octicons link-external-16 (MIT). The host only opens the default browser (shell.openExternal); it has no built-in-browser call. */
+function extIcon() {
+  const el = h('span', { class: 'ic', 'aria-hidden': 'true' })
+  el.innerHTML = '<svg viewBox="0 0 16 16"><path d="M3.75 2h3.5a.75.75 0 0 1 0 1.5h-3.5a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-3.5a.75.75 0 0 1 1.5 0v3.5A1.75 1.75 0 0 1 12.25 14h-8.5A1.75 1.75 0 0 1 2 12.25v-8.5C2 2.784 2.784 2 3.75 2Zm6.854-1h4.146a.25.25 0 0 1 .25.25v4.146a.25.25 0 0 1-.427.177L13.03 4.03 9.28 7.78a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042l3.75-3.75-1.543-1.543A.25.25 0 0 1 10.604 1Z"/></svg>'
+  return el
+}
+function btn(label: Child | Child[], attrs: Record<string, string | boolean | undefined>, onClick: () => void) {
+  const b = h('button', { type: 'button', ...attrs }, ...(Array.isArray(label) ? label : [label]))
+  b.addEventListener('click', (e) => {
+    e.stopPropagation()
+    onClick()
+  })
+  return b
+}
+
+// ---- Markdown, built from text nodes only (src/markdown.ts): no raw HTML; links open outside, https only ----
+function inlineNodes(parts: Inline[]): Node[] {
+  return parts.map((p) => {
+    if (p.t === 'text') return document.createTextNode(p.text)
+    if (p.t === 'code') return h('code', {}, p.text)
+    if (p.t === 'b') return h('strong', {}, p.text)
+    if (p.t === 'i') return h('em', {}, p.text)
+    const href = (p as Extract<Inline, { t: 'link' }>).href
+    const a = h('a', { href, title: href, rel: 'noreferrer' }, p.text)
+    a.addEventListener('click', (e) => {
+      e.preventDefault()
+      void orca.shell?.openExternal(href).catch(() => null)
+    })
+    return a
+  })
+}
+export function markdown(src: string): HTMLElement {
+  const box = h('div', { class: 'md' })
+  for (const b of parseMarkdown(src)) {
+    if (b.kind === 'code') box.append(h('pre', { class: b.lang === 'suggestion' ? 'suggestion' : undefined }, b.lang === 'suggestion' ? h('span', { class: 'lang' }, t('gh.suggestion')) : null, h('code', {}, b.text)))
+    else if (b.kind === 'list') box.append(h(b.ordered ? 'ol' : 'ul', {}, ...b.items.map((it) => h('li', {}, ...inlineNodes(it)))))
+    else box.append(h(b.kind === 'h' ? 'h4' : b.kind === 'quote' ? 'blockquote' : 'p', {}, ...inlineNodes(b.inline)))
+  }
+  return box
+}
+
+// ---- state ----
+/** The one inline box under the selected lines (or a file comment): GitHub comment, pending review comment
+ *  or, with `quote`, a question to the agent about those lines. */
+type Composer = { path: string; anchor?: LineAnchor; quote?: { text: string; where?: string } }
+let host: HubHost
+let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
+let error = ''
+let load: GhLoad | undefined
+/** The head the review shows: a URL review's own head; in checkout mode the PR head when it loaded. */
+let snapshotHead = ''
+let source = ''
+let threads: GhThread[] = []
+let viewed: Record<string, ViewedState> = {}
+let busy = ''
+let notice = ''
+let composer: Composer | undefined
+/** Inline ask boxes whose question is on its way (a second press is ignored). */
+const asking = new Set<string>()
+let editing: string | undefined
+let submitOpen = false
+let submitEvent: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES' = 'COMMENT'
+let discardArmed = false
+let apartOpen = false
+const openResolved = new Set<string>()
+/** Unsent text by box: `new:<path>:<line>`, `reply:<thread>`, `edit:<comment>`, `submit`. Kept across
+ *  refreshes and refusals, cleared only when GitHub took it. */
+const drafts = new Map<string, string>()
+let focusKey = ''
+let openedOnce = false
+
+export function mountGithub(next: HubHost) {
+  host = next
+  return { sync, active, sessionChip, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+}
+
+const r = () => host.review()
+const active = () => status === 'ready' && !!load
+const remote = () => !!r()?.github
+/** The review's diff is the PR head's: else line threads and line comments would land on other lines. */
+const headMatches = () => !!load && (remote() ? r()!.github!.headSha === load.pr.headSha : load.localHead === load.pr.headSha)
+
+/** Loads the PR when the review (or its GitHub head) changes; no-op otherwise. */
+function sync(review: Review) {
+  const key = review.github ? `${review.github.url}@${review.github.headSha}` : `ws:${review.repo?.head ?? ''}:${host.where().workspacePath ?? ''}`
+  if (key === source) return
+  source = key
+  void fromCache(key).then(() => refresh(true))
+}
+
+// The last state read for this PR, shown at once while GitHub is read again (writes always re-read first).
+const CACHE_MAX = 400_000
+async function fromCache(key: string) {
+  const c = (await orca.storage.get(`gh:${key}`).catch(() => null)) as { load: GhLoad; head: string; threads: GhThread[]; viewed: Record<string, ViewedState> } | null
+  if (!c || load || source !== key) return
+  ;({ load, threads, viewed } = c)
+  snapshotHead = c.head
+  status = 'ready'
+  host.render()
+}
+function toCache() {
+  if (!load) return
+  const value = { load, head: snapshotHead, threads, viewed }
+  if (JSON.stringify(value).length <= CACHE_MAX) void orca.storage.set(`gh:${source}`, value).catch(() => {})
+}
+
+/** Every thread and Viewed state: the first pages came with the load, the rest one request per page. */
+async function pages(l: GhLoad) {
+  const all: { threads: GhThread[]; viewed: [string, ViewedState][] } = { threads: [...(l.first?.threads.items ?? [])], viewed: [...(l.first?.viewed.items ?? [])] }
+  for (const kind of ['threads', 'viewed'] as const) {
+    for (let offset: number | undefined = l.first ? l.first[kind].next : 0; offset !== undefined; ) {
+      const p: { items: unknown[]; next?: number } = await orca.plugin.request('gh.page', { key: l.key, kind, offset })
+      ;(all[kind] as unknown[]).push(...p.items)
+      offset = p.next
+    }
+  }
+  return all
+}
+
+async function refresh(full: boolean) {
+  const review = r()
+  if (!review) return
+  status = load ? status : 'loading'
+  host.render()
+  try {
+    const next: GhLoad =
+      full || !load
+        ? await orca.plugin.request('gh.load', review.github ? { github: review.github } : { ...host.where(), ...(review.repo?.head ? { repoHead: review.repo.head } : {}) })
+        : { ...(await orca.plugin.request('gh.reload', { key: load.key })), ...(load.localHead ? { localHead: load.localHead } : {}), ...(load.workspaceHead ? { workspaceHead: load.workspaceHead } : {}) }
+    const got = await pages(next)
+    delete next.first
+    load = next
+    if (full) snapshotHead = review.github ? review.github.headSha : next.pr.headSha
+    threads = got.threads
+    viewed = Object.fromEntries(got.viewed)
+    status = 'ready'
+    error = ''
+    if (!openedOnce) (openedOnce = true), host.openFiles([...new Set(threads.filter((x) => !x.isResolved).map((x) => x.path))])
+    toCache()
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    // No PR for the branch is not a failure: the review is simply not linked.
+    status = codeOf(msg) === 'gh.err.noPr' ? 'off' : 'error'
+    error = msg
+  }
+  host.render()
+}
+
+/** Remote review whose PR moved on: rebuild its file from GitHub (the editor reloads it), keeping drafts. */
+async function rebuild() {
+  const review = r()
+  if (!review?.github) return refresh(true)
+  busy = 'refresh'
+  host.render()
+  try {
+    await orca.plugin.request('gh.openPr', { url: review.github.url, ...host.where() })
+  } catch (e) {
+    notice = (e as Error).message
+  }
+  busy = ''
+  host.render()
+}
+
+async function write(label: string, m: Mutation, draftKey?: string, done?: () => void) {
+  if (busy || !load) return
+  busy = label
+  notice = ''
+  host.render()
+  try {
+    const out = await orca.plugin.request('gh.mutate', { key: load.key, expectedHead: snapshotHead, mutation: m })
+    if (draftKey) drafts.delete(draftKey)
+    done?.()
+    if (out.reconciled) host.flash(t('gh.reconciled'))
+    busy = ''
+    await refresh(false)
+  } catch (e) {
+    notice = (e as Error).message
+    busy = ''
+    host.render()
+  }
+}
+
+// ---- pieces ----
+const shortSha = (s: string) => s.slice(0, 7)
+const when = (iso: string) => new Date(iso).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })
+const placementOf = (x: GhThread): Placement => placeThread(r()?.files ?? [], x, headMatches())
+const lineLabel = (x: GhThread) => {
+  const line = x.line ?? x.originalLine
+  const start = x.startLine ?? x.originalStartLine
+  if (x.subjectType === 'FILE' || !line) return x.path
+  return `${x.path}:${start && start !== line ? `${start}–${line}` : line}${x.diffSide === 'LEFT' ? ` (${t('gh.left')})` : ''}`
+}
+const stateLabel = (s: ThreadState) => t(`gh.state.${s}`)
+
+function textBox(key: string, placeholder: string, onSubmit: () => void, initial = '', onEscape?: () => void) {
+  if (!drafts.has(key) && initial) drafts.set(key, initial)
+  const ta = h('textarea', { class: 'gh-input', rows: '3', placeholder, 'aria-label': placeholder, 'data-key': key }) as HTMLTextAreaElement
+  ta.value = drafts.get(key) ?? ''
+  ta.addEventListener('input', () => drafts.set(key, ta.value))
+  ta.addEventListener('focus', () => (focusKey = key))
+  ta.addEventListener('blur', () => focusKey === key && (focusKey = ''))
+  ta.addEventListener('keydown', (e) => {
+    e.stopPropagation()
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') onSubmit()
+    if (e.key === 'Escape') onEscape ? onEscape() : ta.blur()
+  })
+  if (focusKey === key)
+    requestAnimationFrame(() => {
+      ta.focus({ preventScroll: true })
+      ta.setSelectionRange(ta.value.length, ta.value.length)
+    })
+  return ta
+}
+const draftOf = (key: string) => (drafts.get(key) ?? '').trim()
+
+/** The author's picture (the worker reads it: the frame loads no remote images), an initial until then or
+ *  when there is none. One request per URL for the editor's life. */
+const avatars = new Map<string, Promise<string | undefined>>()
+function avatarEl(login: string | undefined, url: string | undefined): HTMLElement {
+  const name = login ?? t('gh.ghost')
+  const el = h('span', { class: 'gh-avatar', role: 'img', 'aria-label': name }, name.slice(0, 1).toUpperCase())
+  if (!url) return el
+  if (!avatars.has(url)) avatars.set(url, orca.plugin.request('gh.avatar', { url }).then((r) => r.data, () => undefined))
+  void avatars.get(url)!.then((data) => {
+    if (!data) return
+    el.removeAttribute('role')
+    el.removeAttribute('aria-label')
+    el.replaceChildren(Object.assign(document.createElement('img'), { src: data, alt: name }))
+  })
+  return el
+}
+
+function commentEl(x: GhThread, c: GhComment): HTMLElement {
+  const own = c.viewerCanUpdate || c.viewerCanDelete
+  const key = `edit:${c.id}`
+  const isEditing = editing === c.id
+  const body = isEditing
+    ? h(
+        'div',
+        { class: 'gh-edit' },
+        textBox(key, t('gh.editPlaceholder'), () => save(), c.body),
+        h('div', { class: 'gh-row' }, btn(t('gh.save'), { class: 'btn primary sm', disabled: !!busy }, () => save()), btn(t('action.cancel'), { class: 'btn sm' }, () => ((editing = undefined), drafts.delete(key), host.render())))
+      )
+    : markdown(c.body)
+  function save() {
+    const text = draftOf(key)
+    if (text) void write('edit', { op: 'edit', commentId: c.id, body: text }, key, () => (editing = undefined))
+  }
+  return h(
+    'div',
+    { class: 'gh-c', id: `ghc-${c.id}` },
+    h(
+      'div',
+      { class: 'gh-meta' },
+      avatarEl(c.author, c.avatarUrl),
+      h('b', {}, c.author ?? t('gh.ghost')),
+      c.author && c.author === load?.pr.author ? h('span', { class: 'gh-badge' }, t('gh.authorBadge')) : null,
+      h('time', { datetime: c.createdAt, title: c.createdAt }, when(c.createdAt)),
+      c.state === 'PENDING' ? h('span', { class: 'gh-badge pending' }, t('gh.pendingBadge')) : null,
+      h('span', { class: 'spacer' }),
+      own && !isEditing && c.viewerCanUpdate ? btn(t('gh.edit'), { class: 'link', disabled: !!busy }, () => ((editing = c.id), (focusKey = key), host.render())) : null,
+      own && !isEditing && c.viewerCanDelete ? btn(t('gh.delete'), { class: 'link danger', disabled: !!busy }, () => void write('delete', { op: 'delete', commentId: c.id })) : null
+    ),
+    body
+  )
+}
+
+function threadEl(x: GhThread, apart?: string): HTMLElement {
+  const state = threadState(x)
+  const folded = x.isResolved && !openResolved.has(x.id)
+  const replyKey = `reply:${x.id}`
+  const reply = () => {
+    const text = draftOf(replyKey)
+    if (text) void write('reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
+  }
+  const hunk = apart ? x.comments[0]?.diffHunk : undefined
+  const covered = new Set(hunk ? hunkLines(hunk, x) : [])
+  const el = h(
+    'section',
+    { class: `gh gh-thread ${state}${folded ? ' folded' : ''}`, id: `ght-${x.id}`, 'aria-label': t('gh.threadAria', { where: lineLabel(x), state: stateLabel(state) }) },
+    h(
+      'header',
+      { class: 'gh-th-head' },
+      ghMark(),
+      h('span', { class: 'gh-where' }, lineLabel(x)),
+      x.isOutdated ? h('span', { class: 'gh-badge' }, t('gh.state.outdated')) : null,
+      x.isResolved ? h('span', { class: 'gh-badge ok' }, t('gh.state.resolved')) : null,
+      apart && apart !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${apart as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
+      folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(x.comments[0]?.body ?? '').split('\n')[0].slice(0, 80)}`) : null,
+      h('span', { class: 'spacer' }),
+      x.isResolved ? btn(folded ? t('gh.expand') : t('gh.fold'), { class: 'link', 'aria-expanded': String(!folded) }, () => (openResolved.has(x.id) ? openResolved.delete(x.id) : openResolved.add(x.id), host.render())) : null,
+      folded ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(askOpen.has(x.id)) }, () => (askOpen.has(x.id) ? askOpen.delete(x.id) : (askOpen.add(x.id), (focusKey = `ask:${x.id}`)), host.render())),
+      x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy }, () => void write('resolve', { op: 'resolve', threadId: x.id })) : null,
+      x.viewerCanUnresolve && x.isResolved ? btn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy }, () => void write('unresolve', { op: 'unresolve', threadId: x.id })) : null
+    ),
+    ...(folded
+      ? []
+      : [
+          hunk ? h('pre', { class: 'gh-hunk', 'aria-label': t('gh.originalHunk') }, ...hunk.split('\n').map((l, i) => h('span', { class: covered.has(i) ? 'gh-hl' : '' }, l))) : null,
+          ...x.comments.map((c) => commentEl(x, c)),
+          askOpen.has(x.id) ? askBox(x) : null,
+          x.viewerCanReply
+            ? h(
+                'div',
+                { class: 'gh-reply' },
+                textBox(replyKey, load?.pr.pending ? t('gh.replyPending') : t('gh.replyNow'), reply),
+                h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, load?.pr.pending ? t('gh.replyPendingHint') : t('gh.replyNowHint')), h('span', { class: 'spacer' }), btn(t('gh.reply'), { class: 'btn sm', disabled: !!busy }, reply))
+              )
+            : null
+        ])
+  )
+  for (const [on, off] of [['mouseenter', 'mouseleave'], ['focusin', 'focusout']] as const) {
+    el.addEventListener(on, () => hover(x.id))
+    el.addEventListener(off, (e) => (e as FocusEvent).relatedTarget instanceof Node && el.contains((e as FocusEvent).relatedTarget as Node) ? null : hover(undefined))
+  }
+  return el
+}
+
+/** The commented lines on the diff: every line thread's model lines, drawn faint by the editor; the thread
+ *  under the pointer or focus (else the one picked in the list) is drawn strong through a class rule, so
+ *  hovering a card never re-renders. */
+const markClass = (id: string) => `ghr-${id.replace(/[^\w-]/g, '_')}`
+function marks(file: ReviewFile): { cls: string; original: number[]; modified: number[] }[] {
+  const out = active() ? threads.filter((x) => x.path === file.path && placementOf(x).kind === 'line').map((x) => ({ cls: markClass(x.id), ...threadLines(file, x) })) : []
+  // The box's own lines stay marked (strong) while it is open.
+  const a = composer?.path === file.path ? composer.anchor : undefined
+  if (a) out.push({ cls: 'ghr-composer', ...threadLines(file, { line: a.line, diffSide: a.side, startLine: a.startLine ?? null, startDiffSide: a.startSide ?? null } as GhThread) })
+  return out
+}
+let hovered: string | undefined
+let picked: string | undefined
+const hotStyle = document.head.appendChild(document.createElement('style'))
+function hover(id: string | undefined) {
+  hovered = id
+  const hot = hovered ?? picked
+  hotStyle.textContent = hot ? `.host .monaco-editor .gh-range.${markClass(hot)} { --gh-k: 1; }` : ''
+}
+
+const askOpen = new Set<string>()
+/** "질문" on a thread: the person's question with the thread as context, to the agent session. */
+function askBox(x: GhThread): HTMLElement {
+  const key = `ask:${x.id}`
+  const send = async () => {
+    const text = draftOf(key)
+    if (!text || asking.has(key)) return
+    asking.add(key)
+    const sent = await askAgent(text, threadContext(x)).finally(() => asking.delete(key))
+    if (sent && draftOf(key) === text) drafts.delete(key), askOpen.delete(x.id), host.render()
+  }
+  return h(
+    'div',
+    { class: 'gh-ask' },
+    textBox(key, t('agent.askPlaceholder'), () => void send()),
+    h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, sessionReady() ? t('agent.askHint', { agent: session.agent!.agent }) : t('agent.askHintNone')), h('span', { class: 'spacer' }), btn([t('agent.send'), h('kbd', {}, '⌘↵')], { class: 'btn sm primary' }, () => void send()))
+  )
+}
+
+function composerEl(c: Composer): HTMLElement {
+  const key = `new:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
+  const gh = !canComment()
+  const pending = !!load?.pr.pending
+  const where = c.anchor ? `${c.path}:${c.anchor.startLine ? `${c.anchor.startLine}–${c.anchor.line}` : c.anchor.line}${c.anchor.side === 'LEFT' ? ` (${t('gh.left')})` : ''}` : `${c.path} · ${t('gh.fileComment')}`
+  const ends = c.anchor ? rangeEnds(c.anchor) : undefined
+  const title = ends ? t(gh ? (ends.to ? 'gh.commentOnLines' : 'gh.commentOnLine') : ends.to ? 'gh.askOnLines' : 'gh.askOnLine', { from: ends.from, to: ends.to ?? '' }) : t('gh.newComment', { where })
+  const close = () => ((composer = undefined), host.render())
+  const post = (single: boolean) => {
+    const text = draftOf(key)
+    if (!text) return
+    const m: Mutation = single && c.anchor ? { op: 'single', path: c.path, body: text, anchor: c.anchor } : { op: 'thread', path: c.path, body: text, ...(c.anchor ? { anchor: c.anchor } : {}) }
+    void write(single ? 'single' : 'thread', m, key, () => (composer = undefined))
+  }
+  const canAsk = !!c.quote && (host.canAsk() || active())
+  const ask = async () => {
+    const text = draftOf(key)
+    if (!text || !c.quote || asking.has(key)) return
+    asking.add(key)
+    let sent: boolean
+    try {
+      // A refused send keeps the box and its text, as askBox does.
+      sent = host.ask(c.quote, text) || (await askAgent(text, `${c.quote.where ?? c.path}:\n\`\`\`\n${c.quote.text}\n\`\`\``))
+    } finally {
+      asking.delete(key)
+    }
+    if (!sent) return
+    if (draftOf(key) !== text) return // a newer question typed meanwhile stays in its box
+    drafts.delete(key)
+    if (composer === c) close()
+  }
+  const primary = gh ? () => post(false) : ask
+  return h(
+    'section',
+    { class: 'gh gh-compose', 'aria-label': t('gh.composeAria', { where }) },
+    h('header', { class: 'gh-th-head' }, gh ? ghMark() : null, h('span', { class: 'gh-where' }, title)),
+    textBox(key, t(gh ? 'gh.composePlaceholder' : 'gh.askPlaceholder'), primary, '', close),
+    h(
+      'div',
+      { class: 'gh-row' },
+      h('span', { class: 'gh-hint' }, gh ? t(pending ? 'gh.pendingHint' : 'gh.singleHint') : t('gh.askHint')),
+      h('span', { class: 'spacer' }),
+      btn([t('action.cancel'), h('kbd', {}, 'Esc')], { class: 'btn sm' }, close),
+      canAsk ? btn(t('agent.ask'), { class: gh ? 'btn sm' : 'btn primary sm' }, ask) : null,
+      gh && !pending && c.anchor ? btn(t('gh.addSingle'), { class: 'btn sm', disabled: !!busy }, () => post(true)) : null,
+      gh ? btn([t(pending ? 'gh.addReviewComment' : 'gh.startReview'), h('kbd', {}, '⌘↵')], { class: 'btn primary sm', disabled: !!busy }, () => post(false)) : null
+    )
+  )
+}
+
+// ---- what the editor asks for ----
+function canComment(): string | undefined {
+  if (!active()) return t('gh.notReady')
+  if (!headMatches()) return remote() ? t('gh.err.stale', { detail: shortSha(load!.pr.headSha) }) : t('gh.headDiffers')
+  return undefined
+}
+
+function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Composer['quote']) {
+  // Without GitHub (or with a moved head) the box still asks the agent about quoted lines.
+  const why = canComment()
+  if (why && !(quote && host.canAsk())) return host.flash(why)
+  const file = r()?.files.find((f) => f.path === path)
+  // A place GitHub's diff does not show cannot take a line comment: it becomes a file comment.
+  if (anchor && file && !anchorLine(file, anchor.side, anchor.line)) {
+    host.flash(t('gh.notInDiff'))
+    anchor = undefined
+  }
+  const keyOf = (c: Composer) => `new:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
+  const before = composer ? drafts.get(keyOf(composer)) : undefined
+  composer = { path, ...(anchor ? { anchor } : {}), ...(quote ? { quote } : {}) }
+  const key = keyOf(composer)
+  // A new range for the open box (shift-press, another drag) keeps what was typed.
+  const carry = text ?? before
+  if (carry && !drafts.get(key)) drafts.set(key, carry)
+  focusKey = key
+  host.openFiles([path])
+  host.render()
+  // After the zone has taken the composer's measured height (a ResizeObserver frame later), or its buttons stay cut off.
+  setTimeout(() => document.querySelector('.gh-compose')?.scrollIntoView({ block: 'nearest' }), 150)
+}
+
+function findingButton(f: Finding): HTMLElement | null {
+  if (!active()) return null
+  return btn(t('gh.toPr'), { class: 'btn', title: t('gh.toPrTitle'), 'data-anchor': 'btn.toPr' }, () =>
+    compose(f.file, { line: f.endLine ?? f.line, side: 'RIGHT', ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: 'RIGHT' as const } : {}) }, findingDraft(f))
+  )
+}
+
+/** Line threads and the composer as cards under their line (afterLine is a modified-model line). */
+/** `own`: the box being written stays under its last line in split too (a card moves to the change end). */
+function zones(file: ReviewFile): { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; el: HTMLElement }[] {
+  const out: { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; el: HTMLElement }[] = []
+  for (const x of active() ? threads.filter((y) => y.path === file.path) : []) {
+    const p = placementOf(x)
+    if (p.kind === 'line') out.push({ afterLine: p.afterLine, fromLine: p.fromLine, oldLine: p.oldLine, el: threadEl(x) })
+  }
+  if (composer?.path === file.path && composer.anchor) {
+    const at = anchorLine(file, composer.anchor.side, composer.anchor.line)
+    const oldLine = oldAnchor(file, composer.anchor.side, composer.anchor.line)
+    if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, el: composerEl(composer) })
+  }
+  return out
+}
+
+/** FILE threads (and a file comment being written) under the file's header. */
+function fileThreads(path: string): HTMLElement | null {
+  if (!active()) return null
+  const list = threads.filter((x) => x.path === path && placementOf(x).kind === 'file')
+  const writing = composer?.path === path && !composer.anchor
+  if (!list.length && !writing) return null
+  return h('div', { class: 'gh-file-threads' }, ...list.map((x) => threadEl(x)), writing ? composerEl(composer!) : null)
+}
+
+/** Open threads on a file (the files tab's count). */
+const threadCount = (path: string) => threads.filter((x) => x.path === path && !x.isResolved).length
+const viewedOf = (path: string): ViewedState | undefined => (active() ? viewed[path] : undefined)
+/** V or the files tab's checkbox: the explicit check that sets GitHub's Viewed. */
+function toggleViewed(path: string) {
+  if (!active() || !viewed[path]) return
+  void write('viewed', { op: 'viewed', path, viewed: viewed[path] !== 'VIEWED' })
+}
+
+function viewedPaths(): string[] {
+  return Object.entries(viewed).filter(([, v]) => v === 'VIEWED').map(([p]) => p)
+}
+
+/** The file header's Viewed checkbox (set only by this explicit check) and file comment button. */
+function fileHeadExtras(path: string): HTMLElement[] {
+  if (!active()) return []
+  const state = viewed[path]
+  const box = h('input', { type: 'checkbox', disabled: !!busy || !state }) as HTMLInputElement
+  box.checked = state === 'VIEWED'
+  box.addEventListener('click', (e) => e.stopPropagation())
+  box.addEventListener('change', () => void write('viewed', { op: 'viewed', path, viewed: box.checked }))
+  return [
+    state === 'DISMISSED' ? h('span', { class: 'gh-badge warn', title: t('gh.dismissedTitle') }, t('gh.dismissed')) : null,
+    h('label', { class: 'gh-viewed', title: t('gh.viewedTitle') }, box, h('span', {}, t('gh.viewed'))),
+    btn(t('gh.fileCommentBtn'), { class: 'btn', title: t('gh.fileCommentTitle') }, () => compose(path))
+  ].filter((x): x is HTMLElement => !!x)
+}
+
+/** The header's PR line: number, state, review decision, pending count and submit. */
+function header(): HTMLElement | null {
+  if (status === 'off') return null
+  if (status !== 'ready' || !load) return h('span', { class: 'gh-pr muted', role: 'status' }, status === 'loading' ? t('gh.loading') : t('gh.failed'))
+  const pr = load.pr
+  const pending = pr.pending?.count ?? 0
+  return h(
+    'div',
+    { class: 'gh-pr', 'data-anchor': 'header.github' },
+    btn(`#${pr.number}`, { class: 'link', title: pr.url }, () => void orca.shell?.openExternal(pr.url).catch(() => null)),
+    btn(extIcon(), { class: 'icon-btn', 'aria-label': t('gh.openInBrowser'), title: `${t('gh.openInBrowser')} · ${pr.url}` }, () => void orca.shell?.openExternal(pr.url).catch(() => null)),
+    h('span', { class: `gh-state ${pr.state.toLowerCase()}` }, pr.isDraft && pr.state === 'OPEN' ? t('gh.pr.draft') : t(`gh.pr.${pr.state.toLowerCase() as 'open' | 'closed' | 'merged'}`)),
+    pr.reviewDecision ? h('span', { class: 'gh-decision' }, t(`gh.decision.${pr.reviewDecision as 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED'}`)) : null,
+    btn(t('gh.pendingSubmit', { n: pending }), { class: 'btn primary cta', 'data-anchor': 'btn.ghSubmit', disabled: !!busy }, () => ((submitOpen = true), (discardArmed = false), (focusKey = 'submit'), host.render())),
+    btn('↻', { class: 'icon-btn', 'aria-label': t('gh.refresh'), title: t('gh.refresh'), disabled: !!busy }, () => void (remote() && !headMatches() ? rebuild() : refresh(true)))
+  )
+}
+
+/** Above the diff: why GitHub is not reachable (with the fix), a moved head, the 3,000-file cap, the last
+ *  refused write, and the threads that have no current line, each with the hunk it was written on. */
+function banners(): HTMLElement[] {
+  const out: HTMLElement[] = []
+  const review = r()
+  if (status === 'error') out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('b', {}, 'GitHub'), h('span', {}, textOf(error)), btn(t('gh.retry'), { class: 'btn sm' }, () => void refresh(true))))
+  if (review?.github?.filesCapped) out.push(h('div', { class: 'gh-banner warn' }, t('gh.capped', { shown: review.files.length, total: review.github.filesCapped })))
+  if (active() && !headMatches())
+    out.push(
+      h(
+        'div',
+        { class: 'gh-banner warn', role: 'status' },
+        remote() ? t('gh.headMoved', { head: shortSha(load!.pr.headSha), mine: shortSha(review!.github!.headSha) }) : t('gh.headDiffers'),
+        remote() ? btn(t('gh.rebuild'), { class: 'btn sm', disabled: !!busy }, () => void rebuild()) : null
+      )
+    )
+  if (notice) {
+    const stale = codeOf(notice) === 'gh.err.stale'
+    out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('span', {}, textOf(notice)), stale ? btn(t('gh.refresh'), { class: 'btn sm' }, () => void (remote() ? rebuild() : refresh(true))) : null, btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((notice = ''), host.render()))))
+  }
+  if (busy) out.push(h('div', { class: 'gh-banner', role: 'status' }, t('gh.sending')))
+  const apart = active() ? threads.map((x) => [x, placementOf(x)] as const).filter(([, p]) => p.kind === 'apart') : []
+  if (apart.length) {
+    const sec = h('section', { class: 'gh-apart', id: 'gh-apart' })
+    sec.append(btn([h('b', {}, t('gh.apartTitle', { n: apart.length })), h('span', {}, t('gh.apartDesc'))], { class: 'fold-toggle', 'aria-expanded': String(apartOpen) }, () => ((apartOpen = !apartOpen), host.render())))
+    // Capped and scrollable on its own (keyboard too), so the diff below stays in view.
+    if (apartOpen) sec.append(h('div', { class: 'gh-apart-list', role: 'region', tabindex: '0', 'aria-label': t('gh.apartTitle', { n: apart.length }) }, ...apart.map(([x, p]) => threadEl(x, p.kind === 'apart' ? p.reason : undefined))))
+    out.push(sec)
+  }
+  return out
+}
+
+/** The left list's "GitHub threads": unresolved, outdated, resolved; a row shows its thread. */
+function listSection(): HTMLElement | null {
+  if (!active()) return null
+  const groups: Record<ThreadState, GhThread[]> = { unresolved: [], outdated: [], resolved: [] }
+  for (const x of threads) groups[threadState(x)].push(x)
+  const sec = h('div', { class: 'section gh-list', 'data-anchor': 'section.github' }, h('div', { class: 'sec' }, h('span', { class: 'name' }, t('gh.listTitle')), h('span', { class: 'cnt' }, String(groups.unresolved.length))))
+  for (const s of ['unresolved', 'outdated', 'resolved'] as const) {
+    if (!groups[s].length) continue
+    sec.append(h('div', { class: 'gh-sub' }, `${stateLabel(s)} ${groups[s].length}`))
+    for (const x of groups[s])
+      sec.append(
+        btn(
+          [h('span', { class: 'g', 'aria-hidden': 'true' }, s === 'resolved' ? '✓' : s === 'outdated' ? '↺' : '●'), h('span', { class: 't' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(x.comments[0]?.body ?? '').split('\n')[0]}`), h('span', { class: 'm' }, lineLabel(x))],
+          { class: `row compact gh-row-${s}${s === 'resolved' ? ' mute' : ''}`, 'data-anchor': `ghrow.${x.id}` },
+          () => reveal(x.id)
+        )
+      )
+  }
+  if (!threads.length) sec.append(h('div', { class: 'gh-sub' }, t('gh.noThreads')))
+  return sec
+}
+
+/** Shows one thread: opens its file (or the apart area, or its fold) and scrolls to it. */
+function reveal(id: string) {
+  const x = threads.find((y) => y.id === id)
+  if (!x) return
+  const p = placementOf(x)
+  if (p.kind === 'apart') apartOpen = true
+  picked = id
+  hover(hovered)
+  if (x.isResolved) openResolved.add(id)
+  if (p.kind !== 'apart') host.openFiles([x.path])
+  host.render()
+  requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`ght-${id}`)?.scrollIntoView({ block: 'center' })))
+}
+
+function overlay(): HTMLElement | null {
+  if (!submitOpen || !load) return null
+  const pending = load.pr.pending?.count ?? 0
+  const submit = () => void write('submit', { op: 'submit', event: submitEvent, body: draftOf('submit') }, 'submit', () => (submitOpen = false))
+  const radio = (ev: typeof submitEvent) => {
+    const input = h('input', { type: 'radio', name: 'gh-event', value: ev }) as HTMLInputElement
+    input.checked = submitEvent === ev
+    input.addEventListener('change', () => (submitEvent = ev))
+    return h('label', { class: 'gh-radio' }, input, h('span', {}, h('b', {}, t(`gh.event.${ev}`)), h('small', {}, t(`gh.eventDesc.${ev}`))))
+  }
+  const dialog = h(
+    'div',
+    { class: 'gh gh-submit', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('gh.submitTitle') },
+    h('h2', {}, t('gh.submitTitle')),
+    h('p', { class: 'gh-hint' }, pending ? t('gh.submitPending', { n: pending }) : t('gh.submitNoPending')),
+    textBox('submit', t('gh.submitPlaceholder'), submit),
+    h('div', { class: 'gh-radios', role: 'radiogroup' }, radio('COMMENT'), radio('APPROVE'), radio('REQUEST_CHANGES')),
+    notice ? h('p', { class: 'gh-banner err', role: 'alert' }, textOf(notice)) : null,
+    h(
+      'div',
+      { class: 'gh-row' },
+      load.pr.pending
+        ? btn(discardArmed ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${discardArmed ? ' danger' : ''}`, disabled: !!busy }, () => {
+            if (!discardArmed) return (discardArmed = true), host.render()
+            discardArmed = false
+            void write('discard', { op: 'discard' }, undefined, () => (submitOpen = false))
+          })
+        : null,
+      h('span', { class: 'spacer' }),
+      btn(t('action.cancel'), { class: 'btn' }, () => ((submitOpen = false), host.render())),
+      btn([busy === 'submit' ? t('gh.sending') : t('gh.submit'), h('kbd', {}, '⌘↵')], { class: 'btn primary', disabled: !!busy }, submit)
+    )
+  )
+  dialog.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') (submitOpen = false), host.render()
+    e.stopPropagation()
+  })
+  return h('div', { class: 'overlay' }, dialog)
+}
+
+/** Everything a file's cards depend on, so its editor redraws when they change (never on typing). */
+function sig(path: string): string {
+  // Without GitHub the box (질문 about selected lines) is still a card.
+  if (!active()) return composer?.path === path ? JSON.stringify(composer) : ''
+  return JSON.stringify([threads.filter((x) => x.path === path), composer?.path === path && composer, editing, !!busy, [...openResolved], [...askOpen], sessionReady() && session.agent?.agent, headMatches(), load?.pr.pending?.id])
+}
+
+// ---- the agent session: "에이전트 열기" and questions with context (src/agent-session.ts) ----
+type Session = { workspace?: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; error?: string; asked?: string }
+let session: Session = {}
+let sessionLooked = ''
+/** The place the worker looks for the session: the review's workspace, or (a PR by URL) its repo and branch. */
+const sessionWhere = () => {
+  const review = r()
+  return review?.github ? { github: { owner: review.github.owner, repo: review.github.repo, ...(load?.pr.headRef ? { headRef: load.pr.headRef } : {}) } } : host.where()
+}
+const sessionReady = () => !!session.agent
+async function lookSession(start: boolean) {
+  try {
+    const out = await orca.plugin.request('agent.attach', { ...sessionWhere(), start, ...(load ? { pr: load.pr.url } : {}) })
+    session = { workspace: out.workspace, ...(out.agent ? { agent: out.agent } : {}) }
+  } catch (e) {
+    session = { error: (e as Error).message }
+    if (start) host.flash(textOf(session.error!))
+  }
+  host.render()
+}
+// Status changes of that agent arrive as events (no polling).
+orca.on?.('agent.status.changed', (e: { terminalId?: string; state: string }) => {
+  if (session.agent && e.terminalId === session.agent.terminalId && e.state !== session.agent.state) (session = { ...session, agent: { ...session.agent, state: e.state } }), host.render()
+})
+/** The header's session chip: which agent is attached and whether it is busy; a press focuses it (or starts one). */
+function sessionChip(): HTMLElement | null {
+  const review = r()
+  if (!review) return null
+  const key = JSON.stringify(sessionWhere())
+  if (key !== sessionLooked && (active() || !review.github)) {
+    sessionLooked = key
+    void lookSession(false)
+  }
+  const a = session.agent
+  const label = a ? t('agent.chip', { agent: a.agent, state: t(`agent.state.${(['working', 'blocked', 'waiting', 'done'].includes(a.state) ? a.state : 'done') as 'working' | 'blocked' | 'waiting' | 'done'}`) }) : t('agent.open')
+  const title = a ? t('agent.chipTitle', { workspace: session.workspace?.name ?? '' }) : session.error ? textOf(session.error) : t('agent.openTitle', { workspace: session.workspace?.name ?? '' })
+  return btn([h('span', { class: `agent-dot ${a ? a.state : 'none'}`, 'aria-hidden': 'true' }), label], { class: 'btn agent-chip', title, 'data-anchor': 'header.agent' }, () => void lookSession(true))
+}
+/** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
+async function askAgent(question: string, context: string, finding?: { id: string; review: { title: string; findingIds: string[] } }): Promise<boolean> {
+  const review = r()
+  const pr = load ? `${load.pr.url} (head ${shortSha(load.pr.headSha)})` : review?.title ?? ''
+  const prompt = [`[Verdict] The reviewer asks about ${pr}:`, question, context ? `Context:\n${context}` : '', finding ? '' : 'Answer here in the terminal.', 'Do not change code, commit, push or post to GitHub.'].filter(Boolean).join('\n\n')
+  try {
+    const out = await orca.plugin.request('agent.ask', { ...sessionWhere(), prompt, ...(finding ? { review: finding.review, findingId: finding.id } : {}) })
+    session = { ...session, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
+    host.flash(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
+    host.render()
+    return true
+  } catch (e) {
+    host.flash(textOf((e as Error).message))
+    return false
+  }
+}
+function threadContext(x: GhThread): string {
+  const lines = [`GitHub review thread on ${lineLabel(x)}${x.isOutdated ? ' (outdated)' : ''}:`, ...x.comments.map((c) => `- ${c.author ?? 'ghost'}: ${c.body}`)]
+  const hunk = x.comments[0]?.diffHunk
+  return lines.join('\n') + (hunk ? `\nCode:\n\`\`\`diff\n${hunk}\n\`\`\`` : '')
+}
+
+// ---- the PR-by-URL form: "Verdict: open pull request…" opens a launcher file that shows only this ----
+const isLauncher = (text: string) => {
+  try {
+    return (JSON.parse(text) as { verdict?: unknown }).verdict === 'open-pull-request'
+  } catch {
+    return false
+  }
+}
+let formBusy = false
+/** The dialog's status line, for gh.localStep (the worker's progress while a local worktree is made). */
+let formStatus: HTMLElement | undefined
+orca.plugin.on('gh.localStep', ({ step }) => formBusy && formStatus && (formStatus.textContent = t(`gh.local.step.${step}`)))
+type PrInfo = Awaited<ReturnType<typeof lookUp>>
+const lookUp = (url: string) => orca.plugin.request('gh.prInfo', { url, ...host.where() })
+/** "Verdict: open pull request…" (Mod+Alt+G): a dialog, as close to Orca's own as a tab allows. As they
+ *  type, the PR it means (title, head branch) and where it would open; Enter does the last choice. */
+function openForm(): HTMLElement {
+  const input = h('input', { type: 'text', class: 'gh-url', placeholder: 'owner/repo#123 · https://github.com/owner/repo/pull/123 · 123', 'aria-label': t('gh.openUrlAria'), spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement
+  const preview = h('p', { class: 'gh-preview' })
+  const note = h('p', { class: 'gh-hint' })
+  const pick = h('select', { class: 'gh-pick' }) as HTMLSelectElement
+  const pickRow = h('label', { class: 'gh-pick-row', hidden: true }, t('gh.local.project'), pick)
+  const status = (formStatus = h('p', { class: 'gh-hint', role: 'status', 'aria-live': 'polite' }))
+  let info: PrInfo | undefined
+  let mode: 'local' | 'remote' = 'local'
+  void orca.storage.get('openPrMode').then((v) => ((mode = v === 'remote' ? 'remote' : 'local'), paint())).catch(() => null)
+  const local = btn(t('gh.local.open'), {}, () => void go('local')) as HTMLButtonElement
+  const remote = btn(t('gh.local.remote'), {}, () => void go('remote')) as HTMLButtonElement
+  const localOk = () => !!info && (!!info.existing || info.projects.length > 0)
+  const enterDoes = () => (mode === 'local' && (localOk() || !info) ? 'local' : 'remote')
+  function paint() {
+    local.disabled = formBusy || !localOk()
+    remote.disabled = formBusy || !parsePrInput(input.value)
+    local.className = enterDoes() === 'local' ? 'btn primary' : 'btn'
+    remote.className = enterDoes() === 'remote' ? 'btn primary' : 'btn'
+    local.title = info && !localOk() ? t('gh.local.noProject', { repo: `${info.github.owner}/${info.github.repo}` }) : ''
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let asked = 0
+  input.addEventListener('input', () => {
+    clearTimeout(timer)
+    info = undefined
+    note.textContent = ''
+    pickRow.hidden = true
+    const v = input.value.trim()
+    preview.textContent = !v ? '' : parsePrInput(v) ? t('gh.local.looking') : t('gh.badUrl')
+    paint()
+    if (!v || !parsePrInput(v)) return
+    const n = ++asked
+    timer = setTimeout(async () => {
+      try {
+        const r = await lookUp(v)
+        if (n !== asked) return
+        info = r
+        const g = r.github
+        preview.textContent = `${g.owner}/${g.repo}#${g.number} · ${r.title} · ${r.headRef}`
+        note.textContent = [
+          r.existing ? t('gh.local.existing', { name: r.existing.name }) : !r.projects.length ? t('gh.local.noProject', { repo: `${g.owner}/${g.repo}` }) : '',
+          r.cross ? t(r.canPush ? 'gh.local.forkPush' : 'gh.local.forkNoPush') : ''
+        ].filter(Boolean).join(' ')
+        pick.replaceChildren(...r.projects.map((p) => h('option', { value: p.id }, p.name)))
+        pickRow.hidden = r.existing !== undefined || r.projects.length < 2
+      } catch (e) {
+        if (n === asked) preview.textContent = textOf((e as Error).message)
+      }
+      paint()
+    }, 300)
+  })
+  const go = async (which: 'local' | 'remote') => {
+    const v = input.value.trim()
+    if (formBusy || !parsePrInput(v) || (which === 'local' && !localOk())) return
+    mode = which
+    void orca.storage.set('openPrMode', which).catch(() => null)
+    formBusy = true
+    paint()
+    status.setAttribute('role', 'status')
+    status.textContent = which === 'local' ? t('gh.local.looking') : t('gh.opening')
+    try {
+      if (which === 'local') await orca.plugin.request('gh.openLocal', { github: info!.github, ...(pickRow.hidden ? {} : { projectId: pick.value }) })
+      else await orca.plugin.request('gh.openPr', { url: v, ...host.where() })
+      status.textContent = which === 'local' ? t('gh.local.done') : t('gh.opened')
+    } catch (e) {
+      status.setAttribute('role', 'alert')
+      status.textContent = textOf((e as Error).message)
+    }
+    formBusy = false
+    paint()
+  }
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation()
+    if (e.key === 'Enter') void go(enterDoes())
+    // shortcut: the frame API cannot close its own tab, so Esc only clears; close the tab when Orca allows.
+    if (e.key === 'Escape' && !formBusy) (input.value = ''), input.dispatchEvent(new Event('input'))
+  })
+  paint()
+  requestAnimationFrame(() => input.focus())
+  return h(
+    'div',
+    { class: 'gh-modal' },
+    h(
+      'div',
+      { class: 'gh gh-open', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'gh-open-title' },
+      h('h1', { id: 'gh-open-title' }, t('gh.openTitle')),
+      h('p', { class: 'gh-hint' }, t('gh.openDesc')),
+      input,
+      preview,
+      note,
+      pickRow,
+      h('div', { class: 'gh-row gh-actions' }, remote, local),
+      status
+    )
+  )
+}

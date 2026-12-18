@@ -14,7 +14,7 @@ import {
   type Action
 } from '../src/decisions'
 import { asMode, isSplit as splitIn, toggleAll, toggleFile, type DiffMode, type ViewState } from '../src/diff-view'
-import { buildSides, splitAnchor, findingLines, hunkOf, hunkRanges, modelLine, zoneAnchors, type Sides } from '../src/diff-model'
+import { buildSides, splitAnchor, splitRow, findingLines, hunkOf, hunkRanges, modelLine, zoneAnchors, type Sides } from '../src/diff-model'
 import type { HandoffResult } from '../src/handoff'
 import type { InvestigateResult } from '../src/investigator'
 import '../src/protocol'
@@ -24,6 +24,8 @@ import { withQuote, type Quote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
+import { mountGithub } from './github'
+import { dragLines, rangeAnchor, type DiffSide, type LineAnchor } from '../src/gh-model'
 import { isStructured, looseHunks } from '../src/finding-rules'
 import { listTitle } from '../src/panel-model'
 import { css } from './style'
@@ -213,6 +215,7 @@ function showFile(path: string) {
   const first = orderFindings(review).filter((f) => f.file === path && !f.decision).sort((a, b) => a.line - b.line)[0]
   if (first) return focusFinding(first.id)
   currentLine = { file: path, line: 1 }
+  folded.delete(path)
   openFileSection(path)
   render()
   sections.get(path)?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
@@ -437,7 +440,49 @@ const panel = mountPanel({
   accept,
   dismiss: () => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 }),
   mode: () => mode.kind,
-  render
+  render,
+  github: () => hub.listSection(),
+  viewed: () => (hub.active() ? hub.viewedPaths() : undefined),
+  tab: listTab,
+  setTab: (tab) => ((tabPicked = tab), render()),
+  files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: currentLine?.file === f.path })) : []),
+  toggleViewed: (path) => hub.toggleViewed(path)
+})
+/** 지적 / 파일. Files (like GitHub's "Files changed") while there is nothing to decide, until the person picks. */
+let tabPicked: 'findings' | 'files' | undefined
+function listTab(): 'findings' | 'files' {
+  return tabPicked ?? (review && !review.findings.some((f) => !f.decision) ? 'files' : 'findings')
+}
+/** The files tab opens every file, so the diffs scroll file by file; past this many they open on demand.
+ *  shortcut: one Monaco editor per open file; a lazier list is needed before raising this much. */
+const FILES_OPEN_MAX = 60
+/** Files the person folded in the files tab. */
+const folded = new Set<string>()
+const autoOpen = (r: Review) => listTab() === 'files' && r.files.length <= FILES_OPEN_MAX
+function lineCounts(file: ReviewFile) {
+  let plus = 0
+  let minus = 0
+  for (const l of (file.hunks ?? []).flatMap((x) => x.lines)) l.type === 'add' ? plus++ : l.type === 'del' ? minus++ : 0
+  return { plus, minus }
+}
+// GitHub PR sync (editor/github.ts): the PR's threads, Viewed and pending review, beside the findings.
+const hub = mountGithub({
+  review: () => review,
+  where: () => inWorkspace(review),
+  render: () => render(),
+  flash: (text) => flash(text, 4000),
+  openFiles: (paths) => {
+    for (const p of paths) if (review?.files.some((f) => f.path === p)) expanded.add(p)
+    render()
+  },
+  // The inline box's 질문: about the finding in view (walk or current), answered in its card.
+  canAsk: () => !!(walk ? review?.findings.some((x) => x.id === walk!.id) : current()),
+  ask: (quote, text) => {
+    const f = walk ? review?.findings.find((x) => x.id === walk!.id) : current()
+    if (!f) return false
+    void askLive(f, 'more', withQuote(text, quote), walk && walkStop ? walkStop.stepId : undefined)
+    return true
+  }
 })
 
 /** Handoff error codes that only mean "open the review's workspace and press again". */
@@ -466,6 +511,8 @@ function render() {
         render()
       }),
       h('h1', { title: r.summary || r.title, 'data-anchor': 'header.title' }, r.title),
+      hub.header(),
+      hub.sessionChip(),
       againButton(r),
       sentChip(r) ??
       (p.total && p.decided === p.total
@@ -484,13 +531,13 @@ function render() {
     : list.cramped
       ? t('narrow.split')
       : ''
-  slots.hint.replaceChildren(...renderBrief(r), ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
+  slots.hint.replaceChildren(...renderBrief(r), ...hub.banners(), ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
   const side = panel.render(r)
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   renderDiff(r)
   renderWalk()
   slots.bar.replaceChildren(renderBar())
-  slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []))
+  slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
   pushStatus(r)
   cursor?.refresh()
 }
@@ -513,6 +560,8 @@ type Section = {
   host: HTMLElement
   /** Cards for a file whose diff is not read yet, shown as plain DOM. */
   loose: HTMLElement
+  /** GitHub file-level threads (and a file comment being written), under the header. */
+  top: HTMLElement
   /** Split view: cards sit here, across both columns, over empty zones that hold their place. */
   layer: HTMLElement
   editor?: monaco.editor.IStandaloneDiffEditor
@@ -539,24 +588,27 @@ function renderDiff(r: Review) {
   r.files.forEach((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
-      s = { section: h('section', { class: 'file', 'aria-label': file.path }), head: h('header'), track: h('div', { class: 'track' }), host: h('div', { class: 'host' }), loose: h('div', { class: 'loose' }), layer: h('div', { class: 'zone-layer' }), sides: buildSides(file), key: '', zones: [], twins: [], split: false }
+      s = { section: h('section', { class: 'file', 'aria-label': file.path }), head: h('header'), track: h('div', { class: 'track' }), host: h('div', { class: 'host' }), loose: h('div', { class: 'loose' }), top: h('div', { class: 'gh-top' }), layer: h('div', { class: 'zone-layer' }), sides: buildSides(file), key: '', zones: [], twins: [], split: false }
       s.track.append(s.host)
-      s.section.append(s.head, s.track, s.loose)
+      s.section.append(s.head, s.top, s.track, s.loose)
       sections.set(file.path, s)
     }
     if (diffEl.children[i] !== s.section) diffEl.insertBefore(s.section, diffEl.children[i] ?? null)
     const findings = r.findings.filter((f) => f.file === file.path)
-    const collapsed = findings.length === 0 && !expanded.has(file.path)
+    const collapsed = autoOpen(r) ? folded.has(file.path) : findings.length === 0 && !expanded.has(file.path)
     const status = fileStatus(file)
     s.section.className = `file${collapsed ? ' collapsed' : ''}${cur?.file === file.path ? ' current' : ''}${status === 'modified' ? '' : ` one-sided ${status === 'deleted' ? 'deleted' : 'added'}`}`
     const head = fileHead(file, collapsed)
     s.section.replaceChild(head, s.head)
     s.head = head
-    s.track.hidden = s.host.hidden = collapsed || !file.hunks
+    // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
+    const noted = !!file.note && file.note !== 'rebuilt' && !file.hunks?.length
+    s.track.hidden = s.host.hidden = collapsed || !file.hunks || noted
+    s.top.replaceChildren(...(collapsed ? [] : [hub.fileThreads(file.path)].filter((x): x is HTMLElement => !!x)))
     s.loose.replaceChildren(
-      ...(collapsed ? [] : !file.hunks ? [h('div', { class: 'hunk-head' }, t('diff.loading')), ...findings.map(renderCard)] : [])
+      ...(collapsed ? [] : noted ? [h('div', { class: 'hunk-head file-note' }, t(`file.note.${file.note!}`)), ...findings.map(renderCard)] : !file.hunks ? [h('div', { class: 'hunk-head' }, t('diff.loading')), ...findings.map(renderCard)] : [])
     )
-    if (!collapsed && file.hunks) {
+    if (!collapsed && file.hunks && !noted) {
       // A file's editor is only redone when something it shows changed (each redo relays its zones).
       const sig = sectionSig(file, r)
       if (s.sig !== sig || !s.editor || s.drawn !== file.hunks) updateEditor(s, file, r)
@@ -582,6 +634,7 @@ function sectionSig(file: ReviewFile, r: Review): string {
   return JSON.stringify([
     r.findings.filter((f) => f.file === file.path),
     r.notes.filter((n) => n.file === file.path),
+    hub.sig(file.path),
     isSplit(file.path),
     focusMode,
     typography,
@@ -595,20 +648,22 @@ function sectionSig(file: ReviewFile, r: Review): string {
 const statusLabel = (st: Exclude<FileStatus, 'modified'>) => t(`file.${st}`)
 function fileHead(file: ReviewFile, collapsed: boolean) {
   const status = fileStatus(file)
-  let plus = 0
-  let minus = 0
-  for (const l of (file.hunks ?? []).flatMap((x) => x.lines)) l.type === 'add' ? plus++ : l.type === 'del' ? minus++ : 0
+  const { plus, minus } = lineCounts(file)
   return h(
     'header',
     { class: 'file-head' },
     button(file.path, { class: 'name', 'aria-expanded': String(!collapsed), 'aria-label': collapsed ? t('file.expand', { path: file.path }) : t('file.collapse', { path: file.path }) }, () => {
+      if (review && autoOpen(review)) collapsed ? folded.delete(file.path) : folded.add(file.path)
       if (collapsed) openFileSection(file.path)
       else expanded.delete(file.path)
       render()
     }),
+    file.previousPath ? h('span', { class: 'file-status renamed', title: file.previousPath }, t('file.renamedFrom', { path: file.previousPath })) : null,
     status === 'modified' ? null : h('span', { class: `file-status ${status}` }, statusLabel(status)),
+    file.note === 'rebuilt' ? h('span', { class: 'file-status', title: t('file.note.rebuiltTitle') }, t('file.note.rebuilt')) : null,
     h('span', { class: 'plus' }, `+${plus}`),
     h('span', { class: 'minus' }, `−${minus}`),
+    ...hub.fileHeadExtras(file.path),
     button([t('file.open'), h('kbd', {}, 'O')], { class: 'btn', 'aria-label': t('file.openAria', { path: file.path }), 'aria-keyshortcuts': 'O' }, () => openInOrca(file.path))
   )
 }
@@ -679,6 +734,10 @@ function updateEditor(s: Section, file: ReviewFile, r: Review) {
       }
       if (no) currentLine = { file: file.path, line: no }
     })
+    commentWidget(s, file.path, mod, 'new')
+    commentWidget(s, file.path, ed.getOriginalEditor(), 'old')
+    plusGutter(s, file.path, mod, 'new')
+    plusGutter(s, file.path, ed.getOriginalEditor(), 'old')
   }
   const ed = s.editor
   if (s.key !== key) {
@@ -695,6 +754,120 @@ function updateEditor(s: Section, file: ReviewFile, r: Review) {
   decorate(s, file.path, r)
   placeZones(s, file.path, r)
   fitHeight(s)
+}
+
+/** A selection of lines gets a Comment button at its end: a GitHub comment on those lines (pending review).
+ *  The modified side is RIGHT (a deleted file's one editor shows the old side: LEFT); split's left is LEFT. */
+function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, view: 'new' | 'old') {
+  const node = h('div', { class: 'gh-sel' })
+  let shown = false
+  const widget: monaco.editor.IContentWidget = { getId: () => `gh-sel-${view}-${path}`, getDomNode: () => node, getPosition: () => null }
+  let pos: monaco.editor.IContentWidgetPosition | null = null
+  widget.getPosition = () => pos
+  ed.onDidChangeCursorSelection((e) => {
+    const sel = e.selection
+    const ok = (hub.active() || hub_canAsk()) && !sel.isEmpty() && e.source !== 'api'
+    if (!ok) {
+      if (shown) (ed.removeContentWidget(widget), (shown = false))
+      if (codeSel?.ed === ed) codeSel = undefined
+      return
+    }
+    const nos = view === 'new' ? s.sides.newNos : s.sides.oldNos
+    const end = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
+    const side: DiffSide = view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT'
+    const anchor = rangeAnchor(nos.slice(sel.startLineNumber - 1, end), side)
+    codeSel = typeof anchor === 'string' ? undefined : { ed, open: () => openBox(s, path, view, sel.startLineNumber, end, anchor) }
+    node.replaceChildren(
+      typeof anchor === 'string'
+        ? h('span', { class: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'))
+        : button(hub.active() ? t('gh.comment') : t('agent.ask'), { class: 'btn primary sm', title: t('gh.commentTitle') }, () => {
+            ed.removeContentWidget(widget)
+            shown = false
+            openBox(s, path, view, sel.startLineNumber, end, anchor)
+          })
+    )
+    // On the last selected line, right of its text: below it a thread card (a view zone) would cover the button.
+    pos = { position: { lineNumber: end, column: ed.getModel()?.getLineMaxColumn(end) ?? 1 }, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] }
+    if (shown) ed.layoutContentWidget(widget)
+    else (ed.addContentWidget(widget), (shown = true))
+  })
+}
+
+/** The code selection the inline box would open on (? opens it, like the selection's button). */
+let codeSel: { ed: monaco.editor.ICodeEditor; open: () => void } | undefined
+const hub_canAsk = () => !!(walk ? review?.findings.some((x) => x.id === walk!.id) : current())
+/** The inline box under the last selected line: GitHub comment / review comment, or 질문 about these lines. */
+function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to: number, anchor: LineAnchor) {
+  const model = view === 'new' ? s.models!.modified : s.models!.original
+  const text = Array.from({ length: to - from + 1 }, (_, i) => model.getLineContent(from + i)).join('\n')
+  const ends = [anchor.startLine ?? anchor.line, anchor.line]
+  const quote = { text, where: `${path.split('/').pop()}:${ends[0]}${ends[1] !== ends[0] ? `-${ends[1]}` : ''}${anchor.side === 'LEFT' ? ' base' : ''}` }
+  hub.compose(path, anchor, undefined, quote)
+}
+
+/** GitHub's gutter "+": hover a line for the button, press and drag over lines of one side and one hunk,
+ *  release to open the inline box under the last one; shift-press another "+" extends from the last start. */
+let lastPlus: { path: string; view: 'new' | 'old'; line: number } | undefined
+function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, view: 'new' | 'old') {
+  const hover = ed.createDecorationsCollection()
+  const drag = ed.createDecorationsCollection()
+  const nos = () => (view === 'new' ? s.sides.newNos : s.sides.oldNos)
+  const usable = () => (hub.active() || hub_canAsk()) && (view === 'new' || s.split)
+  let hovered = 0
+  let dragging = false
+  ed.onMouseMove((e) => {
+    if (dragging) return
+    const l = e.target.position?.lineNumber ?? 0
+    const ok = l && usable() && nos()[l - 1] !== undefined ? l : 0
+    if (ok === hovered) return
+    hovered = ok
+    hover.set(ok ? [{ range: new monaco.Range(ok, 1, ok, 1), options: { linesDecorationsClassName: 'gh-plus' } }] : [])
+  })
+  ed.onMouseLeave(() => {
+    if (dragging) return
+    hovered = 0
+    hover.clear()
+  })
+  const lineAt = (e: MouseEvent) => ed.getTargetAtClientPoint(e.clientX, e.clientY)?.position?.lineNumber
+  const side = (): DiffSide => (view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT')
+  const paint = (a: number, b: number) => {
+    const [lo, hi] = dragLines(nos(), a, b)
+    drag.set([{ range: new monaco.Range(lo, 1, hi, 1), options: { isWholeLine: true, className: 'gh-range ghr-composer', marginClassName: 'gh-range gh-range-edge ghr-composer' } }])
+  }
+  const finish = (a: number, b: number) => {
+    const [lo, hi] = dragLines(nos(), a, b)
+    const anchor = rangeAnchor(nos().slice(lo - 1, hi), side())
+    if (typeof anchor === 'string') return flash(t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'), 3000)
+    lastPlus = { path, view, line: a }
+    openBox(s, path, view, lo, hi, anchor)
+  }
+  const press = (e: PointerEvent | MouseEvent) => {
+    if (e.button !== 0 || !(e.target as Element | null)?.closest?.('.gh-plus')) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.type !== 'pointerdown') return
+    const at = lineAt(e) ?? hovered
+    if (!at) return
+    const a = e.shiftKey && lastPlus?.path === path && lastPlus.view === view ? lastPlus.line : at
+    let b = at
+    dragging = true
+    paint(a, b)
+    const move = (m: PointerEvent) => {
+      const l = lineAt(m)
+      if (l && l !== b) paint(a, (b = l))
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move, true)
+      window.removeEventListener('pointerup', up, true)
+      dragging = false
+      drag.clear()
+      finish(a, b)
+    }
+    window.addEventListener('pointermove', move, true)
+    window.addEventListener('pointerup', up, true)
+  }
+  // Capture, so Monaco's own gutter press (a line selection) never starts.
+  for (const type of ['pointerdown', 'mousedown'] as const) ed.getDomNode()!.addEventListener(type, press, true)
 }
 
 function fitHeight(s: Section) {
@@ -759,6 +932,13 @@ function decorate(s: Section, path: string, r: Review) {
       orig.push({ range: wholeLines(models.original, hr.old[0], hr.old[1]), options: { inlineClassName: 'dim' } })
     })
   }
+  // GitHub line threads: the lines each comment covers, on the side it was made on.
+  const ghFile = r.files.find((f) => f.path === path)
+  for (const m of ghFile ? hub.marks(ghFile) : []) {
+    const opts = { isWholeLine: true, className: `gh-range ${m.cls}`, marginClassName: `gh-range gh-range-edge ${m.cls}` }
+    for (const n of m.modified) mod.push({ range: new monaco.Range(n, 1, n, 1), options: opts })
+    for (const n of m.original) orig.push({ range: new monaco.Range(n, 1, n, 1), options: opts })
+  }
   deco.modified.set(mod)
   deco.original.set(orig)
 }
@@ -783,6 +963,16 @@ function placeZones(s: Section, path: string, r: Review) {
   const put = (line: number, el: HTMLElement) => byLine.set(line, [...(byLine.get(line) ?? []), el])
   for (const { id, afterLine } of zoneAnchors(s.sides, findings)) put(afterLine, renderCard(findings.find((f) => f.id === id)!))
   for (const n of r.notes.filter((x) => x.file === path)) put(modelLine(s.sides, n.line) ?? Math.max(s.sides.newNos.length, 1), renderNote(n))
+  const ghFile = r.files.find((f) => f.path === path)
+  // Split: a thread on deleted (LEFT) rows goes under its last deleted row on the left editor, with a twin on
+  // the right on the same row. Unified keeps it on the line above the deletion (see placeThread's oldLine).
+  const underOld = new Map<number, { els: HTMLElement[] }>()
+  const own = new Map<number, HTMLElement[]>()
+  if (ghFile)
+    for (const z of hub.zones(ghFile))
+      if (z.oldLine && s.split) underOld.set(z.oldLine, { els: [...(underOld.get(z.oldLine)?.els ?? []), z.el] })
+      else if (z.own && s.split) own.set(z.afterLine, [...(own.get(z.afterLine) ?? []), z.el])
+      else put(z.afterLine, z.el)
   const cur = current()
   const lay = mod.getLayoutInfo()
   s.layer.replaceChildren()
@@ -790,6 +980,7 @@ function placeZones(s: Section, path: string, r: Review) {
   const orig = s.editor!.getOriginalEditor()
   // Split: a card goes where both sides have the same lines above it, with an empty twin on the left.
   const twins: { afterLine: number; zone: monaco.editor.IViewZone }[] = []
+  const leftCards: { oldLine: number; els: HTMLElement[]; key: string; twin: () => void }[] = []
   mod.changeViewZones((acc) => {
     for (const id of s.zones) acc.removeZone(id)
     s.zones = []
@@ -798,6 +989,8 @@ function placeZones(s: Section, path: string, r: Review) {
       const at = s.split ? splitAnchor(s.sides, afterLine) : { orig: 0, mod: afterLine }
       placed.set(at.mod, { orig: at.orig, els: [...(placed.get(at.mod)?.els ?? []), ...els] })
     }
+    // Split, the box being written: under its own last line, its twin on the same row on the left.
+    for (const [afterLine, els] of own) placed.set(afterLine, { orig: splitRow(s.sides, afterLine, 'new'), els: [...(placed.get(afterLine)?.els ?? []), ...els] })
     for (const [afterLine, { orig: origLine, els }] of placed) {
       const key = `${path}:${s.split}:${afterLine}:${els.map((e) => e.className).join()}`
       // Unified: the evidence lines' left edge runs on down the margin into the open card's rail.
@@ -814,6 +1007,13 @@ function placeZones(s: Section, path: string, r: Review) {
         twins.push({ afterLine: origLine, zone: twin })
       }
     }
+    for (const [oldLine, { els }] of underOld) {
+      const key = `${path}:${s.split}:old${oldLine}:${els.map((e) => e.className).join()}`
+      const twin: monaco.editor.IViewZone = { domNode: h('div', { class: 'zone' }), afterLineNumber: splitRow(s.sides, oldLine), heightInPx: zoneHeights.get(key) ?? els.length * 40, ordinal: 1, showInHiddenAreas: true }
+      const id = acc.addZone(twin)
+      s.zones.push(id)
+      leftCards.push({ oldLine, els, key, twin: () => ((twin.heightInPx = zoneHeights.get(key) ?? twin.heightInPx), mod.changeViewZones((a) => a.layoutZone(id))) })
+    }
   })
   const twinIds = new Map<monaco.editor.IViewZone, string>()
   orig.changeViewZones((acc) => {
@@ -823,6 +1023,7 @@ function placeZones(s: Section, path: string, r: Review) {
       twinIds.set(t.zone, id)
       return id
     })
+    for (const c of leftCards) s.twins.push(addZone(orig, acc, c.oldLine, c.els, zoneHeights.get(c.key) ?? c.els.length * 40, (px) => (zoneHeights.set(c.key, px), c.twin()), { layer: s.layer, ordinal: 1 }).id)
   })
 }
 
@@ -1029,6 +1230,17 @@ async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?:
     locale: locale()
   }
   if (investigate) return investigateLive(f, ask)
+  // An agent session is attached: the question goes to it, with the finding and the code; it answers in
+  // the finding's thread (review_answer). The on-the-spot CLI answer stays the fallback without one.
+  if (hub.sessionReady()) {
+    live = undefined
+    cursor?.thinking(false)
+    act({ type: 'request', id: f.id, request })
+    const where = `${f.file}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`
+    const context = [`Finding "${f.title}" (id ${f.id}) at ${where}: ${f.message}`, ...files.filter((x) => x.ref === 'head' && x.path === f.file).map((x) => `\`\`\` (from line ${x.from})\n${x.text}\n\`\`\``)].join('\n')
+    void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, { id: f.id, review: { title: review!.title, findingIds: review!.findings.map((x) => x.id) } })
+    return render()
+  }
   const r: { answer?: string; steps: Step[]; error?: string } = await orca.plugin
     .request('explain.ask', { ask }, { timeoutMs: 60_000 })
     .catch((e: Error) => ({ steps: [] as Step[], error: /timeout/i.test(e.message) ? coded('live.timeout', { s: 60 }) : e.message }))
@@ -1517,7 +1729,8 @@ function cardFoot(f: Finding) {
     stops.length ? kbtn(t('action.explain'), 'E', { 'aria-keyshortcuts': 'E', 'data-anchor': 'btn.explain' }, () => openWalk(f.id)) : null,
     kbtn(t('action.accept'), 'A', { 'aria-keyshortcuts': 'A', 'data-anchor': 'btn.accept' }, accept),
     kbtn(t('action.dismiss'), 'D', { 'aria-keyshortcuts': 'D', 'aria-haspopup': 'true', 'data-anchor': 'btn.dismiss' }, () => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 })),
-    kbtn(t('action.comment'), 'C', { 'aria-keyshortcuts': 'C', 'data-anchor': 'btn.ask' }, startComment)
+    kbtn(t('action.comment'), 'C', { 'aria-keyshortcuts': 'C', 'data-anchor': 'btn.ask' }, startComment),
+    hub.findingButton(f)
   )
 }
 
@@ -1891,6 +2104,11 @@ async function bindHome(r: Review) {
 async function show(result: ParseResult, first = false) {
   if (!result.ok) {
     review = undefined
+    if (hub.isLauncher(result.text)) {
+      slots.top.replaceChildren()
+      slots.bar.replaceChildren()
+      return slots.overlay.replaceChildren(hub.openForm())
+    }
     return renderError(result.errors)
   }
   const firstLoad = !review
@@ -1913,10 +2131,13 @@ async function show(result: ParseResult, first = false) {
   if (!current()) currentId = orderFindings(review)[0]?.id
   if (first) settleUntil = performance.now() + 1500
   render()
+  // A PR opened by URL names its PR; a checkout review needs its workspace first (below).
+  if (review.github) hub.sync(review)
   if (first) cursor?.signal({ kind: 'review-opened', returning: firstLoad && !!prefs.lastFocused })
   await bound
   if (firstLoad && review) (await loadSeen(review), render())
   if (!review) return
+  hub.sync(review)
   refreshDiff(review).catch((e: Error) => flash(t('error.diff', { error: textOf(e.message) })))
   void refreshChanges()
   // The agent reported checks, or the review just opened: GitHub's are read again (at most every 30 s).
@@ -2087,6 +2308,7 @@ document.addEventListener('keydown', (e) => {
   if (!review || e.defaultPrevented) return
   const t = e.target as HTMLElement
   const typing = t.matches('textarea, input') && !t.classList.contains('inputarea')
+  if (typing && t.closest('.gh')) return
   const mod = e.metaKey || e.ctrlKey
   if (walk && mode.kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
     if (e.key === 'Escape') closeWalk()
@@ -2110,7 +2332,10 @@ document.addEventListener('keydown', (e) => {
   else if (mode.kind === 'finish') return
   else {
     const key = e.key
-    if (key === 'j') stepFinding(1)
+    const files = listTab() === 'files'
+    if (files && (key === 'j' || key === 'k')) stepFile(key === 'j' ? 1 : -1)
+    else if ((key === 'v' || key === 'V') && hub.active()) hub.toggleViewed(currentLine?.file ?? current()?.file ?? review.files[0].path)
+    else if (key === 'j') stepFinding(1)
     else if (key === 'k') stepFinding(-1)
     else if (key === 'J') stepFile(1)
     else if (key === 'K') stepFile(-1)
@@ -2133,7 +2358,7 @@ document.addEventListener('keydown', (e) => {
     else if (key === 'o' || key === 'O') openInOrca()
     else if (key === 'f' || key === 'F') toggleFocus()
     else if (key === 'e' || key === 'E') (walk ? closeWalk() : currentId && openWalk(currentId))
-    else if (key === '?') requestMore()
+    else if (key === '?') codeSel ? codeSel.open() : requestMore()
     else return
   }
   e.preventDefault()
@@ -2148,6 +2373,7 @@ function applyTypography(t: Typography) {
   const root = document.documentElement.style
   root.setProperty('--code-font', t.cssFontFamily)
   root.setProperty('--code-size', `${t.fontSize}px`)
+  document.documentElement.classList.toggle('wrap', t.wordWrap === 'on')
   walkEditor?.updateOptions(typography)
   render()
 }

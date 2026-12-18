@@ -27,7 +27,20 @@ export type PanelHost = {
   dismiss(): void
   mode(): string
   render(): void
+  /** The GitHub threads section, when the review is linked to a PR. */
+  github?(): HTMLElement | null
+  /** GitHub's Viewed files, when linked: then they, not the opened files, count as seen. */
+  viewed?(): string[] | undefined
+  /** 지적 / 파일: which list shows. Files is the default while there is nothing to decide. */
+  tab(): ListTab
+  setTab(tab: ListTab): void
+  /** Every changed file, in review order, for the files tab. */
+  files(): FileRow[]
+  /** Sets GitHub Viewed for a file (only an explicit check does); undefined when the review is not linked. */
+  toggleViewed?(path: string): void
 }
+export type ListTab = 'findings' | 'files'
+export type FileRow = { path: string; plus: number; minus: number; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
 
 type Child = Node | string | false | undefined | null
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string | boolean | undefined> = {}, ...children: Child[]) {
@@ -98,11 +111,13 @@ function paint(r: Review): HTMLElement {
   const m = panelModel(r)
   const cur = host?.currentId()
   labelFixed()
-  head.replaceChildren(...header(m))
+  head.replaceChildren(...header(m), tabs(r))
   const scroll = list.scrollTop
-  list.replaceChildren(...findingRows(m, cur), ...cleanRows(r))
+  const gh = [host?.github?.()].filter((x): x is HTMLElement => !!x)
+  if (host?.tab() === 'files') list.replaceChildren(fileTree(host.files()), ...gh)
+  else list.replaceChildren(...findingRows(m, cur), ...gh, ...cleanRows(r))
   list.scrollTop = scroll
-  const cov = cleanFiles(r, host?.opened() ?? [])
+  const cov = cleanFiles(r, seenPaths())
   const covLine = cov.total
     ? btn(
         [
@@ -124,6 +139,63 @@ function paint(r: Review): HTMLElement {
 function header(m: PanelModel): HTMLElement[] {
   const { open, agent, done } = m.counts
   return [h('div', { class: 'big', 'data-anchor': 'panel.count', role: 'status', 'aria-live': 'polite' }, h('b', {}, String(open)), h('span', {}, t('panel.count', { agent, done })))]
+}
+
+/** 지적 n | 파일 n: the two lists. */
+function tabs(r: Review): HTMLElement {
+  const cur = host!.tab()
+  const tab = (id: ListTab, label: string) =>
+    btn([label], { class: 'tab', role: 'tab', 'aria-selected': String(cur === id), 'data-anchor': `tab.${id}` }, () => host!.setTab(id))
+  return h('div', { class: 'tabs', role: 'tablist', 'aria-label': t('tabs.aria') }, tab('findings', t('tabs.findings', { n: r.findings.length })), tab('files', t('tabs.files', { n: r.files.length })))
+}
+
+/** The files tab: like a "Files changed" list, by folder, each with its counts, threads and Viewed box. */
+function fileTree(rows: FileRow[]): HTMLElement {
+  const box = h('div', { class: 'section files', role: 'list', 'data-anchor': 'section.files' })
+  let dir: string | undefined
+  for (const f of rows) {
+    const at = f.path.lastIndexOf('/')
+    const d = at < 0 ? '' : f.path.slice(0, at + 1)
+    if (d !== dir) {
+      dir = d
+      if (d) box.append(h('div', { class: 'dir' }, d))
+    }
+    const viewedBox = f.viewed && host?.toggleViewed
+      ? (() => {
+          const c = h('input', { type: 'checkbox', 'aria-label': t('files.viewedAria', { path: f.path }), title: t('files.viewedAria', { path: f.path }) }) as HTMLInputElement
+          c.checked = f.viewed === 'VIEWED'
+          c.addEventListener('change', () => host!.toggleViewed!(f.path))
+          return h('label', { class: 'cb' }, c)
+        })()
+      : h('span', { class: 'g', 'aria-hidden': 'true' }, f.seen ? '✓' : '○')
+    box.append(
+      h(
+        'div',
+        { class: `frow${f.current ? ' cur' : ''}${f.viewed === 'VIEWED' || (!f.viewed && f.seen) ? ' mute' : ''}`, role: 'listitem', 'data-anchor': `file.${f.path}` },
+        viewedBox,
+        btn(
+          [
+            h('span', { class: 't', title: f.path }, short(f.path)),
+            f.viewed === 'DISMISSED' ? h('span', { class: 'badge warn', title: t('gh.dismissedTitle') }, t('gh.dismissed')) : null,
+            f.threads ? h('span', { class: 'badge', title: t('files.threads', { n: f.threads }) }, commentIcon(), String(f.threads)) : null,
+            h('span', { class: 'sp' }),
+            h('span', { class: 'plus' }, `+${f.plus}`),
+            h('span', { class: 'minus' }, `−${f.minus}`)
+          ],
+          { class: 'fname', 'aria-current': String(f.current) },
+          () => host!.showFile(f.path)
+        )
+      )
+    )
+  }
+  return box
+}
+
+/** Octicons comment-16 (MIT): an SVG sized to the line box, where the 💬 emoji sat on its own baseline. */
+function commentIcon() {
+  const el = h('span', { class: 'ic', 'aria-hidden': 'true' })
+  el.innerHTML = '<svg viewBox="0 0 16 16"><path d="M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg>'
+  return el
 }
 
 function row(f: Finding, cur: string | undefined, opts: { group?: Group } = {}) {
@@ -272,7 +344,7 @@ function findingRows(m: PanelModel, cur: string | undefined): HTMLElement[] {
 
 /** Files without findings, last: one plain row each, folded by default; opening one marks it seen. */
 function cleanRows(r: Review): HTMLElement[] {
-  const cov = cleanFiles(r, host?.opened() ?? [])
+  const cov = cleanFiles(r, seenPaths())
   if (!cov.total) return []
   const sec = h('div', { class: 'section', 'data-anchor': 'section.clean' }, fold('clean', t('fold.clean'), cov.total, cov.seen < cov.total ? t('clean.unseen', { n: cov.total - cov.seen }) : t('clean.allSeen')))
   if (isOpen('clean'))
@@ -322,6 +394,7 @@ document.addEventListener(
     const idle = host.mode() === 'none'
     if (mod) return
     else if (!idle) return
+    else if ((e.key === 'j' || e.key === 'k') && host.tab() === 'files') return
     else if (e.key === 'j' || e.key === 'k') {
       const order = navOrder(panelModel(r))
       if (!order.length) return
@@ -345,3 +418,6 @@ document.addEventListener(
   },
   true
 )
+
+/** Seen files: GitHub's Viewed when the review is linked to a PR (only an explicit check sets it), else the opened ones. */
+const seenPaths = () => host?.viewed?.() ?? host?.opened() ?? []

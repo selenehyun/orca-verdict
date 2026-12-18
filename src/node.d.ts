@@ -3,9 +3,10 @@ declare module 'node:child_process' {
   export function execFile(
     file: string,
     args: string[],
-    options: { maxBuffer?: number; cwd?: string; timeout?: number },
+    options: { maxBuffer?: number; cwd?: string; timeout?: number; env?: Record<string, string | undefined> },
     callback: (error: Error | null, stdout: string, stderr: string) => void
-  ): unknown
+  ): { stdin: { end(chunk?: string): void } | null }
+  export function execFile(file: string, args: string[], callback: (error: Error | null, stdout: string, stderr: string) => void): unknown
   export function spawn(
     command: string,
     args: string[],

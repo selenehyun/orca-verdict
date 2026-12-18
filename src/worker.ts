@@ -24,6 +24,8 @@ import { roundDone } from './decisions'
 import { recordDecisions } from './ledger-io'
 import { importId } from './import'
 import { callTool } from '../mcp/tools'
+import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPullRequest, resolvePrInput } from './gh-worker'
+import { sessionRequests } from './agent-session'
 
 const STATUS_ITEM = 'review'
 /** A review editor's status report counts this long; its editor re-sends every 30 s while visible. */
@@ -341,6 +343,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
   directorRequests(orca)
+  const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel) }
+  githubRequests(orca, ghDeps)
+  sessionRequests(orca, ghDeps)
 
   orca.panels.handle('review.openFile', async ({ workspacePath, path }) => {
     if (!isInside(path)) throw new Error('path must be relative to the workspace')
@@ -555,11 +560,42 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (await doneRound(newest)) return notice(t('again.offer'), t('again.offerHow'), 'refresh', 'neutral')
       return `Opened ${relative(ws.path, newest)}`
     }
+    // No review of its own: the branch's GitHub PR opens as a GitHub-only review.
+    const pr = await branchPrOf(ws.path)
+    if (pr) return `Opened ${await openPullRequest(orca, ghDeps, pr, ws.path)}`
     return notice(t('statusbar.none'), t('statusbar.noneHow'), 'info')
   }
+  // Orca's own create (its worktree palette's smart create from a PR, the CLI, a plugin): the PR's review opens.
+  orca.hooks.on('workspace.create.after', (e) => {
+    void openCreatedPr(orca, ghDeps, e, autoOpened).then(
+      (rel) => rel && orca.log(`opened ${rel} for the new workspace ${e.path}`),
+      (x: Error) => orca.log(`auto-open for ${e.path} failed: ${x.message}`)
+    )
+  })
+
   orca.commands.register('review.openLatest', () =>
     openLatest().catch((e: Error) => (orca.log(`open latest failed: ${e.message}`), notice(t('statusbar.failed'), textOf(e.message), 'warning')))
   )
+
+  // Verdict: open pull request…: a URL argument opens it at once; from the palette (no argument) a small
+  // form opens in the review editor, where the URL is pasted.
+  orca.commands.register('review.openPr', async (args) => {
+    const url = typeof args === 'string' ? args : typeof (args as { url?: unknown } | null)?.url === 'string' ? (args as { url: string }).url : ''
+    try {
+      const ws = await resolveWorkspace(orca)
+      const ref = url ? await resolvePrInput(url, async () => ws.path).catch((e: Error) => e) : undefined
+      if (ref instanceof Error) return notice(textOf(ref.message), url, 'warning')
+      if (ref) return `Opened ${await openPullRequest(orca, ghDeps, ref, ws.path)}`
+      const rel = join(REVIEWS, 'open-pull-request.orcareview')
+      await mkdir(join(ws.path, REVIEWS), { recursive: true })
+      await writeFile(join(ws.path, rel), JSON.stringify({ verdict: 'open-pull-request' }) + '\n')
+      await openInEditor(orca, ws, rel)
+      return `Opened ${rel}`
+    } catch (e) {
+      orca.log(`open pull request failed: ${(e as Error).message}`)
+      return notice(t('statusbar.failed'), textOf((e as Error).message), 'warning')
+    }
+  })
 
   orca.commands.register('review.finish', () => {
     orca.panels.post('review.finish', {})

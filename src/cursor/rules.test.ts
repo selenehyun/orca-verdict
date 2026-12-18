@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { isBox, uncaptioned, validateCue, type Cue } from './cue'
-import { rulesFor, shorten, type RuleContext } from './rules'
+import { lookAt, rulesFor, shorten, type RuleContext } from './rules'
 import { screenKey, summarize, type ScreenState } from './screen'
 import { isLastTutorialCue, tutorialCues, tutorialStep } from './tutorial'
 import { setLocale } from '../i18n'
@@ -17,7 +17,8 @@ test('evidence off screen: one guide to the finding\'s lines (hint → highlight
     const cues = rulesFor({ kind: 'evidence-offscreen', edge: 'top' }, ctx(level))
     assert.equal(cues.length, 1)
     const [c] = cues
-    assert.deepEqual([c.form, c.target, c.arrive, c.text], ['scroll-hint', { kind: 'lines', path: 'src/api/client.ts', side: 'new', line: 8, endLine: 10 }, 'highlight', '근거: client.ts:8'])
+    // Nothing to say about the lines: the capsule says the evidence is there, the arrival is the highlight alone.
+    assert.deepEqual([c.form, c.target, c.arrive, c.hint, c.text], ['scroll-hint', { kind: 'lines', path: 'src/api/client.ts', side: 'new', line: 8, endLine: 10 }, 'highlight', '근거', undefined])
     assert.equal(c.until, undefined) // scrolling never ends it
     assert.deepEqual(validateCue(c), c)
   }
@@ -25,6 +26,23 @@ test('evidence off screen: one guide to the finding\'s lines (hint → highlight
   // No finding: only the bare edge arrow is left.
   const [bare] = rulesFor({ kind: 'evidence-offscreen', edge: 'bottom' }, { level: 'quiet' })
   assert.deepEqual(bare.target, { kind: 'viewport', edge: 'bottom' })
+})
+
+test('evidence words say what to look at on the lines, never file:line, never the card again', () => {
+  const [c] = rulesFor({ kind: 'evidence-offscreen', edge: 'top' }, ctx('quiet', { finding: { ...finding, look: 'POST도 withRetry로 다시 보냄' } }))
+  assert.deepEqual([c.hint, c.text], ['근거', 'POST도 withRetry로 다시 보냄'])
+  // From the sample: 무슨 일 and the basis are too long; the flagged code is right there, so no words.
+  const post = { title: '타임아웃 뒤 재시도하면 같은 주문이 최대 6번 생깁니다', shortTitle: 'POST 재시도에 멱등 키 없음', message: '서버가 주문을 만든 뒤 응답이 늦어 클라이언트에서 타임아웃이 나면, withRetry는 실패로 보고 같은 요청을 다시 보냅니다.', basis: { quote: '주문 POST가 서버에서 처리된 뒤 응답만 타임아웃 → withRetry가 같은 body로 다시 보냄 → 주문이 한 번 더 생성' }, quote: 'const res = await withRetry(', line: 20, endLine: 28 }
+  assert.equal(lookAt({ ...post, claim: post.message }), undefined)
+  // A basis quote that is code (the flagged line, or any statement) is not words about it either.
+  assert.equal(lookAt({ ...post, claim: post.message, basis: { quote: 'const res = await withRetry(' } }), undefined)
+  assert.equal(lookAt({ ...post, claim: post.message, basis: { quote: 'if (code === "TEN") return total - 10;' } }), undefined)
+  assert.equal(lookAt({ ...post, claim: post.message, basis: { quote: 'POST도 같은 body로 다시 보냄' } }), 'POST도 같은 body로 다시 보냄')
+  // A short 무슨 일 that is not the claim wins.
+  assert.equal(lookAt({ ...post, message: 'GET은 3번, POST는 5번 재시도합니다.', claim: '요구사항은 3번' }), 'GET은 3번, POST는 5번 재시도합니다.')
+  // Repeating the title or claim does not count; one flagged line is the line itself: nothing.
+  assert.equal(lookAt({ title: 'abort listener가 남음', message: 'abort listener가 남음', quote: 'signal?.addEventListener(', line: 10 }), undefined)
+  for (const f of [post, { ...post, line: 8, endLine: 8 }]) assert.ok(!/client\.ts|:\d/.test(lookAt(f) ?? ''))
 })
 
 test('resting on a button says its key; on anything else, nothing', () => {
@@ -102,8 +120,9 @@ test('every box and coach mark in the rules and the tutorial says why that area,
   let boxes = 0
   for (const [name, cues] of plans)
     for (const [i, c] of cues.entries()) {
-      // A guide that lands as a mark says its words there.
-      if (c.form === 'scroll-hint' && c.target.kind !== 'viewport' && c.arrive !== 'pointer') assert.ok(c.text, `${name} #${i}: a guide landing as ${c.arrive} has no words`)
+      // A guide that lands as a mark says its words there, or at least said while leading what is there
+      // (evidence lines with nothing specific to say land as the highlight alone).
+      if (c.form === 'scroll-hint' && c.target.kind !== 'viewport' && c.arrive !== 'pointer') assert.ok(c.text || c.hint, `${name} #${i}: a guide landing as ${c.arrive} has no words`)
       if (!isBox(c.form)) continue
       boxes++
       assert.equal(uncaptioned(cues, i), null, `${name} #${i} ${c.form}`)

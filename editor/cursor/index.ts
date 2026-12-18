@@ -7,7 +7,7 @@ import { edgeOf, followStep, labelBox, overlaps, placeBeside, placeClear, shapeF
 import { guideFrame, isJumpKey } from '../../src/cursor/guide'
 import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/palette'
 import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, type Place, type Quote, type Selected } from '../../src/cursor/interact'
-import { atLeast, rulesFor } from '../../src/cursor/rules'
+import { atLeast, lookAt, rulesFor } from '../../src/cursor/rules'
 import { asLevel, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { isLastTutorialCue, TUTORIAL_STEPS, tutorialCues, tutorialStep } from '../../src/cursor/tutorial'
 import { findingState, progress } from '../../src/decisions'
@@ -222,7 +222,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     const near = f ? { finding: f, overlaps: true } : nearestFinding(ctx.findings, sel)
     if (!again) engine.changeScreen(true)
     if (inst.cues.length) engine.offer(inst.cues, 'rule')
-    if (level !== 'off' && (host.current() || w)) showOffer()
+    // Code in the diff has the inline box (its selection button and gutter "+"); the offer is for the rest.
+    if (level !== 'off' && (host.current() || w) && sel.where !== 'code') showOffer()
     const shown = [inst.occurrences.length > 1 ? `${inst.occurrences.length} uses highlighted${inst.definition ? `, definition at ${inst.definition.path}:${inst.definition.line}` : ''}` : '', ...inst.cues.map((c) => c.text ?? '')].filter(Boolean).join('; ')
     log({ ev: 'instant', kind: inst.kind, how: sel.how, uses: inst.occurrences.length, cues: inst.cues.map((c) => `${c.form}:${anchorKey(c.target)}`), tookMs: Math.round((performance.now() - t0) * 10) / 10 })
     return { ...e, sel, ...(near ? { near: { id: near.finding.id, overlaps: near.overlaps } } : {}), ...(shown ? { shown } : {}) }
@@ -583,7 +584,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const w = host.walk()
     return {
       level,
-      finding: f && { id: f.id, file: f.file, line: f.line, endLine: f.endLine, ...(looseHunks(f.fix).length ? { looseFix: true } : {}) },
+      finding: f && { id: f.id, file: f.file, line: f.line, endLine: f.endLine, look: lookAt({ ...f, claim: claimOf(f)?.text ?? f.message }), ...(looseHunks(f.fix).length ? { looseFix: true } : {}) },
       walk: w && { path: w.stop.path, side: w.stop.ref === 'base' ? ('old' as const) : ('new' as const), line: w.stop.line, endLine: w.stop.endLine, note: w.stop.note, at: w.at, total: w.total }
     }
   }

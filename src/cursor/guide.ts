@@ -32,7 +32,7 @@ export function guideFrame(
     const t = cue.target
     const lines = t.kind === 'lines' && inView ? (edge === 'top' ? inView.from - t.line : t.line - inView.to) : undefined
     const dist = distanceText(edge, px, real && rows ? real.h / rows : 20, filesAway, lines !== undefined && lines > 0 ? lines : undefined)
-    return { frame: { form: 'scroll-hint', rect: view, edge, text: cue.text ? `${dist} · ${cue.text}` : dist, aside: jumpHint() }, arrived, px }
+    return { frame: { form: 'scroll-hint', rect: view, edge, text: [dist, cue.hint ?? cue.text].filter(Boolean).join(' · '), aside: jumpHint() }, arrived, px }
   }
   if (!real) return { frame: null, arrived, px: null }
   if (cue.phase === 'say') return { frame: { form: 'label', rect: real, text: cue.text }, arrived, px: null }

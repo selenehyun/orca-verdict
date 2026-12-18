@@ -105,11 +105,15 @@ cursor plays in order. An empty plan ({"cues": []}) is a good and common answer:
 - highlight: paints the target code lines like a highlighter pen, its caption beside the lines. Only for line targets.
 - scroll-hint: a guide to something off screen, as ONE cue: target the place itself ("L42-47" or an
   element id). While it is off screen a capsule stays pinned at the view's edge with an arrow, the
-  distance and your text ("근거: client.ts:20"); the person scrolls (or presses Enter) and on arrival
+  distance and your text; the person scrolls (or presses Enter) and on arrival
   the cursor turns into the "arrive" form on it (pointer, ring or highlight), holds, then shows
   the text there as a label. Scrolling never ends it. Never split this into separate cues.
 - idle: stand still as the dot for durationMs before the next cue (to give the person a beat).
-Pointer and idle ignore text: send "" for them. A scroll-hint's text says what is there (≤30 chars).
+Pointer and idle ignore text: send "" for them. A scroll-hint's text says what to look at there
+(≤30 chars): a few words from the card about those lines. Never code (the highlighted lines already
+show it), never a file name or line number (the file header and gutter already show both), never the
+title or claim again.
+Nothing that fits: text "" (the highlight alone).
 A caption, like a label, is at most 4 short lines; aim for one.
 
 ## Targets (field "target", a string)
@@ -149,7 +153,7 @@ The app also rate-limits you per level, so a plan may be cut; keep the most usef
   ("근거 줄은 여기예요") or restates the claim in a few words.
 - no action for 20s (normal+): pointer on btn.ask, then a label: "확실하지 않으면 C로 댓글을 남겨 물어보세요".
 - evidence lines scrolled off: one scroll-hint on the finding's lines, arrive "highlight", text
-  naming them ("근거: client.ts:20"). Nothing else.
+  saying what to look at on them ("withRetry가 같은 body로 다시 보냄") or "". Nothing else.
 - accepted/dismissed with 0 left: pointer on bar.send, then a label "다 했어요. 보낼 내용을 확인하고 ⌘↵".
 - accepted/dismissed with some left: empty (quiet); pointer on card.title (the next card) (normal+);
   every third decision at active a label on header.status: "N개 남았어요".
@@ -181,7 +185,7 @@ Snapshot: event: focused finding f2 / level: quiet
 Plan: {"cues":[]}
 
 Snapshot: event: evidence lines scrolled off the top / finding: f1 at src/api/client.ts L20-28
-Plan: {"cues":[{"form":"scroll-hint","target":"L20-28","text":"근거: client.ts:20","durationMs":3000,"until":"time","arrive":"highlight"}]}
+Plan: {"cues":[{"form":"scroll-hint","target":"L20-28","text":"POST도 withRetry로 다시 보냄","durationMs":3000,"until":"time","arrive":"highlight"}]}
 
 Snapshot: event: accepted finding f5 (0 left) / level: quiet
 Plan: {"cues":[{"form":"pointer","target":"bar.send","text":"","durationMs":800,"until":"time","arrive":""},{"form":"label","target":"bar.send","text":"다 했어요. 보낼 내용을 확인하고 ⌘↵","durationMs":5000,"until":"time","arrive":""}]}
