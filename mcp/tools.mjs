@@ -221,6 +221,7 @@ var en = {
   "cost.none": "No model calls yet.",
   "cost.where": "{estimate} It adds up per review file and stays on this device.",
   "source.cursor": "Cursor",
+  "source.cursor\xB7pr": "Cursor \xB7 PR",
   "source.explain": "Explain",
   "source.investigate": "Check",
   "source.other": "Other",
@@ -262,6 +263,9 @@ var en = {
   "clean.aria": "{path}, no findings{seen, select, yes {, seen} other {}}",
   // The agent cursor
   "cursor.tag": "Agent",
+  "cursor.basisHead": "Basis (quoted from the diff, not generated)",
+  "cursor.detailKeys": "Esc close \xB7 click the quote = its line",
+  "cursor.quieter": "I'll keep quiet on this PR",
   "cursor.preparing": "Getting ready",
   "cursor.noCli": "claude CLI isn't available",
   "cursor.rulesOnly": "Cursor: basic guide only",
@@ -789,6 +793,7 @@ var es = {
   "cost.none": "A\xFAn no hay llamadas al modelo.",
   "cost.where": "{estimate} Se acumula por archivo de revisi\xF3n y se queda en este dispositivo.",
   "source.cursor": "Cursor",
+  "source.cursor\xB7pr": "Cursor \xB7 PR",
   "source.explain": "Explicaci\xF3n",
   "source.investigate": "Comprobaci\xF3n",
   "source.other": "Otros",
@@ -827,6 +832,9 @@ var es = {
   "clean.seen": "Visto",
   "clean.aria": "{path}, sin observaciones{seen, select, yes {, visto} other {}}",
   "cursor.tag": "Agente",
+  "cursor.basisHead": "Base (citada del diff, no generada)",
+  "cursor.detailKeys": "Esc cerrar \xB7 clic en la cita = su l\xEDnea",
+  "cursor.quieter": "Me quedo en silencio en este PR",
   "cursor.preparing": "Preparando",
   "cursor.noCli": "claude CLI no est\xE1 disponible",
   "cursor.rulesOnly": "Cursor: solo gu\xEDa b\xE1sica",
@@ -1353,6 +1361,7 @@ var fr = {
   "cost.none": "Aucun appel de mod\xE8le pour l'instant.",
   "cost.where": "{estimate} Le total s'accumule par fichier de revue et reste sur cet appareil.",
   "source.cursor": "Curseur",
+  "source.cursor\xB7pr": "Curseur \xB7 PR",
   "source.explain": "Explication",
   "source.investigate": "V\xE9rification",
   "source.other": "Autre",
@@ -1391,6 +1400,9 @@ var fr = {
   "clean.seen": "Vu",
   "clean.aria": "{path}, aucune remarque{seen, select, yes {, vu} other {}}",
   "cursor.tag": "Agent",
+  "cursor.basisHead": "Base (cit\xE9e du diff, non g\xE9n\xE9r\xE9e)",
+  "cursor.detailKeys": "\xC9chap fermer \xB7 clic sur la citation = sa ligne",
+  "cursor.quieter": "Je me fais discret sur cette PR",
   "cursor.preparing": "Pr\xE9paration",
   "cursor.noCli": "claude CLI n'est pas disponible",
   "cursor.rulesOnly": "Curseur : guide de base seulement",
@@ -1917,6 +1929,7 @@ var ja = {
   "cost.none": "\u307E\u3060\u30E2\u30C7\u30EB\u306E\u547C\u3073\u51FA\u3057\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
   "cost.where": "{estimate} \u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3054\u3068\u306B\u7A4D\u307F\u4E0A\u304C\u308A\u3001\u3053\u306E\u7AEF\u672B\u306B\u3060\u3051\u4FDD\u5B58\u3055\u308C\u307E\u3059\u3002",
   "source.cursor": "\u30AB\u30FC\u30BD\u30EB",
+  "source.cursor\xB7pr": "\u30AB\u30FC\u30BD\u30EB \xB7 PR",
   "source.explain": "\u8AAC\u660E",
   "source.investigate": "\u78BA\u8A8D",
   "source.other": "\u305D\u306E\u4ED6",
@@ -1955,6 +1968,9 @@ var ja = {
   "clean.seen": "\u78BA\u8A8D\u6E08\u307F",
   "clean.aria": "{path}\u3001\u6307\u6458\u306A\u3057{seen, select, yes {\u3001\u78BA\u8A8D\u6E08\u307F} other {}}",
   "cursor.tag": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8",
+  "cursor.basisHead": "\u6839\u62E0\uFF08diff \u304B\u3089\u306E\u5F15\u7528\u3001\u751F\u6210\u3067\u306F\u3042\u308A\u307E\u305B\u3093\uFF09",
+  "cursor.detailKeys": "Esc \u9589\u3058\u308B \xB7 \u5F15\u7528\u3092\u30AF\u30EA\u30C3\u30AF = \u305D\u306E\u884C",
+  "cursor.quieter": "\u3053\u306E PR \u3067\u306F\u9759\u304B\u306B\u3057\u307E\u3059\u306D",
   "cursor.preparing": "\u6E96\u5099\u4E2D",
   "cursor.noCli": "claude CLI \u3092\u4F7F\u3048\u307E\u305B\u3093",
   "cursor.rulesOnly": "\u30AB\u30FC\u30BD\u30EB: \u57FA\u672C\u306E\u6848\u5185\u306E\u307F",
@@ -2481,6 +2497,7 @@ var ko = {
   "cost.none": "\uC544\uC9C1 \uBAA8\uB378 \uD638\uCD9C\uC774 \uC5C6\uC5B4\uC694.",
   "cost.where": "{estimate} \uC774 \uB9AC\uBDF0 \uD30C\uC77C\uC5D0 \uC313\uC774\uACE0, \uB0B4 \uAE30\uAE30\uC5D0\uB9CC \uC800\uC7A5\uB3FC\uC694.",
   "source.cursor": "\uCEE4\uC11C",
+  "source.cursor\xB7pr": "\uCEE4\uC11C \xB7 PR",
   "source.explain": "\uC124\uBA85",
   "source.investigate": "\uD655\uC778",
   "source.other": "\uAE30\uD0C0",
@@ -2519,6 +2536,9 @@ var ko = {
   "clean.seen": "\uD655\uC778",
   "clean.aria": "{path}, \uC9C0\uC801 \uC5C6\uC74C{seen, select, yes {, \uD655\uC778} other {}}",
   "cursor.tag": "\uC5D0\uC774\uC804\uD2B8",
+  "cursor.basisHead": "\uADFC\uAC70 (diff \uC778\uC6A9, \uC0DD\uC131 \uC544\uB2D8)",
+  "cursor.detailKeys": "Esc \uB2EB\uAE30 \xB7 \uC778\uC6A9 \uD074\uB9AD = \uD574\uB2F9 \uC904",
+  "cursor.quieter": "\uC774 PR\uC5D0\uC11C\uB294 \uC870\uC6A9\uD788 \uD560\uAC8C\uC694",
   "cursor.preparing": "\uC900\uBE44 \uC911",
   "cursor.noCli": "claude CLI\uB97C \uC4F8 \uC218 \uC5C6\uC74C",
   "cursor.rulesOnly": "\uCEE4\uC11C: \uAE30\uBCF8 \uC548\uB0B4\uB9CC",
@@ -3045,6 +3065,7 @@ var pt = {
   "cost.none": "Nenhuma chamada de modelo ainda.",
   "cost.where": "{estimate} Soma por arquivo de revis\xE3o e fica s\xF3 neste dispositivo.",
   "source.cursor": "Cursor",
+  "source.cursor\xB7pr": "Cursor \xB7 PR",
   "source.explain": "Explica\xE7\xE3o",
   "source.investigate": "Verifica\xE7\xE3o",
   "source.other": "Outros",
@@ -3083,6 +3104,9 @@ var pt = {
   "clean.seen": "Visto",
   "clean.aria": "{path}, sem apontamentos{seen, select, yes {, visto} other {}}",
   "cursor.tag": "Agente",
+  "cursor.basisHead": "Base (citada do diff, n\xE3o gerada)",
+  "cursor.detailKeys": "Esc fechar \xB7 clique na cita\xE7\xE3o = a linha",
+  "cursor.quieter": "Vou ficar quieto neste PR",
   "cursor.preparing": "Preparando",
   "cursor.noCli": "claude CLI n\xE3o est\xE1 dispon\xEDvel",
   "cursor.rulesOnly": "Cursor: s\xF3 o guia b\xE1sico",
@@ -3609,6 +3633,7 @@ var zh = {
   "cost.none": "\u8FD8\u6CA1\u6709\u6A21\u578B\u8C03\u7528\u3002",
   "cost.where": "{estimate} \u6309\u8BC4\u5BA1\u6587\u4EF6\u7D2F\u8BA1\uFF0C\u4EC5\u4FDD\u5B58\u5728\u672C\u8BBE\u5907\u4E0A\u3002",
   "source.cursor": "\u5149\u6807",
+  "source.cursor\xB7pr": "\u5149\u6807 \xB7 PR",
   "source.explain": "\u8BB2\u89E3",
   "source.investigate": "\u6838\u5B9E",
   "source.other": "\u5176\u4ED6",
@@ -3647,6 +3672,9 @@ var zh = {
   "clean.seen": "\u5DF2\u67E5\u770B",
   "clean.aria": "{path}\uFF0C\u65E0\u610F\u89C1{seen, select, yes {\uFF0C\u5DF2\u67E5\u770B} other {}}",
   "cursor.tag": "\u667A\u80FD\u4F53",
+  "cursor.basisHead": "\u4F9D\u636E\uFF08\u5F15\u81EA diff\uFF0C\u975E\u751F\u6210\uFF09",
+  "cursor.detailKeys": "Esc \u5173\u95ED \xB7 \u70B9\u51FB\u5F15\u6587 = \u8DF3\u5230\u8BE5\u884C",
+  "cursor.quieter": "\u8FD9\u4E2A PR \u6211\u4F1A\u5B89\u9759\u4E00\u4E9B",
   "cursor.preparing": "\u51C6\u5907\u4E2D",
   "cursor.noCli": "\u65E0\u6CD5\u4F7F\u7528 claude CLI",
   "cursor.rulesOnly": "\u5149\u6807\uFF1A\u4EC5\u57FA\u672C\u5F15\u5BFC",
@@ -4703,6 +4731,7 @@ var needsDecision = (f) => f.kind !== "pre-existing";
 
 // src/cursor/cue.ts
 var FORMS = ["pointer", "label", "ring", "spotlight", "highlight", "scroll-hint", "idle"];
+var PR_KINDS = ["summary", "risk", "test-gap"];
 var ARRIVES = ["pointer", "ring", "highlight"];
 var PRIORITY = { answer: 90, tutorial: 80, walk: 70, offscreen: 60, done: 50, hint: 40, rest: 30, recap: 20, move: 10, idle: 0 };
 var DIRECTOR_PRIORITY = { pointer: PRIORITY.move, label: PRIORITY.hint, ring: PRIORITY.move, spotlight: PRIORITY.move, highlight: PRIORITY.hint, "scroll-hint": PRIORITY.offscreen, idle: PRIORITY.idle };
@@ -4728,6 +4757,20 @@ var PLAN_SCHEMA = {
   },
   required: ["cues"],
   additionalProperties: false
+};
+var ITEM = PLAN_SCHEMA.properties.cues.items;
+var PR_PLAN_SCHEMA = {
+  ...PLAN_SCHEMA,
+  properties: {
+    cues: {
+      type: "array",
+      items: {
+        ...ITEM,
+        properties: { ...ITEM.properties, kind: { type: "string", enum: ["", ...PR_KINDS] }, basis: { type: "string" }, reason: { type: "string" } },
+        required: [...ITEM.required, "kind", "basis", "reason"]
+      }
+    }
+  }
 };
 
 // src/cursor/interact.ts
