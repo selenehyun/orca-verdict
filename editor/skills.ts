@@ -61,7 +61,7 @@ async function ask(force = false) {
     const now = host.review()
     if (asked.has(s.terminalId) && !(now && now.skills?.session === s.terminalId)) (asked.delete(s.terminalId), host.render())
   }, ASK_WAIT_MS))
-  await orca.plugin.request('skills.ask', { ...whereOf(r), session: s.terminalId }).catch((e: Error) => {
+  await orca.plugin.request('skills.ask', { ...whereOf(r), session: s.terminalId, ...(force ? { force } : {}) }).catch((e: Error) => {
     asked.delete(s.terminalId) // the next open asks again
     failed = textOf(e.message)
     host.flash(failed)
@@ -248,7 +248,7 @@ function chips(): HTMLElement | null {
     ...items.map((x) =>
       btn(
         [x.status === 'running' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : h('span', { class: 'ic', 'aria-hidden': 'true' }, ICON[x.status]), x.name],
-        { class: `skill-chip ${x.status}`, 'aria-pressed': String(filter === x.name), title: t('skills.chipTitle', { name: x.name, status: t(`skills.status.${x.status}`) }) },
+        { class: `skill-chip ${x.status}`, 'aria-pressed': String(filter === x.name), title: [t('skills.chipTitle', { name: x.name, status: t(`skills.status.${x.status}`) }), 'note' in x && x.note ? textOf(x.note) : ''].filter(Boolean).join('\n') },
         () => ((filter = filter === x.name ? undefined : x.name), host.render())
       )
     ),

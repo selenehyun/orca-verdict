@@ -62,7 +62,7 @@ test('MCP: the session reports its skills, each skill adds tagged findings into 
   assert.equal(r.findings.length, 2)
   assert.equal(r.findings[0].skill, undefined)
   assert.equal(r.findings[1].skill, 'code-review')
-  const again = await call(root, 'review_create', { into: file, skill: 'simplify', findings: [CAPS] })
+  const again = await call(root, 'review_create', { into: file, skill: 'simplify', findings: [{ ...CAPS, title: 'Lower case reads calmer', message: 'Another finding on the same line.' }] })
   assert.deepEqual(again.added, ['caps-2'], 'an id the review has gets a suffix')
 
   const done = await call(root, 'review_skill_done', { path: file, name: 'code-review' })
@@ -110,4 +110,22 @@ test('MCP: when the next skill is user-only, review_skill_done tells the agent t
   const done = await call(root, 'review_skill_done', { path: file, name: 'code-review' })
   assert.deepEqual(done.next, { name: 'self-review', typed: true, instruction: 'Verdict starts /self-review in this session itself. Stop here and do nothing more.' })
   assert.equal((await read(file)).skillRun!.items[1].typed, true, 'typed survives the file format')
+})
+
+test('MCP: importing the same findings again adds nothing and says so; a failed skill keeps its reason', async () => {
+  const { root } = await makeRepo()
+  dirs.push(root)
+  const file = (await call(root, 'review_create', { id: 'r3', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: [CAPS] })).path as string
+  await updateReview(file, (r) => startRun(r, 'term-1', ['self-review']))
+  const data = [{ file: 'src/a.ts', line: 2, summary: 'caps again', failure_scenario: 'TWO → shouting', severity: 'nit', verdict: 'CONFIRMED' }]
+  const first = await call(root, 'review_import', { into: file, skill: 'self-review', data })
+  assert.equal((first.added as string[]).length, 1)
+  const again = await call(root, 'review_import', { into: file, skill: 'self-review', data })
+  assert.deepEqual(again.added, [])
+  assert.equal((again.skipped as unknown[]).length, 1)
+  const dup = await call(root, 'review_create', { into: file, skill: 'self-review', findings: [{ ...CAPS, id: 'other-id' }] })
+  assert.deepEqual(dup.added, [], 'same place and title as the original finding')
+  assert.equal((await read(file)).findings.length, 2)
+  await call(root, 'review_skill_done', { path: file, name: 'self-review', status: 'failed', reason: 'not a skill I can invoke' })
+  assert.deepEqual((await read(file)).skillRun!.items[0], { name: 'self-review', status: 'failed', note: 'not a skill I can invoke' })
 })

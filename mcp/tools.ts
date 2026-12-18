@@ -322,6 +322,15 @@ const reviewCreate = (args: Obj, ctx: Context) => createReview(args, ctx)
  *  an id the review already has gets a suffix. */
 async function appendFindings(file: string, findings: Obj[], extra: { warnings: string[]; dropped: { id: string; why: string }[] }) {
   const r = await load(file)
+  // The same finding again (same place and title or message, e.g. an old report imported twice) adds nothing.
+  const norm = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
+  const same = (a: Obj, b: Finding) => a.file === b.file && a.line === b.line && (a.endLine ?? a.line) === (b.endLine ?? b.line) && (norm(a.title) === norm(b.title) || norm(a.message) === norm(b.message))
+  const skipped: { id: string; same: string }[] = []
+  findings = findings.filter((f) => {
+    const hit = r.findings.find((x) => same(f, x))
+    if (hit) skipped.push({ id: String(f.id), same: hit.id })
+    return !hit
+  })
   const ids = new Set(r.findings.map((f) => f.id))
   for (const f of findings) {
     const want = String(f.id)
@@ -334,7 +343,7 @@ async function appendFindings(file: string, findings: Obj[], extra: { warnings: 
   const parsed = parseReview(JSON.stringify({ ...r, findings: [...r.findings, ...findings] }))
   if (!parsed.ok) return fail(`invalid review:\n${parsed.errors.join('\n')}`)
   await save(file, parsed.review)
-  return { id: r.id, path: file, added: findings.map((f) => f.id), findings: parsed.review.findings.length, ...(extra.warnings.length ? { warnings: extra.warnings } : {}), ...(extra.dropped.length ? { dropped: extra.dropped } : {}) }
+  return { id: r.id, path: file, added: findings.map((f) => f.id), ...(skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}), findings: parsed.review.findings.length, ...(extra.warnings.length ? { warnings: extra.warnings } : {}), ...(extra.dropped.length ? { dropped: extra.dropped } : {}) }
 }
 
 /** Reads a review, changes it and writes it back; the worker's 리뷰 스킬 start and cancel use it too. */
@@ -360,10 +369,11 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
   const name = text(args, 'name', { max: 120 })!
   const status = args.status ?? 'done'
   if (status !== 'done' && status !== 'failed') fail('status: expected "done" or "failed"')
+  const reason = text(args, 'reason', { optional: true, max: 300 })
   let next: string | undefined
   let typed = false
   await updateReview(file, (r) => {
-    const out = finishSkill(r, name, status as 'done' | 'failed')
+    const out = finishSkill(r, name, status as 'done' | 'failed', reason)
     if (typeof out === 'string') return out
     next = out.next
     typed = !!out.nextTyped
@@ -894,10 +904,10 @@ export const TOOLS = [
   {
     name: 'review_skill_done',
     description:
-      'A review skill Verdict asked you to run has finished (status done, or failed when it could not run); call it after its findings went into the review (review_import / review_create with into and skill). The result names the next skill to run with its instruction, or says to stop.',
+      'A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). The result names the next skill to run with its instruction, or says to stop.',
     inputSchema: {
       type: 'object',
-      properties: { ...LOCATE, name: { type: 'string' }, status: { enum: ['done', 'failed'] } },
+      properties: { ...LOCATE, name: { type: 'string' }, status: { enum: ['done', 'failed'] }, reason: { type: 'string', description: 'With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person.' } },
       required: ['name']
     }
   }

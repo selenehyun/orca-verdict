@@ -438,18 +438,25 @@ if (process.argv[5] === 'gh') {
     await ev(`(() => {
       const write = (patch) => window.__replace(JSON.stringify(Object.assign(JSON.parse(window.__text), patch)))
       window.__skillsWrite = write
-      window.__handlers['skills.run'] = async ({ session, names }) => (write({ skillRun: { session, items: names.map((name, i) => ({ name, status: i ? 'queued' : 'running' })) } }), { agent: 'claude', terminalId: session })
+      window.__runCalls = 0
+      window.__handlers['skills.run'] = async ({ session, names }) => (window.__runCalls++, await new Promise((r) => setTimeout(r, 300)), write({ skillRun: { session, items: names.map((name, i) => ({ name, status: i ? 'queued' : 'running' })) } }), { agent: 'claude', terminalId: session })
       window.__handlers['skills.cancel'] = async () => ({ ok: true })
     })()`)
     // Opened while the session's own report is still on its way: the background list, marked refreshing.
     await press('header button', '리뷰 스킬'); await sleep(300); await shot('skills-refreshing')
     await sleep(5000); await shot('skills-popover')
     await press('.skills-list label', 'code-review'); await press('.skills-list label', 'security-review'); await shot('skills-picked')
-    await press('.skills-pop button.primary'); await sleep(600); await shot('skills-running')
+    // One click sends once: two fast clicks on 실행 reach skills.run once.
+    { const p = await rectOf('.skills-pop button.primary'); await click(...p); await click(...p) }
+    await sleep(900); await shot('skills-running')
+    console.log('skills.run calls after two fast clicks:', await ev('window.__runCalls'))
     // The agent finished code-review with one finding (tagged) and security-review runs.
     await ev(`(() => { const r = JSON.parse(window.__text); const f = r.findings[0]; window.__skillsWrite({ findings: [...r.findings, { ...f, id: 'cr-1', skill: 'code-review', title: 'code-review가 찾은 지적', shortTitle: 'code-review가 찾은 지적', thread: [] }], skillRun: { session: 't1', items: [{ name: 'code-review', status: 'done' }, { name: 'security-review', status: 'running' }] } }) })()`)
     await sleep(800); await shot('skills-chips')
     await press('.skill-chip.done'); await sleep(600); await shot('skills-filtered')
+    // A typed run that ended with no review_skill_done: failed, the hint in the chip's title.
+    await ev(`window.__skillsWrite({ skillRun: { session: 't1', items: [{ name: 'code-review', status: 'done' }, { name: 'self-review', status: 'failed', typed: true, note: '\\u2063i18n:skills.fail.noDone' }] } })`)
+    await sleep(800); console.log('failed chip title:', await ev(`document.querySelector('.skill-chip.failed')?.title`)); await shot('skills-failed')
   }
   // Presses whose host call is slow (editor/pending.ts), each delayed 4 s: the control shows it at once and the
   // rest of the screen stays live. skills.run fails once (the note with 다시 시도), then the retry goes through.
