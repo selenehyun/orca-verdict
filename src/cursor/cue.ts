@@ -60,7 +60,12 @@ export const ELEMENT_ANCHORS = {
   'walk.claim': "the walkthrough's claim line",
   'walk.nav': "the walkthrough's step navigation",
   'walk.next': 'the walkthrough next button (Space)',
-  'walk.note': "the walkthrough's note under the step lines"
+  'walk.note': "the walkthrough's note under the step lines",
+  'tab.files': 'the Files tab above the list: every changed file, with its threads and Viewed box',
+  'section.github': "the GitHub threads in the list (open ones first); a row jumps to the thread's line",
+  'header.github': 'the pull request in the header (its number, link and state)',
+  'btn.ghSubmit': 'button Pending n · Submit review: sends the pending GitHub comments as one review',
+  'header.agent': 'button Open agent: starts or focuses the agent session for this review'
 } as const
 /** Per-item anchors: list rows `row.<findingId>`, `group.<leadFindingId>`, `file.<path>`, and a closed card in the diff `chip.<findingId>`. */
 export type ItemAnchor = `row.${string}` | `group.${string}` | `file.${string}` | `chip.${string}`

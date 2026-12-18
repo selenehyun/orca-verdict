@@ -10,7 +10,7 @@ import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, type Place, t
 import { atLeast, lookAt, rulesFor } from '../../src/cursor/rules'
 import { hunkAt, type HunkInView } from '../../src/cursor/pr-signals'
 import { asLevel, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
-import { isLastTutorialCue, TUTORIAL_STEPS, tutorialCues, tutorialStep } from '../../src/cursor/tutorial'
+import { tutorialCues, tutorialStep } from '../../src/cursor/tutorial'
 import { findingState, progress } from '../../src/decisions'
 import { claimOf, type Stop } from '../../src/explain'
 import { looseHunks } from '../../src/finding-rules'
@@ -78,6 +78,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     log({ ev: 'drop', id: c.id, source: c.source, form: c.form, reason: why })
   })
   let tutorial: string | null | undefined // undefined until loaded
+  /** The running guide's step count and last cue (the script depends on the review). */
+  let tut = { total: 0, last: '' }
   let tagSeen = TAG_TIMES
   let director: DirectorStatus | null = null
   let lastKey = ''
@@ -615,7 +617,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       recent: [...recent],
       progress: { decided: p.decided, total: p.total, blockingLeft: p.blockingLeft },
       ...(w ? { walk: { at: w.at, total: w.total, path: w.stop.path, side: w.stop.ref === 'base' ? ('old' as const) : ('new' as const), line: w.stop.line, ...(w.stop.endLine ? { endLine: w.stop.endLine } : {}), note: w.stop.note } } : {}),
-      ...(step ? { tutorial: { step, total: TUTORIAL_STEPS } } : {}),
+      ...(step ? { tutorial: { step, total: tut.total } } : {}),
       anchors: anchors.present()
     }
   }
@@ -681,16 +683,24 @@ export function mountCursor(host: CursorHost): CursorApi {
   function startTutorial(manual: boolean) {
     if (level === 'off' && !manual) return
     const r = host.review()
+    if (!r) return
     const f = host.current()
-    if (!r || !f) return
+    // A pull-request review may have no findings: its guide shows the GitHub controls instead.
+    const plus = r.github ? r.files.flatMap((x) => (x.hunks ?? []).flatMap((hk) => hk.lines.filter((l) => l.type === 'add' && l.newNo).map((l) => ({ file: x.path, line: l.newNo! }))))[0] : undefined
+    const cues = tutorialCues({
+      todo: progress(r).total - progress(r).decided,
+      ...(f ? { finding: { file: f.file, line: f.line, endLine: f.endLine } } : {}),
+      ...(r.github ? { pr: plus ? { line: plus } : {} } : {})
+    })
+    tut = { total: tutorialStep(cues.at(-1)!.id), last: cues.at(-1)!.id }
     engine.cancel('tutorial')
-    engine.offer(tutorialCues({ todo: progress(r).total - progress(r).decided, finding: { file: f.file, line: f.line, endLine: f.endLine } }), 'tutorial')
+    engine.offer(cues, 'tutorial')
     draw()
   }
 
   function onEnded(cue: Planned, reason: string) {
     if (cue.source !== 'tutorial') return
-    if (isLastTutorialCue(cue.id) && (reason === 'done' || reason === 'until')) saveTutorial('done')
+    if (cue.id === tut.last && (reason === 'done' || reason === 'until')) saveTutorial('done')
     else if (reason === 'cancelled' && tutorial !== 'done') saveTutorial('skipped')
   }
   function saveTutorial(v: string) {

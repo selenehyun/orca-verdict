@@ -40,7 +40,7 @@ sequenceDiagram
 | `src/worker.ts` | Worker: `review.bind` (the workspace that holds an editor's file, asked once; every later request names it, never the focus), `review.openFile`, `review.status`, `review.refreshDiff`, palette commands (open latest: the open review, else the focused workspace's newest review, a self-review `10_report.json` imported, or a Markdown-only self-review handed to an agent to `review_create`; every outcome shows on the status item), the director requests |
 | `src/cursor/cue.ts` | The agent cursor's cue language: forms, anchors (`data-anchor` ids, line ranges, viewport edges), validator, the CLI's JSON schema |
 | `src/cursor/engine.ts` | The cue queue and scheduler: priority, rate limits per quietness level, no repeats, yield to typing, stale cancel, rules first then the director's plan |
-| `src/cursor/rules.ts`, `src/cursor/tutorial.ts` | The instant fallback rules per event, and the 6-step tutorial script |
+| `src/cursor/rules.ts`, `src/cursor/tutorial.ts` | The instant fallback rules per event, and the tutorial script (6 steps locally; a pull-request review gets its own) |
 | `src/cursor/screen.ts`, `src/cursor/geometry.ts` | Events and the screen snapshot the director reads; form shapes, springs and line-rect math |
 | `src/director.ts` | The director: one `claude -p --input-format stream-json` process per open review, prompt, deadline, cache, prefetch |
 | `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer), `anchors.ts` (targets → screen rects), `signals.ts` (discrete events), `index.ts` (wiring, header controls), `style.ts` |
@@ -135,7 +135,7 @@ Capabilities it needs: `agent:read` (`agents.list`: find the author's terminal a
 
 ## The agent cursor
 
-A purple guide (one element, never the person's pointer) that shows where to look; it never says what is right. It moves only on discrete events: a finding focused, a decision, the pointer resting 600 ms on a control or line, the card in view with no action for 8 s or 20 s, the evidence lines off screen for 1.5 s, a walkthrough step. Typing hides it; any key or click ends a hint. On first open (per person) it plays a 6-step tutorial on the real first finding (step 5 points at the comment button: a comment is left for the agent, 에이전트에게 전달 hands the finding over and the row shows the waiting badge until it answers); Esc skips it.
+A purple guide (one element, never the person's pointer) that shows where to look; it never says what is right. It moves only on discrete events: a finding focused, a decision, the pointer resting 600 ms on a control or line, the card in view with no action for 8 s or 20 s, the evidence lines off screen for 1.5 s, a walkthrough step. Typing hides it; any key or click ends a hint. On first open (per person) it plays a 6-step tutorial on the real first finding (step 5 points at the comment button: a comment is left for the agent, 에이전트에게 전달 hands the finding over and the row shows the waiting badge until it answers); Esc skips it. A review opened from a pull request gets its own guide instead (files tab, the gutter `+`, GitHub threads, review submit, the agent button, `⌘⌥G`), with the two finding steps only when it has a finding.
 
 ```mermaid
 flowchart LR

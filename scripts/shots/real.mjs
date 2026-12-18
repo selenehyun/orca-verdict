@@ -260,6 +260,22 @@ if (process.argv[5] === 'gh') {
       console.log('DIALOG end', JSON.stringify(await st())); await shot('dialog-end')
     }
   }
+  // The guide (사용법): the button, then H, each must start it; a shot of every step it shows.
+  if (scene === 'guide') {
+    const label = () => ev(`[...document.querySelectorAll('.ac')].filter(e => e.getBoundingClientRect().width && !e.closest('.ac-ctl')).map(e => e.textContent.trim()).filter(Boolean).join(' | ')`)
+    await press('button[data-anchor="header.help"]'); await sleep(1500)
+    console.log('GUIDE button', (await label()) || 'nothing')
+    await shot('guide-button')
+    await key('Escape', 'Escape'); await sleep(600)
+    await key('h', 'KeyH'); await sleep(1500)
+    let last = ''
+    for (let i = 0; i < 12; i++) {
+      const l = await label()
+      if (l && l !== last) { console.log('GUIDE step', l); await shot(`guide-${i}`) }
+      last = l
+      await key('ArrowDown', 'ArrowDown'); await sleep(1300) // any input ends an until:input step
+    }
+  }
   if (scene === 'files') {
     await shot('files-default')
     await key('j', 'KeyJ'); await sleep(400); await key('j', 'KeyJ'); await sleep(400)
