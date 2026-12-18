@@ -22,7 +22,7 @@ import { coded, locale, setLocale, t, text as textOf } from './i18n'
 import { addCall, asLedger, usageOf, type CallUsage, type Source } from './cost'
 import { parseReview } from './format'
 import { roundDone } from './decisions'
-import { recordDecisions } from './ledger-io'
+import { excludeReviews, recordDecisions } from './ledger-io'
 import { importId } from './import'
 import { callTool } from '../mcp/tools'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPullRequest, resolvePrInput } from './gh-worker'
@@ -71,6 +71,7 @@ export function capFiles(files: ReviewFile[], budget = DELTA_BUDGET): ReviewFile
 const isInside = (rel: string) => !isAbsolute(rel) && !rel.split(/[\\/]/).includes('..') && rel.trim() !== ''
 
 async function openInEditor(orca: OrcaWorkerApi, ws: Workspace, rel: string) {
+  if (rel.startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
   // editor.open alone does not show another workspace (a bot chat may have the focus): show it first.
   await orca.host.call('workspace.open', { workspaceId: ws.id })
   // shortcut: editor.open has no line/column, so the file opens at its top; add one when Orca does.

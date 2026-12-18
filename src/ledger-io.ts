@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { isSafeRef, parseUnifiedDiff } from './git'
 import { isRepoPath, parseReview, type Review } from './format'
 import { addEntries, emptyLedger, entriesOf, ledgerName, type Ledger, type LedgerEntry } from './ledger'
@@ -13,6 +13,25 @@ const git = (cwd: string, args: string[]) =>
   )
 
 export const reviewsDirOf = (root: string) => join(root, '.orca', 'reviews')
+
+const excluded = new Map<string, Promise<void>>()
+/** Keeps review files out of `git status` (and Orca's uncommitted count on deleting a workspace): `.orca/reviews/`
+ *  goes into the repo's local exclude, which linked worktrees share. Once per workspace per process; a folder
+ *  outside git is skipped, and a failure is only logged. */
+export function excludeReviews(root: string, log: (m: string) => void = (m) => console.warn(m)): Promise<void> {
+  let p = excluded.get(root)
+  if (!p) excluded.set(root, (p = addExclude(root).catch((e: Error) => log(`verdict: .orca/reviews/ not added to the git exclude: ${e.message}`))))
+  return p
+}
+async function addExclude(root: string): Promise<void> {
+  const out = (await git(root, ['rev-parse', '--git-path', 'info/exclude']).catch(() => '')).trim()
+  if (!out) return
+  const file = resolve(root, out)
+  const text = await readFile(file, 'utf8').catch(() => '')
+  if (text.split('\n').some((l) => /^\/?\.orca\/reviews\/?$/.test(l.trim()))) return
+  await mkdir(dirname(file), { recursive: true })
+  await writeFile(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}.orca/reviews/\n`)
+}
 /** The workspace's branch; a detached HEAD falls back to the review's head ref. */
 export async function branchOf(root: string, fallback?: string): Promise<string> {
   const b = (await git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim()
@@ -34,6 +53,7 @@ export async function readLedger(root: string, branch: string): Promise<Ledger> 
 async function writeLedger(root: string, l: Ledger): Promise<void> {
   const file = ledgerPath(root, l.branch)
   await mkdir(reviewsDirOf(root), { recursive: true })
+  await excludeReviews(root)
   const tmp = `${file}.${randomUUID()}.tmp`
   await writeFile(tmp, JSON.stringify(l, null, 2) + '\n', { flag: 'wx' })
   await rename(tmp, file)

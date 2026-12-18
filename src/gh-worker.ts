@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, ghExec, listThreads, listViewed, mutate, openPrOfBranch, prMeta, repoOf, type PrRef } from './github'
 import { pageOf, parsePrInput, type GhThread, type ViewedState } from './gh-model'
 import { isSafeRef } from './git'
+import { excludeReviews } from './ledger-io'
 import { parseReview, serializeReview, type Review } from './format'
 import { coded } from './i18n'
 import { holdAutoOpen, openPrLocally, prInfo } from './pr-local'
@@ -26,6 +27,7 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   const ws = await deps.resolveWorkspace(workspacePath)
   const review = await buildRemoteReview(new GitHub(ghExec(ws.path)), ref)
   await mkdir(join(ws.path, '.orca', 'reviews'), { recursive: true })
+  await excludeReviews(ws.path, (m) => orca.log(m))
   // The PR's file holds the person's work on another head or diff (or does not parse): this round gets its own
   // file, the first free <id>-<head7>[-n]; no earlier file is ever rewritten.
   let rel = ''

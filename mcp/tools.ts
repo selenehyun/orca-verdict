@@ -7,7 +7,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileStatus, isRepoPath, parseReview, serializeReview, type Finding, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { QUOTE_SEARCH, SUMMARY_MAX, softWarnings } from '../src/finding-rules'
 import { matchEntry, sameSymptom } from '../src/ledger'
-import { branchOf, ledgerPath, placeChanged, recordDecisions, syncedLedger } from '../src/ledger-io'
+import { branchOf, excludeReviews, ledgerPath, placeChanged, recordDecisions, syncedLedger } from '../src/ledger-io'
 import { importReview } from '../src/import'
 import { progress, findingState } from '../src/decisions'
 import { gitDiff, gitShow, gitWorkingDiff, isSafeRef } from '../src/git'
@@ -56,6 +56,7 @@ async function reviewsDir(args: Obj, ctx: Context, create: boolean): Promise<{ r
   if (create) await mkdir(dir, { recursive: true })
   const real = await realpath(dir).catch(() => fail(`no reviews in ${root} (.orca/reviews is missing)`))
   if (real !== dir) fail('.orca/reviews must be a real folder inside the workspace, not a link')
+  await excludeReviews(root)
   return { root, dir }
 }
 

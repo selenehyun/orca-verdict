@@ -4,7 +4,7 @@
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { lstat, mkdir as mkdir3, readFile as readFile3, realpath, rename as rename3, stat as stat2, writeFile as writeFile3 } from "node:fs/promises";
 import { readdir as readdir3 } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join as join3, resolve, sep } from "node:path";
+import { basename, dirname as dirname2, isAbsolute, join as join3, resolve as resolve2, sep } from "node:path";
 
 // src/i18n/en.ts
 var en = {
@@ -4899,7 +4899,7 @@ function matchEntry(l, f) {
 import { execFile as execFile2 } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 // src/git.ts
 import { execFile } from "node:child_process";
@@ -4949,31 +4949,31 @@ function gitShow(cwd, ref, path) {
   if (!isSafeRef(ref)) return Promise.reject(new Error("ref must be a plain git ref"));
   if (!isRepoPath(path)) return Promise.reject(new Error("path must be inside the repository"));
   return new Promise(
-    (resolve2, reject) => execFile(
+    (resolve3, reject) => execFile(
       "git",
       ["-C", cwd, "show", `${ref}:${path}`],
       { maxBuffer: 8 * 1024 * 1024 },
-      (error, stdout) => error ? reject(new Error(`${path} is not in ${ref}`)) : resolve2(stdout)
+      (error, stdout) => error ? reject(new Error(`${path} is not in ${ref}`)) : resolve3(stdout)
     )
   );
 }
 function gitDiff(cwd, base, head) {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error("base and head must be plain git refs"));
   return new Promise(
-    (resolve2, reject) => execFile(
+    (resolve3, reject) => execFile(
       "git",
       ["-C", cwd, "diff", "--no-color", "--no-ext-diff", "-U3", `${base}..${head}`, "--"],
       { maxBuffer: 16 * 1024 * 1024 },
-      (error, stdout) => error ? reject(new Error(`git diff failed: ${error.message}`)) : resolve2(parseUnifiedDiff(stdout))
+      (error, stdout) => error ? reject(new Error(`git diff failed: ${error.message}`)) : resolve3(parseUnifiedDiff(stdout))
     )
   );
 }
 var run = (cwd, args, ok = [0]) => new Promise(
-  (resolve2, reject) => execFile(
+  (resolve3, reject) => execFile(
     "git",
     ["-C", cwd, ...args],
     { maxBuffer: 16 * 1024 * 1024 },
-    (error, stdout) => error && !ok.includes(Number(error.code)) ? reject(new Error(`git ${args[0]} failed: ${error.message}`)) : resolve2(stdout)
+    (error, stdout) => error && !ok.includes(Number(error.code)) ? reject(new Error(`git ${args[0]} failed: ${error.message}`)) : resolve3(stdout)
   )
 );
 async function gitWorkingDiff(cwd, path) {
@@ -4987,9 +4987,25 @@ async function gitWorkingDiff(cwd, path) {
 
 // src/ledger-io.ts
 var git = (cwd, args) => new Promise(
-  (resolve2, reject) => execFile2("git", ["-C", cwd, ...args], { maxBuffer: 16 * 1024 * 1024 }, (e, out) => e ? reject(new Error(`git ${args[0]} failed: ${e.message}`)) : resolve2(out))
+  (resolve3, reject) => execFile2("git", ["-C", cwd, ...args], { maxBuffer: 16 * 1024 * 1024 }, (e, out) => e ? reject(new Error(`git ${args[0]} failed: ${e.message}`)) : resolve3(out))
 );
 var reviewsDirOf = (root) => join(root, ".orca", "reviews");
+var excluded = /* @__PURE__ */ new Map();
+function excludeReviews(root, log = (m) => console.warn(m)) {
+  let p = excluded.get(root);
+  if (!p) excluded.set(root, p = addExclude(root).catch((e) => log(`verdict: .orca/reviews/ not added to the git exclude: ${e.message}`)));
+  return p;
+}
+async function addExclude(root) {
+  const out = (await git(root, ["rev-parse", "--git-path", "info/exclude"]).catch(() => "")).trim();
+  if (!out) return;
+  const file = resolve(root, out);
+  const text2 = await readFile(file, "utf8").catch(() => "");
+  if (text2.split("\n").some((l) => /^\/?\.orca\/reviews\/?$/.test(l.trim()))) return;
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, `${text2}${text2 && !text2.endsWith("\n") ? "\n" : ""}.orca/reviews/
+`);
+}
 async function branchOf(root, fallback) {
   const b = (await git(root, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "")).trim();
   return b && b !== "HEAD" ? b : fallback && isSafeRef(fallback) ? fallback : "HEAD";
@@ -5009,6 +5025,7 @@ async function readLedger(root, branch) {
 async function writeLedger(root, l) {
   const file = ledgerPath(root, l.branch);
   await mkdir(reviewsDirOf(root), { recursive: true });
+  await excludeReviews(root);
   const tmp = `${file}.${randomUUID()}.tmp`;
   await writeFile(tmp, JSON.stringify(l, null, 2) + "\n", { flag: "wx" });
   await rename(tmp, file);
@@ -5228,6 +5245,7 @@ async function reviewsDir(args, ctx, create) {
   if (create) await mkdir3(dir, { recursive: true });
   const real = await realpath(dir).catch(() => fail(`no reviews in ${root} (.orca/reviews is missing)`));
   if (real !== dir) fail(".orca/reviews must be a real folder inside the workspace, not a link");
+  await excludeReviews(root);
   return { root, dir };
 }
 async function locate(args, ctx) {
@@ -5238,7 +5256,7 @@ async function locate(args, ctx) {
     const fromPath = basename(p).slice(0, -EXT.length);
     if (id !== void 0 && id !== fromPath) fail("id and path name different reviews");
     const root2 = await workspaceRoot(args, ctx);
-    if (![root2, resolve(String(args.workspace ?? ctx.cwd))].some((r) => resolve(p).startsWith(r + sep))) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
+    if (![root2, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep))) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
     const st2 = await lstat(p).catch(() => fail(`path: ${p} does not exist`));
     if (st2.isSymbolicLink() || !st2.isFile()) fail("the review must be a regular file, not a link");
     const real = await realpath(p);
@@ -5268,7 +5286,7 @@ ${check.errors.join("\n")}`);
     await writeFile3(file, serializeReview(review), { flag: "wx" }).catch(() => fail(`${basename(file)} already exists`));
     return;
   }
-  const tmp = join3(dirname(file), `.${basename(file)}.${randomUUID2()}.tmp`);
+  const tmp = join3(dirname2(file), `.${basename(file)}.${randomUUID2()}.tmp`);
   await writeFile3(tmp, serializeReview(review), { flag: "wx" });
   await rename3(tmp, file);
 }
@@ -5333,7 +5351,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
     if (!isObj5(args.repo) || !isSafeRef(args.repo.base) || !isSafeRef(args.repo.head)) fail("repo: expected { base, head } git refs");
     repo = { base: args.repo.base, head: args.repo.head };
   }
-  const { root, dir } = into ? { root: target.root, dir: dirname(target.file) } : await reviewsDir(args, ctx, true);
+  const { root, dir } = into ? { root: target.root, dir: dirname2(target.file) } : await reviewsDir(args, ctx, true);
   if (repo && !into) repo = { workspacePath: root, ...repo };
   let files = into ? into.files : args.files;
   if (files === void 0) {
