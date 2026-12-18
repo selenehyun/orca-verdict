@@ -8,6 +8,7 @@ import { anchorLine, findingDraft, hunkView, oldAnchor, parsePrInput, placeThrea
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/markdown'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
+import { pendingActions, type Pending } from './pending'
 
 export type HubHost = {
   review(): Review | undefined
@@ -55,6 +56,17 @@ export function btn(label: Child | Child[], attrs: Record<string, string | boole
     onClick()
   })
   return b
+}
+/** A control whose press waits on the host (editor/pending.ts): while it runs, a spinner before its label,
+ *  disabled against a second press, aria-busy. */
+export function busyBtn(label: Child | Child[], attrs: Record<string, string | boolean | undefined>, busy: boolean, onClick: () => void) {
+  const parts = Array.isArray(label) ? label : [label]
+  return btn(busy ? [h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', ...parts] : parts, { ...attrs, disabled: busy || attrs.disabled, 'aria-busy': busy ? 'true' : undefined }, onClick)
+}
+/** Why the last run under `key` failed, with a retry; nothing while it runs or after it worked. */
+export function failNote(p: Pending, key: string, retry: () => void): HTMLElement | null {
+  const e = p.busy(key) ? undefined : p.error(key)
+  return e ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(e), ' ', btn(t('action.retry'), { class: 'link' }, retry)) : null
 }
 
 // ---- Markdown, built from text nodes only (src/markdown.ts): no raw HTML; links open outside, https only ----
@@ -123,7 +135,7 @@ let openedOnce = false
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, active, sessionChip, sessionAgent: () => session.agent, openSession: () => lookSession(true), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+  return { sync, active, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy('agent.open'), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
 }
 
 const r = () => host.review()
@@ -435,7 +447,8 @@ function composerEl(c: Composer): HTMLElement {
     asking.add(key)
     // A file-level box has no lines to hold a card: the answer stays in the terminal.
     if (!c.anchor) {
-      const sent = await askAgent(text, `${c.quote.where ?? c.path}:\n\`\`\`\n${c.quote.text}\n\`\`\``).finally(() => asking.delete(key))
+      host.render() // the button shows it is on its way
+      const sent = await askAgent(text, `${c.quote.where ?? c.path}:\n\`\`\`\n${c.quote.text}\n\`\`\``).finally(() => (asking.delete(key), host.render()))
       if (sent && draftOf(key) === text) drafts.delete(key), composer === c && close()
       return
     }
@@ -470,7 +483,7 @@ function composerEl(c: Composer): HTMLElement {
       h('span', { class: 'gh-hint' }, gh ? t(pending ? 'gh.pendingHint' : 'gh.singleHint') : t('gh.askHint')),
       h('span', { class: 'spacer' }),
       btn([t('action.cancel'), h('kbd', {}, 'Esc')], { class: 'btn sm' }, close),
-      canAsk ? btn(t('agent.ask'), { class: gh ? 'btn sm' : 'btn primary sm' }, ask) : null,
+      canAsk ? busyBtn(t('agent.ask'), { class: gh ? 'btn sm' : 'btn primary sm' }, asking.has(key), ask) : null,
       gh && !pending && c.anchor ? btn(t('gh.addSingle'), { class: 'btn sm', disabled: !!busy }, () => post(true)) : null,
       gh ? btn([t(pending ? 'gh.addReviewComment' : 'gh.startReview'), h('kbd', {}, '⌘↵')], { class: 'btn primary sm', disabled: !!busy }, () => post(false)) : null
     )
@@ -704,8 +717,10 @@ function overlay(): HTMLElement | null {
 function sig(path: string): string {
   // Without GitHub the box (질문 about selected lines) is still a card.
   const mine = asked.filter((x) => x.path === path)
-  if (!active()) return composer?.path === path || mine.length ? JSON.stringify([composer?.path === path && composer, mine]) : ''
-  return JSON.stringify([mine, threads.filter((x) => x.path === path), composer?.path === path && composer, editing, !!busy, [...openResolved], [...askOpen], sessionReady() && session.agent?.agent, headMatches(), load?.pr.pending?.id])
+  // The file-level box's 질문 on its way (its button spins); other boxes' asks show as cards, already in `mine`.
+  const sending = composer?.path === path && !composer.anchor && asking.has(`new:${path}:file`)
+  if (!active()) return composer?.path === path || mine.length ? JSON.stringify([composer?.path === path && composer, mine, sending]) : ''
+  return JSON.stringify([mine, sending, threads.filter((x) => x.path === path), composer?.path === path && composer, editing, !!busy, [...openResolved], [...askOpen], sessionReady() && session.agent?.agent, headMatches(), load?.pr.pending?.id])
 }
 
 // ---- questions about selected lines, answered in place ----
@@ -828,6 +843,9 @@ const sessionWhere = () => {
   return review?.github ? { github: { owner: review.github.owner, repo: review.github.repo, ...(load?.pr.headRef ? { headRef: load.pr.headRef } : {}) } } : host.where()
 }
 const sessionReady = () => !!session.agent
+const pending = pendingActions(() => host.render())
+/** 에이전트 열기 (the chip, the skills popover): agent.launch can take seconds, so the chip shows it at once and one press launches one. */
+const openSession = () => pending.run('agent.open', () => lookSession(true)).then(() => undefined)
 async function lookSession(start: boolean) {
   try {
     const out = await orca.plugin.request('agent.attach', { ...sessionWhere(), start, ...(load ? { pr: load.pr.url } : {}) })
@@ -855,7 +873,8 @@ function sessionChip(): HTMLElement | null {
   const a = session.agent
   const label = a ? t('agent.chip', { agent: a.agent, state: t(`agent.state.${(['working', 'blocked', 'waiting', 'done'].includes(a.state) ? a.state : 'done') as 'working' | 'blocked' | 'waiting' | 'done'}`) }) : t('agent.open')
   const title = a ? t('agent.chipTitle', { workspace: session.workspace?.name ?? '' }) : session.error ? textOf(session.error) : t('agent.openTitle', { workspace: session.workspace?.name ?? '' })
-  return btn([h('span', { class: `agent-dot ${a ? a.state : 'none'}`, 'aria-hidden': 'true' }), label], { class: 'btn agent-chip', title, 'data-anchor': 'header.agent' }, () => void lookSession(true))
+  const opening = pending.busy('agent.open')
+  return busyBtn(opening ? label : [h('span', { class: `agent-dot ${a ? a.state : 'none'}`, 'aria-hidden': 'true' }), label], { class: 'btn agent-chip', title, 'data-anchor': 'header.agent' }, opening, () => void openSession())
 }
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
 async function askAgent(question: string, context: string, finding?: { id: string; review: { title: string; findingIds: string[] } }, replyId?: string): Promise<{ terminalId: string } | undefined> {

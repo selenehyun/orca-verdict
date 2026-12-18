@@ -499,6 +499,8 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .skills-pop .hint { margin: 4px 0; color: var(--orca-muted-foreground); }
 .skills-head, .skills-foot { display: flex; align-items: center; gap: 8px; }
 .skills-head { justify-content: space-between; margin-bottom: 6px; } .skills-foot { margin-top: 8px; } .skills-foot .spacer { flex: 1; }
+/* A slow press that failed (editor/pending.ts): why, beside the control, with 다시 시도. */
+.fail-note { color: var(--tone-critical, var(--del)); } .fail-note .link { margin-left: 2px; }
 .skills-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
 .skills-list label { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; padding: 5px 4px; border-radius: 4px; cursor: pointer; }
 .skills-list label:hover { background: var(--orca-accent); }

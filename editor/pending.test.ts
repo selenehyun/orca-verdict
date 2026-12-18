@@ -1,0 +1,41 @@
+import { assert, test } from 'orca/testing'
+import { pendingActions } from './pending'
+
+test('a press shows pending at once, a second press joins the first, the end repaints', async () => {
+  let renders = 0
+  let calls = 0
+  let finish!: () => void
+  const p = pendingActions(() => renders++)
+  const job = () => (calls++, new Promise<void>((ok) => (finish = ok)))
+  const first = p.run('send', job)
+  assert.equal(p.busy('send'), true)
+  assert.equal(renders, 1) // painted before the call returns
+  const second = p.run('send', job)
+  assert.equal(second, first)
+  await Promise.resolve()
+  assert.equal(calls, 1)
+  assert.equal(p.busy('other'), false)
+  finish()
+  assert.equal(await first, true)
+  assert.equal(p.busy('send'), false)
+  assert.equal(renders, 2)
+})
+
+test('a failure stays on its key until the retry starts', async () => {
+  const p = pendingActions(() => {})
+  assert.equal(await p.run('send', () => Promise.reject(new Error('no session'))), false)
+  assert.equal(p.error('send'), 'no session')
+  let finish!: () => void
+  const retry = p.run('send', () => new Promise<void>((ok) => (finish = ok)))
+  assert.equal(p.error('send'), undefined)
+  await Promise.resolve()
+  finish()
+  assert.equal(await retry, true)
+})
+
+test('a job that throws before its first await still ends as a failure', async () => {
+  const p = pendingActions(() => {})
+  assert.equal(await p.run('x', () => { throw new Error('sync') }), false)
+  assert.equal(p.error('x'), 'sync')
+  assert.equal(p.busy('x'), false)
+})

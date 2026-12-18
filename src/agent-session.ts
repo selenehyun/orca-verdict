@@ -31,11 +31,14 @@ export const repoOfRemote = (url: string) => /github\.com[:/]([^/]+\/[^/]+?)(?:\
 export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?: string): Promise<Ws | undefined> {
   const { workspaces } = await orca.host.call('workspace.list')
   const local = workspaces.filter((w) => w.hostId === 'local' || w.hostId === null)
+  // Every folder's remotes at once: one git call per workspace, in sequence, held up each 질문 and 실행.
+  // shortcut: one git process per workspace at once, unbounded; cap it if people keep dozens of workspaces.
+  const remotes = await Promise.all(local.map((w) => remotesOf(w.path)))
   const same: (Ws & { origin: boolean })[] = []
-  for (const w of local) {
-    const hits = (await remotesOf(w.path)).filter(([, u]) => repoOfRemote(u) === repo.toLowerCase())
+  local.forEach((w, i) => {
+    const hits = remotes[i].filter(([, u]) => repoOfRemote(u) === repo.toLowerCase())
     if (hits.length) same.push({ ...w, origin: hits.some(([n]) => n === 'origin') })
-  }
+  })
   return same.find((w) => branch && w.branch?.replace(/^refs\/heads\//, '') === branch) ?? same.find((w) => w.origin) ?? same[0]
 }
 
@@ -76,14 +79,15 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   // A question with its context, to the session (never a second mechanism: deliver's live-first rules).
   orca.panels.handle('agent.ask', async ({ workspacePath, github, prompt, review, findingId }) => {
     const ws = await place(workspacePath, github)
-    let text = prompt
-    if (review && findingId) {
-      const file = await findReviewFile([ws.path, ...(workspacePath ? [workspacePath] : [])], review.title, review.findingIds)
-      if (file) text += ` Then record your answer in Verdict with the verdict MCP tool review_answer { path: "${file}", findingId: "${findingId}", text }.`
-    }
     // Orca types into terminals of the focused workspace only: show it first (the person pressed 질문).
-    await orca.host.call('workspace.open', { workspaceId: ws.id })
-    const fixAgent = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), 'explain').agent
+    // The review file and the runner setting are looked up meanwhile; deliver still comes after all three.
+    const [file, runner] = await Promise.all([
+      review && findingId ? findReviewFile([ws.path, ...(workspacePath ? [workspacePath] : [])], review.title, review.findingIds).catch(() => undefined) : undefined,
+      orca.settings.get('agentRunner').catch(() => undefined),
+      orca.host.call('workspace.open', { workspaceId: ws.id })
+    ])
+    const text = file ? `${prompt} Then record your answer in Verdict with the verdict MCP tool review_answer { path: "${file}", findingId: "${findingId}", text }.` : prompt
+    const fixAgent = resolveAgent(runner, 'explain').agent
     const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0 })
     return { ...sent, workspace: { id: ws.id, name: ws.name } }
   })
@@ -108,8 +112,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   // To the session the editor names (by its agent session id), else the workspace's live one as agent.ask does.
   const send = async (ws: Ws, text: string, terminalId: string) => {
-    await orca.host.call('workspace.open', { workspaceId: ws.id })
-    const fixAgent = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), 'explain').agent
+    // The setting is read while the workspace opens; agents.list waits for the open (it may restore terminals).
+    const [, runner] = await Promise.all([orca.host.call('workspace.open', { workspaceId: ws.id }), orca.settings.get('agentRunner').catch(() => undefined)])
+    const fixAgent = resolveAgent(runner, 'explain').agent
     const named = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.find((a) => a.terminalId === terminalId)
     const to = named?.sessionId ? { sessionId: named.sessionId, ...(named.agent ? { agent: named.agent } : {}) } : { anyLive: true }
     const sent = await deliver(orca, ws, text, { ...to, fixAgent, focused: async () => true, idleWaitMs: 0 })
