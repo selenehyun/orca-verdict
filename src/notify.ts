@@ -8,7 +8,7 @@ export type Marks = { answers: string[]; fixes: string[] }
 export function marksOf(r: Review): Marks {
   return {
     answers: r.findings.flatMap((f) => f.thread.filter((e) => e.from === 'agent').map((e) => `${f.id}/${e.id}`)),
-    fixes: r.findings.flatMap((f) => (f.fix ? [`${f.id}@${f.fix.at ?? f.fix.commit ?? ''}`] : []))
+    fixes: r.findings.flatMap((f) => (f.fix ? [`${f.id}@${f.fix.at ?? f.fix.commit ?? JSON.stringify(f.fix.hunks)}`] : []))
   }
 }
 
