@@ -17,6 +17,8 @@ export type DriverDeps = {
   /** Marks `name` failed with why (a coded text, shown on its chip), and starts the next one as review_skill_done would. */
   fail(name: string, why: string): Promise<void>
   sleep(ms: number): Promise<void>
+  /** A wait nothing cuts short (sleep may end early on an agent event); defaults to sleep. */
+  pause?(ms: number): Promise<void>
   now(): number
 }
 /** maxMs: per skill, from when it starts running. */
@@ -73,7 +75,8 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
       // Only done ends the import turn: waiting may be a permission prompt for review_import itself.
       // Done without review_skill_done: the skill refused to run, say.
       if (!(await turn(DONE))) continue
-      await d.sleep(o.pollMs)
+      // A grace for review_skill_done, which lands after the turn ends: a status event says nothing about it.
+      await (d.pause ?? d.sleep)(o.pollMs)
       if ((await running())?.name === item.name) throw new Error(coded('skills.fail.noDone'))
     } catch (e) {
       await d.fail(item.name, (e as Error).message)

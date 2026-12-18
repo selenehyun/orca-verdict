@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies } from './ask-reply'
 import { deliver, findReviewFile } from './handoff'
+import { agentWaiter, inWorkspace } from './agent-wait'
 import { askSkillsPrompt, cancelRun, finishSkill, importPrompt, runSkillPrompt, startRun } from './skills'
 import { driveRun, DRIVE } from './skill-driver'
 import { scanSkills } from './skill-scan'
@@ -137,6 +138,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   const drive = (ws: Ws, file: string, workspace?: string) => {
     if (driving.has(file)) return
     driving.add(file)
+    // A status change in the workspace wakes the driver at once; its 2 s tick stays for the run file,
+    // which the agent's MCP calls change mid-turn without a status change.
+    const waiter = agentWaiter(orca, inWorkspace(ws.id))
     void driveRun({
       run: async () => {
         const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
@@ -161,11 +165,12 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
         }).catch(() => undefined)
         if (r?.skillRun && next && !next.typed) await send(ws, runSkillPrompt(file, next.name, workspace), r.skillRun.session).catch(() => undefined)
       },
-      sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+      sleep: (ms) => waiter.next(ms),
+      pause: (ms) => new Promise((ok) => setTimeout(ok, ms)),
       now: () => Date.now()
     }, DRIVE)
       .catch((e: unknown) => orca.log(`skill run ${file}: ${String(e)}`))
-      .finally(() => driving.delete(file))
+      .finally(() => (driving.delete(file), waiter.dispose()))
   }
   // One run at a time per file: a second press (another tab) while this file's run starts is refused.
   const starting = new Set<string>()

@@ -67,7 +67,9 @@ test('a finished round: the status item asks the same session for the next round
   const round2 = parseReview(await readFile(next.path, 'utf8'))
   assert.ok(round2.ok && round2.review.previous === 'self-review-pr-1-0118077b9695')
   const rel = join('.orca', 'reviews', `${id}.orcareview`)
-  for (let i = 0; i < 40 && (host.callsOf('editor.open').at(-1) as { path?: string } | undefined)?.path !== rel; i++) await new Promise((r) => setTimeout(r, 100))
+  // Its turn ends: that status change opens the round at once (no 15 s fallback tick).
+  await worker.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-review', state: 'done', receivedAt: Date.now() })
+  for (let i = 0; i < 10 && (host.callsOf('editor.open').at(-1) as { path?: string } | undefined)?.path !== rel; i++) await new Promise((r) => setTimeout(r, 20))
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: rel })
   assert.equal(sent.length, 1)
   assert.deepEqual(worker.refusals, [])

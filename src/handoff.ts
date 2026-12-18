@@ -9,6 +9,7 @@ import { parseReview, serializeReview, type Handoff, type HandoffResult, type Re
 import { coded } from './i18n'
 import { mergeReview } from './merge'
 import { submissionKey } from './decisions'
+import { agentWaiter, inWorkspace } from './agent-wait'
 
 /** The one prompt every fixing agent gets. Short and stable: the review file says the rest. */
 export const FIX_PROMPT = (file: string) =>
@@ -168,11 +169,18 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
       const live = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => a.terminalId && (o.sessionId ? a.sessionId === o.sessionId : true))
       return live.sort((a, b) => Number(IDLE.has(b.state)) - Number(IDLE.has(a.state)) || b.stateStartedAt - a.stateStartedAt)[0]
     }
+    // Subscribed before the first look, so an answer given in between still wakes the wait.
+    const waiter = agentWaiter(orca, inWorkspace(ws.id))
     let live = await find()
-    for (const end = Date.now() + (o.idleWaitMs ?? 15 * 60_000); live?.state === 'blocked'; live = await find()) {
-      if (Date.now() > end) throw new Error(coded('handoff.agentBusy'))
-      o.say?.(coded('handoff.agentBusyWait'))
-      await sleep(Math.max(poll, 5 * poll))
+    try {
+      // Any agent in the workspace wakes it, so the notice is said once, not on every look.
+      for (let end = Date.now() + (o.idleWaitMs ?? 15 * 60_000), said = false; live?.state === 'blocked'; live = await find()) {
+        if (Date.now() >= end) throw new Error(coded('handoff.agentBusy'))
+        if (!said) o.say?.(coded('handoff.agentBusyWait')), (said = true)
+        await waiter.next(Math.min(30 * poll, end - Date.now()))
+      }
+    } finally {
+      waiter.dispose()
     }
     if (live) {
       await canType()
@@ -198,8 +206,13 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
 
 /** Until the agent in `terminalId` is ready for input (or 60 s). */
 async function waitIdle(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, poll: number) {
-  for (const end = Date.now() + 60_000; Date.now() < end; await sleep(poll)) {
-    const a = (await orca.host.call('agents.list', { workspaceId })).agents.find((x) => x.terminalId === terminalId)
-    if (a && IDLE.has(a.state)) return
+  const waiter = agentWaiter(orca, inWorkspace(workspaceId, terminalId))
+  try {
+    for (const end = Date.now() + 60_000; Date.now() < end; await waiter.next(Math.min(5 * poll, end - Date.now()))) {
+      const a = (await orca.host.call('agents.list', { workspaceId })).agents.find((x) => x.terminalId === terminalId)
+      if (a && IDLE.has(a.state)) return
+    }
+  } finally {
+    waiter.dispose()
   }
 }

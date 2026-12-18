@@ -56,7 +56,7 @@ const opts = { fixAgent: 'claude', pollMs: 1, focused: async () => true }
 test('(1) the live session that wrote the review: a working agent gets the prompt at once (queued), a blocked one only once answered', async () => {
   for (const [states, queued, polls, says] of [
     [['working'], true, 1, 0],
-    [['blocked', 'blocked', 'done'], false, 3, 2]
+    [['blocked', 'blocked', 'done'], false, 3, 1]
   ] as const) {
     const { file, ws } = await reviewFile({ createdBy: { agent: 'claude', sessionId: 's-author' } })
     const left = [...states]
@@ -75,11 +75,33 @@ test('(1) the live session that wrote the review: a working agent gets the promp
     assert.equal((await read(file)).handoff?.queued === true, queued, 'recorded in the file')
     assert.deepEqual(host.callsOf('terminal.sendText'), [{ terminalId: 't-author', text: FIX_PROMPT(file), enter: true }])
     assert.equal(host.callsOf('agents.list').length, polls)
-    assert.equal(said.length, says, 'says it waits only while a prompt in the terminal waits for an answer')
+    assert.equal(said.length, says, 'says it waits (once) only while a prompt in the terminal waits for an answer')
     assert.equal(host.callsOf('agent.launch').length + host.callsOf('agent.resume').length, 0)
     await worker?.deactivate()
     worker = undefined
   }
+})
+
+test('(1) a blocked session: its status change wakes the wait at once, not the 30 s fallback', async () => {
+  const { file, ws } = await reviewFile({ createdBy: { agent: 'claude', sessionId: 's-author' } })
+  let state = 'blocked'
+  const host = mockHost({
+    capabilities: CAPS,
+    results: {
+      'agents.list': () => ({ agents: [{ terminalId: 't-author', title: null, agent: 'claude', state, stateStartedAt: 1, sessionId: 's-author' }] }),
+      'terminal.sendText': { accepted: true }
+    }
+  })
+  const t0 = Date.now()
+  const job = handOff(await orcaOn(host), ws, file, { ...opts, pollMs: 1000 })
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(host.callsOf('terminal.sendText').length, 0, 'held while blocked')
+  state = 'done'
+  await worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-author', state: 'done', receivedAt: Date.now() })
+  const r = await job
+  assert.equal(r.path, 'live')
+  assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`)
+  assert.equal(host.callsOf('agents.list').length, 2)
 })
 
 test('(2) no live terminal: the session that wrote it is resumed, then given the prompt', async () => {
