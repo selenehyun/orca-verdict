@@ -100,7 +100,7 @@ Under Settings → Plugins → Verdict; the worker and editor read them with `se
 | `codexCliPath` | empty | string | **codex CLI path.** Leave empty to find `codex` on PATH, then ~/.local/bin, /opt/homebrew/bin and /usr/local/bin. |
 | `fixAgent` | `claude` | string | **Hand to agent: new agent.** The agent started when neither the session that wrote the review nor an earlier one in its workspace can take the fix (claude, codex, ...). |
 | `autoOpenPr` | `true` | boolean | **Open the PR's review in a new workspace.** When Orca creates a workspace whose branch heads an open GitHub PR (for example its worktree palette's create from a PR), Verdict opens that PR's review in it, without switching to it. |
-| `directorTrace` | `false` | boolean | **Agent cursor: record director traces.** Writes each director call (event in, plan out, latency) to <workspace>/.orca/traces/director-<time>.json, for tuning. |
+| `directorTrace` | `false` | boolean | **Agent cursor: record director traces.** Writes each director call (event in, plan out, latency) to &lt;workspace>/.orca/traces/director-&lt;time>.json, for tuning. |
 
 <!-- /generated:settings -->
 
@@ -330,7 +330,7 @@ The plugin's MCP server is `verdict`. Its `instructions`, which every agent sess
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `review_create` | `workspace?` `id?` `into?` `skill?` `previous?` `title?` `summary?` `whatItDoes?` `verdict?` `notChecked?` `repo?` `usage?` `scale?` `createdBy?` `files?` `findings` | Write a code review for a human to judge in Orca: findings on a diff, saved as <workspace>/.orca/reviews/<id>.orcareview. |
+| `review_create` | `workspace?` `id?` `into?` `skill?` `previous?` `title?` `summary?` `whatItDoes?` `verdict?` `notChecked?` `repo?` `usage?` `scale?` `createdBy?` `files?` `findings` | Write a code review for a human to judge in Orca: findings on a diff, saved as &lt;workspace>/.orca/reviews/&lt;id>.orcareview. |
 | `review_get_ledger` | `workspace?` `branch?` | Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). |
 | `review_import` | `workspace?` `path?` `into?` `skill?` `data?` `id?` `title?` `whatItDoes?` `verdict?` `notChecked?` `repo?` | Open a review another tool already wrote, without retyping it: a self-review 10_report.json (schema self-review-report/1: sections, background/what/consequence, fix text and edits, options, agreement) or Claude Code code-review findings ({ file, line, summary, failure_scenario, severity important\|pre_existing\|nit, verdict CONFIRMED\|PLAUSIBLE, category }). |
 | `review_get_decisions` | `workspace?` `id?` `path?` | Read what the human decided: status (open = still reviewing, submitted = finished, act on it), each finding’s state and decision, and the human’s comments. |

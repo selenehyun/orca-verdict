@@ -67,6 +67,10 @@ declare module 'node:readline' {
     on(event: 'close', fn: () => void): void
   }
 }
+declare module 'node:util' {
+  // shortcut: typed for promisify(execFile) only, the one use (src/validate.test.ts); widen when another appears.
+  export function promisify(fn: unknown): (...args: unknown[]) => Promise<{ stdout: string; stderr: string }>
+}
 declare module 'node:url' {
   export function fileURLToPath(url: URL | string): string
 }

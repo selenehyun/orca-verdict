@@ -4,7 +4,8 @@
 type Setting = { key: string; title: string; description?: string; type: string; default?: unknown; enum?: unknown[] }
 type Tool = { name: string; description: string; inputSchema: { properties?: Record<string, unknown>; required?: string[] } }
 
-const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ')
+// `<workspace>` outside backticks would render as an HTML tag and vanish; `|` would split the cell.
+const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/</g, '&lt;').replace(/\s*\n\s*/g, ' ')
 const code = (v: unknown) => (v === '' ? 'empty' : '`' + String(v) + '`')
 // The first sentence: up to the first ". " outside a parenthesis, or the whole text.
 function firstSentence(s: string): string {
