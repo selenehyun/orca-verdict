@@ -106,7 +106,7 @@ declare module 'orca' {
     'ask.replies': { input: { ids: string[] }; output: { replies: Record<string, { text: string; at: string }> } }
     /** 리뷰 스킬 (src/skills.ts): asks the session (`session`, its terminal) for its review skills; the answer
      *  comes back into the review file through review_skills_report. `home`: the review's own workspace. */
-    'skills.ask': { input: SkillsWhere & { session: string }; output: { agent: string; terminalId: string } }
+    'skills.ask': { input: SkillsWhere & { session: string; force?: boolean }; output: { agent?: string; terminalId?: string; skipped?: true } }
     /** Starts running `names` one at a time in that session: written to the review, the first one sent. */
     'skills.run': { input: SkillsWhere & { session: string; names: string[]; typed?: string[] }; output: { agent: string; terminalId: string } }
     /** The review skills in the folders `agent` reads for the workspace (src/skill-scan.ts), user-only ones marked. */

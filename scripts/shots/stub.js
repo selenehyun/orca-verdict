@@ -12,7 +12,9 @@ const SKILLS = [
     { name: 'code-review', description: '변경의 정확성 버그를 찾아요' },
     { name: 'security-review', description: '보안 취약점을 검토해요' },
     { name: 'ponytail:ponytail-review', description: '로직·안전·부하·테스트·필요성을 평가해요' },
-    { name: 'simplify', description: '재사용·단순화 관점의 정리 제안' }]
+    { name: 'simplify', description: '재사용·단순화 관점의 정리 제안' },
+    // The agent names self-review too; its SKILL.md (skills.scan) says user-only, and that wins.
+    { name: 'self-review', description: '에이전트가 실행할 수 있다고 보고' }]
 window.__log = []
 const handlers = {
   'director.open': async () => (q.get('director') === 'off' ? { available: false, model: '', effort: '', reason: 'harness' } : { available: true, model: 'stub', effort: 'low', trace: 'on' }),

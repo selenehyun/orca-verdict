@@ -5,6 +5,7 @@
 // Any step that cannot go on (the session is gone, it never starts, time is up, a host call fails) marks
 // that skill failed, so the run never stays running with nobody driving it.
 import { runningSkill, type SkillRun } from './skills'
+import { coded } from './i18n'
 
 export type DriverDeps = {
   /** The review's run as it is on disk now (undefined: the file is gone or unreadable). */
@@ -13,7 +14,7 @@ export type DriverDeps = {
   state(session: string): Promise<string | undefined>
   type(session: string, text: string): Promise<void>
   followUp(session: string, name: string): Promise<void>
-  /** Marks `name` failed (and starts the next one, as review_skill_done would). */
+  /** Marks `name` failed with why (a coded text, shown on its chip), and starts the next one as review_skill_done would. */
   fail(name: string, why: string): Promise<void>
   sleep(ms: number): Promise<void>
   now(): number
@@ -21,6 +22,7 @@ export type DriverDeps = {
 /** maxMs: per skill, from when it starts running. */
 export const DRIVE = { pollMs: 2000, startMs: 60_000, maxMs: 2 * 60 * 60_000 }
 const IDLE = new Set(['done', 'waiting'])
+const DONE = new Set(['done'])
 
 export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
   const running = async () => {
@@ -37,13 +39,13 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
       for (;;) {
         if ((await running())?.name !== item.name) return false
         if (await also()) return true
-        if (d.now() - t0 > o.maxMs) throw new Error('timed out')
+        if (d.now() - t0 > o.maxMs) throw new Error(coded('skills.fail.timeout'))
         await d.sleep(o.pollMs)
       }
     }
     const idle = async () => {
       const s = await d.state(item.session)
-      if (s === undefined) throw new Error('the session is gone')
+      if (s === undefined) throw new Error(coded('skills.fail.gone'))
       return IDLE.has(s)
     }
     try {
@@ -54,18 +56,25 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
       // Typed into a working agent it would queue as text; it starts once the session is idle.
       if (!(await until(idle))) continue
       await d.type(item.session, `/${item.name}`)
-      const sent = d.now()
-      let worked = false
-      const finished = await until(async () => {
-        const s = await d.state(item.session)
-        if (s === undefined) throw new Error('the session is gone')
-        if (s === 'working') worked = true
-        else if (!worked && d.now() - sent > o.startMs) throw new Error('it never started')
-        return worked && IDLE.has(s)
-      })
-      if (!finished) continue
+      /** Until the agent worked on what was just sent and its state is in `end` again. */
+      const turn = (end: Set<string>) => {
+        const sent = d.now()
+        let worked = false
+        return until(async () => {
+          const s = await d.state(item.session)
+          if (s === undefined) throw new Error(coded('skills.fail.gone'))
+          if (s === 'working') worked = true
+          else if (!worked && d.now() - sent > o.startMs) throw new Error(coded('skills.fail.notStarted'))
+          return worked && end.has(s)
+        })
+      }
+      if (!(await turn(IDLE))) continue
       await d.followUp(item.session, item.name)
-      await until()
+      // Only done ends the import turn: waiting may be a permission prompt for review_import itself.
+      // Done without review_skill_done: the skill refused to run, say.
+      if (!(await turn(DONE))) continue
+      await d.sleep(o.pollMs)
+      if ((await running())?.name === item.name) throw new Error(coded('skills.fail.noDone'))
     } catch (e) {
       await d.fail(item.name, (e as Error).message)
     }

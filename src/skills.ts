@@ -10,7 +10,7 @@ export type Skill = { name: string; description: string; userOnly?: true }
 export type SkillList = { session: string; at: string; list: Skill[] }
 export type SkillStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
 /** `typed`: a user-only skill, started by typing /name (the worker's driver, src/skill-driver.ts). */
-export type SkillRun = { session: string; items: { name: string; status: SkillStatus; typed?: true }[] }
+export type SkillRun = { session: string; items: { name: string; status: SkillStatus; typed?: true; note?: string }[] }
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -44,7 +44,7 @@ export function parseSkillRun(raw: unknown): SkillRun | string {
   const items: SkillRun['items'] = []
   for (const [i, x] of raw.items.entries()) {
     if (!isObj(x) || !isName(x.name) || !STATUSES.includes(x.status as SkillStatus)) return `items[${i}]: expected { name, status: ${STATUSES.join('|')} }`
-    items.push({ name: x.name, status: x.status as SkillStatus, ...(x.typed === true ? { typed: true as const } : {}) })
+    items.push({ name: x.name, status: x.status as SkillStatus, ...(x.typed === true ? { typed: true as const } : {}), ...(typeof x.note === 'string' && x.note.trim() ? { note: x.note.slice(0, 300) } : {}) })
   }
   return { session: raw.session, items }
 }
@@ -71,20 +71,22 @@ export function cancelRun<R extends WithRun>(r: R): R {
 }
 
 /** `name` finished: marked, and the next queued one starts. */
-export function finishSkill<R extends WithRun>(r: R, name: string, status: 'done' | 'failed'): { review: R; next?: string; nextTyped?: true } | string {
+/** `note`: why it failed (the agent's reason, or what the driver saw), shown on its chip. */
+export function finishSkill<R extends WithRun>(r: R, name: string, status: 'done' | 'failed', note?: string): { review: R; next?: string; nextTyped?: true } | string {
   const items = r.skillRun?.items ?? []
   const at = items.findIndex((x) => x.name === name && x.status === 'running')
   if (at < 0 && items.some((x) => x.name === name && x.status === 'cancelled')) return { review: r }
   if (at < 0) return `${name} is not running in this review (running: ${runningSkill(r)?.name ?? 'none'})`
   const nextAt = items.findIndex((x) => x.status === 'queued')
-  const next = items.map((x, i) => (i === at ? { ...x, status } : i === nextAt ? { ...x, status: 'running' as const } : x))
+  const next = items.map((x, i) => (i === at ? { ...x, status, ...(note?.trim() ? { note: note.trim().slice(0, 300) } : {}) } : i === nextAt ? { ...x, status: 'running' as const } : x))
   return { review: { ...r, skillRun: { ...r.skillRun!, items: next } }, ...(nextAt >= 0 ? { next: items[nextAt].name, ...(items[nextAt].typed ? { nextTyped: true as const } : {}) } : {}) }
 }
 
 /** The agent's report (its descriptions win), then the skill folders' review skills it did not report.
- *  A reported skill is one the model can invoke, so it is never user-only. */
+ *  User-only comes from the SKILL.md alone: an agent may name a skill it cannot invoke. */
 export function mergeSkills(reported: Skill[] | undefined, scanned: Skill[]): Skill[] {
-  const base = (reported ?? []).map(({ name, description }) => ({ name, description }))
+  const userOnly = new Set(scanned.filter((s) => s.userOnly).map((s) => s.name))
+  const base: Skill[] = (reported ?? []).map(({ name, description }) => ({ name, description, ...(userOnly.has(name) ? { userOnly: true as const } : {}) }))
   return [...base, ...scanned.filter((s) => !base.some((x) => x.name === s.name))]
 }
 
@@ -104,7 +106,7 @@ export const importPrompt = (path: string, name: string, workspace?: string) =>
   [
     `[Verdict] The /${name} skill you just ran has finished. Put the findings it reported into the review at ${path}:`,
     `review_import { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", data (its findings or report), repo } or review_create { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", findings }.`,
-    `Then call review_skill_done { ${at(path, workspace)}, name: "${name}", status: "done" } ("failed" if it produced nothing usable). Do not change code.`
+    `Then call review_skill_done { ${at(path, workspace)}, name: "${name}", status: "done" }. If it produced no report (it refused or stopped early), call it with status "failed" and a reason; never import an earlier report instead. Do not change code.`
   ].join(' ')
 
 /** Runs one skill and says how to report it; review_skill_done returns the next one's prompt. */
@@ -112,7 +114,9 @@ export const runSkillPrompt = (path: string, name: string, workspace?: string) =
   [
     `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base..head, or its files), reviewing only, without changing code.`,
     `Put its findings into that review: review_import { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
-    `When it has finished, also with no findings, call review_skill_done { ${at(path, workspace)}, name: "${name}", status: "done" } ("failed" if it could not run). Its result names the next skill to run, if any; run nothing else.`
+    `When it has finished, also with no findings, call review_skill_done { ${at(path, workspace)}, name: "${name}", status: "done" }.`,
+    `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
+    'Its result names the next skill to run, if any; run nothing else.'
   ].join(' ')
 
 // ---- no session yet: a one-shot `claude -p` in the review's workspace reports the skills it can invoke.

@@ -556,6 +556,10 @@ var en = {
   "skills.opensAgent": "Runs in a new agent session",
   "skills.typed": "/ typed",
   "skills.typedTitle": "Runs as if you typed /name in the session (the agent cannot start it)",
+  "skills.fail.gone": "The agent's terminal closed",
+  "skills.fail.notStarted": "The agent did not start the skill within a minute",
+  "skills.fail.noDone": "The agent finished without review_skill_done: check its terminal (a skill may refuse to run, for example on uncommitted changes)",
+  "skills.fail.timeout": "No result within two hours",
   "skills.button": "Review skills",
   "skills.title": "Run review skills of the agent session on this review",
   "skills.aria": "Review skills",
@@ -1131,6 +1135,10 @@ var es = {
   "skills.opensAgent": "Se ejecuta en una nueva sesi\xF3n de agente",
   "skills.typed": "/ tecleada",
   "skills.typedTitle": "Se ejecuta como si escribieras /nombre en la sesi\xF3n (el agente no puede iniciarla)",
+  "skills.fail.gone": "Se cerr\xF3 la terminal del agente",
+  "skills.fail.notStarted": "El agente no empez\xF3 en un minuto",
+  "skills.fail.noDone": "El agente termin\xF3 sin review_skill_done: revisa su terminal (una habilidad puede negarse a ejecutarse, por ejemplo con cambios sin confirmar)",
+  "skills.fail.timeout": "Sin resultado en dos horas",
   "skills.button": "Habilidades de revisi\xF3n",
   "skills.title": "Ejecuta en esta revisi\xF3n habilidades de revisi\xF3n de la sesi\xF3n del agente",
   "skills.aria": "Habilidades de revisi\xF3n",
@@ -1706,6 +1714,10 @@ var fr = {
   "skills.opensAgent": "S'ex\xE9cute dans une nouvelle session d'agent",
   "skills.typed": "/ tap\xE9e",
   "skills.typedTitle": "S'ex\xE9cute comme si vous tapiez /nom dans la session (l'agent ne peut pas la lancer)",
+  "skills.fail.gone": "Le terminal de l'agent a \xE9t\xE9 ferm\xE9",
+  "skills.fail.notStarted": "L'agent n'a pas d\xE9marr\xE9 en une minute",
+  "skills.fail.noDone": "L'agent a fini sans review_skill_done : v\xE9rifiez son terminal (une comp\xE9tence peut refuser de tourner, par exemple avec des modifications non valid\xE9es)",
+  "skills.fail.timeout": "Aucun r\xE9sultat en deux heures",
   "skills.button": "Comp\xE9tences de revue",
   "skills.title": "Lancer sur cette revue des comp\xE9tences de revue de la session de l'agent",
   "skills.aria": "Comp\xE9tences de revue",
@@ -2281,6 +2293,10 @@ var ja = {
   "skills.opensAgent": "\u5B9F\u884C\u3059\u308B\u3068\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3092\u5148\u306B\u958B\u304D\u307E\u3059",
   "skills.typed": "/ \u5165\u529B\u3067\u5B9F\u884C",
   "skills.typedTitle": "\u30BB\u30C3\u30B7\u30E7\u30F3\u306B /\u540D\u524D \u3092\u5165\u529B\u3057\u305F\u3088\u3046\u306B\u5B9F\u884C\u3057\u307E\u3059\uFF08\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306F\u81EA\u5206\u3067\u547C\u3079\u307E\u305B\u3093\uFF09",
+  "skills.fail.gone": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u30BF\u30FC\u30DF\u30CA\u30EB\u304C\u9589\u3058\u3089\u308C\u307E\u3057\u305F",
+  "skills.fail.notStarted": "1\u5206\u4EE5\u5185\u306B\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u958B\u59CB\u3057\u307E\u305B\u3093\u3067\u3057\u305F",
+  "skills.fail.noDone": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C review_skill_done \u306A\u3057\u3067\u7D42\u4E86\u3057\u307E\u3057\u305F\u3002\u30BF\u30FC\u30DF\u30CA\u30EB\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\uFF08\u672A\u30B3\u30DF\u30C3\u30C8\u306E\u5909\u66F4\u304C\u3042\u308B\u3068\u5B9F\u884C\u3092\u62D2\u3080\u30B9\u30AD\u30EB\u3082\u3042\u308A\u307E\u3059\uFF09",
+  "skills.fail.timeout": "2\u6642\u9593\u4EE5\u5185\u306B\u7D50\u679C\u304C\u5C4A\u304D\u307E\u305B\u3093\u3067\u3057\u305F",
   "skills.button": "\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB",
   "skills.title": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB\u3092\u9078\u3093\u3067\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u5B9F\u884C\u3057\u307E\u3059",
   "skills.aria": "\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB",
@@ -2856,6 +2872,10 @@ var ko = {
   "skills.opensAgent": "\uC2E4\uD589\uD558\uBA74 \uC5D0\uC774\uC804\uD2B8\uB97C \uBA3C\uC800 \uC5F4\uC5B4\uC694",
   "skills.typed": "/ \uC785\uB825 \uC2E4\uD589",
   "skills.typedTitle": "\uC138\uC158\uC5D0 /\uC774\uB984\uC744 \uC9C1\uC811 \uC785\uB825\uD55C \uAC83\uCC98\uB7FC \uC2E4\uD589\uD574\uC694 (\uC5D0\uC774\uC804\uD2B8\uAC00 \uC2A4\uC2A4\uB85C \uBD80\uB97C \uC218 \uC5C6\uB294 \uC2A4\uD0AC)",
+  "skills.fail.gone": "\uC5D0\uC774\uC804\uD2B8 \uD130\uBBF8\uB110\uC774 \uB2EB\uD614\uC5B4\uC694",
+  "skills.fail.notStarted": "1\uBD84 \uC548\uC5D0 \uC5D0\uC774\uC804\uD2B8\uAC00 \uC2DC\uC791\uD558\uC9C0 \uC54A\uC558\uC5B4\uC694",
+  "skills.fail.noDone": "\uC5D0\uC774\uC804\uD2B8\uAC00 review_skill_done \uC5C6\uC774 \uB05D\uB0AC\uC5B4\uC694. \uD130\uBBF8\uB110\uC744 \uD655\uC778\uD558\uC138\uC694 (\uCEE4\uBC0B\uD558\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC774 \uC788\uC73C\uBA74 \uC2E4\uD589\uC744 \uAC70\uBD80\uD558\uB294 \uC2A4\uD0AC\uB3C4 \uC788\uC5B4\uC694)",
+  "skills.fail.timeout": "2\uC2DC\uAC04 \uC548\uC5D0 \uACB0\uACFC\uAC00 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694",
   "skills.button": "\uB9AC\uBDF0 \uC2A4\uD0AC",
   "skills.title": "\uC5D0\uC774\uC804\uD2B8 \uC138\uC158\uC758 \uB9AC\uBDF0 \uC2A4\uD0AC\uC744 \uACE8\uB77C \uC774 \uB9AC\uBDF0\uC5D0 \uC2E4\uD589\uD574\uC694",
   "skills.aria": "\uB9AC\uBDF0 \uC2A4\uD0AC",
@@ -3431,6 +3451,10 @@ var pt = {
   "skills.opensAgent": "Executa em uma nova sess\xE3o de agente",
   "skills.typed": "/ digitada",
   "skills.typedTitle": "Executa como se voc\xEA digitasse /nome na sess\xE3o (o agente n\xE3o pode inici\xE1-la)",
+  "skills.fail.gone": "O terminal do agente foi fechado",
+  "skills.fail.notStarted": "O agente n\xE3o come\xE7ou em um minuto",
+  "skills.fail.noDone": "O agente terminou sem review_skill_done: confira o terminal (uma habilidade pode se recusar a rodar, por exemplo com altera\xE7\xF5es n\xE3o confirmadas)",
+  "skills.fail.timeout": "Sem resultado em duas horas",
   "skills.button": "Habilidades de revis\xE3o",
   "skills.title": "Executar nesta revis\xE3o habilidades de revis\xE3o da sess\xE3o do agente",
   "skills.aria": "Habilidades de revis\xE3o",
@@ -4006,6 +4030,10 @@ var zh = {
   "skills.opensAgent": "\u8FD0\u884C\u65F6\u4F1A\u5148\u6253\u5F00\u667A\u80FD\u4F53",
   "skills.typed": "/ \u8F93\u5165\u8FD0\u884C",
   "skills.typedTitle": "\u50CF\u4F60\u5728\u4F1A\u8BDD\u4E2D\u8F93\u5165 /\u540D\u79F0 \u4E00\u6837\u8FD0\u884C\uFF08\u667A\u80FD\u4F53\u65E0\u6CD5\u81EA\u884C\u8C03\u7528\uFF09",
+  "skills.fail.gone": "\u667A\u80FD\u4F53\u7684\u7EC8\u7AEF\u5DF2\u5173\u95ED",
+  "skills.fail.notStarted": "\u667A\u80FD\u4F53\u5728\u4E00\u5206\u949F\u5185\u6CA1\u6709\u5F00\u59CB",
+  "skills.fail.noDone": "\u667A\u80FD\u4F53\u7ED3\u675F\u65F6\u6CA1\u6709\u8C03\u7528 review_skill_done\uFF1A\u8BF7\u67E5\u770B\u5176\u7EC8\u7AEF\uFF08\u6709\u4E9B\u6280\u80FD\u5728\u6709\u672A\u63D0\u4EA4\u66F4\u6539\u65F6\u4F1A\u62D2\u7EDD\u8FD0\u884C\uFF09",
+  "skills.fail.timeout": "\u4E24\u5C0F\u65F6\u5185\u6CA1\u6709\u7ED3\u679C",
   "skills.button": "\u5BA1\u67E5\u6280\u80FD",
   "skills.title": "\u9009\u62E9\u667A\u80FD\u4F53\u4F1A\u8BDD\u7684\u5BA1\u67E5\u6280\u80FD\u5E76\u5728\u6B64\u5BA1\u67E5\u4E0A\u8FD0\u884C",
   "skills.aria": "\u5BA1\u67E5\u6280\u80FD",
@@ -4209,25 +4237,27 @@ function parseSkillRun(raw) {
   const items = [];
   for (const [i, x] of raw.items.entries()) {
     if (!isObj2(x) || !isName(x.name) || !STATUSES.includes(x.status)) return `items[${i}]: expected { name, status: ${STATUSES.join("|")} }`;
-    items.push({ name: x.name, status: x.status, ...x.typed === true ? { typed: true } : {} });
+    items.push({ name: x.name, status: x.status, ...x.typed === true ? { typed: true } : {}, ...typeof x.note === "string" && x.note.trim() ? { note: x.note.slice(0, 300) } : {} });
   }
   return { session: raw.session, items };
 }
 var runningSkill = (r) => r.skillRun?.items.find((x) => x.status === "running");
-function finishSkill(r, name, status) {
+function finishSkill(r, name, status, note) {
   const items = r.skillRun?.items ?? [];
   const at2 = items.findIndex((x) => x.name === name && x.status === "running");
   if (at2 < 0 && items.some((x) => x.name === name && x.status === "cancelled")) return { review: r };
   if (at2 < 0) return `${name} is not running in this review (running: ${runningSkill(r)?.name ?? "none"})`;
   const nextAt = items.findIndex((x) => x.status === "queued");
-  const next = items.map((x, i) => i === at2 ? { ...x, status } : i === nextAt ? { ...x, status: "running" } : x);
+  const next = items.map((x, i) => i === at2 ? { ...x, status, ...note?.trim() ? { note: note.trim().slice(0, 300) } : {} } : i === nextAt ? { ...x, status: "running" } : x);
   return { review: { ...r, skillRun: { ...r.skillRun, items: next } }, ...nextAt >= 0 ? { next: items[nextAt].name, ...items[nextAt].typed ? { nextTyped: true } : {} } : {} };
 }
 var at = (path, workspace) => `${workspace ? `workspace: "${workspace}", ` : ""}path: "${path}"`;
 var runSkillPrompt = (path, name, workspace) => [
   `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base..head, or its files), reviewing only, without changing code.`,
   `Put its findings into that review: review_import { ${workspace ? `workspace: "${workspace}", ` : ""}into: "${path}", skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${workspace ? `workspace: "${workspace}", ` : ""}into: "${path}", skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
-  `When it has finished, also with no findings, call review_skill_done { ${at(path, workspace)}, name: "${name}", status: "done" } ("failed" if it could not run). Its result names the next skill to run, if any; run nothing else.`
+  `When it has finished, also with no findings, call review_skill_done { ${at(path, workspace)}, name: "${name}", status: "done" }.`,
+  `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
+  "Its result names the next skill to run, if any; run nothing else."
 ].join(" ");
 
 // src/format.ts
@@ -5490,6 +5520,16 @@ ${parsed.errors.join("\n")}`);
 var reviewCreate = (args, ctx) => createReview(args, ctx);
 async function appendFindings(file, findings, extra) {
   const r = await load(file);
+  const norm3 = (v) => String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const same = (a, b) => a.file === b.file && a.line === b.line && (a.endLine ?? a.line) === (b.endLine ?? b.line) && norm3(a.title) === norm3(b.title) && norm3(a.message) === norm3(b.message);
+  const skipped = [];
+  const seen = [...r.findings];
+  findings = findings.filter((f) => {
+    const hit = seen.find((x) => same(f, x));
+    if (hit) skipped.push({ id: String(f.id), same: String(hit.id) });
+    else seen.push(f);
+    return !hit;
+  });
   const ids = new Set(r.findings.map((f) => f.id));
   for (const f of findings) {
     const want = String(f.id);
@@ -5503,7 +5543,7 @@ async function appendFindings(file, findings, extra) {
   if (!parsed.ok) return fail(`invalid review:
 ${parsed.errors.join("\n")}`);
   await save(file, parsed.review);
-  return { id: r.id, path: file, added: findings.map((f) => f.id), findings: parsed.review.findings.length, ...extra.warnings.length ? { warnings: extra.warnings } : {}, ...extra.dropped.length ? { dropped: extra.dropped } : {} };
+  return { id: r.id, path: file, added: findings.map((f) => f.id), ...skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}, findings: parsed.review.findings.length, ...extra.warnings.length ? { warnings: extra.warnings } : {}, ...extra.dropped.length ? { dropped: extra.dropped } : {} };
 }
 async function updateReview(file, change) {
   const next = change(await load(file));
@@ -5525,10 +5565,11 @@ async function reviewSkillDone(args, ctx) {
   const name = text(args, "name", { max: 120 });
   const status = args.status ?? "done";
   if (status !== "done" && status !== "failed") fail('status: expected "done" or "failed"');
+  const reason = text(args, "reason", { optional: true });
   let next;
   let typed = false;
   await updateReview(file, (r) => {
-    const out = finishSkill(r, name, status);
+    const out = finishSkill(r, name, status, reason);
     if (typeof out === "string") return out;
     next = out.next;
     typed = !!out.nextTyped;
@@ -6008,10 +6049,10 @@ var TOOLS = [
   },
   {
     name: "review_skill_done",
-    description: "A review skill Verdict asked you to run has finished (status done, or failed when it could not run); call it after its findings went into the review (review_import / review_create with into and skill). The result names the next skill to run with its instruction, or says to stop.",
+    description: "A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). The result names the next skill to run with its instruction, or says to stop.",
     inputSchema: {
       type: "object",
-      properties: { ...LOCATE, name: { type: "string" }, status: { enum: ["done", "failed"] } },
+      properties: { ...LOCATE, name: { type: "string" }, status: { enum: ["done", "failed"] }, reason: { type: "string", description: "With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person." } },
       required: ["name"]
     }
   }

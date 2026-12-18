@@ -52,9 +52,9 @@ test('scan: project, user and installed plugin skills; user-only marked; project
   assert.deepEqual(await scanSkills(ws, 'codex', {}, home), [{ name: 'codex-review', description: 'review' }], 'codex: no typed skills')
 })
 
-test('merge: the agent report first (its description wins, never user-only), then the folders’ others', () => {
+test('merge: the agent report first (its description wins; user-only from SKILL.md), then the folders’ others', () => {
   const merged = mergeSkills([{ name: 'code-review', description: 'from the agent' }], [{ name: 'code-review', description: 'disk', userOnly: true }, { name: 'self-review', description: 'disk', userOnly: true }])
-  assert.deepEqual(merged, [{ name: 'code-review', description: 'from the agent' }, { name: 'self-review', description: 'disk', userOnly: true }])
+  assert.deepEqual(merged, [{ name: 'code-review', description: 'from the agent', userOnly: true }, { name: 'self-review', description: 'disk', userOnly: true }], 'the SKILL.md flag wins even when the agent names it')
   assert.deepEqual(mergeSkills(undefined, [{ name: 'a', description: '' }]), [{ name: 'a', description: '' }])
 })
 
@@ -69,9 +69,9 @@ function fake(states: string[], onFollowUp: (run: { skillRun?: SkillRun }) => vo
     state: async () => states[Math.min(i++, states.length - 1)],
     type: async (_s, text) => void did.push(`type ${text}`),
     followUp: async (_s, name) => (did.push(`follow ${name}`), onFollowUp(doc)),
-    fail: async (name) => {
+    fail: async (name, why) => {
       did.push(`fail ${name}`)
-      const out = finishSkill(doc, name, 'failed')
+      const out = finishSkill(doc, name, 'failed', why)
       if (typeof out !== 'string') doc = out.review
     },
     sleep: async (ms) => void (t += ms),
@@ -117,4 +117,32 @@ test('driver: a closed session fails the typed skill instead of waiting for hour
   await driveRun(f.d, { pollMs: 1000, startMs: 3000, maxMs: 60_000 })
   assert.deepEqual(f.did, ['fail self-review'])
   assert.equal(frontmatter('---\ndescription: Reviews\n  the branch diff\n---').description, 'Reviews the branch diff')
+})
+
+test('driver: the agent’s turn after the import ends without review_skill_done → failed with a hint, not hanging', async () => {
+  const f = fake(['done', 'working', 'done', 'working', 'done'], () => {})
+  f.set(startRun({}, 't1', ['self-review'], ['self-review']) as { skillRun?: SkillRun })
+  await driveRun(f.d, { pollMs: 1000, startMs: 10_000, maxMs: 60_000 })
+  assert.deepEqual(f.did, ['type /self-review', 'follow self-review', 'fail self-review'])
+  const item = f.get().skillRun!.items[0]
+  assert.equal(item.status, 'failed')
+  assert.match(item.note ?? '', /skills\.fail\.noDone/)
+})
+
+test('driver: a permission prompt (waiting) during the import does not end its turn; the agent’s done after it counts', async () => {
+  const f = fake(['done', 'working', 'done', 'working', 'waiting', 'waiting', 'waiting', 'working', 'done'], () => {})
+  f.set(startRun({}, 't1', ['self-review'], ['self-review']) as { skillRun?: SkillRun })
+  let polls = 0
+  const state = f.d.state
+  f.d.state = async (s) => {
+    // Approved: the agent imports and calls review_skill_done while working again.
+    if (++polls === 8) {
+      const out = finishSkill(f.get(), 'self-review', 'done')
+      if (typeof out !== 'string') f.set(out.review)
+    }
+    return state(s)
+  }
+  await driveRun(f.d, { pollMs: 1000, startMs: 10_000, maxMs: 60_000 })
+  assert.deepEqual(f.did, ['type /self-review', 'follow self-review'])
+  assert.equal(f.get().skillRun!.items[0].status, 'done')
 })
