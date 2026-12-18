@@ -53,16 +53,20 @@ export const sessionsDir = (home: string) => join(home, '.verdict', 'sessions')
 export async function recordSession(home: string, sessionId: string, tools: string[]): Promise<void> {
   if (!ASK_ID_RE.test(sessionId)) return
   await mkdir(sessionsDir(home), { recursive: true })
-  await writeFile(join(sessionsDir(home), `${sessionId}.json`), JSON.stringify({ tools }))
+  const file = join(sessionsDir(home), `${sessionId}.json`)
+  await writeFile(`${file}.tmp`, JSON.stringify({ tools }))
+  await rename(`${file}.tmp`, file)
 }
-/** True when that session's tools have review_reply; false when its server never said (older server, or none). */
-export async function sessionHasReply(home: string, sessionId: string): Promise<boolean> {
-  if (!ASK_ID_RE.test(sessionId)) return false
-  const raw = await readFile(join(sessionsDir(home), `${sessionId}.json`), 'utf8').catch(() => '')
+/** Whether that session's MCP server said it has review_reply; undefined when it never recorded (a server
+ *  from before records existed, or a session id that changed since, e.g. after /clear): probably stale. */
+export async function sessionHasReply(home: string, sessionId: string): Promise<boolean | undefined> {
+  if (!ASK_ID_RE.test(sessionId)) return undefined
+  const raw = await readFile(join(sessionsDir(home), `${sessionId}.json`), 'utf8').catch(() => undefined)
+  if (raw === undefined) return undefined
   try {
     const tools = (JSON.parse(raw) as { tools?: unknown }).tools
     return Array.isArray(tools) && tools.includes('review_reply')
   } catch {
-    return false
+    return undefined
   }
 }

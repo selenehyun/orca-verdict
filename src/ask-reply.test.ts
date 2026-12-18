@@ -29,7 +29,7 @@ test('a session knows review_reply only if its server listed it; old replies are
     await recordSession(home, 'older', ['review_answer'])
     assert.equal(await sessionHasReply(home, 'new'), true)
     assert.equal(await sessionHasReply(home, 'older'), false)
-    assert.equal(await sessionHasReply(home, 'never-recorded'), false, 'a server from before this version writes nothing')
+    assert.equal(await sessionHasReply(home, 'never-recorded'), undefined, 'unknown: an older server, or a session id that changed')
     await mkdir(repliesDir(home), { recursive: true })
     for (const n of ['old.json', 'fresh.json']) await writeFile(join(repliesDir(home), n), '{}')
     const day = new Date(Date.now() - 25 * 3600_000)

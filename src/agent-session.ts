@@ -85,10 +85,12 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
 
   void sweep(homedir()).catch(() => null)
-  // Undefined when the agent is gone or has no session id (only Claude Code gives its MCP servers one).
+  // Only Claude Code gives its MCP servers its session id, so only a Claude session can be told apart; a
+  // session with no record is called stale (the hint says "may"), one that recorded review_reply is not.
   orca.panels.handle('ask.session', async ({ terminalId }) => {
     const a = (await orca.host.call('agents.list', {})).agents.find((x) => x.terminalId === terminalId)
-    return a?.sessionId ? { stale: !(await sessionHasReply(homedir(), a.sessionId)) } : {}
+    if (!a?.sessionId || a.agent !== 'claude') return {}
+    return { stale: (await sessionHasReply(homedir(), a.sessionId)) !== true }
   })
   orca.panels.handle('ask.replies', async ({ ids }) => ({ replies: await takeReplies(homedir(), Array.isArray(ids) ? ids.slice(0, 50) : []) }))
   // 리뷰 스킬: the review file the session reports into (the review's own workspace first, as agent.ask finds it).

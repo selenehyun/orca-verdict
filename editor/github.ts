@@ -346,7 +346,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
       x.viewerCanUnresolve && x.isResolved ? btn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy }, () => void write('unresolve', { op: 'unresolve', threadId: x.id })) : null
     ),
     ...(folded
-      ? []
+      ? asked.filter((a) => a.thread === x.id).map(askedEl) // a question in flight stays in view when the thread folds
       : [
           view ? host.snippet(x.id, view) : hunk ? h('pre', { class: 'gh-hunk', 'aria-label': t('gh.originalHunk') }, hunk) : null,
           ...x.comments.map((c) => commentEl(x, c)),
@@ -719,13 +719,16 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   card.turns.push(turn)
   host.render()
   const before = card.turns.slice(0, -1).map((x) => `Q: ${x.q}\nA: ${x.answer ?? '(no answer yet)'}`).join('\n\n')
-  const context = `${card.context}${before ? `\n\nEarlier questions here:\n${before}` : ''}`
+  // A thread card asks with the thread as it is now (replies may have come in since).
+  const live = card.thread ? threads.find((x) => x.id === card.thread) : undefined
+  const context = `${live ? threadContext(live) : card.context}${before ? `\n\nEarlier questions here:\n${before}` : ''}`
   const out = await askAgent(q, context, undefined, turn.id)
   if (!out) {
     card.turns.splice(card.turns.indexOf(turn), 1)
     host.render()
     return false
   }
+  if (card.terminalId !== out.terminalId) card.stale = undefined // another session: look again
   card.terminalId = out.terminalId
   turn.since = Date.now()
   turn.sent = true
@@ -799,7 +802,7 @@ function askedEl(a: Asked): HTMLElement {
     )
   return h(
     'section',
-    { class: 'gh gh-asked', 'aria-label': t('ask.cardAria') },
+    { class: 'gh gh-asked', 'aria-label': a.thread ? a.title : t('ask.cardAria') },
     h(
       'header',
       { class: 'gh-th-head' },

@@ -14,7 +14,9 @@ var sessionsDir = (home) => join(home, ".verdict", "sessions");
 async function recordSession(home, sessionId, tools2) {
   if (!ASK_ID_RE.test(sessionId)) return;
   await mkdir(sessionsDir(home), { recursive: true });
-  await writeFile(join(sessionsDir(home), `${sessionId}.json`), JSON.stringify({ tools: tools2 }));
+  const file = join(sessionsDir(home), `${sessionId}.json`);
+  await writeFile(`${file}.tmp`, JSON.stringify({ tools: tools2 }));
+  await rename(`${file}.tmp`, file);
 }
 
 // mcp/server.ts
