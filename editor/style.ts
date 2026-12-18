@@ -482,12 +482,15 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-open { width: min(560px, calc(100vw - 32px)); padding: 20px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--orca-border); border-radius: 10px; box-shadow: 0 12px 40px rgb(0 0 0 / .35); }
 .gh-open .gh-preview { margin: 0; min-height: 1.5em; font-size: 12px; overflow-wrap: anywhere; }
 .gh-open p { margin: 0; }
+.gh-open .gh-actions { margin-top: 8px; }
+/* An empty live region stays in the tree (so its next text is announced) but gives back the gap above it. */
+.gh-open :is([role=status], [role=alert]):empty { margin-top: -8px; }
 .gh-actions { justify-content: flex-end; }
 .gh-pick-row:not([hidden]) { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .gh-pick { flex: 1; width: auto; height: 34px; }
 .gh-open [role=alert] { color: var(--orca-destructive); }
 .gh-open h1 { margin: 0; font-size: 16px; }
-.gh-url { flex: 1; height: 34px; }
+.gh-url { flex: none; height: 34px; }
 .agent-chip { gap: var(--ctl-gap); }
 .agent-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--orca-muted-foreground); }
 .agent-dot.working { background: var(--focus); } .agent-dot.blocked, .agent-dot.waiting { background: var(--tone-caution); } .agent-dot.done { background: var(--add); }
