@@ -2,12 +2,26 @@
 
 // mcp/server.ts
 import { createInterface } from "node:readline";
-import { stat } from "node:fs/promises";
+import { stat as stat2 } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { homedir } from "node:os";
+
+// src/ask-reply.ts
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+var sessionsDir = (home) => join(home, ".verdict", "sessions");
+async function recordSession(home, sessionId, tools2) {
+  if (!ASK_ID_RE.test(sessionId)) return;
+  await mkdir(sessionsDir(home), { recursive: true });
+  await writeFile(join(sessionsDir(home), `${sessionId}.json`), JSON.stringify({ tools: tools2 }));
+}
+
+// mcp/server.ts
 var TOOLS_URL = new URL("./tools.mjs", import.meta.url);
 var loaded;
 async function tools() {
-  const mtime = (await stat(fileURLToPath(TOOLS_URL))).mtimeMs;
+  const mtime = (await stat2(fileURLToPath(TOOLS_URL))).mtimeMs;
   if (loaded?.mtime !== mtime) loaded = { mtime, mod: import(`${TOOLS_URL.href}?v=${mtime}`) };
   return loaded.mod;
 }
@@ -28,8 +42,12 @@ async function handle(msg) {
       });
     case "ping":
       return reply(id, {});
-    case "tools/list":
-      return reply(id, { tools: (await tools()).TOOLS });
+    case "tools/list": {
+      const list = (await tools()).TOOLS;
+      const sid = process.env.CLAUDE_CODE_SESSION_ID;
+      if (sid) await recordSession(homedir(), sid, list.map((x) => x.name)).catch(() => null);
+      return reply(id, { tools: list });
+    }
     case "tools/call":
       try {
         const out = await (await tools()).callTool(String(params?.name), params?.arguments, { cwd: process.cwd() });

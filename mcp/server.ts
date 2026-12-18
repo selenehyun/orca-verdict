@@ -5,7 +5,9 @@
 import { createInterface } from 'node:readline'
 import { stat } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
+import { homedir } from 'node:os'
 import type * as Tools from './tools'
+import { recordSession } from '../src/ask-reply'
 
 const TOOLS_URL = new URL('./tools.mjs', import.meta.url)
 let loaded: { mtime: number; mod: Promise<typeof Tools> } | undefined
@@ -37,8 +39,13 @@ async function handle(msg: Msg): Promise<void> {
       })
     case 'ping':
       return reply(id, {})
-    case 'tools/list':
-      return reply(id, { tools: (await tools()).TOOLS })
+    case 'tools/list': {
+      const list = (await tools()).TOOLS
+      // Lets the editor tell a session that predates a tool (it never recorded one) to restart.
+      const sid = process.env.CLAUDE_CODE_SESSION_ID
+      if (sid) await recordSession(homedir(), sid, list.map((x) => x.name)).catch(() => null)
+      return reply(id, { tools: list })
+    }
     case 'tools/call':
       try {
         const out = await (await tools()).callTool(String(params?.name), params?.arguments, { cwd: process.cwd() })

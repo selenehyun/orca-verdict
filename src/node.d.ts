@@ -10,7 +10,7 @@ declare module 'node:child_process' {
   export function spawn(
     command: string,
     args: string[],
-    options?: { cwd?: string; stdio?: unknown }
+    options?: { cwd?: string; env?: Record<string, string | undefined>; stdio?: unknown }
   ): {
     stdin: { write(chunk: string): boolean; end(): void }
     stdout: { on(event: 'data', fn: (chunk: { toString(): string }) => void): void }

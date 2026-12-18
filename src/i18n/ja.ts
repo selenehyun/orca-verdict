@@ -570,6 +570,8 @@ export const ja: Catalog = {
   'agent.sentTerminal': "{agent} に送りました。回答はターミナルに届きます。エージェントボタンを押して読んでください。",
   'ask.waiting': "エージェントが回答中… ",
   'ask.late': "まだここに回答が届いていません。セッションに Verdict MCP ツールがない場合、回答はターミナルにあります。",
+  'ask.lateRestart': "まだここに回答が届いていません。このセッションはここに回答する Verdict ツール (review_reply) ができる前に始まったため、回答はターミナルにあります。セッションを再起動すると次からここに届きます。",
+  'ask.aboutThread': "このスレッドについての質問",
   'ask.toSession': "セッションで見る",
   'ask.more': "続けて質問 (このやり取りも一緒に送られます)",
   'ask.cardAria': "選択した行についての質問",

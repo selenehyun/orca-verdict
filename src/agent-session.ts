@@ -5,7 +5,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
-import { takeReplies } from './ask-reply'
+import { sessionHasReply, sweep, takeReplies } from './ask-reply'
 import { deliver, findReviewFile } from './handoff'
 import { askSkillsPrompt, cancelRun, runSkillPrompt, startRun } from './skills'
 import { updateReview } from '../mcp/tools'
@@ -84,6 +84,12 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     return { ...sent, workspace: { id: ws.id, name: ws.name } }
   })
 
+  void sweep(homedir()).catch(() => null)
+  // Undefined when the agent is gone or has no session id (only Claude Code gives its MCP servers one).
+  orca.panels.handle('ask.session', async ({ terminalId }) => {
+    const a = (await orca.host.call('agents.list', {})).agents.find((x) => x.terminalId === terminalId)
+    return a?.sessionId ? { stale: !(await sessionHasReply(homedir(), a.sessionId)) } : {}
+  })
   orca.panels.handle('ask.replies', async ({ ids }) => ({ replies: await takeReplies(homedir(), Array.isArray(ids) ? ids.slice(0, 50) : []) }))
   // 리뷰 스킬: the review file the session reports into (the review's own workspace first, as agent.ask finds it).
   const reviewOf = async ({ workspacePath, github, home, review }: SkillsWhere) => {

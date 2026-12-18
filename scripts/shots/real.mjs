@@ -85,7 +85,7 @@ const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textCon
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&stale=${process.env.STALE ?? ''}` })
 await sleep(4000)
 if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'rt-debug.png'), Buffer.from(s.data, 'base64')); console.log(logs.join('\n')); process.exit(0) }
 const results = {}
@@ -262,6 +262,23 @@ if (process.argv[5] === 'gh') {
     await sleep(1600); console.log('ASKED answered', JSON.stringify(await cards())); await show('이 세 줄'); await shot('asked-answered')
     await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await sleep(1600)
     console.log('ASKED late', JSON.stringify(await cards())); await show('clamp'); await shot('asked-late')
+  }
+  // Ask on a GitHub thread in place (STALE=1 … gh threadask): the card opens inside the thread, waits, gets its
+  // answer by id; a follow-up then gets none and, a minute later, the hint (a restart one with ?stale=1).
+  if (scene === 'threadask') {
+    const card = () => ev(`[...document.querySelectorAll('.gh-thread .gh-asked')].map(c => c.innerText.replace(/\\s+/g, ' ').slice(0, 200))`)
+    const show = async () => { await ev(`(() => { const c = document.querySelector('.gh-thread .gh-asked'); c && document.querySelector('.diff').scrollBy(0, c.getBoundingClientRect().top - 300) })()`); await sleep(700) }
+    await scrollTo('.gh-c', 'kept range'); await sleep(400)
+    await press('.gh-thread button', '질문'); await type('이 범위 스레드가 가리키는 TEN 분기는 지금 head에서 어디로 옮겨졌나요?')
+    await press('.gh-ask button.primary'); await sleep(1500); await show()
+    console.log('THREAD loading', JSON.stringify(await card())); await shot('threadask-loading')
+    const id = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
+    await ev(`window.__replies = { ${JSON.stringify(id)}: 'TEN 분기는 \`cart.ts:10\` 으로 옮겨졌고, 이제 \`Math.max(0, total - 10)\` 로 0 아래로 내려가지 않아요.' }`)
+    await sleep(1600); await show(); console.log('THREAD answered', JSON.stringify(await card())); await shot('threadask-answered')
+    await ev(`document.querySelector('.gh-thread .gh-asked textarea').focus()`); await type('HALF 분기도 같은가요?')
+    await press('.gh-thread .gh-asked button.primary'); await sleep(300)
+    await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await sleep(2000); await show()
+    console.log('THREAD late', JSON.stringify(await card())); await shot('threadask-late')
   }
   // Open-PR form: each input shape shows what Enter would open (or why not) as it is typed.
   if (scene === 'openform') {

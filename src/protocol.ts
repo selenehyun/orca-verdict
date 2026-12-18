@@ -110,6 +110,8 @@ declare module 'orca' {
     'skills.run': { input: SkillsWhere & { session: string; names: string[] }; output: { agent: string; terminalId: string } }
     /** Drops the queued skills of the run (the running one finishes). */
     'skills.cancel': { input: SkillsWhere; output: { ok: true } }
+    /** Whether that terminal's session started before its Verdict tools had review_reply (needs a restart). */
+    'ask.session': { input: { terminalId: string }; output: { stale?: boolean } }
     /** Ends this editor's director process. */
     'director.close': { input: Record<string, never>; output: { ok: true } }
   }

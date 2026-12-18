@@ -2,8 +2,8 @@
 
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { lstat, mkdir as mkdir3, readFile as readFile3, realpath, rename as rename3, stat, writeFile as writeFile3 } from "node:fs/promises";
-import { readdir as readdir2 } from "node:fs/promises";
+import { lstat, mkdir as mkdir3, readFile as readFile3, realpath, rename as rename3, stat as stat2, writeFile as writeFile3 } from "node:fs/promises";
+import { readdir as readdir3 } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join as join3, resolve, sep } from "node:path";
 
 // src/i18n/en.ts
@@ -574,6 +574,8 @@ var en = {
   "agent.sentTerminal": "Sent to {agent}. It answers in its terminal: press the agent button to read it.",
   "ask.waiting": "The agent is answering\u2026 ",
   "ask.late": "No answer here yet. If its session has no Verdict MCP tools, the answer is in its terminal.",
+  "ask.lateRestart": "No answer here yet: this session started before Verdict had the tool that answers here (review_reply). Its answer is in the terminal; restart the session to get answers here.",
+  "ask.aboutThread": "Question about this thread",
   "ask.toSession": "View in session",
   "ask.more": "Ask a follow-up (this thread goes with it)",
   "ask.cardAria": "Question about the selected lines",
@@ -1136,6 +1138,8 @@ var es = {
   "agent.sentTerminal": "Enviado a {agent}. Responde en su terminal: pulsa el bot\xF3n del agente para leerla.",
   "ask.waiting": "El agente est\xE1 respondiendo\u2026 ",
   "ask.late": "A\xFAn no lleg\xF3 la respuesta aqu\xED. Si su sesi\xF3n no tiene las herramientas MCP de Verdict, la respuesta est\xE1 en su terminal.",
+  "ask.lateRestart": "A\xFAn no lleg\xF3 la respuesta aqu\xED: esta sesi\xF3n empez\xF3 antes de que Verdict tuviera la herramienta que responde aqu\xED (review_reply). La respuesta est\xE1 en su terminal; reinicia la sesi\xF3n para recibirlas aqu\xED.",
+  "ask.aboutThread": "Pregunta sobre este hilo",
   "ask.toSession": "Ver en la sesi\xF3n",
   "ask.more": "Haz otra pregunta (este hilo va con ella)",
   "ask.cardAria": "Pregunta sobre las l\xEDneas seleccionadas",
@@ -1698,6 +1702,8 @@ var fr = {
   "agent.sentTerminal": "Envoy\xE9 \xE0 {agent}. Il r\xE9pond dans son terminal : appuyez sur le bouton de l'agent pour la lire.",
   "ask.waiting": "L'agent r\xE9pond\u2026 ",
   "ask.late": "Pas encore de r\xE9ponse ici. Si sa session n'a pas les outils MCP de Verdict, la r\xE9ponse est dans son terminal.",
+  "ask.lateRestart": "Pas encore de r\xE9ponse ici : cette session a d\xE9marr\xE9 avant que Verdict ait l'outil qui r\xE9pond ici (review_reply). La r\xE9ponse est dans son terminal ; red\xE9marrez la session pour les recevoir ici.",
+  "ask.aboutThread": "Question sur ce fil",
   "ask.toSession": "Voir dans la session",
   "ask.more": "Poser une autre question (ce fil est joint)",
   "ask.cardAria": "Question sur les lignes s\xE9lectionn\xE9es",
@@ -2260,6 +2266,8 @@ var ja = {
   "agent.sentTerminal": "{agent} \u306B\u9001\u308A\u307E\u3057\u305F\u3002\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u5C4A\u304D\u307E\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30DC\u30BF\u30F3\u3092\u62BC\u3057\u3066\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044\u3002",
   "ask.waiting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u56DE\u7B54\u4E2D\u2026 ",
   "ask.late": "\u307E\u3060\u3053\u3053\u306B\u56DE\u7B54\u304C\u5C4A\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u306B Verdict MCP \u30C4\u30FC\u30EB\u304C\u306A\u3044\u5834\u5408\u3001\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u3042\u308A\u307E\u3059\u3002",
+  "ask.lateRestart": "\u307E\u3060\u3053\u3053\u306B\u56DE\u7B54\u304C\u5C4A\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u3053\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306F\u3053\u3053\u306B\u56DE\u7B54\u3059\u308B Verdict \u30C4\u30FC\u30EB (review_reply) \u304C\u3067\u304D\u308B\u524D\u306B\u59CB\u307E\u3063\u305F\u305F\u3081\u3001\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u3042\u308A\u307E\u3059\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u6B21\u304B\u3089\u3053\u3053\u306B\u5C4A\u304D\u307E\u3059\u3002",
+  "ask.aboutThread": "\u3053\u306E\u30B9\u30EC\u30C3\u30C9\u306B\u3064\u3044\u3066\u306E\u8CEA\u554F",
   "ask.toSession": "\u30BB\u30C3\u30B7\u30E7\u30F3\u3067\u898B\u308B",
   "ask.more": "\u7D9A\u3051\u3066\u8CEA\u554F (\u3053\u306E\u3084\u308A\u53D6\u308A\u3082\u4E00\u7DD2\u306B\u9001\u3089\u308C\u307E\u3059)",
   "ask.cardAria": "\u9078\u629E\u3057\u305F\u884C\u306B\u3064\u3044\u3066\u306E\u8CEA\u554F",
@@ -2822,6 +2830,8 @@ var ko = {
   "agent.sentTerminal": "{agent}\uC5D0\uAC8C \uBCF4\uB0C8\uC2B5\uB2C8\uB2E4. \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC635\uB2C8\uB2E4. \uC5D0\uC774\uC804\uD2B8 \uBC84\uD2BC\uC744 \uB20C\uB7EC \uBCF4\uC138\uC694.",
   "ask.waiting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uB2F5\uD558\uB294 \uC911\u2026 ",
   "ask.late": "\uC544\uC9C1 \uC5EC\uAE30\uB85C \uB2F5\uC774 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC138\uC158\uC5D0 Verdict MCP \uB3C4\uAD6C\uAC00 \uC5C6\uC73C\uBA74 \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC788\uC5B4\uC694.",
+  "ask.lateRestart": "\uC544\uC9C1 \uC5EC\uAE30\uB85C \uB2F5\uC774 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC774 \uC138\uC158\uC740 \uC5EC\uAE30\uB85C \uB2F5\uD558\uB294 Verdict \uB3C4\uAD6C(review_reply)\uAC00 \uC0DD\uAE30\uAE30 \uC804\uC5D0 \uC2DC\uC791\uB3FC\uC11C, \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC788\uC5B4\uC694. \uC138\uC158\uC744 \uB2E4\uC2DC \uC2DC\uC791\uD558\uBA74 \uB2E4\uC74C\uBD80\uD130 \uC5EC\uAE30\uB85C \uC640\uC694.",
+  "ask.aboutThread": "\uC774 \uC2A4\uB808\uB4DC\uC5D0 \uB300\uD55C \uC9C8\uBB38",
   "ask.toSession": "\uC138\uC158\uC5D0\uC11C \uBCF4\uAE30",
   "ask.more": "\uC774\uC5B4\uC11C \uC9C8\uBB38 (\uC774 \uB300\uD654\uAC00 \uD568\uAED8 \uAC11\uB2C8\uB2E4)",
   "ask.cardAria": "\uC120\uD0DD\uD55C \uC904\uC5D0 \uB300\uD55C \uC9C8\uBB38",
@@ -3384,6 +3394,8 @@ var pt = {
   "agent.sentTerminal": "Enviado para {agent}. A resposta sai no terminal dele: pressione o bot\xE3o do agente para ler.",
   "ask.waiting": "O agente est\xE1 respondendo\u2026 ",
   "ask.late": "Ainda n\xE3o chegou resposta aqui. Se a sess\xE3o n\xE3o tiver as ferramentas MCP do Verdict, a resposta est\xE1 no terminal dela.",
+  "ask.lateRestart": "Ainda n\xE3o chegou resposta aqui: esta sess\xE3o come\xE7ou antes de o Verdict ter a ferramenta que responde aqui (review_reply). A resposta est\xE1 no terminal; reinicie a sess\xE3o para receb\xEA-las aqui.",
+  "ask.aboutThread": "Pergunta sobre esta thread",
   "ask.toSession": "Ver na sess\xE3o",
   "ask.more": "Fa\xE7a outra pergunta (esta conversa vai junto)",
   "ask.cardAria": "Pergunta sobre as linhas selecionadas",
@@ -3946,6 +3958,8 @@ var zh = {
   "agent.sentTerminal": "\u5DF2\u53D1\u9001\u7ED9 {agent}\u3002\u5B83\u5728\u7EC8\u7AEF\u4E2D\u56DE\u7B54\uFF1A\u70B9\u51FB\u667A\u80FD\u4F53\u6309\u94AE\u67E5\u770B\u3002",
   "ask.waiting": "\u4EE3\u7406\u6B63\u5728\u56DE\u7B54\u2026 ",
   "ask.late": "\u8FD9\u91CC\u8FD8\u6CA1\u6709\u6536\u5230\u56DE\u7B54\u3002\u5982\u679C\u4F1A\u8BDD\u6CA1\u6709 Verdict MCP \u5DE5\u5177\uFF0C\u56DE\u7B54\u5728\u5B83\u7684\u7EC8\u7AEF\u91CC\u3002",
+  "ask.lateRestart": "\u8FD9\u91CC\u8FD8\u6CA1\u6709\u6536\u5230\u56DE\u7B54\uFF1A\u6B64\u4F1A\u8BDD\u5728 Verdict \u6709\u5728\u6B64\u4F5C\u7B54\u7684\u5DE5\u5177 (review_reply) \u4E4B\u524D\u542F\u52A8\uFF0C\u56DE\u7B54\u5728\u7EC8\u7AEF\u91CC\u3002\u91CD\u542F\u4F1A\u8BDD\u540E\uFF0C\u56DE\u7B54\u4F1A\u663E\u793A\u5728\u8FD9\u91CC\u3002",
+  "ask.aboutThread": "\u5173\u4E8E\u6B64\u8BA8\u8BBA\u7684\u63D0\u95EE",
   "ask.toSession": "\u5728\u4F1A\u8BDD\u4E2D\u67E5\u770B",
   "ask.more": "\u7EE7\u7EED\u63D0\u95EE\uFF08\u672C\u6B21\u5BF9\u8BDD\u4F1A\u4E00\u8D77\u53D1\u9001\uFF09",
   "ask.cardAria": "\u5173\u4E8E\u6240\u9009\u884C\u7684\u63D0\u95EE",
@@ -5076,7 +5090,7 @@ function progress(review) {
 }
 
 // src/ask-reply.ts
-import { mkdir as mkdir2, readFile as readFile2, rename as rename2, rm, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir as mkdir2, readdir as readdir2, readFile as readFile2, rename as rename2, rm, stat, writeFile as writeFile2 } from "node:fs/promises";
 import { join as join2 } from "node:path";
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var repliesDir = (home) => join2(home, ".verdict", "replies");
@@ -5113,7 +5127,7 @@ async function workspaceRoot(args, ctx) {
   const ws = args.workspace ?? ctx.cwd;
   if (typeof ws !== "string" || !isAbsolute(ws)) fail("workspace: expected an absolute path");
   const root = await realpath(ws).catch(() => fail(`workspace: ${ws} does not exist`));
-  if (!(await stat(root)).isDirectory()) fail("workspace: not a directory");
+  if (!(await stat2(root)).isDirectory()) fail("workspace: not a directory");
   return root;
 }
 async function reviewsDir(args, ctx, create) {
@@ -5404,8 +5418,8 @@ async function reviewSkillDone(args, ctx) {
   return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === "string" ? args.workspace : void 0) } } : { next: null, message: "No skill left to run (the rest were cancelled or all finished). Stop here." };
 }
 async function previousFindings(dir, id, head) {
-  const names = (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
-  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat(join3(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
+  const names = (await readdir3(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
+  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat2(join3(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
   for (const { n } of dated.sort((a, b) => b.t - a.t)) {
     const p = parseReview(await readFile3(join3(dir, n), "utf8").catch(() => ""));
     if (p.ok && p.review.repo?.head === head) return p.review.findings;

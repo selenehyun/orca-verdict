@@ -59,6 +59,8 @@ Object.assign(window.__handlers, {
   'gh.openPr': async () => ({ file: 'sandbox-pr1.orcareview' }),
   'agent.attach': async ({ start }) => (await slow(200), { workspace: { id: 'ws1', name: 'verdict-sandbox' }, ...(start || q.get('agent') ? { agent: { terminalId: 't1', agent: 'claude', state: q.get('agent') ?? 'working' }, ...(start ? { launched: true } : {}) } : {}) }),
   'agent.ask': async ({ prompt }) => (await slow(200), window.__asked = [...(window.__asked ?? []), prompt], { path: 'sandbox-pr1.orcareview', agent: 'claude', terminalId: 't1', workspace: { id: 'ws1', name: 'verdict-sandbox' } }),
+  // ?stale=1: the session's Verdict tools predate review_reply (the late hint asks for a restart).
+  'ask.session': async () => (q.get('stale') ? { stale: true } : { stale: false }),
   // review_reply's answers: the harness puts { [id]: text } in window.__replies; each is handed over once.
   'ask.replies': async ({ ids }) => { const r = window.__replies ?? {}; const replies = {}; for (const id of ids) if (r[id]) (replies[id] = { text: r[id], at: now() }), delete r[id]; return { replies } }
 })

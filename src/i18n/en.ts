@@ -582,6 +582,8 @@ export const en = {
   'agent.sentTerminal': "Sent to {agent}. It answers in its terminal: press the agent button to read it.",
   'ask.waiting': "The agent is answering… ",
   'ask.late': "No answer here yet. If its session has no Verdict MCP tools, the answer is in its terminal.",
+  'ask.lateRestart': "No answer here yet: this session started before Verdict had the tool that answers here (review_reply). Its answer is in the terminal; restart the session to get answers here.",
+  'ask.aboutThread': "Question about this thread",
   'ask.toSession': "View in session",
   'ask.more': "Ask a follow-up (this thread goes with it)",
   'ask.cardAria': "Question about the selected lines",
