@@ -97,6 +97,25 @@ test('open latest with no workspace in focus says so on the status item', async 
   }
 })
 
+test('a remote workspace is named as unsupported (status item and editor bind); a folder says what needs git', async () => {
+  const { root, bot } = await setup()
+  const far = { id: 'ws-far', kind: 'worktree', name: 'box-feature', path: '/home/me/repo', branch: 'feature', hostId: 'ssh:box' }
+  const focus = { ctx: { workspaceId: 'ws-far', branch: 'feature', displayName: 'box-feature', terminals: [] as [] } as Ctx }
+  const local = [
+    { id: 'ws-repo', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' },
+    { id: 'ws-bot', kind: 'folder', name: '올치', path: bot, branch: null, hostId: 'local' }
+  ]
+  const host = hostOn(root, bot, focus, { 'workspace.list': { workspaces: [...local, far], truncated: false } })
+  worker = await mountWorker(main, { host })
+  assert.match(String(await worker.command('review.openLatest')), /원격 워크스페이스는 아직 지원하지 않아요\. box-feature은\(는\) ssh:box에 있어요/)
+  await assert.rejects(worker.request('review.bind', { title: 'x', findingIds: ['f1'], workspacePath: '/home/me/repo' }, { panel: 'p' }), /box-feature/)
+  await assert.rejects(worker.request('delta.snap', { workspacePath: '/home/me/repo' }), /ssh:box/)
+  // A local folder (a bot chat) with nothing to open: the tooltip says what needs git.
+  focus.ctx = inBot
+  assert.match(String(await worker.command('review.openLatest')), /git 워크트리가 아닌 폴더예요/)
+  assert.deepEqual(host.callsOf('editor.open'), [])
+})
+
 test('a Markdown-only self-review goes to the agent once, shows progress, and opens the review it creates', async () => {
   const { root, bot } = await setup()
   const dir = join(root, '_workspace', 'code-review', 'pr-2042')

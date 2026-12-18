@@ -48,7 +48,7 @@ test('refreshDiff runs git diff in the review’s workspace', async () => {
 test('refreshDiff refuses a folder Orca does not list, and option-like refs', async () => {
   worker = await mountWorker(main, { host: hostFor('/tmp/ws') })
   await assert.rejects(worker.request('review.refreshDiff', { workspacePath: '/etc', base: 'main', head: 'HEAD' }), /no local Orca workspace/)
-  await assert.rejects(worker.request('review.refreshDiff', { workspacePath: '/srv/remote', base: 'main', head: 'HEAD' }), /no local Orca workspace/)
+  await assert.rejects(worker.request('review.refreshDiff', { workspacePath: '/srv/remote', base: 'main', head: 'HEAD' }), /workspace.remote.*ssh:box/)
   await assert.rejects(worker.request('review.refreshDiff', { workspacePath: '/tmp/ws', base: '--output=/tmp/x', head: 'HEAD' }), /plain git refs/)
 })
 
