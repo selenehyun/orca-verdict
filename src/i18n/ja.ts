@@ -408,6 +408,7 @@ export const ja: Catalog = {
   'gh.failed': "GitHub: 未接続",
   'gh.retry': "再試行",
   'gh.refresh': "GitHub から更新",
+  'gh.openInBrowser': "ブラウザで PR を開く",
   'gh.sending': "GitHub に送信中…",
   'gh.reconciled': "接続が切れましたが、GitHub には反映されていました。",
   'gh.pr.open': "オープン",

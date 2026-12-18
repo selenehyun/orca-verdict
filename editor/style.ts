@@ -383,6 +383,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .btn.danger, .link.danger { color: var(--orca-destructive); }
 .gh-pr { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--ctl-font); color: var(--orca-muted-foreground); white-space: nowrap; }
 .gh-pr.muted { font-style: italic; }
+.gh-pr .ic { display: inline-flex; width: 14px; height: 14px; } .gh-pr .ic svg { width: 100%; height: 100%; fill: currentColor; }
 .gh-state { border: 1px solid var(--ctl-line); }
 .gh-state.open { color: var(--add); border-color: color-mix(in srgb, var(--add) 45%, transparent); }
 .gh-state.merged { color: #8250df; } .gh-state.closed { color: var(--orca-destructive); }

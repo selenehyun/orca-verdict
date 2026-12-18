@@ -408,6 +408,7 @@ export const ko: Catalog = {
   'gh.failed': "GitHub: 연결 안 됨",
   'gh.retry': "다시 시도",
   'gh.refresh': "GitHub에서 새로고침",
+  'gh.openInBrowser': "브라우저에서 PR 열기",
   'gh.sending': "GitHub에 보내는 중…",
   'gh.reconciled': "연결이 끊겼지만 GitHub에는 반영됐습니다.",
   'gh.pr.open': "열림",

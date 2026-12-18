@@ -408,6 +408,7 @@ export const zh: Catalog = {
   'gh.failed': "GitHub：未连接",
   'gh.retry': "重试",
   'gh.refresh': "从 GitHub 刷新",
+  'gh.openInBrowser': "在浏览器中打开 PR",
   'gh.sending': "正在发送到 GitHub…",
   'gh.reconciled': "连接中断了，但 GitHub 显示已经成功。",
   'gh.pr.open': "开放",

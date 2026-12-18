@@ -408,6 +408,7 @@ export const pt: Catalog = {
   'gh.failed': "GitHub: não conectado",
   'gh.retry': "Tentar de novo",
   'gh.refresh': "Atualizar do GitHub",
+  'gh.openInBrowser': "Abrir o PR no navegador",
   'gh.sending': "Enviando ao GitHub…",
   'gh.reconciled': "A conexão caiu, mas o GitHub mostra que foi aplicado.",
   'gh.pr.open': "Aberto",

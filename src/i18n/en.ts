@@ -420,6 +420,7 @@ export const en = {
   'gh.failed': "GitHub: not connected",
   'gh.retry': "Try again",
   'gh.refresh': "Refresh from GitHub",
+  'gh.openInBrowser': "Open the PR in the browser",
   'gh.sending': "Sending to GitHub…",
   'gh.reconciled': "The connection dropped, but GitHub shows it went through.",
   'gh.pr.open': "Open",
