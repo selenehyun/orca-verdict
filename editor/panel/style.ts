@@ -59,7 +59,6 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .cov:hover { background: var(--ctl-hover); }
 .cov .tx { font-size: 12px; color: var(--orca-muted-foreground); white-space: nowrap; }
 .cov .tx b { color: var(--orca-foreground); }
-.cov .tx.unseen { color: var(--tone-caution); }
 .cov .covbar { flex: 1; height: 4px; min-width: 24px; border-radius: 2px; background: var(--orca-muted); overflow: hidden; display: block; }
 .cov .covbar i { display: block; height: 100%; background: var(--add); }
 .resize { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 3; }
