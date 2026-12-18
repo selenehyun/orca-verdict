@@ -1,0 +1,109 @@
+// "로컬 워크트리로 열기": a PR as a local worktree on the PR's own branch, with its review open there.
+// The Orca project whose remote is the PR's repo; its workspace already on the PR branch, else a new one
+// through Orca's own create (hooks, setup), started at the fetched PR head. Orca's create always makes a
+// branch of its own, so gh pr checkout then puts the worktree on the PR branch (tracking the PR, forks
+// included) and the branch Orca made, now unused, is deleted.
+import type { OrcaWorkerApi } from 'orca/worker'
+import { execFile } from 'node:child_process'
+import { repoOfRemote } from './agent-session'
+import { GhError, ghExec, type PrRef } from './github'
+import { parsePrUrl } from './gh-model'
+import { coded } from './i18n'
+
+export type Run = (bin: 'git' | 'gh', args: string[], cwd: string) => Promise<string>
+export const run: Run = async (bin, args, cwd) => {
+  if (bin === 'gh') {
+    const r = await ghExec(cwd)(args)
+    if (r.missing) throw new GhError('noGh', 'gh')
+    if (r.code !== 0) throw new Error(r.stderr.trim() || `gh ${args.slice(0, 2).join(' ')} failed`)
+    return r.stdout
+  }
+  return new Promise((ok, no) => execFile('git', args, { cwd }, (e, out, err) => (e ? no(new Error(String(err).trim() || e.message)) : ok(String(out)))))
+}
+
+type Project = { id: string; name: string; path: string; remote: string }
+export type PrInfo = {
+  title: string
+  headRef: string
+  /** From a fork; `canPush`: pushes reach the PR (same repo, or the author lets maintainers push). */
+  cross: boolean
+  canPush: boolean
+  projects: Project[]
+  existing?: { id: string; name: string; path: string }
+}
+
+/** Orca projects on this machine with a remote on `repo` (owner/repo), with that remote's name. */
+export async function projectsFor(orca: OrcaWorkerApi, repo: string, exec: Run): Promise<Project[]> {
+  const { projects } = await orca.host.call('project.list')
+  const out: Project[] = []
+  for (const p of projects.filter((x) => x.kind === 'git' && (x.hostId === 'local' || x.hostId === null))) {
+    const lines = await exec('git', ['remote', '-v'], p.path).catch(() => '')
+    const remote = lines.split('\n').map((l) => l.split(/\s+/)).find(([, url]) => url && repoOfRemote(url) === repo.toLowerCase())?.[0]
+    if (remote) out.push({ id: p.id, name: p.name, path: p.path, remote })
+  }
+  return out
+}
+
+export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): Promise<PrInfo> {
+  const repo = `${ref.owner}/${ref.repo}`
+  // Goes into git and gh arguments below: only a well-formed owner/repo#n.
+  if (!parsePrUrl(`${repo}#${ref.number}`)) throw new Error(coded('gh.badUrl'))
+  const meta = JSON.parse(await exec('gh', ['pr', 'view', String(ref.number), '--repo', repo, '--json', 'title,headRefName,isCrossRepository,maintainerCanModify'], process.cwd())) as { title: string; headRefName: string; isCrossRepository: boolean; maintainerCanModify: boolean }
+  const projects = await projectsFor(orca, repo, exec)
+  const { workspaces } = await orca.host.call('workspace.list')
+  const existing = workspaces.find((w) => projects.some((p) => p.id === w.projectId) && w.branch?.replace(/^refs\/heads\//, '') === meta.headRefName)
+  return {
+    title: meta.title,
+    headRef: meta.headRefName,
+    cross: meta.isCrossRepository,
+    canPush: !meta.isCrossRepository || meta.maintainerCanModify,
+    projects,
+    ...(existing ? { existing: { id: existing.id, name: existing.name, path: existing.path } } : {})
+  }
+}
+
+export type Step = 'fetch' | 'create' | 'checkout' | 'open'
+/** While a create of ours runs, the workspace.create.after auto-open stands back (we open it ourselves). */
+export const holdAutoOpen = { n: 0 }
+
+export async function openPrLocally(
+  orca: OrcaWorkerApi,
+  ref: PrRef,
+  projectId: string | undefined,
+  step: (s: Step) => void,
+  open: (path: string) => Promise<string>,
+  seen: Set<string>,
+  exec: Run = run
+): Promise<{ file: string; workspaceId: string; created: boolean }> {
+  const info = await prInfo(orca, ref, exec)
+  if (info.existing) {
+    step('open')
+    return { file: await open(info.existing.path), workspaceId: info.existing.id, created: false }
+  }
+  const p = projectId ? info.projects.find((x) => x.id === projectId) : info.projects.length === 1 ? info.projects[0] : undefined
+  if (!p) throw new Error(coded(info.projects.length ? 'gh.local.pick' : 'gh.local.noProject', { repo: `${ref.owner}/${ref.repo}` }))
+  step('fetch')
+  const into = info.cross ? `refs/remotes/${p.remote}/pr/${ref.number}` : `refs/remotes/${p.remote}/${info.headRef}`
+  await exec('git', ['fetch', '--no-tags', p.remote, `+${info.cross ? `refs/pull/${ref.number}/head` : `refs/heads/${info.headRef}`}:${into}`], p.path)
+  const head = (await exec('git', ['rev-parse', '--verify', `${into}^{commit}`], p.path)).trim()
+  step('create')
+  holdAutoOpen.n++
+  let workspaceId: string
+  try {
+    // At the PR head, so setup runs on the PR's code.
+    ;({ workspaceId } = await orca.host.call('workspace.create', { projectId: p.id, name: info.headRef, baseBranch: head, open: true }))
+    seen.add(workspaceId)
+  } finally {
+    holdAutoOpen.n--
+  }
+  const ws = (await orca.host.call('workspace.list')).workspaces.find((w) => w.id === workspaceId)
+  if (!ws) throw new Error(coded('gh.local.lost'))
+  step('checkout')
+  const made = ws.branch?.replace(/^refs\/heads\//, '')
+  await exec('gh', ['pr', 'checkout', String(ref.number), '--repo', `${ref.owner}/${ref.repo}`], ws.path)
+  if (!info.cross) await exec('git', ['branch', `--set-upstream-to=${p.remote}/${info.headRef}`], ws.path)
+  // -d refuses a branch that holds anything not on the PR branch, so nothing is lost.
+  if (made && made !== info.headRef) await exec('git', ['branch', '-d', made], ws.path).catch(() => '')
+  step('open')
+  return { file: await open(ws.path), workspaceId, created: true }
+}

@@ -465,7 +465,14 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-submit .gh-banner { margin: 0; }
 .gh-submit .gh-input { min-height: 72px; }
 .gh-submit > .gh-row { margin-top: 8px; }
-.gh-open { max-width: 560px; margin: 15vh auto 0; padding: 24px; display: flex; flex-direction: column; gap: 8px; }
+.gh-modal { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding-top: 14vh; background: color-mix(in srgb, #000 45%, transparent); }
+.gh-open { width: min(560px, calc(100vw - 32px)); padding: 20px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--orca-border); border-radius: 10px; box-shadow: 0 12px 40px rgb(0 0 0 / .35); }
+.gh-open .gh-preview { margin: 0; min-height: 1.5em; font-size: 12px; overflow-wrap: anywhere; }
+.gh-open p { margin: 0; }
+.gh-actions { justify-content: flex-end; }
+.gh-pick-row:not([hidden]) { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.gh-pick { flex: 1; height: var(--ctl-h-sm); background: var(--orca-background); color: inherit; border: 1px solid var(--orca-input); border-radius: var(--ctl-radius); }
+.gh-open [role=alert] { color: var(--orca-destructive); }
 .gh-open h1 { margin: 0; font-size: 16px; }
 .gh-url { flex: 1; height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); border: 1px solid var(--orca-input); background: var(--orca-background); color: inherit; font: 13px var(--code-font); }
 .agent-chip { gap: var(--ctl-gap); }

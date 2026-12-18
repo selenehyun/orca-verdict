@@ -84,7 +84,8 @@ declare module 'orca' {
     'gh.openPr': { input: { url: string; workspacePath?: string }; output: { file: string } }
     /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */
     'gh.avatar': { input: { url: string }; output: { data?: string } }
-    'gh.repo': { input: { workspacePath?: string }; output: { owner?: string; repo?: string } }
+    'gh.prInfo': { input: { url: string; workspacePath?: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
+    'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
     'agent.attach': {
       input: { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; start: boolean; pr?: string }
@@ -111,6 +112,8 @@ declare module 'orca' {
     'explain.done': { requestId: string; result: InvestigateResult }
     /** While review.handoff waits (for the save, or for a busy agent): what it is waiting for. */
     'handoff.progress': { text: string }
+    /** "로컬 워크트리로 열기" in progress: fetching the PR head, creating the workspace, checking out, opening. */
+    'gh.localStep': { step: 'fetch' | 'create' | 'checkout' | 'open' }
     /** How review.handoff ended: the agent that took the fix, or why none did. */
     'handoff.done': { result?: HandoffResult; error?: string }
   }

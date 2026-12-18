@@ -9,6 +9,7 @@ import { pageOf, parsePrInput, type GhThread, type ViewedState } from './gh-mode
 import { isSafeRef } from './git'
 import { serializeReview } from './format'
 import { coded } from './i18n'
+import { holdAutoOpen, openPrLocally, prInfo } from './pr-local'
 
 type Workspace = { id: string; name: string; path: string }
 type Deps = { resolveWorkspace: (path?: string) => Promise<Workspace>; openInEditor: (ws: Workspace, rel: string) => Promise<void> }
@@ -53,12 +54,14 @@ export async function openCreatedPr(
   prOf = (cwd: string, branch: string) => openPrOfBranch(ghExec(cwd), branch),
   open = (ref: PrRef, path: string) => openPullRequest(orca, { ...deps, openInEditor: openQuietly(orca) }, ref, path)
 ): Promise<string | undefined> {
-  if (e.kind !== 'worktree' || !isSafeRef(e.branch) || seen.has(e.workspaceId)) return undefined
+  if (e.kind !== 'worktree' || !isSafeRef(e.branch) || seen.has(e.workspaceId) || holdAutoOpen.n > 0) return undefined
   if ((await orca.settings.get('autoOpenPr').catch(() => true)) === false) return undefined
   seen.add(e.workspaceId)
   const ref = await prOf(e.path, e.branch)
   return ref ? open(ref, e.path) : undefined
 }
+/** Workspaces whose review was opened already (by the auto-open hook or "로컬 워크트리로 열기"). */
+export const autoOpened = new Set<string>()
 /** Opens the file in that workspace's editor without showing the workspace. */
 export const openQuietly = (orca: OrcaWorkerApi) => async (ws: Workspace, rel: string) => void (await orca.host.call('editor.open', { workspaceId: ws.id, path: rel }))
 
@@ -134,8 +137,23 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     }
   })
 
-  // The repo a bare PR number means here, for the open form's "opens owner/repo#n" line.
-  orca.panels.handle('gh.repo', async ({ workspacePath }) => (await repoOf(ghExec((await deps.resolveWorkspace(workspacePath)).path)).catch(() => undefined)) ?? {})
+  // The open dialog: what the input is (title, branch, matching projects), then the local worktree.
+  orca.panels.handle('gh.prInfo', async ({ url, workspacePath }) => {
+    const ref = await resolvePrInput(url, async () => (await deps.resolveWorkspace(workspacePath)).path)
+    const info = await prInfo(orca, ref).catch((e) => {
+      throw toError(e)
+    })
+    return { github: ref, ...info, projects: info.projects.map(({ id, name }) => ({ id, name })) }
+  })
+  orca.panels.handle('gh.openLocal', async ({ github, projectId }, { panel }) => {
+    const ref = { owner: github.owner, repo: github.repo, number: github.number }
+    const to = { panel: panel.id }
+    try {
+      return await openPrLocally(orca, ref, projectId, (step) => orca.panels.post('gh.localStep', { step }, to), (path) => openPullRequest(orca, deps, ref, path), autoOpened)
+    } catch (e) {
+      throw toError(e)
+    }
+  })
 
   // Avatars per URL for this worker's life: one fetch each, failures too (the editor shows the initial).
   const avatars = new Map<string, Promise<string | undefined>>()

@@ -65,3 +65,14 @@ test('the worker handles workspace.create.after: a repo with no PR opens nothing
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('while "로컬 워크트리로 열기" creates, the auto-open stands back (it opens the review itself)', async () => {
+  const { holdAutoOpen } = await import('./pr-local')
+  const { orca, deps } = fake()
+  holdAutoOpen.n++
+  try {
+    assert.equal(await openCreatedPr(orca, deps, event(), new Set(), async () => ref, async () => (assert.fail('opened twice'), 'x')), undefined)
+  } finally {
+    holdAutoOpen.n--
+  }
+})

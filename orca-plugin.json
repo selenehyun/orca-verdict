@@ -18,7 +18,8 @@
     { "kind": "agent:launch" },
     { "kind": "agent:read" },
     { "kind": "terminal:send" },
-    { "kind": "history:read" }
+    { "kind": "history:read" },
+    { "kind": "workspace:create" }
   ],
   "contributes": {
     "customEditors": [

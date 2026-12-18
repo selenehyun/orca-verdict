@@ -725,46 +725,107 @@ const isLauncher = (text: string) => {
   }
 }
 let formBusy = false
-let formError = ''
-/** The repo a bare number means in this workspace (asked once). */
-let formRepo: Promise<{ owner?: string; repo?: string }> | undefined
+/** The dialog's status line, for gh.localStep (the worker's progress while a local worktree is made). */
+let formStatus: HTMLElement | undefined
+orca.plugin.on('gh.localStep', ({ step }) => formBusy && formStatus && (formStatus.textContent = t(`gh.local.step.${step}`)))
+type PrInfo = Awaited<ReturnType<typeof lookUp>>
+const lookUp = (url: string) => orca.plugin.request('gh.prInfo', { url, ...host.where() })
+/** "Verdict: open pull request…" (Mod+Alt+G): a dialog, as close to Orca's own as a tab allows. As they
+ *  type, the PR it means (title, head branch) and where it would open; Enter does the last choice. */
 function openForm(): HTMLElement {
   const input = h('input', { type: 'text', class: 'gh-url', placeholder: 'owner/repo#123 · https://github.com/owner/repo/pull/123 · 123', 'aria-label': t('gh.openUrlAria'), spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement
-  // As they type: what Enter would open, or why it would not.
-  const preview = async () => {
-    const v = input.value
-    const got = v.trim() ? parsePrInput(v) : undefined
-    let line = ''
-    if (v.trim() && !got) line = t('gh.badUrl')
-    else if (got?.owner) line = t('gh.willOpen', { pr: `${got.owner}/${got.repo}#${got.number}` })
-    else if (got) {
-      const r = await (formRepo ??= orca.plugin.request('gh.repo', host.where()).catch((): { owner?: string; repo?: string } => ({})))
-      if (input.value !== v) return
-      line = r.owner ? t('gh.willOpen', { pr: `${r.owner}/${r.repo}#${got.number}` }) : t('gh.noRepo')
-    }
-    if (!formBusy) status.textContent = line
+  const preview = h('p', { class: 'gh-preview' })
+  const note = h('p', { class: 'gh-hint' })
+  const pick = h('select', { class: 'gh-pick' }) as HTMLSelectElement
+  const pickRow = h('label', { class: 'gh-pick-row', hidden: true }, t('gh.local.project'), pick)
+  const status = (formStatus = h('p', { class: 'gh-hint', role: 'status', 'aria-live': 'polite' }))
+  let info: PrInfo | undefined
+  let mode: 'local' | 'remote' = 'local'
+  void orca.storage.get('openPrMode').then((v) => ((mode = v === 'remote' ? 'remote' : 'local'), paint())).catch(() => null)
+  const local = btn(t('gh.local.open'), {}, () => void go('local')) as HTMLButtonElement
+  const remote = btn(t('gh.local.remote'), {}, () => void go('remote')) as HTMLButtonElement
+  const localOk = () => !!info && (!!info.existing || info.projects.length > 0)
+  const enterDoes = () => (mode === 'local' && (localOk() || !info) ? 'local' : 'remote')
+  function paint() {
+    local.disabled = formBusy || !localOk()
+    remote.disabled = formBusy || !parsePrInput(input.value)
+    local.className = enterDoes() === 'local' ? 'btn primary' : 'btn'
+    remote.className = enterDoes() === 'remote' ? 'btn primary' : 'btn'
+    local.title = info && !localOk() ? t('gh.local.noProject', { repo: `${info.github.owner}/${info.github.repo}` }) : ''
   }
-  input.addEventListener('input', () => void preview())
-  const go = async () => {
-    if (formBusy || !input.value.trim()) return
-    if (!parsePrInput(input.value)) return void (status.textContent = t('gh.badUrl'))
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let asked = 0
+  input.addEventListener('input', () => {
+    clearTimeout(timer)
+    info = undefined
+    note.textContent = ''
+    pickRow.hidden = true
+    const v = input.value.trim()
+    preview.textContent = !v ? '' : parsePrInput(v) ? t('gh.local.looking') : t('gh.badUrl')
+    paint()
+    if (!v || !parsePrInput(v)) return
+    const n = ++asked
+    timer = setTimeout(async () => {
+      try {
+        const r = await lookUp(v)
+        if (n !== asked) return
+        info = r
+        const g = r.github
+        preview.textContent = `${g.owner}/${g.repo}#${g.number} · ${r.title} · ${r.headRef}`
+        note.textContent = [
+          r.existing ? t('gh.local.existing', { name: r.existing.name }) : !r.projects.length ? t('gh.local.noProject', { repo: `${g.owner}/${g.repo}` }) : '',
+          r.cross ? t(r.canPush ? 'gh.local.forkPush' : 'gh.local.forkNoPush') : ''
+        ].filter(Boolean).join(' ')
+        pick.replaceChildren(...r.projects.map((p) => h('option', { value: p.id }, p.name)))
+        pickRow.hidden = r.existing !== undefined || r.projects.length < 2
+      } catch (e) {
+        if (n === asked) preview.textContent = textOf((e as Error).message)
+      }
+      paint()
+    }, 300)
+  })
+  const go = async (which: 'local' | 'remote') => {
+    const v = input.value.trim()
+    if (formBusy || !parsePrInput(v) || (which === 'local' && !localOk())) return
+    mode = which
+    void orca.storage.set('openPrMode', which).catch(() => null)
     formBusy = true
-    formError = ''
-    status.textContent = t('gh.opening')
+    paint()
+    status.setAttribute('role', 'status')
+    status.textContent = which === 'local' ? t('gh.local.looking') : t('gh.opening')
     try {
-      await orca.plugin.request('gh.openPr', { url: input.value.trim(), ...host.where() })
-      status.textContent = t('gh.opened')
+      if (which === 'local') await orca.plugin.request('gh.openLocal', { github: info!.github, ...(pickRow.hidden ? {} : { projectId: pick.value }) })
+      else await orca.plugin.request('gh.openPr', { url: v, ...host.where() })
+      status.textContent = which === 'local' ? t('gh.local.done') : t('gh.opened')
     } catch (e) {
-      formError = textOf((e as Error).message)
-      status.textContent = formError
+      status.setAttribute('role', 'alert')
+      status.textContent = textOf((e as Error).message)
     }
     formBusy = false
+    paint()
   }
   input.addEventListener('keydown', (e) => {
     e.stopPropagation()
-    if (e.key === 'Enter') void go()
+    if (e.key === 'Enter') void go(enterDoes())
+    // shortcut: the frame API cannot close its own tab, so Esc only clears; close the tab when Orca allows.
+    if (e.key === 'Escape' && !formBusy) (input.value = ''), input.dispatchEvent(new Event('input'))
   })
-  const status = h('p', { class: 'gh-hint', role: 'status', 'aria-live': 'polite' }, formError)
+  paint()
   requestAnimationFrame(() => input.focus())
-  return h('div', { class: 'gh gh-open' }, h('h1', {}, t('gh.openTitle')), h('p', {}, t('gh.openDesc')), h('div', { class: 'gh-row' }, input, btn(t('gh.open'), { class: 'btn primary' }, () => void go())), status)
+  return h(
+    'div',
+    { class: 'gh-modal' },
+    h(
+      'div',
+      { class: 'gh gh-open', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'gh-open-title' },
+      h('h1', { id: 'gh-open-title' }, t('gh.openTitle')),
+      h('p', { class: 'gh-hint' }, t('gh.openDesc')),
+      input,
+      preview,
+      note,
+      pickRow,
+      h('div', { class: 'gh-row gh-actions' }, remote, local),
+      status
+    )
+  )
 }
