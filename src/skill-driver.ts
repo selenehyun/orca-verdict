@@ -22,6 +22,7 @@ export type DriverDeps = {
 /** maxMs: per skill, from when it starts running. */
 export const DRIVE = { pollMs: 2000, startMs: 60_000, maxMs: 2 * 60 * 60_000 }
 const IDLE = new Set(['done', 'waiting'])
+const DONE = new Set(['done'])
 
 export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
   const running = async () => {
@@ -55,22 +56,23 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
       // Typed into a working agent it would queue as text; it starts once the session is idle.
       if (!(await until(idle))) continue
       await d.type(item.session, `/${item.name}`)
-      /** Until the agent worked on what was just sent and is idle again. */
-      const turn = (startKey: 'skills.fail.notStarted' | 'skills.fail.noDone') => {
+      /** Until the agent worked on what was just sent and its state is in `end` again. */
+      const turn = (end: Set<string>) => {
         const sent = d.now()
         let worked = false
         return until(async () => {
           const s = await d.state(item.session)
           if (s === undefined) throw new Error(coded('skills.fail.gone'))
           if (s === 'working') worked = true
-          else if (!worked && d.now() - sent > o.startMs) throw new Error(coded(startKey))
-          return worked && IDLE.has(s)
+          else if (!worked && d.now() - sent > o.startMs) throw new Error(coded('skills.fail.notStarted'))
+          return worked && end.has(s)
         })
       }
-      if (!(await turn('skills.fail.notStarted'))) continue
+      if (!(await turn(IDLE))) continue
       await d.followUp(item.session, item.name)
-      // The agent's turn on the import ended without review_skill_done (the skill refused to run, say).
-      if (!(await turn('skills.fail.noDone'))) continue
+      // Only done ends the import turn: waiting may be a permission prompt for review_import itself.
+      // Done without review_skill_done: the skill refused to run, say.
+      if (!(await turn(DONE))) continue
       await d.sleep(o.pollMs)
       if ((await running())?.name === item.name) throw new Error(coded('skills.fail.noDone'))
     } catch (e) {

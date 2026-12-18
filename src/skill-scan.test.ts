@@ -128,3 +128,21 @@ test('driver: the agent’s turn after the import ends without review_skill_done
   assert.equal(item.status, 'failed')
   assert.match(item.note ?? '', /skills\.fail\.noDone/)
 })
+
+test('driver: a permission prompt (waiting) during the import does not end its turn; the agent’s done after it counts', async () => {
+  const f = fake(['done', 'working', 'done', 'working', 'waiting', 'waiting', 'waiting', 'working', 'done'], () => {})
+  f.set(startRun({}, 't1', ['self-review'], ['self-review']) as { skillRun?: SkillRun })
+  let polls = 0
+  const state = f.d.state
+  f.d.state = async (s) => {
+    // Approved: the agent imports and calls review_skill_done while working again.
+    if (++polls === 8) {
+      const out = finishSkill(f.get(), 'self-review', 'done')
+      if (typeof out !== 'string') f.set(out.review)
+    }
+    return state(s)
+  }
+  await driveRun(f.d, { pollMs: 1000, startMs: 10_000, maxMs: 60_000 })
+  assert.deepEqual(f.did, ['type /self-review', 'follow self-review'])
+  assert.equal(f.get().skillRun!.items[0].status, 'done')
+})

@@ -322,13 +322,15 @@ const reviewCreate = (args: Obj, ctx: Context) => createReview(args, ctx)
  *  an id the review already has gets a suffix. */
 async function appendFindings(file: string, findings: Obj[], extra: { warnings: string[]; dropped: { id: string; why: string }[] }) {
   const r = await load(file)
-  // The same finding again (same place and title or message, e.g. an old report imported twice) adds nothing.
+  // The same finding again (same place, title and message, e.g. an old report imported twice, or twice in one batch) adds nothing.
   const norm = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
-  const same = (a: Obj, b: Finding) => a.file === b.file && a.line === b.line && (a.endLine ?? a.line) === (b.endLine ?? b.line) && (norm(a.title) === norm(b.title) || norm(a.message) === norm(b.message))
+  const same = (a: Obj, b: Obj) => a.file === b.file && a.line === b.line && (a.endLine ?? a.line) === (b.endLine ?? b.line) && norm(a.title) === norm(b.title) && norm(a.message) === norm(b.message)
   const skipped: { id: string; same: string }[] = []
+  const seen: Obj[] = [...r.findings]
   findings = findings.filter((f) => {
-    const hit = r.findings.find((x) => same(f, x))
-    if (hit) skipped.push({ id: String(f.id), same: hit.id })
+    const hit = seen.find((x) => same(f, x))
+    if (hit) skipped.push({ id: String(f.id), same: String(hit.id) })
+    else seen.push(f)
     return !hit
   })
   const ids = new Set(r.findings.map((f) => f.id))
@@ -369,7 +371,7 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
   const name = text(args, 'name', { max: 120 })!
   const status = args.status ?? 'done'
   if (status !== 'done' && status !== 'failed') fail('status: expected "done" or "failed"')
-  const reason = text(args, 'reason', { optional: true, max: 300 })
+  const reason = text(args, 'reason', { optional: true }) // finishSkill keeps the first 300 characters
   let next: string | undefined
   let typed = false
   await updateReview(file, (r) => {

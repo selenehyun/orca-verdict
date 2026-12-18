@@ -120,14 +120,15 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     const sent = await deliver(orca, ws, text, { ...to, fixAgent, focused: async () => true, idleWaitMs: 0 })
     return { agent: sent.agent, terminalId: sent.terminalId }
   }
-  // Each review tab asks on open: one ask per session a minute (a refresh forces one).
+  // Each tab of a review asks on open: one ask per session and review a minute (a refresh forces one).
   const askedAt = new Map<string, number>()
   orca.panels.handle('skills.ask', async (where) => {
-    if (!where.force && Date.now() - (askedAt.get(where.session) ?? 0) < 60_000) return { skipped: true as const }
-    askedAt.set(where.session, Date.now())
     const { ws, file, workspace } = await reviewOf(where)
+    const key = `${where.session}\n${file}`
+    if (!where.force && Date.now() - (askedAt.get(key) ?? 0) < 60_000) return { skipped: true as const }
+    askedAt.set(key, Date.now())
     return send(ws, askSkillsPrompt(file, where.session, workspace), where.session).catch((e: unknown) => {
-      askedAt.delete(where.session)
+      askedAt.delete(key)
       throw e
     })
   })
@@ -169,17 +170,16 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   // One run at a time per file: a second press (another tab) while this file's run starts is refused.
   const starting = new Set<string>()
   orca.panels.handle('skills.run', async (where) => {
-    const { file } = await reviewOf(where)
-    if (starting.has(file)) throw new Error(coded('skills.running'))
-    starting.add(file)
+    const at = await reviewOf(where)
+    if (starting.has(at.file)) throw new Error(coded('skills.running'))
+    starting.add(at.file)
     try {
-      return await startSkills(where, file)
+      return await startSkills(where, at)
     } finally {
-      starting.delete(file)
+      starting.delete(at.file)
     }
   })
-  const startSkills = async (where: SkillsWhere & { session: string; names: string[]; typed?: string[] }, file: string) => {
-    const { ws, workspace } = await reviewOf(where)
+  const startSkills = async (where: SkillsWhere & { session: string; names: string[]; typed?: string[] }, { ws, file, workspace }: Awaited<ReturnType<typeof reviewOf>>) => {
     const typed = where.typed ?? []
     await updateReview(file, (r) => startRun(r, where.session, where.names, typed))
     // A typed first skill is the driver's, in a session that must be there; else it goes as a prompt.

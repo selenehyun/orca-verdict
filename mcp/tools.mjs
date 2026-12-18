@@ -5521,11 +5521,13 @@ var reviewCreate = (args, ctx) => createReview(args, ctx);
 async function appendFindings(file, findings, extra) {
   const r = await load(file);
   const norm3 = (v) => String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-  const same = (a, b) => a.file === b.file && a.line === b.line && (a.endLine ?? a.line) === (b.endLine ?? b.line) && (norm3(a.title) === norm3(b.title) || norm3(a.message) === norm3(b.message));
+  const same = (a, b) => a.file === b.file && a.line === b.line && (a.endLine ?? a.line) === (b.endLine ?? b.line) && norm3(a.title) === norm3(b.title) && norm3(a.message) === norm3(b.message);
   const skipped = [];
+  const seen = [...r.findings];
   findings = findings.filter((f) => {
-    const hit = r.findings.find((x) => same(f, x));
-    if (hit) skipped.push({ id: String(f.id), same: hit.id });
+    const hit = seen.find((x) => same(f, x));
+    if (hit) skipped.push({ id: String(f.id), same: String(hit.id) });
+    else seen.push(f);
     return !hit;
   });
   const ids = new Set(r.findings.map((f) => f.id));
@@ -5563,7 +5565,7 @@ async function reviewSkillDone(args, ctx) {
   const name = text(args, "name", { max: 120 });
   const status = args.status ?? "done";
   if (status !== "done" && status !== "failed") fail('status: expected "done" or "failed"');
-  const reason = text(args, "reason", { optional: true, max: 300 });
+  const reason = text(args, "reason", { optional: true });
   let next;
   let typed = false;
   await updateReview(file, (r) => {
