@@ -2,7 +2,7 @@ import { assert, test } from 'orca/testing'
 import { isBox, uncaptioned, validateCue, type Cue } from './cue'
 import { lookAt, rulesFor, shorten, type RuleContext } from './rules'
 import { screenKey, summarize, type ScreenState } from './screen'
-import { isLastTutorialCue, tutorialCues, tutorialStep } from './tutorial'
+import { tutorialCues, tutorialStep } from './tutorial'
 import { setLocale } from '../i18n'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
@@ -116,7 +116,7 @@ test('every box and coach mark in the rules and the tutorial says why that area,
     for (const e of events) plans.push([`${e.kind}@${level}`, rulesFor(e, ctx(level, { walk }))])
     plans.push([`looseFix@${level}`, rulesFor({ kind: 'finding-focused', id: 'f1' }, ctx(level, { finding: { ...finding, looseFix: true } }))])
   }
-  plans.push(['tutorial', tutorialCues({ todo: 4, finding })])
+  plans.push(['tutorial', tutorialCues({ todo: 4, finding })], ['tutorial pr', tutorialCues({ todo: 0, pr: { line: { file: 'a.ts', line: 3 } } })], ['tutorial pr finding', tutorialCues({ todo: 1, finding, pr: {} })])
   let boxes = 0
   for (const [name, cues] of plans)
     for (const [i, c] of cues.entries()) {
@@ -144,8 +144,21 @@ test('the tutorial script: six steps, real decision at step 3, the comment box a
   assert.deepEqual(cues.filter((c) => c.dim).map((c) => c.id), ['tutorial:1:0', 'tutorial:1:1', 'tutorial:3:0', 'tutorial:3:1'])
   assert.deepEqual(cues[2].target, { kind: 'lines', path: 'src/api/client.ts', side: 'new', line: 20, endLine: 28 })
   assert.ok(cues.every((c) => c.priority === 80))
-  assert.ok(isLastTutorialCue(cues.at(-1)!.id))
   for (const c of cues) assert.equal(typeof validateCue(c), 'object', c.id)
+})
+
+test('the pull-request guide: files, the gutter +, threads, submit, agent, open PR; finding steps only with a finding', () => {
+  const steps = (cues: Cue[]) => cues.filter((c) => c.form === 'label').map((c) => (c.target.kind === 'element' ? c.target.id : c.target.kind))
+  const bare = tutorialCues({ todo: 0, pr: { line: { file: 'src/cart.ts', line: 3 } } })
+  assert.deepEqual(steps(bare), ['tab.files', 'lines', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.github'])
+  for (const c of bare) if (c.form === 'label') assert.match(c.text!, new RegExp(` ${tutorialStep(c.id)}/6`), c.id)
+  assert.match(bare.at(-1)!.text!, /⌘⌥G/)
+  assert.deepEqual(steps(tutorialCues({ todo: 0, pr: {} })), ['tab.files', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.github'], 'no changed line: no + step')
+  const withFinding = tutorialCues({ todo: 1, finding: { file: 'src/cart.ts', line: 9 }, pr: {} })
+  assert.deepEqual(steps(withFinding), ['tab.files', 'lines', 'card.actions', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.github'])
+  assert.equal(withFinding.find((c) => c.until === 'decision')?.id, 'tutorial:3:1')
+  for (const c of [...bare, ...withFinding]) assert.equal(typeof validateCue(c), 'object', c.id)
+  assert.deepEqual(steps(tutorialCues({ todo: 0 })), ['header.status', 'bar.send'], 'a local review with no findings skips the finding steps')
 })
 
 const screen = (extra: Partial<ScreenState> = {}): ScreenState => ({
