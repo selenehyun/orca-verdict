@@ -2,7 +2,7 @@
 // reported, the run's chips (queued, running, done, failed) and the finding filter by skill. The list and
 // the run live in the review file (the MCP tools and the worker write them); this module only reads them.
 import type { Finding, Review } from '../src/format'
-import { runActive, type SkillStatus } from '../src/skills'
+import { runActive, type Skill, type SkillStatus } from '../src/skills'
 import type { SkillsWhere } from '../src/protocol'
 import { t, text as textOf } from '../src/i18n'
 import { btn, h } from './github'
@@ -21,6 +21,8 @@ export type SkillsHost = {
 let host: SkillsHost
 let open = false
 const picked = new Set<string>()
+const ASK_WAIT_MS = 120_000
+const askTimers = new Map<string, ReturnType<typeof setTimeout>>()
 /** Sessions asked for their list by this editor (a refresh asks again). */
 const asked = new Set<string>()
 let filter: string | undefined
@@ -33,7 +35,7 @@ export function mountSkills(next: SkillsHost) {
   addEventListener('pointerdown', (e) => {
     if (open && !(e.target as Element | null)?.closest?.('.skills-wrap')) (open = false), host.render()
   })
-  return { button, chips, filtered, sessionOpened }
+  return { button, chips, filtered, sessionLooked }
 }
 
 const whereOf = (r: Review): SkillsWhere => ({ ...host.where(), review: { title: r.title, findingIds: r.findings.map((f) => f.id) } })
@@ -49,25 +51,95 @@ async function ask(force = false) {
   if (!r || !s || (!force && (asked.has(s.terminalId) || listOf(r)))) return
   failed = ''
   asked.add(s.terminalId)
+  // A session that never reports (busy, or it ignored the ask) stops counting as on its way: refresh shows again.
+  clearTimeout(askTimers.get(s.terminalId))
+  askTimers.set(s.terminalId, setTimeout(() => {
+    const now = host.review()
+    if (asked.has(s.terminalId) && !(now && now.skills?.session === s.terminalId)) (asked.delete(s.terminalId), host.render())
+  }, ASK_WAIT_MS))
   await orca.plugin.request('skills.ask', { ...whereOf(r), session: s.terminalId }).catch((e: Error) => {
     asked.delete(s.terminalId) // the next open asks again
     failed = textOf(e.message)
     host.flash(failed)
   })
 }
-/** 에이전트 열기 pressed on the review screen: the new or focused session is asked for its skills. */
-function sessionOpened() {
-  void ask()
+// The list is ready before the popover opens: the last one reported for this workspace and agent (plugin
+// storage) shows at once, while the linked session is asked again or, with none, a one-shot claude -p is.
+type Cache = Record<string, { list: Skill[]; at: string }>
+let cache: Cache = {}
+let cacheKey = ''
+let loading: Promise<void> | undefined
+let bg: 'idle' | 'running' | 'done' = 'idle'
+const home = () => host.where().home
+/** Once per workspace; callers meanwhile wait for the same read. */
+function loadCache(): Promise<void> {
+  const key = home() ? `skills:${home()}` : ''
+  if (!key || key === cacheKey) return loading ?? Promise.resolve()
+  cacheKey = key
+  return (loading = orca.storage.get(key).then(
+    (v) => {
+      if (cacheKey !== key) return
+      cache = v && typeof v === 'object' && !Array.isArray(v) ? (v as Cache) : {}
+      loading = undefined
+      host.render()
+    },
+    () => void (loading = undefined)
+  ))
+}
+function remember(agent: string, list: Skill[]) {
+  if (!cacheKey || loading || JSON.stringify(cache[agent]?.list) === JSON.stringify(list)) return
+  cache = { ...cache, [agent]: { list, at: new Date().toISOString() } }
+  void orca.storage.set(cacheKey, cache).catch(() => null)
+}
+/** No session: the background call reports what claude can invoke in the review's workspace. */
+async function background(force = false) {
+  const at = home()
+  if (!at || bg === 'running' || (bg === 'done' && !force)) return
+  bg = 'running'
+  failed = ''
+  host.render()
+  await orca.plugin
+    .request('skills.list', { workspacePath: at, locale: orca.locale })
+    .then(({ list, agent }) => remember(agent, list))
+    .catch((e: Error) => (failed = textOf(e.message)))
+  bg = 'done'
+  host.render()
+}
+/** Every session lookup (on open, 에이전트 열기): the session is asked, or the background call runs. */
+function sessionLooked() {
+  // With a session and nothing cached for its agent yet, the background list fills in until it reports.
+  void loadCache().then(() => {
+    const s = host.session()
+    if (s) void ask()
+    if (!s || (s.agent === 'claude' && !cache.claude)) void background()
+  })
+}
+/** What the popover shows: the session's own report, else the cached or background list (refreshing while a newer one is on its way). */
+function shown(r: Review): { list?: Skill[]; refreshing: boolean } {
+  const s = host.session()
+  const fresh = listOf(r)
+  if (s && fresh) {
+    remember(s.agent, fresh)
+    return { list: fresh, refreshing: false }
+  }
+  const list = cache[s?.agent ?? 'claude']?.list
+  return { list, refreshing: !!list && (s ? asked.has(s.terminalId) : bg === 'running') }
 }
 
 async function run() {
   const r = host.review()
-  const s = host.session()
-  if (!r || !s || busy) return
-  const names = (listOf(r) ?? []).map((x) => x.name).filter((n) => picked.has(n))
+  if (!r || busy) return
+  const names = (shown(r).list ?? []).map((x) => x.name).filter((n) => picked.has(n))
   if (!names.length) return
   busy = true
   try {
+    // A list from the background call (claude's): the session the skills run in opens first.
+    const had = !!host.session()
+    if (!had) await host.openAgent()
+    const s = host.session()
+    if (!s) return
+    // Another agent opened (the runner setting): its own list must come first, the skills may differ.
+    if (!had && s.agent !== 'claude' && !listOf(r)) return void (await ask(), host.flash(t('skills.loading')))
     const out = await orca.plugin.request('skills.run', { ...whereOf(r), session: s.terminalId, names })
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
@@ -82,7 +154,7 @@ async function run() {
 
 function popover(r: Review): HTMLElement {
   const s = host.session()
-  const list = listOf(r)
+  const { list, refreshing } = shown(r)
   const pop = h('div', { class: 'skills-pop', role: 'dialog', 'aria-label': t('skills.aria') })
   pop.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
@@ -92,14 +164,16 @@ function popover(r: Review): HTMLElement {
     }
     e.stopPropagation() // the review's own keys (A, D, J, ...) stay out of the popover
   })
-  const refresh = btn(t('skills.refresh'), { class: 'link' }, () => void ask(true).then(() => host.render()))
-  if (!s) {
-    pop.append(h('p', { class: 'hint' }, t('skills.noSession')), h('div', { class: 'skills-foot' }, btn(t('agent.open'), { class: 'btn sm primary' }, () => void host.openAgent().then(() => ask()))))
-    return pop
-  }
+  const refresh = refreshing
+    ? h('span', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.refreshing'))
+    : btn(t('skills.refresh'), { class: 'link' }, () => void (s ? ask(true) : background(true)).then(() => host.render()))
   pop.append(h('div', { class: 'skills-head' }, h('b', {}, t('skills.button')), refresh))
   if (!list) {
-    pop.append(failed && !asked.has(s.terminalId) ? h('p', { class: 'hint', role: 'alert' }, failed) : h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.loading')))
+    const pending = s ? asked.has(s.terminalId) : bg === 'running'
+    if (failed && !pending) pop.append(h('p', { class: 'hint', role: 'alert' }, failed))
+    else if (pending) pop.append(h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.loading')))
+    // Nothing to list and nothing on its way (no workspace for the background call): open the agent.
+    if (!s && !pending) pop.append(h('p', { class: 'hint' }, t('skills.noSession')), h('div', { class: 'skills-foot' }, btn(t('agent.open'), { class: 'btn sm primary' }, () => void host.openAgent())))
     return pop
   }
   if (!list.length) pop.append(h('p', { class: 'hint' }, t('skills.empty')))
@@ -117,7 +191,7 @@ function popover(r: Review): HTMLElement {
     ul.append(h('li', {}, h('label', {}, box, h('span', { class: 'skills-name' }, sk.name), sk.description ? h('span', { class: 'skills-desc' }, sk.description) : null)))
   }
   paint()
-  pop.append(ul, h('div', { class: 'skills-foot' }, runActive(r) ? h('span', { class: 'hint' }, t('skills.running')) : null, h('span', { class: 'spacer' }), runBtn))
+  pop.append(ul, h('div', { class: 'skills-foot' }, runActive(r) ? h('span', { class: 'hint' }, t('skills.running')) : !s ? h('span', { class: 'hint' }, t('skills.opensAgent')) : null, h('span', { class: 'spacer' }), runBtn))
   return pop
 }
 
@@ -128,7 +202,7 @@ function button(): HTMLElement | null {
   const b = btn([t('skills.button'), ' ▾'], { class: 'btn skills-btn', 'aria-haspopup': 'dialog', 'aria-expanded': String(open), title: t('skills.title') }, () => {
     open = !open
     if (open) {
-      void ask()
+      sessionLooked()
       requestAnimationFrame(() => (document.querySelector('.skills-pop input, .skills-pop button') as HTMLElement | null)?.focus())
     }
     host.render()

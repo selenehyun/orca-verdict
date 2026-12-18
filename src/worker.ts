@@ -19,7 +19,7 @@ import type { DirectorStatus } from './protocol'
 import type { ReviewFile } from './format'
 import './protocol'
 import { coded, locale, setLocale, t, text as textOf } from './i18n'
-import { addCall, asLedger, type CallUsage, type Source } from './cost'
+import { addCall, asLedger, usageOf, type CallUsage, type Source } from './cost'
 import { parseReview } from './format'
 import { roundDone } from './decisions'
 import { recordDecisions } from './ledger-io'
@@ -27,6 +27,8 @@ import { importId } from './import'
 import { callTool } from '../mcp/tools'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPullRequest, resolvePrInput } from './gh-worker'
 import { sessionRequests } from './agent-session'
+import { execFile } from 'node:child_process'
+import { listArgs, parseListOutput } from './skills'
 
 const STATUS_ITEM = 'review'
 /** A review editor's status report counts this long; its editor re-sends every 30 s while visible. */
@@ -271,6 +273,23 @@ function directorRequests(orca: OrcaWorkerApi) {
     const hit = checks.get(requestId)?.cancel(requestId) ?? false
     if (!hit) explainers.get(panel.id)?.explainer.cancel()
     return { ok: true }
+  })
+
+  // 리뷰 스킬 before a session reports: one claude -p in the review's workspace lists what it can invoke.
+  orca.panels.handle('skills.list', async ({ workspacePath, locale }, { panel }) => {
+    const { model, effort, cli, missing } = await runnerFor(panel.id, 'director')
+    if (!cli) throw new Error(missing)
+    if (!isAbsolute(workspacePath)) throw new Error('workspacePath: expected an absolute path')
+    const stdout = await new Promise<string>((resolve, fail) => {
+      const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: workspacePath, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (!e || /^\s*\{[\s\S]*\}\s*$/.test(String(out)) ? resolve(String(out)) : fail(e)))
+      child.stdin?.end() // the CLI otherwise waits for stdin before it starts
+    })
+    const out = parseListOutput(stdout)
+    if (typeof out === 'string') throw new Error(out)
+    const usage = usageOf(out.result)
+    if (usage) costTo(orca, panel.id, 'skills')(usage, false)
+    orca.log(`skills list (${model}): ${out.list.length} skills, ${usage ? `$${usage.models.reduce((a, m) => a + m.costUsd, 0).toFixed(4)}, ${usage.ms} ms` : 'no usage'}`)
+    return { list: out.list, agent: 'claude' }
   })
 
   orca.panels.handle('explain.ask', async ({ ask }, { panel }) => {

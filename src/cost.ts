@@ -7,8 +7,9 @@
 import { t } from './i18n'
 
 /** `cursor·pr`: the cursor's director in PR mode (its warm-up writes the start order and hunk summaries). */
-export type Source = 'cursor' | 'cursor·pr' | 'explain' | 'investigate' | 'other'
-export const SOURCES: readonly Source[] = ['cursor', 'cursor·pr', 'explain', 'investigate', 'other']
+/** `skills`: the one-shot call that lists the review skills before an agent session reports them. */
+export type Source = 'cursor' | 'cursor·pr' | 'explain' | 'investigate' | 'skills' | 'other'
+export const SOURCES: readonly Source[] = ['cursor', 'cursor·pr', 'explain', 'investigate', 'skills', 'other']
 export const sourceLabel = (s: Source | 'review' | 'fix') => t(`source.${s}`)
 
 /** One model's share of one turn. */

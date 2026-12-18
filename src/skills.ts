@@ -96,3 +96,34 @@ export const runSkillPrompt = (path: string, name: string, workspace?: string) =
     `Put its findings into that review: review_import { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
     `When it has finished, also with no findings, call review_skill_done { ${at(path, workspace)}, name: "${name}", status: "done" } ("failed" if it could not run). Its result names the next skill to run, if any; run nothing else.`
   ].join(' ')
+
+// ---- no session yet: a one-shot `claude -p` in the review's workspace reports the skills it can invoke.
+// The director cannot: it runs with --setting-sources '' and --disable-slash-commands, so it sees no skills.
+const LIST_SCHEMA = { type: 'object', properties: { skills: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' } }, required: ['name', 'description'] } } }, required: ['skills'] }
+/** Only the Skill tool (its listing carries every user, project and plugin skill), no MCP, nothing persisted,
+ *  and no hooks: it runs when a review opens, and a checkout's own hooks must not run without the person. */
+export const listArgs = (model: string, effort: string, locale: string) => [
+  '-p',
+  '--model', model,
+  '--effort', effort,
+  '--output-format', 'json',
+  '--tools', 'Skill',
+  '--strict-mcp-config',
+  '--no-session-persistence',
+  '--settings', '{"disableAllHooks":true}',
+  '--json-schema', JSON.stringify(LIST_SCHEMA),
+  `List the review skills you can invoke: skills in your Skill tool list that review code (code review, security review, simplify, quality or PR review). Do not invoke any. description: one line in the language of the locale ${locale}.`
+]
+/** The CLI's json result: the skills and the call's raw result (for its usage), or why there is none. */
+export function parseListOutput(stdout: string): { list: Skill[]; result: Record<string, unknown> } | string {
+  let result: Record<string, unknown>
+  try {
+    result = JSON.parse(stdout)
+  } catch {
+    return `not JSON: ${stdout.slice(0, 120)}`
+  }
+  if (result.is_error) return String(result.result ?? 'the call failed').slice(0, 200)
+  const out = result.structured_output
+  const list = skillsOf(isObj(out) ? out.skills : undefined)
+  return typeof list === 'string' ? `skills${list}` : { list, result }
+}

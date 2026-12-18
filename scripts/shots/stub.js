@@ -4,8 +4,15 @@ const q = new URLSearchParams(location.search)
 const file = q.get('file') ?? 'interact-demo.orcareview'
 const text = await (await fetch('./' + file)).text()
 const mem = { 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, focusMode: false }
+// ?skillsCache=1: the list the last open reported for this workspace (shown at once, then refreshed).
+if (q.get('skillsCache')) mem['skills:/ws/sample'] = { claude: { at: '2026-12-17T10:00:00Z', list: [{ name: 'code-review', description: '변경의 정확성 버그를 찾아요' }, { name: 'simplify', description: '재사용·단순화 관점의 정리 제안' }] } }
 const settings = { cursorColor: q.get('color') ?? 'purple', cursorLevel: q.get('level') ?? 'normal', defaultDiffMode: q.get('mode') ?? 'unified', directorTrace: true }
 const disposable = { dispose() {} }
+const SKILLS = [
+    { name: 'code-review', description: '변경의 정확성 버그를 찾아요' },
+    { name: 'security-review', description: '보안 취약점을 검토해요' },
+    { name: 'ponytail:ponytail-review', description: '로직·안전·부하·테스트·필요성을 평가해요' },
+    { name: 'simplify', description: '재사용·단순화 관점의 정리 제안' }]
 window.__log = []
 const handlers = {
   'director.open': async () => (q.get('director') === 'off' ? { available: false, model: '', effort: '', reason: 'harness' } : { available: true, model: 'stub', effort: 'low', trace: 'on' }),
@@ -24,7 +31,12 @@ const handlers = {
   },
   'cursor.trace': async ({ entries }) => (window.__log.push(...entries), null),
   'review.status': async () => null,
-  'review.bind': async () => ({}),
+  // ?home=1: the review's workspace is known (the 리뷰 스킬 cache and background list need it).
+  'review.bind': async () => (q.get('home') ? { workspacePath: '/ws/sample' } : {}),
+  // The background claude -p list (src/skills.ts listArgs), as slow as measured (about 6.5 s, shortened).
+  'skills.list': async () => (await new Promise((r) => setTimeout(r, 2500)), { agent: 'claude', list: SKILLS }),
+  // The linked session reports through review_skills_report (an outside write) a while later.
+  'skills.ask': async ({ session }) => (setTimeout(() => window.__replace?.(JSON.stringify({ ...JSON.parse(window.__text), skills: { session, at: '2026-12-18T10:00:00Z', list: SKILLS } })), Number(q.get('askMs') ?? 6000)), { agent: 'claude', terminalId: session }),
   'cost.bind': async () => null,
   'checks.pr': async () => ({ items: [] }),
   'delta.snap': async () => ({ snap: undefined }),
@@ -55,7 +67,7 @@ globalThis.orca = {
       let value = decode({ kind: 'text', text })
       // window.__replace(text): an outside write (what the MCP tools do to the file), as Orca sends it.
       window.__text = text
-      return { get value() { return value }, readOnly: false, change(v) { value = v }, flush: async () => {}, onReplace: (cb) => ((window.__replace = (t) => cb((value = decode({ kind: 'text', text: t })))), disposable), dispose() {} }
+      return { get value() { return value }, readOnly: false, change(v) { value = v }, flush: async () => {}, onReplace: (cb) => ((window.__replace = (t) => cb((value = decode({ kind: 'text', text: (window.__text = t) })))), disposable), dispose() {} }
     }
   }
 }
