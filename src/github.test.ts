@@ -1,6 +1,6 @@
 // The gh adapter against recorded-shape fixtures: a fake `gh` that answers like `gh api --include`.
 import { assert, test } from 'orca/testing'
-import { GhError, GitHub, branchPr, openPrOfBranch, repoOf, buildRemoteReview, fetchAvatar, listThreads, listViewed, mutate, nextLink, parseIncluded, patchHunks, rateLimitUntil, staleness, type Exec, type Mutation, type WriteContext } from './github'
+import { GhError, GitHub, branchPr, openPrOfBranch, repoOf, buildRemoteReview, fetchAvatar, listThreads, listViewed, mutate, nextLink, prMeta, parseIncluded, patchHunks, rateLimitUntil, staleness, type Exec, type Mutation, type WriteContext } from './github'
 import { codeOf } from './i18n'
 import { parseReview, serializeReview } from './format'
 import type { PrMeta } from './gh-model'
@@ -205,6 +205,14 @@ test('unknown outcome: read back once — done is done, not done says so, a fail
   assert.deepEqual(await run('done'), { r: { reconciled: true }, sends: 1 })
   assert.deepEqual(await run('not'), { r: 'notApplied', sends: 1 })
   assert.deepEqual(await run('fail'), { r: 'unknownOutcome', sends: 1 })
+})
+
+test('prMeta asks for the PR body and keeps it only when there is one', async () => {
+  const node = (body: string | null) => ({ data: { viewer: { login: 'me' }, repository: { pullRequest: { id: 'PR_1', number: 7, url: pr.url, title: 't', body, state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: pr.baseSha, headRefOid: pr.headSha, headRefName: 'b', reviews: { nodes: [] } } } } })
+  const withBody = fake(() => http(200, node('Why: X')))
+  assert.equal((await prMeta(new GitHub(withBody.exec), ref)).body, 'Why: X')
+  assert.ok(/\bbody\b/.test(withBody.calls[0].query!), 'body is in the query')
+  assert.ok(!('body' in (await prMeta(new GitHub(fake(() => http(200, node(null))).exec), ref))), 'no body field when GitHub has none')
 })
 
 test('unknown submit: the pending review gone means it was submitted', async () => {
