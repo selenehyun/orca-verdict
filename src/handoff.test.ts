@@ -82,6 +82,28 @@ test('(1) the live session that wrote the review: a working agent gets the promp
   }
 })
 
+test('(1) a blocked session: its status change wakes the wait at once, not the 30 s fallback', async () => {
+  const { file, ws } = await reviewFile({ createdBy: { agent: 'claude', sessionId: 's-author' } })
+  let state = 'blocked'
+  const host = mockHost({
+    capabilities: CAPS,
+    results: {
+      'agents.list': () => ({ agents: [{ terminalId: 't-author', title: null, agent: 'claude', state, stateStartedAt: 1, sessionId: 's-author' }] }),
+      'terminal.sendText': { accepted: true }
+    }
+  })
+  const t0 = Date.now()
+  const job = handOff(await orcaOn(host), ws, file, { ...opts, pollMs: 1000 })
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(host.callsOf('terminal.sendText').length, 0, 'held while blocked')
+  state = 'done'
+  await worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-author', state: 'done', receivedAt: Date.now() })
+  const r = await job
+  assert.equal(r.path, 'live')
+  assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`)
+  assert.equal(host.callsOf('agents.list').length, 2)
+})
+
 test('(2) no live terminal: the session that wrote it is resumed, then given the prompt', async () => {
   const { file, ws } = await reviewFile({ createdBy: { agent: 'claude', sessionId: 's-author' } })
   const host = mockHost({

@@ -48,6 +48,7 @@
     ],
     "keybindings": [{ "command": "review.openPr", "key": "Mod+Alt+G", "when": "workspace" }],
     "hooks": [{ "event": "workspace.create.after" }],
+    "events": [{ "on": "agent.status.changed" }],
     "statusBarItems": [
       { "id": "review", "text": "Review", "icon": "check", "tooltip": "Verdict: open the latest review", "command": "review.openLatest" }
     ],

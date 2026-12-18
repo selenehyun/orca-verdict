@@ -145,7 +145,9 @@ test('a Markdown-only self-review goes to the agent once, shows progress, and op
   // The agent writes the review: it opens by itself.
   const rel = join('.orca', 'reviews', `${id}.orcareview`)
   await writeFile(join(root, rel), '{}')
-  for (let i = 0; i < 40 && !host.callsOf('editor.open').length; i++) await new Promise((r) => setTimeout(r, 100))
+  // Its turn ends: that status change opens the review at once (no 15 s fallback tick).
+  await worker.emit('agent.status.changed', { workspaceId: 'ws-repo', workspaceListId: 'ws-repo', paneKey: 'p', terminalId: 't-1', state: 'done', receivedAt: Date.now() })
+  for (let i = 0; i < 10 && !host.callsOf('editor.open').length; i++) await new Promise((r) => setTimeout(r, 20))
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-repo', path: rel })
   // Later clicks open that import; the agent is not asked again.
   assert.equal(await worker.command('review.openLatest'), `Opened ${rel}`)

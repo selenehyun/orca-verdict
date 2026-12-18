@@ -27,6 +27,7 @@ import { importId } from './import'
 import { callTool } from '../mcp/tools'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPullRequest, resolvePrInput } from './gh-worker'
 import { sessionRequests } from './agent-session'
+import { agentWaiter, inWorkspace } from './agent-wait'
 import { execFile } from 'node:child_process'
 import { listArgs, parseListOutput } from './skills'
 
@@ -542,13 +543,22 @@ export default function activate(orca: OrcaWorkerApi): void {
     const focused = () => resolveWorkspace(orca).then((w) => w.id === ws.id, () => false)
     const fixAgent = await fixAgentSetting()
     const job = (async () => {
-      const sent = await deliver(orca, ws, prompt, { fixAgent, focused, ...who })
-      orca.log(`${what} → ${sent.agent} ${sent.terminalId} (${sent.path}), waiting for ${rel}`)
+      // An agent writes the review with review_create and then ends its turn: each status change of an
+      // agent in the workspace looks at once (the 15 s fallback: see agent-wait.ts).
+      const waiter = agentWaiter(orca, inWorkspace(ws.id))
       const signal = life.signal
-      for (const end = Date.now() + 30 * 60_000; Date.now() < end && !signal.aborted; await new Promise((r) => setTimeout(r, 2000))) {
-        if (await exists(join(ws.path, rel))) return void (await openInEditor(orca, ws, rel))
+      signal.addEventListener('abort', waiter.dispose)
+      try {
+        const sent = await deliver(orca, ws, prompt, { fixAgent, focused, ...who })
+        orca.log(`${what} → ${sent.agent} ${sent.terminalId} (${sent.path}), waiting for ${rel}`)
+        for (const end = Date.now() + 30 * 60_000; Date.now() < end && !signal.aborted; await waiter.next(15_000)) {
+          if (await exists(join(ws.path, rel))) return void (await openInEditor(orca, ws, rel))
+        }
+        if (!signal.aborted) throw new Error(`no ${rel} after 30 minutes`)
+      } finally {
+        signal.removeEventListener('abort', waiter.dispose)
+        waiter.dispose()
       }
-      if (!signal.aborted) throw new Error(`no ${rel} after 30 minutes`)
     })()
     jobs.set(id, job)
     job.catch(async (e: Error) => {
