@@ -44,6 +44,8 @@ export type PrMeta = {
   number: number
   url: string
   title: string
+  /** The PR description (markdown), for the PR-mode director's context. */
+  body?: string
   state: string
   isDraft: boolean
   reviewDecision: string | null

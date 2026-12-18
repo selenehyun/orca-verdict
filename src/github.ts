@@ -210,15 +210,15 @@ const PR_ARGS = '$owner: String!, $repo: String!, $number: Int!'
 const PR_AT = 'repository(owner: $owner, name: $repo) { pullRequest(number: $number) {'
 
 export async function prMeta(gh: GitHub, ref: PrRef): Promise<PrMeta> {
-  type R = { viewer: { login: string }; repository: { pullRequest: { id: string; number: number; url: string; title: string; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; comments: { totalCount: number } }[] } } | null } | null }
+  type R = { viewer: { login: string }; repository: { pullRequest: { id: string; number: number; url: string; title: string; body: string | null; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; comments: { totalCount: number } }[] } } | null } | null }
   const d = await gh.graphql<R>(
-    `query(${PR_ARGS}) { viewer { login } ${PR_AT} id number url title state isDraft reviewDecision author { login } baseRefOid headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id comments { totalCount } } } } } }`,
+    `query(${PR_ARGS}) { viewer { login } ${PR_AT} id number url title body state isDraft reviewDecision author { login } baseRefOid headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id comments { totalCount } } } } } }`,
     { ...ref }
   )
   const p = d.repository?.pullRequest
   if (!p) throw new GhError('notFound', `${ref.owner}/${ref.repo}#${ref.number}`)
   const pend = p.reviews.nodes[0]
-  return { id: p.id, owner: ref.owner, repo: ref.repo, number: p.number, url: p.url, title: p.title, state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount } } : {}) }
+  return { id: p.id, owner: ref.owner, repo: ref.repo, number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount } } : {}) }
 }
 
 /** Every review thread, with every comment (a thread's own comment pages fetched by its node id). */
