@@ -395,6 +395,9 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .gh-apart { margin: 0 16px 8px; }
 .gh-apart > .fold-toggle { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; padding: 6px 0; font-size: 12px; color: var(--orca-muted-foreground); }
 .gh-apart > .fold-toggle b { color: var(--orca-foreground); }
+.gh-apart-list { max-height: 50vh; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.gh-apart-list:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh { font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); white-space: normal; }
 .gh-thread, .gh-compose { margin: 4px 0 8px; background: var(--surface); border: 1px solid var(--orca-border); border-left: 3px solid color-mix(in srgb, var(--orca-foreground) 35%, transparent); border-radius: 6px; padding: 8px 12px; }
 .gh-compose { border-left-color: var(--focus); }

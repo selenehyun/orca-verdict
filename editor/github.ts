@@ -566,7 +566,8 @@ function banners(): HTMLElement[] {
   if (apart.length) {
     const sec = h('section', { class: 'gh-apart', id: 'gh-apart' })
     sec.append(btn([h('b', {}, t('gh.apartTitle', { n: apart.length })), h('span', {}, t('gh.apartDesc'))], { class: 'fold-toggle', 'aria-expanded': String(apartOpen) }, () => ((apartOpen = !apartOpen), host.render())))
-    if (apartOpen) for (const [x, p] of apart) sec.append(threadEl(x, p.kind === 'apart' ? p.reason : undefined))
+    // Capped and scrollable on its own (keyboard too), so the diff below stays in view.
+    if (apartOpen) sec.append(h('div', { class: 'gh-apart-list', role: 'region', tabindex: '0', 'aria-label': t('gh.apartTitle', { n: apart.length }) }, ...apart.map(([x, p]) => threadEl(x, p.kind === 'apart' ? p.reason : undefined))))
     out.push(sec)
   }
   return out

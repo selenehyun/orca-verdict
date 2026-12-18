@@ -2373,6 +2373,7 @@ function applyTypography(t: Typography) {
   const root = document.documentElement.style
   root.setProperty('--code-font', t.cssFontFamily)
   root.setProperty('--code-size', `${t.fontSize}px`)
+  document.documentElement.classList.toggle('wrap', t.wordWrap === 'on')
   walkEditor?.updateOptions(typography)
   render()
 }
