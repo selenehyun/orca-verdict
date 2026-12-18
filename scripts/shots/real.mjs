@@ -297,6 +297,19 @@ if (process.argv[5] === 'gh') {
     await shot('agent-ask')
     await press('.gh-ask button.primary'); await sleep(800); await shot('agent-sent')
   }
+  // A file comment box (파일 코멘트), typed into.
+  if (scene === 'filecomment') {
+    await press('button', '파일 코멘트'); await type('이 파일 전체에 대한 코멘트예요'); await shot('file-comment')
+  }
+  // The review's own boxes (no GitHub): comment (C), dismiss note (D), ask for more (?), each focused.
+  if (scene === 'inputs') {
+    await key('j', 'KeyJ'); await sleep(600)
+    await key('c', 'KeyC'); await sleep(500); await type('이 경로는 테스트가 없어요'); await shot('comment-box')
+    await key('Escape', 'Escape'); await sleep(400)
+    await key('d', 'KeyD'); await sleep(500); await shot('dismiss-note')
+    await key('Escape', 'Escape'); await sleep(400)
+    await key('?', 'Slash', 8); await sleep(600); await shot('ask-more')
+  }
   if (scene === 'finding') {
     await shot('findings-tab')
     await press('button', 'PR 코멘트로'); await sleep(600); await shot('finding-to-pr')

@@ -57,7 +57,7 @@ globalThis.orca = {
 if (q.get('theme') === 'light') {
   // Orca's light theme variables (approximate), for the colour shots.
   document.documentElement.classList.remove('dark')
-  Object.entries({ '--orca-background': '#ffffff', '--orca-foreground': '#1f2328', '--orca-muted-foreground': '#59636e', '--orca-border': '#d1d9e0', '--orca-popover': '#ffffff', '--orca-popover-foreground': '#1f2328', '--orca-card': '#f6f8fa', '--orca-accent': '#eef1f4', '--orca-accent-foreground': '#1f2328', '--orca-card-foreground': '#1f2328', '--orca-input': '#ffffff', '--orca-muted': '#f6f8fa', '--orca-ring': '#6e5ad6', '--orca-primary': '#2563eb', '--orca-primary-foreground': '#ffffff', '--orca-destructive': '#cf222e' }).forEach(([k, v]) => document.documentElement.style.setProperty(k, v))
+  Object.entries({ '--orca-background': '#ffffff', '--orca-foreground': '#1f2328', '--orca-muted-foreground': '#59636e', '--orca-border': '#d1d9e0', '--orca-popover': '#ffffff', '--orca-popover-foreground': '#1f2328', '--orca-card': '#f6f8fa', '--orca-accent': '#eef1f4', '--orca-accent-foreground': '#1f2328', '--orca-card-foreground': '#1f2328', '--orca-input': '#d1d9e0', '--orca-muted': '#f6f8fa', '--orca-ring': '#6e5ad6', '--orca-primary': '#2563eb', '--orca-primary-foreground': '#ffffff', '--orca-destructive': '#cf222e' }).forEach(([k, v]) => document.documentElement.style.setProperty(k, v))
 } else document.documentElement.classList.add('dark')
 await import('./drive.js?' + Date.now())
 await import('./check.js?' + Date.now())

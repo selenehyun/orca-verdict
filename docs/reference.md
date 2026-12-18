@@ -322,6 +322,7 @@ The diff view is Monaco's `DiffEditor`, one per file. Each file keeps a track as
 sh scripts/shots/build.sh                          # bundles editor/main.ts into .shots/main.js; rerun after editor changes
 sh scripts/shots/shots.sh before-                  # every GitHub surface: .shots/before-<scene>-*.png (dark, narrow, light)
 sh scripts/shots/align.sh align-before             # row alignment probe and 2x row shots
+sh scripts/shots/inputs.sh before-                 # every text input and textarea, dark and light
 PREFIX=x- GH=remote node scripts/shots/real.mjs quiet sandbox-pr1.orcareview unified gh comment   # one scene
 ```
 

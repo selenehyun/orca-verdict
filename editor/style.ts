@@ -32,6 +32,14 @@ body { font: 13px/1.5 var(--orca-font-sans); display: grid; grid-template-column
 button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid var(--ctl-line); border-radius: 4px; font: 11px/1 var(--code-font); color: var(--orca-muted-foreground); }
+/* Text fields, one look everywhere: the host's input border and ring, a sans face, one focus ring (no outline
+   beside the border). Listed by class so Monaco's own input area is never touched. */
+:is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { box-sizing: border-box; width: 100%; min-height: var(--ctl-h); padding: 5px var(--ctl-px); font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); background: transparent; border: 1px solid var(--orca-input); border-radius: var(--ctl-radius); transition: border-color .12s, box-shadow .12s; }
+html.dark :is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { background: color-mix(in srgb, var(--orca-input) 30%, transparent); }
+:is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input)::placeholder { color: var(--orca-muted-foreground); opacity: 1; }
+/* The html prefix outranks Monaco's .monaco-editor textarea:focus outline (cards sit in its view zones; its CSS loads later). */
+html :is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input):focus-visible { outline: none; border-color: var(--orca-ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 30%, transparent); }
+:is(.gh-url, .gh-pick, .compose input) { padding-block: 0; }
 input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--orca-primary); cursor: pointer; }
 /* One chip: a small rounded label (state, author, pending, counts) on the text baseline of its row. */
 .gh-badge, .gh-state, .file-status, .live-tag, span.verdict { display: inline-flex; align-items: center; height: var(--chip-h); padding: 0 var(--chip-px); border-radius: var(--chip-radius); font: 500 var(--chip-font)/1 var(--orca-font-sans); white-space: nowrap; flex: none; }
@@ -100,7 +108,7 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 .ask-more .say { font-weight: 600; }
 .ask-more .hint { margin-top: -4px; font-size: 11px; color: var(--orca-muted-foreground); }
 .ask-more .choices { display: flex; flex-wrap: wrap; gap: 8px; }
-.ask-more textarea { width: 100%; box-sizing: border-box; font: inherit; line-height: 1.45; color: var(--orca-foreground); background: var(--orca-background); border: 1px solid var(--orca-input); border-radius: var(--orca-radius); padding: 6px 8px; resize: none; min-height: 32px; max-height: 9.5em; overflow-y: auto; }
+.ask-more textarea { resize: none; min-height: 32px; max-height: 9.5em; overflow-y: auto; }
 /* The selected code the question is about: kept as code (its line breaks), a few lines then scroll. */
 .ask-quote { margin: 0; border: 1px solid var(--line); border-radius: var(--orca-radius); background: var(--orca-muted); }
 .ask-quote figcaption { display: flex; justify-content: space-between; align-items: center; padding: 2px 8px; font-size: 11px; color: var(--orca-muted-foreground); border-bottom: 1px solid var(--line); }
@@ -311,7 +319,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .card-foot .say { color: var(--orca-muted-foreground); }
 .card-foot .spacer { flex: 1; }
 .compose { margin-top: 8px; display: grid; gap: 8px; }
-.compose textarea, .compose input { width: 100%; font: inherit; color: var(--orca-foreground); background: var(--orca-background); border: 1px solid var(--orca-input); border-radius: var(--orca-radius); padding: 8px; resize: vertical; }
+.compose textarea { resize: vertical; }
 .compose .hint { font-size: 11px; color: var(--orca-muted-foreground); }
 .reasons { display: flex; flex-wrap: wrap; gap: 8px; }
 
@@ -444,10 +452,10 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .md pre code { background: none; padding: 0; white-space: pre; }
 .md pre.suggestion .lang { display: block; font-size: 11px; color: var(--orca-muted-foreground); margin-bottom: 4px; }
 .md a { color: var(--focus); }
-.gh-input { display: block; width: 100%; min-height: 56px; resize: vertical; margin: 6px 0; padding: 5px 8px; border-radius: var(--ctl-radius); border: 1px solid var(--orca-input); background: var(--orca-background); color: inherit; font: 13px/1.5 var(--orca-font-sans); }
+.gh-input { display: block; min-height: 56px; resize: vertical; margin: 6px 0; }
 .gh-hint { font-size: 11px; color: var(--orca-muted-foreground); }
 /* An empty reply box rests as one line (like GitHub's "Reply…"); it opens on focus. */
-.gh-reply:not(:focus-within):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: var(--ctl-h); resize: none; overflow: hidden; scrollbar-width: none; }
+.gh-reply:not(:focus-within):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: var(--ctl-h); padding-block: 0; line-height: calc(var(--ctl-h) - 2px); resize: none; overflow: hidden; scrollbar-width: none; }
 .gh-reply:not(:focus-within):has(.gh-input:placeholder-shown) .gh-row { display: none; }
 .gh-top:empty { display: none; }
 .gh-file-threads { padding: 0 0 4px; }
@@ -471,10 +479,10 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-open p { margin: 0; }
 .gh-actions { justify-content: flex-end; }
 .gh-pick-row:not([hidden]) { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-.gh-pick { flex: 1; height: var(--ctl-h-sm); background: var(--orca-background); color: inherit; border: 1px solid var(--orca-input); border-radius: var(--ctl-radius); }
+.gh-pick { flex: 1; width: auto; height: var(--ctl-h); }
 .gh-open [role=alert] { color: var(--orca-destructive); }
 .gh-open h1 { margin: 0; font-size: 16px; }
-.gh-url { flex: 1; height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); border: 1px solid var(--orca-input); background: var(--orca-background); color: inherit; font: 13px var(--code-font); }
+.gh-url { flex: 1; height: 34px; }
 .agent-chip { gap: var(--ctl-gap); }
 .agent-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--orca-muted-foreground); }
 .agent-dot.working { background: var(--focus); } .agent-dot.blocked, .agent-dot.waiting { background: var(--tone-caution); } .agent-dot.done { background: var(--add); }
