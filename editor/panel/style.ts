@@ -5,7 +5,6 @@ body .body { grid-template-columns: var(--panel-w, 340px) minmax(0, 1fr); }
 body.list-collapsed .panel { visibility: hidden; }
 .panel { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: 1px 0 0 var(--orca-border); }
 .panel kbd { height: 16px; min-width: 16px; font-size: 10px; }
-.panel .btn.sm { height: 24px; font-size: 12px; padding: 0 6px 0 8px; gap: 6px; }
 
 .ph { padding: 14px 16px 12px; box-shadow: 0 1px 0 var(--orca-border); }
 .ph .big { display: flex; align-items: baseline; gap: 8px; }
@@ -13,8 +12,8 @@ body.list-collapsed .panel { visibility: hidden; }
 .ph .big span { color: var(--orca-muted-foreground); }
 
 .plist { flex: 1; min-height: 0; overflow: auto; padding: 4px 0 8px; }
-.sec { display: flex; align-items: center; gap: 8px; padding: 10px 16px 4px; font-size: 12px; color: var(--orca-muted-foreground); }
-.sec .name { font-weight: 700; letter-spacing: .02em; }
+.sec { display: flex; align-items: center; gap: 8px; padding: 12px 16px 4px; font-size: 12px; color: var(--orca-muted-foreground); }
+.sec .name { font-weight: 600; }
 .sec .cnt { color: var(--orca-foreground); font-weight: 600; }
 .sec .sp { flex: 1; }
 .panel .row { position: relative; display: grid; grid-template-columns: 16px 1fr auto; column-gap: 8px; width: calc(100% - 12px); margin: 0 6px; padding: 5px 14px 5px 16px; border-radius: 6px; text-align: left; }
@@ -69,20 +68,27 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 
 .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 12px 8px 26px; }
 .bulk .d { flex: 1 1 100%; font-size: 12px; color: var(--orca-muted-foreground); }
-.gh-list .gh-sub { padding: 6px 12px 2px; font-size: 11px; color: var(--orca-muted-foreground); }
+/* Sub-headings under a section (a folder, 미해결/해결됨): one size, on the rows' left edge. */
+.gh-list .gh-sub, .files .dir { padding: 8px 16px 2px; font-size: 11px; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gh-list .row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabs { display: flex; gap: 4px; margin-top: 10px; }
-.tab { padding: 4px 10px; border-radius: 6px; font-size: 12px; color: var(--orca-muted-foreground); }
+.tab { display: inline-flex; align-items: center; height: var(--ctl-h-sm); padding: 0 var(--ctl-px); border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
+.tab:hover { color: var(--orca-foreground); }
 .tab[aria-selected="true"] { background: var(--orca-accent); color: var(--orca-accent-foreground); font-weight: 600; }
-.files .dir { padding: 8px 16px 2px; font: 11px var(--orca-font-mono); color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.frow { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; }
+.files .dir { font-family: var(--orca-font-mono); }
+.frow { display: flex; align-items: center; gap: 4px; padding: 0 12px 0 11px; }
 .frow.cur { background: var(--orca-accent); }
 .frow.mute .t { color: var(--orca-muted-foreground); }
-.frow input { margin: 0; flex: none; }
-.frow .fname { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 5px 0; text-align: left; font-size: 12px; }
+/* The checkbox sits in a 24px label so the hit target is not just the 14px box. */
+.frow .cb { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: var(--ctl-radius); cursor: pointer; }
+.frow .cb:hover { background: var(--ctl-hover); }
+.frow > .g { width: 24px; text-align: center; flex: none; color: var(--orca-muted-foreground); }
+.frow .fname { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 0 0 2px; text-align: left; font-size: 12px; }
 .frow .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--orca-font-mono); }
 .frow .sp { flex: 1; }
 .frow .plus { color: #1a7f37; font-size: 11px; } .frow .minus { color: var(--orca-destructive); font-size: 11px; }
+.frow .plus, .frow .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
 html.dark .frow .plus { color: #3fb950; }
-.frow .badge { font-size: 11px; color: var(--orca-muted-foreground); white-space: nowrap; }
+.frow .badge { display: inline-flex; align-items: center; gap: 2px; flex: none; font-size: 11px; line-height: 1; color: var(--orca-muted-foreground); white-space: nowrap; }
+.frow .badge.warn { height: 18px; padding: 0 6px; border-radius: 999px; color: var(--tone-caution); border: 1px solid color-mix(in srgb, var(--tone-caution) 50%, transparent); }
 `

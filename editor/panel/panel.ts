@@ -165,7 +165,7 @@ function fileTree(rows: FileRow[]): HTMLElement {
           const c = h('input', { type: 'checkbox', 'aria-label': t('files.viewedAria', { path: f.path }), title: t('files.viewedAria', { path: f.path }) }) as HTMLInputElement
           c.checked = f.viewed === 'VIEWED'
           c.addEventListener('change', () => host!.toggleViewed!(f.path))
-          return c
+          return h('label', { class: 'cb' }, c)
         })()
       : h('span', { class: 'g', 'aria-hidden': 'true' }, f.seen ? '✓' : '○')
     box.append(
@@ -176,7 +176,7 @@ function fileTree(rows: FileRow[]): HTMLElement {
         btn(
           [
             h('span', { class: 't', title: f.path }, short(f.path)),
-            f.viewed === 'DISMISSED' ? h('span', { class: 'badge revisit', title: t('gh.dismissedTitle') }, t('gh.dismissed')) : null,
+            f.viewed === 'DISMISSED' ? h('span', { class: 'badge warn', title: t('gh.dismissedTitle') }, t('gh.dismissed')) : null,
             f.threads ? h('span', { class: 'badge', title: t('files.threads', { n: f.threads }) }, `💬 ${f.threads}`) : null,
             h('span', { class: 'sp' }),
             h('span', { class: 'plus' }, `+${f.plus}`),
