@@ -17,6 +17,7 @@ export async function writeReply(home: string, id: string, reply: Reply): Promis
   await rename(tmp, join(dir, `${id}.json`))
 }
 
+// shortcut: a reply nobody takes (card or tab closed first) stays in ~/.verdict/replies; add an age sweep if it piles up.
 /** The replies that arrived for `ids` (others are not touched); each is removed once taken. */
 export async function takeReplies(home: string, ids: string[]): Promise<Record<string, Reply>> {
   const out: Record<string, Reply> = {}

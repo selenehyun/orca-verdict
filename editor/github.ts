@@ -99,7 +99,7 @@ let composer: Composer | undefined
 const asking = new Set<string>()
 /** Questions about selected lines, each a card under those lines: asked, then answered there (review_reply)
  *  or, after REPLY_WAIT_MS, a hint to look in the session (its answer still lands if it comes later). */
-type Turn = { id: string; q: string; since: number; answer?: string; error?: string; late?: boolean }
+type Turn = { id: string; q: string; since: number; sent?: boolean; answer?: string; late?: boolean }
 type Asked = { path: string; anchor: LineAnchor; quote: { text: string; where?: string }; turns: Turn[]; terminalId?: string }
 const asked: Asked[] = []
 const REPLY_WAIT_MS = 60_000
@@ -438,8 +438,8 @@ function composerEl(c: Composer): HTMLElement {
       asking.delete(key)
     }
     if (!sent) {
-      asked.splice(asked.indexOf(card), 1)
-      composer ??= c
+      drop(card)
+      composer = c
       return host.render()
     }
     if (draftOf(key) === text) drafts.delete(key) // a newer question typed meanwhile stays in its box
@@ -713,12 +713,16 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   }
   card.terminalId = out.terminalId
   turn.since = Date.now()
+  turn.sent = true
   poll()
   host.render()
   return true
 }
+const drop = (card: Asked) => asked.includes(card) && asked.splice(asked.indexOf(card), 1)
 let polling: ReturnType<typeof setInterval> | undefined
-const waiting = () => asked.flatMap((a) => a.turns).filter((x) => x.answer === undefined && !x.error)
+let ticks = 0
+// Newest first: the worker looks at 50 ids at most.
+const waiting = () => asked.flatMap((a) => a.turns).filter((x) => x.sent && x.answer === undefined).reverse()
 /** While any question waits: takes its answer (by id), ticks the elapsed time, and turns late ones into the hint. */
 function poll() {
   if (polling) return
@@ -730,7 +734,8 @@ function poll() {
     let changed = false
     for (const x of open) if (!x.late && Date.now() - x.since > REPLY_WAIT_MS) (x.late = true), (changed = true)
     if (changed) host.render()
-    if (looking) return
+    // Once every wait is past the hint, look every 10 s instead of every second.
+    if (looking || (open.every((x) => x.late) && ticks++ % 10)) return
     looking = true
     void orca.plugin
       .request('ask.replies', { ids: open.map((x) => x.id) })
@@ -747,7 +752,7 @@ function askedEl(a: Asked): HTMLElement {
   const key = `ask-more:${a.turns[0]?.id}`
   const last = a.turns[a.turns.length - 1]
   const ends = rangeEnds(a.anchor)
-  const focus = () => a.terminalId && void orca.plugin.request('review.focusTerminal', { terminalId: a.terminalId }).catch(() => null)
+  const focus = () => a.terminalId && void orca.plugin.request('review.focusTerminal', { terminalId: a.terminalId }).catch((e: Error) => host.flash(t('error.openTerminal', { error: textOf(e.message) })))
   const more = async () => {
     const text = draftOf(key)
     if (!text || asking.has(key)) return
@@ -775,7 +780,7 @@ function askedEl(a: Asked): HTMLElement {
       h('span', { class: 'gh-where' }, ends ? t(ends.to ? 'gh.askOnLines' : 'gh.askOnLine', { from: ends.from, to: ends.to ?? '' }) : a.path),
       h('span', { class: 'spacer' }),
       a.terminalId && !(last?.late && last.answer === undefined) ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null,
-      btn('×', { class: 'btn sm icon-btn', 'aria-label': t('action.close'), title: t('action.close') }, () => (asked.splice(asked.indexOf(a), 1), host.render()))
+      btn('×', { class: 'btn sm icon-btn', 'aria-label': t('action.close'), title: t('action.close') }, () => (drop(a), host.render()))
     ),
     ...a.turns.map(turnEl),
     last?.answer !== undefined
