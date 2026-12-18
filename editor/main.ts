@@ -145,6 +145,8 @@ let expanded = new Set<string>()
 let refreshed = false
 let openTexts = new Set<string>() // cards whose long text the person expanded
 let message = ''
+/** Why this review's workspace can't be reached (a remote one), shown above the list while the tab is open. */
+let unreachable = ''
 let messageTimer = 0
 /** The last action's result in the bar, for 2 s (errors stay until the next one). */
 function flash(text: string, ms = 0, draw = true) {
@@ -626,7 +628,7 @@ function render() {
   snipsShown.clear()
   const banners = hub.banners()
   sweepSnips()
-  slots.hint.replaceChildren(...renderBrief(r), ...banners, ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
+  slots.hint.replaceChildren(...renderBrief(r), ...banners, ...[unreachable, hint].filter(Boolean).map((x) => h('div', { class: 'hintbar', role: 'status' }, x)), ...renderDelta())
   const side = panel.render(r, skills.filtered(r))
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   renderDiff(r)
@@ -2285,12 +2287,18 @@ async function refreshDiff(r: Review) {
 }
 
 /** The workspace that holds this file, once. A worker reload drops the call: asked again a few times
- *  before the requests go without a workspace. */
+ *  before the requests go without a workspace. A remote workspace is final: it says so on a line of its own. */
 async function bindHome(r: Review) {
   for (let tries = 3; !home && tries > 0; tries--) {
     home = await orca.plugin
       .request('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r) })
-      .then((x) => x.workspacePath, async (e: unknown) => (tries === 1 ? console.warn('review workspace not found', e) : await new Promise((ok) => setTimeout(ok, 1500)), undefined))
+      .then(
+        (x) => x.workspacePath,
+        async (e: unknown) => {
+          if (codeOf(String(e)) === 'workspace.remote') return ((tries = 0), (unreachable = textOf(String(e))), render(), undefined)
+          return tries === 1 ? console.warn('review workspace not found', e) : await new Promise((ok) => setTimeout(ok, 1500)), undefined
+        }
+      )
   }
 }
 /** `same`: the text already on screen (a write that changed nothing): everything but the redraw. */

@@ -18,7 +18,7 @@ import { AGAIN_PROMPT, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewF
 import type { DirectorStatus } from './protocol'
 import type { ReviewFile } from './format'
 import './protocol'
-import { coded, locale, setLocale, t, text as textOf } from './i18n'
+import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { addCall, asLedger, usageOf, type CallUsage, type Source } from './cost'
 import { parseReview } from './format'
 import { roundDone } from './decisions'
@@ -34,27 +34,35 @@ const STATUS_ITEM = 'review'
 /** A review editor's status report counts this long; its editor re-sends every 30 s while visible. */
 export const STATUS_TTL_MS = 75_000
 const REVIEWS = join('.orca', 'reviews')
-type Workspace = { id: string; name: string; path: string }
+type Workspace = { id: string; name: string; path: string; kind?: 'worktree' | 'folder' }
 const trimSlash = (p: string) => p.replace(/[\\/]+$/, '')
+const isLocal = (w: { hostId: string | null }) => w.hostId === 'local' || w.hostId === null
+/** This machine's row first: a remote workspace can share a path with a local one. */
+const pick = <W extends { hostId: string | null }>(rows: W[]) => rows.find(isLocal) ?? rows[0]
 
 /** The workspace a review names by path, or else the focused one. Only workspaces Orca lists on this
- *  machine: the editor never gets to pick an arbitrary folder for git or editor.open. */
+ *  machine: the editor never gets to pick an arbitrary folder for git or editor.open. A remote (SSH,
+ *  runtime) one is refused by name: git and the review files are read with this machine's node:fs and git,
+ *  and the host API has no file or process call that reaches another host. */
 async function resolveWorkspace(orca: OrcaWorkerApi, workspacePath?: string): Promise<Workspace> {
   const { workspaces } = await orca.host.call('workspace.list')
-  const local = workspaces.filter((w) => w.hostId === 'local' || w.hostId === null)
+  const here = <W extends { name: string; hostId: string | null }>(w: W) => {
+    if (!isLocal(w)) throw new Error(coded('workspace.remote', { name: w.name, host: w.hostId ?? '' }))
+    return w
+  }
   if (workspacePath) {
-    const hit = local.find((w) => trimSlash(w.path) === trimSlash(workspacePath))
+    const hit = pick(workspaces.filter((w) => trimSlash(w.path) === trimSlash(workspacePath)))
     if (!hit) throw new Error(`no local Orca workspace at ${workspacePath}`)
-    return hit
+    return here(hit)
   }
   const ctx = await orca.host.call('workspace.readContext')
   if (!ctx) throw new Error('no workspace is focused')
   // readContext's id is not always workspace.list's id; fall back to name + branch.
   const hit =
-    local.find((w) => w.id === ctx.workspaceId) ??
-    local.find((w) => w.name === ctx.displayName && (w.branch ?? '') === ctx.branch)
+    pick(workspaces.filter((w) => w.id === ctx.workspaceId)) ??
+    pick(workspaces.filter((w) => w.name === ctx.displayName && (w.branch ?? '') === ctx.branch))
   if (!hit) throw new Error(`cannot find the focused workspace "${ctx.displayName}"`)
-  return hit
+  return here(hit)
 }
 
 /** Orca refuses a panel answer over 1 MiB. A huge working-tree change (a lockfile, a generated bundle) keeps
@@ -463,13 +471,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** The review file (found by its title and finding ids) and the workspace that holds it. */
   async function reviewFile(title: string, findingIds: string[], workspacePath?: string) {
     const { workspaces } = await orca.host.call('workspace.list')
-    const local = workspaces.filter((w) => w.hostId === 'local' || w.hostId === null)
+    const local = workspaces.filter(isLocal)
     const named = workspacePath ? local.filter((w) => trimSlash(w.path) === trimSlash(workspacePath)) : []
     const focused = await resolveWorkspace(orca).then((w) => [w], () => [])
     // The review's own workspace first, then the focused one, then any: the file is found by its title and finding ids.
     const order = [...named, ...focused, ...local]
     const file = await findReviewFile(order.map((w) => w.path), title, findingIds)
-    if (!file) throw new Error(coded('handoff.noFile'))
+    // Not found on this machine: a remote workspace says so instead of "no file".
+    if (!file) throw await resolveWorkspace(orca, workspacePath).then(() => new Error(coded('handoff.noFile')), (e: Error) => (codeOf(e.message) === 'workspace.remote' ? e : new Error(coded('handoff.noFile'))))
     const ws = order.filter((w) => file.startsWith(trimSlash(w.path) + '/')).sort((a, b) => b.path.length - a.path.length)[0]
     if (!ws) throw new Error(`no workspace contains ${file}`)
     return { file, ws }
@@ -599,8 +608,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   // workspace's newest review anywhere in it, else a visible notice. Every outcome shows on the item.
   async function openLatest(): Promise<string> {
     // A bot chat or nothing has the focus: no workspace to look in. Nothing below leaves the focused one.
-    const ws = await resolveWorkspace(orca).catch(() => undefined)
-    if (!ws) return notice(t('statusbar.noWorkspace'), t('statusbar.noWorkspaceHow'), 'info')
+    const ws = await resolveWorkspace(orca).catch((e: Error) => e)
+    if (ws instanceof Error) return codeOf(ws.message) === 'workspace.remote' ? notice(t('statusbar.remote'), textOf(ws.message), 'info') : notice(t('statusbar.noWorkspace'), t('statusbar.noWorkspaceHow'), 'info')
     // An open review editor whose file is in the focused workspace: back to it and its next finding.
     for (const r of fresh()) {
       if (r.review.workspacePath && !inside(r.review.workspacePath, ws)) continue
@@ -630,7 +639,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     // No review of its own: the branch's GitHub PR opens as a GitHub-only review.
     const pr = await branchPrOf(ws.path)
     if (pr) return `Opened ${await openPullRequest(orca, ghDeps, pr, ws.path)}`
-    return notice(t('statusbar.none'), t('statusbar.noneHow'), 'info')
+    return notice(t('statusbar.none'), t(ws.kind === 'folder' ? 'statusbar.noneFolder' : 'statusbar.noneHow'), 'info')
   }
   // Orca's own create (its worktree palette's smart create from a PR, the CLI, a plugin): the PR's review opens.
   orca.hooks.on('workspace.create.after', (e) => {
