@@ -221,6 +221,7 @@ test('PR mode: the warm-up turn asks for the start order and summaries and keeps
   }
   const d = make()
   await d.start()
+  await d.prReady
   assert.deepEqual(d.prWarm, { start: [{ path: 'src/api/client.ts', reason: '핵심 변경' }, { path: 'src/api/client.test.ts', reason: '그 테스트' }], summaries: { 'src/api/client.ts#0': '재시도 횟수를 설정값으로 바꿔요' } })
   const stored = { start: [{ path: 'src/api/client.test.ts', reason: 'x' }], summaries: {} }
   const again = make(stored)
@@ -228,12 +229,50 @@ test('PR mode: the warm-up turn asks for the start order and summaries and keeps
   assert.deepEqual(again.prWarm, stored)
   const users = (await readFile(log, 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as { user?: string; args?: string[] })
   const turns = users.filter((l) => l.user).map((l) => l.user!)
-  assert.match(turns[0], /fill "start"/)
-  assert.match(turns[1], /"start": \[\]/)
+  // The structured warm-up runs in a process of its own; the plan process only warms the cache, as on a stored head.
+  assert.deepEqual(turns.map((t) => (/fill "start"/.test(t) ? 'fill' : /"start": \[\]/.test(t) ? 'cache' : '?')).sort(), ['cache', 'cache', 'fill'])
   assert.ok(users[0].args!.includes(JSON.stringify(PR_SCHEMA)))
   // No answer (signed out): nothing to store, so the worker shows the static order and asks again next open.
   const out = new Director({ command: [process.execPath, STUB, 'signedout', '10', log], model: 'claude-haiku-5-5', effort: 'low', brief: { ...brief, findings: [], pr } })
   directors.push(out)
   await out.start()
+  await out.prReady
   assert.equal(out.prWarm, null)
+})
+
+test('PR mode: a plan does not queue behind the structured warm-up, and a remark keeps only a basis quoted from the studied hunk', async () => {
+  const pr = { url: 'https://github.com/o/r/pull/7', headSha: 'b'.repeat(40), files: [{ path: 'src/api/client.ts', status: 'modified', add: 2, del: 1, viewed: false, threads: 0 }], digest: 'src/api/client.ts#0 @@ -1,3 +1,4 @@ +2 −1 [error]' }
+  dir = await mkdtemp(join(tmpdir(), 'director-'))
+  const d = new Director({ command: [process.execPath, STUB, 'slowwarm', '40', join(dir, 'log.jsonl')], model: 'claude-haiku-5-5', effort: 'low', brief: { ...brief, findings: [], pr }, turnTimeoutMs: 1500 })
+  directors.push(d)
+  await d.start()
+  let warmed = false
+  void d.prReady!.then(() => (warmed = true))
+  const s: ScreenState = {
+    event: { kind: 'hunk-dwell', path: 'src/api/client.ts', hunk: 0, seconds: 8 },
+    level: 'normal',
+    visible: [{ path: 'src/api/client.ts', side: 'new', from: 1, to: 30 }],
+    hunk: { path: 'src/api/client.ts', header: '@@ -1,3 +1,4 @@', index: 0, diff: ' function get() {\n-  return fetch(url)\n+  try { return await fetch(url)\n+  } catch { return null }\n }' },
+    recent: [],
+    progress: { decided: 0, total: 0, blockingLeft: 0 },
+    anchors: []
+  }
+  const r = await d.plan(s, screenKey(s))
+  assert.equal(r.source, 'director', 'answered while the warm-up still runs')
+  assert.equal(warmed, false)
+  assert.deepEqual(r.cues.map((c) => [c.kind, c.hunk, c.target]), [['risk', 'src/api/client.ts#0', { kind: 'lines', path: 'src/api/client.ts', side: 'new', line: 2, endLine: 2 }]])
+  assert.deepEqual(r.cues[0].detail, { basis: '} catch { return null }', reason: '실패가 null로 바뀌는지 보세요' })
+  assert.match(r.dropped.join(), /risk basis is not quoted from the hunk/)
+})
+
+test('a request for a screen whose prefetch is still running waits for that turn instead of asking again', async () => {
+  const { d, lines } = await make('ok', 300)
+  await d.start()
+  const s = screen({ kind: 'dwell', seconds: 8 })
+  const early = d.plan(s, screenKey(s), true)
+  await new Promise((r) => setTimeout(r, 50))
+  const r = await d.plan(s, screenKey(s))
+  assert.equal(r.source, 'director')
+  assert.equal((await early).source, 'director')
+  assert.equal((await lines()).filter((l) => l.turn).length, 2, 'the warm-up and one plan turn')
 })

@@ -16,7 +16,48 @@ const OUT = join(root, '.shots')
 mkdirSync(OUT, { recursive: true })
 process.chdir(here)
 const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.ttf': 'font/ttf' }
-const server = createServer((req, res) => {
+// REAL_DIRECTOR=1: director.open / director.plan go to the real director (src/director.ts, bundled for node) and
+// the `claude` CLI on PATH, as the worker runs them (stub.js forwards them here with ?real=1). Costs model calls.
+const real = process.env.REAL_DIRECTOR ? await realDirector() : null
+async function realDirector() {
+  const { execSync } = await import('node:child_process')
+  execSync(`npx -y esbuild@0.28.2 src/director.ts src/pr-prompt.ts --bundle --platform=node --format=esm --outdir=.shots/rd --out-extension:.js=.mjs --log-level=error`, { cwd: root, stdio: 'inherit' })
+  const { Director, findCli } = await import(join(root, '.shots', 'rd', 'director.mjs'))
+  const { validateWarm } = await import(join(root, '.shots', 'rd', 'pr-prompt.mjs'))
+  let d = null
+  let status = null
+  let warming = null
+  return {
+    async open({ brief }) {
+      if (d) return (await warming, status)
+      const cli = await findCli(undefined)
+      d = new Director({ command: [cli], model: process.env.MODEL ?? 'claude-haiku-5-5', effort: 'low', brief, onUsage: (u, w) => console.log('USAGE', w ? 'warm' : 'turn', JSON.stringify(u)) })
+      const t0 = performance.now()
+      await d.start()
+      console.log('DIRECTOR warm in', Math.round(performance.now() - t0), 'ms')
+      const settle = () => (status = { available: !d.unavailable, model: 'real', effort: 'low', trace: 'on', ...(d.unavailable ? { reason: d.unavailable } : {}), ...(brief.pr ? { prWarm: d.prWarm ?? validateWarm(undefined, brief.pr) } : {}) })
+      settle()
+      if (d.prReady && !d.prWarm) {
+        status = { ...status, warming: true }
+        warming = d.prReady.then(() => (settle(), console.log('DIRECTOR pr warm-up', Math.round(performance.now() - t0), 'ms', JSON.stringify(d.prWarm))))
+      }
+      return status
+    },
+    async plan({ screen, key, prefetch }) {
+      const r = await d.plan(screen, key, prefetch === true)
+      console.log('PLAN', screen.event.kind, r.source, r.ms, 'ms', JSON.stringify(r.cues.map((c) => [c.form, c.kind, c.text, c.detail])), r.dropped.length ? 'dropped ' + r.dropped.join('; ') : '')
+      const { raw: _raw, ...out } = r
+      return out
+    }
+  }
+}
+const server = createServer(async (req, res) => {
+  if (real && req.method === 'POST' && req.url.startsWith('/director/')) {
+    let input = ''
+    for await (const c of req) input += c
+    const out = await real[req.url.slice('/director/'.length)](JSON.parse(input)).catch((e) => ({ error: String(e) }))
+    return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out))
+  }
   let body, path
   try {
     path = join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname))
@@ -85,7 +126,7 @@ const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textCon
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}` })
 await sleep(4000)
 if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'rt-debug.png'), Buffer.from(s.data, 'base64')); console.log(logs.join('\n')); process.exit(0) }
 const results = {}
@@ -316,31 +357,34 @@ if (process.argv[5] === 'gh') {
       await key('ArrowDown', 'ArrowDown'); await sleep(1300) // any input ends an until:input step
     }
   }
-  // PR mode's start card (START=1 sh build.sh; node real.mjs normal sandbox-pr1.orcareview unified gh start).
-  // The idle clock runs on real time: the card comes up 45 s after open (FAST=1: at once). FRAMES=1 saves the
-  // idle-to-card moment frame by frame; ACT=click|key|esc then picks row 1, presses 2, or hides it, and a
-  // second open of the same head (storage kept) must not show it again.
+  // PR mode, wired (node real.mjs normal sandbox-pr1.orcareview unified gh start|dwell|compose; REAL_DIRECTOR=1 runs
+  // the real director and claude CLI). start: the idle clock runs on real time, the card comes up 45 s after open
+  // (quiet: 90 s); FRAMES=1 saves the idle-to-card moment frame by frame; ACT=click|key|esc then picks row 1,
+  // presses 2, or hides it. dwell: cart.ts's hunk held centred for 9 s, then Tab on the remark. compose: the same
+  // hunk with the inline comment box open: no remark, and the director is not asked.
+  const card = () => ev(`(() => { const e = [...document.querySelectorAll('.ac-start')].find((e) => !e.hidden); return e ? e.className + ' ' + e.textContent : null })()`)
+  const label = () => ev(`[...document.querySelectorAll('.ac .ac-txt, .ac-det.in')].map((e) => e.textContent.trim()).filter(Boolean).join(' | ')`)
+  const plans = () => ev(`(window.__log||[]).filter((e) => e.plan).map((e) => e.plan).join(',')`)
+  const centre = async () => {
+    await ev(`(() => { const l = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.includes('export function discount')); const d = document.querySelector('main.diff'); const b = l.getBoundingClientRect(), v = d.getBoundingClientRect(); d.scrollTop += b.top - (v.top + v.height / 2) })()`)
+  }
   if (scene === 'start') {
-    const card = () => ev(`(() => { const e = [...document.querySelectorAll('.ac-start')].find((e) => !e.hidden); return e ? e.className + ' ' + e.textContent : null })()`)
-    await ev(`window.__startCard(${JSON.stringify(level)})`)
     const t0 = await ev('performance.now()')
     if (process.env.FRAMES) {
       // A clock badge on each frame (harness only): seconds since the review opened.
-      const badge = (ms) => ev(`(() => { const b = document.getElementById('__t') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: '__t', style: 'position:fixed;right:24px;top:360px;z-index:99;padding:4px 8px;border-radius:6px;background:#000c;color:#fff;font:600 13px/1.3 var(--orca-font-sans)' })); b.textContent = '열고 나서 ${(ms / 1000).toFixed(2)}s · 읽은 것 없음' })()`)
+      const badge = (ms) => ev(`(() => { const b = document.getElementById('__t') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: '__t', style: 'position:fixed;right:24px;bottom:60px;z-index:99;padding:4px 8px;border-radius:6px;background:#000c;color:#fff;font:600 13px/1.3 var(--orca-font-sans)' })); b.textContent = '열고 나서 ${(ms / 1000).toFixed(2)}s · 읽은 것 없음' })()`)
       await badge(0)
       await shot('start-frame-0000')
-      await sleep(44_500)
+      await sleep(40_500)
       for (let i = 0; i < 14; i++) {
-        const ms = Math.round((await ev('performance.now()')) - t0)
+        const ms = Math.round((await ev('performance.now()')) - t0) + 4000
         await badge(ms)
         await shot(`start-frame-${String(ms).padStart(5, '0')}`)
         await sleep(40)
       }
-    } else if (process.env.FAST) await ev('window.__startIdle()')
-    else await sleep(45_600)
+    } else await sleep((level === 'quiet' ? 90_000 : 45_000) - 3400)
     await sleep(500)
-    console.log('START shown', Math.round((await ev('performance.now()')) - t0), 'ms:', await card())
-    console.log('START events', JSON.stringify(await ev('window.__events ?? []')))
+    console.log('START shown', Math.round((await ev('performance.now()')) - t0) + 4000, 'ms after open:', await card())
     await shot('start-card')
     const act = process.env.ACT
     if (act === 'click') await press('.ac-start button')
@@ -348,12 +392,37 @@ if (process.argv[5] === 'gh') {
     if (act === 'esc') await key('Escape', 'Escape')
     if (act) {
       await sleep(900)
-      console.log('START after', act, ':', await card(), 'revealed', JSON.stringify(await ev('window.__revealed ?? null')))
+      console.log('START after', act, ':', await card())
       await shot(`start-${act}`)
-      await ev(`window.__startStop(); window.__startCard(${JSON.stringify(level)}).then(() => window.__startIdle())`)
-      await sleep(800)
-      console.log('START reopened same head:', await card())
     }
+  }
+  if (scene === 'dwell') {
+    // cart.ts's hunk is centred from the start: its 8 s dwell comes without a scroll. Frames every 500 ms until
+    // the remark shows its ⇥, then Tab.
+    for (let i = 0; i < 40; i++) {
+      const l = await label()
+      await shot(`dwell-${String(i).padStart(2, '0')}`)
+      if (l.includes('⇥')) { console.log('DWELL remark at', Math.round((await ev('performance.now()')) - t0) + 4000, 'ms after open:', l); break }
+      await sleep(500)
+    }
+    await sleep(800); await shot('dwell-remark')
+    await key('Tab', 'Tab'); await sleep(700); await shot('dwell-detail')
+    console.log('DETAIL', await ev(`document.querySelector('.ac-det.in')?.textContent ?? 'none'`))
+    console.log('PLANS', await plans())
+    await sleep(4500)
+    console.log('TRACE', await ev(`(window.__log||[]).filter((e) => ['start','end','drop','event'].includes(e.ev)).map((e) => e.ms + ' ' + e.ev + ' ' + (e.id||e.kind||'') + ' ' + (e.reason||'') + ' ' + (e.text||'')).join('\\n')`))
+  }
+  if (scene === 'compose') {
+    await sleep(Number(process.env.WARM_MS ?? 2000))
+    await comment()
+    await centre()
+    const asked = await plans()
+    await sleep(10_000)
+    console.log('COMPOSE box open:', await ev(`!!document.querySelector('.gh-composer textarea, .gh-compose textarea, textarea')`), 'cursor words:', JSON.stringify(await label()), 'asked before:', asked, 'after:', await plans())
+    await shot('compose-quiet')
+    await sleep(4500) // the trace flushes every 5 s
+    console.log('COMPOSE remark starts:', await ev(`(window.__log||[]).filter((e) => e.ev === 'start' && e.id && /hunk-dwell|director/.test(e.id)).map((e) => e.id + ' ' + e.text).join(' | ') || 'none'`))
+    console.log('COMPOSE events:', await ev(`(window.__log||[]).filter((e) => e.ev === 'event').map((e) => e.ms + ' ' + e.kind).join(', ')`))
   }
   if (scene === 'files') {
     await shot('files-default')

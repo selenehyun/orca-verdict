@@ -17,7 +17,7 @@ import type { Applied, Mutation } from './github'
 export type SkillsWhere = { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; home?: string; review: { title: string; findingIds: string[] } }
 
 /** The director as the editor sees it: whether plans can come, and from what. */
-export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm }
+export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm; /** PR mode: the model's start order and summaries are still coming; `director.open` again answers once they are there. */ warming?: boolean }
 
 declare module 'orca' {
   interface PluginRequests {

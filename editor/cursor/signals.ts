@@ -11,6 +11,8 @@ import type * as monaco from '../../vendor/monaco/monaco.js'
 export const REST_MS = 600
 export const DWELL_S = [8, 20] as const
 export const OFFSCREEN_MS = 1500
+/** PR mode: a hunk still this long is likely to be studied: its 8 s plan is prefetched. */
+export const PREFETCH_S = 2
 export const TYPING_IDLE_MS = 1500
 const FAST_PX_PER_MS = 3 // 3000 px/s
 const SCROLL_SETTLE_MS = 800
@@ -25,6 +27,9 @@ export type SignalHost = {
   codeViews(): CodeView[]
   /** PR mode: the hunk at the middle of the code view, if any. */
   codeInView?(): HunkInView | undefined
+  /** PR mode: a hunk has been centred and still for PREFETCH_S: its dwell plan can be asked early. True when it was
+   *  (then not again for that hunk). */
+  studying?(h: HunkInView): boolean
   /** The selection went away (or is being changed): what hung on it goes too. */
   selectionCleared(gone: boolean): void
 }
@@ -102,6 +107,13 @@ export class Signals {
   prOpen() {
     this.pr = new PrClock(now())
     this.activity()
+  }
+
+  /** Findings arrived: a normal review from here on (no hunk-dwell, idle or skim). */
+  prClose() {
+    this.pr = null
+    clearTimeout(this.idleTimer)
+    for (const t of this.hunkTimers) clearTimeout(t)
   }
 
   /** A new finding: hesitation counts from now, once per threshold. */
@@ -311,7 +323,7 @@ export class Signals {
     for (const t of this.hunkTimers) clearTimeout(t)
     if (!this.pr) return
     this.pr.activity(now())
-    this.hunkTimers = DWELL_S.map((s) => window.setTimeout(() => this.hunkDwell(s), s * 1000))
+    this.hunkTimers = [...DWELL_S.map((s) => window.setTimeout(() => this.hunkDwell(s), s * 1000)), window.setTimeout(() => this.prefetch(), PREFETCH_S * 1000)]
     this.armIdle()
   }
 
@@ -327,6 +339,18 @@ export class Signals {
     const e = h && this.pr?.hunkDwell(h, seconds)
     // Not reading by itself: someone who walked away leaves a hunk centered too.
     if (e) this.emit(e)
+  }
+
+  private prefetched = new Set<string>()
+  /** The hunk in view now (the director just became available), unless it was already prefetched. */
+  prefetchNow() {
+    this.prefetch()
+  }
+  private prefetch() {
+    const h = this.typing ? undefined : this.host.codeInView?.()
+    const key = h && `${h.path}|${h.header}`
+    if (!h || !key || this.prefetched.has(key)) return
+    if (this.host.studying?.(h)) this.prefetched.add(key)
   }
 
   private armIdle() {

@@ -17,7 +17,8 @@ const SKILLS = [
     { name: 'self-review', description: '에이전트가 실행할 수 있다고 보고' }]
 window.__log = []
 const handlers = {
-  'director.open': async () => (q.get('director') === 'off' ? { available: false, model: '', effort: '', reason: 'harness' } : { available: true, model: 'stub', effort: 'low', trace: 'on' }),
+  // PR mode: a fixture warm-up (start order and one summary for the recorded sandbox PR).
+  'director.open': async ({ brief }) => (q.get('director') === 'off' ? { available: false, model: '', effort: '', reason: 'harness' } : { available: true, model: 'stub', effort: 'low', trace: 'on', ...(brief.pr ? { prWarm: { start: [{ path: 'src/cart.ts', reason: '핵심 변경, 스레드 2' }, { path: 'src/checkout.ts', reason: 'cart 호출부 (새 파일)' }, { path: 'src/text.ts', reason: '금액 표시 형식' }], summaries: { 'src/cart.ts#0': '할인 코드에 하한과 VIP를 더해요' } } } : {}) }),
   'director.plan': async ({ screen }) => {
     window.__log.push({ plan: screen.event.kind, at: performance.now(), sel: screen.event.sel, near: screen.event.near, shown: screen.event.shown })
     const e = screen.event
@@ -52,6 +53,8 @@ const handlers = {
   'gh.load': async () => { throw new Error('\u2063i18n:gh.err.noPr') },
   'agent.attach': async () => ({ workspace: { id: 'ws1', name: 'sample' } })
 }
+// ?real=1 (REAL_DIRECTOR=1 node real.mjs …): the real director and claude CLI, run by real.mjs.
+if (q.get('real')) for (const name of ['open', 'plan']) handlers[`director.${name}`] = async (input) => (name === 'plan' && window.__log.push({ plan: input.screen.event.kind, at: performance.now() }), (await fetch(`/director/${name}`, { method: 'POST', body: JSON.stringify(input) })).json())
 window.__handlers = handlers
 if (q.get('gh')) await import('./gh-stub.js?' + Date.now())
 globalThis.orca = {

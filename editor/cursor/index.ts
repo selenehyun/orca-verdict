@@ -8,7 +8,9 @@ import { guideFrame, isJumpKey } from '../../src/cursor/guide'
 import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/palette'
 import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor } from '../../src/cursor/rules'
-import { hunkAt, type HunkInView } from '../../src/cursor/pr-signals'
+import { firstChange, hunkAt, hunkDiff, type HunkInView } from '../../src/cursor/pr-signals'
+import { prDigest, type PrDigest } from '../../src/pr-digest'
+import { prBriefOf, type PrFacts } from '../../src/pr-prompt'
 import { asLevel, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { tutorialCues, tutorialStep } from '../../src/cursor/tutorial'
 import { findingState, progress } from '../../src/decisions'
@@ -20,7 +22,8 @@ import type { Finding, Review } from '../../src/format'
 import type { DirectorStatus } from '../../src/protocol'
 import { Anchors, type AnchorHost } from './anchors'
 import { CursorRenderer } from './renderer'
-import { Signals } from './signals'
+import { DWELL_S, Signals } from './signals'
+import { mountStartCard, type StartCardApi } from './start-card'
 import { cursorCss } from './style'
 import * as monaco from '../../vendor/monaco/monaco.js'
 
@@ -32,6 +35,10 @@ export type CursorHost = AnchorHost & {
   walk(): { finding: Finding; at: number; total: number; stop: Stop } | undefined
   /** A modal (the finish summary) is open: the cursor steps back. */
   blocked(): boolean
+  /** A key mode (comment, ask, dismiss) or a comment box is open: in PR mode no remark steps in. */
+  composing(): boolean
+  /** PR mode: what GitHub says beyond the diff (description, Viewed boxes, threads), once it answered. */
+  pr(): PrFacts | undefined
   /** Makes a target renderable (opens its collapsed file, unfolds hidden unchanged lines; editors are
    *  built lazily) and returns the element that stands for it until it is: its file's section. */
   ensure(ref: AnchorRef): HTMLElement | null
@@ -54,6 +61,8 @@ export type CursorApi = {
   thinking(on: boolean, what?: string): void
   /** The settled selection as a quote for the ask box, while its ask offer shows. */
   selectionQuote(): Quote | undefined
+  /** PR mode: a file was checked Viewed (the start card goes). */
+  viewed(): void
 }
 const THINKING = 'explain:thinking'
 let asks = 0
@@ -63,8 +72,13 @@ const COLOR_KEY = 'cursorColor'
 const TUTORIAL_KEY = 'cursor.tutorial' // 'done' | 'skipped' | 'told'; absent = never seen
 const TAG_KEY = 'cursor.tagSeen'
 const TAG_TIMES = 3
-/** Events the director is asked about; the rest are handled by rules alone. */
-const ASK = new Set<CursorEvent['kind']>(['review-opened', 'finding-focused', 'decision', 'rest', 'dwell', 'evidence-offscreen', 'select'])
+/** Events the director is asked about; the rest are handled by rules alone. PR mode's idle and skim are
+ *  not: the PR prompt answers them with an empty plan, and the start card is their answer. */
+const ASK = new Set<CursorEvent['kind']>(['review-opened', 'finding-focused', 'decision', 'rest', 'dwell', 'evidence-offscreen', 'select', 'hunk-dwell'])
+/** PR mode: how long the director waits for GitHub's description and Viewed boxes before it opens without them. */
+const PR_FACTS_WAIT_MS = 5000
+/** PR mode: the second `director.open`, which waits for the warm-up (the worker gives that up after 60 s). */
+const PR_WARM_WAIT_MS = 90_000
 const PREFETCH_AFTER_MS = 2000
 
 export function mountCursor(host: CursorHost): CursorApi {
@@ -93,6 +107,12 @@ export function mountCursor(host: CursorHost): CursorApi {
   let askTimer = 0
   /** The PR remark whose detail Tab opened (it stays until the person acts). */
   let expanded: Planned | null = null
+  /** PR mode: the start card, the static scan (risk tags), and a fast scroll in progress. */
+  let start: StartCardApi | null = null
+  let digest: PrDigest | null = null
+  let fast = false
+  /** PR mode: no remark while the person writes or scrolls fast. */
+  const holdBack = () => host.composing() || fast
 
   // ---- the passive trace (directorTrace on): what showed, how long it stayed, what replaced it and why ----
   const trace: Record<string, unknown>[] = []
@@ -119,9 +139,33 @@ export function mountCursor(host: CursorHost): CursorApi {
     const index = v && hunks ? hunkAt(hunks, v.side, v.line) : -1
     return v && hunks && index >= 0 ? { path: v.path, header: hunks[index].header, index } : undefined
   }
+  /** PR mode: hunk `index` of `path` as the director and the rules see it. */
+  function prHunk(path: string, index: number) {
+    const h = host.review()?.files.find((f) => f.path === path)?.hunks?.[index]
+    if (!h) return undefined
+    const key = `${path}#${index}`
+    return { path, header: h.header, index, diff: hunkDiff(h), key, target: firstChange(path, h), summary: director?.prWarm?.summaries[key], tagged: !!digest?.hunks.some((d) => d.path === path && d.index === index && d.risks.length) }
+  }
+  /** The hunk the person is studying: the dwelled one, a selection's, else the one at the middle of the view. */
+  function studied(e: CursorEvent) {
+    if (e.kind === 'hunk-dwell') return prHunk(e.path, e.hunk)
+    if (e.kind === 'rest') {
+      // The hunk under the rested line: the code view showing that line (its file is not in the target).
+      const m = /^(old:)?L(\d+)$/.exec(e.target)
+      const side = m?.[1] ? 'old' : 'new'
+      const v = m && anchors.visible().find((x) => x.side === side && x.from <= +m[2] && +m[2] <= x.to)
+      const hunks = v && host.review()?.files.find((f) => f.path === v.path)?.hunks
+      const index = hunks ? hunkAt(hunks, side, +m![2]) : -1
+      return v && index >= 0 ? prHunk(v.path, index) : undefined
+    }
+    const sel = e.kind === 'select' && e.sel.where === 'code' && e.sel.path && e.sel.side && e.sel.line ? e.sel : undefined
+    const hunks = sel && host.review()?.files.find((f) => f.path === sel.path)?.hunks
+    const v = sel ? (hunks ? { path: sel.path!, index: hunkAt(hunks, sel.side!, sel.line!) } : undefined) : codeInView()
+    return v && v.index >= 0 ? prHunk(v.path, v.index) : undefined
+  }
   const signals = new Signals(
     anchors,
-    { evidence, codeInView, cardInView: () => !host.blocked() && !host.walk() && !!anchors.element('card') && !anchors.offscreen({ kind: 'element', id: 'card' }), codeViews: () => host.codeViews(), selectionCleared: (gone) => {
+    { evidence, codeInView, studying: (h) => prefetchHunk(h), cardInView: () => !host.blocked() && !host.walk() && !!anchors.element('card') && !anchors.offscreen({ kind: 'element', id: 'card' }), codeViews: () => host.codeViews(), selectionCleared: (gone) => {
       clearSelection()
       // Clicked away from the selection: its answer goes with it (a click alone no longer ends it, see CueEngine.user).
       if (gone && (engine.current()?.priority ?? 0) >= PRIORITY.answer) {
@@ -260,7 +304,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   const showLines = (ref: AnchorRef) => (anchors.rect(ref) && !anchors.offscreen(ref) ? anchors.paint(ref) : host.reveal(ref))
   /** A cue's words; a PR remark with a detail not yet open says so after its aside: Tab opens it. */
   const wordsOf = (cue: Planned, own: string) => {
-    const w = splitAside(own)
+    // A risk remark carries its warning sign, as the scan that nominated it.
+    const w = splitAside(cue.kind === 'risk' && !own.startsWith('⚠') ? `⚠ ${own}` : own)
     return cue.detail && !cue.phase && expanded !== cue ? { ...w, aside: w.aside ? `${w.aside} ⇥` : '⇥' } : w
   }
 
@@ -316,6 +361,11 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (shown?.form === 'idle' && shown.cue === null && track()) return
       present(null, 'idle', r)
       return
+    }
+    if (signals.prMode && holdBack() && !cue.phase && (cue.source === 'rule' || cue.source === 'director')) {
+      // PR mode: the composer, the ask box or a fast scroll came up under a cue: it goes.
+      engine.cancelActive()
+      return draw()
     }
     if (!cue.phase && offscreenLines(cue)) {
       // Off-screen code is never pointed at blindly: the cue becomes a guide there.
@@ -540,6 +590,9 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
 
   function onEvent(e: CursorEvent) {
+    start?.event(e, level)
+    if (e.kind === 'fast-scroll') fast = true
+    else if (e.kind === 'scroll-settled') fast = false
     if (e.kind === 'select') {
       e = onSelect(e)
       remember(e)
@@ -585,7 +638,9 @@ export function mountCursor(host: CursorHost): CursorApi {
         startTutorial(true)
         return
     }
-    const ctx = ruleContext()
+    // PR mode: a remark while the person writes or scrolls fast would be in the way; the moment passes.
+    if (signals.prMode && holdBack() && (e.kind === 'hunk-dwell' || e.kind === 'rest')) return draw()
+    const ctx = ruleContext(e)
     const cues = rulesFor(e, ctx)
     if (cues.length) engine.offer(cues, e.kind === 'walk-step' ? 'walk' : 'rule')
     draw()
@@ -603,11 +658,13 @@ export function mountCursor(host: CursorHost): CursorApi {
     draw()
   }
 
-  function ruleContext() {
+  function ruleContext(e?: CursorEvent) {
     const f = host.current()
     const w = host.walk()
+    const h = e?.kind === 'hunk-dwell' ? prHunk(e.path, e.hunk) : undefined
     return {
       level,
+      ...(h ? { hunk: { key: h.key, target: h.target, summary: h.summary } } : {}),
       finding: f && { id: f.id, file: f.file, line: f.line, endLine: f.endLine, look: lookAt({ ...f, claim: claimOf(f)?.text ?? f.message }), ...(looseHunks(f.fix).length ? { looseFix: true } : {}) },
       walk: w && { path: w.stop.path, side: w.stop.ref === 'base' ? ('old' as const) : ('new' as const), line: w.stop.line, endLine: w.stop.endLine, note: w.stop.note, at: w.at, total: w.total }
     }
@@ -618,7 +675,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     const r = host.review()
     const f = host.current()
     const w = host.walk()
-    const hunk = signals.prMode ? codeInView() : undefined
+    const h = signals.prMode ? studied(e) : undefined
+    const hunk = h && { path: h.path, header: h.header, index: h.index, diff: h.diff }
     const p = r ? progress(r) : { decided: 0, total: 0, blockingLeft: 0 }
     const step = engine.current()?.source === 'tutorial' ? tutorialStep(engine.current()!.id) : 0
     return {
@@ -638,9 +696,11 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   async function ask(e: CursorEvent) {
     if (!director?.available || level === 'off' || !ASK.has(e.kind) || engine.has('tutorial') || engine.typing) return
+    if (signals.prMode && !prWorthAsking(e)) return
     const b = engine.budget()
     // A selection's meaning rides on its instant answer's slot (the engine still rate-limits a lone label).
-    if (!b.speak && !b.move && e.kind !== 'evidence-offscreen' && e.kind !== 'select') return
+    // A studied hunk's plan takes the warm-up summary's slot in place (the engine still spaces remarks by PR_GAP_MS).
+    if (!b.speak && !b.move && e.kind !== 'evidence-offscreen' && e.kind !== 'select' && !(e.kind === 'hunk-dwell' && engine.current()?.hunk === `${e.path}#${e.hunk}`)) return
     const s = screen(e)
     const key = screenKey(s)
     if (key === lastKey) return // the screen did not change: no call
@@ -662,7 +722,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     log({ ev: 'plan', event: e.kind, cues: r.cues.map((c) => `${c.form}:${anchorKey(c.target)}`), source: r.source, ms: r.ms, current })
     // For a selection only one label, after the instant answer (not instead of it).
     const cues = e.kind === 'select' ? r.cues.filter((c) => c.form === 'label').slice(0, 1).map((c) => ({ ...c, priority: PRIORITY.answer })) : r.cues
-    if (cues.length && current) {
+    if (cues.length && current && !(signals.prMode && holdBack())) {
       engine.offer(cues, 'director', version, askedAt, e.kind === 'select')
       draw()
     }
@@ -676,21 +736,59 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
   }
 
+  /** PR mode asks the director only where the PR prompt can say something: a hunk studied for the first
+   *  threshold (normal+), the pointer resting on code in a hunk the scan tagged (normal+), a selection. */
+  function prWorthAsking(e: CursorEvent): boolean {
+    if (holdBack()) return false
+    if (e.kind === 'hunk-dwell') return atLeast(level, 'normal') && e.seconds === DWELL_S[0]
+    if (e.kind === 'rest') return atLeast(level, 'normal') && /^(old:)?L\d/.test(e.target) && !!studied(e)?.tagged
+    return e.kind === 'select'
+  }
+
+  /** PR mode: a hunk centred and still for a moment: its 8 s dwell plan is asked now (it takes a few seconds
+   *  cold), so the remark at 8 s comes from the cache. */
+  function prefetchHunk(h: HunkInView): boolean {
+    const e: CursorEvent = { kind: 'hunk-dwell', path: h.path, hunk: h.index, seconds: DWELL_S[0] }
+    if (!director?.available || !signals.prMode || !prWorthAsking(e)) return false
+    const s = screen(e)
+    void orca.plugin.request('director.plan', { screen: s, key: screenKey(s), prefetch: true }, { timeoutMs: 30_000 }).catch(() => null)
+    return true
+  }
+
+  /** Bumped when the director is opened again (PR mode left): an older open's answer is dropped. */
+  let opening = 0
   async function openDirector() {
     const r = host.review()
     if (!r || director) return
+    const gen = ++opening
     director = { available: false, model: '', effort: '', reason: coded('cursor.preparing') }
+    let pr
+    if (signals.prMode && r.github) {
+      // The description and Viewed boxes come with GitHub's load (at once from its cache on a revisit).
+      for (const t0 = performance.now(); !host.pr() && performance.now() - t0 < PR_FACTS_WAIT_MS; ) await new Promise((ok) => setTimeout(ok, 200))
+      if (gen !== opening) return
+      pr = prBriefOf(r.github, r.files, host.pr() ?? { viewed: () => false, threads: () => 0 })
+    }
     const brief = {
       title: r.title,
       locale: locale(),
       ...(r.createdBy?.agent ? { agent: r.createdBy.agent } : {}),
-      findings: r.findings.map((f) => ({ id: f.id, severity: levelOf(r, f.severity).label, title: f.title, claim: claimOf(f)?.text ?? f.message, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}) }))
+      findings: r.findings.map((f) => ({ id: f.id, severity: levelOf(r, f.severity).label, title: f.title, claim: claimOf(f)?.text ?? f.message, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}) })),
+      ...(pr ? { pr } : {})
     }
-    director = await orca.plugin
-      .request('director.open', { brief, ...host.where() }, { timeoutMs: 60_000 })
-      .catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }))
+    const open = (timeoutMs: number) =>
+      orca.plugin.request('director.open', { brief, ...host.where() }, { timeoutMs }).catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }) as DirectorStatus)
+    const got = await open(60_000)
+    if (gen !== opening) return
+    director = got
     if (!director.available) console.warn(`cursor: director unavailable (${director.reason}); rules only`)
     renderControls()
+    // PR mode: the hunk already in view had its moment to prefetch before the director was there.
+    if (signals.prMode) signals.prefetchNow()
+    // PR mode: the cursor works now with the static start order; the model's order and summaries follow.
+    if (!director.warming) return
+    const warm = await open(PR_WARM_WAIT_MS)
+    if (gen === opening && warm.available === director.available) director = warm
   }
 
   // ---- tutorial ----
@@ -928,12 +1026,41 @@ export function mountCursor(host: CursorHost): CursorApi {
     void orca.settings.get(LEVEL_KEY).then((v) => asLevel(v) && asLevel(v) !== level && setLevel(asLevel(v)!, false))
   })
 
+  /** PR mode (a GitHub PR with no findings): the idle clock, the static scan, the start card. */
+  function enterPr() {
+    const r = host.review()
+    if (!r) return
+    signals.prOpen()
+    digest = prDigest(r.files)
+    start = mountStartCard({
+      review: () => host.review(),
+      order: () => director?.prWarm?.start,
+      reveal: (ref) => host.reveal(ref),
+      // A modal or another key mode: the card's 1-3 and Esc step back.
+      blocked: () => host.blocked() || host.composing(),
+      view: () => anchors.view()
+    })
+  }
+  /** Findings arrived (an agent's review landed on this PR): a normal review from here on. */
+  function leavePr() {
+    signals.prClose()
+    start?.dispose()
+    start = null
+    digest = null
+    fast = false
+    director = null
+    lastKey = ''
+    void openDirector()
+  }
+  addEventListener('pagehide', () => start?.dispose())
+
   let opened = false
   return {
     signal(e) {
       if (e.kind === 'review-opened') {
         if (opened) return
         opened = true
+        if (e.pr) enterPr()
         void openDirector()
         // First open: the tutorial, once the page has settled. Skipped before: one pointer to where it lives.
         window.setTimeout(function first() {
@@ -964,7 +1091,9 @@ export function mountCursor(host: CursorHost): CursorApi {
       } else if (engine.current()?.id === THINKING) engine.cancel('walk')
       draw()
     },
+    viewed: () => start?.viewed(),
     refresh() {
+      if (signals.prMode && host.review()?.findings.length) leavePr()
       anchors.refresh()
       signals.watch(host.codeViews())
       follow()

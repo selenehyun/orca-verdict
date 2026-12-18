@@ -177,19 +177,26 @@ test('director: open warms one CLI process per editor, plans come back validated
 })
 
 test('director: a PR-mode open answers the start order, stores it by head, and the next open of that head reuses it', async () => {
-  const bin = await fakeCli('ok')
+  const bin = await fakeCli('slowwarm')
   const host = mockHost({ settings: { directorCliPath: bin } })
   worker = await mountWorker(main, { host })
   const pr = { url: 'https://github.com/o/r/pull/7', headSha: 'a'.repeat(40), files: [{ path: 'src/api/client.ts', status: 'modified', add: 3, del: 1, viewed: false, threads: 0 }], digest: 'src/api/client.ts#0 @@ -1 +1 @@ +3 −1' }
+  // The first open does not wait for the structured warm-up: the static order now, the model's on the second ask.
   const status = await worker.request('director.open', { brief: { ...brief, findings: [], pr } })
+  assert.equal(status.available, true)
+  assert.equal(status.warming, true)
+  assert.deepEqual(status.prWarm, { start: [{ path: 'src/api/client.ts', reason: '' }], summaries: {} })
   const warm = { start: [{ path: 'src/api/client.ts', reason: '핵심 변경' }], summaries: { 'src/api/client.ts#0': '재시도 횟수를 설정값으로 바꿔요' } }
-  assert.deepEqual(status.prWarm, warm)
+  const ready = await worker.request('director.open', { brief: { ...brief, findings: [], pr } })
+  assert.deepEqual(ready.prWarm, warm)
+  assert.equal(ready.warming, undefined)
   await new Promise((r) => setTimeout(r, 50))
   assert.deepEqual(host.data().storage[main.PR_WARM_KEY], { [`${pr.url}@${pr.headSha}`]: warm })
   await worker.request('director.close', {})
   assert.deepEqual((await worker.request('director.open', { brief: { ...brief, findings: [], pr } })).prWarm, warm)
   const turns = (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as { user?: string }).filter((l) => l.user)
-  assert.deepEqual(turns.map((t) => /fill "start"/.test(t.user!)), [true, false], 'the second open only warms the cache')
+  // First open: the plan process's short warm-up and the side process's structured one; the stored head only the short one.
+  assert.deepEqual(turns.map((t) => /fill "start"/.test(t.user!)).sort(), [false, false, true], 'the second open only warms the cache')
   assert.deepEqual(worker.refusals, [])
 })
 

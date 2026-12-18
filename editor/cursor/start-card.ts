@@ -2,7 +2,7 @@
 // for someone who opened a PR and is not reviewing. Click or 1-3 reveals a file, Esc hides it; once per
 // PR head (orca.storage `pr-start:<url@head>`). When it shows is src/cursor/start-card.ts.
 import type { AnchorRef } from '../../src/cursor/cue'
-import type { Rect } from '../../src/cursor/geometry'
+import { placeClear, type Rect } from '../../src/cursor/geometry'
 import type { CursorEvent, Level } from '../../src/cursor/screen'
 import { startKey, startRows, StartGate } from '../../src/cursor/start-card'
 import type { StartRow } from '../../src/pr-prompt'
@@ -31,6 +31,8 @@ export type StartCardApi = {
 const MARGIN = 12
 /** The sticky file head (.file-head, min-height 44px) keeps its viewed box on the right: the card sits below it. */
 const HEAD_PX = 44
+/** A file head's controls on the right (Viewed box, file comment): never under the card. */
+const HEAD_CONTROLS = '.file-head .gh-viewed, .file-head .btn, .file-head .gh-badge'
 
 /** Where a file's changes start, as a target for reveal. */
 export function fileStart(review: Review, path: string): AnchorRef | null {
@@ -52,10 +54,20 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
   document.body.append(el)
   let rows: StartRow[] = []
 
-  function place() {
+  /** Top-right under the sticky head, else just under a file head below it, else the bottom-right: never over
+   *  a file head's Viewed box (the next file's head can sit right under the sticky one). `stay`: where it is,
+   *  unless a head scrolled under it (it does not hop while the person scrolls). */
+  function place(stay = false) {
     const v = host.view()
-    el.style.top = `${v.y + HEAD_PX + MARGIN}px`
-    el.style.right = `${Math.max(MARGIN, innerWidth - (v.x + v.w) + MARGIN)}px`
+    const w = el.offsetWidth
+    const h = el.offsetHeight
+    const x = v.x + v.w - w - MARGIN
+    const avoid = [...document.querySelectorAll(HEAD_CONTROLS)].map((c) => c.getBoundingClientRect()).filter((r) => r.width && r.bottom > v.y && r.top < v.y + v.h).map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }))
+    const here = el.getBoundingClientRect()
+    const spots = [...(stay ? [{ x, y: here.top }] : []), { x, y: v.y + HEAD_PX + MARGIN }, ...avoid.map((a) => ({ x, y: a.y + a.h + MARGIN })), { x, y: v.y + v.h - h - MARGIN }]
+    const p = placeClear(spots, w, h, { ...v, y: v.y + HEAD_PX, h: v.h - HEAD_PX }, avoid)
+    el.style.left = `${Math.round(p.x)}px`
+    el.style.top = `${Math.round(p.y)}px`
   }
 
   async function show() {
@@ -87,8 +99,9 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     const foot = Object.assign(document.createElement('p'), { textContent: t('start.keys', { n: rows.length }) })
     el.setAttribute('aria-label', title)
     el.append(h, ol, foot)
-    place()
+    // Shown (still transparent) first: place() measures it.
     el.hidden = false
+    place()
     // Next frame: the entrance transition starts from the hidden state.
     requestAnimationFrame(() => el.classList.add('in'))
   }
@@ -119,9 +132,12 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     e.preventDefault()
     e.stopPropagation()
   }
-  const onResize = () => !el.hidden && place()
+  // Resize, and scrolling: file heads pass under it.
+  let frame = 0
+  const onResize = () => !el.hidden && (frame ||= requestAnimationFrame(() => ((frame = 0), !el.hidden && place(true))))
   window.addEventListener('keydown', onKey, true)
   window.addEventListener('resize', onResize)
+  document.addEventListener('scroll', onResize, { capture: true, passive: true })
 
   return {
     event(e, level) {
@@ -135,6 +151,8 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     dispose() {
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('resize', onResize)
+      document.removeEventListener('scroll', onResize, { capture: true })
+      cancelAnimationFrame(frame)
       el.remove()
     }
   }

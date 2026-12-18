@@ -59,6 +59,8 @@ export const TURN_TIMEOUT_MS = 2500
 export const MAX_TURNS = 30
 const CACHE_SIZE = 40
 const PREFETCH_TIMEOUT_MS = 20_000
+/** PR mode's structured warm-up (start order, summaries) runs this long at most; then the static order stands. */
+export const PR_WARM_TIMEOUT_MS = 60_000
 
 // ---------- prompt ----------
 
@@ -396,6 +398,9 @@ export class Director {
   private warm: Promise<void> | null = null
   /** PR mode: the start order and hunk summaries, once the warm-up answered (or as stored for this head). */
   prWarm: PrWarm | null
+  /** PR mode: the structured warm-up still to answer (null when it was stored for this head). */
+  prReady: Promise<void> | null = null
+  private side: CliProcess | null = null
 
   constructor({ prWarm, ...opts }: DirectorOptions) {
     this.opts = { turnTimeoutMs: TURN_TIMEOUT_MS, maxTurns: MAX_TURNS, onUsage: () => {}, ...opts }
@@ -407,14 +412,33 @@ export class Director {
     if (this.unavailable) return Promise.resolve()
     this.ensure()
     const pr = this.opts.brief.pr
-    const user = pr ? prWarmTurn(!!this.prWarm) : 'event: opened the review\nlevel: quiet\nfinding: none\n(warm-up turn: answer {"cues": []})'
+    // PR mode: the long structured warm-up runs beside, so the first plan never queues behind it.
+    if (pr && !this.prWarm) this.prReady ??= this.warmPr(pr)
+    const user = pr ? prWarmTurn(true) : 'event: opened the review\nlevel: quiet\nfinding: none\n(warm-up turn: answer {"cues": []})'
     this.warm ??= this.enqueue('warm-up', user, false).then((o) => {
       this.warm = null
       if (o.error) this.noteError(o.error)
-      // Only a real answer: the worker stores this by head, and a failed one must be asked again next open.
-      if (pr && !this.prWarm && !o.error && o.raw !== undefined) this.prWarm = validateWarm(o.raw, pr)
     })
     return this.warm
+  }
+
+  /** PR mode: the start order and summaries from a one-turn process of its own (it also fills the prompt
+   *  cache for the same system prompt). Resolves when it answered, failed or ran out of PR_WARM_TIMEOUT_MS. */
+  private warmPr(pr: PrBrief): Promise<void> {
+    return new Promise((resolve) => {
+      const side = new CliProcess(this.opts.command, cliArgs(this.opts.model, this.opts.effort, this.opts.brief), () => {}, { onUsage: this.opts.onUsage })
+      this.side = side
+      const timer = setTimeout(() => side.kill(), PR_WARM_TIMEOUT_MS)
+      side.send(prWarmTurn(false), (r) => {
+        clearTimeout(timer)
+        side.close()
+        if (this.side === side) this.side = null
+        if (r.error && r.error !== 'killed') this.noteError(r.error)
+        // Only a real answer: the worker stores this by head, and a failed one must be asked again next open.
+        else if (!r.error && r.raw !== undefined) this.prWarm = validateWarm(r.raw, pr)
+        resolve()
+      }, undefined, undefined, true)
+    })
   }
 
   setBrief(brief: ReviewBrief) {
@@ -426,15 +450,22 @@ export class Director {
   async plan(screen: ScreenState, key: string, prefetch = false): Promise<PlanResult> {
     const t0 = performance.now()
     const sel = screen.event.kind === 'select' && screen.event.sel.where === 'code' ? screen.event.sel : undefined
-    const path = sel?.path ?? screen.walk?.path ?? screen.finding?.file
+    const h = screen.hunk
+    const path = sel?.path ?? screen.walk?.path ?? screen.finding?.file ?? h?.path
     const side = sel?.side ?? screen.walk?.side ?? 'new'
+    // PR mode: a remark's basis is checked against the hunk the person is studying.
+    const hunk = this.opts.brief.pr && h?.diff ? { key: `${h.path}#${h.index}`, diff: h.diff } : undefined
     const validate = (raw: unknown, source: PlanSource, extra: Partial<PlanResult> = {}): PlanResult => {
-      const v = validatePlan(raw, path, `director:${key}:`, side)
+      const v = validatePlan(raw, path, `director:${key}:`, side, hunk)
       return { cues: v.cues, dropped: v.dropped, source, ms: Math.round(performance.now() - t0), raw, ...extra }
     }
     if (this.cache.has(key)) return validate(this.cache.get(key), 'cache')
     if (this.unavailable) return { cues: [], dropped: [], source: 'fallback', ms: 0, reason: this.unavailable }
-    const outcome = await this.enqueue(key, summarize(screen), prefetch)
+    // The same screen already asked (a prefetch still running): wait for that turn, within this request's deadline.
+    const pending = this.inflight.get(key)
+    const outcome = pending
+      ? await Promise.race([pending, new Promise<TurnOutcome>((ok) => setTimeout(() => ok({ resultMs: this.opts.turnTimeoutMs, partial: [] }), prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs))])
+      : await this.track(key, this.enqueue(key, summarize(screen), prefetch))
     if (outcome.superseded) return { cues: [], dropped: [], source: 'fallback', ms: Math.round(performance.now() - t0), reason: 'superseded' }
     if (outcome.error) {
       this.noteError(outcome.error)
@@ -450,11 +481,20 @@ export class Director {
     return validate(outcome.raw, 'director', firstCueMs)
   }
 
+  private inflight = new Map<string, Promise<TurnOutcome>>()
+  private track(key: string, p: Promise<TurnOutcome>): Promise<TurnOutcome> {
+    this.inflight.set(key, p)
+    void p.finally(() => this.inflight.get(key) === p && this.inflight.delete(key))
+    return p
+  }
+
   close() {
     this.waiting?.settle({ superseded: true, resultMs: 0, partial: [] })
     this.waiting = null
     this.proc?.close()
     this.proc = null
+    this.side?.kill()
+    this.side = null
   }
 
   private noteError(error: string) {

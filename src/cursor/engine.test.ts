@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { Cue } from './cue'
-import { ARRIVE_MS, AWAY_MS, AWAY_PX, COALESCE_MS, CueEngine, MIN_HOLD_MS, NAV_MS, POLICY, PR_GAP_MS, RESPONSE_GAP_MS, SAY_MS, readMs, type DropReason } from './engine'
+import { ARRIVE_MS, AWAY_MS, AWAY_PX, COALESCE_MS, CueEngine, DETAIL_MS, MIN_HOLD_MS, NAV_MS, POLICY, PR_GAP_MS, RESPONSE_GAP_MS, SAY_MS, readMs, type DropReason } from './engine'
 import type { Level } from './screen'
 
 function setup(level: Level = 'quiet') {
@@ -487,7 +487,7 @@ test('PR remarks: one of each kind per hunk, whatever the words; at most one per
   const s = setup('active')
   s.e.offer([remark('a', 'a.ts#0', 'summary')], 'director')
   assert.equal(s.now().cue?.id, 'a')
-  s.at(2000)
+  s.at(DETAIL_MS)
   // The same hunk and kind in other words is a repeat; another kind of the same hunk is not, but waits for the gap.
   s.e.offer([remark('b', 'a.ts#0', 'summary', 'other words')], 'director')
   s.now()
@@ -498,7 +498,7 @@ test('PR remarks: one of each kind per hunk, whatever the words; at most one per
   s.at(PR_GAP_MS.active)
   s.e.offer([remark('d', 'a.ts#0', 'risk')], 'director')
   assert.equal(s.now().cue?.id, 'd')
-  s.at(2000)
+  s.at(DETAIL_MS)
   // A selection's answer was asked for: no gap.
   s.e.changeScreen(true)
   s.e.offer([remark('e', 'a.ts#1', 'summary')], 'director')
@@ -564,7 +564,7 @@ test('PR remarks: dismissals count only in a row, and a remark that takes over a
   play()
   s.e.dismiss()
   play()
-  s.at(2000) // played out: the run is broken
+  s.at(DETAIL_MS) // played out: the run is broken
   play()
   assert.equal(s.e.dismiss(), 'backoff')
   play()
@@ -578,4 +578,21 @@ test('PR remarks: dismissals count only in a row, and a remark that takes over a
   const c = r.now().cue!
   assert.deepEqual([c.id, c.text, c.kind, c.hunk, c.detail?.reason], ['rule', 'risk words', 'risk', 'a.ts#5', 'why'])
   assert.equal(r.e.expand(), true)
+})
+
+test('PR remarks: the warm-up summary playing as a rule cue takes the director\'s summary of the same hunk (words and detail), not a repeat', () => {
+  const s = setup('normal')
+  s.e.offer([{ ...remark('rule', 'a.ts#0', 'summary', 'warm words'), detail: undefined }], 'rule')
+  s.now()
+  s.e.offer([remark('d', 'a.ts#0', 'summary', 'director words')], 'director')
+  const c = s.now().cue!
+  assert.deepEqual([c.id, c.text, c.detail?.basis], ['rule', 'director words', '+x'])
+  assert.ok(!s.drops.includes('d:repeat'))
+  // With a detail it stays long enough to read and press Tab (the rule's own 2 s would have ended it).
+  assert.equal(s.at(DETAIL_MS - 1000).cue?.id, 'rule')
+  assert.equal(s.at(1500).cue, null)
+  // Said once per hunk and kind: another summary of that hunk later is a repeat.
+  s.at(PR_GAP_MS.normal * 2)
+  s.e.offer([remark('again', 'a.ts#0', 'summary', 'other words')], 'director')
+  assert.ok(s.drops.includes('again:repeat'))
 })

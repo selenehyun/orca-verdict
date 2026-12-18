@@ -1,9 +1,9 @@
 // PR mode's prompt and warm-up: the author's text fenced and capped, the normal review untouched, the
 // warm-up's answer kept only where it names real files and hunks.
 import { assert, test } from 'orca/testing'
-import { PLAN_SCHEMA } from './cursor/cue'
+import { PLAN_SCHEMA, PR_PLAN_SCHEMA } from './cursor/cue'
 import { cliArgs, systemPrompt, type ReviewBrief } from './director'
-import { fenceUntrusted, PR_BODY_MAX, PR_SCHEMA, prKey, systemPromptPr, validateWarm, type PrBrief } from './pr-prompt'
+import { fenceUntrusted, PR_BODY_MAX, PR_SCHEMA, prBriefOf, prKey, systemPromptPr, validateWarm, type PrBrief } from './pr-prompt'
 
 const pr: PrBrief = {
   url: 'https://github.com/o/r/pull/7',
@@ -92,4 +92,18 @@ test('no usable warm-up: the static order (threads, then code before tests, by s
     start: [{ path: 'src/config.ts', reason: '' }, { path: 'src/api/client.ts', reason: '' }, { path: 'src/api/client.test.ts', reason: '' }],
     summaries: {}
   })
+})
+
+test('the PR schema is the PR plan schema plus the warm-up lists; the brief counts lines and carries GitHub\'s facts', () => {
+  assert.deepEqual(PR_SCHEMA.properties.cues, PR_PLAN_SCHEMA.properties.cues)
+  assert.deepEqual(PR_SCHEMA.required, ['cues', 'start', 'summaries'])
+  const files = [
+    { path: 'src/a.ts', hunks: [{ header: '@@ -1,2 +1,3 @@', lines: [{ type: 'ctx' as const, oldNo: 1, newNo: 1, text: 'x' }, { type: 'del' as const, oldNo: 2, text: 'y' }, { type: 'add' as const, newNo: 2, text: '} catch { return null }' }, { type: 'add' as const, newNo: 3, text: 'z' }] }] },
+    { path: 'README.md', status: 'added' as const, hunks: [] }
+  ]
+  const b = prBriefOf({ url: 'https://github.com/o/r/pull/1', headSha: 'c'.repeat(40) }, files, { body: 'why', viewed: (p) => p === 'README.md', threads: (p) => (p === 'src/a.ts' ? 2 : 0) })
+  assert.deepEqual(b.files, [{ path: 'src/a.ts', status: 'modified', add: 2, del: 1, viewed: false, threads: 2 }, { path: 'README.md', status: 'added', add: 0, del: 0, viewed: true, threads: 0 }])
+  assert.equal(b.body, 'why')
+  assert.match(b.digest, /^src\/a\.ts#0 @@ -1,2 \+1,3 @@ \+2 −1.*\[error\]/)
+  assert.equal('body' in prBriefOf({ url: 'u', headSha: 'h' }, [], { viewed: () => false, threads: () => 0 }), false)
 })

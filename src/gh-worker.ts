@@ -14,8 +14,7 @@ import { holdAutoOpen, openPrLocally, prInfo } from './pr-local'
 
 type Workspace = { id: string; name: string; path: string }
 type Deps = { resolveWorkspace: (path?: string) => Promise<Workspace>; openInEditor: (ws: Workspace, rel: string) => Promise<void> }
-/** `body` is the PR description as of `head`: fetched once per head, not on every reload or write check. */
-type Entry = { ref: PrRef; cwd?: string; threads: GhThread[]; viewed: [string, ViewedState][]; body: { head: string; text?: string } }
+type Entry = { ref: PrRef; cwd?: string; threads: GhThread[]; viewed: [string, ViewedState][] }
 
 const revParse = (cwd: string, ref: string) =>
   isSafeRef(ref)
@@ -132,7 +131,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       const gh = new GitHub(ghExec(cwd))
       const [pr, threads, viewed] = await Promise.all([prMeta(gh, ref, { body: true }), listThreads(gh, ref), listViewed(gh, ref)])
       const key = `${pr.viewer}@${ref.owner}/${ref.repo}#${ref.number}`
-      const entry = { ref, cwd, threads, viewed: Object.entries(viewed), body: { head: pr.headSha, ...(pr.body ? { text: pr.body } : {}) } }
+      const entry = { ref, cwd, threads, viewed: Object.entries(viewed) }
       cache.set(key, entry)
       const localHead = cwd && repoHead ? await revParse(cwd, repoHead) : undefined
       const workspaceHead = cwd ? await revParse(cwd, 'HEAD') : undefined
@@ -205,10 +204,9 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     const e = entry(key)
     try {
       const gh = new GitHub(ghExec(e.cwd))
-      const [light, threads, viewed] = await Promise.all([prMeta(gh, e.ref), listThreads(gh, e.ref), listViewed(gh, e.ref)])
-      // A new head may come with a new description; otherwise the one fetched at load stands.
-      const pr = light.headSha === e.body.head ? { ...light, ...(e.body.text ? { body: e.body.text } : {}) } : await prMeta(gh, e.ref, { body: true })
-      const next = { ...e, threads, viewed: Object.entries(viewed), body: { head: pr.headSha, ...(pr.body ? { text: pr.body } : {}) } }
+      // With the description in the same query: a new head may come with a new one, and one query beats a second round trip.
+      const [pr, threads, viewed] = await Promise.all([prMeta(gh, e.ref, { body: true }), listThreads(gh, e.ref), listViewed(gh, e.ref)])
+      const next = { ...e, threads, viewed: Object.entries(viewed) }
       cache.set(key, next)
       return { key, pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(next) }
     } catch (err) {
