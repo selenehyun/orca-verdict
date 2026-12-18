@@ -9,6 +9,7 @@ import { PLAN_SCHEMA } from './cursor/cue'
 import { screenKey, type ScreenState } from './cursor/screen'
 import { cliArgs, completeCues, Director, findCli, isSignedOut, systemPrompt, type ReviewBrief } from './director'
 import { setLocale, text } from './i18n'
+import { PR_SCHEMA } from './pr-prompt'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
 setLocale('ko')
@@ -207,4 +208,32 @@ test('a timeout with nothing streamed is plain JSON too', async () => {
   assert.equal(t.reason, 'timeout')
   const { raw: _raw, ...out } = t
   assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(out))).sort(), Object.keys(out).sort(), "no key holds undefined")
+})
+
+test('PR mode: the warm-up turn asks for the start order and summaries and keeps the valid ones; a stored one is not asked again', async () => {
+  const pr = { url: 'https://github.com/o/r/pull/7', headSha: 'a'.repeat(40), files: [{ path: 'src/api/client.ts', status: 'modified', add: 3, del: 1, viewed: false, threads: 0 }, { path: 'src/api/client.test.ts', status: 'modified', add: 5, del: 0, viewed: false, threads: 0 }], digest: 'src/api/client.ts#0 @@ -20,6 +20,9 @@ +3 −1' }
+  dir = await mkdtemp(join(tmpdir(), 'director-'))
+  const log = join(dir, 'log.jsonl')
+  const make = (prWarm?: { start: { path: string; reason: string }[]; summaries: Record<string, string> }) => {
+    const d = new Director({ command: [process.execPath, STUB, 'ok', '10', log], model: 'claude-haiku-5-5', effort: 'low', brief: { ...brief, findings: [], pr }, ...(prWarm ? { prWarm } : {}) })
+    directors.push(d)
+    return d
+  }
+  const d = make()
+  await d.start()
+  assert.deepEqual(d.prWarm, { start: [{ path: 'src/api/client.ts', reason: '핵심 변경' }, { path: 'src/api/client.test.ts', reason: '그 테스트' }], summaries: { 'src/api/client.ts#0': '재시도 횟수를 설정값으로 바꿔요' } })
+  const stored = { start: [{ path: 'src/api/client.test.ts', reason: 'x' }], summaries: {} }
+  const again = make(stored)
+  await again.start()
+  assert.deepEqual(again.prWarm, stored)
+  const users = (await readFile(log, 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as { user?: string; args?: string[] })
+  const turns = users.filter((l) => l.user).map((l) => l.user!)
+  assert.match(turns[0], /fill "start"/)
+  assert.match(turns[1], /"start": \[\]/)
+  assert.ok(users[0].args!.includes(JSON.stringify(PR_SCHEMA)))
+  // No answer (signed out): nothing to store, so the worker shows the static order and asks again next open.
+  const out = new Director({ command: [process.execPath, STUB, 'signedout', '10', log], model: 'claude-haiku-5-5', effort: 'low', brief: { ...brief, findings: [], pr } })
+  directors.push(out)
+  await out.start()
+  assert.equal(out.prWarm, null)
 })

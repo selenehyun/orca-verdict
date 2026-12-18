@@ -214,6 +214,7 @@ export const pt: Catalog = {
   'cost.none': 'Nenhuma chamada de modelo ainda.',
   'cost.where': '{estimate} Soma por arquivo de revisão e fica só neste dispositivo.',
   'source.cursor': 'Cursor',
+  'source.cursor·pr': 'Cursor · PR',
   'source.explain': 'Explicação',
   'source.investigate': 'Verificação',
   'source.other': 'Outros',

@@ -209,10 +209,11 @@ export type PrRef = { owner: string; repo: string; number: number }
 const PR_ARGS = '$owner: String!, $repo: String!, $number: Int!'
 const PR_AT = 'repository(owner: $owner, name: $repo) { pullRequest(number: $number) {'
 
-export async function prMeta(gh: GitHub, ref: PrRef): Promise<PrMeta> {
-  type R = { viewer: { login: string }; repository: { pullRequest: { id: string; number: number; url: string; title: string; body: string | null; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; comments: { totalCount: number } }[] } } | null } | null }
+/** The PR now. `body` (the description, up to 65k chars) only when asked: write checks call this often and need none of it. */
+export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean } = {}): Promise<PrMeta> {
+  type R = { viewer: { login: string }; repository: { pullRequest: { id: string; number: number; url: string; title: string; body?: string | null; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; comments: { totalCount: number } }[] } } | null } | null }
   const d = await gh.graphql<R>(
-    `query(${PR_ARGS}) { viewer { login } ${PR_AT} id number url title body state isDraft reviewDecision author { login } baseRefOid headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id comments { totalCount } } } } } }`,
+    `query(${PR_ARGS}) { viewer { login } ${PR_AT} id number url title ${o.body ? 'body ' : ''}state isDraft reviewDecision author { login } baseRefOid headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id comments { totalCount } } } } } }`,
     { ...ref }
   )
   const p = d.repository?.pullRequest

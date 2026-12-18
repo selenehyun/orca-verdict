@@ -221,6 +221,7 @@ export const en = {
   'cost.none': 'No model calls yet.',
   'cost.where': '{estimate} It adds up per review file and stays on this device.',
   'source.cursor': 'Cursor',
+  'source.cursor·pr': 'Cursor · PR',
   'source.explain': 'Explain',
   'source.investigate': 'Check',
   'source.other': 'Other',

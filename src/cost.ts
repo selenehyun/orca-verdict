@@ -6,8 +6,9 @@
 
 import { t } from './i18n'
 
-export type Source = 'cursor' | 'explain' | 'investigate' | 'other'
-export const SOURCES: readonly Source[] = ['cursor', 'explain', 'investigate', 'other']
+/** `cursor·pr`: the cursor's director in PR mode (its warm-up writes the start order and hunk summaries). */
+export type Source = 'cursor' | 'cursor·pr' | 'explain' | 'investigate' | 'other'
+export const SOURCES: readonly Source[] = ['cursor', 'cursor·pr', 'explain', 'investigate', 'other']
 export const sourceLabel = (s: Source | 'review' | 'fix') => t(`source.${s}`)
 
 /** One model's share of one turn. */

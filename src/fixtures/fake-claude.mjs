@@ -1,5 +1,6 @@
 // A stand-in for `claude -p --input-format stream-json --output-format stream-json`, for tests.
 // node fake-claude.mjs <mode> <delayMs> <logFile> [...the real CLI's args, logged]
+// A PR-mode warm-up (`fill "start"`) answers a start order and summaries.
 // mode: ok | empty (every plan has no cues) | slow (first cue at once, the result after 10 delays) | signedout | die
 // An `EXPLAIN REQUEST` turn answers walkthrough steps, one per delay (slow: the rest after 10 delays).
 // A turn with `Their request:` is a check: a progress line, a tool call, then a verdict (slow: never ends;
@@ -45,7 +46,10 @@ async function answer(n, user) {
   if (user.startsWith('EXPLAIN REQUEST')) return explain(user)
   if (user.includes('Their request:')) return investigate()
   const warm = user.includes('warm-up')
-  const plan = warm || mode === 'empty'
+  // PR mode's warm-up: a start order and hunk summaries, one of each invented (the director drops those).
+  const plan = warm && user.includes('fill "start"')
+    ? { cues: [], start: [{ path: 'src/api/client.ts', reason: '핵심 변경' }, { path: 'src/nope.ts', reason: '없는 파일' }, { path: 'src/api/client.test.ts', reason: '그 테스트' }], summaries: [{ hunk: 'src/api/client.ts#0', text: '재시도 횟수를 설정값으로 바꿔요' }, { hunk: 'src/nope.ts#0', text: 'x' }] }
+    : warm || mode === 'empty'
     ? { cues: [] }
     : user.includes('rests on btn.launch')
       ? { cues: [{ form: 'label', target: 'btn.launch', text: '발사', durationMs: 2000, until: 'time' }, { form: 'ring', target: 'card', text: '이 카드가 지금 볼 지적', durationMs: 900, until: 'time' }] }

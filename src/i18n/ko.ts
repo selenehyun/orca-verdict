@@ -214,6 +214,7 @@ export const ko: Catalog = {
   'cost.none': '아직 모델 호출이 없어요.',
   'cost.where': '{estimate} 이 리뷰 파일에 쌓이고, 내 기기에만 저장돼요.',
   'source.cursor': '커서',
+  'source.cursor·pr': '커서 · PR',
   'source.explain': '설명',
   'source.investigate': '확인',
   'source.other': '기타',

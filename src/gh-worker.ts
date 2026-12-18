@@ -13,7 +13,8 @@ import { holdAutoOpen, openPrLocally, prInfo } from './pr-local'
 
 type Workspace = { id: string; name: string; path: string }
 type Deps = { resolveWorkspace: (path?: string) => Promise<Workspace>; openInEditor: (ws: Workspace, rel: string) => Promise<void> }
-type Entry = { ref: PrRef; cwd?: string; threads: GhThread[]; viewed: [string, ViewedState][] }
+/** `body` is the PR description as of `head`: fetched once per head, not on every reload or write check. */
+type Entry = { ref: PrRef; cwd?: string; threads: GhThread[]; viewed: [string, ViewedState][]; body: { head: string; text?: string } }
 
 const revParse = (cwd: string, ref: string) =>
   isSafeRef(ref)
@@ -127,9 +128,9 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
         if (!ref) throw new GhError('noPr', '')
       }
       const gh = new GitHub(ghExec(cwd))
-      const [pr, threads, viewed] = await Promise.all([prMeta(gh, ref), listThreads(gh, ref), listViewed(gh, ref)])
+      const [pr, threads, viewed] = await Promise.all([prMeta(gh, ref, { body: true }), listThreads(gh, ref), listViewed(gh, ref)])
       const key = `${pr.viewer}@${ref.owner}/${ref.repo}#${ref.number}`
-      const entry = { ref, cwd, threads, viewed: Object.entries(viewed) }
+      const entry = { ref, cwd, threads, viewed: Object.entries(viewed), body: { head: pr.headSha, ...(pr.body ? { text: pr.body } : {}) } }
       cache.set(key, entry)
       const localHead = cwd && repoHead ? await revParse(cwd, repoHead) : undefined
       const workspaceHead = cwd ? await revParse(cwd, 'HEAD') : undefined
@@ -202,8 +203,10 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     const e = entry(key)
     try {
       const gh = new GitHub(ghExec(e.cwd))
-      const [pr, threads, viewed] = await Promise.all([prMeta(gh, e.ref), listThreads(gh, e.ref), listViewed(gh, e.ref)])
-      const next = { ...e, threads, viewed: Object.entries(viewed) }
+      const [light, threads, viewed] = await Promise.all([prMeta(gh, e.ref), listThreads(gh, e.ref), listViewed(gh, e.ref)])
+      // A new head may come with a new description; otherwise the one fetched at load stands.
+      const pr = light.headSha === e.body.head ? { ...light, ...(e.body.text ? { body: e.body.text } : {}) } : await prMeta(gh, e.ref, { body: true })
+      const next = { ...e, threads, viewed: Object.entries(viewed), body: { head: pr.headSha, ...(pr.body ? { text: pr.body } : {}) } }
       cache.set(key, next)
       return { key, pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(next) }
     } catch (err) {

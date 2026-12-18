@@ -7,6 +7,7 @@ import type { InvestigateResult } from './investigator'
 import type { Cue } from './cursor/cue'
 import type { ScreenState } from './cursor/screen'
 import type { PlanSource, ReviewBrief } from './director'
+import type { PrWarm } from './pr-prompt'
 import type { GithubSource } from './format'
 import type { GhLoad } from './gh-model'
 import type { Applied, Mutation } from './github'
@@ -15,7 +16,7 @@ import type { Applied, Mutation } from './github'
 export type SkillsWhere = { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; home?: string; review: { title: string; findingIds: string[] } }
 
 /** The director as the editor sees it: whether plans can come, and from what. */
-export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string }
+export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm }
 
 declare module 'orca' {
   interface PluginRequests {

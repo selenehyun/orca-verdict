@@ -214,6 +214,7 @@ export const fr: Catalog = {
   'cost.none': "Aucun appel de modèle pour l'instant.",
   'cost.where': "{estimate} Le total s'accumule par fichier de revue et reste sur cet appareil.",
   'source.cursor': 'Curseur',
+  'source.cursor·pr': 'Curseur · PR',
   'source.explain': 'Explication',
   'source.investigate': 'Vérification',
   'source.other': 'Autre',

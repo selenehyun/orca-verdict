@@ -214,6 +214,7 @@ export const es: Catalog = {
   'cost.none': 'Aún no hay llamadas al modelo.',
   'cost.where': '{estimate} Se acumula por archivo de revisión y se queda en este dispositivo.',
   'source.cursor': 'Cursor',
+  'source.cursor·pr': 'Cursor · PR',
   'source.explain': 'Explicación',
   'source.investigate': 'Comprobación',
   'source.other': 'Otros',
