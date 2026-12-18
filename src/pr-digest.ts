@@ -14,8 +14,10 @@ export type PrDigest = { hunks: DigestHunk[]; gaps: TestGap[]; skipped: string[]
 /** ~3k tokens at ~4 chars a token. */
 export const DIGEST_MAX_CHARS = 12_000
 
-const SKIP = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|Gemfile\.lock|poetry\.lock|composer\.lock|go\.sum)$|\.lock$|(^|\/)\.env|\.env(\.|$)|\.min\.(js|css)$|\.map$|(^|\/)(dist|build|vendor|node_modules|__generated__)\/|\.generated\.|\.pb\.go$|_pb2\.py$|\.snap$/
+const SKIP = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|Gemfile\.lock|poetry\.lock|composer\.lock|go\.sum)$|\.lock$|(^|\/)\.env(\.[^/]*)?$|\.min\.(js|css)$|\.map$|(^|\/)(dist|build|vendor|node_modules|__generated__)\/|\.generated\.|\.pb\.go$|_pb2\.py$|\.snap$/
 const TEST = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[a-z]+$|_test\.(go|py)$|(^|\/)test_[^/]+\.py$/
+// Symbols and test gaps only for code; prose like "the type of change" would read as a declaration.
+const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|swift|rb|php|cs|c|cc|cpp|h|hpp|scala|vue|svelte)$/
 const SCHEMA_PATH = /(^|\/)(routes?|schemas?|migrations?)(\/|\.)|\.(proto|graphql|gql|sql|prisma)$|openapi|swagger/i
 
 const LINE_RISKS: [RiskTag, RegExp][] = [
@@ -30,7 +32,7 @@ const LINE_RISKS: [RiskTag, RegExp][] = [
 const DECLS = [
   /\b(?:function\*?|class|interface|enum|type|def|fn|func)\s+(?:\([^)]*\)\s*)?([A-Za-z_$][\w$]*)/,
   /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/,
-  /^\s*(?:(?:public|private|protected|static|async|override|readonly)\s+)*([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::\s*[^={]+)?\{\s*$/,
+  /^\s*(?:(?:public|private|protected|static|async|override|readonly)\s+)*([A-Za-z_$][\w$]*)\s*\([^()]*\)\s*(?::\s*[^={]+)?\{\s*$/,
 ]
 const NOT_NAMES = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'function', 'constructor', 'else', 'do', 'try'])
 
@@ -67,6 +69,8 @@ function risksOf(path: string, h: Hunk): Risk[] {
 }
 
 const stem = (path: string) => (path.split('/').pop() ?? path).replace(/^test_/, '').replace(/(\.(test|spec))?\.[^.]+$|_test\.[^.]+$/, '')
+/** `src/a/__tests__/x.test.ts` → `src/a/x`; a test under a top-level `test/` keeps only its stem. */
+const testKey = (path: string) => [...path.split('/').slice(0, -1).filter((d) => !/^(tests?|__tests__|spec)$/.test(d)), stem(path)].join('/')
 const atHeader = (header: string) => /^@@[^@]*@@/.exec(header)?.[0] ?? header
 
 export function prDigest(files: ReviewFile[], maxChars = DIGEST_MAX_CHARS): PrDigest {
@@ -82,19 +86,20 @@ export function prDigest(files: ReviewFile[], maxChars = DIGEST_MAX_CHARS): PrDi
     ;(f.hunks ?? []).forEach((h, index) => {
       const add = h.lines.filter((l) => l.type === 'add').length
       const del = h.lines.filter((l) => l.type === 'del').length
-      hunks.push({ path: f.path, index, header: h.header, add, del, symbols: symbolsOf(h), risks: risksOf(f.path, h) })
+      hunks.push({ path: f.path, index, header: h.header, add, del, symbols: CODE.test(f.path) ? symbolsOf(h) : [], risks: risksOf(f.path, h) })
     })
   }
 
-  const testStems = new Set(tests.map((f) => stem(f.path)))
-  const testText = tests.flatMap((f) => (f.hunks ?? []).flatMap((h) => h.lines.map((l) => l.text))).join('\n')
+  const testKeys = new Set(tests.map((f) => testKey(f.path)))
+  // Only added test lines count: a deleted assertion or untouched context does not test the change.
+  const testText = tests.flatMap((f) => (f.hunks ?? []).flatMap((h) => h.lines.filter((l) => l.type === 'add').map((l) => l.text))).join('\n')
   const gaps: TestGap[] = []
   const seen = new Set<string>()
   for (const h of hunks) {
-    if (TEST.test(h.path) || testStems.has(stem(h.path))) continue
+    if (TEST.test(h.path) || testKeys.has(testKey(h.path)) || testKeys.has(stem(h.path))) continue
     for (const symbol of h.symbols) {
       const key = `${h.path}|${symbol}`
-      if (seen.has(key) || new RegExp(`\\b${symbol.replace(/\$/g, '\\$')}\\b`).test(testText)) continue
+      if (seen.has(key) || new RegExp(`(?<![\\w$])${symbol.replace(/\$/g, '\\$')}(?![\\w$])`).test(testText)) continue
       seen.add(key)
       gaps.push({ path: h.path, index: h.index, symbol })
     }
@@ -109,8 +114,10 @@ export function prDigest(files: ReviewFile[], maxChars = DIGEST_MAX_CHARS): PrDi
   if (skipped.length) lines.push(`skipped: ${skipped.join(', ')}`)
   let text = ''
   for (let i = 0; i < lines.length; i++) {
-    const rest = `… ${lines.length - i} more lines`
-    if (text.length + lines[i].length + 1 > maxChars - rest.length - 1) {
+    const left = lines.length - i
+    const rest = `… ${left} more line${left === 1 ? '' : 's'}`
+    const last = i === lines.length - 1
+    if (text.length + lines[i].length + (last ? 0 : 1 + rest.length + 1) > maxChars) {
       text += rest
       break
     }
