@@ -1,4 +1,4 @@
-import { parseReview, serializeReview, type ParseResult } from '../src/format'
+import { parseReview, serializeReview, type ParseResult, type Review } from '../src/format'
 import { mergeResults } from '../src/merge'
 import type { EditorSession } from 'orca/frame'
 
@@ -12,6 +12,9 @@ const decodeText = (text: string): ParseResult => {
   raw.set(value, text)
   return value
 }
+
+/** An outside document whose text is the review on screen, as it would be written: nothing to redraw. */
+export const sameAsShown = (value: ParseResult, shown: Review | undefined) => value.ok && !!shown && raw.get(value) === serializeReview(shown)
 
 /** Before the worker writes the submitted review: puts the tab's buffer back to `diskText`, the file as the
  *  worker just read it, so Orca sees a clean tab and simply reloads the worker's write (no unsaved dot).

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { isSplit, toggleAll, toggleFile, type ViewState } from './diff-view'
+import { asScroll, isSplit, stillness, toggleAll, toggleFile, type ViewState } from './diff-view'
 
 test('toggle: S switches the whole review and clears overrides; ⇧S flips one file', () => {
   let s: ViewState = { mode: 'unified', overrides: {} }
@@ -12,4 +12,23 @@ test('toggle: S switches the whole review and clears overrides; ⇧S flips one f
   assert.deepEqual(s, { mode: 'split', overrides: { 'b.ts': 'unified' } })
   s = toggleFile(s, 'b.ts') // back to the review's mode: no override left
   assert.deepEqual(s, { mode: 'split', overrides: {} })
+})
+
+test('asScroll: two offsets and a time from storage, anything else is no scroll', () => {
+  assert.deepEqual(asScroll({ diff: 540, list: 12, at: 1 }), { diff: 540, list: 12, at: 1 })
+  assert.deepEqual(asScroll({ diff: 0, list: 0, at: 5, extra: 1 }), { diff: 0, list: 0, at: 5 })
+  for (const bad of [null, undefined, 3, 'x', {}, { diff: 1, at: 1 }, { diff: 1, list: 0 }, { diff: -1, list: 0, at: 1 }, { diff: NaN, list: 0, at: 1 }, { diff: '5', list: 0, at: 1 }]) assert.equal(asScroll(bad), undefined)
+})
+
+test('stillness: shows once the layout held still for the quiet time, or at the cap', () => {
+  const still = stillness(150, 1500)
+  assert.ok(!still('a', 0))
+  assert.ok(!still('b', 100)) // a jump restarts the quiet time
+  assert.ok(!still('b', 240))
+  assert.ok(still('b', 250))
+  const busy = stillness(150, 1500)
+  let shown = false
+  for (let t = 0; t <= 1500 && !shown; t += 50) shown = busy(String(t), t) // changes every frame
+  assert.ok(shown)
+  assert.ok(!stillness(150, 1500)('x', 10)) // the first call never shows: nothing has been still yet
 })

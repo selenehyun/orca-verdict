@@ -13,7 +13,7 @@ import {
   statusLine,
   type Action
 } from '../src/decisions'
-import { asMode, isSplit as splitIn, toggleAll, toggleFile, type DiffMode, type ViewState } from '../src/diff-view'
+import { asMode, asScroll, isSplit as splitIn, stillness, toggleAll, toggleFile, type DiffMode, type Scroll, type ViewState } from '../src/diff-view'
 import { buildSides, splitAnchor, splitRow, findingLines, hunkOf, hunkRanges, modelLine, zoneAnchors, type Sides } from '../src/diff-model'
 import type { HandoffResult } from '../src/handoff'
 import type { InvestigateResult } from '../src/investigator'
@@ -33,7 +33,7 @@ import { css } from './style'
 import { inferLevel, levelOf } from '../src/scale'
 import { codeOf, coded, locale, setLocale, t, text as textOf, type Key } from '../src/i18n'
 import { asLedger, breakdown, emptyLedger, ledgerKey, usd, type Ledger } from '../src/cost'
-import { revertToDisk, start } from './sync'
+import { revertToDisk, sameAsShown, start } from './sync'
 import { checkSummary, type CheckStatus, type ProjectCheck } from '../src/checks'
 import { deltaItems, deltaOf, isEmpty, markSeen, snapshot, type Delta, type DeltaItem, type OutsideChange, type Seen } from '../src/delta'
 
@@ -78,9 +78,10 @@ const now = () => new Date().toISOString()
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
 // ---- per-person view state, kept in orca.storage (never in the shared document) ----
-// Per review: per-file layout overrides, list collapsed, last focus, opened files. Across reviews: the
-// diff layout (DIFF_MODE_KEY); the defaultDiffMode setting only seeds it until the person picks one.
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[] }
+// Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
+// diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
+// only seeds it until the person picks one.
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; tab?: 'findings' | 'files'; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
 const FOCUS_KEY = 'focusMode'
 let focusMode = true // F: dim what is not under review and fold quiet context
@@ -94,16 +95,26 @@ function viewKey(r: Review): string {
   return `view:${(hash >>> 0).toString(16)}`
 }
 // Orca allows a plugin 120 frame messages per 10 s across all its editors: J/K held down would spend them here.
+// Short, because Orca drops this frame the moment another file tab is shown: a scroll must be in by then.
 let prefsTimer = 0
+const writePrefs = () => {
+  clearTimeout(prefsTimer)
+  prefsTimer = 0
+  void orca.storage.set(prefsKey, prefs).catch((e: unknown) => console.warn('view state not saved', e))
+}
 const savePrefs = () => {
   clearTimeout(prefsTimer)
-  prefsTimer = window.setTimeout(() => void orca.storage.set(prefsKey, prefs).catch((e: unknown) => console.warn('view state not saved', e)), 1000)
+  prefsTimer = window.setTimeout(writePrefs, 300)
 }
+// Best effort: a frame being torn down may not get the write out, hence the short wait above too.
+addEventListener('pagehide', () => prefsTimer && writePrefs())
+document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && prefsTimer && writePrefs())
 async function loadPrefs(r: Review) {
   prefsKey = viewKey(r)
   const saved = (await orca.storage.get(prefsKey).catch(() => null)) as Partial<Prefs> | null
   const { split: _v2, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
-  prefs = { overrides: {}, listCollapsed: false, opened: [], ...rest }
+  prefs = { overrides: {}, listCollapsed: false, opened: [], ...rest, scroll: asScroll(rest.scroll) }
+  tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
   focusMode = (await orca.storage.get(FOCUS_KEY).catch(() => null)) !== false
   diffMode = asMode(await orca.storage.get(DIFF_MODE_KEY).catch(() => null)) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
 }
@@ -192,6 +203,7 @@ function focusFinding(id: string | undefined, scroll = true) {
   if (delta().fixed.includes(id) || delta().answered.includes(id)) lookAt({ kind: 'finding', id })
   render()
   if (scroll) {
+    if (restore) endRestore()
     settleUntil = performance.now() + 400 // the new card's height lands a frame or two later
     scrollToCurrent()
   }
@@ -429,6 +441,60 @@ const diffEl = h('main', { class: 'diff' })
 const walkEl = h('section', { class: 'walk', hidden: true })
 document.body.replaceChildren(slots.top, slots.hint, h('div', { class: 'body' }, slots.list, diffEl, walkEl), slots.bar, slots.overlay)
 
+// ---- coming back to the tab ----
+// Orca mounts only the shown file tab's editor, so switching tabs drops this frame and coming back is a fresh
+// load; only orca.storage is kept. Where the diff and the list were scrolled goes into prefs as the person
+// scrolls; on the next load it is put back while the editors settle (in place of scrolling to the current
+// finding), and the diff stays hidden until its layout holds still, so it shows once, in place.
+/** The scroll being put back, from the load until the person's first input. */
+let restore: Scroll | undefined
+/** The last scroll seen in this frame while it was drawn (not one from an earlier visit). */
+let shownAt: Scroll | undefined
+const plist = () => slots.list.querySelector<HTMLElement>('.plist')
+function keepScroll() {
+  // Not while restoring (those are our own scrolls), and not while Orca hides the tab (0 wide: all reflowed).
+  if (restore || !prefsKey || !innerWidth) return
+  prefs.scroll = shownAt = { diff: Math.round(diffEl.scrollTop), list: Math.round(plist()?.scrollTop ?? 0), at: Date.now() }
+  savePrefs()
+}
+diffEl.addEventListener('scroll', keepScroll, { passive: true })
+slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
+function putBack() {
+  if (!restore) return
+  diffEl.scrollTop = restore.diff
+  const l = plist()
+  if (l) l.scrollTop = restore.list
+}
+function endRestore() {
+  restore = undefined
+  settleUntil = 0 // the opening's settling is over too: it must not scroll to the current finding after all
+  diffEl.style.opacity = ''
+}
+for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, () => restore && endRestore(), { capture: true, passive: true })
+const RESTORE_MAX_MS = 60 * 60_000
+/** Every file's lines are in (refreshDiff) and every open editor has computed its diff (heights are final). */
+const diffsIn = () => !!review && (!review.repo || review.files.every((f) => f.hunks)) && [...sections.values()].every((s) => !s.editor || s.host.hidden || s.diffed)
+function restoreScroll(saved: Scroll) {
+  restore = saved
+  diffEl.style.opacity = '0' // not visibility: Monaco's layers set their own
+  putBack()
+  const begun = performance.now()
+  let still = stillness(150, 1500)
+  let ready = diffsIn()
+  const tick = () => {
+    if (!restore) return
+    putBack()
+    const now = performance.now()
+    // Lines still loading: shown after the cap anyway (with their placeholders), and put back again once in.
+    if (!ready && diffsIn()) ((ready = true), (still = stillness(150, 1500)))
+    const quiet = still(`${diffEl.scrollHeight}:${diffEl.scrollTop}:${diffEl.clientHeight}`, now)
+    if (quiet) diffEl.style.opacity = ''
+    if ((quiet && ready) || now - begun > 10_000) return endRestore()
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+}
+
 // The left panel (editor/panel/): it reads the review and calls back here; it never writes the document.
 const panel = mountPanel({
   review: () => review,
@@ -445,7 +511,7 @@ const panel = mountPanel({
   github: () => hub.listSection(),
   viewed: () => (hub.active() ? hub.viewedPaths() : undefined),
   tab: listTab,
-  setTab: (tab) => ((tabPicked = tab), render()),
+  setTab: (tab) => ((tabPicked = prefs.tab = tab), savePrefs(), render()),
   files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: currentLine?.file === f.path })) : []),
   toggleViewed: (path) => hub.toggleViewed(path)
 })
@@ -508,8 +574,11 @@ const skills = mountSkills({
 
 /** Handoff error codes that only mean "open the review's workspace and press again". */
 const RETRY_IN_WORKSPACE: readonly Key[] = ['handoff.retryInWorkspace', 'handoff.notFocused']
+/** How often the screen was drawn and editors made: read by the shots harness (scene tabswitch); plain counts. */
+const counts = ((globalThis as unknown as { __verdict: { renders: number; editors: number } }).__verdict = { renders: 0, editors: 0 })
 function render() {
   if (!review) return
+  counts.renders++
   const r = review
   diffEl.setAttribute('aria-label', t('aria.changes'))
   walkEl.setAttribute('aria-label', t('aria.walk'))
@@ -601,6 +670,8 @@ type Section = {
   twins: string[]
   deco?: { original: monaco.editor.IEditorDecorationsCollection; modified: monaco.editor.IEditorDecorationsCollection }
   split: boolean
+  /** Monaco has computed this editor's diff once (its height is final until something changes). */
+  diffed?: boolean
   /** What the editor last drew (sectionSig); render() skips files whose signature is the same. */
   sig?: string
   drawn?: Hunk[]
@@ -732,6 +803,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review) {
     // Models start with their text, so the first diff Monaco computes is the real one.
     s.models = { original: monaco.editor.createModel(s.sides.original, undefined, uri('original')), modified: monaco.editor.createModel(s.sides.modified, undefined, uri('modified')) }
     s.editor = monaco.editor.createDiffEditor(s.host, { ...editorOptions(), renderSideBySide: split, theme: 'orca' })
+    counts.editors++
     s.editor.setModel(s.models)
     s.host.append(s.layer)
     const sideways = (e: WheelEvent) => {
@@ -747,6 +819,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review) {
     ed.getOriginalEditor().onDidContentSizeChange(fit)
     mod.onDidContentSizeChange(fit)
     ed.onDidUpdateDiff(() => {
+      s.diffed = true
       revealAnchors(s, file.path)
       fit()
     })
@@ -983,7 +1056,7 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
 
 function fitHeight(s: Section) {
   const ed = s.editor
-  if (!ed) return
+  if (!ed || !innerWidth) return // 0 wide: Orca hides the tab (display:none); laid out again when shown
   const mod = ed.getModifiedEditor().getContentHeight()
   const content = s.split ? Math.max(mod, ed.getOriginalEditor().getContentHeight()) : mod
   const stick = Math.max(0, s.head.offsetHeight - DIFF_PAD)
@@ -993,8 +1066,10 @@ function fitHeight(s: Section) {
   s.host.style.top = `${stick}px`
   ed.layout({ width: s.host.clientWidth, height })
   syncScroll(s)
-  // Right after opening, card heights settle over a few frames: keep the current card in view meanwhile.
-  if (performance.now() < settleUntil && current()?.file && sections.get(current()!.file) === s) requestAnimationFrame(() => scrollToCurrent('auto'))
+  // Right after opening, card heights settle over a few frames: keep the current card (or, on a return, the
+  // place the person left) in view meanwhile.
+  if (restore) putBack()
+  else if (performance.now() < settleUntil && current()?.file && sections.get(current()!.file) === s) requestAnimationFrame(() => scrollToCurrent('auto'))
 }
 
 const DIFF_PAD = 16 // .diff's top padding; the sticky file head sits that far above the visible top
@@ -1206,6 +1281,12 @@ function fileText(ref: CodeRef, path: string): Promise<FileText> {
 /** Each code step and hop, checked against the real file: `${findingId}/${stop.key}`. */
 const checks = new Map<string, Check | 'pending'>()
 const checkOf = (f: Finding, s: Stop) => (s.kind === 'claim' ? undefined : checks.get(`${f.id}/${s.key}`))
+/** One redraw for a burst of checks landing together (a card's stops resolve in the same few ms on open). */
+let soonFrame = 0
+function renderSoon() {
+  cancelAnimationFrame(soonFrame)
+  soonFrame = requestAnimationFrame(() => render())
+}
 function checkStops(f: Finding) {
   for (const s of [walkStops(f), ...answersOf(f).map((a) => walkStops(f, a.id))].flat()) {
     const key = `${f.id}/${s.key}`
@@ -1213,7 +1294,7 @@ function checkStops(f: Finding) {
     checks.set(key, 'pending')
     void fileText(s.ref, s.path).then((ft) => {
       checks.set(key, verifyPlace(s, ft.text))
-      render()
+      renderSoon()
     })
   }
 }
@@ -2212,7 +2293,8 @@ async function bindHome(r: Review) {
       .then((x) => x.workspacePath, async (e: unknown) => (tries === 1 ? console.warn('review workspace not found', e) : await new Promise((ok) => setTimeout(ok, 1500)), undefined))
   }
 }
-async function show(result: ParseResult, first = false) {
+/** `same`: the text already on screen (a write that changed nothing): everything but the redraw. */
+async function show(result: ParseResult, first = false, same = false) {
   if (!result.ok) {
     review = undefined
     if (hub.isLauncher(result.text)) {
@@ -2241,7 +2323,9 @@ async function show(result: ParseResult, first = false) {
   }
   if (!current()) currentId = orderFindings(review)[0]?.id
   if (first) settleUntil = performance.now() + 1500
-  render()
+  if (!same) render()
+  // A tab left a while ago: the agent may have moved things since, so the current finding is shown instead.
+  if (first && prefs.scroll && Date.now() - prefs.scroll.at < RESTORE_MAX_MS) restoreScroll(prefs.scroll)
   // A PR opened by URL names its PR; a checkout review needs its workspace first (below).
   if (review.github) hub.sync(review)
   if (first) cursor?.signal({ kind: 'review-opened', returning: firstLoad && !!prefs.lastFocused, ...(review.github && !review.findings.length ? { pr: true } : {}) })
@@ -2516,12 +2600,21 @@ orca.plugin.on('explain.live', ({ requestId, answer, step, progress }) => {
 })
 // Width changes (window, list toggled) re-lay the editors; done a frame later so layout never loops.
 let resizeFrame = 0
+let wasHidden = false
 new ResizeObserver(() => {
   cancelAnimationFrame(resizeFrame)
   resizeFrame = requestAnimationFrame(() => {
+    // Orca hid the tab (display:none, 0 wide): keep the last layout, and the place, for when it shows again.
+    if (!innerWidth) return void (wasHidden = true)
     if (review && listState().collapsed !== document.body.classList.contains('list-collapsed')) render()
     for (const s of sections.values()) fitHeight(s)
     walkEditor?.layout()
+    if (wasHidden && shownAt && !restore) {
+      diffEl.scrollTop = shownAt.diff
+      const l = plist()
+      if (l) l.scrollTop = shownAt.list
+    }
+    wasHidden = false
   })
 }).observe(document.body)
 
@@ -2603,4 +2696,5 @@ cursor = mountCursor({
 })
 
 await show(docApi.value, true)
-docApi.onReplace((value) => void show(value))
+// Orca may send the same text again (a write that changed nothing): what is on screen already shows it.
+docApi.onReplace((value) => void show(value, false, sameAsShown(value, review)))

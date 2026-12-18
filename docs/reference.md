@@ -323,6 +323,8 @@ orca plugin shot local.verdict --editor examples/sample.orcareview --theme dark 
 
 There is no build step for the editor and the worker. Two things are bundled and committed: the MCP server, and Monaco (`scripts/vendor-monaco.sh`, run in a `mktemp -d` npm folder). The plugin ships no `node_modules`.
 
+Orca mounts only the shown file tab's custom editor: switching to another file tab drops the frame, and coming back loads it again (a tab hidden behind a terminal is kept as `display:none` for up to a minute first). Nothing but `orca.storage` survives, so the per-review prefs also hold the list tab and where the diff and list were scrolled; on a return within the hour that scroll is put back while the editors settle (until every file's lines and computed diff are in), and the diff stays transparent until its layout holds still for 150 ms (1.5 s at most), so it shows once, in place. Later opens scroll to the focused finding as before. Prefs are written 300 ms after the last change and on `pagehide`, since the frame can go at any moment. An outside document with the text already on screen is not drawn again.
+
 The diff view is Monaco's `DiffEditor`, one per file. Each file keeps a track as tall as its content, so the page has one scroll area (J/K scroll it to the card); the editor inside is at most one screen tall, sticks to the top while its track passes and is scrolled in step with the page, so Monaco draws only the lines on screen. `render()` redoes a file's editor only when what it shows changed. Cards and notes are view zones under their line in the new side; the current finding's lines, gutter markers and focus dimming are decorations. The editors are read-only and bind none of the review keys; the review keys are a capturing listener on the frame, and all typing (questions, notes, dismiss text) happens in the bottom bar, outside Monaco. The theme is built from the `--orca-*` variables and rebuilt on `orca.on('theme')`; font, size, line height, ligatures and word wrap come from `editor.readTypography` and `editor.typography.changed`. Diffs are computed in Monaco's web worker, loaded from `vendor/monaco/editor.worker.js` inside the isolated frame (no main-thread fallback).
 
 ### Screenshots without Orca
@@ -335,6 +337,7 @@ sh scripts/shots/shots.sh before-                  # every GitHub surface: .shot
 sh scripts/shots/align.sh align-before             # row alignment probe and 2x row shots
 sh scripts/shots/inputs.sh before-                 # every text input and textarea, dark and light
 PREFIX=x- GH=remote node scripts/shots/real.mjs quiet sandbox-pr1.orcareview unified gh comment   # one scene
+PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch x /tmp/out   # leave the tab and come back: frame log, render count, shots
 ```
 
 `real.mjs` takes `THEME=light`, `W=<width>`, `DSF=2`, `LOC=<locale>` and more (see the query string it builds). Set `CHROME` when Chrome is not at its macOS default path.
@@ -362,6 +365,7 @@ After you tag a new version, run `orca plugin install selenehyun/orca-verdict --
 - 마지막으로 본 이후 counts tracked files only (untracked new files are not in `git stash create`), and needs `repo` in the review. The snapshot commit is unreferenced, so `git gc` may prune it after a few weeks; the bar then shows nothing until the next snapshot.
 - GitHub checks have only been tried without a PR (nothing shows); a branch with a PR has not been tried live.
 
+- Coming back to a review tab reloads it (see the editor section): the scroll, list tab, focused finding and layout come back; an open walkthrough, popover or text typed into a box does not. A tab hidden as `display:none` (0 wide) skips layout and puts its scroll back when shown; that path is inferred from Orca's source, not tried live.
 - `editor.open` takes no line, so `O` and a rule's guide link open the file at its top.
 - The import has no palette command of its own: open latest picks up the newest self-review report; Claude Code findings come in through `review_import`.
 - The ledger matches by file plus same quote or same title/summary; a reworded finding on a rewritten line is treated as new. The live agent loop with the new required fields has been tried only through tests and the smoke script.
