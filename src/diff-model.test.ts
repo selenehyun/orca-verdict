@@ -115,3 +115,12 @@ test('split: a card under a deleted row gets a twin on the same row on the right
   assert.equal(splitRow(long, 5), 3)
   assert.equal(splitRow(long, 3), 3)
 })
+
+test('split: a box under an added row gets a twin on the same row on the left, or the change end when the left is shorter', () => {
+  const long = buildSides({ path: 'b.ts', hunks: [{ header: '@@ -1,4 +1,2 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'a' }, { type: 'del', oldNo: 2, text: 'b' }, { type: 'del', oldNo: 3, text: 'c' }, { type: 'del', oldNo: 4, text: 'd' }, { type: 'add', newNo: 2, text: 'B' }, { type: 'ctx', oldNo: 5, newNo: 3, text: 'e' }] }] })
+  // "B" (model 3) sits on the row of "b" (original 3).
+  assert.equal(splitRow(long, 3, 'new'), 3)
+  // A new file: the left has only the hunk header, so every twin goes under it.
+  const added = buildSides({ path: 'n.ts', hunks: [{ header: '@@ -0,0 +1,3 @@', lines: [1, 2, 3].map((n) => ({ type: 'add' as const, newNo: n, text: `l${n}` })) }] })
+  assert.equal(splitRow(added, 3, 'new'), 1)
+})

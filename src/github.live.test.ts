@@ -89,6 +89,40 @@ test('live write: pending review lifecycle, threads, replies, resolve, Viewed, s
   log('final threads', (await listThreads(gh, target!)).map((t) => [t.path, t.line, t.isResolved, t.isOutdated, t.comments.length]))
 })
 
+// The drag-to-comment box's two posts, then cleanup: VERDICT_LIVE_WRITE=single, sandbox repo only.
+test('live write: a single comment, a pending review comment, then both removed', async () => {
+  if (!(target && process.env.VERDICT_LIVE_WRITE === 'single' && target.owner === 'selenehyun' && target.repo === 'verdict-sandbox')) return
+  const gh = new GitHub(ghExec())
+  const log = (...a: unknown[]) => console.log('LIVE', ...a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))))
+  const run = async (m: Mutation) => {
+    const pr = await prMeta(gh, target)
+    return mutate(gh, target, { pr, expectedHead: pr.headSha }, m)
+  }
+  const mineOf = async (body: string) => (await listThreads(gh, target)).flatMap((t) => t.comments.map((c) => ({ ...c, t }))).find((c) => c.body === body)
+  assert.equal((await prMeta(gh, target)).pending ?? null, null, 'start with no pending review')
+  const stamp = new Date().toISOString().slice(11, 19)
+  const single = `drag single ${stamp}`
+  log('single', await run({ op: 'single', path: 'src/cart.ts', body: single, anchor: { line: 10, side: 'RIGHT', startLine: 9, startSide: 'RIGHT' } }))
+  const posted = (await mineOf(single))!
+  log('posted', [posted.state, posted.t.line, posted.t.startLine, posted.t.diffSide])
+  assert.equal(posted.state, 'SUBMITTED')
+  assert.equal((await prMeta(gh, target)).pending ?? null, null, 'a single comment leaves no pending review')
+  const pendingBody = `drag pending ${stamp}`
+  log('pending', await run({ op: 'thread', path: 'src/cart.ts', body: pendingBody, anchor: { line: 13, side: 'LEFT', startLine: 12, startSide: 'LEFT' } }))
+  const pending = (await mineOf(pendingBody))!
+  log('pending comment', [pending.state, pending.t.line, pending.t.startLine, pending.t.diffSide])
+  assert.equal(pending.state, 'PENDING')
+  // With a pending review open, a single comment is refused (it must go into the review).
+  const refused = await run({ op: 'single', path: 'src/cart.ts', body: 'nope', anchor: { line: 4, side: 'RIGHT' } }).then(() => 'sent', (e: GhError) => e.code)
+  assert.equal(refused, 'invalid')
+  await run({ op: 'delete', commentId: posted.id })
+  await run({ op: 'discard' })
+  assert.equal(await mineOf(single), undefined)
+  assert.equal(await mineOf(pendingBody), undefined)
+  assert.equal((await prMeta(gh, target)).pending ?? null, null)
+  log('cleaned up')
+})
+
 test('live after push: outdated threads and DISMISSED viewed', async () => {
   if (!target || process.env.VERDICT_LIVE_AFTER_PUSH !== '1') return
   const gh = new GitHub(ghExec())

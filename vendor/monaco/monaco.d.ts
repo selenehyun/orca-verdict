@@ -29,6 +29,7 @@ export declare namespace editor {
     className?: string
     inlineClassName?: string
     glyphMarginClassName?: string
+    marginClassName?: string
     glyphMarginHoverMessage?: { value: string }
     linesDecorationsClassName?: string
     stickiness?: number
@@ -109,6 +110,8 @@ export declare namespace editor {
     onDidContentSizeChange(listener: () => void): IDisposable
     onMouseDown(listener: (e: IEditorMouseEvent) => void): IDisposable
     onMouseUp(listener: (e: IEditorMouseEvent) => void): IDisposable
+    onMouseMove(listener: (e: IEditorMouseEvent) => void): IDisposable
+    onMouseLeave(listener: (e: IEditorMouseEvent) => void): IDisposable
     /** `source`: 'mouse', 'keyboard', 'api', … */
     onDidChangeCursorSelection(listener: (e: { selection: ISelection; source: string }) => void): IDisposable
     getSelection(): ISelection | null

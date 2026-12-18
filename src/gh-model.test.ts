@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, findingDraft, hunkLines, oldAnchor, pageOf, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, dragLines, findingDraft, hunkLines, oldAnchor, rangeEnds, pageOf, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 
 const [file] = parseUnifiedDiff(
@@ -84,6 +84,27 @@ test('a selection anchors as line/side with a start only for a range; a hunk hea
   assert.equal(rangeAnchor([5, undefined, 21], 'RIGHT'), 'crossHunk')
   assert.equal(rangeAnchor([undefined], 'RIGHT'), 'empty')
   assert.equal(rangeAnchor([], 'RIGHT'), 'empty')
+})
+
+test('a gutter drag stays in its hunk and maps to GitHub line/side fields on either side', () => {
+  const s = buildSides(file)
+  // modified model: 1 @@, 2 one, 3 TWO, 4 two-b, 5 three, 6 @@, 7 twenty, 8 x, 9 y
+  assert.deepEqual(dragLines(s.newNos, 3, 5), [3, 5], 'down across context')
+  assert.deepEqual(dragLines(s.newNos, 5, 2), [2, 5], 'upwards')
+  assert.deepEqual(dragLines(s.newNos, 4, 9), [4, 5], 'stops at the next hunk header')
+  assert.deepEqual(dragLines(s.newNos, 8, 1), [7, 8], 'stops at its own header')
+  const anchor = (nos: (number | undefined)[], side: 'LEFT' | 'RIGHT', a: number, b: number) => {
+    const [lo, hi] = dragLines(nos, a, b)
+    return rangeAnchor(nos.slice(lo - 1, hi), side)
+  }
+  assert.deepEqual(anchor(s.newNos, 'RIGHT', 2, 5), { line: 4, side: 'RIGHT', startLine: 1, startSide: 'RIGHT' }, 'context "one" across the additions to context "three" (new 1..4)')
+  assert.deepEqual(anchor(s.newNos, 'RIGHT', 8, 8), { line: 22, side: 'RIGHT' }, 'one line')
+  // original model (split, left editor): 1 @@, 2 one, 3 two, 4 three, 5 @@, 6 twenty, 7 gone
+  assert.deepEqual(anchor(s.oldNos, 'LEFT', 2, 3), { line: 2, side: 'LEFT', startLine: 1, startSide: 'LEFT' }, 'old side: context into the deletion')
+  assert.deepEqual(anchor(s.oldNos, 'LEFT', 7, 1), { line: 21, side: 'LEFT', startLine: 20, startSide: 'LEFT' }, 'old side, clamped to the second hunk')
+  assert.deepEqual(rangeEnds({ line: 12, side: 'RIGHT', startLine: 10, startSide: 'RIGHT' }), { from: '+10', to: '+12' })
+  assert.deepEqual(rangeEnds({ line: 5, side: 'LEFT', startLine: 4, startSide: 'LEFT' }), { from: '-4', to: '-5' })
+  assert.deepEqual(rangeEnds({ line: 7, side: 'RIGHT' }), { from: '+7' })
 })
 
 test('pages stay under the byte budget and always make progress', () => {

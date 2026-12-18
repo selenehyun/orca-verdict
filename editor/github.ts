@@ -4,7 +4,7 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { Finding, Review, ReviewFile } from '../src/format'
-import { anchorLine, findingDraft, hunkLines, placeThread, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
+import { anchorLine, findingDraft, hunkLines, oldAnchor, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/markdown'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
@@ -16,6 +16,9 @@ export type HubHost = {
   flash(text: string): void
   /** Opens a file's section (once threads load, files with threads open). */
   openFiles(paths: string[]): void
+  /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
+  ask(quote: { text: string; where?: string }, text: string): boolean
+  canAsk(): boolean
 }
 
 type Child = Node | string | false | undefined | null
@@ -77,7 +80,9 @@ export function markdown(src: string): HTMLElement {
 }
 
 // ---- state ----
-type Composer = { path: string; anchor?: LineAnchor }
+/** The one inline box under the selected lines (or a file comment): GitHub comment, pending review comment
+ *  or, with `quote`, a question to the agent about those lines. */
+type Composer = { path: string; anchor?: LineAnchor; quote?: { text: string; where?: string } }
 let host: HubHost
 let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
 let error = ''
@@ -225,7 +230,7 @@ const lineLabel = (x: GhThread) => {
 }
 const stateLabel = (s: ThreadState) => t(`gh.state.${s}`)
 
-function textBox(key: string, placeholder: string, onSubmit: () => void, initial = '') {
+function textBox(key: string, placeholder: string, onSubmit: () => void, initial = '', onEscape?: () => void) {
   if (!drafts.has(key) && initial) drafts.set(key, initial)
   const ta = h('textarea', { class: 'gh-input', rows: '3', placeholder, 'aria-label': placeholder, 'data-key': key }) as HTMLTextAreaElement
   ta.value = drafts.get(key) ?? ''
@@ -235,7 +240,7 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
   ta.addEventListener('keydown', (e) => {
     e.stopPropagation()
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') onSubmit()
-    if (e.key === 'Escape') ta.blur()
+    if (e.key === 'Escape') onEscape ? onEscape() : ta.blur()
   })
   if (focusKey === key)
     requestAnimationFrame(() => {
@@ -354,8 +359,11 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
  *  hovering a card never re-renders. */
 const markClass = (id: string) => `ghr-${id.replace(/[^\w-]/g, '_')}`
 function marks(file: ReviewFile): { cls: string; original: number[]; modified: number[] }[] {
-  if (!active()) return []
-  return threads.filter((x) => x.path === file.path && placementOf(x).kind === 'line').map((x) => ({ cls: markClass(x.id), ...threadLines(file, x) }))
+  const out = active() ? threads.filter((x) => x.path === file.path && placementOf(x).kind === 'line').map((x) => ({ cls: markClass(x.id), ...threadLines(file, x) })) : []
+  // The box's own lines stay marked (strong) while it is open.
+  const a = composer?.path === file.path ? composer.anchor : undefined
+  if (a) out.push({ cls: 'ghr-composer', ...threadLines(file, { line: a.line, diffSide: a.side, startLine: a.startLine ?? null, startDiffSide: a.startSide ?? null } as GhThread) })
+  return out
 }
 let hovered: string | undefined
 let picked: string | undefined
@@ -385,24 +393,41 @@ function askBox(x: GhThread): HTMLElement {
 
 function composerEl(c: Composer): HTMLElement {
   const key = `new:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
+  const gh = !canComment()
+  const pending = !!load?.pr.pending
   const where = c.anchor ? `${c.path}:${c.anchor.startLine ? `${c.anchor.startLine}–${c.anchor.line}` : c.anchor.line}${c.anchor.side === 'LEFT' ? ` (${t('gh.left')})` : ''}` : `${c.path} · ${t('gh.fileComment')}`
-  const add = () => {
+  const ends = c.anchor ? rangeEnds(c.anchor) : undefined
+  const title = ends ? t(gh ? (ends.to ? 'gh.commentOnLines' : 'gh.commentOnLine') : ends.to ? 'gh.askOnLines' : 'gh.askOnLine', { from: ends.from, to: ends.to ?? '' }) : t('gh.newComment', { where })
+  const close = () => ((composer = undefined), host.render())
+  const post = (single: boolean) => {
     const text = draftOf(key)
     if (!text) return
-    void write('thread', { op: 'thread', path: c.path, body: text, ...(c.anchor ? { anchor: c.anchor } : {}) }, key, () => (composer = undefined))
+    const m: Mutation = single && c.anchor ? { op: 'single', path: c.path, body: text, anchor: c.anchor } : { op: 'thread', path: c.path, body: text, ...(c.anchor ? { anchor: c.anchor } : {}) }
+    void write(single ? 'single' : 'thread', m, key, () => (composer = undefined))
   }
+  const canAsk = !!c.quote && (host.canAsk() || active())
+  const ask = () => {
+    const text = draftOf(key)
+    if (!text || !c.quote) return
+    if (!host.ask(c.quote, text)) void askAgent(text, `${c.quote.where ?? c.path}:\n\`\`\`\n${c.quote.text}\n\`\`\``)
+    drafts.delete(key)
+    close()
+  }
+  const primary = gh ? () => post(false) : ask
   return h(
     'section',
     { class: 'gh gh-compose', 'aria-label': t('gh.composeAria', { where }) },
-    h('header', { class: 'gh-th-head' }, ghMark(), h('span', { class: 'gh-where' }, t('gh.newComment', { where }))),
-    textBox(key, t('gh.composePlaceholder'), add),
+    h('header', { class: 'gh-th-head' }, gh ? ghMark() : null, h('span', { class: 'gh-where' }, title)),
+    textBox(key, t(gh ? 'gh.composePlaceholder' : 'gh.askPlaceholder'), primary, '', close),
     h(
       'div',
       { class: 'gh-row' },
-      h('span', { class: 'gh-hint' }, t('gh.pendingHint')),
+      h('span', { class: 'gh-hint' }, gh ? t(pending ? 'gh.pendingHint' : 'gh.singleHint') : t('gh.askHint')),
       h('span', { class: 'spacer' }),
-      btn(t('action.cancel'), { class: 'btn sm' }, () => ((composer = undefined), host.render())),
-      btn([t('gh.addPending'), h('kbd', {}, '⌘↵')], { class: 'btn primary sm', disabled: !!busy }, add)
+      btn([t('action.cancel'), h('kbd', {}, 'Esc')], { class: 'btn sm' }, close),
+      canAsk ? btn(t('agent.ask'), { class: gh ? 'btn sm' : 'btn primary sm' }, ask) : null,
+      gh && !pending && c.anchor ? btn(t('gh.addSingle'), { class: 'btn sm', disabled: !!busy }, () => post(true)) : null,
+      gh ? btn([t(pending ? 'gh.addReviewComment' : 'gh.startReview'), h('kbd', {}, '⌘↵')], { class: 'btn primary sm', disabled: !!busy }, () => post(false)) : null
     )
   )
 }
@@ -414,23 +439,28 @@ function canComment(): string | undefined {
   return undefined
 }
 
-function compose(path: string, anchor?: LineAnchor, text?: string) {
+function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Composer['quote']) {
+  // Without GitHub (or with a moved head) the box still asks the agent about quoted lines.
   const why = canComment()
-  if (why) return host.flash(why)
+  if (why && !(quote && host.canAsk())) return host.flash(why)
   const file = r()?.files.find((f) => f.path === path)
   // A place GitHub's diff does not show cannot take a line comment: it becomes a file comment.
   if (anchor && file && !anchorLine(file, anchor.side, anchor.line)) {
     host.flash(t('gh.notInDiff'))
     anchor = undefined
   }
-  composer = { path, ...(anchor ? { anchor } : {}) }
-  const key = `new:${path}:${anchor ? `${anchor.side}${anchor.startLine ?? ''}-${anchor.line}` : 'file'}`
-  if (text && !drafts.get(key)) drafts.set(key, text)
+  const keyOf = (c: Composer) => `new:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
+  const before = composer ? drafts.get(keyOf(composer)) : undefined
+  composer = { path, ...(anchor ? { anchor } : {}), ...(quote ? { quote } : {}) }
+  const key = keyOf(composer)
+  // A new range for the open box (shift-press, another drag) keeps what was typed.
+  const carry = text ?? before
+  if (carry && !drafts.get(key)) drafts.set(key, carry)
   focusKey = key
   host.openFiles([path])
   host.render()
   // After the zone has taken the composer's measured height (a ResizeObserver frame later), or its buttons stay cut off.
-  setTimeout(() => document.querySelector('.gh-compose')?.scrollIntoView({ block: 'center' }), 150)
+  setTimeout(() => document.querySelector('.gh-compose')?.scrollIntoView({ block: 'nearest' }), 150)
 }
 
 function findingButton(f: Finding): HTMLElement | null {
@@ -441,16 +471,17 @@ function findingButton(f: Finding): HTMLElement | null {
 }
 
 /** Line threads and the composer as cards under their line (afterLine is a modified-model line). */
-function zones(file: ReviewFile): { afterLine: number; fromLine: number; oldLine?: number; el: HTMLElement }[] {
-  if (!active()) return []
-  const out: { afterLine: number; fromLine: number; oldLine?: number; el: HTMLElement }[] = []
-  for (const x of threads.filter((y) => y.path === file.path)) {
+/** `own`: the box being written stays under its last line in split too (a card moves to the change end). */
+function zones(file: ReviewFile): { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; el: HTMLElement }[] {
+  const out: { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; el: HTMLElement }[] = []
+  for (const x of active() ? threads.filter((y) => y.path === file.path) : []) {
     const p = placementOf(x)
     if (p.kind === 'line') out.push({ afterLine: p.afterLine, fromLine: p.fromLine, oldLine: p.oldLine, el: threadEl(x) })
   }
   if (composer?.path === file.path && composer.anchor) {
     const at = anchorLine(file, composer.anchor.side, composer.anchor.line)
-    if (at) out.push({ afterLine: at, fromLine: at, el: composerEl(composer) })
+    const oldLine = oldAnchor(file, composer.anchor.side, composer.anchor.line)
+    if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, el: composerEl(composer) })
   }
   return out
 }
@@ -619,7 +650,8 @@ function overlay(): HTMLElement | null {
 
 /** Everything a file's cards depend on, so its editor redraws when they change (never on typing). */
 function sig(path: string): string {
-  if (!active()) return ''
+  // Without GitHub the box (질문 about selected lines) is still a card.
+  if (!active()) return composer?.path === path ? JSON.stringify(composer) : ''
   return JSON.stringify([threads.filter((x) => x.path === path), composer?.path === path && composer, editing, !!busy, [...openResolved], [...askOpen], sessionReady() && session.agent?.agent, headMatches(), load?.pr.pending?.id])
 }
 

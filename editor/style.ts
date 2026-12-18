@@ -426,6 +426,11 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .host .monaco-editor .gh-range { --gh-k: 0; background: color-mix(in srgb, var(--orca-foreground) calc(5% + var(--gh-k) * 9%), transparent); }
 .host .monaco-editor .gh-range-edge { box-shadow: inset calc(2px + var(--gh-k) * 1px) 0 0 color-mix(in srgb, var(--orca-foreground) calc(45% + var(--gh-k) * 55%), transparent); }
 .gh-hunk > span { display: block; padding: 0 8px; }
+.host .monaco-editor .gh-range.ghr-composer { --gh-k: 1; }
+/* GitHub's gutter "+": on the hovered line, over the line numbers' right edge; press and drag for a range. */
+.host .monaco-editor .gh-plus { overflow: visible; }
+.host .monaco-editor .gh-plus::after { content: '+'; position: absolute; z-index: 5; left: -14px; top: 50%; width: 20px; height: 20px; margin-top: -10px; border-radius: 4px; display: grid; place-items: center; background: var(--focus); color: #fff; font: 600 14px/1 var(--orca-font-sans); cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+.host .monaco-editor .gh-plus:hover::after { transform: scale(1.1); }
 .gh-hunk .gh-hl { background: color-mix(in srgb, var(--orca-foreground) 10%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--orca-foreground) 60%, transparent); }
 .gh-hunk { margin: 8px 0; padding: 8px 0; border-radius: 4px; background: var(--orca-muted); font: var(--code-size)/var(--code-lh) var(--code-font); overflow-x: auto; white-space: pre; }
 .md p, .md ul, .md ol, .md blockquote, .md h4 { margin: 4px 0; }

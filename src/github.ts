@@ -262,6 +262,8 @@ export async function listViewed(gh: GitHub, ref: PrRef): Promise<Record<string,
 // ---- writes ----
 export type Mutation =
   | { op: 'thread'; path: string; body: string; anchor?: LineAnchor }
+  /** Add single comment: posted at once (a COMMENT review holding one thread); only with no pending review. */
+  | { op: 'single'; path: string; body: string; anchor: LineAnchor }
   | { op: 'reply'; threadId: string; body: string }
   | { op: 'resolve' | 'unresolve'; threadId: string }
   | { op: 'edit'; commentId: string; body: string }
@@ -276,6 +278,7 @@ export type WriteContext = { pr: PrMeta; expectedHead: string; localHead?: strin
 const M = {
   addReview: 'mutation($pr: ID!, $commit: GitObjectID!) { addPullRequestReview(input: {pullRequestId: $pr, commitOID: $commit}) { pullRequestReview { id } } }',
   submitNew: 'mutation($pr: ID!, $commit: GitObjectID!, $event: PullRequestReviewEvent!, $body: String) { addPullRequestReview(input: {pullRequestId: $pr, commitOID: $commit, event: $event, body: $body}) { pullRequestReview { id state } } }',
+  single: 'mutation($pr: ID!, $commit: GitObjectID!, $threads: [DraftPullRequestReviewThread]) { addPullRequestReview(input: {pullRequestId: $pr, commitOID: $commit, event: COMMENT, threads: $threads}) { pullRequestReview { id state } } }',
   thread: 'mutation($input: AddPullRequestReviewThreadInput!) { addPullRequestReviewThread(input: $input) { thread { id } } }',
   reply: 'mutation($thread: ID!, $review: ID, $body: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $thread, pullRequestReviewId: $review, body: $body}) { comment { id } } }',
   resolve: 'mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { id isResolved } } }',
@@ -291,7 +294,7 @@ const M = {
 /** Line comments need the PR head to be what the review shows, and (checkout) the local HEAD to be pushed. */
 export function staleness(ctx: WriteContext, m: Mutation): GhError | undefined {
   if (ctx.pr.headSha !== ctx.expectedHead) return new GhError('stale', ctx.pr.headSha.slice(0, 7), { head: ctx.pr.headSha })
-  const lineWrite = m.op === 'thread' || m.op === 'reply' || m.op === 'submit'
+  const lineWrite = m.op === 'thread' || m.op === 'single' || m.op === 'reply' || m.op === 'submit'
   if (lineWrite && ctx.localHead && ctx.localHead !== ctx.pr.headSha) return new GhError('localAhead', `${ctx.localHead.slice(0, 7)} ≠ ${ctx.pr.headSha.slice(0, 7)}`)
   return undefined
 }
@@ -327,6 +330,15 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
       const a = m.anchor
       const input = { pullRequestReviewId: review, path: m.path, body: m.body, ...(a ? { subjectType: 'LINE', line: a.line, side: a.side, ...(a.startLine !== undefined ? { startLine: a.startLine, startSide: a.startSide } : {}) } : { subjectType: 'FILE' }) }
       run = () => gh.graphql(M.thread, { input }, { write: true })
+      check = async () => (await listThreads(gh, ref)).some((t) => t.path === m.path && t.comments.some((c) => c.author === pr.viewer && c.body === m.body && c.createdAt >= started))
+      break
+    }
+    case 'single': {
+      // GitHub keeps one pending review per person: with one open, the comment belongs in it.
+      if (pr.pending) throw new GhError('invalid', 'a pending review is open: add the comment to it')
+      const a = m.anchor
+      const draft = { path: m.path, body: m.body, line: a.line, side: a.side, ...(a.startLine !== undefined ? { startLine: a.startLine, startSide: a.startSide } : {}) }
+      run = () => gh.graphql(M.single, { pr: pr.id, commit: ctx.expectedHead, threads: [draft] }, { write: true })
       check = async () => (await listThreads(gh, ref)).some((t) => t.path === m.path && t.comments.some((c) => c.author === pr.viewer && c.body === m.body && c.createdAt >= started))
       break
     }

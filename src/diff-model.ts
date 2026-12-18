@@ -84,13 +84,14 @@ export const hunkOf = (s: Sides, at: number): number => s.headers.filter((h) => 
 /** Split view: where a card under modified model line `m` goes on each side. Under `m` when the next line
  *  is shared (context, a header); inside a change, at the end of the change on both sides, so the card has
  *  the same lines above it on the left and the right. */
-/** Split: the modified line on the same row as original line `o` inside its change (or the change's last
- *  modified line when that side is shorter), for the twin of a card under a deleted row. */
-export function splitRow(s: Sides, o: number): number {
-  const before = s.pairs.filter(([po]) => po < o).pop() ?? [0, 0]
-  const next = s.pairs.find(([po]) => po > o)
-  const end = next ? next[1] - 1 : s.newNos.length
-  return Math.min(before[1] + (o - before[0]), end)
+/** Split: the line on the other side on the same row as line `n` of side `from` inside its change (or the
+ *  change's last line there when that side is shorter), for the twin of a card under that row. */
+export function splitRow(s: Sides, n: number, from: 'old' | 'new' = 'old'): number {
+  const [a, b] = from === 'old' ? [0, 1] : [1, 0]
+  const before = s.pairs.filter((p) => p[a] < n).pop() ?? [0, 0]
+  const next = s.pairs.find((p) => p[a] > n)
+  const end = next ? next[b] - 1 : (from === 'old' ? s.newNos : s.oldNos).length
+  return Math.min(before[b] + (n - before[a]), end)
 }
 
 export function splitAnchor(s: Sides, m: number): { orig: number; mod: number } {

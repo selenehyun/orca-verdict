@@ -25,7 +25,7 @@ import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
 import { mountGithub } from './github'
-import { rangeAnchor, type DiffSide } from '../src/gh-model'
+import { dragLines, rangeAnchor, type DiffSide, type LineAnchor } from '../src/gh-model'
 import { isStructured, looseHunks } from '../src/finding-rules'
 import { listTitle } from '../src/panel-model'
 import { css } from './style'
@@ -474,6 +474,14 @@ const hub = mountGithub({
   openFiles: (paths) => {
     for (const p of paths) if (review?.files.some((f) => f.path === p)) expanded.add(p)
     render()
+  },
+  // The inline box's 질문: about the finding in view (walk or current), answered in its card.
+  canAsk: () => !!(walk ? review?.findings.some((x) => x.id === walk!.id) : current()),
+  ask: (quote, text) => {
+    const f = walk ? review?.findings.find((x) => x.id === walk!.id) : current()
+    if (!f) return false
+    void askLive(f, 'more', withQuote(text, quote), walk && walkStop ? walkStop.stepId : undefined)
+    return true
   }
 })
 
@@ -728,6 +736,8 @@ function updateEditor(s: Section, file: ReviewFile, r: Review) {
     })
     commentWidget(s, file.path, mod, 'new')
     commentWidget(s, file.path, ed.getOriginalEditor(), 'old')
+    plusGutter(s, file.path, mod, 'new')
+    plusGutter(s, file.path, ed.getOriginalEditor(), 'old')
   }
   const ed = s.editor
   if (s.key !== key) {
@@ -756,22 +766,24 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   widget.getPosition = () => pos
   ed.onDidChangeCursorSelection((e) => {
     const sel = e.selection
-    const ok = hub.active() && !sel.isEmpty() && e.source !== 'api'
+    const ok = (hub.active() || hub_canAsk()) && !sel.isEmpty() && e.source !== 'api'
     if (!ok) {
       if (shown) (ed.removeContentWidget(widget), (shown = false))
+      if (codeSel?.ed === ed) codeSel = undefined
       return
     }
     const nos = view === 'new' ? s.sides.newNos : s.sides.oldNos
     const end = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
     const side: DiffSide = view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT'
     const anchor = rangeAnchor(nos.slice(sel.startLineNumber - 1, end), side)
+    codeSel = typeof anchor === 'string' ? undefined : { ed, open: () => openBox(s, path, view, sel.startLineNumber, end, anchor) }
     node.replaceChildren(
       typeof anchor === 'string'
         ? h('span', { class: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'))
-        : button(t('gh.comment'), { class: 'btn primary sm', title: t('gh.commentTitle') }, () => {
+        : button(hub.active() ? t('gh.comment') : t('agent.ask'), { class: 'btn primary sm', title: t('gh.commentTitle') }, () => {
             ed.removeContentWidget(widget)
             shown = false
-            hub.compose(path, anchor)
+            openBox(s, path, view, sel.startLineNumber, end, anchor)
           })
     )
     // On the last selected line, right of its text: below it a thread card (a view zone) would cover the button.
@@ -779,6 +791,83 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (shown) ed.layoutContentWidget(widget)
     else (ed.addContentWidget(widget), (shown = true))
   })
+}
+
+/** The code selection the inline box would open on (? opens it, like the selection's button). */
+let codeSel: { ed: monaco.editor.ICodeEditor; open: () => void } | undefined
+const hub_canAsk = () => !!(walk ? review?.findings.some((x) => x.id === walk!.id) : current())
+/** The inline box under the last selected line: GitHub comment / review comment, or 질문 about these lines. */
+function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to: number, anchor: LineAnchor) {
+  const model = view === 'new' ? s.models!.modified : s.models!.original
+  const text = Array.from({ length: to - from + 1 }, (_, i) => model.getLineContent(from + i)).join('\n')
+  const ends = [anchor.startLine ?? anchor.line, anchor.line]
+  const quote = { text, where: `${path.split('/').pop()}:${ends[0]}${ends[1] !== ends[0] ? `-${ends[1]}` : ''}${anchor.side === 'LEFT' ? ' base' : ''}` }
+  hub.compose(path, anchor, undefined, quote)
+}
+
+/** GitHub's gutter "+": hover a line for the button, press and drag over lines of one side and one hunk,
+ *  release to open the inline box under the last one; shift-press another "+" extends from the last start. */
+let lastPlus: { path: string; view: 'new' | 'old'; line: number } | undefined
+function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, view: 'new' | 'old') {
+  const hover = ed.createDecorationsCollection()
+  const drag = ed.createDecorationsCollection()
+  const nos = () => (view === 'new' ? s.sides.newNos : s.sides.oldNos)
+  const usable = () => (hub.active() || hub_canAsk()) && (view === 'new' || s.split)
+  let hovered = 0
+  let dragging = false
+  ed.onMouseMove((e) => {
+    if (dragging) return
+    const l = e.target.position?.lineNumber ?? 0
+    const ok = l && usable() && nos()[l - 1] !== undefined ? l : 0
+    if (ok === hovered) return
+    hovered = ok
+    hover.set(ok ? [{ range: new monaco.Range(ok, 1, ok, 1), options: { linesDecorationsClassName: 'gh-plus' } }] : [])
+  })
+  ed.onMouseLeave(() => {
+    if (dragging) return
+    hovered = 0
+    hover.clear()
+  })
+  const lineAt = (e: MouseEvent) => ed.getTargetAtClientPoint(e.clientX, e.clientY)?.position?.lineNumber
+  const side = (): DiffSide => (view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT')
+  const paint = (a: number, b: number) => {
+    const [lo, hi] = dragLines(nos(), a, b)
+    drag.set([{ range: new monaco.Range(lo, 1, hi, 1), options: { isWholeLine: true, className: 'gh-range ghr-composer', marginClassName: 'gh-range gh-range-edge ghr-composer' } }])
+  }
+  const finish = (a: number, b: number) => {
+    const [lo, hi] = dragLines(nos(), a, b)
+    const anchor = rangeAnchor(nos().slice(lo - 1, hi), side())
+    if (typeof anchor === 'string') return flash(t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'), 3000)
+    lastPlus = { path, view, line: a }
+    openBox(s, path, view, lo, hi, anchor)
+  }
+  const press = (e: PointerEvent | MouseEvent) => {
+    if (e.button !== 0 || !(e.target as Element | null)?.closest?.('.gh-plus')) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.type !== 'pointerdown') return
+    const at = lineAt(e) ?? hovered
+    if (!at) return
+    const a = e.shiftKey && lastPlus?.path === path && lastPlus.view === view ? lastPlus.line : at
+    let b = at
+    dragging = true
+    paint(a, b)
+    const move = (m: PointerEvent) => {
+      const l = lineAt(m)
+      if (l && l !== b) paint(a, (b = l))
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move, true)
+      window.removeEventListener('pointerup', up, true)
+      dragging = false
+      drag.clear()
+      finish(a, b)
+    }
+    window.addEventListener('pointermove', move, true)
+    window.addEventListener('pointerup', up, true)
+  }
+  // Capture, so Monaco's own gutter press (a line selection) never starts.
+  for (const type of ['pointerdown', 'mousedown'] as const) ed.getDomNode()!.addEventListener(type, press, true)
 }
 
 function fitHeight(s: Section) {
@@ -878,7 +967,12 @@ function placeZones(s: Section, path: string, r: Review) {
   // Split: a thread on deleted (LEFT) rows goes under its last deleted row on the left editor, with a twin on
   // the right on the same row. Unified keeps it on the line above the deletion (see placeThread's oldLine).
   const underOld = new Map<number, { els: HTMLElement[] }>()
-  if (ghFile) for (const z of hub.zones(ghFile)) z.oldLine && s.split ? underOld.set(z.oldLine, { els: [...(underOld.get(z.oldLine)?.els ?? []), z.el] }) : put(z.afterLine, z.el)
+  const own = new Map<number, HTMLElement[]>()
+  if (ghFile)
+    for (const z of hub.zones(ghFile))
+      if (z.oldLine && s.split) underOld.set(z.oldLine, { els: [...(underOld.get(z.oldLine)?.els ?? []), z.el] })
+      else if (z.own && s.split) own.set(z.afterLine, [...(own.get(z.afterLine) ?? []), z.el])
+      else put(z.afterLine, z.el)
   const cur = current()
   const lay = mod.getLayoutInfo()
   s.layer.replaceChildren()
@@ -895,6 +989,8 @@ function placeZones(s: Section, path: string, r: Review) {
       const at = s.split ? splitAnchor(s.sides, afterLine) : { orig: 0, mod: afterLine }
       placed.set(at.mod, { orig: at.orig, els: [...(placed.get(at.mod)?.els ?? []), ...els] })
     }
+    // Split, the box being written: under its own last line, its twin on the same row on the left.
+    for (const [afterLine, els] of own) placed.set(afterLine, { orig: splitRow(s.sides, afterLine, 'new'), els: [...(placed.get(afterLine)?.els ?? []), ...els] })
     for (const [afterLine, { orig: origLine, els }] of placed) {
       const key = `${path}:${s.split}:${afterLine}:${els.map((e) => e.className).join()}`
       // Unified: the evidence lines' left edge runs on down the margin into the open card's rail.
@@ -2262,7 +2358,7 @@ document.addEventListener('keydown', (e) => {
     else if (key === 'o' || key === 'O') openInOrca()
     else if (key === 'f' || key === 'F') toggleFocus()
     else if (key === 'e' || key === 'E') (walk ? closeWalk() : currentId && openWalk(currentId))
-    else if (key === '?') requestMore()
+    else if (key === '?') codeSel ? codeSel.open() : requestMore()
     else return
   }
   e.preventDefault()

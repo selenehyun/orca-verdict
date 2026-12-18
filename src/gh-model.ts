@@ -199,6 +199,23 @@ export function rangeAnchor(nos: readonly (number | undefined)[], side: DiffSide
   return first === last ? { line: last, side } : { line: last, side, startLine: first, startSide: side }
 }
 
+/** A gutter drag from model line `a` to `b` (one side's real numbers per model line, undefined on hunk
+ *  headers): the model lines it covers, kept inside the hunk where it started, as GitHub does. */
+export function dragLines(nos: readonly (number | undefined)[], a: number, b: number): [number, number] {
+  let start = a
+  while (start > 1 && nos[start - 2] !== undefined) start--
+  let end = a
+  while (end < nos.length && nos[end] !== undefined) end++
+  return [Math.max(Math.min(a, b), start), Math.min(Math.max(a, b), end)]
+}
+
+/** GitHub's composer header numbers: +10 / -4, and a range's two ends. */
+export function rangeEnds(a: LineAnchor): { from: string; to?: string } {
+  const sign = (s: DiffSide) => (s === 'LEFT' ? '-' : '+')
+  const to = `${sign(a.side)}${a.line}`
+  return a.startLine !== undefined && a.startLine !== a.line ? { from: `${sign(a.startSide ?? a.side)}${a.startLine}`, to } : { from: to }
+}
+
 export type ThreadState = 'unresolved' | 'outdated' | 'resolved'
 /** The list's three groups: resolved wins (it is done), then outdated. */
 export const threadState = (t: GhThread): ThreadState => (t.isResolved ? 'resolved' : t.isOutdated ? 'outdated' : 'unresolved')
