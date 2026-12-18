@@ -7,6 +7,9 @@ import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { takeReplies } from './ask-reply'
 import { deliver, findReviewFile } from './handoff'
+import { askSkillsPrompt, cancelRun, runSkillPrompt, startRun } from './skills'
+import { updateReview } from '../mcp/tools'
+import type { SkillsWhere } from './protocol'
 import { resolveAgent } from './agents'
 import { coded } from './i18n'
 
@@ -82,4 +85,33 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
 
   orca.panels.handle('ask.replies', async ({ ids }) => ({ replies: await takeReplies(homedir(), Array.isArray(ids) ? ids.slice(0, 50) : []) }))
+  // 리뷰 스킬: the review file the session reports into (the review's own workspace first, as agent.ask finds it).
+  const reviewOf = async ({ workspacePath, github, home, review }: SkillsWhere) => {
+    const ws = await place(workspacePath, github)
+    const file = await findReviewFile([...(home ? [home] : []), ws.path, ...(workspacePath ? [workspacePath] : [])], review.title, review.findingIds)
+    if (!file) throw new Error(coded('skills.noFile'))
+    // Named in the prompts when it is not the agent's own workspace (the MCP tools look there by default).
+    const home2 = [home, workspacePath].find((d) => d && d !== ws.path && file.startsWith(d + '/'))
+    return { ws, file, workspace: home2 }
+  }
+  const send = async (ws: Ws, text: string) => {
+    await orca.host.call('workspace.open', { workspaceId: ws.id })
+    const fixAgent = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), 'explain').agent
+    const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0 })
+    return { agent: sent.agent, terminalId: sent.terminalId }
+  }
+  orca.panels.handle('skills.ask', async (where) => {
+    const { ws, file, workspace } = await reviewOf(where)
+    return send(ws, askSkillsPrompt(file, where.session, workspace))
+  })
+  orca.panels.handle('skills.run', async (where) => {
+    const { ws, file, workspace } = await reviewOf(where)
+    await updateReview(file, (r) => startRun(r, where.session, where.names))
+    return send(ws, runSkillPrompt(file, where.names[0], workspace))
+  })
+  orca.panels.handle('skills.cancel', async (where) => {
+    const { file } = await reviewOf(where)
+    await updateReview(file, cancelRun)
+    return { ok: true as const }
+  })
 }

@@ -1,0 +1,89 @@
+import { readFile, rm } from 'node:fs/promises'
+import { afterEach, assert, test } from 'orca/testing'
+import { parseReview, serializeReview, type Review } from '../src/format'
+import { mergeReview } from '../src/merge'
+import { cancelRun, finishSkill, startRun } from '../src/skills'
+import { makeRepo, strict } from '../src/test-repo'
+import { callTool, updateReview } from './tools'
+
+const now = () => '2026-12-17T10:00:00Z'
+const dirs: string[] = []
+afterEach(async () => {
+  for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true })
+})
+const call = (root: string, name: string, args: Record<string, unknown>) => callTool(name, args, { cwd: root, now }) as Promise<Record<string, unknown>>
+const read = async (file: string) => {
+  const p = parseReview(await readFile(file, 'utf8'))
+  if (!p.ok) throw new Error(p.errors.join('\n'))
+  return p.review
+}
+const CAPS = strict({ id: 'caps', file: 'src/a.ts', line: 2, severity: 'warning', title: 'Why caps?', shortTitle: '왜 대문자?', message: 'TWO is shouting.', suggestion: '-TWO\n+two' }, 'TWO')
+
+test('the queue: one runs, the next starts when it is done, cancel drops only what waits', () => {
+  const r = startRun({} as { skillRun?: Review['skillRun'] }, 't1', ['code-review', 'security-review', 'simplify'])
+  assert.ok(typeof r !== 'string')
+  if (typeof r === 'string') return
+  assert.deepEqual(r.skillRun!.items.map((x) => x.status), ['running', 'queued', 'queued'])
+  assert.equal(typeof startRun(r, 't1', ['x']), 'string', 'a second run waits for the first')
+  assert.equal(typeof finishSkill(r, 'simplify', 'done'), 'string', 'only the running one can finish')
+  const a = finishSkill(r, 'code-review', 'done')
+  assert.ok(typeof a !== 'string')
+  if (typeof a === 'string') return
+  assert.equal(a.next, 'security-review')
+  assert.deepEqual(a.review.skillRun!.items.map((x) => x.status), ['done', 'running', 'queued'])
+  const c = cancelRun(a.review)
+  assert.deepEqual(c.skillRun!.items.map((x) => x.status), ['done', 'running', 'cancelled'])
+  const b = finishSkill(c, 'security-review', 'failed')
+  assert.ok(typeof b !== 'string' && b.next === undefined)
+  if (typeof b === 'string') return
+  assert.deepEqual(b.review.skillRun!.items.map((x) => x.status), ['done', 'failed', 'cancelled'])
+  assert.ok(typeof startRun(b.review, 't1', ['simplify']) !== 'string', 'a finished run makes room for a new one')
+})
+
+test('MCP: the session reports its skills, each skill adds tagged findings into the review, done hands over the next', async () => {
+  const { root } = await makeRepo()
+  dirs.push(root)
+  const created = await call(root, 'review_create', { id: 'r1', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: [CAPS] })
+  const file = created.path as string
+
+  await call(root, 'review_skills_report', { path: file, session: 'term-1', skills: [{ name: 'code-review', description: '정확성 리뷰\nmore' }, { name: 'simplify' }, { name: 'code-review' }] })
+  assert.deepEqual((await read(file)).skills, { session: 'term-1', at: now(), list: [{ name: 'code-review', description: '정확성 리뷰' }, { name: 'simplify', description: '' }] })
+
+  // The worker starts the run (skills.run); the agent reports into the same review, tagged.
+  await updateReview(file, (r) => startRun(r, 'term-1', ['code-review', 'simplify']))
+  const added = await call(root, 'review_import', {
+    into: file,
+    skill: 'code-review',
+    data: [{ file: 'src/a.ts', line: 2, summary: 'caps again', failure_scenario: 'TWO → shouting', severity: 'nit', verdict: 'CONFIRMED' }]
+  })
+  assert.equal(added.path, file)
+  let r = await read(file)
+  assert.equal(r.findings.length, 2)
+  assert.equal(r.findings[0].skill, undefined)
+  assert.equal(r.findings[1].skill, 'code-review')
+  const again = await call(root, 'review_create', { into: file, skill: 'simplify', findings: [CAPS] })
+  assert.deepEqual(again.added, ['caps-2'], 'an id the review has gets a suffix')
+
+  const done = await call(root, 'review_skill_done', { path: file, name: 'code-review' })
+  assert.equal((done.next as { name: string }).name, 'simplify')
+  assert.match((done.next as { instruction: string }).instruction, /review_skill_done \{ path: ".*", name: "simplify"/)
+  const last = await call(root, 'review_skill_done', { path: file, name: 'simplify', status: 'failed' })
+  assert.equal(last.next, null)
+  r = await read(file)
+  assert.deepEqual(r.skillRun!.items.map((x) => [x.name, x.status]), [['code-review', 'done'], ['simplify', 'failed']])
+  await assert.rejects(call(root, 'review_skill_done', { path: file, name: 'simplify' }), /not running/)
+})
+
+test('the editor merge keeps what the tools wrote (skills, run, tagged findings) under unsaved human edits', () => {
+  const base = parseReview(JSON.stringify({ version: 4, title: 'T', files: [{ path: 'a.ts', hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }], findings: [], notes: [] }))
+  assert.ok(base.ok)
+  if (!base.ok) return
+  const outside: Review = { ...base.review, skills: { session: 's', at: now(), list: [{ name: 'a', description: '' }] }, skillRun: { session: 's', items: [{ name: 'a', status: 'running' }] } }
+  const mine: Review = { ...base.review, status: 'submitted' }
+  const m = mergeReview(base.review, outside, mine)
+  assert.deepEqual(m.skillRun, outside.skillRun)
+  assert.deepEqual(m.skills, outside.skills)
+  assert.equal(m.status, 'submitted')
+  const round = parseReview(serializeReview(m))
+  assert.ok(round.ok && round.review.skillRun?.items[0].status === 'running', 'it survives the file format')
+})

@@ -25,6 +25,7 @@ import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
 import { mountGithub, type HubHost } from './github'
+import { mountSkills } from './skills'
 import { dragLines, rangeAnchor, type DiffSide, type LineAnchor } from '../src/gh-model'
 import { isStructured, looseHunks } from '../src/finding-rules'
 import { listTitle } from '../src/panel-model'
@@ -467,6 +468,7 @@ function lineCounts(file: ReviewFile) {
 }
 // GitHub PR sync (editor/github.ts): the PR's threads, Viewed and pending review, beside the findings.
 const hub = mountGithub({
+  sessionOpened: () => skills.sessionOpened(),
   review: () => review,
   where: () => inWorkspace(review),
   render: () => render(),
@@ -484,6 +486,15 @@ const hub = mountGithub({
     return true
   },
   snippet
+})
+// 리뷰 스킬 ▾ (editor/skills.ts): the attached session's review skills, run one after another.
+const skills = mountSkills({
+  review: () => review,
+  session: () => hub.sessionAgent(),
+  openAgent: () => hub.openSession(),
+  where: () => ({ ...hub.sessionWhere(), ...(inWorkspace(review).workspacePath ? { home: inWorkspace(review).workspacePath } : {}) }),
+  render: () => render(),
+  flash: (text) => flash(text, 4000)
 })
 
 /** Handoff error codes that only mean "open the review's workspace and press again". */
@@ -514,6 +525,8 @@ function render() {
       h('h1', { title: r.summary || r.title, 'data-anchor': 'header.title' }, r.title),
       hub.header(),
       hub.sessionChip(),
+      skills.button(),
+      skills.chips(),
       againButton(r),
       sentChip(r) ??
       (p.total && p.decided === p.total
@@ -536,7 +549,7 @@ function render() {
   const banners = hub.banners()
   sweepSnips()
   slots.hint.replaceChildren(...renderBrief(r), ...banners, ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
-  const side = panel.render(r)
+  const side = panel.render(skills.filtered(r))
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   renderDiff(r)
   renderWalk()

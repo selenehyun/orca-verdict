@@ -15,6 +15,7 @@ import { addAgentUsage, agentUsageOf } from '../src/cost'
 import { checksOf } from '../src/checks'
 import { writeReply } from '../src/ask-reply'
 import { homedir } from 'node:os'
+import { finishSkill, isSession, runSkillPrompt, skillsOf } from '../src/skills'
 
 export class ToolError extends Error {
   override name = "ToolError"
@@ -157,25 +158,29 @@ const FINDING_KEYS = ['id', 'file', 'line', 'endLine', 'severity', 'title', 'sho
 
 /** review_create, and review_import with `strict: false` (an imported report has no basis or quote to give). */
 async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; skipped?: string[] } = { strict: true }) {
-  const title = text(args, 'title', { max: 200 })
+  // into: the findings join an existing review (a review skill's run), checked against its diff.
+  const target = args.into === undefined ? undefined : await locate({ path: args.into, ...(args.workspace !== undefined ? { workspace: args.workspace } : {}) }, ctx)
+  const into = target && (await load(target.file))
+  const skill = args.skill === undefined ? undefined : text(args, 'skill', { max: 120 })
+  const title = into ? into.title : text(args, 'title', { max: 200 })
   const summary = text(args, 'summary', { optional: true, max: 2000 })
   const head: Obj = {}
   for (const k of ['whatItDoes', 'verdict', 'notChecked'] as const) {
     const v = text(args, k, { optional: true, max: k === 'whatItDoes' ? 1000 : 300 })
     if (v) head[k] = v
   }
-  const id = args.id ?? `review-${(ctx.now?.() ?? new Date().toISOString()).replace(/[^0-9]/g, '').slice(0, 14)}`
+  const id = into ? (into.id ?? target!.id) : args.id ?? `review-${(ctx.now?.() ?? new Date().toISOString()).replace(/[^0-9]/g, '').slice(0, 14)}`
   if (typeof id !== 'string' || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)')
   if (args.previous !== undefined && (typeof args.previous !== 'string' || !ID_RE.test(args.previous))) fail('previous: the earlier review\'s id')
   if (!Array.isArray(args.findings) || args.findings.length > 500) fail('findings: expected an array of at most 500')
-  let repo: Review['repo']
-  if (args.repo !== undefined) {
+  let repo: Review['repo'] = into?.repo
+  if (!into && args.repo !== undefined) {
     if (!isObj(args.repo) || !isSafeRef(args.repo.base) || !isSafeRef(args.repo.head)) fail('repo: expected { base, head } git refs')
     repo = { base: (args.repo as Obj).base as string, head: (args.repo as Obj).head as string }
   }
-  const { root, dir } = await reviewsDir(args, ctx, true)
-  if (repo) repo = { workspacePath: root, ...repo }
-  let files = args.files
+  const { root, dir } = into ? { root: target!.root, dir: dirname(target!.file) } : await reviewsDir(args, ctx, true)
+  if (repo && !into) repo = { workspacePath: root, ...repo }
+  let files = into ? into.files : args.files
   if (files === undefined) {
     if (!repo) fail('files: give the diff, or repo { base, head } to read it from git')
     files = await gitDiff(root, repo!.base, repo!.head)
@@ -192,7 +197,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const dropped: { id: string; why: string }[] = []
   const branch = await branchOf(root, repo?.head)
   const ledger = await syncedLedger(root, branch)
-  const earlier = await previousFindings(dir, id as string, repo?.head)
+  const earlier = into ? [] : await previousFindings(dir, id as string, repo?.head)
   const taken = new Set<string>()
   const findings: Obj[] = []
   for (const [i, raw] of (args.findings as unknown[]).entries()) {
@@ -287,12 +292,14 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     if (typeof f.id === 'string') taken.add(f.id)
     findings.push({
       ...pick(f, FINDING_KEYS),
+      ...(skill ? { skill } : {}),
       thread: [],
       ...(isObj(f.revisit) ? { revisit: f.revisit } : {}),
       ...(isObj(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {})
     })
   }
   if (errors.length) fail(`fix these findings and call again (nothing was written):\n${errors.join('\n')}`)
+  if (into) return appendFindings(target!.file, findings, { warnings, dropped })
   // Who wrote it, so 에이전트에게 고치게 하기 can hand the fix back to that session. Claude Code gives its
   // MCP servers its session id; other agents may pass createdBy themselves.
   const sid = (ctx.env ?? process.env).CLAUDE_CODE_SESSION_ID
@@ -308,6 +315,58 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   return { id, path: file, files: parsed.review.files.length, findings: parsed.review.findings.length, ...(warnings.length ? { warnings } : {}), ...(dropped.length ? { dropped } : {}), ...(revisits.length ? { revisits } : {}), ledger: { branch, entries: ledger.entries.length } }
 }
 const reviewCreate = (args: Obj, ctx: Context) => createReview(args, ctx)
+
+/** Adds checked findings to a review on disk (read again just before, so nothing written meanwhile is lost);
+ *  an id the review already has gets a suffix. */
+async function appendFindings(file: string, findings: Obj[], extra: { warnings: string[]; dropped: { id: string; why: string }[] }) {
+  const r = await load(file)
+  const ids = new Set(r.findings.map((f) => f.id))
+  for (const f of findings) {
+    const want = String(f.id)
+    let id = want
+    for (let n = 2; ids.has(id); n++) id = `${want}-${n}`
+    if (id !== want) extra.warnings.push(`id ${want} → ${id}: the review already has ${want}`)
+    ids.add(id)
+    f.id = id
+  }
+  const parsed = parseReview(JSON.stringify({ ...r, findings: [...r.findings, ...findings] }))
+  if (!parsed.ok) return fail(`invalid review:\n${parsed.errors.join('\n')}`)
+  await save(file, parsed.review)
+  return { id: r.id, path: file, added: findings.map((f) => f.id), findings: parsed.review.findings.length, ...(extra.warnings.length ? { warnings: extra.warnings } : {}), ...(extra.dropped.length ? { dropped: extra.dropped } : {}) }
+}
+
+/** Reads a review, changes it and writes it back; the worker's 리뷰 스킬 start and cancel use it too. */
+export async function updateReview(file: string, change: (r: Review) => Review | string): Promise<Review> {
+  const next = change(await load(file))
+  if (typeof next === 'string') return fail(next)
+  await save(file, next)
+  return next
+}
+
+async function reviewSkillsReport(args: Obj, ctx: Context) {
+  const { file } = await locate(args, ctx)
+  if (!isSession(args.session)) fail('session: the session string Verdict gave you')
+  const list = skillsOf(args.skills)
+  if (typeof list === 'string') fail(`skills${list}`)
+  const at = ctx.now?.() ?? new Date().toISOString()
+  await updateReview(file, (r) => ({ ...r, skills: { session: args.session as string, at, list: list as Exclude<typeof list, string> } }))
+  return { path: file, skills: (list as unknown[]).length }
+}
+
+async function reviewSkillDone(args: Obj, ctx: Context) {
+  const { file } = await locate(args, ctx)
+  const name = text(args, 'name', { max: 120 })!
+  const status = args.status ?? 'done'
+  if (status !== 'done' && status !== 'failed') fail('status: expected "done" or "failed"')
+  let next: string | undefined
+  await updateReview(file, (r) => {
+    const out = finishSkill(r, name, status as 'done' | 'failed')
+    if (typeof out === 'string') return out
+    next = out.next
+    return out.review
+  })
+  return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === 'string' ? args.workspace : undefined) } } : { next: null, message: 'No skill left to run (the rest were cancelled or all finished). Stop here.' }
+}
 
 /** The findings of the newest other review of the same head in the folder (for stable ids). */
 async function previousFindings(dir: string, id: string, head?: string): Promise<Finding[]> {
@@ -343,8 +402,8 @@ async function reviewImport(args: Obj, ctx: Context) {
     return fail((e as Error).message)
   }
   const repo = args.repo ?? imported.input.repo
-  if (!repo) fail('repo: code-review findings carry no base/head; give repo { base, head } (the branch the review read)')
-  const out = await createReview({ ...imported.input, ...pick(args, ['workspace', 'id', 'title', 'whatItDoes', 'verdict', 'notChecked']), repo }, ctx, { strict: false, skipped: imported.skipped })
+  if (!repo && args.into === undefined) fail('repo: code-review findings carry no base/head; give repo { base, head } (the branch the review read)')
+  const out = await createReview({ ...imported.input, ...pick(args, ['workspace', 'id', 'title', 'whatItDoes', 'verdict', 'notChecked', 'into', 'skill']), repo }, ctx, { strict: false, skipped: imported.skipped })
   return { source: imported.source, ...out }
 }
 
@@ -585,6 +644,9 @@ const USAGE = {
   properties: { costUsd: { type: 'number' }, inputTokens: { type: 'number' }, outputTokens: { type: 'number' }, cacheReadTokens: { type: 'number' }, cacheCreationTokens: { type: 'number' }, model: { type: 'string' }, durationMs: { type: 'number' } }
 }
 
+const INTO = { type: 'string', description: 'Optional: the absolute path of an existing review to add these findings to (a review skill\'s run that Verdict asked for); its diff is used, so repo, files and title are not needed.' }
+const SKILL = { type: 'string', description: 'Optional: the review skill that produced these findings (as Verdict named it); every finding is tagged with it.' }
+
 export const TOOLS = [
   {
     name: 'review_create',
@@ -601,6 +663,8 @@ export const TOOLS = [
       properties: {
         workspace: LOCATE.workspace,
         id: { type: 'string', description: 'Optional id; default review-<timestamp>. Must not exist yet.' },
+        into: INTO,
+        skill: SKILL,
         previous: { type: 'string', description: 'A re-review: the earlier round\'s review id, so Orca compares this round with it.' },
         title: { type: 'string' },
         summary: { type: 'string' },
@@ -700,7 +764,7 @@ export const TOOLS = [
           }
         }
       },
-      required: ['title', 'findings']
+      required: ['findings']
     }
   },
   {
@@ -718,6 +782,8 @@ export const TOOLS = [
       properties: {
         workspace: LOCATE.workspace,
         path: { type: 'string', description: 'Absolute path of the .json report inside the workspace.' },
+        into: INTO,
+        skill: SKILL,
         data: { description: 'Or the report itself (the 10_report.json object, or the code-review findings array).' },
         id: { type: 'string' },
         title: { type: 'string' },
@@ -804,6 +870,30 @@ export const TOOLS = [
       },
       required: ['findingId', 'steps']
     }
+  },
+  {
+    name: 'review_skills_report',
+    description:
+      'Only when Verdict asks: report the review skills you can invoke in this session (built-in, user, project and plugin skills that review code), each { name as you invoke it, description: one line in the user\'s language }. Verdict shows them for the person to run.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...LOCATE,
+        session: { type: 'string', description: 'The session string Verdict gave you.' },
+        skills: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' } }, required: ['name'] } }
+      },
+      required: ['session', 'skills']
+    }
+  },
+  {
+    name: 'review_skill_done',
+    description:
+      'A review skill Verdict asked you to run has finished (status done, or failed when it could not run); call it after its findings went into the review (review_import / review_create with into and skill). The result names the next skill to run with its instruction, or says to stop.',
+    inputSchema: {
+      type: 'object',
+      properties: { ...LOCATE, name: { type: 'string' }, status: { enum: ['done', 'failed'] } },
+      required: ['name']
+    }
   }
 ] as const
 
@@ -816,7 +906,9 @@ const HANDLERS: Record<string, (args: Obj, ctx: Context) => Promise<unknown>> = 
   review_reply: reviewReply,
   review_attach_fix: reviewAttachFix,
   review_get_explain_requests: reviewGetExplainRequests,
-  review_add_explain_steps: reviewAddExplainSteps
+  review_add_explain_steps: reviewAddExplainSteps,
+  review_skills_report: reviewSkillsReport,
+  review_skill_done: reviewSkillDone
 }
 
 export async function callTool(name: string, args: unknown, ctx: Context): Promise<unknown> {

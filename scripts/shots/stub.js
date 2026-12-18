@@ -50,7 +50,9 @@ globalThis.orca = {
     },
     async session({ decode }) {
       let value = decode({ kind: 'text', text })
-      return { get value() { return value }, readOnly: false, change(v) { value = v }, flush: async () => {}, onReplace: () => disposable, dispose() {} }
+      // window.__replace(text): an outside write (what the MCP tools do to the file), as Orca sends it.
+      window.__text = text
+      return { get value() { return value }, readOnly: false, change(v) { value = v }, flush: async () => {}, onReplace: (cb) => ((window.__replace = (t) => cb((value = decode({ kind: 'text', text: t })))), disposable), dispose() {} }
     }
   }
 }
