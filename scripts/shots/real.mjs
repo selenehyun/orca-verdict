@@ -85,7 +85,7 @@ const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textCon
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}` })
 await sleep(4000)
 if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'rt-debug.png'), Buffer.from(s.data, 'base64')); console.log(logs.join('\n')); process.exit(0) }
 const results = {}
@@ -350,6 +350,15 @@ if (process.argv[5] === 'gh') {
     await key('d', 'KeyD'); await sleep(500); await shot('dismiss-note')
     await key('Escape', 'Escape'); await sleep(400)
     await key('?', 'Slash', 8); await sleep(600); await shot('ask-more')
+  }
+  // PR remark (PR=1 ... gh remark): a selection's answer as a PR-mode risk label with ⇥, then Tab opens its basis and reason.
+  if (scene === 'remark') {
+    await scrollTo('.editor.modified .view-line', 'Math.max(0,'); await sleep(600)
+    const ends = await ev(`(() => { const l = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.replace(/\\u00a0/g, ' ').includes("'TEN') return Math.max")); if (!l) return null; const s = [...l.querySelectorAll('span > span')].filter((x) => x.textContent.trim()); const a = s[0].getBoundingClientRect(), b = s.at(-1).getBoundingClientRect(); return [[a.left + 1, a.top + a.height / 2], [b.right - 1, b.top + b.height / 2]] })()`)
+    if (!ends) throw new Error('no TEN line')
+    await drag(...ends); await sleep(2800); await shot('remark-label')
+    await key('Tab', 'Tab'); await sleep(700); await shot('remark-detail')
+    console.log('DETAIL', await ev(`document.querySelector('.ac-det.in')?.textContent ?? 'none'`))
   }
   if (scene === 'finding') {
     await shot('findings-tab')

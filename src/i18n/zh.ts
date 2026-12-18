@@ -255,6 +255,9 @@ export const zh: Catalog = {
   'clean.aria': '{path}，无意见{seen, select, yes {，已查看} other {}}',
 
   'cursor.tag': '智能体',
+  'cursor.basisHead': "依据（引自 diff，非生成）",
+  'cursor.detailKeys': "Esc 关闭 · 点击引文 = 跳到该行",
+  'cursor.quieter': "这个 PR 我会安静一些",
   'cursor.preparing': '准备中',
   'cursor.noCli': '无法使用 claude CLI',
   'cursor.rulesOnly': '光标：仅基本引导',

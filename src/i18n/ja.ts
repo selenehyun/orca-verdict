@@ -255,6 +255,9 @@ export const ja: Catalog = {
   'clean.aria': '{path}、指摘なし{seen, select, yes {、確認済み} other {}}',
 
   'cursor.tag': 'エージェント',
+  'cursor.basisHead': "根拠（diff からの引用、生成ではありません）",
+  'cursor.detailKeys': "Esc 閉じる · 引用をクリック = その行",
+  'cursor.quieter': "この PR では静かにしますね",
   'cursor.preparing': '準備中',
   'cursor.noCli': 'claude CLI を使えません',
   'cursor.rulesOnly': 'カーソル: 基本の案内のみ',

@@ -39,6 +39,8 @@ export type CursorHost = AnchorHost & {
   reveal(ref: AnchorRef): void
   /** Opens the ask box (the card's, or the step's in the walkthrough) with this code quoted in it. */
   ask(quote: Quote): void
+  /** A short message in the bottom bar. */
+  flash(text: string): void
 }
 export type CursorApi = {
   signal(e: CursorEvent): void
@@ -89,6 +91,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   const ensured = new Set<string>()
   let wake = 0
   let askTimer = 0
+  /** The PR remark whose detail Tab opened (it stays until the person acts). */
+  let expanded: Planned | null = null
 
   // ---- the passive trace (directorTrace on): what showed, how long it stayed, what replaced it and why ----
   const trace: Record<string, unknown>[] = []
@@ -391,6 +395,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     const appearing = !renderer.visible
     const own = cue && !cue.phase ? fresh(cue) : cue?.text
     let words = override ?? (own ? splitAside(own) : undefined)
+    // A PR remark with a detail says so: Tab opens it.
+    if (words && form === 'label' && cue?.detail && expanded !== cue) words = { ...words, aside: '⇥' }
     // A label that only repeats the card shows as the pointer alone.
     if (form === 'label' && !words) form = 'pointer'
     const busy = cue?.id === THINKING // the waiting dot before the words
@@ -427,6 +433,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     })
     renderer.dim(cue?.dim ? anchors.rect(cue.dim) : null)
     captionFor(isBox(form) && words ? words.text : null, shape, cue?.target)
+    const d = form === 'label' && cue && expanded === cue ? cue.detail : undefined
+    renderer.detail(d ? { head: t('cursor.basisHead'), basis: d.basis, reason: d.reason, keys: t('cursor.detailKeys'), reveal: () => host.reveal(cue!.target) } : null, shape)
     shown = { cue, rect, form, at: { x: shape.x, y: shape.y }, label, text: words && `${words.text}|${words.aside ?? ''}` }
   }
 
@@ -843,15 +851,39 @@ export function mountCursor(host: CursorHost): CursorApi {
     true
   )
 
+  // Tab on a PR remark: its detail opens under it. Before the signals see the key (it would end the cue).
+  addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Tab' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return
+      const el = e.target as HTMLElement
+      if (el.closest?.('textarea, input, [contenteditable]') && !el.classList.contains('inputarea')) return
+      const c = engine.current()
+      if (!c || c === expanded || !engine.expand()) return
+      e.preventDefault()
+      e.stopPropagation()
+      expanded = c
+      if (shown?.cue === c && shown.rect) present(c, shown.form, shown.rect)
+    },
+    true
+  )
+
   // H: tutorial, L: next level, Esc: skip the tutorial. Only when the review keys did not take the key.
   document.addEventListener('keydown', (e) => {
-    const t = e.target as HTMLElement
-    if (t.matches?.('textarea, input') && !t.classList.contains('inputarea')) return
+    const el = e.target as HTMLElement
+    if (el.matches?.('textarea, input') && !el.classList.contains('inputarea')) return
     if (e.key === 'Escape') {
       clearSelection()
       if (!menu.hidden) openMenu(false)
       else if (engine.has('tutorial')) {
         engine.cancel('tutorial')
+        draw()
+      } else if (engine.current()?.kind && !e.defaultPrevented) {
+        // A PR remark: "not now". Third time in a row: quiet for this review (not saved), said once.
+        if (engine.dismiss() === 'quiet') {
+          setLevel('quiet', false)
+          host.flash(t('cursor.quieter'))
+        }
         draw()
       } else if (engine.current()?.phase && !e.defaultPrevented) {
         engine.cancelActive()

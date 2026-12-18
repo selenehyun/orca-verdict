@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { anchorKey, parseTarget, PLAN_SCHEMA, validateAnchor, validateCue, validatePlan } from './cue'
+import { anchorKey, inHunk, parseTarget, PLAN_SCHEMA, PR_PLAN_SCHEMA, validateAnchor, validateCue, validatePlan } from './cue'
 
 test('targets parse from the director syntax and refuse anything outside the catalog', () => {
   assert.deepEqual(parseTarget('btn.accept', 'a.ts'), { kind: 'element', id: 'btn.accept' })
@@ -92,4 +92,29 @@ test('a box in a plan says why that area, or its label follows right after; a bo
   )
   assert.deepEqual(v.cues.map((c) => `${c.form}@${anchorKey(c.target)}${c.text ? ` "${c.text}"` : ''}`), ['highlight@a.ts:new:8-8 "여기서 값이 바뀜"', 'highlight@a.ts:new:20-20', 'label@a.ts:new:20-20 "근거 줄은 여기예요"'])
   assert.deepEqual(v.dropped, ['1: a ring needs text (why this area) or a label on the same target right after it'])
+})
+
+test('PR mode: a risk or test gap must quote its basis from the hunk; a summary only loses a detail that does not', () => {
+  const hunk = { key: 'db.ts#2', diff: "@@ -10,3 +10,4 @@\n   await db.query(`ALTER TABLE review\n+    DROP COLUMN legacy_state`)\n   await db.query('COMMIT')" }
+  const c = (kind: string, basis: string, reason = '되돌릴 down 마이그레이션이 없어요') => ({ form: 'label', target: 'L11', text: '마이그레이션 · 되돌릴 수 없는 컬럼 삭제', durationMs: 0, until: '', arrive: '', kind, basis, reason })
+  const v = validatePlan(
+    { cues: [c('risk', '+ DROP COLUMN legacy_state'), c('test-gap', 'DROP TABLE users'), c('summary', 'not in the diff'), c('', '')] },
+    'db.ts',
+    'd:',
+    'new',
+    hunk
+  )
+  assert.deepEqual(v.dropped, ['#1: test-gap basis is not quoted from the hunk'])
+  assert.deepEqual(v.cues.map((x) => [x.id, x.kind, x.hunk, x.detail?.basis]), [
+    ['d:0', 'risk', 'db.ts#2', '+ DROP COLUMN legacy_state'],
+    ['d:2', 'summary', 'db.ts#2', undefined],
+    ['d:3', undefined, undefined, undefined]
+  ])
+  assert.ok(inHunk("await db.query('COMMIT')", hunk.diff))
+  assert.ok(!inHunk('  \n', hunk.diff))
+  assert.ok(!inHunk('', hunk.diff))
+  assert.match((validatePlan({ cues: [c('risk', '+ DROP COLUMN legacy_state', '')] }, 'db.ts', 'd:', 'new', hunk).dropped[0]), /not quoted/)
+  // Outside PR mode the fields are ignored and the normal schema is unchanged.
+  assert.equal(validatePlan({ cues: [c('risk', 'x')] }, 'db.ts', 'd:').cues[0].kind, undefined)
+  assert.deepEqual([...PR_PLAN_SCHEMA.properties.cues.items.required].slice(-3), ['kind', 'basis', 'reason'])
 })

@@ -255,6 +255,9 @@ export const es: Catalog = {
   'clean.aria': '{path}, sin observaciones{seen, select, yes {, visto} other {}}',
 
   'cursor.tag': 'Agente',
+  'cursor.basisHead': "Base (citada del diff, no generada)",
+  'cursor.detailKeys': "Esc cerrar · clic en la cita = su línea",
+  'cursor.quieter': "Me quedo en silencio en este PR",
   'cursor.preparing': 'Preparando',
   'cursor.noCli': 'claude CLI no está disponible',
   'cursor.rulesOnly': 'Cursor: solo guía básica',

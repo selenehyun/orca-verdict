@@ -2570,6 +2570,7 @@ cursor = mountCursor({
   ensure: ensureTarget,
   reveal: revealTarget,
   ask: (text) => requestMore(text),
+  flash: (text) => flash(text, 3000),
   codeViews,
   viewport: () => (walk ? walkHost : diffEl)
 })
