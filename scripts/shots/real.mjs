@@ -126,7 +126,7 @@ const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textCon
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}` })
 await sleep(4000)
 if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'rt-debug.png'), Buffer.from(s.data, 'base64')); console.log(logs.join('\n')); process.exit(0) }
 const results = {}
@@ -169,6 +169,25 @@ if (process.argv[5] === 'gh') {
     const p = await rectOf(sel, text); if (!p) throw new Error('no ' + sel + ' ' + (text ?? '')); await click(...p); await sleep(700)
   }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
+  // 새로고침 on a mismatch (LIVE=<port>, scripts/shots/live.ts): before, pending, after, and the carried state.
+  if (scene === 'refresh') {
+    const state = () => ev(`(() => { const r = window.__doc?.review; return { banner: [...document.querySelectorAll('.gh-banner')].map(e => e.textContent.trim()), draft: [...document.querySelectorAll('.gh-reply textarea')].map(e => e.value).filter(Boolean), review: r && { head: r.github?.headSha?.slice(0, 7), findings: r.findings.map(f => [f.id, f.file, f.line, f.decision?.state]), notes: r.notes.length } } })()`)
+    await sleep(Number(process.env.LOADWAIT ?? 6000))
+    await shot('refresh-before')
+    console.log('BEFORE', JSON.stringify(await state()))
+    if (process.env.DRAFT) {
+      await press('.gh-reply textarea')
+      await type(process.env.DRAFT)
+    }
+    await press('[data-anchor="btn.ghFresh"]')
+    await shot('refresh-pending')
+    // Until the press settles (its spinner gone), then at once: the flash naming the changed files lasts 4 s.
+    for (let i = 0; i < Number(process.env.WAIT ?? 30000) / 250 && (await ev(`!!document.querySelector('[aria-busy="true"]')`)); i++) await sleep(250)
+    await sleep(800)
+    await shot('refresh-after')
+    console.log('BAR', await ev(`document.querySelector('.bar, footer')?.textContent.trim().slice(0, 200)`))
+    console.log('AFTER', JSON.stringify(await state()), logs.filter((l) => /EXC|error/i.test(l)).join('\n'))
+  }
   const scrollTo = (sel, text) => ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) if (!${JSON.stringify(text ?? '')} || e.textContent.includes(${JSON.stringify(text ?? '')})) { e.scrollIntoView({ block: 'center' }); return true } return false })()`)
   const comment = async () => {
     await scrollTo('.editor.modified .view-line', 'export function discount')

@@ -57,6 +57,14 @@ const handlers = {
 if (q.get('real')) for (const name of ['open', 'plan']) handlers[`director.${name}`] = async (input) => (name === 'plan' && window.__log.push({ plan: input.screen.event.kind, at: performance.now() }), (await fetch(`/director/${name}`, { method: 'POST', body: JSON.stringify(input) })).json())
 window.__handlers = handlers
 if (q.get('gh')) await import('./gh-stub.js?' + Date.now())
+// ?live=<port>: gh.* go to scripts/shots/live.ts, the worker's real requests against GitHub (a sandbox PR).
+if (q.get('live'))
+  for (const n of ['gh.load', 'gh.reload', 'gh.page', 'gh.mutate', 'gh.fresh', 'gh.avatar'])
+    handlers[n] = async (input) => {
+      const r = await (await fetch(`http://127.0.0.1:${q.get('live')}/${n}`, { method: 'POST', body: JSON.stringify(input ?? {}) })).json()
+      if (r.error) throw new Error(r.error)
+      return r.ok
+    }
 globalThis.orca = {
   locale: q.get('locale') ?? 'ko',
   on: () => disposable,
@@ -74,7 +82,7 @@ globalThis.orca = {
       let value = decode({ kind: 'text', text })
       // window.__replace(text): an outside write (what the MCP tools do to the file), as Orca sends it.
       window.__text = text
-      return { get value() { return value }, readOnly: false, change(v) { value = v }, flush: async () => {}, onReplace: (cb) => ((window.__replace = (t) => cb((value = decode({ kind: 'text', text: (window.__text = t) })))), disposable), dispose() {} }
+      return { get value() { return value }, readOnly: false, change(v) { value = v; window.__doc = v }, flush: async () => {}, onReplace: (cb) => ((window.__replace = (t) => cb((value = decode({ kind: 'text', text: (window.__text = t) })))), disposable), dispose() {} }
     }
   }
 }
