@@ -51,6 +51,7 @@ sequenceDiagram
 | `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
+| `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
 | `examples/sample.orcareview` | A v4 review: header, 8 findings in all four action sections plus one pre-existing, a rule basis, a decide finding with options, a re-decide, a suggested edit, a fix with hunk notes |
 | `src/fixtures/v3.orcareview` | The v3 sample kept as is, to check old files open unchanged |
 | `examples/sample-30.orcareview` | 30 findings (blocking 2, warning 8, nit 15, info 5), 13 files, Korean `shortTitle`s, one 3-place same-cause group |
@@ -312,6 +313,25 @@ orca plugin shot local.verdict --editor examples/sample.orcareview --theme dark 
 There is no build step for the editor and the worker. Two things are bundled and committed: the MCP server, and Monaco (`scripts/vendor-monaco.sh`, run in a `mktemp -d` npm folder). The plugin ships no `node_modules`.
 
 The diff view is Monaco's `DiffEditor`, one per file. Each file keeps a track as tall as its content, so the page has one scroll area (J/K scroll it to the card); the editor inside is at most one screen tall, sticks to the top while its track passes and is scrolled in step with the page, so Monaco draws only the lines on screen. `render()` redoes a file's editor only when what it shows changed. Cards and notes are view zones under their line in the new side; the current finding's lines, gutter markers and focus dimming are decorations. The editors are read-only and bind none of the review keys; the review keys are a capturing listener on the frame, and all typing (questions, notes, dismiss text) happens in the bottom bar, outside Monaco. The theme is built from the `--orca-*` variables and rebuilt on `orca.on('theme')`; font, size, line height, ligatures and word wrap come from `editor.readTypography` and `editor.typography.changed`. Diffs are computed in Monaco's web worker, loaded from `vendor/monaco/editor.worker.js` inside the isolated frame (no main-thread fallback).
+
+### Screenshots without Orca
+
+`scripts/shots/` (dev only, not part of the plugin) runs the real editor bundle in headless Chrome against a stubbed frame API and a recorded PR (`gh-stub.js`, `sandbox-pr1.rec.json`), driven with trusted CDP input. Output goes to `.shots/` in the checkout (gitignored). It serves the checkout itself on a free port and Chrome picks its own debugging port, so several worktrees can run it at once.
+
+```sh
+sh scripts/shots/build.sh                          # bundles editor/main.ts into .shots/main.js; rerun after editor changes
+sh scripts/shots/shots.sh before-                  # every GitHub surface: .shots/before-<scene>-*.png (dark, narrow, light)
+sh scripts/shots/align.sh align-before             # row alignment probe and 2x row shots
+PREFIX=x- GH=remote node scripts/shots/real.mjs quiet sandbox-pr1.orcareview unified gh comment   # one scene
+```
+
+`real.mjs` takes `THEME=light`, `W=<width>`, `DSF=2`, `LOC=<locale>` and more (see the query string it builds). Set `CHROME` when Chrome is not at its macOS default path.
+
+## Parallel development
+
+One worktree per task, each on its own branch with a PR into `main`. A new worktree gets `orca plugin types .` from `orca.yaml`, so `npx tsc -p .`, `orca plugin test`, `check` and `validate` work at once; use `scripts/shots/` for anything visual.
+
+Only the main checkout is loaded in Orca. The dev plugin key `local.verdict` is the same for every folder, so the last folder loaded wins, and `~/.verdict/mcp-server` (the path every agent's MCP entry reads) is one per machine. Never run `orca plugin dev load` (or `dev watch`) from a task worktree: it would swap the plugin and MCP server everyone is using to that branch. Live checks in Orca happen on `main` after the PR is merged.
 
 ## Releasing
 

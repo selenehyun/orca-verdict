@@ -1,0 +1,770 @@
+{
+  "version": 4,
+  "title": "Add retry with exponential backoff to ApiClient",
+  "summary": "ApiClient.get/post now retry failed fetches through a new withRetry helper. 3 files, +43 −7.",
+  "status": "open",
+  "repo": {
+    "base": "main",
+    "head": "feature/api-retry"
+  },
+  "files": [
+    {
+      "path": "src/api/retry.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,0 +1,32 @@",
+          "lines": [
+            {
+              "type": "add",
+              "newNo": 1,
+              "text": "export type RetryOptions = {"
+            },
+            {
+              "type": "add",
+              "newNo": 2,
+              "text": "  retries?: number"
+            },
+            {
+              "type": "add",
+              "newNo": 3,
+              "text": "  baseDelayMs?: number"
+            },
+            {
+              "type": "add",
+              "newNo": 4,
+              "text": "  signal?: AbortSignal"
+            },
+            {
+              "type": "add",
+              "newNo": 5,
+              "text": "}"
+            },
+            {
+              "type": "add",
+              "newNo": 6,
+              "text": ""
+            },
+            {
+              "type": "add",
+              "newNo": 7,
+              "text": "const sleep = (ms: number, signal?: AbortSignal) =>"
+            },
+            {
+              "type": "add",
+              "newNo": 8,
+              "text": "  new Promise<void>((resolve, reject) => {"
+            },
+            {
+              "type": "add",
+              "newNo": 9,
+              "text": "    const timer = setTimeout(resolve, ms)"
+            },
+            {
+              "type": "add",
+              "newNo": 10,
+              "text": "    signal?.addEventListener('abort', () => {"
+            },
+            {
+              "type": "add",
+              "newNo": 11,
+              "text": "      clearTimeout(timer)"
+            },
+            {
+              "type": "add",
+              "newNo": 12,
+              "text": "      reject(signal.reason)"
+            },
+            {
+              "type": "add",
+              "newNo": 13,
+              "text": "    })"
+            },
+            {
+              "type": "add",
+              "newNo": 14,
+              "text": "  })"
+            },
+            {
+              "type": "add",
+              "newNo": 15,
+              "text": ""
+            },
+            {
+              "type": "add",
+              "newNo": 16,
+              "text": "export async function withRetry<T>("
+            },
+            {
+              "type": "add",
+              "newNo": 17,
+              "text": "  task: () => Promise<T>,"
+            },
+            {
+              "type": "add",
+              "newNo": 18,
+              "text": "  { retries = 3, baseDelayMs = 200, signal }: RetryOptions = {}"
+            },
+            {
+              "type": "add",
+              "newNo": 19,
+              "text": "): Promise<T> {"
+            },
+            {
+              "type": "add",
+              "newNo": 20,
+              "text": "  let lastError: unknown"
+            },
+            {
+              "type": "add",
+              "newNo": 21,
+              "text": "  for (let attempt = 0; attempt <= retries; attempt++) {"
+            },
+            {
+              "type": "add",
+              "newNo": 22,
+              "text": "    try {"
+            },
+            {
+              "type": "add",
+              "newNo": 23,
+              "text": "      return await task()"
+            },
+            {
+              "type": "add",
+              "newNo": 24,
+              "text": "    } catch (error) {"
+            },
+            {
+              "type": "add",
+              "newNo": 25,
+              "text": "      lastError = error"
+            },
+            {
+              "type": "add",
+              "newNo": 26,
+              "text": "      if (attempt === retries) break"
+            },
+            {
+              "type": "add",
+              "newNo": 27,
+              "text": "      const delay = baseDelayMs * Math.pow(2, attempt)"
+            },
+            {
+              "type": "add",
+              "newNo": 28,
+              "text": "      await sleep(delay, signal)"
+            },
+            {
+              "type": "add",
+              "newNo": 29,
+              "text": "    }"
+            },
+            {
+              "type": "add",
+              "newNo": 30,
+              "text": "  }"
+            },
+            {
+              "type": "add",
+              "newNo": 31,
+              "text": "  throw lastError"
+            },
+            {
+              "type": "add",
+              "newNo": 32,
+              "text": "}"
+            }
+          ]
+        }
+      ],
+      "content": {
+        "head": "export type RetryOptions = {\n  retries?: number\n  baseDelayMs?: number\n  signal?: AbortSignal\n}\n\nconst sleep = (ms: number, signal?: AbortSignal) =>\n  new Promise<void>((resolve, reject) => {\n    const timer = setTimeout(resolve, ms)\n    signal?.addEventListener('abort', () => {\n      clearTimeout(timer)\n      reject(signal.reason)\n    })\n  })\n\nexport async function withRetry<T>(\n  task: () => Promise<T>,\n  { retries = 3, baseDelayMs = 200, signal }: RetryOptions = {}\n): Promise<T> {\n  let lastError: unknown\n  for (let attempt = 0; attempt <= retries; attempt++) {\n    try {\n      return await task()\n    } catch (error) {\n      lastError = error\n      if (attempt === retries) break\n      const delay = baseDelayMs * Math.pow(2, attempt)\n      await sleep(delay, signal)\n    }\n  }\n  throw lastError\n}\n"
+      }
+    },
+    {
+      "path": "src/api/client.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,8 +1,9 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 1,
+              "newNo": 1,
+              "text": "import { config } from '../config'"
+            },
+            {
+              "type": "add",
+              "newNo": 2,
+              "text": "import { withRetry } from './retry'"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 2,
+              "newNo": 3,
+              "text": ""
+            },
+            {
+              "type": "ctx",
+              "oldNo": 3,
+              "newNo": 4,
+              "text": "export class ApiClient {"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 4,
+              "newNo": 5,
+              "text": "  constructor(private readonly baseUrl = config.apiUrl) {}"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 5,
+              "newNo": 6,
+              "text": ""
+            },
+            {
+              "type": "ctx",
+              "oldNo": 6,
+              "newNo": 7,
+              "text": "  async get<T>(path: string): Promise<T> {"
+            },
+            {
+              "type": "del",
+              "oldNo": 7,
+              "text": "    const res = await fetch(this.baseUrl + path)"
+            },
+            {
+              "type": "del",
+              "oldNo": 8,
+              "text": "    return res.json() as Promise<T>"
+            },
+            {
+              "type": "add",
+              "newNo": 8,
+              "text": "    const res = await withRetry(() => fetch(this.baseUrl + path))"
+            },
+            {
+              "type": "add",
+              "newNo": 9,
+              "text": "    return (await res.json()) as T"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 9,
+              "newNo": 10,
+              "text": "  }"
+            }
+          ]
+        },
+        {
+          "header": "@@ -18,12 +19,15 @@ export class ApiClient {",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 18,
+              "newNo": 19,
+              "text": "  async post<T>(path: string, body: unknown): Promise<T> {"
+            },
+            {
+              "type": "del",
+              "oldNo": 19,
+              "text": "    const res = await fetch(this.baseUrl + path, {"
+            },
+            {
+              "type": "del",
+              "oldNo": 20,
+              "text": "      method: 'POST',"
+            },
+            {
+              "type": "del",
+              "oldNo": 21,
+              "text": "      headers: { 'content-type': 'application/json' },"
+            },
+            {
+              "type": "del",
+              "oldNo": 22,
+              "text": "      body: JSON.stringify(body)"
+            },
+            {
+              "type": "del",
+              "oldNo": 23,
+              "text": "    })"
+            },
+            {
+              "type": "add",
+              "newNo": 20,
+              "text": "    const res = await withRetry("
+            },
+            {
+              "type": "add",
+              "newNo": 21,
+              "text": "      () =>"
+            },
+            {
+              "type": "add",
+              "newNo": 22,
+              "text": "        fetch(this.baseUrl + path, {"
+            },
+            {
+              "type": "add",
+              "newNo": 23,
+              "text": "          method: 'POST',"
+            },
+            {
+              "type": "add",
+              "newNo": 24,
+              "text": "          headers: { 'content-type': 'application/json' },"
+            },
+            {
+              "type": "add",
+              "newNo": 25,
+              "text": "          body: JSON.stringify(body)"
+            },
+            {
+              "type": "add",
+              "newNo": 26,
+              "text": "        }),"
+            },
+            {
+              "type": "add",
+              "newNo": 27,
+              "text": "      { retries: 5 }"
+            },
+            {
+              "type": "add",
+              "newNo": 28,
+              "text": "    )"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 24,
+              "newNo": 29,
+              "text": "    if (!res.ok) throw new Error(`POST ${path} failed: ${res.status}`)"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 25,
+              "newNo": 30,
+              "text": "    return (await res.json()) as T"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 26,
+              "newNo": 31,
+              "text": "  }"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 27,
+              "newNo": 32,
+              "text": "}"
+            }
+          ]
+        }
+      ],
+      "content": {
+        "head": "import { config } from '../config'\nimport { withRetry } from './retry'\n\nexport class ApiClient {\n  constructor(private readonly baseUrl = config.apiUrl) {}\n\n  async get<T>(path: string): Promise<T> {\n    const res = await withRetry(() => fetch(this.baseUrl + path))\n    return (await res.json()) as T\n  }\n\n  async delete(path: string): Promise<void> {\n    const res = await fetch(this.baseUrl + path, { method: 'DELETE' })\n    if (!res.ok) throw new Error(`DELETE ${path} failed: ${res.status}`)\n  }\n\n  // Creates a resource: POST /orders makes a new order each time it is called.\n  // The server answers 201 with what it created.\n  async post<T>(path: string, body: unknown): Promise<T> {\n    const res = await withRetry(\n      () =>\n        fetch(this.baseUrl + path, {\n          method: 'POST',\n          headers: { 'content-type': 'application/json' },\n          body: JSON.stringify(body)\n        }),\n      { retries: 5 }\n    )\n    if (!res.ok) throw new Error(`POST ${path} failed: ${res.status}`)\n    return (await res.json()) as T\n  }\n}\n"
+      }
+    },
+    {
+      "path": "src/api/index.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,1 +1,2 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 1,
+              "newNo": 1,
+              "text": "export { ApiClient } from './client'"
+            },
+            {
+              "type": "add",
+              "newNo": 2,
+              "text": "export { withRetry, type RetryOptions } from './retry'"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "post-not-idempotent",
+      "file": "src/api/client.ts",
+      "line": 20,
+      "endLine": 28,
+      "severity": "blocking",
+      "title": "타임아웃 뒤 재시도하면 같은 주문이 최대 6번 생깁니다",
+      "message": "서버가 주문을 만든 뒤 응답이 늦어 클라이언트에서 타임아웃이 나면, withRetry는 실패로 보고 같은 요청을 다시 보냅니다.",
+      "suggestion": "POST에는 요청마다 Idempotency-Key를 붙이거나, POST는 재시도하지 않게 retries를 0으로 둡니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "POST를 재시도하면 같은 주문이 두 번 생기지 않나요? 멱등 키를 붙이거나 POST는 재시도하지 않아야 할 것 같아요.",
+            "suggestion": "POST는 retries: 0으로 두거나, Idempotency-Key 헤더를 붙여 서버가 중복을 걸러내게 하세요."
+          },
+          {
+            "id": "post-call",
+            "kind": "code",
+            "path": "src/api/client.ts",
+            "ref": "head",
+            "line": 20,
+            "endLine": 28,
+            "note": "post()가 이제 fetch를 withRetry로 감쌉니다. 요청에 멱등 키가 없고, retries: 5라 최대 6번까지 같은 body를 보냅니다.",
+            "snippet": "    const res = await withRetry(\n      () =>\n        fetch(this.baseUrl + path, {\n          method: 'POST',\n          headers: { 'content-type': 'application/json' },\n          body: JSON.stringify(body)\n        }),\n      { retries: 5 }\n    )"
+          },
+          {
+            "id": "path",
+            "kind": "trace",
+            "hops": [
+              {
+                "path": "src/api/client.ts",
+                "ref": "head",
+                "line": 20,
+                "symbol": "ApiClient.post",
+                "note": "post()가 withRetry에 \"fetch를 부르는 함수\"를 넘깁니다.",
+                "snippet": "    const res = await withRetry("
+              },
+              {
+                "path": "src/api/retry.ts",
+                "ref": "head",
+                "line": 21,
+                "endLine": 23,
+                "symbol": "withRetry",
+                "note": "withRetry는 실패하면 같은 task()를 다시 부릅니다. 무엇이 실패했는지(연결이 끊긴 건지, 서버가 이미 처리했는지)는 구분하지 않습니다.",
+                "snippet": "  for (let attempt = 0; attempt <= retries; attempt++) {\n    try {\n      return await task()"
+              },
+              {
+                "path": "src/api/retry.ts",
+                "ref": "head",
+                "line": 24,
+                "endLine": 28,
+                "symbol": "withRetry",
+                "note": "응답을 못 받은 채 타임아웃·연결 끊김이 나면 catch로 와서 기다렸다가 루프를 다시 돕니다.",
+                "snippet": "    } catch (error) {\n      lastError = error\n      if (attempt === retries) break\n      const delay = baseDelayMs * Math.pow(2, attempt)\n      await sleep(delay, signal)"
+              },
+              {
+                "path": "src/api/client.ts",
+                "ref": "head",
+                "line": 22,
+                "endLine": 26,
+                "symbol": "fetch POST",
+                "note": "그래서 같은 POST body가 다시 나갑니다. 첫 요청을 서버가 이미 처리했다면, 서버는 주문을 하나 더 만듭니다.",
+                "snippet": "        fetch(this.baseUrl + path, {\n          method: 'POST',\n          headers: { 'content-type': 'application/json' },\n          body: JSON.stringify(body)\n        }),"
+              }
+            ]
+          }
+        ],
+        "requests": []
+      },
+      "shortTitle": "POST 재시도에 멱등 키 없음",
+      "kind": "defect",
+      "reach": "reachable",
+      "confidence": "confirmed",
+      "agreedBy": [
+        "codex"
+      ],
+      "quote": "const res = await withRetry(",
+      "basis": {
+        "kind": "scenario",
+        "quote": "주문 POST가 서버에서 처리된 뒤 응답만 타임아웃 → withRetry가 같은 body로 다시 보냄 → 주문이 한 번 더 생성"
+      },
+      "background": "post()는 주문 생성처럼 서버 상태를 바꾸는 요청을 보냅니다. 이번 변경으로 POST도 withRetry를 거쳐 실패하면 5번까지 다시 보냅니다.",
+      "consequence": "사용자는 한 번 눌렀는데 주문과 결제가 여러 건 생깁니다.",
+      "edits": [
+        {
+          "path": "src/api/client.ts",
+          "line": 24,
+          "before": "          headers: { 'content-type': 'application/json' },",
+          "after": "          headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },"
+        }
+      ]
+    },
+    {
+      "id": "retry-on-4xx",
+      "file": "src/api/client.ts",
+      "line": 8,
+      "severity": "warning",
+      "title": "서버가 500을 돌려줘도 한 번도 다시 시도하지 않습니다",
+      "message": "fetch는 4xx/5xx 응답에도 reject하지 않으므로 withRetry는 네트워크 오류만 실패로 봅니다.",
+      "suggestion": "withRetry(async () => {\n  const res = await fetch(this.baseUrl + path)\n  if (res.status >= 500) throw new Error(`GET ${path}: ${res.status}`)\n  return res\n})",
+      "thread": [],
+      "decision": {
+        "state": "accepted",
+        "at": "2026-12-17T09:12:00Z"
+      },
+      "fix": {
+        "commit": "a1b2c3d",
+        "at": "2026-12-17T09:40:00Z",
+        "hunks": [
+          {
+            "header": "@@ -7,4 +7,8 @@",
+            "lines": [
+              {
+                "type": "ctx",
+                "oldNo": 7,
+                "newNo": 7,
+                "text": "  async get<T>(path: string): Promise<T> {"
+              },
+              {
+                "type": "del",
+                "oldNo": 8,
+                "text": "    const res = await withRetry(() => fetch(this.baseUrl + path))"
+              },
+              {
+                "type": "add",
+                "newNo": 8,
+                "text": "    const res = await withRetry(async () => {"
+              },
+              {
+                "type": "add",
+                "newNo": 9,
+                "text": "      const r = await fetch(this.baseUrl + path)"
+              },
+              {
+                "type": "add",
+                "newNo": 10,
+                "text": "      if (r.status >= 500) throw new Error(`GET ${path}: ${r.status}`)"
+              },
+              {
+                "type": "add",
+                "newNo": 11,
+                "text": "      return r"
+              },
+              {
+                "type": "add",
+                "newNo": 12,
+                "text": "    })"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 9,
+                "newNo": 13,
+                "text": "    return (await res.json()) as T"
+              }
+            ]
+          }
+        ],
+        "notes": [
+          {
+            "findingId": "retry-on-4xx"
+          }
+        ]
+      },
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "fetch는 4xx/5xx에도 resolve하니, withRetry가 HTTP 오류는 재시도하지 못하지 않나요?"
+          }
+        ],
+        "requests": []
+      },
+      "shortTitle": "5xx가 재시도되지 않음",
+      "kind": "defect",
+      "reach": "observed",
+      "confidence": "confirmed",
+      "quote": "const res = await withRetry(() => fetch(this.baseUrl + path))",
+      "basis": {
+        "kind": "rule",
+        "quote": "fetch() resolves on HTTP error statuses; only network failures reject.",
+        "ref": "docs/http.md:12"
+      },
+      "background": "get()은 이제 fetch를 withRetry로 감싸 실패하면 다시 시도합니다.",
+      "consequence": "일시적인 503에서도 재시도 없이 바로 오류가 납니다."
+    },
+    {
+      "id": "abort-listener-leak",
+      "file": "src/api/retry.ts",
+      "line": 10,
+      "endLine": 13,
+      "severity": "warning",
+      "title": "재시도할 때마다 abort listener가 쌓여 메모리가 늘어납니다",
+      "message": "sleep이 정상적으로 끝나도 signal에 붙인 listener를 떼지 않습니다.",
+      "suggestion": "signal?.addEventListener('abort', onAbort, { once: true })",
+      "thread": [
+        {
+          "id": "t1",
+          "from": "human",
+          "text": "sleep이 끝나면 listener도 GC되지 않나요? 실제로 쌓이는지 궁금합니다.",
+          "at": "2026-12-17T09:14:00Z"
+        },
+        {
+          "id": "t2",
+          "from": "agent",
+          "text": "signal은 호출자가 오래 들고 있는 객체라 sleep이 끝나도 listener가 signal에 붙어 남습니다. 재시도 3번이면 3개가 쌓이고, abort 시 이미 끝난 timer들의 reject도 호출됩니다.",
+          "at": "2026-12-17T09:15:30Z"
+        }
+      ],
+      "shortTitle": "abort listener가 남음",
+      "kind": "defect",
+      "reach": "reachable",
+      "confidence": "confirmed",
+      "quote": "signal?.addEventListener('abort', () => {",
+      "basis": {
+        "kind": "scenario",
+        "quote": "같은 signal로 withRetry를 여러 번 호출 → sleep마다 listener 추가, 제거 없음 → signal이 살아 있는 동안 listener 누적"
+      },
+      "background": "sleep()은 abort signal을 받아 대기 중에 멈출 수 있게 합니다."
+    },
+    {
+      "id": "no-jitter",
+      "file": "src/api/retry.ts",
+      "line": 27,
+      "severity": "nit",
+      "title": "장애가 풀리는 순간 모든 클라이언트가 같은 간격으로 몰립니다",
+      "message": "재시도 간격에 무작위 요소가 없어 클라이언트들이 같은 순간에 재시도합니다.",
+      "suggestion": "-      const delay = baseDelayMs * Math.pow(2, attempt)\n+      const delay = Math.random() * baseDelayMs * 2 ** attempt",
+      "thread": [],
+      "decision": {
+        "state": "dismissed",
+        "reason": "out-of-scope",
+        "text": "jitter는 다음 PR에서",
+        "at": "2026-12-17T09:13:00Z"
+      },
+      "shortTitle": "backoff에 jitter 없음",
+      "kind": "improvement",
+      "reach": "hypothetical",
+      "confidence": "plausible",
+      "quote": "const delay = baseDelayMs * Math.pow(2, attempt)",
+      "basis": {
+        "kind": "scenario",
+        "quote": "서버 장애 → 모든 클라이언트가 200, 400, 800ms에 동시에 재시도 → 복구 직후 요청 폭주"
+      }
+    },
+    {
+      "id": "sleep-already-aborted",
+      "file": "src/api/retry.ts",
+      "line": 9,
+      "severity": "warning",
+      "title": "이미 취소된 요청도 대기 시간을 다 채운 뒤에야 멈춥니다",
+      "message": "signal이 이미 abort된 상태면 abort 이벤트가 다시 오지 않아 setTimeout이 끝날 때까지 기다립니다.",
+      "suggestion": "+    if (signal?.aborted) return reject(signal.reason)\n     const timer = setTimeout(resolve, ms)",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "이미 abort된 signal을 넘기면 sleep이 바로 끝나야 하지 않나요? 지금은 delay를 다 기다린 뒤에야 멈출 것 같아요."
+          }
+        ],
+        "requests": [
+          {
+            "id": "more-1",
+            "kind": "more",
+            "at": "2026-12-17T09:40:00Z"
+          }
+        ]
+      },
+      "shortTitle": "abort된 signal에도 대기",
+      "kind": "defect",
+      "reach": "hypothetical",
+      "confidence": "plausible",
+      "quote": "const timer = setTimeout(resolve, ms)",
+      "basis": {
+        "kind": "scenario",
+        "quote": "signal.abort() 뒤 withRetry 호출 → abort 이벤트가 다시 오지 않음 → delay만큼 대기"
+      }
+    },
+    {
+      "id": "magic-retries",
+      "file": "src/api/client.ts",
+      "line": 27,
+      "severity": "nit",
+      "title": "POST만 재시도 횟수가 다른 이유를 코드에서 알 수 없습니다",
+      "message": "GET은 3번, POST는 5번 재시도합니다. 요구사항은 3번입니다.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "POST만 retries 값이 다른데, 이름 붙은 상수로 빼면 의도가 보이지 않을까요?"
+          },
+          {
+            "id": "retries-arg",
+            "kind": "code",
+            "path": "src/api/client.ts",
+            "ref": "head",
+            "line": 27,
+            "note": "여기서 POST만 재시도 횟수를 따로 정합니다.",
+            "snippet": "      { retries: 3 }"
+          }
+        ],
+        "requests": []
+      },
+      "shortTitle": "POST 재시도 횟수 정하기",
+      "kind": "decide",
+      "reach": "observed",
+      "confidence": "confirmed",
+      "quote": "{ retries: 5 }",
+      "basis": {
+        "kind": "requirement",
+        "quote": "결제 요청은 최대 3번까지만 다시 보낸다",
+        "ref": "R2"
+      },
+      "options": [
+        "GET과 같은 3번으로 맞추기",
+        "5번을 유지하고 이유를 상수 이름과 주석으로 남기기"
+      ],
+      "suggestion": "고른 쪽으로 retries 값을 정하고 이름 붙은 상수로 뺍니다."
+    },
+    {
+      "id": "lost-attempts",
+      "file": "src/api/retry.ts",
+      "line": 31,
+      "severity": "info",
+      "title": "마지막 에러만 남아 로그에서 몇 번 재시도했는지 알 수 없습니다",
+      "message": "withRetry는 마지막 에러만 던집니다.",
+      "thread": [],
+      "shortTitle": "시도 횟수가 에러에 없음",
+      "kind": "improvement",
+      "reach": "observed",
+      "confidence": "confirmed",
+      "quote": "throw lastError",
+      "basis": {
+        "kind": "scenario",
+        "quote": "3번 실패 → 마지막 에러만 throw → 로그에 재시도 흔적 없음"
+      },
+      "suggestion": "cause로 감싸 시도 횟수를 함께 남깁니다.",
+      "revisit": {
+        "state": "dismissed",
+        "reason": "out-of-scope",
+        "text": "로깅은 다음 PR",
+        "commit": "9f8e7d6",
+        "at": "2026-12-10T09:00:00Z"
+      }
+    },
+    {
+      "id": "config-default",
+      "file": "src/config.ts",
+      "line": 3,
+      "severity": "info",
+      "kind": "pre-existing",
+      "title": "apiUrl 기본값이 운영 주소입니다",
+      "shortTitle": "config 기본값이 운영 주소",
+      "message": "개발 중에도 기본으로 운영 API를 부릅니다. 이번 변경과는 무관해요.",
+      "quote": "apiUrl: 'https://api.example.com'",
+      "thread": []
+    }
+  ],
+  "notes": [
+    {
+      "id": "n1",
+      "file": "src/api/client.ts",
+      "line": 29,
+      "text": "에러 메시지에 응답 body 일부도 넣으면 좋겠다 (나중에 PR 코멘트로)",
+      "at": "2026-12-17T09:16:00Z",
+      "exportToPr": true
+    }
+  ],
+  "whatItDoes": "ApiClient의 get/post가 실패한 fetch를 새 withRetry로 다시 시도합니다. 재시도 간격은 200ms부터 두 배씩 늘고, abort signal로 멈출 수 있어요.",
+  "verdict": "1번 먼저 고치기 (POST 재시도)",
+  "notChecked": "실제 결제 API가 Idempotency-Key를 받는지는 확인하지 못했어요."
+}

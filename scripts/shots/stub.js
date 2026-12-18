@@ -1,0 +1,64 @@
+// Harness only (not shipped): a stand-in for Orca's frame API so the real editor bundle runs in a plain
+// browser tab, away from the owner's Orca window. The director is stubbed (see ?director=).
+const q = new URLSearchParams(location.search)
+const file = q.get('file') ?? 'interact-demo.orcareview'
+const text = await (await fetch('./' + file)).text()
+const mem = { 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, focusMode: false }
+const settings = { cursorColor: q.get('color') ?? 'purple', cursorLevel: q.get('level') ?? 'normal', defaultDiffMode: q.get('mode') ?? 'unified', directorTrace: true }
+const disposable = { dispose() {} }
+window.__log = []
+const handlers = {
+  'director.open': async () => (q.get('director') === 'off' ? { available: false, model: '', effort: '', reason: 'harness' } : { available: true, model: 'stub', effort: 'low', trace: 'on' }),
+  'director.plan': async ({ screen }) => {
+    window.__log.push({ plan: screen.event.kind, at: performance.now(), sel: screen.event.sel, near: screen.event.near, shown: screen.event.shown })
+    const e = screen.event
+    // A canned refinement, delayed like the measured Haiku median, only to show where it lands.
+    if (e.kind !== 'select' || q.get('director') === 'off') return { cues: [], dropped: [], source: 'director', ms: 5 }
+    await new Promise((r) => setTimeout(r, Number(q.get('directorMs') ?? 1300)))
+    const sel = e.sel
+    if (sel.where !== 'code') return { cues: [], dropped: [], source: 'director', ms: 1300 }
+    return { cues: [{ id: 'director:sel:0', form: 'label', target: { kind: 'lines', path: sel.path, side: sel.side, line: sel.line, endLine: sel.endLine }, text: q.get('say') ?? '이 값이 지적 8의 근거예요', durationMs: 4000, priority: 40 }], dropped: [], source: 'director', ms: 1300 }
+  },
+  'cursor.trace': async ({ entries }) => (window.__log.push(...entries), null),
+  'review.status': async () => null,
+  'review.bind': async () => ({}),
+  'cost.bind': async () => null,
+  'checks.pr': async () => ({ items: [] }),
+  'delta.snap': async () => ({ snap: undefined }),
+  'delta.changes': async () => ({ files: [] }),
+  'explain.warm': async () => null,
+  'review.refreshDiff': async () => ({ files: [] }),
+  'file.read': async () => ({ text: '' }),
+  // A checkout review whose branch has no PR (gh-stub.js replaces this with the recorded sandbox PR).
+  'gh.load': async () => { throw new Error('\u2063i18n:gh.err.noPr') },
+  'agent.attach': async () => ({ workspace: { id: 'ws1', name: 'sample' } })
+}
+window.__handlers = handlers
+if (q.get('gh')) await import('./gh-stub.js?' + Date.now())
+globalThis.orca = {
+  locale: q.get('locale') ?? 'ko',
+  on: () => disposable,
+  // ?wrap=on: Orca's editor typography with word wrap on (the owner's setting), through the real host call.
+  host: { has: (n) => n === 'editor.readTypography' && q.get('wrap') === 'on', call: async () => ({ cssFontFamily: 'Menlo, monospace', fontSize: 13, lineHeight: 20, fontLigatures: false, wordWrap: 'on' }) },
+  storage: { get: async (k) => mem[k] ?? null, set: async (k, v) => void (mem[k] = v), onDidChange: () => disposable },
+  settings: { get: async (k) => settings[k], set: async (k, v) => void (settings[k] = v), onDidChange: () => disposable },
+  plugin: { request: async (name, input) => (handlers[name] ? handlers[name](input) : null), on: (ev, fn) => (((window.__pon ??= {})[ev] ??= []).push(fn), disposable) },
+  document: {
+    onDidChange(cb) {
+      cb({ content: { kind: 'text', text } })
+      return disposable
+    },
+    async session({ decode }) {
+      let value = decode({ kind: 'text', text })
+      return { get value() { return value }, readOnly: false, change(v) { value = v }, flush: async () => {}, onReplace: () => disposable, dispose() {} }
+    }
+  }
+}
+if (q.get('theme') === 'light') {
+  // Orca's light theme variables (approximate), for the colour shots.
+  document.documentElement.classList.remove('dark')
+  Object.entries({ '--orca-background': '#ffffff', '--orca-foreground': '#1f2328', '--orca-muted-foreground': '#59636e', '--orca-border': '#d1d9e0', '--orca-popover': '#ffffff', '--orca-popover-foreground': '#1f2328', '--orca-card': '#f6f8fa', '--orca-accent': '#eef1f4', '--orca-accent-foreground': '#1f2328', '--orca-card-foreground': '#1f2328', '--orca-input': '#ffffff', '--orca-muted': '#f6f8fa' }).forEach(([k, v]) => document.documentElement.style.setProperty(k, v))
+} else document.documentElement.classList.add('dark')
+await import('./drive.js?' + Date.now())
+await import('./check.js?' + Date.now())
+await import('/.shots/main.js?' + Date.now()) // scripts/shots/build.sh; its ../vendor is the repo's

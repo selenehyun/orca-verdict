@@ -1,0 +1,62 @@
+// Harness only: replays the recorded verdict-sandbox PR#1 (sandbox-pr1.rec.json, recorded through gh) as the
+// worker's gh.* answers, with an in-memory GitHub that applies writes, so clicks show their real outcome.
+// ?gh=remote (PR-URL review) | ?gh=checkout ; ?moved=1 makes the PR head move past the review's snapshot.
+const q = new URLSearchParams(location.search)
+const rec = await (await fetch('./sandbox-pr1.rec.json')).json()
+const pr = { ...rec.pr }
+if (q.get('moved')) pr.headSha = 'c0ffee' + pr.headSha.slice(6)
+let threads = structuredClone(rec.threads)
+// Avatars: the recording has none; ?avatars=1 gives each comment one, and gh.avatar answers a drawn face
+// (?avatars=fail answers nothing, so the initial stays).
+if (q.get('avatars')) for (const t of threads) for (const c of t.comments) c.author && (c.avatarUrl = `https://avatars.githubusercontent.com/u/${c.author.length}?s=40&v=4`)
+// ?left=1: a LEFT-side range on cart.ts's deleted lines (old 4-5), to see the old side marked.
+if (q.get('left')) { const k = structuredClone(rec.threads[1]); threads.push({ ...k, id: 'PRRT_left', line: 5, startLine: 4, diffSide: 'LEFT', startDiffSide: 'LEFT', originalLine: 5, originalStartLine: 4, comments: k.comments.map((c) => ({ ...c, id: c.id + 'L', body: 'left range' })) }) }
+const viewed = { ...rec.viewed }
+let pendingId, n = 0
+const now = () => new Date().toISOString()
+// ?many=N: N more outdated threads (unresolved, so they show open), the first with a very long snippet line.
+for (let i = 0; i < Number(q.get('many') ?? 0); i++) { const k = structuredClone(rec.threads[0]); threads.push({ ...k, id: 'PRRT_many' + i, isResolved: false, comments: k.comments.map((c) => ({ ...c, id: c.id + 'M' + i, body: `outdated #${i + 1}`, diffHunk: i ? c.diffHunk : c.diffHunk + '\n+  const veryLongLine = ' + JSON.stringify('x'.repeat(40) + ' '.repeat(1) + 'y'.repeat(260)) })) }) }
+const pending = () => threads.flatMap((t) => t.comments).filter((c) => c.state === 'PENDING').length
+const meta = () => ({ ...pr, ...(pendingId && pending() ? { pending: { id: pendingId, count: pending() } } : {}) })
+const comment = (body) => ({ id: 'C_' + ++n, author: pr.viewer, body, createdAt: now(), url: pr.url, state: 'PENDING', viewerCanUpdate: true, viewerCanDelete: true })
+const answer = () => ({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) } }, ...(q.get('gh') === 'checkout' ? { localHead: pr.headSha, workspaceHead: pr.headSha } : {}) })
+const slow = (ms) => new Promise((r) => setTimeout(r, ms))
+window.__gh = { threads: () => threads, viewed, writes: [] }
+Object.assign(window.__handlers, {
+  // The open dialog: ?local=none (no matching project), two (a choice), fork, fail (an error at checkout).
+  'gh.prInfo': async ({ url }) => (await slow(200), { github: { owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }, title: 'Verdict sync test (do not merge)', headRef: 'feat/verdict-sync', cross: q.get('local') === 'fork', canPush: q.get('local') !== 'fork', projects: q.get('local') === 'none' ? [] : q.get('local') === 'two' ? [{ id: 'a', name: 'verdict-sandbox' }, { id: 'b', name: 'verdict-sandbox (2)' }] : [{ id: 'a', name: 'verdict-sandbox' }] }),
+  'gh.openLocal': async () => {
+    const say = (step) => (window.__pon?.['gh.localStep'] ?? []).forEach((f) => f({ step }))
+    for (const step of ['fetch', 'create', 'checkout']) { say(step); await slow(900); if (step === 'checkout' && q.get('local') === 'fail') throw new Error("gh pr checkout: fatal: 'feat/verdict-sync' is already checked out at '/Users/me/verdict-sandbox'") }
+    say('open'); await slow(500); return { file: 'x', workspaceId: 'ws-new', created: true }
+  },
+  'gh.repo': async () => (q.get('norepo') ? {} : { owner: 'selenehyun', repo: 'verdict-sandbox' }),
+  'gh.avatar': async () => (q.get('avatars') === 'fail' ? {} : { data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#6e40c9"/><circle cx="20" cy="16" r="8" fill="#f2cc60"/><rect x="8" y="27" width="24" height="13" rx="6" fill="#f2cc60"/></svg>') }),
+  'gh.load': async () => (await slow(150), answer()),
+  'gh.reload': async () => (await slow(100), answer()),
+  'gh.page': async () => ({ items: [] }),
+  'gh.mutate': async ({ expectedHead, mutation: m }) => {
+    window.__gh.writes.push(m)
+    await slow(250)
+    if (expectedHead !== pr.headSha) throw new Error('\u2063i18n:gh.err.stale{"detail":"' + pr.headSha.slice(0, 7) + '"}')
+    if (m.op === 'thread' || m.op === 'reply') pendingId ??= 'PRR_stub'
+    const find = (id) => threads.find((t) => t.id === id)
+    const a = m.anchor
+    if (m.op === 'thread') threads.push({ id: 'T_' + ++n, path: m.path, subjectType: a ? 'LINE' : 'FILE', line: a?.line ?? null, startLine: a?.startLine ?? null, diffSide: a?.side ?? null, startDiffSide: a?.startSide ?? null, originalLine: a?.line ?? null, originalStartLine: a?.startLine ?? null, isResolved: false, isOutdated: false, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: false, comments: [comment(m.body)] })
+    if (m.op === 'reply') find(m.threadId).comments.push(comment(m.body))
+    if (m.op === 'resolve' || m.op === 'unresolve') Object.assign(find(m.threadId), { isResolved: m.op === 'resolve', viewerCanResolve: m.op !== 'resolve', viewerCanUnresolve: m.op === 'resolve' })
+    if (m.op === 'edit') for (const t of threads) for (const c of t.comments) if (c.id === m.commentId) c.body = m.body
+    if (m.op === 'delete') threads = threads.map((t) => ({ ...t, comments: t.comments.filter((c) => c.id !== m.commentId) })).filter((t) => t.comments.length)
+    if (m.op === 'viewed') viewed[m.path] = m.viewed ? 'VIEWED' : 'UNVIEWED'
+    if (m.op === 'submit') {
+      if (m.event !== 'COMMENT' && pr.author === pr.viewer) throw new Error(`\u2063i18n:gh.err.graphql{"detail":"Review Can not ${m.event === 'APPROVE' ? 'approve' : 'request changes on'} your own pull request"}`)
+      for (const t of threads) for (const c of t.comments) c.state = 'SUBMITTED'
+      pendingId = undefined
+    }
+    if (m.op === 'discard') { threads = threads.map((t) => ({ ...t, comments: t.comments.filter((c) => c.state !== 'PENDING') })).filter((t) => t.comments.length); pendingId = undefined }
+    return m.op === 'thread' || m.op === 'reply' ? { pendingId } : {}
+  },
+  'gh.openPr': async () => ({ file: 'sandbox-pr1.orcareview' }),
+  'agent.attach': async ({ start }) => (await slow(200), { workspace: { id: 'ws1', name: 'verdict-sandbox' }, ...(start || q.get('agent') ? { agent: { terminalId: 't1', agent: 'claude', state: q.get('agent') ?? 'working' }, ...(start ? { launched: true } : {}) } : {}) }),
+  'agent.ask': async () => (await slow(200), { path: 'sandbox-pr1.orcareview', agent: 'claude', terminalId: 't1', workspace: { id: 'ws1', name: 'verdict-sandbox' } })
+})

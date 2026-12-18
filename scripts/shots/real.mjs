@@ -1,0 +1,509 @@
+// Harness only: drives the real editor bundle (real Monaco) in headless Chrome with trusted input
+// (CDP Input.dispatchMouseEvent / dispatchKeyEvent, the same path a person's mouse takes), not synthetic DOM events.
+// node scripts/shots/real.mjs [level] [file] [mode] [scene]   (after scripts/shots/build.sh)
+// Serves the repo itself on a free port and lets Chrome pick its own debugging port, so worktrees run side by
+// side. Shots go to .shots/ at the repo root (gitignored).
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { dirname, extname, join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const root = join(here, '..', '..')
+const OUT = join(root, '.shots')
+mkdirSync(OUT, { recursive: true })
+process.chdir(here)
+const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.ttf': 'font/ttf' }
+const server = createServer((req, res) => {
+  const path = join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname))
+  if (relative(root, path).startsWith('..') || !existsSync(path)) return res.writeHead(404).end()
+  res.writeHead(200, { 'content-type': MIME[extname(path)] ?? 'text/plain', 'cache-control': 'no-store' }).end(readFileSync(path))
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+server.unref()
+const site = `http://127.0.0.1:${server.address().port}/scripts/shots`
+
+const level = process.argv[2] ?? 'quiet'
+const file = process.argv[3] ?? 'sample.orcareview'
+const mode = process.argv[4] ?? 'unified'
+const profile = mkdtempSync(join(tmpdir(), 'rt-'))
+const chrome = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`, 'about:blank'], { stdio: 'ignore' })
+process.on('exit', () => chrome.kill())
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+let ws
+let port
+for (let i = 0; i < 50 && !ws; i++) {
+  await sleep(200)
+  try {
+    port ??= readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]
+    const tabs = await (await fetch(`http://127.0.0.1:${port}/json`)).json()
+    const page = tabs.find((t) => t.type === 'page')
+    ws = new WebSocket(page.webSocketDebuggerUrl)
+    await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)))
+  } catch { ws = undefined }
+}
+let id = 0
+const waits = new Map()
+const logs = []
+ws.onmessage = (m) => {
+  const d = JSON.parse(m.data)
+  if (d.id) waits.get(d.id)?.(d)
+  if (d.method === 'Runtime.consoleAPICalled') logs.push(d.params.args.map((a) => a.value ?? a.description).join(' '))
+  if (d.method === 'Runtime.exceptionThrown') logs.push('EXC ' + d.params.exceptionDetails.exception?.description + ' @' + JSON.stringify(d.params.exceptionDetails.stackTrace?.callFrames?.slice(0, 3).map((f) => f.functionName + ':' + f.lineNumber)))
+}
+const cdp = (method, params = {}) => new Promise((r) => { const i = ++id; waits.set(i, (d) => r(d.result)); ws.send(JSON.stringify({ id: i, method, params })) })
+const ev = async (expr) => (await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result.value
+const mouse = (type, x, y, clickCount = 1, buttons = 1) => cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount })
+const click = async (x, y, n = 1) => { for (let c = 1; c <= n; c++) { await mouse('mousePressed', x, y, c); await mouse('mouseReleased', x, y, c, 0) } }
+const drag = async ([x1, y1], [x2, y2]) => {
+  // CDP quirk: the first press after a bare move comes without pointerdown; a click first, as a person's hand would.
+  await click(x1, y1)
+  await sleep(300)
+  await mouse('mousePressed', x1, y1)
+  for (let i = 1; i <= 10; i++) { await mouse('mouseMoved', x1 + ((x2 - x1) * i) / 10, y1 + ((y2 - y1) * i) / 10, 1, 1); await sleep(16) }
+  await mouse('mouseReleased', x2, y2, 1, 0)
+}
+const key = async (k, code, mods = 0) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers: mods, commands: k === 'c' && mods ? ['copy'] : [] }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers: mods }) }
+const selects = async () => ev(`(window.__log||[]).filter(e => e.ev === 'instant' || e.plan === 'select').map(e => e.ev === 'instant' ? 'instant:' + e.how + ':' + e.kind : 'plan:' + e.sel?.how)`)
+const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textContent.trim()).filter(Boolean).join(' | ')`)
+
+await cdp('Runtime.enable')
+await cdp('Page.enable')
+await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}` })
+await sleep(4000)
+if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync('/tmp/rt-debug.png', Buffer.from(s.data, 'base64')); console.log(logs.join('\n')); process.exit(0) }
+const results = {}
+const t0 = await ev('performance.now()')
+const step = async (name, fn) => {
+  const before = (await selects()).length
+  await fn()
+  await sleep(900)
+  const after = await selects()
+  results[name] = { at: Math.round((await ev('performance.now()')) - t0), label: await shown(), offer: await ev(`!document.querySelector('.ac-ask').hidden`) }
+}
+// GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1.orcareview unified gh <scene>): the recorded
+// verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
+// Evidence label (node real.mjs quiet sample-ex.orcareview unified look <name>): the first finding's lines go
+// off screen, the guide waits at the edge, Enter brings them back and the arrival speaks (or does not).
+if (process.argv[5] === 'look') {
+  const fs = await import('node:fs')
+  await cdp('Page.reload'); const t = Date.now()
+  let best
+  let last = ''
+  for (let i = 0; i < 50; i++) {
+    await sleep(300)
+    const s = await cdp('Page.captureScreenshot')
+    const cap = await ev(`[...document.querySelectorAll('.ac-cap, .ac-tag, .ac')].filter(e => e.getBoundingClientRect().width && e.textContent.trim() && !e.closest('.ac-ctl')).map(e => e.className + ':' + e.textContent.trim().slice(0, 40)).join(' | ')`)
+    console.log('AC', Date.now() - t, cap)
+    if ((cap && cap !== last) || i === 5 || i === 22) fs.writeFileSync(`/tmp/${process.argv[6]}-${i}.png`, Buffer.from(s.data, 'base64'))
+    last = cap; best = best ?? (cap ? s.data : undefined)
+  }
+  console.log('done')
+  process.exit(0)
+}
+if (process.argv[5] === 'gh') {
+  const fs = await import('node:fs')
+  const scene = process.argv[6]
+  const shot = async (name) => { const s = await cdp('Page.captureScreenshot'); fs.writeFileSync(join(OUT, `${process.env.PREFIX ?? 'gh-'}${name}.png`), Buffer.from(s.data, 'base64')); console.log('shot', `${process.env.PREFIX ?? 'gh-'}${name}.png`) }
+  const rectOf = (sel, text) => ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; const b = e.getBoundingClientRect(); if (!b.width || b.top < 0 || b.bottom > innerHeight - 50) continue; return [b.left + b.width / 2, b.top + b.height / 2] } return null })()`)
+  const press = async (sel, text) => {
+    await ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; if (!e.getBoundingClientRect().width) continue; const b = e.getBoundingClientRect(); if (b.top < 60 || b.bottom > innerHeight - 60) e.scrollIntoView({ block: 'center' }); return } })()`)
+    await sleep(400)
+    const p = await rectOf(sel, text); if (!p) throw new Error('no ' + sel + ' ' + (text ?? '')); await click(...p); await sleep(700)
+  }
+  const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
+  const scrollTo = (sel, text) => ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) if (!${JSON.stringify(text ?? '')} || e.textContent.includes(${JSON.stringify(text ?? '')})) { e.scrollIntoView({ block: 'center' }); return true } return false })()`)
+  const comment = async () => {
+    await scrollTo('.editor.modified .view-line', 'export function discount')
+    await sleep(500)
+    const a = await at('export function discount', 'export'), b = await at("'VIP'", '0.8', true)
+    console.log('drag', JSON.stringify([a, b]))
+    await drag(a, b)
+    await sleep(600)
+    if (process.env.GHDBG) { await shot('dbg'); console.log(await ev(`[...document.querySelectorAll('button')].map(b=>b.textContent.trim()).filter(t=>t.includes('코멘트')).join('|')`)) }
+    await press('button', '코멘트')
+    await type('VIP 경로도 0 아래로 내려가지 않게 끝에서 한 번만 clamp 하면 어떨까요?')
+  }
+  if (process.env.EVAL) console.log('EVAL', JSON.stringify(await ev(process.env.EVAL)))
+  if (process.env.AUDIT) console.log('AUDIT', JSON.stringify(await ev(`[...document.querySelectorAll('button, input, label.cb, .gh-viewed, summary, a')].filter(e => e.getBoundingClientRect().width && !e.closest('.monaco-editor')).map(e => { const b = e.getBoundingClientRect(); return [e.className || e.tagName, (e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 18), Math.round(b.width), Math.round(b.height)] }).filter(([, , w, h]) => h < 24 || w < 24)`)))
+  // Alignment pass (DSF=2 ... gh align): every mixed row's atom centers, and a 2x zoom shot of each row.
+  if (scene === 'align') {
+    await ev(fs.readFileSync('align.js', 'utf8'))
+    const measure = async (tag) => {
+      const rows = await ev('window.__align()')
+      for (const r of rows) {
+        console.log('ALIGN', tag, r.row, 'spread', r.spread, r.off.length ? 'OFF ' + r.off.join(' | ') : 'ok')
+        if (!process.env.ZOOM || !/#[01]$|#[01]\/line1$/.test(r.row) || (/#1/.test(r.row) && !/file-row|file-head|card-/.test(r.row))) continue
+        const [x, y, w, h] = r.rect
+        const s = await cdp('Page.captureScreenshot', { clip: { x: Math.max(0, x - 4), y: Math.max(0, y - 4), width: Math.min(w + 8, 900), height: h + 8, scale: 1 } })
+        fs.writeFileSync(join(OUT, `${process.env.PREFIX}${tag}-${r.row.replace(/\/line1$/, '').replace('#', '')}.png`), Buffer.from(s.data, 'base64'))
+      }
+    }
+    await measure('list')
+    await scrollTo('.gh-c', 'kept range'); await sleep(500)
+    await measure('card')
+  }
+  // Open-PR button: the icon next to #N hands the PR URL to the host's shell.openExternal (stubbed here).
+  if (scene === 'openpr') {
+    await ev(`orca.shell = { openExternal: async (u) => ((window.__opened = u), { opened: true }) }`)
+    await press('.gh-pr .icon-btn[aria-label="브라우저에서 PR 열기"]'); await sleep(300)
+    console.log('OPENED', await ev('window.__opened'))
+  }
+  // Comment range (gh range): the kept-range thread's lines on the diff, faint, then strong on hover; the
+  // outdated thread's snippet apart. Shots .shots/<PREFIX>range-*.png.
+  if (scene === 'range') {
+    const count = () => ev(`[...document.querySelectorAll('.monaco-editor .view-overlays .gh-range')].map(e => getComputedStyle(e).backgroundColor).join(' | ')`)
+    await scrollTo('.gh-c', 'kept range'); await ev(`document.querySelector('.diff').scrollBy(0, -120)`); await sleep(600)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 }); await sleep(200)
+    console.log('RANGE faint', await count()); await shot('range-faint')
+    const p = await rectOf('.gh-thread', ''); if (p) { await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p[0], y: p[1] }); await sleep(400) }
+    console.log('RANGE hover', await count()); await shot('range-hover')
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 }); await sleep(200)
+    await press('.gh-list .row', '●selenehyun: kept range'); await sleep(800); await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 }); await sleep(300)
+    console.log('RANGE picked', await count()); await shot('range-picked')
+    if (process.env.LEFT) { await scrollTo('.gh-c', 'left range'); await ev(`document.querySelector('.diff').scrollBy(0, -160)`); await sleep(600); await shot('range-left') }
+    await press('.gh-list .row', '✓selenehyun: kept 03'); await sleep(900)
+    await scrollTo('.gh-hunk', ''); await sleep(400)
+    console.log('RANGE snippet', await ev(`[...document.querySelectorAll('.gh-hunk .gh-hl')].map(e => e.textContent).join(' / ')`)); await shot('range-apart')
+  }
+  // LEFT card (LEFT=1 ... gh leftcard): the thread on deleted old 4-5 sits under "for (const item of items)".
+  if (scene === 'leftcard') {
+    await scrollTo('.gh-c', 'left range'); await ev(`document.querySelector('.diff').scrollBy(0, -180)`); await sleep(800)
+    console.log('LEFTCARD', JSON.stringify(await ev(`(() => { const card = [...document.querySelectorAll('.gh-thread')].find(e => e.textContent.includes('left range')).getBoundingClientRect(); const rows = [...document.querySelectorAll('.monaco-editor .view-line')].filter(e => e.getBoundingClientRect().height); const y = (t) => rows.filter(e => e.textContent.includes(t)).map(e => Math.round(e.getBoundingClientRect().bottom)); return { cardTop: Math.round(card.top), cardLeft: Math.round(card.left), forRowBottom: y('for (const item of items)'), letRowBottom: y('let sum = 0'), returnSumBottom: y('return sum') } })()`)))
+    await shot('leftcard')
+  }
+  // Gutter "+" drag (… gh plus [old]): hover a line, press "+", drag two lines down, release; the inline box
+  // opens under the last line with GitHub's header, focused, the range marked. Shift-press extends; Esc closes.
+  if (scene === 'plus') {
+    const side = process.argv[7] === 'old' ? 'original' : 'modified'
+    const startTxt = side === 'original' ? 'let sum = 0' : "if (code === 'HALF')"
+    const endTxt = side === 'original' ? 'sum += item.price' : "'VIP'"
+    await scrollTo(`.editor.${side} .view-line`, startTxt.replace(/ /g, '\u00a0')); await scrollTo('.gh-c', 'kept range'); await ev(`document.querySelector('.diff').scrollBy(0, -260)`); await sleep(500)
+    const a = await at(startTxt, startTxt.split(' ')[0], false, side), b = await at(endTxt, endTxt.split(' ')[0], false, side)
+    if (!a || !b) throw new Error('lines not on screen ' + JSON.stringify([a, b]))
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a[0] + 30, y: a[1], button: 'none', buttons: 0 }); await sleep(300)
+    const plus = await ev(`(() => { const e = [...document.querySelectorAll('.editor.${side} .gh-plus')].find(e => e.getBoundingClientRect().height); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left - 4, b.top + b.height / 2] })()`)
+    console.log('PLUS shown at', JSON.stringify(plus)); await shot('plus-hover')
+    if (!plus) throw new Error('no + on hover')
+    await mouse('mousePressed', plus[0], plus[1]); for (let i = 1; i <= 8; i++) { await mouse('mouseMoved', plus[0], plus[1] + ((b[1] - a[1]) * i) / 8); await sleep(20) }
+    await sleep(200)
+    console.log('PLUS dragging marks', await ev(`document.querySelectorAll('.editor.${side} .view-overlays .ghr-composer').length`)); await shot('plus-drag')
+    await mouse('mouseReleased', plus[0], b[1], 1, 0); await sleep(700)
+    const box = () => ev(`(() => { const c = document.querySelector('.gh-compose'); if (!c) return null; const ta = c.querySelector('textarea'); return { draft: ta.value, head: c.querySelector('.gh-where').textContent, focused: document.activeElement === ta, buttons: [...c.querySelectorAll('.gh-row button')].map(b => b.textContent.trim()), marks: document.querySelectorAll('.editor.${side} .view-overlays .ghr-composer').length, top: Math.round(c.getBoundingClientRect().top) } })()`)
+    console.log('PLUS box', JSON.stringify(await box()), 'last line bottom', Math.round(b[1] + 10)); await shot('plus-box')
+    await cdp('Input.insertText', { text: '이 범위 확인 부탁해요' })
+    // Shift-press "+" two lines further extends from the same start.
+    const c2 = await at(side === 'original' ? 'return sum' : 'return Math.max(0, total', 'return', false, side)
+    if (c2) { await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: c2[0] + 30, y: c2[1], button: 'none', buttons: 0 }); await sleep(300)
+      const p2 = await ev(`(() => { const e = [...document.querySelectorAll('.editor.${side} .gh-plus')].find(e => e.getBoundingClientRect().height); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left - 4, b.top + b.height / 2] })()`)
+      if (p2) { await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: p2[0], y: p2[1], button: 'left', buttons: 1, clickCount: 1, modifiers: 8 }); await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p2[0], y: p2[1], button: 'left', buttons: 0, clickCount: 1, modifiers: 8 }); await sleep(700)
+        console.log('PLUS shift', JSON.stringify(await box())); await shot('plus-shift') } }
+    await key('Escape', 'Escape'); await sleep(500)
+    console.log('PLUS esc', JSON.stringify(await box()))
+  }
+  // Select-to-ask (gh ask [focus]): select code with the mouse, press the selection's button: the one inline box
+  // opens under the last selected line, focused, with the range header; ? does the same from the keyboard.
+  if (scene === 'ask') {
+    if (process.argv[7] === 'focus') { await key('f', 'KeyF'); await sleep(900) }
+    const sel = async () => {
+      const [ta, tb] = (process.env.SEL ?? "export function discount|'VIP'").split('|')
+      await scrollTo('.editor.modified .view-line', ta.replace(/ /g, '\u00a0')); await ev(`document.querySelector('.diff').scrollBy(0, -200)`); await sleep(500)
+      const a = await at(ta, ta.trim().split(' ')[0]), b = await at(tb, tb.trim().split(' ').pop(), true)
+      if (!a || !b) throw new Error('lines not on screen ' + JSON.stringify([a, b]))
+      await drag(a, b); await sleep(600)
+      return b
+    }
+    const box = () => ev(`(() => { const c = document.querySelector('.gh-compose'); if (!c) return null; const ta = c.querySelector('textarea'); return { head: c.querySelector('.gh-where').textContent, focused: document.activeElement === ta, buttons: [...c.querySelectorAll('.gh-row button')].map(b => b.textContent.trim()), top: Math.round(c.getBoundingClientRect().top), visible: c.getBoundingClientRect().bottom <= innerHeight && c.getBoundingClientRect().top >= 0 } })()`)
+    const b = await sel(); await shot('ask-selected')
+    const btn = await ev(`[...document.querySelectorAll('.gh-sel button')].filter(e => e.getBoundingClientRect().width).map(e => e.textContent.trim()).join('|')`)
+    console.log('ASK button', btn)
+    await press('.gh-sel button', btn); await sleep(400)
+    console.log('ASK box', JSON.stringify(await box()), 'last line y', Math.round(b[1])); await type('이 세 줄은 왜 이렇게 바뀌었나요?'); await shot('ask-box')
+    await key('Escape', 'Escape'); await sleep(400); console.log('ASK esc', JSON.stringify(await box()))
+    await sel(); await key('?', 'Slash', 8); await sleep(600)
+    console.log('ASK ?', JSON.stringify(await box())); await shot('ask-key')
+    if (process.env.SEND) { await press('.gh-compose button', '질문'); await sleep(1200); console.log('ASK sent', JSON.stringify(await box()), await ev(`[...document.querySelectorAll('.ask-q, .q, .card .quote, blockquote')].map(e => e.textContent.trim().slice(0, 80)).join(' | ')`)); await shot('ask-sent') }
+  }
+  // Open-PR form: each input shape shows what Enter would open (or why not) as it is typed.
+  if (scene === 'openform') {
+    for (const [i, v] of ['https://github.com/selenehyun/verdict-sandbox/pull/1', 'selenehyun/verdict-sandbox 1', '#1', 'o/r x'].entries()) {
+      await ev(`(() => { const i = document.querySelector('.gh-url'); i.focus(); i.select(); })()`); await cdp('Input.insertText', { text: v }); await sleep(500)
+      console.log('FORM', JSON.stringify(v), '→', await ev(`document.querySelector('.gh-open .gh-hint').textContent`)); await shot(`openform-${i}`)
+    }
+  }
+  // The open dialog (LOCAL=none|two|fork|fail): empty, preview, then the local open with its steps.
+  if (scene === 'dialog') {
+    const st = () => ev(`(() => { const d = document.querySelector('.gh-open'); return { preview: d.querySelector('.gh-preview').textContent, note: d.querySelectorAll('.gh-hint')[1].textContent, pick: !d.querySelector('.gh-pick-row').hidden, buttons: [...d.querySelectorAll('.gh-actions button')].map(b => b.textContent + (b.disabled ? ' (disabled)' : '') + (b.classList.contains('primary') ? ' [primary]' : '')), status: d.querySelector('[role=status],[role=alert]').textContent, focused: document.activeElement === d.querySelector('.gh-url') } })()`)
+    console.log('DIALOG empty', JSON.stringify(await st())); await shot('dialog-empty')
+    await cdp('Input.insertText', { text: 'selenehyun/verdict-sandbox#1' }); await sleep(800)
+    console.log('DIALOG preview', JSON.stringify(await st())); await shot('dialog-preview')
+    if (process.env.LOCAL !== 'none') {
+      await key('Enter', 'Enter'); await sleep(1300)
+      console.log('DIALOG progress', JSON.stringify(await st())); await shot('dialog-progress')
+      await sleep(2800)
+      console.log('DIALOG end', JSON.stringify(await st())); await shot('dialog-end')
+    }
+  }
+  if (scene === 'files') {
+    await shot('files-default')
+    await key('j', 'KeyJ'); await sleep(400); await key('j', 'KeyJ'); await sleep(400)
+    await key('v', 'KeyV'); await sleep(1200)
+    await shot('files-viewed')
+  }
+  if (scene === 'apart') { await press('.gh-apart summary, .gh-apart .fold-toggle, .gh-apart button'); await sleep(500); await press('.gh-apart button', '펼치기').catch(() => null); await sleep(500); await shot('apart-outdated')
+    // Many threads: the list scrolls on its own (wheel and keyboard), the diff stays below.
+    const m = () => ev(`(() => { const l = document.querySelector('.gh-apart-list'), d = document.querySelector('.diff'); const b = (e) => e && Math.round(e.getBoundingClientRect().height); const hk = [...document.querySelectorAll('.gh-apart-list .gh-hunk')].find(e => e.textContent.includes('veryLong')); return { list: b(l), scrollH: l?.scrollHeight, top: l?.scrollTop, focusable: l?.tabIndex, label: l?.getAttribute('aria-label'), diffH: b(d), vh: innerHeight, hunkScrollW: hk?.scrollWidth, hunkW: hk?.clientWidth } })()`)
+    console.log('APART open', JSON.stringify(await m()))
+    if (process.env.MANY) {
+      const r = await rectOf('.gh-apart-list', ''); if (r) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: r[0], y: r[1], deltaX: 0, deltaY: 400 }); await sleep(400) }
+      console.log('APART wheel', JSON.stringify(await m())); await shot('apart-wheel')
+      await ev(`document.querySelector('.gh-apart-list').focus()`); for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'End', code: 'End', windowsVirtualKeyCode: 35 }); await sleep(600)
+      console.log('APART end key', JSON.stringify(await m())); await shot('apart-end')
+    }
+  }
+  if (scene === 'comment') {
+    await comment(); await shot('select-comment')
+    await press('button', '리뷰에 추가'); await sleep(900); await shot('pending-added')
+  }
+  if (scene === 'submit') {
+    await comment(); await press('button', '리뷰에 추가'); await sleep(900)
+    await press('header button', '보류 중'); await shot('submit-dialog')
+    await press('.gh-submit label, .gh-submit .gh-radio', '승인'); await press('.gh-submit button.primary'); await sleep(900)
+    await shot('submit-refused')
+  }
+  if (scene === 'moved') await shot('head-moved')
+  if (scene === 'agent') {
+    await press('header button', '에이전트 열기'); await sleep(600)
+    await scrollTo('.gh-c', 'kept range'); await sleep(400)
+    await press('button', '질문'); await type('이 범위 스레드가 가리키는 TEN 분기는 지금 head에서 어디로 옮겨졌나요?')
+    await shot('agent-ask')
+    await press('.gh-ask button.primary'); await sleep(800); await shot('agent-sent')
+  }
+  if (scene === 'finding') {
+    await shot('findings-tab')
+    await press('button', 'PR 코멘트로'); await sleep(600); await shot('finding-to-pr')
+  }
+  if (scene === 'resolve') {
+    await scrollTo('.gh-c', 'kept range'); await sleep(400)
+    await press('button', '해결'); await sleep(900); await shot('resolved')
+  }
+  console.log(JSON.stringify(await ev('window.__gh?.writes')), logs.filter((l) => /EXC|rror/.test(l)).join('\n'))
+  process.exit(0)
+}
+// Split-view blank space (node real.mjs active split-wrap.orcareview split stress [rounds]): the owner's case. Toggle
+// unified/split and move with J a few rounds, open the finding on a wrapped line in a mixed hunk, then check that
+// no exception was thrown, the padding does not grow round after round, both sides' shared lines line up, the
+// finding's line and the hunk above it are painted, and the cursor does not say the line is out of view.
+if (process.argv[5] === 'stress') {
+  const rounds = Number(process.argv[6] ?? 4)
+  const measure = () => ev(`(() => {
+    const sec = document.querySelector('section.file[aria-label="src/ui/MapButton.tsx"]')
+    return { pads: sec.querySelectorAll('.zone.pad').length, height: sec.querySelector('.track').offsetHeight }
+  })()`)
+  const seen = []
+  for (let i = 0; i < rounds; i++) {
+    await key('s', 'KeyS'); await sleep(500); await key('s', 'KeyS'); await sleep(500)
+    for (let j = 0; j < 3; j++) { await key('j', 'KeyJ'); await sleep(400) }
+    await ev(`document.querySelector('[data-anchor="row.stale-panorama"]')?.click()`)
+    await sleep(1500)
+    seen.push(await measure())
+  }
+  const view = await ev(`(() => {
+    const sec = document.querySelector('section.file[aria-label="src/ui/MapButton.tsx"]')
+    const rows = (side) => [...sec.querySelectorAll('.editor.' + side + ' .view-line')].filter((l) => { const r = l.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && l.textContent.trim() }).length
+    const hot = sec.querySelector('.hot-line')?.getBoundingClientRect()
+    // shared lines: same text on both sides at the same height
+    const tops = (side) => new Map([...sec.querySelectorAll('.editor.' + side + ' .view-line')].map((l) => [l.textContent, Math.round(l.getBoundingClientRect().top)]))
+    const o = tops('original'), m = tops('modified')
+    const off = [...o].filter(([t, y]) => t.trim() && m.has(t) && Math.abs(m.get(t) - y) > 1).map(([t]) => t.slice(0, 30))
+    return { origRows: rows('original'), modRows: rows('modified'), hotTop: hot && Math.round(hot.top), misaligned: off }
+  })()`)
+  const label = await shown()
+  const exc = logs.filter((l) => l.startsWith('EXC'))
+  const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(process.env.SHOT ?? '/tmp/rt-stress.png', Buffer.from(s.data, 'base64'))
+  console.log(JSON.stringify({ seen, view, label, exceptions: exc.length, first: exc[0]?.slice(0, 120) }, null, 1))
+  // round 1 opens the card for the first time; from then on the space must not grow
+  const grew = seen.at(-1).height > seen[1].height + 1 || seen.at(-1).pads > seen[1].pads
+  const bad = [exc.length && `${exc.length} exceptions`, grew && 'padding grew round after round', view.misaligned.length && `shared lines misaligned: ${view.misaligned.join(' / ')}`, view.origRows < 3 && 'old side shows nothing', view.modRows < 6 && 'the hunk above the finding is missing', /아래에 있어요|위에 있어요/.test(label) && `cursor says off-screen while it is on screen: ${label}`].filter(Boolean)
+  console.log(bad.length ? `FAIL: ${bad.join('; ')}` : `PASS: after ${rounds} rounds of 통합↔분할 and J, the file stayed ${seen.at(-1).height}px tall with ${seen.at(-1).pads} pads, both sides painted and aligned, no exceptions`)
+  process.exit(bad.length ? 1 : 0)
+}
+// Explain playback (node real.mjs active sample.orcareview unified explain): the owner's case. The
+// walkthrough's step label is playing; a double-click on code in it must win at once, and the step
+// label must not repeat the step card / claim on screen word for word.
+if (process.argv[5] === 'explain') {
+  await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]')?.click()`)
+  await sleep(800)
+  await key('e', 'KeyE')
+  await sleep(3000)
+  const before = await shown()
+  const claim = await ev(`document.querySelector('[data-anchor="walk.claim"]')?.textContent ?? ''`)
+  const p = await ev(`(() => { for (const l of document.querySelectorAll('.walk-host .view-line')) { const t = l.textContent.replace(/\u00a0/g, ' '); if (!t.includes('{ retries: 5 }')) continue; const tw = document.createTreeWalker(l, NodeFilter.SHOW_TEXT); for (let n; (n = tw.nextNode());) { const i = n.data.indexOf('retries'); if (i < 0) continue; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 7); const b = r.getBoundingClientRect(); return [b.left + 10, b.top + b.height / 2] } } return null })()`)
+  await click(p[0], p[1], 2)
+  const after = []
+  for (let i = 0; i < 4; i++) { await sleep(400); after.push(await shown()) }
+  if (process.env.SHOT) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(process.env.SHOT.replace(/\.png$/, '-select.png'), Buffer.from(s.data, 'base64')) }
+  await sleep(7000)
+  const resumed = await shown()
+  if (process.env.SHOT) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(process.env.SHOT, Buffer.from(s.data, 'base64')) }
+  const all = await ev(`(window.__log||[]).filter(e => ['instant','start','end','repeat'].includes(e.ev)).map(e => e.ms + ' ' + e.ev + ' ' + (e.source||e.how||'') + ' ' + (e.form||e.kind||'') + ' ' + (e.reason||'') + ' ' + (e.text||''))`)
+  console.log(JSON.stringify({ level, mode, claim: claim.slice(0, 60), before, after, resumed, all, logs: logs.filter((l) => !/^\[vite|DevTools/.test(l)).slice(-20) }, null, 1))
+  ws.close()
+  chrome.kill()
+  const words = (s) => s.replace(/^\d+\/\d+\s*·?\s*/, '').replace(/…$/, '').trim()
+  const fails = []
+  if (!/^\d+\/\d+/.test(before)) fails.push(`no step label before the double-click: ${JSON.stringify(before)}`)
+  if (words(before).length > 8 && claim.includes(words(before).slice(0, 12))) fails.push(`the step label repeats the claim on screen: ${JSON.stringify(before)}`)
+  // Quiet paints the uses and says nothing (by design): only the step label's words are checked there.
+  if (level !== 'quiet' && !after.slice(0, 2).some((l) => l && l !== before && !/^\d+\/\d+/.test(l))) fails.push(`the double-click did not win within 800 ms: ${JSON.stringify(after)}`)
+  if (level !== 'quiet' && !/^\d+\/\d+/.test(resumed)) fails.push(`the step label did not come back: ${JSON.stringify(resumed)}`)
+  if (fails.length) { console.error('FAIL:\n- ' + fails.join('\n- ')); process.exit(1) }
+  console.log('PASS: in explain playback the double-click answer showed first, then the step label came back without repeating the card')
+  process.exit(0)
+}
+// Focus check (node real.mjs <level> <file> unified focus j|row): moving to a finding (J, or a row click)
+// scrolls to it; its highlight must still show on its lines and stay at least MIN_HOLD_MS (1200 ms).
+if (process.argv[5] === 'focus') {
+  await sleep(4000) // let the opening cues play out
+  await ev(`(() => { window.__hlFrames = []; const t0 = performance.now(); window.__t0f = t0; const tick = () => { const n = document.querySelectorAll('.ac-hl').length; const a = document.querySelector('.ac'); window.__hlFrames.push({ t: Math.round(performance.now() - t0), n, cur: !!a && /\bhl\b/.test(a.className) }); if (performance.now() - t0 < 6000) requestAnimationFrame(tick) }; tick() })()`)
+  const before = await ev(`(window.__log||[]).length`)
+  if (process.argv[6] === 'row') await ev(`document.querySelector('[data-anchor="row.${process.env.ROW ?? 'abort-listener-leak'}"]')?.click()`)
+  else await key('j', 'KeyJ')
+  await sleep(1300)
+  if (process.env.SHOT) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(process.env.SHOT, Buffer.from(s.data, 'base64')) }
+  await sleep(5000)
+  const frames = await ev('window.__hlFrames')
+  const cues = await ev(`(window.__log||[]).slice(${before}).filter(e => String(e.id).startsWith('rule:finding-focused') || String(e.id).startsWith('director')).map(e => e.ms + ' ' + e.ev + ' ' + e.id + ' ' + (e.form||'') + ' ' + (e.reason||''))`)
+  ws.close(); chrome.kill()
+  const on = frames.filter((f) => f.n > 0)
+  const first = on[0]?.t
+  let run = 0, best = 0, prev = null
+  for (const f of frames) { if (f.n > 0) { run += prev === null ? 0 : f.t - prev; best = Math.max(best, run) } else run = 0; prev = f.t }
+  console.log(JSON.stringify({ level, how: process.argv[6], firstPaintMs: first ?? null, longestMs: best, cues }, null, 1))
+  const fails = []
+  if (first === undefined) fails.push('the finding\'s lines were never highlighted')
+  else if (best < 1200) fails.push(`the highlight stayed only ${best} ms`)
+  if (cues.some((c) => /rule:finding-focused.* (input|cancelled|stale)$/.test(c.trim()))) fails.push(`the finding's highlight was dropped: ${cues.join(' | ')}`)
+  if (fails.length) { console.error('FAIL:\n- ' + fails.join('\n- ')); process.exit(1) }
+  console.log(`PASS: after ${process.argv[6]} the finding's lines were highlighted at ${first} ms and stayed ${best} ms`)
+  process.exit(0)
+}
+// Caption check (node real.mjs active sample.orcareview unified caption): a box marks an area with its
+// reason beside it. Focusing a finding at active highlights its lines with "this range is the finding"; the
+// caption must show, be at most 4 lines, and cover none of the code on screen.
+if (process.argv[5] === 'caption') {
+  if (process.argv[6]) { await key(process.argv[6], 'Key' + process.argv[6].toUpperCase()); await sleep(Number(process.argv[7] ?? 0)) }
+  else if (process.env.ROW) { await ev(`document.querySelector('[data-anchor="row.${process.env.ROW}"]')?.click()`) }
+  if (process.env.DRAG) { const pt = (tok, end) => ev(`(() => { for (const l of document.querySelectorAll('.view-line')) { if (!l.textContent.replace(/\\u00a0/g, ' ').includes("method: 'POST'")) continue; const tw = document.createTreeWalker(l, NodeFilter.SHOW_TEXT); for (let n; (n = tw.nextNode());) { const i = n.data.indexOf(${JSON.stringify(tok)}); if (i < 0) continue; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + ${tok.length}); const b = r.getBoundingClientRect(); return [${end} ? b.right - 1 : b.left + 1, b.top + b.height / 2] } } return null })()`); await drag(await pt('method', false), await pt("'POST'", true)) }
+  if (process.env.ROWS) console.log(await ev(`[...document.querySelectorAll('[data-anchor^="row."]')].map(e => e.dataset.anchor).join(' ')`))
+  const got = await ev(`new Promise((r) => { const t = performance.now(); const f = () => { const c = document.querySelector('.ac-cap.in'); if (c && getComputedStyle(c).opacity > 0.9 && new RegExp(${JSON.stringify(process.env.CAPTEXT ?? '')}).test(c.textContent)) { const b = c.getBoundingClientRect(); const code = [...document.querySelectorAll('.monaco-editor .view-line > span')].map((e) => e.getBoundingClientRect()).filter((x) => x.width && x.bottom > 0 && x.top < innerHeight); const hit = code.filter((x) => x.left < b.right && b.left < x.right && x.top < b.bottom && b.top < x.bottom).length; const hl = [...document.querySelectorAll('.ac-hl')].map((e) => e.getBoundingClientRect()); return r({ text: c.textContent, rect: [b.left, b.top, b.width, b.height].map(Math.round), lines: Math.round((b.height - 13) / 17), hit, painted: hl.length, form: document.querySelector('.ac').className }) } if (performance.now() - t > 20000) return r(null); requestAnimationFrame(f) }; f() })`)
+  await sleep(400)
+  if (process.env.SHOT) { const s = await cdp('Page.captureScreenshot', process.env.CLIP ? { clip: { x: 360, y: 50, width: 1040, height: 300, scale: 1 } } : {}); (await import('node:fs')).writeFileSync(process.env.SHOT, Buffer.from(s.data, 'base64')) }
+  const all = await ev(`(window.__log||[]).filter(e => ['start','end','drop'].includes(e.ev)).map(e => e.ms + ' ' + e.ev + ' ' + e.id + ' ' + e.form + ' ' + (e.reason||'') + ' ' + (e.text||''))`)
+  console.log(JSON.stringify({ level, got, all: all.slice(-12) }, null, 1))
+  ws.close(); chrome.kill()
+  const fails = []
+  if (!got) fails.push('no caption showed beside the box')
+  else {
+    if (got.lines > 4) fails.push(`the caption runs ${got.lines} lines`)
+    if (got.hit) fails.push(`the caption covers ${got.hit} code spans`)
+  }
+  if (fails.length) { console.error('FAIL:\n- ' + fails.join('\n- ')); process.exit(1) }
+  console.log(`PASS: the box says "${got.text}" beside it (${got.lines} line, ${got.painted} painted lines, no code covered)`)
+  process.exit(0)
+}
+// Restart check (node real.mjs active sample.orcareview unified restart [double|drag]): the owner's case. The
+// walkthrough's highlight is sweeping over the step's lines; the person double-clicks (or drags) inside that
+// range. Their selection must take over without the highlight (or the step's pointer → highlight) replaying
+// from the start, and one gesture must yield one select response.
+if (process.argv[5] === 'restart') {
+  const how = process.argv[6] ?? 'double'
+  await ev(`(() => { window.__frames = []; window.__hl = 0; const t0 = performance.now();
+    const tick = () => { const a = document.querySelector('.ac'); if (a) window.__frames.push({ t: Math.round(performance.now() - t0), cls: a.className, w: Math.round(a.getBoundingClientRect().width), op: +a.style.opacity, txt: a.textContent.trim().slice(0, 40) }); requestAnimationFrame(tick) }; tick();
+    new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) for (const h of [n, ...(n.querySelectorAll?.('.ac-hl') ?? [])]) if (h.classList?.contains('ac-hl') && getComputedStyle(h).animationName.includes('ac-sweep')) window.__hl++ }).observe(document.body, { childList: true, subtree: true });
+    window.__t0 = t0 })()`)
+  await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]')?.click()`)
+  await sleep(800)
+  await key('e', 'KeyE')
+  // Wait for the step's highlight to land, then act inside its range while it sweeps.
+  let landed = false
+  landed = await ev(`new Promise((r) => { const t = performance.now(); const f = () => { const a = document.querySelector('.ac'); if (a && /\\bhl\\b/.test(a.className)) { const b = a.getBoundingClientRect(); return r([b.left, b.top, b.width, b.height]) } if (performance.now() - t > 6000) return r(null); requestAnimationFrame(f) }; f() })`)
+  if (!landed) { console.error('FAIL: the walkthrough highlight never showed', JSON.stringify(await ev(`(() => { const o = []; for (const f of window.__frames) if (o[o.length-1]?.cls !== f.cls) o.push(f); return o })()`)), JSON.stringify(await ev(`(window.__log||[]).filter(e => e.ev === 'start' || e.ev === 'drop').map(e => e.ms + ' ' + e.ev + ' ' + e.id + ' ' + e.form + ' ' + (e.reason||''))`))); process.exit(1) }
+  // The painted range (the highlight hands off to a code decoration ~240 ms after landing): a word in it.
+  const range = await ev(`new Promise((r) => { const t = performance.now(); const f = () => { const h = [...document.querySelectorAll('.walk-host .ac-hl')].map((e) => e.getBoundingClientRect()); if (h.length) return r([Math.min(...h.map((b) => b.top)), Math.max(...h.map((b) => b.bottom))]); if (performance.now() - t > 3000) return r(null); requestAnimationFrame(f) }; f() })`)
+  const p = range && await ev(`(() => { for (const l of document.querySelectorAll('.walk-host .view-line')) { const b = l.getBoundingClientRect(); if (b.top + b.height / 2 < ${range[0]} || b.top + b.height / 2 > ${range[1]}) continue; const tw = document.createTreeWalker(l, NodeFilter.SHOW_TEXT); for (let n; (n = tw.nextNode());) { const m = /[A-Za-z_]\\w{3,}/.exec(n.data); if (!m) continue; const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); const rb = r.getBoundingClientRect(); return [rb.left + 2, rb.top + rb.height / 2, rb.right - 2, m[0]] } } return null })()`)
+  if (!p) { console.error('FAIL: no word inside the highlighted lines', JSON.stringify(await ev(`(() => { const a = document.querySelector('.ac').getBoundingClientRect(); return { a: [a.left, a.top, a.width, a.height], lines: [...document.querySelectorAll('.view-line')].map(l => { const b = l.getBoundingClientRect(); return [Math.round(b.top), l.closest('.walk-host') ? 'W' : '-', l.textContent.slice(0, 30)] }).filter(x => x[0] > 0 && x[0] < 900) } })()`))); process.exit(1) }
+  const actAt = await ev('performance.now() - window.__t0')
+  const hlBefore = await ev('window.__hl')
+  const instBefore = await ev(`(window.__log||[]).filter(e => e.ev === 'instant').length`)
+  if (how === 'drag') {
+    await mouse('mousePressed', p[0], p[1])
+    for (let i = 1; i <= 6; i++) { await mouse('mouseMoved', p[0] + ((p[2] - p[0]) * i) / 6, p[1], 1, 1); await sleep(16) }
+    await mouse('mouseReleased', p[2], p[1], 1, 0)
+    // The same hand double-clicks the word it just dragged over: still one gesture.
+    await sleep(120)
+    await click(p[0] + 2, p[1], 2)
+  } else {
+    // A person's unhurried double-click: the presses 320 ms apart (inside macOS' ~500 ms interval, past SETTLE_MS).
+    await mouse('mousePressed', p[0], p[1], 1); await mouse('mouseReleased', p[0], p[1], 1, 0)
+    await sleep(320)
+    await mouse('mousePressed', p[0], p[1], 2); await mouse('mouseReleased', p[0], p[1], 2, 0)
+  }
+  const shot = async (suffix) => { if (process.env.SHOT) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(process.env.SHOT.replace(/\.png$/, `-${suffix}.png`), Buffer.from(s.data, 'base64')) } }
+  await sleep(150); await shot('during')
+  await sleep(1200); await shot('after')
+  await sleep(11000)
+  const frames = await ev(`window.__frames.filter(f => f.t >= ${Math.round(actAt)})`)
+  const hlAfter = (await ev('window.__hl')) - hlBefore
+  const inst = await ev(`(window.__log||[]).filter(e => e.ev === 'instant').slice(${instBefore}).map(e => e.how + ':' + e.kind)`)
+  const all = await ev(`(window.__log||[]).filter(e => ['instant','start','end','resume'].includes(e.ev)).map(e => e.ms + ' ' + e.ev + ' ' + (e.source||e.how||'') + ' ' + (e.id||'') + ' ' + (e.form||e.kind||'') + ' ' + (e.reason||'') + ' ' + (e.text||''))`)
+  ws.close(); chrome.kill()
+  // A replay: the box shrinks back to the 6px landing bar of a highlight, or the step's pointer comes back, after the person acted.
+  const forms = []
+  for (const f of frames) { const k = /\bhl\b/.test(f.cls) && f.w <= 12 ? 'hl-land' : /\bhl\b/.test(f.cls) ? 'hl' : /\blbl\b/.test(f.cls) ? 'lbl' : f.cls.replace(/^ac\s*/, '') || 'ptr'; if (forms[forms.length - 1] !== k) forms.push(k) }
+  console.log(JSON.stringify({ level, how, word: p[3], actAt: Math.round(actAt), forms, hlAfter, inst, all: all.slice(-24), logs: logs.filter((l) => !/^\[vite|DevTools/.test(l)).slice(-10) }, null, 1))
+  const fails = []
+  const landings = forms.filter((f, i) => f === 'hl-land' && i > 0).length
+  if (landings) fails.push(`the highlight replayed its landing ${landings}x after the ${how}: ${forms.join(' → ')}`)
+  if (hlAfter) fails.push(`the code highlight was painted again ${hlAfter}x after the ${how} (its sweep restarted from the left)`)
+  if (forms.slice(1).includes('ptr') && forms.indexOf('ptr', 1) < forms.lastIndexOf('lbl')) fails.push(`the step's pointer → highlight replayed: ${forms.join(' → ')}`)
+  if (inst.length !== 1) fails.push(`one gesture gave ${inst.length} select responses: ${inst.join(', ')}`)
+  if (fails.length) { console.error('FAIL:\n- ' + fails.join('\n- ')); process.exit(1) }
+  console.log(`PASS: a ${how} inside the sweeping highlight took over without a replay (${forms.join(' → ')}), one response (${inst.join(', ')})`)
+  process.exit(0)
+}
+// 1. drag over code (real Monaco)
+// A point in the visible code line whose text contains `has`, at the start (or end) of `tok` in it.
+function at(has, tok, end = false, side = 'modified') { return ev(`(() => { for (const l of document.querySelectorAll('.editor.${side} .view-line')) { const t = l.textContent.replace(/\u00a0/g, ' '); if (!t.includes(${JSON.stringify(has)})) continue; const b0 = l.getBoundingClientRect(); if (b0.top < 110 || b0.bottom > innerHeight - 60) continue; const tw = document.createTreeWalker(l, NodeFilter.SHOW_TEXT); for (let n; (n = tw.nextNode());) { const i = n.data.indexOf(${JSON.stringify(tok)}); if (i < 0) continue; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + ${tok.length}); const b = r.getBoundingClientRect(); return [${end} ? b.right - 1 : b.left + 1, b.top + b.height / 2] } } return null })()`) }
+const d1 = await at("method: 'POST'", 'method'), d2 = await at("method: 'POST'", "'POST'", true)
+await step('drag', () => drag(d1, d2))
+await step('copy', () => key('c', 'KeyC', 4))
+// 1b. split: a drag on the old side too (the original editor)
+if (mode === 'split') {
+  const o1 = await at("const res = await fetch(this.baseUrl + path, {", 'fetch', false, 'original'), o2 = await at("const res = await fetch(this.baseUrl + path, {", 'path', true, 'original')
+  await step('old-drag', () => drag(o1, o2))
+}
+// 2. double-click an identifier
+const w = await at('JSON.stringify(body)', 'stringify')
+await step('double', () => click(w[0] + 10, w[1], 2))
+await step('click-elsewhere', () => click(900, 184))
+// 3. select text in the card's claim (DOM text, not Monaco)
+await ev(`document.querySelector('article.card .claim').scrollIntoView({ block: 'center' })`)
+await sleep(1500)
+const c = await ev(`(() => { const n = document.querySelector('article.card .claim').firstChild; const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, 12); const b = r.getBoundingClientRect(); return [b.left + 1, b.top + b.height/2, b.right - 1, b.top + b.height/2] })()`)
+await step('card', () => drag([c[0], c[1]], [c[2], c[3]]))
+await sleep(6000)
+const all = await ev(`(window.__log||[]).filter(e => e.ev === 'instant' || e.ev === 'start' || e.plan === 'select').map(e => e.ms + ' ' + (e.ev === 'instant' ? 'instant:' + e.how + ':' + e.kind + ' cues=' + e.cues : e.ev === 'start' ? 'start:' + e.source + ':' + e.form + ' ' + (e.text||'') : 'plan:' + e.sel?.how))`)
+console.log(JSON.stringify({ level, all, results, logs: logs.filter((l) => !/^\[vite|DevTools/.test(l)).slice(-60) }, null, 1))
+if (process.env.SHOT) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(process.env.SHOT, Buffer.from(s.data, 'base64')) }
+ws.close()
+chrome.kill()
+// The proof: each real gesture reached the cursor as a settled selection of its own kind.
+const hows = all.filter((l) => / instant:/.test(l)).map((l) => / instant:(\w+):/.exec(l)[1])
+const want = mode === 'split' ? ['drag', 'copy', 'drag', 'double', 'drag'] : ['drag', 'copy', 'double', 'drag']
+const missing = want.filter((h, i) => hows.filter((x) => x === h).length < want.slice(0, i + 1).filter((x) => x === h).length)
+if (missing.length) { console.error('FAIL: no select event for', missing, 'got', hows); process.exit(1) }
+console.log('PASS: real drag, copy, double-click and card drag each produced a select event:', hows.join(', '))
