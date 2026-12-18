@@ -8,6 +8,7 @@ import { guideFrame, isJumpKey } from '../../src/cursor/guide'
 import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/palette'
 import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor } from '../../src/cursor/rules'
+import { hunkAt, type HunkInView } from '../../src/cursor/pr-signals'
 import { asLevel, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { isLastTutorialCue, TUTORIAL_STEPS, tutorialCues, tutorialStep } from '../../src/cursor/tutorial'
 import { findingState, progress } from '../../src/decisions'
@@ -105,9 +106,16 @@ export function mountCursor(host: CursorHost): CursorApi {
     const f = host.current()
     return f && !host.walk() ? { kind: 'lines', path: f.file, side: 'new', line: f.line, endLine: f.endLine ?? f.line } : undefined
   }
+  /** The hunk at the middle of the code view: of the editors in view, the one showing the most lines. */
+  const codeInView = (): HunkInView | undefined => {
+    const v = anchors.visible().sort((a, b) => b.to - b.from - (a.to - a.from))[0]
+    const hunks = v && host.review()?.files.find((f) => f.path === v.path)?.hunks
+    const index = hunks ? hunkAt(hunks, v.side, Math.floor((v.from + v.to) / 2)) : -1
+    return index < 0 ? undefined : { path: v.path, header: hunks![index].header, index }
+  }
   const signals = new Signals(
     anchors,
-    { evidence, cardInView: () => !host.blocked() && !host.walk() && !!anchors.element('card') && !anchors.offscreen({ kind: 'element', id: 'card' }), codeViews: () => host.codeViews(), selectionCleared: (gone) => {
+    { evidence, codeInView, cardInView: () => !host.blocked() && !host.walk() && !!anchors.element('card') && !anchors.offscreen({ kind: 'element', id: 'card' }), codeViews: () => host.codeViews(), selectionCleared: (gone) => {
       clearSelection()
       // Clicked away from the selection: its answer goes with it (a click alone no longer ends it, see CueEngine.user).
       if (gone && (engine.current()?.priority ?? 0) >= PRIORITY.answer) {
@@ -594,6 +602,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const r = host.review()
     const f = host.current()
     const w = host.walk()
+    const hunk = signals.prMode ? codeInView() : undefined
     const p = r ? progress(r) : { decided: 0, total: 0, blockingLeft: 0 }
     const step = engine.current()?.source === 'tutorial' ? tutorialStep(engine.current()!.id) : 0
     return {
@@ -601,6 +610,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       level,
       ...(f ? { finding: { id: f.id, title: f.title, severity: r ? levelOf(r, f.severity).label : f.severity, claim: claimOf(f)?.text ?? f.message, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}), state: findingState(f) } } : {}),
       visible: anchors.visible(),
+      ...(hunk ? { hunk } : {}),
       ...(signals.rested ? { rested: signals.rested } : {}),
       recent: [...recent],
       progress: { decided: p.decided, total: p.total, blockingLeft: p.blockingLeft },

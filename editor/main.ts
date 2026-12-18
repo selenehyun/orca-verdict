@@ -2133,7 +2133,7 @@ async function show(result: ParseResult, first = false) {
   render()
   // A PR opened by URL names its PR; a checkout review needs its workspace first (below).
   if (review.github) hub.sync(review)
-  if (first) cursor?.signal({ kind: 'review-opened', returning: firstLoad && !!prefs.lastFocused })
+  if (first) cursor?.signal({ kind: 'review-opened', returning: firstLoad && !!prefs.lastFocused, ...(review.github && !review.findings.length ? { pr: true } : {}) })
   await bound
   if (firstLoad && review) (await loadSeen(review), render())
   if (!review) return
