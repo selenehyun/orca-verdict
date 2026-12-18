@@ -33,13 +33,14 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid var(--ctl-line); border-radius: 4px; font: 11px/1 var(--code-font); color: var(--orca-muted-foreground); }
 /* Text fields, one look everywhere: the host's input border and ring, a sans face, one focus ring (no outline
-   beside the border). Listed by class so Monaco's own input area is never touched. */
-:is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { box-sizing: border-box; width: 100%; min-height: var(--ctl-h); padding: 5px var(--ctl-px); font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); background: transparent; border: 1px solid var(--orca-input); border-radius: var(--ctl-radius); transition: border-color .12s, box-shadow .12s; }
-html.dark :is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { background: color-mix(in srgb, var(--orca-input) 30%, transparent); }
-:is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input)::placeholder { color: var(--orca-muted-foreground); opacity: 1; }
+   beside the border). Listed by class so Monaco's own input area is never touched; :where keeps each field's own sizes winning. */
+:where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { box-sizing: border-box; width: 100%; min-height: var(--ctl-h); padding: 5px var(--ctl-px); font: 13px/1.5 var(--orca-font-sans); color: inherit; background: transparent; border: 1px solid var(--orca-input); border-radius: var(--ctl-radius); transition: border-color .12s, box-shadow .12s; }
+html.dark :where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { background: color-mix(in srgb, var(--orca-input) 30%, transparent); }
+:where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input)::placeholder { color: var(--orca-muted-foreground); opacity: 1; }
 /* The html prefix outranks Monaco's .monaco-editor textarea:focus outline (cards sit in its view zones; its CSS loads later). */
 html :is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input):focus-visible { outline: none; border-color: var(--orca-ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 30%, transparent); }
-:is(.gh-url, .gh-pick, .compose input) { padding-block: 0; }
+:where(.gh-url, .gh-pick, .compose input) { padding-block: 0; }
+.gh-pick option { background: var(--orca-popover); color: var(--orca-popover-foreground); }
 input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--orca-primary); cursor: pointer; }
 /* One chip: a small rounded label (state, author, pending, counts) on the text baseline of its row. */
 .gh-badge, .gh-state, .file-status, .live-tag, span.verdict { display: inline-flex; align-items: center; height: var(--chip-h); padding: 0 var(--chip-px); border-radius: var(--chip-radius); font: 500 var(--chip-font)/1 var(--orca-font-sans); white-space: nowrap; flex: none; }
