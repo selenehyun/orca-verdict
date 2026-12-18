@@ -10,6 +10,7 @@ import { parseMarkdown, type Inline } from '../src/markdown'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
 import { pendingActions, type Pending } from './pending'
 import { carryReview } from '../src/pr-refresh'
+import { parseReview, serializeReview } from '../src/format'
 
 export type HubHost = {
   review(): Review | undefined
@@ -223,14 +224,25 @@ const freshen = () =>
     notice = ''
     await refresh(true)
     const review = r()
-    if (status !== 'ready' || !review || !load || headMatches() || load.unpushed) return
-    const { review: fresh } = await orca.plugin.request('gh.fresh', review.github ? { github: review.github } : host.where())
+    if (status !== 'ready' || !review || !load || headMatches()) return
+    if (load.unpushed) return host.flash(t('gh.unpushed', { n: load.unpushed }))
+    // The PR the load found (a checkout review's own branch PR), not whatever the workspace has checked out now.
+    const { pr } = load
+    const { review: fresh } = await orca.plugin.request('gh.fresh', { github: { owner: pr.owner, repo: pr.repo, number: pr.number } })
     const now = r()
     if (!now) return
     const { review: next, changed } = carryReview(now, fresh)
+    // A finding the new diff no longer shows (its file or line gone) would make the file unreadable: that round
+    // opens as its own file instead, as opening the PR again does, and this one stays as it is.
+    if (!parseReview(serializeReview(next)).ok) {
+      await orca.plugin.request('gh.openPr', { url: fresh.github!.url, ...host.where() })
+      return host.flash(t('gh.refreshedApart'))
+    }
     host.replace(next, changed)
+    snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
     sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
-    host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list: changed.join(', ') }) : t('gh.refreshedSame'))
+    const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
+    host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
   })
 
 async function write(label: string, m: Mutation, draftKey?: string, done?: () => void) {

@@ -18,12 +18,13 @@ const old: Review = {
   findings: [finding({ quote: 'bad()', decision: { state: 'accepted' } as Finding['decision'] }), finding({ id: 'f2', file: 'b.ts', line: 1, quote: 'same' })],
   notes: [{ id: 'n1', text: 'my note' }]
 } as unknown as Review
-const fresh = { ...old, id: 'other', findings: [], notes: [], github: gh('2'.repeat(40)), files: [file('a.ts', ['new', 'x', 'bad()']), file('b.ts', ['same']), file('c.ts', ['added'])] } as Review
+const fresh = { ...old, title: 'PR renamed', id: 'other', findings: [], notes: [], github: gh('2'.repeat(40)), files: [file('a.ts', ['new', 'x', 'bad()']), file('b.ts', ['same']), file('c.ts', ['added'])] } as Review
 
 test('carryReview takes the new diff and head and keeps the id, decisions and notes', () => {
   const { review, changed } = carryReview(old, fresh)
   assert.equal(review.github!.headSha, '2'.repeat(40))
   assert.equal(review.id, 'pr-1')
+  assert.equal(review.title, 'PR renamed') // a PR-URL review follows the PR's title
   assert.deepEqual(review.notes, old.notes)
   assert.deepEqual(review.findings[0]!.decision, { state: 'accepted' })
   assert.deepEqual(review.files, fresh.files)

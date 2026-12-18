@@ -452,6 +452,7 @@ export const en = {
   'gh.unpushed': "{n, plural, one {The local branch has a commit} other {The local branch has # commits}} GitHub doesn't have, so this review shows code the PR doesn't. Push, then refresh. Line comments are blocked until then.",
   'gh.refreshed': "Now on the PR head. {n, plural, one {One file changed; its Viewed mark was cleared} other {# files changed; their Viewed marks were cleared}}: {list}",
   'gh.refreshedSame': "Now on the PR head. No file's diff changed.",
+  'gh.refreshedApart': "Some findings point at lines the new diff no longer shows, so the new head opened as its own review; this one stays as it was.",
   'gh.notReady': "GitHub isn't loaded yet.",
   'gh.listTitle': "GitHub threads",
   'gh.noThreads': "No threads yet",

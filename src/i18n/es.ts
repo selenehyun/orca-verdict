@@ -440,6 +440,7 @@ export const es: Catalog = {
   'gh.unpushed': "{n, plural, one {La rama local tiene un commit} other {La rama local tiene # commits}} que GitHub no tiene, así que esta revisión muestra código que el PR no tiene. Haz push y actualiza. Hasta entonces los comentarios de línea están bloqueados.",
   'gh.refreshed': "Ahora en el head del PR. {n, plural, one {Cambió un archivo; se quitó su marca de visto} other {Cambiaron # archivos; se quitaron sus marcas de visto}}: {list}",
   'gh.refreshedSame': "Ahora en el head del PR. El diff de ningún archivo cambió.",
+  'gh.refreshedApart': "Algunos hallazgos apuntan a líneas que el diff nuevo ya no muestra, así que el head nuevo se abrió como revisión aparte; esta queda como estaba.",
   'gh.notReady': "GitHub aún no se ha cargado.",
   'gh.listTitle': "Hilos de GitHub",
   'gh.noThreads': "Aún no hay hilos",

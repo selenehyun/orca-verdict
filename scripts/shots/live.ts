@@ -22,8 +22,10 @@ if (cmd === 'build') {
   const ws = { id: 'ws', name: 'live', path: process.env.WS ?? process.cwd() }
   githubRequests(orca, { resolveWorkspace: async () => ws as never, openInEditor: async () => {} })
   createServer(async (req, res) => {
-    res.setHeader('access-control-allow-origin', '*')
-    res.setHeader('access-control-allow-headers', 'content-type')
+    // Only the shot page (served on 127.0.0.1): another page in the browser must not drive the person's gh.
+    const origin = req.headers.origin ?? ''
+    if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) return res.writeHead(403).end()
+    res.setHeader('access-control-allow-origin', origin)
     if (req.method !== 'POST') return res.end()
     let body = ''
     for await (const c of req) body += c

@@ -440,6 +440,7 @@ export const ja: Catalog = {
   'gh.unpushed': "ローカルブランチに GitHub にないコミットが {n} 件あり、このレビューは PR にないコードを見ています。プッシュしてから更新してください。それまで行コメントは止めています。",
   'gh.refreshed': "PR head で続けます。{n} 件のファイルが変わったため、確認済みの印を外しました: {list}",
   'gh.refreshedSame': "PR head で続けます。diff が変わったファイルはありません。",
+  'gh.refreshedApart': "新しい diff にない行を指す指摘があるため、新しい head は別のレビューとして開きました。このレビューはそのままです。",
   'gh.notReady': "GitHub をまだ読み込んでいません。",
   'gh.listTitle': "GitHub スレッド",
   'gh.noThreads': "スレッドはまだありません",

@@ -440,6 +440,7 @@ export const pt: Catalog = {
   'gh.unpushed': "{n, plural, one {O branch local tem um commit} other {O branch local tem # commits}} que o GitHub não tem, então esta revisão mostra código que o PR não tem. Faça push e atualize. Até lá os comentários de linha estão bloqueados.",
   'gh.refreshed': "Agora no head do PR. {n, plural, one {Um arquivo mudou; sua marca de visto foi removida} other {# arquivos mudaram; suas marcas de visto foram removidas}}: {list}",
   'gh.refreshedSame': "Agora no head do PR. O diff de nenhum arquivo mudou.",
+  'gh.refreshedApart': "Alguns achados apontam para linhas que o diff novo não mostra mais, então o head novo abriu como revisão à parte; esta fica como estava.",
   'gh.notReady': "O GitHub ainda não carregou.",
   'gh.listTitle': "Threads do GitHub",
   'gh.noThreads': "Ainda não há threads",

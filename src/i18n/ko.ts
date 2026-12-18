@@ -440,6 +440,7 @@ export const ko: Catalog = {
   'gh.unpushed': "로컬 브랜치에 푸시하지 않은 커밋 {n}개가 있어, 이 리뷰는 GitHub의 PR에 없는 코드를 봅니다. 푸시한 뒤 새로고침하세요. 그 전까지 줄 코멘트는 막힙니다.",
   'gh.refreshed': "PR head로 이어갑니다. 파일 {n}개가 바뀌어 확인 표시를 지웠습니다: {list}",
   'gh.refreshedSame': "PR head로 이어갑니다. diff가 바뀐 파일은 없습니다.",
+  'gh.refreshedApart': "일부 지적이 새 diff에 없는 줄을 가리켜, 새 head는 별도 리뷰로 열었습니다. 이 리뷰는 그대로 둡니다.",
   'gh.notReady': "GitHub를 아직 불러오지 않았습니다.",
   'gh.listTitle': "GitHub 스레드",
   'gh.noThreads': "아직 스레드가 없습니다",

@@ -21,11 +21,16 @@ const revParse = (cwd: string, ref: string) =>
   isSafeRef(ref)
     ? new Promise<string | undefined>((resolve) => execFile('git', ['-C', cwd, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], (e, out) => resolve(e ? undefined : String(out).trim())))
     : Promise.resolve(undefined)
-/** Commits on `ref` that no remote-tracking branch has: the local work GitHub cannot show. */
-const unpushedOf = (cwd: string, ref: string) =>
-  isSafeRef(ref)
-    ? new Promise<number>((resolve) => execFile('git', ['-C', cwd, 'rev-list', '--count', `${ref}^{commit}`, '--not', '--remotes'], (e, out) => resolve(e ? 0 : Number(String(out).trim()) || 0)))
-    : Promise.resolve(0)
+/** Commits on `ref` that neither a remote-tracking branch nor the PR head has: the local work GitHub cannot show.
+ *  The PR head counts too (a fork PR's checkout has no remote-tracking branch); when it is not here yet it is
+ *  fetched from the base repo's pull ref. Unknown counts as none (새로고침 then rebuilds from GitHub). */
+async function unpushedOf(cwd: string, ref: string, prHead: string, number: number): Promise<number> {
+  if (!isSafeRef(ref)) return 0
+  const run = (args: string[]) => new Promise<string | undefined>((resolve) => execFile('git', ['-C', cwd, ...args], (e, out) => resolve(e ? undefined : String(out).trim())))
+  const count = () => run(['rev-list', '--count', `${ref}^{commit}`, '--not', '--remotes', prHead])
+  const n = (await count()) ?? ((await run(['fetch', '--quiet', 'origin', `pull/${number}/head`])) !== undefined ? await count() : undefined)
+  return Number(n) || 0
+}
 
 /** Builds the PR's review file from GitHub (no checkout) in the workspace's .orca/reviews and opens it. */
 export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string): Promise<string> {
@@ -138,7 +143,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       cache.set(key, entry)
       const localHead = cwd && repoHead ? await revParse(cwd, repoHead) : undefined
       const workspaceHead = cwd ? await revParse(cwd, 'HEAD') : undefined
-      const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repoHead!) : 0
+      const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repoHead!, pr.headSha, ref.number) : 0
       orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
       return { key, pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(entry), ...(localHead ? { localHead } : {}), ...(workspaceHead ? { workspaceHead } : {}), ...(unpushed ? { unpushed } : {}) }
     } catch (e) {
@@ -178,12 +183,9 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
 
   // 새로고침: the PR's review built from GitHub at its current head, for the editor to carry its state into.
-  orca.panels.handle('gh.fresh', async ({ github, workspacePath }) => {
+  orca.panels.handle('gh.fresh', async ({ github }) => {
     try {
-      const cwd = github ? undefined : (await deps.resolveWorkspace(workspacePath)).path
-      const ref = github ?? (await branchPr(ghExec(cwd)))
-      if (!ref) throw new GhError('noPr', '')
-      return { review: await buildRemoteReview(new GitHub(ghExec(cwd)), { owner: ref.owner, repo: ref.repo, number: ref.number }) }
+      return { review: await buildRemoteReview(new GitHub(ghExec()), { owner: github.owner, repo: github.repo, number: github.number }) }
     } catch (e) {
       throw toError(e)
     }

@@ -27,12 +27,13 @@ function follow(f: Finding, fresh: Review): Finding {
   return { ...f, line: at, ...(f.endLine !== undefined ? { endLine: f.endLine + shift } : {}) }
 }
 
-/** The review on the fresh build's diff and head, with its own findings, notes, status and id. */
+/** The review on the fresh build's diff and head, with its own findings, notes, status and id (a PR-URL review
+ *  takes the PR's title and summary too, as opening it again does). */
 export function carryReview(old: Review, fresh: Review): { review: Review; changed: string[] } {
   const changed = changedFiles(old.files, fresh.files)
   const moved = new Set(changed)
   return {
-    review: { ...old, files: fresh.files, github: fresh.github, findings: old.findings.map((f) => (moved.has(f.file) ? follow(f, fresh) : f)) },
+    review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), files: fresh.files, github: fresh.github, findings: old.findings.map((f) => (moved.has(f.file) ? follow(f, fresh) : f)) },
     changed
   }
 }
