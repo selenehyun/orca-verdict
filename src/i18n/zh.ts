@@ -214,6 +214,7 @@ export const zh: Catalog = {
   'cost.none': '还没有模型调用。',
   'cost.where': '{estimate} 按评审文件累计，仅保存在本设备上。',
   'source.cursor': '光标',
+  'source.cursor·pr': '光标 · PR',
   'source.explain': '讲解',
   'source.investigate': '核实',
   'source.other': '其他',

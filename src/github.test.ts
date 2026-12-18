@@ -207,12 +207,15 @@ test('unknown outcome: read back once — done is done, not done says so, a fail
   assert.deepEqual(await run('fail'), { r: 'unknownOutcome', sends: 1 })
 })
 
-test('prMeta asks for the PR body and keeps it only when there is one', async () => {
+test('prMeta asks for the PR body only when told to, and keeps it only when there is one', async () => {
   const node = (body: string | null) => ({ data: { viewer: { login: 'me' }, repository: { pullRequest: { id: 'PR_1', number: 7, url: pr.url, title: 't', body, state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: pr.baseSha, headRefOid: pr.headSha, headRefName: 'b', reviews: { nodes: [] } } } } })
   const withBody = fake(() => http(200, node('Why: X')))
-  assert.equal((await prMeta(new GitHub(withBody.exec), ref)).body, 'Why: X')
+  assert.equal((await prMeta(new GitHub(withBody.exec), ref, { body: true })).body, 'Why: X')
   assert.ok(/\bbody\b/.test(withBody.calls[0].query!), 'body is in the query')
-  assert.ok(!('body' in (await prMeta(new GitHub(fake(() => http(200, node(null))).exec), ref))), 'no body field when GitHub has none')
+  assert.ok(!('body' in (await prMeta(new GitHub(fake(() => http(200, node(null))).exec), ref, { body: true }))), 'no body field when GitHub has none')
+  const light = fake(() => http(200, node(null)))
+  await prMeta(new GitHub(light.exec), ref)
+  assert.ok(!/\bbody\b/.test(light.calls[0].query!), 'a write check does not fetch the body')
 })
 
 test('unknown submit: the pending review gone means it was submitted', async () => {

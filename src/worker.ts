@@ -8,6 +8,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { summarize } from './cursor/screen'
 import { DEFAULT_MODEL, Director, findCli, type PlanResult } from './director'
+import { prKey, validateWarm, type PrWarm } from './pr-prompt'
 import { Explainer } from './explainer'
 import { Investigator } from './investigator'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
@@ -81,7 +82,10 @@ const LATENCY_KEEP = 200
 const IDLE_CLOSE_MS = 10 * 60_000
 /** The cursor's own trace (what it showed, how long, what replaced it) keeps this many recent entries. */
 const CURSOR_TRACE_KEEP = 2000
-type Session = { director: Director; status: DirectorStatus; used: number; trace?: { path: string; doc: { startedAt: string; model: string; effort: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
+/** PR mode: the warm-up's start order and summaries by `url@headSha` (`orca.storage`), the newest heads kept. */
+export const PR_WARM_KEY = 'director.prWarm'
+const PR_WARM_KEEP = 30
+type Session = { director: Director; status: DirectorStatus; used: number; /** PR mode: `url@headSha` of the brief it started with. */ head?: string; trace?: { path: string; doc: { startedAt: string; model: string; effort: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
 const sessions = new Map<string, Session>()
 /** The on-the-spot explainer, per review editor (its own process and model). */
 const explainers = new Map<string, { explainer: Explainer; used: number }>()
@@ -111,6 +115,18 @@ function directorRequests(orca: OrcaWorkerApi) {
     const missing = coded('cli.notFound', { agent, where: 'PATH, ~/.local/bin, /opt/homebrew/bin' })
     return { agent, model, effort, cli, missing }
   }
+  const prWarms = async (): Promise<Record<string, PrWarm>> => {
+    const v = await orca.storage.get(PR_WARM_KEY).catch(() => null)
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, PrWarm>) : {}
+  }
+  const storePrWarm = (head: string, w: PrWarm) =>
+    prWarms()
+      .then((m) => {
+        delete m[head]
+        const next = Object.entries({ ...m, [head]: w }).slice(-PR_WARM_KEEP)
+        return orca.storage.set(PR_WARM_KEY, Object.fromEntries(next))
+      })
+      .catch((e: unknown) => orca.log(`pr warm-up not saved: ${String(e)}`))
   let logChain = Promise.resolve()
   const logLatency = (r: PlanResult, prefetch: boolean, model: string) => {
     const entry = { at: new Date().toISOString(), ms: r.ms, ...(r.firstCueMs !== undefined ? { firstCueMs: r.firstCueMs } : {}), source: r.source, cues: r.cues.length, prefetch, model }
@@ -127,20 +143,23 @@ function directorRequests(orca: OrcaWorkerApi) {
     const model = run.model || DEFAULT_MODEL
     const effort = run.effort
     let s = sessions.get(panel.id)
-    if (s && s.status.model === model && s.status.effort === effort) {
+    const head = brief.pr ? prKey(brief.pr) : undefined
+    // A new head is a new prompt and a new warm-up: a fresh process, not setBrief.
+    if (s && s.status.model === model && s.status.effort === effort && s.head === head) {
       s.director.setBrief(brief)
       s.used = Date.now()
       return s.status
     }
     s?.director.close()
     const cli = run.cli
+    const stored = head ? await prWarms().then((m) => m[head]) : undefined
     if (!cli) {
-      const status = { available: false, model, effort, reason: run.missing }
+      const status = { available: false, model, effort, reason: run.missing, ...(brief.pr ? { prWarm: stored ?? validateWarm(undefined, brief.pr) } : {}) }
       sessions.delete(panel.id)
       return status
     }
-    const director = new Director({ command: [cli], model, effort, brief, onUsage: costTo(orca, panel.id, 'cursor') })
-    s = { director, status: { available: true, cli, model, effort }, used: Date.now() }
+    const director = new Director({ command: [cli], model, effort, brief, onUsage: costTo(orca, panel.id, brief.pr ? 'cursor·pr' : 'cursor'), ...(stored ? { prWarm: stored } : {}) })
+    s = { director, status: { available: true, cli, model, effort }, used: Date.now(), ...(head ? { head } : {}) }
     sessions.set(panel.id, s)
     if ((await orca.settings.get('directorTrace').catch(() => false)) === true) {
       const ws = await resolveWorkspace(orca, workspacePath).catch(() => null)
@@ -155,6 +174,11 @@ function directorRequests(orca: OrcaWorkerApi) {
     await director.start()
     orca.log(`director warm in ${Math.round(performance.now() - t0)} ms (${model}, ${effort}, ${cli})`)
     if (director.unavailable) s.status = { ...s.status, available: false, reason: director.unavailable }
+    if (head && brief.pr) {
+      const prWarm = director.prWarm ?? validateWarm(undefined, brief.pr)
+      s.status = { ...s.status, prWarm }
+      if (!stored && director.prWarm) void storePrWarm(head, prWarm)
+    }
     return s.status
   })
 

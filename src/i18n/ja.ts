@@ -214,6 +214,7 @@ export const ja: Catalog = {
   'cost.none': 'まだモデルの呼び出しはありません。',
   'cost.where': '{estimate} レビューファイルごとに積み上がり、この端末にだけ保存されます。',
   'source.cursor': 'カーソル',
+  'source.cursor·pr': 'カーソル · PR',
   'source.explain': '説明',
   'source.investigate': '確認',
   'source.other': 'その他',

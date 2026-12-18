@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, TEXT_MAX, validatePlan, type Cue } from './cursor/cue'
 import { summarize, type ScreenState } from './cursor/screen'
 import { coded, LANGUAGE_NAME, resolveLocale } from './i18n'
+import { PR_SCHEMA, prWarmTurn, systemPromptPr, validateWarm, type PrBrief, type PrWarm } from './pr-prompt'
 
 export type ReviewBrief = {
   title: string
@@ -20,6 +21,8 @@ export type ReviewBrief = {
   findings: { id: string; severity: string; title: string; claim: string; file: string; line: number; endLine?: number }[]
   /** The agent that wrote the review (`createdBy.agent`): `auto` runs the plugin's calls on it when it can. */
   agent?: string
+  /** PR mode (a GitHub PR with no findings): its own prompt, schema and warm-up. Absent: a normal review. */
+  pr?: PrBrief
 }
 export type DirectorOptions = {
   /** The CLI and any leading args (tests run a stub script through node). */
@@ -32,6 +35,8 @@ export type DirectorOptions = {
   maxTurns?: number
   /** Each turn's usage (cost, tokens, time); `warm` for the warm-up turn. */
   onUsage?: UsageListener
+  /** PR mode: the warm-up already stored for this head; the warm-up turn then only warms the cache. */
+  prWarm?: PrWarm
 }
 export type UsageListener = (u: CallUsage, warm: boolean) => void
 export type PlanSource = 'director' | 'cache' | 'partial' | 'fallback'
@@ -209,8 +214,8 @@ export function cliArgs(model: string, effort: string, brief: ReviewBrief): stri
     '--output-format', 'stream-json',
     '--verbose',
     '--include-partial-messages',
-    '--system-prompt', systemPrompt(brief),
-    '--json-schema', JSON.stringify(PLAN_SCHEMA),
+    '--system-prompt', brief.pr ? systemPromptPr({ ...brief, pr: brief.pr }) : systemPrompt(brief),
+    '--json-schema', JSON.stringify(brief.pr ? PR_SCHEMA : PLAN_SCHEMA),
     '--tools', '',
     '--strict-mcp-config',
     '--setting-sources', '',
@@ -384,23 +389,30 @@ export class Director {
   private proc: CliProcess | null = null
   private waiting: Job | null = null
   private cache = new Map<string, unknown>()
-  private opts: Required<DirectorOptions>
+  private opts: Required<Omit<DirectorOptions, 'prWarm'>>
   /** Set once the CLI cannot be used (missing, signed out): every plan is a fallback after it. */
   unavailable: string | null = null
   private failures = 0
   private warm: Promise<void> | null = null
+  /** PR mode: the start order and hunk summaries, once the warm-up answered (or as stored for this head). */
+  prWarm: PrWarm | null
 
-  constructor(opts: DirectorOptions) {
+  constructor({ prWarm, ...opts }: DirectorOptions) {
     this.opts = { turnTimeoutMs: TURN_TIMEOUT_MS, maxTurns: MAX_TURNS, onUsage: () => {}, ...opts }
+    this.prWarm = prWarm ?? null
   }
 
   /** Starts the process and spends one turn on a warm-up, so the first real plan meets a warm cache. */
   start(): Promise<void> {
     if (this.unavailable) return Promise.resolve()
     this.ensure()
-    this.warm ??= this.enqueue('warm-up', 'event: opened the review\nlevel: quiet\nfinding: none\n(warm-up turn: answer {"cues": []})', false).then((o) => {
+    const pr = this.opts.brief.pr
+    const user = pr ? prWarmTurn(!!this.prWarm) : 'event: opened the review\nlevel: quiet\nfinding: none\n(warm-up turn: answer {"cues": []})'
+    this.warm ??= this.enqueue('warm-up', user, false).then((o) => {
       this.warm = null
       if (o.error) this.noteError(o.error)
+      // A failed warm-up still gets the static start order, so the start card never waits on the model.
+      if (pr && !this.prWarm) this.prWarm = validateWarm(o.raw, pr)
     })
     return this.warm
   }
