@@ -1,0 +1,287 @@
+{
+ "version": 4,
+ "title": "#1 Verdict sync test (do not merge)",
+ "summary": "Sandbox PR for testing Verdict's GitHub review sync.",
+ "status": "open",
+ "files": [
+  {
+   "path": "assets/logo.png",
+   "hunks": [],
+   "note": "binary"
+  },
+  {
+   "path": "src/cart.ts",
+   "hunks": [
+    {
+     "header": "@@ -1,16 +1,14 @@",
+     "lines": [
+      {
+       "type": "ctx",
+       "oldNo": 1,
+       "newNo": 1,
+       "text": "export type Item = { sku: string; price: number; qty: number }"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 2,
+       "newNo": 2,
+       "text": ""
+      },
+      {
+       "type": "del",
+       "oldNo": 3,
+       "text": "export function subtotal(items: Item[]): number {"
+      },
+      {
+       "type": "del",
+       "oldNo": 4,
+       "text": "  let sum = 0"
+      },
+      {
+       "type": "del",
+       "oldNo": 5,
+       "text": "  for (const item of items) {"
+      },
+      {
+       "type": "del",
+       "oldNo": 6,
+       "text": "    sum += item.price * item.qty"
+      },
+      {
+       "type": "del",
+       "oldNo": 7,
+       "text": "  }"
+      },
+      {
+       "type": "del",
+       "oldNo": 8,
+       "text": "  return sum"
+      },
+      {
+       "type": "add",
+       "newNo": 3,
+       "text": "export function subtotal(items: readonly Item[]): number {"
+      },
+      {
+       "type": "add",
+       "newNo": 4,
+       "text": "  // Quantities below zero count as zero."
+      },
+      {
+       "type": "add",
+       "newNo": 5,
+       "text": "  return items.reduce((sum, item) => sum + item.price * Math.max(0, item.qty), 0)"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 9,
+       "newNo": 6,
+       "text": "}"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 10,
+       "newNo": 7,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 11,
+       "newNo": 8,
+       "text": "export function discount(total: number, code?: string): number {"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 12,
+       "newNo": 9,
+       "text": "  if (code === 'HALF') return total / 2"
+      },
+      {
+       "type": "del",
+       "oldNo": 13,
+       "text": "  if (code === 'TEN') return total - 10"
+      },
+      {
+       "type": "add",
+       "newNo": 10,
+       "text": "  if (code === 'TEN') return Math.max(0, total - 10)"
+      },
+      {
+       "type": "add",
+       "newNo": 11,
+       "text": "  if (code === 'VIP') return total * 0.8"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 14,
+       "newNo": 12,
+       "text": "  return total"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 15,
+       "newNo": 13,
+       "text": "}"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 16,
+       "newNo": 14,
+       "text": ""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "path": "src/checkout.ts",
+   "status": "added",
+   "hunks": [
+    {
+     "header": "@@ -0,0 +1,8 @@",
+     "lines": [
+      {
+       "type": "add",
+       "newNo": 1,
+       "text": "import { discount, subtotal, tax, type Item } from './cart'"
+      },
+      {
+       "type": "add",
+       "newNo": 2,
+       "text": "import { money } from './text'"
+      },
+      {
+       "type": "add",
+       "newNo": 3,
+       "text": ""
+      },
+      {
+       "type": "add",
+       "newNo": 4,
+       "text": "export function receipt(items: Item[], code?: string): string {"
+      },
+      {
+       "type": "add",
+       "newNo": 5,
+       "text": "  const base = discount(subtotal(items), code)"
+      },
+      {
+       "type": "add",
+       "newNo": 6,
+       "text": "  const total = base + tax(base)"
+      },
+      {
+       "type": "add",
+       "newNo": 7,
+       "text": "  return `Total: ${money(total)}`"
+      },
+      {
+       "type": "add",
+       "newNo": 8,
+       "text": "}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "path": "src/legacy.ts",
+   "status": "deleted",
+   "hunks": [
+    {
+     "header": "@@ -1,4 +0,0 @@",
+     "lines": [
+      {
+       "type": "del",
+       "oldNo": 1,
+       "text": "// Old helpers, about to be removed."
+      },
+      {
+       "type": "del",
+       "oldNo": 2,
+       "text": "export function oldTotal(prices: number[]): number {"
+      },
+      {
+       "type": "del",
+       "oldNo": 3,
+       "text": "  return prices.reduce((a, b) => a + b, 0)"
+      },
+      {
+       "type": "del",
+       "oldNo": 4,
+       "text": "}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "path": "src/text.ts",
+   "previousPath": "src/format.ts",
+   "hunks": [
+    {
+     "header": "@@ -1,5 +1,5 @@",
+     "lines": [
+      {
+       "type": "ctx",
+       "oldNo": 1,
+       "newNo": 1,
+       "text": "export function money(n: number): string {"
+      },
+      {
+       "type": "del",
+       "oldNo": 2,
+       "text": "  return `$${n.toFixed(2)}`"
+      },
+      {
+       "type": "add",
+       "newNo": 2,
+       "text": "  return `$${n.toFixed(2).replace(\".00\", \"\")}`"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 3,
+       "newNo": 3,
+       "text": "}"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 4,
+       "newNo": 4,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 5,
+       "newNo": 5,
+       "text": "export function plural(n: number, word: string): string {"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "findings": [
+  {
+   "id": "negative-total",
+   "file": "src/cart.ts",
+   "line": 10,
+   "endLine": 10,
+   "severity": "blocking",
+   "title": "TEN discount can still return a negative total for small carts",
+   "message": "Math.max(0, total - 10) clamps TEN, but VIP and HALF paths below never check total, and a refunded item with a negative price makes total negative before any code runs.",
+   "suggestion": "Clamp once at the end of discount(): return Math.max(0, result).",
+   "thread": []
+  }
+ ],
+ "notes": [],
+ "id": "gh-selenehyun-verdict-sandbox-1-f",
+ "github": {
+  "url": "https://github.com/selenehyun/verdict-sandbox/pull/1",
+  "owner": "selenehyun",
+  "repo": "verdict-sandbox",
+  "number": 1,
+  "headSha": "b2b6a19efede89fc0a0c473b46cc38c4828a4d1b",
+  "baseSha": "be5bdf9b0471079676c50ed16a21e412bd9c4fe4"
+ }
+}
