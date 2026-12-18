@@ -468,7 +468,7 @@ function lineCounts(file: ReviewFile) {
 }
 // GitHub PR sync (editor/github.ts): the PR's threads, Viewed and pending review, beside the findings.
 const hub = mountGithub({
-  sessionOpened: () => skills.sessionOpened(),
+  sessionLooked: () => skills.sessionLooked(),
   review: () => review,
   where: () => inWorkspace(review),
   render: () => render(),

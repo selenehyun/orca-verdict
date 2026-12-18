@@ -2,6 +2,7 @@
 import type { ReviewFile, Step } from './format'
 import type { ProjectCheck } from './checks'
 import type { HandoffResult } from './handoff'
+import type { Skill } from './skills'
 import type { ExplainAsk, ExplainResult } from './explain'
 import type { InvestigateResult } from './investigator'
 import type { Cue } from './cursor/cue'
@@ -108,6 +109,8 @@ declare module 'orca' {
     'skills.ask': { input: SkillsWhere & { session: string }; output: { agent: string; terminalId: string } }
     /** Starts running `names` one at a time in that session: written to the review, the first one sent. */
     'skills.run': { input: SkillsWhere & { session: string; names: string[] }; output: { agent: string; terminalId: string } }
+    /** Before a session reports: one claude -p in the review's workspace lists the review skills it can invoke. */
+    'skills.list': { input: { workspacePath: string; locale: string }; output: { list: Skill[]; agent: string } }
     /** Drops the queued skills of the run (the running one finishes). */
     'skills.cancel': { input: SkillsWhere; output: { ok: true } }
     /** Whether that terminal's session started before its Verdict tools had review_reply (needs a restart). */

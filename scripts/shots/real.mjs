@@ -85,7 +85,7 @@ const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textCon
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&stale=${process.env.STALE ?? ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}` })
 await sleep(4000)
 if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'rt-debug.png'), Buffer.from(s.data, 'base64')); console.log(logs.join('\n')); process.exit(0) }
 const results = {}
@@ -428,21 +428,22 @@ if (process.argv[5] === 'gh') {
     await press('button', 'PR 코멘트로'); await sleep(600); await shot('finding-to-pr')
   }
   // 리뷰 스킬 (editor/skills.ts): the session reports its skills, two run one after another, a chip filters.
+  // 리뷰 스킬 preloaded (HOME_WS=1, no AGENT): the cached list at once marked refreshing (SKILLS_CACHE=1), or the
+  // background claude -p list ready before the popover is opened, with no agent session.
+  if (scene === 'skillspre') {
+    await press('header button', '리뷰 스킬'); await sleep(200); await shot('skillspre-open')
+    await sleep(3000); await shot('skillspre-ready')
+  }
   if (scene === 'skills') {
     await ev(`(() => {
-      const base = JSON.parse(window.__text)
-      const write = (patch) => window.__replace(JSON.stringify(Object.assign(base, patch)))
+      const write = (patch) => window.__replace(JSON.stringify(Object.assign(JSON.parse(window.__text), patch)))
       window.__skillsWrite = write
-      window.__handlers['skills.ask'] = async ({ session }) => (setTimeout(() => write({ skills: { session, at: '2026-12-18T10:00:00Z', list: [
-        { name: 'code-review', description: '변경의 정확성 버그를 찾아요' },
-        { name: 'security-review', description: '보안 취약점을 검토해요' },
-        { name: 'ponytail:ponytail-review', description: '로직·안전·부하·테스트·필요성을 평가해요' },
-        { name: 'simplify', description: '재사용·단순화 관점의 정리 제안' }] } }), 1500), { agent: 'claude', terminalId: session })
       window.__handlers['skills.run'] = async ({ session, names }) => (write({ skillRun: { session, items: names.map((name, i) => ({ name, status: i ? 'queued' : 'running' })) } }), { agent: 'claude', terminalId: session })
       window.__handlers['skills.cancel'] = async () => ({ ok: true })
     })()`)
-    await press('header button', '리뷰 스킬'); await sleep(300); await shot('skills-loading')
-    await sleep(1600); await shot('skills-popover')
+    // Opened while the session's own report is still on its way: the background list, marked refreshing.
+    await press('header button', '리뷰 스킬'); await sleep(300); await shot('skills-refreshing')
+    await sleep(5000); await shot('skills-popover')
     await press('.skills-list label', 'code-review'); await press('.skills-list label', 'security-review'); await shot('skills-picked')
     await press('.skills-pop button.primary'); await sleep(600); await shot('skills-running')
     // The agent finished code-review with one finding (tagged) and security-review runs.

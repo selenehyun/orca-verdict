@@ -21,8 +21,8 @@ export type HubHost = {
   canAsk(): boolean
   /** An outdated thread's own hunk as a small read-only diff editor, kept by thread across renders. */
   snippet(id: string, view: NonNullable<ReturnType<typeof hunkView>>): HTMLElement
-  /** 에이전트 열기 reached a session (리뷰 스킬 asks it for its skills). */
-  sessionOpened?(): void
+  /** Each session lookup ended (with or without one): 리뷰 스킬 asks the session, or the background call, for its skills. */
+  sessionLooked?(): void
 }
 
 type Child = Node | string | false | undefined | null
@@ -832,11 +832,11 @@ async function lookSession(start: boolean) {
   try {
     const out = await orca.plugin.request('agent.attach', { ...sessionWhere(), start, ...(load ? { pr: load.pr.url } : {}) })
     session = { workspace: out.workspace, ...(out.agent ? { agent: out.agent } : {}) }
-    if (start && out.agent) host.sessionOpened?.()
   } catch (e) {
     session = { error: (e as Error).message }
     if (start) host.flash(textOf(session.error!))
   }
+  host.sessionLooked?.()
   host.render()
 }
 // Status changes of that agent arrive as events (no polling).
