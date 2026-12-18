@@ -192,7 +192,8 @@ export function hunkView(path: string, diffHunk: string, t: GhThread): { file: R
     }
   }
   const covered = hunkLines(diffHunk, t).map((i) => at[i])
-  return { file: { path, hunks: [{ header: text[0], lines }] }, original: covered.flatMap((c) => c.o ?? []), modified: covered.flatMap((c) => c.m ?? []) }
+  // status: a lone `-` hunk must stay on the old side (buildSides moves a 'deleted' file's lines to the new one).
+  return { file: { path, status: 'modified', hunks: [{ header: text[0], lines }] }, original: covered.flatMap((c) => c.o ?? []), modified: covered.flatMap((c) => c.m ?? []) }
 }
 
 /** A LEFT line that is a deleted row: its original-model line (buildSides). Unified shows deleted rows in

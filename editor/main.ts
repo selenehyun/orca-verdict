@@ -765,7 +765,7 @@ type Snip = { el: HTMLElement; view: Parameters<HubHost['snippet']>[1]; editor?:
 /** By thread id: the element (and its editor) is the same node across renders, so it is not rebuilt each time. */
 const snips = new Map<string, Snip>()
 const snipsShown = new Set<string>()
-// Made when first near the view: a PR with many outdated threads does not build every editor up front.
+// Made when first in view (the list clips it): a PR with many outdated threads does not build every editor up front.
 const snipSeen = new IntersectionObserver((entries) => {
   for (const e of entries) {
     if (!e.isIntersecting) continue
@@ -774,7 +774,7 @@ const snipSeen = new IntersectionObserver((entries) => {
     const sn = snips.get(id)
     if (sn) drawSnip(id, sn)
   }
-}, { rootMargin: '300px 0px' })
+})
 
 function snippet(id: string, view: Snip['view']): HTMLElement {
   snipsShown.add(id)
@@ -786,17 +786,19 @@ function snippet(id: string, view: Snip['view']): HTMLElement {
   if (!sn) {
     const rows = view.file.hunks![0].lines.length + 1
     sn = { el: h('div', { class: 'host gh-snip', 'data-snip': id, role: 'group', 'aria-label': t('gh.originalHunk') }), view }
-    sn.el.style.height = `${rows * ((typography.lineHeight || 0) > 0 ? typography.lineHeight! : 19)}px` // a placeholder until it is drawn
+    const lh = (typography.lineHeight ?? 0) >= 8 ? typography.lineHeight! : Math.round((typography.fontSize ?? 13) * 1.5)
+    sn.el.style.height = `${rows * lh}px` // a placeholder until it is drawn
     snips.set(id, sn)
     snipSeen.observe(sn.el)
   }
   sn.view = view
+  sn.el.setAttribute('aria-label', t('gh.originalHunk'))
   if (sn.editor) drawSnip(id, sn)
   return sn.el
 }
 
 function drawSnip(id: string, sn: Snip) {
-  const split = isSplit(sn.view.file.path)
+  const split = splitIn(viewState(), sn.view.file.path) && !isOneSided({ hunks: sn.view.file.hunks }) // by its lines: the file is marked modified (hunkView)
   const sides = buildSides(sn.view.file)
   if (!sn.editor) {
     const uri = (side: string) => monaco.Uri.parse(`snip-${side}:/${encodeURIComponent(id)}/${encodeURI(sn.view.file.path)}`)

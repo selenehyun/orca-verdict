@@ -93,6 +93,8 @@ test('an outdated thread\'s hunk becomes a one-hunk file with its covered model 
   const v = hunkView('x.ts', hunk, thread({ isOutdated: true, line: null, originalLine: 13, originalStartLine: 10, startDiffSide: 'RIGHT' }))!
   assert.deepEqual(v.file.hunks![0].lines.map((l) => [l.type, l.oldNo, l.newNo, l.text]), [['ctx', 10, 10, 'a'], ['del', 11, undefined, 'b'], ['add', undefined, 11, 'B'], ['add', undefined, 12, 'B2'], ['ctx', 12, 13, 'c']])
   assert.deepEqual([v.original, v.modified], [[2, 3, 4], [2, 3, 4, 5]], 'model lines after the header, both sides')
+  const gone = hunkView('x.ts', '@@ -1,2 +0,0 @@\n-a\n-b', thread({ isOutdated: true, line: null, originalLine: 2, diffSide: 'LEFT' }))!
+  assert.deepEqual([buildSides(gone.file).original.split('\n').length, gone.original, gone.modified], [3, [3], []], 'a deleted-file hunk stays on the old side')
   assert.equal(hunkView('x.ts', 'not a hunk', thread({ originalLine: 1 })), undefined)
 })
 
