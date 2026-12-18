@@ -1,0 +1,619 @@
+// Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
+// 마지막으로 본 이후.
+import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step } from '../src/format'
+import { answerOf, answersOf, type Check, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
+import { orderFindings } from '../src/decisions'
+import { findingLines, zoneAnchors } from '../src/diff-model'
+import type { InvestigateResult } from '../src/investigator'
+import * as monaco from '../vendor/monaco/monaco.js'
+import { withQuote } from '../src/cursor/interact'
+import { coded, locale, t, text as textOf } from '../src/i18n'
+import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
+import { type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
+import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/delta'
+import { act, current, currentId, cursor, diffEl, draft, flash, focusFinding, hub, inWorkspace, mode, openMode, render, review, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
+import { addZone, button, h, newId, now, sections } from './diff'
+import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
+
+// ---- explanations: whole files, checks, the walkthrough ----
+type FileText = { text?: string; error?: string }
+/** Whole-file text per (ref, path), for this editor session only. Embedded content first, then git. */
+const fileCache = new Map<string, Promise<FileText>>()
+function fileText(ref: CodeRef, path: string): Promise<FileText> {
+  const key = `${ref}:${path}`
+  const r = review!
+  let got = fileCache.get(key)
+  if (!got) {
+    const embedded = r.files.find((f) => f.path === path)?.content?.[ref]
+    got =
+      embedded !== undefined
+        ? Promise.resolve({ text: embedded })
+        : r.repo
+          ? orca.plugin.request('file.read', { ...inWorkspace(r), ref: r.repo[ref], path }).then(
+              ({ text }) => ({ text }),
+              (e: Error) => ({ error: e.message })
+            )
+          : Promise.resolve({ error: coded('error.noSource') })
+    fileCache.set(key, got)
+  }
+  return got
+}
+/** Each code step and hop, checked against the real file: `${findingId}/${stop.key}`. */
+export const checks = new Map<string, Check | 'pending'>()
+export const checkOf = (f: Finding, s: Stop) => (s.kind === 'claim' ? undefined : checks.get(`${f.id}/${s.key}`))
+/** One redraw for a burst of checks landing together (a card's stops resolve in the same few ms on open). */
+let soonFrame = 0
+function renderSoon() {
+  cancelAnimationFrame(soonFrame)
+  soonFrame = requestAnimationFrame(() => render())
+}
+export function checkStops(f: Finding) {
+  for (const s of [walkStops(f), ...answersOf(f).map((a) => walkStops(f, a.id))].flat()) {
+    const key = `${f.id}/${s.key}`
+    if (s.kind === 'claim' || checks.has(key)) continue
+    checks.set(key, 'pending')
+    void fileText(s.ref, s.path).then((ft) => {
+      checks.set(key, verifyPlace(s, ft.text))
+      renderSoon()
+    })
+  }
+}
+export const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
+const stopLabel = (s: Stop) => (s.kind === 'claim' ? t('step.claim') : `${s.path.split('/').pop()}:${s.line}`)
+/** `① 주장 → ② client.ts:20 → …`; every stop opens the walkthrough there. */
+export function stopStrip(f: Finding, stops: Stop[], at?: number, track?: string) {
+  return h(
+    'ol',
+    { class: 'steps', 'aria-label': t('steps.aria') },
+    ...stops.map((s, i) => {
+      const c = checkOf(f, s)
+      const bad = c && c !== 'pending' && !c.ok
+      return h(
+        'li',
+        {},
+        i ? h('span', { class: 'arrow', 'aria-hidden': 'true' }, '→') : null,
+        button([`${CIRCLED[i] ?? `${i + 1}.`} `, stopLabel(s)], { class: `step${bad ? ' unverified' : ''}`, 'aria-current': String(i === at), title: bad ? t('check.failed', { reason: textOf(c.reason) }) : s.note }, () => openWalk(f.id, i, track))
+      )
+    })
+  )
+}
+
+/** `track`: an on-the-spot answer's id; the walkthrough then runs on that answer's steps only. */
+export let walk: { id: string; at: number; track?: string } | undefined
+export let walkStop: Stop | undefined // the stop the walk editor shows (for the cursor)
+export let walkEditor: (monaco.editor.ICodeEditor & monaco.IDisposable) | undefined
+let walkDeco: monaco.editor.IEditorDecorationsCollection | undefined
+let walkZone: string | undefined
+let walkToken = 0
+const walkViews = new Map<string, unknown>() // view state per file, so returning to a file keeps its place
+export const walkHost = h('div', { class: 'walk-host' })
+
+export function openWalk(id: string, at = 0, track?: string) {
+  const f = review?.findings.find((x) => x.id === id)
+  if (!f || !walkStops(f, track).length) return
+  if (currentId !== id) focusFinding(id, false)
+  walk = { id, at, ...(track ? { track } : {}) }
+  render()
+}
+export function closeWalk(understood = false) {
+  walk = undefined
+  walkStop = undefined
+  cursor?.signal({ kind: 'walk-closed' })
+  if (understood) flash(t('walk.done'), 2000, false)
+  render()
+  requestAnimationFrame(() => scrollToCurrent('auto'))
+}
+export function walkStep(delta: number) {
+  const f = walk && review?.findings.find((x) => x.id === walk!.id)
+  if (!f) return
+  const n = walkStops(f, walk!.track).length
+  if (walk!.at + delta >= n) return closeWalk(true)
+  walk = { ...walk!, at: Math.max(0, walk!.at + delta) }
+  render()
+}
+
+// ---- 묻기 (?): asked in the card or at a walkthrough step, answered on the spot (explained, or checked) ----
+// The answer is its own track (explain.answers): the finding's chain is never changed by it.
+/** The one answer being written (or that failed), for its card. */
+export type Live = { id: string; requestId: string; answerId: string; choice: ExplainChoice; text: string; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[] }
+export let live: Live | undefined
+export function setLive(next: Live | undefined) {
+  live = next
+}
+let liveChain = Promise.resolve()
+
+/** Opens the one ask box: in the walkthrough it asks about the step on screen, else about the finding.
+ *  A selection the person just made comes quoted in it (its ask offer, or ? while the offer shows). */
+export function requestMore(quote = cursor?.selectionQuote()) {
+  const f = walk ? review?.findings.find((x) => x.id === walk!.id) : current()
+  if (!f) return
+  const stepId = walk && walkStop ? walkStop.stepId : undefined
+  openMode({ kind: 'more', id: f.id, ...(stepId ? { stepId } : {}), ...(quote ? { quote } : {}) })
+  // The CLI starts while the person picks: the answer meets a process that is already up.
+  void orca.plugin.request('explain.warm', {}).catch(() => null)
+}
+export function sendMore(choice: ExplainChoice = 'more') {
+  if (mode.kind !== 'more') return
+  const f = review?.findings.find((x) => x.id === (mode as { id: string }).id)
+  const text = withQuote(draft.trim(), mode.quote)
+  const stepId = mode.stepId
+  setMode({ kind: 'none' })
+  setDraft('')
+  if (f) void askLive(f, choice, text, stepId)
+}
+/** Investigations end as an event (they can outlast a request): their waiters, by request id. */
+const investigations = new Map<string, (r: InvestigateResult) => void>()
+export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string) {
+  const investigate = choice === 'more' && routeMode(text) === 'investigate'
+  const requestId = newId()
+  const answerId = `answer-${requestId}` // its own id: answers and requests are different lists
+  // The review agent still gets the request, as before: with the answer (answeredLive, so the finding
+  // stays the person's), or alone when no answer came. shortcut: closing the editor mid-answer drops
+  // it; write it up front with a pending mark if that matters.
+  const said = [choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ')
+  const request: ExplainRequest = { id: requestId, kind: choice === 'path' ? 'trace' : text ? 'question' : 'more', ...(said ? { text: said } : {}), at: now() }
+  live = { id: f.id, requestId, answerId, choice, text, request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
+  render()
+  cursor?.thinking(true, investigate ? t('ask.checking') : choice === 'more' ? undefined : choiceLabel(choice))
+
+  // The code the model sees: the finding's file on both sides and every file its steps point at.
+  const places = new Map<string, { ref: CodeRef; path: string; focus: { line: number; endLine?: number }[] }>()
+  const add = (ref: CodeRef, path: string, line: number, endLine?: number) => {
+    const p = places.get(`${ref}:${path}`) ?? { ref, path, focus: [] }
+    p.focus.push({ line, ...(endLine ? { endLine } : {}) })
+    places.set(`${ref}:${path}`, p)
+  }
+  add('head', f.file, f.line, f.endLine)
+  add('base', f.file, f.line, f.endLine)
+  for (const s of walkStops(f)) if (s.kind !== 'claim') add(s.ref, s.path, s.line, s.endLine)
+  const files: ExplainFile[] = []
+  for (const p of places.values()) {
+    const ft = await fileText(p.ref, p.path)
+    if (ft.text !== undefined) for (const w of fileWindows(ft.text, p.focus)) files.push({ path: p.path, ref: p.ref, ...w })
+  }
+  const earlier = answersOf(f).flatMap((a) => a.steps)
+  const ask: ExplainAsk = {
+    requestId,
+    choice,
+    ...(text ? { text } : {}),
+    finding: { id: f.id, title: f.title, severity: f.severity, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}), message: f.message, ...(f.suggestion ? { suggestion: f.suggestion } : {}), claim: claimOf(f)?.text ?? f.message },
+    steps: f.explain?.steps ?? [],
+    ...(earlier.length ? { earlier } : {}),
+    files,
+    ...(stepId ? { stepId } : {}),
+    mode: investigate ? 'investigate' : 'explain',
+    locale: locale()
+  }
+  if (investigate) return investigateLive(f, ask)
+  // An agent session is attached: the question goes to it, with the finding and the code; it answers in
+  // the finding's thread (review_answer). The on-the-spot CLI answer stays the fallback without one.
+  if (hub.sessionReady()) {
+    live = undefined
+    cursor?.thinking(false)
+    act({ type: 'request', id: f.id, request })
+    const where = `${f.file}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`
+    const context = [`Finding "${f.title}" (id ${f.id}) at ${where}: ${f.message}`, ...files.filter((x) => x.ref === 'head' && x.path === f.file).map((x) => `\`\`\` (from line ${x.from})\n${x.text}\n\`\`\``)].join('\n')
+    void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, { id: f.id, review: { title: review!.title, findingIds: review!.findings.map((x) => x.id) } })
+    return render()
+  }
+  const r: { answer?: string; steps: Step[]; error?: string } = await orca.plugin
+    .request('explain.ask', { ask }, { timeoutMs: 60_000 })
+    .catch((e: Error) => ({ steps: [] as Step[], error: /timeout/i.test(e.message) ? coded('live.timeout', { s: 60 }) : e.message }))
+  // What a lost event did not bring still lands, once.
+  if (r.answer) addLive(requestId, { answer: r.answer })
+  for (const step of r.steps) addLive(requestId, { step })
+  await liveChain
+  if (live?.requestId !== requestId) return
+  cursor?.thinking(false)
+  if (!live.got) {
+    act({ type: 'request', id: live.id, request: live.request })
+    live = { ...live, state: 'error', error: r.error ?? coded('live.noAnswer') }
+    return render()
+  }
+  // Stopped after some steps: the row says how far it got and offers a retry; else it is simply done.
+  live = r.error ? { ...live, state: 'partial', error: r.error } : undefined
+  render()
+}
+const newAnswer = (l: Live): Answer => ({ id: l.answerId, requestId: l.requestId, choice: l.choice, ...(l.text ? { question: l.text } : {}), at: now(), steps: [], ...(l.stepId ? { stepId: l.stepId } : {}), ...(l.investigate ? { mode: 'investigate' as const } : {}) })
+
+/** 확인을 맡기기: the worker checks in the review's workspace; progress lines show in the answer row
+ *  until the verdict lands in the answer track. */
+async function investigateLive(f: Finding, ask: ExplainAsk) {
+  const { requestId } = ask
+  const done = new Promise<InvestigateResult>((resolve) => investigations.set(requestId, resolve))
+  const started = await orca.plugin
+    .request('explain.investigate', { ask, ...inWorkspace(review) })
+    .catch((e: Error) => ({ started: false, error: e.message }))
+  const r = started.started ? await done : { evidence: [], ms: 0, error: started.error ?? coded('live.notStarted') }
+  investigations.delete(requestId)
+  const l = live
+  if (l?.requestId !== requestId || !review) return
+  cursor?.thinking(false)
+  if (!r.verdict) {
+    act({ type: 'request', id: l.id, request: l.request })
+    live = { ...l, state: 'error', error: r.error ?? coded('live.noVerdict') }
+    return render()
+  }
+  const answer: Answer = { ...newAnswer(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
+  const request = { ...l.request, answeredLive: now() }
+  setReview({
+    ...review,
+    findings: review.findings.map((x) =>
+      x.id === f.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
+    )
+  })
+  live = undefined
+  render()
+}
+export function cancelLive() {
+  const l = live
+  if (!l || l.state !== 'thinking') return
+  void orca.plugin.request('explain.cancel', { requestId: l.requestId }).catch(() => null)
+}
+export function listenExplain() {
+  orca.plugin.on('explain.done', ({ requestId, result }) => investigations.get(requestId)?.(result))
+}
+
+/** One streamed piece of the answer (its sentence or a step): code checked against the real files,
+ *  saved into the answer's own track, and on the first step the walkthrough starts on that track.
+ *  In arrival order. */
+export function addLive(requestId: string, piece: { answer?: string; step?: Step }) {
+  liveChain = liveChain.then(async () => {
+    const f = live?.requestId === requestId ? review?.findings.find((x) => x.id === live!.id) : undefined
+    if (!f || !review) return
+    const had = answerOf(f, live!.answerId)
+    const { step } = piece
+    if (step && had?.steps.some((s) => s.id === step.id)) return
+    if (!step && (!piece.answer || had?.answer)) return
+    if (step) {
+      // Checked before it shows, like the agent's steps: an unverified one says so from the first frame.
+      const probe: Finding = { ...f, explain: { steps: [], requests: [], answers: [{ id: live!.answerId, choice: live!.choice, at: now(), steps: [step] }] } }
+      for (const s of walkStops(probe, live!.answerId)) if (s.kind !== 'claim') checks.set(`${f.id}/${s.key}`, verifyPlace(s, (await fileText(s.ref, s.path)).text))
+    }
+    const l = live
+    if (l?.requestId !== requestId || !review) return
+    const first = !l.got
+    const firstStep = !!step && !had?.steps.length
+    live = { ...l, got: l.got + 1 }
+    const update = (x: Finding): Finding => {
+      const answers = answersOf(x)
+      const cur = answers.find((a) => a.id === l.answerId) ?? newAnswer(l)
+      const next = { ...cur, ...(piece.answer ? { answer: piece.answer } : {}), steps: step ? [...cur.steps, step] : cur.steps }
+      // The person got an answer: the finding stays theirs (the agent still sees the request).
+      const request = { ...l.request, answeredLive: now() }
+      const requests = x.explain?.requests.some((q) => q.id === requestId) ? x.explain.requests : [...(x.explain?.requests ?? []), request]
+      return { ...x, explain: { steps: x.explain?.steps ?? [], requests, answers: answers.some((a) => a.id === l.answerId) ? answers.map((a) => (a.id === l.answerId ? next : a)) : [...answers, next] } }
+    }
+    setReview({ ...review, findings: review.findings.map((x) => (x.id === f.id ? update(x) : x)) })
+    // Content is arriving: it is the answer now, so the cursor's busy label goes.
+    if (first) cursor?.thinking(false)
+    // Only when the person is still on that card and not already walking: never move them.
+    if (firstStep && currentId === f.id && mode.kind === 'none' && !walk) openWalk(f.id, 0, l.answerId)
+  })
+}
+
+/** The walkthrough's first line: the finding's claim, or on an answer track the question and its answer. */
+function walkHeadline(f: Finding, track?: string) {
+  const a = track ? answerOf(f, track) : undefined
+  return h(
+    'div',
+    { class: 'claim-line', 'data-anchor': 'walk.claim' },
+    h('span', { class: 'dot', 'aria-hidden': 'true' }),
+    ...(a ? [h('span', { class: 'track-q' }, questionLabel(a)), ' ', a.answer ?? ''] : [claimOf(f)?.text ?? f.title])
+  )
+}
+
+export function renderWalk() {
+  const f = walk && review?.findings.find((x) => x.id === walk!.id)
+  const stops = f ? walkStops(f, walk!.track) : []
+  if (!f || !stops.length) {
+    walk = undefined
+    walkEl.hidden = true
+    diffEl.hidden = false
+    return
+  }
+  diffEl.hidden = true
+  walkEl.hidden = false
+  checkStops(f)
+  const at = Math.min(walk!.at, stops.length - 1)
+  const stop = stops[at]
+  const last = at === stops.length - 1
+  walkEl.replaceChildren(
+    h(
+      'header',
+      { class: 'narration', style: sevVar(f) },
+      walkHeadline(f, walk!.track),
+      stopStrip(f, stops, at, walk!.track),
+      h(
+        'div',
+        { class: 'nav', 'data-anchor': 'walk.nav' },
+        h('span', { class: 'where', role: 'status', 'aria-live': 'polite' }, t('walk.where', { at: at + 1, n: stops.length, place: `${stop.path}:${stop.line}${stop.endLine && stop.endLine !== stop.line ? `–${stop.endLine}` : ''}` })),
+        h('span', { class: 'spacer' }),
+        button(t('walk.prev'), { class: 'btn', disabled: at === 0, 'aria-keyshortcuts': 'ArrowLeft' }, () => walkStep(-1)),
+        last
+          ? button(t('walk.close'), { class: 'btn primary', 'aria-keyshortcuts': 'Space' }, () => closeWalk(true))
+          : button(t('walk.next'), { class: 'btn primary', 'aria-keyshortcuts': 'Space ArrowRight', 'data-anchor': 'walk.next' }, () => walkStep(1)),
+        button([h('kbd', {}, '?'), ` ${t('ask.button')}`], { class: 'btn', 'aria-keyshortcuts': '?' }, () => requestMore()),
+        button([h('kbd', {}, 'Esc'), ` ${t('walk.back')}`], { class: 'btn', 'aria-keyshortcuts': 'Escape' }, () => closeWalk())
+      ),
+      ...stepAsk(f, stop)
+    ),
+    walkHost
+  )
+  void showStop(f, stop, at, stops.length)
+}
+
+async function showStop(f: Finding, stop: Stop, at: number, total: number) {
+  const token = ++walkToken
+  const ft = await fileText(stop.ref, stop.path)
+  if (token !== walkToken) return
+  if (!walkEditor) {
+    walkEditor = monaco.editor.create(walkHost, { ...typography, readOnly: true, domReadOnly: true, minimap: { enabled: false }, glyphMargin: false, folding: false, scrollBeyondLastLine: false, renderLineHighlight: 'none', contextmenu: false, stickyScroll: { enabled: false }, occurrencesHighlight: 'off', lineDecorationsWidth: 8, padding: { top: 8, bottom: 8 } })
+    walkDeco = walkEditor.createDecorationsCollection()
+  }
+  const ed = walkEditor
+  const uri = monaco.Uri.parse(`walk-${stop.ref}:/${encodeURI(stop.path)}`)
+  const text = ft.text ?? t('walk.unreadable', { ref: stop.ref, path: stop.path, error: textOf(ft.error) })
+  const ext = stop.path.slice(stop.path.lastIndexOf('.'))
+  const language = monaco.languages.getLanguages().find((l) => l.extensions?.includes(ext))?.id
+  const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(text, language, uri)
+  const prev = ed.getModel()
+  if (prev !== model) {
+    if (prev) walkViews.set(prev.uri.toString(), ed.saveViewState())
+    ed.setModel(model)
+    const saved = walkViews.get(uri.toString())
+    if (saved) ed.restoreViewState(saved)
+  }
+  ed.layout()
+  const count = model.getLineCount()
+  const from = Math.min(stop.line, count)
+  const to = Math.min(stop.endLine ?? stop.line, count)
+  const c = checkOf(f, stop)
+  walkDeco!.set([{ range: new monaco.Range(from, 1, to, 1), options: { isWholeLine: true, className: c && c !== 'pending' && !c.ok ? 'walk-line unverified' : 'walk-line', linesDecorationsClassName: 'hot-edge' } }])
+  const kind = t(stop.kind === 'claim' ? 'step.claim' : stop.kind === 'code' ? 'step.code' : 'step.path')
+  const isLive = [...(f.explain?.steps ?? []), ...answersOf(f).flatMap((a) => a.steps)].find((x) => x.id === stop.stepId)?.live
+  const note = h(
+    'div',
+    { class: `walk-note${c && c !== 'pending' && !c.ok ? ' unverified' : ''}`, style: sevVar(f), 'data-anchor': 'walk.note' },
+    h('div', { class: 'walk-note-head' }, h('span', { class: 'sev' }, `${CIRCLED[at] ?? at + 1} ${kind}`), isLive ? h('span', { class: 'live-tag', title: t('walk.liveTagTitle') }, t('walk.liveTag')) : null, stop.symbol ? h('code', {}, stop.symbol) : null, h('span', { class: 'loc' }, `${t(stop.ref === 'base' ? 'side.base' : 'side.head')} · ${at + 1}/${total}`)),
+    h('p', {}, stop.note),
+    c && c !== 'pending' && !c.ok ? h('div', { class: 'unverified-why' }, t('check.failed', { reason: textOf(c.reason) })) : null,
+    stop.kind === 'claim' && claimOf(f)?.suggestion ? h('p', { class: 'suggestion' }, claimOf(f)!.suggestion!) : null
+  )
+  ed.changeViewZones((acc) => {
+    if (walkZone) acc.removeZone(walkZone)
+    walkZone = addZone(ed, acc, to, [note], 96).id
+  })
+  ed.revealLinesInCenter(from, to)
+  walkStop = stop
+  cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total })
+}
+
+export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior()) {
+  const f = current()
+  const s = f && sections.get(f.file)
+  if (!f || !s) return
+  if (!s.editor || s.host.hidden) return s.loose.querySelector(`#card-${CSS.escape(f.id)}`)?.scrollIntoView({ block: 'center', behavior })
+  const line = findingLines(s.sides, f)?.[1] ?? zoneAnchors(s.sides, [f])[0].afterLine
+  const y = s.track.getBoundingClientRect().top - diffEl.getBoundingClientRect().top + diffEl.scrollTop + s.editor.getModifiedEditor().getTopForLineNumber(line)
+  diffEl.scrollTo({ top: Math.max(0, y - diffEl.clientHeight / 3), behavior })
+}
+
+// ---- 예상 비용: what this review's model calls cost, per person, kept in orca.storage by review ----
+let costKey = ''
+let ledger: Ledger = emptyLedger()
+let costOpen = false
+let costTick = 0
+/** The worker adds each call to the ledger in storage (cost.bind); this editor shows what is there. */
+export async function loadCost(r: Review) {
+  costKey = ledgerKey(r)
+  ledger = asLedger(await orca.storage.get(costKey).catch(() => null))
+  await orca.plugin.request('cost.bind', { key: costKey }).catch((e: unknown) => console.warn('cost not bound', e))
+}
+
+export function wireIndicators() {
+  orca.storage.onDidChange(({ key }) => {
+    if (key !== costKey) return
+    void orca.storage.get(key).then((v) => {
+      ledger = asLedger(v)
+      costTick = Date.now()
+      slots.bar.replaceChildren(renderBar())
+    })
+  })
+  addEventListener('focus', () => void refreshChanges())
+}
+
+const kTokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n))
+export function costButton() {
+  const b = breakdown(ledger, review?.agentUsage)
+  const toggle = () => ((costOpen = !costOpen), slots.bar.replaceChildren(renderBar()))
+  return h(
+    'span',
+    { class: 'cost-wrap', 'data-anchor': 'bar.cost' },
+    button([h('span', { class: 'cost-label' }, t('cost.label')), ' ', usd(b.total)], { class: `cost${Date.now() - costTick < 1500 ? ' tick' : ''}`, title: t('cost.estimate'), 'aria-expanded': String(costOpen), 'aria-haspopup': 'dialog' }, toggle),
+    costOpen
+      ? h(
+          'div',
+          { class: 'cost-pop', role: 'dialog', 'aria-label': t('cost.aria') },
+          h('div', { class: 'cost-head' }, h('b', {}, t('cost.head', { usd: usd(b.total) })), button(t('action.close'), { class: 'link' }, toggle)),
+          b.rows.length
+            ? h(
+                'table',
+                {},
+                h('thead', {}, h('tr', {}, h('th', {}), ...(['model', 'calls', 'tokens', 'cache', 'time', 'cost'] as const).map((c) => h('th', {}, t(`cost.col.${c}`))))),
+                h(
+                  'tbody',
+                  {},
+                  ...b.rows.map((r) =>
+                    h(
+                      'tr',
+                      {},
+                      h('td', {}, r.label, r.warm ? h('div', { class: 'warm' }, t('cost.warm', { n: r.warm, usd: usd(r.warmUsd) })) : null),
+                      h('td', { class: 'model' }, r.model ?? '—'),
+                      h('td', {}, r.calls ? String(r.calls) : '—'),
+                      h('td', {}, r.tokens ? kTokens(r.tokens) : '—'),
+                      h('td', {}, r.tokens ? `${Math.round(r.cacheShare * 100)}%` : '—'),
+                      h('td', {}, r.ms ? t('cost.seconds', { s: (r.ms / 1000).toFixed(1) }) : '—'),
+                      h('td', { class: 'usd' }, usd(r.costUsd))
+                    )
+                  )
+                )
+              )
+            : h('p', { class: 'hint' }, t('cost.none')),
+          h('p', { class: 'hint' }, t('cost.where', { estimate: t('cost.estimate') }))
+        )
+      : null
+  )
+}
+
+// ---- 검사: the project's checks in the header (src/checks.ts) ----
+// What the fix agent reported (review.checks) and, when the review names a branch, GitHub's checks on its
+// PR (worker: gh pr checks). Read again every 30 s while any still runs, never faster; stops when all ended.
+export let gh: { head: string; items: ProjectCheck[]; reason?: 'noGh' | 'noPr'; at: number } | undefined
+let checksOpen = false
+let checksTimer = 0
+export async function refreshChecks() {
+  const r = review
+  if (!r?.repo?.head) return
+  clearTimeout(checksTimer)
+  const out = await orca.plugin.request('checks.pr', { ...inWorkspace(r), head: r.repo.head }).catch((e: unknown) => (console.warn('checks not read', e), undefined))
+  if (!out || review?.repo?.head !== r.repo.head) return
+  gh = { head: r.repo.head, items: out.items, ...(out.reason ? { reason: out.reason } : {}), at: Date.now() }
+  render()
+  if ([...out.items, ...(review?.checks?.items ?? [])].some((c) => c.status === 'pending')) checksTimer = window.setTimeout(() => void refreshChecks(), 30_000)
+}
+const CHECK_GLYPH: Record<CheckStatus, string> = { pass: '✓', fail: '✕', pending: '◌', skipped: '–' }
+export function checksPill(r: Review) {
+  const own = r.checks?.items ?? []
+  const s = checkSummary([...own, ...(gh?.items ?? [])])
+  if (s.state === 'none') return null
+  const label = s.state === 'fail' ? t('checks.fail', { n: s.failed }) : s.state === 'pending' ? t('checks.pending') : t('checks.pass')
+  const toggle = () => ((checksOpen = !checksOpen), render())
+  const list = (title: string, items: ProjectCheck[]) =>
+    items.length
+      ? h(
+          'div',
+          { class: 'ck-group' },
+          h('div', { class: 'ck-title' }, title),
+          h(
+            'ul',
+            {},
+            ...items.map((c) =>
+              h(
+                'li',
+                { class: `ck ${c.status}` },
+                h('span', { class: 'g', 'aria-hidden': 'true' }, CHECK_GLYPH[c.status]),
+                c.url ? button(c.name, { class: 'link', title: c.url }, () => void orca.shell?.openExternal(c.url!)) : h('span', {}, c.name),
+                h('span', { class: 'st' }, t(`checks.st.${c.status}`))
+              )
+            )
+          )
+        )
+      : null
+  return h(
+    'span',
+    { class: 'checks-wrap', 'data-anchor': 'header.checks' },
+    button([h('span', { class: `cdot ${s.state}`, 'aria-hidden': 'true' }), label], { class: `checks ${s.state}`, 'aria-expanded': String(checksOpen), 'aria-haspopup': 'dialog', title: t('checks.aria') }, toggle),
+    checksOpen
+      ? h(
+          'div',
+          { class: 'checks-pop', role: 'dialog', 'aria-label': t('checks.aria') },
+          h('div', { class: 'cost-head' }, h('b', {}, label), button(t('action.close'), { class: 'link' }, toggle)),
+          list(t('checks.agent', { time: r.checks ? new Date(r.checks.at).toLocaleTimeString(locale()) : '' }), own),
+          list(t('checks.github', { head: gh?.head ?? '' }), gh?.items ?? []),
+          gh?.reason === 'noGh' ? h('p', { class: 'hint' }, t('checks.noGh')) : null
+        )
+      : null
+  )
+}
+
+// ---- 마지막으로 본 이후: what changed since the person last looked (src/delta.ts) ----
+// Per person in orca.storage (`seen:<review>`): the findings' fixes and answers then, and the working tree
+// as a commit (worker: git stash create). The document arrives again on every outside write
+// (orca.document session onReplace), and the working tree is read again on focus, so both stay current.
+let seen: Seen | undefined
+let seenKey = ''
+let changed: ReviewFile[] = []
+let outsideOpen: OutsideChange | undefined
+const isSeen = (v: unknown): v is Seen => !!v && typeof v === 'object' && typeof (v as Seen).findings === 'object' && Array.isArray((v as Seen).hunks)
+export async function loadSeen(r: Review) {
+  seenKey = `seen:${ledgerKey(r).slice('cost:'.length)}`
+  const v = await orca.storage.get(seenKey).catch(() => null)
+  // A new round starts from what the person last saw of the earlier one, so the bar shows what changed between rounds.
+  const was = !isSeen(v) && r.previous ? await orca.storage.get(`seen:${r.previous}`).catch(() => null) : null
+  seen = isSeen(v) ? v : isSeen(was) ? was : undefined
+  if (!seen) await renewSeen(r)
+}
+/** Everything as it is now counts as looked at: a new snapshot. */
+async function renewSeen(r: Review) {
+  const snap = r.repo ? await orca.plugin.request('delta.snap', inWorkspace(r)).then((x) => x.snap, () => undefined) : undefined
+  seen = snapshot(r, now(), snap)
+  changed = []
+  await orca.storage.set(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e))
+}
+let changesAt = 0
+export async function refreshChanges() {
+  const r = review
+  if (!r?.repo || !seen?.snap || Date.now() - changesAt < 1500) return
+  changesAt = Date.now()
+  // A failure (no repository, the budget spent) waits a minute instead of failing again on every focus.
+  const files = await orca.plugin.request('delta.changes', { ...inWorkspace(r), snap: seen.snap }).then((x) => x.files, (e: Error) => (console.warn('changes not read', e), (changesAt = Date.now() + 60_000), changed))
+  if (JSON.stringify(files) !== JSON.stringify(changed)) ((changed = files), render())
+}
+export const delta = (): Delta => (review ? deltaOf(review, seen, changed) : deltaOf({ findings: [] } as unknown as Review, undefined, []))
+export function lookAt(item: DeltaItem) {
+  if (!review || !seen) return
+  seen = markSeen(seen, review, item)
+  if (isEmpty(delta())) void renewSeen(review).then(render)
+  else void orca.storage.set(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e))
+}
+/** N: the next new thing. A finding opens as its card; a change outside every finding shows in the bar. */
+export function stepDelta() {
+  if (!review) return
+  const next = deltaItems(delta(), orderFindings(review).map((f) => f.id))[0]
+  if (!next) return void ((outsideOpen = undefined), render())
+  if (next.kind === 'finding') {
+    outsideOpen = undefined
+    return focusFinding(next.id)
+  }
+  outsideOpen = delta().outside.find((o) => o.id === next.id)
+  lookAt(next)
+  render()
+}
+export function renderDelta(): HTMLElement[] {
+  const d = delta()
+  if (isEmpty(d) && !outsideOpen) return []
+  const left = review ? deltaItems(d, orderFindings(review).map((f) => f.id)).length : 0
+  return [
+    h(
+      'div',
+      { class: 'delta', role: 'region', 'aria-label': t('delta.since'), 'data-anchor': 'delta' },
+      h(
+        'div',
+        { class: 'delta-row' },
+        h('b', {}, t('delta.since')),
+        d.fixed.length ? h('span', { class: 'chip-n fixed' }, t('delta.fixed', { n: d.fixed.length })) : null,
+        d.answered.length ? h('span', { class: 'chip-n answered' }, t('delta.answered', { n: d.answered.length })) : null,
+        d.outside.length ? h('span', { class: 'chip-n outside' }, t('delta.outside', { n: d.lines })) : null,
+        h('span', { class: 'spacer' }),
+        left ? kbtn(t('delta.next', { n: left }), 'N', { 'aria-keyshortcuts': 'N', 'data-anchor': 'btn.deltaNext' }, stepDelta) : null,
+        outsideOpen || left ? button(t('delta.clear'), { class: 'link' }, () => {
+          outsideOpen = undefined
+          if (review) void renewSeen(review).then(render)
+        }) : null
+      ),
+      outsideOpen
+        ? h('div', { class: 'delta-hunk' }, h('div', { class: 'label' }, t('delta.outsideAt', { path: outsideOpen.path, line: outsideOpen.line, adds: outsideOpen.adds, dels: outsideOpen.dels })), hunksDiff([{ header: '', lines: outsideOpen.lines }]))
+        : null
+    )
+  ]
+}
+/** An accepted finding whose fix the person has not judged yet. */
+export const fixPending = (f: Finding) => !!f.fix && f.decision?.state === 'accepted' && !!f.decision.submitted && !f.fix.verdict
+export function fixVerdict(id: string, verdict: 'ok' | 'reopened') {
+  flash(t(verdict === 'ok' ? 'fix.okToast' : 'fix.reopenToast'), 2500, false)
+  act({ type: 'fixVerdict', id, verdict, at: now() })
+  if (delta().fixed.includes(id)) lookAt({ kind: 'finding', id })
+  const next = review && deltaItems(delta(), orderFindings(review).map((f) => f.id)).find((x) => x.kind === 'finding')
+  next ? focusFinding(next.id) : render()
+}

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { asScroll, isSplit, stillness, toggleAll, toggleFile, type ViewState } from './diff-view'
+import { asScroll, isSplit, stillness, toggleAll, toggleFile, type ViewState } from './diff-model'
 
 test('toggle: S switches the whole review and clears overrides; ⇧S flips one file', () => {
   let s: ViewState = { mode: 'unified', overrides: {} }
