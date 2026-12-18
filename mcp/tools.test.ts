@@ -5,7 +5,7 @@ import { afterEach, assert, test } from 'orca/testing'
 import { reduce } from '../src/decisions'
 import { parseReview, serializeReview } from '../src/format'
 import { makeRepo, strict } from '../src/test-repo'
-import { callTool } from './tools'
+import { callTool, TOOLS } from './tools'
 
 const now = () => '2026-12-17T10:00:00Z'
 const dirs: string[] = []
@@ -271,4 +271,9 @@ test('review_attach_fix stores the checks the agent ran; a bad one is refused; t
   const since = await gitChangedSince(root, snap)
   assert.deepEqual(since.map((f) => [f.path, f.hunks?.[0].lines.map((l) => l.type + ':' + l.text)]), [['src/a.ts', ['add:five']]])
   await assert.rejects(gitChangedSince(root, '--output=x'), /sha/)
+})
+
+test('review_guide returns the full guide, and it names every other tool', async () => {
+  const { guide } = (await callTool('review_guide', undefined, { cwd: '/' })) as { guide: string }
+  for (const t of TOOLS) if (t.name !== 'review_guide') assert.match(guide, new RegExp(`\\b${t.name}\\b`), t.name)
 })

@@ -5855,7 +5855,39 @@ var USAGE = {
 };
 var INTO = { type: "string", description: "Optional: the absolute path of an existing review to add these findings to (a review skill's run that Verdict asked for); its diff is used, so repo, files and title are not needed." };
 var SKILL = { type: "string", description: "Optional: the review skill that produced these findings (as Verdict named it); every finding is tagged with it." };
+var GUIDE = `# Verdict: the review loop
+
+Verdict is a code review inbox in Orca. You write findings on a diff, the person decides on each one in Orca, and you answer their questions and fix what they accepted. The tools that read or change a review take it as id (in <workspace>/.orca/reviews) or path (any .orcareview inside the workspace); review_reply's id is the question's id instead. workspace defaults to your working directory.
+
+## 1. Write the review
+- Call review_get_ledger first: what the person already dismissed or decided on this branch. Do not raise those again; review_create drops a match anyway unless its place changed since (then it comes back as "decide again").
+- review_create the review. Each finding needs:
+  - basis: a guide rule quoted verbatim with its path:line, a requirement quoted with its id, or a scenario (concrete input or state \u2192 wrong result);
+  - reach (observed / reachable / hypothetical), and the flagged line copied verbatim in quote (checked against the file);
+  - the card: title = what happens if it stays (the consequence, not the defect's name), background, message, consequence (leave out when message says it), suggestion (required), summary (at most 60 characters);
+  - a claim step: one sentence a reviewer would say first.
+- Or review_import a report another tool wrote (a self-review 10_report.json or Claude Code code-review findings) instead of retyping it.
+- Write what the person reads in the user's language. Then tell the person to open it in Orca (Verdict: open latest review).
+
+## 2. While the person reviews
+Poll review_get_decisions and review_get_explain_requests.
+- comments[]: classify each entry yourself. A question gets an answer with review_answer. An instruction or note is applied when you fix that finding; reply only when handedOver is true (say what you will do).
+- Explain requests: answer each with review_add_explain_steps, with code steps and traces whose snippets are copied from the real files, and mark the requests they answer.
+
+## 3. Fix
+Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones, run the project's checks, and call review_attach_fix with the checks, explaining every changed hunk (the finding it serves, or a one-line reason). Do not commit unless asked.
+
+## When Verdict asks
+- A question from Verdict's inline box names an id: answer it with review_reply.
+- Asked for your review skills: report them with review_skills_report.
+- Asked to run one: put its findings into that review (review_import or review_create with into and skill), then call review_skill_done, which names the next one or says to stop.
+`;
 var TOOLS = [
+  {
+    name: "review_guide",
+    description: "The full guide to working with Verdict: how to write findings, read the person's decisions, answer, and attach fixes. Call it before your first Verdict step, and again when its text is no longer in your context.",
+    inputSchema: { type: "object", properties: {} }
+  },
   {
     name: "review_create",
     description: `Write a code review for a human to judge in Orca: findings on a diff, saved as <workspace>/.orca/reviews/<id>.orcareview. Call review_get_ledger first: findings the person already dismissed or decided on this branch are dropped here unless their place changed since (then they come back as "decide again"). Each finding needs a basis (a guide rule quoted verbatim with its path:line, a requirement quoted with its id, or a scenario: concrete input or state \u2192 wrong result), its reach, and the flagged line copied verbatim in quote: the server checks quote against the file at line (a small offset is corrected) and refuses the call with what to fix when it is not there. Write the card in four parts: title = what happens if it stays (the consequence, not the defect's name), background (\uBC30\uACBD: what the changed code does and how this diff changed it), message (\uBB34\uC2A8 \uC77C: the concrete situation), consequence (\uACB0\uACFC: what breaks; leave out when message already says it), suggestion (\uACE0\uCE58\uB824\uBA74, required). summary is the list row and cursor label (at most 60 characters). No line numbers inside sentences: the card shows the place. kind says what the person does: defect (the diff made it wrong or left something out: fix it, whatever its severity), improvement (correct but could be better: the author's call), decide (needs the person's choice: give options), pre-existing (seen outside the change: listed, not decided). Severity only orders findings within those groups. Never Review (do not raise): type errors, formatting, lint violations a fixer fixes, import order: tools catch them. A shortcut: comment (or ponytail:) that names its limit is a decision, not a finding, unless the expected load already crosses it. No finding without a concrete case. Header: whatItDoes (\uC774 \uBCC0\uACBD\uC774 \uD558\uB294 \uC77C, 2-3 sentences), verdict (one line, e.g. "\uBC14\uB85C \uBA38\uC9C0 \uAC00\uB2A5" or "1\xB73\uBC88 \uBA3C\uC800"), notChecked (\uD655\uC778\uD558\uC9C0 \uBABB\uD55C \uAC83, one line). Write everything the person reads in the user's language, the one they write to you in; Orca shows its own UI in the person's Orca language. Give repo {base, head} to read the diff from git, or files with hunks. Pass the severity scale your review skill uses as \`scale\`. The result lists warnings (soft limits you crossed: fix them next time), dropped (matched the ledger) and revisits. Returns the path.`,
@@ -6086,6 +6118,7 @@ var TOOLS = [
   }
 ];
 var HANDLERS = {
+  review_guide: async () => ({ guide: GUIDE }),
   review_create: reviewCreate,
   review_get_ledger: reviewGetLedger,
   review_import: reviewImport,
@@ -6104,6 +6137,7 @@ async function callTool(name, args, ctx) {
   return handler(args ?? {}, ctx);
 }
 export {
+  GUIDE,
   TOOLS,
   ToolError,
   callTool,

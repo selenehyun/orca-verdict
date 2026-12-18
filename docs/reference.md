@@ -296,7 +296,7 @@ scale?: [{ id: string, label?: string, rank: number, tone: 'critical' | 'caution
 
 ## For agents: the review loop
 
-The plugin's MCP server is `verdict`. Every tool works only on `<workspace>/.orca/reviews/<id>.orcareview`; `workspace` defaults to the server's working directory (your workspace). Ids are letters, digits, `-` and `_`.
+The plugin's MCP server is `verdict`. Its `instructions`, which every agent session carries, are kept short (what Verdict is, the order of the tools, and to call the guide); the full guide for agents is **`review_guide`** `{}`, which returns `{ guide }` (Markdown, `GUIDE` in `mcp/tools.ts`), so a session pays for it only when it works with Verdict. A plugin cannot contribute skills (the manifest's `skills` field is reserved), so this tool stands in for one. Every tool works only on `<workspace>/.orca/reviews/<id>.orcareview`; `workspace` defaults to the server's working directory (your workspace). Ids are letters, digits, `-` and `_`.
 
 0. **`review_get_ledger`** `{ branch? }` first: what the person already dismissed or chose on this branch. Do not raise those again; `review_create` drops a match anyway unless `git diff` since the decision's commit touches its line (±3) or quote, then keeps it with `revisit` (다시 정하기) and the old finding id. A finding that matches one in an earlier review of the same head keeps that id.
    To open another tool's review as is, **`review_import`** `{ path | data, repo?, id?, title? }` takes a self-review `10_report.json` or Claude Code code-review findings (`repo` required for those); basis and quote are not required, findings outside the diff are dropped and listed.

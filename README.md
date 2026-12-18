@@ -27,7 +27,7 @@ After you approve it, leave the plugin enabled. Then start a new agent session, 
 
 ## How an agent creates a review
 
-An agent that Orca launches gets the `verdict` MCP server. The loop is:
+An agent that Orca launches gets the `verdict` MCP server. Its instructions are short; the agent fetches the full guide with `review_guide` when it starts working with Verdict. The loop is:
 
 1. `review_get_ledger` shows what you already decided on this branch, so the agent does not raise it again.
 2. `review_create` writes `<workspace>/.orca/reviews/<id>.orcareview` with the findings and the diff from git. Each finding has a title that says the consequence, the line it flags (quoted exactly), a severity and a suggestion. `review_import` turns an existing self-review report or a Claude Code review into a review.

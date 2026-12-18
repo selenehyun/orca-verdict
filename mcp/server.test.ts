@@ -28,6 +28,10 @@ export async function callTool(name) { if (name === 'bad') throw new ToolError('
   let n = 0
   const rpc = (method: string, params?: unknown) => new Promise<Parameters<NonNullable<ReturnType<typeof waiting.get>>>[0]>((r) => (waiting.set(++n, r), child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: n, method, params }) + '\n')))
   try {
+    // The instructions every session carries stay short and point at the on-demand guide.
+    const init = (await rpc('initialize')).result as unknown as { instructions: string }
+    assert.match(init.instructions, /review_guide/)
+    assert.ok(init.instructions.length < 600, `instructions are ${init.instructions.length} characters`)
     assert.deepEqual((await rpc('tools/call', { name: 'x' })).result.structuredContent, { v: 1 })
     // The plugin is updated while the session runs: same process, new tools.
     await writeFile(join(dir, 'tools.mjs'), stub(2))
