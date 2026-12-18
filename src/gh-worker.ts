@@ -33,14 +33,17 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   return rel
 }
 
-/** Opening a PR again (or rebuilding it after a push) refreshes files and GitHub fields, but keeps what the
- *  person wrote in the earlier file: its findings and notes, and its status while the PR head is the same
- *  (a new head is not reviewed yet, so it opens again). */
+/** Opening a PR again (or rebuilding it after a push) refreshes the GitHub-derived fields and keeps the rest
+ *  of the earlier file (findings, notes, status, handoff, usage). A new head is not reviewed yet: it opens
+ *  again without the old handoff, and findings and notes on files the PR no longer changes go. */
 export function keepPersonState(fresh: Review, oldText?: string): Review {
   const old = oldText === undefined ? undefined : parseReview(oldText)
   if (!old?.ok) return fresh
-  const sameHead = !!fresh.github && old.review.github?.headSha === fresh.github.headSha
-  return { ...fresh, findings: old.review.findings, notes: old.review.notes, ...(sameHead ? { status: old.review.status } : {}) }
+  const merged: Review = { ...old.review, title: fresh.title, summary: fresh.summary, files: fresh.files, ...(fresh.id ? { id: fresh.id } : {}), ...(fresh.github ? { github: fresh.github } : {}) }
+  if (fresh.github && old.review.github?.headSha === fresh.github.headSha) return merged
+  const { handoff: _, ...rest } = merged
+  const inPr = new Set(fresh.files.map((f) => f.path))
+  return { ...rest, status: 'open', findings: rest.findings.filter((f) => inPr.has(f.file)), notes: rest.notes.filter((n) => inPr.has(n.file)) }
 }
 
 /** The open-PR input as a PR: a bare number is the PR of the repo gh resolves in the workspace. */

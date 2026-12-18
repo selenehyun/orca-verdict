@@ -95,6 +95,8 @@ let viewed: Record<string, ViewedState> = {}
 let busy = ''
 let notice = ''
 let composer: Composer | undefined
+/** Inline ask boxes whose question is on its way (a second press is ignored). */
+const asking = new Set<string>()
 let editing: string | undefined
 let submitOpen = false
 let submitEvent: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES' = 'COMMENT'
@@ -408,11 +410,18 @@ function composerEl(c: Composer): HTMLElement {
   const canAsk = !!c.quote && (host.canAsk() || active())
   const ask = async () => {
     const text = draftOf(key)
-    if (!text || !c.quote) return
-    // A refused send keeps the box and its text, as askBox does.
-    if (!host.ask(c.quote, text) && !(await askAgent(text, `${c.quote.where ?? c.path}:\n\`\`\`\n${c.quote.text}\n\`\`\``))) return
+    if (!text || !c.quote || asking.has(key)) return
+    asking.add(key)
+    let sent: boolean
+    try {
+      // A refused send keeps the box and its text, as askBox does.
+      sent = host.ask(c.quote, text) || (await askAgent(text, `${c.quote.where ?? c.path}:\n\`\`\`\n${c.quote.text}\n\`\`\``))
+    } finally {
+      asking.delete(key)
+    }
+    if (!sent) return
     drafts.delete(key)
-    close()
+    if (composer === c) close()
   }
   const primary = gh ? () => post(false) : ask
   return h(

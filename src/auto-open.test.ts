@@ -90,6 +90,7 @@ test('opening a PR again keeps the notes and findings of its earlier file, and i
   const pushed = { ...fresh, github: { ...fresh.github!, headSha: '2'.repeat(40) } }
   assert.equal(keepPersonState(pushed, old).status, 'open', 'a new head is not reviewed yet')
   assert.deepEqual(keepPersonState(pushed, old).notes.map((n) => n.text), ['mine'])
+  assert.deepEqual(keepPersonState({ ...pushed, files: [{ path: 'b.ts', hunks: [] }] }, old).notes, [], 'a note on a file the PR no longer changes goes')
   assert.equal(keepPersonState(fresh, 'not json'), fresh)
   assert.equal(keepPersonState(fresh), fresh)
 })

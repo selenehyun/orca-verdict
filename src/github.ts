@@ -386,7 +386,9 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
   }
   // A pending review this call opened for a thread GitHub then refused is deleted again, not left empty.
   const refused = async (e: unknown) => {
-    if (created) await gh.graphql(M.discard, { review: created }, { write: true }).catch(() => undefined)
+    // Only while it is still empty: a thread that got through unseen stays.
+    const now = created ? (await prMeta(gh, ref).catch(() => undefined))?.pending : undefined
+    if (now?.id === created && now?.count === 0) await gh.graphql(M.discard, { review: created }, { write: true }).catch(() => undefined)
     return e
   }
   try {
@@ -446,7 +448,13 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
   }
   // GitHub's PR diff is against the merge base, not base's tip: rebuilt files read their old side there.
   let mergeBase: Promise<string> | undefined
-  const oldSha = () => (mergeBase ??= gh.rest<{ merge_base_commit: { sha: string } }>(`repos/${ref.owner}/${ref.repo}/compare/${pull.base.sha}...${pull.head.sha}?per_page=1`).then((c) => c.merge_base_commit.sha, () => pull.base.sha))
+  const oldSha = () => (mergeBase ??= gh.rest<{ merge_base_commit: { sha: string } }>(`repos/${ref.owner}/${ref.repo}/compare/${pull.base.sha}...${pull.head.sha}?per_page=1`).then(
+    (c) => c.merge_base_commit.sha,
+    (e) => {
+      if (e instanceof GhError && ['auth', 'sso', 'rateLimited'].includes(e.code)) throw e
+      return pull.base.sha
+    }
+  ))
   let rebuilt = 0
   const files: ReviewFile[] = []
   for (const f of items) {
