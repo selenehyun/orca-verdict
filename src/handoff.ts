@@ -5,7 +5,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { parseReview, serializeReview, type Handoff, type Review } from './format'
+import { parseReview, serializeReview, type Handoff, type HandoffResult, type Review } from './format'
 import { coded } from './i18n'
 import { mergeReview } from './merge'
 import { submissionKey } from './decisions'
@@ -114,7 +114,7 @@ export type HandoffOptions = {
   idleWaitMs?: number
   say?: (text: string) => void
 }
-export type HandoffResult = Handoff & { file: string; already?: boolean }
+export type { HandoffResult }
 
 type Ws = { id: string; name: string; path: string }
 const RESUMABLE = new Set(['claude', 'codebuddy', 'codex', 'qoder', 'qoder-cn', 'qwen-code', 'gemini', 'antigravity', 'opencode', 'opencode2', 'pi', 'mimo-code', 'droid', 'grok', 'devin', 'omp', 'prime-agent', 'copilot', 'cursor', 'kimi', 'muse', 'zcode', 'dsh', 'jcode', 'kiro', 'hermes'])

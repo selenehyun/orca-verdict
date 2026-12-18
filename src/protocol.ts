@@ -1,7 +1,7 @@
 // The editor <-> worker contract, declared once: editor/main.ts and src/worker.ts both read it.
 import type { Review, ReviewFile, Step } from './format'
 import type { ProjectCheck } from './checks'
-import type { HandoffResult } from './handoff'
+import type { HandoffResult } from './format'
 import type { Skill } from './skills'
 import type { ExplainAsk, ExplainResult } from './explain'
 import type { InvestigateResult } from './investigator'
