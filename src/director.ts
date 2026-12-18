@@ -461,7 +461,11 @@ export class Director {
     }
     if (this.cache.has(key)) return validate(this.cache.get(key), 'cache')
     if (this.unavailable) return { cues: [], dropped: [], source: 'fallback', ms: 0, reason: this.unavailable }
-    const outcome = await this.enqueue(key, summarize(screen), prefetch)
+    // The same screen already asked (a prefetch still running): wait for that turn, within this request's deadline.
+    const pending = this.inflight.get(key)
+    const outcome = pending
+      ? await Promise.race([pending, new Promise<TurnOutcome>((ok) => setTimeout(() => ok({ resultMs: this.opts.turnTimeoutMs, partial: [] }), prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs))])
+      : await this.track(key, this.enqueue(key, summarize(screen), prefetch))
     if (outcome.superseded) return { cues: [], dropped: [], source: 'fallback', ms: Math.round(performance.now() - t0), reason: 'superseded' }
     if (outcome.error) {
       this.noteError(outcome.error)
@@ -475,6 +479,13 @@ export class Director {
       return outcome.partial.length ? validate({ cues: outcome.partial }, 'partial', { reason: 'timeout', ...firstCueMs }) : { cues: [], dropped: [], source: 'fallback', ms: Math.round(performance.now() - t0), reason: 'timeout', ...firstCueMs }
     }
     return validate(outcome.raw, 'director', firstCueMs)
+  }
+
+  private inflight = new Map<string, Promise<TurnOutcome>>()
+  private track(key: string, p: Promise<TurnOutcome>): Promise<TurnOutcome> {
+    this.inflight.set(key, p)
+    void p.finally(() => this.inflight.get(key) === p && this.inflight.delete(key))
+    return p
   }
 
   close() {

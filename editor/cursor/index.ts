@@ -149,6 +149,15 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** The hunk the person is studying: the dwelled one, a selection's, else the one at the middle of the view. */
   function studied(e: CursorEvent) {
     if (e.kind === 'hunk-dwell') return prHunk(e.path, e.hunk)
+    if (e.kind === 'rest') {
+      // The hunk under the rested line: the code view showing that line (its file is not in the target).
+      const m = /^(old:)?L(\d+)$/.exec(e.target)
+      const side = m?.[1] ? 'old' : 'new'
+      const v = m && anchors.visible().find((x) => x.side === side && x.from <= +m[2] && +m[2] <= x.to)
+      const hunks = v && host.review()?.files.find((f) => f.path === v.path)?.hunks
+      const index = hunks ? hunkAt(hunks, side, +m![2]) : -1
+      return v && index >= 0 ? prHunk(v.path, index) : undefined
+    }
     const sel = e.kind === 'select' && e.sel.where === 'code' && e.sel.path && e.sel.side && e.sel.line ? e.sel : undefined
     const hunks = sel && host.review()?.files.find((f) => f.path === sel.path)?.hunks
     const v = sel ? (hunks ? { path: sel.path!, index: hunkAt(hunks, sel.side!, sel.line!) } : undefined) : codeInView()
@@ -775,8 +784,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!director.available) console.warn(`cursor: director unavailable (${director.reason}); rules only`)
     renderControls()
     // PR mode: the hunk already in view had its moment to prefetch before the director was there.
-    const h = signals.prMode ? codeInView() : undefined
-    if (h) prefetchHunk(h)
+    if (signals.prMode) signals.prefetchNow()
     // PR mode: the cursor works now with the static start order; the model's order and summaries follow.
     if (!director.warming) return
     const warm = await open(PR_WARM_WAIT_MS)

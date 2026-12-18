@@ -188,7 +188,7 @@ function directorRequests(orca: OrcaWorkerApi) {
       // No answer (signed out, crashed): the static order now, not stored, so the next open asks again.
       const settle = () => {
         const { warming: _w, ...status } = sess.status
-        sess.status = { ...status, prWarm: director.prWarm ?? validateWarm(undefined, pr) }
+        sess.status = { ...status, prWarm: director.prWarm ?? validateWarm(undefined, pr), ...(director.unavailable ? { available: false, reason: director.unavailable } : {}) }
         if (!stored && director.prWarm) void storePrWarm(head, director.prWarm)
       }
       settle()

@@ -342,6 +342,10 @@ export class Signals {
   }
 
   private prefetched = new Set<string>()
+  /** The hunk in view now (the director just became available), unless it was already prefetched. */
+  prefetchNow() {
+    this.prefetch()
+  }
   private prefetch() {
     const h = this.typing ? undefined : this.host.codeInView?.()
     const key = h && `${h.path}|${h.header}`

@@ -62,7 +62,7 @@ export type ScreenState = {
 export function screenKey(s: ScreenState): string {
   const e = s.event
   const ev =
-    e.kind === 'rest' ? `rest:${e.target}` : e.kind === 'dwell' ? `dwell:${e.seconds}` : e.kind === 'hunk-dwell' ? `hunk-dwell:${e.path}#${e.hunk}:${e.seconds}` : e.kind === 'idle' ? `idle:${e.seconds}:${e.since}` : e.kind === 'evidence-offscreen' ? `off:${e.edge}` : e.kind === 'walk-step' ? `walk:${e.at}` : e.kind === 'decision' ? `decision:${e.remaining}` : e.kind === 'select' ? `select:${e.sel.how === 'copy' ? 'copy:' : ''}${selKey(e.sel)}` : e.kind
+    e.kind === 'rest' ? `rest:${e.target}${s.hunk ? `@${s.hunk.path}#${s.hunk.index}` : ''}` : e.kind === 'dwell' ? `dwell:${e.seconds}` : e.kind === 'hunk-dwell' ? `hunk-dwell:${e.path}#${e.hunk}:${e.seconds}` : e.kind === 'idle' ? `idle:${e.seconds}:${e.since}` : e.kind === 'evidence-offscreen' ? `off:${e.edge}` : e.kind === 'walk-step' ? `walk:${e.at}` : e.kind === 'decision' ? `decision:${e.remaining}` : e.kind === 'select' ? `select:${e.sel.how === 'copy' ? 'copy:' : ''}${selKey(e.sel)}` : e.kind
   return [s.level, s.finding?.id ?? '-', s.finding?.state ?? '-', ev, s.walk ? `w${s.walk.at}` : '', s.tutorial ? `t${s.tutorial.step}` : ''].join('|')
 }
 

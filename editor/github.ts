@@ -137,7 +137,7 @@ let openedOnce = false
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, active, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy('agent.open'), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prBody: () => load?.pr.body, composing: () => !!composer, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+  return { sync, active, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy('agent.open'), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prBody: () => load?.pr.body, composing: () => !!composer || !!editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
 }
 
 const r = () => host.review()
@@ -229,7 +229,6 @@ async function rebuild() {
 
 async function write(label: string, m: Mutation, draftKey?: string, done?: () => void) {
   if (busy || !load) return
-  if (m.op === 'viewed' && m.viewed) host.viewed?.()
   busy = label
   notice = ''
   host.render()
@@ -237,6 +236,7 @@ async function write(label: string, m: Mutation, draftKey?: string, done?: () =>
     const out = await orca.plugin.request('gh.mutate', { key: load.key, expectedHead: snapshotHead, mutation: m })
     if (draftKey) drafts.delete(draftKey)
     done?.()
+    if (m.op === 'viewed' && m.viewed) host.viewed?.()
     if (out.reconciled) host.flash(t('gh.reconciled'))
     busy = ''
     await refresh(false)

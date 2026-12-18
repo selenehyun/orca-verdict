@@ -100,3 +100,12 @@ test('a studied hunk: its lines with markers (capped), and where a remark on it 
   assert.deepEqual(firstChange('x.ts', { lines: lines.slice(0, 2) }), { kind: 'lines', path: 'x.ts', side: 'old', line: 2, endLine: 2 }, 'only removals: the old side')
   assert.equal(firstChange('x.ts', { lines: lines.slice(0, 1) }), undefined)
 })
+
+test('PR mode: resting on the same line number in two hunks is two screens', () => {
+  const base: ScreenState = { event: { kind: 'rest', target: 'L42' }, level: 'normal', visible: [], recent: [], progress: { decided: 0, total: 0, blockingLeft: 0 }, anchors: [] }
+  const a = screenKey({ ...base, hunk: { path: 'a.ts', header: '@@ -40 +40 @@', index: 0 } })
+  const b = screenKey({ ...base, hunk: { path: 'b.ts', header: '@@ -40 +40 @@', index: 0 } })
+  assert.notEqual(a, b)
+  assert.equal(screenKey(base), screenKey({ ...base }), 'a review with findings keys as before')
+  assert.match(screenKey(base), /\|rest:L42\|/)
+})

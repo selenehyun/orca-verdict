@@ -264,3 +264,15 @@ test('PR mode: a plan does not queue behind the structured warm-up, and a remark
   assert.deepEqual(r.cues[0].detail, { basis: '} catch { return null }', reason: '실패가 null로 바뀌는지 보세요' })
   assert.match(r.dropped.join(), /risk basis is not quoted from the hunk/)
 })
+
+test('a request for a screen whose prefetch is still running waits for that turn instead of asking again', async () => {
+  const { d, lines } = await make('ok', 300)
+  await d.start()
+  const s = screen({ kind: 'dwell', seconds: 8 })
+  const early = d.plan(s, screenKey(s), true)
+  await new Promise((r) => setTimeout(r, 50))
+  const r = await d.plan(s, screenKey(s))
+  assert.equal(r.source, 'director')
+  assert.equal((await early).source, 'director')
+  assert.equal((await lines()).filter((l) => l.turn).length, 2, 'the warm-up and one plan turn')
+})

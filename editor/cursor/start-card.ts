@@ -65,7 +65,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     const avoid = [...document.querySelectorAll(HEAD_CONTROLS)].map((c) => c.getBoundingClientRect()).filter((r) => r.width && r.bottom > v.y && r.top < v.y + v.h).map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }))
     const here = el.getBoundingClientRect()
     const spots = [...(stay ? [{ x, y: here.top }] : []), { x, y: v.y + HEAD_PX + MARGIN }, ...avoid.map((a) => ({ x, y: a.y + a.h + MARGIN })), { x, y: v.y + v.h - h - MARGIN }]
-    const p = placeClear(spots, w, h, { ...v, y: v.y + HEAD_PX }, avoid)
+    const p = placeClear(spots, w, h, { ...v, y: v.y + HEAD_PX, h: v.h - HEAD_PX }, avoid)
     el.style.left = `${Math.round(p.x)}px`
     el.style.top = `${Math.round(p.y)}px`
   }
