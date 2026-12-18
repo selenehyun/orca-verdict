@@ -4,7 +4,7 @@
 // Serves the repo itself on a free port and lets Chrome pick its own debugging port, so worktrees run side by
 // side. Shots go to .shots/ at the repo root (gitignored).
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, relative } from 'node:path'
@@ -18,7 +18,7 @@ process.chdir(here)
 const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.ttf': 'font/ttf' }
 const server = createServer((req, res) => {
   const path = join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname))
-  if (relative(root, path).startsWith('..') || !existsSync(path)) return res.writeHead(404).end()
+  if (relative(root, path).startsWith('..') || !statSync(path, { throwIfNoEntry: false })?.isFile()) return res.writeHead(404).end()
   res.writeHead(200, { 'content-type': MIME[extname(path)] ?? 'text/plain', 'cache-control': 'no-store' }).end(readFileSync(path))
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
@@ -30,7 +30,13 @@ const file = process.argv[3] ?? 'sample.orcareview'
 const mode = process.argv[4] ?? 'unified'
 const profile = mkdtempSync(join(tmpdir(), 'rt-'))
 const chrome = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`, 'about:blank'], { stdio: 'ignore' })
-process.on('exit', () => chrome.kill())
+chrome.on('error', (e) => (console.error(`Chrome did not start (${e.message}); set CHROME to its binary`), process.exit(1)))
+process.on('exit', () => {
+  chrome.kill()
+  // shortcut: Chrome may still be writing its profile as it dies, so this can leave the temp folder behind.
+  try { rmSync(profile, { recursive: true, force: true }) } catch {}
+})
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let ws
 let port
@@ -44,6 +50,7 @@ for (let i = 0; i < 50 && !ws; i++) {
     await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)))
   } catch { ws = undefined }
 }
+if (!ws) (console.error('Chrome did not open a DevTools page in 10 s; set CHROME to its binary'), process.exit(1))
 let id = 0
 const waits = new Map()
 const logs = []
@@ -74,7 +81,7 @@ await cdp('Page.enable')
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
 await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}` })
 await sleep(4000)
-if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync('/tmp/rt-debug.png', Buffer.from(s.data, 'base64')); console.log(logs.join('\n')); process.exit(0) }
+if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'rt-debug.png'), Buffer.from(s.data, 'base64')); console.log(logs.join('\n')); process.exit(0) }
 const results = {}
 const t0 = await ev('performance.now()')
 const step = async (name, fn) => {
@@ -98,7 +105,7 @@ if (process.argv[5] === 'look') {
     const s = await cdp('Page.captureScreenshot')
     const cap = await ev(`[...document.querySelectorAll('.ac-cap, .ac-tag, .ac')].filter(e => e.getBoundingClientRect().width && e.textContent.trim() && !e.closest('.ac-ctl')).map(e => e.className + ':' + e.textContent.trim().slice(0, 40)).join(' | ')`)
     console.log('AC', Date.now() - t, cap)
-    if ((cap && cap !== last) || i === 5 || i === 22) fs.writeFileSync(`/tmp/${process.argv[6]}-${i}.png`, Buffer.from(s.data, 'base64'))
+    if ((cap && cap !== last) || i === 5 || i === 22) fs.writeFileSync(join(OUT, `${process.argv[6]}-${i}.png`), Buffer.from(s.data, 'base64'))
     last = cap; best = best ?? (cap ? s.data : undefined)
   }
   console.log('done')
@@ -264,12 +271,14 @@ if (process.argv[5] === 'gh') {
       console.log('APART end key', JSON.stringify(await m())); await shot('apart-end')
     }
   }
+  // The first comment starts the pending review (리뷰 시작); later ones join it (리뷰에 추가).
+  const addToReview = () => press('button', '리뷰 시작').catch(() => press('button', '리뷰에 추가'))
   if (scene === 'comment') {
     await comment(); await shot('select-comment')
-    await press('button', '리뷰에 추가'); await sleep(900); await shot('pending-added')
+    await addToReview(); await sleep(900); await shot('pending-added')
   }
   if (scene === 'submit') {
-    await comment(); await press('button', '리뷰에 추가'); await sleep(900)
+    await comment(); await addToReview(); await sleep(900)
     await press('header button', '보류 중'); await shot('submit-dialog')
     await press('.gh-submit label, .gh-submit .gh-radio', '승인'); await press('.gh-submit button.primary'); await sleep(900)
     await shot('submit-refused')
@@ -323,7 +332,7 @@ if (process.argv[5] === 'stress') {
   })()`)
   const label = await shown()
   const exc = logs.filter((l) => l.startsWith('EXC'))
-  const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(process.env.SHOT ?? '/tmp/rt-stress.png', Buffer.from(s.data, 'base64'))
+  const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(process.env.SHOT ?? join(OUT, 'rt-stress.png'), Buffer.from(s.data, 'base64'))
   console.log(JSON.stringify({ seen, view, label, exceptions: exc.length, first: exc[0]?.slice(0, 120) }, null, 1))
   // round 1 opens the card for the first time; from then on the space must not grow
   const grew = seen.at(-1).height > seen[1].height + 1 || seen.at(-1).pads > seen[1].pads
