@@ -362,6 +362,7 @@ handle.addEventListener('pointerdown', (e) => {
   handle.setPointerCapture(e.pointerId)
   const startX = e.clientX
   const startW = root.getBoundingClientRect().width
+  document.body.classList.add('list-sized') // a width dragged here wins over the narrow-editor cap
   let frame = 0
   const move = (ev: PointerEvent) => {
     setWidth(startW + ev.clientX - startX)
@@ -378,6 +379,7 @@ handle.addEventListener('pointerdown', (e) => {
   handle.addEventListener('pointerup', up)
 })
 handle.addEventListener('dblclick', () => {
+  document.body.classList.remove('list-sized')
   setWidth(WIDTH.initial)
   void orca.storage.set(WIDTH_KEY, WIDTH.initial).catch(() => {})
   host?.render()

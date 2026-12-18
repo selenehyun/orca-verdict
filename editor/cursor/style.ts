@@ -32,10 +32,11 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 @keyframes ac-wait { 0%, 100% { opacity: .25; transform: scale(.7); } 50% { opacity: 1; transform: scale(1); } }
 .ac .ac-txt small { font-weight: 500; opacity: .72; margin-left: 6px; }
 .ac .ac-arrow { width: 100%; text-align: center; font-size: 18px; opacity: 0; }
-.ac .ac-arrow.in { opacity: 1; animation: ac-nudge 1.1s cubic-bezier(.4,0,.2,1) infinite; }
+.ac .ac-arrow.in { opacity: 1; animation: ac-nudge 1.1s cubic-bezier(.4,0,.2,1) 3 forwards; }
 @keyframes ac-nudge { 0%, 100% { transform: translateY(-4px); } 50% { transform: translateY(5px); } }
-.ac.idle { animation: ac-breathe 2.4s ease-in-out infinite; }
-@keyframes ac-breathe { 0%, 100% { filter: brightness(.85); } 50% { filter: brightness(1.15); } }
+/* A few cycles, then still: a loop that never ends keeps pulling the eye off the code. */
+.ac.idle { animation: ac-breathe 2.4s ease-in-out 3; }
+@keyframes ac-breathe { 0%, 100% { filter: none; } 25% { filter: brightness(.85); } 75% { filter: brightness(1.15); } }
 /* The dim is its own layer, not the cursor: it stays on the target while the cursor turns from ring into label. */
 .ac-dim { z-index: 29; border-radius: 10px; box-shadow: 0 0 0 200vmax rgba(0,0,0,.45); opacity: 0; transition: opacity 180ms ease, transform 260ms cubic-bezier(.2,.8,.2,1), width 260ms cubic-bezier(.2,.8,.2,1), height 260ms cubic-bezier(.2,.8,.2,1); }
 .ac-dim.in { opacity: 1; }

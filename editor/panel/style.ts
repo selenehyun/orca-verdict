@@ -2,6 +2,9 @@
 // stripe on each row is the same colour as the open card's left rail.
 export const css = String.raw`
 body .body { grid-template-columns: var(--panel-w, 340px) minmax(0, 1fr); }
+/* A narrow editor keeps most of its width for the diff: the list gets at most 30% of it, never under 240px,
+   until the person drags the handle in this tab. */
+@media (max-width: 1100px) { body:not(.list-sized, .list-collapsed) .body { grid-template-columns: min(var(--panel-w, 340px), max(240px, 30vw)) minmax(0, 1fr); } }
 body.list-collapsed .panel { visibility: hidden; }
 .panel { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: 1px 0 0 var(--orca-border); }
 .panel kbd { height: 16px; min-width: 16px; font-size: 10px; }
