@@ -314,7 +314,7 @@ A `decide` finding comes back `accepted` with `decision.choice`: fix it that way
 npx tsc -p .
 orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
 orca plugin check . --json
-orca plugin validate . --json
+orca plugin validate . --json       # must show no warnings: src/validate.test.ts fails the tests otherwise
 scripts/build-mcp.sh               # mcp/server.mjs (stable entry) + mcp/tools.mjs (reloaded by a running server on change)
 node scripts/smoke.mjs             # the bundled server over stdio, against a temp git repo
 orca plugin dev watch . --check --shot ./.orca/shots --json   # needs approval the first time

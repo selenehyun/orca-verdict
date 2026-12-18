@@ -15,7 +15,7 @@ import {
 } from '../src/decisions'
 import { asMode, asScroll, isSplit as splitIn, stillness, toggleAll, toggleFile, type DiffMode, type Scroll, type ViewState } from '../src/diff-view'
 import { buildSides, splitAnchor, splitRow, findingLines, hunkOf, hunkRanges, modelLine, zoneAnchors, type Sides } from '../src/diff-model'
-import type { HandoffResult } from '../src/handoff'
+import type { HandoffResult } from '../src/format'
 import type { InvestigateResult } from '../src/investigator'
 import '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'

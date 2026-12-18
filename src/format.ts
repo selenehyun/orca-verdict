@@ -142,6 +142,8 @@ export type Repo = { workspacePath?: string; base: string; head: string }
 export type CreatedBy = { agent?: string; sessionId?: string }
 /** How 에이전트에게 고치게 하기 reached an agent, written by the worker once per submission (`key`). */
 export type Handoff = { at: string; path: 'live' | 'resume' | 'launch'; agent: string; sessionId?: string; terminalId: string; workspace: string; key: string; queued?: boolean }
+/** What 에이전트에게 고치게 하기 tells the editor. Here, not in handoff.ts: the editor must not import worker-only code (validate warns). */
+export type HandoffResult = Handoff & { file: string; already?: boolean }
 export type Review = {
   version: 4
   title: string
