@@ -1,0 +1,69 @@
+// Notifications: an agent answer or fix while the person is elsewhere is told once; while they look, nothing.
+import { readFile, rm, writeFile } from 'node:fs/promises'
+import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
+import { callTool } from '../mcp/tools'
+import { parseReview, serializeReview } from './format'
+import { marksOf, newsSince } from './notify'
+import { makeRepo, strict } from './test-repo'
+import * as main from './worker'
+import { setLocale } from './i18n'
+
+setLocale('en')
+let worker: TestWorker | undefined
+let cleanup: string | undefined
+afterEach(async () => {
+  await worker?.deactivate()
+  worker = undefined
+  if (cleanup) await rm(cleanup, { recursive: true, force: true })
+})
+
+const finding = (id: string) => strict({ id, file: 'src/a.ts', line: 2, severity: 'warning', title: 'Why caps?', message: 'TWO is shouting.' }, 'TWO')
+
+test('news: agent answers and fixes count once by id; human entries are not news', () => {
+  const thread = (from: 'human' | 'agent', id: string) => ({ id, from, text: 't', at: 'x' })
+  const r = (entries: ReturnType<typeof thread>[], fix?: string) => ({ findings: [{ id: 'f', thread: entries, ...(fix ? { fix: { hunks: [], at: fix } } : {}) }] }) as never
+  const before = marksOf(r([thread('human', 'h1'), thread('agent', 'a1')]))
+  assert.deepEqual(newsSince(before, marksOf(r([thread('human', 'h1'), thread('agent', 'a1'), thread('human', 'h2')]))), { answers: 0, fixes: 0 })
+  assert.deepEqual(newsSince(before, marksOf(r([thread('agent', 'a1'), thread('agent', 'a2')], 't1'))), { answers: 1, fixes: 1 })
+  assert.deepEqual(newsSince(marksOf(r([], 't1')), marksOf(r([], 't2'))), { answers: 0, fixes: 1 }, 'a fix attached again')
+})
+
+test('an agent answer while the person is in another workspace: one notification; the same file again, none; while looking, none', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const made = (await callTool('review_create', { id: 'r1', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: [finding('caps')] }, { cwd: root, env: {} })) as { path: string }
+  let focused = 'ws-other'
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }, { id: 'ws-other', kind: 'worktree', name: 'other', path: '/nowhere', branch: 'x', hostId: 'local' }], truncated: false },
+      'workspace.readContext': () => (focused === 'ws-1' ? { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] } : { workspaceId: 'ws-other', branch: 'x', displayName: 'other', terminals: [] }),
+      'statusBar.update': { ok: true },
+      'notifications.show': { delivered: true }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'Caps', findingIds: ['caps'], workspacePath: root } }, { panel: 'review-tour' })
+  await new Promise((r) => setTimeout(r, 300))
+  const event = { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-1', state: 'done' as const, receivedAt: Date.now() }
+  const settle = () => new Promise((r) => setTimeout(r, 100))
+
+  await callTool('review_answer', { id: 'r1', findingId: 'caps', text: 'Because.' }, { cwd: root, env: {} })
+  await worker.emit('agent.status.changed', event)
+  await settle()
+  assert.deepEqual(host.callsOf('notifications.show'), [{ title: 'The agent answered', body: 'Caps · feature' }])
+  await worker.emit('agent.status.changed', { ...event, state: 'working' })
+  await settle()
+  assert.equal(host.callsOf('notifications.show').length, 1, 'nothing new: not told again')
+
+  // A fix lands while the person is on the review (its workspace focused, its editor reporting): no notification.
+  focused = 'ws-1'
+  await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'Caps', findingIds: ['caps'], workspacePath: root } }, { panel: 'review-tour' })
+  const r = parseReview(await readFile(made.path, 'utf8'))
+  if (!r.ok) throw new Error(r.errors.join('\n'))
+  r.review.findings[0].fix = { hunks: [], at: '2026-12-19T00:00:00Z' }
+  await writeFile(made.path, serializeReview(r.review))
+  await worker.emit('agent.status.changed', event)
+  await settle()
+  assert.equal(host.callsOf('notifications.show').length, 1, 'looking: not told')
+  assert.deepEqual(worker.refusals, [])
+})

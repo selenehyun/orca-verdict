@@ -28,12 +28,15 @@ import { callTool } from '../mcp/tools'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPullRequest, resolvePrInput } from './gh-worker'
 import { sessionRequests } from './agent-session'
 import { agentWaiter, inWorkspace } from './agent-wait'
+import { marksOf, newsSince, type Marks } from './notify'
 import { execFile } from 'node:child_process'
 import { listArgs, parseListOutput } from './skills'
 
 const STATUS_ITEM = 'review'
 /** A review editor's status report counts this long; its editor re-sends every 30 s while visible. */
 export const STATUS_TTL_MS = 75_000
+/** A report this recent means its editor is on screen: a visible editor reports every 30 s. */
+const LOOK_MS = 40_000
 const REVIEWS = join('.orca', 'reviews')
 type Workspace = { id: string; name: string; path: string; kind?: 'worktree' | 'folder' }
 const trimSlash = (p: string) => p.replace(/[\\/]+$/, '')
@@ -437,6 +440,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (locale) setLocale(locale)
     if (review) {
       reports.set(panel.id, { panel: panel.id, at: Date.now(), review })
+      void watch(review)
       const ws = await resolveWorkspace(orca).catch(() => undefined)
       if (!ws || !inside(review.workspacePath, ws)) return { ok: true as const }
     }
@@ -446,6 +450,52 @@ export default function activate(orca: OrcaWorkerApi): void {
     expiry = setTimeout(() => void orca.host.call('statusBar.update', { id: STATUS_ITEM, text: 'Review', icon: 'check', tone: 'neutral', tooltip: 'Verdict: open the latest review', visible: true }).catch(() => null), STATUS_TTL_MS)
     life.signal.addEventListener('abort', () => clearTimeout(expiry), { once: true })
     return { ok: true as const }
+  })
+
+  // Notifications while the person is elsewhere: every review an editor reported this session, by file,
+  // with the answers and fixes already seen (or told), read again on each agent status change in its workspace.
+  type Watched = { ws: Workspace; title: string; marks: Marks; busy: Promise<void> }
+  const watched = new Map<string, Watched>()
+  const watching = new Set<string>()
+  async function watch(review: Report['review']) {
+    const key = `${review.title}\n${[...review.findingIds].sort().join('\n')}`
+    if (watching.has(key)) return
+    watching.add(key)
+    const ws = await resolveWorkspace(orca, review.workspacePath).catch(() => undefined)
+    const file = ws && (await findReviewFile([ws.path], review.title, review.findingIds).catch(() => undefined))
+    const r = file && parseReview(await readFile(file, 'utf8').catch(() => ''))
+    if (!ws || !file || !r || !r.ok) return void watching.delete(key)
+    watched.set(file, { ws, title: review.title, marks: marksOf(r.review), busy: Promise.resolve() })
+    // shortcut: keeps the 20 newest reviews reported since the worker started; raise it if people juggle more.
+    if (watched.size > 20) watched.delete(watched.keys().next().value!)
+  }
+  /** The person is on this review: its workspace is focused and its editor is the one that reported last
+   *  (a visible editor reports every 30 s; a tab switched away stops). Without a title, the workspace is enough. */
+  const looking = async (ws: Workspace, title?: string) => {
+    const focused = await resolveWorkspace(orca).catch(() => undefined)
+    if (focused?.id !== ws.id) return false
+    if (title === undefined) return true
+    const last = [...reports.values()].sort((a, b) => b.at - a.at)[0]
+    return !!last && Date.now() - last.at < LOOK_MS && last.review.title === title
+  }
+  /** One desktop notification, only when the person is not looking. notifications.show has no click action. */
+  const tell = async (ws: Workspace, title: string | undefined, head: string, review: string) => {
+    if (await looking(ws, title)) return
+    await orca.host.call('notifications.show', { title: head, body: t('notify.body', { review, workspace: ws.name }) }).catch((e: Error) => orca.log(`notification not shown: ${e.message}`))
+  }
+  const recheck = (file: string, w: Watched) =>
+    (w.busy = w.busy.then(async () => {
+      const r = parseReview(await readFile(file, 'utf8').catch(() => ''))
+      if (!r.ok) return
+      const now = marksOf(r.review)
+      const news = newsSince(w.marks, now)
+      w.marks = now
+      // One per change: a fix (it usually comes with its answers) or else the answers.
+      if (news.fixes) await tell(w.ws, w.title, t('notify.fixed', { n: news.fixes }), w.title)
+      else if (news.answers) await tell(w.ws, w.title, t('notify.answered', { n: news.answers }), w.title)
+    }).catch((e: unknown) => orca.log(`notify ${file}: ${String(e)}`)))
+  orca.events.on('agent.status.changed', (e) => {
+    for (const [file, w] of watched) if (inWorkspace(w.ws.id)(e)) void recheck(file, w)
   })
 
   orca.panels.handle('review.refreshDiff', async ({ workspacePath, base, head }) => {
@@ -538,7 +588,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const exists = (path: string) => stat(path).then(() => true, () => false)
   const fixAgentSetting = () => orca.settings.get('fixAgent').then((v) => (typeof v === 'string' && v.trim() ? v.trim() : 'claude'), () => 'claude')
   /** Gets `prompt` to the agent (deliver's rules), then opens `rel` once the agent has written it. Once per id. */
-  async function agentJob(ws: Workspace, id: string, prompt: string, who: Pick<DeliverOptions, 'sessionId' | 'agent' | 'anyLive'>, what: string) {
+  async function agentJob(ws: Workspace, id: string, prompt: string, who: Pick<DeliverOptions, 'sessionId' | 'agent' | 'anyLive'>, what: string, opened?: () => Promise<void>) {
     const rel = join(REVIEWS, `${id}.orcareview`)
     const focused = () => resolveWorkspace(orca).then((w) => w.id === ws.id, () => false)
     const fixAgent = await fixAgentSetting()
@@ -555,7 +605,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         term = sent.terminalId
         orca.log(`${what} → ${sent.agent} ${sent.terminalId} (${sent.path}), waiting for ${rel}`)
         for (const end = Date.now() + 30 * 60_000; Date.now() < end && !signal.aborted; await waiter.next(15_000)) {
-          if (await exists(join(ws.path, rel))) return void (await openInEditor(orca, ws, rel))
+          if (await exists(join(ws.path, rel))) return void (await openInEditor(orca, ws, rel), await opened?.())
         }
         if (!signal.aborted) throw new Error(`no ${rel} after 30 minutes`)
       } finally {
@@ -602,7 +652,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     let id = head ? `${stem}-${head}` : `${stem}-r2`
     for (let n = 2; id === previous || (await exists(join(ws.path, REVIEWS, `${id}.orcareview`))); n++) id = `${stem}-${head || 'r'}-${n}`
     const by = prev.createdBy
-    await agentJob(ws, id, AGAIN_PROMPT(file, id, previous), { ...(by?.sessionId ? { sessionId: by.sessionId } : { anyLive: true }), ...(by?.agent ? { agent: by.agent } : {}) }, `re-review ${previous}`)
+    await agentJob(ws, id, AGAIN_PROMPT(file, id, previous), { ...(by?.sessionId ? { sessionId: by.sessionId } : { anyLive: true }), ...(by?.agent ? { agent: by.agent } : {}) }, `re-review ${previous}`, () => tell(ws, undefined, t('notify.again'), prev.title))
     again.set(file, id)
     return reviewingNotice()
   }
