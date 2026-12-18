@@ -173,10 +173,11 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     const waiter = agentWaiter(orca, inWorkspace(ws.id))
     let live = await find()
     try {
-      for (const end = Date.now() + (o.idleWaitMs ?? 15 * 60_000); live?.state === 'blocked'; live = await find()) {
-        if (Date.now() > end) throw new Error(coded('handoff.agentBusy'))
-        o.say?.(coded('handoff.agentBusyWait'))
-        await waiter.next(30 * poll)
+      // Any agent in the workspace wakes it, so the notice is said once, not on every look.
+      for (let end = Date.now() + (o.idleWaitMs ?? 15 * 60_000), said = false; live?.state === 'blocked'; live = await find()) {
+        if (Date.now() >= end) throw new Error(coded('handoff.agentBusy'))
+        if (!said) o.say?.(coded('handoff.agentBusyWait')), (said = true)
+        await waiter.next(Math.min(30 * poll, end - Date.now()))
       }
     } finally {
       waiter.dispose()

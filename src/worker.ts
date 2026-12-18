@@ -545,11 +545,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     const job = (async () => {
       // An agent writes the review with review_create and then ends its turn: each status change of an
       // agent in the workspace looks at once (the 15 s fallback: see agent-wait.ts).
-      const waiter = agentWaiter(orca, inWorkspace(ws.id))
+      let term: string | undefined
+      // The agent's own terminal too: Orca may not tie its pane to a workspace.
+      const waiter = agentWaiter(orca, (e) => inWorkspace(ws.id, term)(e))
       const signal = life.signal
       signal.addEventListener('abort', waiter.dispose)
       try {
         const sent = await deliver(orca, ws, prompt, { fixAgent, focused, ...who })
+        term = sent.terminalId
         orca.log(`${what} → ${sent.agent} ${sent.terminalId} (${sent.path}), waiting for ${rel}`)
         for (const end = Date.now() + 30 * 60_000; Date.now() < end && !signal.aborted; await waiter.next(15_000)) {
           if (await exists(join(ws.path, rel))) return void (await openInEditor(orca, ws, rel))

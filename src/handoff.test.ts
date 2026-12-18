@@ -56,7 +56,7 @@ const opts = { fixAgent: 'claude', pollMs: 1, focused: async () => true }
 test('(1) the live session that wrote the review: a working agent gets the prompt at once (queued), a blocked one only once answered', async () => {
   for (const [states, queued, polls, says] of [
     [['working'], true, 1, 0],
-    [['blocked', 'blocked', 'done'], false, 3, 2]
+    [['blocked', 'blocked', 'done'], false, 3, 1]
   ] as const) {
     const { file, ws } = await reviewFile({ createdBy: { agent: 'claude', sessionId: 's-author' } })
     const left = [...states]
@@ -75,7 +75,7 @@ test('(1) the live session that wrote the review: a working agent gets the promp
     assert.equal((await read(file)).handoff?.queued === true, queued, 'recorded in the file')
     assert.deepEqual(host.callsOf('terminal.sendText'), [{ terminalId: 't-author', text: FIX_PROMPT(file), enter: true }])
     assert.equal(host.callsOf('agents.list').length, polls)
-    assert.equal(said.length, says, 'says it waits only while a prompt in the terminal waits for an answer')
+    assert.equal(said.length, says, 'says it waits (once) only while a prompt in the terminal waits for an answer')
     assert.equal(host.callsOf('agent.launch').length + host.callsOf('agent.resume').length, 0)
     await worker?.deactivate()
     worker = undefined

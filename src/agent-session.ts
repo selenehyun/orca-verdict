@@ -166,10 +166,11 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
         if (r?.skillRun && next && !next.typed) await send(ws, runSkillPrompt(file, next.name, workspace), r.skillRun.session).catch(() => undefined)
       },
       sleep: (ms) => waiter.next(ms),
+      pause: (ms) => new Promise((ok) => setTimeout(ok, ms)),
       now: () => Date.now()
     }, DRIVE)
       .catch((e: unknown) => orca.log(`skill run ${file}: ${String(e)}`))
-      .finally(() => (waiter.dispose(), driving.delete(file)))
+      .finally(() => (driving.delete(file), waiter.dispose()))
   }
   // One run at a time per file: a second press (another tab) while this file's run starts is refused.
   const starting = new Set<string>()

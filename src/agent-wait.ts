@@ -34,6 +34,7 @@ export function agentWaiter(orca: OrcaWorkerApi, match: (e: Status) => boolean) 
         wake = done
       }),
     dispose: () => {
+      if (closed) return
       closed = true
       sub.dispose()
       wake?.()
