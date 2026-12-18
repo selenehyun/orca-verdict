@@ -1,0 +1,112 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, assert, test } from 'orca/testing'
+import { frontmatter, isReviewSkill, scanSkills } from './skill-scan'
+import { driveRun, type DriverDeps } from './skill-driver'
+import { finishSkill, mergeSkills, startRun, type SkillRun } from './skills'
+
+const dirs: string[] = []
+afterEach(async () => {
+  for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true })
+})
+const skill = async (dir: string, name: string, fm: string) => {
+  await mkdir(join(dir, name), { recursive: true })
+  await writeFile(join(dir, name, 'SKILL.md'), `---\n${fm}\n---\n\nbody\n`)
+}
+
+test('frontmatter: one-line, quoted and block values', () => {
+  assert.deepEqual(frontmatter('---\nname: self-review\ndescription: "Review my own diff"\ndisable-model-invocation: true\n---\nx'), { name: 'self-review', description: 'Review my own diff', 'disable-model-invocation': 'true' })
+  assert.deepEqual(frontmatter('---\ndescription: >\n  Audits the\n  change\nname: a\n---'), { description: 'Audits the change', name: 'a' })
+  assert.deepEqual(frontmatter('no frontmatter'), {})
+})
+
+test('review-type filter: review/audit/lint/security/verify in the name, or a code-review phrase in the description; not other skills', () => {
+  for (const [n, d] of [['self-review', ''], ['ponytail-audit', 'Quality audit'], ['x', '변경을 코드 리뷰해요'], ['security-scan', ''], ['pr', 'Reviews the diff of a pull request'], ['verify-pr', '']]) assert.ok(isReviewSkill(n, d), n)
+  for (const [n, d] of [['grilling', 'Interview the user about a plan'], ['tdd', 'Test-driven development'], ['deploy', 'Ship it'], ['rex', 'inspect terminal output'], ['triage', 'categorise, verify, grill']]) assert.ok(!isReviewSkill(n, d), n)
+})
+
+test('scan: project, user and installed plugin skills; user-only marked; project wins; codex reads .agents', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'skills-'))
+  dirs.push(root)
+  const ws = join(root, 'ws')
+  const home = join(root, 'home')
+  const config = join(root, 'profile')
+  await skill(join(ws, '.claude', 'skills'), 'self-review', 'name: self-review\ndescription: Review the branch before a PR\ndisable-model-invocation: true')
+  await skill(join(ws, '.claude', 'skills'), 'deploy', 'description: Ship it')
+  await skill(join(config, 'skills'), 'self-review', 'description: a user copy (the project one wins)')
+  await skill(join(home, '.claude', 'skills'), 'code-audit', 'description: audit')
+  const plugin = join(root, 'cache', 'ponytail')
+  await skill(join(plugin, 'skills'), 'ponytail-review', 'description: Quality review of a change')
+  await skill(join(root, 'cache', 'other', 'skills'), 'other-review', 'description: review')
+  await mkdir(join(config, 'plugins'), { recursive: true })
+  await writeFile(join(config, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'ponytail@market': [{ scope: 'user', installPath: plugin }], 'other@m': [{ scope: 'project', projectPath: '/elsewhere', installPath: join(root, 'cache', 'other') }] } }))
+  await skill(join(ws, '.agents', 'skills'), 'codex-review', 'description: review\ndisable-model-invocation: true')
+
+  const got = await scanSkills(ws, 'claude', { CLAUDE_CONFIG_DIR: config }, home)
+  assert.deepEqual(got, [
+    { name: 'self-review', description: 'Review the branch before a PR', userOnly: true },
+    { name: 'code-audit', description: 'audit' },
+    { name: 'ponytail:ponytail-review', description: 'Quality review of a change' }
+  ])
+  assert.deepEqual(await scanSkills(ws, 'codex', {}, home), [{ name: 'codex-review', description: 'review' }], 'codex: no typed skills')
+})
+
+test('merge: the agent report first (its description wins, never user-only), then the folders’ others', () => {
+  const merged = mergeSkills([{ name: 'code-review', description: 'from the agent' }], [{ name: 'code-review', description: 'disk', userOnly: true }, { name: 'self-review', description: 'disk', userOnly: true }])
+  assert.deepEqual(merged, [{ name: 'code-review', description: 'from the agent' }, { name: 'self-review', description: 'disk', userOnly: true }])
+  assert.deepEqual(mergeSkills(undefined, [{ name: 'a', description: '' }]), [{ name: 'a', description: '' }])
+})
+
+/** A fake session: the run on disk, the agent's states over time, and what the driver did. */
+function fake(states: string[], onFollowUp: (run: { skillRun?: SkillRun }) => void) {
+  let doc: { skillRun?: SkillRun } = {}
+  let t = 0
+  let i = 0
+  const did: string[] = []
+  const d: DriverDeps = {
+    run: async () => doc.skillRun,
+    state: async () => states[Math.min(i++, states.length - 1)],
+    type: async (text) => void did.push(`type ${text}`),
+    followUp: async (name) => (did.push(`follow ${name}`), onFollowUp(doc)),
+    fail: async (name) => {
+      did.push(`fail ${name}`)
+      const out = finishSkill(doc, name, 'failed')
+      if (typeof out !== 'string') doc = out.review
+    },
+    sleep: async (ms) => void (t += ms),
+    now: () => t
+  }
+  return { d, did, set: (r: { skillRun?: SkillRun }) => (doc = r), get: () => doc }
+}
+
+test('driver: waits for idle, types /name, waits for working then done, asks for the import; the agent’s done moves on', async () => {
+  const f = fake(['working', 'done', 'working', 'working', 'done'], (doc) => {
+    const out = finishSkill(doc, 'self-review', 'done') // the agent imported and called review_skill_done
+    if (typeof out !== 'string') f.set(out.review)
+  })
+  f.set(startRun({}, 't1', ['self-review'], ['self-review']) as { skillRun?: SkillRun })
+  await driveRun(f.d, { pollMs: 1000, startMs: 10_000, maxMs: 60_000 })
+  assert.deepEqual(f.did, ['type /self-review', 'follow self-review'])
+  assert.equal(f.get().skillRun!.items[0].status, 'done')
+})
+
+test('driver: a typed skill that never starts fails, and the run goes on; untyped ones are left to the agent', async () => {
+  const f = fake(['done'], () => {})
+  const started = startRun({}, 't1', ['self-review', 'code-review'], ['self-review']) as { skillRun?: SkillRun }
+  f.set(started)
+  let polls = 0
+  const run = f.d.run
+  // code-review (the agent's) finishes on its own after a few polls.
+  f.d.run = async () => {
+    const r = await run()
+    if (r?.items[1].status === 'running' && ++polls > 2) {
+      const out = finishSkill(f.get(), 'code-review', 'done')
+      if (typeof out !== 'string') f.set(out.review)
+    }
+    return run()
+  }
+  await driveRun(f.d, { pollMs: 1000, startMs: 3000, maxMs: 60_000 })
+  assert.deepEqual(f.did, ['type /self-review', 'fail self-review'])
+  assert.deepEqual(f.get().skillRun!.items.map((x) => x.status), ['failed', 'done'])
+})

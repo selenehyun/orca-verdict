@@ -101,3 +101,13 @@ test('the background list: only the Skill tool, the CLI json result parsed and c
   assert.equal(parseListOutput(JSON.stringify({ is_error: true, result: 'Credit balance is too low' })), 'Credit balance is too low')
   assert.match(parseListOutput(JSON.stringify({ structured_output: { skills: [{ description: 'x' }] } })) as string, /name/)
 })
+
+test('MCP: when the next skill is user-only, review_skill_done tells the agent to stop (Verdict types it)', async () => {
+  const { root } = await makeRepo()
+  dirs.push(root)
+  const file = (await call(root, 'review_create', { id: 'r2', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: [CAPS] })).path as string
+  await updateReview(file, (r) => startRun(r, 'term-1', ['code-review', 'self-review'], ['self-review']))
+  const done = await call(root, 'review_skill_done', { path: file, name: 'code-review' })
+  assert.deepEqual(done.next, { name: 'self-review', typed: true, instruction: 'Verdict starts /self-review in this session itself. Stop here and do nothing more.' })
+  assert.equal((await read(file)).skillRun!.items[1].typed, true, 'typed survives the file format')
+})

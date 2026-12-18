@@ -546,6 +546,8 @@ export const zh: Catalog = {
   'agent.noWorkspace': "没有检出 {repo} 的 Orca 工作区。添加一个（或打开其文件夹）即可就此 PR 询问智能体。",
   'skills.refreshing': "正在刷新…",
   'skills.opensAgent': "运行时会先打开智能体",
+  'skills.typed': "/ 输入运行",
+  'skills.typedTitle': "像你在会话中输入 /名称 一样运行（智能体无法自行调用）",
   'skills.button': "审查技能",
   'skills.title': "选择智能体会话的审查技能并在此审查上运行",
   'skills.aria': "审查技能",

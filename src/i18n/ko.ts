@@ -546,6 +546,8 @@ export const ko: Catalog = {
   'agent.noWorkspace': "{repo}를 체크아웃한 Orca 워크스페이스가 없습니다. 하나를 추가하거나 폴더를 열면 이 PR에 대해 에이전트에게 물을 수 있습니다.",
   'skills.refreshing': "새로 받는 중…",
   'skills.opensAgent': "실행하면 에이전트를 먼저 열어요",
+  'skills.typed': "/ 입력 실행",
+  'skills.typedTitle': "세션에 /이름을 직접 입력한 것처럼 실행해요 (에이전트가 스스로 부를 수 없는 스킬)",
   'skills.button': "리뷰 스킬",
   'skills.title': "에이전트 세션의 리뷰 스킬을 골라 이 리뷰에 실행해요",
   'skills.aria': "리뷰 스킬",
