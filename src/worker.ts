@@ -22,7 +22,7 @@ import { coded, locale, setLocale, t, text as textOf } from './i18n'
 import { addCall, asLedger, usageOf, type CallUsage, type Source } from './cost'
 import { parseReview } from './format'
 import { roundDone } from './decisions'
-import { recordDecisions } from './ledger-io'
+import { excludeReviews, recordDecisions } from './ledger-io'
 import { importId } from './import'
 import { callTool } from '../mcp/tools'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPullRequest, resolvePrInput } from './gh-worker'
@@ -71,6 +71,7 @@ export function capFiles(files: ReviewFile[], budget = DELTA_BUDGET): ReviewFile
 const isInside = (rel: string) => !isAbsolute(rel) && !rel.split(/[\\/]/).includes('..') && rel.trim() !== ''
 
 async function openInEditor(orca: OrcaWorkerApi, ws: Workspace, rel: string) {
+  if (rel.startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
   // editor.open alone does not show another workspace (a bot chat may have the focus): show it first.
   await orca.host.call('workspace.open', { workspaceId: ws.id })
   // shortcut: editor.open has no line/column, so the file opens at its top; add one when Orca does.
@@ -459,7 +460,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   // Where the editor's file lives, found once when it opens: every later request names this workspace, so
   // moving the focus (to a bot chat, another worktree) never moves the review's git, checks or files.
-  orca.panels.handle('review.bind', async ({ title, findingIds, workspacePath }) => ({ workspacePath: (await reviewFile(title, findingIds, workspacePath)).ws.path }))
+  orca.panels.handle('review.bind', async ({ title, findingIds, workspacePath }) => {
+    const { file, ws } = await reviewFile(title, findingIds, workspacePath)
+    if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
+    return { workspacePath: ws.path }
+  })
   // The file's text as it is on disk: the editor puts its tab back to it before the hand-off writes.
   orca.panels.handle('review.diskText', async ({ title, findingIds, workspacePath }) => ({ text: await readFile((await reviewFile(title, findingIds, workspacePath)).file, 'utf8') }))
   orca.panels.handle('review.handoff', async ({ title, findingIds, workspacePath, submitted }, { panel }) => {

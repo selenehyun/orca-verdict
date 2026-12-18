@@ -1,0 +1,80 @@
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { assert, test } from 'orca/testing'
+import { excludeReviews } from './ledger-io'
+
+const git = (cwd: string, ...args: string[]) =>
+  new Promise<string>((resolve, reject) => execFile('git', ['-C', cwd, ...args], (e, out) => (e ? reject(e) : resolve(out))))
+const temps: string[] = []
+const temp = async (name: string) => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), `verdict-${name}-`)))
+  temps.push(dir)
+  return dir
+}
+const repo = async () => {
+  const root = await temp('exclude')
+  await git(root, 'init', '-q')
+  return root
+}
+const exclude = (root: string) => readFile(join(root, '.git', 'info', 'exclude'), 'utf8')
+/** What `git status` lists once a review file is written in `ws`. */
+const statusWithReview = async (ws: string) => {
+  await mkdir(join(ws, '.orca', 'reviews'), { recursive: true })
+  await writeFile(join(ws, '.orca', 'reviews', 'a.orcareview'), '{}')
+  return (await git(ws, 'status', '--porcelain', '-uall')).trim()
+}
+const cleanup = () => Promise.all(temps.splice(0).map((d) => rm(d, { recursive: true, force: true })))
+
+test('excludeReviews: creates info/ and the exclude file when absent', async () => {
+  try {
+    const root = await repo()
+    await rm(join(root, '.git', 'info'), { recursive: true, force: true })
+    await excludeReviews(root)
+    assert.equal(await exclude(root), '.orca/reviews/\n')
+    assert.equal(await statusWithReview(root), '')
+  } finally {
+    await cleanup()
+  }
+})
+
+test('excludeReviews: keeps other content, adds a trailing newline, and adds nothing when already ignored', async () => {
+  try {
+    const root = await repo()
+    await writeFile(join(root, '.git', 'info', 'exclude'), '# mine\n*.log')
+    await excludeReviews(root)
+    assert.equal(await exclude(root), '# mine\n*.log\n.orca/reviews/\n')
+    for (const line of ['/.orca/reviews\n', '.orca/\n']) {
+      const other = await repo()
+      await writeFile(join(other, '.git', 'info', 'exclude'), line)
+      await excludeReviews(other)
+      assert.equal(await exclude(other), line)
+    }
+  } finally {
+    await cleanup()
+  }
+})
+
+test('excludeReviews: a linked worktree writes the shared exclude; a subfolder gets its path; a plain folder is skipped', async () => {
+  try {
+    const root = await repo()
+    await git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
+    const wt = join(await temp('wt'), 'wt')
+    await git(root, 'worktree', 'add', '-q', wt)
+    await excludeReviews(wt)
+    assert.ok((await exclude(root)).split('\n').includes('.orca/reviews/'))
+    await writeFile(join(wt, 'x.orcareview'), '{}')
+    assert.equal(await statusWithReview(wt), '?? x.orcareview')
+    const sub = join(wt, 'packages', 'app')
+    await mkdir(sub, { recursive: true })
+    await excludeReviews(sub)
+    assert.ok((await exclude(root)).endsWith('\npackages/app/.orca/reviews/\n'))
+    assert.equal(await statusWithReview(sub), '?? x.orcareview')
+    await git(root, 'worktree', 'remove', '--force', wt)
+    const plain = await temp('plain')
+    await excludeReviews(plain, () => assert.fail('a plain folder logs nothing'))
+  } finally {
+    await cleanup()
+  }
+})

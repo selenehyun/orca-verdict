@@ -24,6 +24,7 @@ declare module 'node:fs/promises' {
   type Stats = { mtimeMs: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function writeFile(path: string, data: string, options?: { flag?: string }): Promise<void>
+  export function appendFile(path: string, data: string): Promise<void>
   export function rename(from: string, to: string): Promise<void>
   export function mkdir(path: string, options?: { recursive?: boolean }): Promise<unknown>
   export function mkdtemp(prefix: string): Promise<string>

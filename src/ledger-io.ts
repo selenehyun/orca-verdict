@@ -1,8 +1,8 @@
 /** The decision ledger on disk and the git questions it asks. Node only: the worker and the MCP server. */
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { appendFile, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import { isSafeRef, parseUnifiedDiff } from './git'
 import { isRepoPath, parseReview, type Review } from './format'
 import { addEntries, emptyLedger, entriesOf, ledgerName, type Ledger, type LedgerEntry } from './ledger'
@@ -13,6 +13,34 @@ const git = (cwd: string, args: string[]) =>
   )
 
 export const reviewsDirOf = (root: string) => join(root, '.orca', 'reviews')
+
+const excluded = new Map<string, Promise<void>>()
+/** Keeps review files out of `git status` (and Orca's uncommitted count on deleting a workspace): `.orca/reviews/`
+ *  goes into the repo's local exclude, which linked worktrees share. Once per workspace per process; a folder
+ *  outside git is skipped, and a failure is only logged. */
+export function excludeReviews(root: string, log: (m: string) => void = (m) => console.warn(m)): Promise<void> {
+  let p = excluded.get(root)
+  if (!p)
+    excluded.set(
+      root,
+      (p = addExclude(root).catch((e: Error) => {
+        excluded.delete(root) // tried again on the next write or open
+        log(`verdict: .orca/reviews/ not added to the git exclude: ${e.message}`)
+      }))
+    )
+  return p
+}
+async function addExclude(root: string): Promise<void> {
+  const [out, prefix] = await Promise.all([git(root, ['rev-parse', '--git-path', 'info/exclude']), git(root, ['rev-parse', '--show-prefix'])].map((p) => p.then((s) => s.trim(), () => undefined)))
+  if (!out || prefix === undefined) return
+  // Already ignored by any rule (.orca/, a .gitignore, an earlier run): nothing to add.
+  if (await git(root, ['check-ignore', '-q', '--no-index', '.orca/reviews/x.orcareview']).then(() => true, () => false)) return
+  const file = resolve(root, out)
+  const text = await readFile(file, 'utf8').catch(() => '')
+  await mkdir(dirname(file), { recursive: true })
+  // Appended, never rewritten: a concurrent writer can at worst add the line twice. A workspace below the repo's top gets its own path.
+  await appendFile(file, `${text && !text.endsWith('\n') ? '\n' : ''}${prefix}.orca/reviews/\n`)
+}
 /** The workspace's branch; a detached HEAD falls back to the review's head ref. */
 export async function branchOf(root: string, fallback?: string): Promise<string> {
   const b = (await git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim()
@@ -34,6 +62,7 @@ export async function readLedger(root: string, branch: string): Promise<Ledger> 
 async function writeLedger(root: string, l: Ledger): Promise<void> {
   const file = ledgerPath(root, l.branch)
   await mkdir(reviewsDirOf(root), { recursive: true })
+  await excludeReviews(root)
   const tmp = `${file}.${randomUUID()}.tmp`
   await writeFile(tmp, JSON.stringify(l, null, 2) + '\n', { flag: 'wx' })
   await rename(tmp, file)
