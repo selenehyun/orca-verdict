@@ -119,14 +119,17 @@ function directorRequests(orca: OrcaWorkerApi) {
     const v = await orca.storage.get(PR_WARM_KEY).catch(() => null)
     return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, PrWarm>) : {}
   }
+  let prWarmChain = Promise.resolve()
+  // Serial: two editors warming at once must not each write the map over the other's entry.
   const storePrWarm = (head: string, w: PrWarm) =>
-    prWarms()
+    (prWarmChain = prWarmChain
+      .then(() => prWarms())
       .then((m) => {
         delete m[head]
         const next = Object.entries({ ...m, [head]: w }).slice(-PR_WARM_KEEP)
         return orca.storage.set(PR_WARM_KEY, Object.fromEntries(next))
       })
-      .catch((e: unknown) => orca.log(`pr warm-up not saved: ${String(e)}`))
+      .catch((e: unknown) => orca.log(`pr warm-up not saved: ${String(e)}`)))
   let logChain = Promise.resolve()
   const logLatency = (r: PlanResult, prefetch: boolean, model: string) => {
     const entry = { at: new Date().toISOString(), ms: r.ms, ...(r.firstCueMs !== undefined ? { firstCueMs: r.firstCueMs } : {}), source: r.source, cues: r.cues.length, prefetch, model }
@@ -175,9 +178,9 @@ function directorRequests(orca: OrcaWorkerApi) {
     orca.log(`director warm in ${Math.round(performance.now() - t0)} ms (${model}, ${effort}, ${cli})`)
     if (director.unavailable) s.status = { ...s.status, available: false, reason: director.unavailable }
     if (head && brief.pr) {
-      const prWarm = director.prWarm ?? validateWarm(undefined, brief.pr)
-      s.status = { ...s.status, prWarm }
-      if (!stored && director.prWarm) void storePrWarm(head, prWarm)
+      // No answer (signed out, crashed): the static order now, not stored, so the next open asks again.
+      s.status = { ...s.status, prWarm: director.prWarm ?? validateWarm(undefined, brief.pr) }
+      if (!stored && director.prWarm) void storePrWarm(head, director.prWarm)
     }
     return s.status
   })

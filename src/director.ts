@@ -411,8 +411,8 @@ export class Director {
     this.warm ??= this.enqueue('warm-up', user, false).then((o) => {
       this.warm = null
       if (o.error) this.noteError(o.error)
-      // A failed warm-up still gets the static start order, so the start card never waits on the model.
-      if (pr && !this.prWarm) this.prWarm = validateWarm(o.raw, pr)
+      // Only a real answer: the worker stores this by head, and a failed one must be asked again next open.
+      if (pr && !this.prWarm && !o.error && o.raw !== undefined) this.prWarm = validateWarm(o.raw, pr)
     })
     return this.warm
   }

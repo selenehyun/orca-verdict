@@ -231,4 +231,9 @@ test('PR mode: the warm-up turn asks for the start order and summaries and keeps
   assert.match(turns[0], /fill "start"/)
   assert.match(turns[1], /"start": \[\]/)
   assert.ok(users[0].args!.includes(JSON.stringify(PR_SCHEMA)))
+  // No answer (signed out): nothing to store, so the worker shows the static order and asks again next open.
+  const out = new Director({ command: [process.execPath, STUB, 'signedout', '10', log], model: 'claude-haiku-5-5', effort: 'low', brief: { ...brief, findings: [], pr } })
+  directors.push(out)
+  await out.start()
+  assert.equal(out.prWarm, null)
 })

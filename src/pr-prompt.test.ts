@@ -15,7 +15,11 @@ const pr: PrBrief = {
     { path: 'src/config.ts', status: 'modified', add: 2, del: 1, viewed: false, threads: 2 },
     { path: 'README.md', status: 'modified', add: 50, del: 0, viewed: true, threads: 0 }
   ],
-  digest: 'src/api/client.ts#0 @@ -20,6 +20,9 @@ +3 −1 · retry [error]\ntest gap: src/config.ts#0 changed load, no matching test change'
+  digest: [
+    'src/api/client.ts#0 @@ -20,6 +20,9 @@ +3 −1 · retry [error]',
+    ...Array.from({ length: 13 }, (_, i) => `src/config.ts#${i} @@ -${i},1 +${i},1 @@ +1 −1`),
+    'test gap: src/config.ts#0 changed load, no matching test change'
+  ].join('\n')
 }
 const brief = { title: 'Add retry', locale: 'ko', findings: [], pr }
 
@@ -37,6 +41,8 @@ test('the author text is capped', () => {
   const f = fenceUntrusted('x'.repeat(PR_BODY_MAX + 500))
   assert.ok(f.length < PR_BODY_MAX + 100 && f.includes('500 more chars'))
   assert.equal(fenceUntrusted('<!-- only a template -->'), '<<<PR_AUTHOR_TEXT\n(empty)\nPR_AUTHOR_TEXT>>>')
+  assert.ok(fenceUntrusted('Why <!-- unclosed\nstill here').includes('still here'), 'an unclosed comment keeps the text')
+  assert.ok(!/[\ud800-\udbff]…/.test(fenceUntrusted('😀'.repeat(10), 5)), 'no lone surrogate at the cut')
 })
 
 test('only a brief with pr gets the PR prompt and schema; a normal review keeps its own', () => {
@@ -61,13 +67,14 @@ test('the warm-up keeps real files and hunks, at most 3 rows and 10 summaries, s
         { path: 'src/invented.ts', reason: 'x' },
         { path: 'src/config.ts', reason: 'again' },
         { path: 'src/api/client.ts', reason: 'a reason far longer than six words would ever need to be' },
-        { path: 'src/api/client.test.ts', reason: '그 테스트' },
-        { path: 'README.md', reason: 'a fourth' }
+        { path: 'README.md', reason: 'viewed already' },
+        { path: 'src/api/client.test.ts', reason: '그 테스트' }
       ],
       summaries: [
         { hunk: 'src/api/client.ts#0', text: '  재시도를\n 설정값으로 ' },
         { hunk: 'src/invented.ts#0', text: 'x' },
         { hunk: 'src/api/client.ts', text: 'no index' },
+        { hunk: 'src/api/client.ts#7', text: 'not in the digest' },
         { hunk: 'src/config.ts#0', text: 'y'.repeat(200) },
         ...Array.from({ length: 12 }, (_, i) => ({ hunk: `src/config.ts#${i + 1}`, text: `s${i}` }))
       ]
@@ -77,7 +84,7 @@ test('the warm-up keeps real files and hunks, at most 3 rows and 10 summaries, s
   assert.deepEqual(w.start, [{ path: 'src/config.ts', reason: '스레드 2개' }, { path: 'src/api/client.ts', reason: '' }, { path: 'src/api/client.test.ts', reason: '그 테스트' }])
   assert.equal(w.summaries['src/api/client.ts#0'], '재시도를 설정값으로')
   assert.equal(Object.keys(w.summaries).length, 10)
-  assert.ok(!('src/invented.ts#0' in w.summaries) && !('src/config.ts#0' in w.summaries))
+  assert.ok(!('src/invented.ts#0' in w.summaries) && !('src/config.ts#0' in w.summaries) && !('src/api/client.ts#7' in w.summaries))
 })
 
 test('no usable warm-up: the static order (threads, then code before tests, by size), no viewed files', () => {
