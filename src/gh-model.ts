@@ -9,6 +9,8 @@ export type DiffSide = 'LEFT' | 'RIGHT'
 export type GhComment = {
   id: string
   author?: string
+  /** GitHub's avatar URL (40px); the worker turns it into a data URI, since the editor frame loads no remote images. */
+  avatarUrl?: string
   body: string
   createdAt: string
   url: string

@@ -1,6 +1,6 @@
 // The gh adapter against recorded-shape fixtures: a fake `gh` that answers like `gh api --include`.
 import { assert, test } from 'orca/testing'
-import { GhError, GitHub, branchPr, buildRemoteReview, listThreads, listViewed, mutate, nextLink, parseIncluded, patchHunks, rateLimitUntil, staleness, type Exec, type Mutation, type WriteContext } from './github'
+import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, listThreads, listViewed, mutate, nextLink, parseIncluded, patchHunks, rateLimitUntil, staleness, type Exec, type Mutation, type WriteContext } from './github'
 import { codeOf } from './i18n'
 import { parseReview, serializeReview } from './format'
 import type { PrMeta } from './gh-model'
@@ -64,7 +64,25 @@ test('threads: every thread page and every nested comment page (by the thread no
   const threads = await listThreads(new GitHub(exec), ref)
   assert.deepEqual(threads.map((t) => [t.id, t.comments.map((c) => c.id)]), [['T1', ['c1', 'c2', 'c3']], ['T2', ['d1']]])
   assert.equal(threads[1].comments[0].author, undefined, 'a deleted account (author null) is kept')
+  assert.equal(threads[1].comments[0].avatarUrl, undefined)
   assert.equal(calls.length, 4)
+})
+
+test('comments carry the author avatar URL; the worker reads only GitHub avatar images as data URIs', async () => {
+  const gh = new GitHub(fake((c) => http(200, { data: { repository: { pullRequest: { reviewThreads: { nodes: [threadNode('T1', [{ ...comment('c1'), author: { login: 'me', avatarUrl: 'https://avatars.githubusercontent.com/u/1?s=40&v=4' } }])], pageInfo: { hasNextPage: false } } } } } })).exec)
+  const [t] = await listThreads(gh, { owner: 'o', repo: 'r', number: 7 })
+  assert.equal(t.comments[0].avatarUrl, 'https://avatars.githubusercontent.com/u/1?s=40&v=4')
+  const seen: string[] = []
+  const png = (type = 'image/png', status = 200, size = 3) => async (u: string) => (seen.push(u), new Response(new Uint8Array(size).fill(65), { status, headers: { 'content-type': type } }))
+  assert.equal(await fetchAvatar('https://avatars.githubusercontent.com/u/1?s=40&v=4', png()), 'data:image/png;base64,QUFB')
+  assert.equal(await fetchAvatar('https://evil.example/u/1', png()), undefined, 'another host is never fetched')
+  assert.equal(await fetchAvatar('http://avatars.githubusercontent.com/u/1', png()), undefined, 'https only')
+  assert.equal(await fetchAvatar('not a url', png()), undefined)
+  assert.equal(seen.length, 1)
+  assert.equal(await fetchAvatar('https://avatars.githubusercontent.com/u/1', png('text/html')), undefined, 'images only')
+  assert.equal(await fetchAvatar('https://avatars.githubusercontent.com/u/1', png('image/png', 404)), undefined)
+  assert.equal(await fetchAvatar('https://avatars.githubusercontent.com/u/1', png('image/png', 200, 300 * 1024)), undefined, 'size cap')
+  assert.equal(await fetchAvatar('https://avatars.githubusercontent.com/u/1', async () => { throw new Error('offline') }), undefined)
 })
 
 test('viewed states across file pages', async () => {

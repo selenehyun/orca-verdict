@@ -4,7 +4,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { GhError, GitHub, branchPr, buildRemoteReview, ghExec, listThreads, listViewed, mutate, prMeta, type PrRef } from './github'
+import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, ghExec, listThreads, listViewed, mutate, prMeta, type PrRef } from './github'
 import { pageOf, parsePrUrl, type GhThread, type ViewedState } from './gh-model'
 import { isSafeRef } from './git'
 import { serializeReview } from './format'
@@ -102,6 +102,14 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     } catch (e) {
       throw toError(e)
     }
+  })
+
+  // Avatars per URL for this worker's life: one fetch each, failures too (the editor shows the initial).
+  const avatars = new Map<string, Promise<string | undefined>>()
+  orca.panels.handle('gh.avatar', async ({ url }) => {
+    if (!avatars.has(url)) avatars.set(url, fetchAvatar(url))
+    const data = await avatars.get(url)
+    return data ? { data } : {}
   })
 
   // Re-reads only the threads and Viewed states (after a write), keeping the key.

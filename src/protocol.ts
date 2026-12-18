@@ -82,6 +82,8 @@ declare module 'orca' {
     'gh.mutate': { input: { key: string; expectedHead: string; mutation: Mutation }; output: Applied }
     /** Builds the PR's review from GitHub (no checkout) in the workspace and opens it. */
     'gh.openPr': { input: { url: string; workspacePath?: string }; output: { file: string } }
+    /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */
+    'gh.avatar': { input: { url: string }; output: { data?: string } }
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
     'agent.attach': {
       input: { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; start: boolean; pr?: string }

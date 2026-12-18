@@ -414,6 +414,8 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .gh-c { padding: 8px 0; border-top: 1px solid var(--line); }
 .gh-c:first-of-type { border-top: 0; }
 .gh-meta { font-size: 12px; min-height: var(--ctl-h-sm); }
+.gh-avatar { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; overflow: hidden; background: var(--orca-muted); color: var(--orca-muted-foreground); font: 600 11px/1 var(--orca-font-sans); }
+.gh-avatar img { display: block; width: 100%; height: 100%; }
 /* Text actions (질문, 수정, 삭제, 접기): links, with a 24px hit area. */
 .gh .link, .gh-pr .link { min-height: var(--ctl-h-sm); padding: 0 4px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); }
 .gh .link:hover, .gh-pr .link:hover { background: var(--ctl-hover); } .gh-meta time { color: var(--orca-muted-foreground); }

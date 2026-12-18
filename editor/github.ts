@@ -246,6 +246,23 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
 }
 const draftOf = (key: string) => (drafts.get(key) ?? '').trim()
 
+/** The author's picture (the worker reads it: the frame loads no remote images), an initial until then or
+ *  when there is none. One request per URL for the editor's life. */
+const avatars = new Map<string, Promise<string | undefined>>()
+function avatarEl(login: string | undefined, url: string | undefined): HTMLElement {
+  const name = login ?? t('gh.ghost')
+  const el = h('span', { class: 'gh-avatar', role: 'img', 'aria-label': name }, name.slice(0, 1).toUpperCase())
+  if (!url) return el
+  if (!avatars.has(url)) avatars.set(url, orca.plugin.request('gh.avatar', { url }).then((r) => r.data, () => undefined))
+  void avatars.get(url)!.then((data) => {
+    if (!data) return
+    el.removeAttribute('role')
+    el.removeAttribute('aria-label')
+    el.replaceChildren(Object.assign(document.createElement('img'), { src: data, alt: name }))
+  })
+  return el
+}
+
 function commentEl(x: GhThread, c: GhComment): HTMLElement {
   const own = c.viewerCanUpdate || c.viewerCanDelete
   const key = `edit:${c.id}`
@@ -268,6 +285,7 @@ function commentEl(x: GhThread, c: GhComment): HTMLElement {
     h(
       'div',
       { class: 'gh-meta' },
+      avatarEl(c.author, c.avatarUrl),
       h('b', {}, c.author ?? t('gh.ghost')),
       c.author && c.author === load?.pr.author ? h('span', { class: 'gh-badge' }, t('gh.authorBadge')) : null,
       h('time', { datetime: c.createdAt, title: c.createdAt }, when(c.createdAt)),

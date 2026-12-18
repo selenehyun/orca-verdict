@@ -173,12 +173,37 @@ function errorOf(h: Http, write?: boolean): GhError {
 }
 
 // ---- reads ----
-const COMMENT = 'id body createdAt url state viewerCanUpdate viewerCanDelete diffHunk author { login }'
+const COMMENT = 'id body createdAt url state viewerCanUpdate viewerCanDelete diffHunk author { login avatarUrl(size: 40) }'
 const THREAD = `id path subjectType line startLine diffSide startDiffSide originalLine originalStartLine isResolved isOutdated viewerCanReply viewerCanResolve viewerCanUnresolve comments(first: 50) { nodes { ${COMMENT} } pageInfo { hasNextPage endCursor } }`
 type Page<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } }
-type RawComment = Omit<GhComment, 'author' | 'diffHunk'> & { author: { login: string } | null; diffHunk?: string | null }
+type RawComment = Omit<GhComment, 'author' | 'avatarUrl' | 'diffHunk'> & { author: { login: string; avatarUrl?: string } | null; diffHunk?: string | null }
 type RawThread = Omit<GhThread, 'comments'> & { comments: Page<RawComment> }
-const comment = (c: RawComment): GhComment => ({ id: c.id, ...(c.author ? { author: c.author.login } : {}), body: c.body, createdAt: c.createdAt, url: c.url, state: c.state, viewerCanUpdate: c.viewerCanUpdate, viewerCanDelete: c.viewerCanDelete, ...(c.diffHunk ? { diffHunk: c.diffHunk } : {}) })
+const comment = (c: RawComment): GhComment => ({ id: c.id, ...(c.author ? { author: c.author.login } : {}), ...(c.author?.avatarUrl ? { avatarUrl: c.author.avatarUrl } : {}), body: c.body, createdAt: c.createdAt, url: c.url, state: c.state, viewerCanUpdate: c.viewerCanUpdate, viewerCanDelete: c.viewerCanDelete, ...(c.diffHunk ? { diffHunk: c.diffHunk } : {}) })
+
+/** An author's avatar as a data URI for the editor frame (its CSP allows only 'self' and data: images).
+ *  Only GitHub's avatar host, only images, at most 256 KiB; anything else is undefined and the editor
+ *  shows the initial. */
+export async function fetchAvatar(url: string, get: (url: string) => Promise<Response> = (u) => fetch(u, { signal: AbortSignal.timeout(10_000) })): Promise<string | undefined> {
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return undefined
+  }
+  if (u.protocol !== 'https:' || u.hostname !== 'avatars.githubusercontent.com') return undefined
+  try {
+    const r = await get(u.href)
+    const type = (r.headers.get('content-type') ?? '').split(';')[0].trim()
+    if (!r.ok || !/^image\/(png|jpeg|gif|webp)$/.test(type)) return undefined
+    const bytes = new Uint8Array(await r.arrayBuffer())
+    if (bytes.length > 256 * 1024) return undefined
+    let bin = ''
+    for (const b of bytes) bin += String.fromCharCode(b)
+    return `data:${type};base64,${btoa(bin)}`
+  } catch {
+    return undefined
+  }
+}
 
 export type PrRef = { owner: string; repo: string; number: number }
 const PR_ARGS = '$owner: String!, $repo: String!, $number: Int!'
