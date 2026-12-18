@@ -9,12 +9,16 @@ import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/markdown'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
 import { pendingActions, type Pending } from './pending'
+import { carryReview } from '../src/pr-refresh'
+import { parseReview, serializeReview } from '../src/format'
 
 export type HubHost = {
   review(): Review | undefined
   where(): { workspacePath?: string }
   render(): void
   flash(text: string): void
+  /** 새로고침 swapped the review onto the PR head's diff in place; `changed`: files whose diff changed. */
+  replace(next: Review, changed: string[]): void
   /** Opens a file's section (once threads load, files with threads open). */
   openFiles(paths: string[]): void
   /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
@@ -212,20 +216,34 @@ async function refresh(full: boolean) {
   host.render()
 }
 
-/** Remote review whose PR moved on: rebuild its file from GitHub (the editor reloads it), keeping drafts. */
-async function rebuild() {
-  const review = r()
-  if (!review?.github) return refresh(true)
-  busy = 'refresh'
-  host.render()
-  try {
-    await orca.plugin.request('gh.openPr', { url: review.github.url, ...host.where() })
-  } catch (e) {
-    notice = (e as Error).message
-  }
-  busy = ''
-  host.render()
-}
+/** 새로고침: reads the PR (and the local head) again; when the review's diff is still not the PR head's and no
+ *  unpushed local commit is the cause, rebuilds the diff from GitHub and swaps it in place (src/pr-refresh.ts):
+ *  decisions, notes, drafts, the current finding and the scroll stay. */
+const freshen = () =>
+  pending.run('gh.fresh', async () => {
+    notice = ''
+    await refresh(true)
+    const review = r()
+    if (status !== 'ready' || !review || !load || headMatches()) return
+    if (load.unpushed) return host.flash(t('gh.unpushed', { n: load.unpushed }))
+    // The PR the load found (a checkout review's own branch PR), not whatever the workspace has checked out now.
+    const { pr } = load
+    const { review: fresh } = await orca.plugin.request('gh.fresh', { github: { owner: pr.owner, repo: pr.repo, number: pr.number } })
+    const now = r()
+    if (!now) return
+    const { review: next, changed } = carryReview(now, fresh)
+    // A finding the new diff no longer shows (its file or line gone) would make the file unreadable: that round
+    // opens as its own file instead, as opening the PR again does, and this one stays as it is.
+    if (!parseReview(serializeReview(next)).ok) {
+      await orca.plugin.request('gh.openPr', { url: fresh.github!.url, ...host.where() })
+      return host.flash(t('gh.refreshedApart'))
+    }
+    host.replace(next, changed)
+    snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
+    sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
+    const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
+    host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
+  })
 
 async function write(label: string, m: Mutation, draftKey?: string, done?: () => void) {
   if (busy || !load) return
@@ -496,7 +514,7 @@ function composerEl(c: Composer): HTMLElement {
 // ---- what the editor asks for ----
 function canComment(): string | undefined {
   if (!active()) return t('gh.notReady')
-  if (!headMatches()) return remote() ? t('gh.err.stale', { detail: shortSha(load!.pr.headSha) }) : t('gh.headDiffers')
+  if (!headMatches()) return remote() ? t('gh.err.stale', { detail: shortSha(load!.pr.headSha) }) : load!.unpushed ? t('gh.unpushed', { n: load!.unpushed }) : t('gh.headDiffers')
   return undefined
 }
 
@@ -604,7 +622,7 @@ function header(): HTMLElement | null {
     h('span', { class: `gh-state ${pr.state.toLowerCase()}` }, pr.isDraft && pr.state === 'OPEN' ? t('gh.pr.draft') : t(`gh.pr.${pr.state.toLowerCase() as 'open' | 'closed' | 'merged'}`)),
     pr.reviewDecision ? h('span', { class: 'gh-decision' }, t(`gh.decision.${pr.reviewDecision as 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED'}`)) : null,
     btn(t('gh.pendingSubmit', { n: pending }), { class: 'btn primary cta', 'data-anchor': 'btn.ghSubmit', disabled: !!busy }, () => ((submitOpen = true), (discardArmed = false), (focusKey = 'submit'), host.render())),
-    btn('↻', { class: 'icon-btn', 'aria-label': t('gh.refresh'), title: t('gh.refresh'), disabled: !!busy }, () => void (remote() && !headMatches() ? rebuild() : refresh(true)))
+    btn('↻', { class: 'icon-btn', 'aria-label': t('gh.refresh'), title: t('gh.refresh'), disabled: !!busy }, () => void freshen())
   )
 }
 
@@ -620,13 +638,14 @@ function banners(): HTMLElement[] {
       h(
         'div',
         { class: 'gh-banner warn', role: 'status' },
-        remote() ? t('gh.headMoved', { head: shortSha(load!.pr.headSha), mine: shortSha(review!.github!.headSha) }) : t('gh.headDiffers'),
-        remote() ? btn(t('gh.rebuild'), { class: 'btn sm', disabled: !!busy }, () => void rebuild()) : null
+        h('span', {}, remote() ? t('gh.headMoved', { head: shortSha(load!.pr.headSha), mine: shortSha(review!.github!.headSha) }) : load!.unpushed ? t('gh.unpushed', { n: load!.unpushed }) : t('gh.headDiffers')),
+        busyBtn(t('gh.rebuild'), { class: 'btn sm', disabled: !!busy, 'data-anchor': 'btn.ghFresh' }, pending.busy('gh.fresh'), () => void freshen()),
+        failNote(pending, 'gh.fresh', () => void freshen())
       )
     )
   if (notice) {
     const stale = codeOf(notice) === 'gh.err.stale'
-    out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('span', {}, textOf(notice)), stale ? btn(t('gh.refresh'), { class: 'btn sm' }, () => void (remote() ? rebuild() : refresh(true))) : null, btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((notice = ''), host.render()))))
+    out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('span', {}, textOf(notice)), stale ? btn(t('gh.refresh'), { class: 'btn sm' }, () => void freshen()) : null, btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((notice = ''), host.render()))))
   }
   if (busy) out.push(h('div', { class: 'gh-banner', role: 'status' }, t('gh.sending')))
   const apart = active() ? threads.map((x) => [x, placementOf(x)] as const).filter(([, p]) => p.kind === 'apart') : []

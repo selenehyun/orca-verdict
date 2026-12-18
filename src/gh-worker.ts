@@ -10,6 +10,7 @@ import { isSafeRef } from './git'
 import { excludeReviews } from './ledger-io'
 import { parseReview, serializeReview, type Review } from './format'
 import { coded } from './i18n'
+import { diffKey } from './pr-refresh'
 import { holdAutoOpen, openPrLocally, prInfo } from './pr-local'
 
 type Workspace = { id: string; name: string; path: string }
@@ -20,6 +21,16 @@ const revParse = (cwd: string, ref: string) =>
   isSafeRef(ref)
     ? new Promise<string | undefined>((resolve) => execFile('git', ['-C', cwd, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], (e, out) => resolve(e ? undefined : String(out).trim())))
     : Promise.resolve(undefined)
+/** Commits on `ref` that neither a remote-tracking branch nor the PR head has: the local work GitHub cannot show.
+ *  The PR head counts too (a fork PR's checkout has no remote-tracking branch); when it is not here yet it is
+ *  fetched from the base repo's pull ref. Unknown counts as none (새로고침 then rebuilds from GitHub). */
+async function unpushedOf(cwd: string, ref: string, prHead: string, number: number): Promise<number> {
+  if (!isSafeRef(ref)) return 0
+  const run = (args: string[]) => new Promise<string | undefined>((resolve) => execFile('git', ['-C', cwd, ...args], (e, out) => resolve(e ? undefined : String(out).trim())))
+  const count = () => run(['rev-list', '--count', `${ref}^{commit}`, '--not', '--remotes', prHead])
+  const n = (await count()) ?? ((await run(['fetch', '--quiet', 'origin', `pull/${number}/head`])) !== undefined ? await count() : undefined)
+  return Number(n) || 0
+}
 
 /** Builds the PR's review file from GitHub (no checkout) in the workspace's .orca/reviews and opens it. */
 export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string): Promise<string> {
@@ -45,9 +56,6 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   return rel
 }
 
-/** A diff's identity: paths and every line's type, numbers and text (not fields a newer build may add). */
-const diffKey = (files: Review['files']) =>
-  JSON.stringify(files.map((f) => [f.path, f.previousPath ?? '', (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]))
 /** Fields only the person, an agent or a round of work fill: a file with any of them is not replaced. */
 const WRITTEN = ['handoff', 'whatItDoes', 'verdict', 'notChecked', 'agentUsage', 'checks', 'createdBy', 'scale'] as const
 
@@ -135,8 +143,9 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       cache.set(key, entry)
       const localHead = cwd && repoHead ? await revParse(cwd, repoHead) : undefined
       const workspaceHead = cwd ? await revParse(cwd, 'HEAD') : undefined
+      const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repoHead!, pr.headSha, ref.number) : 0
       orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
-      return { key, pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(entry), ...(localHead ? { localHead } : {}), ...(workspaceHead ? { workspaceHead } : {}) }
+      return { key, pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(entry), ...(localHead ? { localHead } : {}), ...(workspaceHead ? { workspaceHead } : {}), ...(unpushed ? { unpushed } : {}) }
     } catch (e) {
       orca.log(`gh.load failed in ${Date.now() - t0} ms: ${(e as Error).message}`)
       throw toError(e)
@@ -168,6 +177,15 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     const ref = await resolvePrInput(url, async () => (await deps.resolveWorkspace(workspacePath)).path)
     try {
       return { file: await openPullRequest(orca, deps, ref, workspacePath) }
+    } catch (e) {
+      throw toError(e)
+    }
+  })
+
+  // 새로고침: the PR's review built from GitHub at its current head, for the editor to carry its state into.
+  orca.panels.handle('gh.fresh', async ({ github }) => {
+    try {
+      return { review: await buildRemoteReview(new GitHub(ghExec()), { owner: github.owner, repo: github.repo, number: github.number }) }
     } catch (e) {
       throw toError(e)
     }
