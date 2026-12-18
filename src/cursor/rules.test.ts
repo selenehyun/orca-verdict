@@ -31,9 +31,13 @@ test('evidence off screen: one guide to the finding\'s lines (hint → highlight
 test('evidence words say what to look at on the lines, never file:line, never the card again', () => {
   const [c] = rulesFor({ kind: 'evidence-offscreen', edge: 'top' }, ctx('quiet', { finding: { ...finding, look: 'POST도 withRetry로 다시 보냄' } }))
   assert.deepEqual([c.hint, c.text], ['근거', 'POST도 withRetry로 다시 보냄'])
-  // From the sample: 무슨 일 and the basis are too long, so the flagged code in the 20-28 range.
+  // From the sample: 무슨 일 and the basis are too long; the flagged code is right there, so no words.
   const post = { title: '타임아웃 뒤 재시도하면 같은 주문이 최대 6번 생깁니다', shortTitle: 'POST 재시도에 멱등 키 없음', message: '서버가 주문을 만든 뒤 응답이 늦어 클라이언트에서 타임아웃이 나면, withRetry는 실패로 보고 같은 요청을 다시 보냅니다.', basis: { quote: '주문 POST가 서버에서 처리된 뒤 응답만 타임아웃 → withRetry가 같은 body로 다시 보냄 → 주문이 한 번 더 생성' }, quote: 'const res = await withRetry(', line: 20, endLine: 28 }
-  assert.equal(lookAt({ ...post, claim: post.message }), 'const res = await withRetry(')
+  assert.equal(lookAt({ ...post, claim: post.message }), undefined)
+  // A basis quote that is code (the flagged line, or any statement) is not words about it either.
+  assert.equal(lookAt({ ...post, claim: post.message, basis: { quote: 'const res = await withRetry(' } }), undefined)
+  assert.equal(lookAt({ ...post, claim: post.message, basis: { quote: 'if (code === "TEN") return total - 10;' } }), undefined)
+  assert.equal(lookAt({ ...post, claim: post.message, basis: { quote: 'POST도 같은 body로 다시 보냄' } }), 'POST도 같은 body로 다시 보냄')
   // A short 무슨 일 that is not the claim wins.
   assert.equal(lookAt({ ...post, message: 'GET은 3번, POST는 5번 재시도합니다.', claim: '요구사항은 3번' }), 'GET은 3번, POST는 5번 재시도합니다.')
   // Repeating the title or claim does not count; one flagged line is the line itself: nothing.

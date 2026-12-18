@@ -34,19 +34,22 @@ export const shorten = (s: string, n = 48) => {
 }
 
 /** A few words on what to look at in a finding's lines, or undefined: never its file or line number
- *  (the header and gutter show both) and never the card's title or claim again. First that fits
- *  whole in `n` characters: 무슨 일, the basis quote, then the flagged code when the range has more
- *  than one line (on one line it is the line itself). */
+ *  (the header and gutter show both), never the card's title or claim again, and never code (the
+ *  highlighted lines already show it). First that fits whole in `n` characters: 무슨 일, then the basis
+ *  quote when it is prose. Nothing fits: no words (the highlight alone). */
 export function lookAt(
   f: { title: string; shortTitle?: string; claim?: string; message?: string; basis?: { quote: string }; quote?: string; line: number; endLine?: number },
   n = 30
 ): string | undefined {
   const card = [f.title, f.shortTitle ?? '', f.claim ?? '']
-  const code = (f.endLine ?? f.line) > f.line ? f.quote?.trim() : undefined
-  return [f.message, f.basis?.quote, code]
+  const flagged = f.quote ? shorten(f.quote, Infinity) : ''
+  return [f.message, f.basis?.quote]
     .map((s) => s && shorten(s, Infinity))
-    .find((s) => !!s && [...s].length <= n && !repeatsCard(s, card))
+    .find((s) => !!s && [...s].length <= n && !repeatsCard(s, card) && !isCode(s, flagged))
 }
+/** A statement rather than words about it, or the flagged line itself. */
+const isCode = (s: string, flagged: string) =>
+  (!!flagged && (flagged.includes(s) || s.includes(flagged))) || /^(const|let|var|return|if|for|while|function|import|export|await|async|class)\b|[;{}]$|=>|\w\($/.test(s)
 
 export function rulesFor(e: CursorEvent, ctx: RuleContext): Cue[] {
   const { level, finding } = ctx

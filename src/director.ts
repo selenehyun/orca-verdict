@@ -110,8 +110,9 @@ cursor plays in order. An empty plan ({"cues": []}) is a good and common answer:
   the text there as a label. Scrolling never ends it. Never split this into separate cues.
 - idle: stand still as the dot for durationMs before the next cue (to give the person a beat).
 Pointer and idle ignore text: send "" for them. A scroll-hint's text says what to look at there
-(≤30 chars): a few words from the card about those lines, or the code it calls out. Never a file
-name or line number (the file header and gutter already show both), never the title or claim again.
+(≤30 chars): a few words from the card about those lines. Never code (the highlighted lines already
+show it), never a file name or line number (the file header and gutter already show both), never the
+title or claim again.
 Nothing that fits: text "" (the highlight alone).
 A caption, like a label, is at most 4 short lines; aim for one.
 
