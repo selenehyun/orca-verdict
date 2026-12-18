@@ -448,11 +448,13 @@ document.body.replaceChildren(slots.top, slots.hint, h('div', { class: 'body' },
 // finding), and the diff stays hidden until its layout holds still, so it shows once, in place.
 /** The scroll being put back, from the load until the person's first input. */
 let restore: Scroll | undefined
+/** The last scroll seen in this frame while it was drawn (not one from an earlier visit). */
+let shownAt: Scroll | undefined
 const plist = () => slots.list.querySelector<HTMLElement>('.plist')
 function keepScroll() {
   // Not while restoring (those are our own scrolls), and not while Orca hides the tab (0 wide: all reflowed).
   if (restore || !prefsKey || !innerWidth) return
-  prefs.scroll = { diff: Math.round(diffEl.scrollTop), list: Math.round(plist()?.scrollTop ?? 0), at: Date.now() }
+  prefs.scroll = shownAt = { diff: Math.round(diffEl.scrollTop), list: Math.round(plist()?.scrollTop ?? 0), at: Date.now() }
   savePrefs()
 }
 diffEl.addEventListener('scroll', keepScroll, { passive: true })
@@ -2607,10 +2609,10 @@ new ResizeObserver(() => {
     if (review && listState().collapsed !== document.body.classList.contains('list-collapsed')) render()
     for (const s of sections.values()) fitHeight(s)
     walkEditor?.layout()
-    if (wasHidden && prefs.scroll && !restore) {
-      diffEl.scrollTop = prefs.scroll.diff
+    if (wasHidden && shownAt && !restore) {
+      diffEl.scrollTop = shownAt.diff
       const l = plist()
-      if (l) l.scrollTop = prefs.scroll.list
+      if (l) l.scrollTop = shownAt.list
     }
     wasHidden = false
   })
