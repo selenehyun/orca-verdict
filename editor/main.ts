@@ -14,7 +14,7 @@ import {
   type Action
 } from '../src/decisions'
 import { asMode, isSplit as splitIn, toggleAll, toggleFile, type DiffMode, type ViewState } from '../src/diff-view'
-import { buildSides, splitAnchor, findingLines, hunkOf, hunkRanges, modelLine, zoneAnchors, type Sides } from '../src/diff-model'
+import { buildSides, splitAnchor, splitRow, findingLines, hunkOf, hunkRanges, modelLine, zoneAnchors, type Sides } from '../src/diff-model'
 import type { HandoffResult } from '../src/handoff'
 import type { InvestigateResult } from '../src/investigator'
 import '../src/protocol'
@@ -875,7 +875,10 @@ function placeZones(s: Section, path: string, r: Review) {
   for (const { id, afterLine } of zoneAnchors(s.sides, findings)) put(afterLine, renderCard(findings.find((f) => f.id === id)!))
   for (const n of r.notes.filter((x) => x.file === path)) put(modelLine(s.sides, n.line) ?? Math.max(s.sides.newNos.length, 1), renderNote(n))
   const ghFile = r.files.find((f) => f.path === path)
-  if (ghFile) for (const z of hub.zones(ghFile)) put(z.afterLine, z.el)
+  // Split: a thread on deleted (LEFT) rows goes under its last deleted row on the left editor, with a twin on
+  // the right on the same row. Unified keeps it on the line above the deletion (see placeThread's oldLine).
+  const underOld = new Map<number, { els: HTMLElement[] }>()
+  if (ghFile) for (const z of hub.zones(ghFile)) z.oldLine && s.split ? underOld.set(z.oldLine, { els: [...(underOld.get(z.oldLine)?.els ?? []), z.el] }) : put(z.afterLine, z.el)
   const cur = current()
   const lay = mod.getLayoutInfo()
   s.layer.replaceChildren()
@@ -883,6 +886,7 @@ function placeZones(s: Section, path: string, r: Review) {
   const orig = s.editor!.getOriginalEditor()
   // Split: a card goes where both sides have the same lines above it, with an empty twin on the left.
   const twins: { afterLine: number; zone: monaco.editor.IViewZone }[] = []
+  const leftCards: { oldLine: number; els: HTMLElement[]; key: string; twin: () => void }[] = []
   mod.changeViewZones((acc) => {
     for (const id of s.zones) acc.removeZone(id)
     s.zones = []
@@ -907,6 +911,13 @@ function placeZones(s: Section, path: string, r: Review) {
         twins.push({ afterLine: origLine, zone: twin })
       }
     }
+    for (const [oldLine, { els }] of underOld) {
+      const key = `${path}:${s.split}:old${oldLine}:${els.map((e) => e.className).join()}`
+      const twin: monaco.editor.IViewZone = { domNode: h('div', { class: 'zone' }), afterLineNumber: splitRow(s.sides, oldLine), heightInPx: zoneHeights.get(key) ?? els.length * 40, ordinal: 1, showInHiddenAreas: true }
+      const id = acc.addZone(twin)
+      s.zones.push(id)
+      leftCards.push({ oldLine, els, key, twin: () => ((twin.heightInPx = zoneHeights.get(key) ?? twin.heightInPx), mod.changeViewZones((a) => a.layoutZone(id))) })
+    }
   })
   const twinIds = new Map<monaco.editor.IViewZone, string>()
   orig.changeViewZones((acc) => {
@@ -916,6 +927,7 @@ function placeZones(s: Section, path: string, r: Review) {
       twinIds.set(t.zone, id)
       return id
     })
+    for (const c of leftCards) s.twins.push(addZone(orig, acc, c.oldLine, c.els, zoneHeights.get(c.key) ?? c.els.length * 40, (px) => (zoneHeights.set(c.key, px), c.twin()), { layer: s.layer, ordinal: 1 }).id)
   })
 }
 

@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, findingDraft, hunkLines, pageOf, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, findingDraft, hunkLines, oldAnchor, pageOf, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 
 const [file] = parseUnifiedDiff(
@@ -40,6 +40,17 @@ test('threads: current line, file header, or apart (outdated, unanchored, other 
   assert.deepEqual(placeThread([file], thread({ path: 'other.ts' }), true), { kind: 'apart', reason: 'noFile' })
   assert.equal(threadState(thread({ isOutdated: true, isResolved: true })), 'resolved')
   assert.equal(threadState(thread({ isOutdated: true })), 'outdated')
+})
+
+test('a LEFT thread on deleted rows anchors under its last deleted row on the old side', () => {
+  // original model: 1 @@, 2 one, 3 two, 4 three, 5 @@, 6 twenty, 7 gone
+  assert.equal(oldAnchor(file, 'LEFT', 2), 3, 'deleted "two"')
+  assert.equal(oldAnchor(file, 'LEFT', 21), 7, 'deleted "gone" in the second hunk')
+  assert.equal(oldAnchor(file, 'LEFT', 3), undefined, 'a context line stays on its shared line')
+  assert.equal(oldAnchor(file, 'RIGHT', 2), undefined, 'RIGHT threads keep their place')
+  assert.equal(oldAnchor(deleted, 'LEFT', 2), undefined, 'a deleted file shows on the modified side')
+  assert.deepEqual(placeThread([file], thread({ line: 2, diffSide: 'LEFT', startLine: 1, startDiffSide: 'LEFT' }), true), { kind: 'line', path: 'a.ts', afterLine: 2, fromLine: 2, oldLine: 3 })
+  assert.deepEqual(placeThread([file], thread({ line: 3, diffSide: 'LEFT' }), true), { kind: 'line', path: 'a.ts', afterLine: 5, fromLine: 5 })
 })
 
 test('a thread marks the model lines it covers: one line, a range, the LEFT side, both sides, a deleted file', () => {

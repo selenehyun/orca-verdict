@@ -149,8 +149,24 @@ export function hunkLines(diffHunk: string, t: GhThread): number[] {
   return rowsBetween(rows, t.diffSide, t.originalLine, t.startDiffSide, t.originalStartLine).map((i) => i + 1)
 }
 
+/** A LEFT line that is a deleted row: its original-model line (buildSides). Unified shows deleted rows in
+ *  Monaco's own zone and split on the left editor, so a card on it goes under that row, not above. */
+export function oldAnchor(file: ReviewFile, side: DiffSide, line: number): number | undefined {
+  if (side !== 'LEFT' || fileStatus(file) === 'deleted') return undefined
+  let o = 0
+  for (const hunk of file.hunks ?? []) {
+    o++
+    for (const l of hunk.lines) {
+      if (l.type === 'add') continue
+      o++
+      if (l.type === 'del' && l.oldNo === line) return o
+    }
+  }
+  return undefined
+}
+
 export type Placement =
-  | { kind: 'line'; path: string; afterLine: number; fromLine: number }
+  | { kind: 'line'; path: string; afterLine: number; fromLine: number; oldLine?: number }
   | { kind: 'file'; path: string }
   | { kind: 'apart'; reason: 'outdated' | 'unanchored' | 'headDiffers' | 'noFile' }
 
@@ -166,7 +182,8 @@ export function placeThread(files: readonly ReviewFile[], t: GhThread, headMatch
   const afterLine = anchorLine(file, t.diffSide, t.line)
   if (!afterLine) return { kind: 'apart', reason: 'unanchored' }
   const from = t.startLine !== null && t.startDiffSide ? anchorLine(file, t.startDiffSide, t.startLine) : undefined
-  return { kind: 'line', path: t.path, afterLine, fromLine: Math.min(from ?? afterLine, afterLine) }
+  const oldLine = oldAnchor(file, t.diffSide, t.line)
+  return { kind: 'line', path: t.path, afterLine, fromLine: Math.min(from ?? afterLine, afterLine), ...(oldLine ? { oldLine } : {}) }
 }
 
 export type LineAnchor = { line: number; side: DiffSide; startLine?: number; startSide?: DiffSide }

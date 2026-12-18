@@ -423,12 +423,12 @@ function findingButton(f: Finding): HTMLElement | null {
 }
 
 /** Line threads and the composer as cards under their line (afterLine is a modified-model line). */
-function zones(file: ReviewFile): { afterLine: number; fromLine: number; el: HTMLElement }[] {
+function zones(file: ReviewFile): { afterLine: number; fromLine: number; oldLine?: number; el: HTMLElement }[] {
   if (!active()) return []
-  const out: { afterLine: number; fromLine: number; el: HTMLElement }[] = []
+  const out: { afterLine: number; fromLine: number; oldLine?: number; el: HTMLElement }[] = []
   for (const x of threads.filter((y) => y.path === file.path)) {
     const p = placementOf(x)
-    if (p.kind === 'line') out.push({ afterLine: p.afterLine, fromLine: p.fromLine, el: threadEl(x) })
+    if (p.kind === 'line') out.push({ afterLine: p.afterLine, fromLine: p.fromLine, oldLine: p.oldLine, el: threadEl(x) })
   }
   if (composer?.path === file.path && composer.anchor) {
     const at = anchorLine(file, composer.anchor.side, composer.anchor.line)
