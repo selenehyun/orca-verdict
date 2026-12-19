@@ -50,9 +50,9 @@ declare module 'orca' {
       output: { cues: Cue[]; source: PlanSource; ms: number; firstCueMs?: number; dropped: string[]; reason?: string }
     }
     /** Starts this editor's explainer process early (the person opened the "이해 안 됨" question). */
-    'explain.warm': { input: Record<string, never>; output: { ok: boolean; reason?: string } }
+    'explain.warm': { input: { workspacePath?: string }; output: { ok: boolean; reason?: string } }
     /** Answers "이해 안 됨" on the spot; the answer and each step also arrive as `explain.live` while they stream. */
-    'explain.ask': { input: { ask: ExplainAsk }; output: ExplainResult & { model: string } }
+    'explain.ask': { input: { ask: ExplainAsk; workspacePath?: string }; output: ExplainResult & { model: string } }
     /** 확인을 맡기기: starts a read-only check in the review's workspace. It can outlast a request, so it
      *  streams `explain.live` progress lines and ends as `explain.done`. */
     'explain.investigate': { input: { ask: ExplainAsk; workspacePath?: string }; output: { started: boolean; error?: string } }

@@ -40,12 +40,12 @@ afterEach(async () => {
   if (dir) await rm(dir, { recursive: true, force: true })
   dir = ''
 })
-async function make(mode: string, delay: number, opts: { turnTimeoutMs?: number; maxTurns?: number } = {}) {
+async function make(mode: string, delay: number, opts: { turnTimeoutMs?: number; maxTurns?: number; checkout?: boolean } = {}) {
   dir = await mkdtemp(join(tmpdir(), 'director-'))
   const log = join(dir, 'log.jsonl')
-  const d = new Director({ command: [process.execPath, STUB, mode, String(delay), log], model: 'claude-haiku-5-5', effort: 'low', brief, turnTimeoutMs: opts.turnTimeoutMs ?? 2000, maxTurns: opts.maxTurns ?? 30 })
+  const d = new Director({ command: [process.execPath, STUB, mode, String(delay), log], model: 'claude-haiku-5-5', effort: 'low', brief, turnTimeoutMs: opts.turnTimeoutMs ?? 2000, maxTurns: opts.maxTurns ?? 30, ...(opts.checkout ? { checkout: dir } : {}) })
   directors.push(d)
-  const lines = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { spawn?: boolean; args?: string[]; turn?: number; user?: string; sent?: string })
+  const lines = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { spawn?: boolean; args?: string[]; turn?: number; user?: string; sent?: string; path?: string })
   return { d, lines, log }
 }
 
@@ -63,6 +63,18 @@ test('the system prompt is stable, carries the catalog and the review, and the C
   assert.deepEqual([at('--model'), at('--effort'), at('--input-format'), at('--output-format'), at('--tools'), at('--setting-sources')], ['claude-haiku-5-5', 'low', 'stream-json', 'stream-json', '', ''])
   assert.deepEqual(JSON.parse(at('--json-schema')), PLAN_SCHEMA)
   assert.ok(args.includes('--no-session-persistence') && args.includes('--strict-mcp-config'))
+})
+
+test("the CLI's PATH keeps no folder of the review's checkout, though it runs elsewhere", async () => {
+  const was = process.env.PATH
+  try {
+    const { d, lines } = await make('ok', 5, { checkout: true })
+    process.env.PATH = `${join(dir, 'bin')}:${was}`
+    await d.start()
+    assert.equal((await lines()).find((l) => l.spawn)!.path, was)
+  } finally {
+    was === undefined ? delete process.env.PATH : (process.env.PATH = was)
+  }
 })
 
 test('streamed text yields each cue as soon as it is complete', () => {

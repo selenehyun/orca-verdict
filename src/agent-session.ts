@@ -375,7 +375,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
 
   orca.panels.handle('director.open', async ({ brief, workspacePath }, { panel }) => {
     authors.set(panel.id, brief.agent)
-    const run = await runnerFor(panel.id, 'director')
+    const checkout = (await deps.resolveWorkspace(workspacePath).catch(() => undefined))?.path
+    const run = await runnerFor(panel.id, 'director', checkout)
     const model = run.model || DEFAULT_MODEL
     const effort = run.effort
     let s = sessions.get(panel.id)
@@ -396,7 +397,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
       sessions.delete(panel.id)
       return status
     }
-    const director = new Director({ command: [cli], model, effort, brief, onUsage: costTo(orca, panel.id, brief.pr ? 'cursor·pr' : 'cursor'), ...(stored ? { prWarm: stored } : {}) })
+    const director = new Director({ command: [cli], model, effort, brief, checkout, onUsage: costTo(orca, panel.id, brief.pr ? 'cursor·pr' : 'cursor'), ...(stored ? { prWarm: stored } : {}) })
     s = { director, status: { available: true, cli, model, effort }, used: Date.now(), ...(head ? { head } : {}) }
     sessions.set(panel.id, s)
     if ((await orca.settings.get('directorTrace').catch(() => false)) === true) {
@@ -468,24 +469,25 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
 
   /** This editor's explainer for the current settings, or why there is none. */
-  const explainerFor = async (panel: string): Promise<Explainer | string> => {
-    const { agent, model, effort, cli, missing } = await runnerFor(panel, 'explain')
+  const explainerFor = async (panel: string, workspacePath?: string): Promise<Explainer | string> => {
+    const checkout = (await deps.resolveWorkspace(workspacePath).catch(() => undefined))?.path
+    const { agent, model, effort, cli, missing } = await runnerFor(panel, 'explain', checkout)
     const had = explainers.get(panel)
     const o = had?.explainer.opts
-    if (had && o?.agent === agent && o.model === model && o.effort === effort && o.command[0] === cli) {
+    if (had && o?.agent === agent && o.model === model && o.effort === effort && o.command[0] === cli && o.checkout === checkout) {
       had.used = Date.now()
       return had.explainer
     }
     had?.explainer.close()
     if (!cli) return missing
-    const explainer = new Explainer({ command: [cli], agent, model, effort, onUsage: costTo(orca, panel, 'explain') })
+    const explainer = new Explainer({ command: [cli], agent, model, effort, checkout, onUsage: costTo(orca, panel, 'explain') })
     explainers.set(panel, { explainer, used: Date.now() })
     startReaper()
     return explainer
   }
 
-  orca.panels.handle('explain.warm', async (_input, { panel }) => {
-    const e = await explainerFor(panel.id)
+  orca.panels.handle('explain.warm', async ({ workspacePath }, { panel }) => {
+    const e = await explainerFor(panel.id, workspacePath)
     if (typeof e === 'string') return { ok: false, reason: e }
     e.warm()
     return { ok: true }
@@ -546,8 +548,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
     return { list: out.list, agent: 'claude' }
   })
 
-  orca.panels.handle('explain.ask', async ({ ask }, { panel }) => {
-    const e = await explainerFor(panel.id)
+  orca.panels.handle('explain.ask', async ({ ask, workspacePath }, { panel }) => {
+    const e = await explainerFor(panel.id, workspacePath)
     if (typeof e === 'string') return { steps: [], dropped: [], ms: 0, error: e, model: '' }
     if (cancelled.delete(ask.requestId)) return { steps: [], dropped: [], ms: 0, error: coded('live.cancelled'), model: '' }
     const r = await e.ask(ask, (live) => orca.panels.post('explain.live', { requestId: ask.requestId, ...live }, { panel: panel.id }))

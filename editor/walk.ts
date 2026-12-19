@@ -142,7 +142,7 @@ export function requestMore(quote = cursor?.selectionQuote()) {
   const stepId = walk && walkStop ? walkStop.stepId : undefined
   openMode({ kind: 'more', id: f.id, ...(stepId ? { stepId } : {}), ...(quote ? { quote } : {}) })
   // The CLI starts while the person picks: the answer meets a process that is already up.
-  void orca.plugin.request('explain.warm', {}).catch(() => null)
+  void orca.plugin.request('explain.warm', inWorkspace(review)).catch(() => null)
 }
 export function sendMore(choice: ExplainChoice = 'more') {
   if (mode.kind !== 'more') return
@@ -223,7 +223,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     return render()
   }
   const r: { answer?: string; steps: Step[]; error?: string } = await orca.plugin
-    .request('explain.ask', { ask }, { timeoutMs: 60_000 })
+    .request('explain.ask', { ask, ...inWorkspace(review) }, { timeoutMs: 60_000 })
     .catch((e: Error) => ({ steps: [] as Step[], error: /timeout/i.test(e.message) ? coded('live.timeout', { s: 60 }) : e.message }))
   // What a lost event did not bring still lands, once.
   if (r.answer) addLive(requestId, { answer: r.answer })

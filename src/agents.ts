@@ -66,7 +66,7 @@ export const migrateModel = (role: Role, stored: unknown): string => (typeof sto
 // over `codex exec --json`. Codex has no long-lived stream-json mode, so each turn is its own process;
 // it reports whole messages (no text deltas), so the explainer's steps arrive together at the end. The
 // warm-up turn is skipped (it would only spend a turn). It has no system-prompt flag: the prompt leads.
-export type CodexOptions = { system: string; schema: object; model?: string; effort: string; cwd?: string; onUsage?: UsageListener }
+export type CodexOptions = { system: string; schema: object; model?: string; effort: string; cwd?: string; checkout?: string; onUsage?: UsageListener }
 type Done = (r: { raw?: unknown; error?: string; firstCueMs?: number; resultMs: number; partial: unknown[] }) => void
 
 /** Codex's `--output-schema` is OpenAI's strict mode: every property listed in `required`. An optional
@@ -152,7 +152,7 @@ export class CodexProcess {
     let buf = ''
     this.turns++
     this.done = done
-    const child = spawn(this.command[0], [...this.command.slice(1), ...codexArgs(this.o, schemaFile(this.o.schema))], { stdio: ['pipe', 'pipe', 'pipe'], env: programEnv([this.o.cwd ?? '.']), ...(this.o.cwd ? { cwd: this.o.cwd } : {}) })
+    const child = spawn(this.command[0], [...this.command.slice(1), ...codexArgs(this.o, schemaFile(this.o.schema))], { stdio: ['pipe', 'pipe', 'pipe'], env: programEnv([this.o.cwd ?? '.', ...(this.o.checkout ? [this.o.checkout] : [])]), ...(this.o.cwd ? { cwd: this.o.cwd } : {}) })
     this.child = child
     // Decoded across chunks: a character split between two reads stays whole.
     child.stderr.setEncoding('utf8')
