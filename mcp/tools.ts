@@ -413,10 +413,11 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
   const status = args.status ?? 'done'
   if (status !== 'done' && status !== 'failed') fail('status: expected "done" or "failed"')
   const reason = text(args, 'reason', { optional: true }) // finishSkill keeps the first 300 characters
+  const run = text(args, 'run', { optional: true, max: 20 })
   let next: string | undefined
   let typed = false
-  await updateReview(file, (r) => {
-    const out = finishSkill(r, name, status as 'done' | 'failed', reason)
+  const { skillRun } = await updateReview(file, (r) => {
+    const out = finishSkill(r, name, status as 'done' | 'failed', reason, run)
     if (typeof out === 'string') return out
     next = out.next
     typed = !!out.nextTyped
@@ -424,7 +425,7 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
   })
   // A user-only skill: the model cannot invoke it; Verdict types /name into this session itself.
   if (next && typed) return { next: { name: next, typed: true, instruction: `Verdict starts /${next} in this session itself. Stop here and do nothing more.` } }
-  return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === 'string' ? args.workspace : undefined) } } : { next: null, message: 'No skill left to run (the rest were cancelled or all finished). Stop here.' }
+  return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === 'string' ? args.workspace : undefined, skillRun?.id) } } : { next: null, message: 'No skill left to run (the rest were cancelled or all finished). Stop here.' }
 }
 
 /** The findings of the newest other review of the same head in the folder (for stable ids). */
@@ -987,7 +988,7 @@ export const TOOLS = [
       'A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). The result names the next skill to run with its instruction, or says to stop.',
     inputSchema: {
       type: 'object',
-      properties: { ...LOCATE, name: { type: 'string' }, status: { enum: ['done', 'failed'] }, reason: { type: 'string', description: 'With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person.' } },
+      properties: { ...LOCATE, name: { type: 'string' }, run: { type: 'string', description: 'The run id given with name, when one was.' }, status: { enum: ['done', 'failed'] }, reason: { type: 'string', description: 'With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person.' } },
       required: ['name']
     }
   }

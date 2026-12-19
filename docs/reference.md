@@ -346,7 +346,7 @@ The plugin's MCP server is `verdict`. Its `instructions`, which every agent sess
 | `review_get_explain_requests` | `workspace?` `id?` `path?` | Open requests from the human (a question or a check asked at a walkthrough step, "show the path", more detail), across findings, with each finding’s current steps. |
 | `review_add_explain_steps` | `workspace?` `id?` `path?` `findingId` `steps` `answers?` | Append explanation steps to a finding (code steps and traces with snippets copied from the real files; a wrong path, line or snippet shows as failed verification; notes in the user's language) and mark the requests they answer. |
 | `review_skills_report` | `workspace?` `id?` `path?` `session` `skills` | Only when Verdict asks: report the review skills you can invoke in this session (built-in, user, project and plugin skills that review code), each { name as you invoke it, description: one line in the user's language }. |
-| `review_skill_done` | `workspace?` `id?` `path?` `name` `status?` `reason?` | A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). |
+| `review_skill_done` | `workspace?` `id?` `path?` `name` `run?` `status?` `reason?` | A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). |
 
 <!-- /generated:tools -->
 

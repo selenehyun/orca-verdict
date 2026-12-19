@@ -173,9 +173,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
         await orca.host.call('workspace.open', { workspaceId: ws.id })
         await orca.host.call('terminal.sendText', { terminalId: session, text, enter: true })
       },
-      followUp: async (session, name) => void (await send(ws, importPrompt(file, name, workspace), session)),
+      followUp: async (session, name, run) => void (await send(ws, importPrompt(file, name, workspace, run), session)),
       // As review_skill_done would: marked, and a next skill the agent runs itself gets its prompt.
-      fail: async (name, why0) => {
+      fail: async (name, why0, run) => {
         orca.log(`skill ${name} failed: ${why0}`)
         // The session's terminal shows why (a skill that refused to run, an error): its last lines go on the
         // chip with the reason, quotes left out so the coded note stays within the 300 characters a note keeps.
@@ -187,12 +187,12 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
         const why = long && long.length <= 300 ? long : why0
         let next: { name: string; typed: boolean } | undefined
         const r = await updateReview(file, (r) => {
-          const out = finishSkill(r, name, 'failed', why)
+          const out = finishSkill(r, name, 'failed', why, run)
           if (typeof out === 'string') return out
           next = out.next ? { name: out.next, typed: !!out.nextTyped } : undefined // change may run again
           return out.review
         }).catch(() => undefined)
-        if (r?.skillRun && next && !next.typed) await send(ws, runSkillPrompt(file, next.name, workspace), r.skillRun.session).catch(() => undefined)
+        if (r?.skillRun && next && !next.typed) await send(ws, runSkillPrompt(file, next.name, workspace, r.skillRun.id), r.skillRun.session).catch(() => undefined)
       },
       sleep: (ms) => waiter.next(ms),
       pause: (ms) => new Promise((ok) => setTimeout(ok, ms)),
@@ -215,7 +215,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
   const startSkills = async (where: SkillsWhere & { session: string; names: string[]; typed?: string[] }, { ws, file, workspace }: Awaited<ReturnType<typeof reviewOf>>) => {
     const typed = where.typed ?? []
-    await updateReview(file, (r) => startRun(r, where.session, where.names, typed))
+    const { skillRun } = await updateReview(file, (r) => startRun(r, where.session, where.names, typed))
     // A typed first skill is the driver's, in a session that must be there; else it goes as a prompt.
     // Not delivered: the run is dropped again.
     if (typed.includes(where.names[0])) {
@@ -228,7 +228,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
       return { agent: live.agent ?? 'claude', terminalId: where.session }
     }
     if (typed.length) drive(ws, file, workspace)
-    return send(ws, runSkillPrompt(file, where.names[0], workspace), where.session).catch(async (e: unknown) => {
+    return send(ws, runSkillPrompt(file, where.names[0], workspace, skillRun?.id), where.session).catch(async (e: unknown) => {
       await updateReview(file, cancelRun).catch(() => undefined)
       throw e
     })
