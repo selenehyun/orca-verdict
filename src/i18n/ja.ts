@@ -635,6 +635,7 @@ export const ja: Catalog = {
   'skills.run': "実行 ({n}件)",
   'skills.waitFocus': "{workspace} ワークスペースを開くと続けます",
   'skills.running': "スキルを実行中です",
+  'skills.otherReview': "タブには現在、別のレビューが表示されているため、スキルを送信していません",
   'skills.noSession': "開いているエージェントセッションがありません。先にエージェントを開くとスキル一覧が届きます。",
   'skills.sent': "{agent} に {name} を送りました",
   'skills.cancel': "残りを取り消す",

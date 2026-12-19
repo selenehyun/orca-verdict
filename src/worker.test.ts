@@ -279,23 +279,44 @@ test('director: no CLI or signed out → the editor is told, plans fall back to 
   assert.equal((await worker.request('director.plan', { screen, key: 'k' })).source, 'director')
 })
 
-test('a model call is booked on the review that asked, also when the tab shows another by the time it ends', async () => {
-  const bin = await fakeCli('slow') // holds the plan until the go file
+test('a model call is booked on the review it was asked for, with its warm-ups and when it fails', async () => {
+  const bin = await fakeCli('ok')
   const { host, w } = await withTab({ directorCliPath: bin })
   worker = w
-  type Saved = { by: { cursor: Record<string, { calls: number }> } } | undefined
-  const calls = (key: string) => (host.data().storage[key] as Saved)?.by.cursor['claude-haiku-5-5'].calls
-  await worker.request('cost.bind', { key: 'cost:earlier' }) // takes what the tests before left unbooked
-  await worker.request('cost.bind', { key: 'cost:a' })
-  await worker.request('director.open', { brief })
-  await until(() => calls('cost:a') === 1, 'the warm-up is booked')
-  const plan = worker.request('director.plan', { screen, key: 'k' })
-  await until(async () => (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).includes('"sent":"cue"'), 'the plan is asked')
-  await worker.request('cost.bind', { key: 'cost:b' })
-  await writeFile(join(cleanup!, 'log.jsonl.go'), '')
-  await plan
-  await until(() => calls('cost:a') === 2 || calls('cost:b') !== undefined, 'the plan is booked')
-  assert.deepEqual([calls('cost:a'), calls('cost:b')], [2, undefined])
+  type Saved = { by: Record<string, Record<string, { calls: number }>> } | undefined
+  const booked = (key: string) => Object.entries((host.data().storage[key] as Saved)?.by ?? {}).map(([source, models]) => `${source} ${Object.values(models).reduce((n, m) => n + m.calls, 0)}`).join()
+  await worker.request('director.open', { brief, cost: 'cost:a' })
+  await worker.request('director.plan', { screen, key: 'k', cost: 'cost:b' })
+  await until(() => booked('cost:a') === 'cursor 1' && booked('cost:b') === 'cursor 1', 'the warm-up and the plan, each on its own review')
+  // The answer, the warm-up before it and the one it leads to.
+  const ask = { requestId: 'r-1', choice: 'why' as const, finding: { id: 'f1', title: 't', severity: 'nit', file: 'src/api/client.ts', line: 8, message: 'm', claim: 'c' }, steps: [], files: [] }
+  await worker.request('explain.ask', { ask, cost: 'cost:c' })
+  await until(() => booked('cost:c') === 'explain 3', 'the question')
+  await worker.request('explain.investigate', { ask: { ...ask, requestId: 'r-2' }, cost: 'cost:d' })
+  await until(() => booked('cost:d') === 'investigate 1', 'the check')
+  // A skills list that failed cost as much as one that came.
+  await writeFile(bin, `#!/bin/sh\necho '${JSON.stringify({ type: 'result', is_error: true, result: 'Overloaded', total_cost_usd: 0.01, usage: { input_tokens: 5, output_tokens: 7 }, modelUsage: { 'claude-haiku-5-5': { inputTokens: 5, outputTokens: 7, costUSD: 0.01 } } })}'\n`, { mode: 0o755 })
+  await assert.rejects(worker.request('skills.list', { locale: 'ko', cost: 'cost:e' }), /Overloaded/)
+  await until(() => booked('cost:e') === 'skills 1', 'the failed list')
+})
+
+test('director: what an ended generation still sends opens, plans and closes nothing', async () => {
+  const bin = await fakeCli('ok')
+  worker = (await withTab({ directorCliPath: bin })).w
+  const open = (turn: [string, number]) => worker!.request('director.open', { brief, turn })
+  const plan = async (turn: [string, number], key: string) => ((r) => [r.source, r.reason])(await worker!.request('director.plan', { screen, key, turn }))
+  assert.equal((await open(['tab', 2])).available, true)
+  await worker.request('director.close', { turn: ['tab', 1] }) // refused for a while, then sent after the open that followed it
+  assert.deepEqual(await plan(['tab', 2], 'a'), ['director', undefined], 'a late close leaves the newer director')
+  assert.deepEqual(await plan(['tab', 1], 'b'), ['fallback', 'superseded'])
+  const asked = (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').filter((l) => JSON.parse(l).user)
+  assert.equal(asked.length, 2, 'the warm-up and the one plan: the late one never reached the model')
+  await worker.request('director.close', { turn: ['tab', 3] })
+  assert.equal((await open(['tab', 2])).available, false)
+  assert.deepEqual(await plan(['tab', 3], 'c'), ['fallback', 'director not open'], 'a late open starts none')
+  // A reloaded tab counts from the start again.
+  assert.equal((await open(['reloaded', 1])).available, true)
+  assert.equal((await open(['tab', 9])).available, false)
 })
 
 test('a CLI path set inside the review’s checkout starts for no role: the director and the explainer refuse it too', async () => {

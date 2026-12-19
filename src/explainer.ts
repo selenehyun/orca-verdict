@@ -4,7 +4,7 @@
 // editor then checks every code place against the real file, like any agent step.
 import { CodexProcess } from './agents'
 import type { Agent } from './agents'
-import { CliProcess, completeCues, isMissing, isSignedOut, type Meter } from './director'
+import { CliProcess, completeCues, isMissing, isSignedOut, type UsageListener } from './director'
 import { repeatOf, type ExplainAsk, type ExplainChoice, type ExplainResult } from './explain'
 import { parseExplain, type Step } from './format'
 import { codeLine, PATH_NOTE, promptPath, realPath } from './pr-digest'
@@ -191,7 +191,7 @@ export function cliProblem(error: string, cli: string): string {
 // ---------- the explainer of one review editor ----------
 
 /** `agent`: which CLI `command` is (src/agents.ts); an empty `model` lets codex use its own default. */
-export type ExplainerOptions = { command: string[]; agent?: Agent; model: string; effort: string; firstStepMs?: number; totalMs?: number; meter?: Meter; checkout?: string }
+export type ExplainerOptions = { command: string[]; agent?: Agent; model: string; effort: string; firstStepMs?: number; totalMs?: number; checkout?: string }
 
 /** The first turn of a fresh CLI costs ~3 s more than the next (measured 4.1-4.9 s to the first step
  *  cold): a tiny turn spent ahead of the question takes it. */
@@ -207,8 +207,8 @@ export class Explainer {
   private closed = false
   constructor(readonly opts: ExplainerOptions) {}
 
-  /** Starts the process and its warm-up turn now, while the person picks a question. */
-  warm() {
+  /** Starts the process and its warm-up turn now, while the person picks a question; `onUsage` hears that turn. */
+  warm(onUsage?: UsageListener) {
     if (this.proc && !this.proc.exit) return
     const o = this.opts
     const proc =
@@ -216,15 +216,15 @@ export class Explainer {
         ? new CodexProcess(o.command, { system: EXPLAIN_SYSTEM, schema: STEPS_SCHEMA, model: o.model || undefined, effort: o.effort, checkout: o.checkout })
         : new CliProcess(o.command, explainArgs(o.model || EXPLAIN_MODEL, o.effort), () => {}, { checkout: o.checkout })
     this.proc = proc
-    this.ready = new Promise((done) => proc.send(WARM_UP, () => done(), undefined, undefined, true, o.meter?.()))
+    this.ready = new Promise((done) => proc.send(WARM_UP, () => done(), undefined, undefined, true, onUsage))
   }
 
-  /** `onLive` gets the answer sentence once it is complete, then each step that passes the checks. */
-  ask(a: ExplainAsk, onLive: (e: { answer?: string; step?: Step }) => void): Promise<ExplainResult> {
+  /** `onLive` gets the answer sentence once it is complete, then each step that passes the checks. `onUsage` hears the question's
+   *  turn and the warm-up it leads to. */
+  ask(a: ExplainAsk, onLive: (e: { answer?: string; step?: Step }) => void, onUsage?: UsageListener): Promise<ExplainResult> {
     this.stop?.()
     this.asking = a.requestId
-    const onUsage = this.opts.meter?.()
-    this.warm()
+    this.warm(onUsage)
     const proc = this.proc!
     const ready = this.ready
     this.proc = null
@@ -273,7 +273,7 @@ export class Explainer {
         resolve({ ...(answer ? { answer } : {}), steps, dropped, ms: since(), ...(sentMs !== undefined ? { sentMs } : {}), ...(firstPieceMs !== undefined ? { firstPieceMs } : {}), ...(firstStepMs !== undefined ? { firstStepMs } : {}), ...(error ? { error } : {}) })
         // A fresh process for the next question, its start-up overlapping the person's reading.
         proc.kill()
-        if (!this.closed && (!error || !CLI_GONE.includes(codeOf(error)!))) this.warm()
+        if (!this.closed && (!error || !CLI_GONE.includes(codeOf(error)!))) this.warm(onUsage)
       }
       const timeout = (key: 'live.timeout' | 'live.unfinished') => () => end(coded(key, { s: Math.round((performance.now() - t0) / 1000) }))
       const first = setTimeout(() => !steps.length && answer === undefined && timeout('live.timeout')(), this.opts.firstStepMs ?? FIRST_STEP_MS)

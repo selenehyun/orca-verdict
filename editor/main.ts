@@ -23,7 +23,7 @@ import { diffSource } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
 import { latestAgentAnswer } from '../src/panel-model'
-import { addLive, askLive, checksPill, delta, dropFailedChecks, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { addLive, askLive, checksPill, costKey, delta, dropFailedChecks, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter } from '../src/cursor/geometry'
 import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback } from './cards'
 
@@ -595,6 +595,8 @@ export const hub = mountGithub({
 // 리뷰 스킬 ▾ (editor/skills.ts): the attached session's review skills, run one after another.
 const skills = mountSkills({
   review: () => review,
+  cost: () => costKey,
+  file: () => boundFile,
   rebind,
   session: () => hub.sessionAgent(),
   openAgent: () => hub.openSession(),
@@ -1087,6 +1089,7 @@ function revealTarget(ref: AnchorRef) {
 }
 cursor = mountCursor({
   review: () => review,
+  cost: () => costKey,
   current,
   walk: () => {
     const f = walk && review?.findings.find((x) => x.id === walk!.id)

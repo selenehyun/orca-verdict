@@ -31,6 +31,7 @@ async function realDirector() {
   const { Director, findCli } = await import(join(OUT, 'rd', 'director.mjs'))
   const { validateWarm } = await import(join(OUT, 'rd', 'pr-prompt.mjs'))
   let d = null
+  let usage
   let status = null
   let warming = null
   return {
@@ -39,9 +40,10 @@ async function realDirector() {
       // Never one inside this checkout: the harness runs in it.
       const cli = await findCli(undefined, process.env, 'claude', root)
       if (!cli) throw new Error('REAL_DIRECTOR: no claude CLI outside this checkout')
-      d = new Director({ command: [cli], model: process.env.MODEL ?? 'claude-haiku-5-5', effort: 'low', brief, meter: () => (u, w) => console.log('USAGE', w ? 'warm' : 'turn', JSON.stringify(u)) })
+      d = new Director({ command: [cli], model: process.env.MODEL ?? 'claude-haiku-5-5', effort: 'low', brief })
+      usage = (u, w) => console.log('USAGE', w ? 'warm' : 'turn', JSON.stringify(u))
       const t0 = performance.now()
-      await d.start()
+      await d.start(usage)
       console.log('DIRECTOR warm in', Math.round(performance.now() - t0), 'ms')
       const settle = () => (status = { available: !d.unavailable, model: 'real', effort: 'low', trace: 'on', ...(d.unavailable ? { reason: d.unavailable } : {}), ...(brief.pr ? { prWarm: d.prWarm ?? validateWarm(undefined, brief.pr) } : {}) })
       settle()
@@ -52,7 +54,7 @@ async function realDirector() {
       return status
     },
     async plan({ screen, key, prefetch }) {
-      const r = await d.plan(screen, key, prefetch === true)
+      const r = await d.plan(screen, key, prefetch === true, usage)
       console.log('PLAN', screen.event.kind, r.source, r.ms, 'ms', JSON.stringify(r.cues.map((c) => [c.form, c.kind, c.text, c.detail])), r.dropped.length ? 'dropped ' + r.dropped.join('; ') : '')
       const { raw: _raw, ...out } = r
       return out
@@ -1148,6 +1150,86 @@ if (process.argv[5] === 'popup') {
   await ev(`window.__late({ cues: [], dropped: [], source: 'fallback', ms: 1, reason: 'director not open' })`)
   await sleep(3000)
   check((await calls()) === 'close, open b, close, open c', `a late answer of the ended director opens nothing: ${await calls()}`)
+  // The cursor turned off while a brief still crosses in pieces ends that opening.
+  await ev(`window.__calls.length = 0; window.__head('d'.repeat(40))`)
+  await sleep(300)
+  await press('[data-anchor="header.level"]')
+  await press('.ac-menu button:nth-of-type(1)') // off
+  await sleep(4000)
+  check((await calls()) === 'close, close', `turned off during the upload, nothing opens: ${await calls()}`)
+  // Orca refuses a close, and a plan, for too many messages: the close goes again and is older than the open that overtook it; the
+  // plan of the ended director does not go again.
+  await ev(`(() => {
+    const H = window.__handlers
+    const limited = (ms) => Object.assign(new Error('rate limited'), { code: 'rate_limited', retryAfterMs: ms })
+    const opened = H['director.open']
+    window.__turns = []
+    H['director.open'] = (x) => (window.__turns.push('open'), opened(x))
+    H['director.close'] = async ({ turn }) => { window.__turns.push('close ' + turn[1]); if (window.__turns.filter((c) => c === 'close ' + turn[1]).length === 1) throw limited(6000); return { ok: true } }
+    H['director.plan'] = async ({ turn }) => { window.__turns.push('plan ' + turn[1]); throw limited(2500) }
+  })()`)
+  await press('[data-anchor="header.level"]')
+  await press('.ac-menu button:nth-of-type(3)')
+  await sleep(4000)
+  await press('[data-anchor="row.post-not-idempotent"]')
+  const turns = async () => (await ev('window.__turns'))
+  for (let i = 0; i < 40 && !(await turns()).some((c) => c.startsWith('plan')); i++) await sleep(250)
+  const planned = (await turns()).find((c) => c.startsWith('plan'))
+  check(!!planned, 'a plan is asked of the reopened director')
+  const tries = (await turns()).filter((c) => c === planned).length
+  await ev(`window.__head('e'.repeat(40))`)
+  await sleep(8000)
+  const after = await turns()
+  check(after.filter((c) => c === planned).length === tries, `a refused plan ends with its director: ${after.join(', ')}`)
+  const closes = after.filter((c) => c.startsWith('close'))
+  check(closes.length === 2 && closes[0] === closes[1] && after.lastIndexOf('open') > after.indexOf(closes[0]) && after.lastIndexOf(closes[0]) > after.lastIndexOf('open'), `a refused close is sent again, as the older one: ${after.join(', ')}`)
+  // 리뷰 스킬: a list and its running mark belong to the workspace they were asked for.
+  await ev(`(() => {
+    const H = window.__handlers
+    window.__lists = []
+    H['skills.scan'] = async () => ({ list: [] })
+    H['skills.list'] = () => new Promise((ok) => window.__lists.push((name) => ok({ agent: 'claude', list: [{ name, description: '' }] })))
+    window.__bindTo = (ws) => { H['review.bind'] = async () => ({ workspacePath: ws, file: ws + '/r.orcareview' }); window.__pon['review.rebind'].forEach((f) => f()) }
+    window.__bindTo('/ws/a')
+  })()`)
+  await sleep(800)
+  await ev(`window.__bindTo('/ws/b')`)
+  await sleep(800)
+  check((await ev('window.__lists.length')) === 2, 'the second workspace asks for its own list while the first is on its way')
+  await ev(`window.__lists[0]('only-a')`)
+  await sleep(300)
+  await press('.skills-btn')
+  const listed = () => ev(`[...document.querySelectorAll('.skills-name')].map((e) => e.textContent).join()`)
+  check((await listed()) === '' && (await ev(`!!document.querySelector('.skills-pop .spin')`)), `the first one's answer is not the second's: ${await listed()}`)
+  await ev(`window.__lists[1]('only-b')`)
+  await sleep(300)
+  const kept = await ev(`Promise.all(['a', 'b'].map((ws) => orca.storage.get('skills:/ws/' + ws))).then((v) => v.map((x) => x?.claude?.list.map((s) => s.name).join()).join(' / '))`)
+  check((await listed()) === 'only-b' && kept === 'only-a / only-b', `each workspace keeps its own list: ${await listed()}, ${kept}`)
+  // What types into the session goes for the review it was pressed on, or not at all: another one comes while the session opens,
+  // or between a refused try and the next.
+  await ev(`(() => {
+    const H = window.__handlers
+    window.__typed = []
+    window.__other = (id) => window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id, title: 'Other ' + id }))
+    H['agent.attach'] = () => new Promise((ok) => (window.__attach = () => ok({ workspace: { id: 'ws1', name: 'b' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })))
+    H['skills.run'] = async () => (window.__typed.push('run'), { agent: 'claude', terminalId: 't1' })
+    H['skills.ask'] = async ({ force }) => {
+      if (!force) throw new Error('not now')
+      window.__typed.push('ask')
+      window.__other('other-review-2')
+      throw new Error('\\u2063i18n:handoff.notThisFile{"files":"x"}')
+    }
+  })()`)
+  await press('.skills-list label')
+  await press('.skills-pop button.primary')
+  await ev(`window.__other('other-review-1')`)
+  await sleep(300)
+  await ev('window.__attach()')
+  await sleep(800)
+  check((await ev('window.__typed.join()')) === '' && (await ev(`document.querySelector('.skills-pop')?.textContent.includes('다른 리뷰') ?? false`)), `the chosen skill is not sent for another review: ${await ev('window.__typed.join()')}`)
+  await press('.skills-head button') // refresh: refused as another review takes the file
+  await sleep(1500)
+  check((await ev('window.__typed.join()')) === 'ask', `an ask refused as another review came is not sent for that one: ${await ev('window.__typed.join()')}`)
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's

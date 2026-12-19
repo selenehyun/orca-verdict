@@ -19,7 +19,8 @@ import { levelOf, readHead } from '../../src/format'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { Finding, Review, ReviewFile } from '../../src/format'
 import type { DirectorStatus } from '../../src/protocol'
-import { sent, tab } from '../pending'
+import { newId } from '../diff'
+import { paced, sent, tab } from '../pending'
 import { Anchors, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer } from './renderer'
 import { DWELL_S, Signals } from './signals'
@@ -29,6 +30,8 @@ import * as monaco from '../../vendor/monaco/monaco.js'
 
 export type CursorHost = AnchorHost & {
   review(): Review | undefined
+  /** Its ledger key: what the director costs is booked there. */
+  cost(): string
   current(): Finding | undefined
   walk(): { finding: Finding; at: number; total: number; stop: Stop } | undefined
   /** A modal (the finish summary) is open: the cursor steps back. */
@@ -710,6 +713,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
   }
 
+  /** Every plan is asked here: it ends with the director it is asked of (endDirector). */
+  const plan = (screen: ScreenState, key: string, prefetch = false) =>
+    sent('director.plan', { screen, key, ...(prefetch ? { prefetch } : {}), turn: [frame, opening], cost: host.cost() }, { timeoutMs: prefetch ? 30_000 : 10_000, signal: sending.signal })
+
   async function ask(e: CursorEvent) {
     if (!director?.available || level === 'off' || !ASK.has(e.kind) || engine.has('tutorial') || engine.typing) return
     if (signals.prMode && !prWorthAsking(e)) return
@@ -724,9 +731,9 @@ export function mountCursor(host: CursorHost): CursorApi {
     const version = engine.screen
     const gen = opening
     const askedAt = performance.now()
-    const r = await sent('director.plan', { screen: s, key }, { timeoutMs: 10_000 }).catch((err: Error) => {
+    const r = await plan(s, key).catch((err: Error) => {
       // A worker reload drops calls in flight; the next event asks again, so that is not worth a warning.
-      if (!/worker disconnected/.test(err.message)) console.warn('director.plan failed', err)
+      if (gen === opening && !/worker disconnected/.test(err.message)) console.warn('director.plan failed', err)
       return null
     })
     // For a director dropped since: neither its cues nor its failure is about the one there now.
@@ -754,7 +761,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       const next: ScreenState = { ...s, event: { kind: 'dwell', seconds: 8 }, recent: [...s.recent.slice(-4), describeEvent({ kind: 'dwell', seconds: 8 })] }
       window.setTimeout(() => {
         if (lastKey !== key || !director?.available || atOff()) return
-        void sent('director.plan', { screen: next, key: screenKey(next), prefetch: true }, { timeoutMs: 30_000 }).catch(() => null)
+        void plan(next, screenKey(next), true).catch(() => null)
       }, PREFETCH_AFTER_MS)
     }
   }
@@ -774,13 +781,14 @@ export function mountCursor(host: CursorHost): CursorApi {
     const e: CursorEvent = { kind: 'hunk-dwell', path: h.path, hunk: h.index, seconds: DWELL_S[0] }
     if (!director?.available || !signals.prMode || !prWorthAsking(e)) return false
     const s = screen(e)
-    void sent('director.plan', { screen: s, key: screenKey(s), prefetch: true }, { timeoutMs: 30_000 }).catch(() => null)
+    void plan(s, screenKey(s), true).catch(() => null)
     return true
   }
 
   /** Bumped whenever the director is dropped or opened: an older open's answer is for a brief that is gone. (The worker keeps a
    *  PR warm-up's result for that head, so it is not lost.) */
   let opening = 0
+  const frame = newId()
   let opened = false // the review is on screen
   const atOff = () => level === 'off' // read after a wait: the person may have turned it off
   /** The code the director was told about (codeKey), and what is on screen now (made once for these files and head). */
@@ -791,19 +799,23 @@ export function mountCursor(host: CursorHost): CursorApi {
     return (code?.files === r.files && code.head === head ? code : (code = { files: r.files, head, key: codeKey(r, head) })).key
   }
   const codeNow = () => ((r) => (r ? codeOfReview(r) : told))(host.review())
-  /** Ends an opening that still sends its brief (pieces, rate limits): arriving after the close it would open the old code again. */
   let sending = new AbortController()
-  function reopenDirector() {
-    opening++
+  /** The one end of a director: the code changed or the cursor is off. What an open or a plan still sends (pieces, rate limits)
+   *  stops here, and the worker refuses what left before the close and comes after it, by `turn`. */
+  function endDirector() {
+    const turn: [string, number] = [frame, ++opening]
     sending.abort()
     sending = new AbortController()
     director = null
     summaries = new Map()
     lastKey = ''
     clearTimeout(askTimer) // asked about the code before
+    // Ended here and not by the next open: with the cursor off there is none. Late, after that open, it closes nothing.
+    void paced(() => tab('director.close', { turn })).catch(() => null)
+  }
+  function reopenDirector() {
+    endDirector()
     told = codeNow()
-    // Ended here and not by the next open: with the cursor off there is none.
-    void tab('director.close', {}).catch(() => null)
     void openDirector()
   }
   function setDirector(next: DirectorStatus, r: Review) {
@@ -824,7 +836,6 @@ export function mountCursor(host: CursorHost): CursorApi {
       // The description and Viewed boxes come with GitHub's load (at once from its cache on a revisit).
       for (const t0 = performance.now(); !host.pr() && performance.now() - t0 < PR_FACTS_WAIT_MS; ) await new Promise((ok) => setTimeout(ok, 200))
       if (gen !== opening) return
-      if (atOff()) return void (director = null)
       pr = prBriefOf(r.github, r.files, host.pr() ?? { viewed: () => false, threads: () => 0 }, digestOf(r.files).text)
     }
     const brief = {
@@ -836,8 +847,9 @@ export function mountCursor(host: CursorHost): CursorApi {
       ...(pr ? { pr } : {})
     }
     const { signal } = sending
+    const cost = host.cost()
     const open = (timeoutMs: number) =>
-      sent('director.open', { brief }, { timeoutMs, signal }).catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }) as DirectorStatus)
+      sent('director.open', { brief, turn: [frame, gen], cost }, { timeoutMs, signal }).catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }) as DirectorStatus)
     const got = await open(60_000)
     if (gen !== opening) return
     setDirector(got, r)
@@ -904,6 +916,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     engine.setLevel(next)
     lastKey = ''
+    if (next === 'off' && director) endDirector()
     void openDirector()
     if (save) void orca.settings.set(LEVEL_KEY, next).catch((e: unknown) => console.warn('cursor level not saved', e))
     renderControls()

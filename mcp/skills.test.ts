@@ -99,10 +99,10 @@ test('the background list: only the Skill tool, the CLI json result parsed and c
   assert.equal(args[args.indexOf('--setting-sources') + 1], 'user', "a checkout's own settings never apply")
   assert.equal(args[args.indexOf('--settings') + 1], '{"disableAllHooks":true}', 'opening a review runs no hooks')
   const ok = parseListOutput(JSON.stringify({ type: 'result', total_cost_usd: 0.0058, structured_output: { skills: [{ name: 'code-review', description: '정확성 리뷰' }] } }))
-  assert.ok(typeof ok !== 'string' && ok.list[0].name === 'code-review' && ok.result.total_cost_usd === 0.0058)
-  assert.match(parseListOutput('Error: not logged in') as string, /not JSON/)
-  assert.equal(parseListOutput(JSON.stringify({ is_error: true, result: 'Credit balance is too low' })), 'Credit balance is too low')
-  assert.match(parseListOutput(JSON.stringify({ structured_output: { skills: [{ description: 'x' }] } })) as string, /name/)
+  assert.ok(typeof ok.list !== 'string' && ok.list[0].name === 'code-review' && ok.result?.total_cost_usd === 0.0058)
+  assert.match(parseListOutput('Error: not logged in').list as string, /not JSON/)
+  assert.equal(parseListOutput(JSON.stringify({ is_error: true, result: 'Credit balance is too low' })).list, 'Credit balance is too low')
+  assert.match(parseListOutput(JSON.stringify({ structured_output: { skills: [{ description: 'x' }] } })).list as string, /name/)
 })
 
 test('MCP: when the next skill is user-only, review_skill_done tells the agent to stop (Verdict types it)', async () => {

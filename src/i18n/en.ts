@@ -647,6 +647,7 @@ export const en = {
   'skills.run': "Run ({n})",
   'skills.waitFocus': "Goes on once you open the {workspace} workspace",
   'skills.running': "Skills are still running",
+  'skills.otherReview': "The tab shows another review now, so the skills were not sent",
   'skills.noSession': "No agent session is open. Open the agent first and it sends its skill list.",
   'skills.sent': "Sent {name} to {agent}",
   'skills.cancel': "Cancel the rest",

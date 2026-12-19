@@ -181,7 +181,7 @@ export function requestMore(quote = cursor?.selectionQuote()) {
   const stepId = stopNow()?.stepId
   openMode({ kind: 'more', id: f.id, ...(stepId ? { stepId } : {}), ...(quote ? { quote } : {}) })
   // The CLI starts while the person picks: the answer meets a process that is already up.
-  void tab('explain.warm', {}).catch(() => null)
+  void tab('explain.warm', { cost: costKey }).catch(() => null)
 }
 export function sendMore(choice: ExplainChoice = 'more') {
   if (mode.kind !== 'more') return
@@ -204,6 +204,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   }
   const investigate = choice === 'more' && routeMode(text) === 'investigate'
   const requestId = newId()
+  const cost = costKey // of the review asked about, also once another is on screen
   const answerId = `answer-${requestId}` // its own id: answers and requests are different lists
   // The review agent still gets the request, as before: with the answer (answeredLive, so the finding
   // stays the person's), or alone when no answer came. shortcut: closing the editor mid-answer drops
@@ -251,7 +252,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     mode: investigate ? 'investigate' : 'explain',
     locale: locale()
   }
-  if (investigate) return investigateLive(live, ask)
+  if (investigate) return investigateLive(live, ask, cost)
   // An agent session is attached: the question goes to it, with the finding and the code; it answers in
   // the finding's thread (review_answer). The on-the-spot CLI answer stays the fallback without one.
   if (session) {
@@ -272,7 +273,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     })
     return render()
   }
-  const r: { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask }, { timeoutMs: 60_000 })
+  const r: { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask, cost }, { timeoutMs: 60_000 })
     .catch((e: Error) => ({ steps: [] as Step[], error: /timeout/i.test(e.message) ? coded('live.timeout', { s: 60 }) : e.message }))
   // What a lost event did not bring still lands, once.
   if (r.answer) addLive(requestId, { answer: r.answer })
@@ -293,10 +294,10 @@ const newAnswer = (l: Live): Answer => ({ id: l.answerId, requestId: l.requestId
 
 /** 확인을 맡기기: the worker checks in the review's workspace; progress lines show in the answer row
  *  until the verdict lands in the answer track. */
-async function investigateLive(asked: Live, ask: ExplainAsk) {
+async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
   const { requestId } = ask
   const done = new Promise<InvestigateResult>((resolve) => investigations.set(requestId, resolve))
-  const started = await sent('explain.investigate', { ask })
+  const started = await sent('explain.investigate', { ask, cost })
     .catch((e: Error): { started: boolean; error?: string; gen?: string } => ({ started: false, error: why(e) }))
   // Done, cancelled or its worker restarted: each resolves the one waiter, so the check ends once.
   const stop = started.started ? waits.watch(started.gen, () => investigations.get(requestId)?.({ evidence: [], ms: 0, error: coded('worker.restarted') })) : undefined
@@ -533,16 +534,15 @@ export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior()) {
 }
 
 // ---- 예상 비용: what this review's model calls cost, per person, kept in orca.storage by review ----
-let costKey = ''
+/** The ledger of the review on screen: each model call is asked with it. */
+export let costKey = ''
 let ledger: Ledger = emptyLedger()
 let costOpen = false
 let costTick = 0
-/** The worker adds each call to the ledger in storage (cost.bind); this editor shows what is there. */
+/** The worker adds each call to the ledger in storage; this editor shows what is there. */
 export async function loadCost(r: Review) {
   costKey = ledgerKey(r)
   ledger = asLedger(await orca.storage.get(costKey).catch(() => null))
-  // Not waited for: the worker keeps what is spent before it.
-  void orca.plugin.request('cost.bind', { key: costKey }).catch((e: unknown) => console.warn('cost not bound', e))
 }
 
 const drawBar = () => {

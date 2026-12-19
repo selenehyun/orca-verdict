@@ -56,7 +56,6 @@ const handlers = {
   'skills.scan': async () => ({ list: [{ name: 'self-review', description: '브랜치를 PR 전에 스스로 리뷰해요', userOnly: true }, { name: 'code-review', description: '디스크의 설명 (에이전트 보고가 이김)' }] }),
   // The linked session reports through review_skills_report (an outside write) a while later.
   'skills.ask': async ({ session }) => (setTimeout(() => window.__replace?.(JSON.stringify({ ...JSON.parse(window.__text), skills: { session, at: '2026-12-18T10:00:00Z', list: SKILLS } })), Number(q.get('askMs') ?? 6000)), { agent: 'claude', terminalId: session }),
-  'cost.bind': async () => null,
   'checks.pr': async () => ({ items: [] }),
   'delta.snap': async () => ({ snap: undefined }),
   'delta.changes': async () => ({ files: [] }),

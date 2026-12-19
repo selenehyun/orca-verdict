@@ -452,7 +452,7 @@ const PR_WARM_KEEP = 30
 const DRIVES_KEY = 'skills.drives'
 /** Raised when the worker deactivates: the drivers started before it stop. */
 let generation = 0
-type Session = { director: Director; status: DirectorStatus; used: number; /** The code its brief was about, and whether as a PR (its own prompt). */ code: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { file: string; doc: { startedAt: string; model: string; effort: string; workspace: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
+type Session = { director: Director; status: DirectorStatus; used: number; /** The code its brief was about, and whether as a PR (its own prompt). */ code: string; source: Source; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { file: string; doc: { startedAt: string; model: string; effort: string; workspace: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
 const sessions = new Map<string, Session>()
 /** The on-the-spot explainer, per review editor (its own process and model). */
 const explainers = new Map<string, { explainer: Explainer; used: number }>()
@@ -509,8 +509,13 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
 
   /** The newest open per panel: an older one still awaiting (its settings, its stored warm-up) neither sets its brief nor starts a process. */
   const newestOpen = new Map<string, object>()
+  /** One generation for opening, planning and closing: what an older one still sends (pieces, rate limits) does nothing. */
+  const turns = newestTurns()
   orca.panels.handle('director.open', async (input, { panel }) => {
-    const { brief } = unpack(input, panel.id, 'director.open')
+    const { brief, turn, cost } = unpack(input, panel.id, 'director.open')
+    if (!turns.take(panel.id, turn)) return { available: false, model: '', effort: '', reason: 'superseded' }
+    const source = brief.pr ? 'cursor·pr' : 'cursor'
+    const book = costTo(orca, cost, source)
     const me = {}
     newestOpen.set(panel.id, me)
     authors.set(panel.id, brief.agent)
@@ -544,8 +549,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
       sessions.delete(panel.id)
       return status
     }
-    const director = new Director({ command: [cli], model, effort, brief, checkout, meter: () => costTo(orca, panel.id, brief.pr ? 'cursor·pr' : 'cursor'), ...(stored ? { prWarm: stored } : {}) })
-    s = { director, status: { available: true, cli, model, effort }, used: Date.now(), code }
+    const director = new Director({ command: [cli], model, effort, brief, checkout, ...(stored ? { prWarm: stored } : {}) })
+    s = { director, status: { available: true, cli, model, effort }, used: Date.now(), code, source }
     // The one it replaces: closed, or its process is left running.
     sessions.get(panel.id)?.director.close()
     sessions.set(panel.id, s)
@@ -561,7 +566,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     if (sessions.get(panel.id) !== s) return gone
     startReaper()
     const t0 = performance.now()
-    await director.start()
+    await director.start(book)
     orca.log(`director warm in ${Math.round(performance.now() - t0)} ms (${model}, ${effort}, ${cli})`)
     if (director.unavailable) s.status = { ...s.status, available: false, reason: director.unavailable }
     if (brief.pr) {
@@ -587,11 +592,12 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
   })
 
   orca.panels.handle('director.plan', async (input, { panel }) => {
-    const { screen, key, prefetch } = unpack(input, panel.id, 'director.plan')
+    const { screen, key, prefetch, turn, cost } = unpack(input, panel.id, 'director.plan')
+    if (turns.late(panel.id, turn)) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'superseded' }
     const s = sessions.get(panel.id)
     if (!s) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'director not open' }
     s.used = Date.now()
-    const r = await s.director.plan(screen, key, prefetch === true)
+    const r = await s.director.plan(screen, key, prefetch === true, costTo(orca, cost, s.source))
     if (r.dropped.length) orca.log(`director cues dropped (${key}): ${r.dropped.join('; ')}`)
     if (r.reason && r.source === 'fallback' && r.reason !== 'superseded') orca.log(`director fallback (${key}): ${r.reason}`)
     if (s.trace) {
@@ -619,7 +625,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
   })
 
   // The review shows other code: its session ends, also when no new one starts (the cursor is off), and so does an open on its way.
-  orca.panels.handle('director.close', (_input, { panel }) => {
+  orca.panels.handle('director.close', ({ turn }, { panel }) => {
+    if (!turns.take(panel.id, turn)) return { ok: true as const }
     newestOpen.delete(panel.id)
     sessions.get(panel.id)?.director.close()
     sessions.delete(panel.id)
@@ -638,28 +645,28 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     }
     had?.explainer.close()
     if (!cli) return explainers.delete(panel), missing
-    const explainer = new Explainer({ command: [cli], agent, model, effort, checkout, meter: () => costTo(orca, panel, 'explain') })
+    const explainer = new Explainer({ command: [cli], agent, model, effort, checkout })
     explainers.set(panel, { explainer, used: Date.now() })
     startReaper()
     return explainer
   }
 
-  orca.panels.handle('explain.warm', async (_, { panel }) => {
+  orca.panels.handle('explain.warm', async ({ cost }, { panel }) => {
     const e = await explainerFor(panel.id)
     if (typeof e === 'string') return { ok: false, reason: e }
-    e.warm()
+    e.warm(costTo(orca, cost, 'explain'))
     return { ok: true }
   })
 
   orca.panels.handle('explain.investigate', async (input, { panel }) => {
-    const { ask } = unpack(input, panel.id, 'explain.investigate')
+    const { ask, cost } = unpack(input, panel.id, 'explain.investigate')
     // Not bound (or lost): the tab's refusal, which it shows; never another workspace.
     const ws = await deps.tabWs(panel.id).catch((e: Error) => e)
     if (ws instanceof Error) return { started: false, error: ws.message }
     const { agent, model, effort, cli, missing } = await runnerFor(panel.id, 'investigate', ws.path)
     if (!cli) return { started: false, error: missing }
     if (cancelled.delete(ask.requestId)) return { started: false, error: coded('live.cancelled') }
-    const inv = new Investigator({ command: [cli], agent, model, effort, onUsage: costTo(orca, panel.id, 'investigate') })
+    const inv = new Investigator({ command: [cli], agent, model, effort, onUsage: costTo(orca, cost, 'investigate') })
     checks.set(ask.requestId, inv)
     const to = { panel: panel.id }
     void inv.run(ask, ws.path, (progress) => orca.panels.post('explain.live', { requestId: ask.requestId, progress }, to)).catch((e: Error): InvestigateResult => ({ evidence: [], ms: 0, error: e.message })).then((result) => {
@@ -668,16 +675,6 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
       orca.panels.post('explain.done', { requestId: ask.requestId, result }, to)
     })
     return { started: true, gen: WORKER_GEN }
-  })
-
-  orca.panels.handle('cost.bind', ({ key }, { panel }) => {
-    if (!/^cost:[A-Za-z0-9_-]{1,90}$/.test(key)) throw new Error('bad ledger key')
-    const book = bookOf(panel.id)
-    // Another review in the same editor: calls still running keep the book they were asked under.
-    if (book.key && book.key !== key) return books.set(panel.id, { key, early: [] }), { ok: true }
-    book.key = key
-    for (const c of book.early.splice(0)) addCost(orca, book, c)
-    return { ok: true }
   })
 
   orca.panels.handle('explain.cancel', async ({ requestId, finding }, { panel }) => {
@@ -694,11 +691,10 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
   })
 
   // 리뷰 스킬 before a session reports: one claude -p in the review's workspace lists what it can invoke.
-  orca.panels.handle('skills.list', async ({ locale }, { panel }) => {
+  orca.panels.handle('skills.list', async ({ locale, cost }, { panel }) => {
     const ws = await deps.tabWs(panel.id)
     const { model, effort, cli, missing } = await runnerFor(panel.id, 'director', ws.path)
     if (!cli) throw new Error(missing)
-    const book = costTo(orca, panel.id, 'skills')
     // Through spawnCli, as every role: the CLI is checked again as it starts.
     const stdout = await new Promise<string>((resolve, fail) => {
       const child = spawnCli([cli], listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, checkout: ws.path })
@@ -735,44 +731,54 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
       child.stdin.end() // the CLI otherwise waits for stdin before it starts
     })
     const out = parseListOutput(stdout)
-    if (typeof out === 'string') throw new Error(out)
-    const usage = usageOf(out.result)
-    if (usage) book(usage, false)
+    const usage = out.result && usageOf(out.result)
+    if (usage) costTo(orca, cost, 'skills')(usage, false)
+    if (typeof out.list === 'string') throw new Error(out.list)
     orca.log(`skills list (${model}): ${out.list.length} skills, ${usage ? `$${usage.models.reduce((a, m) => a + m.costUsd, 0).toFixed(4)}, ${usage.ms} ms` : 'no usage'}`)
     return { list: out.list, agent: 'claude' }
   })
 
   orca.panels.handle('explain.ask', async (input, { panel }) => {
-    const { ask } = unpack(input, panel.id, 'explain.ask')
+    const { ask, cost } = unpack(input, panel.id, 'explain.ask')
     const e = await explainerFor(panel.id)
     if (typeof e === 'string') return { steps: [], dropped: [], ms: 0, error: e, model: '' }
     if (cancelled.delete(ask.requestId)) return { steps: [], dropped: [], ms: 0, error: coded('live.cancelled'), model: '' }
-    const r = await e.ask(ask, (live) => orca.panels.post('explain.live', { requestId: ask.requestId, ...live }, { panel: panel.id }))
+    const r = await e.ask(ask, (live) => orca.panels.post('explain.live', { requestId: ask.requestId, ...live }, { panel: panel.id }), costTo(orca, cost, 'explain'))
     orca.log(`explain ${ask.requestId} (${e.opts.model}, ${ask.choice}): ${r.steps.length} steps, sent ${r.sentMs ?? '-'} ms, first text ${r.firstPieceMs ?? '-'} ms, first step ${r.firstStepMs ?? '-'} ms, all ${r.ms} ms${r.error ? `, ${r.error}` : ''}${r.dropped.length ? `; dropped ${r.dropped.join('; ')}` : ''}`)
     return { ...r, model: e.opts.model || `${e.opts.agent ?? 'claude'} default` }
   })
 }
 
-type Cost = { source: Source; usage: CallUsage; warm: boolean }
-/** The review each editor shows: its ledger key (`cost.bind`), and the calls that landed before it said. */
-type Book = { key?: string; early: Cost[] }
-const books = new Map<string, Book>()
-const bookOf = (panel: string): Book => books.get(panel) ?? books.set(panel, { early: [] }).get(panel)!
 let costChain = Promise.resolve()
-/** Each model call is added to its editor's review ledger here, in one queue, so two editors on one
- *  review never lose a call and a call that ends after its editor closed still counts. The editors
- *  see it through storage's onDidChange. */
-function addCost(orca: OrcaWorkerApi, book: Book, c: Cost) {
-  const { key } = book
-  if (!key) return void (book.early = [...book.early, c].slice(-50))
+/** Books a call on the review that asked for it: the ledger key comes with the request, so neither a wait before the call nor
+ *  another review in the tab since moves it. One queue, so two editors on one review never lose a call, and one that ends after
+ *  its editor closed still counts. The editors see it through storage's onDidChange. */
+const costTo = (orca: OrcaWorkerApi, key: string | undefined, source: Source) => (usage: CallUsage, warm: boolean) => {
+  if (!key || !/^cost:[A-Za-z0-9_-]{1,90}$/.test(key)) return orca.log(`cost not saved: no review's ledger (${source})`)
   costChain = costChain
-    .then(async () => orca.storage.set(key, addCall(asLedger(await orca.storage.get(key)), c.source, c.usage, c.warm)))
+    .then(async () => orca.storage.set(key, addCall(asLedger(await orca.storage.get(key)), source, usage, warm)))
     .catch((e: unknown) => orca.log(`cost not saved: ${String(e)}`))
 }
-/** Made as a call is asked: its usage goes to the review the editor shows now, not to the one it shows when the answer comes. */
-const costTo = (orca: OrcaWorkerApi, panel: string, source: Source) => {
-  const book = bookOf(panel)
-  return (usage: CallUsage, warm: boolean) => addCost(orca, book, { source, usage, warm })
+
+/** The newest turn each tab asked with: its frame and its number there. A frame not seen yet is the tab reloaded, so it replaces
+ *  the one before (`gone`), whatever its number. A request without a turn is never late. */
+export function newestTurns() {
+  const newest = new Map<string, { frame: string; no: number; gone: string[] }>()
+  const late = (panel: string, turn?: [string, number]) => {
+    const was = newest.get(panel)
+    return !!turn && !!was && (was.gone.includes(turn[0]) || (was.frame === turn[0] && turn[1] < was.no))
+  }
+  /** Makes `turn` the newest; false when it is late. */
+  const take = (panel: string, turn?: [string, number]) => {
+    if (late(panel, turn)) return false
+    if (!turn) return true
+    const was = newest.get(panel)
+    newest.delete(panel)
+    newest.set(panel, { frame: turn[0], no: turn[1], gone: was ? (was.frame === turn[0] ? was.gone : [was.frame, ...was.gone].slice(0, 20)) : [] })
+    if (newest.size > 500) newest.delete(newest.keys().next().value!)
+    return true
+  }
+  return { late, take }
 }
 
 function startReaper() {

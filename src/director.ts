@@ -36,7 +36,6 @@ export type DirectorOptions = {
   turnTimeoutMs?: number
   /** Fresh process after this many turns: the session's history grows with each one. */
   maxTurns?: number
-  meter?: Meter
   /** PR mode: the warm-up already stored for this head; the warm-up turn then only warms the cache. */
   prWarm?: PrWarm
   /** The review's checkout: the CLI runs elsewhere, but its PATH keeps none of this folder's. */
@@ -44,8 +43,6 @@ export type DirectorOptions = {
 }
 /** A turn's usage (cost, tokens, time); `warm` for the warm-up turn. */
 export type UsageListener = (u: CallUsage, warm: boolean) => void
-/** Asked as a call is made, not as it ends: its listener books the review that asked, whatever the tab shows by then. */
-export type Meter = () => UsageListener
 export type PlanSource = 'director' | 'cache' | 'partial' | 'fallback'
 export type PlanResult = {
   cues: Cue[]
@@ -431,7 +428,7 @@ export class Director {
   private proc: CliProcess | null = null
   private waiting: Job | null = null
   private cache = new Map<string, unknown>()
-  readonly opts: Required<Omit<DirectorOptions, 'prWarm' | 'checkout' | 'meter'>> & Pick<DirectorOptions, 'checkout' | 'meter'>
+  readonly opts: Required<Omit<DirectorOptions, 'prWarm' | 'checkout'>> & Pick<DirectorOptions, 'checkout'>
   /** Set once the CLI cannot be used (missing, signed out): every plan is a fallback after it. */
   unavailable: string | null = null
   private failures = 0
@@ -448,14 +445,14 @@ export class Director {
   }
 
   /** Starts the process and spends one turn on a warm-up, so the first real plan meets a warm cache. */
-  start(): Promise<void> {
+  start(onUsage?: UsageListener): Promise<void> {
     if (this.unavailable) return Promise.resolve()
     this.ensure()
     const pr = this.opts.brief.pr
     // PR mode: the long structured warm-up runs beside, so the first plan never queues behind it.
-    if (pr && !this.prWarm) this.prReady ??= this.warmPr(pr)
+    if (pr && !this.prWarm) this.prReady ??= this.warmPr(pr, onUsage)
     const user = pr ? prWarmTurn(true) : 'event: opened the review\nlevel: quiet\nfinding: none\n(warm-up turn: answer {"cues": []})'
-    this.warm ??= this.enqueue('warm-up', user, false).then((o) => {
+    this.warm ??= this.enqueue('warm-up', user, false, onUsage).then((o) => {
       this.warm = null
       if (o.error && o.error !== 'killed') this.noteError(o.error)
     })
@@ -464,7 +461,7 @@ export class Director {
 
   /** PR mode: the start order and summaries from a one-turn process of its own (it also fills the prompt
    *  cache for the same system prompt). Resolves when it answered, failed or ran out of PR_WARM_TIMEOUT_MS. */
-  private warmPr(pr: PrBrief): Promise<void> {
+  private warmPr(pr: PrBrief, onUsage?: UsageListener): Promise<void> {
     return new Promise((resolve) => {
       const side = new CliProcess(this.opts.command, cliArgs(this.opts.model, this.opts.effort, this.opts.brief), () => {}, { checkout: this.opts.checkout })
       this.side = side
@@ -477,7 +474,7 @@ export class Director {
         // Only a real answer: the worker stores this by head, and a failed one must be asked again next open.
         else if (!r.error && r.raw !== undefined) this.prWarm = validateWarm(r.raw, pr)
         resolve()
-      }, undefined, undefined, true, this.opts.meter?.())
+      }, undefined, undefined, true, onUsage)
     })
   }
 
@@ -486,8 +483,8 @@ export class Director {
     this.opts.brief = brief
   }
 
-  /** A cue plan for this screen, within the turn deadline. */
-  async plan(screen: ScreenState, key: string, prefetch = false): Promise<PlanResult> {
+  /** A cue plan for this screen, within the turn deadline; `onUsage` hears the turn it asks, if it asks one. */
+  async plan(screen: ScreenState, key: string, prefetch = false, onUsage?: UsageListener): Promise<PlanResult> {
     const t0 = performance.now()
     const sel = screen.event.kind === 'select' && screen.event.sel.where === 'code' ? screen.event.sel : undefined
     const h = screen.hunk
@@ -514,7 +511,7 @@ export class Director {
           clearTimeout(timer)
           if (!prefetch) pending.job.real--
         })
-      : await this.enqueue(key, summarize(screen), prefetch)
+      : await this.enqueue(key, summarize(screen), prefetch, onUsage)
     // Never a key with `undefined`: Orca rejects the whole answer as non-JSON (an empty plan has no first cue).
     const firstCueMs = outcome.firstCueMs !== undefined ? { firstCueMs: Math.round(outcome.firstCueMs) } : {}
     if (outcome.superseded) return fallback('superseded')
@@ -567,9 +564,8 @@ export class Director {
 
   /** One turn through the process, resolved by the deadline (raw undefined, with the cues streamed
    *  so far) or by the answer. The answer, even a late one, lands in the cache under its key. */
-  private enqueue(key: string, user: string, prefetch: boolean): Promise<TurnOutcome> {
+  private enqueue(key: string, user: string, prefetch: boolean, onUsage?: UsageListener): Promise<TurnOutcome> {
     let job!: Job
-    const onUsage = this.opts.meter?.()
     const outcome = new Promise<TurnOutcome>((resolve) => {
       const warmUp = key === 'warm-up'
       let sent: { partial(): unknown[] } | null = null
@@ -638,6 +634,8 @@ export async function findCli(setting: string | undefined, env: Record<string, s
   if (set) return usable(set) ? set : null // one inside the checkout is refused by runnerFor, with its own message
   const more = [join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local'), ...(process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])]
   const found = findPrograms(name, pathOr(env.PATH), more, checkout ? [checkout] : [])
+  // Any absolute folder on the person's own PATH is their choice, another checkout's too: it would be run from there anyway, so the
+  // look at `--version` runs nothing they did not name. Only the checkout under review is left out.
   // One that cannot start gives way to the next, as for git and gh; the last is taken as it is, and says why when it is used.
   while (found.length > 1 && !(await starts(found[0]!, checkout))) found.shift()
   return found[0] ?? null

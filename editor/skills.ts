@@ -10,6 +10,10 @@ import { focusTerminal, ofTab, pendingActions, sent, tab, why } from './pending'
 
 export type SkillsHost = {
   review(): Review | undefined
+  /** Its ledger key: one per review the tab shows, also for one without an id. */
+  cost(): string
+  /** The file the tab is (or was last) bound to. */
+  file(): string | undefined
   /** The attached agent session (agent.attach), if any. */
   session(): { terminalId: string; agent: string } | undefined
   /** 에이전트 열기: focuses the session, or launches one. */
@@ -34,11 +38,11 @@ const ASK_WAIT_MS = 120_000
 /** A session that was just opened is waited for (STARTING_MS in src/handoff.ts). */
 const SEND = { timeoutMs: 90_000 }
 const askTimers = new Map<string, ReturnType<typeof setTimeout>>()
-/** Asked for their list by this editor, per session and review: each review file gets its own answer (a refresh asks again). */
+/** Asked for their list by this editor, per session, file and review: each review file gets its own answer (a refresh asks again). */
 const asked = new Set<string>()
 let filter: string | undefined
-/** Why the last ask did not reach the session; shown instead of the endless 받는 중. */
-let failed = ''
+/** Why the last ask did not reach the session, by askOf; shown instead of the endless 받는 중. */
+const askFailed = new Map<string, string>()
 
 let presses = pendingActions(() => {})
 export function mountSkills(next: SkillsHost) {
@@ -51,7 +55,10 @@ export function mountSkills(next: SkillsHost) {
 }
 
 const whereOf = (tags: string[]): SkillsWhere => ({ ...host.where(), review: { tags } })
-const askOf = (s: { terminalId: string }, r: Review) => `${s.terminalId}\n${r.id ?? r.title}`
+/** The file and the review on screen. What types into the session is sent for the pair it was made for, at every try: for
+ *  another one it would be a wrong message. */
+const shownNow = () => `${host.file() ?? ''}\n${host.cost()}`
+const askOf = (s: { terminalId: string }) => `${s.terminalId}\n${shownNow()}`
 /** The session's own list: one another session reported does not count. */
 const listOf = (r: Review) => {
   const s = host.session()
@@ -62,18 +69,24 @@ const listOf = (r: Review) => {
 async function ask(force = false, pressed = false) {
   const r = host.review()
   const s = host.session()
-  if (!r || !s || (!force && (asked.has(askOf(s, r)) || listOf(r)))) return
-  failed = ''
-  const id = askOf(s, r)
+  if (!r || !s || (!force && (asked.has(askOf(s)) || listOf(r)))) return
+  const id = askOf(s)
+  const at = shownNow()
+  askFailed.delete(id)
   asked.add(id)
   // A session that never reports (busy, or it ignored the ask) stops counting as on its way: refresh shows again.
   clearTimeout(askTimers.get(id))
   askTimers.set(id, setTimeout(() => {
     if (asked.delete(id)) host.render()
   }, ASK_WAIT_MS))
-  await ofTab((tags) => tab('skills.ask', { ...whereOf(tags), session: s.terminalId, ...(force ? { force } : {}), ...(pressed ? { pressed } : {}) }, SEND)).catch((e: Error) => {
+  await ofTab((tags) => {
+    if (shownNow() !== at) throw new Error(coded('skills.otherReview'))
+    return tab('skills.ask', { ...whereOf(tags), session: s.terminalId, ...(force ? { force } : {}), ...(pressed ? { pressed } : {}) }, SEND)
+  }).catch((e: Error) => {
     asked.delete(id) // the next open asks again
-    failed = textOf(why(e))
+    if (shownNow() !== at) return // about a review no longer on screen: the one there now asks for itself
+    const failed = textOf(why(e))
+    askFailed.set(id, failed)
     if (force || pressed || codeOf(why(e)) !== 'handoff.retryInWorkspace') host.flash(failed) // unfocused: the popover says it
     host.render()
   })
@@ -81,66 +94,64 @@ async function ask(force = false, pressed = false) {
 // The list is ready before the popover opens: the last one reported for this workspace and agent (plugin
 // storage) shows at once, while the linked session is asked again or, with none, a one-shot claude -p is.
 type Cache = Record<string, { list: Skill[]; at: string }>
-let cache: Cache = {}
-let cacheKey = ''
-let loading: Promise<void> | undefined
-let bg: 'idle' | 'running' | 'done' = 'idle'
+/** One workspace's lists, as stored under its key (`cache` once read), and its background call. An answer goes to the workspace
+ *  it was asked for, whatever the tab is bound to by then. */
+type Place = { key: string; cache?: Cache; loading?: Promise<void>; bg?: 'running' | 'done'; failed?: string }
+const places = new Map<string, Place>()
 const home = () => host.where().home
-/** Once per workspace; callers meanwhile wait for the same read. */
-function loadCache(): Promise<void> {
+function place(): Place {
   const key = home() ? `skills:${home()}` : ''
-  if (!key || key === cacheKey) return loading ?? Promise.resolve()
-  cacheKey = key
-  return (loading = orca.storage.get(key).then(
+  if (!places.has(key)) places.set(key, { key })
+  return places.get(key)!
+}
+/** Once per workspace; callers meanwhile wait for the same read. */
+const loadCache = (p: Place): Promise<void> =>
+  (p.loading ??= (p.key ? orca.storage.get(p.key) : Promise.resolve(undefined)).then(
     (v) => {
-      if (cacheKey !== key) return
-      cache = v && typeof v === 'object' && !Array.isArray(v) ? (v as Cache) : {}
-      loading = undefined
+      p.cache = v && typeof v === 'object' && !Array.isArray(v) ? (v as Cache) : {}
       host.render()
     },
-    () => {
-      if (cacheKey !== key) return
-      cache = {} // not the workspace's before
-      loading = undefined
-    }
+    () => void (p.cache = {})
   ))
-}
-function remember(agent: string, list: Skill[]) {
-  if (!cacheKey || loading || JSON.stringify(cache[agent]?.list) === JSON.stringify(list)) return
-  cache = { ...cache, [agent]: { list, at: new Date().toISOString() } }
-  void orca.storage.set(cacheKey, cache).catch(() => null)
+function remember(p: Place, agent: string, list: Skill[]) {
+  if (!p.key || !p.cache || JSON.stringify(p.cache[agent]?.list) === JSON.stringify(list)) return
+  p.cache = { ...p.cache, [agent]: { list, at: new Date().toISOString() } }
+  void orca.storage.set(p.key, p.cache).catch(() => null)
 }
 /** No session: the background call reports what claude can invoke in the review's workspace. */
 async function background(force = false) {
+  const p = place()
   // Only once the tab is bound: a list refused before that would count as asked for.
-  if (!host.where().bound || bg === 'running' || (bg === 'done' && !force)) return
-  bg = 'running'
-  failed = ''
+  if (!host.where().bound || p.bg === 'running' || (p.bg === 'done' && !force)) return
+  p.bg = 'running'
+  p.failed = ''
   host.render()
-  await tab('skills.list', { locale: orca.locale })
-    .then(({ list, agent }) => remember(agent, list))
-    .catch((e: Error) => (failed = textOf(why(e))))
-  bg = 'done'
+  await tab('skills.list', { locale: orca.locale, cost: host.cost() })
+    .then(async ({ list, agent }) => (await loadCache(p), remember(p, agent, list)))
+    .catch((e: Error) => (p.failed = textOf(why(e))))
+  p.bg = 'done'
   host.render()
 }
 /** Every session lookup (on open, 에이전트 열기): the session is asked, or the background call runs. */
 function sessionLooked(pressed = false) {
+  const p = place()
   // With a session and nothing cached for its agent yet, the background list fills in until it reports.
-  void loadCache().then(() => {
+  void loadCache(p).then(() => {
+    if (place() !== p) return sessionLooked(pressed) // bound elsewhere meanwhile
     const s = host.session()
     if (s) void ask(false, pressed)
-    if (!s || (s.agent === 'claude' && !cache.claude)) void background()
+    if (!s || (s.agent === 'claude' && !p.cache?.claude)) void background()
   })
   void scan()
 }
 /** The skill folders' review skills for this workspace and agent, user-only ones included (once each). */
 let scanned: Skill[] = []
 let scannedFor = ''
+const scanOf = () => `${home() ?? ''}|${host.session()?.agent ?? 'claude'}`
 async function scan() {
-  const at = home()
   const agent = host.session()?.agent ?? 'claude'
-  const key = `${at}|${agent}`
-  if (!at || scannedFor === key) return
+  const key = scanOf()
+  if (!home() || scannedFor === key) return
   scannedFor = key
   scanned = [] // another workspace's or agent's skills never show here
   const out = await tab('skills.scan', { agent }).catch(() => undefined)
@@ -152,13 +163,15 @@ async function scan() {
 function shown(r: Review): { list?: Skill[]; refreshing: boolean } {
   const s = host.session()
   const fresh = listOf(r)
+  const p = place()
+  const found = scannedFor === scanOf() ? scanned : []
   if (s && fresh) {
-    remember(s.agent, fresh)
-    return { list: mergeSkills(fresh, scanned), refreshing: false }
+    remember(p, s.agent, fresh)
+    return { list: mergeSkills(fresh, found), refreshing: false }
   }
-  const list = cache[s?.agent ?? 'claude']?.list
-  const pending = s ? asked.has(askOf(s, r)) : bg === 'running'
-  return list || scanned.length ? { list: mergeSkills(list, scanned), refreshing: pending } : { refreshing: false }
+  const list = p.cache?.[s?.agent ?? 'claude']?.list
+  const pending = s ? asked.has(askOf(s)) : p.bg === 'running'
+  return list || found.length ? { list: mergeSkills(list, found), refreshing: pending } : { refreshing: false }
 }
 
 /** 실행: the button shows it is sending at once; opening the agent and the send run behind it. */
@@ -169,15 +182,23 @@ function run() {
   const names = list.map((x) => x.name).filter((n) => picked.has(n))
   const typed = list.filter((x) => x.userOnly && picked.has(x.name)).map((x) => x.name)
   if (!names.length) return
+  const at = shownNow()
+  const still = () => {
+    if (shownNow() !== at) throw new Error(coded('skills.otherReview'))
+  }
   void presses.run('run', async () => {
     // A list from the background call (claude's): the session the skills run in opens first.
     const had = !!host.session()
     if (!had) await host.openAgent()
+    still()
     const s = host.session()
     if (!s) throw new Error(host.openFailed() ?? coded('skills.noSession'))
     // Another agent opened (the runner setting): its own list must come first, the skills may differ.
     if (!had && s.agent !== 'claude' && !listOf(r)) return void (await ask(false, true), host.flash(t('skills.loading')))
-    const out = await ofTab((tags) => sent('skills.run', { ...whereOf(tags), session: s.terminalId, names, ...(typed.length ? { typed } : {}) }, SEND))
+    const out = await ofTab((tags) => {
+      still()
+      return sent('skills.run', { ...whereOf(tags), session: s.terminalId, names, ...(typed.length ? { typed } : {}) }, SEND)
+    })
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
     picked.clear()
@@ -196,7 +217,8 @@ function popover(r: Review): HTMLElement {
     : btn(t('skills.refresh'), { class: 'link' }, () => void (s ? ask(true) : background(true)).then(() => host.render()))
   pop.append(h('div', { class: 'skills-head' }, h('b', {}, t('skills.button')), refresh))
   if (!list) {
-    const pending = s ? asked.has(askOf(s, r)) : bg === 'running'
+    const pending = s ? asked.has(askOf(s)) : place().bg === 'running'
+    const failed = (s && askFailed.get(askOf(s))) || place().failed
     if (failed && !pending) pop.append(h('p', { class: 'hint', role: 'alert' }, failed))
     else if (pending) pop.append(h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.loading')))
     // Nothing to list and nothing on its way (no workspace for the background call): open the agent.
