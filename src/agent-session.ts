@@ -5,11 +5,10 @@
 // Also the review editor's other agent-run requests: the agent cursor's director, the on-the-spot explainer
 // and investigator (one CLI process per editor, closed when idle), the skills list and the cost ledger.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies } from './ask-reply'
 import { agentWaiter, asksPerson, deliver, inWorkspace, launch, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
-import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, holdSkill, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun } from './skills'
+import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun } from './skills'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { summarize } from './cursor/screen'
@@ -23,7 +22,7 @@ import { parseReview } from './format'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf, t } from './i18n'
-import { execProgram, outside, programEnv } from './git'
+import { execProgram, outside, spawnCli } from './git'
 import { ghExec } from './github'
 import { isPrBranch, parsePrUrl, samePr } from './gh-model'
 
@@ -163,7 +162,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   const askedAt = new Map<string, number>()
   orca.panels.handle('skills.ask', async (where, { panel }) => {
     const { ws, file, workspace } = await reviewOf(where, panel.id)
-    void adopt(file, ws, workspace)
+    void adopt(file)
     const key = `${where.session}\n${file}`
     if (!where.force && Date.now() - (askedAt.get(key) ?? 0) < 60_000) return { skipped: true as const }
     askedAt.set(key, Date.now())
@@ -196,24 +195,30 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   // Orca refuses a stored value that holds an undefined key (`owed` and `sent` are cleared that way): JSON drops those keys.
   // One record per file and run (`file\nrun`): a run about to start never replaces the record of the one already going.
   const records = () => [...drives, ...pending].map(([file, d]) => [`${file}\n${d.run ?? ''}`, d] as const)
-  const save = () => (driveSaves = driveSaves.then(() => orca.storage.set(DRIVES_KEY, JSON.parse(JSON.stringify(Object.fromEntries(records()))))).catch((e: unknown) => orca.log(`skill runs not saved: ${String(e)}`)))
-  let driveSaves: Promise<unknown> = orca.storage.get(DRIVES_KEY).then(
-    async (v) => {
-      for (const [key, d] of Object.entries((v ?? {}) as Record<string, Drive>)) {
-        if (!d?.ws?.id) continue
-        const file = key.split('\n')[0]
-        const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
-        // Only the record of the run the file holds: one never written, or an earlier one, would send a skill again.
-        if (p.ok && d.run && p.review.skillRun?.id === d.run) drive(file, d, true)
-      }
-    },
-    (e: unknown) => orca.log(`skill runs not read: ${String(e)}`)
-  )
+  /** Rejects when the records are not saved (a mark a text must not go without); the queue goes on either way. */
+  const store = () => {
+    const saved = driveSaves.then(() => orca.storage.set(DRIVES_KEY, JSON.parse(JSON.stringify(Object.fromEntries(records())))))
+    driveSaves = saved.catch((e: unknown) => orca.log(`skill runs not saved: ${String(e)}`))
+    return saved
+  }
+  const save = () => store().catch(() => undefined)
+  /** Takes over every record read whose file holds its run, all at once: a save between two of them would drop the other. */
+  const takeOver = async (v: unknown) => {
+    const found: [string, Drive][] = []
+    for (const [key, d] of Object.entries((v ?? {}) as Record<string, Drive>)) {
+      if (!d?.ws?.id) continue
+      const file = key.split('\n')[0]
+      const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
+      // Only the record of the run the file holds: one never written, or an earlier one, would send a skill again.
+      if (p.ok && d.run && p.review.skillRun?.id === d.run) found.push([file, d])
+    }
+    for (const [file, d] of found) if (!drives.has(file) && !pending.has(file) && !starting.has(file) && !driven.has(d.run!)) drive(file, d, true)
+  }
+  const unread = (e: unknown) => (orca.log(`skill runs not read: ${String(e)}`), false)
+  let driveSaves: Promise<unknown> = orca.storage.get(DRIVES_KEY).then(takeOver, unread)
+  /** One driver per run, in the run's own workspace: the last run's driver, not yet gone, stops once its run is no longer the file's. */
   const drive = (file: string, state: Drive, takenOver = false) => {
     if (state.run) driven.add(state.run)
-    const had = drives.get(file)
-    // The last run's driver has not seen its run end yet: it goes on with this one.
-    if (had) return void ((had.run = state.run), (had.owed = state.owed), save())
     drives.set(file, state)
     void save()
     const { ws, workspace } = state
@@ -223,7 +228,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     const run = async () => {
       if (born !== generation) return undefined // the worker went away: the next one takes the run over
       const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
-      return p.ok ? p.review.skillRun : undefined
+      return p.ok && p.review.skillRun?.id === state.run ? p.review.skillRun : undefined
     }
     /** Skills of this run that said they wait (once each: the person may come and go many times). */
     const told = new Set<string>()
@@ -269,9 +274,14 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
       prompt: (session, name, id) => typeInto(orca, session, runSkillPrompt(file, name, workspace, id)),
       owes: (name, id) => state.owed === name && state.run === id,
       sent: () => state.sent,
+      // Not saved: the text does not go (the skill fails), or a restart would send it again.
       mark: async (sent) => {
+        const was = state.sent
         state.sent = sent
-        await save()
+        await store().catch((e: unknown) => {
+          state.sent = was
+          throw e
+        })
       },
       // As review_skill_done would: marked, and the next skill starts; one the agent runs itself is owed its prompt.
       fail: async (name, why0, runId) => {
@@ -289,7 +299,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
         const next = p.ok ? p.review.skillRun?.items.find((x) => x.status === 'queued') : undefined
         // Not when a new run started meanwhile: what it owes stands.
         if (state.run === runId) state.owed = next && !next.typed ? next.name : undefined
-        await save()
+        // Saved before the file starts the next one, or a restart would find it running with nobody owing its prompt: not
+        // saved, the driver stops here and the run ends as lost (adopt).
+        await store()
         let ended = false
         // A file that can't be read or written throws, so the driver stops instead of finding the skill still running and
         // typing it again; one review_skill_done already ended is fine, the driver goes on with the next.
@@ -310,18 +322,24 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
       .catch((e: unknown) => orca.log(`skill run ${file}: ${String(e)}`))
       .finally(() => {
         waiter.dispose()
-        if (born === generation) drives.delete(file), void save()
+        if (born === generation && drives.get(file) === state) drives.delete(file), void save()
       })
   }
-  /** A run its file says is going with no driver anywhere (its record lost): taken over, so it goes on or ends instead of
-   *  blocking the next run. Checked whenever a tab of the review asks for its skills. */
-  const adopt = async (file: string, ws: Ws, workspace?: string) => {
+  /** A run its file says is going with no driver anywhere (its record lost): nobody can say what of it was sent, so it is
+   *  never sent again; it ends failed, for the person to run again, instead of blocking the next run. Checked whenever a tab
+   *  of the review asks for its skills. shortcut: not on review.bind yet (a tab whose session already reported skips the ask). */
+  const adopt = async (file: string) => {
     await driveSaves
     if (drives.has(file) || pending.has(file) || starting.has(file)) return
     const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
     const id = p.ok && runActive(p.review) ? p.review.skillRun?.id : undefined
     // Not one this worker drove: its driver stopped on an error, and taking it over would type the skill again.
-    if (id && !driven.has(id) && !drives.has(file) && !pending.has(file) && !starting.has(file)) drive(file, { ws, ...(workspace ? { workspace } : {}), run: id }, true)
+    if (!id || driven.has(id)) return
+    // Lost only by a record store that answered: a failed read (here or when the worker started) says nothing. The records
+    // found now (the start's read failed) are all taken over as the start would have, this run's and every other.
+    if ((await orca.storage.get(DRIVES_KEY).then(async (v) => (await takeOver(v), true), unread)) !== true) return
+    if (drives.has(file) || pending.has(file) || starting.has(file) || driven.has(id)) return
+    await updateReview(file, (r) => endLostRun(r, id, coded('skills.fail.lost'))).catch((e: unknown) => orca.log(`lost run not ended: ${String(e)}`))
   }
   // One run at a time per file: a second press (another tab) while this file's run starts is refused.
   const starting = new Set<string>()
@@ -346,8 +364,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     // Saved under the id the file will hold before the file says it runs: a worker gone right after the write leaves a
     // record the next worker takes over (it goes on, or ends with the session gone), never a run nobody drives.
     pending.set(file, state)
-    await save()
     try {
+      await store()
       await updateReview(file, (r) => startRun(r, where.session, where.names, typed, state.run))
     } catch (e) {
       pending.delete(file)
@@ -403,14 +421,16 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
   /** Each editor's review author (its brief), for the runner setting's `auto`. */
   const authors = new Map<string, string | undefined>()
   /** The agent, model, effort and CLI that run one role for this editor (src/agents.ts). The claude CLI
-   *  path keeps its old key (directorCliPath); codex has its own. */
-  const runnerFor = async (panel: string, role: Role, checkout?: string) => {
+   *  path keeps its old key (directorCliPath); codex has its own. Every role needs the review's checkout, confirmed: without
+   *  one, or with the CLI inside it, there is no CLI. */
+  const runnerFor = async (panel: string, role: Role, checkout: string | undefined) => {
     const { agent, note } = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), role, authors.get(panel))
     if (note) orca.log(note)
     const stored = await orca.settings.get(`${role}Model`).catch(() => undefined)
     const { model = '', effort } = resolveModel(agent, role, migrateModel(role, stored), await orca.settings.get(`${role}Effort`).catch(() => undefined))
-    const cli = await findCli(await str(agent === 'codex' ? 'codexCliPath' : 'directorCliPath', ''), undefined, agent, checkout)
-    const missing = coded('cli.notFound', { agent, where: 'PATH, ~/.local/bin, /opt/homebrew/bin' })
+    const found = await findCli(await str(agent === 'codex' ? 'codexCliPath' : 'directorCliPath', ''), undefined, agent, checkout)
+    const cli = found && checkout && outside(found, checkout) ? found : null
+    const missing = !checkout ? coded('worker.noWorkspace') : found && !cli ? coded('cli.inCheckout', { cli: found }) : coded('cli.notFound', { agent, where: 'PATH, ~/.local/bin, /opt/homebrew/bin' })
     return { agent, model, effort, cli, missing }
   }
   const prWarms = async (): Promise<Record<string, PrWarm>> => {
@@ -435,8 +455,16 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
     const me = {}
     newestOpen.set(panel.id, me)
     authors.set(panel.id, brief.agent)
-    const checkout = (await deps.resolveWorkspace(workspacePath).catch(() => undefined))?.path
-    const run = await runnerFor(panel.id, 'director', checkout)
+    const ws = await deps.resolveWorkspace(workspacePath).catch(() => undefined)
+    const checkout = ws?.path
+    let run = await runnerFor(panel.id, 'director', checkout)
+    // Not named by the tab (an open before its bind): the focused workspace may not be the review's, so a CLI inside any
+    // local checkout is refused. A later open that names the review's workspace replaces a director begun elsewhere.
+    if (!workspacePath && run.cli) {
+      const cli = run.cli
+      const { workspaces } = await orca.host.call('workspace.list').catch(() => ({ workspaces: undefined }))
+      if (!workspaces || !workspaces.filter((w) => w.hostId === 'local' || w.hostId === null).every((w) => outside(cli, w.path))) run = { ...run, cli: null, missing: coded('cli.inCheckout', { cli }) }
+    }
     const model = run.model || DEFAULT_MODEL
     const effort = run.effort
     const superseded = () => newestOpen.get(panel.id) !== me
@@ -444,8 +472,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
     if (superseded()) return gone
     let s = sessions.get(panel.id)
     const head = brief.pr ? prKey(brief.pr) : undefined
-    // A new head is a new prompt and a new warm-up: a fresh process, not setBrief.
-    if (s && s.status.model === model && s.status.effort === effort && s.head === head) {
+    // A new head is a new prompt and a new warm-up: a fresh process, not setBrief. Only the same approved CLI in the same checkout.
+    if (s && run.cli && s.director.opts.command[0] === run.cli && s.director.opts.checkout === checkout && s.status.model === model && s.status.effort === effort && s.head === head) {
       s.director.setBrief(brief)
       s.used = Date.now()
       // The editor asks again for the PR warm-up's answer: it waits here, not on its first open.
@@ -467,7 +495,6 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
     sessions.get(panel.id)?.director.close()
     sessions.set(panel.id, s)
     if ((await orca.settings.get('directorTrace').catch(() => false)) === true) {
-      const ws = await deps.resolveWorkspace(workspacePath).catch(() => null)
       if (ws) {
         const stamp = new Date().toISOString().replace(/[:.]/g, '-')
         s.trace = { path: join(ws.path, '.orca', 'traces', `director-${stamp}.json`), doc: { startedAt: new Date().toISOString(), model, effort, review: brief.title, calls: [] } }
@@ -548,7 +575,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
       return had.explainer
     }
     had?.explainer.close()
-    if (!cli) return missing
+    if (!cli) return explainers.delete(panel), missing
     const explainer = new Explainer({ command: [cli], agent, model, effort, checkout, onUsage: costTo(orca, panel, 'explain') })
     explainers.set(panel, { explainer, used: Date.now() })
     startReaper()
@@ -570,7 +597,6 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
     if (!ws) return { started: false, error: coded('worker.noWorkspace') }
     const { agent, model, effort, cli, missing } = await runnerFor(panel.id, 'investigate', ws.path)
     if (!cli) return { started: false, error: missing }
-    if (!outside(cli, ws.path)) return { started: false, error: coded('cli.inCheckout', { cli }) }
     if (cancelled.delete(ask.requestId)) return { started: false, error: coded('live.cancelled') }
     const inv = new Investigator({ command: [cli], agent, model, effort, onUsage: costTo(orca, panel.id, 'investigate') })
     checks.set(ask.requestId, inv)
@@ -604,11 +630,32 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
     const ws = await deps.resolveWorkspace(workspacePath)
     const { model, effort, cli, missing } = await runnerFor(panel.id, 'director', ws.path)
     if (!cli) throw new Error(missing)
-    if (!outside(cli, ws.path)) throw new Error(coded('cli.inCheckout', { cli }))
+    // Through spawnCli, as every role: the CLI is checked again as it starts.
     const stdout = await new Promise<string>((resolve, fail) => {
-      const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, env: programEnv([ws.path]), timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (!e || /^\s*\{[\s\S]*\}\s*$/.test(String(out)) ? resolve(String(out)) : fail(e)))
-      child.stdin?.on('error', () => {}) // EPIPE when the CLI exits first: the callback above reports it
-      child.stdin?.end() // the CLI otherwise waits for stdin before it starts
+      const child = spawnCli([cli], listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, checkout: ws.path })
+      // Each stream capped at 4 MiB in bytes, as execFile's maxBuffer did; read once both are closed, not at exit, so no output is cut.
+      const chunks: Uint8Array[] = []
+      const bytes = { out: 0, err: 0 }
+      const timer = setTimeout(() => child.kill(), 90_000)
+      const take = (which: 'out' | 'err') => (chunk: unknown) => {
+        const d = chunk as Uint8Array // no encoding set: Buffers
+        bytes[which] += d.length
+        if (which === 'out') chunks.push(d)
+        if (bytes[which] > 4 * 1024 * 1024) child.kill()
+      }
+      child.stdout.on('data', take('out'))
+      child.stderr.on('data', take('err'))
+      child.on('error', (e: Error) => (clearTimeout(timer), fail(e)))
+      ;(child as unknown as { on(event: 'close', f: (code: number | null) => void): void }).on('close', (code) => {
+        clearTimeout(timer)
+        const all = new Uint8Array(bytes.out)
+        chunks.reduce((at, c) => (all.set(c, at), at + c.length), 0)
+        const out = new TextDecoder().decode(all)
+        if (code === 0 || /^\s*\{[\s\S]*\}\s*$/.test(out)) resolve(out)
+        else fail(new Error(`claude exited ${code}`))
+      })
+      child.stdin.on('error', () => {}) // EPIPE when the CLI exits first: the exit says why
+      child.stdin.end() // the CLI otherwise waits for stdin before it starts
     })
     const out = parseListOutput(stdout)
     if (typeof out === 'string') throw new Error(out)
@@ -732,7 +779,9 @@ const findAsync = async <T>(list: T[], ok: (x: T) => Promise<boolean> | boolean)
  *  not one the settings turn off (enabledPlugins false). */
 async function pluginSkills(config: string, workspace: string): Promise<Found[]> {
   const data = (await json<Installed>(join(config, 'plugins', 'installed_plugins.json'))) ?? {}
-  const off = { ...(await json<{ enabledPlugins?: Record<string, boolean> }>(join(config, 'settings.json')))?.enabledPlugins, ...(await json<{ enabledPlugins?: Record<string, boolean> }>(join(workspace, '.claude', 'settings.json')))?.enabledPlugins }
+  // Later settings win, as in Claude Code: the user's, the project's, then the project's local ones.
+  const settings = await Promise.all([join(config, 'settings.json'), join(workspace, '.claude', 'settings.json'), join(workspace, '.claude', 'settings.local.json')].map((f) => json<{ enabledPlugins?: Record<string, boolean> }>(f)))
+  const off = Object.assign({}, ...settings.map((x) => x?.enabledPlugins))
   const out: Found[] = []
   for (const [key, installs] of Object.entries(data.plugins ?? {})) {
     if (off[key] === false) continue
@@ -748,10 +797,11 @@ export async function scanSkills(workspace: string, agent: string, env: Record<s
   if (agent === 'codex') {
     for (const d of [join(workspace, '.agents', 'skills'), join(home, '.agents', 'skills')]) found.push(...(await readSkills(d)))
   } else {
-    const configs = [...new Set([env.CLAUDE_CONFIG_DIR, join(home, '.claude')].filter((x): x is string => !!x))]
+    // Claude Code reads its config folder only, ~/.claude unless CLAUDE_CONFIG_DIR names another.
+    const config = env.CLAUDE_CONFIG_DIR || join(home, '.claude')
     found.push(...(await readSkills(join(workspace, '.claude', 'skills'))))
-    for (const c of configs) found.push(...(await readSkills(join(c, 'skills'))))
-    for (const c of configs) found.push(...(await pluginSkills(c, workspace)))
+    found.push(...(await readSkills(join(config, 'skills'))))
+    found.push(...(await pluginSkills(config, workspace)))
   }
   // Typing /name is Claude Code's way to run a skill only a person may start; codex has none of that.
   const uniq = found.filter((s, i) => found.findIndex((x) => x.name === s.name) === i)

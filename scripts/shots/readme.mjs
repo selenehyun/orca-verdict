@@ -4,11 +4,12 @@ import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { release } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 
 const root = join(import.meta.dirname, '..', '..')
-const out = process.env.SHOTS_DIR ?? join(root, '.shots')
+// A relative SHOTS_DIR is the checkout's, as build.sh reads it.
+const out = resolve(root, process.env.SHOTS_DIR ?? '.shots')
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 /** The same screen draws byte for byte the same; this only forgives a few stray edge pixels. */
 const MAX_PIXELS = 10

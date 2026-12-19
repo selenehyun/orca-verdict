@@ -23,22 +23,18 @@ export class GhError extends Error {
 const GH_PATHS = process.platform === 'win32' ? ['gh'] : ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
 /** Runs `gh` (on PATH, then where Homebrew puts it: Orca started from the Dock has a short PATH). */
 export function ghExec(cwd?: string, timeout = 60_000): Exec {
-  let found: string | undefined
   const once = (bin: string, args: string[], stdin?: string) =>
     new Promise<ExecResult>((resolve) => {
-      const child = execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
+      execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
         const code = (error as { code?: unknown } | null)?.code
         resolve({ code: typeof code === 'number' ? code : error ? -1 : 0, stdout: String(stdout), stderr: String(stderr), ...(code === 'ENOENT' ? { missing: true } : {}) })
-      })
-      child?.stdin?.on('error', () => {}) // EPIPE when gh exits first: the callback above reports the exit
-      child?.stdin?.end(stdin ?? '')
+      }, stdin ?? '')
     })
+  // PATH first on every call (no cache): a gh put on PATH later wins over Homebrew's at once.
   return async (args, stdin) => {
-    for (const bin of found ? [found, ...GH_PATHS] : GH_PATHS) {
+    for (const bin of GH_PATHS) {
       const r = await once(bin, args, stdin)
-      if (r.missing) continue
-      found = bin
-      return r
+      if (!r.missing) return r
     }
     return { code: -1, stdout: '', stderr: '', missing: true }
   }

@@ -609,6 +609,7 @@ export const ko: Catalog = {
   'skills.fail.notStarted': "1분 안에 에이전트가 시작하지 않았어요",
   'skills.fail.noDone': "에이전트가 review_skill_done 없이 끝났어요. 터미널을 확인하세요 (커밋하지 않은 변경이 있으면 실행을 거부하는 스킬도 있어요)",
   'skills.fail.timeout': "2시간 안에 결과가 오지 않았어요",
+  'skills.fail.lost': "Verdict가 이 실행에서 무엇을 보냈는지 기록을 잃었어요. 다시 실행하세요",
   'skills.button': "리뷰 스킬",
   'skills.title': "에이전트 세션의 리뷰 스킬을 골라 이 리뷰에 실행해요",
   'skills.aria': "리뷰 스킬",

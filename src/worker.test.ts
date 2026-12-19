@@ -1,12 +1,12 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
 import { textTag, type ReviewFile } from './format'
-import { mkdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
 import { makeRepo, until } from './test-repo'
 import * as main from './worker'
-import { setLocale, text } from './i18n'
+import { codeOf, setLocale, text } from './i18n'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
 setLocale('ko')
@@ -145,6 +145,9 @@ async function fakeCli(mode: string) {
   await chmod(bin, 0o755)
   return bin
 }
+// The review's workspace: every role refuses to start a CLI without one.
+const at = { workspacePath: '/tmp/verdict-review' }
+const listed = { 'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree' as const, name: 'review', path: at.workspacePath, branch: 'feature', hostId: 'local' }], truncated: false } }
 const brief = { title: 'Retry', findings: [{ id: 'f1', severity: 'warning', title: 'fetch resolves', claim: 'fetch는 5xx에서 reject하지 않아요.', file: 'src/api/client.ts', line: 8 }] }
 const screen = {
   event: { kind: 'dwell' as const, seconds: 8 },
@@ -158,9 +161,9 @@ const screen = {
 
 test('director: open warms one CLI process per editor, plans come back validated', async () => {
   const bin = await fakeCli('ok')
-  const host = mockHost({ settings: { directorCliPath: bin } })
+  const host = mockHost({ settings: { directorCliPath: bin }, results: listed })
   worker = await mountWorker(main, { host })
-  const status = await worker.request('director.open', { brief })
+  const status = await worker.request('director.open', { ...at, brief })
   assert.deepEqual(status, { available: true, cli: bin, model: 'claude-haiku-5-5', effort: 'low' })
   const plan = await worker.request('director.plan', { screen, key: 'k1' })
   assert.equal(plan.source, 'director')
@@ -174,8 +177,8 @@ test('director: open warms one CLI process per editor, plans come back validated
 
 test('director: two opens at once leave one process, the newer one', async () => {
   const bin = await fakeCli('ok')
-  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: bin } }) })
-  const [older, newer] = await Promise.all([worker.request('director.open', { brief }), worker.request('director.open', { brief: { ...brief, title: 'Newer' } })])
+  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: bin }, results: listed }) })
+  const [older, newer] = await Promise.all([worker.request('director.open', { ...at, brief }), worker.request('director.open', { ...at, brief: { ...brief, title: 'Newer' } })])
   assert.deepEqual([older.available, newer.available], [false, true])
   await worker.request('director.plan', { screen, key: 'k1' })
   const spawned = (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').filter((l) => JSON.parse(l).spawn)
@@ -184,22 +187,22 @@ test('director: two opens at once leave one process, the newer one', async () =>
 
 test('director: a PR-mode open answers the start order, stores it by head, and the next open of that head reuses it', async () => {
   const bin = await fakeCli('slowwarm')
-  const host = mockHost({ settings: { directorCliPath: bin } })
+  const host = mockHost({ settings: { directorCliPath: bin }, results: listed })
   worker = await mountWorker(main, { host })
   const pr = { url: 'https://github.com/o/r/pull/7', headSha: 'a'.repeat(40), files: [{ path: 'src/api/client.ts', status: 'modified', add: 3, del: 1, viewed: false, threads: 0 }], digest: 'src/api/client.ts#0 @@ -1 +1 @@ +3 −1' }
   // The first open does not wait for the structured warm-up: the static order now, the model's on the second ask.
-  const status = await worker.request('director.open', { brief: { ...brief, findings: [], pr } })
+  const status = await worker.request('director.open', { ...at, brief: { ...brief, findings: [], pr } })
   assert.equal(status.available, true)
   assert.equal(status.warming, true)
   assert.deepEqual(status.prWarm, { start: [{ path: 'src/api/client.ts', reason: '' }], summaries: {} })
   const warm = { start: [{ path: 'src/api/client.ts', reason: '핵심 변경' }], summaries: { 'src/api/client.ts#0': '재시도 횟수를 설정값으로 바꿔요' } }
-  const ready = await worker.request('director.open', { brief: { ...brief, findings: [], pr } })
+  const ready = await worker.request('director.open', { ...at, brief: { ...brief, findings: [], pr } })
   assert.deepEqual(ready.prWarm, warm)
   assert.equal(ready.warming, undefined)
   await until(() => host.data().storage['director.prWarm'] !== undefined, 'the warm-up stored by head')
   assert.deepEqual(host.data().storage['director.prWarm'], { [`${pr.url}@${pr.headSha}`]: warm })
   await worker.request('director.close', {})
-  assert.deepEqual((await worker.request('director.open', { brief: { ...brief, findings: [], pr } })).prWarm, warm)
+  assert.deepEqual((await worker.request('director.open', { ...at, brief: { ...brief, findings: [], pr } })).prWarm, warm)
   const turns = (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as { user?: string }).filter((l) => l.user)
   // First open: the plan process's short warm-up and the side process's structured one; the stored head only the short one.
   assert.deepEqual(turns.map((t) => /fill "start"/.test(t.user!)).sort(), [false, false, true], 'the second open only warms the cache')
@@ -207,17 +210,65 @@ test('director: a PR-mode open answers the start order, stores it by head, and t
 })
 
 test('director: no CLI or signed out → the editor is told, plans fall back to the rules', async () => {
-  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: '/nonexistent/claude' } }) })
-  const none = await worker.request('director.open', { brief })
+  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: '/nonexistent/claude' }, results: listed }) })
+  const none = await worker.request('director.open', { ...at, brief })
   assert.equal(none.available, false)
   assert.match(text(none.reason), /찾을 수 없음/)
   await worker.deactivate()
   const bin = await fakeCli('signedout')
-  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: bin } }) })
-  const out = await worker.request('director.open', { brief })
+  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: bin }, results: listed }) })
+  const out = await worker.request('director.open', { ...at, brief })
   assert.deepEqual([out.available, text(out.reason)], [false, 'claude CLI에 로그인되어 있지 않음'])
   const plan = await worker.request('director.plan', { screen, key: 'k' })
   assert.deepEqual([plan.source, plan.cues, text(plan.reason)], ['fallback', [], 'claude CLI에 로그인되어 있지 않음'])
+})
+
+test('a CLI path set inside the review’s checkout starts for no role: the director and the explainer refuse it too', async () => {
+  const { root } = await makeRepo()
+  const bin = join(root, 'bin', 'claude')
+  await mkdir(join(root, 'bin'))
+  await writeFile(bin, await readFile(await fakeCli('ok'), 'utf8'), { mode: 0o755 })
+  // Another workspace has the focus: an open before the tab's bind (no workspacePath) must not take it for the review's.
+  const workspaces = [{ id: 'ws-1', kind: 'worktree' as const, name: 'feature', path: root, branch: 'feature', hostId: 'local' }, { id: 'ws-2', kind: 'folder' as const, name: 'other', path: at.workspacePath, branch: null, hostId: 'local' }]
+  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: bin }, results: { 'workspace.list': { workspaces, truncated: false }, 'workspace.readContext': { workspaceId: 'ws-2', branch: '', displayName: 'other', terminals: [] } } }) })
+  const status = await worker.request('director.open', { brief, workspacePath: root })
+  const warm = await worker.request('explain.warm', { workspacePath: root })
+  const early = await worker.request('director.open', { brief })
+  assert.deepEqual([status.available, codeOf(status.reason), warm.ok, codeOf(warm.reason), early.available, codeOf(early.reason)], [false, 'cli.inCheckout', false, 'cli.inCheckout', false, 'cli.inCheckout'])
+  await rm(root, { recursive: true, force: true })
+})
+
+test('the skills list reads the CLI’s whole JSON, also when it exits non-zero right after a long output', async () => {
+  const { mkdtemp, chmod } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'skills-list-')))
+  const ws = join(dir, 'ws')
+  await mkdir(ws)
+  const result = { type: 'result', is_error: false, pad: 'x'.repeat(2_000_000), structured_output: { skills: [{ name: 'code-review', description: 'Reviews the diff' }] } }
+  await writeFile(join(dir, 'out.json'), JSON.stringify(result))
+  // The CLI process ends before its output does (a child still writing): the list is read once the pipe closes, not at exit.
+  await writeFile(join(dir, 'claude'), `#!/bin/sh\n(sleep 0.3; cat "${join(dir, 'out.json')}") &\nexit 1\n`)
+  await chmod(join(dir, 'claude'), 0o755)
+  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: join(dir, 'claude') }, results: { 'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'folder', name: 'ws', path: ws, branch: null, hostId: 'local' }], truncated: false } } }) })
+  try {
+    assert.deepEqual(await worker.request('skills.list', { workspacePath: ws, locale: 'en' }), { list: [{ name: 'code-review', description: 'Reviews the diff' }], agent: 'claude' })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('no CLI starts without the review’s workspace, and a director is reused only with the same approved CLI', async () => {
+  const outside = await fakeCli('ok')
+  const host = mockHost({ settings: { directorCliPath: outside }, results: listed })
+  worker = await mountWorker(main, { host })
+  // A workspace Orca no longer lists: refused, whatever the CLI.
+  const gone = { workspacePath: '/tmp/verdict-gone' }
+  const [none, cold] = [await worker.request('director.open', { ...gone, brief }), await worker.request('explain.warm', gone)]
+  assert.deepEqual([none.available, codeOf(none.reason), cold.ok, codeOf(cold.reason)], [false, 'worker.noWorkspace', false, 'worker.noWorkspace'])
+  assert.equal((await worker.request('director.open', { ...at, brief })).available, true)
+  // The setting now names a CLI that is not approved (none there): the open session is not reused.
+  host.respond('settings.get', { settings: { directorCliPath: '/nonexistent/claude' } })
+  assert.equal((await worker.request('director.open', { ...at, brief })).available, false)
 })
 
 test('director: with tracing on, every call is written to .orca/traces in the review’s workspace', async () => {

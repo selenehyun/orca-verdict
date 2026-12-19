@@ -3,36 +3,41 @@
 // node scripts/shots/real.mjs [level] [file] [mode] [scene]   (after scripts/shots/build.sh)
 // Serves the page's files from the repo on a free loopback port and lets Chrome pick its own debugging port, so worktrees run side by
 // side. Shots go to .shots/ at the repo root (gitignored).
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { dirname, extname, join, sep } from 'node:path'
+import { dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
 // SHOTS_DIR: where the bundle and shots go (docs.mjs --check puts them outside the checkout); the page still asks for /.shots/.
 const SHOTS = join(root, '.shots')
-const OUT = process.env.SHOTS_DIR ?? SHOTS
+const OUT = resolve(root, process.env.SHOTS_DIR ?? SHOTS) // relative: the checkout's, as build.sh reads it
 mkdirSync(OUT, { recursive: true })
 process.chdir(here)
 const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.ttf': 'font/ttf' }
 // REAL_DIRECTOR=1: director.open / director.plan go to the real director (src/director.ts, bundled for node) and
 // the `claude` CLI on PATH, as the worker runs them (stub.js forwards them here with ?real=1). Costs model calls.
 const real = process.env.REAL_DIRECTOR ? await realDirector() : null
+/** Bundles worker modules for node into OUT/rd (an argument list: no shell reads the path). */
+function bundle(...entries) {
+  execFileSync('npx', ['-y', 'esbuild@0.28.2', ...entries, '--bundle', '--platform=node', '--format=esm', `--outdir=${join(OUT, 'rd')}`, '--out-extension:.js=.mjs', '--log-level=error'], { cwd: root, stdio: 'inherit' })
+}
 async function realDirector() {
-  const { execSync } = await import('node:child_process')
-  execSync(`npx -y esbuild@0.28.2 src/director.ts src/pr-prompt.ts --bundle --platform=node --format=esm --outdir=.shots/rd --out-extension:.js=.mjs --log-level=error`, { cwd: root, stdio: 'inherit' })
-  const { Director, findCli } = await import(join(root, '.shots', 'rd', 'director.mjs'))
-  const { validateWarm } = await import(join(root, '.shots', 'rd', 'pr-prompt.mjs'))
+  bundle('src/director.ts', 'src/pr-prompt.ts')
+  const { Director, findCli } = await import(join(OUT, 'rd', 'director.mjs'))
+  const { validateWarm } = await import(join(OUT, 'rd', 'pr-prompt.mjs'))
   let d = null
   let status = null
   let warming = null
   return {
     async open({ brief }) {
       if (d) return (await warming, status)
-      const cli = await findCli(undefined)
+      // Never one inside this checkout: the harness runs in it.
+      const cli = await findCli(undefined, process.env, 'claude', root)
+      if (!cli) throw new Error('REAL_DIRECTOR: no claude CLI outside this checkout')
       d = new Director({ command: [cli], model: process.env.MODEL ?? 'claude-haiku-5-5', effort: 'low', brief, onUsage: (u, w) => console.log('USAGE', w ? 'warm' : 'turn', JSON.stringify(u)) })
       const t0 = performance.now()
       await d.start()
@@ -985,9 +990,9 @@ if (process.argv[5] === 'popup') {
   await sleep(500)
   check(!!(await decided()), 'with nothing open A decides')
   // A delivery a gone worker left unknown, after an earlier one went: 완료 says so, with Retry, not the old success.
-  ;(await import('node:child_process')).execSync(`npx -y esbuild@0.28.2 src/decisions.ts src/format.ts --bundle --platform=node --format=esm --outdir=.shots/rd --out-extension:.js=.mjs --log-level=error`, { cwd: root, stdio: 'inherit' })
-  const { resend } = await import(join(root, '.shots', 'rd', 'decisions.mjs'))
-  const { parseReview } = await import(join(root, '.shots', 'rd', 'format.mjs'))
+  bundle('src/decisions.ts', 'src/format.ts')
+  const { resend } = await import(join(OUT, 'rd', 'decisions.mjs'))
+  const { parseReview } = await import(join(OUT, 'rd', 'format.mjs'))
   const mine = JSON.parse(await ev('JSON.stringify(window.__doc?.review ?? window.__doc)'))
   const handoff = { at: '2026-12-19T08:00:00Z', path: 'launch', agent: 'claude', terminalId: 't-0', workspace: 'ws', key: 'old' }
   const delivering = { key: resend(parseReview(JSON.stringify(mine)).review, undefined).key, gen: 'gone' }

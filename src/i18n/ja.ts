@@ -609,6 +609,7 @@ export const ja: Catalog = {
   'skills.fail.notStarted': "1分以内にエージェントが開始しませんでした",
   'skills.fail.noDone': "エージェントが review_skill_done なしで終了しました。ターミナルを確認してください（未コミットの変更があると実行を拒むスキルもあります）",
   'skills.fail.timeout': "2時間以内に結果が届きませんでした",
+  'skills.fail.lost': "Verdict はこの実行で何を送ったか分からなくなりました。もう一度実行してください",
   'skills.button': "レビュースキル",
   'skills.title': "エージェントセッションのレビュースキルを選んでこのレビューに実行します",
   'skills.aria': "レビュースキル",

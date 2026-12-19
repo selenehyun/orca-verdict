@@ -95,9 +95,23 @@ Output: {"verdict": "confirmed" | "refuted" | "unknown", "answer": "...", "evide
 
 /** WebFetch only to the hosts the person's own request links to: the workspace and the PR text the check reads
  *  may carry injected steps, and an open WebFetch would let them send workspace files anywhere. GitHub is read with gh. */
-export const fetchRules = (request = '') => {
-  const host = (u: string) => URL.canParse(u) ? new URL(u).hostname.replace(/\.$/, '') : ''
-  return [...new Set([...request.matchAll(/https?:\/\/[^\s"'<>()]+/gi)].map((m) => host(m[0])).filter(Boolean))].map((h) => `WebFetch(domain:${h})`)
+export const fetchRules = (request = '') => [...new Set([...request.matchAll(/https?:\/\/\S+/gi)].map((m) => linkedHost(m[0])).filter(Boolean))].map((h) => `WebFetch(domain:${h})`)
+const PUNCT = /[.,;:!?)\]}"'”’»>]+$/u
+const PARTICLE = /(?:에서|에게|으로|부터|까지|이랑|에|을|를|이|가|은|는|와|과|도|로|의|만)$/u
+/** The host a link as written in a sentence reaches, as a URL parser reads it (userinfo, IDN). Its end plain (a `/`, `:port`,
+ *  `?` or `#` after it): the parser's host as is. Else sentence punctuation and a Korean particle after it are dropped only
+ *  when what is left parses, and only as glue on its last label ("…com에서", "…com,"): a cut that loses a label is another
+ *  host ("docs.가" is not "docs"), and a host still ending in Hangul (a particle, or an IDN?) is ambiguous. Ambiguous: none. */
+function linkedHost(raw: string): string {
+  const host = (u: string) => (URL.canParse(u) ? new URL(u).hostname.replace(/\.$/, '') : '')
+  const rest = raw.slice(raw.indexOf('//') + 2)
+  const authority = rest.split(/[/?#]/)[0]
+  if (authority.length < rest.length || /:\d+$/.test(authority)) return host(raw)
+  const pick = (had: string, bare: string) => (bare !== had && URL.canParse(bare) ? bare : had)
+  const link = pick(pick(raw, raw.replace(PUNCT, '')), raw.replace(PUNCT, '').replace(PARTICLE, '').replace(PUNCT, ''))
+  const [cut, whole] = [host(link), host(raw)]
+  if (!cut || /[\u3131-\uD7A3]$/u.test(link.slice(link.indexOf('//') + 2))) return ''
+  return whole && whole.split('.').length !== cut.split('.').length ? '' : cut
 }
 
 export function investigateArgs(model: string, effort: string, request?: string): string[] {

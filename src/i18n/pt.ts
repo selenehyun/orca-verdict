@@ -609,6 +609,7 @@ export const pt: Catalog = {
   'skills.fail.notStarted': "O agente não começou em um minuto",
   'skills.fail.noDone': "O agente terminou sem review_skill_done: confira o terminal (uma habilidade pode se recusar a rodar, por exemplo com alterações não confirmadas)",
   'skills.fail.timeout': "Sem resultado em duas horas",
+  'skills.fail.lost': "O Verdict perdeu o registro do que enviou nesta execução: execute de novo",
   'skills.button': "Habilidades de revisão",
   'skills.title': "Executar nesta revisão habilidades de revisão da sessão do agente",
   'skills.aria': "Habilidades de revisão",
