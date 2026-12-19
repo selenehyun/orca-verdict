@@ -22,11 +22,11 @@ export class GhError extends Error {
 
 const GH_PATHS = process.platform === 'win32' ? ['gh'] : ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
 /** Runs `gh` (on PATH, then where Homebrew puts it: Orca started from the Dock has a short PATH). */
-export function ghExec(cwd?: string, timeout = 60_000): Exec {
+export function ghExec(cwd?: string, timeout = 60_000, token?: string): Exec {
   let found: string | undefined
   const once = (bin: string, args: string[], stdin?: string) =>
     new Promise<ExecResult>((resolve) => {
-      const child = execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
+      const child = execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '', ...(token ? { GH_TOKEN: token } : {}) } }, (error, stdout, stderr) => {
         const code = (error as { code?: unknown } | null)?.code
         resolve({ code: typeof code === 'number' ? code : error ? -1 : 0, stdout: String(stdout), stderr: String(stderr), ...(code === 'ENOENT' ? { missing: true } : {}) })
       })
@@ -111,6 +111,15 @@ function rateLimitUntil(r: Http, now: number): number | undefined {
 
 type Opts = { write?: boolean; accept?: string; method?: string; body?: unknown }
 /** Reads wait out a rate limit up to this long (each time, at most 3 times); longer ones are reported. */
+/** `gh` for one write: the account's token, read once, goes to every call (GH_TOKEN), so the check, the write and its
+ *  read-back are one account's even when `gh auth switch` runs in between. No token read: nothing is sent. */
+export async function pinnedGh(cwd?: string): Promise<Exec> {
+  const r = await ghExec(cwd)(['auth', 'token', '--hostname', 'github.com'])
+  if (r.missing) throw new GhError('noGh', 'gh')
+  const token = r.stdout.trim()
+  if (r.code !== 0 || !token) throw new GhError('auth', r.stderr.trim() || 'gh auth token')
+  return ghExec(cwd, 60_000, token)
+}
 const MAX_WAIT_MS = 65_000
 
 export class GitHub {
@@ -428,6 +437,8 @@ function changedSince({ expectedHead, diff, pending: saw, viewer }: Seen, { pr, 
   const sameReview = draft?.id === saw?.id && draft?.commit === saw?.commit
   const whole = sameReview && draft?.count === saw?.count && draft?.mark === saw?.mark
   if (m.op === 'reply' || m.op === 'thread' ? !sameReview : (m.op === 'submit' || m.op === 'discard') && !whole) return new GhError('changed', 'the pending review')
+  // Its mark covers the newest 100 comments only (one read): an older one edited on the web would go out unseen.
+  if ((m.op === 'submit' || m.op === 'discard') && draft && draft.count > 100) return new GhError('draftLarge', String(draft.count))
   // A draft on another commit, or on one GitHub does not name: a thread would take this diff's lines there, and submit would
   // approve that commit. Discarding it (as shown) stays the way out.
   if (draft && (m.op === 'thread' || m.op === 'reply' || m.op === 'submit')) {

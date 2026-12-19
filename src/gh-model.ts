@@ -78,12 +78,23 @@ export const diffAt = (review?: Pick<Review, 'github' | 'repo'>): DiffAt => {
   const head = review?.repo?.headSha
   return { ...(head ? { head } : {}), baseSha: '', ...checkoutBase(review?.repo) }
 }
+/** The whole texts a review gives instead of git's (content.base, content.head; the walkthrough shows them), each with
+ *  the path and the commit side it must match: the base side under its old path at the merge base, the head at the head. */
+export const givenTexts = (files: Review['files']) =>
+  files.flatMap((f) =>
+    (['base', 'head'] as const).flatMap((side) => {
+      const text = f.content?.[side]
+      if (text === undefined) return []
+      const path = side === 'base' ? (f.previousPath ?? f.path) : f.path
+      return [{ key: `${side}:${path}`, side, path, text, none: side === 'base' && fileStatus(f) === 'added' }]
+    })
+  )
 /** Whether a review's own files are not exactly `real`, the diff of the commit it is pinned to (a file without hunks
- *  is filled from that diff), or give a whole text (content.head, with or without hunks) that is not `texts`' text of
- *  that file at the commit (none: unreadable, so not shown to be the commit's). The MCP tool decides `headSha` or
- *  `readAt` by it; the editor checks every review it shows by it before a write that speaks about the diff. */
+ *  is filled from that diff), or give a whole text (givenTexts, with or without hunks) that is not `texts`' (by its
+ *  key) at that commit side (none: unreadable, so not shown to be the commit's; an added file has no base but ''). The
+ *  MCP tool decides `headSha` or `readAt` by it; the editor checks every review it shows by it before a write that speaks about the diff. */
 export const ownFiles = (files: Review['files'], real: Review['files'], texts: ReadonlyMap<string, string | undefined>) =>
-  files.some((f) => f.content?.head !== undefined && f.content.head !== texts.get(f.path)) || changedFiles(files.map((f) => (f.hunks ? f : (real.find((x) => x.path === f.path) ?? f))), real).length > 0
+  givenTexts(files).some((g) => g.text !== (texts.get(g.key) ?? (g.none ? '' : undefined))) || changedFiles(files.map((f) => (f.hunks ? f : (real.find((x) => x.path === f.path) ?? f))), real).length > 0
 /** What keeps the review's diff from being the PR's, so its line numbers and its approval would mean other code: the
  *  head, or the base (a retarget, or a merge base that moved). One rule for the editor (what it offers) and the worker
  *  (what it sends). A moved base tip (always, for a checkout review) needs the review's own merge base: without one
@@ -107,7 +118,7 @@ export type GhLoad = {
   /** The first page of each list, in the same answer (fewer frame messages); the rest via gh.page. */
   first?: { threads: { items: GhThread[]; next?: number }; viewed: { items: [string, ViewedState][]; next?: number } }
 }
-export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'account' | 'oldDraft' | 'draftCommit'
+export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'account' | 'oldDraft' | 'draftCommit' | 'draftLarge'
 
 /** `https://github.com/o/r/pull/12` (any tail), `github.com/o/r/pull/12` or `o/r#12`. */
 export function parsePrUrl(input: string): { owner: string; repo: string; number: number } | undefined {
@@ -363,8 +374,10 @@ export type Parts = { parts: string }
 const kept = new Map<string, string>()
 let made = 0
 export function partsOf<T>(value: T): T | Parts {
+  // Orca's two limits (jsonSize): a diff of many short lines passes 10,000 values long before 1 MiB.
+  const size = jsonSize(value)
+  if (size.bytes <= 900_000 && size.values <= 9_000) return value
   const text = JSON.stringify(value)
-  if (new TextEncoder().encode(text).length <= 900_000) return value
   const token = `p${++made}-${Date.now()}`
   kept.set(token, text)
   if (kept.size > 32) kept.delete(kept.keys().next().value!)

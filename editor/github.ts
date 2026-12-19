@@ -4,7 +4,7 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { Finding, Review, ReviewFile } from '../src/format'
-import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, joinThreads, ownFiles, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
+import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, givenTexts, joinThreads, ownFiles, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
@@ -165,12 +165,11 @@ function ownCheck(): Promise<void> {
   if (!review || review.github || !repo?.headSha) return Promise.resolve()
   if (own?.files === review.files) return own.done
   const head = repo.headSha
-  const at = { ...host.where(), ref: head }
+  const at = { base: `${repo.mergeBase ?? repo.base}...${head}`, head }
   const o: NonNullable<typeof own> = (own = { files: review.files, done: Promise.resolve() })
   o.done = (async () => {
     const real = (await whole('review.refreshDiff', { ...host.where(), base: repo.mergeBase ?? repo.base, head })).files
-    const given = review.files.filter((f) => f.content?.head !== undefined)
-    const texts = new Map(await Promise.all(given.map((f) => whole('file.read', { ...at, path: f.path }).then((x) => [f.path, x.text] as const, () => [f.path, undefined] as const))))
+    const texts = new Map(await Promise.all(givenTexts(review.files).map((g) => whole('file.read', { ...host.where(), ref: at[g.side], path: g.path }).then((x) => [g.key, x.text] as const, () => [g.key, undefined] as const))))
     o.ok = !ownFiles(review.files, real, texts)
   })().catch((e: unknown) => {
     // Not compared (a dropped call): asked again at the next read or write, and no write meanwhile speaks for the head.

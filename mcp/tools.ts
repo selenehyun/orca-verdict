@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { BASIS_KINDS, FILE_STATUSES, fileStatus, isRepoPath, parseReview, readHead, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, fixAnswers, handedOver, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
 import { branchOf, decidedBefore, emptyLedger, excludeReviews, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
-import { ownFiles } from '../src/gh-model'
+import { givenTexts, ownFiles } from '../src/gh-model'
 import { importReview } from '../src/import'
 import { gitDiff, gitHead, gitShow, gitPrefix, gitTop, gitWorkingDiff, isSafeRef, run as gitRun, topPaths } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
@@ -236,7 +236,8 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   if (repo?.headSha && args.files !== undefined && !into) {
     const real = await gitDiff(root, repo.mergeBase ?? repo.base, repo.headSha).catch(() => [])
     const { headSha, ...rest } = repo
-    const texts = new Map(await Promise.all(reviewFiles.filter((f) => f.content?.head !== undefined).map(async (f) => [f.path, await gitShow(top, headSha!, f.path).catch(() => undefined)] as const)))
+    const at = { base: `${repo.mergeBase ?? repo.base}...${headSha}`, head: headSha! }
+    const texts = new Map(await Promise.all(givenTexts(reviewFiles).map(async (g) => [g.key, await gitShow(top, at[g.side], g.path).catch(() => undefined)] as const)))
     if (ownFiles(reviewFiles, real, texts)) kept = { ...rest, readAt: headSha }
   }
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === 'deleted').map((f) => f.path))

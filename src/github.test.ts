@@ -198,6 +198,9 @@ test('a write is refused, sending nothing, when GitHub no longer matches what th
   const old = { ...draft, commit: 'c'.repeat(40) }
   assert.deepEqual(await run({ pr: { ...pr, pending: old } }, { pending: old }), { ...ok, thread: 'oldDraft', reply: 'oldDraft', submit: 'oldDraft' })
   // GitHub does not say which commit the draft is on: nothing joins or submits it; discarding it stays allowed.
+  // Over 100 draft comments: one read sees only the newest 100, so submit and discard are left to GitHub.
+  const big = { ...draft, count: 101 }
+  assert.deepEqual(await run({ pr: { ...pr, pending: big } }, { pending: big }), { ...ok, submit: 'draftLarge', discard: 'draftLarge' })
   const unsure = { ...draft, commit: undefined }
   assert.deepEqual(await run({ pr: { ...pr, pending: unsure } }, { pending: unsure }), { ...ok, thread: 'draftCommit', reply: 'draftCommit', submit: 'draftCommit' })
   // The draft review: submitted on the web, opened there, added to, or one comment edited or swapped for another.
@@ -433,9 +436,16 @@ test('one write id is one write: asking again answers with its outcome, and a wo
   writeFileSync(log, '')
   const meta = { viewer: { login: 'me' }, repository: { pullRequest: { id: 'PR_1', number: 7, url: pr.url, title: 't', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: pr.baseSha, headRefOid: pr.headSha, reviews: { nodes: [] }, reviewThreads: { nodes: [], pageInfo: {} }, files: { nodes: [], pageInfo: {} } } } }
   writeFileSync(join(bin, 'gh'), `#!${process.execPath}
-const { query } = JSON.parse(require('fs').readFileSync(0, 'utf8'))
-if (query.startsWith('mutation')) require('fs').appendFileSync(${JSON.stringify(log)}, 'x')
-process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data: ${JSON.stringify(meta)} }))
+const fs = require('fs'), acct = ${JSON.stringify(join(bin, 'acct'))}
+if (process.argv[2] === 'auth') process.stdout.write(fs.existsSync(acct) ? fs.readFileSync(acct, 'utf8') : 'tA')
+else {
+  const { query } = JSON.parse(fs.readFileSync(0, 'utf8'))
+  // The account: the token given, else gh's active one (the acct file); \`gh auth switch\` right after each read once armed.
+  const login = (process.env.GH_TOKEN || (fs.existsSync(acct) ? fs.readFileSync(acct, 'utf8') : 'tA')) === 'tA' ? 'me' : 'bob'
+  if (query.startsWith('mutation')) fs.appendFileSync(${JSON.stringify(log)}, login === 'me' ? 'x' : 'B')
+  else if (fs.existsSync(acct + '.armed')) fs.writeFileSync(acct, 'tB')
+  process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data: { ...${JSON.stringify(meta)}, viewer: { login } } }))
+}
 `)
   await chmod(join(bin, 'gh'), 0o755)
   const path0 = process.env.PATH
@@ -451,6 +461,10 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data
     assert.deepEqual(await Promise.all([write('w1'), write('w1', true)]), [{}, {}]) // while it runs
     assert.deepEqual(await write('w1', true), {}) // and after
     assert.equal(readFileSync(log, 'utf8'), 'x')
+    // gh auth switch between the last read and the write: the write still goes as the account that was checked.
+    writeFileSync(join(bin, 'acct.armed'), '')
+    assert.deepEqual(await write('w2'), {})
+    assert.equal(readFileSync(log, 'utf8'), 'xx')
   } finally {
     process.env.PATH = path0
     await rm(bin, { recursive: true, force: true })
