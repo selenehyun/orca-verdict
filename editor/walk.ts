@@ -10,7 +10,6 @@ import * as monaco from '../vendor/monaco/monaco.js'
 import { withQuote } from '../src/cursor/interact'
 import { coded, locale, t, text as textOf } from '../src/i18n'
 import { sent, waits, whole, why } from './pending'
-import { diskTags } from './sync'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/decisions'
@@ -243,7 +242,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     act({ type: 'request', id: f.id, request })
     const where = `${f.file}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`
     const context = [`Finding "${f.title}" (id ${f.id}) at ${where}: ${f.message}`, ...files.filter((x) => x.ref === 'head' && x.path === f.file).map((x) => `\`\`\` (from line ${x.from})\n${x.text}\n\`\`\``)].join('\n')
-    void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, { id: f.id, request, review: { title: review!.title, findingIds: review!.findings.map((x) => x.id), ...(review!.id ? { id: review!.id } : {}), tags: diskTags() } })
+    void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, { id: f.id, request })
     return render()
   }
   const r: { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask, ...inWorkspace(review) }, { timeoutMs: 60_000 })

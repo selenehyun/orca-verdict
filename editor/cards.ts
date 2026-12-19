@@ -7,11 +7,10 @@ import { toggleAll } from '../src/diff-model'
 import { isStructured, looseHunks } from '../src/decisions'
 import { listTitle } from '../src/panel-model'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
-import { diskTags, inTab, revertToDisk } from './sync'
-import { mergeReview } from '../src/merge'
-import { focusTerminal, pendingActions, sent, waits, whole, why } from './pending'
+import { diskTags, revertToDisk } from './sync'
+import { focusTerminal, ofTab, pendingActions, sent, waits, whole, why } from './pending'
 import { busyBtn, failNote, LONG } from './github'
-import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
@@ -92,28 +91,18 @@ function finish(resendUnknown = false) {
   act({ type: 'submit', at: now() })
   const r = review
   sendHandoff(r)
-  const where = { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags() }
   // The worker writes the file; the tab goes back to the file's text first so Orca shows no unsaved dot.
   // A failure puts the review back into the tab (a refused revert: the submitted one), so nothing is lost.
   let asked = false
   let mine = r
-  whole('review.diskText', where)
+  // `base` is the merge base of the worker's write. The worker answers only with a text the tab has (its tags; an agent
+  // answer the tab has not shown yet is waited for briefly, else refused), so what it holds is in the review sent.
+  ofTab((tags) => whole('review.diskText', { tags }))
     .then(async ({ text: base }) => {
-      // `base` is the merge base of the worker's write: what it holds (an agent answer that just landed) must
-      // already be in the review sent, else the write drops it. Taken once the tab has it.
-      const got = await inTab(base)
       mine = review ?? r
-      // Never reached the tab: merged here on the disk's review without its entries (threads, explain, notes), so
-      // neither the disk's nor the tab's are dropped; decisions compare as usual. A diff the tab moved (an unsaved
-      // 새로고침) wins; with the tab's own head as the base's, a head only the disk moved (a PR opened again) stays.
-      const disk = got ? undefined : parseReview(base)
-      if (disk?.ok) {
-        const bare = disk.review.findings.map(({ explain: _e, ...f }) => ({ ...f, thread: [] }))
-        mine = mergeReview({ ...disk.review, github: mine.github, findings: bare, notes: [] }, disk.review, mine)
-      }
       await revertToDisk(docApi, base).catch(() => setReview(mine))
       sending = mine
-      return sent('review.handoff', { ...where, submitted: { text: serializeReview(mine), base }, ...(resendUnknown ? { resend: true as const } : {}) }, LONG, () => (asked = true)).then(({ gen }) => watchHandoff(gen, true))
+      return sent('review.handoff', { tags: diskTags(), submitted: { text: serializeReview(mine), base }, ...(resendUnknown ? { resend: true as const } : {}) }, LONG, () => (asked = true)).then(({ gen }) => watchHandoff(gen, true))
     })
     .catch((e: Error) => {
       if (review) docApi.change({ ok: true, review }) // a later worker write merges into it as usual
@@ -126,8 +115,7 @@ function finish(resendUnknown = false) {
 /** The same decisions to the agent once more. Nothing is written first: the file holds them since they were sent. */
 function askAgain(r: Review, resendUnknown = false) {
   sendHandoff(r)
-  orca.plugin
-    .request('review.handoff', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags(), again: true, ...(resendUnknown ? { resend: true as const } : {}) }, LONG)
+  ofTab((tags) => orca.plugin.request('review.handoff', { tags, again: true, ...(resendUnknown ? { resend: true as const } : {}) }, LONG))
     .then(({ gen }) => watchHandoff(gen, true))
     .catch((e: Error) => handoffEnded({ error: why(e) }))
 }
@@ -140,7 +128,7 @@ const checkHandoff = () =>
   presses.run('check', async () => {
     const r = unsure
     if (!r) return
-    const { text } = await whole('review.diskText', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags() })
+    const { text } = await ofTab((tags) => whole('review.diskText', { tags }))
     const disk = parseReview(text)
     if (unsure !== r) return // handoff.done came meanwhile
     // Landed: the tab already has the worker's write (an outside write), whose hand-off the dialog shows.
@@ -185,8 +173,7 @@ export function againButton(r: Review) {
   return button(againBusy ? t('again.busy') : t('again.offer'), { class: 'btn cta', title: t(againBusy ? 'again.busyHow' : 'again.offerHow'), disabled: againBusy, 'data-anchor': 'header.again' }, () => {
     againBusy = true
     render()
-    orca.plugin
-      .request('review.again', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags() }, LONG)
+    ofTab((tags) => orca.plugin.request('review.again', { tags }, LONG))
       .then(({ gen }) => {
         // Its worker restarting ends it like review.againEnded would (unless that already came).
         unwatchAgain?.()

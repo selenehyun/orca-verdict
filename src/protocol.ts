@@ -16,10 +16,13 @@ import type { Applied, Mutation, Seen } from './github'
 
 /** A request input too big for one frame message, sent in pieces (editor/pending.ts sent, src/handoff.ts unpack). */
 export type Uploaded = { upload: string }
+/** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
+ *  the handler joins them (unpack), whatever the input's declared type says. */
+export type Grows = 'review.handoff' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.lines' | 'director.open' | 'director.plan' | 'cursor.trace'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
-export type SkillsWhere = { workspacePath?: string; github?: PrWhere; home?: string; /** The editor's file folder as review.bind found it. */ bound?: string; review: { title: string; findingIds: string[]; id?: string; tags?: string[] } }
+export type SkillsWhere = { workspacePath?: string; github?: PrWhere; home?: string; /** The editor's file folder as review.bind found it. */ bound?: string; /** Which file the tab is: the texts it last had from disk (editor/sync.ts diskTags), checked against its bound file. */ review: { tags?: string[] } }
 
 /** The director as the editor sees it: whether plans can come, and from what. */
 export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm; /** PR mode: the model's start order and summaries are still coming; `director.open` again answers once they are there. */ warming?: boolean }
@@ -66,14 +69,14 @@ declare module 'orca' {
     /** The workspace that holds this review's file (found by title and finding ids), once per editor: every later request names it. */
     'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[]; /** The file the tab was bound to before it lost the binding (handoff.rebind): that file or nothing. */ rebound?: string }; output: { workspacePath: string; /** The worker generation answering (worker.started). */ gen?: string; /** The file it bound (kept by the editor for a rebind). */ file?: string } }
     /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */
-    'review.again': { input: { title: string; findingIds: string[]; workspacePath?: string; /** The review's own id: rounds of one branch share title and finding ids. */ id?: string; tags?: string[] }; output: { ok: true; gen: string } }
-    /** The review file's text on disk, found like review.handoff finds it. */
-    'review.diskText': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[] }; output: { text: string } | Parts }
-    /** 에이전트에게 고치게 하기: finds this review's file and starts the handoff (it waits for the save, so
+    'review.again': { input: { tags?: string[] }; output: { ok: true; gen: string } }
+    /** The text of the tab's bound file on disk, once the tab has it (tags). */
+    'review.diskText': { input: { tags?: string[] }; output: { text: string } | Parts }
+    /** 에이전트에게 고치게 하기: in the tab's bound file, starts the handoff (it waits for the save, so
      *  it ends later as `handoff.done`): the session that wrote it, resumed, or a new agent. Once per submission. */
-    'review.handoff': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; /** Fingerprints of the texts the tab last had from disk (editor/sync.ts diskTags): which copy it is. */ tags?: string[]; submitted?: { text: string; base: string }; /** 수정 n건 다시 요청: the same decisions once more. */ again?: true; /** Sends a submission whose delivery is unknown again, on purpose. */ resend?: true } | Uploaded; output: { file: string; gen: string } }
+    'review.handoff': { input: { /** Fingerprints of the texts the tab last had from disk (editor/sync.ts diskTags): which copy it is. */ tags?: string[]; submitted?: { text: string; base: string }; /** 수정 n건 다시 요청: the same decisions once more. */ again?: true; /** Sends a submission whose delivery is unknown again, on purpose. */ resend?: true } | Uploaded; output: { file: string; gen: string } }
     /** One piece of a request input too big for one message (editor/pending.ts sent); the first gets its token back. */
-    'upload.part': { input: { token?: string; name: 'review.handoff' | 'explain.ask' | 'explain.investigate' | 'agent.ask'; text: string }; output: { token: string } }
+    'upload.part': { input: { token?: string; name: Grows; text: string }; output: { token: string } }
     /** Shows the handoff agent's terminal. */
     'review.focusTerminal': { input: { terminalId: string }; output: { focused: boolean } }
     /** With directorTrace on: appends what the cursor did (shown, ended and why, dropped) to this editor's trace file. */
@@ -115,7 +118,7 @@ declare module 'orca' {
     /** 질문 to that session, through deliver(): live first, then resume, then launch. With a finding, the agent
      *  is told to answer into its thread too (review_answer); with a question id, through review_reply. */
     'agent.ask': {
-      input: { workspacePath?: string; github?: PrWhere; prompt: string; review?: { title: string; findingIds: string[]; id?: string; tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded
+      input: { workspacePath?: string; github?: PrWhere; prompt: string; review?: { tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded
       output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } }
     }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */

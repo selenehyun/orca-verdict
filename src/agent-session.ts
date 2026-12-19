@@ -30,7 +30,7 @@ type Ws = { id: string; name: string; path: string; branch?: string | null }
 type Deps = {
   resolveWorkspace: (path?: string) => Promise<Ws>
   /** The file the panel's tab is bound to (review.bind), its tags checked, and the workspace it belongs to (worker.ts). */
-  tabFile: (panel: string, tags: string[] | undefined) => Promise<{ file: string; ws?: Ws }>
+  tabFile: (panel: string, tags: string[] | undefined) => Promise<{ file: string; ws: Ws }>
 }
 export type SessionAgent = { terminalId: string; agent: string; state: string }
 
@@ -100,7 +100,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
    *  its workspace in the prompt when it is not the agent's own (the MCP tools look there by default). */
   const locate = async (ws: Ws, panel: string, review: SkillsWhere['review']) => {
     const at = await deps.tabFile(panel, review.tags)
-    return { file: at.file, workspace: at.ws && at.ws.path !== ws.path ? at.ws.path : undefined }
+    return { file: at.file, workspace: at.ws.path !== ws.path ? at.ws.path : undefined }
   }
   // The agent waits for an answer in its terminal (typing there would answer its prompt): the person is taken there.
   const unblock = async (e: unknown): Promise<never> => {
@@ -127,17 +127,15 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   orca.panels.handle('agent.ask', async (input, { panel }) => {
     const { workspacePath, github, prompt, review, findingId, request } = unpack(input, panel.id, 'agent.ask')
     const ws = await place(workspacePath, github)
-    // Orca types into terminals of the focused workspace only: show it first (the person pressed 질문).
-    // The review file and the runner setting are looked up meanwhile; deliver still comes after all three.
-    const [at, runner] = await Promise.all([
-      // The tab's file or its refusal (rebind, a lagging tab, a tab too old to say which file it is): never asked without
-      // the way back to the card.
-      review && findingId ? locate(ws, panel.id, review) : undefined,
-      orca.settings.get('agentRunner').catch(() => undefined),
-      orca.host.call('workspace.open', { workspaceId: ws.id })
-    ])
-    // The card's question goes into the file first, so review_answer finds it and closes it (the tab may not be saved).
-    const asked = at && request && /^[\w-]{1,80}$/.test(request.id) && (await updateReview(at.file, (r) => ({ ...r, findings: r.findings.map((f) => (f.id === findingId && !f.explain?.requests.some((q) => q.id === request.id) ? { ...f, explain: { ...f.explain, steps: f.explain?.steps ?? [], requests: [...(f.explain?.requests ?? []), request] } } : f)) })).then(() => true, () => false))
+    // The tab's file or its refusal (rebind, a lagging tab, a tab too old to say which file it is): never asked without
+    // the way back to the card, and refused before the focus moves.
+    const [at, runner] = await Promise.all([review && findingId ? locate(ws, panel.id, review) : undefined, orca.settings.get('agentRunner').catch(() => undefined)])
+    // The card's question goes into the file first, so review_answer finds it and closes it (the tab may not be saved). One
+    // that cannot be written is not asked: its answer could never close the card's request.
+    const asked = !!at && !!request && /^[\w-]{1,80}$/.test(request.id)
+    if (asked) await updateReview(at.file, (r) => ({ ...r, findings: r.findings.map((f) => (f.id === findingId && !f.explain?.requests.some((q) => q.id === request.id) ? { ...f, explain: { ...f.explain, steps: f.explain?.steps ?? [], requests: [...(f.explain?.requests ?? []), request] } } : f)) }))
+    // Orca types into terminals of the focused workspace only: shown now (the person pressed 질문); deliver comes after.
+    await orca.host.call('workspace.open', { workspaceId: ws.id })
     const text = at ? `${prompt} Then record your answer in Verdict with the verdict MCP tool review_answer { path: "${at.file}", findingId: "${findingId}"${asked ? `, requestId: "${request!.id}"` : ''}${at.workspace ? `, workspace: "${at.workspace}"` : ''}, text }.` : prompt
     const fixAgent = resolveAgent(runner, 'explain').agent
     const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0 }).catch(unblock)
@@ -454,7 +452,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
 
   /** The newest open per panel: an older one still awaiting (its settings, its stored warm-up) neither sets its brief nor starts a process. */
   const newestOpen = new Map<string, object>()
-  orca.panels.handle('director.open', async ({ brief, workspacePath }, { panel }) => {
+  orca.panels.handle('director.open', async (input, { panel }) => {
+    const { brief, workspacePath } = unpack(input, panel.id, 'director.open')
     const me = {}
     newestOpen.set(panel.id, me)
     authors.set(panel.id, brief.agent)
@@ -534,7 +533,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
     return s.status
   })
 
-  orca.panels.handle('director.plan', async ({ screen, key, prefetch }, { panel }) => {
+  orca.panels.handle('director.plan', async (input, { panel }) => {
+    const { screen, key, prefetch } = unpack(input, panel.id, 'director.plan')
     const s = sessions.get(panel.id)
     if (!s) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'director not open' }
     s.used = Date.now()
@@ -550,7 +550,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
     return s.director.unavailable ? { ...out, reason: s.director.unavailable } : out
   })
 
-  orca.panels.handle('cursor.trace', async ({ entries }, { panel }) => {
+  orca.panels.handle('cursor.trace', async (input, { panel }) => {
+    const { entries } = unpack(input, panel.id, 'cursor.trace')
     const t = sessions.get(panel.id)?.trace
     if (!t) return { ok: false }
     t.doc.cursor = [...(t.doc.cursor ?? []), ...entries].slice(-CURSOR_TRACE_KEEP)

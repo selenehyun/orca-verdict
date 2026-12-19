@@ -8,7 +8,7 @@ import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, join
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../src/i18n'
-import { answered, focusTerminal, pendingActions, type Pending, sent, whole, why } from './pending'
+import { answered, focusTerminal, ofTab, pendingActions, type Pending, sent, sent as sendGrown, whole, why } from './pending'
 import { carryReview, changedFiles, diffSource, followPiece } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
@@ -440,7 +440,7 @@ async function send(m: Mutation, draftKey?: string, done?: () => void) {
   const seen = { ...saw, diff: diffShown(true) }
   host.render()
   try {
-    const out = await answered((again) => orca.plugin.request('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
+    const out = await answered((again) => sendGrown('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
     // Where the draft is now: another diff may have moved its box meanwhile, next to text already there (carryBoxes).
     const at = draftKey ? inflight : undefined
     const now = at ? drafts.get(at.key) : undefined
@@ -1165,7 +1165,7 @@ function sessionChip(): HTMLElement | null {
   return busyBtn(opening ? label : [h('span', { class: `agent-dot ${a ? a.state : 'none'}`, 'aria-hidden': 'true' }), label], { class: 'btn agent-chip', title, 'data-anchor': 'header.agent' }, opening, () => void openSession())
 }
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
-async function askAgent(question: string, context: string, finding?: { id: string; review: { title: string; findingIds: string[]; id?: string; tags?: string[] }; request?: ExplainRequest }, replyId?: string): Promise<{ terminalId: string } | undefined> {
+async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest }, replyId?: string): Promise<{ terminalId: string } | undefined> {
   const review = r()
   const pr = load ? `${load.pr.url} (head ${shortSha(load.pr.headSha)})` : review?.title ?? ''
   const how = finding
@@ -1176,7 +1176,9 @@ async function askAgent(question: string, context: string, finding?: { id: strin
   const prompt = [`[Verdict] The reviewer asks about ${pr}:`, question, context ? `Context:\n${context}` : '', how, 'Do not change code, commit, push or post to GitHub.'].filter(Boolean).join('\n\n')
   try {
     // The review's own workspace too: its file may live elsewhere than the PR's checkout (agent-session.ts).
-    const out = await sent('agent.ask', { ...host.where(), ...sessionWhere(), prompt, ...(finding ? { review: finding.review, findingId: finding.id, ...(finding.request ? { request: finding.request } : {}) } : {}) })
+    // With a finding: the tab's file (its tags), the answer's way back to the card.
+    const ask = (tags: string[]) => sent('agent.ask', { ...host.where(), ...sessionWhere(), prompt, ...(finding ? { review: { tags }, findingId: finding.id, ...(finding.request ? { request: finding.request } : {}) } : {}) })
+    const out = await (finding ? ofTab(ask) : ask([]))
     session = { ...session, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
     if (!replyId) host.flash(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
     host.render()
