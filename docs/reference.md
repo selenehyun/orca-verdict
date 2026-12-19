@@ -54,7 +54,7 @@ sequenceDiagram
 | `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
-| `scripts/check.sh` | Every local check in order (tsc, plugin test/check/validate, smoke); run once before pushing |
+| `scripts/check.sh` | tsc, plugin test/check/validate, a stale MCP bundle check and smoke, in order; run once before pushing |
 | `scripts/docs.mjs`, `src/docs.ts` | Write the generated parts of this file: the [settings table](#settings) from `orca-plugin.json` and the MCP tool table from `mcp/tools.ts` (via the bundle). `src/docs.test.ts` fails while they are out of date |
 | `assets/` | The plugin icon and the light and dark screenshots on its Orca page (taken with `scripts/shots/`) |
 | `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
@@ -364,8 +364,8 @@ A `decide` finding comes back `accepted` with `decision.choice`: fix it that way
 ## Develop
 
 ```sh
-sh scripts/check.sh                # tsc, test, check, validate and smoke below, once before pushing
-npx tsc -p .
+sh scripts/check.sh                # tsc, test, check, validate, a stale-bundle check and smoke, once before pushing
+npx -p typescript tsc -p .
 orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
 orca plugin check . --json
 orca plugin validate . --json       # must show no warnings: src/validate.test.ts fails the tests otherwise
