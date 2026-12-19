@@ -1,6 +1,6 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
 import { textTag, type ReviewFile } from './format'
-import { mkdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
@@ -236,6 +236,25 @@ test('a CLI path set inside the review’s checkout starts for no role: the dire
   const early = await worker.request('director.open', { brief })
   assert.deepEqual([status.available, codeOf(status.reason), warm.ok, codeOf(warm.reason), early.available, codeOf(early.reason)], [false, 'cli.inCheckout', false, 'cli.inCheckout', false, 'cli.inCheckout'])
   await rm(root, { recursive: true, force: true })
+})
+
+test('the skills list reads the CLI’s whole JSON, also when it exits non-zero right after a long output', async () => {
+  const { mkdtemp, chmod } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'skills-list-')))
+  const ws = join(dir, 'ws')
+  await mkdir(ws)
+  const result = { type: 'result', is_error: false, pad: 'x'.repeat(2_000_000), structured_output: { skills: [{ name: 'code-review', description: 'Reviews the diff' }] } }
+  await writeFile(join(dir, 'out.json'), JSON.stringify(result))
+  // The CLI process ends before its output does (a child still writing): the list is read once the pipe closes, not at exit.
+  await writeFile(join(dir, 'claude'), `#!/bin/sh\n(sleep 0.3; cat "${join(dir, 'out.json')}") &\nexit 1\n`)
+  await chmod(join(dir, 'claude'), 0o755)
+  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: join(dir, 'claude') }, results: { 'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'folder', name: 'ws', path: ws, branch: null, hostId: 'local' }], truncated: false } } }) })
+  try {
+    assert.deepEqual(await worker.request('skills.list', { workspacePath: ws, locale: 'en' }), { list: [{ name: 'code-review', description: 'Reviews the diff' }], agent: 'claude' })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 test('no CLI starts without the review’s workspace, and a director is reused only with the same approved CLI', async () => {

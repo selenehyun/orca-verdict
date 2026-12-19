@@ -202,18 +202,20 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     return saved
   }
   const save = () => store().catch(() => undefined)
-  let driveSaves: Promise<unknown> = orca.storage.get(DRIVES_KEY).then(
-    async (v) => {
-      for (const [key, d] of Object.entries((v ?? {}) as Record<string, Drive>)) {
-        if (!d?.ws?.id) continue
-        const file = key.split('\n')[0]
-        const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
-        // Only the record of the run the file holds: one never written, or an earlier one, would send a skill again.
-        if (p.ok && d.run && p.review.skillRun?.id === d.run) drive(file, d, true)
-      }
-    },
-    (e: unknown) => orca.log(`skill runs not read: ${String(e)}`)
-  )
+  /** Takes over every record read whose file holds its run, all at once: a save between two of them would drop the other. */
+  const takeOver = async (v: unknown) => {
+    const found: [string, Drive][] = []
+    for (const [key, d] of Object.entries((v ?? {}) as Record<string, Drive>)) {
+      if (!d?.ws?.id) continue
+      const file = key.split('\n')[0]
+      const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
+      // Only the record of the run the file holds: one never written, or an earlier one, would send a skill again.
+      if (p.ok && d.run && p.review.skillRun?.id === d.run) found.push([file, d])
+    }
+    for (const [file, d] of found) if (!drives.has(file) && !pending.has(file) && !starting.has(file) && !driven.has(d.run!)) drive(file, d, true)
+  }
+  const unread = (e: unknown) => (orca.log(`skill runs not read: ${String(e)}`), false)
+  let driveSaves: Promise<unknown> = orca.storage.get(DRIVES_KEY).then(takeOver, unread)
   /** One driver per run, in the run's own workspace: the last run's driver, not yet gone, stops once its run is no longer the file's. */
   const drive = (file: string, state: Drive, takenOver = false) => {
     if (state.run) driven.add(state.run)
@@ -333,12 +335,10 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     const id = p.ok && runActive(p.review) ? p.review.skillRun?.id : undefined
     // Not one this worker drove: its driver stopped on an error, and taking it over would type the skill again.
     if (!id || driven.has(id)) return
-    // Lost only by a record store that answered: a failed read (here or when the worker started) says nothing, and a record
-    // found now (the start's read failed) is taken over as the start would have.
-    const saved = await orca.storage.get(DRIVES_KEY).then((v) => (v ?? {}) as Record<string, Drive>, (e: unknown) => void orca.log(`skill runs not read: ${String(e)}`))
-    if (!saved || drives.has(file) || pending.has(file) || starting.has(file) || driven.has(id)) return
-    const had = saved[`${file}\n${id}`]
-    if (had?.ws?.id) return void drive(file, had, true)
+    // Lost only by a record store that answered: a failed read (here or when the worker started) says nothing. The records
+    // found now (the start's read failed) are all taken over as the start would have, this run's and every other.
+    if ((await orca.storage.get(DRIVES_KEY).then(async (v) => (await takeOver(v), true), unread)) !== true) return
+    if (drives.has(file) || pending.has(file) || starting.has(file) || driven.has(id)) return
     await updateReview(file, (r) => endLostRun(r, id, coded('skills.fail.lost'))).catch((e: unknown) => orca.log(`lost run not ended: ${String(e)}`))
   }
   // One run at a time per file: a second press (another tab) while this file's run starts is refused.
@@ -633,13 +633,27 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
     // Through spawnCli, as every role: the CLI is checked again as it starts.
     const stdout = await new Promise<string>((resolve, fail) => {
       const child = spawnCli([cli], listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, checkout: ws.path })
-      let out = ''
+      // Each stream capped at 4 MiB in bytes, as execFile's maxBuffer did; read once both are closed, not at exit, so no output is cut.
+      const chunks: Uint8Array[] = []
+      const bytes = { out: 0, err: 0 }
       const timer = setTimeout(() => child.kill(), 90_000)
-      child.stdout.setEncoding('utf8')
-      child.stderr.on('data', () => {}) // drained, so a chatty CLI never stalls on a full pipe
-      child.stdout.on('data', (d) => ((out += d), out.length > 4 * 1024 * 1024 && child.kill()))
+      const take = (which: 'out' | 'err') => (chunk: unknown) => {
+        const d = chunk as Uint8Array // no encoding set: Buffers
+        bytes[which] += d.length
+        if (which === 'out') chunks.push(d)
+        if (bytes[which] > 4 * 1024 * 1024) child.kill()
+      }
+      child.stdout.on('data', take('out'))
+      child.stderr.on('data', take('err'))
       child.on('error', (e: Error) => (clearTimeout(timer), fail(e)))
-      child.on('exit', (code: number | null) => (clearTimeout(timer), code === 0 || /^\s*\{[\s\S]*\}\s*$/.test(out) ? resolve(out) : fail(new Error(`claude exited ${code}`))))
+      ;(child as unknown as { on(event: 'close', f: (code: number | null) => void): void }).on('close', (code) => {
+        clearTimeout(timer)
+        const all = new Uint8Array(bytes.out)
+        chunks.reduce((at, c) => (all.set(c, at), at + c.length), 0)
+        const out = new TextDecoder().decode(all)
+        if (code === 0 || /^\s*\{[\s\S]*\}\s*$/.test(out)) resolve(out)
+        else fail(new Error(`claude exited ${code}`))
+      })
       child.stdin.on('error', () => {}) // EPIPE when the CLI exits first: the exit says why
       child.stdin.end() // the CLI otherwise waits for stdin before it starts
     })

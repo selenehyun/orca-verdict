@@ -356,6 +356,31 @@ test('a run whose records cannot be read is left running: lost is decided only o
   assert.deepEqual(JSON.parse(await readFile(file(bot), 'utf8')).skillRun.items.map((x: { status: string }) => x.status), ['running', 'queued'])
 })
 
+test('records read after a failed first read are all kept: another review’s run is taken over too, never erased', async () => {
+  const { root, bot, file, hostWith, where, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'working' }])
+  const ws = { id: 'ws-repo', name: 'feature', path: root }
+  for (const [dir, run] of [[bot, 'runa0001'], [root, 'runb0002']]) {
+    const review = JSON.parse(await readFile(file(dir), 'utf8'))
+    await writeFile(file(dir), JSON.stringify({ ...review, skillRun: { session: 't-1', id: run, items: [{ name: 'self-review', status: 'running', typed: true }] } }))
+  }
+  const sent = { name: 'self-review', what: 'name', at: Date.now() }
+  const stored = { [`${file(bot)}\nruna0001`]: { ws, run: 'runa0001', sent: { ...sent, run: 'runa0001' } }, [`${file(root)}\nrunb0002`]: { ws, run: 'runb0002', sent: { ...sent, run: 'runb0002' } } }
+  let reads = 0
+  const writes: Record<string, unknown>[] = []
+  const get = () => {
+    if (reads++ === 0) throw new Error('storage unavailable')
+    return { value: stored }
+  }
+  const host = hostWith({}, { 'storage.get': get, 'storage.set': (p: { value: Record<string, unknown> }) => (writes.push(p.value), { ok: true }) })
+  worker = await mountWorker(main, { host })
+  await bind()
+  await worker.request('skills.ask', { ...where, review: { ...where.review, tags: await tagsOf(file(bot)) }, session: 't-1' }).catch(() => null)
+  await until(() => writes.length > 0, 'the records are saved', 5000)
+  await new Promise((ok) => setTimeout(ok, 300))
+  assert.deepEqual(Object.keys(writes.at(-1)!).sort(), Object.keys(stored).sort())
+  assert.deepEqual(JSON.parse(await readFile(file(root), 'utf8')).skillRun.items[0].status, 'running')
+})
+
 test('a run in a workspace Orca no longer lists is still cancelled, from the editor’s own copy', async () => {
   const { root, bot } = await setup()
   const file = join(bot, '.orca', 'reviews', 'pr.orcareview')
