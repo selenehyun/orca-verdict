@@ -685,7 +685,17 @@ export function renderSummary(r: Review) {
 // (focused when the person clicks into code) is read-only and is not typing; its find box is.
 export function bindKeys() {
   document.addEventListener('keydown', (e) => {
-    if (!review || e.defaultPrevented || (mode.kind !== 'finish' && inPopup(e))) return
+    if (!review || e.defaultPrevented) return
+    if (mode.kind !== 'finish' && inPopup(e)) {
+      // Esc closes an open popover or menu from anywhere (a modal dialog has its own Esc).
+      const openers = () => [...document.querySelectorAll<HTMLElement>('[aria-haspopup]')]
+      const at = openers().findIndex((x) => x.getAttribute('aria-expanded') === 'true')
+      if (e.key !== 'Escape' || at < 0 || document.querySelector('[aria-modal="true"]')) return
+      openers()[at].click()
+      openers()[at]?.focus()
+      e.preventDefault()
+      return e.stopPropagation()
+    }
     const t = e.target as HTMLElement
     const typing = t.matches('textarea, input') && !t.classList.contains('inputarea')
     if (typing && t.closest('.gh')) return

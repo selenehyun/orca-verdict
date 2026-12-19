@@ -590,6 +590,7 @@ export const zh: Catalog = {
   'skills.refresh': "刷新",
   'skills.empty': "此会话未报告审查技能",
   'skills.run': "运行（{n} 个）",
+  'skills.waitFocus': "打开 {workspace} 工作区后继续",
   'skills.running': "技能仍在运行",
   'skills.noSession': "没有打开的智能体会话。先打开智能体，它会发送技能列表。",
   'skills.sent': "已将 {name} 发送给 {agent}",

@@ -67,7 +67,11 @@ function fake(states: string[], onFollowUp: (run: { skillRun?: SkillRun }) => vo
   const d: DriverDeps = {
     run: async () => doc.skillRun,
     state: async () => states[Math.min(i++, states.length - 1)],
+    focused: async () => true,
+    hold: async (name, on) => void did.push(`${on ? 'hold' : 'go on'} ${name}`),
     type: async (_s, text) => void did.push(`type ${text}`),
+    prompt: async (_s, name) => void did.push(`prompt ${name}`),
+    owes: () => false,
     followUp: async (_s, name) => (did.push(`follow ${name}`), onFollowUp(doc)),
     fail: async (name, why) => {
       did.push(`fail ${name}`)
@@ -104,6 +108,39 @@ test('driver: a run taken over from a worker that is gone goes on from the last 
     await driveRun(f.d, { pollMs: 1000, startMs: 3000, maxMs: 60_000 })
     assert.deepEqual(f.did, did)
   }
+})
+
+test('driver: a text waits for the person to open its workspace, says so once, and that wait is not the skill’s time', async () => {
+  const f = fake(['done'], () => {})
+  f.set(startRun({}, 't1', ['code-review']) as { skillRun?: SkillRun })
+  let owed = true
+  f.d.owes = () => owed
+  f.d.focused = async () => f.d.now() >= 600_000 // far past maxMs
+  f.d.prompt = async (_s, name) => {
+    f.did.push(`prompt ${name}`)
+    owed = false
+    const out = finishSkill(f.get(), name, 'done')
+    if (typeof out !== 'string') f.set(out.review)
+  }
+  await driveRun(f.d, { pollMs: 1000, startMs: 3000, maxMs: 60_000 })
+  assert.deepEqual(f.did, ['hold code-review', 'go on code-review', 'prompt code-review'])
+})
+
+test('driver: a text refused because the person just left the workspace waits for them again', async () => {
+  const f = fake(['done'], () => {})
+  f.set(startRun({}, 't1', ['code-review']) as { skillRun?: SkillRun })
+  let here = true
+  f.d.focused = async () => here
+  f.d.owes = () => true
+  f.d.sleep = async () => void (here = true)
+  f.d.prompt = async (_s, name) => {
+    f.did.push(`prompt ${name}`)
+    if (f.did.length === 1) throw ((here = false), new Error('not typed'))
+    const out = finishSkill(f.get(), name, 'done')
+    if (typeof out !== 'string') f.set(out.review)
+  }
+  await driveRun(f.d, { pollMs: 1000, startMs: 3000, maxMs: 60_000 })
+  assert.deepEqual(f.did, ['prompt code-review', 'prompt code-review'])
 })
 
 test('driver: a typed skill that never starts fails, and the run goes on; untyped ones are left to the agent', async () => {

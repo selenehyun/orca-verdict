@@ -590,6 +590,7 @@ export const ja: Catalog = {
   'skills.refresh': "更新",
   'skills.empty': "このセッションが報告したレビュースキルはありません",
   'skills.run': "実行 ({n}件)",
+  'skills.waitFocus': "{workspace} ワークスペースを開くと続けます",
   'skills.running': "スキルを実行中です",
   'skills.noSession': "開いているエージェントセッションがありません。先にエージェントを開くとスキル一覧が届きます。",
   'skills.sent': "{agent} に {name} を送りました",

@@ -263,8 +263,10 @@ export const modKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (mac() ? e.
 export const keyLabel = (s: string) => (mac() ? s : s.replace(/⌘/g, 'Ctrl+'))
 /** `aria-keyshortcuts` for the modifier with Enter. */
 export const modEnter = () => (mac() ? 'Meta+Enter' : 'Control+Enter')
-/** A key pressed in an open popover or menu, or behind a modal dialog, is for that surface, never for the review. */
-export const inPopup = (e: KeyboardEvent) => !!(e.target as Element | null)?.closest?.('[role="dialog"], [role="menu"]') || !!document.querySelector('[aria-modal="true"]')
+/** While a popover, menu or dialog is open, keys are for it, never for the review behind, wherever the focus is (a redraw can
+ *  drop it on the page). Ours are there only while open; Monaco keeps its closed find box in the page, so only a key in it counts. */
+export const inPopup = (e: KeyboardEvent) =>
+  !!(e.target as Element | null)?.closest?.('[role="dialog"], [role="menu"]') || !!document.querySelector(':is([role="dialog"], [role="menu"]):not([hidden], .monaco-editor *)')
 
 /** The key that jumps to a guide's target: a bare Enter (not composing text). */
 export const isJumpKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; isComposing?: boolean }) =>

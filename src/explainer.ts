@@ -190,6 +190,7 @@ export class Explainer {
   private proc: CliProcess | CodexProcess | null = null
   private ready: Promise<void> = Promise.resolve()
   private stop: ((why?: string) => void) | null = null
+  private asking = ''
   constructor(readonly opts: ExplainerOptions) {}
 
   /** Starts the process and its warm-up turn now, while the person picks a question. */
@@ -207,6 +208,7 @@ export class Explainer {
   /** `onLive` gets the answer sentence once it is complete, then each step that passes the checks. */
   ask(a: ExplainAsk, onLive: (e: { answer?: string; step?: Step }) => void): Promise<ExplainResult> {
     this.stop?.()
+    this.asking = a.requestId
     this.warm()
     const proc = this.proc!
     const ready = this.ready
@@ -286,9 +288,9 @@ export class Explainer {
     })
   }
 
-  /** The person cancelled the question being answered. */
-  cancel() {
-    this.stop?.(coded('live.cancelled'))
+  /** The person cancelled question `requestId`; another one being answered goes on. */
+  cancel(requestId: string) {
+    if (requestId === this.asking) this.stop?.(coded('live.cancelled'))
   }
 
   close() {

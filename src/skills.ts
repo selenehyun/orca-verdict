@@ -12,7 +12,9 @@ export type SkillList = { session: string; at: string; list: Skill[] }
 export type SkillStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
 /** `typed`: a user-only skill, started by typing /name (the worker's driver, driveRun below).
  *  `id`: this run's, in its review_skill_done calls, so a late report from a cancelled run of the same skill ends nothing. */
-export type SkillRun = { session: string; id?: string; items: { name: string; status: SkillStatus; typed?: true; note?: string }[] }
+export type SkillRun = { session: string; id?: string; items: SkillItem[] }
+/** `note`: why it failed, or, while it runs, what it waits for. */
+type SkillItem = { name: string; status: SkillStatus; typed?: true; note?: string }
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -70,11 +72,16 @@ export function startRun<R extends WithRun>(r: R, session: string, names: string
   return { ...r, skillRun: { session, id: Math.random().toString(36).slice(2).padEnd(8, '0').slice(0, 8), items: uniq.map((name, i) => ({ name, status: i ? 'queued' : 'running', ...(typed.includes(name) ? { typed: true as const } : {}) })) } }
 }
 
+const noted = ({ note: _was, ...x }: SkillItem, note?: string): SkillItem => ({ ...x, ...(note?.trim() ? { note: note.trim().slice(0, 300) } : {}) })
+/** Says on the running skill `name` what it waits for (undefined: it goes on). */
+export const holdSkill = <R extends WithRun>(r: R, name: string, note?: string, run?: string): R =>
+  !r.skillRun || (run && run !== r.skillRun.id) ? r : { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => (x.name === name && x.status === 'running' ? noted(x, note) : x)) } }
+
 /** Everything not finished is dropped, the running one too (a stuck agent must not keep the run open);
  *  its findings still come in, and its review_skill_done just ends the chain. */
 export function cancelRun<R extends WithRun>(r: R): R {
   if (!r.skillRun) return r
-  return { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => (x.status === 'queued' || x.status === 'running' ? { ...x, status: 'cancelled' as const } : x)) } }
+  return { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => (x.status === 'queued' || x.status === 'running' ? { ...noted(x), status: 'cancelled' as const } : x)) } }
 }
 
 /** `name` finished: marked, and the next queued one starts.
@@ -86,7 +93,7 @@ export function finishSkill<R extends WithRun>(r: R, name: string, status: 'done
   if (at < 0 && items.some((x) => x.name === name && x.status === 'cancelled')) return { review: r }
   if (at < 0) return `${name} is not running in this review (running: ${runningSkill(r)?.name ?? 'none'})`
   const nextAt = items.findIndex((x) => x.status === 'queued')
-  const next = items.map((x, i) => (i === at ? { ...x, status, ...(note?.trim() ? { note: note.trim().slice(0, 300) } : {}) } : i === nextAt ? { ...x, status: 'running' as const } : x))
+  const next = items.map((x, i) => (i === at ? { ...noted(x, note), status } : i === nextAt ? { ...x, status: 'running' as const } : x))
   return { review: { ...r, skillRun: { ...r.skillRun!, items: next } }, ...(nextAt >= 0 ? { next: items[nextAt].name, ...(items[nextAt].typed ? { nextTyped: true as const } : {}) } : {}) }
 }
 
@@ -162,24 +169,33 @@ export function parseListOutput(stdout: string): { list: Skill[]; result: Record
 }
 
 // ---------- skill-driver ----------
-// Drives a skill run that has user-only skills (typed: the model cannot invoke them). For each typed one
-// that becomes running: wait until the session is idle, type /name as a person would, wait for the agent
-// to work and finish (its status, polled), then ask it to import the report and call review_skill_done.
-// Skills the agent can invoke itself keep the prompt flow; the driver only waits for them to change.
+// Drives a skill run, one driver per run, until none is running. A typed (user-only) skill: wait until the session is idle,
+// type /name as a person would, wait for the agent to work and finish (its status, polled), then ask it to import the report
+// and call review_skill_done. A skill the agent invokes itself gets its prompt here when nothing else gives it (the run's
+// first, or after one that failed); else review_skill_done named it and the driver only watches.
+// Nothing here moves Orca's focus: a text waits until the session's workspace is in focus, and the chip says so.
 // Any step that cannot go on (the session is gone, it never starts, time is up, a host call fails) marks
 // that skill failed, so the run never stays running with nobody driving it.
-/** The last text the driver sent for a typed skill: its /name, or the import request after it. */
-export type Sent = { name: string; run?: string; what: 'name' | 'import'; /** When (ms). */ at: number }
+/** The last text the driver sent: a typed skill's /name, the import request after it, or an untyped skill's prompt. */
+export type Sent = { name: string; run?: string; what: 'name' | 'import' | 'prompt'; /** When (ms). */ at: number }
 export type DriverDeps = {
   /** The review's run as it is on disk now (undefined: the file is gone or unreadable). */
   run(): Promise<SkillRun | undefined>
-  /** The session's agent state (working, blocked, waiting, done), undefined when it is gone. */
+  /** The session's agent state (working, blocked, waiting, done), `starting` until it has one, undefined when it is gone. */
   state(session: string): Promise<string | undefined>
+  /** The session's workspace is Orca's focused one: Orca types only there. */
+  focused(): Promise<boolean>
+  /** Shows on the chip that the skill waits for that focus, or no longer does. */
+  hold(name: string, on: boolean, run?: string): Promise<void>
   type(session: string, text: string): Promise<void>
   followUp(session: string, name: string, run?: string): Promise<void>
-  /** Kept outside the worker, so a driver that takes a run over never types a skill twice. `mark` comes before the text. */
+  prompt(session: string, name: string, run?: string): Promise<void>
+  /** The untyped skill whose prompt is the driver's to send (`sent` says whether it went). */
+  owes(name: string, run?: string): boolean
+  /** Kept outside the worker, so a driver that takes a run over never sends a text twice. `mark` comes before the text, and
+   *  takes it back (the one before, if any) when Orca refused it. */
   sent?(): Sent | undefined
-  mark?(sent: Sent): Promise<void>
+  mark?(sent: Sent | undefined): Promise<void>
   /** When the session's agent entered its state (ms): after `sent.at`, it worked on that text. */
   stateAt?(session: string): Promise<number | undefined>
   /** Marks `name` of run `run` failed with why (a coded text, shown on its chip), and starts the next one as review_skill_done would. */
@@ -189,7 +205,7 @@ export type DriverDeps = {
   pause?(ms: number): Promise<void>
   now(): number
 }
-/** maxMs: per skill, from when it starts running. */
+/** maxMs: per skill, from when it starts running (waiting for the person to open its workspace does not count). */
 export const DRIVE = { pollMs: 2000, startMs: 60_000, maxMs: 2 * 60 * 60_000 }
 /** Ready for a prompt. Orca's `waiting` is a permission, question or elicitation prompt on screen, like `blocked`
  *  (which of the two shows depends on the agent): typing there would answer it. */
@@ -207,9 +223,9 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
   for (;;) {
     const item = await running()
     if (!item) return
-    const t0 = d.now()
+    let t0 = d.now()
     /** Until `name` is no longer the running skill (true from `also` ends it early); throws when time is up. */
-    const until = async (also: () => Promise<boolean> = async () => false) => {
+    const until = async (also: () => Promise<boolean>) => {
       for (;;) {
         if (!same(await running(), item)) return false
         if (await also()) return true
@@ -217,47 +233,81 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
         await d.sleep(o.pollMs)
       }
     }
-    const idle = async () => {
+    const look = async () => {
       const s = await d.state(item.session)
       if (s === undefined) throw new Error(coded('skills.fail.gone'))
-      return IDLE.has(s)
+      return s
+    }
+    /** The next text can go: the agent takes it (`ok`) and its workspace is in focus. Said on the chip from the second look:
+     *  Orca may still be showing the workspace the person just ran this in. */
+    let away = 0
+    const clear = async (ok: boolean) => {
+      if (!ok && away < 2) return false
+      const here = await d.focused()
+      if (here ? away > 1 : away === 1) await d.hold(item.name, !here, item.run)
+      away = here ? 0 : away + 1
+      if (ok && !here) t0 = d.now()
+      return ok && here
+    }
+    /** Sends once `when` agrees; undefined when another skill runs by then. Refused because the person just left the
+     *  workspace: it waits for them again. */
+    const send = async (what: Sent['what'], when: () => Promise<boolean>, go: () => Promise<void>) => {
+      for (;;) {
+        if (!(await when())) return undefined
+        const was = d.sent?.()
+        const at = d.now()
+        await d.mark?.({ name: item.name, ...(item.run ? { run: item.run } : {}), what, at })
+        try {
+          await go()
+          return at
+        } catch (e) {
+          if (await d.focused()) throw e
+          await d.mark?.(was)
+        }
+      }
+    }
+    /** Until the agent worked on the text sent at `at`, is idle again, and `done` agrees. */
+    const turn = (at: number, done: () => Promise<boolean>) => {
+      const began = d.now()
+      let worked = false
+      return until(async () => {
+        const s = await look()
+        // A prompt on screen (a permission for the skill) means it started too.
+        if (s === 'working' || ASKS.has(s) || (IDLE.has(s) && ((await d.stateAt?.(item.session)) ?? 0) > at)) worked = true
+        else if (!worked && d.now() - began > o.startMs) throw new Error(coded('skills.fail.notStarted'))
+        return worked && IDLE.has(s) && done()
+      })
     }
     try {
+      if (item.note) await d.hold(item.name, false, item.run) // left by a worker that is gone
+      // Sent by a worker that is gone: this one goes on from there instead of sending it again.
+      const before = d.sent?.()
+      const last = same(before, item) ? before : undefined
       if (!item.typed) {
-        await until()
+        let at = last?.at
+        if (at === undefined && d.owes(item.name, item.run)) {
+          // A working agent queues it.
+          at = await send('prompt', () => until(async () => look().then((s) => clear(IDLE.has(s) || s === 'working'))), () => d.prompt(item.session, item.name, item.run))
+          if (at === undefined) continue
+        }
+        // Until review_skill_done ends it, or the session closes.
+        await (at === undefined ? until(async () => (await look(), false)) : turn(at, async () => false))
         continue
       }
-      // Sent by a worker that is gone: this one waits for that turn's end instead of sending it again.
-      const last = d.sent?.()
-      const taken = same(last, item) ? last?.what : undefined
-      const mark = (what: Sent['what']) => d.mark?.({ name: item.name, ...(item.run ? { run: item.run } : {}), what, at: d.now() })
-      if (!taken) {
+      let at = last?.at
+      if (at === undefined) {
         // Typed into a working agent it would queue as text; it starts once the session is idle.
-        if (!(await until(idle))) continue
-        await mark('name')
-        await d.type(item.session, `/${item.name}`)
+        at = await send('name', () => until(async () => look().then((s) => clear(IDLE.has(s)))), () => d.type(item.session, `/${item.name}`))
+        if (at === undefined) continue
       }
-      /** Until the agent worked on what was just sent and its state is in `end` again. */
-      const turn = (end: Set<string>, takenOver = false) => {
-        const sent = d.now()
-        let worked = false
-        return until(async () => {
-          const s = await d.state(item.session)
-          if (s === undefined) throw new Error(coded('skills.fail.gone'))
-          // A prompt on screen (a permission for the skill) means it started too.
-          if (s === 'working' || ASKS.has(s) || (takenOver && !worked && IDLE.has(s) && ((await d.stateAt?.(item.session)) ?? 0) > last!.at)) worked = true
-          else if (!worked && d.now() - sent > o.startMs) throw new Error(coded('skills.fail.notStarted'))
-          return worked && end.has(s)
-        })
-      }
-      if (taken !== 'import') {
-        if (!(await turn(IDLE, taken === 'name'))) continue
-        await mark('import')
-        await d.followUp(item.session, item.name, item.run)
+      if (last?.what !== 'import') {
+        const typedAt = at
+        at = await send('import', () => turn(typedAt, () => clear(true)), () => d.followUp(item.session, item.name, item.run))
+        if (at === undefined) continue
       }
       // Only done ends the import turn (waiting may be a permission prompt for review_import itself).
       // Done without review_skill_done: the skill refused to run, say.
-      if (!(await turn(IDLE, taken === 'import'))) continue
+      if (!(await turn(at, async () => true))) continue
       // A grace for review_skill_done, which lands after the turn ends: a status event says nothing about it.
       await (d.pause ?? d.sleep)(o.pollMs)
       if (same(await running(), item)) throw new Error(coded('skills.fail.noDone'))

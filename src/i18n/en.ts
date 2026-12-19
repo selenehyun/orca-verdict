@@ -602,6 +602,7 @@ export const en = {
   'skills.refresh': "Refresh",
   'skills.empty': "This session reported no review skills",
   'skills.run': "Run ({n})",
+  'skills.waitFocus': "Goes on once you open the {workspace} workspace",
   'skills.running': "Skills are still running",
   'skills.noSession': "No agent session is open. Open the agent first and it sends its skill list.",
   'skills.sent': "Sent {name} to {agent}",

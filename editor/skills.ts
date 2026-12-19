@@ -29,6 +29,8 @@ let host: SkillsHost
 let open = false
 const picked = new Set<string>()
 const ASK_WAIT_MS = 120_000
+/** A session that was just opened is waited for (STARTING_MS in src/handoff.ts). */
+const SEND = { timeoutMs: 90_000 }
 const askTimers = new Map<string, ReturnType<typeof setTimeout>>()
 /** Sessions asked for their list by this editor (a refresh asks again). */
 const asked = new Set<string>()
@@ -66,7 +68,7 @@ async function ask(force = false, pressed = false) {
     const now = host.review()
     if (asked.has(s.terminalId) && !(now && now.skills?.session === s.terminalId)) (asked.delete(s.terminalId), host.render())
   }, ASK_WAIT_MS))
-  await orca.plugin.request('skills.ask', { ...whereOf(r), session: s.terminalId, ...(force ? { force } : {}), ...(pressed ? { pressed } : {}) }).catch((e: Error) => {
+  await orca.plugin.request('skills.ask', { ...whereOf(r), session: s.terminalId, ...(force ? { force } : {}), ...(pressed ? { pressed } : {}) }, SEND).catch((e: Error) => {
     asked.delete(s.terminalId) // the next open asks again
     failed = textOf(why(e))
     if (force || pressed || codeOf(why(e)) !== 'handoff.retryInWorkspace') host.flash(failed) // unfocused: the popover says it
@@ -169,7 +171,7 @@ function run() {
     if (!s) throw new Error(host.openFailed() ?? coded('skills.noSession'))
     // Another agent opened (the runner setting): its own list must come first, the skills may differ.
     if (!had && s.agent !== 'claude' && !listOf(r)) return void (await ask(false, true), host.flash(t('skills.loading')))
-    const out = await orca.plugin.request('skills.run', { ...whereOf(r), session: s.terminalId, names, ...(typed.length ? { typed } : {}) })
+    const out = await orca.plugin.request('skills.run', { ...whereOf(r), session: s.terminalId, names, ...(typed.length ? { typed } : {}) }, SEND)
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
     picked.clear()
@@ -181,11 +183,6 @@ function popover(r: Review): HTMLElement {
   const { list, refreshing } = shown(r)
   const pop = h('div', { class: 'skills-pop', role: 'dialog', tabindex: '-1', 'aria-label': t('skills.aria') })
   pop.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      open = false
-      host.render()
-      ;(document.querySelector('.skills-btn') as HTMLElement | null)?.focus()
-    }
     e.stopPropagation() // the review's own keys (A, D, J, ...) stay out of the popover
   })
   const refresh = refreshing
@@ -227,20 +224,11 @@ function popover(r: Review): HTMLElement {
   return pop
 }
 
-/** A popover control by its skill, or its words. */
-const nameOf = (el: HTMLElement) => el.closest('li')?.querySelector('.skills-name')?.textContent ?? `button:${el.textContent}`
 const focusPop = () => document.querySelector<HTMLElement>('.skills-pop input, .skills-pop button')?.focus()
 /** 리뷰 스킬 ▾, next to 에이전트 열기. */
 function button(): HTMLElement | null {
   const r = host.review()
   if (!r) return null
-  // A redraw replaces the popover: the focus stays in it, or A and D would reach the finding behind.
-  const at = open ? document.activeElement?.closest<HTMLElement>('.skills-pop, .skills-pop button, .skills-pop input') : undefined
-  if (at) requestAnimationFrame(() => {
-    const pop = document.querySelector<HTMLElement>('.skills-pop')
-    // The same control, else the popover itself: never another one that Space would press.
-    ;([...(pop?.querySelectorAll<HTMLElement>('button, input') ?? [])].find((x) => nameOf(x) === nameOf(at)) ?? pop)?.focus()
-  })
   const b = btn([t('skills.button'), ' ▾'], { class: 'btn skills-btn', 'aria-haspopup': 'dialog', 'aria-expanded': String(open), title: t('skills.title') }, () => {
     open = !open
     if (open) {
@@ -265,19 +253,23 @@ function chips(): HTMLElement | null {
   const queued = runActive(r)
   // Not for a session that is gone: its terminal can't be opened.
   const failedIn = r.skillRun?.items.some((x) => x.status === 'failed' && codeOf('note' in x ? x.note : undefined) !== 'skills.fail.gone') ? r.skillRun.session : undefined
+  // A run whose next text waits for the session's workspace to be in focus: said beside the chips, with the way there.
+  const held = r.skillRun?.items.find((x) => x.status === 'running' && codeOf(x.note) === 'skills.waitFocus')
+  const showIn = held ? r.skillRun!.session : failedIn
   return h(
     'span',
     { class: 'skill-chips', role: 'group', 'aria-label': t('skills.chipsAria') },
     ...items.map((x) =>
       btn(
-        [x.status === 'running' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : h('span', { class: 'ic', 'aria-hidden': 'true' }, ICON[x.status]), x.name],
+        [x.status === 'running' && x !== held ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : h('span', { class: 'ic', 'aria-hidden': 'true' }, x === held ? ICON.queued : ICON[x.status]), x.name],
         { class: `skill-chip ${x.status}`, 'aria-pressed': String(filter === x.name), title: [t('skills.chipTitle', { name: x.name, status: t(`skills.status.${x.status}`) }), 'note' in x && x.note ? textOf(x.note) : ''].filter(Boolean).join('\n') },
         () => ((filter = filter === x.name ? undefined : x.name), host.filtered())
       )
     ),
+    held ? h('span', { class: 'hint', role: 'status' }, textOf(held.note)) : null,
     queued ? busyBtn(t('skills.cancel'), { class: 'btn sm' }, presses.busy('cancel'), cancel) : null,
     // A failed skill: its chip's tooltip says why (with the session's last lines); its terminal shows the rest.
-    failedIn ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, () => focusTerminal(failedIn, host.flash)) : null,
+    showIn ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, () => focusTerminal(showIn, host.flash)) : null,
     queued ? failNote(presses, 'cancel', cancel) : null
   )
 }

@@ -861,6 +861,50 @@ if (process.argv[5] === 'restart') {
   console.log(`PASS: a ${how} inside the sweeping highlight took over without a replay (${forms.join(' → ')}), one response (${inst.join(', ')})`)
   process.exit(0)
 }
+// Popovers and late answers (node real.mjs quiet sample.orcareview unified popup): with each popover and the cursor's menu open
+// and the focus dropped on the page, A decides nothing and Esc closes it; a redraw keeps the focus in it. Then an explanation that a
+// check on another finding replaced still lands on its own finding. Exits 1 on the first rule broken.
+if (process.argv[5] === 'popup') {
+  const check = (ok, what) => (console.log(ok ? 'ok  ' : 'FAIL', what), ok || process.exit(1))
+  const press = async (sel) => { const p = await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`); if (!p) throw new Error('no ' + sel); await click(...p); await sleep(400) }
+  const decided = () => ev(`(window.__doc?.review ?? window.__doc)?.findings.filter((f) => f.decision).map((f) => f.id).join() ?? ''`)
+  const open = (sel) => ev(`!!document.querySelector(${JSON.stringify(`${sel}:not([hidden])`)})`)
+  const focusIn = (sel) => ev(`!!document.activeElement.closest(${JSON.stringify(sel)})`)
+  await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), checks: { at: '2026-12-18T10:00:00Z', items: [{ name: 'tests', status: 'pass' }] } }))`)
+  await sleep(500)
+  for (const [opener, pop] of [['[data-anchor="header.level"]', '.ac-menu'], ['.cost', '.cost-pop'], ['.checks', '.checks-pop'], ['.skills-btn', '.skills-pop']]) {
+    await press(opener)
+    if (pop === '.ac-menu') {
+      await press('.ac-colors button:nth-of-type(3)')
+      check(await focusIn(pop), 'the colour just pressed keeps the focus')
+    }
+    await ev('document.activeElement.blur()')
+    await key('a', 'KeyA')
+    await sleep(300)
+    check((await open(pop)) && !(await decided()), `${pop}: A with the focus on the page decides nothing`)
+    await key('Escape', 'Escape')
+    await sleep(300)
+    check(!(await open(pop)), `${pop}: Esc closes it`)
+  }
+  const ask = async (text) => { await key('?', 'Slash', 8); await sleep(300); await cdp('Input.insertText', { text }); await key('Enter', 'Enter', 4); await sleep(500) }
+  await ev(`(() => { document.activeElement.blur(); const H = window.__handlers; H['explain.ask'] = async () => (await new Promise((ok) => setTimeout(ok, 3000)), { answer: 'late answer', steps: [] }); H['explain.investigate'] = async () => ({ started: true }) })()`)
+  const first = await ev(`document.querySelector('.row[aria-current="true"]').dataset.anchor.slice(4)`)
+  await ask('why?')
+  await ev('document.activeElement.blur()')
+  await key('j', 'KeyJ')
+  await sleep(800)
+  await ask('이 테스트를 실제로 실행해서 확인해줘')
+  check(await ev(`!!document.querySelector('.card .spin, .card .live')`), 'the check runs on the next finding')
+  await sleep(3500)
+  const answered = await ev(`(window.__doc?.review ?? window.__doc).findings.filter((f) => f.explain?.answers?.some((a) => a.answer === 'late answer')).map((f) => f.id + ':' + f.explain.requests.filter((q) => q.answeredLive).length).join()`)
+  check(answered === `${first}:1`, `the replaced explanation landed on its own finding (${first}): ${answered}`)
+  const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'popup.png'), Buffer.from(s.data, 'base64'))
+  await ev('document.activeElement.blur()')
+  await key('a', 'KeyA')
+  await sleep(500)
+  check(!!(await decided()), 'with nothing open A decides')
+  process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
+}
 // Tab switch (PERSIST=1 node real.mjs quiet sample.orcareview unified tabswitch <prefix> [outdir]): the owner's
 // case. Orca unmounts a custom editor's frame when another file tab is shown, so coming back is a fresh load
 // with only orca.storage kept: here a reload with the stub's storage kept. The person scrolls the diff and the

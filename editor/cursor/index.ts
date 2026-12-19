@@ -716,9 +716,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!r) return
     // The worker closed it after 10 idle minutes: open it again (the next event asks).
     if (r.reason === 'director not open' && director?.available) {
-      director = null
-      lastKey = ''
-      return void openDirector()
+      return void reopenDirector()
     }
     if (r.reason && /CLI/.test(r.reason) && director?.available) {
       director = { ...director, available: false, reason: r.reason }
@@ -762,10 +760,17 @@ export function mountCursor(host: CursorHost): CursorApi {
     return true
   }
 
-  /** Bumped when the director is opened again (PR mode left): an older open's answer is dropped. */
+  /** Bumped whenever the director is dropped or opened: an older open's answer is for a brief that is gone. (The worker keeps a
+   *  PR warm-up's result for that head, so it is not lost.) */
   let opening = 0
   let opened = false // the review is on screen
   const atOff = () => level === 'off' // read after a wait: the person may have turned it off
+  function reopenDirector() {
+    opening++
+    director = null
+    lastKey = ''
+    void openDirector()
+  }
   async function openDirector() {
     const r = host.review()
     // Off (or its setting not read yet): no paid call. setLevel opens it once the cursor is on.
@@ -900,6 +905,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     )
     levelBtn.title = t('level.title', { level: levelLabel(level) })
     levelBtn.setAttribute('aria-expanded', String(!menu.hidden))
+    const at = [...menu.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement)
     menu.replaceChildren(
       ...LEVELS.map((l) => {
         const b = document.createElement('button')
@@ -946,6 +952,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         return b
       })()
     )
+    menu.querySelectorAll('button')[at]?.focus() // the choice just pressed was redrawn
     const off = director && !director.available && codeOf(director.reason) !== 'cursor.preparing'
     notice.hidden = !off
     notice.textContent = off ? t('cursor.rulesOnly') : ''
@@ -957,7 +964,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   addEventListener(
     'keydown',
     (e) => {
-      if (!isJumpKey(e)) return
+      if (!isJumpKey(e) || inPopup(e)) return
       const t = e.target as HTMLElement
       if (t.closest?.('textarea, input, button, a, summary, [contenteditable]') && !t.classList.contains('inputarea')) return
       if (!jump()) return
@@ -973,7 +980,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   addEventListener(
     'keydown',
     (e) => {
-      if ((e.key !== 'Tab' && e.key !== 'Escape') || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return
+      if ((e.key !== 'Tab' && e.key !== 'Escape') || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || inPopup(e)) return
       const el = e.target as HTMLElement
       // Only from the page or the (read-only) code: Tab on a control moves focus as usual.
       if (el !== document.body && !el.closest?.('.monaco-editor, .ac-det')) return
@@ -1012,7 +1019,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       }
       return
     }
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || host.blocked() || (!menu.contains(el) && inPopup(e))) return
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || host.blocked() || (menu.hidden && inPopup(e))) return
     if (e.key === 'h' || e.key === 'H') startTutorial(true)
     else if (e.key === 'l' || e.key === 'L') setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length])
     else return
@@ -1060,9 +1067,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     start = null
     digest = null
     fast = false
-    director = null
-    lastKey = ''
-    void openDirector()
+    reopenDirector()
   }
   addEventListener('pagehide', () => start?.dispose())
 

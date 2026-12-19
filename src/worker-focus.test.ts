@@ -195,7 +195,7 @@ test('a review editor in another (hidden) workspace never wins over the focused 
 })
 
 /** One PR review (id `rev-1`) in the bot folder, where its editor is, and a copy in the repo, where the agents run. */
-async function twoCopies(ctx: Ctx, agents: () => { terminalId: string; state: string; sessionId?: string }[]) {
+async function twoCopies(ctx: Ctx, agents: () => { terminalId: string; state: string; sessionId?: string }[], starting: () => string[] = () => []) {
   const { root, bot, git } = await setup()
   const review = { version: 4, id: 'rev-1', title: 'PR', files: [{ path: 'a.ts', hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }], findings: [] }
   const file = (dir: string) => join(dir, '.orca', 'reviews', 'pr.orcareview')
@@ -204,7 +204,11 @@ async function twoCopies(ctx: Ctx, agents: () => { terminalId: string; state: st
     await writeFile(file(dir), JSON.stringify(review))
   }
   const sent: { terminalId: string; text: string }[] = []
-  const hostWith = (storage = {}) => hostOn(root, bot, { ctx }, {
+  // Showing the repo's workspace puts it in focus, as in Orca.
+  const focus = { ctx }
+  const hostWith = (storage = {}) => hostOn(root, bot, focus, {
+    'workspace.open': () => ((focus.ctx = inRepo), { opened: true }),
+    'terminal.list': () => ({ terminals: [...agents().map((a) => a.terminalId), ...starting()].map((id) => ({ id })), truncated: false }),
     'agents.list': () => ({ agents: agents().map((a) => ({ title: 'claude', agent: 'claude', stateStartedAt: 1, ...a })) }),
     'agent.listSessions': { sessions: [] },
     'terminal.focus': { focused: true },
@@ -212,8 +216,8 @@ async function twoCopies(ctx: Ctx, agents: () => { terminalId: string; state: st
   }, storage)
   const host = hostWith()
   const where = { workspacePath: root, home: bot, review: { title: 'PR', findingIds: [], id: 'rev-1' } }
-  const run = async () => JSON.parse(await readFile(file(bot), 'utf8')).skillRun as { items: { status: string }[] } | undefined
-  return { root, bot, git, file, host, hostWith, sent, where, run }
+  const run = async () => JSON.parse(await readFile(file(bot), 'utf8')).skillRun as { items: { status: string; note?: string }[] } | undefined
+  return { root, bot, git, file, focus, host, hostWith, sent, where, run }
 }
 
 test('skills: the ask on open leaves the focus alone; a run goes to the chosen session only', async () => {
@@ -229,12 +233,27 @@ test('skills: the ask on open leaves the focus alone; a run goes to the chosen s
   await worker.request('skills.ask', { ...where, session: 't-1', force: true })
   assert.deepEqual(sent.map((x) => x.terminalId), ['t-1'])
   assert.ok(sent[0].text.includes(`workspace: "${bot}", path: "${file(bot)}"`), 'the file of the editor, not the copy beside the agent')
-  // The chosen session closed: nothing is sent to the other one, resumed or launched, and the run is dropped.
+  // The chosen session closed: nothing is sent to the other one, resumed or launched, no run starts, and the focus stays.
   agents = [{ terminalId: 't-2', state: 'done' }]
+  const opens = host.callsOf('workspace.open').length
   await assert.rejects(worker.request('skills.run', { ...where, session: 't-1', names: ['code-review'] }), /skills\.noSession/)
   assert.equal(sent.length, 1)
   assert.deepEqual([host.callsOf('agent.resume'), host.callsOf('agent.launch')], [[], []])
-  assert.deepEqual((await run())!.items.map((x) => x.status), ['cancelled'])
+  assert.deepEqual([await run(), host.callsOf('workspace.open').length], [undefined, opens])
+})
+
+test('skills: a session just opened is waited for; the workspace shows only once its agent is there', async () => {
+  let agents: { terminalId: string; state: string }[] = []
+  const { host, sent, where } = await twoCopies(inBot, () => agents, () => ['t-1'])
+  worker = await mountWorker(main, { host })
+  const asked = worker.request('skills.run', { ...where, session: 't-1', names: ['code-review'] })
+  await until(() => host.callsOf('terminal.list').length > 0, 'it looks for the session')
+  assert.deepEqual([sent, host.callsOf('workspace.open')], [[], []])
+  agents = [{ terminalId: 't-1', state: 'done' }]
+  await asked
+  await until(() => sent.length > 0, 'the prompt goes', 5000)
+  assert.match(sent[0].text, /Run the review skill "code-review"/)
+  assert.equal(host.callsOf('workspace.open').length, 1)
 })
 
 test('a question about a finding names the file its editor is bound to, not the copy beside the agent', async () => {
@@ -245,26 +264,58 @@ test('a question about a finding names the file its editor is bound to, not the 
   assert.ok(sent[0].text.includes(`review_answer { path: "${file(bot)}", findingId: "f1", workspace: "${bot}"`), sent[0].text)
 })
 
-test('a restarted worker goes on with a skill it types itself', async () => {
+test('a restarted worker goes on with a run once its workspace is in focus, and never moves the focus itself', async () => {
   let state = 'working'
-  const { host, hostWith, where } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state }])
+  const { focus, host, hostWith, where, run } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state }])
   worker = await mountWorker(main, { host })
   await worker.request('skills.run', { ...where, session: 't-1', names: ['self-review'], typed: ['self-review'] })
   await worker.deactivate() // the session still works on something else: /self-review was not typed yet
   state = 'done'
+  focus.ctx = inBot
   // Another process: only the storage is the same.
   const next = hostWith(host.data().storage)
   worker = await mountWorker(main, { host: next })
+  await until(async () => /skills\.waitFocus.*feature/.test((await run())!.items[0].note ?? ''), 'the chip says what it waits for', 8000)
+  assert.deepEqual([next.callsOf('workspace.open'), next.callsOf('terminal.sendText')], [[], []])
+  focus.ctx = inRepo
   await until(() => next.callsOf('terminal.sendText').length > 0, 'the new worker types it', 5000)
   assert.deepEqual(next.callsOf('terminal.sendText')[0], { terminalId: 't-1', text: '/self-review', enter: true })
+  assert.deepEqual([next.callsOf('workspace.open').length, (await run())!.items[0].note], [0, undefined])
 })
 
-test('a closed session ends the whole run: the next skill is not left running with nobody to do it', async () => {
-  let agents = [{ terminalId: 't-1', state: 'working' }]
-  const { host, sent, where, run } = await twoCopies(inRepo, () => agents)
+test('a restart between a failed skill and the next one’s prompt still sends that prompt, once', async () => {
+  let state = 'done'
+  const { host, hostWith, where, run } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state }])
+  // The terminal refuses /self-review and shows a question: code-review runs next, and its prompt waits for the answer.
+  host.respond('terminal.sendText', () => ((state = 'waiting'), { accepted: false }))
   worker = await mountWorker(main, { host })
   await worker.request('skills.run', { ...where, session: 't-1', names: ['self-review', 'code-review'], typed: ['self-review'] })
-  agents = []
-  await until(async () => (await run())!.items.every((x) => x.status === 'failed'), 'both skills end')
-  assert.deepEqual(sent, [])
+  await until(async () => (await run())!.items[1].status === 'running', 'the next skill runs', 5000)
+  await worker.deactivate()
+  state = 'done'
+  const next = hostWith(host.data().storage)
+  worker = await mountWorker(main, { host: next })
+  await until(() => next.callsOf('terminal.sendText').length > 0, 'the new worker sends it', 5000)
+  state = 'working'
+  await worker.deactivate()
+  const third = hostWith(next.data().storage)
+  worker = await mountWorker(main, { host: third })
+  await new Promise((ok) => setTimeout(ok, 2500))
+  assert.match((next.callsOf('terminal.sendText')[0] as { text: string }).text, /Run the review skill "code-review"/)
+  assert.deepEqual([next.callsOf('terminal.sendText').length, third.callsOf('terminal.sendText').length], [1, 0])
+})
+
+test('a closed session ends the whole run, whichever skill runs, and Orca’s focus stays', async () => {
+  for (const [names, typed] of [[['self-review', 'code-review'], ['self-review']], [['code-review', 'self-review'], ['self-review']], [['code-review', 'simplify'], []]]) {
+    let agents = [{ terminalId: 't-1', state: 'working' }]
+    const { focus, host, where, run } = await twoCopies(inRepo, () => agents)
+    worker = await mountWorker(main, { host })
+    await worker.request('skills.run', { ...where, session: 't-1', names, typed })
+    focus.ctx = inBot
+    agents = []
+    await until(async () => (await run())!.items.every((x) => x.status === 'failed'), `both skills end: ${names}`, 8000)
+    assert.equal(host.callsOf('workspace.open').length, 1) // the press
+    await worker.deactivate()
+    worker = undefined
+  }
 })

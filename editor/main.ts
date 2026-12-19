@@ -474,9 +474,22 @@ const skills = mountSkills({
 export const RETRY_IN_WORKSPACE: readonly Key[] = ['handoff.retryInWorkspace', 'handoff.notFocused']
 /** How often the screen was drawn and editors made: read by the shots harness (scene tabswitch); plain counts. */
 export const counts = ((globalThis as unknown as { __verdict: { renders: number; editors: number } }).__verdict = { renders: 0, editors: 0 })
+/** A redraw replaces an open popover and its controls: gives the focus back to the same control (by its skill, its words or
+ *  its title), else to the popover itself, never to another one that Space would press. */
+export function keepPopupFocus(): () => void {
+  const was = document.activeElement as HTMLElement | null
+  const pop = was?.closest<HTMLElement>('[role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *)')
+  if (!was || !pop) return () => {}
+  const name = (el: HTMLElement) => el.closest('li')?.querySelector('.skills-name')?.textContent ?? `button:${el.textContent || el.title}`
+  return () => {
+    const now = document.querySelector<HTMLElement>(`.${pop.classList[0]}`)
+    ;(was.isConnected ? was : [...(now?.querySelectorAll<HTMLElement>('button, input') ?? [])].find((x) => name(x) === name(was)) ?? now)?.focus()
+  }
+}
 export function render() {
   if (!review) return
   counts.renders++
+  const refocus = keepPopupFocus()
   const r = review
   diffEl.setAttribute('aria-label', t('aria.changes'))
   walkEl.setAttribute('aria-label', t('aria.walk'))
@@ -531,6 +544,7 @@ export function render() {
   renderWalk()
   slots.bar.replaceChildren(renderBar())
   slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
+  refocus()
   pushStatus(r)
   cursor?.refresh()
 }
