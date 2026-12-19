@@ -383,7 +383,7 @@ The diff view is Monaco's `DiffEditor`, one per file. Each file keeps a track as
 
 ### Screenshots without Orca
 
-`scripts/shots/` (dev only, not part of the plugin) runs the real editor bundle in headless Chrome against a stubbed frame API and a recorded PR (`gh-stub.js`, `sandbox-pr1.rec.json`), driven with trusted CDP input. Output goes to `.shots/` in the checkout (gitignored). It serves the checkout itself on a free port and Chrome picks its own debugging port, so several worktrees can run it at once.
+`scripts/shots/` (dev only, not part of the plugin) runs the real editor bundle in headless Chrome against a stubbed frame API and a recorded PR (`gh-stub.js`, `sandbox-pr1.rec.json`), driven with trusted CDP input. Output goes to `.shots/` in the checkout (gitignored). It serves only the page's files (`scripts/shots/`, `.shots/`, `vendor/`) on a free loopback port and Chrome picks its own debugging port, so several worktrees can run it at once.
 
 ```sh
 sh scripts/shots/build.sh                          # bundles editor/main.ts into .shots/main.js; rerun after editor changes
