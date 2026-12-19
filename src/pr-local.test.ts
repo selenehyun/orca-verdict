@@ -16,7 +16,7 @@ const remotes: Record<string, string> = {
   '/p/vg': 'origin\thttps://github.com/selenehyun/vg (fetch)\n',
   '/p/remote': 'origin\tgit@github.com:selenehyun/verdict-sandbox.git (fetch)\n'
 }
-function fake(opts: { cross?: boolean; canModify?: boolean; workspaces?: unknown[]; made?: string; extra?: typeof projects; prAt?: Record<string, string> } = {}) {
+function fake(opts: { cross?: boolean; canModify?: boolean; workspaces?: unknown[]; made?: string; extra?: typeof projects; prAt?: Record<string, string>; branches?: Record<string, string> } = {}) {
   const calls: { method: string; params: unknown }[] = []
   const cmds: string[] = []
   let made = false
@@ -26,7 +26,7 @@ function fake(opts: { cross?: boolean; canModify?: boolean; workspaces?: unknown
         calls.push({ method, params })
         if (method === 'project.list') return { projects: [...projects, ...(opts.extra ?? [])], truncated: false }
         if (method === 'workspace.list') return { workspaces: [...(opts.workspaces ?? []), ...(made ? [{ id: 'ws-new', name: 'fix/x', projectId: 'sandbox', path: '/w/new', branch: opts.made ?? 'tim/fix-x' }] : [])], truncated: false }
-        if (method === 'workspace.create') return (made = true), assert.equal(holdAutoOpen.n, 1), { workspaceId: 'ws-new' }
+        if (method === 'workspace.create') return (made = true), { workspaceId: 'ws-new' }
         return {}
       }
     }
@@ -36,7 +36,11 @@ function fake(opts: { cross?: boolean; canModify?: boolean; workspaces?: unknown
     if (bin === 'gh' && args[1] === 'view' && args.at(-1) === 'url') return JSON.stringify({ url: opts.prAt?.[cwd] ?? 'https://github.com/Selenehyun/verdict-sandbox/pull/1' })
     if (bin === 'gh' && args[1] === 'view') return meta(opts.cross, opts.canModify)
     if (args[0] === 'remote') return remotes[cwd] ?? ''
+    // `branches`: local branches with their upstream merge ref.
+    if (args[0] === 'rev-parse' && args[2] === '--quiet') return opts.branches?.[args[3].slice('refs/heads/'.length)] !== undefined ? 'b'.repeat(40) : Promise.reject(new Error(''))
     if (args[0] === 'rev-parse') return 'a'.repeat(40) + '\n'
+    if (args[0] === 'config' && args[1].endsWith('.remote')) return 'upstream'
+    if (args[0] === 'config') return opts.branches?.[/^branch\.(.*)\.merge$/.exec(args[1])![1]] ?? Promise.reject(new Error(''))
     return ''
   }
   return { orca, calls, cmds, exec }
@@ -57,7 +61,7 @@ test('same-repo PR: fetch the head, create at it, gh pr checkout, track the PR b
   assert.deepEqual(out, { file: 'opened /w/new', workspaceId: 'ws-new', created: true })
   assert.deepEqual(steps, ['fetch', 'create', 'checkout', 'open'])
   assert.deepEqual(f.calls.find((c) => c.method === 'workspace.create')?.params, { projectId: 'sandbox', name: 'fix/x', baseBranch: 'a'.repeat(40), open: true })
-  assert.deepEqual(f.cmds.filter((c) => !c.includes(' remote -v') && !c.includes('pr view')), [
+  assert.deepEqual(f.cmds.filter((c) => !c.includes(' remote -v') && !c.includes('pr view') && !c.includes('--quiet')), [
     '/p/sandbox$ git fetch --no-tags upstream +refs/heads/fix/x:refs/remotes/upstream/fix/x',
     `/p/sandbox$ git rev-parse --verify refs/remotes/upstream/fix/x^{commit}`,
     '/w/new$ gh pr checkout 1 --repo selenehyun/verdict-sandbox',
@@ -65,7 +69,7 @@ test('same-repo PR: fetch the head, create at it, gh pr checkout, track the PR b
     '/w/new$ git branch -d tim/fix-x'
   ])
   assert.ok(seen.has('ws-new'))
-  assert.equal(holdAutoOpen.n, 0)
+  assert.equal(holdAutoOpen.size, 0)
 })
 
 test('fork PR: fetch pull/<n>/head; gh pr checkout sets up the fork; no upstream of ours', async () => {
@@ -93,6 +97,16 @@ test('a workspace on a same-named branch of another PR (a fork\'s) is not reused
   assert.deepEqual(await openPrLocally(again.orca, ref, undefined, () => {}, async (p) => p, new Set(), again.exec), { file: '/w/2', workspaceId: 'ws-2', created: false })
 })
 
+test('a local branch of the PR head name that tracks something else (the owner\'s main, a fork PR from main) is left alone', async () => {
+  const f = fake({ cross: true, branches: { 'fix/x': 'refs/heads/fix/x' } })
+  await openPrLocally(f.orca, ref, undefined, () => {}, async () => 'x', new Set(), f.exec)
+  assert.ok(f.cmds.includes('/w/new$ gh pr checkout 1 --repo selenehyun/verdict-sandbox --branch pr-1'))
+  // One that already tracks this PR (an earlier checkout of it) is the PR's branch.
+  const again = fake({ cross: true, branches: { 'fix/x': 'refs/pull/1/head' } })
+  await openPrLocally(again.orca, ref, undefined, () => {}, async () => 'x', new Set(), again.exec)
+  assert.ok(again.cmds.includes('/w/new$ gh pr checkout 1 --repo selenehyun/verdict-sandbox'))
+})
+
 test('no project, or several without a choice: a reason, nothing created', async () => {
   const none = fake()
   const e1 = await openPrLocally(none.orca, { ...ref, repo: 'other' }, undefined, () => {}, async () => 'x', new Set(), none.exec).catch((e: Error) => e)
@@ -110,7 +124,7 @@ test('a failed step surfaces its error and leaves the auto-open hold released', 
   const exec: Run = async (bin, args, cwd) => (bin === 'gh' && args[1] === 'checkout' ? Promise.reject(new Error("fatal: 'fix/x' is already checked out at '/p/sandbox'")) : f.exec(bin, args, cwd))
   const e = await openPrLocally(f.orca, ref, undefined, () => {}, async () => 'x', new Set(), exec).catch((x: Error) => x)
   assert.match((e as Error).message, /already checked out/)
-  assert.equal(holdAutoOpen.n, 0)
+  assert.equal(holdAutoOpen.size, 0)
 })
 
 test('a malformed PR never reaches git or gh', async () => {

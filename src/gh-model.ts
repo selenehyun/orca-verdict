@@ -86,7 +86,7 @@ export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | '
 /** `https://github.com/o/r/pull/12` (any tail), `github.com/o/r/pull/12` or `o/r#12`. */
 export function parsePrUrl(input: string): { owner: string; repo: string; number: number } | undefined {
   const s = input.trim()
-  const m = /^(?:https:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/pull\/(\d+)(?:[/?#].*)?$/.exec(s) ?? /^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)#(\d+)$/.exec(s)
+  const m = /^(?:https:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9_-]+)\/([A-Za-z0-9._-]+)\/pull\/(\d+)(?:[/?#].*)?$/.exec(s) ?? /^([A-Za-z0-9_-]+)\/([A-Za-z0-9._-]+)#(\d+)$/.exec(s)
   if (!m || m[2] === '.' || m[2] === '..') return undefined
   const number = Number(m[3])
   return Number.isSafeInteger(number) && number > 0 ? { owner: m[1], repo: m[2], number } : undefined

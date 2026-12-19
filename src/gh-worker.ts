@@ -50,11 +50,23 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
     rel = join('.orca', 'reviews', `${fresh.id}.orcareview`)
     const file = join(dir, `${fresh.id}.orcareview`)
     // Only a missing file is free; a link or folder there is not, and any other read error stops.
-    const st = await lstat(file).catch((e: { code?: string }) => (e.code === 'ENOENT' ? undefined : Promise.reject(e)))
+    const statOf = () => lstat(file).catch((e: { code?: string }) => (e.code === 'ENOENT' ? undefined : Promise.reject(e)))
+    let st = await statOf()
     // New: written only if still missing, and only if the MCP tools can read it back (8 MiB). An earlier file:
     // refreshed through updateReview, which merges an agent write landing meanwhile; a file it cannot read is taken.
-    if (!st) wrote = (await saveReview(file, fresh, true), true)
-    else if (st.isFile()) wrote = await updateReview(file, (old) => nextRound(fresh, serializeReview(old)) ?? 'taken').then(() => true, (e: unknown) => (e instanceof ToolError ? false : Promise.reject(e)))
+    let raced = false
+    if (!st) {
+      const err = await saveReview(file, fresh, true).then(() => undefined, (e: unknown) => e ?? new Error('save failed'))
+      if (!err) wrote = true
+      // Another open of this PR made it meanwhile: that file is refreshed below like any earlier one.
+      else if (!(st = await statOf())) throw err
+      else raced = true
+    }
+    // That other open may still be writing it (an exclusive write is not atomic): a few reads before it counts as taken.
+    for (let i = 0; !wrote && st?.isFile() && i < (raced ? 10 : 1); i++) {
+      if (i) await new Promise((r) => setTimeout(r, 50))
+      wrote = await updateReview(file, (old) => nextRound(fresh, serializeReview(old)) ?? 'taken').then(() => true, (e: unknown) => (e instanceof ToolError ? false : Promise.reject(e)))
+    }
   }
   if (!wrote) throw new Error(`no free review file for ${ref.owner}/${ref.repo}#${ref.number} in .orca/reviews`)
   await deps.openInEditor(ws, rel)
@@ -107,7 +119,10 @@ export async function openCreatedPr(
   prOf = (cwd: string, branch: string) => openPrOfBranch(ghExec(cwd), branch),
   open = (ref: PrRef, path: string) => openPullRequest(orca, { ...deps, openInEditor: openQuietly(orca) }, ref, path)
 ): Promise<string | undefined> {
-  if (e.kind !== 'worktree' || !isSafeRef(e.branch) || seen.has(e.workspaceId) || holdAutoOpen.n > 0) return undefined
+  if (e.kind !== 'worktree' || !isSafeRef(e.branch) || seen.has(e.workspaceId)) return undefined
+  // A create of "로컬 워크트리로 열기" may be in flight: once it settles, its workspace is in `seen` (it opens its own).
+  await Promise.allSettled(holdAutoOpen)
+  if (seen.has(e.workspaceId)) return undefined
   if ((await orca.settings.get('autoOpenPr').catch(() => true)) === false) return undefined
   seen.add(e.workspaceId)
   const ref = await prOf(e.path, e.branch)
@@ -159,18 +174,24 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
         // The review's branch PR, not whatever is checked out now. The checked-out branch goes without a name (gh
         // reads its config); another one by the PR its config pulls (a fork PR's pr-N branch), else by name.
         const [mine, now] = await Promise.all([repo?.head, 'HEAD'].map(async (r) => (r && isSafeRef(r) ? (await run(at, ['rev-parse', '--symbolic-full-name', r]).catch(() => '')).trim().replace(/^refs\/remotes\/[^/]+\//, 'refs/heads/') : '')))
+        // A head that names no branch (a SHA, a tag) has no PR to find: never the checked-out branch's.
+        if (repo?.head && !mine.startsWith('refs/heads/')) throw new GhError('noPr', '')
         const branch = mine.startsWith('refs/heads/') && mine !== now ? mine.slice('refs/heads/'.length) : undefined
         // shortcut: a branch named like another fork's PR head may find that PR; its head then differs, so writes stay refused (localAhead).
-        const pull = branch && /^refs\/pull\/(\d+)\/head$/.exec((await run(at, ['config', `branch.${branch}.merge`]).catch(() => '')).trim())?.[1]
-        ref = await branchPr(ghExec(cwd), pull || branch)
+        // A branch tracking another name (pr-N on a same-repo PR, a rename) goes by the name it tracks.
+        const [, pull, tracked] = (branch && /^refs\/(?:pull\/(\d+)\/head|heads\/(.+))$/.exec((await run(at, ['config', `branch.${branch}.merge`]).catch(() => '')).trim())) || []
+        ref = await branchPr(ghExec(cwd), pull ? Number(pull) : tracked || branch)
         if (!ref) throw new GhError('noPr', '')
       }
       const gh = new GitHub(ghExec(cwd))
       const [meta, threads, viewed] = await Promise.all([prMeta(gh, ref, { body: true }), listThreads(gh, ref), listViewed(gh, ref)])
       const pr = await movedBase(gh, ref, meta, github ?? checkoutBase(repo))
-      // Per checkout too: a URL review of the same PR must not drop this one's cwd (its local HEAD check).
-      const key = `${pr.viewer}@${ref.owner}/${ref.repo}#${ref.number}${cwd ? `@${cwd}` : ''}`
-      cache.set(key, { ref, cwd, ...(repo ? { head: repo.headSha ?? repo.head } : {}) })
+      // Per checkout and pinned head too: a URL review of the same PR must not drop this one's cwd, nor another
+      // round of it swap in its head (writes check the local head against it).
+      const head = repo ? repo.headSha ?? repo.head : undefined
+      const key = `${pr.viewer}@${ref.owner}/${ref.repo}#${ref.number}${cwd ? `@${cwd}` : ''}${head ? `@${head}` : ''}`
+      cache.set(key, { ref, cwd, ...(head ? { head } : {}) })
+      if (cache.size > 200) cache.delete(cache.keys().next().value!)
       const lists = { threads, viewed: Object.entries(viewed) }
       const localHead = cwd && repo ? await revParse(cwd, repo.headSha ?? repo.head) : undefined
       const workspaceHead = cwd ? await revParse(cwd, 'HEAD') : undefined

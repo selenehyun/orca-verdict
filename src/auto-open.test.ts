@@ -66,14 +66,20 @@ test('the worker handles workspace.create.after: a repo with no PR opens nothing
   }
 })
 
-test('while "로컬 워크트리로 열기" creates, the auto-open stands back (it opens the review itself)', async () => {
+test('while "로컬 워크트리로 열기" creates, the auto-open waits: its workspace is skipped, any other still opens', async () => {
   const { holdAutoOpen } = await import('./pr-local')
   const { orca, deps } = fake()
-  holdAutoOpen.n++
+  const seen = new Set<string>()
+  let made!: () => void
+  const create = new Promise<void>((r) => (made = () => (seen.add('ws-new'), r())))
+  holdAutoOpen.add(create)
   try {
-    assert.equal(await openCreatedPr(orca, deps, event(), new Set(), async () => ref, async () => (assert.fail('opened twice'), 'x')), undefined)
+    const ours = openCreatedPr(orca, deps, event(), seen, async () => ref, async () => (assert.fail('opened twice'), 'x'))
+    const other = openCreatedPr(orca, deps, event({ workspaceId: 'ws-2' }), seen, async () => ref, async () => 'rel')
+    made()
+    assert.deepEqual([await ours, await other], [undefined, 'rel'])
   } finally {
-    holdAutoOpen.n--
+    holdAutoOpen.delete(create)
   }
 })
 
@@ -115,7 +121,7 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(body))
   const put = (edit: (r: ReturnType<typeof read>) => object) => writeFileSync(join(dir, 'gh-o-r-1.orcareview'), serializeReview(edit(read('.orca/reviews/gh-o-r-1.orcareview')) as never))
   try {
     const first = '.orca/reviews/gh-o-r-1.orcareview'
-    assert.equal(await open(), first)
+    assert.deepEqual(await Promise.all([open(), open(), open()]), [first, first, first], 'opened at once: one file, the others refresh it')
     const note = { id: 'n1', file: 'a.ts', line: 2, text: 'mine', at: '2026-01-01T00:00:00Z' }
     put((r) => ({ ...r, title: '#1 old', status: 'submitted', notes: [note] }))
     assert.equal(await open(), first, 'same head and diff: refreshed in place')
