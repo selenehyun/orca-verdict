@@ -4,9 +4,10 @@
 // editor then checks every code place against the real file, like any agent step.
 import { CodexProcess } from './agents'
 import type { Agent } from './agents'
-import { CliProcess, completeCues, isSignedOut, type UsageListener } from './director'
+import { CliProcess, completeCues, isMissing, isSignedOut, type UsageListener } from './director'
 import { repeatOf, type ExplainAsk, type ExplainChoice, type ExplainResult } from './explain'
 import { parseExplain, type Step } from './format'
+import { codeLine, PATH_NOTE, promptPath, realPath } from './pr-digest'
 import { codeOf, coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 
 export const EXPLAIN_MODEL = 'claude-sonnet-5-5'
@@ -37,6 +38,7 @@ Output: {"answer": "...", "steps": [...]}.
 Rules:
 - Answer only the question. Do not re-walk the chain. To use a place the chain already shows, refer to it by its number in the answer or a note ("②에서 본 chromatic.yml:192"), do not make a step for it. A step must add a place, or a point about a place, that the chain does not cover. Steps at a place already shown are dropped unless their note is clearly new.
 - Use only the files shown in the request, at the ref shown ("base" = before the change, "head" = after). Line numbers are the numbers printed at the start of each line there.
+- ${PATH_NOTE}
 - "snippet" is the exact text of lines line..endLine, copied character for character, indentation included, without the line numbers. Every snippet is checked against the file; a wrong one is shown to the person as unverified. Keep ranges short: 1 to 6 lines.
 - "answer" and "note": short, in the person's language (the request names the language), plain words, no markdown. Do not judge whether the finding is right beyond what the code shows.
 - The person is waiting with the screen open: start writing at once, with little or no deliberation. Write the answer first; work out the steps while you write them. Nothing outside the JSON.`
@@ -97,25 +99,31 @@ export function explainArgs(model: string, effort: string): string[] {
 }
 
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
+/** The card's numbers of step `at` (walkStops in src/explain.ts): one per claim, code step and trace hop. */
+export const numbersOf = (steps: Step[], at: number): string[] => {
+  const size = (s: Step) => (s.kind === 'trace' ? s.hops.length : 1)
+  const from = steps.slice(0, at).reduce((n, s) => n + size(s), 0)
+  return Array.from({ length: size(steps[at]) }, (_, i) => CIRCLED[from + i] ?? `(${from + i + 1})`)
+}
 export const range = (line: number, end?: number) => (end && end !== line ? `L${line}-${end}` : `L${line}`)
-export const placeText = (p: { path: string; ref: string; line: number; endLine?: number; note: string }) => `${p.ref}:${p.path} ${range(p.line, p.endLine)}: ${p.note}`
+export const placeText = (p: { path: string; ref: string; line: number; endLine?: number; note: string }) => `${p.ref}:${promptPath(p.path)} ${range(p.line, p.endLine)}: ${p.note}`
 
 /** The turn's text: the finding, its claim and steps, the question, and the code with line numbers. */
 export function explainPrompt(a: ExplainAsk): string {
   const f = a.finding
-  // Numbered like the card's chain: one number per claim, code step and trace hop.
-  let n = 0
-  const num = () => CIRCLED[n++] ?? `(${n})`
-  const had = a.steps.map((s) => (s.kind === 'claim' ? `${num()} claim: ${s.text}` : s.kind === 'code' ? `${num()} code ${placeText(s)}` : s.hops.map((h) => `${num()} trace hop ${placeText(h)}`).join('\n')))
+  const had = a.steps.map((s, at) => {
+    const num = numbersOf(a.steps, at)
+    return s.kind === 'claim' ? `${num[0]} claim: ${s.text}` : s.kind === 'code' ? `${num[0]} code ${placeText(s)}` : s.hops.map((h, i) => `${num[i]} trace hop ${placeText(h)}`).join('\n')
+  })
   const earlier = (a.earlier ?? []).map((s) => (s.kind === 'code' ? `- code ${placeText(s)}` : s.kind === 'trace' ? `- trace ${s.hops.map(placeText).join(' → ')}` : '')).filter(Boolean)
   const files = a.files.map((w) => {
     const lines = w.text.split('\n')
     const width = String(w.from + lines.length - 1).length
-    return `=== ${w.ref}:${w.path} (lines ${w.from}-${w.from + lines.length - 1}) ===\n${lines.map((l, i) => `${String(w.from + i).padStart(width)}| ${l}`).join('\n')}`
+    return `=== ${w.ref}:${promptPath(w.path)} (lines ${w.from}-${w.from + lines.length - 1}) ===\n${lines.map((l, i) => `${String(w.from + i).padStart(width)}| ${codeLine(l)}`).join('\n')}`
   })
   return [
     `EXPLAIN REQUEST ${a.requestId}`,
-    `Finding ${f.id} [${f.severity}] head:${f.file} ${range(f.line, f.endLine)}: ${f.title}`,
+    `Finding ${f.id} [${f.severity}] head:${promptPath(f.file)} ${range(f.line, f.endLine)}: ${f.title}`,
     `Claim: ${f.claim}`,
     f.message && f.message !== f.claim ? `Message: ${f.message}` : '',
     f.suggestion ? `Suggested fix: ${f.suggestion}` : '',
@@ -148,7 +156,7 @@ const int = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as nu
 function place(o: Record<string, unknown>) {
   const line = int(o.line)
   const end = int(o.endLine)
-  return { path: o.path, ref: o.ref, line: o.line, ...(end && line && end > line ? { endLine: end } : {}), note: o.note, ...(str(o.snippet) ? { snippet: o.snippet } : {}), ...(str(o.symbol) ? { symbol: o.symbol } : {}) }
+  return { path: typeof o.path === 'string' ? realPath(o.path) : o.path, ref: o.ref, line: o.line, ...(end && line && end > line ? { endLine: end } : {}), note: o.note, ...(str(o.snippet) ? { snippet: o.snippet } : {}), ...(str(o.symbol) ? { symbol: o.symbol } : {}) }
 }
 
 /** One streamed step in the review format with the given id and `live`, or why it was dropped. */
@@ -170,7 +178,7 @@ const CLI_GONE: (string | undefined)[] = ['cli.notFound', 'cli.signedOut']
 export function cliProblem(error: string, cli: string): string {
   // The agent by its CLI's name (claude, codex); a test stub runs through node.
   const agent = /codex/i.test(cli.split('/').pop() ?? '') ? 'codex' : 'claude'
-  if (/ENOENT|not found|no such file/i.test(error)) return coded('cli.notFound', { agent, where: cli })
+  if (isMissing(error)) return coded('cli.notFound', { agent, where: cli })
   if (isSignedOut(error)) return coded('cli.signedOut', { agent })
   return coded('cli.error', { agent, error: error.replace(/\s+/g, ' ').slice(0, 140) })
 }

@@ -179,6 +179,11 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
   const unmark = ({ delivering: _d, ...now }: Review) => now
   const base = { at: new Date().toISOString(), workspace: ws.name, key }
   const sent = await deliver(orca, ws, FIX_PROMPT(file), { ...o, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) }).catch(async (e: unknown) => {
+    // Nobody knows whether it went (Orca's answer was lost): the mark stays, and the person confirms before it goes again.
+    if (!(e as { untyped?: true }).untyped) {
+      orca.log(`handoff: ${String(e)}`)
+      throw new Error(coded('handoff.unknown'))
+    }
     // Not delivered (refused, nobody to take it): an earlier unknown mark stays; this run's own goes.
     await updateReview(file, (now) => (was ? { ...now, delivering: was } : unmark(now))).catch(() => undefined)
     throw e
@@ -208,22 +213,33 @@ type Sent = Pick<Handoff, 'path' | 'agent' | 'sessionId' | 'terminalId' | 'queue
 export const readiest = <A extends { terminalId?: string | null; state: string; stateStartedAt: number }>(agents: A[]) =>
   agents.filter((a) => a.terminalId).sort((a, b) => Number(IDLE.has(b.state)) - Number(IDLE.has(a.state)) || Number(ASKS.has(a.state)) - Number(ASKS.has(b.state)) || b.stateStartedAt - a.stateStartedAt)[0]
 
-// The only two ways text reaches an agent's terminal, so both make it typable.
-/** Types `text` and Enter. Orca can refuse it (the terminal closed, the focus moved): then the agent never got it. */
-export async function typeInto(orca: OrcaWorkerApi, terminalId: string, text: string): Promise<void> {
-  if (!(await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true })).accepted) throw new Error(coded('handoff.notTyped'))
+/** Rejects with `e`, marked as raised with no text sent. From deliver, launch and typeInto any other error leaves it open
+ *  whether the agent has the text. */
+export const nothingTyped = (e: Error) => Promise.reject(Object.assign(e, { untyped: true as const }))
+/** Orca's codes for a call it turned away without running it (host API, Errors). */
+const REFUSED = new Set(['invalid_request', 'invalid_params', 'unknown_method', 'capability_denied', 'consent_required', 'not_permitted', 'rate_limited', 'unavailable', 'too_large'])
+const codeOfCall = (e: Error) => String((e as { code?: unknown }).code)
+
+// The only two ways text reaches an agent's terminal (typeInto, launch), so both make it typable.
+/** Types `text` and Enter, right after reading that terminal's latest status: every text typed goes through here (deliver's live
+ *  and resumed paths, the skill driver). `takes` says whether an agent in that state (none: it never reported) gets it; by
+ *  default all but one asking the person (a permission or question on screen), as typing would answer it. Refused, nothing is
+ *  typed: handoff.agentBusy; so too when `still` says the text is no longer wanted. `still` may read files, so it is asked
+ *  before the status; `takes` runs with nothing between it and the keys. Orca can refuse the text as well (the terminal
+ *  closed, the focus moved): handoff.notTyped. */
+export async function typeInto(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, text: string, takes = (state?: string) => !state || !ASKS.has(state), still?: () => Promise<boolean>): Promise<void> {
+  if (still && !(await still().catch(nothingTyped))) return nothingTyped(asksPerson({ terminalId, agent: null }))
+  const { agents } = await orca.host.call('agents.list', { workspaceId }).catch(nothingTyped)
+  const now = agents.find((a) => a.terminalId === terminalId)
+  if (!takes(now?.state)) return nothingTyped(asksPerson({ terminalId, agent: now?.agent ?? null }))
+  // Orca's own words for a terminal it does not type into (its workspace lost the focus): thrown, not `accepted: false`.
+  const sent = await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true }).catch((e: Error) => REFUSED.has(codeOfCall(e)) || /outside the active worktree|no active worktree/.test(e.message) ? nothingTyped(e) : Promise.reject(e))
+  if (!sent.accepted) return nothingTyped(new Error(coded('handoff.notTyped')))
 }
-/** The one rule right before a prompt goes into an agent's terminal (deliver's live and resumed paths): that terminal's latest
- *  status, read now. One asking the person (a permission or question on screen) is left to them, as typing would answer it;
- *  one that never reported is typed into. */
-async function typeIfFree(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, text: string) {
-  const now = (await orca.host.call('agents.list', { workspaceId })).agents.find((a) => a.terminalId === terminalId)
-  if (now && ASKS.has(now.state)) throw asksPerson(now)
-  await typeInto(orca, terminalId, text)
-}
-/** A new agent in the workspace, started with `prompt`. */
+/** A new agent in the workspace, started with `prompt`. Orca answers once the terminal is there and sends the prompt after,
+ *  so a launch it says failed (action_failed) sent nothing; an answer that never came leaves it open. */
 export const launch = (orca: OrcaWorkerApi, workspaceId: string, agent: string, prompt: string) =>
-  orca.host.call('agent.launch', { workspaceId, agent, prompt: typable(prompt) })
+  orca.host.call('agent.launch', { workspaceId, agent, prompt: typable(prompt) }).catch((e: Error) => (REFUSED.has(codeOfCall(e)) || codeOfCall(e) === 'action_failed' ? nothingTyped(e) : Promise.reject(e)))
 
 /** How long an open terminal may go without an agent reporting from it. */
 export const STARTING_MS = 60_000
@@ -256,6 +272,13 @@ export const asksPerson = (a: { terminalId: string | null; agent: string | null 
 /** Gets `prompt` to an agent in `ws`: (1) the live session (queued if it works, waits while it is blocked);
  *  (2) else that session (or the workspace's newest one) resumed; (3) else a new agent. */
 export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: DeliverOptions): Promise<Sent> {
+  const to = await reach(orca, ws, o).catch(nothingTyped)
+  if (!to) return { path: 'launch', agent: o.fixAgent, terminalId: (await launch(orca, ws.id, o.fixAgent, prompt)).terminalId }
+  await typeInto(orca, ws.id, to.terminalId, prompt)
+  return to
+}
+/** The session deliver types into, live or resumed, ready for it; undefined: a new agent is needed. */
+async function reach(orca: OrcaWorkerApi, ws: Ws, o: DeliverOptions): Promise<Sent | undefined> {
   const poll = o.pollMs ?? 1000
   // Checked before anything starts, so a refusal leaves no resumed agent without its prompt.
   const canType = async () => {
@@ -283,7 +306,6 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     }
     if (live) {
       await canType()
-      await typeIfFree(orca, ws.id, live.terminalId!, prompt)
       return { path: 'live', agent: live.agent ?? o.agent ?? 'agent', ...(live.sessionId ? { sessionId: live.sessionId } : {}), terminalId: live.terminalId!, ...(IDLE.has(live.state) ? {} : { queued: true }) }
     }
   }
@@ -295,12 +317,8 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     const r = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: pick.agent as never, sessionId: pick.sessionId })
     // The resumed agent gets the prompt once it is ready (or after 60 s), like a launch prompt, by the live path's rule.
     await waitIdle(orca, ws.id, r.terminalId, poll)
-    await typeIfFree(orca, ws.id, r.terminalId, prompt)
     return { path: 'resume', agent: pick.agent, sessionId: pick.sessionId, terminalId: r.terminalId }
   }
-  // (3) A new agent.
-  const { terminalId } = await launch(orca, ws.id, o.fixAgent, prompt)
-  return { path: 'launch', agent: o.fixAgent, terminalId }
 }
 
 /** Until the agent in `terminalId` is ready for input, or 60 s. */

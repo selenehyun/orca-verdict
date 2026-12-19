@@ -53,7 +53,7 @@ export const pt: Catalog = {
   'worker.noWorkspace': 'O espaço de trabalho da revisão não foi encontrado no Orca',
   'worker.restarted': "O processo do Verdict reiniciou e interrompeu isto",
   'handoff.restarted': "O processo do Verdict reiniciou durante a entrega, então o agente talvez já a tenha. Verifique antes de enviar de novo.",
-  'handoff.unknown': "O processo do Verdict reiniciou antes de registrar a entrega, então o agente talvez já tenha suas decisões. Veja o terminal dele antes de enviar de novo.",
+  'handoff.unknown': "O Verdict perdeu o rastro da entrega antes de registrá-la, então o agente talvez já tenha suas decisões. Veja o terminal dele antes de enviar de novo.",
 
   'cli.notFound': '{agent, select, codex {codex} other {claude}} CLI não encontrado ({where})',
   'cli.inCheckout': '{cli} está dentro deste espaço de trabalho e não é executado: defina um caminho de CLI fora dele',

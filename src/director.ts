@@ -10,8 +10,9 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, TEXT_MAX, validatePlan, type Cue } from './cursor/cue'
 import { summarize, type ScreenState } from './cursor/screen'
-import { findProgram, pathOr, spawnCli, usable } from './git'
+import { findProgram, onEnd, pathOr, spawnCli, usable } from './git'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale } from './i18n'
+import { codeLine, codeLines, promptPath } from './pr-digest'
 import { PR_SCHEMA, prWarmTurn, systemPromptPr, validateWarm, type PrBrief, type PrWarm } from './pr-prompt'
 
 export type ReviewBrief = {
@@ -201,11 +202,11 @@ Snapshot: event: accepted finding f5 (0 left) / level: quiet
 Plan: {"cues":[{"form":"pointer","target":"bar.send","text":"","durationMs":800,"until":"time","arrive":""},{"form":"label","target":"bar.send","text":"다 했어요. 보낼 내용을 확인하고 ⌘↵","durationMs":5000,"until":"time","arrive":""}]}
 
 ## This review (stable for the session)
-Title: ${brief.title}
+Title: ${codeLine(brief.title)}
 Findings (id, severity, file and lines, title, claim):
 ${brief.findings
   .slice(0, 40)
-  .map((f) => `- ${f.id} [${f.severity}] ${f.file} L${f.line}${f.endLine && f.endLine !== f.line ? `-${f.endLine}` : ''}: ${f.title}. Claim: ${f.claim.replace(/\s+/g, ' ').slice(0, 240)}`)
+  .map((f) => `- ${f.id} [${f.severity}] ${promptPath(f.file)} L${f.line}${f.endLine && f.endLine !== f.line ? `-${f.endLine}` : ''}: ${f.title.replace(/\s+/g, ' ')}. Claim: ${f.claim.replace(/\s+/g, ' ').slice(0, 240)}`)
   .join('\n')}`
 }
 
@@ -257,8 +258,12 @@ export function completeCues(text: string): unknown[] {
   return out
 }
 
-/** Sign-in problems read differently from a crash: the header says so instead of retrying. */
-export const isSignedOut = (text: string) => /log ?in|logged out|sign(ed)? ?in|auth|credential|api key|oauth/i.test(text)
+/** Sign-in problems read differently from a crash: the header says so instead of retrying. Whole words (`authentication_error`
+ *  has them too), so an `author` or a `catalog in` is not one. */
+export const isSignedOut = (text: string) => /(?<![a-z])(log ?in|(not )?logged (in|out)|sign(ed)? ?in|auth|(un)?authenticat[a-z]*|authori[sz]ation(error)?|unauthori[sz]ed(error)?|credentials?|api[ _]key|oauth)(?![a-z])/i.test(text)
+/** The CLI is not there: spawn's own error, or a wrapper's shell that found nothing to run (127). Anything else "not found" (a
+ *  model, a file) is an error of a CLI that runs. */
+export const isMissing = (error: string) => /^spawn .*\bENOENT\b|^(claude|codex) exited 127\b/.test(error)
 
 // ---------- one CLI process ----------
 
@@ -274,6 +279,9 @@ type Turn = {
   onAssistant?: (content: unknown[]) => void
   done: (r: { raw?: unknown; error?: string; firstCueMs?: number; resultMs: number; partial: unknown[] }) => void
 }
+
+/** One line of the CLI's stream-json output. */
+type StreamMessage = { type?: string; event?: { type?: string; delta?: { type?: string; text?: string; partial_json?: string } }; is_error?: boolean; result?: unknown; subtype?: string; structured_output?: unknown }
 
 /** One `claude -p` stream-json process; one turn at a time. Shared by the director and the explainer. */
 export class CliProcess {
@@ -295,32 +303,40 @@ export class CliProcess {
     this.child.stderr.setEncoding('utf8')
     this.child.stderr.on('data', (d) => (this.stderr = (this.stderr + d.toString()).slice(-2000)))
     this.child.stdout.setEncoding('utf8')
+    const read = (line: string) => {
+      let msg: StreamMessage
+      try {
+        msg = JSON.parse(line)
+      } catch {
+        return
+      }
+      this.onMessage(msg)
+    }
     this.child.stdout.on('data', (d) => {
       this.buf += d.toString()
       let nl: number
       while ((nl = this.buf.indexOf('\n')) >= 0) {
         const line = this.buf.slice(0, nl)
         this.buf = this.buf.slice(nl + 1)
-        let msg: { type?: string; event?: { type?: string; delta?: { type?: string; text?: string; partial_json?: string } }; is_error?: boolean; result?: unknown; subtype?: string; structured_output?: unknown }
-        try {
-          msg = JSON.parse(line)
-        } catch {
-          continue
-        }
-        this.onMessage(msg)
+        read(line)
       }
     })
+    let over = false
     const ended = (code: number | null, error?: string) => {
-      if (this.exit) return
-      this.exit = { code, ...(error ? { error } : {}) }
+      if (over) return
+      over = true
+      read(this.buf) // a last line that came without its line break
+      this.exit ??= { code, ...(error ? { error } : {}) }
       this.finish({ error: error ?? `claude exited ${code}${this.stderr ? `: ${this.stderr.trim().slice(-300)}` : ''}` })
       this.onExit()
     }
     this.child.on('error', (e: Error) => ended(null, e.message))
     // A CLI gone before it read its input: EPIPE comes on stdin, uncaught it would end the worker.
-    // The exit event then says why, with its code and stderr (signed out, not found).
+    // Its end then says why, with its code and stderr (signed out, not found).
     this.child.stdin.on('error', () => this.child.kill())
-    this.child.on('exit', (code) => ended(code))
+    // Gone for the next turn at once; the turn in flight still gets what the CLI wrote before it went.
+    this.child.on('exit', (code) => (this.exit ??= { code }))
+    onEnd(this.child, ended)
   }
 
   get busy() {
@@ -335,7 +351,7 @@ export class CliProcess {
     return { partial: () => completeCues(turn.partial) }
   }
 
-  private onMessage(msg: { type?: string; event?: { type?: string; delta?: { type?: string; text?: string; partial_json?: string } }; is_error?: boolean; result?: unknown; subtype?: string; structured_output?: unknown }) {
+  private onMessage(msg: StreamMessage) {
     const t = this.turn
     if (!t) return
     if (msg.type === 'stream_event') {
@@ -395,7 +411,7 @@ function safeParse(v: unknown): unknown {
 
 // ---------- the director of one review session ----------
 
-type Job = { key: string; prefetch: boolean; settled: boolean; settle: (r: TurnOutcome) => void; run: () => void }
+type Job = { key: string; /** The real requests waiting for it; none: a prefetch, which gives way. */ real: number; settled: boolean; settle: (r: TurnOutcome) => void; run: () => void; /** The cues streamed so far. */ partial: () => unknown[] }
 type TurnOutcome = { raw?: unknown; error?: string; firstCueMs?: number; resultMs: number; partial: unknown[]; superseded?: boolean }
 
 export class Director {
@@ -464,8 +480,8 @@ export class Director {
     const h = screen.hunk
     const path = sel?.path ?? screen.walk?.path ?? screen.finding?.file ?? h?.path
     const side = sel?.side ?? screen.walk?.side ?? 'new'
-    // PR mode: a remark's basis is checked against the hunk the person is studying.
-    const hunk = this.opts.brief.pr && h?.diff ? { key: `${h.path}#${h.index}`, diff: h.diff } : undefined
+    // PR mode: a remark's basis is checked against the hunk the person is studying, as the turn shows it.
+    const hunk = this.opts.brief.pr && h?.diff ? { key: `${h.path}#${h.index}`, diff: codeLines(h.diff) } : undefined
     const validate = (raw: unknown, source: PlanSource, extra: Partial<PlanResult> = {}): PlanResult => {
       const v = validatePlan(raw, path, `director:${key}:`, side, hunk)
       return { cues: v.cues, dropped: v.dropped, source, ms: Math.round(performance.now() - t0), raw, ...extra }
@@ -474,9 +490,17 @@ export class Director {
     if (this.unavailable) return { cues: [], dropped: [], source: 'fallback', ms: 0, reason: this.unavailable }
     // The same screen already asked (a prefetch still running): wait for that turn, within this request's deadline.
     const pending = this.inflight.get(key)
+    // A real request makes a prefetch it joins real: a later prefetch does not displace it, until the last one gave up.
+    if (pending && !prefetch) pending.job.real++
+    let timer: ReturnType<typeof setTimeout> | undefined
     const outcome = pending
-      ? await Promise.race([pending, new Promise<TurnOutcome>((ok) => setTimeout(() => ok({ resultMs: this.opts.turnTimeoutMs, partial: [] }), prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs))])
-      : await this.track(key, this.enqueue(key, summarize(screen), prefetch))
+      ? await Promise.race([pending.outcome, new Promise<TurnOutcome>((ok) => {
+          timer = setTimeout(() => ok({ resultMs: this.opts.turnTimeoutMs, partial: pending.job.partial() }), prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs)
+        })]).finally(() => {
+          clearTimeout(timer)
+          if (!prefetch) pending.job.real--
+        })
+      : await this.enqueue(key, summarize(screen), prefetch)
     if (outcome.superseded) return { cues: [], dropped: [], source: 'fallback', ms: Math.round(performance.now() - t0), reason: 'superseded' }
     if (outcome.error) {
       this.noteError(outcome.error)
@@ -492,12 +516,7 @@ export class Director {
     return validate(outcome.raw, 'director', firstCueMs)
   }
 
-  private inflight = new Map<string, Promise<TurnOutcome>>()
-  private track(key: string, p: Promise<TurnOutcome>): Promise<TurnOutcome> {
-    this.inflight.set(key, p)
-    void p.finally(() => this.inflight.get(key) === p && this.inflight.delete(key))
-    return p
-  }
+  private inflight = new Map<string, { job: Job; outcome: Promise<TurnOutcome> }>()
 
   close() {
     this.waiting?.settle({ superseded: true, resultMs: 0, partial: [] })
@@ -510,7 +529,7 @@ export class Director {
 
   private noteError(error: string) {
     if (codeOf(error) === 'cli.inCheckout') return void (this.unavailable = error)
-    if (/ENOENT|not found|no such file/i.test(error)) this.unavailable = coded('cli.notFound', { agent: 'claude', where: this.opts.command[0] })
+    if (isMissing(error)) this.unavailable = coded('cli.notFound', { agent: 'claude', where: this.opts.command[0] })
     else if (isSignedOut(error)) this.unavailable = coded('cli.signedOut', { agent: 'claude' })
     else if (++this.failures >= 3) this.unavailable = coded('cli.failing', { agent: 'claude', error: error.slice(0, 120) })
   }
@@ -535,13 +554,15 @@ export class Director {
   /** One turn through the process, resolved by the deadline (raw undefined, with the cues streamed
    *  so far) or by the answer. The answer, even a late one, lands in the cache under its key. */
   private enqueue(key: string, user: string, prefetch: boolean): Promise<TurnOutcome> {
-    return new Promise((resolve) => {
+    let job!: Job
+    const outcome = new Promise<TurnOutcome>((resolve) => {
       const warmUp = key === 'warm-up'
       let sent: { partial(): unknown[] } | null = null
-      const job: Job = {
+      job = {
         key,
-        prefetch,
+        real: prefetch ? 0 : 1,
         settled: false,
+        partial: () => sent?.partial() ?? [],
         settle: (o) => {
           if (job.settled) return
           job.settled = true
@@ -562,13 +583,17 @@ export class Director {
         }
       }
       const deadline = prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs
-      const timer = warmUp ? undefined : setTimeout(() => job.settle({ resultMs: deadline, partial: sent?.partial() ?? [] }), deadline)
+      const timer = warmUp ? undefined : setTimeout(() => job.settle({ resultMs: deadline, partial: job.partial() }), deadline)
       if (!this.proc?.busy) return job.run()
-      // Busy: the newest request waits in the one slot; a prefetch never displaces a real request.
-      if (prefetch && this.waiting && !this.waiting.prefetch) return job.settle({ superseded: true, resultMs: 0, partial: [] })
+      // Busy: the newest request waits in the one slot; a prefetch never displaces a real request, unless that one already gave up.
+      if (prefetch && this.waiting?.real && !this.waiting.settled) return job.settle({ superseded: true, resultMs: 0, partial: [] })
       this.waiting?.settle({ superseded: true, resultMs: 0, partial: [] })
       this.waiting = job
     })
+    const entry = { job, outcome }
+    this.inflight.set(key, entry)
+    void outcome.finally(() => this.inflight.get(key) === entry && this.inflight.delete(key))
+    return outcome
   }
 
   private pump(): void {

@@ -13,20 +13,20 @@ declare module 'node:child_process' {
     options?: { cwd?: string; env?: Record<string, string | undefined>; stdio?: unknown }
   ): {
     stdin: { write(chunk: string): boolean; end(): void; on(event: 'error', fn: (error: Error) => void): void }
-    stdout: { setEncoding(encoding: 'utf8'): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
-    stderr: { setEncoding(encoding: 'utf8'): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
-    on(event: 'exit', fn: (code: number | null) => void): void
+    stdout: { setEncoding(encoding: 'utf8'): void; destroy(): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
+    stderr: { setEncoding(encoding: 'utf8'): void; destroy(): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
+    on(event: 'exit' | 'close', fn: (code: number | null) => void): void
     on(event: 'error', fn: (error: Error) => void): void
-    kill(): void
+    kill(signal?: 'SIGKILL'): void
   }
 }
 declare module 'node:fs/promises' {
-  type Stats = { mtimeMs: number; size: number; dev: number; ino: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
+  type Stats = { mode: number; mtimeMs: number; size: number; dev: number; ino: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function writeFile(path: string, data: string, options?: { flag?: string; mode?: number }): Promise<void>
   export function appendFile(path: string, data: string): Promise<void>
   export function rename(from: string, to: string): Promise<void>
-  export function mkdir(path: string, options?: { recursive?: boolean }): Promise<unknown>
+  export function mkdir(path: string, options?: { recursive?: boolean; mode?: number }): Promise<unknown>
   export function mkdtemp(prefix: string): Promise<string>
   export function readdir(path: string): Promise<string[]>
   export function readdir(path: string, options: { withFileTypes: true }): Promise<{ name: string; isFile(): boolean; isDirectory(): boolean }[]>

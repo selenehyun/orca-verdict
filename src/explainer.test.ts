@@ -7,7 +7,7 @@ import { mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, test } from 'orca/testing'
 import { fileWindows, type ExplainAsk } from './explain'
-import { explainArgs, explainPrompt, Explainer, STEPS_SCHEMA, toStep } from './explainer'
+import { cliProblem, explainArgs, explainPrompt, Explainer, STEPS_SCHEMA, toStep } from './explainer'
 import type { Step } from './format'
 import { setLocale, text } from './i18n'
 import { until } from './test-repo'
@@ -50,6 +50,12 @@ test('the prompt carries the finding, its steps, the question and numbered code'
   const at = (flag: string) => args[args.indexOf(flag) + 1]
   assert.deepEqual([at('--model'), at('--effort'), at('--tools')], ['claude-sonnet-5-5', 'low', ''])
   assert.deepEqual(JSON.parse(at('--json-schema')), STEPS_SCHEMA)
+})
+
+test('a path that needs quoting goes in as a JSON string, and the step the model answers with names the real file', () => {
+  const p = explainPrompt({ ...ask, finding: { ...ask.finding, file: 'a\nb.ts' }, files: [{ path: 'a\nb.ts', ref: 'head', from: 1, text: 'one\u2028two' }] })
+  for (const s of ['head:"a\\nb.ts" L8', '=== head:"a\\nb.ts" (lines 1-1) ===', '1| one\\u2028two']) assert.ok(p.includes(s), s)
+  assert.equal((toStep({ kind: 'code', path: '"a\\tb.ts"', ref: 'head', line: 1, note: 'n' }, 's') as { path: string }).path, 'a\tb.ts')
 })
 
 test('big files are cut to merged windows around the places that matter', () => {
@@ -137,6 +143,7 @@ test('no step in time is a timeout', async () => {
 })
 
 test('a missing CLI or a signed-out one is named', async () => {
+  assert.match(cliProblem('claude exited 1: model not found: opuss', '/bin/claude'), /cli\.error/)
   const missing = new Explainer({ command: ['/no/such/claude'], model: 'm', effort: 'low' })
   explainers.push(missing)
   const r = await missing.ask(ask, () => {})

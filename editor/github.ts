@@ -10,6 +10,7 @@ import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../src/i18n'
 import { held } from './sync'
 import { answered, focusTerminal, ofTab, pendingActions, type Pending, sent, sent as sendGrown, tab, whole, why } from './pending'
+import { promptPath } from '../src/pr-digest'
 import { carryReview, changedFiles, diffSource, followPiece, samePr, unread } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
@@ -698,8 +699,11 @@ const askTitle = (x: { path: string; anchor?: LineAnchor }) => {
   const ends = x.anchor && rangeEnds(x.anchor)
   return ends ? t(ends.to ? 'gh.askOnLines' : 'gh.askOnLine', { from: ends.from, to: ends.to ?? '' }) : x.path
 }
-/** A place as the agent reads it: the file and its first line. */
-const placeOf = (x: { path: string; anchor?: LineAnchor }) => (x.anchor ? `${x.path}:${rangeEnds(x.anchor).from}` : x.path)
+/** A place as the agent reads it: the file and its lines. */
+const placeOf = (x: { path: string; anchor?: LineAnchor }) => {
+  const ends = x.anchor && rangeEnds(x.anchor)
+  return `${promptPath(x.path)}${ends ? `:${ends.from}${ends.to ? ` to ${ends.to}` : ''}${x.anchor!.side === 'LEFT' ? ' (base)' : ''}` : ''}`
+}
 const askContext = (where: string, code: string) => `${where}:\n\`\`\`\n${code}\n\`\`\``
 const composerKey = (c: Pick<Composer, 'path' | 'anchor'>) => `new:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
 function composerEl(c: Composer): HTMLElement {
@@ -726,12 +730,12 @@ function composerEl(c: Composer): HTMLElement {
     if (!c.anchor) {
       host.render() // the button shows it is on its way
       // Its key when the answer comes: 새로고침 may have moved the box meanwhile.
-      const sent = await askAgent(text, askContext(c.quote.where ?? c.path, c.quote.text)).finally(() => (asking.delete(composerKey(c)), host.render()))
+      const sent = await askAgent(text, askContext(placeOf(c), c.quote.text)).finally(() => (asking.delete(composerKey(c)), host.render()))
       if (sent && draftOf(composerKey(c)) === text) drafts.delete(composerKey(c)), composer === c && close()
       return
     }
     // The card takes the box's place at once; a refused send puts the box and its text back.
-    const card: Asked = { path: c.path, anchor: c.anchor, title: askTitle(c), code: c.quote.text, context: askContext(c.quote.where ?? c.path, c.quote.text), turns: [] }
+    const card: Asked = { path: c.path, anchor: c.anchor, title: askTitle(c), code: c.quote.text, context: askContext(placeOf(c), c.quote.text), turns: [] }
     asked.push(card)
     if (composer === c) composer = undefined
     drafts.delete(key) // the card holds the question now
@@ -1229,7 +1233,7 @@ async function askAgent(question: string, context: string, finding?: { id: strin
   }
 }
 function threadContext(x: GhThread): string {
-  const lines = [`GitHub review thread on ${lineLabel(x)}${x.isOutdated ? ' (outdated)' : ''}:`, ...x.comments.map((c) => `- ${c.author ?? 'ghost'}: ${c.body}`)]
+  const lines = [`GitHub review thread on ${lineLabel({ ...x, path: promptPath(x.path) })}${x.isOutdated ? ' (outdated)' : ''}:`, ...x.comments.map((c) => `- ${c.author ?? 'ghost'}: ${c.body}`)]
   const hunk = x.comments[0]?.diffHunk
   return lines.join('\n') + (hunk ? `\nCode:\n\`\`\`diff\n${hunk}\n\`\`\`` : '')
 }

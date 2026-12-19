@@ -2,6 +2,7 @@
  *  editor and its tests. */
 import { type Answer, type AnswerChoice, type CodePlace, type CodeRef, type ExplainRequest, type Finding, fileStatus, type ReviewFile, type Step } from './format'
 import { coded, t } from './i18n'
+import { codeLine } from './pr-digest'
 
 /** One stop of the walkthrough: a claim, a code step, or one hop of a trace. */
 export type Stop = {
@@ -57,7 +58,7 @@ export function verifyPlace(p: Pick<CodePlace, 'path' | 'ref' | 'line' | 'endLin
   // Matching text at a guessed line may be another function's (src/gh-model.ts place).
   const matched: Check = p.unconfirmed ? { ok: false, reason: coded('check.unconfirmed') } : { ok: true }
   if (p.snippet === undefined) return matched
-  const bare = (l: string) => l.replace(/\r$/, '')
+  const bare = codeLine // no \r, and a control character as the prompt showed it, which a quote may copy
   // Every line of it counts, a blank or whitespace-only one too; only the line ending after its last line is not one.
   const want = p.snippet.replace(/\r?\n$/, '').split('\n').map(bare)
   const got = lines.slice(p.line - 1, p.line - 1 + Math.max(want.length, end - p.line + 1)).map(bare)

@@ -2,7 +2,7 @@
 
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { lstat as lstat3, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
+import { lstat as lstat4, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
 import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/i18n/en.ts
@@ -59,7 +59,7 @@ var en = {
   "worker.noWorkspace": "Couldn't find the review's workspace in Orca",
   "worker.restarted": "Verdict's worker restarted and dropped this",
   "handoff.restarted": "Verdict's worker restarted while handing this over, so the agent may already have it. Check before sending again.",
-  "handoff.unknown": "Verdict's worker restarted before it recorded the hand-off, so the agent may already have your decisions. Look at its terminal before you send again.",
+  "handoff.unknown": "Verdict lost track of the hand-off before it was recorded, so the agent may already have your decisions. Look at its terminal before you send again.",
   // claude CLI problems (cursor, explanations, checks)
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI not found ({where})",
   "cli.inCheckout": "{cli} is inside this workspace, so it is not run: set a CLI path outside it",
@@ -717,7 +717,7 @@ var es = {
   "worker.noWorkspace": "No se encontr\xF3 el espacio de trabajo de la revisi\xF3n en Orca",
   "worker.restarted": "El proceso de Verdict se reinici\xF3 y lo dej\xF3 a medias",
   "handoff.restarted": "El proceso de Verdict se reinici\xF3 durante la entrega, as\xED que el agente quiz\xE1 ya la tenga. Compru\xE9balo antes de volver a enviar.",
-  "handoff.unknown": "El proceso de Verdict se reinici\xF3 antes de registrar la entrega, as\xED que el agente quiz\xE1 ya tenga tus decisiones. Mira su terminal antes de volver a enviar.",
+  "handoff.unknown": "Verdict perdi\xF3 el rastro de la entrega antes de registrarla, as\xED que el agente quiz\xE1 ya tenga tus decisiones. Mira su terminal antes de volver a enviar.",
   "cli.notFound": "No se encontr\xF3 {agent, select, codex {codex} other {claude}} CLI ({where})",
   "cli.inCheckout": "{cli} est\xE1 dentro de este espacio de trabajo y no se ejecuta: indica una ruta de CLI fuera de \xE9l",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI no tiene la sesi\xF3n iniciada",
@@ -1365,7 +1365,7 @@ var fr = {
   "worker.noWorkspace": "Espace de travail de la revue introuvable dans Orca",
   "worker.restarted": "Le processus de Verdict a red\xE9marr\xE9 et l\u2019a abandonn\xE9",
   "handoff.restarted": "Le processus de Verdict a red\xE9marr\xE9 pendant la transmission : l'agent l'a peut-\xEAtre d\xE9j\xE0. V\xE9rifiez avant de renvoyer.",
-  "handoff.unknown": "Le processus de Verdict a red\xE9marr\xE9 avant d'enregistrer la transmission : l'agent a peut-\xEAtre d\xE9j\xE0 vos d\xE9cisions. Regardez son terminal avant de renvoyer.",
+  "handoff.unknown": "Verdict a perdu la trace de la transmission avant de l'enregistrer : l'agent a peut-\xEAtre d\xE9j\xE0 vos d\xE9cisions. Regardez son terminal avant de renvoyer.",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI introuvable ({where})",
   "cli.inCheckout": "{cli} est dans cet espace de travail, il n\u2019est donc pas lanc\xE9 : indiquez un chemin de CLI en dehors",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI n'est pas connect\xE9",
@@ -2013,7 +2013,7 @@ var ja = {
   "worker.noWorkspace": "\u30EC\u30D3\u30E5\u30FC\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u304C Orca \u306B\u898B\u3064\u304B\u308A\u307E\u305B\u3093",
   "worker.restarted": "Verdict \u306E\u30EF\u30FC\u30AB\u30FC\u304C\u518D\u8D77\u52D5\u3057\u305F\u305F\u3081\u4E2D\u65AD\u3057\u307E\u3057\u305F",
   "handoff.restarted": "\u5F15\u304D\u6E21\u3057\u306E\u9014\u4E2D\u3067 Verdict \u306E\u30EF\u30FC\u30AB\u30FC\u304C\u518D\u8D77\u52D5\u3057\u307E\u3057\u305F\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306F\u3082\u3046\u53D7\u3051\u53D6\u3063\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002\u518D\u9001\u3059\u308B\u524D\u306B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
-  "handoff.unknown": "Verdict \u306E\u30EF\u30FC\u30AB\u30FC\u304C\u5F15\u304D\u6E21\u3057\u3092\u8A18\u9332\u3059\u308B\u524D\u306B\u518D\u8D77\u52D5\u3057\u307E\u3057\u305F\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306F\u3082\u3046\u5224\u65AD\u3092\u53D7\u3051\u53D6\u3063\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002\u518D\u9001\u3059\u308B\u524D\u306B\u305D\u306E\u30BF\u30FC\u30DF\u30CA\u30EB\u3092\u898B\u3066\u304F\u3060\u3055\u3044\u3002",
+  "handoff.unknown": "\u5F15\u304D\u6E21\u3057\u3092\u8A18\u9332\u3059\u308B\u524D\u306B\u3001Verdict \u306F\u305D\u306E\u7D50\u679C\u3092\u78BA\u8A8D\u3067\u304D\u306A\u304F\u306A\u308A\u307E\u3057\u305F\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306F\u3082\u3046\u5224\u65AD\u3092\u53D7\u3051\u53D6\u3063\u3066\u3044\u308B\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002\u518D\u9001\u3059\u308B\u524D\u306B\u305D\u306E\u30BF\u30FC\u30DF\u30CA\u30EB\u3092\u898B\u3066\u304F\u3060\u3055\u3044\u3002",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI \u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\uFF08{where}\uFF09",
   "cli.inCheckout": "{cli} \u306F\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u4E2D\u306B\u3042\u308B\u305F\u3081\u5B9F\u884C\u3057\u307E\u305B\u3093\u3002\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u5916\u306E CLI \u30D1\u30B9\u3092\u8A2D\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u3066\u3044\u307E\u305B\u3093",
@@ -2661,7 +2661,7 @@ var ko = {
   "worker.noWorkspace": "\uB9AC\uBDF0\uC758 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C Orca\uC5D0\uC11C \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694",
   "worker.restarted": "Verdict \uC6CC\uCEE4\uAC00 \uB2E4\uC2DC \uC2DC\uC791\uB3FC\uC11C \uC911\uB2E8\uB410\uC5B4\uC694",
   "handoff.restarted": "\uC804\uB2EC\uD558\uB294 \uC911\uC5D0 Verdict \uC6CC\uCEE4\uAC00 \uB2E4\uC2DC \uC2DC\uC791\uB410\uC5B4\uC694. \uC5D0\uC774\uC804\uD2B8\uAC00 \uC774\uBBF8 \uBC1B\uC558\uC744 \uC218 \uC788\uC5B4\uC694. \uB2E4\uC2DC \uBCF4\uB0B4\uAE30 \uC804\uC5D0 \uD655\uC778\uD558\uC138\uC694.",
-  "handoff.unknown": "Verdict \uC6CC\uCEE4\uAC00 \uC804\uB2EC\uC744 \uAE30\uB85D\uD558\uAE30 \uC804\uC5D0 \uB2E4\uC2DC \uC2DC\uC791\uB410\uC5B4\uC694. \uC5D0\uC774\uC804\uD2B8\uAC00 \uC774\uBBF8 \uD310\uB2E8\uC744 \uBC1B\uC558\uC744 \uC218 \uC788\uC5B4\uC694. \uB2E4\uC2DC \uBCF4\uB0B4\uAE30 \uC804\uC5D0 \uC5D0\uC774\uC804\uD2B8 \uD130\uBBF8\uB110\uC744 \uBCF4\uC138\uC694.",
+  "handoff.unknown": "\uC804\uB2EC\uB410\uB294\uC9C0 Verdict\uAC00 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694. \uC5D0\uC774\uC804\uD2B8\uAC00 \uC774\uBBF8 \uD310\uB2E8\uC744 \uBC1B\uC558\uC744 \uC218 \uC788\uC5B4\uC694. \uB2E4\uC2DC \uBCF4\uB0B4\uAE30 \uC804\uC5D0 \uC5D0\uC774\uC804\uD2B8 \uD130\uBBF8\uB110\uC744 \uBCF4\uC138\uC694.",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC74C ({where})",
   "cli.inCheckout": "{cli}\uC774(\uAC00) \uC774 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 \uC548\uC5D0 \uC788\uC5B4 \uC2E4\uD589\uD558\uC9C0 \uC54A\uC74C: \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 \uBC16\uC758 CLI \uACBD\uB85C\uB97C \uC124\uC815\uD558\uC138\uC694",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI\uC5D0 \uB85C\uADF8\uC778\uB418\uC5B4 \uC788\uC9C0 \uC54A\uC74C",
@@ -3309,7 +3309,7 @@ var pt = {
   "worker.noWorkspace": "O espa\xE7o de trabalho da revis\xE3o n\xE3o foi encontrado no Orca",
   "worker.restarted": "O processo do Verdict reiniciou e interrompeu isto",
   "handoff.restarted": "O processo do Verdict reiniciou durante a entrega, ent\xE3o o agente talvez j\xE1 a tenha. Verifique antes de enviar de novo.",
-  "handoff.unknown": "O processo do Verdict reiniciou antes de registrar a entrega, ent\xE3o o agente talvez j\xE1 tenha suas decis\xF5es. Veja o terminal dele antes de enviar de novo.",
+  "handoff.unknown": "O Verdict perdeu o rastro da entrega antes de registr\xE1-la, ent\xE3o o agente talvez j\xE1 tenha suas decis\xF5es. Veja o terminal dele antes de enviar de novo.",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI n\xE3o encontrado ({where})",
   "cli.inCheckout": "{cli} est\xE1 dentro deste espa\xE7o de trabalho e n\xE3o \xE9 executado: defina um caminho de CLI fora dele",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI n\xE3o est\xE1 conectado",
@@ -3957,7 +3957,7 @@ var zh = {
   "worker.noWorkspace": "\u5728 Orca \u4E2D\u627E\u4E0D\u5230\u8BC4\u5BA1\u7684\u5DE5\u4F5C\u533A",
   "worker.restarted": "Verdict \u7684\u540E\u53F0\u8FDB\u7A0B\u5DF2\u91CD\u542F\uFF0C\u6B64\u64CD\u4F5C\u5DF2\u4E2D\u65AD",
   "handoff.restarted": "\u4EA4\u63A5\u65F6 Verdict \u7684\u540E\u53F0\u8FDB\u7A0B\u91CD\u542F\u4E86\uFF0C\u4EE3\u7406\u53EF\u80FD\u5DF2\u7ECF\u6536\u5230\u3002\u518D\u6B21\u53D1\u9001\u524D\u8BF7\u5148\u68C0\u67E5\u3002",
-  "handoff.unknown": "Verdict \u7684\u540E\u53F0\u8FDB\u7A0B\u5728\u8BB0\u5F55\u4EA4\u63A5\u524D\u91CD\u542F\u4E86\uFF0C\u4EE3\u7406\u53EF\u80FD\u5DF2\u7ECF\u6536\u5230\u4F60\u7684\u51B3\u5B9A\u3002\u518D\u6B21\u53D1\u9001\u524D\u8BF7\u5148\u67E5\u770B\u5B83\u7684\u7EC8\u7AEF\u3002",
+  "handoff.unknown": "Verdict \u672A\u80FD\u786E\u8BA4\u4EA4\u63A5\u662F\u5426\u5B8C\u6210\uFF0C\u4EE3\u7406\u53EF\u80FD\u5DF2\u7ECF\u6536\u5230\u4F60\u7684\u51B3\u5B9A\u3002\u518D\u6B21\u53D1\u9001\u524D\u8BF7\u5148\u67E5\u770B\u5B83\u7684\u7EC8\u7AEF\u3002",
   "cli.notFound": "\u627E\u4E0D\u5230 {agent, select, codex {codex} other {claude}} CLI\uFF08{where}\uFF09",
   "cli.inCheckout": "{cli} \u4F4D\u4E8E\u6B64\u5DE5\u4F5C\u533A\u5185\uFF0C\u56E0\u6B64\u4E0D\u4F1A\u8FD0\u884C\uFF1A\u8BF7\u8BBE\u7F6E\u5DE5\u4F5C\u533A\u5916\u7684 CLI \u8DEF\u5F84",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI \u672A\u767B\u5F55",
@@ -5471,18 +5471,18 @@ var needsDecision = (f) => f.kind !== "pre-existing";
 
 // src/ledger-io.ts
 import { createHash } from "node:crypto";
-import { appendFile, lstat as lstat2, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath, stat as stat2 } from "node:fs/promises";
+import { appendFile, lstat as lstat3, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath, stat as stat2 } from "node:fs/promises";
 import { dirname as dirname3, join as join3, resolve } from "node:path";
 
 // src/ask-reply.ts
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var repliesDir = (home) => join(home, ".verdict", "replies");
-async function writeAtomic(file, text2) {
+async function writeAtomic(file, text2, mode) {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
-  await writeFile(tmp, text2, { flag: "wx" }).then(() => rename(tmp, file)).catch(async (e) => {
+  await writeFile(tmp, text2, { flag: "wx", ...mode === void 0 ? {} : { mode } }).then(() => rename(tmp, file)).catch(async (e) => {
     await rm(tmp, { force: true });
     throw e;
   });
@@ -5497,7 +5497,7 @@ async function writeReply(home, id, reply) {
 // src/git.ts
 import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { lstat } from "node:fs/promises";
+import { lstat as lstat2 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname as dirname2, isAbsolute, join as join2, resolve as fullPath, sep } from "node:path";
 var WIN = process.platform === "win32";
@@ -5573,10 +5573,16 @@ function execProgram(name, args, options, done, stdin) {
   const tops = checkoutsOf(avoid);
   const files = isAbsolute(name) ? [name].filter((f) => fits(f, tops)).values() : programs(name, pathOr((options.env ?? process.env).PATH), [], tops);
   const env = envFor(tops, options.env);
+  const unstartable = (e) => !!e && !!e.syscall?.startsWith("spawn") && !["EAGAIN", "EMFILE", "ENFILE", "ENOMEM", "E2BIG"].includes(String(e.code));
   const start = (failed) => {
     const file = files.next().value;
-    if (!file) return void done(failed ?? Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
-    const child = execFile(file, args, { ...options, env }, (e, out, err) => e && e.code === "ENOENT" ? start(e) : done(e, out, err));
+    if (!file) return void done(Object.assign(failed ?? new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
+    let child;
+    try {
+      child = execFile(file, args, { ...options, env }, (e, out, err) => unstartable(e) ? start(e) : done(e, out, err));
+    } catch (e) {
+      return unstartable(e) ? start(e) : void done(e, "", "");
+    }
     if (stdin !== void 0) {
       child.stdin?.on("error", () => {
       });
@@ -5695,7 +5701,7 @@ var gitPrefix = (cwd) => run(cwd, ["rev-parse", "--show-prefix"]).then((x) => x.
 async function topPaths(cwd, refs = []) {
   const [top, prefix] = await Promise.all([gitTop(cwd), gitPrefix(cwd)]);
   const there = async (path) => {
-    if (await lstat(join2(top, path)).then(() => true, () => false)) return true;
+    if (await lstat2(join2(top, path)).then(() => true, () => false)) return true;
     for (const ref of refs) if (await run(top, ["cat-file", "-e", `${ref}:${path}`]).then(() => true, () => false)) return true;
     return false;
   };
@@ -5794,7 +5800,7 @@ var reviewsDirOf = (root) => join3(root, ".orca", "reviews");
 async function realReviewsDir(root) {
   const real = await realpath(root);
   const dir = reviewsDirOf(real);
-  for (const p of [join3(real, ".orca"), dir]) if ((await lstat2(p).catch(() => void 0))?.isSymbolicLink()) throw new Error(".orca/reviews must be a real folder inside the workspace, not a link");
+  for (const p of [join3(real, ".orca"), dir]) if ((await lstat3(p).catch(() => void 0))?.isSymbolicLink()) throw new Error(".orca/reviews must be a real folder inside the workspace, not a link");
   await mkdir2(dir, { recursive: true });
   return dir;
 }
@@ -5982,18 +5988,18 @@ async function decidedBefore(root, l, f, heads, diffs = /* @__PURE__ */ new Map(
   let near;
   for (const entry2 of l.entries.filter((e) => e.file === f.file).sort((a, b) => compareSaid(said(b), said(a)) || (a.id < b.id ? -1 : 1))) {
     const equal = foldTitle(entry2.title) === foldTitle(f.title);
-    const quoted = sameText(entry2.quote, f.quote);
+    const quoted2 = sameText(entry2.quote, f.quote);
     const alike = equal || sameSymptom({ file: entry2.file, title: entry2.title }, { file: f.file, title: f.title });
-    if (!quoted && !alike) continue;
+    if (!quoted2 && !alike) continue;
     const places = await Promise.all(heads.map((h) => placeOf(root, entry2, h ?? tree, diffs)));
     const changed = places.some((p) => p.changed);
     const at2 = places.flatMap((p) => p.at);
     if (heads.includes(void 0)) at2.push([entry2.line, entry2.line]);
     const within2 = (n) => at2.some(([from, to]) => f.line >= from - n && f.line <= to + n);
     if (equal && changed && within2(NEIGHBOUR)) return { entry: entry2, match: "changed" };
-    if (equal && quoted && within2(0)) return { entry: entry2, match: "same" };
+    if (equal && quoted2 && within2(0)) return { entry: entry2, match: "same" };
     const known2 = at2.every(([, to]) => Number.isFinite(to)) && (!changed || !!(entry2.quote && f.quote));
-    if (quoted && known2 && within2(0)) here ??= entry2;
+    if (quoted2 && known2 && within2(0)) here ??= entry2;
     else if (alike && within2(NEIGHBOUR)) near ??= entry2;
   }
   const entry = here ?? near;
@@ -6247,7 +6253,7 @@ async function locate(args, ctx) {
     if (id !== void 0 && id !== fromPath) fail("id and path name different reviews");
     const root2 = await workspaceRoot(args, ctx);
     if (![root2, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
-    const st2 = await lstat3(p).catch(() => fail(`path: ${p} does not exist`));
+    const st2 = await lstat4(p).catch(() => fail(`path: ${p} does not exist`));
     if (st2.isSymbolicLink() || !st2.isFile()) fail("the review must be a regular file, not a link");
     const real = await realpath2(p);
     if (!real.startsWith(root2 + sep2)) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
@@ -6256,7 +6262,7 @@ async function locate(args, ctx) {
   if (typeof id !== "string" || !ASK_ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
   const { root, dir } = await reviewsDir(args, ctx, false);
   const file = join4(dir, `${id}${EXT}`);
-  const st = await lstat3(file).catch(() => fail(`review ${id} not found in ${dir}`));
+  const st = await lstat4(file).catch(() => fail(`review ${id} not found in ${dir}`));
   if (st.isSymbolicLink() || !st.isFile()) fail("the review must be a regular file, not a link");
   return { root, file, id };
 }
@@ -6377,8 +6383,8 @@ async function createReview(args, ctx, opts = { strict: true }) {
   const given = /* @__PURE__ */ new Map();
   const toTop = async (path) => given.get(path) ?? named(path);
   if (!fromGit && !into && Array.isArray(files)) {
-    const quoted = args.findings.filter(isObj5).filter((f) => Number.isInteger(f.line) && typeof f.quote === "string");
-    for (const f of files) if (isObj5(f) && typeof f.path === "string") given.set(f.path, await fromTop(f.path, quoted.filter((q) => q.file === f.path)));
+    const quoted2 = args.findings.filter(isObj5).filter((f) => Number.isInteger(f.line) && typeof f.quote === "string");
+    for (const f of files) if (isObj5(f) && typeof f.path === "string") given.set(f.path, await fromTop(f.path, quoted2.filter((q) => q.file === f.path)));
     files = await Promise.all(files.map(async (f) => isObj5(f) && typeof f.path === "string" ? { ...f, path: await toTop(f.path), ...typeof f.previousPath === "string" ? { previousPath: await toTop(f.previousPath) } : {} } : f));
   }
   const shaped = parseReview(JSON.stringify({ version: 4, title, files, findings: [], ...repo ? { repo } : {} }));

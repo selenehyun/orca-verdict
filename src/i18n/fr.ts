@@ -53,7 +53,7 @@ export const fr: Catalog = {
   'worker.noWorkspace': "Espace de travail de la revue introuvable dans Orca",
   'worker.restarted': "Le processus de Verdict a redémarré et l’a abandonné",
   'handoff.restarted': "Le processus de Verdict a redémarré pendant la transmission : l'agent l'a peut-être déjà. Vérifiez avant de renvoyer.",
-  'handoff.unknown': "Le processus de Verdict a redémarré avant d'enregistrer la transmission : l'agent a peut-être déjà vos décisions. Regardez son terminal avant de renvoyer.",
+  'handoff.unknown': "Verdict a perdu la trace de la transmission avant de l'enregistrer : l'agent a peut-être déjà vos décisions. Regardez son terminal avant de renvoyer.",
 
   'cli.notFound': '{agent, select, codex {codex} other {claude}} CLI introuvable ({where})',
   'cli.inCheckout': '{cli} est dans cet espace de travail, il n’est donc pas lancé : indiquez un chemin de CLI en dehors',

@@ -73,6 +73,10 @@ test('codex runner: one `codex exec --json` per turn, prompt on stdin, the schem
   const gone = await new Promise<{ error?: string }>((done) => new CodexProcess([process.execPath, stub], { system: 'S', schema: { type: 'object' }, effort: 'low' }).send('GONE', done))
   assert.equal(gone.error, 'codex exited 1: Reconnecting... 1/5 (stream disconnected before completion)')
   assert.equal(p.exit, null, 'a turn ending is not the process failing')
+  // The last line may come without its line break.
+  const cut = `printf '%s\\n%s' '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"ok\\":1}"}}' '{"type":"turn.completed"}'`
+  const c = await new Promise<{ raw?: unknown; error?: string }>((done) => new CodexProcess(['/bin/sh', '-c', cut], { system: 'S', schema: { type: 'object' }, effort: 'low' }).send('q', done))
+  assert.deepEqual([c.raw, c.error], [{ ok: 1 }, undefined])
 })
 
 test('codex runner: every folder of the checkout is untrusted, by its real path, its skills are not listed, and commands still run without asking', async () => {

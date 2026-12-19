@@ -36,6 +36,8 @@ test('verify: missing file, lines past the end, a snippet as written (only line 
   assert.equal(reasonOf(verifyPlace({ path: 'x.ts', ref: 'base', line: 1 }, undefined)), '파일 없음 (base:x.ts)')
   assert.equal(reasonOf(verifyPlace({ path: 'x.ts', ref: 'head', line: 3, endLine: 4 }, text)), '3–4행 없음 (파일 3행)')
   assert.deepEqual(verifyPlace({ path: 'x.ts', ref: 'head', line: 2, endLine: 3, snippet: '  b\r\nc\n' }, text), { ok: true })
+  // A control character the prompt showed escaped may be quoted either way.
+  for (const snippet of ['a\u001bb', 'a\\u001bb']) assert.deepEqual(verifyPlace({ path: 'x.ts', ref: 'head', line: 1, snippet }, 'a\u001bb\n'), { ok: true })
   // Indentation is code: a snippet that only matches without it does not confirm the place.
   assert.equal(reasonOf(verifyPlace({ path: 'x.ts', ref: 'head', line: 2, endLine: 3, snippet: 'b\nc' }, text)), '2행 코드가 인용과 다름')
   assert.equal(reasonOf(verifyPlace({ path: 'x.ts', ref: 'head', line: 2, snippet: 'b\nd' }, text)), '2행 코드가 인용과 다름')

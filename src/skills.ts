@@ -3,7 +3,7 @@
 // with review_skill_done, whose result names the next one. Both live in the review file, written only by
 // the MCP tools and the worker, so every open editor sees them through its outside-write merge.
 
-import { coded } from './i18n'
+import { coded, codeOf } from './i18n'
 /** `userOnly`: found in a skill folder with disable-model-invocation (scanSkills in src/agent-session.ts): the model cannot
  *  call it, so Verdict types /name into the session as a person would. */
 export type Skill = { name: string; description: string; userOnly?: true }
@@ -196,9 +196,12 @@ export type DriverDeps = {
   focused(): Promise<boolean>
   /** Shows on the chip that the skill waits for that focus, or no longer does. */
   hold(name: string, on: boolean, run?: string): Promise<void>
-  type(session: string, text: string): Promise<void>
-  followUp(session: string, name: string, run?: string): Promise<void>
-  prompt(session: string, name: string, run?: string): Promise<void>
+  /** The three texts. Each reads the session's state again right before typing (typeInto in src/handoff.ts) and rejects with
+   *  handoff.agentBusy, nothing typed, when the agent no longer takes it or `still` (asked after that read) says no. An error
+   *  known to have typed nothing carries `untyped`. */
+  type(session: string, text: string, still: () => Promise<boolean>): Promise<void>
+  followUp(session: string, name: string, run: string | undefined, still: () => Promise<boolean>): Promise<void>
+  prompt(session: string, name: string, run: string | undefined, still: () => Promise<boolean>): Promise<void>
   /** The untyped skill whose prompt is the driver's to send (`sent` says whether it went). */
   owes(name: string, run?: string): boolean
   /** Kept outside the worker, so a driver that takes a run over never sends a text twice. `mark` comes before the text, and
@@ -258,9 +261,9 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
       if (ok && !here) t0 = d.now()
       return ok && here
     }
-    /** Sends once `when` agrees; undefined when another skill runs by then. Refused because the person just left the
-     *  workspace: it waits for them again. */
-    const send = async (what: Sent['what'], when: () => Promise<boolean>, go: () => Promise<void>) => {
+    /** Sends once `when` agrees; undefined when another skill runs by then. Refused because the agent does not take it any more
+     *  (it asks the person, say) or the person just left the workspace: it waits for `when` again. */
+    const send = async (what: Sent['what'], when: () => Promise<boolean>, go: (still: () => Promise<boolean>) => Promise<void>) => {
       for (;;) {
         if (!(await when())) return undefined
         const was = d.sent()
@@ -269,13 +272,16 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
         // Cancelled (or ended) while the mark was saved: nothing goes, and the mark is taken back.
         // A take-back that is not saved leaves a mark of a text never sent: it is never sent again, nothing more.
         const takeBack = () => d.mark(was).catch(() => undefined)
-        if (!same(await running(), item)) return void (await takeBack())
+        const still = async () => same(await running(), item)
+        if (!(await still())) return void (await takeBack())
         try {
-          await go()
+          await go(still)
           return at
         } catch (e) {
-          if (await d.focused()) throw e
+          // Nobody knows whether it was typed: the mark stays, so it is never sent again, and the skill ends with why.
+          if (!(e as { untyped?: true }).untyped) throw e
           await takeBack()
+          if (codeOf((e as Error).message) !== 'handoff.agentBusy' && (await d.focused())) throw e
         }
       }
     }
@@ -300,7 +306,7 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
         let at = last?.at
         if (at === undefined && d.owes(item.name, item.run)) {
           // A working agent queues it.
-          at = await send('prompt', () => until(async () => look().then((s) => clear(IDLE.has(s) || s === 'working'))), () => d.prompt(item.session, item.name, item.run))
+          at = await send('prompt', () => until(async () => look().then((s) => clear(IDLE.has(s) || s === 'working'))), (still) => d.prompt(item.session, item.name, item.run, still))
           if (at === undefined) continue
         }
         // Until review_skill_done ends it, or the session closes.
@@ -310,12 +316,12 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
       let at = last?.at
       if (at === undefined) {
         // Typed into a working agent it would queue as text; it starts once the session is idle.
-        at = await send('name', () => until(async () => look().then((s) => clear(IDLE.has(s)))), () => d.type(item.session, `/${item.name}`))
+        at = await send('name', () => until(async () => look().then((s) => clear(IDLE.has(s)))), (still) => d.type(item.session, `/${item.name}`, still))
         if (at === undefined) continue
       }
       if (last?.what !== 'import') {
         const typedAt = at
-        at = await send('import', () => turn(typedAt, () => clear(true)), () => d.followUp(item.session, item.name, item.run))
+        at = await send('import', () => turn(typedAt, () => clear(true)), (still) => d.followUp(item.session, item.name, item.run, still))
         if (at === undefined) continue
       }
       // Only done ends the import turn (waiting may be a permission prompt for review_import itself).

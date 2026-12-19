@@ -7,13 +7,13 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 
 // src/ask-reply.ts
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
-async function writeAtomic(file, text) {
+async function writeAtomic(file, text, mode) {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
-  await writeFile(tmp, text, { flag: "wx" }).then(() => rename(tmp, file)).catch(async (e) => {
+  await writeFile(tmp, text, { flag: "wx", ...mode === void 0 ? {} : { mode } }).then(() => rename(tmp, file)).catch(async (e) => {
     await rm(tmp, { force: true });
     throw e;
   });

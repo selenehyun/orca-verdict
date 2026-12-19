@@ -1,7 +1,7 @@
 // Answers to the inline box's 질문, by question id: the agent writes one with the MCP tool review_reply, the
 // editor takes it through the worker (ask.replies) and shows it under the selected lines. A plugin cannot
 // read a session's output, so the answer comes back through a file, one per question, per machine.
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
@@ -12,9 +12,9 @@ export const repliesDir = (home: string) => join(home, '.verdict', 'replies')
 // Here, not in ledger-io: the MCP server's entry imports this file and stays free of the rest.
 /** A tmp file of its own, renamed over `file`: a reader never sees half a file, two writers never move each other's
  *  half-written one, and a link put at `file` is replaced, not followed. */
-export async function writeAtomic(file: string, text: string): Promise<void> {
+export async function writeAtomic(file: string, text: string, mode?: number): Promise<void> {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`)
-  await writeFile(tmp, text, { flag: 'wx' })
+  await writeFile(tmp, text, { flag: 'wx', ...(mode === undefined ? {} : { mode }) })
     .then(() => rename(tmp, file))
     .catch(async (e: unknown) => {
       await rm(tmp, { force: true })
@@ -52,11 +52,18 @@ export async function takeReplies(home: string, ids: string[]): Promise<Record<s
   return out
 }
 
-/** Replies (taken or not: takeReplies leaves them) and session records older than `maxAgeMs` go. */
+/** The director's traces (directorTrace), outside every checkout. */
+export const tracesDir = (home: string) => join(home, '.verdict', 'traces')
+/** A trace as directorTrace names it, or one writeAtomic never finished. */
+const TRACE = /^\.?director-.+-[0-9a-f]{8}-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.json(\.[0-9a-f-]{36}\.tmp)?$/
+/** Replies (taken or not: takeReplies leaves them) older than `maxAgeMs` go, session records and traces after 30 times that.
+ *  In the traces folder only Verdict's own files, and none when the folder is a link. */
 export async function sweep(home: string, now = Date.now(), maxAgeMs = 24 * 3600_000): Promise<number> {
   let n = 0
-  for (const [dir, age] of [[repliesDir(home), maxAgeMs], [sessionsDir(home), 30 * maxAgeMs]] as const)
+  const own = await lstat(tracesDir(home)).then((s) => s.isDirectory(), () => false)
+  for (const [dir, age, names] of [[repliesDir(home), maxAgeMs], [sessionsDir(home), 30 * maxAgeMs], ...(own ? [[tracesDir(home), 30 * maxAgeMs, TRACE] as const] : [])] as const)
     for (const name of await readdir(dir).catch(() => [] as string[])) {
+      if (names && !names.test(name)) continue
       const file = join(dir, name)
       const st = await stat(file).catch(() => undefined)
       if (st?.isFile() && now - st.mtimeMs > age) await rm(file, { force: true }).then(() => n++)

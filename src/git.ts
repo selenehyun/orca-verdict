@@ -109,17 +109,25 @@ export const pathOr = (path: string | undefined) => path ?? (WIN ? '' : '/usr/bi
 /** execFile for git and gh; every call of them goes through here. A bare name is looked up as findProgram does, away from
  *  the folders the call works in (its cwd, else this process's, and git's -C), and the full path is started; a program not
  *  found is the ENOENT it always was. PATH unset searches /usr/bin:/bin, as Node does. Looked up on each call (a few stats),
- *  so a PATH folder that gains the program wins at once; one that fails to start (a script whose interpreter is gone) gives
- *  way to the next, as execvp does. A full path given (gh's Homebrew ones) passes the same rule. `stdin` goes to each. */
+ *  so a PATH folder that gains the program wins at once; one that cannot start (a script whose interpreter is gone, a binary
+ *  for another machine) gives way to the next, as execvp does; none starts: ENOENT. A full path given (gh's Homebrew ones) passes the same rule. `stdin` goes to each. */
 export function execProgram(name: string, args: string[], options: Parameters<typeof execFile>[2], done: Parameters<typeof execFile>[3], stdin?: string) {
   const avoid = [fullPath(options.cwd ?? '.'), ...(args[0] === '-C' && args[1] ? [fullPath(options.cwd ?? '.', args[1])] : [])]
   const tops = checkoutsOf(avoid)
   const files = isAbsolute(name) ? [name].filter((f) => fits(f, tops)).values() : programs(name, pathOr((options.env ?? process.env).PATH), [], tops)
   const env = envFor(tops, options.env)
+  // The file itself would not start: not a program that ran and failed, nor a machine out of processes or memory.
+  const unstartable = (e: Error | null): e is Error => !!e && !!(e as { syscall?: string }).syscall?.startsWith('spawn') && !['EAGAIN', 'EMFILE', 'ENFILE', 'ENOMEM', 'E2BIG'].includes(String((e as { code?: unknown }).code))
   const start = (failed?: Error): ReturnType<typeof execFile> | undefined => {
     const file = files.next().value
-    if (!file) return void done(failed ?? Object.assign(new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
-    const child = execFile(file, args, { ...options, env }, (e, out, err) => (e && (e as { code?: unknown }).code === 'ENOENT' ? start(e) : done(e, out, err)))
+    if (!file) return void done(Object.assign(failed ?? new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
+    let child: ReturnType<typeof execFile>
+    try {
+      child = execFile(file, args, { ...options, env }, (e, out, err) => (unstartable(e) ? start(e) : done(e, out, err)))
+    } catch (e) {
+      // Node reports some of them (a bad executable format) by throwing.
+      return unstartable(e as Error) ? start(e as Error) : void done(e as Error, '', '')
+    }
     if (stdin !== undefined) {
       child.stdin?.on('error', () => {}) // EPIPE when it exits first: the callback reports it
       child.stdin?.end(stdin)
@@ -133,11 +141,26 @@ export function execProgram(name: string, args: string[], options: Parameters<ty
  *  by now. PATH as programEnv gives it. Refused, nothing starts: a stand-in child fails at once with cli.inCheckout. */
 export function spawnCli(command: string[], args: string[], o: { cwd?: string; checkout?: string }): ReturnType<typeof spawn> {
   const tops = checkoutsOf([o.cwd ?? '.', ...(o.checkout ? [o.checkout] : [])])
-  if (!within(command[0], tops)) return spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: envFor(tops), ...(o.cwd ? { cwd: o.cwd } : {}) })
-  const pipe = { setEncoding: () => pipe, on: () => pipe, write: () => true, end: () => pipe }
-  const why = new Error(coded('cli.inCheckout', { cli: command[0] }))
+  let why = new Error(coded('cli.inCheckout', { cli: command[0] }))
+  if (!within(command[0], tops))
+    try {
+      return spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: envFor(tops), ...(o.cwd ? { cwd: o.cwd } : {}) })
+    } catch (e) {
+      why = e as Error // some start errors are thrown (a bad executable format): reported like the others
+    }
+  const pipe = { setEncoding: () => pipe, on: () => pipe, write: () => true, end: () => pipe, destroy: () => pipe }
   const refused = { stdin: pipe, stdout: pipe, stderr: pipe, kill: () => true, on: (event: string, f: (e: Error) => void) => (event === 'error' && setTimeout(() => f(why)), refused) }
   return refused as unknown as ReturnType<typeof spawn>
+}
+/** `done` once an agent CLI has ended and all it wrote is read: at `close`. `exit` can come before the last output, when what
+ *  still writes is a process a wrapper script left behind. One that holds the pipe open without ending gets EXIT_GRACE_MS
+ *  from the exit, then the pipes are closed here, so `close` always comes. */
+const EXIT_GRACE_MS = 5000
+export function onEnd(child: ReturnType<typeof spawn>, done: (code: number | null) => void) {
+  let grace: ReturnType<typeof setTimeout> | undefined
+  // setImmediate: output that waited behind a busy worker is read before the pipes go.
+  child.on('exit', () => (grace = setTimeout(() => setImmediate(() => (child.stdout.destroy(), child.stderr.destroy())), EXIT_GRACE_MS)))
+  child.on('close', (code) => (clearTimeout(grace), done(code)))
 }
 
 /** A branch, tag or commit as git names them (`feature/#12`, `a+b`, `feature/한글`, an emoji), safe as one argument: never an

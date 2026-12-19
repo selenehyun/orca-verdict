@@ -2,6 +2,7 @@
 // the director read. Pure: shared by the editor, the worker and the tests.
 
 import { t } from '../i18n'
+import { codeLine, codeLines, promptPath, quoted } from '../pr-digest'
 import { selKey, type Selected } from './interact'
 
 export const LEVELS = ['off', 'quiet', 'normal', 'active'] as const
@@ -66,6 +67,7 @@ export function screenKey(s: ScreenState): string {
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+const line = (s: string, n: number) => clip(s.replace(/\s+/g, ' '), n)
 const range = (a: number, b?: number) => (b && b !== a ? `L${a}-${b}` : `L${a}`)
 
 export function describeEvent(e: CursorEvent): string {
@@ -73,9 +75,9 @@ export function describeEvent(e: CursorEvent): string {
     case 'review-opened': return e.returning ? 'reopened the review' : 'opened the review'
     case 'finding-focused': return `focused finding ${e.id}`
     case 'decision': return `${e.state} finding ${e.id} (${e.remaining} left)`
-    case 'rest': return `pointer rests on ${e.target}`
+    case 'rest': return `pointer rests on ${promptPath(e.target)}`
     case 'dwell': return `card in view, no action for ${e.seconds}s`
-    case 'hunk-dwell': return `studied hunk ${e.hunk + 1} of ${e.path} for ${e.seconds}s`
+    case 'hunk-dwell': return `studied hunk ${e.hunk + 1} of ${promptPath(e.path)} for ${e.seconds}s`
     case 'idle': return e.since === 'open' ? `nothing read ${e.seconds}s after opening` : `no action for ${e.seconds}s`
     case 'skim': return 'skimming (fast scrolls, nothing read)'
     case 'evidence-offscreen': return `evidence lines scrolled off the ${e.edge}`
@@ -87,8 +89,8 @@ export function describeEvent(e: CursorEvent): string {
     case 'walk-closed': return 'closed the walkthrough'
     case 'select': {
       const verb = { drag: 'selected', click: 'clicked', double: 'double-clicked', copy: 'copied' }[e.sel.how]
-      const where = e.sel.where === 'code' ? `${e.sel.path}${e.sel.side === 'old' ? ' (old)' : ''} ${range(e.sel.line ?? 0, e.sel.endLine)}` : e.sel.where === 'card' ? `the card of ${e.sel.findingId ?? 'a finding'}` : 'the walkthrough step'
-      return `${verb} "${clip(e.sel.text.replace(/\s+/g, ' '), 60)}" in ${where}`
+      const where = e.sel.where === 'code' ? `${promptPath(e.sel.path ?? '')}${e.sel.side === 'old' ? ' (old)' : ''} ${range(e.sel.line ?? 0, e.sel.endLine)}` : e.sel.where === 'card' ? `the card of ${e.sel.findingId ?? 'a finding'}` : 'the walkthrough step'
+      return `${verb} ${quoted(line(e.sel.text, 60))} in ${where}`
     }
   }
 }
@@ -96,9 +98,9 @@ export function describeEvent(e: CursorEvent): string {
 function selectLines(e: Extract<CursorEvent, { kind: 'select' }>): string[] {
   const sel = e.sel
   return [
-    `selection: ${sel.how} in ${sel.where}${sel.path ? ` at ${sel.path}${sel.side === 'old' ? ' (old)' : ''} ${range(sel.line ?? 0, sel.endLine)}` : ''}: "${clip(sel.text, 240)}"`,
+    `selection: ${sel.how} in ${sel.where}${sel.path ? ` at ${promptPath(sel.path)}${sel.side === 'old' ? ' (old)' : ''} ${range(sel.line ?? 0, sel.endLine)}` : ''}: ${quoted(clip(sel.text, 240))}`,
     e.near ? `nearest finding: ${e.near.id}${e.near.overlaps ? ' (the selection is on its lines)' : ''}` : 'nearest finding: none in this file',
-    e.shown ? `already shown by the app: ${e.shown}` : ''
+    e.shown ? `already shown by the app: ${codeLine(e.shown)}` : ''
   ]
 }
 
@@ -109,17 +111,18 @@ export function summarize(s: ScreenState): string {
     `event: ${describeEvent(s.event)}`,
     `level: ${s.level}`,
     `progress: ${s.progress.decided}/${s.progress.total} decided, most important level left ${s.progress.blockingLeft}`,
-    f ? `finding: ${f.id} [${f.severity}, ${f.state}] "${clip(f.title, 80)}" at ${f.file} ${range(f.line, f.endLine)}` : 'finding: none',
-    f ? `claim: ${clip(f.claim, 200)}` : '',
-    `visible: ${s.visible.length ? s.visible.map((v) => `${v.path}${v.side === 'old' ? ' (old)' : ''} ${range(v.from, v.to)}`).join('; ') : 'no code lines'}`,
-    s.hunk ? `hunk in view: ${s.hunk.path} ${s.hunk.header} (#${s.hunk.index + 1})` : '',
-    s.hunk?.diff ? `hunk lines:\n${s.hunk.diff}` : '',
-    s.rested ? `pointer rests on: ${s.rested}` : '',
-    s.walk ? `walkthrough: step ${s.walk.at + 1}/${s.walk.total} at ${s.walk.path}${s.walk.side === 'old' ? ' (old)' : ''} ${range(s.walk.line, s.walk.endLine)}: "${clip(s.walk.note, 160)}"` : '',
+    f ? `finding: ${f.id} [${f.severity}, ${f.state}] "${line(f.title, 80)}" at ${promptPath(f.file)} ${range(f.line, f.endLine)}` : 'finding: none',
+    f ? `claim: ${line(f.claim, 200)}` : '',
+    `visible: ${s.visible.length ? s.visible.map((v) => `${promptPath(v.path)}${v.side === 'old' ? ' (old)' : ''} ${range(v.from, v.to)}`).join('; ') : 'no code lines'}`,
+    s.hunk ? `hunk in view: ${promptPath(s.hunk.path)} ${codeLine(s.hunk.header)} (#${s.hunk.index + 1})` : '',
+    s.hunk?.diff ? `hunk lines:\n${codeLines(s.hunk.diff)}` : '',
+    s.rested ? `pointer rests on: ${promptPath(s.rested)}` : '',
+    s.walk ? `walkthrough: step ${s.walk.at + 1}/${s.walk.total} at ${promptPath(s.walk.path)}${s.walk.side === 'old' ? ' (old)' : ''} ${range(s.walk.line, s.walk.endLine)}: "${line(s.walk.note, 160)}"` : '',
     s.tutorial ? `tutorial: step ${s.tutorial.step}/${s.tutorial.total}` : '',
     ...(s.event.kind === 'select' ? selectLines(s.event) : []),
     `recent: ${s.recent.length ? s.recent.join(' → ') : 'nothing yet'}`,
-    `anchors on screen: ${s.anchors.join(' ')}`
+    // `file.<path>` ids too: one that is not plain can be no target (cue.ts ITEM_ANCHOR).
+    `anchors on screen: ${s.anchors.filter((a) => promptPath(a) === a).join(' ')}`
   ]
   return lines.filter(Boolean).join('\n')
 }

@@ -149,6 +149,12 @@ test('the Bash hook allows one reading gh command on github.com and refuses othe
   ]) assert.equal(await decision(c), 'deny', c)
 })
 
+test('the step they asked at has the numbers the card shows: each hop of a trace counts', () => {
+  const at = { path: 'src/a.ts', ref: 'head' as const, line: 3, note: 'n' }
+  const p = investigatePrompt({ ...ask, steps: [ask.steps[0], { id: 't1', kind: 'trace', hops: [at, at, at] }, ask.steps[1]] })
+  assert.match(p, /walkthrough step ⑤: head:src\/a\.ts L3/)
+})
+
 test('runs in the workspace, streams what it checks, ends in a verdict with evidence', async () => {
   const { inv, lines } = await make('ok', 10)
   const progress: string[] = []

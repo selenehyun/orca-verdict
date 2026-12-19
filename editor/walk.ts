@@ -8,6 +8,7 @@ import { findingLines, zoneAnchors } from '../src/diff-model'
 import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { withQuote } from '../src/cursor/interact'
+import { promptPath } from '../src/pr-digest'
 import { coded, locale, t, text as textOf } from '../src/i18n'
 import { sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
@@ -240,7 +241,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     live = undefined
     cursor?.thinking(false)
     act({ type: 'request', id: f.id, request })
-    const where = `${f.file}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`
+    const where = `${promptPath(f.file)}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`
     const context = [`Finding "${f.title}" (id ${f.id}) at ${where}: ${f.message}`, ...files.filter((x) => x.ref === 'head' && x.path === f.file).map((x) => `\`\`\` (from line ${x.from})\n${x.text}\n\`\`\``)].join('\n')
     void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, { id: f.id, request })
     return render()
