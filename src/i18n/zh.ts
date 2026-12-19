@@ -63,6 +63,7 @@ export const zh: Catalog = {
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI 错误：{error}',
   'cli.codexOld': '解释和检查需要 codex {min} 或更高版本（当前：{version}）',
   'cli.mcpList': '无法读取 codex 的 MCP 服务器列表，因此未启动 codex：{error}',
+  'cli.mcpChanged': '已停止 codex：启动时其 MCP 服务器发生变化，或无法再次读取',
   'cli.tempFile': '无法写入临时文件夹：{error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI 持续出错：{error}',
 

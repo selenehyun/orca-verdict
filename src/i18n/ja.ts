@@ -63,6 +63,7 @@ export const ja: Catalog = {
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI のエラー: {error}',
   'cli.codexOld': '説明と確認には codex {min} 以降が必要です（現在: {version}）',
   'cli.mcpList': 'codex の MCP サーバー一覧を読み取れないため、codex を起動しませんでした: {error}',
+  'cli.mcpChanged': 'codex を停止しました: 起動中に MCP サーバーが変わったか、再度読み取れませんでした',
   'cli.tempFile': '一時フォルダーに書き込めません: {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI のエラーが続いています: {error}',
 

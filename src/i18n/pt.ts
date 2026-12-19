@@ -63,6 +63,7 @@ export const pt: Catalog = {
   'cli.error': 'Erro do {agent, select, codex {codex} other {claude}} CLI: {error}',
   'cli.codexOld': 'Para explicar e verificar é preciso codex {min} ou mais recente (encontrado: {version})',
   'cli.mcpList': 'Não foi possível ler a lista de servidores MCP do codex, por isso ele não foi iniciado: {error}',
+  'cli.mcpChanged': 'O codex foi parado: os servidores MCP mudaram ao iniciar, ou não puderam ser lidos de novo',
   'cli.tempFile': 'Não foi possível gravar na pasta temporária: {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI continua falhando: {error}',
 

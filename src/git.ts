@@ -147,8 +147,11 @@ export function spawnCli(command: string[], args: string[], o: { cwd?: string; c
     try {
       const child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: envFor(tops), detached: !WIN, ...(o.cwd ? { cwd: o.cwd } : {}) })
       const alone = child.kill.bind(child)
+      // Until `close`, not `exit`: a wrapper may go first. After it the group is empty and its number free for another program.
+      let closed = false
+      child.on('close', () => (closed = true))
       child.kill = (signal) => {
-        if (WIN || !child.pid || child.exitCode !== null || child.signalCode !== null) return alone(signal)
+        if (WIN || !child.pid || closed) return alone(signal)
         try {
           return process.kill(-child.pid, signal ?? 'SIGTERM')
         } catch {

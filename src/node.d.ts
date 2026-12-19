@@ -19,8 +19,6 @@ declare module 'node:child_process' {
     on(event: 'error', fn: (error: Error) => void): void
     kill: (signal?: 'SIGKILL') => boolean
     pid?: number
-    exitCode: number | null
-    signalCode: string | null
   }
 }
 declare module 'node:fs/promises' {

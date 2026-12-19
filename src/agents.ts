@@ -146,13 +146,16 @@ const CLOSED = ['apps', 'plugins', 'hooks', 'multi_agent', 'multi_agent_v2', 'im
 /** The first codex where all of this holds: before 0.145 `agents.enabled` is a config error, and before 0.134 a `profile` in
  *  the config wins over `-c` for features and web search. */
 const CODEX_MIN = '0.145.0'
-/** `codex --version` names a codex of at least CODEX_MIN (its own pre-releases are older). */
+/** The version `codex --version` printed, past what a wrapper may print before it. */
+const versionIn = (out: string) => /^codex-cli (\S+)/m.exec(out)?.[1] ?? ''
+/** At least CODEX_MIN (its own pre-releases are older). */
 function isNewEnough(version: string): boolean {
-  const v = /(\d+)\.(\d+)\.(\d+)(-)?/.exec(version)
+  const v = /^(\d+)\.(\d+)\.(\d+)(-)?/.exec(version)
   const [major, minor, patch] = v ? v.slice(1, 4).map(Number) : [0, 0, 0]
   return major > 0 || minor > 145 || (minor === 145 && (patch > 0 || !v?.[4]))
 }
-/** The CLIs found new enough, so each is asked once. An older one is asked again: the person may update it. */
+/** The CLIs found new enough, so each is asked once per folder (a version manager's shim picks by folder). An older one is
+ *  asked again: the person may update it. */
 const newEnough = new Set<string>()
 
 const ASK_MS = 8000 // for a listing: codex gives a server that does not answer 5 s
@@ -233,8 +236,15 @@ export class CodexProcess {
     this.child = null // the last turn's process may still be ending: its end is not this turn's
     // A turn that cannot start ends here, with its own reason.
     const refuse = (error: string) => this.finish({ error, resultMs: performance.now() - t0, partial: [] })
+    let list: string[]
+    try {
+      list = listArgs(realpathSync.native(this.o.cwd ?? '.'))
+    } catch {
+      refuse(coded('worker.noWorkspace')) // not resolved: its folders cannot be named untrusted, so codex does not start
+      return { partial: () => [] }
+    }
     this.checkVersion(() => {
-      this.listServers((servers) => {
+      this.listServers(list, (servers) => {
         let schema: string
         let args: string[]
         try {
@@ -247,32 +257,27 @@ export class CodexProcess {
         } catch {
           return refuse(coded('worker.noWorkspace')) // the folder went while the servers were read
         }
-        this.start(args, servers, user, t0, onPiece, onAssistant)
+        this.start(args, list, servers, user, t0, onPiece, onAssistant)
       }, refuse)
     }, refuse)
     return { partial: () => completeCues(this.last) }
   }
 
   private checkVersion(then: () => void, refuse: (error: string) => void) {
-    const key = this.command.join('\0')
+    const key = [this.o.cwd ?? '', ...this.command].join('\0')
     if (newEnough.has(key)) return then()
     this.ask(['--version'], (code, out) => {
-      const version = out.trim().slice(0, 40)
-      if (code !== 0 || !isNewEnough(version)) return refuse(coded('cli.codexOld', { min: CODEX_MIN, version: version || `exit ${code}` }))
+      const version = versionIn(out)
+      if (code !== 0 || !version) return refuse(`codex --version: ${code === null ? 'no answer' : `exit ${code}${code === 0 ? ', no version' : ''}`}`)
+      if (!isNewEnough(version)) return refuse(coded('cli.codexOld', { min: CODEX_MIN, version: version.slice(0, 40) }))
       newEnough.add(key)
       then()
     }, refuse)
   }
 
   /** The MCP servers codex would start, read anew for each turn: the person may add one at any time. Not read: no turn. */
-  private listServers(then: (names: string[]) => void, refuse: (error: string) => void) {
-    let args: string[]
-    try {
-      args = listArgs(realpathSync.native(this.o.cwd ?? '.'))
-    } catch {
-      return refuse(coded('worker.noWorkspace')) // not resolved: its folders cannot be named untrusted, so codex does not start
-    }
-    this.ask(args, (code, out) => {
+  private listServers(list: string[], then: (names: string[]) => void, refuse: (error: string) => void) {
+    this.ask(list, (code, out) => {
       const names = code === 0 ? serverNames(out) : undefined
       if (names) then(names)
       else refuse(coded('cli.mcpList', { error: `codex mcp list: ${code === null ? 'no answer' : `exit ${code}${code === 0 ? ', not a list' : ''}`}` }))
@@ -302,7 +307,7 @@ export class CodexProcess {
     onEnd(child, (code) => over(() => (code === 127 ? refuse('codex exited 127') : then(code, out))))
   }
 
-  private start(args: string[], servers: string[], user: string, t0: number, onPiece?: (text: string) => void, onAssistant?: (content: unknown[]) => void) {
+  private start(args: string[], list: string[], servers: string[], user: string, t0: number, onPiece?: (text: string) => void, onAssistant?: (content: unknown[]) => void) {
     let problem = ''
     let buf = ''
     const child = spawnCli(this.command, args, this.o)
@@ -331,10 +336,8 @@ export class CodexProcess {
         // Codex has read its config by now, so a server added since the first listing shows in a second one.
         // shortcut: codex goes on meanwhile (the listing takes ~30 ms, up to 5 s with a server that does not answer);
         // nothing is open only once codex can turn all servers off with one switch.
-        const stop = (error: string) => (this.finish({ error, resultMs: performance.now() - t0, partial: [] }), child.kill())
-        this.listServers((now) => {
-          if (now.some((n) => !servers.includes(n))) stop(coded('cli.mcpList', { error: 'codex mcp list: changed as the turn started' }))
-        }, stop)
+        const stop = () => (this.finish({ error: coded('cli.mcpChanged'), resultMs: performance.now() - t0, partial: [] }), child.kill())
+        this.listServers(list, (now) => now.some((n) => !servers.includes(n)) && stop(), stop)
       } else if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && typeof ev.item.text === 'string') {
         this.last = ev.item.text
         onPiece?.(this.last)

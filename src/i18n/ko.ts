@@ -63,6 +63,7 @@ export const ko: Catalog = {
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI 오류: {error}',
   'cli.codexOld': '설명과 확인에는 codex {min} 이상이 필요해요 (현재: {version})',
   'cli.mcpList': 'codex의 MCP 서버 목록을 읽지 못해 codex를 실행하지 않음: {error}',
+  'cli.mcpChanged': 'codex를 멈췄어요: 시작하는 동안 MCP 서버가 바뀌었거나 다시 읽지 못했어요',
   'cli.tempFile': '임시 폴더에 쓰지 못했어요: {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI 오류가 이어짐: {error}',
 
