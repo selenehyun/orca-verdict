@@ -70,7 +70,8 @@ test('a sent choice changed to another option can be sent again', () => {
   const sent = reduce(reduce(one, { type: 'choose', ids: ['no-jitter'], choice: 'A, then B', at }).review, { type: 'submit', at }).review
   const key = 'no-jitter:accepted=A%2C%20then%20B'
   assert.equal(sendBlocked(sent, key, false), 'same')
-  assert.equal(sendBlocked(sent, 'no-jitter:accepted', false), 'same', 'a key recorded before choices were in it')
+  const old = { ...sent, handoff: { at, path: 'live' as const, agent: 'claude', terminalId: 't', workspace: 'w', key: 'no-jitter:accepted' } }
+  assert.equal(sendBlocked(old, old.handoff.key, false), 'same', 'a key recorded before choices were in it')
   assert.equal(sendBlocked(reduce(sent, { type: 'choose', ids: ['no-jitter'], choice: 'B', at }).review, key, false), undefined)
 })
 

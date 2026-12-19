@@ -221,13 +221,11 @@ test('director: with tracing on, every call is written to .orca/traces in the re
   cleanup = cliDir
 })
 
-test('delta.changes stays under Orca’s 1 MiB answer limit: files kept, hunks past the budget dropped', () => {
-  const big = (n: number) => ({ header: '@@', lines: Array.from({ length: n }, (_, i) => ({ type: 'add' as const, newNo: i + 1, text: 'x'.repeat(100) })) })
-  const files = [{ path: 'a.lock', hunks: [big(3000), big(3000), big(3000)] }, { path: 'b.ts', hunks: [big(10)] }]
-  const out = main.capFiles(files)
-  assert.ok(JSON.stringify(out).length < 1024 * 1024)
-  assert.deepEqual(out.map((f) => f.path), ['a.lock', 'b.ts'])
-  assert.equal(out[0].hunks!.length, 1)
+test('delta.changes stays under Orca’s 1 MiB answer limit in bytes: a hunk past the budget is cut, later ones that fit kept', () => {
+  const big = (n: number) => ({ header: '@@ -1 +1 @@', lines: Array.from({ length: n }, (_, i) => ({ type: 'add' as const, newNo: i + 1, text: '가'.repeat(100) })) })
+  const out = main.capFiles([{ path: 'ko.md', hunks: [big(2000), big(2000)] }, { path: 'b.ts', hunks: [big(10)] }])
+  assert.ok(new TextEncoder().encode(JSON.stringify(out)).length < 1024 * 1024)
+  assert.deepEqual(out.map((f) => f.hunks!.map((h) => h.lines.length)), [[2000, 0], [10]])
 })
 
 test('the open-PR form replaces a checked-in link at its path, never the file it points to', async () => {

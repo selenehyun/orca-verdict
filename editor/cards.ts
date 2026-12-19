@@ -702,7 +702,7 @@ export function bindKeys() {
       else if (mode.kind !== 'finish') openFinish()
       else finish()
     } else if (typing) {
-      if (mode.kind === 'dismiss' && e.key === 'Enter') dismiss(mode.reason, draft)
+      if (mode.kind === 'dismiss' && e.key === 'Enter' && !e.isComposing) dismiss(mode.reason, draft)
       else if (mode.kind === 'more' && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim()) sendMore()
       else if (mode.kind === 'more' && /^[123]$/.test(e.key) && !draft) sendMore(CHOICES[Number(e.key) - 1].choice)
       else return

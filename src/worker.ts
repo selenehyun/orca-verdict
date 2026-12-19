@@ -59,14 +59,21 @@ async function resolveWorkspace(orca: OrcaWorkerApi, workspacePath?: string): Pr
   return here(hit)
 }
 
-/** Orca refuses a panel answer over 1 MiB. A huge working-tree change (a lockfile, a generated bundle) keeps
- *  its files but loses hunks past this budget: 마지막으로 본 이후 shows the files, not every line. */
+/** Orca refuses a panel answer over 1 MiB (UTF-8 bytes). A huge working-tree change (a lockfile, a generated
+ *  bundle) keeps its files, but a hunk past this budget is sent cut (its header, no lines): 마지막으로 본 이후
+ *  lists it as too large to show. */
 export const DELTA_BUDGET = 700_000
 export function capFiles(files: ReviewFile[], budget = DELTA_BUDGET): ReviewFile[] {
   let left = budget
+  const bytes = new TextEncoder()
   return files.map((f) => {
-    const hunks = (f.hunks ?? []).filter((hk) => (left -= JSON.stringify(hk).length) >= 0)
-    return { ...f, hunks }
+    const hunks = (f.hunks ?? []).map((hk) => {
+      const n = bytes.encode(JSON.stringify(hk)).length
+      const cut = { header: hk.header, lines: [] }
+      // A cut hunk costs its header too; past that even the header is dropped.
+      return n <= left ? ((left -= n), hk) : (left -= bytes.encode(JSON.stringify(cut)).length) >= 0 ? cut : undefined
+    })
+    return { ...f, hunks: hunks.filter((hk) => hk !== undefined) }
   })
 }
 
