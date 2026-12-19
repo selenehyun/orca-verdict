@@ -7,6 +7,8 @@ import { marksOf, newsSince } from './decisions'
 import { makeRepo, strict, until } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
+// Run inside a Claude Code session or not, reviews here record no session of their own.
+delete process.env.CLAUDE_CODE_SESSION_ID
 
 setLocale('en')
 let worker: TestWorker | undefined
@@ -31,7 +33,7 @@ test('news: agent answers and fixes count once by id; human entries are not news
 test('an agent answer while the person is in another workspace: one notification; the same file again, none; while looking, none', async () => {
   const { root } = await makeRepo()
   cleanup = root
-  const made = (await callTool('review_create', { id: 'r1', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: [finding('caps')] }, { cwd: root, env: {} })) as { path: string }
+  const made = (await callTool('review_create', { id: 'r1', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: [finding('caps')] }, { cwd: root })) as { path: string }
   let focused = 'ws-other'
   const host = mockHost({
     results: {
@@ -47,7 +49,7 @@ test('an agent answer while the person is in another workspace: one notification
   // Before a "nothing" check only: a slow machine can make it pass wrongly, never fail.
   const settle = () => new Promise((r) => setTimeout(r, 100))
 
-  await callTool('review_answer', { id: 'r1', findingId: 'caps', text: 'Because.' }, { cwd: root, env: {} })
+  await callTool('review_answer', { id: 'r1', findingId: 'caps', text: 'Because.' }, { cwd: root })
   await worker.emit('agent.status.changed', event)
   await until(() => host.callsOf('notifications.show').length > 0, 'the answer is told')
   assert.deepEqual(host.callsOf('notifications.show'), [{ title: 'The agent answered', body: 'Caps · feature' }])

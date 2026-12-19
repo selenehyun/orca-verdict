@@ -11,6 +11,8 @@ import { FIX_PROMPT, handOff, writeSubmitted } from './handoff'
 import { makeRepo, strict, until } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
+// Run inside a Claude Code session or not, reviews here record no session of their own.
+delete process.env.CLAUDE_CODE_SESSION_ID
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
 setLocale('ko')
@@ -31,7 +33,7 @@ async function reviewFile(o: { createdBy?: { agent: string; sessionId: string };
   const { root } = await makeRepo()
   cleanup = root
   const finding = strict({ id: 'caps', file: 'src/a.ts', line: 2, severity: 'warning', title: 'Why caps?', message: 'TWO is shouting.' }, 'TWO')
-  const out = (await callTool('review_create', { id: 'r1', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: [finding], ...(o.createdBy ? { createdBy: o.createdBy } : {}) }, { cwd: root, env: {} })) as { path: string }
+  const out = (await callTool('review_create', { id: 'r1', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: [finding], ...(o.createdBy ? { createdBy: o.createdBy } : {}) }, { cwd: root })) as { path: string }
   if (o.submit !== false) await submit(out.path)
   return { root, file: out.path, ws: { id: 'ws-1', name: 'feature', path: root } }
 }
@@ -274,7 +276,7 @@ test('a review opened from outside .orca/reviews (examples/…): the hand-off fi
   // The second press (or ⌘S then the button again) with the same decisions is refused: nothing is sent twice.
   await assert.rejects(worker.request('review.handoff', { ...where, submitted: { text: await readFile(file, 'utf8'), base: await readFile(file, 'utf8') } }, { panel: 'review-tour' }), /handoff\.duplicate/)
   // The fixing agent follows the prompt: review_get_decisions with that path.
-  const got = (await callTool('review_get_decisions', { path: file }, { cwd: root, env: {} })) as { status: string; findings: { id: string; state: string }[] }
+  const got = (await callTool('review_get_decisions', { path: file }, { cwd: root })) as { status: string; findings: { id: string; state: string }[] }
   assert.equal(got.status, 'submitted')
   assert.equal(got.findings.find((f) => f.id === 'caps')?.state, 'accepted')
 })

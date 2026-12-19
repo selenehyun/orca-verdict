@@ -18,9 +18,11 @@ afterEach(async () => {
   worker = undefined
   if (cleanup) await rm(cleanup, { recursive: true, force: true })
 })
+// Run inside a Claude Code session or not, reviews here record no session of their own.
+delete process.env.CLAUDE_CODE_SESSION_ID
 const at = '2026-12-18T10:00:00Z'
 const caps = (o: Record<string, unknown> = {}) => strict({ id: 'caps', file: 'src/a.ts', line: 2, severity: 'warning', title: '대문자 TWO가 그대로 화면에 나갑니다', shortTitle: 'TWO가 대문자', message: 'm', ...o }, 'TWO')
-const call = (root: string, name: string, args: Record<string, unknown>) => callTool(name, args, { cwd: root, env: {}, now: () => at }) as Promise<{ path: string; dropped?: { id: string }[] }>
+const call = (root: string, name: string, args: Record<string, unknown>) => callTool(name, args, { cwd: root }) as Promise<{ path: string; dropped?: { id: string }[] }>
 
 test('a finished round: the status item asks the same session for the next round once, which opens by itself and carries the decisions', async () => {
   const { root, git } = await makeRepo()

@@ -7,17 +7,23 @@ import { recordSession, repliesDir, sessionHasReply, sessionsDir, sweep, takeRep
 
 test('review_reply routes each answer to its question id; taking one leaves the others', async () => {
   const home = await mkdtemp(join(tmpdir(), 'verdict-reply-'))
+  const real = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
+  process.env.HOME = process.env.USERPROFILE = home // review_reply writes under homedir(), which reads these
   try {
-    const ctx = { cwd: home, now: () => '2026-12-18T10:00:00Z', env: { HOME: home } }
+    const ctx = { cwd: home }
     await callTool('review_reply', { id: 'q-a', text: '**A**: `cart.ts:12`' }, ctx)
     await callTool('review_reply', { id: 'q-b', text: 'B' }, ctx)
-    assert.deepEqual(await takeReplies(home, ['q-a', 'q-c']), { 'q-a': { text: '**A**: `cart.ts:12`', at: '2026-12-18T10:00:00Z' } })
+    const taken = await takeReplies(home, ['q-a', 'q-c'])
+    assert.deepEqual(Object.keys(taken), ['q-a'])
+    assert.equal(taken['q-a'].text, '**A**: `cart.ts:12`')
+    assert.match(taken['q-a'].at, /^\d{4}-\d\d-\d\dT/)
     assert.deepEqual(await takeReplies(home, ['q-a']), {}, 'taken once')
     assert.deepEqual(Object.keys(await takeReplies(home, ['q-b', '../x'])), ['q-b'])
     assert.deepEqual(await readdir(repliesDir(home)), [])
     await assert.rejects(callTool('review_reply', { id: '../escape', text: 'x' }, ctx), /id/)
     await assert.rejects(callTool('review_reply', { id: 'q-d', text: '' }, ctx), /text/)
   } finally {
+    for (const [k, v] of Object.entries(real)) v === undefined ? delete process.env[k] : (process.env[k] = v)
     await rm(home, { recursive: true, force: true })
   }
 })

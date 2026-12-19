@@ -28,7 +28,7 @@ const EXT = '.orcareview'
 const MAX_TEXT = 10_000
 const MAX_FILE_BYTES = 8 * 1024 * 1024
 
-export type Context = { cwd: string; now?: () => string; env?: Record<string, string | undefined> }
+export type Context = { cwd: string }
 
 function text(args: Obj, key: string, { optional = false, max = MAX_TEXT } = {}): string | undefined {
   const v = args[key]
@@ -176,7 +176,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     const v = text(args, k, { optional: true, max: k === 'whatItDoes' ? 1000 : 300 })
     if (v) head[k] = v
   }
-  const id = into ? (into.id ?? target!.id) : args.id ?? `review-${(ctx.now?.() ?? new Date().toISOString()).replace(/[^0-9]/g, '').slice(0, 14)}-${randomUUID().slice(0, 6)}` // two in one second do not collide
+  const id = into ? (into.id ?? target!.id) : args.id ?? `review-${new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)}-${randomUUID().slice(0, 6)}` // two in one second do not collide
   if (typeof id !== 'string' || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)')
   if (args.previous !== undefined && (typeof args.previous !== 'string' || !ID_RE.test(args.previous))) fail('previous: the earlier review\'s id')
   if (!Array.isArray(args.findings) || args.findings.length > 500) fail('findings: expected an array of at most 500')
@@ -324,7 +324,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   if (into) return appendFindings(target!.file, findings, { warnings, dropped })
   // Who wrote it, so 에이전트에게 고치게 하기 can hand the fix back to that session. Claude Code gives its
   // MCP servers its session id; other agents may pass createdBy themselves.
-  const sid = (ctx.env ?? process.env).CLAUDE_CODE_SESSION_ID
+  const sid = process.env.CLAUDE_CODE_SESSION_ID
   const createdBy = isObj(args.createdBy) ? pick(args.createdBy, ['agent', 'sessionId']) : sid ? { agent: 'claude', sessionId: sid } : undefined
   const usage = args.usage === undefined ? undefined : agentUsageOf(args.usage)
   if (typeof usage === 'string') fail(usage)
@@ -405,7 +405,7 @@ async function reviewSkillsReport(args: Obj, ctx: Context) {
   if (!isSession(args.session)) fail('session: the session string Verdict gave you')
   const list = skillsOf(args.skills)
   if (typeof list === 'string') fail(`skills${list}`)
-  const at = ctx.now?.() ?? new Date().toISOString()
+  const at = new Date().toISOString()
   await updateReview(file, (r) => ({ ...r, skills: { session: args.session as string, at, list: list as Exclude<typeof list, string> } }))
   return { path: file, skills: (list as unknown[]).length }
 }
@@ -524,7 +524,7 @@ async function reviewAnswer(args: Obj, ctx: Context) {
   const { file } = await locate(args, ctx)
   const findingId = text(args, 'findingId', { max: 80 })
   const answer = text(args, 'text')!
-  const entry = { id: randomUUID(), from: 'agent' as const, text: answer, at: ctx.now?.() ?? new Date().toISOString() }
+  const entry = { id: randomUUID(), from: 'agent' as const, text: answer, at: new Date().toISOString() }
   const next = await updateReview(file, (r) =>
     r.findings.some((f) => f.id === findingId) ? { ...r, findings: r.findings.map((f) => (f.id === findingId ? { ...f, thread: [...f.thread, entry] } : f)) } : `findingId: no finding ${findingId}`
   )
@@ -535,8 +535,8 @@ async function reviewAnswer(args: Obj, ctx: Context) {
 async function reviewReply(args: Obj, ctx: Context) {
   const id = text(args, 'id', { max: 80 })!
   if (!ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)')
-  // The same ~ the MCP launcher (orca-plugin.json) and the worker read; tests pass their own.
-  await writeReply(ctx.env?.HOME ?? homedir(), id, { text: text(args, 'text')!, at: ctx.now?.() ?? new Date().toISOString() })
+  // The same ~ the MCP launcher (orca-plugin.json) and the worker read (homedir() follows HOME, USERPROFILE on Windows).
+  await writeReply(homedir(), id, { text: text(args, 'text')!, at: new Date().toISOString() })
   return { id, delivered: true }
 }
 
@@ -574,7 +574,7 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
   }
   if (unexplained.length)
     fail(`explain every changed hunk: give fixes[].changes [{ line, findingId }] (the finding it serves) or [{ line, reason }] (one line why), with line a new-side line inside the hunk. Not explained:\n${unexplained.join('\n')}`)
-  const at = ctx.now?.() ?? new Date().toISOString()
+  const at = new Date().toISOString()
   const usage = args.usage === undefined ? undefined : agentUsageOf(args.usage)
   if (typeof usage === 'string') fail(usage)
   const checks = args.checks === undefined ? undefined : checksOf(args.checks)
@@ -653,7 +653,7 @@ async function reviewAddExplainSteps(args: Obj, ctx: Context) {
   for (const a of answers as string[]) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`)
   // Ids are the merge key: give each new step a fresh one unless the agent chose its own.
   const steps = (args.steps as unknown[]).map((s) => (isObj(s) ? { ...s, id: typeof s.id === 'string' && ID_RE.test(s.id) ? s.id : randomUUID() } : s)) as Step[]
-  const at = ctx.now?.() ?? new Date().toISOString()
+  const at = new Date().toISOString()
   let total = 0
   await updateReview(file, (now) => ({
     ...now,

@@ -17,7 +17,7 @@ async function repo() {
   dirs.push(r.root)
   return r
 }
-const call = (root: string, name: string, args: Record<string, unknown>) => callTool(name, args, { cwd: root, now }) as Promise<Record<string, unknown>>
+const call = (root: string, name: string, args: Record<string, unknown>) => callTool(name, args, { cwd: root }) as Promise<Record<string, unknown>>
 /** The person accepts `ids` and submits, as the editor writes it. */
 async function judge(file: string, ids = ['caps']) {
   const r = parseReview(await readFile(file, 'utf8'))
@@ -180,7 +180,7 @@ test('explain loop: claim at create, the human asks, the agent appends checked s
   assert.ok(after.ok)
   if (after.ok) {
     const ex = after.review.findings[0].explain!
-    assert.equal(ex.requests[0].answeredAt, now())
+    assert.match(ex.requests[0].answeredAt ?? '', /^\d{4}-\d\d-\d\dT/)
     assert.equal(ex.steps[1].kind, 'code')
     assert.ok(ex.steps[1].id.length > 8, 'new steps get an id')
   }
@@ -195,7 +195,10 @@ test('explain loop: claim at create, the human asks, the agent appends checked s
 test('review_create records who wrote it: Claude Code’s session id, or createdBy given', async () => {
   const { root } = await repo()
   const make = async (id: string, extra: Record<string, unknown>, env: Record<string, string>) => {
-    const out = (await callTool('review_create', { id, title: 'X', repo: { base: 'main', head: 'feature' }, findings: [], ...extra }, { cwd: root, now, env })) as { path: string }
+    const was = process.env.CLAUDE_CODE_SESSION_ID
+    if (env.CLAUDE_CODE_SESSION_ID) process.env.CLAUDE_CODE_SESSION_ID = env.CLAUDE_CODE_SESSION_ID
+    else delete process.env.CLAUDE_CODE_SESSION_ID
+    const out = (await callTool('review_create', { id, title: 'X', repo: { base: 'main', head: 'feature' }, findings: [], ...extra }, { cwd: root }).finally(() => (was === undefined ? delete process.env.CLAUDE_CODE_SESSION_ID : (process.env.CLAUDE_CODE_SESSION_ID = was)))) as { path: string }
     const r = parseReview(await readFile(out.path, 'utf8'))
     return r.ok ? r.review.createdBy : 'invalid'
   }
@@ -279,7 +282,8 @@ test('review_attach_fix stores the checks the agent ran; a bad one is refused; t
   const r = parseReview(await readFile(join(root, '.orca/reviews/k1.orcareview'), 'utf8'))
   assert.ok(r.ok && r.ok)
   if (!r.ok) return
-  assert.deepEqual(r.review.checks, { at: now(), items: [{ name: 'tsc', status: 'pass' }, { name: 'unit', status: 'fail' }] })
+  assert.match(r.review.checks?.at ?? '', /^\d{4}-\d\d-\d\dT/)
+  assert.deepEqual({ ...r.review.checks, at: 'x' }, { at: 'x', items: [{ name: 'tsc', status: 'pass' }, { name: 'unit', status: 'fail' }] })
 
   const { gitChangedSince, gitSnapshot } = await import('../src/git')
   const snap = await gitSnapshot(root)
