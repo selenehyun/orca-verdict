@@ -42,7 +42,13 @@ async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[
   // The remote that fetches from the PR's repo; without one, those that do not show whose they are (behind an SSH host alias).
   // Never one that is another repo's: its PR of the same number is another PR.
   const remotes = (await remotesOf(cwd)).map(([name, url]) => ({ name: name!, repo: repoOfRemote(url!) }))
-  const own = remotes.filter((r) => r.repo === `${pr.owner}/${pr.repo}`.toLowerCase())
+  const isPrs = (repo?: string) => repo?.toLowerCase() === `${pr.owner}/${pr.repo}`.toLowerCase()
+  let own = remotes.filter((r) => isPrs(r.repo))
+  // A renamed or moved repo's remote may still have its old name, which GitHub answers with the new one.
+  if (!own.length) {
+    const now = await Promise.all(remotes.map((r) => r.repo && new GitHub(ghExec(cwd)).rest<{ full_name?: string }>(`repos/${r.repo}`).then((x) => x.full_name, () => undefined)))
+    own = remotes.filter((_, i) => isPrs(now[i]))
+  }
   let failed: Error | undefined
   for (const remote of new Set((own.length ? own : remotes.filter((r) => !r.repo)).map((r) => r.name))) {
     await run(cwd, ['fetch', '--quiet', '--no-tags', remote, pullSpec(remote, pr.number)]).catch((e: Error) => (failed ??= e))
@@ -51,12 +57,12 @@ async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[
   if (failed) throw new GhError('network', failed.message)
   throw new GhError('network', `commit ${left.slice(0, 7)} is not in ${cwd} after git fetch`)
 }
-/** Commits on `ref` that neither a remote-tracking branch nor the PR head has: the local work GitHub cannot show.
+/** Commits on `ref` that no remote-tracking branch, no PR head fetched before (pullSpec) nor the PR head itself has: the local work GitHub cannot show.
  *  The PR head counts too (a fork PR's checkout has no remote-tracking branch); when it is not here yet it is
  *  fetched from the base repo's pull ref. Unknown counts as none (새로고침 then rebuilds from GitHub). */
 async function unpushedOf(cwd: string, ref: string, prHead: string, pr: PrRef): Promise<number> {
   if (!isSafeRef(ref)) return 0
-  const count = () => run(cwd, ['rev-list', '--count', `${ref}^{commit}`, '--not', '--remotes', prHead]).catch(() => undefined)
+  const count = () => run(cwd, ['rev-list', '--count', `${ref}^{commit}`, '--not', '--remotes', '--glob=refs/verdict/pull', prHead]).catch(() => undefined)
   const n = (await count()) ?? (await ensureCommits(cwd, pr, [prHead]).then(count, () => undefined))
   return Number(n) || 0
 }

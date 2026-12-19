@@ -376,7 +376,7 @@ test('a lost discard is judged only under the account that sent it: another acco
 test('a lost discard of a draft that was published on the web is not a discard', async () => {
   const discard = (node: string) =>
     write({ op: 'discard' }, { pr: { ...pr, pending: { id: 'PRR_5', count: 1, commit: pr.headSha } } }, {}, (c) => (c.query!.startsWith('mutation') ? http(502, { message: 'Bad gateway' }) : c.query!.includes('node(id: $id)') ? node : prNow(pr))).then((r) => r.out)
-  assert.equal(await discard(http(200, { data: { node: { state: 'COMMENTED' } } })), 'notApplied')
+  assert.equal(await discard(http(200, { data: { node: { state: 'COMMENTED' } } })), 'changed')
   assert.deepEqual(await discard(http(200, { data: { node: null }, errors: [{ type: 'NOT_FOUND', message: 'Could not resolve to a node' }] })), { reconciled: true })
 })
 

@@ -352,8 +352,8 @@ async function freshenOnce(): Promise<boolean> {
     await tab('gh.openPr', { url: fresh.github!.url }, LONG)
     return host.flash(t('gh.refreshedApart')), true
   }
+  freshened = diffSource(next) // before adopted runs: this swap is not another tab's
   host.replace(next, changed) // the boxes follow it too (adopted)
-  freshened = diffSource(next)
   snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
   sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
   const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')

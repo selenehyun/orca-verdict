@@ -541,9 +541,12 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
       if (!id) return {}
       run = () => gh.graphql(M.discard, { review: id }, { write: true })
       // Done means it is gone: no longer a draft may also be published, from the web.
-      check = async () =>
-        (await prMeta(as, ref)).pending?.id !== id &&
-        (await as.graphql<{ node: { state: string } | null }>(M.reviewState, { id }).then((d) => !d.node, (e: unknown) => (e instanceof GhError && e.code === 'notFound' ? true : Promise.reject(e))))
+      check = async () => {
+        if ((await prMeta(as, ref)).pending?.id === id) return false
+        const { node } = await as.graphql<{ node: { state: string } | null }>(M.reviewState, { id }).catch((e: unknown) => (e instanceof GhError && e.code === 'notFound' ? { node: null } : Promise.reject(e)))
+        if (node) throw new GhError('changed', 'the pending review')
+        return true
+      }
       break
     }
   }
@@ -556,8 +559,8 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
     let done: boolean
     try {
       done = await check()
-    } catch {
-      throw e
+    } catch (told) {
+      throw told instanceof GhError && told.code === 'changed' ? told : e
     }
     if (!done) throw await refused(new GhError('notApplied', m.op))
     return { reconciled: true, ...(review ? { pendingId: review } : {}) }
@@ -623,10 +626,13 @@ const FILES_BYTES = MAX_REVIEW_BYTES - 1024 * 1024
 /** `review` with the files that fit; past the budget the biggest ones keep only their name, marked `missing`. */
 function fitted(review: Review): Review {
   // Each measured as it is written, one at a time: a whole review past the limit is never built as one text.
-  const size = review.files.map((f) => new TextEncoder().encode(serializeReview({ ...review, summary: '', files: [f] })).length)
+  const bytes = (files: ReviewFile[]) => new TextEncoder().encode(serializeReview({ ...review, files })).length
+  const rest = bytes([])
+  const size = review.files.map((f) => bytes([f]) - rest)
+  if (size.reduce((a, b) => a + b, rest) <= MAX_REVIEW_BYTES) return review
   let left = FILES_BYTES
   const kept = new Set([...size.keys()].sort((a, b) => size[a]! - size[b]!).filter((i) => (left -= size[i]!) >= 0))
-  return kept.size === size.length ? review : { ...review, files: review.files.map((f, i) => (kept.has(i) || !f.hunks?.length ? f : bothSides({ ...f, hunks: [], note: 'missing' }))) }
+  return { ...review, files: review.files.map((f, i) => (kept.has(i) || !f.hunks?.length ? f : bothSides({ ...f, hunks: [], note: 'missing' }))) }
 }
 
 export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review> {

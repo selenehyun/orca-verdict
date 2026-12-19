@@ -89,6 +89,14 @@ test('새로고침 of a checkout review brings the PR head into its clone before
     assert.equal(await has(next), true)
   })
   assert.equal((await run(clone, ['for-each-ref', '--format=%(refname)', 'refs/verdict/pull/another'])).trim(), '')
+  // Unless that is the PR's repo under its old name.
+  await origin.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'last')
+  await origin.git('update-ref', 'refs/pull/3/head', 'feature')
+  const last = await sha(origin.root, 'feature')
+  await withGh(`if (args.at(-1) === 'repos/x/app') return api({ full_name: 'O/app' })\n${prApi('o', last, await sha(origin.root, 'main'))}`, async () => {
+    await handlers['gh.fresh']!({ github, checkout: true }, { panel: { id: 'tab' } })
+    assert.equal(await sha(clone, 'refs/verdict/pull/another/3/head'), last)
+  })
   // gh.lines: a file's own diff between two commits, from the clone; what it cannot read is left out.
   await withGh(`return [1, 'HTTP/2.0 404 Not Found\\nX-Fake: 1\\n\\n{}']`, async () => {
     const at = (c: string, path: string) => ({ sha: c, path })
