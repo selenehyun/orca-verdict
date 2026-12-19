@@ -228,6 +228,14 @@ test("a review of the agent's own files (readAt) is pinned to the PR's head by a
   // Read from the commit the agent's places were checked at, they are sure.
   const added = { path: 'a.ts', hunks: [{ header: '@@ -0,0 +1,5 @@', lines: Array.from({ length: 5 }, (_, i) => ({ type: 'add' as const, newNo: i + 1, text: 'n' })) }] }
   assert.deepEqual(carryReview(own, now, { 'head:a.ts': added, 'head:c.ts': { path: 'c.ts', hunks: [] } }).review.findings[0]!.edits!.map((e) => [e.line, e.unconfirmed]), [[45, undefined], [9, undefined]])
+  // An uncommitted line is in neither commit, whatever stands at its number there; an unshown one is where it was at the same commit.
+  const same = { ...now, github: { ...now.github!, headSha: '1'.repeat(40) }, files: [file('a.ts', ['x', 'other()'])] } as Review
+  const there = carryReview({ ...own, findings: [finding({ line: 1, quote: 'x', edits: [edit('a.ts', 2), edit('a.ts', 40)] })] }, same)
+  assert.deepEqual(there.review.findings[0]!.edits!.map((e) => [e.line, e.unconfirmed]), [[2, true], [40, undefined]])
+  assert.equal(carryReview({ ...own, findings: [], notes: [{ id: 'n2', file: 'a.ts', line: 2, text: 'here', at: 't' }] } as Review, same).lost, true)
+  // Checked against the agent's own whole file, not the commit.
+  const whole = carryReview({ ...own, files: [{ ...own.files[0]!, content: { head: 'x' } }] }, now, { 'head:a.ts': added }).review.findings[0]!.edits![0]!
+  assert.deepEqual([whole.line, whole.unconfirmed], [40, true])
   // Its checks ran on the agent's working tree, even when the PR's head is the commit it named.
   assert.deepEqual(agentItems(carryReview(own, { ...now, github: { ...now.github!, headSha: '1'.repeat(40) } }).review.checks), [])
   // An agent write before the refresh is saved keeps the new pin; a line only the working tree had makes it another round.

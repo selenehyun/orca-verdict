@@ -460,19 +460,22 @@ function place(c: Carry, path: string, ref: 'base' | 'head', line: number, end: 
     if (by.size === 1 && shift !== undefined) return { line: line + shift, state: 'sure' }
     gone = by.size > 0
   }
+  // Lines of the agent's own files may be in no commit, so no diff between commits tells where they went.
+  if (own && ref === 'head' && (range.some((n) => shown.has(n)) || was?.content?.head !== undefined)) return { line, state: gone ? 'gone' : 'unsure' }
+  const name = (f: ReviewFile | undefined) => (ref === 'base' ? f?.previousPath : undefined) ?? path
+  const side = ref === 'head' ? headOf : baseOf
+  const [from, to] = [{ sha: side(c.old), path: name(was) }, { sha: side(c.fresh), path: name(now) }]
+  if (from.sha && from.sha === to.sha && from.path === to.path) return { line, state: 'sure' }
   const key = `${ref}:${path}`
   const map = c.maps[key]
   if (map) {
-    const to = across(map, line)
-    const at = (n: number) => to !== undefined && across(map, n) === n + to - line
-    if (to === undefined || !range.every(at)) return { line, state: 'gone' }
+    const dest = across(map, line)
+    const at = (n: number) => dest !== undefined && across(map, n) === n + dest - line
+    if (dest === undefined || !range.every(at)) return { line, state: 'gone' }
     // As in follow: with a changed neighbour, the same text may be another function's.
-    return { line: to, state: (line === 1 || at(line - 1)) && at(end + 1) ? 'sure' : 'unsure' }
+    return { line: dest, state: (line === 1 || at(line - 1)) && at(end + 1) ? 'sure' : 'unsure' }
   }
-  const side = ref === 'head' ? headOf : baseOf
-  const [from, to] = [side(c.old), side(c.fresh)]
-  const name = (f: ReviewFile | undefined) => (ref === 'base' ? f?.previousPath : undefined) ?? path
-  if (from && to) c.asks[key] = { from: { sha: from, path: name(was) }, to: { sha: to, path: name(now) } }
+  if (from.sha && to.sha) c.asks[key] = { from: { ...from, sha: from.sha }, to: { ...to, sha: to.sha } }
   return { line, state: gone ? 'gone' : 'unsure' }
 }
 /** `p` (an explanation's place, an edit, a note, a finding outside the change) at its new line; never dropped: one whose lines
