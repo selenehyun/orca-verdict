@@ -9,7 +9,7 @@ import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { withQuote } from '../src/cursor/interact'
 import { coded, locale, t, text as textOf } from '../src/i18n'
-import { sent, waits, whole, why } from './pending'
+import { sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/decisions'
@@ -50,7 +50,7 @@ function fileText(ref: CodeRef, path: string): Promise<FileText> {
   const key = JSON.stringify(where)
   let got = fileCache.get(key)
   if (!got) {
-    got = whole('file.read', where).then(
+    got = whole('file.read', { ref: where.ref, path: where.path }).then(
       ({ text }) => ({ text }),
       (e: Error) => (fileCache.delete(key), { error: why(e) })
     )
@@ -165,7 +165,7 @@ export function requestMore(quote = cursor?.selectionQuote()) {
   const stepId = walk && walkStop ? walkStop.stepId : undefined
   openMode({ kind: 'more', id: f.id, ...(stepId ? { stepId } : {}), ...(quote ? { quote } : {}) })
   // The CLI starts while the person picks: the answer meets a process that is already up.
-  void orca.plugin.request('explain.warm', inWorkspace(review)).catch(() => null)
+  void tab('explain.warm', {}).catch(() => null)
 }
 export function sendMore(choice: ExplainChoice = 'more') {
   if (mode.kind !== 'more') return
@@ -245,7 +245,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, { id: f.id, request })
     return render()
   }
-  const r: { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask, ...inWorkspace(review) }, { timeoutMs: 60_000 })
+  const r: { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask }, { timeoutMs: 60_000 })
     .catch((e: Error) => ({ steps: [] as Step[], error: /timeout/i.test(e.message) ? coded('live.timeout', { s: 60 }) : e.message }))
   // What a lost event did not bring still lands, once.
   if (r.answer) addLive(requestId, { answer: r.answer })
@@ -269,7 +269,7 @@ const newAnswer = (l: Live): Answer => ({ id: l.answerId, requestId: l.requestId
 async function investigateLive(asked: Live, ask: ExplainAsk) {
   const { requestId } = ask
   const done = new Promise<InvestigateResult>((resolve) => investigations.set(requestId, resolve))
-  const started = await sent('explain.investigate', { ask, ...inWorkspace(review) })
+  const started = await sent('explain.investigate', { ask })
     .catch((e: Error): { started: boolean; error?: string; gen?: string } => ({ started: false, error: why(e) }))
   // Done, cancelled or its worker restarted: each resolves the one waiter, so the check ends once.
   const stop = started.started ? waits.watch(started.gen, () => investigations.get(requestId)?.({ evidence: [], ms: 0, error: coded('worker.restarted') })) : undefined
@@ -569,7 +569,7 @@ export async function refreshChecks() {
   const r = review
   if (!r?.repo?.head) return
   clearTimeout(checksTimer)
-  const out = await orca.plugin.request('checks.pr', { ...inWorkspace(r), head: r.repo.head, ...(r.github ? { github: r.github } : {}) }, LONG).catch((e: unknown) => (console.warn('checks not read', e), undefined))
+  const out = await tab('checks.pr', { head: r.repo.head, ...(r.github ? { github: r.github } : {}) }, LONG).catch((e: unknown) => (console.warn('checks not read', e), undefined))
   if (review?.repo?.head !== r.repo.head) return
   // A failed read (offline, a rate limit) keeps the last checks and reads again in 30 s, as while they still run.
   if (out) {
@@ -658,9 +658,9 @@ async function renewSeen(r: Review) {
   try {
     const was = seen
     const shown = changed
-    const snap = r.repo ? await orca.plugin.request('delta.snap', inWorkspace(r)).then((x) => x.snap, () => undefined) : undefined
+    const snap = r.repo ? await tab('delta.snap', {}).then((x) => x.snap, () => undefined) : undefined
     if (g !== gen) return
-    const read = !r.repo ? [] : !snap ? undefined : !was?.snap ? [] : await whole('delta.changes', { ...inWorkspace(r), snap: was.snap, to: snap }).then((x) => x.files, () => undefined)
+    const read = !r.repo ? [] : !snap ? undefined : !was?.snap ? [] : await whole('delta.changes', { snap: was.snap, to: snap }).then((x) => x.files, () => undefined)
     if (g !== gen) return
     if (!was || (read && JSON.stringify(read) === JSON.stringify(shown))) {
       seen = snapshot(r, now(), snap)
@@ -680,7 +680,7 @@ export async function refreshChanges() {
   if (!r?.repo || !seen?.snap || renewing || Date.now() - changesAt < 1500) return
   changesAt = Date.now()
   const g = ++gen
-  const got = await whole('delta.changes', { ...inWorkspace(r), snap: seen.snap }).catch((e: Error) => void console.warn('changes not read', e))
+  const got = await whole('delta.changes', { snap: seen.snap }).catch((e: Error) => void console.warn('changes not read', e))
   if (g !== gen) return
   // A failure (no repository, the budget spent) waits a minute instead of failing again on every focus.
   if (!got) return void (changesAt = Date.now() + 60_000)

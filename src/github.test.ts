@@ -461,7 +461,7 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data
   try {
     const handlers: Record<string, (input: unknown, at?: unknown) => Promise<{ key: string }>> = {}
     githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as never, {} as never)
-    const { key } = await handlers['gh.load']!({ github: { ...ref, url: pr.url, headSha: pr.headSha, baseSha: pr.baseSha } })
+    const { key } = await handlers['gh.load']!({ github: { ...ref, url: pr.url, headSha: pr.headSha, baseSha: pr.baseSha } }, { panel: { id: 'tab' } })
     const write = (id: string, again?: true) => Promise.resolve().then(() => handlers['gh.mutate']!({ key, id, ...(again ? { again } : {}), expectedHead: pr.headSha, diff: { baseSha: '' }, pending: null, viewer: 'me', mutation: { op: 'resolve', threadId: 'T' } }, { panel: { id: 'tab' } }))
     const lost = await write('never-seen', true).catch((e: Error) => codeOf(e.message))
     assert.equal(lost, 'gh.err.unknownOutcome')

@@ -8,7 +8,7 @@ import { isStructured, looseHunks } from '../src/decisions'
 import { listTitle } from '../src/panel-model'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { diskTags, revertToDisk } from './sync'
-import { focusTerminal, ofTab, pendingActions, sent, waits, whole, why } from './pending'
+import { focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { busyBtn, failNote, LONG } from './github'
 import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
@@ -115,7 +115,7 @@ function finish(resendUnknown = false) {
 /** The same decisions to the agent once more. Nothing is written first: the file holds them since they were sent. */
 function askAgain(r: Review, resendUnknown = false) {
   sendHandoff(r)
-  ofTab((tags) => orca.plugin.request('review.handoff', { tags, again: true, ...(resendUnknown ? { resend: true as const } : {}) }, LONG))
+  ofTab((tags) => tab('review.handoff', { tags, again: true, ...(resendUnknown ? { resend: true as const } : {}) }, LONG))
     .then(({ gen }) => watchHandoff(gen, true))
     .catch((e: Error) => handoffEnded({ error: why(e) }))
 }
@@ -173,7 +173,7 @@ export function againButton(r: Review) {
   return button(againBusy ? t('again.busy') : t('again.offer'), { class: 'btn cta', title: t(againBusy ? 'again.busyHow' : 'again.offerHow'), disabled: againBusy, 'data-anchor': 'header.again' }, () => {
     againBusy = true
     render()
-    ofTab((tags) => orca.plugin.request('review.again', { tags }, LONG))
+    ofTab((tags) => tab('review.again', { tags }, LONG))
       .then(({ gen }) => {
         // Its worker restarting ends it like review.againEnded would (unless that already came).
         unwatchAgain?.()

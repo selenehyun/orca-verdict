@@ -212,6 +212,14 @@ export const readiest = <A extends { terminalId?: string | null; state: string; 
 export async function typeInto(orca: OrcaWorkerApi, terminalId: string, text: string): Promise<void> {
   if (!(await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true })).accepted) throw new Error(coded('handoff.notTyped'))
 }
+/** The one rule right before a prompt goes into an agent's terminal (deliver's live and resumed paths): that terminal's latest
+ *  status, read now. One asking the person (a permission or question on screen) is left to them, as typing would answer it;
+ *  one that never reported is typed into. */
+async function typeIfFree(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, text: string) {
+  const now = (await orca.host.call('agents.list', { workspaceId })).agents.find((a) => a.terminalId === terminalId)
+  if (now && ASKS.has(now.state)) throw asksPerson(now)
+  await typeInto(orca, terminalId, text)
+}
 /** A new agent in the workspace, started with `prompt`. */
 export const launch = (orca: OrcaWorkerApi, workspaceId: string, agent: string, prompt: string) =>
   orca.host.call('agent.launch', { workspaceId, agent, prompt: typable(prompt) })
@@ -274,7 +282,7 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     }
     if (live) {
       await canType()
-      await typeInto(orca, live.terminalId!, prompt)
+      await typeIfFree(orca, ws.id, live.terminalId!, prompt)
       return { path: 'live', agent: live.agent ?? o.agent ?? 'agent', ...(live.sessionId ? { sessionId: live.sessionId } : {}), terminalId: live.terminalId!, ...(IDLE.has(live.state) ? {} : { queued: true }) }
     }
   }
@@ -284,11 +292,9 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   if (pick && RESUMABLE.has(pick.agent)) {
     await canType()
     const r = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: pick.agent as never, sessionId: pick.sessionId })
-    // The resumed agent gets the prompt once it is ready, like a launch prompt. One that still asks the person (a permission
-    // or question on screen) is left to them, as a live one is: typing there would answer it. One that never reported is typed into.
-    const last = await waitIdle(orca, ws.id, r.terminalId, poll)
-    if (last && ASKS.has(last.state)) throw asksPerson(last)
-    await typeInto(orca, r.terminalId, prompt)
+    // The resumed agent gets the prompt once it is ready (or after 60 s), like a launch prompt, by the live path's rule.
+    await waitIdle(orca, ws.id, r.terminalId, poll)
+    await typeIfFree(orca, ws.id, r.terminalId, prompt)
     return { path: 'resume', agent: pick.agent, sessionId: pick.sessionId, terminalId: r.terminalId }
   }
   // (3) A new agent.
@@ -296,21 +302,18 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   return { path: 'launch', agent: o.fixAgent, terminalId }
 }
 
-/** Until the agent in `terminalId` is ready for input (or 60 s): the agent as last seen, if it ever reported. */
+/** Until the agent in `terminalId` is ready for input, or 60 s. */
 async function waitIdle(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, poll: number) {
   const waiter = agentWaiter(orca, inWorkspace(workspaceId, terminalId))
-  let last: SessionOf | undefined
   try {
     for (const end = Date.now() + 60_000; Date.now() < end; await waiter.next(Math.min(5 * poll, end - Date.now()))) {
-      last = (await orca.host.call('agents.list', { workspaceId })).agents.find((x) => x.terminalId === terminalId) ?? last
-      if (last && IDLE.has(last.state)) return last
+      const a = (await orca.host.call('agents.list', { workspaceId })).agents.find((x) => x.terminalId === terminalId)
+      if (a && IDLE.has(a.state)) return
     }
-    return last
   } finally {
     waiter.dispose()
   }
 }
-type SessionOf = Exclude<Awaited<ReturnType<typeof sessionIn>>, string>
 
 // ---------- agent-wait ----------
 // Waiting on agents without polling: `agent.status.changed` (contributes.events) wakes a wait at once.

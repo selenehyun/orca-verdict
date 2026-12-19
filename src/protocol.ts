@@ -22,7 +22,7 @@ export type Grows = 'review.handoff' | 'explain.ask' | 'explain.investigate' | '
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
-export type SkillsWhere = { workspacePath?: string; github?: PrWhere; home?: string; /** The editor's file folder as review.bind found it. */ bound?: string; /** Which file the tab is: the texts it last had from disk (editor/sync.ts diskTags), checked against its bound file. */ review: { tags?: string[] } }
+export type SkillsWhere = { github?: PrWhere; home?: string; /** The editor's file folder as review.bind found it. */ bound?: string; /** Which file the tab is: the texts it last had from disk (editor/sync.ts diskTags), checked against its bound file. */ review: { tags?: string[] } }
 
 /** The director as the editor sees it: whether plans can come, and from what. */
 export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm; /** PR mode: the model's start order and summaries are still coming; `director.open` again answers once they are there. */ warming?: boolean }
@@ -30,38 +30,38 @@ export type DirectorStatus = { available: boolean; cli?: string; model: string; 
 declare module 'orca' {
   interface PluginRequests {
     /** Opens one of the review's files in Orca's editor. `path` is relative to the workspace. */
-    'review.openFile': { input: { workspacePath?: string; path: string }; output: { opened: true } }
+    'review.openFile': { input: { path: string }; output: { opened: true } }
     /** Mirrors the review's progress on the status bar item. */
     'review.status': {
-      input: { text: string; tone: 'neutral' | 'warning' | 'success'; tooltip?: string; /** The editor's language (the worker has none of its own) and which review it shows: the status item's click goes back to it. */ locale?: string; review?: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[] } }
+      input: { text: string; tone: 'neutral' | 'warning' | 'success'; tooltip?: string; /** The editor's language (the worker has none of its own) and which review it shows: the status item's click goes back to it. */ locale?: string; review?: { title: string; findingIds: string[]; id?: string; tags?: string[] } }
       output: { ok: true }
     }
     /** Rebuilds the diff with `git diff base...head` in the review's workspace. */
     'review.refreshDiff': {
-      input: { workspacePath?: string; base: string; head: string }
+      input: { base: string; head: string }
       output: { files: ReviewFile[] } | Parts
     }
     /** The next part of an answer too big for one (Parts); the editor joins them (editor/pending.ts whole). */
     'answer.part': { input: { token: string; offset: number }; output: { text: string; next?: number } }
     /** One file's whole text at a git ref, for the walkthrough (`git show ref:path` in the workspace). */
     'file.read': {
-      input: { workspacePath?: string; ref: string; path: string }
+      input: { ref: string; path: string }
       output: { text: string } | Parts
     }
     /** Starts (or keeps) this editor's director process and warms it up. Answers once it is warm. */
-    'director.open': { input: { brief: ReviewBrief; workspacePath?: string }; output: DirectorStatus }
+    'director.open': { input: { brief: ReviewBrief }; output: DirectorStatus }
     /** A cue plan for the screen within the turn deadline; `fallback` (no cues) when there is none. */
     'director.plan': {
       input: { screen: ScreenState; key: string; prefetch?: boolean }
       output: { cues: Cue[]; source: PlanSource; ms: number; firstCueMs?: number; dropped: string[]; reason?: string }
     }
     /** Starts this editor's explainer process early (the person opened the "이해 안 됨" question). */
-    'explain.warm': { input: { workspacePath?: string }; output: { ok: boolean; reason?: string } }
+    'explain.warm': { input: Record<string, never>; output: { ok: boolean; reason?: string } }
     /** Answers "이해 안 됨" on the spot; the answer and each step also arrive as `explain.live` while they stream. */
-    'explain.ask': { input: { ask: ExplainAsk; workspacePath?: string } | Uploaded; output: ExplainResult & { model: string } }
+    'explain.ask': { input: { ask: ExplainAsk } | Uploaded; output: ExplainResult & { model: string } }
     /** 확인을 맡기기: starts a read-only check in the review's workspace. It can outlast a request, so it
      *  streams `explain.live` progress lines and ends as `explain.done`. */
-    'explain.investigate': { input: { ask: ExplainAsk; workspacePath?: string } | Uploaded; output: { started: boolean; error?: string; /** The worker generation running it (worker.started). */ gen?: string } }
+    'explain.investigate': { input: { ask: ExplainAsk } | Uploaded; output: { started: boolean; error?: string; /** The worker generation running it (worker.started). */ gen?: string } }
     /** Which review's ledger this editor's model calls add to (`cost:<review id>`); the worker writes it. */
     'cost.bind': { input: { key: string }; output: { ok: boolean } }
     /** Cancels the question or check being answered for this editor. */
@@ -82,16 +82,16 @@ declare module 'orca' {
     /** With directorTrace on: appends what the cursor did (shown, ended and why, dropped) to this editor's trace file. */
     'cursor.trace': { input: { entries: Record<string, unknown>[] }; output: { ok: boolean } }
     /** "마지막으로 본 이후": the working tree now, as a commit sha to diff against later. */
-    'delta.snap': { input: { workspacePath?: string }; output: { snap: string } }
+    'delta.snap': { input: Record<string, never>; output: { snap: string } }
     /** What changed in the working tree since that sha (tracked files, no context lines). */
-    'delta.changes': { input: { workspacePath?: string; snap: string; /** A later snapshot to diff to instead of the working tree. */ to?: string }; output: { files: ReviewFile[] } | Parts }
+    'delta.changes': { input: { snap: string; /** A later snapshot to diff to instead of the working tree. */ to?: string }; output: { files: ReviewFile[] } | Parts }
     /** GitHub's checks (`gh pr checks`) for the review's PR: `github` when it names one, else the PR of `head`; `available: false` without gh or a PR. */
-    'checks.pr': { input: { workspacePath?: string; head: string; github?: GithubSource }; output: { available: boolean; reason?: 'noGh' | 'noPr'; /** The commit the checks ran on (the PR head). */ sha?: string; items: ProjectCheck[] } }
+    'checks.pr': { input: { head: string; github?: GithubSource }; output: { available: boolean; reason?: 'noGh' | 'noPr'; /** The commit the checks ran on (the PR head). */ sha?: string; items: ProjectCheck[] } }
     /** GitHub PR sync (src/gh-worker.ts, through the person's gh). A review opened by URL names its PR
      *  (`github`); else `repo` (a checkout review's): the PR of its head branch in the review's workspace
      *  (`gh pr view`), its pinned head resolved there and its pinned merge base compared with GitHub's, to tell
      *  whether the review's diff is the PR's. */
-    'gh.load': { input: { github?: GithubSource; workspacePath?: string; repo?: Repo }; output: GhLoad }
+    'gh.load': { input: { github?: GithubSource; repo?: Repo }; output: GhLoad }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
     'gh.reload': { input: { key: string; /** The review's base tip and merge base: a moved tip reads the merge base again (PrMeta.mergeBase). */ since?: { baseSha: string; mergeBase?: string } }; output: GhLoad }
     /** The loaded threads or Viewed states, in pages under Orca's 1 MiB answer limit. */
@@ -101,24 +101,24 @@ declare module 'orca' {
     'gh.mutate': { input: Seen & { key: string; id: string; again?: true; mutation: Mutation }; output: Applied }
     /** 새로고침: the PR's review built from GitHub at its current head; nothing written. `checkout` (a checkout review): its
      *  clone gets the head too, since the review then reads code there at that commit; refused when it cannot. */
-    'gh.fresh': { input: { github: { owner: string; repo: string; number: number }; checkout?: { workspacePath?: string } }; output: { review: Review } | Parts }
+    'gh.fresh': { input: { github: { owner: string; repo: string; number: number }; /** Read the commits in the tab's checkout. */ checkout?: true }; output: { review: Review } | Parts }
     /** 새로고침: the diffs of single files between the two commits, where the PR's two diffs cannot tell a place; one that cannot be read is missing. */
-    'gh.lines': { input: { github: { owner: string; repo: string; number: number }; checkout?: { workspacePath?: string }; asks: Record<string, Versions> }; output: { maps: Maps } | Parts }
+    'gh.lines': { input: { github: { owner: string; repo: string; number: number }; checkout?: true; asks: Record<string, Versions> }; output: { maps: Maps } | Parts }
     /** Builds the PR's review from GitHub (no checkout) in the workspace and opens it. */
-    'gh.openPr': { input: { url: string; workspacePath?: string }; output: { file: string } }
+    'gh.openPr': { input: { url: string; /** The standalone form: in the focused workspace. Otherwise the tab's file's workspace. */ focused?: true }; output: { file: string } }
     /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */
     'gh.avatar': { input: { url: string }; output: { data?: string } }
-    'gh.prInfo': { input: { url: string; workspacePath?: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
+    'gh.prInfo': { input: { url: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
     'agent.attach': {
-      input: { workspacePath?: string; github?: PrWhere; start: boolean; pr?: string }
+      input: { github?: PrWhere; start: boolean; pr?: string }
       output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean }
     }
     /** 질문 to that session, through deliver(): live first, then resume, then launch. With a finding, the agent
      *  is told to answer into its thread too (review_answer); with a question id, through review_reply. */
     'agent.ask': {
-      input: { workspacePath?: string; github?: PrWhere; prompt: string; review?: { tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded
+      input: { github?: PrWhere; prompt: string; review?: { tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded
       output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } }
     }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */
@@ -129,9 +129,9 @@ declare module 'orca' {
     /** Starts running `names` one at a time in that session: written to the review, the first one sent. */
     'skills.run': { input: SkillsWhere & { session: string; names: string[]; typed?: string[] }; output: { agent: string; terminalId: string } }
     /** The review skills in the folders `agent` reads for the workspace (src/agent-session.ts), user-only ones marked. */
-    'skills.scan': { input: { workspacePath: string; agent: string }; output: { list: Skill[] } }
+    'skills.scan': { input: { agent: string }; output: { list: Skill[] } }
     /** Before a session reports: one claude -p in the review's workspace lists the review skills it can invoke. */
-    'skills.list': { input: { workspacePath: string; locale: string }; output: { list: Skill[]; agent: string } }
+    'skills.list': { input: { locale: string }; output: { list: Skill[]; agent: string } }
     /** Drops the queued skills of the run (the running one finishes). */
     /** Cancels run `run` ('' for one written before runs had ids) in the editor's bound file (`bound`) only. */
     'skills.cancel': { input: SkillsWhere & { run: string }; output: { ok: true } }

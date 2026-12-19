@@ -17,7 +17,12 @@ import { unpack } from './handoff'
 import { holdAutoOpen, openPrLocally, prInfo } from './pr-local'
 
 type Workspace = { id: string; name: string; path: string }
-type Deps = { resolveWorkspace: (path?: string) => Promise<Workspace>; openInEditor: (ws: Workspace, rel: string) => Promise<void> }
+type Deps = {
+  resolveWorkspace: (path?: string) => Promise<Workspace>
+  openInEditor: (ws: Workspace, rel: string) => Promise<void>
+  /** The verified workspace of the file a review tab is bound to (worker.ts): a tab's requests run there only. */
+  tabWs: (panel: string) => Promise<Workspace>
+}
 type Entry = { ref: PrRef; cwd?: string }
 type Lists = { threads: GhThread[]; viewed: [string, ViewedState][] }
 
@@ -210,13 +215,13 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   const toError = (e: unknown) => (e instanceof GhError ? new Error(e.message) : e)
 
-  orca.panels.handle('gh.load', async ({ github, workspacePath, repo }) => {
+  orca.panels.handle('gh.load', async ({ github, repo }, { panel }) => {
     const t0 = Date.now()
     try {
       let ref: PrRef | undefined = github ? { owner: github.owner, repo: github.repo, number: github.number } : undefined
       let cwd: string | undefined
       if (!ref) {
-        cwd = (await deps.resolveWorkspace(workspacePath)).path
+        cwd = (await deps.tabWs(panel.id)).path
         ref = await prOfHead(cwd, repo?.head)
       }
       const gh = new GitHub(ghExec(cwd))
@@ -273,21 +278,23 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     }
   }
 
-  orca.panels.handle('gh.openPr', async ({ url, workspacePath }) => {
-    const ref = await resolvePrInput(url, async () => (await deps.resolveWorkspace(workspacePath)).path)
+  // From a review tab: in its file's workspace. Only the standalone form opens one in the focused workspace, and says so.
+  orca.panels.handle('gh.openPr', async ({ url, focused }, { panel }) => {
+    const ws = focused ? await deps.resolveWorkspace() : await deps.tabWs(panel.id)
+    const ref = await resolvePrInput(url, async () => ws.path)
     try {
-      return { file: await openPullRequest(orca, deps, ref, workspacePath) }
+      return { file: await openPullRequest(orca, deps, ref, ws.path) }
     } catch (e) {
       throw toError(e)
     }
   })
 
   // 새로고침: the PR's review built from GitHub at its current head, for the editor to carry its state into.
-  orca.panels.handle('gh.fresh', async ({ github, checkout }) => {
+  orca.panels.handle('gh.fresh', async ({ github, checkout }, { panel }) => {
     try {
       const ref = { owner: github.owner, repo: github.repo, number: github.number }
       const review = await buildRemoteReview(new GitHub(ghExec()), ref)
-      if (checkout) await ensureCommits((await deps.resolveWorkspace(checkout.workspacePath)).path, ref, [review.github!.headSha, review.github!.mergeBase])
+      if (checkout) await ensureCommits((await deps.tabWs(panel.id)).path, ref, [review.github!.headSha, review.github!.mergeBase])
       return partsOf({ review })
     } catch (e) {
       throw toError(e)
@@ -299,7 +306,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   orca.panels.handle('gh.lines', async (input, { panel }) => {
     const { github, checkout, asks } = unpack(input, panel.id, 'gh.lines')
     const gh = new GitHub(ghExec())
-    const cwd = checkout && (await deps.resolveWorkspace(checkout.workspacePath)).path
+    const cwd = checkout && (await deps.tabWs(panel.id)).path
     const read = ({ sha, path }: Versions['from']) => {
       const remote = () => fileAt(gh, github, path, sha)
       return cwd ? gitShow(cwd, sha, path).catch(remote) : remote()
@@ -319,9 +326,10 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     return partsOf({ maps })
   })
 
-  // The open dialog: what the input is (title, branch, matching projects), then the local worktree.
-  orca.panels.handle('gh.prInfo', async ({ url, workspacePath }) => {
-    const ref = await resolvePrInput(url, async () => (await deps.resolveWorkspace(workspacePath)).path)
+  // The open dialog (no review, no tab binding): what the input is (title, branch, matching projects), then the local
+  // worktree. A bare number is read in the focused workspace.
+  orca.panels.handle('gh.prInfo', async ({ url }) => {
+    const ref = await resolvePrInput(url, async () => (await deps.resolveWorkspace()).path)
     const info = await prInfo(orca, ref).catch((e) => {
       throw toError(e)
     })

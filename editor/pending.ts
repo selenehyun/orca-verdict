@@ -7,9 +7,17 @@ import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import type { Grows, Uploaded } from '../src/protocol'
 import { caughtUp, diskTags } from './sync'
 
+let bindGate: Promise<unknown> = Promise.resolve()
+/** The tab's bind (editor/main.ts bindHome): every request about the tab waits until it settles. One the bind could not
+ *  settle is then refused by the worker (its tab has no file): never served from the focused workspace meanwhile. */
+export const bindSettles = (bind: Promise<unknown>) => void (bindGate = bind.catch(() => undefined))
+/** A request that starts from the review tab, sent once its bind settles. */
+export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bindGate, orca.plugin.request(...a))) as typeof orca.plugin.request
+
 type Big = 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
 /** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
 export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
+  await bindGate
   // gh.lines' asks can grow past a message: its input crosses in pieces too.
   const got = (await (name === 'gh.lines' ? sent('gh.lines', input as never, options) : orca.plugin.request(name as Big, input as never, options))) as Partial<Parts>
   if (typeof got.parts !== 'string') return got as Exclude<PluginRequestOutput<K>, Parts>
@@ -40,6 +48,7 @@ async function paced<T>(call: () => Promise<T>): Promise<T> {
  *  message, else in pieces under a token the worker joins (src/handoff.ts unpack), as `whole` joins big answers.
  *  `asking` runs right before the request itself: a piece that failed before it never reached the request. */
 export async function sent<K extends Grows>(name: K, input: Exclude<PluginRequestInput<K>, Uploaded>, options?: PluginRequestOptions, asking?: () => void): Promise<PluginRequestOutput<K>> {
+  if (name !== 'review.bind') await bindGate
   const size = jsonSize(input)
   const { text } = size
   let token: string | undefined

@@ -29,8 +29,6 @@ import * as monaco from '../../vendor/monaco/monaco.js'
 
 export type CursorHost = AnchorHost & {
   review(): Review | undefined
-  /** The workspace the review's file lives in, for a worker request. */
-  where(): { workspacePath?: string }
   current(): Finding | undefined
   walk(): { finding: Finding; at: number; total: number; stop: Stop } | undefined
   /** A modal (the finish summary) is open: the cursor steps back. */
@@ -792,7 +790,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       ...(pr ? { pr } : {})
     }
     const open = (timeoutMs: number) =>
-      sent('director.open', { brief, ...host.where() }, { timeoutMs }).catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }) as DirectorStatus)
+      sent('director.open', { brief }, { timeoutMs }).catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }) as DirectorStatus)
     const got = await open(60_000)
     if (gen !== opening) return
     director = got

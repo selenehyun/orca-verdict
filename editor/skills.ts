@@ -6,7 +6,7 @@ import { mergeSkills, runActive, type Skill, type SkillStatus } from '../src/ski
 import type { SkillsWhere } from '../src/protocol'
 import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import { btn, busyBtn, failNote, h } from './github'
-import { focusTerminal, ofTab, pendingActions, why } from './pending'
+import { focusTerminal, ofTab, pendingActions, tab, why } from './pending'
 
 export type SkillsHost = {
   review(): Review | undefined
@@ -70,7 +70,7 @@ async function ask(force = false, pressed = false) {
     const now = host.review()
     if (asked.has(s.terminalId) && !(now && now.skills?.session === s.terminalId)) (asked.delete(s.terminalId), host.render())
   }, ASK_WAIT_MS))
-  await ofTab((tags) => orca.plugin.request('skills.ask', { ...whereOf(tags), session: s.terminalId, ...(force ? { force } : {}), ...(pressed ? { pressed } : {}) }, SEND)).catch((e: Error) => {
+  await ofTab((tags) => tab('skills.ask', { ...whereOf(tags), session: s.terminalId, ...(force ? { force } : {}), ...(pressed ? { pressed } : {}) }, SEND)).catch((e: Error) => {
     asked.delete(s.terminalId) // the next open asks again
     failed = textOf(why(e))
     if (force || pressed || codeOf(why(e)) !== 'handoff.retryInWorkspace') host.flash(failed) // unfocused: the popover says it
@@ -112,8 +112,7 @@ async function background(force = false) {
   bg = 'running'
   failed = ''
   host.render()
-  await orca.plugin
-    .request('skills.list', { workspacePath: at, locale: orca.locale })
+  await tab('skills.list', { locale: orca.locale })
     .then(({ list, agent }) => remember(agent, list))
     .catch((e: Error) => (failed = textOf(why(e))))
   bg = 'done'
@@ -139,7 +138,7 @@ async function scan() {
   if (!at || scannedFor === key) return
   scannedFor = key
   scanned = [] // another workspace's or agent's skills never show here
-  const out = await orca.plugin.request('skills.scan', { workspacePath: at, agent }).catch(() => undefined)
+  const out = await tab('skills.scan', { agent }).catch(() => undefined)
   if (scannedFor !== key) return
   if (!out) scannedFor = '' // asked again on the next look
   else (scanned = out.list), host.render()
@@ -173,7 +172,7 @@ function run() {
     if (!s) throw new Error(host.openFailed() ?? coded('skills.noSession'))
     // Another agent opened (the runner setting): its own list must come first, the skills may differ.
     if (!had && s.agent !== 'claude' && !listOf(r)) return void (await ask(false, true), host.flash(t('skills.loading')))
-    const out = await ofTab((tags) => orca.plugin.request('skills.run', { ...whereOf(tags), session: s.terminalId, names, ...(typed.length ? { typed } : {}) }, SEND))
+    const out = await ofTab((tags) => tab('skills.run', { ...whereOf(tags), session: s.terminalId, names, ...(typed.length ? { typed } : {}) }, SEND))
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
     picked.clear()
@@ -283,7 +282,9 @@ const cancel = () => {
     void presses.run('cancel', async () => {
       if (!host.where().bound) await host.rebind() // the bind failed on open: a press asks again (the kept file only)
       if (!host.where().bound) return // refused: the tab says why; never a cancel on an unbound tab
-      await ofTab((tags) => orca.plugin.request('skills.cancel', { ...whereOf(tags), run: (host.review() ?? r).skillRun?.id ?? '' }))
+      // The run shown at the press, also when asked again (ofTab): another run since is refused by the worker (skills.running).
+      const run = r.skillRun?.id ?? ''
+      await ofTab((tags) => tab('skills.cancel', { ...whereOf(tags), run }))
     })
 }
 

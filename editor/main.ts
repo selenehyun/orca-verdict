@@ -13,7 +13,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
 import { mountGithub } from './github'
 import { mountSkills } from './skills'
-import { ofTab, pendingActions, sent, waits, whole, why } from './pending'
+import { bindSettles, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
@@ -342,9 +342,7 @@ export function openFileSection(path: string) {
 }
 export function openInOrca(path = currentLine?.file ?? current()?.file) {
   if (!path || !review) return
-  orca.plugin
-    .request('review.openFile', { ...inWorkspace(review), path })
-    .catch((e: Error) => flash(t('error.openFile', { error: textOf(why(e)) })))
+  tab('review.openFile', { path }).catch((e: Error) => flash(t('error.openFile', { error: textOf(why(e)) })))
 }
 listenHandoff()
 // A restarted worker has no binding for this tab: bound again at once, where it was bound before.
@@ -608,7 +606,7 @@ function pushStatus(r: Review) {
   clearTimeout(statusTimer)
   statusTimer = window.setTimeout(() => {
     const p = progress(r)
-    const status = { text: againBusy ? t('again.busy') : roundDone(r) ? t('again.offer') : t('statusbar.open', { progress: p.text }), tone: p.blockingLeft ? 'warning' : p.decided === p.total ? 'success' : 'neutral', tooltip: againBusy ? t('again.busyHow') : roundDone(r) ? t('again.offerHow') : t('statusbar.openTitle', { title: r.title }), locale: locale(), review: { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags() } } as const
+    const status = { text: againBusy ? t('again.busy') : roundDone(r) ? t('again.offer') : t('statusbar.open', { progress: p.text }), tone: p.blockingLeft ? 'warning' : p.decided === p.total ? 'success' : 'neutral', tooltip: againBusy ? t('again.busyHow') : roundDone(r) ? t('again.offerHow') : t('statusbar.openTitle', { title: r.title }), locale: locale(), review: { title: r.title, findingIds: r.findings.map((f) => f.id), ...(r.id ? { id: r.id } : {}), tags: diskTags() } } as const
     const key = JSON.stringify(status)
     if (key === statusSent) return
     statusSent = key
@@ -640,7 +638,7 @@ export function loadDiff(again = false) {
   void diffLoad.run('diff', () => refreshDiff(r, r.repo!)).then((ok) => ok || flash(textOf(diffLoad.error('diff'))))
 }
 async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promise<void> {
-  const { files } = await whole('review.refreshDiff', { ...inWorkspace(r), base: repo.mergeBase ?? repo.base, head: readHead(repo) ?? repo.head }).catch((e: unknown) => {
+  const { files } = await whole('review.refreshDiff', { base: repo.mergeBase ?? repo.base, head: readHead(repo) ?? repo.head }).catch((e: unknown) => {
     throw new Error(coded('error.diff', { error: why(e) }))
   })
   // Read for another review (its commits or workspace changed meanwhile): read again for the one shown, never pasted onto it.
@@ -670,11 +668,13 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promis
 function bindHome(r: Review, again = false): Promise<void> {
   if (binding) return (rebindAfter ||= again), binding
   if (!again && home) return Promise.resolve()
-  return (binding = bindOnce(r).finally(() => {
+  binding = bindOnce(r).finally(() => {
     binding = undefined
     render()
     if (rebindAfter) (rebindAfter = false), void rebind()
-  }))
+  })
+  bindSettles(binding)
+  return binding
 }
 async function bindOnce(r: Review) {
   for (let tries = 3; tries > 0; tries--) {
@@ -880,7 +880,6 @@ function revealTarget(ref: AnchorRef) {
 }
 cursor = mountCursor({
   review: () => review,
-  where: () => inWorkspace(review),
   current,
   walk: () => {
     const f = walk && review?.findings.find((x) => x.id === walk!.id)

@@ -29,6 +29,8 @@ export const STATUS_TTL_MS = 75_000
 /** A report this recent means its editor is on screen: a visible editor reports every 30 s. */
 const LOOK_MS = 40_000
 const REVIEWS = join('.orca', 'reviews')
+/** Each review tab's bound file and real path, by panel id (`orca.storage`), for a reloaded tab and the next worker. */
+const BOUND_KEY = 'tabs.bound'
 type Workspace = { id: string; name: string; path: string; kind?: 'worktree' | 'folder' }
 const trimSlash = (p: string) => p.replace(/[\\/]+$/, '')
 const isLocal = (w: { hostId: string | null }) => w.hostId === 'local' || w.hostId === null
@@ -144,16 +146,16 @@ export default function activate(orca: OrcaWorkerApi): void {
   recordMcpServer().catch((e: Error) => console.warn(`verdict: could not write ${MCP_POINTER}: ${e.message}`))
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
-  const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel) }
+  const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string) => tabWs(panel) }
   // Editors left open across a restart still wait for events of jobs this worker never had.
   orca.panels.post('worker.started', { gen: WORKER_GEN })
   directorRequests(orca, ghDeps)
   githubRequests(orca, ghDeps)
   sessionRequests(orca, { ...ghDeps, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags) })
 
-  orca.panels.handle('review.openFile', async ({ workspacePath, path }) => {
+  orca.panels.handle('review.openFile', async ({ path }, { panel }) => {
     if (!isRepoPath(path)) throw new Error('path must be relative to the workspace')
-    const ws = await resolveWorkspace(orca, workspacePath)
+    const ws = await tabWs(panel.id)
     const inside = await pathInWorkspace(ws.path, path)
     if (!inside) throw new Error(coded('error.outsideWorkspace', { path, workspace: ws.name }))
     await openInEditor(orca, ws, inside)
@@ -163,12 +165,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   // Each review editor's last report, by panel. Orca sends no "editor closed" and keeps restored tabs of
   // hidden workspaces mounted, so a report counts only while its editor keeps sending (a heartbeat every
   // 30 s while visible) and only for the focused workspace: another workspace's review never shows or wins.
-  type Report = { panel: string; at: number; review: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[] } }
+  type Report = { panel: string; at: number; review: { title: string; findingIds: string[]; id?: string; tags?: string[] } }
   const reports = new Map<string, Report>()
   const fresh = () => [...reports.values()].filter((r) => Date.now() - r.at < STATUS_TTL_MS).sort((a, b) => b.at - a.at)
   let expiry: ReturnType<typeof setTimeout> | undefined
   life.signal.addEventListener('abort', () => clearTimeout(expiry), { once: true })
-  const inside = (path: string | undefined, ws: Workspace) => !!path && trimSlash(path) === trimSlash(ws.path)
   const plain = () => orca.host.call('statusBar.update', { id: STATUS_ITEM, text: 'Review', icon: 'check', tone: 'neutral', tooltip: 'Verdict: open the latest review', visible: true }).catch(() => null)
   /** Agent terminals that need the person (waiting for input, or stopped without their review), by terminal.
    *  The item shows the most urgent (blocked first, then the newest) and how many more; editors' reports don't
@@ -196,8 +197,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       reports.set(panel.id, { panel: panel.id, at: Date.now(), review })
       // Awaited: what the review holds now is the baseline before this report answers, so news right after it counts.
       await watch(review, panel.id).catch((e: unknown) => orca.log(`watch: ${String(e)}`))
-      const ws = await resolveWorkspace(orca).catch(() => undefined)
-      if (!ws || !inside(review.workspacePath, ws)) return { ok: true as const }
+      // Only a tab whose verified file is in the focused workspace speaks on the item.
+      const [home, ws] = await Promise.all([tabWs(panel.id, false).catch(() => undefined), resolveWorkspace(orca).catch(() => undefined)])
+      if (!home || home.id !== ws?.id) return { ok: true as const }
     }
     if (calls.size) return { ok: true as const }
     await orca.host.call('statusBar.update', { id: STATUS_ITEM, text, tone, tooltip: tooltip ?? text, visible: true })
@@ -209,12 +211,12 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   // Notifications while the person is elsewhere: every review an editor reported this session, by file,
   // with the answers and fixes already seen (or told), read again on each agent status change in its workspace.
-  type Watched = { key: string; /** The tabs' entries in `watching` that resolved to this file. */ tabs: Set<string>; ws: Workspace; title: string; marks: Marks; busy: Promise<void> }
+  type Watched = { /** The tabs' entries in `watching` that resolved to this file. */ tabs: Set<string>; ws: Workspace; title: string; marks: Marks; busy: Promise<void> }
   const watched = new Map<string, Watched>()
   /** Each tab's report key (panel and review), being resolved or watched: a report repeats every 30 s and its file is looked
    *  up once. By tab, since two tabs of one review can be bound to two copies. */
   const watching = new Set<string>()
-  const keyOf = (r: Report['review']) => [r.workspacePath ?? '', r.id ?? '', r.title, ...[...r.findingIds].sort()].join('\n')
+  const keyOf = (r: Report['review']) => [r.id ?? '', r.title, ...[...r.findingIds].sort()].join('\n')
   async function watch(review: Report['review'], panel: string) {
     const key = keyOf(review)
     const tab = `${panel}\n${key}`
@@ -223,12 +225,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     // The tab's bound file only (tabFile): unbound or lagging, it is tried again on the next report (the report asks no rebind).
     const at = await tabFile(panel, review.tags, false).catch(() => undefined)
     const { file, ws } = at ?? {}
-    const r = file && parseReview(await readFile(file, 'utf8').catch(() => ''))
+    const r = at && parseReview(at.text)
     if (!ws || !file || !r || !r.ok) return void watching.delete(tab)
     const had = watched.get(file)
     if (had) watched.delete(file)
     // Already watched under another key or tab: its marks stay, so news not yet told is not taken as seen.
-    watched.set(file, { key, tabs: new Set([...(had?.tabs ?? []), tab]), ws, title: review.title, marks: had?.marks ?? marksOf(r.review), busy: had?.busy ?? Promise.resolve() })
+    watched.set(file, { tabs: new Set([...(had?.tabs ?? []), tab]), ws, title: review.title, marks: had?.marks ?? marksOf(r.review), busy: had?.busy ?? Promise.resolve() })
     // shortcut: keeps the 20 most recently registered reviews; raise it if people juggle more.
     if (watched.size > 20) {
       const [old, w] = watched.entries().next().value!
@@ -236,14 +238,15 @@ export default function activate(orca: OrcaWorkerApi): void {
       for (const x of w.tabs) watching.delete(x)
     }
   }
-  /** Whether the person is on this review now: its workspace is focused and its editor is the one that reported
-   *  last (a visible editor reports every 30 s; a tab switched away stops). Without a key, the workspace is enough. */
-  const looking = async (ws: Workspace, key?: string) => {
+  /** Whether the person is on this review file now: its workspace is focused and the editor that reported last is bound to
+   *  it (a visible editor reports every 30 s; a tab switched away stops). Another copy of the review is another file. Without
+   *  a file, the workspace is enough. */
+  const looking = async (ws: Workspace, file?: string) => {
     const focused = await resolveWorkspace(orca).catch(() => undefined)
     if (focused?.id !== ws.id) return false
-    if (key === undefined) return true
+    if (file === undefined) return true
     const last = [...reports.values()].sort((a, b) => b.at - a.at)[0]
-    return !!last && Date.now() - last.at < LOOK_MS && keyOf(last.review) === key
+    return !!last && Date.now() - last.at < LOOK_MS && boundFiles.get(last.panel)?.file === file
   }
   /** One desktop notification. notifications.show takes only a title and body: no click action. */
   const show = (ws: Workspace, head: string, review: string) =>
@@ -257,31 +260,28 @@ export default function activate(orca: OrcaWorkerApi): void {
       w.marks = now
       // One per change, naming both when a fix and answers land together.
       const head = [news.fixes ? t('notify.fixed', { n: news.fixes }) : '', news.answers ? t('notify.answered', { n: news.answers }) : ''].filter(Boolean).join(' · ')
-      if (head && !(await looking(w.ws, w.key))) await show(w.ws, head, w.title)
+      if (head && !(await looking(w.ws, file))) await show(w.ws, head, w.title)
     }).catch((e: unknown) => orca.log(`notify ${file}: ${String(e)}`)))
   const statusSub = orca.events.on('agent.status.changed', (e) => {
     for (const [file, w] of watched) if (inWorkspace(w.ws.id)(e)) void recheck(file, w)
   })
   life.signal.addEventListener('abort', () => statusSub.dispose(), { once: true })
 
-  /** The workspace a tab's git and file reads run in: the one it names (its bound one, else its file's own), never the
-   *  focused one. A tab with neither has a refused bind, which the tab shows with its 다시 시도: no search per read. */
-  const tabWs = (workspacePath: string | undefined) => (workspacePath !== undefined ? resolveWorkspace(orca, workspacePath) : Promise.reject(new Error(coded('handoff.rebind'))))
-  orca.panels.handle('review.refreshDiff', async ({ workspacePath, base, head }) => {
-    const ws = await tabWs(workspacePath)
+  orca.panels.handle('review.refreshDiff', async ({ base, head }, { panel }) => {
+    const ws = await tabWs(panel.id)
     return partsOf({ files: await gitDiff(ws.path, base, head) })
   })
   orca.panels.handle('answer.part', ({ token, offset }) => partOf(token, offset))
 
-  orca.panels.handle('delta.snap', async ({ workspacePath }) => ({ snap: await gitSnapshot((await tabWs(workspacePath)).path) }))
-  orca.panels.handle('delta.changes', async ({ workspacePath, snap, to }) => partsOf({ files: capFiles(await gitChangedSince((await tabWs(workspacePath)).path, snap, to)) }))
-  orca.panels.handle('checks.pr', async ({ workspacePath, head, github }) => {
-    const r = await ghPrChecks((await tabWs(workspacePath)).path, head, github)
+  orca.panels.handle('delta.snap', async (_, { panel }) => ({ snap: await gitSnapshot((await tabWs(panel.id)).path) }))
+  orca.panels.handle('delta.changes', async ({ snap, to }, { panel }) => partsOf({ files: capFiles(await gitChangedSince((await tabWs(panel.id)).path, snap, to)) }))
+  orca.panels.handle('checks.pr', async ({ head, github }, { panel }) => {
+    const r = await ghPrChecks((await tabWs(panel.id)).path, head, github)
     return { available: r.available, ...(r.reason ? { reason: r.reason } : {}), ...(r.sha ? { sha: r.sha } : {}), items: r.json ? ghChecks(r.json) : [] }
   })
 
-  orca.panels.handle('file.read', async ({ workspacePath, ref, path }) => {
-    const ws = await tabWs(workspacePath)
+  orca.panels.handle('file.read', async ({ ref, path }, { panel }) => {
+    const ws = await tabWs(panel.id)
     // gitShow reads up to 8 MiB; Orca refuses an answer over 1 MiB: a big file crosses in parts.
     return partsOf({ text: await gitShow(ws.path, ref, path) })
   })
@@ -295,18 +295,37 @@ export default function activate(orca: OrcaWorkerApi): void {
     const { workspaces } = await orca.host.call('workspace.list')
     return workspaces.filter(isLocal).filter((w) => isInside(w.path, file)).sort((a, b) => b.path.length - a.path.length)[0]
   }
-  // The file each tab is bound to, by panel id, with its real path and the review it showed. The one owner of a tab's binding
-  // on this side; the editor's is bindHome (editor/main.ts). Its states and what moves them:
-  //   unbound (no entry: never bound, a restarted worker, a first bind refused) → a request is refused (handoff.rebind) and
-  //     the tab asked to bind again (review.rebind), to the file it kept, if any;
-  //   bound → a request is served from this file only, while the tab's text is the file's; a tab behind a write it has not
-  //     shown yet is refused for now (handoff.notThisFile), the binding unchanged;
+  // The file each tab is bound to, by panel id (Orca keeps it while the tab stays open), with its real path. The one owner of
+  // a tab's binding on this side; the editor's is bindHome (editor/main.ts). Every request that starts from a review tab
+  // takes its file and workspace from here (tabFile, tabWs), never from a path the editor sent nor the focused workspace.
+  //   unbound (no entry: never bound, a first bind refused) → refused (handoff.rebind), the tab asked to bind again
+  //     (review.rebind);
+  //   bound → served from this file only; a tab behind a write it has not shown yet is refused for now (handoff.notThisFile);
   //   lost (the file is gone, moved, or resolves elsewhere: reach) → handoff.reopen, the tab asked to bind again so it shows
-  //     why; never served from elsewhere.
-  // Only review.bind sets an entry, and only for a file it reached that holds the tab's text: no search can land on another copy.
-  const boundFiles = new Map<string, { file: string; real: string; review: string }>()
-  /** Which review a tab shows, as review.bind names it: a binding left by a closed tab of another review is not this one's. */
-  const reviewKey = (title: string, findingIds: readonly string[], id: string | undefined) => (id !== undefined ? `id ${id}` : `${title}\n${[...findingIds].sort().join('\n')}`)
+  //     why; never served from elsewhere, never searched again.
+  // Kept in the plugin's storage, so a restarted worker and a reloaded frame find the same file and real path. Only review.bind
+  // sets an entry, for a file it reached that holds the tab's text. One read back from storage is `kept` until a bind proves it
+  // with the tab's text (Orca may give a tab opened after a restart an old tab's id): until then the tab's requests are refused.
+  const boundFiles = new Map<string, { file: string; real: string; kept?: true }>()
+  const boundLoaded = orca.storage.get(BOUND_KEY).then((v) => {
+    for (const [panel, b] of Object.entries(v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, { file?: unknown; real?: unknown }>) : {}))
+      if (typeof b?.file === 'string' && typeof b.real === 'string' && !boundFiles.has(panel)) boundFiles.set(panel, { file: b.file, real: b.real, kept: true })
+  }, (e: unknown) => orca.log(`tab bindings not read: ${String(e)}`))
+  let boundSaves: Promise<unknown> = Promise.resolve()
+  /** The tab's binding, moved to the newest end (the least recently used goes first). */
+  const boundOf = async (panel: string) => {
+    await boundLoaded
+    const b = boundFiles.get(panel)
+    if (b) boundFiles.delete(panel), boundFiles.set(panel, b)
+    return b
+  }
+  function setBound(panel: string, file: string, real: string) {
+    boundFiles.delete(panel)
+    boundFiles.set(panel, { file, real })
+    // shortcut: keeps the 500 most recently used tabs (Orca tells no tab closing); one unused that long binds again from the file it kept.
+    while (boundFiles.size > 500) boundFiles.delete(boundFiles.keys().next().value!)
+    boundSaves = boundSaves.then(() => orca.storage.set(BOUND_KEY, Object.fromEntries([...boundFiles].map(([k, b]) => [k, { file: b.file, real: b.real }])))).catch((e: unknown) => orca.log(`tab bindings not saved: ${String(e)}`))
+  }
   /** `file` as a tab's file: a local workspace holds it, and its real path is inside that workspace's real path (and the
    *  one bound, given `real`). Otherwise handoff.reopen. */
   async function reach(file: string, real?: string) {
@@ -319,64 +338,75 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (text === undefined) throw reopen()
     return { ws, real: now, text }
   }
-  /** The tab's bound file and its workspace, while the tab shows the file's text. `tell`: a tab with no binding, or a lost
-   *  one, is asked to bind again (review.rebind), so it shows the outcome; the status report does not ask (every 30 s). */
-  async function tabFile(panel: string, tags: string[] | undefined, tell = true) {
-    if (!tags) throw new Error(coded('handoff.olderTab')) // a tab from a build that sends no tags: only a reload helps
-    const bound = boundFiles.get(panel)
+  /** The tab's bound file as it is now. `tell`: a tab with no binding, or a lost one, is asked to bind again (review.rebind),
+   *  so it shows the outcome; the status report does not ask (every 30 s). */
+  async function tabAt(panel: string, tell: boolean) {
+    const bound = await boundOf(panel)
     try {
-      if (!bound) throw new Error(coded('handoff.rebind'))
-      const { ws, text } = await reach(bound.file, bound.real)
-      // The tab's text is not the file's: an agent write the tab has not shown yet (or a change since). Refused, not guessed.
-      if (!tags.includes(textTag(text))) throw new Error(coded('handoff.notThisFile', { files: bound.file }))
-      return { file: bound.file, ws }
+      if (!bound || bound.kept) throw new Error(coded('handoff.rebind'))
+      return { file: bound.file, ...(await reach(bound.file, bound.real)) }
     } catch (e) {
       if (tell && ['handoff.rebind', 'handoff.reopen'].includes(codeOf((e as Error).message) ?? '')) orca.panels.post('review.rebind', {}, { panel })
       throw e
     }
   }
-  // Where the editor's file lives, found once when it opens (by its text, a tie of identical copies going to the focused
-  // workspace): every later request of the tab uses this file, so moving the focus never moves the review's git, checks or
-  // files. `rebound`: the file the tab kept from its last bind, the only place looked at then.
+  /** The verified workspace of the tab's file: where its git reads, PR reads, files and agents run. */
+  async function tabWs(panel: string, tell = true) {
+    return (await tabAt(panel, tell)).ws
+  }
+  /** The tab's bound file, its workspace and the exact text checked, while the tab shows that text. */
+  async function tabFile(panel: string, tags: string[] | undefined, tell = true) {
+    if (!tags) throw new Error(coded('handoff.olderTab')) // a tab from a build that sends no tags: only a reload helps
+    const at = await tabAt(panel, tell)
+    // The tab's text is not the file's: an agent write the tab has not shown yet (or a change since). Refused, not guessed.
+    if (!tags.includes(textTag(at.text))) throw new Error(coded('handoff.notThisFile', { files: at.file }))
+    return { file: at.file, ws: at.ws, text: at.text }
+  }
+  // Where the editor's file lives, found once when the tab opens (by its text, a tie of identical copies going to the focused
+  // workspace): every later request of the tab uses this file, so moving the focus never moves the review's git, checks or files.
   orca.panels.handle('review.bind', async (input, { panel }) => {
     const { title, findingIds, workspacePath, id, tags, rebound } = unpack(input, panel.id, 'review.bind')
-    // A tab bound before: the file this worker bound it to (a reloaded frame forgets it, the panel id stays while the tab
-    // is open), else the one the tab kept (a restarted worker forgets it). That exact file, or nothing: never a search, which
-    // could land on another copy. Gone or moved: the person reopens it.
-    const review = reviewKey(title, findingIds, id)
-    const mapped = boundFiles.get(panel.id)
-    const kept = mapped ?? (rebound !== undefined ? { file: rebound, real: undefined } : undefined)
-    // A closed tab's binding, of another review, whose file is gone: this tab is found like a new one.
-    const got = kept && (await reach(kept.file, kept.real).catch((e: unknown) => (mapped && mapped.review !== review ? undefined : Promise.reject(e))))
-    if (kept && !got) boundFiles.delete(panel.id)
-    if (kept && got) {
-      const { ws, real, text } = got
-      // The tab's text: this file, though an id-less review's title or findings may have changed since its last bind.
-      if (tags?.includes(textTag(text))) {
-        boundFiles.set(panel.id, { file: kept.file, real, review })
-        return { workspacePath: ws.path, gen: WORKER_GEN, file: kept.file }
-      }
-      // The same review with another text: a write the tab has not shown yet. It binds once it has (the editor waits briefly).
-      const r = parseReview(text)
-      const same = mapped ? mapped.review === review : r.ok && reviewKey(r.review.title, r.review.findings.map((f) => f.id), id === undefined ? undefined : r.review.id) === review
-      if (same) throw new Error(coded('handoff.notThisFile', { files: kept.file }))
-      if (!mapped) throw new Error(coded('handoff.reopen', { files: kept.file })) // the kept file holds another review now
-      boundFiles.delete(panel.id) // a closed tab's binding, of another review: this tab is found like a new one
+    // Bound before: that file and only it, whatever its review says now. Gone or moved: the person reopens it; another text:
+    // the tab has not shown a write yet (the editor waits briefly and asks again).
+    const bound = await boundOf(panel.id)
+    // Kept by a worker before this one: its file with the tab's text proves it; else it is no proof (see below).
+    const stored = bound?.kept ? await reach(bound.file, bound.real).catch(() => undefined) : undefined
+    if (stored && tags?.includes(textTag(stored.text))) {
+      setBound(panel.id, bound!.file, stored.real)
+      return { workspacePath: stored.ws.path, gen: WORKER_GEN, file: bound!.file }
     }
-    const local = (await orca.host.call('workspace.list')).workspaces.filter(isLocal)
-    const focused = await resolveWorkspace(orca).then((w) => w.path, () => undefined)
-    const file = await findReviewFile(local.map((w) => w.path), title, findingIds, id, tags, focused ? { focused } : {})
-    // Not found on this machine: a remote workspace says so instead of "no file".
+    if (bound && !bound.kept) {
+      const { ws, text } = await reach(bound.file, bound.real)
+      if (!tags?.includes(textTag(text))) throw new Error(coded('handoff.notThisFile', { files: bound.file }))
+      setBound(panel.id, bound.file, bound.real)
+      return { workspacePath: ws.path, gen: WORKER_GEN, file: bound.file }
+    }
+    const dirs = (await orca.host.call('workspace.list')).workspaces.filter(isLocal).map((w) => w.path)
+    // The tab kept a file, but no binding proves it (its entry went, or a kept one does not hold its text): that file only if
+    // it is the one copy anywhere with the tab's text. Else the person reopens it: no tie is broken for a tab already open.
+    if (rebound !== undefined) {
+      const kept = await reach(rebound)
+      if (!tags?.includes(textTag(kept.text))) throw new Error(coded('handoff.notThisFile', { files: rebound }))
+      const one = await findReviewFile(dirs, title, findingIds, id, tags).catch((e: Error) => e)
+      if (one instanceof Error && codeOf(one.message) === 'handoff.notThisFile') throw new Error(coded('handoff.notThisFile', { files: rebound }))
+      if (typeof one !== 'string' || (await realpath(one).catch(() => '')) !== kept.real) throw new Error(coded('handoff.reopen', { files: rebound }))
+      setBound(panel.id, rebound, kept.real)
+      return { workspacePath: kept.ws.path, gen: WORKER_GEN, file: rebound }
+    }
+    // A kept entry with another text, and no file from the tab: a reloaded frame of a tab whose file moved on, or a new tab
+    // with a reused id. Only the one copy with the tab's text, no tie broken; a brand-new tab breaks a tie by the focus.
+    const focused = bound ? undefined : await resolveWorkspace(orca).then((w) => w.path, () => undefined)
+    const file = await findReviewFile(dirs, title, findingIds, id, tags, focused ? { focused } : {})
+    // Not found on this machine: a remote workspace (the review's own hint, only for this message) says so instead of "no file".
     if (!file) throw await resolveWorkspace(orca, workspacePath).then(() => new Error(coded('handoff.noFile')), (e: Error) => (codeOf(e.message) === 'workspace.remote' ? e : new Error(coded('handoff.noFile'))))
     const { ws, real } = await reach(file)
-    boundFiles.set(panel.id, { file, real, review })
-    // shortcut: keeps the 100 most recently bound tabs; a closed tab's entry is never told, raise it if people keep more open.
-    if (boundFiles.size > 100) boundFiles.delete(boundFiles.keys().next().value!)
+    setBound(panel.id, file, real)
     if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
     return { workspacePath: ws.path, gen: WORKER_GEN, file }
   })
-  // The file's text as it is on disk: the editor puts its tab back to it before the hand-off writes.
-  orca.panels.handle('review.diskText', async ({ tags }, { panel }) => partsOf({ text: await readFile((await tabFile(panel.id, tags)).file, 'utf8') }))
+  // The file's text as checked against the tab's: the editor puts its tab back to it before the hand-off writes, and the
+  // write merges anything that landed since (writeSubmitted), never overwrites it.
+  orca.panels.handle('review.diskText', async ({ tags }, { panel }) => partsOf({ text: (await tabFile(panel.id, tags)).text }))
   orca.panels.handle('upload.part', (input, { panel }) => uploadPart(panel.id, input))
   orca.panels.handle('review.handoff', async (input, { panel }) => {
     const { tags, submitted, again, resend: resendUnknown } = unpack(input, panel.id, 'review.handoff')
@@ -561,12 +591,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   const again = new Map<string, { out: string; panels: Set<string> }>()
   const reviewingNotice = () => notice(t('again.busy'), t('again.busyHow'), 'bot', 'neutral')
   /** 다시 리뷰 요청: the agent session that made `file` reviews HEAD again as a new round (once at a time). */
-  async function reviewAgain(ws: Workspace, file: string, panel?: string): Promise<string> {
+  async function reviewAgain(ws: Workspace, file: string, text: string, panel?: string): Promise<string> {
     const pending = again.get(file)
     // Another tab pressing it meanwhile is told when it ends too.
     if (pending && jobs.has(pending.out)) return (panel && pending.panels.add(panel), reviewingNotice())
-    const parsed = parseReview(await readFile(file, 'utf8'))
+    const parsed = parseReview(text)
     if (!parsed.ok) throw new Error(parsed.errors[0])
+    // The one condition the tab's button and the status item share, on the text checked against the tab.
+    if (!roundDone(parsed.review)) throw new Error(coded('again.notDone'))
     const prev = parsed.review
     const previous = prev.id ?? basename(file).replace(/\.orcareview$/, '')
     // Same base name, the new head: self-review-pr-2042-0118077b9695 → self-review-pr-2042-81dbea94f…, -2, -3 on the same head.
@@ -586,13 +618,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     return reviewingNotice()
   }
   orca.panels.handle('review.again', async ({ tags }, { panel }) => {
-    const { file, ws } = await tabFile(panel.id, tags)
-    await reviewAgain(ws, file, panel.id)
+    const { file, ws, text } = await tabFile(panel.id, tags)
+    await reviewAgain(ws, file, text, panel.id)
     return { ok: true as const, gen: WORKER_GEN }
   })
   /** The file's round is over: the next click asks for a new one. */
-  const doneRound = async (file: string) => {
-    const r = parseReview(await readFile(file, 'utf8').catch(() => ''))
+  const doneRound = (text: string) => {
+    const r = parseReview(text)
     return r.ok && roundDone(r.review)
   }
 
@@ -619,12 +651,16 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (ws instanceof Error) return codeOf(ws.message) === 'workspace.remote' ? notice(t('statusbar.remote'), textOf(ws.message), 'info') : notice(t('statusbar.noWorkspace'), t('statusbar.noWorkspaceHow'), 'info')
     // An open review editor whose file is in the focused workspace: back to it and its next finding.
     for (const r of fresh()) {
-      if (r.review.workspacePath && !inside(r.review.workspacePath, ws)) continue
-      // The tab's bound file or its refusal, which ends the click (never a new round for another review on a guess). One that
-      // lost its binding is asked to bind again (tabFile), to the same file only; a moved or gone one then says so on the tab.
-      const { file } = await tabFile(r.panel, r.review.tags)
-      if (await doneRound(file)) return reviewAgain(ws, file)
-      await openInEditor(orca, ws, relative(ws.path, file))
+      // By its verified file's owner only: another workspace's tab, or one not bound (asked to bind again), is not this click's.
+      const bound = await boundOf(r.panel)
+      const owner = bound && (await ownerOf(bound.file))
+      if (!bound) orca.panels.post('review.rebind', {}, { panel: r.panel })
+      if (!owner || owner.id !== ws.id) continue
+      // The tab's bound file or its refusal, which ends the click (never a new round for another review on a guess): its own
+      // workspace for the open and the new round, the text checked against the tab for whether the round is over.
+      const { file, ws: home, text } = await tabFile(r.panel, r.review.tags)
+      if (doneRound(text)) return reviewAgain(home, file, text)
+      await openInEditor(orca, home, relative(home.path, file))
       orca.panels.post('review.focusNext', {}, { panel: r.panel })
       return `Showing ${relative(ws.path, file)}`
     }
@@ -641,7 +677,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (newest) {
       await openInEditor(orca, ws, relative(ws.path, newest))
       // Nothing newer than a finished round: it opens, and the item offers the next round (its next click).
-      if (await doneRound(newest)) return notice(t('again.offer'), t('again.offerHow'), 'refresh', 'neutral')
+      if (doneRound(await readFile(newest, 'utf8').catch(() => ''))) return notice(t('again.offer'), t('again.offerHow'), 'refresh', 'neutral')
       return `Opened ${relative(ws.path, newest)}`
     }
     // No review of its own: the branch's GitHub PR opens as a GitHub-only review.

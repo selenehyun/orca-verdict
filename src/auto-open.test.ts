@@ -11,7 +11,7 @@ function fake(settings: Record<string, unknown> = {}) {
     settings: { get: async (k: string) => settings[k] },
     host: { call: async (method: string, params: unknown) => (calls.push({ method, params }), { opened: true }) }
   } as unknown as OrcaWorkerApi
-  const deps = { resolveWorkspace: async () => ({ id: 'ws', name: 'ws', path: '/w', branch: 'b', hostId: 'local', kind: 'worktree' }) as never, openInEditor: async () => {} }
+  const deps = { resolveWorkspace: async () => ({ id: 'ws', name: 'ws', path: '/w', branch: 'b', hostId: 'local', kind: 'worktree' }) as never, openInEditor: async () => {}, tabWs: async () => assert.fail('no tab') }
   return { orca, deps, calls }
 }
 const event = (over = {}) => ({ workspaceId: 'ws-new', kind: 'worktree', path: '/repo/.worktrees/fix-x', branch: 'fix/x', ...over })
@@ -110,7 +110,7 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(body))
   const patch = '@@ -1,3 +1,3 @@\n keep\n-old\n+new\n ctx'
   const open = async (over: Record<string, string> = {}) => {
     writeFileSync(state, JSON.stringify({ title: 'new', head: '1'.repeat(40), base: 'b'.repeat(40), patch, ...over }))
-    return openPullRequest({ log: () => {} } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: ws }), openInEditor: async () => {} }, { owner: 'o', repo: 'r', number: 1 }, ws)
+    return openPullRequest({ log: () => {} } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: ws }), openInEditor: async () => {}, tabWs: async () => assert.fail('no tab') }, { owner: 'o', repo: 'r', number: 1 }, ws)
   }
   const dir = join(ws, '.orca', 'reviews')
   const read = (rel: string) => {

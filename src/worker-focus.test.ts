@@ -65,17 +65,18 @@ test('an open review keeps the workspace its file is in after the focus moves to
   assert.equal(workspacePath, root)
   // ...then the person opens a bot chat. Every request names the bound workspace, never the focus.
   focus.ctx = inBot
-  const { snap } = await worker.request('delta.snap', { workspacePath })
-  assert.deepEqual(await worker.request('delta.changes', { workspacePath, snap }), { files: [] })
-  assert.deepEqual(((await worker.request('review.refreshDiff', { workspacePath, base: 'main', head: 'feature' })) as { files: ReviewFile[] }).files.map((f) => f.path), ['src/a.ts'])
-  await worker.request('review.openFile', { workspacePath, path: 'src/a.ts' })
+  const tab = { panel: 'review-tour' }
+  const { snap } = await worker.request('delta.snap', {}, tab)
+  assert.deepEqual(await worker.request('delta.changes', { snap }, tab), { files: [] })
+  assert.deepEqual(((await worker.request('review.refreshDiff', { base: 'main', head: 'feature' }, tab)) as { files: ReviewFile[] }).files.map((f) => f.path), ['src/a.ts'])
+  await worker.request('review.openFile', { path: 'src/a.ts' }, tab)
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-repo', path: 'src/a.ts' })
   // Binding again with the bot focused still finds the repo (the file's place), not the bot folder.
   assert.equal((await worker.request('review.bind', where, { panel: 'review-tour' })).workspacePath, root)
   // With the bot chat focused, the open review neither shows on the item nor pulls Orca back to its workspace.
   const opens = host.callsOf('workspace.open').length
   const items = host.callsOf('statusBar.update').length
-  await worker.request('review.status', { text: 'x', tone: 'neutral', review: { ...where, workspacePath } }, { panel: 'review-tour' })
+  await worker.request('review.status', { text: 'x', tone: 'neutral', review: where }, { panel: 'review-tour' })
   assert.equal(host.callsOf('statusBar.update').length, items)
   assert.match(String(await worker.command('review.openLatest')), /열 리뷰가 없어요/)
   assert.equal(host.callsOf('workspace.open').length, opens)
@@ -111,7 +112,8 @@ test('a remote workspace is named as unsupported (status item and editor bind); 
   worker = await mountWorker(main, { host })
   assert.match(String(await worker.command('review.openLatest')), /원격 워크스페이스는 아직 지원하지 않아요\. box-feature은\(는\) ssh:box에 있어요/)
   await assert.rejects(worker.request('review.bind', { title: 'x', findingIds: ['f1'], workspacePath: '/home/me/repo' }, { panel: 'p' }), /box-feature/)
-  await assert.rejects(worker.request('delta.snap', { workspacePath: '/home/me/repo' }), /ssh:box/)
+  // Its tab has no file, so its requests are refused, never run in a workspace it names nor the focused one.
+  await assert.rejects(worker.request('delta.snap', {}, { panel: 'p' }), /handoff\.rebind/)
   // A local folder (a bot chat) with nothing to open: the tooltip says what needs git.
   focus.ctx = inBot
   assert.match(String(await worker.command('review.openLatest')), /git 워크트리가 아닌 폴더예요/)
@@ -179,7 +181,7 @@ test('a review editor in another (hidden) workspace never wins over the focused 
     'terminal.sendText': (p: { terminalId: string; text: string }) => (sent.push(p), { accepted: true })
   })
   worker = await mountWorker(main, { host })
-  const where = { title: sample.title, findingIds: sample.findings.map((f: { id: string }) => f.id), workspacePath: other }
+  const where = { title: sample.title, findingIds: sample.findings.map((f: { id: string }) => f.id) }
   await worker.request('review.status', { text: '리뷰 · 판단 0/7', tone: 'warning', review: where }, { panel: 'review-tour' })
   // B's status does not reach the item while A has the focus.
   assert.deepEqual(host.callsOf('statusBar.update'), [])
@@ -197,6 +199,8 @@ test('a review editor in another (hidden) workspace never wins over the focused 
 /** One PR review (id `rev-1`) in the bot folder, where its editor is, and a copy in the repo, where the agents run. */
 async function twoCopies(ctx: Ctx, agents: () => { terminalId: string; state: string; sessionId?: string }[], starting: () => string[] = () => []) {
   const { root, bot, git } = await setup()
+  // The PR's repo: its agents run in the workspace that has it checked out (the editor sends the PR, never a workspace).
+  await git('remote', 'add', 'origin', 'https://github.com/o/r.git')
   const review = { version: 4, id: 'rev-1', title: 'PR', files: [{ path: 'a.ts', hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }], findings: [] }
   const file = (dir: string) => join(dir, '.orca', 'reviews', 'pr.orcareview')
   // Not the same text: the editor's tab is one of them (its tags), as a real copy has drifted.
@@ -217,7 +221,7 @@ async function twoCopies(ctx: Ctx, agents: () => { terminalId: string; state: st
     ...more
   }, storage)
   const host = hostWith()
-  const where = { workspacePath: root, home: bot, review: { tags: await tagsOf(file(bot)) } }
+  const where = { github: { owner: 'o', repo: 'r' }, home: bot, review: { tags: await tagsOf(file(bot)) } }
   const run = async () => JSON.parse(await readFile(file(bot), 'utf8')).skillRun as { items: { status: string; note?: string }[] } | undefined
   // The editor's tab binds to its file when it opens (no panel named: the requests below name none either).
   const bind = async () => void (await worker!.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file(bot)) }))
@@ -263,11 +267,10 @@ test('skills: a session just opened is waited for; the workspace shows only once
 })
 
 test('a question about a finding names the file its editor is bound to, not the copy beside the agent', async () => {
-  const { bot, git, file, host, sent, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
-  await git('remote', 'add', 'origin', 'https://github.com/o/r.git')
+  const { bot, file, host, sent, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
   worker = await mountWorker(main, { host })
   await bind()
-  await worker.request('agent.ask', { workspacePath: bot, github: { owner: 'o', repo: 'r' }, prompt: 'why?', review: { tags: await tagsOf(file(bot)) }, findingId: 'f1' })
+  await worker.request('agent.ask', { github: { owner: 'o', repo: 'r' }, prompt: 'why?', review: { tags: await tagsOf(file(bot)) }, findingId: 'f1' })
   assert.ok(sent[0].text.includes(`review_answer { path: "${file(bot)}", findingId: "f1", workspace: "${bot}"`), sent[0].text)
 })
 
@@ -389,7 +392,7 @@ test('a run in a workspace Orca no longer lists is still cancelled, from the edi
   const host = hostOn(root, bot, { ctx: inBot }, { 'workspace.list': { workspaces: [{ id: 'ws-bot', kind: 'folder', name: '올치', path: bot, branch: null, hostId: 'local' }], truncated: false } })
   worker = await mountWorker(main, { host })
   await worker.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file) })
-  await worker.request('skills.cancel', { workspacePath: root, home: bot, bound: bot, review: { tags: await tagsOf(file) }, run: 'run00001' })
+  await worker.request('skills.cancel', { home: bot, bound: bot, review: { tags: await tagsOf(file) }, run: 'run00001' })
   assert.equal(JSON.parse(await readFile(file, 'utf8')).skillRun.items[0].status, 'cancelled')
   // The tab's text is now the original's, which no listed workspace holds: to the bound file (the same review) that is a
   // tab behind its file, so its bind and cancel are refused for now, and neither the bound file's run nor the original's is touched.
@@ -397,13 +400,13 @@ test('a run in a workspace Orca no longer lists is still cancelled, from the edi
   await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
   await writeFile(original, (await readFile(file, 'utf8')).replace('"cancelled"', '"running"'))
   await assert.rejects(worker.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(original) }), /handoff\.notThisFile/)
-  await assert.rejects(worker.request('skills.cancel', { workspacePath: root, home: root, review: { tags: await tagsOf(original) }, run: 'run00001' }), /handoff\.notThisFile/)
+  await assert.rejects(worker.request('skills.cancel', { home: root, review: { tags: await tagsOf(original) }, run: 'run00001' }), /handoff\.notThisFile/)
   assert.equal(JSON.parse(await readFile(original, 'utf8')).skillRun.items[0].status, 'running')
   // A run a build before run ids wrote has none: '' names it in the bound file.
   const old = JSON.parse(await readFile(file, 'utf8'))
   await writeFile(file, JSON.stringify({ ...old, skillRun: { session: 't-1', items: [{ name: 'code-review', status: 'running' }] } }))
   await worker.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file) })
-  await worker.request('skills.cancel', { workspacePath: root, home: bot, bound: bot, review: { tags: await tagsOf(file) }, run: '' })
+  await worker.request('skills.cancel', { home: bot, bound: bot, review: { tags: await tagsOf(file) }, run: '' })
   assert.equal(JSON.parse(await readFile(file, 'utf8')).skillRun.items[0].status, 'cancelled')
 })
 
@@ -426,19 +429,30 @@ test('a restarted worker takes over only the record of the run its file holds', 
 
 test('a run started in another workspace while the cancelled one’s driver is still there is driven in its own workspace', async () => {
   const { root, bot, file, focus, hostWith, where, bind } = await twoCopies(inRepo, () => [])
-  const of = (p: { workspaceId?: string }) => (p.workspaceId === 'ws-bot' ? { id: 't-b', state: 'done' } : { id: 't-a', state: 'working' })
+  // The PR's own checkout (pr-7), where the second run's agent is: each run's workspace is the PR's, never one the tab names.
+  const pr = await makeRepo()
+  cleanup.push(pr.root)
+  await pr.git('remote', 'add', 'origin', 'https://github.com/o/r.git')
+  const inPr: Ctx = { workspaceId: 'ws-pr', branch: 'pr-7', displayName: 'pr-7', terminals: [] }
+  const listed = [
+    { id: 'ws-repo', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' },
+    { id: 'ws-bot', kind: 'folder', name: '올치', path: bot, branch: null, hostId: 'local' },
+    { id: 'ws-pr', kind: 'worktree', name: 'pr-7', path: pr.root, branch: 'pr-7', hostId: 'local' }
+  ]
+  const of = (p: { workspaceId?: string }) => (p.workspaceId === 'ws-pr' ? { id: 't-b', state: 'done' } : { id: 't-a', state: 'working' })
   const host = hostWith({}, {
+    'workspace.list': { workspaces: listed, truncated: false },
     'agents.list': (p: { workspaceId?: string }) => ({ agents: [{ title: 'claude', agent: 'claude', stateStartedAt: 1, terminalId: of(p).id, state: of(p).state }] }),
     'terminal.list': (p: { workspaceId?: string }) => ({ terminals: [{ id: of(p).id }], truncated: false }),
-    'workspace.open': (p: { workspaceId: string }) => ((focus.ctx = p.workspaceId === 'ws-bot' ? inBot : inRepo), { opened: true })
+    'workspace.open': (p: { workspaceId: string }) => ((focus.ctx = p.workspaceId === 'ws-pr' ? inPr : inRepo), { opened: true })
   })
   worker = await mountWorker(main, { host })
   await bind()
   const tags = async () => ({ ...where.review, tags: await tagsOf(file(bot)) })
-  await worker.request('skills.run', { ...where, workspacePath: root, session: 't-a', names: ['self-review'], typed: ['self-review'] })
+  await worker.request('skills.run', { ...where, session: 't-a', names: ['self-review'], typed: ['self-review'] })
   const first = JSON.parse(await readFile(file(bot), 'utf8')).skillRun.id
   await worker.request('skills.cancel', { ...where, review: await tags(), run: first })
-  await worker.request('skills.run', { ...where, workspacePath: bot, review: await tags(), session: 't-b', names: ['self-review'], typed: ['self-review'] })
+  await worker.request('skills.run', { ...where, github: { owner: 'o', repo: 'r', number: 7 }, review: await tags(), session: 't-b', names: ['self-review'], typed: ['self-review'] })
   await until(() => host.callsOf('terminal.sendText').some((c) => (c as { terminalId: string }).terminalId === 't-b'), '/self-review goes to the new run’s session', 5000)
 })
 
