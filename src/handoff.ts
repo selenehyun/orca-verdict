@@ -212,11 +212,17 @@ export const readiest = <A extends { terminalId?: string | null; state: string; 
 /** Types `text` and Enter, right after reading that terminal's latest status: every text typed goes through here (deliver's live
  *  and resumed paths, the skill driver). `takes` says whether an agent in that state (none: it never reported) gets it; by
  *  default all but one asking the person (a permission or question on screen), as typing would answer it. Refused, nothing is
- *  typed: handoff.agentBusy. Orca can refuse the text too (the terminal closed, the focus moved): handoff.notTyped. */
-export async function typeInto(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, text: string, takes = (state?: string) => !state || !ASKS.has(state)): Promise<void> {
-  const now = (await orca.host.call('agents.list', { workspaceId })).agents.find((a) => a.terminalId === terminalId)
-  if (!takes(now?.state)) throw asksPerson({ terminalId, agent: now?.agent ?? null })
-  if (!(await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true })).accepted) throw new Error(coded('handoff.notTyped'))
+ *  typed: handoff.agentBusy; so too when `still`, asked last, says the text is no longer wanted. Orca can refuse the text as
+ *  well (the terminal closed, the focus moved): handoff.notTyped. An error known to have typed nothing carries `untyped`;
+ *  any other leaves it open whether the text went. */
+export async function typeInto(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, text: string, takes = (state?: string) => !state || !ASKS.has(state), still?: () => Promise<boolean>): Promise<void> {
+  const untyped = (e: Error) => Object.assign(e, { untyped: true as const })
+  const { agents } = await orca.host.call('agents.list', { workspaceId }).catch((e: Error) => Promise.reject(untyped(e)))
+  const now = agents.find((a) => a.terminalId === terminalId)
+  if (!takes(now?.state) || (still && !(await still()))) throw untyped(asksPerson({ terminalId, agent: now?.agent ?? null }))
+  // Orca's own words for a terminal it does not type into (its workspace lost the focus): thrown, not `accepted: false`.
+  const sent = await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true }).catch((e: Error) => Promise.reject(/outside the active worktree|no active worktree/.test(e.message) ? untyped(e) : e))
+  if (!sent.accepted) throw untyped(new Error(coded('handoff.notTyped')))
 }
 /** A new agent in the workspace, started with `prompt`. */
 export const launch = (orca: OrcaWorkerApi, workspaceId: string, agent: string, prompt: string) =>

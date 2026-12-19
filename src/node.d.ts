@@ -21,12 +21,12 @@ declare module 'node:child_process' {
   }
 }
 declare module 'node:fs/promises' {
-  type Stats = { mtimeMs: number; size: number; dev: number; ino: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
+  type Stats = { mode: number; mtimeMs: number; size: number; dev: number; ino: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function writeFile(path: string, data: string, options?: { flag?: string; mode?: number }): Promise<void>
   export function appendFile(path: string, data: string): Promise<void>
   export function rename(from: string, to: string): Promise<void>
-  export function mkdir(path: string, options?: { recursive?: boolean }): Promise<unknown>
+  export function mkdir(path: string, options?: { recursive?: boolean; mode?: number }): Promise<unknown>
   export function mkdtemp(prefix: string): Promise<string>
   export function readdir(path: string): Promise<string[]>
   export function readdir(path: string, options: { withFileTypes: true }): Promise<{ name: string; isFile(): boolean; isDirectory(): boolean }[]>

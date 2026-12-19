@@ -210,6 +210,8 @@ test('the answer a wrapper script\'s CLI writes after the script is gone is read
     p.send('x', (r) => done({ raw: r.raw, error: r.error }))
   })
   assert.deepEqual((await turn(`(sleep 0.3; echo '{"type":"result","result":"{\\"cues\\":[]}"}') & exit 0`)).raw, { cues: [] })
+  // A last line with no line break is a line too.
+  assert.deepEqual((await turn(`printf '%s' '{"type":"result","result":"{\\"cues\\":[]}"}'`)).raw, { cues: [] })
   let held: { error?: string } | undefined
   void turn('sleep 45 & exit 4').then((r) => (held = r))
   await until(() => !!held, 'the turn ends though the pipe is held')
@@ -224,6 +226,21 @@ test('a prefetch a real request joined is real: a later prefetch does not displa
   const joined = d.plan(b, screenKey(b))
   const late = d.plan(c, screenKey(c), true)
   assert.deepEqual([(await first).source, (await joined).source, (await late).reason], ['director', 'director', 'superseded'])
+})
+
+test('a prefetch two real requests joined stays real until the last one gave up', async () => {
+  const { d } = await make('ok', 3000, { turnTimeoutMs: 700 })
+  const [a, b, c] = [screen({ kind: 'finding-focused', id: 'retry-on-4xx' }), screen({ kind: 'dwell', seconds: 8 }), screen({ kind: 'rest', target: 'btn.dismiss' })]
+  void d.plan(a, screenKey(a))
+  void d.plan(b, screenKey(b), true)
+  const first = d.plan(b, screenKey(b))
+  await new Promise((r) => setTimeout(r, 400))
+  const last = d.plan(b, screenKey(b))
+  await first // gave up; `last` still waits
+  assert.equal((await d.plan(c, screenKey(c), true)).reason, 'superseded')
+  await last
+  // Nobody waits for b any more: the newer prefetch takes its place.
+  assert.equal((await d.plan(c, screenKey(c), true)).source, 'director')
 })
 
 test('the CLI is found from the setting, then PATH', async () => {

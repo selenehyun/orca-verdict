@@ -52,6 +52,12 @@ test('the prompt carries the finding, its steps, the question and numbered code'
   assert.deepEqual(JSON.parse(at('--json-schema')), STEPS_SCHEMA)
 })
 
+test('a path that needs quoting goes in as a JSON string, and the step the model answers with names the real file', () => {
+  const p = explainPrompt({ ...ask, finding: { ...ask.finding, file: 'a\nb.ts' }, files: [{ path: 'a\nb.ts', ref: 'head', from: 1, text: 'one\u2028two' }] })
+  for (const s of ['head:"a\\nb.ts" L8', '=== head:"a\\nb.ts" (lines 1-1) ===', '1| one\\u2028two']) assert.ok(p.includes(s), s)
+  assert.equal((toStep({ kind: 'code', path: '"a\\tb.ts"', ref: 'head', line: 1, note: 'n' }, 's') as { path: string }).path, 'a\tb.ts')
+})
+
 test('big files are cut to merged windows around the places that matter', () => {
   const text = Array.from({ length: 1000 }, (_, i) => `line ${i + 1}`).join('\n') + '\n'
   assert.deepEqual(fileWindows('a\nb\n', [{ line: 1 }]), [{ from: 1, text: 'a\nb' }])

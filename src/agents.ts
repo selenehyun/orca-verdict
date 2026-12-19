@@ -201,28 +201,33 @@ export class CodexProcess {
       while ((nl = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, nl)
         buf = buf.slice(nl + 1)
-        let ev: { type?: string; item?: { type?: string; text?: string; command?: string }; usage?: Record<string, unknown>; error?: { message?: string }; message?: string }
-        try {
-          ev = JSON.parse(line)
-        } catch {
-          continue
-        }
-        if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && typeof ev.item.text === 'string') {
-          last = ev.item.text
-          onPiece?.(last)
-          onAssistant?.([{ type: 'text', text: last }])
-        } else if (ev.type === 'item.started' && ev.item?.type === 'command_execution' && ev.item.command) onAssistant?.([{ type: 'tool_use', name: 'Bash', input: { command: ev.item.command } }])
-        else if (ev.type === 'turn.completed') {
-          const u = codexUsage(ev, this.o.model ?? 'codex', performance.now() - t0)
-          if (u) this.o.onUsage?.(u, false)
-          this.finish({ raw: parse(last), resultMs: performance.now() - t0, partial: completeCues(last) })
-        } else if (ev.type === 'error') problem = String(ev.message ?? '') // not the end: "Reconnecting... 1/5" is one, and the turn goes on
-        else if (ev.type === 'turn.failed') this.finish({ error: String(ev.error?.message ?? (problem || 'codex failed')).slice(0, 300), resultMs: performance.now() - t0, partial: [] })
+        read(line)
       }
     })
+    const read = (line: string) => {
+      let ev: { type?: string; item?: { type?: string; text?: string; command?: string }; usage?: Record<string, unknown>; error?: { message?: string }; message?: string }
+      try {
+        ev = JSON.parse(line)
+      } catch {
+        return
+      }
+      if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && typeof ev.item.text === 'string') {
+        last = ev.item.text
+        onPiece?.(last)
+        onAssistant?.([{ type: 'text', text: last }])
+      } else if (ev.type === 'item.started' && ev.item?.type === 'command_execution' && ev.item.command) onAssistant?.([{ type: 'tool_use', name: 'Bash', input: { command: ev.item.command } }])
+      else if (ev.type === 'turn.completed') {
+        const u = codexUsage(ev, this.o.model ?? 'codex', performance.now() - t0)
+        if (u) this.o.onUsage?.(u, false)
+        this.finish({ raw: parse(last), resultMs: performance.now() - t0, partial: completeCues(last) })
+      } else if (ev.type === 'error') problem = String(ev.message ?? '') // not the end: "Reconnecting... 1/5" is one, and the turn goes on
+      else if (ev.type === 'turn.failed') this.finish({ error: String(ev.error?.message ?? (problem || 'codex failed')).slice(0, 300), resultMs: performance.now() - t0, partial: [] })
+    }
     const ended = (code: number | null, error?: string) => {
       // Each turn is its own process: its normal end after the answer is not a failure.
-      if (!this.done || this.child !== child) return
+      if (this.child !== child) return
+      read(buf) // a last line that came without its line break
+      if (!this.done) return
       this.exit = { code, ...(error ? { error } : {}) }
       this.finish({ error: error ?? `codex exited ${code}${problem || this.stderr ? `: ${(problem || this.stderr).trim().slice(-300)}` : ''}`, resultMs: performance.now() - t0, partial: completeCues(last) })
     }

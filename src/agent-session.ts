@@ -9,8 +9,9 @@ import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies, writeAtomic } from './ask-reply'
 import { agentWaiter, asksPerson, deliver, inWorkspace, launch, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
 import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, IDLE, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun } from './skills'
-import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { mkdir, readdir, readFile, stat } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import { summarize } from './cursor/screen'
 import { DEFAULT_MODEL, Director, findCli } from './director'
 import { prKey, type PrWarm, validateWarm } from './pr-prompt'
@@ -23,7 +24,6 @@ import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf, t } from './i18n'
 import { execProgram, onEnd, outside, spawnCli } from './git'
-import { excludeReviews, realReviewsDir } from './ledger-io'
 import { reduce } from './decisions'
 import { GhError, ghExec, prOfHead } from './github'
 import { isPrBranch, repoOfRemote, samePr } from './gh-model'
@@ -235,8 +235,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     // which the agent's MCP calls change mid-turn without a status change.
     const waiter = agentWaiter(orca, inWorkspace(ws.id))
     const run = async () => {
-      if (born !== generation) return undefined // the worker went away: the next one takes the run over
       const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
+      if (born !== generation) return undefined // the worker went away: the next one takes the run over
       return p.ok && p.review.skillRun?.id === state.run ? p.review.skillRun : undefined
     }
     /** Skills of this run that said they wait (once each: the person may come and go many times). */
@@ -280,9 +280,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
       focused: () => isFocused(ws),
       hold,
       // Each at the state the driver waited for, read again right before the keys.
-      type: (session, text) => typeInto(orca, ws.id, session, text, idle),
-      followUp: (session, name, id) => typeInto(orca, ws.id, session, importPrompt(file, name, workspace, id), idle),
-      prompt: (session, name, id) => typeInto(orca, ws.id, session, runSkillPrompt(file, name, workspace, id), (s) => idle(s) || s === 'working'),
+      type: (session, text, still) => typeInto(orca, ws.id, session, text, idle, still),
+      followUp: (session, name, id, still) => typeInto(orca, ws.id, session, importPrompt(file, name, workspace, id), idle, still),
+      prompt: (session, name, id, still) => typeInto(orca, ws.id, session, runSkillPrompt(file, name, workspace, id), (s) => idle(s) || s === 'working', still),
       owes: (name, id) => state.owed === name && state.run === id,
       sent: () => state.sent,
       // Not saved: the text does not go (the skill fails), or a restart would send it again.
@@ -420,7 +420,7 @@ const PR_WARM_KEEP = 30
 const DRIVES_KEY = 'skills.drives'
 /** Raised when the worker deactivates: the drivers started before it stop. */
 let generation = 0
-type Session = { director: Director; status: DirectorStatus; used: number; /** PR mode: `url@headSha` of the brief it started with. */ head?: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { root: string; name: string; doc: { startedAt: string; model: string; effort: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
+type Session = { director: Director; status: DirectorStatus; used: number; /** PR mode: `url@headSha` of the brief it started with. */ head?: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { file: string; doc: { startedAt: string; model: string; effort: string; workspace: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
 const sessions = new Map<string, Session>()
 /** The on-the-spot explainer, per review editor (its own process and model). */
 const explainers = new Map<string, { explainer: Explainer; used: number }>()
@@ -430,14 +430,11 @@ let reaper: ReturnType<typeof setInterval> | undefined
 
 /** The agent cursor's director, the on-the-spot explainer and investigator, and the skills list, per review editor. */
 export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs'>) {
-  /** Traces hold code: in the reviews folder, which git leaves out, and never through a link the checkout committed. */
+  /** Traces hold code: for the owner only, and outside every checkout, where no .gitignore or link of a branch reaches them. */
   const writeTrace = async (t: NonNullable<Session['trace']>) => {
     try {
-      const dir = join(await realReviewsDir(t.root), 'traces')
-      if ((await lstat(dir).catch(() => undefined))?.isSymbolicLink()) throw new Error(`${dir} is a link`)
-      await excludeReviews(t.root, (m) => orca.log(m))
-      await mkdir(dir, { recursive: true })
-      await writeAtomic(join(dir, t.name), JSON.stringify(t.doc, null, 2) + '\n')
+      await mkdir(dirname(t.file), { recursive: true, mode: 0o700 })
+      await writeAtomic(t.file, JSON.stringify(t.doc, null, 2) + '\n', 0o600)
     } catch (e) {
       orca.log(`trace not written: ${String(e)}`)
     }
@@ -519,8 +516,10 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs'>)
     sessions.set(panel.id, s)
     if ((await orca.settings.get('directorTrace').catch(() => false)) === true) {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-      s.trace = { root: home.path, name: `director-${stamp}.json`, doc: { startedAt: new Date().toISOString(), model, effort, review: brief.title, calls: [] } }
-      s.status.trace = join(home.path, '.orca', 'reviews', 'traces', s.trace.name)
+      // The folder's name for the person, a hash of its path and the review for those that share it.
+      const of = `${basename(home.path).replace(/[^\w.-]+/g, '_').slice(0, 60)}-${createHash('sha256').update(`${home.path}\n${brief.title}`).digest('hex').slice(0, 8)}`
+      s.status.trace = join(homedir(), '.verdict', 'traces', `director-${of}-${stamp}.json`)
+      s.trace = { file: s.status.trace, doc: { startedAt: new Date().toISOString(), model, effort, workspace: home.path, review: brief.title, calls: [] } }
     }
     // A newer open replaced this session while the trace setting was read: that one closed it, and it never starts. One that
     // reused it (same model and head) counts on this start.

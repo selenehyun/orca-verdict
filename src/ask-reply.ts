@@ -12,9 +12,9 @@ export const repliesDir = (home: string) => join(home, '.verdict', 'replies')
 // Here, not in ledger-io: the MCP server's entry imports this file and stays free of the rest.
 /** A tmp file of its own, renamed over `file`: a reader never sees half a file, two writers never move each other's
  *  half-written one, and a link put at `file` is replaced, not followed. */
-export async function writeAtomic(file: string, text: string): Promise<void> {
+export async function writeAtomic(file: string, text: string, mode?: number): Promise<void> {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`)
-  await writeFile(tmp, text, { flag: 'wx' })
+  await writeFile(tmp, text, { flag: 'wx', ...(mode === undefined ? {} : { mode }) })
     .then(() => rename(tmp, file))
     .catch(async (e: unknown) => {
       await rm(tmp, { force: true })

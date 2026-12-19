@@ -12,6 +12,7 @@ import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, TEXT_MAX, validatePlan, type Cu
 import { summarize, type ScreenState } from './cursor/screen'
 import { findProgram, onEnd, pathOr, spawnCli, usable } from './git'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale } from './i18n'
+import { codeLine, promptPath } from './pr-digest'
 import { PR_SCHEMA, prWarmTurn, systemPromptPr, validateWarm, type PrBrief, type PrWarm } from './pr-prompt'
 
 export type ReviewBrief = {
@@ -201,11 +202,11 @@ Snapshot: event: accepted finding f5 (0 left) / level: quiet
 Plan: {"cues":[{"form":"pointer","target":"bar.send","text":"","durationMs":800,"until":"time","arrive":""},{"form":"label","target":"bar.send","text":"다 했어요. 보낼 내용을 확인하고 ⌘↵","durationMs":5000,"until":"time","arrive":""}]}
 
 ## This review (stable for the session)
-Title: ${brief.title}
+Title: ${codeLine(brief.title)}
 Findings (id, severity, file and lines, title, claim):
 ${brief.findings
   .slice(0, 40)
-  .map((f) => `- ${f.id} [${f.severity}] ${f.file} L${f.line}${f.endLine && f.endLine !== f.line ? `-${f.endLine}` : ''}: ${f.title}. Claim: ${f.claim.replace(/\s+/g, ' ').slice(0, 240)}`)
+  .map((f) => `- ${f.id} [${f.severity}] ${promptPath(f.file)} L${f.line}${f.endLine && f.endLine !== f.line ? `-${f.endLine}` : ''}: ${f.title}. Claim: ${f.claim.replace(/\s+/g, ' ').slice(0, 240)}`)
   .join('\n')}`
 }
 
@@ -302,25 +303,29 @@ export class CliProcess {
     this.child.stderr.setEncoding('utf8')
     this.child.stderr.on('data', (d) => (this.stderr = (this.stderr + d.toString()).slice(-2000)))
     this.child.stdout.setEncoding('utf8')
+    const read = (line: string) => {
+      let msg: StreamMessage
+      try {
+        msg = JSON.parse(line)
+      } catch {
+        return
+      }
+      this.onMessage(msg)
+    }
     this.child.stdout.on('data', (d) => {
       this.buf += d.toString()
       let nl: number
       while ((nl = this.buf.indexOf('\n')) >= 0) {
         const line = this.buf.slice(0, nl)
         this.buf = this.buf.slice(nl + 1)
-        let msg: StreamMessage
-        try {
-          msg = JSON.parse(line)
-        } catch {
-          continue
-        }
-        this.onMessage(msg)
+        read(line)
       }
     })
     let over = false
     const ended = (code: number | null, error?: string) => {
       if (over) return
       over = true
+      read(this.buf) // a last line that came without its line break
       this.exit ??= { code, ...(error ? { error } : {}) }
       this.finish({ error: error ?? `claude exited ${code}${this.stderr ? `: ${this.stderr.trim().slice(-300)}` : ''}` })
       this.onExit()
@@ -406,7 +411,7 @@ function safeParse(v: unknown): unknown {
 
 // ---------- the director of one review session ----------
 
-type Job = { key: string; prefetch: boolean; settled: boolean; settle: (r: TurnOutcome) => void; run: () => void; /** The cues streamed so far. */ partial: () => unknown[] }
+type Job = { key: string; /** The real requests waiting for it; none: a prefetch, which gives way. */ real: number; settled: boolean; settle: (r: TurnOutcome) => void; run: () => void; /** The cues streamed so far. */ partial: () => unknown[] }
 type TurnOutcome = { raw?: unknown; error?: string; firstCueMs?: number; resultMs: number; partial: unknown[]; superseded?: boolean }
 
 export class Director {
@@ -485,11 +490,11 @@ export class Director {
     if (this.unavailable) return { cues: [], dropped: [], source: 'fallback', ms: 0, reason: this.unavailable }
     // The same screen already asked (a prefetch still running): wait for that turn, within this request's deadline.
     const pending = this.inflight.get(key)
-    // A real request makes a prefetch it joins real: a later prefetch does not displace it.
-    if (pending && !prefetch) pending.job.prefetch = false
+    // A real request makes a prefetch it joins real: a later prefetch does not displace it, until the last one gave up.
+    if (pending && !prefetch) pending.job.real++
     const outcome = pending
       ? await Promise.race([pending.outcome, new Promise<TurnOutcome>((ok) => setTimeout(() => {
-          if (!prefetch) pending.job.prefetch = true // nobody waits for it any more (a real job has settled by now)
+          if (!prefetch) pending.job.real--
           ok({ resultMs: this.opts.turnTimeoutMs, partial: pending.job.partial() })
         }, prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs))])
       : await this.enqueue(key, summarize(screen), prefetch)
@@ -552,7 +557,7 @@ export class Director {
       let sent: { partial(): unknown[] } | null = null
       job = {
         key,
-        prefetch,
+        real: prefetch ? 0 : 1,
         settled: false,
         partial: () => sent?.partial() ?? [],
         settle: (o) => {
@@ -578,7 +583,7 @@ export class Director {
       const timer = warmUp ? undefined : setTimeout(() => job.settle({ resultMs: deadline, partial: job.partial() }), deadline)
       if (!this.proc?.busy) return job.run()
       // Busy: the newest request waits in the one slot; a prefetch never displaces a real request.
-      if (prefetch && this.waiting && !this.waiting.prefetch) return job.settle({ superseded: true, resultMs: 0, partial: [] })
+      if (prefetch && this.waiting?.real) return job.settle({ superseded: true, resultMs: 0, partial: [] })
       this.waiting?.settle({ superseded: true, resultMs: 0, partial: [] })
       this.waiting = job
     })

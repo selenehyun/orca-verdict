@@ -1,7 +1,7 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
 import { textTag, type ReviewFile } from './format'
-import { mkdir, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
 import { makeRepo, until } from './test-repo'
@@ -312,34 +312,32 @@ test('no CLI starts without the review’s workspace, and a director is reused o
   await unbound.deactivate()
 })
 
-test('director: with tracing on, every call is written beside the reviews, out of git, and never through a link', async () => {
+test('director: with tracing on, every call is written for the owner only, outside the checkout whatever its .gitignore says', async () => {
   const { root, git } = await makeRepo()
+  roots.push(root)
+  await writeFile(join(root, '.gitignore'), '!.orca/\n!.orca/**\n')
   const bin = await fakeCli('ok')
-  const cliDir = cleanup
-  const host = mockHost({
-    settings: { directorCliPath: bin, directorTrace: true },
-    results: { 'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false } }
-  })
-  worker = await mountWorker(main, { host })
-  await bindIn(worker, root)
-  const status = await worker.request('director.open', { brief })
-  assert.match(status.trace!, /\.orca\/reviews\/traces\/director-.*\.json$/)
-  await worker.request('director.plan', { screen, key: 'k1' })
-  const { readFile } = await import('node:fs/promises')
-  const trace = JSON.parse(await readFile(status.trace!, 'utf8'))
-  assert.equal(trace.calls.length, 1)
-  assert.equal(trace.calls[0].event.kind, 'dwell')
-  assert.match(trace.calls[0].in, /^event: card in view/)
-  assert.deepEqual(trace.calls[0].out.cues.length, 2)
-  assert.equal(await git('status', '--porcelain'), '')
-  // The checkout brings `traces` as a link: nothing is written where it points.
-  await rm(join(root, '.orca', 'reviews', 'traces'), { recursive: true })
-  await mkdir(join(root, 'elsewhere'))
-  await symlink(join(root, 'elsewhere'), join(root, '.orca', 'reviews', 'traces'))
-  await worker.request('director.plan', { screen, key: 'k2' })
-  assert.deepEqual(await readdir(join(root, 'elsewhere')), [])
-  await rm(root, { recursive: true, force: true })
-  cleanup = cliDir
+  const was = process.env.HOME
+  process.env.HOME = join(cleanup!, 'home') // os.homedir() reads it
+  try {
+    const host = mockHost({
+      settings: { directorCliPath: bin, directorTrace: true },
+      results: { 'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false } }
+    })
+    worker = await mountWorker(main, { host })
+    await bindIn(worker, root)
+    const status = await worker.request('director.open', { brief })
+    const name = status.trace!.slice(join(process.env.HOME, '.verdict', 'traces').length + 1)
+    assert.ok(status.trace!.startsWith(join(process.env.HOME, '.verdict', 'traces')) && name.startsWith(`director-${basename(root)}-`), status.trace)
+    await worker.request('director.plan', { screen, key: 'k1' })
+    const trace = JSON.parse(await readFile(status.trace!, 'utf8'))
+    assert.deepEqual([trace.workspace, trace.calls.length, trace.calls[0].event.kind, trace.calls[0].out.cues.length], [root, 1, 'dwell', 2])
+    assert.match(trace.calls[0].in, /^event: card in view/)
+    assert.equal((await stat(status.trace!)).mode & 0o777, 0o600)
+    assert.ok(!(await git('status', '--porcelain', '-uall')).includes('director-'))
+  } finally {
+    was === undefined ? delete process.env.HOME : (process.env.HOME = was)
+  }
 })
 
 test('delta.changes stays under Orca’s 1 MiB answer limit in bytes: a hunk past the budget is cut, later ones that fit kept', () => {

@@ -7,6 +7,7 @@ import { atLeast, shorten } from './rules'
 import type { Level } from './screen'
 import type { ReviewFile } from '../format'
 import { t } from '../i18n'
+import { promptPath } from '../pr-digest'
 
 /** A selection that settled: where it is and what it says. Lines are real file lines. */
 export type Selected = {
@@ -72,7 +73,7 @@ export function quoteOf(s: Selected, max = 1200): Quote {
   const indent = rest.length ? Math.min(...rest.map((l) => /^[ \t]*/.exec(l)![0].length)) : 0
   let text = [lines[0].trimStart(), ...lines.slice(1).map((l) => l.slice(indent))].join('\n')
   if (text.length > max) text = text.slice(0, max - 1) + '…'
-  const where = s.path && s.line ? `${s.path.split('/').pop()}:${s.line}${s.endLine && s.endLine !== s.line ? `-${s.endLine}` : ''}${s.side === 'old' ? ' base' : ''}` : undefined
+  const where = s.path && s.line ? `${promptPath(s.path.split('/').pop()!)}:${s.line}${s.endLine && s.endLine !== s.line ? `-${s.endLine}` : ''}${s.side === 'old' ? ' base' : ''}` : undefined
   return where ? { text, where } : { text }
 }
 /** What the request says: the person's words, then the quoted code as a fenced block. */

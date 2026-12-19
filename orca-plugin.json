@@ -170,7 +170,7 @@
       {
         "key": "directorTrace",
         "title": "Agent cursor: record director traces",
-        "description": "Writes each director call (event in, plan out, latency) to <workspace>/.orca/reviews/traces/director-<time>.json, for tuning.",
+        "description": "Writes each director call (event in, plan out, latency) to ~/.verdict/traces/director-<workspace>-<time>.json, outside your checkouts, for tuning.",
         "type": "boolean",
         "default": false
       }

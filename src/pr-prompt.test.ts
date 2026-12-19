@@ -88,6 +88,15 @@ test('the warm-up keeps real files and hunks, at most 3 rows and 10 summaries, s
   assert.ok(!('src/invented.ts#0' in w.summaries) && !('src/config.ts#0' in w.summaries) && !('src/api/client.ts#7' in w.summaries))
 })
 
+test('a file whose name needs quoting is picked and summarized as itself, not as its look-alike', () => {
+  const hunks = [{ header: '@@ -1 +1 @@', lines: [{ type: 'add' as const, newNo: 1, text: 'x' }] }]
+  const files = [{ path: 'a\tb.ts', hunks }, { path: 'a b.ts', hunks }, { path: 'c  d.ts', hunks }]
+  const tricky = prBriefOf({ url: pr.url, headSha: 'a' }, files, { viewed: () => false, threads: () => 0 }, prDigest(files).text)
+  for (const s of ['- "a\\tb.ts" modified', '- "a b.ts" modified']) assert.ok(systemPromptPr({ ...brief, pr: tricky }).includes(s), s)
+  const w = validateWarm({ start: [{ path: '"a\\tb.ts"', reason: 'one' }, { path: '"c  d.ts"', reason: 'two' }], summaries: [{ hunk: '"a\\tb.ts"#0', text: 'tab' }, { hunk: '"a b.ts"#0', text: 'space' }] }, tricky)
+  assert.deepEqual(w, { start: [{ path: 'a\tb.ts', reason: 'one' }, { path: 'c  d.ts', reason: 'two' }], summaries: { 'a\tb.ts#0': 'tab', 'a b.ts#0': 'space' } })
+})
+
 test('no usable warm-up: the static order (threads, then code before tests, by size), no viewed files', () => {
   assert.deepEqual(validateWarm(undefined, pr), {
     start: [{ path: 'src/config.ts', reason: '' }, { path: 'src/api/client.ts', reason: '' }, { path: 'src/api/client.test.ts', reason: '' }],

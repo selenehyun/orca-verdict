@@ -19,8 +19,25 @@ const SKIP = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|C
 export const TEST = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[a-z]+$|_test\.\w+$|(^|\/)test_[^/]+\.py$/
 // Symbols and test gaps only for code; prose like "the type of change" would read as a declaration.
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|swift|rb|php|cs|c|cc|cpp|h|hpp|scala|vue|svelte)$/
-/** A path as it goes into the prompt: its author's line breaks (and other controls) would start a line of their own. */
-export const oneLine = (path: string) => path.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
+const escaped = (c: string) => Array.from({ length: c.length }, (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, '0')}`).join('')
+/** Text a PR brings, as a JSON string: on one line, and its end is ours to write. */
+export const quoted = (text: string) => JSON.stringify(text).replace(/[\p{C}\p{Z}]/gu, (c) => (c === ' ' ? c : escaped(c)))
+/** A path as every prompt has it: as it is when nothing in it could be read as anything else, else a JSON string. Different
+ *  paths stay different, and realPath reads it back. */
+export const promptPath = (path: string) => (/^[^\s"\\\p{C}\p{Z}]+$/u.test(path) ? path : quoted(path))
+/** The path a model's answer names, as promptPath wrote it. */
+export function realPath(said: string): string {
+  if (!said.startsWith('"')) return said
+  try {
+    return String(JSON.parse(said))
+  } catch {
+    return said
+  }
+}
+export const PATH_NOTE = 'A path in double quotes is a JSON string, as its name has unusual characters; where you answer with a path, copy it as shown.'
+/** One line of a PR's code in a prompt: what would break the line is escaped (a tab stays, a CRLF file's \r goes). */
+export const codeLine = (text: string) => text.replace(/\r$/, '').replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (c) => (c === '\t' ? c : escaped(c)))
+export const codeLines = (text: string) => text.split('\n').map(codeLine).join('\n')
 const SCHEMA_PATH = /(^|\/)(routes?|schemas?|migrations?)(\/|\.)|\.(proto|graphql|gql|sql|prisma)$|openapi|swagger/i
 
 const LINE_RISKS: [RiskTag, RegExp][] = [
@@ -111,10 +128,10 @@ export function prDigest(files: ReviewFile[], maxChars = DIGEST_MAX_CHARS): PrDi
   const lines = hunks.map((h) => {
     const syms = h.symbols.length ? ` · ${h.symbols.join(', ')}` : ''
     const tags = h.risks.length ? ` [${h.risks.map((r) => r.tag).join(', ')}]` : ''
-    return `${oneLine(h.path)}#${h.index} ${atHeader(h.header)} +${h.add} −${h.del}${syms}${tags}`
+    return `${promptPath(h.path)}#${h.index} ${codeLine(atHeader(h.header))} +${h.add} −${h.del}${syms}${tags}`
   })
-  if (gaps.length) lines.push(...gaps.map((g) => `test gap: ${oneLine(g.path)}#${g.index} changed ${g.symbol}, no matching test change`))
-  if (skipped.length) lines.push(`skipped: ${skipped.map(oneLine).join(', ')}`)
+  if (gaps.length) lines.push(...gaps.map((g) => `test gap: ${promptPath(g.path)}#${g.index} changed ${g.symbol}, no matching test change`))
+  if (skipped.length) lines.push(`skipped: ${skipped.map(promptPath).join(', ')}`)
   let text = ''
   for (let i = 0; i < lines.length; i++) {
     const left = lines.length - i

@@ -510,6 +510,31 @@ test('a permission prompt that appears while the sent mark is saved is not answe
   assert.deepEqual(host.callsOf('terminal.sendText')[0], { terminalId: 't-1', text: '/self-review', enter: true })
 })
 
+test('a run cancelled while the agent’s state is read once more is not typed, and its mark is taken back', async () => {
+  const { bot, file, hostWith, where, run, bind } = await twoCopies(inRepo, () => [])
+  const saved: Record<string, { sent?: unknown }>[] = []
+  const marked = () => saved.some((v) => Object.values(v).some((d) => d.sent))
+  let cancelled = false
+  const host = hostWith({}, {
+    'storage.set': (p: { key: string; value: Record<string, { sent?: unknown }> }) => (p.key === 'skills.drives' && saved.push(JSON.parse(JSON.stringify(p.value))), { ok: true }),
+    // The read right before typing: the person cancels while it is on its way.
+    'agents.list': async () => {
+      if (marked() && !cancelled) {
+        cancelled = true
+        const now = JSON.parse(await readFile(file(bot), 'utf8'))
+        await writeFile(file(bot), JSON.stringify({ ...now, skillRun: { ...now.skillRun, items: [{ ...now.skillRun.items[0], status: 'cancelled' }] } }))
+      }
+      return { agents: [{ terminalId: 't-1', title: null, agent: 'claude', state: 'done', stateStartedAt: 1 }] }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  await bind()
+  await worker.request('skills.run', { ...where, session: 't-1', names: ['self-review'], typed: ['self-review'] })
+  await until(() => marked() && !Object.values(saved.at(-1)!).some((d) => d.sent), 'the mark is taken back', 5000)
+  await new Promise((ok) => setTimeout(ok, 300)) // before a "nothing typed" check
+  assert.deepEqual([host.callsOf('terminal.sendText'), (await run())!.items[0].status], [[], 'cancelled'])
+})
+
 test('a second run pressed while one runs is saved beside it: the first run’s sent skill is never overwritten', async () => {
   const { bot, file, hostWith, where, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
   const writes: { key: string; value: Record<string, { sent?: unknown }> }[] = []

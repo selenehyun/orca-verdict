@@ -9,7 +9,7 @@ import { afterEach, assert, hostError, mockHost, mountWorker, test, type MockHos
 import { callTool } from '../mcp/tools'
 import { reduce, resend, sendBlocked } from './decisions'
 import { parseReview, serializeReview, textTag, type Review } from './format'
-import { deliver, findReviewFile, FIX_PROMPT, handOff, newestReviewFile, WORKER_GEN, writeSubmitted } from './handoff'
+import { deliver, findReviewFile, FIX_PROMPT, handOff, newestReviewFile, typeInto, WORKER_GEN, writeSubmitted } from './handoff'
 import { makeRepo, strict, tagsOf, until } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
@@ -200,6 +200,23 @@ test('(2) no author recorded: the workspace’s newest session that no terminal 
   assert.equal(r.path, 'resume')
   assert.equal(r.agent, 'codex')
   assert.equal(r.sessionId, 's-old')
+})
+
+test('typing says when nothing was typed: a failed status read, a refusal, an unfocused workspace; a lost answer does not', async () => {
+  const lost = (message: string) => () => {
+    throw new Error(message)
+  }
+  const list = { agents: [{ terminalId: 't', title: null, agent: 'claude', state: 'done', stateStartedAt: 1 }] }
+  for (const [agents, send, untyped] of [
+    [lost('busy'), { accepted: true }, true],
+    [list, { accepted: false }, true],
+    [list, lost('terminal is outside the active worktree'), true],
+    [list, lost('request timed out'), undefined]
+  ] as const) {
+    const orca = await orcaOn(mockHost({ capabilities: CAPS, results: { 'agents.list': agents, 'terminal.sendText': send } }))
+    const e = await typeInto(orca, 'ws', 't', 'x').then(() => undefined, (e: Error & { untyped?: true }) => e)
+    assert.deepEqual([e instanceof Error, e?.untyped], [true, untyped], String(e))
+  }
 })
 
 test('a prompt Orca refuses to type is not recorded as handed over', async () => {

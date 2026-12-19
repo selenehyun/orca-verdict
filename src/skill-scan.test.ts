@@ -146,12 +146,33 @@ test('driver: a text refused because the person just left the workspace waits fo
   f.d.sleep = async () => void (here = true)
   f.d.prompt = async (_s, name) => {
     f.did.push(`prompt ${name}`)
-    if (f.did.length === 1) throw ((here = false), new Error('not typed'))
+    if (f.did.length === 1) throw ((here = false), Object.assign(new Error('not typed'), { untyped: true }))
     const out = finishSkill(f.get(), name, 'done')
     if (typeof out !== 'string') f.set(out.review)
   }
   await driveRun(f.d, { pollMs: 1000, startMs: 3000, maxMs: 60_000 })
   assert.deepEqual(f.did, ['prompt code-review', 'prompt code-review'])
+})
+
+test('driver: a text that was not typed leaves no mark behind; one nobody knows about keeps it and is not sent again', async () => {
+  for (const [untyped, left] of [[true, undefined], [false, 'name']] as const) {
+    const f = fake(['done'], () => {})
+    f.set(startRun({}, 't1', ['self-review'], ['self-review']) as { skillRun?: SkillRun })
+    let atFail: string | undefined
+    const fail = f.d.fail
+    f.d.fail = (...a) => ((atFail = f.d.sent()?.what), fail(...a))
+    let here = true
+    f.d.focused = async () => here
+    f.d.sleep = async (ms) => ((here = true), f.d.pause(ms))
+    f.d.type = async (_s, text) => {
+      f.did.push(`type ${text}`)
+      if (f.did.length > 1) return
+      if (!untyped) here = false // the person left too: still no second try
+      throw Object.assign(new Error('lost'), untyped ? { untyped: true } : {})
+    }
+    await driveRun(f.d, { pollMs: 1000, startMs: 3000, maxMs: 60_000 })
+    assert.deepEqual([f.did, atFail], [['type /self-review', 'fail self-review'], left])
+  }
 })
 
 test('driver: a typed skill that never starts fails, and the run goes on; untyped ones are left to the agent', async () => {
