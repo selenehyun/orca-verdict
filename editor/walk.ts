@@ -14,7 +14,7 @@ import { sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/decisions'
-import { act, current, currentId, cursor, diffEl, draft, flash, focusFinding, hub, inWorkspace, keepPopupFocus, mode, openMode, render, review, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
+import { act, current, currentId, cursor, diffEl, draft, flash, focusBox, focusFinding, hub, inWorkspace, keepPopupFocus, mode, openMode, render, review, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
 import { addZone, button, h, newId, now, sections } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 import { LONG } from './github'
@@ -190,6 +190,7 @@ export function sendMore(choice: ExplainChoice = 'more') {
   setMode({ kind: 'none' })
   setDraft('')
   if (f) void askLive(f, choice, text, stepId)
+  focusBox()
 }
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()

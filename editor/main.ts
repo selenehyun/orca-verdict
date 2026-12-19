@@ -224,6 +224,7 @@ export function focusFinding(id: string | undefined, scroll = true) {
   if (!id || !review) return
   // The reason buttons are drawn on the open card: a dismiss begun on other findings ends when J/K or a click moves on.
   if (mode.kind === 'dismiss' && !mode.ids.includes(id)) mode = { kind: 'none' }
+  if (id !== currentId) justDecided = undefined
   currentId = id
   const f = current()
   if (f) currentLine = { file: f.file, line: f.endLine ?? f.line }
@@ -266,6 +267,7 @@ function decide(action: Action) {
   act(action)
   selected = new Set()
   putAside()
+  justDecided = currentId
   const next = rows.find((x) => !review?.findings.find((f) => f.id === x.id)?.decision)
   if (next) focusFinding(next.id)
   else render()
@@ -323,6 +325,8 @@ function boxShown(m: Mode) {
 }
 /** Boxes the person left with text or quoted code in them, the last first: moved on to another finding or step, opened another box, or decided. */
 const asideBoxes: { mode: Mode; draft: string }[] = []
+/** The card just decided while it stays open: its box waits for its key or for the person's return, so ⌘↵ there finishes the review. */
+let justDecided: string | undefined
 /** Ends the mode; a question or comment neither sent nor cancelled (those clear `mode` themselves) is kept, its text with its quote. */
 function putAside() {
   if ((mode.kind === 'comment' && draft.trim()) || (mode.kind === 'more' && (draft.trim() || mode.quote))) asideBoxes.unshift({ mode, draft })
@@ -339,21 +343,25 @@ function bringBack(fits: (m: Mode) => boolean = () => true) {
  *  person is, or when the box opened over it closes. Every move ends in render(), which calls this first. */
 function settleBox() {
   if (!boxShown(mode)) putAside()
-  if (mode.kind === 'none') bringBack()
+  if (mode.kind === 'none' && (!currentId || justDecided !== currentId)) bringBack()
 }
 export function openMode(next: Mode) {
   const f = next.kind === 'comment' || next.kind === 'more' ? current() : undefined
   if (f && !walk) folded.delete(f.file) // the box is in the card: its file opens
+  justDecided = undefined
+  const quote = next.kind === 'more' && next.quote ? JSON.stringify(next.quote) : undefined
+  if (quote && !draft.trim() && mode.kind === 'more') mode = { kind: 'none' } // only another quote was picked: nothing typed to keep
   putAside()
   // The same kind of box put aside here comes back as it was. A new quote is a new question: never under another one's text.
-  const quote = next.kind === 'more' && next.quote ? JSON.stringify(next.quote) : undefined
   if (!f || !bringBack((m) => m.kind === next.kind && (!quote || (m.kind === 'more' && JSON.stringify(m.quote) === quote))))
     mode = next.kind === 'dismiss' ? { ...next, seen: decisionsOf(next.ids) } : next
   // Asking or noting counts as acting on the card (the tutorial's "press one now" step passes).
   if (next.kind === 'comment') cursor?.user('decision')
   render()
-  requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-autofocus]')?.focus())
+  focusBox()
 }
+/** The keyboard goes to the open box, also to one that is back because the box over it closed. */
+export const focusBox = () => void (mode.kind !== 'none' && requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-autofocus]')?.focus()))
 /** `handoff`: hand the finding to the agent (it waits on the agent's reply); else the comment is left for the agent to read. */
 export function send(handoff = false) {
   if (mode.kind === 'more') return sendMore()
@@ -361,11 +369,13 @@ export function send(handoff = false) {
   mode = { kind: 'none' }
   draft = ''
   render()
+  focusBox()
 }
 export function cancel() {
   if (mode.kind !== 'none') ((mode = { kind: 'none' }), (draft = ''))
   else selected = new Set()
   render()
+  focusBox()
 }
 export function toggleFileSplit(path = currentLine?.file ?? current()?.file) {
   if (path) setView(toggleFile(viewState(), path))
