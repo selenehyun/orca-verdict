@@ -1,4 +1,4 @@
-// The agent cursor's CSS. Its colour (purple by default, the cursorColor setting; src/cursor/palette.ts)
+// The agent cursor's CSS. Its colour (purple by default, the cursorColor setting; src/cursor/geometry.ts)
 // is used for nothing else on the screen, so the cursor never reads as a severity or the person's own
 // pointer. --agent is the fill, --agent-ink the words on it, --agent-line rings and the name tag.
 export const cursorCss = String.raw`

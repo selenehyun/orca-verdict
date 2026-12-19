@@ -6,10 +6,10 @@
 import type { Finding, Review, ReviewFile } from '../src/format'
 import { anchorLine, findingDraft, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
-import { parseMarkdown, type Inline } from '../src/markdown'
+import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
 import { pendingActions, type Pending, why } from './pending'
-import { carryReview } from '../src/pr-refresh'
+import { carryReview } from '../src/gh-model'
 import { parseReview, serializeReview } from '../src/format'
 
 export type HubHost = {
@@ -78,7 +78,7 @@ export function failNote(p: Pending, key: string, retry: () => void): HTMLElemen
   return e ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(e), ' ', btn(t('action.retry'), { class: 'link' }, retry)) : null
 }
 
-// ---- Markdown, built from text nodes only (src/markdown.ts): no raw HTML; links open outside, https only ----
+// ---- Markdown, built from text nodes only (src/gh-model.ts): no raw HTML; links open outside, https only ----
 function inlineNodes(parts: Inline[]): Node[] {
   return parts.map((p) => {
     if (p.t === 'text') return document.createTextNode(p.text)
@@ -220,7 +220,7 @@ async function refresh(full: boolean) {
 }
 
 /** 새로고침: reads the PR (and the local head) again; when the review's diff is still not the PR head's and no
- *  unpushed local commit is the cause, rebuilds the diff from GitHub and swaps it in place (src/pr-refresh.ts):
+ *  unpushed local commit is the cause, rebuilds the diff from GitHub and swaps it in place (src/gh-model.ts):
  *  decisions, notes, drafts, the current finding and the scroll stay. */
 const freshen = () =>
   pending.run('gh.fresh', async () => {

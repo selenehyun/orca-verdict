@@ -4375,29 +4375,6 @@ function checksOf(v) {
   return out;
 }
 
-// src/scale.ts
-var TONES = ["critical", "caution", "minor", "info", "neutral"];
-var KNOWN = [
-  [/^(blocking|blocker|critical|important|p0|must|error|severe|high)$/, { rank: 0, tone: "critical" }],
-  [/^(warning|warn|major|p1|should|medium|bug)$/, { rank: 1, tone: "caution" }],
-  [/^(minor|p2|could|low|suggestion|consider)$/, { rank: 2, tone: "minor" }],
-  [/^(nit|nitpick|nits|style|trivial|cosmetic|optional)$/, { rank: 3, tone: "minor", batch: true }],
-  [/^(info|note|fyi|question|p3|pre[_-]?existing|praise)$/, { rank: 4, tone: "info", batch: true }]
-];
-var known = (id) => KNOWN.find(([re]) => re.test(id.trim().toLowerCase()))?.[1];
-function inferLevel(id, order = 0) {
-  const k = known(id);
-  return k ? { id, label: id, ...k } : { id, label: id, rank: 10 + order, tone: "neutral" };
-}
-function scaleOf(r) {
-  const levels = [...r.scale ?? []];
-  const unknown = [];
-  for (const f of r.findings) if (!levels.some((l) => l.id === f.severity) && !unknown.includes(f.severity)) unknown.push(f.severity);
-  levels.push(...unknown.map((id, i) => inferLevel(id, i)));
-  return levels.sort((a, b) => a.rank - b.rank);
-}
-var mustLevels = (r) => scaleOf(r).filter((l) => l.tone === "critical");
-
 // src/skills.ts
 var isObj2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var STATUSES = ["queued", "running", "done", "failed", "cancelled"];
@@ -4448,6 +4425,7 @@ var runSkillPrompt = (path, name, workspace) => [
   `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
   "Its result names the next skill to run, if any; run nothing else."
 ].join(" ");
+var DRIVE = { pollMs: 2e3, startMs: 6e4, maxMs: 2 * 60 * 6e4 };
 
 // src/format.ts
 var FILE_NOTES = ["binary", "missing", "rebuilt", "renamed"];
@@ -4962,8 +4940,46 @@ function parseExplain(raw, at2, err, fix = () => {
   return { steps, requests, ...answers.length ? { answers } : {} };
 }
 var serializeReview = (review) => JSON.stringify(review, null, 2) + "\n";
+var TONES = ["critical", "caution", "minor", "info", "neutral"];
+var KNOWN = [
+  [/^(blocking|blocker|critical|important|p0|must|error|severe|high)$/, { rank: 0, tone: "critical" }],
+  [/^(warning|warn|major|p1|should|medium|bug)$/, { rank: 1, tone: "caution" }],
+  [/^(minor|p2|could|low|suggestion|consider)$/, { rank: 2, tone: "minor" }],
+  [/^(nit|nitpick|nits|style|trivial|cosmetic|optional)$/, { rank: 3, tone: "minor", batch: true }],
+  [/^(info|note|fyi|question|p3|pre[_-]?existing|praise)$/, { rank: 4, tone: "info", batch: true }]
+];
+var known = (id) => KNOWN.find(([re]) => re.test(id.trim().toLowerCase()))?.[1];
+function inferLevel(id, order = 0) {
+  const k = known(id);
+  return k ? { id, label: id, ...k } : { id, label: id, rank: 10 + order, tone: "neutral" };
+}
+function scaleOf(r) {
+  const levels = [...r.scale ?? []];
+  const unknown = [];
+  for (const f of r.findings) if (!levels.some((l) => l.id === f.severity) && !unknown.includes(f.severity)) unknown.push(f.severity);
+  levels.push(...unknown.map((id, i) => inferLevel(id, i)));
+  return levels.sort((a, b) => a.rank - b.rank);
+}
+var mustLevels = (r) => scaleOf(r).filter((l) => l.tone === "critical");
 
-// src/finding-rules.ts
+// src/decisions.ts
+function findingState(f) {
+  if (f.decision) return f.decision.state;
+  const last = f.thread.at(-1);
+  if (last?.from === "human" && last.handoff !== false) return "question";
+  if (f.thread.some((e) => e.from === "agent")) return "answered";
+  return "undecided";
+}
+function progress(review) {
+  const own = review.findings.filter(needsDecision);
+  const decided = own.filter((f) => f.decision).length;
+  const total = own.length;
+  const must = mustLevels(review);
+  const blockingLeft = own.filter((f) => must.some((l) => l.id === f.severity) && !f.decision).length;
+  const mustLabel = must.map((l) => l.label).join("\xB7");
+  const text2 = [t("progress.decided", { decided, total }), ...must.length ? [t("progress.left", { label: mustLabel, n: blockingLeft })] : []].join(" \xB7 ");
+  return { decided, total, blockingLeft, mustLabel, text: text2 };
+}
 var SUMMARY_MAX = 60;
 var TITLE_SOFT_MAX = 90;
 var MESSAGE_SOFT_MAX = 500;
@@ -4996,123 +5012,6 @@ function softWarnings(f) {
   return out;
 }
 var needsDecision = (f) => f.kind !== "pre-existing";
-
-// src/cursor/cue.ts
-var FORMS = ["pointer", "label", "ring", "spotlight", "highlight", "scroll-hint", "idle"];
-var PR_KINDS = ["summary", "risk", "test-gap"];
-var ARRIVES = ["pointer", "ring", "highlight"];
-var PRIORITY = { answer: 90, tutorial: 80, walk: 70, offscreen: 60, done: 50, hint: 40, rest: 30, recap: 20, move: 10, idle: 0 };
-var DIRECTOR_PRIORITY = { pointer: PRIORITY.move, label: PRIORITY.hint, ring: PRIORITY.move, spotlight: PRIORITY.move, highlight: PRIORITY.hint, "scroll-hint": PRIORITY.offscreen, idle: PRIORITY.idle };
-var PLAN_SCHEMA = {
-  type: "object",
-  properties: {
-    cues: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          form: { type: "string", enum: [...FORMS] },
-          target: { type: "string" },
-          text: { type: "string" },
-          durationMs: { type: "integer" },
-          until: { type: "string", enum: ["time", "click", "key", "input", "scroll", "dwell"] },
-          arrive: { type: "string", enum: ["", ...ARRIVES] }
-        },
-        required: ["form", "target", "text", "durationMs", "until", "arrive"],
-        additionalProperties: false
-      }
-    }
-  },
-  required: ["cues"],
-  additionalProperties: false
-};
-var ITEM = PLAN_SCHEMA.properties.cues.items;
-var PR_PLAN_SCHEMA = {
-  ...PLAN_SCHEMA,
-  properties: {
-    cues: {
-      type: "array",
-      items: {
-        ...ITEM,
-        properties: { ...ITEM.properties, kind: { type: "string", enum: ["", ...PR_KINDS] }, basis: { type: "string" }, reason: { type: "string" } },
-        required: [...ITEM.required, "kind", "basis", "reason"]
-      }
-    }
-  }
-};
-
-// src/cursor/interact.ts
-var norm = (s) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-function commonRun(a, b) {
-  let best = 0;
-  let prev = new Array(b.length + 1).fill(0);
-  for (let i = 1; i <= a.length; i++) {
-    const row = new Array(b.length + 1).fill(0);
-    for (let j = 1; j <= b.length; j++) if (a[i - 1] === b[j - 1]) best = Math.max(best, row[j] = prev[j - 1] + 1);
-    prev = row;
-  }
-  return best;
-}
-function repeatsCard(label, card) {
-  const a = norm(label);
-  const pool = card.map(norm).filter(Boolean);
-  if (!a || !pool.length) return false;
-  if (Math.max(...pool.map((b) => commonRun(a, b))) >= Math.max(8, a.length * 0.5)) return true;
-  const known2 = new Set(pool.join(" ").split(" "));
-  const words = a.split(" ");
-  const last = words.length - 1;
-  const hits = words.filter((w, i) => known2.has(w) || i === last && /…$/.test(label.trim()) && [...known2].some((k) => k.startsWith(w))).length;
-  return hits / words.length >= 0.7;
-}
-
-// src/ledger.ts
-var emptyLedger = (branch) => ({ schema: "orca-review-decisions/1", branch, entries: [] });
-var ledgerName = (branch) => `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`;
-function entriesOf(r, commit) {
-  return r.findings.flatMap((f) => {
-    const d = f.decision;
-    if (!d?.submitted || d.state !== "dismissed" && !d.choice) return [];
-    return [
-      {
-        id: `${r.id ?? r.title}/${f.id}`,
-        findingId: f.id,
-        file: f.file,
-        line: f.line,
-        title: f.title,
-        ...f.shortTitle ? { summary: f.shortTitle } : {},
-        ...f.quote ? { quote: f.quote } : {},
-        state: d.choice ? "chosen" : "dismissed",
-        ...d.reason ? { reason: d.reason } : {},
-        ...d.text ? { text: d.text } : {},
-        ...d.choice ? { choice: d.choice } : {},
-        commit,
-        at: d.at
-      }
-    ];
-  });
-}
-function addEntries(l, entries) {
-  const have = new Map(l.entries.map((e) => [e.id, e]));
-  let added = 0;
-  for (const e of entries) {
-    const old = have.get(e.id);
-    if (old && old.at === e.at) continue;
-    have.set(e.id, old ? { ...e, commit: old.commit } : e);
-    added++;
-  }
-  return { ledger: { ...l, entries: [...have.values()] }, added };
-}
-var norm2 = (s) => s.replace(/\s+/g, " ").trim();
-function sameSymptom(e, f) {
-  if (e.file !== f.file) return false;
-  if (e.quote && f.quote && norm2(e.quote) === norm2(f.quote)) return true;
-  const mine = [e.title, e.summary ?? ""].filter(Boolean);
-  const theirs = [f.title, f.shortTitle ?? ""].filter(Boolean);
-  return theirs.some((x) => repeatsCard(x, mine)) || mine.some((x) => repeatsCard(x, theirs));
-}
-function matchEntry(l, f) {
-  return l.entries.filter((e) => sameSymptom(e, f)).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0)[0];
-}
 
 // src/ledger-io.ts
 import { execFile as execFile2 } from "node:child_process";
@@ -5202,6 +5101,77 @@ async function gitWorkingDiff(cwd, path) {
   if (!out.trim() && (await run(cwd, ["ls-files", "--others", "--exclude-standard", "--", path])).trim())
     out = await run(cwd, ["diff", "--no-color", "--no-ext-diff", "-U3", "--no-index", "--", "/dev/null", path], [0, 1]);
   return { base, files: parseUnifiedDiff(out) };
+}
+
+// src/cursor/cue.ts
+var FORMS = ["pointer", "label", "ring", "spotlight", "highlight", "scroll-hint", "idle"];
+var PR_KINDS = ["summary", "risk", "test-gap"];
+var ARRIVES = ["pointer", "ring", "highlight"];
+var PRIORITY = { answer: 90, tutorial: 80, walk: 70, offscreen: 60, done: 50, hint: 40, rest: 30, recap: 20, move: 10, idle: 0 };
+var DIRECTOR_PRIORITY = { pointer: PRIORITY.move, label: PRIORITY.hint, ring: PRIORITY.move, spotlight: PRIORITY.move, highlight: PRIORITY.hint, "scroll-hint": PRIORITY.offscreen, idle: PRIORITY.idle };
+var PLAN_SCHEMA = {
+  type: "object",
+  properties: {
+    cues: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          form: { type: "string", enum: [...FORMS] },
+          target: { type: "string" },
+          text: { type: "string" },
+          durationMs: { type: "integer" },
+          until: { type: "string", enum: ["time", "click", "key", "input", "scroll", "dwell"] },
+          arrive: { type: "string", enum: ["", ...ARRIVES] }
+        },
+        required: ["form", "target", "text", "durationMs", "until", "arrive"],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ["cues"],
+  additionalProperties: false
+};
+var ITEM = PLAN_SCHEMA.properties.cues.items;
+var PR_PLAN_SCHEMA = {
+  ...PLAN_SCHEMA,
+  properties: {
+    cues: {
+      type: "array",
+      items: {
+        ...ITEM,
+        properties: { ...ITEM.properties, kind: { type: "string", enum: ["", ...PR_KINDS] }, basis: { type: "string" }, reason: { type: "string" } },
+        required: [...ITEM.required, "kind", "basis", "reason"]
+      }
+    }
+  }
+};
+
+// src/cursor/rules.ts
+var P = PRIORITY.tutorial;
+
+// src/cursor/interact.ts
+var norm = (s) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function commonRun(a, b) {
+  let best = 0;
+  let prev = new Array(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    const row = new Array(b.length + 1).fill(0);
+    for (let j = 1; j <= b.length; j++) if (a[i - 1] === b[j - 1]) best = Math.max(best, row[j] = prev[j - 1] + 1);
+    prev = row;
+  }
+  return best;
+}
+function repeatsCard(label, card) {
+  const a = norm(label);
+  const pool = card.map(norm).filter(Boolean);
+  if (!a || !pool.length) return false;
+  if (Math.max(...pool.map((b) => commonRun(a, b))) >= Math.max(8, a.length * 0.5)) return true;
+  const known2 = new Set(pool.join(" ").split(" "));
+  const words = a.split(" ");
+  const last = words.length - 1;
+  const hits = words.filter((w, i) => known2.has(w) || i === last && /…$/.test(label.trim()) && [...known2].some((k) => k.startsWith(w))).length;
+  return hits / words.length >= 0.7;
 }
 
 // src/ledger-io.ts
@@ -5295,6 +5265,53 @@ async function placeChanged(root, e) {
     const overlaps = start - 3 <= e.line && e.line <= start + Math.max(len, 1) + 3;
     return overlaps || h.lines.some((l) => near(l.oldNo) || !!quote && l.text.includes(quote));
   });
+}
+var emptyLedger = (branch) => ({ schema: "orca-review-decisions/1", branch, entries: [] });
+var ledgerName = (branch) => `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`;
+function entriesOf(r, commit) {
+  return r.findings.flatMap((f) => {
+    const d = f.decision;
+    if (!d?.submitted || d.state !== "dismissed" && !d.choice) return [];
+    return [
+      {
+        id: `${r.id ?? r.title}/${f.id}`,
+        findingId: f.id,
+        file: f.file,
+        line: f.line,
+        title: f.title,
+        ...f.shortTitle ? { summary: f.shortTitle } : {},
+        ...f.quote ? { quote: f.quote } : {},
+        state: d.choice ? "chosen" : "dismissed",
+        ...d.reason ? { reason: d.reason } : {},
+        ...d.text ? { text: d.text } : {},
+        ...d.choice ? { choice: d.choice } : {},
+        commit,
+        at: d.at
+      }
+    ];
+  });
+}
+function addEntries(l, entries) {
+  const have = new Map(l.entries.map((e) => [e.id, e]));
+  let added = 0;
+  for (const e of entries) {
+    const old = have.get(e.id);
+    if (old && old.at === e.at) continue;
+    have.set(e.id, old ? { ...e, commit: old.commit } : e);
+    added++;
+  }
+  return { ledger: { ...l, entries: [...have.values()] }, added };
+}
+var norm2 = (s) => s.replace(/\s+/g, " ").trim();
+function sameSymptom(e, f) {
+  if (e.file !== f.file) return false;
+  if (e.quote && f.quote && norm2(e.quote) === norm2(f.quote)) return true;
+  const mine = [e.title, e.summary ?? ""].filter(Boolean);
+  const theirs = [f.title, f.shortTitle ?? ""].filter(Boolean);
+  return theirs.some((x) => repeatsCard(x, mine)) || mine.some((x) => repeatsCard(x, theirs));
+}
+function matchEntry(l, f) {
+  return l.entries.filter((e) => sameSymptom(e, f)).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0)[0];
 }
 
 // src/import.ts
@@ -5403,25 +5420,6 @@ function fromCodeReview(data) {
     });
   });
   return { input: { title: "Claude Code code-review", scale: CODE_REVIEW_SCALE, findings }, skipped };
-}
-
-// src/decisions.ts
-function findingState(f) {
-  if (f.decision) return f.decision.state;
-  const last = f.thread.at(-1);
-  if (last?.from === "human" && last.handoff !== false) return "question";
-  if (f.thread.some((e) => e.from === "agent")) return "answered";
-  return "undecided";
-}
-function progress(review) {
-  const own = review.findings.filter(needsDecision);
-  const decided = own.filter((f) => f.decision).length;
-  const total = own.length;
-  const must = mustLevels(review);
-  const blockingLeft = own.filter((f) => must.some((l) => l.id === f.severity) && !f.decision).length;
-  const mustLabel = must.map((l) => l.label).join("\xB7");
-  const text2 = [t("progress.decided", { decided, total }), ...must.length ? [t("progress.left", { label: mustLabel, n: blockingLeft })] : []].join(" \xB7 ");
-  return { decided, total, blockingLeft, mustLabel, text: text2 };
 }
 
 // src/ask-reply.ts

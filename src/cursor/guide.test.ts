@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { Planned } from './engine'
-import { guideFrame, isJumpKey, jumpHint } from './guide'
+import { guideFrame, isJumpKey, jumpHint } from './geometry'
 import { setLocale } from '../i18n'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).

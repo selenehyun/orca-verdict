@@ -1,7 +1,7 @@
 /** GitHub PR sync as the editor sees it: the shapes the worker sends, where a thread sits on the diff,
  *  and what a selection anchors to. Pure (no Node): the editor, the worker and the tests share it.
  *  Anchors are GitHub's line/side (real blob line numbers), never the deprecated diff `position`. */
-import { fileStatus, type DiffLine, type ReviewFile } from './format'
+import { type DiffLine, fileStatus, type Finding, type Review, type ReviewFile } from './format'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
 export type DiffSide = 'LEFT' | 'RIGHT'
@@ -283,4 +283,132 @@ export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000)
 /** A finding as the text a person edits before it goes to the pending review: nothing posts by itself. */
 export function findingDraft(f: { title: string; message: string; suggestion?: string; consequence?: string }): string {
   return [`**${f.title}**`, f.message, f.consequence, f.suggestion ? `\n${f.suggestion}` : undefined].filter((x) => x && x.trim()).join('\n\n')
+}
+
+// ---------- pr-refresh ----------
+// 새로고침 of a PR review whose diff is not the PR head's: the diff and head come from a fresh GitHub build,
+// everything the person and agents wrote (findings and their decisions, notes, status, id) stays. Pure: the
+// editor swaps the result into the open tab, so its drafts, current finding and scroll are untouched.
+/** A diff's identity: paths and every line's type, numbers and text (not fields a newer build may add). */
+export const diffKey = (files: Review['files']) =>
+  JSON.stringify(files.map((f) => [f.path, f.previousPath ?? '', (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]))
+
+/** Files whose diff differs between the two reviews, added or dropped ones included. */
+export function changedFiles(before: Review['files'], after: Review['files']): string[] {
+  const was = new Map(before.map((f) => [f.path, diffKey([f])]))
+  const now = new Map(after.map((f) => [f.path, diffKey([f])]))
+  return [...new Set([...was.keys(), ...now.keys()])].filter((p) => was.get(p) !== now.get(p))
+}
+
+/** A finding on a changed file follows its quoted line to the nearest new-side line with that text; else it stays. */
+function follow(f: Finding, fresh: Review): Finding {
+  const quote = f.quote?.split('\n')[0]?.trim()
+  const file = fresh.files.find((x) => x.path === f.file)
+  if (!quote || !file?.hunks) return f
+  const lines = file.hunks.flatMap((h) => h.lines).filter((l) => l.type !== 'del' && l.newNo !== undefined)
+  if (lines.some((l) => l.newNo === f.line && l.text.trim() === quote)) return f
+  const at = lines.filter((l) => l.text.trim() === quote).sort((a, b) => Math.abs(a.newNo! - f.line) - Math.abs(b.newNo! - f.line))[0]?.newNo
+  if (at === undefined) return f
+  const shift = at - f.line
+  return { ...f, line: at, ...(f.endLine !== undefined ? { endLine: f.endLine + shift } : {}) }
+}
+
+/** The review on the fresh build's diff and head, with its own findings, notes, status and id (a PR-URL review
+ *  takes the PR's title and summary too, as opening it again does). */
+export function carryReview(old: Review, fresh: Review): { review: Review; changed: string[] } {
+  const changed = changedFiles(old.files, fresh.files)
+  const moved = new Set(changed)
+  return {
+    review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), files: fresh.files, github: fresh.github, findings: old.findings.map((f) => (moved.has(f.file) ? follow(f, fresh) : f)) },
+    changed
+  }
+}
+
+// ---------- markdown ----------
+/** GitHub comment Markdown as plain data, so the frame builds it from text nodes only: raw HTML stays
+ *  text, and only https links are links. A small subset (paragraphs, headings, lists, quotes, fences,
+ *  code, bold, italic, links); anything else shows as its source text. Pure. */
+export type Inline = { t: 'text' | 'code' | 'b' | 'i'; text: string } | { t: 'link'; text: string; href: string }
+export type Block =
+  | { kind: 'p' | 'h' | 'quote'; inline: Inline[] }
+  | { kind: 'list'; ordered: boolean; items: Inline[][] }
+  | { kind: 'code'; lang: string; text: string }
+
+/** An https URL GitHub could link to; anything else (javascript:, http:, data:, relative) is not a link. */
+export function safeHref(raw: string): string | undefined {
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'https:' && !u.username && !u.password ? u.href : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function inline(s: string): Inline[] {
+  const out: Inline[] = []
+  const push = (x: Inline) => {
+    const last = out[out.length - 1]
+    if (x.t === 'text' && last?.t === 'text') last.text += x.text
+    else if (x.text) out.push(x)
+  }
+  const re = /`([^`]+)`|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*)\*|\[([^\]]+)\]\(([^)\s]+)\)|(https:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g
+  let at = 0
+  for (const m of s.matchAll(re)) {
+    push({ t: 'text', text: s.slice(at, m.index) })
+    at = m.index! + m[0].length
+    if (m[1] !== undefined) push({ t: 'code', text: m[1] })
+    else if (m[2] !== undefined || m[3] !== undefined) push({ t: 'b', text: (m[2] ?? m[3])! })
+    else if (m[4] !== undefined) push({ t: 'i', text: m[4] })
+    else if (m[5] !== undefined) {
+      const href = safeHref(m[6])
+      push(href ? { t: 'link', text: m[5], href } : { t: 'text', text: m[0] })
+    } else push({ t: 'link', text: m[7], href: safeHref(m[7]) ?? '' })
+  }
+  push({ t: 'text', text: s.slice(at) })
+  return out.filter((x) => x.t !== 'link' || x.href)
+}
+
+export function parseMarkdown(src: string): Block[] {
+  const lines = src.replace(/\r\n?/g, '\n').split('\n')
+  const blocks: Block[] = []
+  let para: string[] = []
+  const flush = () => {
+    if (para.length) blocks.push({ kind: 'p', inline: inline(para.join('\n')) })
+    para = []
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]
+    const fence = /^\s*(```+|~~~+)\s*([\w+-]*)/.exec(l)
+    if (fence) {
+      flush()
+      const body: string[] = []
+      for (i++; i < lines.length && !lines[i].trimStart().startsWith(fence[1]); i++) body.push(lines[i])
+      blocks.push({ kind: 'code', lang: fence[2], text: body.join('\n') })
+      continue
+    }
+    const head = /^#{1,6}\s+(.*)$/.exec(l)
+    const item = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/.exec(l)
+    if (!l.trim()) flush()
+    else if (head) flush(), blocks.push({ kind: 'h', inline: inline(head[1]) })
+    else if (l.startsWith('>')) {
+      flush()
+      const q: string[] = []
+      for (; i < lines.length && lines[i].startsWith('>'); i++) q.push(lines[i].replace(/^>\s?/, ''))
+      i--
+      blocks.push({ kind: 'quote', inline: inline(q.join('\n')) })
+    } else if (item) {
+      flush()
+      const ordered = !item[1]
+      const items: Inline[][] = []
+      for (; i < lines.length; i++) {
+        const m = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/.exec(lines[i])
+        if (!m || !m[1] !== ordered) break
+        items.push(inline(m[3]))
+      }
+      i--
+      blocks.push({ kind: 'list', ordered, items })
+    } else para.push(l)
+  }
+  flush()
+  return blocks
 }

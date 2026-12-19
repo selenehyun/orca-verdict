@@ -20,8 +20,8 @@ import { callTool } from '../mcp/tools'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPullRequest, resolvePrInput } from './gh-worker'
 import { closeRequests, directorRequests, sessionRequests } from './agent-session'
 export { LATENCY_KEY, PR_WARM_KEY } from './agent-session'
-import { agentWaiter, inWorkspace, tailOf } from './agent-wait'
-import { marksOf, newsSince, type Marks } from './notify'
+import { agentWaiter, inWorkspace, tailOf } from './handoff'
+import { marksOf, newsSince, type Marks } from './decisions'
 
 const STATUS_ITEM = 'review'
 /** A review editor's status report counts this long; its editor re-sends every 30 s while visible. */
@@ -359,7 +359,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     let told = false
     const job = (async () => {
       // An agent writes the review with review_create and then ends its turn: each status change of an
-      // agent in the workspace looks at once (the 15 s fallback: see agent-wait.ts).
+      // agent in the workspace looks at once (the 15 s fallback: see agentWaiter in handoff.ts).
       // The agent's own terminal too: Orca may not tie its pane to a workspace.
       const waiter = agentWaiter(orca, (e) => inWorkspace(ws.id, term)(e))
       const signal = life.signal

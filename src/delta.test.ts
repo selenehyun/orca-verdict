@@ -1,9 +1,9 @@
-// "마지막으로 본 이후" (src/delta.ts), fix verdicts (src/decisions.ts) and the header checks (src/checks.ts).
+// "마지막으로 본 이후" and fix verdicts (src/decisions.ts) and the header checks (src/checks.ts).
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { checkSummary, checksOf, ghChecks } from './checks'
 import { reduce } from './decisions'
-import { deltaItems, deltaOf, isEmpty, markSeen, snapshot } from './delta'
+import { deltaItems, deltaOf, isEmpty, markSeen, snapshot } from './decisions'
 import { parseReview, serializeReview, type Review, type ReviewFile } from './format'
 import { submissionKey } from './handoff'
 

@@ -10,7 +10,7 @@ import { isSafeRef } from './git'
 import { excludeReviews } from './ledger-io'
 import { parseReview, serializeReview, type Review } from './format'
 import { coded } from './i18n'
-import { diffKey } from './pr-refresh'
+import { diffKey } from './gh-model'
 import { holdAutoOpen, openPrLocally, prInfo } from './pr-local'
 
 type Workspace = { id: string; name: string; path: string }

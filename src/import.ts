@@ -2,8 +2,8 @@
  *  - a self-review `10_report.json` (schema `self-review-report/1`),
  *  - Claude Code code-review findings ({ file, line, summary, failure_scenario, severity, verdict, category }).
  *  Pure: the MCP server and the worker's palette command read the file and create the review. */
-import { SUMMARY_MAX } from './finding-rules'
-import type { Level } from './scale'
+import { SUMMARY_MAX } from './decisions'
+import type { Level } from './format'
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)

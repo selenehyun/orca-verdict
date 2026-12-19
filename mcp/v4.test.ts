@@ -191,7 +191,7 @@ test('attach_fix: every hunk needs the finding it serves or a reason; a reason a
   assert.match(out.warnings![0], /serves no finding/)
   const fix = (await read(join(root, '.orca/reviews/r1.orcareview'))).findings[0].fix!
   assert.deepEqual(fix.notes, [{ findingId: 'caps' }, { reason: 'ten을 미리 추가' }])
-  const { looseHunks } = await import('../src/finding-rules')
+  const { looseHunks } = await import('../src/decisions')
   assert.deepEqual(looseHunks(fix), [1])
   await assert.rejects(call(root, 'review_attach_fix', { id: 'r1', fixes: [{ findingId: 'caps', hunks, changes: [{ line: 2, findingId: 'nope' }, { line: 5, reason: 'r' }] }] }), /no finding nope/)
 })

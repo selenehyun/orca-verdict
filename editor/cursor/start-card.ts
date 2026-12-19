@@ -1,10 +1,10 @@
 // PR mode's start card (design §4, mock D): up to three files to start with, top-right of the code view,
 // for someone who opened a PR and is not reviewing. Click or 1-3 reveals a file, Esc hides it; once per
-// PR head (orca.storage `pr-start:<url@head>`). When it shows is src/cursor/start-card.ts.
+// PR head (orca.storage `pr-start:<url@head>`). When it shows is src/cursor/pr-signals.ts.
 import type { AnchorRef } from '../../src/cursor/cue'
 import { placeClear, type Rect } from '../../src/cursor/geometry'
 import type { CursorEvent, Level } from '../../src/cursor/screen'
-import { startKey, startRows, StartGate } from '../../src/cursor/start-card'
+import { startKey, startRows, StartGate } from '../../src/cursor/pr-signals'
 import type { StartRow } from '../../src/pr-prompt'
 import type { Review } from '../../src/format'
 import { t } from '../../src/i18n'

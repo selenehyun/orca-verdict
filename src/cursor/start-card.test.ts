@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { startRows, StartGate } from './start-card'
+import { startRows, StartGate } from './pr-signals'
 
 const paths = ['src/gh-model.ts', 'src/worker.ts', 'src/github.test.ts', 'README.md']
 

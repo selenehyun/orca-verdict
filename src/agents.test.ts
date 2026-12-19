@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { fileURLToPath } from 'node:url'
 import { agentOf, migrateModel, RECOMMENDED, resolveAgent, resolveModel } from './agents'
-import { codexArgs, CodexProcess, dropNulls, strictSchema } from './codex'
+import { codexArgs, CodexProcess, dropNulls, strictSchema } from './agents'
 import { STEPS_SCHEMA } from './explainer'
 import { VERDICT_SCHEMA } from './investigator'
 

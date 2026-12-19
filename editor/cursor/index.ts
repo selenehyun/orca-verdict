@@ -4,19 +4,18 @@
 import { anchorKey, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
 import { edgeOf, followStep, labelBox, overlaps, placeBeside, placeClear, shapeFor, type Beside, type Rect } from '../../src/cursor/geometry'
-import { guideFrame, isJumpKey } from '../../src/cursor/guide'
-import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/palette'
+import { guideFrame, isJumpKey } from '../../src/cursor/geometry'
+import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, type Place, type Quote, type Selected } from '../../src/cursor/interact'
-import { atLeast, lookAt, rulesFor } from '../../src/cursor/rules'
+import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep } from '../../src/cursor/rules'
 import { firstChange, hunkAt, hunkDiff, type HunkInView } from '../../src/cursor/pr-signals'
 import { prDigest, type PrDigest } from '../../src/pr-digest'
 import { prBriefOf, type PrFacts } from '../../src/pr-prompt'
 import { asLevel, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
-import { tutorialCues, tutorialStep } from '../../src/cursor/tutorial'
 import { findingState, progress } from '../../src/decisions'
 import { claimOf, type Stop } from '../../src/explain'
-import { looseHunks } from '../../src/finding-rules'
-import { levelOf } from '../../src/scale'
+import { looseHunks } from '../../src/decisions'
+import { levelOf } from '../../src/format'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { Finding, Review } from '../../src/format'
 import type { DirectorStatus } from '../../src/protocol'
@@ -410,7 +409,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     return rect ? { form: cue.form === 'label' && !fresh(cue) ? 'pointer' : cue.form, rect } : null
   }
 
-  /** A guide on screen (src/cursor/guide.ts); its target is asked to be built once, and what stands
+  /** A guide on screen (src/cursor/geometry.ts); its target is asked to be built once, and what stands
    *  for it meanwhile (its file's section) gives the direction. */
   function guide(cue: Planned): Resolved | null {
     if (!ensured.has(cue.id)) {
