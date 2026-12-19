@@ -1,6 +1,6 @@
 # Checks
 
-- Run `sh scripts/check.sh` once, right before pushing. It fails on a tracked symlink, runs tsc, `orca plugin test`, `check`, `validate`, `release-entry`, fails if `scripts/build-mcp.sh` changes the committed bundle, or if the README is stale, then runs `scripts/smoke.mjs`; it stops at the first failure.
+- Run `sh scripts/check.sh` once, after committing and right before pushing. It fails on a tracked symlink, runs tsc, `orca plugin test`, `check`, `validate`, `release-entry`, fails if `scripts/build-mcp.sh` changes the committed bundle, or if the README is stale, then runs `scripts/smoke.mjs`; it stops at the first failure.
 - While iterating, run only what you touched ([Develop](docs/reference.md#develop)).
 - If a check fails, fix the cause before re-running. If it fails twice, stop and report.
 
@@ -30,7 +30,7 @@ More in Orca's [test anti-patterns](https://github.com/stablyai/orca/blob/main/d
 
 # Footguns
 
-- Never commit a symlink: Orca refuses to load or install the plugin, and `orca plugin validate` does not notice (`scripts/check.sh` does). A dev load also counts ignored files such as `.shots/` toward its 50 MiB limit.
+- Never commit a symlink: Orca refuses to load or install the plugin, and `orca plugin validate` does not notice (`scripts/check.sh` does). A dev load also reads ignored files such as `.shots/`: no symlinks there either, and they count toward its 2,000-entry and 50 MiB limits.
 - `orca plugin validate` checks host calls only in the first 64 files the entries load: breadth-first from `src/worker.ts`, then `editor/main.ts`, each file counted once. `import type` counts too. It never follows a folder import such as `./cursor`: name `./cursor/index` (`src/validate.test.ts` fails on one). Past 64, validate warns and `src/validate.test.ts` fails, so fold a small module into its same-folder neighbour instead of adding a file. Fold a `node:*` module only into a worker-only one (`src/frame-imports.test.ts` guards the editor).
 - `~/.verdict/mcp-server` and the dev key `local.verdict` are one per machine: loading from a worktree swaps them for every agent.
 - Shortcuts: never hard-code `metaKey`; use the platform modifier (Cmd on macOS, Ctrl elsewhere).
