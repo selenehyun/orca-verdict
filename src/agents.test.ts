@@ -178,6 +178,10 @@ test('codex runner: a server added as the turn starts stops the turn, also one t
       ['answered, the list unreadable', started + answer, 'sleep 0.3; exit 1', ['\u2063i18n:cli.mcpChanged', undefined, []]],
       ['answered without a first event', answer, late, ['\u2063i18n:cli.mcpChanged', undefined, []]],
       ['failed, the list unreadable', `${started}echo '{"type":"turn.failed","error":{"message":"usage limit"}}'`, 'sleep 0.3; exit 1', ['usage limit', undefined, []]],
+      ['failed, a new server', `${started}echo '{"type":"turn.failed","error":{"message":"usage limit"}}'`, late, ['\u2063i18n:cli.mcpChanged', undefined, []]],
+      ['answered, then failed', `${started}${answer.replace('turn.completed"', 'turn.failed","error":{"message":"usage limit"}')}`, same, ['usage limit', undefined, ['tool_use', '{"cues":[{"a":1}]}', 'text']]],
+      // What it left behind is gone before the listing is back: else that names a server.
+      ['answered, a process left', `${started}sleep 30 >/dev/null 2>&1 </dev/null & echo $! > "${dir}/left"; ${answer}`, `sleep 0.3; kill -0 $(cat "${dir}/left") 2>/dev/null && echo '[{"name":"late"}]' || echo '[]'`, [undefined, { cues: [{ a: 1 }] }, ['tool_use', '{"cues":[{"a":1}]}', 'text']]],
       ['answered, no new server', started + answer, same, [undefined, { cues: [{ a: 1 }] }, ['tool_use', '{"cues":[{"a":1}]}', 'text']]]
     ] as const) {
       const on = join(dir, name)

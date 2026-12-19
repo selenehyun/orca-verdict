@@ -316,30 +316,32 @@ export class CodexProcess {
     let last = ''
     let over = false
     // Codex has read its config by its first event, so a server added since the first listing shows in a second one. What the
-    // turn says, its success too, waits in `held` for that: the answer may come first, and may come from the new server.
+    // turn says, its end too, waits in `held` for that: the answer may come first, and may come from the new server.
     // shortcut: codex itself goes on meanwhile (the listing takes ~40 ms, up to 5 s with a server that does not answer), so
     // the new server starts and may be called; closed only once codex can turn all servers off with one switch.
     let looking = false
+    let failed: string | undefined
     let held: (() => void)[] | null = []
     const show = (f: () => void) => void (held ? held.push(f) : f())
     const look = () => {
       if (looking) return
       looking = true
-      const stop = () => (this.finish({ error: coded('cli.mcpChanged'), resultMs: since(), partial: [] }), child.kill())
+      const stop = (error = coded('cli.mcpChanged')) => (this.finish({ error, resultMs: since(), partial: [] }), child.kill())
       this.listServers(list, (now) => {
         if (now.some((n) => !servers.includes(n))) return stop()
         const said = held ?? []
         held = null
         for (const f of said) if (this.done === turn) f()
-      }, stop)
+      }, () => stop(failed)) // not read: a turn that failed by itself keeps its reason
     }
-    /** The turn's end, once. What codex left behind ends here, not after the wait. A failure holds no answer: it goes out at
-     *  once, with its own reason. */
+    /** The turn's end, once. What codex left behind ends here, not after the wait. A failure before codex began has nothing
+     *  to wait for. */
     const end = (r: Parameters<Done>[0]) => {
       if (over) return
       over = true
       child.kill()
-      if (r.error !== undefined) return this.finish(r)
+      failed = r.error
+      if (failed !== undefined && !looking) return this.finish(r)
       look()
       show(() => this.finish(r))
     }
