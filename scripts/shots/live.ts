@@ -8,7 +8,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { githubRequests } from '../../src/gh-worker'
 import { GitHub, buildRemoteReview, ghExec } from '../../src/github'
 import { serializeReview } from '../../src/format'
-import { parsePrInput } from '../../src/gh-model'
+import { parsePrInput, partOf } from '../../src/gh-model'
 
 const [cmd, arg, out] = process.argv.slice(2)
 if (cmd === 'build') {
@@ -21,8 +21,10 @@ if (cmd === 'build') {
   const orca = { panels: { handle: (n: string, f: (i: unknown, c: unknown) => unknown) => void (handlers[n] = f), post: () => {} }, log: (m: string) => console.log(m), settings: { get: async () => undefined }, host: { call: async () => undefined } } as unknown as OrcaWorkerApi
   const ws = { id: 'ws', name: 'live', path: process.env.WS ?? process.cwd() }
   githubRequests(orca, { resolveWorkspace: async () => ws as never, openInEditor: async () => {} })
+  // A big gh.fresh answers in parts; the worker registers this in src/worker.ts, which is not mounted here.
+  handlers['answer.part'] = (i) => partOf((i as { token: string }).token, (i as { offset: number }).offset)
   // Reads only (gh.mutate posts to the PR, gh.openPr and gh.openLocal write into the clone): unlisted names get "no handler".
-  const reads = new Set(['gh.load', 'gh.reload', 'gh.page', 'gh.fresh', 'gh.avatar'])
+  const reads = new Set(['gh.load', 'gh.reload', 'gh.page', 'gh.fresh', 'gh.avatar', 'answer.part'])
   createServer(async (req, res) => {
     // Only the shot page (served on 127.0.0.1): another page in the browser must not drive the person's gh.
     const origin = req.headers.origin ?? ''

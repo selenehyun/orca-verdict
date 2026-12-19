@@ -8,10 +8,10 @@ import { anchorLine, findingDraft, hunkView, oldAnchor, parsePrInput, placeThrea
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
-import { pendingActions, type Pending, why } from './pending'
+import { pendingActions, type Pending, whole, why } from './pending'
 import { carryReview } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
-import { parseReview, serializeReview } from '../src/format'
+import { fileStatus, parseReview, serializeReview } from '../src/format'
 
 export type HubHost = {
   review(): Review | undefined
@@ -153,13 +153,14 @@ const active = () => status === 'ready' && !!load
 const remote = () => !!r()?.github
 /** A URL review whose PR has a new head (not only a new base). */
 const headMoved = () => remote() && r()!.github!.headSha !== load!.pr.headSha
-/** The review's diff is the PR's (head, and base branch: a retarget changes the diff): else line threads and
- *  line comments would land on other lines. A file or cache from before base names were kept skips that part. */
+/** The review's diff is the PR's (head, base branch: a retarget changes the diff, and merge base: base merged
+ *  some of the head): else line threads and line comments would land on other lines. A file or cache from before
+ *  base names or merge bases were kept skips that part. */
 const headMatches = () => {
   if (!load) return false
   const g = r()?.github
   if (!g) return load.localHead === load.pr.headSha
-  return g.headSha === load.pr.headSha && (!g.baseRef || !load.pr.baseRef || g.baseRef === load.pr.baseRef)
+  return g.headSha === load.pr.headSha && (!g.baseRef || !load.pr.baseRef || g.baseRef === load.pr.baseRef) && (!g.mergeBase || !load.pr.mergeBase || g.mergeBase === load.pr.mergeBase)
 }
 
 /** Loads the PR when the review (or its GitHub head) changes; no-op otherwise. */
@@ -191,7 +192,7 @@ async function pages(l: GhLoad) {
   const all: { threads: GhThread[]; viewed: [string, ViewedState][] } = { threads: [...(l.first?.threads.items ?? [])], viewed: [...(l.first?.viewed.items ?? [])] }
   for (const kind of ['threads', 'viewed'] as const) {
     for (let offset: number | undefined = l.first ? l.first[kind].next : 0; offset !== undefined; ) {
-      const p: { items: unknown[]; next?: number } = await orca.plugin.request('gh.page', { key: l.key, kind, offset })
+      const p: { items: unknown[]; next?: number } = await orca.plugin.request('gh.page', { snap: l.snap, kind, offset })
       ;(all[kind] as unknown[]).push(...p.items)
       offset = p.next
     }
@@ -207,8 +208,8 @@ async function refresh(full: boolean) {
   try {
     const next: GhLoad =
       full || !load
-        ? await orca.plugin.request('gh.load', review.github ? { github: review.github } : { ...host.where(), ...(review.repo?.head ? { repoHead: review.repo.head } : {}) }, LONG)
-        : { ...(await orca.plugin.request('gh.reload', { key: load.key })), ...(load.localHead ? { localHead: load.localHead } : {}), ...(load.workspaceHead ? { workspaceHead: load.workspaceHead } : {}) }
+        ? await orca.plugin.request('gh.load', review.github ? { github: review.github } : { ...host.where(), ...(review.repo?.head ? { repoHead: review.repo.headSha ?? review.repo.head } : {}) }, LONG)
+        : { ...(await orca.plugin.request('gh.reload', { key: load.key, ...(review.github ? { since: review.github } : {}) })), ...(load.localHead ? { localHead: load.localHead } : {}), ...(load.workspaceHead ? { workspaceHead: load.workspaceHead } : {}) }
     const got = await pages(next)
     delete next.first
     load = next
@@ -240,7 +241,7 @@ const freshen = () =>
     if (load.unpushed) return host.flash(t('gh.unpushed', { n: load.unpushed }))
     // The PR the load found (a checkout review's own branch PR), not whatever the workspace has checked out now.
     const { pr } = load
-    const { review: fresh } = await orca.plugin.request('gh.fresh', { github: { owner: pr.owner, repo: pr.repo, number: pr.number } }, LONG)
+    const { review: fresh } = await whole('gh.fresh', { github: { owner: pr.owner, repo: pr.repo, number: pr.number } }, LONG)
     const now = r()
     if (!now) return
     const { review: next, changed, lost } = carryReview(now, fresh)
@@ -275,7 +276,8 @@ async function write(label: string, m: Mutation, draftKey?: string, done?: () =>
   host.render()
   try {
     const sent = draftKey && drafts.get(draftKey)
-    const out = await orca.plugin.request('gh.mutate', { key: load.key, expectedHead: snapshotHead, ...(r()?.github?.baseRef ? { expectedBaseRef: r()!.github!.baseRef } : {}), mutation: m })
+    const g = r()?.github
+    const out = await orca.plugin.request('gh.mutate', { key: load.key, expectedHead: snapshotHead, ...(g?.baseRef ? { expectedBaseRef: g.baseRef } : {}), ...(g?.mergeBase ? { expectedBase: { sha: g.baseSha, mergeBase: g.mergeBase } } : {}), mutation: m })
     const now = draftKey ? drafts.get(draftKey) : undefined
     if (!draftKey || now === sent) {
       if (draftKey) drafts.delete(draftKey)
@@ -572,8 +574,11 @@ function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Compo
 
 function findingButton(f: Finding): HTMLElement | null {
   if (!active()) return null
+  // A deleted file's findings sit on its old lines, as the gutter's comments there do.
+  const file = r()?.files.find((x) => x.path === f.file)
+  const side = file && fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
   return btn(t('gh.toPr'), { class: 'btn', title: t('gh.toPrTitle'), 'data-anchor': 'btn.toPr' }, () =>
-    compose(f.file, { line: f.endLine ?? f.line, side: 'RIGHT', ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: 'RIGHT' as const } : {}) }, findingDraft(f))
+    compose(f.file, { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }, findingDraft(f))
   )
 }
 
@@ -943,7 +948,8 @@ async function askAgent(question: string, context: string, finding?: { id: strin
       : 'Answer here in the terminal.'
   const prompt = [`[Verdict] The reviewer asks about ${pr}:`, question, context ? `Context:\n${context}` : '', how, 'Do not change code, commit, push or post to GitHub.'].filter(Boolean).join('\n\n')
   try {
-    const out = await orca.plugin.request('agent.ask', { ...sessionWhere(), prompt, ...(finding ? { review: finding.review, findingId: finding.id } : {}) })
+    // The review's own workspace too: its file may live elsewhere than the PR's checkout (agent-session.ts).
+    const out = await orca.plugin.request('agent.ask', { ...host.where(), ...sessionWhere(), prompt, ...(finding ? { review: finding.review, findingId: finding.id } : {}) })
     session = { ...session, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
     if (!replyId) host.flash(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
     host.render()

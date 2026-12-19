@@ -1,5 +1,6 @@
 // The focus moves away from the review (a bot chat, a folder without git) while its editor stays open,
 // and "open latest" never ends without something on the status item.
+import type { ReviewFile } from './format'
 import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -65,7 +66,7 @@ test('an open review keeps the workspace its file is in after the focus moves to
   focus.ctx = inBot
   const { snap } = await worker.request('delta.snap', { workspacePath })
   assert.deepEqual(await worker.request('delta.changes', { workspacePath, snap }), { files: [] })
-  assert.deepEqual((await worker.request('review.refreshDiff', { workspacePath, base: 'main', head: 'feature' })).files.map((f) => f.path), ['src/a.ts'])
+  assert.deepEqual(((await worker.request('review.refreshDiff', { workspacePath, base: 'main', head: 'feature' })) as { files: ReviewFile[] }).files.map((f) => f.path), ['src/a.ts'])
   await worker.request('review.openFile', { workspacePath, path: 'src/a.ts' })
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-repo', path: 'src/a.ts' })
   // Binding again with the bot focused still finds the repo (the file's place), not the bot folder.

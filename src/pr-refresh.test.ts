@@ -47,3 +47,10 @@ test('a finding whose quoted line is gone cannot be carried: the new head is ano
 test('changedFiles sees dropped files', () => {
   assert.deepEqual(changedFiles(old.files, [old.files[0]!]), ['b.ts'])
 })
+
+test('a note follows its line like a finding; a range follows only when every line of it is still there', () => {
+  const withNote = { ...old, notes: [{ id: 'n2', file: 'a.ts', line: 2, text: 'here', at: 't' }] } as Review
+  assert.deepEqual(carryReview(withNote, fresh).review.notes.map((n) => n.line), [3])
+  const range = { ...old, findings: [finding({ line: 1, endLine: 2, quote: 'x\nbad()' })] } as Review
+  assert.equal(carryReview(range, { ...fresh, files: [file('a.ts', ['new', 'x', 'good()'])] } as Review).lost, true)
+})

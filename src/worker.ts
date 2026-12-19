@@ -18,6 +18,7 @@ import { importId } from './import'
 import { callTool } from '../mcp/tools'
 import { ghPrChecks } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPullRequest, resolvePrInput } from './gh-worker'
+import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, sessionRequests } from './agent-session'
 export { LATENCY_KEY, PR_WARM_KEY } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
@@ -258,8 +259,9 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('review.refreshDiff', async ({ workspacePath, base, head }) => {
     const ws = await resolveWorkspace(orca, workspacePath)
-    return { files: await gitDiff(ws.path, base, head) }
+    return partsOf({ files: await gitDiff(ws.path, base, head) })
   })
+  orca.panels.handle('answer.part', ({ token, offset }) => partOf(token, offset))
 
   orca.panels.handle('delta.snap', async ({ workspacePath }) => ({ snap: await gitSnapshot((await resolveWorkspace(orca, workspacePath)).path) }))
   orca.panels.handle('delta.changes', async ({ workspacePath, snap }) => ({ files: capFiles(await gitChangedSince((await resolveWorkspace(orca, workspacePath)).path, snap)) }))
@@ -300,7 +302,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { workspacePath: ws.path }
   })
   // The file's text as it is on disk: the editor puts its tab back to it before the hand-off writes.
-  orca.panels.handle('review.diskText', async ({ title, findingIds, workspacePath, id }) => ({ text: await readFile((await reviewFile(title, findingIds, workspacePath, id)).file, 'utf8') }))
+  orca.panels.handle('review.diskText', async ({ title, findingIds, workspacePath, id }) => partsOf({ text: await readFile((await reviewFile(title, findingIds, workspacePath, id)).file, 'utf8') }))
   orca.panels.handle('review.handoff', async ({ title, findingIds, workspacePath, id, submitted }, { panel }) => {
     const { file, ws } = await reviewFile(title, findingIds, workspacePath, id)
     // Idempotent: a double click, a key repeat or a second window never sends twice. Checked and claimed in

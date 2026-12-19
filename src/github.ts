@@ -286,7 +286,7 @@ export type Mutation =
   | { op: 'discard'; pending: string | null }
 
 /** What a mutation needs to know about the PR right before it runs. */
-export type WriteContext = { pr: PrMeta; expectedHead: string; expectedBaseRef?: string; localHead?: string }
+export type WriteContext = { pr: PrMeta; expectedHead: string; expectedBaseRef?: string; localHead?: string; /** The review's base tip and the merge base its diff was built on. */ expectedBase?: { sha: string; mergeBase: string } }
 
 const M = {
   addReview: 'mutation($pr: ID!, $commit: GitObjectID!) { addPullRequestReview(input: {pullRequestId: $pr, commitOID: $commit}) { pullRequestReview { id } } }',
@@ -301,13 +301,16 @@ const M = {
   viewed: 'mutation($pr: ID!, $path: String!) { markFileAsViewed(input: {pullRequestId: $pr, path: $path}) { clientMutationId } }',
   unviewed: 'mutation($pr: ID!, $path: String!) { unmarkFileAsViewed(input: {pullRequestId: $pr, path: $path}) { clientMutationId } }',
   submit: 'mutation($review: ID!, $event: PullRequestReviewEvent!, $body: String) { submitPullRequestReview(input: {pullRequestReviewId: $review, event: $event, body: $body}) { pullRequestReview { id state } } }',
-  discard: 'mutation($review: ID!) { deletePullRequestReview(input: {pullRequestReviewId: $review}) { pullRequestReview { id } } }'
+  discard: 'mutation($review: ID!) { deletePullRequestReview(input: {pullRequestReviewId: $review}) { pullRequestReview { id } } }',
+  reviewState: 'query($id: ID!) { node(id: $id) { ... on PullRequestReview { state } } }'
 }
+const SUBMITTED = { COMMENT: 'COMMENTED', APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED' } as const
 
+const isLineWrite = (m: Mutation) => m.op === 'thread' || m.op === 'single' || m.op === 'reply' || m.op === 'submit'
 /** Line comments need the PR head to be what the review shows, and (checkout) the local HEAD to be pushed. */
 export function staleness(ctx: WriteContext, m: Mutation): GhError | undefined {
   if (ctx.pr.headSha !== ctx.expectedHead) return new GhError('stale', ctx.pr.headSha.slice(0, 7), { head: ctx.pr.headSha })
-  const lineWrite = m.op === 'thread' || m.op === 'single' || m.op === 'reply' || m.op === 'submit'
+  const lineWrite = isLineWrite(m)
   // A retarget keeps the head but changes the diff the line numbers were read from.
   if (lineWrite && ctx.expectedBaseRef && ctx.pr.baseRef && ctx.pr.baseRef !== ctx.expectedBaseRef) return new GhError('invalid', `the PR now targets ${ctx.pr.baseRef}, not ${ctx.expectedBaseRef}: refresh first`)
   if (lineWrite && ctx.localHead && ctx.localHead !== ctx.pr.headSha) return new GhError('localAhead', `${ctx.localHead.slice(0, 7)} ≠ ${ctx.pr.headSha.slice(0, 7)}`)
@@ -323,6 +326,9 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
   const stale = staleness(ctx, m)
   if (stale) throw stale
   const { pr } = ctx
+  // Same head, moved base tip: the merge base (the diff's old side, LEFT line numbers) may have moved with it.
+  const was = ctx.expectedBase
+  if (isLineWrite(m) && was && pr.baseSha !== was.sha && (await mergeBaseOf(gh, ref, pr.baseSha, pr.headSha)) !== was.mergeBase) throw new GhError('invalid', 'the PR\'s merge base moved: refresh first')
   // Submit and discard act on the pending review the person saw, not one made since (on the web, say).
   if ((m.op === 'submit' || (m.op === 'discard' && pr.pending)) && m.pending !== (pr.pending?.id ?? null)) throw new GhError('invalid', 'the pending review changed on GitHub: refresh, then try again')
   const started = new Date(Date.now() - 5_000).toISOString()
@@ -385,16 +391,19 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
       run = () => gh.graphql(m.viewed ? M.viewed : M.unviewed, { pr: pr.id, path: m.path }, { write: true })
       check = async () => ((await listViewed(gh, ref))[m.path] === 'VIEWED') === m.viewed
       break
-    case 'submit':
+    case 'submit': {
+      // Done means that review now holds this event (not merely gone: deleted on the web is not submitted).
+      const state = SUBMITTED[m.event]
       if (pr.pending) {
         const id = pr.pending.id
         run = () => gh.graphql(M.submit, { review: id, event: m.event, body: m.body || null }, { write: true })
-        check = async () => (await prMeta(gh, ref)).pending?.id !== id
+        check = async () => (await gh.graphql<{ node: { state: string } | null }>(M.reviewState, { id })).node?.state === state
       } else {
         run = () => gh.graphql(M.submitNew, { pr: pr.id, commit: ctx.expectedHead, event: m.event, body: m.body || null }, { write: true })
-        check = async () => (await viewerReviews(gh, ref, pr.viewer)).some((r) => r.submittedAt >= started && r.body === m.body)
+        check = async () => (await viewerReviews(gh, ref, pr.viewer)).some((r) => r.submittedAt >= started && r.body === m.body && r.state === state && r.commit === ctx.expectedHead)
       }
       break
+    }
     case 'discard': {
       const id = pr.pending?.id
       if (!id) return {}
@@ -429,9 +438,14 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
   }
 }
 
-async function viewerReviews(gh: GitHub, ref: PrRef, viewer: string): Promise<{ submittedAt: string; body: string }[]> {
-  const list = await gh.restAll<{ user: { login: string } | null; submitted_at: string | null; body: string }>(`repos/${ref.owner}/${ref.repo}/pulls/${ref.number}/reviews?per_page=100`)
-  return list.items.filter((r) => r.user?.login === viewer && r.submitted_at).map((r) => ({ submittedAt: r.submitted_at!, body: r.body }))
+async function viewerReviews(gh: GitHub, ref: PrRef, viewer: string): Promise<{ submittedAt: string; body: string; state: string; commit: string }[]> {
+  const list = await gh.restAll<{ user: { login: string } | null; submitted_at: string | null; body: string; state: string; commit_id: string }>(`repos/${ref.owner}/${ref.repo}/pulls/${ref.number}/reviews?per_page=100`)
+  return list.items.filter((r) => r.user?.login === viewer && r.submitted_at).map((r) => ({ submittedAt: r.submitted_at!, body: r.body, state: r.state, commit: r.commit_id }))
+}
+
+/** The commit GitHub diffs a PR against (the merge base of its base tip and head). */
+export async function mergeBaseOf(gh: GitHub, ref: PrRef, base: string, head: string): Promise<string> {
+  return (await gh.rest<{ merge_base_commit: { sha: string } }>(`repos/${ref.owner}/${ref.repo}/compare/${base}...${head}?per_page=1`)).merge_base_commit.sha
 }
 
 // ---- a PR as a review file, without a checkout ----
@@ -478,15 +492,12 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
     const r = await gh.request(`repos/${ref.owner}/${ref.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`, { accept: 'application/vnd.github.raw' })
     return r.body
   }
-  // GitHub's PR diff is against the merge base, not base's tip: rebuilt files read their old side there.
-  let mergeBase: Promise<string> | undefined
-  const oldSha = () => (mergeBase ??= gh.rest<{ merge_base_commit: { sha: string } }>(`repos/${ref.owner}/${ref.repo}/compare/${pull.base.sha}...${pull.head.sha}?per_page=1`).then(
-    (c) => c.merge_base_commit.sha,
-    (e) => {
-      if (e instanceof GhError && ['auth', 'sso', 'rateLimited'].includes(e.code)) throw e
-      return pull.base.sha
-    }
-  ))
+  // GitHub's PR diff is against the merge base, not base's tip: rebuilt files read their old side there (unknown:
+  // they are `missing`, as base's tip would show base's own changes as the PR's), and line writes check it has not moved.
+  const mergeBase = await mergeBaseOf(gh, ref, pull.base.sha, pull.head.sha).catch((e) => {
+    if (e instanceof GhError && ['auth', 'sso', 'rateLimited'].includes(e.code)) throw e
+    return undefined
+  })
   let rebuilt = 0
   const files: ReviewFile[] = []
   for (const f of items) {
@@ -501,13 +512,13 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
       files.push({ ...base, hunks: [], note: 'renamed' })
       continue
     }
-    if (rebuilt >= REBUILD_MAX) {
+    if (rebuilt >= REBUILD_MAX || (!mergeBase && status !== 'added')) {
       files.push({ ...base, hunks: [], note: 'missing' })
       continue
     }
     rebuilt++
     try {
-      const [a, b] = await Promise.all([status === 'added' ? '' : contents(f.previous_filename ?? f.filename, await oldSha()), status === 'deleted' ? '' : contents(f.filename, pull.head.sha)])
+      const [a, b] = await Promise.all([status === 'added' ? '' : contents(f.previous_filename ?? f.filename, mergeBase!), status === 'deleted' ? '' : contents(f.filename, pull.head.sha)])
       if (a.includes('\0') || b.includes('\0')) files.push({ ...base, hunks: [], note: 'binary' })
       else if (a.length > REBUILD_BYTES || b.length > REBUILD_BYTES) files.push({ ...base, hunks: [], note: 'missing' })
       else files.push({ ...base, hunks: await diffTexts(a, b), note: 'rebuilt' })
@@ -526,7 +537,7 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
     notes: [],
     // The number survives the 80-char cap: a cut one would give two PRs one file.
     id: `gh-${ref.owner}-${ref.repo}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 79 - String(ref.number).length) + `-${ref.number}`,
-    github: { url: pull.html_url, owner: ref.owner, repo: ref.repo, number: ref.number, headSha: pull.head.sha, baseSha: pull.base.sha, ...(pull.base.ref ? { baseRef: pull.base.ref } : {}), ...(more || pull.changed_files > items.length ? { filesCapped: pull.changed_files } : {}) }
+    github: { url: pull.html_url, owner: ref.owner, repo: ref.repo, number: ref.number, headSha: pull.head.sha, baseSha: pull.base.sha, ...(mergeBase ? { mergeBase } : {}), ...(pull.base.ref ? { baseRef: pull.base.ref } : {}), ...(more || pull.changed_files > items.length ? { filesCapped: pull.changed_files } : {}) }
   }
 }
 

@@ -7,7 +7,7 @@ import { fileStatus, isRepoPath, parseReview, serializeReview, type Finding, typ
 import { findingState, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings } from '../src/decisions'
 import { branchOf, excludeReviews, ledgerPath, matchEntry, placeChanged, recordDecisions, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { importReview } from '../src/import'
-import { gitDiff, gitShow, gitWorkingDiff, isSafeRef } from '../src/git'
+import { gitDiff, gitShow, gitWorkingDiff, isSafeRef, run as gitRun } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
 import { checksOf } from '../src/checks'
 import { writeReply } from '../src/ask-reply'
@@ -124,9 +124,10 @@ async function linesOf(root: string, repo: Review['repo'], files: ReviewFile[], 
   const f = files.find((x) => x.path === path)
   if (f?.content?.[side] !== undefined) return whole(f.content[side]!, `${path} (content.${side})`)
   if (repo) {
-    const ref = side === 'head' ? repo.head : `${repo.base}...${repo.head}`
+    const head = repo.headSha ?? repo.head
+    const ref = side === 'head' ? head : `${repo.base}...${head}`
     const text = await gitShow(root, ref, path).catch(() => undefined)
-    if (text !== undefined) return whole(text, `${path} at ${ref}`)
+    if (text !== undefined) return whole(text, `${path} at ${side === 'head' ? repo.head : `${repo.base}...${repo.head}`}`)
     if (side === 'head' && isRepoPath(path)) {
       const wt = await readFile(join(root, path), 'utf8').catch(() => undefined)
       if (wt !== undefined) return whole(wt, `${path} (working tree)`)
@@ -185,11 +186,15 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     repo = { base: (args.repo as Obj).base as string, head: (args.repo as Obj).head as string }
   }
   const { root, dir } = into ? { root: target!.root, dir: dirname(target!.file) } : await reviewsDir(args, ctx, true)
-  if (repo && !into) repo = { workspacePath: root, ...repo }
+  // The head's commit now: the branch moves on, this review's diff and anchors stay on it (editor/github.ts headMatches).
+  if (repo && !into) {
+    const headSha = (await gitRun(root, ['rev-parse', '--verify', '--quiet', `${repo.head}^{commit}`]).catch(() => '')).trim()
+    repo = { workspacePath: root, ...repo, ...(headSha ? { headSha } : {}) }
+  }
   let files = into ? into.files : args.files
   if (files === undefined) {
     if (!repo) fail('files: give the diff, or repo { base, head } to read it from git')
-    files = await gitDiff(root, repo!.base, repo!.head)
+    files = await gitDiff(root, repo!.base, repo!.headSha ?? repo!.head)
     if ((files as unknown[]).length === 0) fail(`git diff ${repo!.base}...${repo!.head} is empty`)
   }
   // The files as the review will hold them (validated), to read lines from.

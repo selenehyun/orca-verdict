@@ -218,14 +218,14 @@ test('prMeta asks for the PR body only when told to, and keeps it only when ther
   assert.ok(!/\bbody\b/.test(light.calls[0].query!), 'a write check does not fetch the body')
 })
 
-test('unknown submit: the pending review gone means it was submitted', async () => {
+test('unknown submit: done only when that review now holds the event, not when it is merely gone', async () => {
   const pending = { ...pr, pending: { id: 'PRR_5', count: 2 } }
-  const { exec } = fake((c) =>
-    c.query!.startsWith('mutation')
-      ? http(502, { message: 'Bad gateway' })
-      : http(200, { data: { viewer: { login: 'me' }, repository: { pullRequest: { id: 'PR_1', number: 7, url: pr.url, title: 't', state: 'OPEN', isDraft: true, reviewDecision: null, author: { login: 'me' }, baseRefOid: pr.baseSha, headRefOid: pr.headSha, reviews: { nodes: [] } } } } })
-  )
-  assert.deepEqual(await mutate(new GitHub(exec), ref, ctx({ pr: pending }), { op: 'submit', event: 'COMMENT', body: '', pending: 'PRR_5' }), { reconciled: true })
+  const submit = async (node: unknown) => {
+    const { exec } = fake((c) => (c.query!.startsWith('mutation') ? http(502, { message: 'Bad gateway' }) : http(200, { data: { node } })))
+    return mutate(new GitHub(exec), ref, ctx({ pr: pending }), { op: 'submit', event: 'COMMENT', body: '', pending: 'PRR_5' }).catch((e: GhError) => e.code)
+  }
+  assert.deepEqual(await submit({ state: 'COMMENTED' }), { reconciled: true })
+  assert.equal(await submit(null), 'notApplied', 'deleted on the web meanwhile')
 })
 
 test('submit and discard refuse a pending review other than the one shown, sending nothing', async () => {
