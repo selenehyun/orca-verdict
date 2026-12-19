@@ -7,7 +7,7 @@
 // one-line ask, against the director's ~1 s budget. So the director always runs on claude; codex runs
 // explain and check, which already allow seconds.
 import type { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { CallUsage } from './cost'
@@ -101,7 +101,12 @@ const schemaFile = (schema: object) => {
   const f = join(schemaDir, `${Math.abs([...JSON.stringify(schema)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7))}.json`)
   if (!existsSync(f)) {
     mkdirSync(schemaDir, { recursive: true }) // a temp folder the system cleaned while the worker ran
-    writeFileSync(f, JSON.stringify(strictSchema(schema)))
+    try {
+      writeFileSync(f, JSON.stringify(strictSchema(schema)))
+    } catch (e) {
+      rmSync(f, { force: true }) // a half-written one would be taken for whole by the next turn
+      throw e
+    }
   }
   return f
 }
@@ -119,17 +124,43 @@ function trustKeys(folder: string): string[] {
  *  merged over the person's own. It asks approval for every command in an untrusted folder, which exec refuses: never ask,
  *  the read-only sandbox holds. Trust does not cover skills, so their list is left out of the model's instructions; one the
  *  prompt itself names as `$name` is still read (codex can only turn those off one by one, by name or path). */
+const tomlKey = (s: string) => JSON.stringify(s).replaceAll('\x7f', '\\u007f') // a JSON string is a TOML one, but for DEL, which TOML wants escaped
 function distrust(cwd: string): string[] {
   const folders = [cwd]
   for (let d = dirname(cwd); d !== folders.at(-1); d = dirname(d)) folders.push(d)
-  // A JSON string is a TOML one, but for DEL, which TOML wants escaped.
-  const key = (d: string) => JSON.stringify(d).replaceAll('\x7f', '\\u007f')
-  const projects = folders.flatMap(trustKeys).map((d) => `${key(d)}={trust_level="untrusted"}`)
+  const projects = folders.flatMap(trustKeys).map((d) => `${tomlKey(d)}={trust_level="untrusted"}`)
   return ['-c', `projects={${projects.join(',')}}`, '-c', 'approval_policy="never"', '-c', 'skills.include_instructions=false']
 }
 
-/** The `codex exec` arguments for one turn (the prompt comes on stdin: `-`). Throws when its folder cannot be resolved. */
-export function codexArgs(o: Pick<CodexOptions, 'model' | 'effort' | 'cwd'>, schemaPath: string): string[] {
+/** What else runs outside codex's sandbox or reaches the network, with the person's own setup: an injected line in what the
+ *  model reads must find none of it. ChatGPT's app connectors, plugins (their MCP servers), hooks and `notify` programs,
+ *  subagents (in 0.145 a role's file still adds servers), image generation, and memories (a tool writes them). A switch a
+ *  codex does not know is ignored. */
+const CLOSED = ['features.apps', 'features.plugins', 'features.hooks', 'features.multi_agent', 'features.multi_agent_v2', 'features.image_generation', 'features.memories']
+  .map((f) => `${f}=false`)
+  .concat('notify=[]')
+  .flatMap((c) => ['-c', c])
+
+/** The `codex mcp list` arguments that name the MCP servers a turn in `cwd` would start. Codex has no switch for all of them
+ *  (`mcp_servers={}` is merged), so each is turned off by name; the listing takes the turn's own settings, or it would name
+ *  servers of plugins and of the checkout, which cannot be turned off this way. */
+const listArgs = (cwd: string) => ['mcp', 'list', '--json', ...distrust(cwd), ...CLOSED]
+/** The names in its answer, or undefined when it is not a list of named servers. */
+function serverNames(json: string): string[] | undefined {
+  try {
+    const list = JSON.parse(json) as { name?: unknown }[]
+    const names = Array.isArray(list) ? list.map((s) => s.name) : [undefined]
+    return names.every((n) => typeof n === 'string') ? (names as string[]) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The `codex exec` arguments for one turn (the prompt comes on stdin: `-`), with the MCP `servers` turned off. Throws when
+ *  its folder cannot be resolved. `--ignore-rules` (0.122; an older codex refuses to start): a command the person once
+ *  allowed for good runs outside the sandbox. A check, which has a folder, may search the web's index (`cached`: no page is
+ *  fetched, so nothing can be sent in a URL); an explanation needs no web. */
+export function codexArgs(o: Pick<CodexOptions, 'model' | 'effort' | 'cwd'>, schemaPath: string, servers: string[]): string[] {
   const cwd = realpathSync.native(o.cwd ?? '.')
   return [
     'exec',
@@ -137,9 +168,13 @@ export function codexArgs(o: Pick<CodexOptions, 'model' | 'effort' | 'cwd'>, sch
     '--ephemeral',
     '--skip-git-repo-check',
     '--sandbox', 'read-only',
+    '--ignore-rules',
     ...(o.model ? ['--model', o.model] : []),
     '-c', `model_reasoning_effort="${o.effort}"`,
     ...distrust(cwd),
+    ...CLOSED,
+    '-c', `web_search="${o.cwd ? 'cached' : 'disabled'}"`,
+    '-c', `mcp_servers={${servers.map((n) => `${tomlKey(n)}={enabled=false}`).join(',')}}`,
     '--output-schema', schemaPath,
     '--cd', cwd,
     '-'
@@ -162,6 +197,7 @@ export class CodexProcess {
   stderr = ''
   exit: { code: number | null; error?: string } | null = null
   turns = 0
+  private last = ''
 
   constructor(private command: string[], private o: CodexOptions) {}
 
@@ -175,20 +211,54 @@ export class CodexProcess {
       return { partial: () => [] }
     }
     const t0 = performance.now()
-    let last = ''
-    let problem = ''
-    let buf = ''
+    this.last = ''
     this.turns++
     this.done = done
-    const schema = schemaFile(this.o.schema)
+    // A turn that cannot start ends here, with its own reason.
+    const refuse = (error: string) => this.finish({ error, resultMs: performance.now() - t0, partial: [] })
+    this.listServers((servers) => {
+      let args: string[]
+      try {
+        args = codexArgs(this.o, schemaFile(this.o.schema), servers)
+      } catch (e) {
+        return refuse((e as Error).message) // the temp folder cannot be written, or the turn's folder went meanwhile
+      }
+      this.start(args, user, t0, onPiece, onAssistant)
+    }, refuse)
+    return { partial: () => completeCues(this.last) }
+  }
+
+  /** The MCP servers codex would start, read anew for each turn: the person may add one at any time. Not read: no turn. */
+  private listServers(then: (names: string[]) => void, refuse: (error: string) => void) {
     let args: string[]
     try {
-      args = codexArgs(this.o, schema)
+      args = listArgs(realpathSync.native(this.o.cwd ?? '.'))
     } catch {
-      // Not resolved: its folders cannot be named untrusted, so codex does not start.
-      this.finish({ error: coded('worker.noWorkspace'), resultMs: 0, partial: [] })
-      return { partial: () => [] }
+      return refuse(coded('worker.noWorkspace')) // not resolved: its folders cannot be named untrusted, so codex does not start
     }
+    const child = spawnCli(this.command, args, this.o)
+    this.child = child
+    let out = ''
+    let err = ''
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (d) => (out += d.toString()))
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (d) => (err = (err + d.toString()).slice(-2000)))
+    child.on('error', (e: Error) => this.child === child && refuse(e.message))
+    child.stdin.on('error', () => {}) // EPIPE: its end says why
+    child.stdin.end()
+    onEnd(child, (code) => {
+      if (this.child !== child || !this.done) return // stopped meanwhile
+      const names = code === 0 ? serverNames(out) : undefined
+      if (names) then(names)
+      // 127: a wrapper found no codex to run (isMissing). Its stdout is never shown: the servers' settings hold tokens.
+      else refuse(code === 127 ? 'codex exited 127' : coded('cli.mcpList', { error: err.trim().replace(/\s+/g, ' ').slice(-140) || `codex mcp list: exit ${code}` }))
+    })
+  }
+
+  private start(args: string[], user: string, t0: number, onPiece?: (text: string) => void, onAssistant?: (content: unknown[]) => void) {
+    let problem = ''
+    let buf = ''
     const child = spawnCli(this.command, args, this.o)
     this.child = child
     // Decoded across chunks: a character split between two reads stays whole.
@@ -212,14 +282,14 @@ export class CodexProcess {
         return
       }
       if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && typeof ev.item.text === 'string') {
-        last = ev.item.text
-        onPiece?.(last)
-        onAssistant?.([{ type: 'text', text: last }])
+        this.last = ev.item.text
+        onPiece?.(this.last)
+        onAssistant?.([{ type: 'text', text: this.last }])
       } else if (ev.type === 'item.started' && ev.item?.type === 'command_execution' && ev.item.command) onAssistant?.([{ type: 'tool_use', name: 'Bash', input: { command: ev.item.command } }])
       else if (ev.type === 'turn.completed') {
         const u = codexUsage(ev, this.o.model ?? 'codex', performance.now() - t0)
         if (u) this.o.onUsage?.(u, false)
-        this.finish({ raw: parse(last), resultMs: performance.now() - t0, partial: completeCues(last) })
+        this.finish({ raw: parse(this.last), resultMs: performance.now() - t0, partial: completeCues(this.last) })
       } else if (ev.type === 'error') problem = String(ev.message ?? '') // not the end: "Reconnecting... 1/5" is one, and the turn goes on
       else if (ev.type === 'turn.failed') this.finish({ error: String(ev.error?.message ?? (problem || 'codex failed')).slice(0, 300), resultMs: performance.now() - t0, partial: [] })
     }
@@ -229,14 +299,13 @@ export class CodexProcess {
       read(buf) // a last line that came without its line break
       if (!this.done) return
       this.exit = { code, ...(error ? { error } : {}) }
-      this.finish({ error: error ?? `codex exited ${code}${problem || this.stderr ? `: ${(problem || this.stderr).trim().slice(-300)}` : ''}`, resultMs: performance.now() - t0, partial: completeCues(last) })
+      this.finish({ error: error ?? `codex exited ${code}${problem || this.stderr ? `: ${(problem || this.stderr).trim().slice(-300)}` : ''}`, resultMs: performance.now() - t0, partial: completeCues(this.last) })
     }
     child.on('error', (e: Error) => ended(null, e.message))
     child.stdin.on('error', () => child.kill()) // EPIPE: uncaught it would end the worker; its end says why
     onEnd(child, ended)
     child.stdin.write(`${this.o.system}\n\n---\n\n${user}`)
     child.stdin.end()
-    return { partial: () => completeCues(last) }
   }
 
   private finish(r: Parameters<Done>[0]) {

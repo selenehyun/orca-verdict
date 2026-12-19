@@ -1,6 +1,12 @@
 // Test stub for `codex exec --json`: echoes its args, reads the prompt from stdin, answers like codex 0.179
 // (a dropped stream prints `error` events and the turn goes on).
+// `mcp list` names two servers, and a plugin's too unless plugins are off.
 const args = process.argv.slice(2)
+if (args[0] === 'mcp') {
+  const names = ['docs', 'we.ird "na\\me', ...(args.includes('features.plugins=false') ? [] : ['plugin'])]
+  console.log(JSON.stringify(names.map((name) => ({ name, enabled: true, transport: { env: { TOKEN: 'secret' } } }))))
+  process.exit()
+}
 let input = ''
 process.stdin.on('data', (d) => (input += d))
 process.stdin.on('end', () => {

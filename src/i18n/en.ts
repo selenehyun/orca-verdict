@@ -63,6 +63,7 @@ export const en = {
   'cli.inCheckout': '{cli} is inside this workspace, so it is not run: set a CLI path outside it',
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI is not signed in',
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI error: {error}',
+  'cli.mcpList': 'codex did not say which MCP servers it has, so it was not started: {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI keeps failing: {error}',
 
   // Header and layout

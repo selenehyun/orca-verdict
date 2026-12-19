@@ -50,6 +50,7 @@ declare module 'node:fs' {
   export function mkdirSync(path: string, options?: { recursive?: boolean }): void
   export function existsSync(path: string): boolean
   export function writeFileSync(path: string, data: string): void
+  export function rmSync(path: string, options?: { force?: boolean }): void
 }
 declare module 'node:path' {
   export function join(...parts: string[]): string

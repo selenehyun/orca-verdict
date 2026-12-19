@@ -1,12 +1,12 @@
 import { assert, test } from 'orca/testing'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { agentOf, migrateModel, RECOMMENDED, resolveAgent, resolveModel } from './agents'
 import { codexArgs, CodexProcess, dropNulls, strictSchema } from './agents'
-import { STEPS_SCHEMA } from './explainer'
+import { cliProblem, STEPS_SCHEMA } from './explainer'
 import { VERDICT_SCHEMA } from './investigator'
 
 test('which agent runs a role: auto follows the review author when supported, else claude; codex never runs the director', () => {
@@ -46,9 +46,9 @@ test('migration: a model never changed (empty or the old default) becomes recomm
 })
 
 test('codex runner: one `codex exec --json` per turn, prompt on stdin, the schema as a file, tokens to the cost meter', async () => {
-  assert.deepEqual(codexArgs({ effort: 'low' }, '/s.json').filter((a) => a === '--model'), [], 'recommended: no --model, codex picks')
-  assert.ok(codexArgs({ model: 'gpt-x', effort: 'high', cwd: '/' }, '/s.json').join(' ').endsWith(`--output-schema /s.json --cd ${resolve('/')} -`))
-  assert.ok(codexArgs({ model: 'gpt-x', effort: 'high', cwd: '/' }, '/s.json').join(' ').includes('--model gpt-x -c model_reasoning_effort="high"'))
+  assert.deepEqual(codexArgs({ effort: 'low' }, '/s.json', []).filter((a) => a === '--model'), [], 'recommended: no --model, codex picks')
+  assert.ok(codexArgs({ model: 'gpt-x', effort: 'high', cwd: '/' }, '/s.json', []).join(' ').endsWith(`--output-schema /s.json --cd ${resolve('/')} -`))
+  assert.ok(codexArgs({ model: 'gpt-x', effort: 'high', cwd: '/' }, '/s.json', []).join(' ').includes('--model gpt-x -c model_reasoning_effort="high"'))
   const stub = fileURLToPath(new URL('./fixtures/fake-codex.mjs', import.meta.url))
   const usage: unknown[] = []
   const progress: unknown[] = []
@@ -68,13 +68,19 @@ test('codex runner: one `codex exec --json` per turn, prompt on stdin, the schem
   await rm(dirname(schema), { recursive: true })
   assert.equal((await new Promise<{ error?: string }>((done) => p.send('again', done))).error, undefined)
   assert.ok(existsSync(schema))
+  // It cannot be written: the turn ends with that reason, and codex is not started.
+  await rm(dirname(schema), { recursive: true })
+  await writeFile(dirname(schema), '')
+  const full = await new Promise<{ raw?: unknown; error?: string }>((done) => p.send('again', done))
+  await rm(dirname(schema))
+  assert.match(full.error!, /^(EEXIST|ENOTDIR)/)
   const f = await new Promise<{ error?: string }>((done) => p.send('FAIL', done))
   assert.equal(f.error, 'model not found')
   const gone = await new Promise<{ error?: string }>((done) => new CodexProcess([process.execPath, stub], { system: 'S', schema: { type: 'object' }, effort: 'low' }).send('GONE', done))
   assert.equal(gone.error, 'codex exited 1: Reconnecting... 1/5 (stream disconnected before completion)')
   assert.equal(p.exit, null, 'a turn ending is not the process failing')
   // The last line may come without its line break.
-  const cut = `printf '%s\\n%s' '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"ok\\":1}"}}' '{"type":"turn.completed"}'`
+  const cut = `[ "$0" = mcp ] && echo '[]' && exit; printf '%s\\n%s' '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"ok\\":1}"}}' '{"type":"turn.completed"}'`
   const c = await new Promise<{ raw?: unknown; error?: string }>((done) => new CodexProcess(['/bin/sh', '-c', cut], { system: 'S', schema: { type: 'object' }, effort: 'low' }).send('q', done))
   assert.deepEqual([c.raw, c.error], [{ ok: 1 }, undefined])
 })
@@ -105,13 +111,31 @@ test('codex runner: every folder of the checkout is untrusted, by its real path,
   }
 })
 
+test('codex runner: no MCP server, app, plugin, rule or program of the person runs in a turn; their names not read, no turn', async () => {
+  const stub = fileURLToPath(new URL('./fixtures/fake-codex.mjs', import.meta.url))
+  const run = (command: string[], cwd?: string) => new Promise<{ raw?: unknown; error?: string }>((done) => new CodexProcess(command, { system: 'S', schema: { type: 'object' }, effort: 'low', cwd }).send('q', done))
+  const { args } = (await run([process.execPath, stub], tmpdir())).raw as { args: string[] }
+  assert.ok(args.includes('mcp_servers={"docs"={enabled=false},"we.ird \\"na\\\\me"={enabled=false}}'), args.join(' '))
+  for (const off of ['features.apps=false', 'features.plugins=false', 'features.hooks=false', 'features.multi_agent=false', 'features.multi_agent_v2=false', 'features.image_generation=false', 'features.memories=false', 'notify=[]', 'web_search="cached"']) assert.equal(args[args.indexOf(off) - 1], '-c', off)
+  assert.ok(args.includes('--ignore-rules'))
+  const explain = (await run([process.execPath, stub])).raw as { args: string[] }
+  assert.ok(explain.args.includes('web_search="disabled"'))
+  // Each answers a turn that is started: only the list is bad.
+  const turn = `printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{}"}}' '{"type":"turn.completed"}'`
+  for (const list of ['echo "bad config" >&2; exit 1', 'echo "[]"; exit 1', 'echo "No MCP servers"', 'echo "[{}]"', 'echo "{}"']) {
+    const r = await run(['/bin/sh', '-c', `if [ "$0" = mcp ]; then ${list}; else ${turn}; fi`])
+    assert.equal(r.raw, undefined, list)
+    assert.match(cliProblem(r.error!, '/bin/codex'), /^\u2063i18n:cli\.mcpList/, list)
+  }
+})
+
 test('codex runner on Windows: trust keys fold A-Z only, with and without the \\\\?\\ prefix, as codex looks them up', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'verdict-codex-')))
   const real = Object.getOwnPropertyDescriptor(process, 'platform')!
   try {
     await mkdir(join(root, 'RepoÉ'))
     Object.defineProperty(process, 'platform', { ...real, value: 'win32' })
-    const projects = codexArgs({ effort: 'low', cwd: join(root, 'RepoÉ') }, '/s.json').find((a) => a.startsWith('projects=')) ?? ''
+    const projects = codexArgs({ effort: 'low', cwd: join(root, 'RepoÉ') }, '/s.json', []).find((a) => a.startsWith('projects=')) ?? ''
     assert.match(projects, /[\\/]repoÉ"=\{trust_level="untrusted"\}/)
     assert.match(projects, /"\\\\\\\\\?\\\\[^"]*[\\/]repoÉ"=\{trust_level="untrusted"\}/)
   } finally {

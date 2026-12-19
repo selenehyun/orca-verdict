@@ -61,6 +61,7 @@ export const zh: Catalog = {
   'cli.inCheckout': '{cli} 位于此工作区内，因此不会运行：请设置工作区外的 CLI 路径',
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI 未登录',
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI 错误：{error}',
+  'cli.mcpList': '无法读取 codex 的 MCP 服务器列表，因此未启动 codex：{error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI 持续出错：{error}',
 
   'aria.changes': '变更',
