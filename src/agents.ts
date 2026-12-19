@@ -316,7 +316,7 @@ export class CodexProcess {
     let last = ''
     let over = false
     // Codex has read its config by its first event, so a server added since the first listing shows in a second one. What the
-    // turn says, its end too, waits in `held` for that: the answer may come first, and may come from the new server.
+    // turn says, its success too, waits in `held` for that: the answer may come first, and may come from the new server.
     // shortcut: codex itself goes on meanwhile (the listing takes ~40 ms, up to 5 s with a server that does not answer), so
     // the new server starts and may be called; closed only once codex can turn all servers off with one switch.
     let looking = false
@@ -333,11 +333,13 @@ export class CodexProcess {
         for (const f of said) if (this.done === turn) f()
       }, stop)
     }
-    /** The turn's end, once. A failure before codex began has nothing to look for and keeps its own reason. */
+    /** The turn's end, once. What codex left behind ends here, not after the wait. A failure holds no answer: it goes out at
+     *  once, with its own reason. */
     const end = (r: Parameters<Done>[0]) => {
       if (over) return
       over = true
-      if (r.error !== undefined && !looking) return this.finish(r)
+      child.kill()
+      if (r.error !== undefined) return this.finish(r)
       look()
       show(() => this.finish(r))
     }

@@ -177,6 +177,7 @@ test('codex runner: a server added as the turn starts stops the turn, also one t
       ['answered first', started + answer, late, ['\u2063i18n:cli.mcpChanged', undefined, []]],
       ['answered, the list unreadable', started + answer, 'sleep 0.3; exit 1', ['\u2063i18n:cli.mcpChanged', undefined, []]],
       ['answered without a first event', answer, late, ['\u2063i18n:cli.mcpChanged', undefined, []]],
+      ['failed, the list unreadable', `${started}echo '{"type":"turn.failed","error":{"message":"usage limit"}}'`, 'sleep 0.3; exit 1', ['usage limit', undefined, []]],
       ['answered, no new server', started + answer, same, [undefined, { cues: [{ a: 1 }] }, ['tool_use', '{"cues":[{"a":1}]}', 'text']]]
     ] as const) {
       const on = join(dir, name)

@@ -159,7 +159,7 @@ export function spawnCli(command: string[], args: string[], o: { cwd?: string; c
         try {
           if (!free) process.kill(-group, 0)
         } catch {
-          free = true
+          free = true // also when it may not be signalled: it may be another user's by now
         }
       }
       child.on('exit', () => ((exited = true), look()))
