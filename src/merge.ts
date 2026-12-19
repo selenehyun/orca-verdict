@@ -1,6 +1,7 @@
 // Three-way merge of a review by id: the editor's outside-write merge (editor/sync.ts) and the worker's
 // direct write at hand-off (src/handoff.ts) use the same rules.
 import type { Answer, Finding, ParseResult, Review } from './format'
+import { carryReview } from './gh-model'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -29,7 +30,14 @@ export function mergeReview(base: Review, outside: Review, mine: Review): Review
   // The worker wrote this very review at hand-off: keep the disk's text so the tab matches the file.
   if (same(outside, mine)) return outside
   // 새로고침 or the refs-only fill moved the tab's diff and is not saved yet: its diff, head, title and finding places win.
-  const moved = !same(base.files, mine.files) || !same(base.github, mine.github)
+  let moved = !same(base.files, mine.files) || !same(base.github, mine.github)
+  if (moved) {
+    // The agent's findings and notes sit on the disk's diff: they follow their lines onto the tab's, as 새로고침 moved
+    // the tab's own. One the new diff does not show keeps the disk's diff (새로고침 again carries or splits it).
+    const carried = carryReview(outside, mine)
+    if (carried.lost) moved = false
+    else outside = { ...outside, findings: carried.review.findings, notes: carried.review.notes }
+  }
   const baseById = new Map(base.findings.map((f) => [f.id, f]))
   const mineById = new Map(mine.findings.map((f) => [f.id, f]))
   const findings = outside.findings.map((o): Finding => {

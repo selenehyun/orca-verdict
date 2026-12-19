@@ -1,9 +1,9 @@
 // Generated from mcp/tools.ts by esbuild (scripts/build-mcp.sh). Do not edit.
 
 // mcp/tools.ts
-import { randomUUID as randomUUID3 } from "node:crypto";
-import { lstat, mkdir as mkdir3, readdir as readdir3, readFile as readFile3, realpath, rename as rename3, stat as stat3, writeFile as writeFile3 } from "node:fs/promises";
-import { basename, dirname as dirname2, isAbsolute, join as join3, resolve as resolve2, sep } from "node:path";
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { lstat as lstat2, mkdir as mkdir3, readdir as readdir3, readFile as readFile3, realpath as realpath2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
+import { basename as basename2, dirname as dirname3, isAbsolute, join as join3, resolve as resolve2, sep } from "node:path";
 
 // src/i18n/en.ts
 var en = {
@@ -5037,9 +5037,29 @@ function softWarnings(f) {
 var needsDecision = (f) => f.kind !== "pre-existing";
 
 // src/ledger-io.ts
-import { createHash, randomUUID } from "node:crypto";
-import { appendFile, mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { appendFile, lstat, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath, stat as stat2 } from "node:fs/promises";
+import { dirname as dirname2, join as join2, resolve } from "node:path";
+
+// src/ask-reply.ts
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { randomUUID } from "node:crypto";
+var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+var repliesDir = (home) => join(home, ".verdict", "replies");
+async function writeAtomic(file, text2) {
+  const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
+  await writeFile(tmp, text2, { flag: "wx" }).then(() => rename(tmp, file)).catch(async (e) => {
+    await rm(tmp, { force: true });
+    throw e;
+  });
+}
+async function writeReply(home, id, reply) {
+  if (!ASK_ID_RE.test(id)) throw new Error('id: letters, digits, "-" and "_" only (max 80)');
+  const dir = repliesDir(home);
+  await mkdir(dir, { recursive: true });
+  await writeAtomic(join(dir, `${id}.json`), JSON.stringify(reply));
+}
 
 // src/git.ts
 import { execFile } from "node:child_process";
@@ -5215,7 +5235,14 @@ function repeatsCard(label, card) {
 }
 
 // src/ledger-io.ts
-var reviewsDirOf = (root) => join(root, ".orca", "reviews");
+var reviewsDirOf = (root) => join2(root, ".orca", "reviews");
+async function realReviewsDir(root) {
+  const real = await realpath(root);
+  const dir = reviewsDirOf(real);
+  for (const p of [join2(real, ".orca"), dir]) if ((await lstat(p).catch(() => void 0))?.isSymbolicLink()) throw new Error(".orca/reviews must be a real folder inside the workspace, not a link");
+  await mkdir2(dir, { recursive: true });
+  return dir;
+}
 var excluded = /* @__PURE__ */ new Map();
 function excludeReviews(root, log = (m) => console.warn(m)) {
   let p = excluded.get(root);
@@ -5234,8 +5261,8 @@ async function addExclude(root) {
   if (!out || prefix === void 0) return;
   if (await run(root, ["check-ignore", "-q", "--no-index", ".orca/reviews/x.orcareview"]).then(() => true, () => false)) return;
   const file = resolve(root, out);
-  const text2 = await readFile(file, "utf8").catch(() => "");
-  await mkdir(dirname(file), { recursive: true });
+  const text2 = await readFile2(file, "utf8").catch(() => "");
+  await mkdir2(dirname2(file), { recursive: true });
   await appendFile(file, `${text2 && !text2.endsWith("\n") ? "\n" : ""}${prefix}.orca/reviews/
 `);
 }
@@ -5244,10 +5271,10 @@ async function branchOf(root, fallback) {
   const b = (await run(root, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "")).trim();
   return b && b !== "HEAD" ? b : fallback && isSafeRef(fallback) ? fallback : "HEAD";
 }
-var ledgerPath = (root, branch) => join(reviewsDirOf(root), ledgerName(branch));
+var ledgerPath = (root, branch) => join2(reviewsDirOf(root), ledgerName(branch));
 async function readLedger(root, branch) {
-  for (const file of [ledgerPath(root, branch), join(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)]) {
-    const raw = await readFile(file, "utf8").catch(() => "");
+  for (const file of [ledgerPath(root, branch), join2(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)]) {
+    const raw = await readFile2(file, "utf8").catch(() => "");
     if (!raw) continue;
     try {
       const l = JSON.parse(raw);
@@ -5259,12 +5286,9 @@ async function readLedger(root, branch) {
   return emptyLedger(branch);
 }
 async function writeLedger(root, l) {
-  const file = ledgerPath(root, l.branch);
-  await mkdir(reviewsDirOf(root), { recursive: true });
+  const dir = await realReviewsDir(root);
   await excludeReviews(root);
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  await writeFile(tmp, JSON.stringify(l, null, 2) + "\n", { flag: "wx" });
-  await rename(tmp, file);
+  await writeAtomic(join2(dir, ledgerName(l.branch)), JSON.stringify(l, null, 2) + "\n");
 }
 async function decisionCommit(root, branch, r) {
   const first = r.findings.flatMap((f) => f.decision?.submitted ? [f.decision.at] : []).sort()[0];
@@ -5290,11 +5314,11 @@ async function syncedLedger(root, branch) {
   let cache = folded.get(ledgerPath(root, branch));
   if (cache?.at !== at2) folded.set(ledgerPath(root, branch), cache = { at: at2, ids: /* @__PURE__ */ new Map() });
   const read = /* @__PURE__ */ new Map();
-  for (const name of (await readdir(dir).catch(() => [])).filter((n) => n.endsWith(".orcareview"))) {
-    const st = await stat(join(dir, name)).catch(() => void 0);
+  for (const name of (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(".orcareview"))) {
+    const st = await stat2(join2(dir, name)).catch(() => void 0);
     const tag = `${name}:${st?.mtimeMs}`;
     if (!st || cache.ids.get(tag)?.every((id) => have.has(id))) continue;
-    const parsed2 = parseReview(await readFile(join(dir, name), "utf8").catch(() => ""));
+    const parsed2 = parseReview(await readFile2(join2(dir, name), "utf8").catch(() => ""));
     if (!parsed2.ok) continue;
     const r = parsed2.review;
     const h = r.repo?.head;
@@ -5480,26 +5504,6 @@ function fromCodeReview(data) {
   return { input: { title: "Claude Code code-review", scale: CODE_REVIEW_SCALE, findings }, skipped };
 }
 
-// src/ask-reply.ts
-import { mkdir as mkdir2, readdir as readdir2, readFile as readFile2, rename as rename2, rm, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
-import { join as join2 } from "node:path";
-import { randomUUID as randomUUID2 } from "node:crypto";
-var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
-var repliesDir = (home) => join2(home, ".verdict", "replies");
-async function writeAtomic(file, text2) {
-  const tmp = `${file}.${randomUUID2()}.tmp`;
-  await writeFile2(tmp, text2, { flag: "wx" }).then(() => rename2(tmp, file)).catch(async (e) => {
-    await rm(tmp, { force: true });
-    throw e;
-  });
-}
-async function writeReply(home, id, reply) {
-  if (!ASK_ID_RE.test(id)) throw new Error('id: letters, digits, "-" and "_" only (max 80)');
-  const dir = repliesDir(home);
-  await mkdir2(dir, { recursive: true });
-  await writeAtomic(join2(dir, `${id}.json`), JSON.stringify(reply));
-}
-
 // mcp/tools.ts
 import { homedir } from "node:os";
 var ToolError = class extends Error {
@@ -5523,7 +5527,7 @@ function text(args, key, { optional = false, max = MAX_TEXT } = {}) {
 async function workspaceRoot(args, ctx) {
   const ws = args.workspace ?? ctx.cwd;
   if (typeof ws !== "string" || !isAbsolute(ws)) fail("workspace: expected an absolute path");
-  const root = await realpath(ws).catch(() => fail(`workspace: ${ws} does not exist`));
+  const root = await realpath2(ws).catch(() => fail(`workspace: ${ws} does not exist`));
   if (!(await stat3(root)).isDirectory()) fail("workspace: not a directory");
   return root;
 }
@@ -5531,7 +5535,7 @@ async function reviewsDir(args, ctx, create) {
   const root = await workspaceRoot(args, ctx);
   const dir = join3(root, ".orca", "reviews");
   if (create) await mkdir3(dir, { recursive: true });
-  const real = await realpath(dir).catch(() => fail(`no reviews in ${root} (.orca/reviews is missing)`));
+  const real = await realpath2(dir).catch(() => fail(`no reviews in ${root} (.orca/reviews is missing)`));
   if (real !== dir) fail(".orca/reviews must be a real folder inside the workspace, not a link");
   await excludeReviews(root);
   return { root, dir };
@@ -5541,20 +5545,20 @@ async function locate(args, ctx) {
   if (args.path !== void 0) {
     if (typeof args.path !== "string" || !isAbsolute(args.path) || !args.path.endsWith(EXT)) fail(`path: expected an absolute ${EXT} path`);
     const p = args.path;
-    const fromPath = basename(p).slice(0, -EXT.length);
+    const fromPath = basename2(p).slice(0, -EXT.length);
     if (id !== void 0 && id !== fromPath) fail("id and path name different reviews");
     const root2 = await workspaceRoot(args, ctx);
     if (![root2, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep))) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
-    const st2 = await lstat(p).catch(() => fail(`path: ${p} does not exist`));
+    const st2 = await lstat2(p).catch(() => fail(`path: ${p} does not exist`));
     if (st2.isSymbolicLink() || !st2.isFile()) fail("the review must be a regular file, not a link");
-    const real = await realpath(p);
+    const real = await realpath2(p);
     if (!real.startsWith(root2 + sep)) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
     return { root: root2, file: real, id: fromPath };
   }
   if (typeof id !== "string" || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
   const { root, dir } = await reviewsDir(args, ctx, false);
   const file = join3(dir, `${id}${EXT}`);
-  const st = await lstat(file).catch(() => fail(`review ${id} not found in ${dir}`));
+  const st = await lstat2(file).catch(() => fail(`review ${id} not found in ${dir}`));
   if (st.isSymbolicLink() || !st.isFile()) fail("the review must be a regular file, not a link");
   return { root, file, id };
 }
@@ -5576,12 +5580,10 @@ async function save(file, review, exclusive = false) {
 ${check.errors.join("\n")}`);
   if (bytes(text2) > MAX_FILE_BYTES) fail("review is too large to write (8 MiB at most)");
   if (exclusive) {
-    await writeFile3(file, text2, { flag: "wx" }).catch(() => fail(`${basename(file)} already exists`));
+    await writeFile2(file, text2, { flag: "wx" }).catch(() => fail(`${basename2(file)} already exists`));
     return;
   }
-  const tmp = join3(dirname2(file), `.${basename(file)}.${randomUUID3()}.tmp`);
-  await writeFile3(tmp, text2, { flag: "wx" });
-  await rename3(tmp, file);
+  await writeAtomic(file, text2);
 }
 var pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== void 0).map((k) => [k, o[k]]));
 async function linesOf(root, repo, files, path, side) {
@@ -5636,7 +5638,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
     const v = text(args, k, { optional: true, max: k === "whatItDoes" ? 1e3 : 300 });
     if (v) head[k] = v;
   }
-  const id = into ? into.id ?? target.id : args.id ?? `review-${(/* @__PURE__ */ new Date()).toISOString().replace(/[^0-9]/g, "").slice(0, 14)}-${randomUUID3().slice(0, 6)}`;
+  const id = into ? into.id ?? target.id : args.id ?? `review-${(/* @__PURE__ */ new Date()).toISOString().replace(/[^0-9]/g, "").slice(0, 14)}-${randomUUID2().slice(0, 6)}`;
   if (typeof id !== "string" || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
   if (args.previous !== void 0 && (typeof args.previous !== "string" || !ID_RE.test(args.previous))) fail("previous: the earlier review's id");
   if (!Array.isArray(args.findings) || args.findings.length > 500) fail("findings: expected an array of at most 500");
@@ -5645,7 +5647,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
     if (!isObj5(args.repo) || !isSafeRef(args.repo.base) || !isSafeRef(args.repo.head)) fail("repo: expected { base, head } git refs");
     repo = { base: args.repo.base, head: args.repo.head };
   }
-  const { root, dir } = into ? { root: target.root, dir: dirname2(target.file) } : await reviewsDir(args, ctx, true);
+  const { root, dir } = into ? { root: target.root, dir: dirname3(target.file) } : await reviewsDir(args, ctx, true);
   if (repo && !into) {
     const headSha = (await run(root, ["rev-parse", "--verify", "--quiet", `${repo.head}^{commit}`]).catch(() => "")).trim();
     repo = { workspacePath: root, ...repo, ...headSha ? { headSha } : {} };
@@ -5882,10 +5884,11 @@ async function reviewImport(args, ctx) {
     const p = args.path;
     if (typeof p !== "string" || !isAbsolute(p) || !p.endsWith(".json")) fail("path: expected the absolute path of a .json report (or pass data)");
     const root = await workspaceRoot(args, ctx);
-    const real = await realpath(p).catch(() => fail(`path: ${p} does not exist`));
+    if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep))) fail(`path: must be inside the workspace ${root}`);
+    const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));
     if (!real.startsWith(root + sep)) fail(`path: must be inside the workspace ${root}`);
+    if ((await stat3(real)).size > MAX_FILE_BYTES) fail("report is too large");
     const raw = await readFile3(real, "utf8");
-    if (raw.length > MAX_FILE_BYTES) fail("report is too large");
     try {
       data = JSON.parse(raw);
     } catch (e) {
@@ -5948,9 +5951,9 @@ async function reviewGetDecisions(args, ctx) {
 }
 async function reviewAnswer(args, ctx) {
   const { file } = await locate(args, ctx);
-  const findingId = text(args, "findingId", { max: 80 });
+  const findingId = text(args, "findingId");
   const answer = text(args, "text");
-  const entry = { id: randomUUID3(), from: "agent", text: answer, at: (/* @__PURE__ */ new Date()).toISOString() };
+  const entry = { id: randomUUID2(), from: "agent", text: answer, at: (/* @__PURE__ */ new Date()).toISOString() };
   const next = await updateReview(
     file,
     (r) => r.findings.some((f) => f.id === findingId) ? { ...r, findings: r.findings.map((f) => f.id === findingId ? { ...f, thread: [...f.thread, entry] } : f) } : `findingId: no finding ${findingId}`
@@ -5981,6 +5984,8 @@ async function reviewAttachFix(args, ctx) {
     if (!isObj5(fx) || typeof fx.findingId !== "string") fail("fixes[]: expected { findingId, hunks?, changes }");
     const f = r.findings.find((x) => x.id === fx.findingId) ?? fail(`fixes[]: no finding ${fx.findingId}`);
     let hunks = fx.hunks;
+    if (hunks !== void 0 && !(Array.isArray(hunks) && hunks.every((h) => isObj5(h) && typeof h.header === "string" && Array.isArray(h.lines) && h.lines.every(isObj5))))
+      fail("fixes[].hunks: expected [{ header, lines: [{ type, oldNo?, newNo?, text }] }]");
     if (commit === void 0) {
       const w = await gitWorkingDiff(root, f.file);
       base = w.base;
@@ -6054,7 +6059,7 @@ async function reviewGetExplainRequests(args, ctx) {
 }
 async function reviewAddExplainSteps(args, ctx) {
   const { file } = await locate(args, ctx);
-  const findingId = text(args, "findingId", { max: 80 });
+  const findingId = text(args, "findingId");
   if (!Array.isArray(args.steps) || args.steps.length === 0 || args.steps.length > 50) fail("steps: expected an array of 1 to 50 steps");
   if (JSON.stringify(args.steps).length > 2e5) fail("steps: too large");
   const answers = args.answers ?? [];
@@ -6063,7 +6068,7 @@ async function reviewAddExplainSteps(args, ctx) {
   const f = r.findings.find((x) => x.id === findingId) ?? fail(`findingId: no finding ${findingId}`);
   const requests = f.explain?.requests ?? [];
   for (const a of answers) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`);
-  const steps = args.steps.map((s) => isObj5(s) ? { ...s, id: typeof s.id === "string" && ID_RE.test(s.id) ? s.id : randomUUID3() } : s);
+  const steps = args.steps.map((s) => isObj5(s) ? { ...s, id: typeof s.id === "string" && ID_RE.test(s.id) ? s.id : randomUUID2() } : s);
   const at2 = (/* @__PURE__ */ new Date()).toISOString();
   let total = 0;
   await updateReview(file, (now) => ({
@@ -6411,5 +6416,6 @@ export {
   TOOLS,
   ToolError,
   callTool,
+  save,
   updateReview
 };

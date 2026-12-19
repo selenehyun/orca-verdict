@@ -2,16 +2,18 @@
 // editor takes it through the worker (ask.replies) and shows it under the selected lines. A plugin cannot
 // read a session's output, so the answer comes back through a file, one per question, per machine.
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 export type Reply = { text: string; at: string }
 export const ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
 export const repliesDir = (home: string) => join(home, '.verdict', 'replies')
 
-/** A tmp file of its own, renamed over `file`: two writers of one id never move each other's half-written file. */
-async function writeAtomic(file: string, text: string) {
-  const tmp = `${file}.${randomUUID()}.tmp`
+// Here, not in ledger-io: the MCP server's entry imports this file and stays free of the rest.
+/** A tmp file of its own, renamed over `file`: a reader never sees half a file, two writers never move each other's
+ *  half-written one, and a link put at `file` is replaced, not followed. */
+export async function writeAtomic(file: string, text: string): Promise<void> {
+  const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`)
   await writeFile(tmp, text, { flag: 'wx' })
     .then(() => rename(tmp, file))
     .catch(async (e: unknown) => {
@@ -27,25 +29,30 @@ export async function writeReply(home: string, id: string, reply: Reply): Promis
   await writeAtomic(join(dir, `${id}.json`), JSON.stringify(reply))
 }
 
-/** The replies that arrived for `ids` (others are not touched); each is removed once taken. */
+/** The replies that arrived for `ids`, in order, up to ~700 kB of answer (Orca's replies stop at 1 MiB): the frame
+ *  stops asking for an id once it has its answer, so the rest come on the next look. Files are left for `sweep`,
+ *  never removed here: the frame may never receive this answer (a closed tab, a refused reply). */
 export async function takeReplies(home: string, ids: string[]): Promise<Record<string, Reply>> {
   const out: Record<string, Reply> = {}
+  let budget = 700_000
   for (const id of ids.filter((x) => ASK_ID_RE.test(x))) {
-    const file = join(repliesDir(home), `${id}.json`)
-    const raw = await readFile(file, 'utf8').catch(() => undefined)
+    const raw = await readFile(join(repliesDir(home), `${id}.json`), 'utf8').catch(() => undefined)
     if (raw === undefined) continue
     try {
       const r = JSON.parse(raw) as Reply
-      if (typeof r.text === 'string') out[id] = { text: r.text, at: String(r.at ?? '') }
+      if (typeof r.text !== 'string') continue
+      const size = new TextEncoder().encode(raw).length
+      if (size > budget) continue // the next look, once the frame has the ones before
+      budget -= size
+      out[id] = { text: r.text, at: String(r.at ?? '') }
     } catch {
       continue // half-written by hand: left for the next look
     }
-    await rm(file, { force: true })
   }
   return out
 }
 
-/** Replies nobody took (card or tab closed first) and session records older than `maxAgeMs` go. */
+/** Replies (taken or not: takeReplies leaves them) and session records older than `maxAgeMs` go. */
 export async function sweep(home: string, now = Date.now(), maxAgeMs = 24 * 3600_000): Promise<number> {
   let n = 0
   for (const [dir, age] of [[repliesDir(home), maxAgeMs], [sessionsDir(home), 30 * maxAgeMs]] as const)

@@ -1,12 +1,24 @@
 /** The decision ledger on disk and the git questions it asks. Node only: the worker and the MCP server. */
-import { createHash, randomUUID } from 'node:crypto'
-import { appendFile, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { appendFile, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
+import { writeAtomic } from './ask-reply'
 import { DIFF, gitHead, isSafeRef, literal, parseUnifiedDiff, run as git } from './git'
 import { type DismissReason, type Finding, isRepoPath, parseReview, type Review } from './format'
 import { repeatsCard } from './cursor/interact'
 
 export const reviewsDirOf = (root: string) => join(root, '.orca', 'reviews')
+
+/** The workspace's real reviews folder, made when missing. A checkout (a fork PR's too) may commit `.orca` or
+ *  `reviews` as a link: never write through one. */
+export async function realReviewsDir(root: string): Promise<string> {
+  const real = await realpath(root)
+  const dir = reviewsDirOf(real)
+  for (const p of [join(real, '.orca'), dir]) if ((await lstat(p).catch(() => undefined))?.isSymbolicLink()) throw new Error('.orca/reviews must be a real folder inside the workspace, not a link')
+  await mkdir(dir, { recursive: true })
+  return dir
+}
+
 
 const excluded = new Map<string, Promise<void>>()
 /** Keeps review files out of `git status` (and Orca's uncommitted count on deleting a workspace): `.orca/reviews/`
@@ -58,12 +70,9 @@ export async function readLedger(root: string, branch: string): Promise<Ledger> 
   return emptyLedger(branch)
 }
 async function writeLedger(root: string, l: Ledger): Promise<void> {
-  const file = ledgerPath(root, l.branch)
-  await mkdir(reviewsDirOf(root), { recursive: true })
+  const dir = await realReviewsDir(root)
   await excludeReviews(root)
-  const tmp = `${file}.${randomUUID()}.tmp`
-  await writeFile(tmp, JSON.stringify(l, null, 2) + '\n', { flag: 'wx' })
-  await rename(tmp, file)
+  await writeAtomic(join(dir, ledgerName(l.branch)), JSON.stringify(l, null, 2) + '\n')
 }
 
 /** Where the branch pointed when the review's first decision was made: the newest reflog entry committed
