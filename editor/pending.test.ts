@@ -138,6 +138,10 @@ test('a tab whose bind was refused sends nothing that needs its file, so no requ
     const got = await all()
     assert.deepEqual(got.map((x) => (x.status === 'rejected' ? (x.reason as Error).message : 'sent')), ['why not', 'why not', 'why not', 'why not', 'sent', 'sent', 'sent'])
     assert.deepEqual(asked.sort(), ['gh.load', 'gh.mutate', 'review.status'])
+    // A write that ended here is not asked about: the worker would say it may have been sent.
+    asked.length = 0
+    await assert.rejects(answered((again) => sent('gh.mutate', (again ? { again } : {}) as never)), /^Error: why not$/)
+    assert.deepEqual(asked, [])
   } finally {
     bindSettles(Promise.resolve(undefined))
   }

@@ -18,12 +18,14 @@ function needsFile(name: string, input: unknown): boolean {
   if (['review.bind', 'review.status', 'director.plan', 'cursor.trace'].includes(name)) return false
   return name === 'gh.load' ? !x.github : name === 'gh.fresh' || name === 'gh.lines' ? !!x.checkout : name === 'gh.mutate' ? !x.again : true
 }
+/** The code of a request that ended here, never sent (its message may be an uncoded host failure). */
+const UNSENT = 'verdict_unsent'
 /** Lets a request of the tab through once its bind settles. On a refused tab it ends here, with the tab's own reason: the
  *  worker would only refuse it and ask for another bind, which draws and asks again. */
 async function bound(name: string, input: unknown) {
   if (name === 'review.bind') return
   const refused = await bindGate
-  if (refused && needsFile(name, input)) throw new Error(refused)
+  if (refused && needsFile(name, input)) throw Object.assign(new Error(refused), { code: UNSENT })
 }
 /** A request that starts from the review tab, sent once its bind settles. */
 export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bound(a[0], a[1]), orca.plugin.request(...a))) as typeof orca.plugin.request
@@ -116,7 +118,7 @@ export async function answered<T>(ask: (again: boolean) => Promise<T>): Promise<
     } catch (e) {
       if ((e as { code?: unknown } | null)?.code === 'timeout') continue
       const msg = why(e)
-      if (codeOf(msg)) throw e
+      if (codeOf(msg) || (e as { code?: unknown } | null)?.code === UNSENT) throw e
       if (dropped) throw new Error(coded('gh.err.unknownOutcome', { detail: msg }))
       dropped = true
     }

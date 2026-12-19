@@ -213,11 +213,12 @@ let loadedFor = ''
 const loadedHere = (x: Review) => !!load && (x.github ? samePr(x.github, load.pr) : loadedFor === prOf(x))
 
 /** Loads the PR when the review (or its GitHub head) changes; no-op otherwise. */
-function sync(review: Review) {
+/** `again`: the tab got its file after it had none, so a load that failed meanwhile is read once more. */
+function sync(review: Review, again = false) {
   void ownCheck()
   const key = review.github ? `${review.github.url}@${review.github.headSha}` : `ws:${review.repo?.head ?? ''}@${readHead(review.repo) ?? ''}:${host.where().workspacePath ?? ''}`
   if (undone) return (undone = false), (source = key), void freshen()
-  if (key === source) return
+  if (key === source) return void (again && status === 'error' && refresh(true))
   source = key
   void fromCache(key).then(() => refresh(true))
 }

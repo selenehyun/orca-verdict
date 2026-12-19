@@ -687,8 +687,9 @@ function bindHome(r: Review, again = false): Promise<void> {
   const pick = chosen
   chosen = undefined
   // A call Orca never settles must not hold the tab's requests for good; what it answers after that is not taken.
-  const late = new Promise<Bound>((ok) => setTimeout(() => ok({ refused: coded('error.host.timeout') }), BIND_MAX_MS))
-  const asked = Promise.race([bindOnce(r, pick), late])
+  const over = new AbortController()
+  const late = new Promise<Bound>((ok) => setTimeout(() => (over.abort(), ok({ refused: coded('error.host.timeout') })), BIND_MAX_MS))
+  const asked = Promise.race([bindOnce(r, pick, over.signal), late])
   bindSettles(asked.then((x) => ('refused' in x ? x.refused : undefined)))
   binding = asked.then((x) => bindEnded(x, pick))
   if (refusal) render() // its buttons wait for this bind
@@ -711,13 +712,14 @@ function bindEnded(x: Bound, pick: string | undefined) {
     boundFile = x.file ?? boundFile
   }
   render()
-  if (bound ? !was : !loaded) void loads()
+  if (!loaded || (bound && !was)) void loads()
   if (rebindAfter) (rebindAfter = false), void rebind()
 }
-async function bindOnce(r: Review, pick: string | undefined): Promise<Bound> {
+async function bindOnce(r: Review, pick: string | undefined, over: AbortSignal): Promise<Bound> {
   for (let tries = 3; ; tries--) {
     try {
       const x = await ofTab((tags) => {
+        over.throwIfAborted()
         const now = review ?? r // a text that came meanwhile may have another title or other findings
         return sent('review.bind', { title: now.title, findingIds: now.findings.map((f) => f.id), ...inWorkspace(now), ...(now.id ? { id: now.id } : {}), tags, ...(pick ? { chosen: pick } : boundFile ? { rebound: boundFile } : {}) })
       })
@@ -725,8 +727,9 @@ async function bindOnce(r: Review, pick: string | undefined): Promise<Bound> {
     } catch (e) {
       // A coded answer is the worker's, or a tab behind a write it has not shown yet (asked once more already, ofTab). A dropped call is asked again.
       const said = e instanceof Error ? e.message : String(e)
-      if (codeOf(said) || tries <= 1) return { refused: codeOf(said) ? said : why(e) }
+      if (codeOf(said) || tries <= 1 || over.aborted) return { refused: codeOf(said) ? said : why(e) }
       await new Promise((ok) => setTimeout(ok, 1500))
+      if (over.aborted) return { refused: said } // the person may have picked another file since
     }
   }
 }
@@ -742,7 +745,7 @@ async function loads() {
   dropFailedChecks()
   if (bound) cursor?.bound()
   skills.sessionLooked()
-  if (bound || r.github) hub.sync(r) // a refused tab's banner says it once
+  if (bound || r.github) hub.sync(r, bound) // a refused tab's banner says it once
   loadDiff(true)
   checksSeenAt = r.checks?.at
   void refreshChecks()

@@ -1107,7 +1107,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       draw()
     },
     viewed: () => start?.viewed(),
-    bound: () => void (director && !director.available && reopenDirector()),
+    bound: () => void (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' && reopenDirector()),
     refresh() {
       if (signals.prMode && host.review()?.findings.length) leavePr()
       anchors.refresh()

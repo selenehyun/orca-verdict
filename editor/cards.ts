@@ -115,7 +115,7 @@ function finish(resendUnknown = false) {
     .catch(async (e: Error) => {
       // A text that landed in the put-back tab took the submission off it: merged in again, unless that text holds it.
       const was = from && (await caughtUp(from.tags, 0)) ? parseReview(from.base) : undefined
-      if (review && was?.ok && resend(mine, submissionKey(review)).changed) setReview(mergeReview(was.review, review, mine))
+      if (review && was?.ok && resend(mine, submissionKey(review)).changed) setReview(mergeReview(was.review, review, keepNewer(was.review, review, mine)))
       else if (review) docApi.change({ ok: true, review }) // a later worker write merges into it as usual
       // Orca stopped waiting on the hand-off, not the worker: it may still land, so sending stays off until
       // 확인 reads the file (or handoff.done comes).
@@ -128,6 +128,11 @@ function noAnswer(r: Review) {
   handoff = { error: coded('handoff.unsure') }
   watchHandoff()
   render()
+}
+/** `sent` with the decisions the person changed after it as they are in `now`. */
+function keepNewer(base: Review, now: Review, sent: Review): Review {
+  const key = (r: Review, id: string) => JSON.stringify(r.findings.find((f) => f.id === id)?.decision)
+  return { ...sent, findings: sent.findings.map((f) => (key(now, f.id) === key(base, f.id) ? f : { ...f, decision: now.findings.find((x) => x.id === f.id)?.decision })) }
 }
 /** The same decisions to the agent once more. Nothing is written first: the file holds them since they were sent. */
 function askAgain(r: Review, resendUnknown = false) {

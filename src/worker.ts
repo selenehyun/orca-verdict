@@ -185,7 +185,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const queue = () => [...calls.entries()].sort(([, a], [, b]) => Number(b.blocked) - Number(a.blocked) || b.at - a.at)
   const paint = async () => {
     const [top, ...rest] = queue()
-    if (!top) return void (await ([...busies.values()].at(-1) ?? painted ?? plain)())
+    if (!top) return void (await ([...busies.values()].at(-1) ?? painted ?? plain)().catch((e: unknown) => orca.log(`status item not updated: ${String(e)}`)))
     const tip = [top[1].how, ...rest.map(([, c]) => `· ${c.head}`)].join('\n')
     await notice(rest.length ? t('statusbar.more', { text: top[1].head, n: rest.length }) : top[1].head, tip, 'warning')
   }
@@ -377,9 +377,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   // Where the editor's file lives, found once when the tab opens: the one file in all local workspaces that holds the review,
   // with the tab's text. Every later request of the tab uses this file, so moving the focus never moves the review's git,
   // checks or files. More than one such file: never picked here, the person picks (`choose`, then `chosen`).
+  const bindTurns = new Map<string, number>()
   orca.panels.handle('review.bind', async (input, { panel }) => {
     const { title, findingIds, workspacePath, id, tags, rebound, chosen } = unpack(input, panel.id, 'review.bind')
+    // Of two binds of one tab (it gave up on one that hung and asked again), the newest decides.
+    const turn = (bindTurns.get(panel.id) ?? 0) + 1
+    bindTurns.set(panel.id, turn)
     const bind = async (file: string, real: string, ws: Workspace) => {
+      if (bindTurns.get(panel.id) !== turn) throw new Error(coded('handoff.rebind'))
       setBound(panel.id, file, real)
       void adopt(file) // a skill run nobody drives any more ends here
       if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
