@@ -126,7 +126,7 @@ const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textCon
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}` })
 await sleep(4000)
 if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'rt-debug.png'), Buffer.from(s.data, 'base64')); console.log(logs.join('\n')); process.exit(0) }
 const results = {}
@@ -567,6 +567,30 @@ if (process.argv[5] === 'gh') {
     await press('.skill-chips button', '남은'); await sleep(150); await shot('nowait-cancel-pending')
     await press('.agent-chip'); await sleep(150); await shot('nowait-agent-pending')
     await sleep(4500); await shot('nowait-after')
+  }
+  // Waits and host failures (sh scripts/shots/waits.sh): the header's ↻ while GitHub is read again (3 s), and a
+  // press Orca gave up on (code timeout) as the person reads it.
+  if (scene === 'waits') {
+    await sleep(3000)
+    await ev(`(() => {
+      const load = window.__handlers['gh.load']
+      window.__handlers['gh.load'] = async (x) => (await new Promise((r) => setTimeout(r, 3000)), load(x))
+      const attach = window.__handlers['agent.attach']
+      window.__handlers['agent.attach'] = async (x) => { if (x.start) throw Object.assign(new Error('Request timed out after 30000ms'), { code: 'timeout' }); return attach(x) }
+    })()`)
+    await press('header .gh-pr .icon-btn[aria-label]:last-child'); await sleep(150); await shot('waits-refresh-pending')
+    await sleep(3500); await shot('waits-refresh-after')
+    await press('header button', '리뷰 스킬'); await sleep(500)
+    await press('.skills-pop button.primary'); await sleep(600); await shot('waits-timeout')
+    console.log('timeout note:', await ev(`[...document.querySelectorAll('.fail-note, .msg-line')].map(e => e.textContent).join(' | ')`))
+  }
+  // The diff read after open fails once (NOHUNKS=fail node real.mjs quiet sample.orcareview unified gh diff).
+  if (scene === 'diff') {
+    await sleep(400); await shot('diff-failed')
+    console.log('file head:', await ev(`[...document.querySelectorAll('.hunk-head')].map(e => e.textContent.trim()).join(' | ')`))
+    await ev(`document.querySelector('.hunk-head button')?.click()`); await sleep(300); await shot('diff-retrying')
+    await sleep(2000); await shot('diff-after')
+    console.log('file head after:', await ev(`[...document.querySelectorAll('.hunk-head')].map(e => e.textContent.trim()).join(' | ')`))
   }
   if (scene === 'resolve') {
     await scrollTo('.gh-c', 'kept range'); await sleep(400)

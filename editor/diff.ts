@@ -4,10 +4,10 @@ import { fileStatus, type FileStatus, type Hunk, isOneSided, type Review, type R
 import { orderFindings } from '../src/decisions'
 import { buildSides, findingLines, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
 import * as monaco from '../vendor/monaco/monaco.js'
-import type { HubHost } from './github'
+import { failNote, type HubHost } from './github'
 import { type DiffSide, dragLines, type LineAnchor, rangeAnchor } from '../src/gh-model'
 import { locale, t } from '../src/i18n'
-import { autoOpen, counts, current, currentId, diffEl, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, typography, viewState } from './main'
+import { autoOpen, counts, current, currentId, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, typography, viewState } from './main'
 import { checks, live, scrollToCurrent, walk } from './walk'
 import { earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -88,7 +88,7 @@ export function renderDiff(r: Review) {
     s.track.hidden = s.host.hidden = collapsed || !file.hunks || noted
     s.top.replaceChildren(...(collapsed ? [] : [hub.fileThreads(file.path)].filter((x): x is HTMLElement => !!x)))
     s.loose.replaceChildren(
-      ...(collapsed ? [] : noted ? [h('div', { class: 'hunk-head file-note' }, t(`file.note.${file.note!}`)), ...findings.map(renderCard)] : !file.hunks ? [h('div', { class: 'hunk-head' }, t('diff.loading')), ...findings.map(renderCard)] : [])
+      ...(collapsed ? [] : noted ? [h('div', { class: 'hunk-head file-note' }, t(`file.note.${file.note!}`)), ...findings.map(renderCard)] : !file.hunks ? [h('div', { class: 'hunk-head' }, failNote(diffLoad, 'diff', () => loadDiff(true)) ?? t('diff.loading')), ...findings.map(renderCard)] : [])
     )
     if (!collapsed && file.hunks && !noted) {
       // A file's editor is only redone when something it shows changed (each redo relays its zones).

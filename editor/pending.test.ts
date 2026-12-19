@@ -39,3 +39,9 @@ test('a job that throws before its first await still ends as a failure', async (
   assert.equal(p.error('x'), 'sync')
   assert.equal(p.busy('x'), false)
 })
+
+test("Orca giving up on a call reads as what to do, not the host's message", async () => {
+  const p = pendingActions(() => {})
+  await p.run('x', () => Promise.reject(Object.assign(new Error('Request timed out after 30000ms'), { code: 'timeout' })))
+  assert.equal(p.error('x'), '\u2063i18n:error.host.timeout')
+})

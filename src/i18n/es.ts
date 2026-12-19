@@ -8,6 +8,8 @@ export const es: Catalog = {
   'error.openFile': 'No se puede abrir el archivo: {error}',
   'error.openTerminal': 'No se puede abrir la terminal: {error}',
   'error.diff': 'No se pudieron cargar los cambios: {error}',
+  'error.host.timeout': "El worker de Verdict no respondió a tiempo. Puede que aún termine; si nada cambia, inténtalo de nuevo.",
+  'error.host.consent': "Verdict está desactivado o esta versión aún no está aprobada. Apruébala en Ajustes → Plugins y vuelve a intentarlo.",
   'error.noSource': 'La revisión no tiene ni datos del repositorio ni contenido de archivos',
   'error.cantShow': 'No se puede mostrar este archivo de revisión',
   'error.fixInSource': 'Corrígelo en la vista de código fuente y se volverá a mostrar al instante.',
