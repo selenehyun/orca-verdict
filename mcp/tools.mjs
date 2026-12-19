@@ -5770,19 +5770,27 @@ async function migrate(root, l) {
     if (next.migrated?.includes(old)) continue;
     const from = await ledgerFile(ledgerPath(root, old)).catch(() => void 0);
     if (from?.branch !== old || await isBranch(root, old)) continue;
-    const have = new Map(next.entries.map((e) => [e.id, e]));
-    for (const e of from.entries) if ((have.get(e.id)?.at ?? "") < e.at && !await takenBack(root, e)) have.set(e.id, e);
-    next = { ...next, entries: [...have.values()], migrated: [...next.migrated ?? [], old] };
+    const kept = [];
+    for (const e of from.entries) if (!await takenBack(root, e)) kept.push(e);
+    next = { ...addEntries(next, kept).ledger, migrated: [...next.migrated ?? [], old] };
   }
   if (next !== l) await writeAtomic(join3(await realReviewsDir(root), ledgerName(l.branch)), JSON.stringify(next, null, 2) + "\n");
   return next;
 }
 async function takenBack(root, e) {
-  const rid = e.id.slice(0, e.id.length - e.findingId.length - 1);
-  const parsed2 = /^[A-Za-z0-9_-]{1,80}$/.test(rid) ? parseReview(await readFile2(join3(reviewsDirOf(root), `${rid}.orcareview`), "utf8").catch(() => "")) : void 0;
-  const f = parsed2?.ok ? parsed2.review.findings.find((x) => x.id === e.findingId) : void 0;
+  const r = await reviewById(root, e.id.slice(0, e.id.length - e.findingId.length - 1));
+  const f = r?.findings.find((x) => x.id === e.findingId);
   const d = f?.decision;
   return !!f && (!d || !!d.submitted && d.state !== "dismissed" && !d.choice);
+}
+async function reviewById(root, id) {
+  const dir = reviewsDirOf(root);
+  const names = (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(".orcareview"));
+  for (const name of names.sort((a, b) => Number(b === `${id}.orcareview`) - Number(a === `${id}.orcareview`))) {
+    const parsed2 = parseReview(await readFile2(join3(dir, name), "utf8").catch(() => ""));
+    if (parsed2.ok && (parsed2.review.id ?? name.slice(0, -".orcareview".length)) === id) return parsed2.review;
+  }
+  return void 0;
 }
 async function saveEntries(root, branch, entries, settled) {
   const dir = await realReviewsDir(root);
@@ -5928,7 +5936,8 @@ function addEntries(l, entries, settled = []) {
   let added = 0;
   for (const id of settled) if (!keep.has(id) && have.delete(id)) added++;
   for (const e of entries) {
-    if (have.get(e.id)?.at === e.at) continue;
+    const was = have.get(e.id);
+    if (was && was.at >= e.at) continue;
     have.set(e.id, e);
     added++;
   }
@@ -6395,20 +6404,25 @@ ${shaped.errors.join("\n")}`);
   if (errors.length) fail(`fix these findings and call again (nothing was written):
 ${errors.join("\n")}`);
   const treeOf = (snap2) => run(root, ["rev-parse", `${snap2}^{tree}`]).then((x) => x.trim(), () => snap2);
+  const live = heads.includes(void 0);
   let snap = tree;
   let decided = [];
+  const showAll = () => decided = decided.map((d) => d?.match === "same" ? { ...d, match: "similar" } : d);
   for (let tries = 0; ; tries++) {
     decided = [];
     for (const it of items) decided.push(it.probe && await decidedBefore(root, ledger, it.probe, heads, diffs, snap));
+    if (!live) break;
     const now = snap && await gitSnapshot(root).catch(() => void 0);
-    if (!snap || !now || await treeOf(now) === await treeOf(snap)) break;
-    if (tries === 2) {
-      decided = decided.map((d) => d?.match === "same" ? { ...d, match: "similar" } : d);
+    if (!snap || !now || tries === 2) {
+      if (!snap || !now || await treeOf(now) !== await treeOf(snap)) showAll();
       break;
     }
+    if (await treeOf(now) === await treeOf(snap)) break;
     snap = now;
   }
   const taken = /* @__PURE__ */ new Set();
+  const reserved = new Set(earlier.map((x) => x.id));
+  const used = (id2) => taken.has(id2) || reserved.has(id2);
   const linked = /* @__PURE__ */ new Set();
   items.forEach(({ f, at: at2, probe }, k) => {
     const before = decided[k];
@@ -6429,10 +6443,10 @@ ${errors.join("\n")}`);
     const e = decided[k]?.entry;
     if (e && decided[k].match === "same")
       return void dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` });
-    if (!linked.has(k) && typeof f.id === "string" && taken.has(f.id)) {
+    if (!linked.has(k) && typeof f.id === "string" && used(f.id)) {
       let n = 2;
-      while (taken.has(`${f.id}-${n}`)) n++;
-      warnings.push(`${at2}: id ${f.id} \u2192 ${f.id}-${n}, another finding already has ${f.id}`);
+      while (used(`${f.id}-${n}`)) n++;
+      warnings.push(`${at2}: id ${f.id} \u2192 ${f.id}-${n}, another finding (in this call or the previous review) has ${f.id}`);
       f.id = `${f.id}-${n}`;
     }
     if (!linked.has(k) && typeof f.id === "string") taken.add(f.id);

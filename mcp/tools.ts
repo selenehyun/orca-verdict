@@ -380,24 +380,31 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   }
   if (errors.length) fail(`fix these findings and call again (nothing was written):\n${errors.join('\n')}`)
   // Decided before on this branch, every finding against one snapshot of the working tree; when the tree moved before the
-  // save, all again on a new one (a hide must hold for the code saved with it). Still moving after a few tries: nothing hidden.
+  // save, all again on a new one (a hide must hold for the code saved with it). Hidden only when a snapshot taken just
+  // before the save confirms it: no snapshot (git cannot make one), or still moving after a few tries, hides nothing.
   const treeOf = (snap: string) => gitRun(root, ['rev-parse', `${snap}^{tree}`]).then((x) => x.trim(), () => snap)
+  const live = heads.includes(undefined) // the working tree is read; commits alone do not move
   let snap = tree
   let decided: (Awaited<ReturnType<typeof decidedBefore>> | undefined)[] = []
+  const showAll = () => (decided = decided.map((d) => (d?.match === 'same' ? { ...d, match: 'similar' as const } : d)))
   for (let tries = 0; ; tries++) {
     decided = []
     for (const it of items) decided.push(it.probe && (await decidedBefore(root, ledger, it.probe, heads, diffs, snap)))
+    if (!live) break
     const now = snap && (await gitSnapshot(root).catch(() => undefined))
-    if (!snap || !now || (await treeOf(now)) === (await treeOf(snap))) break
-    if (tries === 2) {
-      decided = decided.map((d) => (d?.match === 'same' ? { ...d, match: 'similar' as const } : d))
+    if (!snap || !now || tries === 2) {
+      if (!snap || !now || (await treeOf(now)) !== (await treeOf(snap))) showAll()
       break
     }
+    if ((await treeOf(now)) === (await treeOf(snap))) break
     snap = now
   }
   // Ids in the call's order: first every link to a finding that exists (the ledger's on a changed place, else the same one in
-  // the branch's previous review), so none goes to an unrelated finding; then the rest, a taken id getting a suffix.
+  // the branch's previous review), so none goes to an unrelated finding; then the rest, a taken id getting a suffix. The
+  // previous review's ids are reserved: one goes only to the finding linked to it, hidden or absent ones stay unused.
   const taken = new Set<string>()
+  const reserved = new Set(earlier.map((x) => x.id))
+  const used = (id: string) => taken.has(id) || reserved.has(id)
   const linked = new Set<number>()
   items.forEach(({ f, at, probe }, k) => {
     const before = decided[k]
@@ -418,10 +425,10 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     const e = decided[k]?.entry
     if (e && decided[k]!.match === 'same')
       return void dropped.push({ id: String(f.id), why: `decided before (${e.state === 'chosen' ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ''}`}${e.text ? `: ${e.text}` : ''}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` })
-    if (!linked.has(k) && typeof f.id === 'string' && taken.has(f.id)) {
+    if (!linked.has(k) && typeof f.id === 'string' && used(f.id)) {
       let n = 2
-      while (taken.has(`${f.id}-${n}`)) n++
-      warnings.push(`${at}: id ${f.id} → ${f.id}-${n}, another finding already has ${f.id}`)
+      while (used(`${f.id}-${n}`)) n++
+      warnings.push(`${at}: id ${f.id} → ${f.id}-${n}, another finding (in this call or the previous review) has ${f.id}`)
       f.id = `${f.id}-${n}`
     }
     if (!linked.has(k) && typeof f.id === 'string') taken.add(f.id)

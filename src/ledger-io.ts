@@ -112,20 +112,30 @@ async function migrate(root: string, l: Ledger): Promise<Ledger> {
     if (next.migrated?.includes(old)) continue
     const from = await ledgerFile(ledgerPath(root, old)).catch(() => undefined)
     if (from?.branch !== old || (await isBranch(root, old))) continue
-    const have = new Map(next.entries.map((e) => [e.id, e]))
-    for (const e of from.entries) if ((have.get(e.id)?.at ?? '') < e.at && !(await takenBack(root, e))) have.set(e.id, e)
-    next = { ...next, entries: [...have.values()], migrated: [...(next.migrated ?? []), old] }
+    const kept: LedgerEntry[] = []
+    for (const e of from.entries) if (!(await takenBack(root, e))) kept.push(e)
+    next = { ...addEntries(next, kept).ledger, migrated: [...(next.migrated ?? []), old] }
   }
   if (next !== l) await writeAtomic(join(await realReviewsDir(root), ledgerName(l.branch)), JSON.stringify(next, null, 2) + '\n')
   return next
 }
 /** Whether the entry's review is still there and no longer holds the decision (settledIds without an entry). */
 async function takenBack(root: string, e: LedgerEntry): Promise<boolean> {
-  const rid = e.id.slice(0, e.id.length - e.findingId.length - 1)
-  const parsed = /^[A-Za-z0-9_-]{1,80}$/.test(rid) ? parseReview(await readFile(join(reviewsDirOf(root), `${rid}.orcareview`), 'utf8').catch(() => '')) : undefined
-  const f = parsed?.ok ? parsed.review.findings.find((x) => x.id === e.findingId) : undefined
+  const r = await reviewById(root, e.id.slice(0, e.id.length - e.findingId.length - 1))
+  const f = r?.findings.find((x) => x.id === e.findingId)
   const d = f?.decision
   return !!f && (!d || (!!d.submitted && d.state !== 'dismissed' && !d.choice))
+}
+/** The review in the reviews folder that a ledger id names: its id, else (no id) its file name, as syncedLedger and
+ *  review_get_decisions key it. The file of that name first; a renamed one is found by its id. */
+async function reviewById(root: string, id: string): Promise<Review | undefined> {
+  const dir = reviewsDirOf(root)
+  const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => n.endsWith('.orcareview'))
+  for (const name of names.sort((a, b) => Number(b === `${id}.orcareview`) - Number(a === `${id}.orcareview`))) {
+    const parsed = parseReview(await readFile(join(dir, name), 'utf8').catch(() => ''))
+    if (parsed.ok && (parsed.review.id ?? name.slice(0, -'.orcareview'.length)) === id) return parsed.review
+  }
+  return undefined
 }
 /** Adds `entries` and drops `settled` ids (addEntries) on the ledger as it is on disk at the write: entries another
  *  writer added since the caller read it stay. */
@@ -349,7 +359,8 @@ const entryId = (r: Pick<Review, 'id' | 'title'>, f: Pick<Finding, 'id'>) => `${
  *  sent yet keeps it. */
 const settledIds = (r: Pick<Review, 'id' | 'title' | 'findings'>) => r.findings.filter((f) => !f.decision || f.decision.submitted).map((f) => entryId(r, f))
 
-/** Adds entries it does not have yet; a later decision on the same finding replaces it, with its own commit.
+/** Adds entries it does not have yet; a later decision on the same finding replaces it, with its own commit, and an older
+ *  one never does (a review file put back, an old ledger merged in: migrate, syncedLedger and recordDecisions alike).
  *  `settled` ids without an entry here are dropped. `added` counts every change. */
 export function addEntries(l: Ledger, entries: LedgerEntry[], settled: string[] = []): { ledger: Ledger; added: number } {
   const have = new Map(l.entries.map((e) => [e.id, e]))
@@ -357,7 +368,8 @@ export function addEntries(l: Ledger, entries: LedgerEntry[], settled: string[] 
   let added = 0
   for (const id of settled) if (!keep.has(id) && have.delete(id)) added++
   for (const e of entries) {
-    if (have.get(e.id)?.at === e.at) continue
+    const was = have.get(e.id)
+    if (was && was.at >= e.at) continue
     have.set(e.id, e)
     added++
   }
