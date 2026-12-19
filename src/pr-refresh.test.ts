@@ -54,3 +54,10 @@ test('a note follows its line like a finding; a range follows only when every li
   const range = { ...old, findings: [finding({ line: 1, endLine: 2, quote: 'x\nbad()' })] } as Review
   assert.equal(carryReview(range, { ...fresh, files: [file('a.ts', ['new', 'x', 'good()'])] } as Review).lost, true)
 })
+
+test('a finding seen outside the change, on a line no diff shows, is kept as it was', () => {
+  const outside = { ...old, findings: [finding({ kind: 'pre-existing', line: 200 })] } as Review
+  const { review, lost } = carryReview(outside, fresh)
+  assert.equal(lost, false)
+  assert.equal(review.findings[0]!.line, 200)
+})

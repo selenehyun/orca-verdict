@@ -1,6 +1,7 @@
 /** GitHub PR sync as the editor sees it: the shapes the worker sends, where a thread sits on the diff,
  *  and what a selection anchors to. Pure (no Node): the editor, the worker and the tests share it.
  *  Anchors are GitHub's line/side (real blob line numbers), never the deprecated diff `position`. */
+import { needsDecision } from './decisions'
 import { type DiffLine, fileStatus, type Finding, type Review, type ReviewFile } from './format'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
@@ -363,7 +364,9 @@ export function carryReview(old: Review, fresh: Review): { review: Review; chang
   const findings = old.findings.map((f) => {
     if (!moved.has(f.file)) return f
     const at = follow(old, fresh, f.file, f.line, f.endLine ?? f.line, f.quote)
-    return at == null ? undefined : { ...f, line: at, ...(f.endLine !== undefined ? { endLine: f.endLine + at - f.line } : {}) }
+    // Seen outside the change: its line need not be in any diff (format.ts), so one not found again stays where it was.
+    if (at == null) return needsDecision(f) ? undefined : f
+    return { ...f, line: at, ...(f.endLine !== undefined ? { endLine: f.endLine + at - f.line } : {}) }
   })
   const notes = old.notes.map((n) => {
     if (!moved.has(n.file)) return n

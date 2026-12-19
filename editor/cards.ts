@@ -2,7 +2,7 @@
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
 import { type Answer, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, type Review, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, type Stop, verdictLabel, walkStops } from '../src/explain'
-import { finishSummary, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey } from '../src/decisions'
+import { finishSummary, needsDecision, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
 import { isStructured, looseHunks } from '../src/decisions'
 import { listTitle } from '../src/panel-model'
@@ -402,7 +402,8 @@ function cardFoot(f: Finding) {
       h(
         'div',
         { class: 'opts', 'data-anchor': 'card.options' },
-        ...f.options.slice(0, 9).map((o, i) => kbtn(o, String(i + 1), { class: 'btn opt', 'aria-keyshortcuts': String(i + 1), 'aria-pressed': String(f.decision?.choice === o) }, () => choose(f.id, o)))
+        // Every option is a button; only the first nine have a number key.
+        ...f.options.map((o, i) => (i < 9 ? kbtn(o, String(i + 1), { class: 'btn opt', 'aria-keyshortcuts': String(i + 1), 'aria-pressed': String(f.decision?.choice === o) }, () => choose(f.id, o)) : button(o, { class: 'btn opt', 'aria-pressed': String(f.decision?.choice === o) }, () => choose(f.id, o))))
       ),
       h('span', { class: 'spacer' }),
       stops.length ? kbtn(t('action.explain'), 'E', { 'aria-keyshortcuts': 'E', 'data-anchor': 'btn.explain' }, () => openWalk(f.id)) : null,
@@ -411,11 +412,12 @@ function cardFoot(f: Finding) {
   return h(
     'div',
     { class: 'card-foot', role: 'toolbar', 'aria-label': t('aria.decision'), 'data-anchor': 'card.actions' },
-    h('span', { class: 'say' }, f.decision ? t('card.sayDecided') : t('card.say')),
+    h('span', { class: 'say' }, !needsDecision(f) ? t('outside.desc') : f.decision ? t('card.sayDecided') : t('card.say')),
     h('span', { class: 'spacer' }),
     stops.length ? kbtn(t('action.explain'), 'E', { 'aria-keyshortcuts': 'E', 'data-anchor': 'btn.explain' }, () => openWalk(f.id)) : null,
-    kbtn(t('action.accept'), 'A', { 'aria-keyshortcuts': 'A', 'data-anchor': 'btn.accept' }, accept),
-    kbtn(t('action.dismiss'), 'D', { 'aria-keyshortcuts': 'D', 'aria-haspopup': 'true', 'data-anchor': 'btn.dismiss' }, () => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 })),
+    // Seen outside the change: listed, not decided (decisions.ts needsDecision).
+    needsDecision(f) ? kbtn(t('action.accept'), 'A', { 'aria-keyshortcuts': 'A', 'data-anchor': 'btn.accept' }, accept) : null,
+    needsDecision(f) ? kbtn(t('action.dismiss'), 'D', { 'aria-keyshortcuts': 'D', 'aria-haspopup': 'true', 'data-anchor': 'btn.dismiss' }, () => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 })) : null,
     kbtn(t('action.comment'), 'C', { 'aria-keyshortcuts': 'C', 'data-anchor': 'btn.ask' }, startComment),
     hub.findingButton(f)
   )

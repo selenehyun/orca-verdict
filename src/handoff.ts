@@ -7,7 +7,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { type Handoff, type HandoffResult, parseReview, type Review, serializeReview } from './format'
 import { coded } from './i18n'
-import { IDLE } from './skills'
+import { ASKS, IDLE } from './skills'
 import { mergeReview } from './merge'
 import { submissionKey } from './decisions'
 import { ToolError, updateReview } from '../mcp/tools'
@@ -163,8 +163,8 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   }
 
   // (1) The session still open in an Orca terminal. A working agent gets it at once: Claude Code queues
-  // typed input until its turn ends, Codex takes it into the running turn (both measured). Only `blocked`
-  // (a permission or question prompt on screen) waits: typing there would answer the prompt.
+  // typed input until its turn ends, Codex takes it into the running turn (both measured). Only `blocked` or
+  // `waiting` (a permission or question prompt on screen) waits: typing there would answer the prompt.
   if (o.sessionId || o.anyLive) {
     const find = async () => {
       const live = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => a.terminalId && (o.sessionId ? a.sessionId === o.sessionId : true))
@@ -175,7 +175,7 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     let live = await find()
     try {
       // Any agent in the workspace wakes it, so the notice is said once, not on every look.
-      for (let end = Date.now() + (o.idleWaitMs ?? 15 * 60_000), said = false; live?.state === 'blocked'; live = await find()) {
+      for (let end = Date.now() + (o.idleWaitMs ?? 15 * 60_000), said = false; live && ASKS.has(live.state); live = await find()) {
         // The terminal goes with the refusal, so a caller can take the person there.
         if (Date.now() >= end) throw Object.assign(new Error(coded('handoff.agentBusy')), { terminalId: live.terminalId!, agent: live.agent ?? 'agent' })
         if (!said) o.say?.(coded('handoff.agentBusyWait'), { terminalId: live.terminalId!, agent: live.agent ?? 'agent' }), (said = true)

@@ -88,6 +88,9 @@ export const hunkOf = (s: Sides, at: number): number => s.headers.filter((h) => 
  *  change's last line there when that side is shorter), for the twin of a card under that row. */
 export function splitRow(s: Sides, n: number, from: 'old' | 'new' = 'old'): number {
   const [a, b] = from === 'old' ? [0, 1] : [1, 0]
+  // A shared line (context, a header) has its own pair: the other side's line is known, not guessed.
+  const same = s.pairs.find((p) => p[a] === n)
+  if (same) return same[b]
   const before = s.pairs.filter((p) => p[a] < n).pop() ?? [0, 0]
   const next = s.pairs.find((p) => p[a] > n)
   const end = next ? next[b] - 1 : (from === 'old' ? s.newNos : s.oldNos).length

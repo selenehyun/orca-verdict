@@ -8,7 +8,7 @@ import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { withQuote } from '../src/cursor/interact'
 import { coded, locale, t, text as textOf } from '../src/i18n'
-import { why } from './pending'
+import { whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/decisions'
@@ -34,7 +34,7 @@ function fileText(ref: CodeRef, path: string): Promise<FileText> {
   const key = JSON.stringify(where)
   let got = fileCache.get(key)
   if (!got) {
-    got = orca.plugin.request('file.read', where).then(
+    got = whole('file.read', where).then(
       ({ text }) => ({ text }),
       (e: Error) => (fileCache.delete(key), { error: why(e) })
     )
@@ -570,7 +570,7 @@ export async function refreshChanges() {
   if (!r?.repo || !seen?.snap || Date.now() - changesAt < 1500) return
   changesAt = Date.now()
   // A failure (no repository, the budget spent) waits a minute instead of failing again on every focus.
-  const files = await orca.plugin.request('delta.changes', { ...inWorkspace(r), snap: seen.snap }).then((x) => x.files, (e: Error) => (console.warn('changes not read', e), (changesAt = Date.now() + 60_000), changed))
+  const files = await whole('delta.changes', { ...inWorkspace(r), snap: seen.snap }).then((x) => x.files, (e: Error) => (console.warn('changes not read', e), (changesAt = Date.now() + 60_000), changed))
   if (JSON.stringify(files) !== JSON.stringify(changed)) ((changed = files), render())
 }
 export const delta = (): Delta => (review ? deltaOf(review, seen, changed) : deltaOf({ findings: [] } as unknown as Review, undefined, []))

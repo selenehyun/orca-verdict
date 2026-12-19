@@ -2,7 +2,7 @@
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
 import { DISMISS_REASONS, isOneSided, parseReview, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { liftLiveSteps, walkStops } from '../src/explain'
-import { type Action, nextUndecided, orderFindings, progress, reasonLabel, reduce, roundDone } from '../src/decisions'
+import { type Action, needsDecision, nextUndecided, orderFindings, progress, reasonLabel, reduce, roundDone } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
@@ -181,8 +181,12 @@ export function act(action: Action) {
 }
 export const current = () => review?.findings.find((f) => f.id === currentId)
 /** A/D act on the X selection, else the current finding's whole same-cause group (the panel's ×N row).
- *  A decide finding is left out: only picking one of its options decides it. */
-export const targets = () => (selected.size ? [...selected] : currentId ? panel.targets(currentId) : []).filter((id) => !review?.findings.find((f) => f.id === id)?.options?.length)
+ *  A decide finding is left out: only picking one of its options decides it. So is one seen outside the change: it is never decided. */
+export const targets = () =>
+  (selected.size ? [...selected] : currentId ? panel.targets(currentId) : []).filter((id) => {
+    const f = review?.findings.find((x) => x.id === id)
+    return !f?.options?.length && (!f || needsDecision(f))
+  })
 
 // ---- actions ----
 export function focusFinding(id: string | undefined, scroll = true) {

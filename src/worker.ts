@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot } from './git'
 import { ghChecks } from './checks'
 import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, inWorkspace, newestReviewFile, tailOf, writeSubmitted, type HandoffResult } from './handoff'
+import { ASKS } from './skills'
 import { parseReview, type ReviewFile } from './format'
 import './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
@@ -264,7 +265,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('answer.part', ({ token, offset }) => partOf(token, offset))
 
   orca.panels.handle('delta.snap', async ({ workspacePath }) => ({ snap: await gitSnapshot((await resolveWorkspace(orca, workspacePath)).path) }))
-  orca.panels.handle('delta.changes', async ({ workspacePath, snap }) => ({ files: capFiles(await gitChangedSince((await resolveWorkspace(orca, workspacePath)).path, snap)) }))
+  orca.panels.handle('delta.changes', async ({ workspacePath, snap }) => partsOf({ files: capFiles(await gitChangedSince((await resolveWorkspace(orca, workspacePath)).path, snap)) }))
   orca.panels.handle('checks.pr', async ({ workspacePath, head }) => {
     const r = await ghPrChecks((await resolveWorkspace(orca, workspacePath)).path, head)
     return { available: r.available, ...(r.reason ? { reason: r.reason } : {}), items: r.json ? ghChecks(r.json) : [] }
@@ -272,7 +273,8 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('file.read', async ({ workspacePath, ref, path }) => {
     const ws = await resolveWorkspace(orca, workspacePath)
-    return { text: await gitShow(ws.path, ref, path) }
+    // gitShow reads up to 8 MiB; Orca refuses an answer over 1 MiB: a big file crosses in parts.
+    return partsOf({ text: await gitShow(ws.path, ref, path) })
   })
 
   // One handoff per review file at a time: a second press joins the first. It ends as `handoff.done`, since
@@ -357,16 +359,18 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!(await looking(ws))) await orca.host.call('notifications.show', { title: head, body: `${how} (${ws.name})` }).catch((e: Error) => orca.log(`notification not shown: ${e.message}`))
   }
 
-  /** Agent jobs that end in a new review file (a Markdown self-review turned into one, a re-review), by the review id asked for. */
+  /** Agent jobs that end in a new review file (a Markdown self-review turned into one, a re-review), by that file's
+   *  path: two worktrees at the same head ask for the same review id, each in its own folder. */
   const jobs = new Map<string, Promise<void>>()
   const exists = (path: string) => stat(path).then(() => true, () => false)
   const fixAgentSetting = () => orca.settings.get('fixAgent').then((v) => (typeof v === 'string' && v.trim() ? v.trim() : 'claude'), () => 'claude')
   /** Gets `prompt` to the agent (deliver's rules), then opens `rel` once the agent has written it. Once per id. */
   async function agentJob(ws: Workspace, id: string, prompt: string, who: Pick<DeliverOptions, 'sessionId' | 'agent' | 'anyLive'>, what: string, o: { busy: () => Promise<string>; opened?: { head: string; review: string }; ended?: (error?: string) => void }) {
     const rel = join(REVIEWS, `${id}.orcareview`)
+    const key = join(ws.path, rel)
     // Checked and set with no await between: a second click while the first is still starting adds no second job.
     // The second asker is told when the one job ends, too.
-    const running = jobs.get(id)
+    const running = jobs.get(key)
     if (running) return void running.then(() => o.ended?.(), (e: Error) => o.ended?.(e.message))
     const focused = () => resolveWorkspace(orca).then((w) => w.id === ws.id, () => false)
     let term: string | undefined
@@ -425,7 +429,7 @@ export default function activate(orca: OrcaWorkerApi): void {
           const a = list.agents.find((x) => x.terminalId === term)
           seen ||= !!a
           if (seen && !a) await giveUp('agent.exited')
-          if (a?.state === 'blocked') {
+          if (a && ASKS.has(a.state)) {
             if (said !== 'blocked') await callFor(ws, term, t('agent.blocked', { agent }), t('agent.blockedHow'), true)
             said = 'blocked'
             continue
@@ -451,8 +455,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         waiter.dispose()
       }
     })()
-    jobs.set(id, job)
-    busies.set(id, o.busy)
+    jobs.set(key, job)
+    busies.set(key, o.busy)
     job.then(
       () => o.ended?.(),
       async (e: Error) => {
@@ -460,7 +464,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         o.ended?.(e.message)
         if (!told) await notice(t('statusbar.failed'), textOf(e.message), 'warning')
       }
-    ).finally(() => (jobs.delete(id), busies.delete(id)))
+    ).finally(() => (jobs.delete(key), busies.delete(key)))
   }
 
   /** Hands a Markdown-only self-review to an agent in `ws` (once per target and head) and opens the review it creates. */
@@ -469,7 +473,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const id = `self-review-${md.target.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 50)}${head ? `-${head}` : ''}`
     const rel = join(REVIEWS, `${id}.orcareview`)
     const busy = () => notice(t('statusbar.converting'), t('statusbar.convertingHow', { target: md.target }), 'bot', 'neutral')
-    if (jobs.has(id)) return busy()
+    if (jobs.has(join(ws.path, rel))) return busy()
     if (await exists(join(ws.path, rel))) {
       await openInEditor(orca, ws, rel)
       return `Opened ${rel}`
@@ -479,13 +483,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   /** Re-reviews in flight, by the earlier round's file: its editor and the status item say so meanwhile. */
-  const again = new Map<string, { id: string; panels: Set<string> }>()
+  const again = new Map<string, { out: string; panels: Set<string> }>()
   const reviewingNotice = () => notice(t('again.busy'), t('again.busyHow'), 'bot', 'neutral')
   /** 다시 리뷰 요청: the agent session that made `file` reviews HEAD again as a new round (once at a time). */
   async function reviewAgain(ws: Workspace, file: string, panel?: string): Promise<string> {
     const pending = again.get(file)
     // Another tab pressing it meanwhile is told when it ends too.
-    if (pending && jobs.has(pending.id)) return (panel && pending.panels.add(panel), reviewingNotice())
+    if (pending && jobs.has(pending.out)) return (panel && pending.panels.add(panel), reviewingNotice())
     const parsed = parseReview(await readFile(file, 'utf8'))
     if (!parsed.ok) throw new Error(parsed.errors[0])
     const prev = parsed.review
@@ -503,7 +507,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       // The editors that asked show "reviewing again" until told.
       ended: (error) => panels.forEach((p) => orca.panels.post('review.againEnded', error ? { error } : {}, { panel: p }))
     })
-    again.set(file, { id, panels })
+    again.set(file, { out: join(ws.path, REVIEWS, `${id}.orcareview`), panels })
     return reviewingNotice()
   }
   orca.panels.handle('review.again', async ({ title, findingIds, workspacePath, id }, { panel }) => {
@@ -523,8 +527,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     // An agent that needs the person (it waits for input, or stopped without its review): its terminal first,
     // the most urgent one; the item then shows the next (a closed terminal is skipped).
     for (const [terminalId] of queue()) {
+      const r = await orca.host.call('terminal.focus', { terminalId }).catch(() => undefined)
+      if (!r) {
+        release(terminalId)
+        continue
+      }
+      // Not shown (a newer focus won): the call stays on the item for the next click.
+      if (!r.focused) return 'The agent terminal was not shown'
       release(terminalId)
-      if (await orca.host.call('terminal.focus', { terminalId }).then(() => true, () => false)) return 'Showing the agent terminal'
+      return 'Showing the agent terminal'
     }
     // A bot chat or nothing has the focus: no workspace to look in. Nothing below leaves the focused one.
     const ws = await resolveWorkspace(orca).catch((e: Error) => e)

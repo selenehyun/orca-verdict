@@ -60,7 +60,9 @@ const opts = { fixAgent: 'claude', pollMs: 1, focused: async () => true }
 test('(1) the live session that wrote the review: a working agent gets the prompt at once (queued), a blocked one only once answered', async () => {
   for (const [states, queued, polls, says] of [
     [['working'], true, 1, 0],
-    [['blocked', 'blocked', 'done'], false, 3, 1]
+    [['blocked', 'blocked', 'done'], false, 3, 1],
+    // Orca's waiting is a permission or question prompt too (Claude's PermissionRequest).
+    [['waiting', 'done'], false, 2, 1]
   ] as const) {
     const { file, ws } = await reviewFile({ createdBy: { agent: 'claude', sessionId: 's-author' } })
     const left = [...states]
@@ -115,7 +117,7 @@ test('(2) no live terminal: the session that wrote it is resumed, then given the
   const host = mockHost({
     capabilities: CAPS,
     results: {
-      'agents.list': () => ({ agents: [{ terminalId: 't-new', title: null, agent: 'claude', state: 'waiting', stateStartedAt: 1, sessionId: 's-author' }].filter(() => host.callsOf('agent.resume').length) }),
+      'agents.list': () => ({ agents: [{ terminalId: 't-new', title: null, agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-author' }].filter(() => host.callsOf('agent.resume').length) }),
       'agent.listSessions': { sessions: [session('s-newer'), session('s-author')], truncated: false },
       'agent.resume': { terminalId: 't-new', started: true },
       'terminal.sendText': { accepted: true }
@@ -150,7 +152,7 @@ test('a prompt Orca refuses to type is not recorded as handed over', async () =>
   const host = mockHost({
     capabilities: CAPS,
     results: {
-      'agents.list': { agents: [{ terminalId: 't-author', title: null, agent: 'claude', state: 'waiting', stateStartedAt: 1, sessionId: 's-author' }] },
+      'agents.list': { agents: [{ terminalId: 't-author', title: null, agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-author' }] },
       'terminal.sendText': { accepted: false }
     }
   })
