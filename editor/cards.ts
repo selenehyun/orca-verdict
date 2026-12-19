@@ -217,7 +217,7 @@ export function listenHandoff() {
 function renderHandoff(r: Review) {
   // Nobody knows whether the agent got these decisions: said before any earlier hand-off's record. Send of them stays off
   // (the worker refuses them for every tab); sending them again is a choice made here.
-  if (unknownNow())
+  if (!unsure && unknownNow())
     return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(coded('handoff.unknown'))), ' ', button(t('action.retry'), { class: 'btn sm' }, () => ((handoff = undefined), finish(true))))
   const done = handoff?.result ?? (r.status === 'submitted' && !handoff ? r.handoff : undefined) // asked again: how that goes
   if (done)

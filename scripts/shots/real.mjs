@@ -995,6 +995,21 @@ if (process.argv[5] === 'popup') {
   await sleep(500)
   await press('[data-anchor="bar.send"]')
   check(await ev(`!!document.querySelector('.summary .warn[role="alert"] button') && !document.querySelector('.summary .handoff')`), 'an unknown delivery after an earlier one: the summary offers Retry, not the old success')
+  // Retry gets no answer (unsure): this tab checks first, then may send again, and that press goes out.
+  await ev(`(() => {
+    window.__sent = []
+    window.__handlers['review.diskText'] = async () => ({ text: window.__text })
+    window.__handlers['review.handoff'] = async (p) => { window.__sent.push(p); throw Object.assign(new Error('Request timed out after 120000ms'), { code: 'timeout' }) }
+  })()`)
+  await ev(`document.querySelector('.summary .warn[role="alert"] button').click()`)
+  await sleep(800)
+  check(await ev(`window.__sent.length === 1 && window.__sent[0].resend === true && !!document.querySelector('.summary [data-anchor="handoff.check"]')`), 'a Retry with no answer: the tab offers 확인 first')
+  await ev(restart('w9'))
+  await ev(`document.querySelector('.summary [data-anchor="handoff.check"]').click()`)
+  await sleep(800)
+  await ev(`document.querySelector('.summary .warn[role="alert"] button')?.click()`)
+  await sleep(800)
+  check(await ev(`window.__sent.length === 2 && window.__sent[1].resend === true`), 'after 확인 finds it unknown, Retry in the same tab sends again')
   await key('Escape', 'Escape')
   // The cursor off (check.sh runs this scene so): no paid director call, whatever happened above.
   if (level === 'off') check(!(await ev('window.__opens ?? 0')), 'with the cursor off no director opens')
