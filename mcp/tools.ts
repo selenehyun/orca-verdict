@@ -129,7 +129,7 @@ async function linesOf(root: string, repo: Review['repo'], files: ReviewFile[], 
   if (f?.content?.[side] !== undefined) return whole(f.content[side]!, `${path} (content.${side})`)
   if (repo) {
     const head = repo.headSha ?? repo.head
-    const ref = side === 'head' ? head : `${repo.base}...${head}`
+    const ref = side === 'head' ? head : `${repo.mergeBase ?? repo.base}...${head}`
     const at = side === 'base' ? (f?.previousPath ?? path) : path
     const text = await gitShow(root, ref, at).catch(() => undefined)
     if (text !== undefined) return whole(text, `${at} at ${side === 'head' ? repo.head : `${repo.base}...${repo.head}`}`)
@@ -186,12 +186,14 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   // The head's commit now: the branch moves on, this review's diff and anchors stay on it (editor/github.ts headMatches).
   if (repo && !into) {
     const headSha = (await gitRun(root, ['rev-parse', '--verify', '--quiet', `${repo.head}^{commit}`]).catch(() => '')).trim()
-    repo = { workspacePath: root, ...repo, ...(headSha ? { headSha } : {}) }
+    // Its old side too: once base merges the branch, a merge base read later is the head itself.
+    const mergeBase = (await gitRun(root, ['merge-base', repo.base, headSha || repo.head]).catch(() => '')).trim()
+    repo = { workspacePath: root, ...repo, ...(headSha ? { headSha } : {}), ...(mergeBase ? { mergeBase } : {}) }
   }
   let files = into ? into.files : args.files
   if (files === undefined) {
     if (!repo) fail('files: give the diff, or repo { base, head } to read it from git')
-    files = await gitDiff(root, repo!.base, repo!.headSha ?? repo!.head)
+    files = await gitDiff(root, repo!.mergeBase ?? repo!.base, repo!.headSha ?? repo!.head)
     if ((files as unknown[]).length === 0) fail(`git diff ${repo!.base}...${repo!.head} is empty`)
   }
   // The files as the review will hold them (validated), to read lines from.

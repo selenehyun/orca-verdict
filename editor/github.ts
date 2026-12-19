@@ -9,7 +9,7 @@ import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
 import { pendingActions, type Pending, whole, why } from './pending'
-import { carryReview } from '../src/gh-model'
+import { carryReview, checkoutBase } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, serializeReview } from '../src/format'
 
@@ -134,7 +134,8 @@ const REPLY_WAIT_MS = 60_000
 let editing: string | undefined
 let submitOpen = false
 let submitEvent: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES' = 'COMMENT'
-let discardArmed = false
+/** The pending review (id and count) 폐기 was armed for: another one by the second press arms again, not discards. */
+let discardArmed = ''
 let apartOpen = false
 const openResolved = new Set<string>()
 /** Unsent text by box: `new:<path>:<line>`, `reply:<thread>`, `edit:<comment>`, `submit`. Kept across
@@ -154,14 +155,19 @@ const remote = () => !!r()?.github
 /** A URL review whose PR has a new head (not only a new base). */
 const headMoved = () => remote() && r()!.github!.headSha !== load!.pr.headSha
 /** The review's diff is the PR's (head, base branch: a retarget changes the diff, and merge base: base merged
- *  some of the head): else line threads and line comments would land on other lines. A file or cache from before
- *  base names or merge bases were kept skips that part. */
+ *  some of the head, or a checkout diffed against a stale local base): else line threads and line comments would
+ *  land on other lines. A file or cache from before base names or merge bases were kept skips that part. */
 const headMatches = () => {
   if (!load) return false
   const g = r()?.github
-  if (!g) return load.localHead === load.pr.headSha
-  return g.headSha === load.pr.headSha && (!g.baseRef || !load.pr.baseRef || g.baseRef === load.pr.baseRef) && (!g.mergeBase || !load.pr.mergeBase || g.mergeBase === load.pr.mergeBase)
+  // A refreshed checkout review keeps its `repo`: its diff is GitHub's now, so only GitHub's merge base counts.
+  const base = g ? g.mergeBase : r()?.repo?.mergeBase
+  const sameBase = !base || !load.pr.mergeBase || base === load.pr.mergeBase
+  if (!g) return load.localHead === load.pr.headSha && sameBase
+  return g.headSha === load.pr.headSha && (!g.baseRef || !load.pr.baseRef || g.baseRef === load.pr.baseRef) && sameBase
 }
+/** What gh.reload and gh.mutate check the merge base against: a URL review's base tip, or a checkout's pin. */
+const sinceOf = (review?: Review) => (review?.github ? { baseSha: review.github.baseSha, mergeBase: review.github.mergeBase } : checkoutBase(review?.repo))
 
 /** Loads the PR when the review (or its GitHub head) changes; no-op otherwise. */
 function sync(review: Review) {
@@ -208,8 +214,8 @@ async function refresh(full: boolean) {
   try {
     const next: GhLoad =
       full || !load
-        ? await orca.plugin.request('gh.load', review.github ? { github: review.github } : { ...host.where(), ...(review.repo?.head ? { repoHead: review.repo.headSha ?? review.repo.head } : {}) }, LONG)
-        : { ...(await orca.plugin.request('gh.reload', { key: load.key, ...(review.github ? { since: review.github } : {}) })), ...(load.localHead ? { localHead: load.localHead } : {}), ...(load.workspaceHead ? { workspaceHead: load.workspaceHead } : {}) }
+        ? await orca.plugin.request('gh.load', review.github ? { github: review.github } : { ...host.where(), ...(review.repo ? { repo: review.repo } : {}) }, LONG)
+        : { ...(await orca.plugin.request('gh.reload', { key: load.key, ...(sinceOf(review) ? { since: sinceOf(review) } : {}) })), ...(load.localHead ? { localHead: load.localHead } : {}), ...(load.workspaceHead ? { workspaceHead: load.workspaceHead } : {}) }
     const got = await pages(next)
     delete next.first
     load = next
@@ -277,7 +283,8 @@ async function write(label: string, m: Mutation, draftKey?: string, done?: () =>
   try {
     const sent = draftKey && drafts.get(draftKey)
     const g = r()?.github
-    const out = await orca.plugin.request('gh.mutate', { key: load.key, expectedHead: snapshotHead, ...(g?.baseRef ? { expectedBaseRef: g.baseRef } : {}), ...(g?.mergeBase ? { expectedBase: { sha: g.baseSha, mergeBase: g.mergeBase } } : {}), mutation: m })
+    const since = sinceOf(r())
+    const out = await orca.plugin.request('gh.mutate', { key: load.key, expectedHead: snapshotHead, ...(g?.baseRef ? { expectedBaseRef: g.baseRef } : {}), ...(since?.mergeBase ? { expectedBase: { sha: since.baseSha, mergeBase: since.mergeBase } } : {}), mutation: m })
     const now = draftKey ? drafts.get(draftKey) : undefined
     if (!draftKey || now === sent) {
       if (draftKey) drafts.delete(draftKey)
@@ -655,7 +662,7 @@ function header(): HTMLElement | null {
     btn(extIcon(), { class: 'icon-btn', 'aria-label': t('gh.openInBrowser'), title: `${t('gh.openInBrowser')} · ${pr.url}` }, () => void orca.shell?.openExternal(pr.url).catch(() => null)),
     h('span', { class: `gh-state ${pr.state.toLowerCase()}` }, pr.isDraft && pr.state === 'OPEN' ? t('gh.pr.draft') : t(`gh.pr.${pr.state.toLowerCase() as 'open' | 'closed' | 'merged'}`)),
     pr.reviewDecision ? h('span', { class: 'gh-decision' }, t(`gh.decision.${pr.reviewDecision as 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED'}`)) : null,
-    btn(t('gh.pendingSubmit', { n: count }), { class: 'btn primary cta', 'data-anchor': 'btn.ghSubmit', disabled: !!busy }, () => ((submitOpen = true), (discardArmed = false), (focusKey = 'submit'), host.render())),
+    btn(t('gh.pendingSubmit', { n: count }), { class: 'btn primary cta', 'data-anchor': 'btn.ghSubmit', disabled: !!busy }, () => ((submitOpen = true), (discardArmed = ''), (focusKey = 'submit'), host.render())),
     busyBtn(refreshing ? [] : '↻', { class: 'icon-btn', 'aria-label': t('gh.refresh'), title: t('gh.refresh'), disabled: !!busy }, refreshing, () => void freshen())
   )
 }
@@ -729,6 +736,7 @@ function reveal(id: string) {
   requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`ght-${id}`)?.scrollIntoView({ block: 'center' })))
 }
 
+const armKey = () => (load?.pr.pending ? `${load.pr.pending.id}:${load.pr.pending.count}` : '')
 function overlay(): HTMLElement | null {
   if (!submitOpen || !load) return null
   const pending = load.pr.pending?.count ?? 0
@@ -751,10 +759,11 @@ function overlay(): HTMLElement | null {
       'div',
       { class: 'gh-row' },
       load.pr.pending
-        ? btn(discardArmed ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${discardArmed ? ' danger' : ''}`, disabled: !!busy }, () => {
-            if (!discardArmed) return (discardArmed = true), host.render()
-            discardArmed = false
-            void write('discard', { op: 'discard', pending: load?.pr.pending?.id ?? null }, undefined, () => (submitOpen = false))
+        ? btn(discardArmed === armKey() ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${discardArmed === armKey() ? ' danger' : ''}`, disabled: !!busy }, () => {
+            const key = armKey()
+            if (!key || discardArmed !== key) return (discardArmed = key), host.render()
+            discardArmed = ''
+            void write('discard', { op: 'discard', pending: load!.pr.pending!.id }, undefined, () => (submitOpen = false))
           })
         : null,
       h('span', { class: 'spacer' }),

@@ -1,7 +1,7 @@
 // 새로고침's carry-over (src/gh-model.ts): the new diff and head in, the person's work kept.
 import { assert, test } from 'orca/testing'
 import type { Finding, Review, ReviewFile } from './format'
-import { carryReview, changedFiles } from './gh-model'
+import { carryReview } from './gh-model'
 
 const file = (path: string, lines: string[], from = 1): ReviewFile => ({ path, hunks: [{ header: `@@ -0,0 +${from},${lines.length} @@`, lines: lines.map((text, i) => ({ type: 'add' as const, newNo: from + i, text })) }] })
 const gh = (headSha: string) => ({ url: 'https://github.com/o/r/pull/1', owner: 'o', repo: 'r', number: 1, headSha, baseSha: 'b'.repeat(40) })
@@ -45,7 +45,7 @@ test('a finding whose quoted line is gone cannot be carried: the new head is ano
 })
 
 test('changedFiles sees dropped files', () => {
-  assert.deepEqual(changedFiles(old.files, [old.files[0]!]), ['b.ts'])
+  assert.deepEqual(carryReview(old, { ...fresh, files: [old.files[0]!] } as Review).changed, ['b.ts'])
 })
 
 test('a note follows its line like a finding; a range follows only when every line of it is still there', () => {

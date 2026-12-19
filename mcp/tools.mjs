@@ -4548,8 +4548,9 @@ function parseReview(text2) {
       const base = str2(data.repo, "base", "$.repo");
       const head2 = str2(data.repo, "head", "$.repo");
       const workspacePath = str2(data.repo, "workspacePath", "$.repo", true);
-      const headSha = typeof data.repo.headSha === "string" && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(data.repo.headSha) ? data.repo.headSha : void 0;
-      if (base && head2) repo = { ...workspacePath ? { workspacePath } : {}, base, head: head2, ...headSha ? { headSha } : {} };
+      const o = data.repo;
+      const sha = (k) => typeof o[k] === "string" && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(o[k]) ? { [k]: o[k] } : {};
+      if (base && head2) repo = { ...workspacePath ? { workspacePath } : {}, base, head: head2, ...sha("headSha"), ...sha("mergeBase") };
     }
   }
   const files = [];
@@ -4730,7 +4731,7 @@ function parseReview(text2) {
   let github;
   if (data.github !== void 0) {
     const g = data.github;
-    const ok = isObj3(g) && typeof g.url === "string" && /^https:\/\/github\.com\//.test(g.url) && typeof g.owner === "string" && typeof g.repo === "string" && Number.isInteger(g.number) && typeof g.headSha === "string" && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === "string" && /^[0-9a-f]{40}$/.test(g.baseSha);
+    const ok = isObj3(g) && typeof g.url === "string" && /^https:\/\/github\.com\//.test(g.url) && typeof g.owner === "string" && /^[A-Za-z0-9-]+$/.test(g.owner) && typeof g.repo === "string" && /^[A-Za-z0-9._-]+$/.test(g.repo) && g.repo !== "." && g.repo !== ".." && Number.isInteger(g.number) && g.number > 0 && typeof g.headSha === "string" && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === "string" && /^[0-9a-f]{40}$/.test(g.baseSha);
     if (!ok) err("$.github: expected { url: https://github.com/\u2026, owner, repo, number, headSha, baseSha, mergeBase?, baseRef?, filesCapped? }");
     else github = { url: g.url, owner: g.owner, repo: g.repo, number: g.number, headSha: g.headSha, baseSha: g.baseSha, ...typeof g.mergeBase === "string" && /^[0-9a-f]{40}$/.test(g.mergeBase) ? { mergeBase: g.mergeBase } : {}, ...typeof g.baseRef === "string" ? { baseRef: g.baseRef } : {}, ...Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped } : {} };
   }
@@ -5612,7 +5613,7 @@ async function linesOf(root, repo, files, path, side) {
   if (f?.content?.[side] !== void 0) return whole(f.content[side], `${path} (content.${side})`);
   if (repo) {
     const head = repo.headSha ?? repo.head;
-    const ref = side === "head" ? head : `${repo.base}...${head}`;
+    const ref = side === "head" ? head : `${repo.mergeBase ?? repo.base}...${head}`;
     const at2 = side === "base" ? f?.previousPath ?? path : path;
     const text2 = await gitShow(root, ref, at2).catch(() => void 0);
     if (text2 !== void 0) return whole(text2, `${at2} at ${side === "head" ? repo.head : `${repo.base}...${repo.head}`}`);
@@ -5660,12 +5661,13 @@ async function createReview(args, ctx, opts = { strict: true }) {
   const { root, dir } = into ? { root: target.root, dir: dirname3(target.file) } : await reviewsDir(args, ctx, true);
   if (repo && !into) {
     const headSha = (await run(root, ["rev-parse", "--verify", "--quiet", `${repo.head}^{commit}`]).catch(() => "")).trim();
-    repo = { workspacePath: root, ...repo, ...headSha ? { headSha } : {} };
+    const mergeBase = (await run(root, ["merge-base", repo.base, headSha || repo.head]).catch(() => "")).trim();
+    repo = { workspacePath: root, ...repo, ...headSha ? { headSha } : {}, ...mergeBase ? { mergeBase } : {} };
   }
   let files = into ? into.files : args.files;
   if (files === void 0) {
     if (!repo) fail("files: give the diff, or repo { base, head } to read it from git");
-    files = await gitDiff(root, repo.base, repo.headSha ?? repo.head);
+    files = await gitDiff(root, repo.mergeBase ?? repo.base, repo.headSha ?? repo.head);
     if (files.length === 0) fail(`git diff ${repo.base}...${repo.head} is empty`);
   }
   const shaped = parseReview(JSON.stringify({ version: 4, title, files, findings: [], ...repo ? { repo } : {} }));

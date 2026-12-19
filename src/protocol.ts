@@ -1,5 +1,5 @@
 // The editor <-> worker contract, declared once: editor/main.ts and src/worker.ts both read it.
-import type { Review, ReviewFile, Step } from './format'
+import type { Repo, Review, ReviewFile, Step } from './format'
 import type { ProjectCheck } from './checks'
 import type { HandoffResult } from './format'
 import type { Skill } from './skills'
@@ -80,9 +80,10 @@ declare module 'orca' {
     /** GitHub's checks for the PR of `head` (`gh pr checks`); `available: false` without gh or a PR. */
     'checks.pr': { input: { workspacePath?: string; head: string }; output: { available: boolean; reason?: 'noGh' | 'noPr'; items: ProjectCheck[] } }
     /** GitHub PR sync (src/gh-worker.ts, through the person's gh). A review opened by URL names its PR
-     *  (`github`); else the PR of the branch checked out in the review's workspace (`gh pr view`), and
-     *  `repoHead` (the review's head ref) is resolved there to tell whether the review's diff is the PR head's. */
-    'gh.load': { input: { github?: GithubSource; workspacePath?: string; repoHead?: string }; output: GhLoad }
+     *  (`github`); else `repo` (a checkout review's): the PR of its head branch in the review's workspace
+     *  (`gh pr view`), its pinned head resolved there and its pinned merge base compared with GitHub's, to tell
+     *  whether the review's diff is the PR's. */
+    'gh.load': { input: { github?: GithubSource; workspacePath?: string; repo?: Repo }; output: GhLoad }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
     'gh.reload': { input: { key: string; /** The review's base tip and merge base: a moved tip reads the merge base again (PrMeta.mergeBase). */ since?: { baseSha: string; mergeBase?: string } }; output: GhLoad }
     /** The loaded threads or Viewed states, in pages under Orca's 1 MiB answer limit. */

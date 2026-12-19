@@ -54,7 +54,7 @@ export type PrMeta = {
   baseSha: string
   /** The base branch name: a retarget keeps the head but changes the diff. */
   baseRef?: string
-  /** The merge base now (the diff's old side), read only when the base tip moved since the review's build. */
+  /** The merge base now (the diff's old side), read only when the base tip moved since the review's build (always for a checkout review's, see checkoutBase). */
   mergeBase?: string
   headSha: string
   /** The head branch name (to find a local workspace on it). */
@@ -63,6 +63,9 @@ export type PrMeta = {
   /** The viewer's unsubmitted review, if any (others' pending reviews are invisible to the API). */
   pending?: { id: string; count: number }
 }
+/** A checkout review's pinned merge base as gh.load/gh.reload's `since` and gh.mutate's `expectedBase`: its base
+ *  tip on GitHub is unknown (''), so GitHub's merge base is read every time and compared with the local one. */
+export const checkoutBase = (repo?: Review['repo']) => (repo?.mergeBase ? { baseSha: '', mergeBase: repo.mergeBase } : undefined)
 /** What `gh.load` answers: the PR now, plus (checkout mode) the commit the review's diff was made from. */
 export type GhLoad = {
   key: string
@@ -73,7 +76,7 @@ export type GhLoad = {
   files: number
   localHead?: string
   workspaceHead?: string
-  /** Commits on the review's head that no remote has (checkout reviews whose head is not the PR's): only a push makes them match. */
+  /** Commits on the review's branch that no remote has (checkout reviews whose head is not the PR's): only a push makes them match. */
   unpushed?: number
   /** The first page of each list, in the same answer (fewer frame messages); the rest via gh.page. */
   first?: { threads: { items: GhThread[]; next?: number }; viewed: { items: [string, ViewedState][]; next?: number } }
@@ -327,7 +330,7 @@ export const diffKey = (files: Review['files']) =>
   JSON.stringify(files.map((f) => [f.path, f.previousPath ?? '', (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]))
 
 /** Files whose diff differs between the two reviews, added or dropped ones included. */
-export function changedFiles(before: Review['files'], after: Review['files']): string[] {
+function changedFiles(before: Review['files'], after: Review['files']): string[] {
   const was = new Map(before.map((f) => [f.path, diffKey([f])]))
   const now = new Map(after.map((f) => [f.path, diffKey([f])]))
   return [...new Set([...was.keys(), ...now.keys()])].filter((p) => was.get(p) !== now.get(p))

@@ -78,26 +78,63 @@ test('while "로컬 워크트리로 열기" creates, the auto-open stands back (
 })
 
 test('opening a PR again: same head refreshes in place; the person’s work on another head is never rewritten', async () => {
-  const { nextRound } = await import('./gh-worker')
-  const { patchHunks } = await import('./github')
-  const { serializeReview } = await import('./format')
-  const gh = { url: 'https://github.com/o/r/pull/1', owner: 'o', repo: 'r', number: 1, headSha: '1'.repeat(40), baseSha: 'b'.repeat(40) }
-  const fresh = { version: 4, id: 'gh-o-r-1', title: '#1 new', summary: '', status: 'open', files: [{ path: 'a.ts', hunks: patchHunks('@@ -1,3 +1,3 @@\n keep\n-old\n+new\n ctx') }, { path: 'img.png', status: 'added', hunks: [], note: 'binary' }], findings: [], notes: [], github: gh } as never as import('./format').Review
-  const note = { id: 'n1', file: 'a.ts', line: 2, text: 'mine', at: '2026-01-01T00:00:00Z' }
-  const old = serializeReview({ ...fresh, title: '#1 old', status: 'submitted', notes: [note] })
-  const same = nextRound(fresh, old)!
-  assert.equal(same.title, '#1 new')
-  assert.equal(same.status, 'submitted')
-  assert.deepEqual(same.notes.map((n) => n.text), ['mine'])
-  const pushed = { ...fresh, github: { ...gh, headSha: '2'.repeat(40) } }
-  assert.equal(nextRound(pushed, old), undefined, 'kept: the new head gets its own file')
-  assert.equal(nextRound(pushed, serializeReview(fresh)), pushed, 'an untouched file is simply replaced')
-  const baseMoved = nextRound({ ...fresh, github: { ...gh, baseSha: 'c'.repeat(40) } }, old)!
-  assert.deepEqual([baseMoved.github!.baseSha, baseMoved.notes.length], ['c'.repeat(40), 1], 'a moved base tip with the same diff refreshes in place')
-  assert.equal(nextRound({ ...fresh, files: [{ path: 'b.ts', hunks: [] }] }, old), undefined, 'a retarget that changes the diff is another round')
-  assert.ok(nextRound({ ...fresh, files: fresh.files.map((f) => ({ ...f, note: undefined })) }, old), 'a field the build adds or drops is not another diff')
-  assert.equal(nextRound(pushed, serializeReview({ ...fresh, verdict: 'ok' })), undefined, 'an agent verdict is work too')
-  assert.equal(nextRound(pushed, serializeReview({ ...fresh, skillRun: { session: 's', items: [{ name: 'x', status: 'running' }] } })), undefined, 'a skill run is work too')
-  assert.equal(nextRound(fresh, 'not json'), undefined, 'a file that does not parse is kept')
-  assert.equal(nextRound(fresh), fresh)
+  const { mkdtempSync, readFileSync, writeFileSync } = await import('node:fs')
+  const { chmod, rm } = await import('node:fs/promises')
+  const { run } = await import('./git')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { openPullRequest } = await import('./gh-worker')
+  const { parseReview, serializeReview } = await import('./format')
+  // A fake gh on PATH answering `gh api --include` from a state file: the PR's head, base and patch.
+  const bin = mkdtempSync(join(tmpdir(), 'fake-gh-'))
+  const state = join(bin, 'state.json')
+  writeFileSync(join(bin, 'gh'), `#!${process.execPath}
+const s = JSON.parse(require('fs').readFileSync(${JSON.stringify(state)}, 'utf8'))
+const path = process.argv[process.argv.length - 1]
+const body = path.includes('/files') ? [{ filename: 'a.ts', status: 'modified', additions: 1, deletions: 1, changes: 2, patch: s.patch }]
+  : path.includes('/compare/') ? { merge_base_commit: { sha: '0'.repeat(40) } }
+  : { title: s.title, body: null, html_url: 'https://github.com/o/r/pull/1', changed_files: 1, head: { sha: s.head }, base: { sha: s.base, ref: 'main' } }
+process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(body))
+`)
+  await chmod(join(bin, 'gh'), 0o755)
+  const ws = mkdtempSync(join(tmpdir(), 'pr-again-'))
+  await run(ws, ['init', '-q'])
+  const path0 = process.env.PATH
+  process.env.PATH = `${bin}:${path0}`
+  const patch = '@@ -1,3 +1,3 @@\n keep\n-old\n+new\n ctx'
+  const open = async (over: Record<string, string> = {}) => {
+    writeFileSync(state, JSON.stringify({ title: 'new', head: '1'.repeat(40), base: 'b'.repeat(40), patch, ...over }))
+    return openPullRequest({ log: () => {} } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: ws }), openInEditor: async () => {} }, { owner: 'o', repo: 'r', number: 1 }, ws)
+  }
+  const dir = join(ws, '.orca', 'reviews')
+  const read = (rel: string) => {
+    const r = parseReview(readFileSync(join(ws, rel), 'utf8'))
+    if (!r.ok) throw new Error(r.errors.join('\n'))
+    return r.review
+  }
+  const put = (edit: (r: ReturnType<typeof read>) => object) => writeFileSync(join(dir, 'gh-o-r-1.orcareview'), serializeReview(edit(read('.orca/reviews/gh-o-r-1.orcareview')) as never))
+  try {
+    const first = '.orca/reviews/gh-o-r-1.orcareview'
+    assert.equal(await open(), first)
+    const note = { id: 'n1', file: 'a.ts', line: 2, text: 'mine', at: '2026-01-01T00:00:00Z' }
+    put((r) => ({ ...r, title: '#1 old', status: 'submitted', notes: [note] }))
+    assert.equal(await open(), first, 'same head and diff: refreshed in place')
+    assert.deepEqual([read(first).title, read(first).status, read(first).notes.map((n) => n.text)], ['#1 new', 'submitted', ['mine']])
+    assert.equal(await open({ base: 'c'.repeat(40) }), first, 'a moved base tip with the same diff refreshes in place')
+    assert.deepEqual([read(first).github!.baseSha, read(first).notes.length], ['c'.repeat(40), 1])
+    assert.equal(await open({ head: '2'.repeat(40) }), '.orca/reviews/gh-o-r-1-2222222.orcareview', 'kept: the new head gets its own file')
+    assert.equal(read(first).github!.headSha, '1'.repeat(40))
+    assert.equal(await open({ patch: '@@ -1,2 +1,2 @@\n-x\n+y\n z' }), '.orca/reviews/gh-o-r-1-1111111.orcareview', 'another diff on the same head is another round')
+    put((r) => ({ ...r, status: 'open', notes: [], verdict: 'ok' }))
+    assert.equal(await open({ head: '3'.repeat(40) }), '.orca/reviews/gh-o-r-1-3333333.orcareview', 'an agent verdict is work too')
+    put((r) => ({ ...r, verdict: undefined }))
+    assert.equal(await open({ head: '4'.repeat(40) }), first, 'an untouched file is simply replaced')
+    assert.equal(read(first).github!.headSha, '4'.repeat(40))
+    writeFileSync(join(dir, 'gh-o-r-1.orcareview'), 'not json')
+    assert.equal(await open({ head: '5'.repeat(40) }), '.orca/reviews/gh-o-r-1-5555555.orcareview', 'a file that does not parse is kept')
+    assert.equal(readFileSync(join(dir, 'gh-o-r-1.orcareview'), 'utf8'), 'not json')
+  } finally {
+    process.env.PATH = path0
+    for (const d of [bin, ws]) await rm(d, { recursive: true, force: true })
+  }
 })

@@ -56,7 +56,7 @@ export async function ghPrChecks(cwd: string, head: string): Promise<{ available
 }
 
 /** `gh api --include` output: status line, headers, blank line, body. */
-export function parseIncluded(out: string): Http | undefined {
+function parseIncluded(out: string): Http | undefined {
   const m = /^HTTP\/[\d.]+ (\d{3})[^\n]*\n/.exec(out)
   if (!m) return undefined
   const rest = out.slice(m[0].length)
@@ -72,14 +72,14 @@ export function parseIncluded(out: string): Http | undefined {
 }
 
 /** `Link: <…?page=2>; rel="next"` → the API path of the next page (only api.github.com). */
-export function nextLink(link: string | undefined): string | undefined {
+function nextLink(link: string | undefined): string | undefined {
   const m = link && /<https:\/\/api\.github\.com\/([^>]+)>;\s*rel="next"/.exec(link)
   return m ? m[1] : undefined
 }
 
 /** When a rate-limited request may go again: Retry-After, else the reset time when nothing is left,
  *  else a minute for a secondary limit. Undefined when it is not a rate limit. */
-export function rateLimitUntil(r: Http, now: number): number | undefined {
+function rateLimitUntil(r: Http, now: number): number | undefined {
   if (r.status !== 403 && r.status !== 429) return undefined
   const after = Number(r.headers['retry-after'])
   if (Number.isFinite(after) && r.headers['retry-after'] !== undefined) return now + after * 1000
@@ -260,7 +260,8 @@ export async function listThreads(gh: GitHub, ref: PrRef): Promise<GhThread[]> {
 
 /** Every changed file's Viewed state for the viewer. */
 export async function listViewed(gh: GitHub, ref: PrRef): Promise<Record<string, ViewedState>> {
-  const out: Record<string, ViewedState> = {}
+  // No prototype: a file named __proto__ keeps its state.
+  const out: Record<string, ViewedState> = Object.create(null)
   let after: string | null = null
   do {
     type R = { repository: { pullRequest: { files: Page<{ path: string; viewerViewedState: ViewedState }> } } }
@@ -308,7 +309,7 @@ const SUBMITTED = { COMMENT: 'COMMENTED', APPROVE: 'APPROVED', REQUEST_CHANGES: 
 
 const isLineWrite = (m: Mutation) => m.op === 'thread' || m.op === 'single' || m.op === 'reply' || m.op === 'submit'
 /** Line comments need the PR head to be what the review shows, and (checkout) the local HEAD to be pushed. */
-export function staleness(ctx: WriteContext, m: Mutation): GhError | undefined {
+function staleness(ctx: WriteContext, m: Mutation): GhError | undefined {
   if (ctx.pr.headSha !== ctx.expectedHead) return new GhError('stale', ctx.pr.headSha.slice(0, 7), { head: ctx.pr.headSha })
   const lineWrite = isLineWrite(m)
   // A retarget keeps the head but changes the diff the line numbers were read from.
@@ -456,7 +457,7 @@ const REBUILD_MAX = 60
 const REBUILD_BYTES = 1024 * 1024
 
 /** A REST `patch` (hunks only, no file headers) → hunks with real line numbers. */
-export function patchHunks(patch: string) {
+function patchHunks(patch: string) {
   return parseUnifiedDiff(`--- a/x\n+++ b/x\n${patch}`)[0]?.hunks ?? []
 }
 
@@ -481,7 +482,15 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
   let list = await gh.restAll<RestFile>(`${at}/files?per_page=100`, FILES_CAP / 100)
   for (let tries = 1; ; tries++) {
     const now = await gh.rest<Pull>(at)
-    if (now.head.sha === pull.head.sha && now.base.ref === pull.base.ref) break
+    if (now.head.sha === pull.head.sha && now.base.ref === pull.base.ref) {
+      if (now.base.sha === pull.base.sha) break
+      // A moved base tip moves the diff only with the merge base (base merged some of the head): else the list holds.
+      const [was, is] = await Promise.all([pull, now].map((p) => mergeBaseOf(gh, ref, p.base.sha, p.head.sha).catch(() => undefined)))
+      if (was && was === is) {
+        pull = now
+        break
+      }
+    }
     if (tries >= 3) throw new GhError('stale', now.head.sha.slice(0, 7), { head: now.head.sha })
     pull = now
     list = await gh.restAll<RestFile>(`${at}/files?per_page=100`, FILES_CAP / 100)
@@ -559,8 +568,9 @@ export async function openPrOfBranch(exec: Exec, branch: string): Promise<PrRef 
   return m ? { owner: m[1], repo: m[2], number: Number(m[3]) } : undefined
 }
 
-export async function branchPr(exec: Exec): Promise<PrRef | undefined> {
-  const r = await exec(['pr', 'view', '--json', 'number,url'])
+/** The PR of `branch` (else of the checked-out branch), in any state. */
+export async function branchPr(exec: Exec, branch?: string): Promise<PrRef | undefined> {
+  const r = await exec(['pr', 'view', ...(branch ? [branch] : []), '--json', 'number,url'])
   if (r.missing) throw new GhError('noGh', 'gh')
   if (r.code !== 0) {
     if (/no pull requests? found/i.test(r.stderr)) return undefined
