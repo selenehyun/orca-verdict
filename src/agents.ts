@@ -7,12 +7,13 @@
 // one-line ask, against the director's ~1 s budget. So the director always runs on claude; codex runs
 // explain and check, which already allow seconds.
 import type { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { CallUsage } from './cost'
 import { completeCues, type UsageListener } from './director'
 import { spawnCli } from './git'
+import { coded } from './i18n'
 export const AGENTS = ['claude', 'codex'] as const
 export type Agent = (typeof AGENTS)[number]
 export type Role = 'director' | 'explain' | 'investigate'
@@ -105,8 +106,22 @@ const schemaFile = (schema: object) => {
   return f
 }
 
-/** The `codex exec` arguments for one turn (the prompt comes on stdin: `-`). */
+/** Keeps codex from loading the `.codex` folders (MCP servers, hooks, rules) of the checkout `cwd` is in: it starts those
+ *  servers outside its sandbox, and a linked worktree inherits its main checkout's trust. Codex asks each folder from cwd up
+ *  to the project's root for its own trust first, by real path, so each one up to the disk's root is named; the table is
+ *  merged over the person's own. It asks approval for every command in an untrusted folder, which exec refuses: never ask,
+ *  the read-only sandbox holds. */
+function distrust(cwd: string): string[] {
+  const folders = [cwd]
+  for (let d = dirname(cwd); d !== folders.at(-1); d = dirname(d)) folders.push(d)
+  // A JSON string is a TOML one, but for DEL, which TOML wants escaped.
+  const key = (d: string) => JSON.stringify(d).replaceAll('\x7f', '\\u007f')
+  return ['-c', `projects={${folders.map((d) => `${key(d)}={trust_level="untrusted"}`).join(',')}}`, '-c', 'approval_policy="never"']
+}
+
+/** The `codex exec` arguments for one turn (the prompt comes on stdin: `-`). Throws when its folder cannot be resolved. */
 export function codexArgs(o: Pick<CodexOptions, 'model' | 'effort' | 'cwd'>, schemaPath: string): string[] {
+  const cwd = realpathSync.native(o.cwd ?? '.')
   return [
     'exec',
     '--json',
@@ -115,8 +130,9 @@ export function codexArgs(o: Pick<CodexOptions, 'model' | 'effort' | 'cwd'>, sch
     '--sandbox', 'read-only',
     ...(o.model ? ['--model', o.model] : []),
     '-c', `model_reasoning_effort="${o.effort}"`,
+    ...distrust(cwd),
     '--output-schema', schemaPath,
-    ...(o.cwd ? ['--cd', o.cwd] : []),
+    '--cd', cwd,
     '-'
   ]
 }
@@ -155,7 +171,16 @@ export class CodexProcess {
     let buf = ''
     this.turns++
     this.done = done
-    const child = spawnCli(this.command, codexArgs(this.o, schemaFile(this.o.schema)), this.o)
+    const schema = schemaFile(this.o.schema)
+    let args: string[]
+    try {
+      args = codexArgs(this.o, schema)
+    } catch {
+      // Not resolved: its folders cannot be named untrusted, so codex does not start.
+      this.finish({ error: coded('worker.noWorkspace'), resultMs: 0, partial: [] })
+      return { partial: () => [] }
+    }
+    const child = spawnCli(this.command, args, this.o)
     this.child = child
     // Decoded across chunks: a character split between two reads stays whole.
     child.stderr.setEncoding('utf8')
