@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { agentOf, migrateModel, RECOMMENDED, resolveAgent, resolveModel } from './agents'
 import { codexArgs, CodexProcess, dropNulls, strictSchema } from './agents'
 import { STEPS_SCHEMA } from './explainer'
@@ -47,7 +47,7 @@ test('migration: a model never changed (empty or the old default) becomes recomm
 
 test('codex runner: one `codex exec --json` per turn, prompt on stdin, the schema as a file, tokens to the cost meter', async () => {
   assert.deepEqual(codexArgs({ effort: 'low' }, '/s.json').filter((a) => a === '--model'), [], 'recommended: no --model, codex picks')
-  assert.ok(codexArgs({ model: 'gpt-x', effort: 'high', cwd: '/' }, '/s.json').join(' ').endsWith('--output-schema /s.json --cd / -'))
+  assert.ok(codexArgs({ model: 'gpt-x', effort: 'high', cwd: '/' }, '/s.json').join(' ').endsWith(`--output-schema /s.json --cd ${resolve('/')} -`))
   assert.ok(codexArgs({ model: 'gpt-x', effort: 'high', cwd: '/' }, '/s.json').join(' ').includes('--model gpt-x -c model_reasoning_effort="high"'))
   const stub = fileURLToPath(new URL('./fixtures/fake-codex.mjs', import.meta.url))
   const usage: unknown[] = []
@@ -75,22 +75,43 @@ test('codex runner: one `codex exec --json` per turn, prompt on stdin, the schem
   assert.equal(p.exit, null, 'a turn ending is not the process failing')
 })
 
-test('codex runner: every folder of the checkout is untrusted, by its real path, and commands still run without asking', async () => {
+test('codex runner: every folder of the checkout is untrusted, by its real path, its skills are not listed, and commands still run without asking', async () => {
+  const win = process.platform === 'win32'
   const root = await realpath(await mkdtemp(join(tmpdir(), 'verdict-codex-')))
   try {
-    await mkdir(join(root, 'r.e "p\\o 한', 'pkg'), { recursive: true })
-    await symlink(join(root, 'r.e "p\\o 한'), join(root, 'link'))
+    const repo = join(root, win ? 'r.e p 한' : 'r.e "p\\o 한') // Windows allows no quote in a name
+    await mkdir(join(repo, 'pkg'), { recursive: true })
+    // A junction: on Windows a plain link needs a privilege (the typings leave the third argument out).
+    await (symlink as (to: string, at: string, type: string) => Promise<void>)(repo, join(root, 'link'), 'junction')
     const stub = fileURLToPath(new URL('./fixtures/fake-codex.mjs', import.meta.url))
     const run = (cwd: string) => new Promise<{ raw?: unknown; error?: string }>((done) => new CodexProcess([process.execPath, stub], { system: 'S', schema: { type: 'object' }, effort: 'low', cwd }).send('q', done))
     const { args } = (await run(join(root, 'link', 'pkg'))).raw as { args: string[] }
     const projects = args.find((a) => a.startsWith('projects=')) ?? ''
-    assert.ok(projects.startsWith(`projects={"${root}/r.e \\"p\\\\o 한/pkg"={trust_level="untrusted"},"${root}/r.e \\"p\\\\o 한"={trust_level="untrusted"},"${root}"={trust_level="untrusted"},`), projects)
-    assert.ok(projects.endsWith(',"/"={trust_level="untrusted"}}'), projects)
+    const top = win ? root.replace(/[A-Z]/g, (c) => c.toLowerCase()).replaceAll('\\', '\\\\') : root
+    const names = win ? ['\\\\r.e p 한\\\\pkg', '\\\\r.e p 한', ''] : ['/r.e \\"p\\\\o 한/pkg', '/r.e \\"p\\\\o 한', '']
+    for (const name of names) assert.ok(projects.includes(`"${top}${name}"={trust_level="untrusted"}`), projects)
+    assert.ok(projects.includes(win ? ':\\\\"={trust_level="untrusted"}' : ',"/"={trust_level="untrusted"}}'), projects)
     assert.ok(args.includes('approval_policy="never"') && args.includes('read-only'))
-    assert.equal(args[args.indexOf('--cd') + 1], `${root}/r.e "p\\o 한/pkg`)
+    assert.ok(args.includes('skills.include_instructions=false'))
+    assert.equal(args[args.indexOf('--cd') + 1], join(repo, 'pkg'))
     // A folder that cannot be resolved cannot be named: refused, codex is not started.
     assert.match((await run(join(root, 'gone'))).error!, /worker\.noWorkspace/)
   } finally {
+    await rm(root, { recursive: true })
+  }
+})
+
+test('codex runner on Windows: trust keys fold A-Z only, with and without the \\\\?\\ prefix, as codex looks them up', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'verdict-codex-')))
+  const real = Object.getOwnPropertyDescriptor(process, 'platform')!
+  try {
+    await mkdir(join(root, 'RepoÉ'))
+    Object.defineProperty(process, 'platform', { ...real, value: 'win32' })
+    const projects = codexArgs({ effort: 'low', cwd: join(root, 'RepoÉ') }, '/s.json').find((a) => a.startsWith('projects=')) ?? ''
+    assert.match(projects, /[\\/]repoÉ"=\{trust_level="untrusted"\}/)
+    assert.match(projects, /"\\\\\\\\\?\\\\[^"]*[\\/]repoÉ"=\{trust_level="untrusted"\}/)
+  } finally {
+    Object.defineProperty(process, 'platform', real)
     await rm(root, { recursive: true })
   }
 })
