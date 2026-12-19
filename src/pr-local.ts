@@ -53,11 +53,13 @@ export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): 
   const meta = JSON.parse(await exec('gh', ['pr', 'view', String(ref.number), '--repo', repo, '--json', 'title,headRefName,isCrossRepository,maintainerCanModify'], process.cwd())) as { title: string; headRefName: string; isCrossRepository: boolean; maintainerCanModify: boolean }
   const projects = await projectsFor(orca, repo, exec)
   const { workspaces } = await orca.host.call('workspace.list')
-  const named = workspaces.filter((w) => projects.some((p) => p.id === w.projectId) && w.branch?.replace(/^refs\/heads\//, '') === meta.headRefName)
-  // The same branch name is not the same PR (forks): only a worktree whose branch gh resolves to this PR is reused.
+  const branchOf = (w: (typeof workspaces)[number]) => (projects.some((p) => p.id === w.projectId) ? w.branch?.replace(/^refs\/heads\//, '') : undefined)
+  const named = workspaces.filter((w) => branchOf(w) === meta.headRefName)
+  // The same branch name is not the same PR (forks): only a worktree whose branch gh resolves to this PR is reused,
+  // the pr-<n> one made below included.
   const prOf = (path: string) => exec('gh', ['pr', 'view', '--json', 'url'], path).then((out) => parsePrUrl((JSON.parse(out) as { url: string }).url), () => undefined)
   let existing: (typeof workspaces)[number] | undefined
-  for (const w of named) {
+  for (const w of [...named, ...workspaces.filter((x) => branchOf(x) === `pr-${ref.number}`)]) {
     const at = await prOf(w.path)
     if (at && at.owner.toLowerCase() === ref.owner.toLowerCase() && at.repo.toLowerCase() === ref.repo.toLowerCase() && at.number === ref.number) {
       existing = w

@@ -254,9 +254,13 @@ const freshen = () =>
     snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
     // An open box on a changed file was placed on the old diff's line numbers: its text goes on as a file comment.
     if (composer?.anchor && changed.includes(composer.path)) {
-      const text = drafts.get(composerKey(composer))
+      const was = composerKey(composer)
+      const text = drafts.get(was)
       composer = { path: composer.path, ...(composer.quote ? { quote: composer.quote } : {}) }
-      if (text) drafts.set(composerKey(composer), text)
+      const into = composerKey(composer)
+      const there = drafts.get(into)
+      if (text) drafts.set(into, there ? `${there}\n\n${text}` : text)
+      drafts.delete(was)
     }
     sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
     const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
@@ -270,12 +274,13 @@ async function write(label: string, m: Mutation, draftKey?: string, done?: () =>
   host.render()
   try {
     const sent = draftKey && drafts.get(draftKey)
-    const out = await orca.plugin.request('gh.mutate', { key: load.key, expectedHead: snapshotHead, mutation: m })
-    // Text typed while it was on its way was not sent: its box stays open with it.
-    if (!draftKey || drafts.get(draftKey) === sent) {
+    const out = await orca.plugin.request('gh.mutate', { key: load.key, expectedHead: snapshotHead, ...(r()?.github?.baseRef ? { expectedBaseRef: r()!.github!.baseRef } : {}), mutation: m })
+    const now = draftKey ? drafts.get(draftKey) : undefined
+    if (!draftKey || now === sent) {
       if (draftKey) drafts.delete(draftKey)
       done?.()
-    }
+    } else if (now && sent && now.startsWith(sent)) drafts.set(draftKey, now.slice(sent.length).trimStart()) // what was sent is on GitHub: only the text typed since stays in the box
+    // else: changed mid-text while on its way: the box stays open with all of it
     if (m.op === 'viewed' && m.viewed) host.viewed?.()
     if (out.reconciled) host.flash(t('gh.reconciled'))
     busy = ''

@@ -275,7 +275,7 @@ export type Mutation =
   | { op: 'discard'; pending: string | null }
 
 /** What a mutation needs to know about the PR right before it runs. */
-export type WriteContext = { pr: PrMeta; expectedHead: string; localHead?: string }
+export type WriteContext = { pr: PrMeta; expectedHead: string; expectedBaseRef?: string; localHead?: string }
 
 const M = {
   addReview: 'mutation($pr: ID!, $commit: GitObjectID!) { addPullRequestReview(input: {pullRequestId: $pr, commitOID: $commit}) { pullRequestReview { id } } }',
@@ -297,6 +297,8 @@ const M = {
 export function staleness(ctx: WriteContext, m: Mutation): GhError | undefined {
   if (ctx.pr.headSha !== ctx.expectedHead) return new GhError('stale', ctx.pr.headSha.slice(0, 7), { head: ctx.pr.headSha })
   const lineWrite = m.op === 'thread' || m.op === 'single' || m.op === 'reply' || m.op === 'submit'
+  // A retarget keeps the head but changes the diff the line numbers were read from.
+  if (lineWrite && ctx.expectedBaseRef && ctx.pr.baseRef && ctx.pr.baseRef !== ctx.expectedBaseRef) return new GhError('invalid', `the PR now targets ${ctx.pr.baseRef}, not ${ctx.expectedBaseRef}: refresh first`)
   if (lineWrite && ctx.localHead && ctx.localHead !== ctx.pr.headSha) return new GhError('localAhead', `${ctx.localHead.slice(0, 7)} ≠ ${ctx.pr.headSha.slice(0, 7)}`)
   return undefined
 }

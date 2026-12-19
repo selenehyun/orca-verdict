@@ -83,8 +83,8 @@ declare module 'orca' {
     'gh.reload': { input: { key: string }; output: GhLoad }
     /** The loaded threads or Viewed states, in pages under Orca's 1 MiB answer limit. */
     'gh.page': { input: { key: string; kind: 'threads' | 'viewed'; offset: number }; output: { items: unknown[]; next?: number } }
-    /** One write; refused when the PR head is not `expectedHead`, or while another write to it runs. */
-    'gh.mutate': { input: { key: string; expectedHead: string; mutation: Mutation }; output: Applied }
+    /** One write; refused when the PR head is not `expectedHead` (or, for line writes, its base branch not `expectedBaseRef`), or while another write to it runs. */
+    'gh.mutate': { input: { key: string; expectedHead: string; expectedBaseRef?: string; mutation: Mutation }; output: Applied }
     /** 새로고침: the PR's review built from GitHub at its current head; nothing written. */
     'gh.fresh': { input: { github: { owner: string; repo: string; number: number } }; output: { review: Review } }
     /** Builds the PR's review from GitHub (no checkout) in the workspace and opens it. */

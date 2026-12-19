@@ -161,7 +161,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     return pageOf<unknown>(kind === 'threads' ? e.threads : e.viewed, offset)
   })
 
-  orca.panels.handle('gh.mutate', async ({ key, expectedHead, mutation }) => {
+  orca.panels.handle('gh.mutate', async ({ key, expectedHead, expectedBaseRef, mutation }) => {
     const e = entry(key)
     // One write per PR, whichever tab sends it.
     const lock = `${e.ref.owner}/${e.ref.repo}#${e.ref.number}`.toLowerCase()
@@ -171,7 +171,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       const gh = new GitHub(ghExec(e.cwd))
       const pr = await prMeta(gh, e.ref)
       const localHead = e.cwd ? await revParse(e.cwd, 'HEAD') : undefined
-      return await mutate(gh, e.ref, { pr, expectedHead, ...(localHead ? { localHead } : {}) }, mutation)
+      return await mutate(gh, e.ref, { pr, expectedHead, ...(expectedBaseRef ? { expectedBaseRef } : {}), ...(localHead ? { localHead } : {}) }, mutation)
     } catch (err) {
       throw toError(err)
     } finally {

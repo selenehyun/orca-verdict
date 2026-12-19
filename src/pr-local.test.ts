@@ -88,6 +88,9 @@ test('a workspace on a same-named branch of another PR (a fork\'s) is not reused
   const out = await openPrLocally(f.orca, ref, undefined, () => {}, async (p) => p, new Set(), f.exec)
   assert.deepEqual(out, { file: '/w/new', workspaceId: 'ws-new', created: true })
   assert.ok(f.cmds.includes('/w/new$ gh pr checkout 1 --repo selenehyun/verdict-sandbox --branch pr-1'))
+  // Opened again: the pr-1 worktree is this PR's.
+  const again = fake({ cross: true, prAt: { '/w/1': 'https://github.com/selenehyun/verdict-sandbox/pull/9' }, workspaces: [{ id: 'ws-1', name: 'fix-x', projectId: 'sandbox', path: '/w/1', branch: 'refs/heads/fix/x' }, { id: 'ws-2', name: 'fix/x', projectId: 'sandbox', path: '/w/2', branch: 'pr-1' }] })
+  assert.deepEqual(await openPrLocally(again.orca, ref, undefined, () => {}, async (p) => p, new Set(), again.exec), { file: '/w/2', workspaceId: 'ws-2', created: false })
 })
 
 test('no project, or several without a choice: a reason, nothing created', async () => {
