@@ -1,8 +1,9 @@
 // The director against a fake CLI process (src/fixtures/fake-claude.mjs): prompt, plan validation,
 // the deadline with streamed cues, the cache and prefetch, turn order, restarts and sign-in errors.
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, test } from 'orca/testing'
 import { PLAN_SCHEMA } from './cursor/cue'
@@ -31,7 +32,9 @@ const screen = (event: ScreenState['event']): ScreenState => ({
 
 let dir = ''
 const directors: Director[] = []
+const tick = () => new Promise((done) => setImmediate(done))
 afterEach(async () => {
+  mock.timers.reset()
   for (const d of directors.splice(0)) d.close()
   if (dir) await rm(dir, { recursive: true, force: true })
   dir = ''
@@ -41,8 +44,8 @@ async function make(mode: string, delay: number, opts: { turnTimeoutMs?: number;
   const log = join(dir, 'log.jsonl')
   const d = new Director({ command: [process.execPath, STUB, mode, String(delay), log], model: 'claude-haiku-5-5', effort: 'low', brief, turnTimeoutMs: opts.turnTimeoutMs ?? 2000, maxTurns: opts.maxTurns ?? 30 })
   directors.push(d)
-  const lines = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { spawn?: boolean; args?: string[]; turn?: number; user?: string })
-  return { d, lines }
+  const lines = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { spawn?: boolean; args?: string[]; turn?: number; user?: string; sent?: string })
+  return { d, lines, log }
 }
 
 test('the system prompt is stable, carries the catalog and the review, and the CLI runs with no tools', () => {
@@ -92,18 +95,26 @@ test('cues outside the catalog are dropped with a reason', async () => {
 })
 
 test('past the deadline: the cues already streamed play, the late answer fills the cache', async () => {
-  const { d } = await make('slow', 60, { turnTimeoutMs: 300 })
+  const { d, lines, log } = await make('slow', 10, { turnTimeoutMs: 300 })
+  // The deadline is a fake clock: it passes only once the first cue is in, however slow the machine.
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const sent = async (what: string) => {
+    for (let i = 0; !(await lines()).some((l) => l.sent === what); i++) if (i > 5000) throw new Error(`the stub never sent the ${what}`)
+    await tick() // the piece is in the pipe: the next poll reads it
+    await tick()
+  }
   const s = screen({ kind: 'dwell', seconds: 8 })
-  const r = await d.plan(s, screenKey(s))
-  assert.equal(r.source, 'partial')
-  assert.equal(r.reason, 'timeout')
-  assert.deepEqual(r.cues.map((c) => c.form), ['highlight'])
-  assert.ok(r.ms >= 290 && r.ms < 600, `${r.ms}`)
-  await new Promise((done) => setTimeout(done, 600))
+  const plan = d.plan(s, screenKey(s))
+  await sent('cue')
+  mock.timers.tick(299)
+  assert.equal(await Promise.race([plan.then(() => 'answered'), tick().then(() => 'waiting')]), 'waiting')
+  mock.timers.tick(1)
+  const r = await plan
+  assert.deepEqual([r.source, r.reason, r.cues.map((c) => c.form)], ['partial', 'timeout', ['highlight']])
+  await writeFile(`${log}.go`, '')
+  await sent('result')
   const again = await d.plan(s, screenKey(s))
-  assert.equal(again.source, 'cache')
-  assert.deepEqual(again.cues.map((c) => c.form), ['highlight', 'label'])
-  assert.ok(again.ms < 20)
+  assert.deepEqual([again.source, again.cues.map((c) => c.form)], ['cache', ['highlight', 'label']])
 })
 
 test('nothing streamed by the deadline: a fallback with no cues (the rules stay)', async () => {

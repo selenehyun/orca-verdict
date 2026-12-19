@@ -74,6 +74,10 @@ declare module 'node:util' {
   // shortcut: untyped result, enough for the one test that wraps execFile.
   export function promisify(fn: Function): (...args: any[]) => Promise<any>
 }
+declare module 'node:test' {
+  export const mock: { timers: { enable(o: { apis: 'setTimeout'[] }): void; tick(ms: number): void; reset(): void } }
+}
+declare function setImmediate(fn: (value?: unknown) => void): unknown
 declare var process: {
   cwd(): string
   argv: string[]
