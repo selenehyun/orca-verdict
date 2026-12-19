@@ -207,6 +207,41 @@ test('two entries made in the same millisecond: the same one stays in either ord
   assert.deepEqual(addEntries(emptyLedger('b'), [a, b], [{ id: 'r1/f1', at: '2026-01-01T10:00:00Z' }]).ledger.entries, [])
 })
 
+test('one decision in two copies at two places keeps the one it was made on, in whatever order the copies come', async () => {
+  try {
+    const root = await repo()
+    const commit = async (message: string, day: number) => {
+      const date = `2026-01-0${day}T00:00:00Z`
+      await new Promise<void>((ok, no) => execFile('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', message], { env: { ...process.env, GIT_COMMITTER_DATE: date } }, (e) => (e ? no(e) : ok())))
+      return (await git(root, 'rev-parse', 'HEAD')).trim()
+    }
+    // Made on line 1 of `a`; 새로고침 moved the finding to line 5 of `b`.
+    const places = [[await commit('a', 1), 1], [await commit('b', 3), 5]] as const
+    await git(root, 'branch', 'feature')
+    const dir = join(root, '.orca', 'reviews')
+    await mkdir(dir, { recursive: true })
+    const review = ([headSha, line]: readonly [string, number], o: object = {}) => JSON.stringify({ version: 4, id: 'r1', title: 'R', status: 'submitted', repo: { base: 'main', head: 'feature', headSha }, files: [{ path: 'a.ts' }], notes: [], findings: [{ id: 'f1', severity: 'major', file: 'a.ts', line, title: 'T', message: 'M', thread: [], decision: { state: 'dismissed', reason: 'intended', at: '2026-01-02T00:00:00Z', submitted: true }, ...o }] })
+    const kept = async () => (await syncedLedger(root, 'feature')).entries.map((e) => [e.line, e.commit, e.undoneAt])
+    const [made, moved] = places
+    const undone = { undoneAt: '2026-01-04T00:00:00Z' }
+    for (const [first, second] of [[review(made), review(moved)], [review(moved), review(made)], [review(made), review(moved, undone)], [review(moved, undone), review(made)], [review(made, undone), review(moved)]]) {
+      const want = [[1, made[0], (first! + second!).includes('undoneAt') ? '2026-01-04T00:00:00Z' : undefined]]
+      // Both in one look, then one copy after the other was recorded.
+      for (const together of [true, false]) {
+        await rm(ledgerPath(root, 'feature'), { force: true })
+        await rm(join(dir, 'z.orcareview'), { force: true })
+        await writeFile(join(dir, 'a.orcareview'), first!)
+        if (!together) await syncedLedger(root, 'feature')
+        await writeFile(join(dir, 'z.orcareview'), second!)
+        assert.deepEqual(await kept(), want)
+        assert.deepEqual(await kept(), want, 'and stays so')
+      }
+    }
+  } finally {
+    await cleanup()
+  }
+})
+
 test('the ledger takes only what was handed over: a decision an older tab marked submitted while another is on its way is neither an entry nor a take-back', async () => {
   try {
     const root = await repo()

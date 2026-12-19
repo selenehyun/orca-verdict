@@ -483,6 +483,7 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-radio input { width: 14px; height: 14px; margin: 3px 0 0; flex: none; accent-color: var(--orca-primary); }
 .gh-radio small { display: block; color: var(--orca-muted-foreground); font-size: 11px; }
 .gh-submit .gh-banner { margin: 0; }
+.gh-compose .gh-banner { margin: 6px 0; }
 .gh-submit .gh-input { min-height: 72px; }
 .gh-submit > .gh-row { margin-top: 8px; }
 .gh-modal { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding-top: 14vh; background: color-mix(in srgb, #000 45%, transparent); }

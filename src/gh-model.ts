@@ -4,7 +4,7 @@
 import type { AgentChecks } from './checks'
 import { needsDecision } from './decisions'
 import { codeOf } from './i18n'
-import { type CodePlace, type DiffLine, fileStatus, type Finding, isRepoSlug, readHead, type Review, type ReviewFile, type Step } from './format'
+import { bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
 export type DiffSide = 'LEFT' | 'RIGHT'
@@ -132,7 +132,7 @@ export type GhLoad = {
   /** The first page of each list, in the same answer (fewer frame messages); the rest via gh.page. */
   first?: { threads: { items: GhThread[]; next?: number }; viewed: { items: [string, ViewedState][]; next?: number } }
 }
-export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'account' | 'oldDraft' | 'draftCommit' | 'draftLarge'
+export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'whichPr' | 'account' | 'oldDraft' | 'draftCommit' | 'draftLarge'
 
 /** `https://github.com/o/r/pull/12` (any tail), `github.com/o/r/pull/12` or `o/r#12`. */
 export function parsePrUrl(input: string): { owner: string; repo: string; number: number } | undefined {
@@ -142,6 +142,9 @@ export function parsePrUrl(input: string): { owner: string; repo: string; number
   const number = Number(m[3])
   return Number.isSafeInteger(number) && number > 0 ? { owner: m[1], repo: m[2], number } : undefined
 }
+
+/** The PRs a `whichPr` error names, for the person to pick from; none for any other text. */
+export const whichPrs = (error: string) => (codeOf(error) === 'gh.err.whichPr' ? (error.match(/[\w.-]+\/[\w.-]+#\d+/g) ?? []).flatMap((x) => parsePrUrl(x) ?? []) : [])
 
 /** The same PR, however its owner and repo are cased (gh answers GitHub's casing). */
 export const samePr = (a: { owner: string; repo: string; number: number } | undefined, b: { owner: string; repo: string; number: number }) =>
@@ -730,6 +733,35 @@ function carryOf(old: Review, fresh: Review, maps: Maps, asks: Carry['asks']): C
   return { old, fresh, shown, moved, rebased, maps, asks }
 }
 
+/** A marked place on a file without its lines may have been moved meanwhile, by the file's own diff and not for certain
+ *  (place): it goes back to where its held review has it, so every carry starts from the line that was sure. Told by what it is,
+ *  without its line; one the held review has twice, or not at all, stays. */
+function onHeld(r: Review, held: Held): Review {
+  type Placed = { line: number; endLine?: number; unconfirmed?: true }
+  const what = (p: Placed) => JSON.stringify({ ...p, line: 0, endLine: 0, unconfirmed: 0 })
+  const back = <T extends Placed>(p: T, path: string, twins: (on: Review) => T[], is = what): T => {
+    const on = p.unconfirmed && held.get(path)
+    if (!on) return p
+    const [was, more] = twins(on).filter((x) => is(x) === is(p))
+    return !was || more || was.line === p.line ? p : { ...p, line: was.line, ...(p.endLine !== undefined ? { endLine: p.endLine + was.line - p.line } : {}) }
+  }
+  const findingOf = (on: Review, id: string) => on.findings.find((f) => f.id === id)
+  const codes = (f?: Finding) => [...(f?.explain?.steps ?? []), ...(f?.explain?.answers ?? []).flatMap((a) => a.steps)].flatMap((s): CodePlace[] => (s.kind === 'code' ? [s] : s.kind === 'trace' ? s.hops : []))
+  const id = (x: Placed) => (x as unknown as { id: string }).id
+  return {
+    ...r,
+    notes: r.notes.map((n) => back(n, n.file, (on) => on.notes.filter((x) => x.file === n.file), id)),
+    findings: r.findings.map((f) => {
+      const step = (s: Step): Step => (s.kind === 'code' ? back(s, s.path, (on) => codes(findingOf(on, f.id)) as (typeof s)[]) : s.kind === 'trace' ? { ...s, hops: s.hops.map((x) => back(x, x.path, (on) => codes(findingOf(on, f.id)))) } : s)
+      return {
+        ...back(f, f.file, (on) => on.findings.filter((x) => x.file === f.file), id),
+        ...(f.edits ? { edits: f.edits.map((e) => back(e, e.path, (on) => findingOf(on, f.id)?.edits ?? [])) } : {}),
+        ...(f.explain ? { explain: { ...f.explain, steps: f.explain.steps.map(step), ...(f.explain.answers ? { answers: f.explain.answers.map((a) => ({ ...a, steps: a.steps.map(step) })) } : {}) } } : {})
+      }
+    })
+  }
+}
+
 /** The review on the fresh build's diff and head, with its own findings, notes, status and id (a PR-URL review
  *  takes the PR's title and summary too, as opening it again does). `lost`: some finding's or note's line is not
  *  found again, so this review cannot be carried (the editor opens the new head as its own round). `asks`: the file versions
@@ -737,7 +769,8 @@ function carryOf(old: Review, fresh: Review, maps: Maps, asks: Carry['asks']): C
  *  `held` (the editor's): a place still where its file's held review has it moves from that one, every other from `old`; on a
  *  file `fresh` lists without the lines it is to read in (`unread`: those GitHub sent none of go by the file's own diff), it stays until they are there, marked unconfirmed
  *  when the commits moved (it may be saved so): the carry that places it takes that mark off. */
-export function carryReview(old: Review, fresh: Review, maps: Maps = {}, held?: Held): { review: Review; changed: string[]; lost: boolean; asks: Record<string, Versions> } {
+export function carryReview(now: Review, fresh: Review, maps: Maps = {}, held?: Held): { review: Review; changed: string[]; lost: boolean; asks: Record<string, Versions> } {
+  const old = held?.size ? onHeld(now, held) : now
   const asks: Carry['asks'] = {}
   const carries = new Map<Review, Carry>()
   const by = (r: Review) => carries.get(r) ?? carries.set(r, carryOf(r, fresh, maps, asks)).get(r)!
@@ -803,6 +836,26 @@ export function carryReview(old: Review, fresh: Review, maps: Maps = {}, held?: 
     lost: findings.includes(undefined) || notes.includes(undefined),
     asks
   }
+}
+
+/** How far lines nothing is on may fill a review file: the last 1 MiB of the size it is written and read with is for what
+ *  findings, notes and answers add later. */
+const FIT_BYTES = MAX_REVIEW_BYTES - 1024 * 1024
+/** The one size budget of a review file, measured as it is written, whole: lines a finding or note is on stay up to
+ *  MAX_REVIEW_BYTES, all others while the file stays within FIT_BYTES. The biggest of those leave their lines out first
+ *  (`missing`). Undefined when it would still not fit, or lose lines something is on. */
+export function fitted(review: Review): Review | undefined {
+  const bytes = (r: Pick<Review, 'files'>) => new TextEncoder().encode(serializeReview(r as Review)).length
+  const bare = review.files.map((f) => (f.hunks?.length ? bothSides({ ...f, hunks: [], note: 'missing' }) : f))
+  // Each file's lines measured alone, against the same file without them: the whole past the limit is never built as one text.
+  const lines = review.files.map((f, i) => (f === bare[i] ? 0 : bytes({ files: [f] }) - bytes({ files: [bare[i]!] })))
+  const least = bytes({ ...review, files: bare })
+  const used = new Set([...review.findings.map((f) => f.file), ...review.notes.map((n) => n.file)])
+  const isUsed = (i: number) => used.has(review.files[i]!.path)
+  let size = least
+  const kept = new Set([...lines.keys()].sort((a, b) => Number(isUsed(b)) - Number(isUsed(a)) || lines[a]! - lines[b]!).filter((i) => size + lines[i]! <= (isUsed(i) ? MAX_REVIEW_BYTES : FIT_BYTES) && ((size += lines[i]!), true)))
+  if (least > MAX_REVIEW_BYTES || [...lines.keys()].some((i) => lines[i]! > 0 && isUsed(i) && !kept.has(i))) return undefined
+  return { ...review, files: review.files.map((f, i) => (kept.has(i) ? f : bare[i]!)) }
 }
 
 /** Where a comment box's or question card's lines sit on the fresh diff: they follow their text as findings do (`follow`),

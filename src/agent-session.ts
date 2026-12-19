@@ -69,7 +69,8 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
   // as prInfo checks. gh missing, signed out or slow says nothing, so the branch name stands then.
   const isThePr = async (path: string) => {
     const [owner, name] = repo.split('/')
-    return prOfHead(path, undefined, { gh: ghExec(path, 15_000) }).then((pr) => samePr(pr, { owner, repo: name, number: number! }), (e: unknown) => (e instanceof GhError && e.code === 'noPr' ? false : Promise.reject(e)))
+    const about = { owner: owner!, repo: name!, number: number! }
+    return prOfHead(path, undefined, { about, gh: ghExec(path, 15_000) }).then((pr) => samePr(pr, about), (e: unknown) => (e instanceof GhError && ['noPr', 'whichPr'].includes(e.code) ? false : Promise.reject(e)))
   }
   for (const w of [...(number ? on((b) => isPrBranch(b, number)) : []), ...on((b) => b === branch)]) if (!number || (await isThePr(w.path).catch(() => true))) return w
   return same.find((w) => w.origin) ?? same[0]

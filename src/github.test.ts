@@ -395,7 +395,7 @@ test('a lost discard is done only when one answer shows the same account, the PR
   assert.equal(await discard({ repository: null, node: null }, [gone]), 'unknownOutcome')
   assert.equal(await discard(null, [gone]), 'unknownOutcome')
   // The review itself must be told gone: not missing from the answer, nor beside another error, nor an error about something else.
-  for (const [data, errors] of [[here, [gone]], [here, undefined], [{ ...here, node: null }, [gone, { type: 'FORBIDDEN', path: ['node'], message: 'no' }]], [{ ...here, node: null }, [gone, { type: 'NOT_FOUND', path: ['repository'], message: 'no' }]], [{ ...here, node: null }, [{ type: 'NOT_FOUND', message: 'no' }]]] as const)
+  for (const [data, errors] of [[here, [gone]], [here, undefined], [{ ...here, node: null }, [gone, { type: 'FORBIDDEN', path: ['node'], message: 'no' }]], [{ ...here, node: null }, [gone, { type: 'NOT_FOUND', path: ['repository'], message: 'no' }]], [{ ...here, node: null }, [{ type: 'NOT_FOUND', message: 'no' }]], [{ ...here, node: {} }, undefined]] as const)
     assert.equal(await discard(data, errors as unknown[] | undefined), 'unknownOutcome', JSON.stringify([data, errors]))
   // Published on the web: not a discard. Still a draft: not done.
   assert.equal(await discard({ ...here, node: { state: 'COMMENTED' } }), 'changed')
@@ -489,6 +489,27 @@ test('a PR too big for one review file still opens: its biggest files without th
   assert.deepEqual(r.files.map((f) => [f.path, f.note, f.hunks!.length]), [['big.ts', 'missing', 0], ['small.ts', undefined, 1], ['mid.ts', undefined, 1]])
   const text = serializeReview(r)
   assert.ok(text.length < 8 * 1024 * 1024 && parseReview(text).ok)
+})
+
+test('the size of a new PR review is counted whole, as it is written: lines are left out only past 7 MiB, so findings have room, and long paths left without lines count too', async () => {
+  const sha = (c: string) => c.repeat(40)
+  const build = async (files: { path: string; chars: number }[]) => {
+    const { exec } = fake((c) => {
+      if (c.path === 'repos/o/r/pulls/7') return http(200, { title: 'T', body: null, html_url: 'https://github.com/o/r/pull/7', changed_files: files.length, head: { sha: sha('a') }, base: { sha: sha('b'), ref: 'main' } })
+      if (c.path.includes('/files')) return http(200, files.map((f) => ({ filename: f.path, status: 'modified', additions: 1, deletions: 0, changes: 1, patch: `@@ -0,0 +1 @@\n+${'x'.repeat(f.chars)}` })))
+      return http(200, { merge_base_commit: { sha: sha('c') } })
+    })
+    const r = await buildRemoteReview(new GitHub(exec), ref)
+    return { size: new TextEncoder().encode(serializeReview(r)).length, cut: r.files.filter((f) => f.note === 'missing').length }
+  }
+  const many = (last: number) => Array.from({ length: 2000 }, (_, i) => ({ path: `f${i}.ts`, chars: i === 1999 ? last : 3300 }))
+  const some = await build(many(1))
+  assert.equal(some.cut, 0)
+  assert.deepEqual(await build(many(1 + 7_340_032 - some.size)), { size: 7_340_032, cut: 0 })
+  const over = await build(many(2 + 7_340_032 - some.size))
+  assert.ok(over.cut > 0 && over.size < 7_340_032, JSON.stringify(over))
+  const long = await build(Array.from({ length: 2800 }, (_, i) => ({ path: `${'d'.repeat(900)}/${i}.ts`, chars: 9000 })))
+  assert.ok(long.cut > 0 && long.size <= 8_388_608, JSON.stringify(long))
 })
 
 test("the repo of a bare PR number is the one gh resolves here; none is not an error", async () => {

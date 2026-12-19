@@ -486,7 +486,8 @@ var en = {
   "gh.err.changed": "This changed on GitHub since it was shown here, so nothing was sent. The latest is shown now: check it, then try again. Your text is kept.",
   "gh.err.busy": "Still sending the previous request.",
   "gh.err.noPr": "This branch has no pull request on GitHub.",
-  "gh.err.account": "gh now uses the account {detail}, not the one this PR was read with, so nothing was sent. The PR is shown again for {detail}: check it, then try again. Your text is kept.",
+  "gh.err.whichPr": "Verdict can't tell which pull request this branch belongs to: {detail}. Pick it in the review, or open it by its URL.",
+  "gh.err.account": "gh now uses the account {detail}, not the one this PR was read with, so nothing was sent. What you wrote stays with the earlier account: it is here again once gh uses that account.",
   "gh.err.oldDraft": "Your pending review was started on an older commit ({detail}), so its comments sit on that commit's lines and nothing was sent. Discard it (Submit review \u2192 Discard) or submit it on GitHub, then try again. Your text is kept.",
   "gh.err.draftCommit": "GitHub doesn't say which commit your pending review is on, so nothing was sent. Discard it (Submit review \u2192 Discard) or submit it on GitHub, then try again. Your text is kept.",
   "gh.err.draftLarge": "Your pending review has {detail} comments, more than Verdict can check in one read, so nothing was sent. Submit or discard it on GitHub. Your text is kept.",
@@ -525,6 +526,7 @@ var en = {
   "gh.prLoading": "This review's pull request is still loading, so nothing was sent. Your text is kept: send it again once it is here.",
   "gh.linesUnread": "This file's lines aren't here yet, so nothing was sent. Your text keeps its place: refresh, or copy it into a file comment.",
   "gh.refreshedApart": "Some findings point at lines the new diff no longer shows, so the new head opened as its own review; this one stays as it was.",
+  "gh.refreshedBig": "With this review's findings and notes the new diff is too big for one file, so the new head opened as its own review; this one stays as it was.",
   "gh.notReady": "GitHub isn't loaded yet.",
   "gh.listTitle": "GitHub threads",
   "gh.noThreads": "No threads yet",
@@ -1166,7 +1168,8 @@ var es = {
   "gh.err.changed": "Esto cambi\xF3 en GitHub desde que se mostr\xF3 aqu\xED, as\xED que no se envi\xF3 nada. Ahora se muestra lo \xFAltimo: rev\xEDsalo y vuelve a intentarlo. Tu texto se conserva.",
   "gh.err.busy": "Todav\xEDa se est\xE1 enviando la petici\xF3n anterior.",
   "gh.err.noPr": "Esta rama no tiene pull request en GitHub.",
-  "gh.err.account": "gh usa ahora la cuenta {detail}, no la que ley\xF3 esta PR, as\xED que no se envi\xF3 nada. La PR se muestra de nuevo para {detail}: rev\xEDsala y vuelve a intentarlo. Tu texto se conserva.",
+  "gh.err.whichPr": "No est\xE1 claro a qu\xE9 pull request pertenece esta rama: {detail}. El\xEDgela en la revisi\xF3n o \xE1brela por su URL.",
+  "gh.err.account": "gh usa ahora la cuenta {detail}, no la que ley\xF3 esta PR, as\xED que no se envi\xF3 nada. Lo que escribiste queda con la cuenta anterior: vuelve a aparecer aqu\xED cuando gh use esa cuenta.",
   "gh.err.oldDraft": "Tu revisi\xF3n pendiente se empez\xF3 en un commit anterior ({detail}): sus comentarios est\xE1n en las l\xEDneas de ese commit y no se envi\xF3 nada. Desc\xE1rtala (Enviar revisi\xF3n \u2192 Descartar) o env\xEDala en GitHub y vuelve a intentarlo. Tu texto se conserva.",
   "gh.err.draftCommit": "GitHub no indica en qu\xE9 commit est\xE1 tu revisi\xF3n pendiente, as\xED que no se envi\xF3 nada. Desc\xE1rtala (Enviar revisi\xF3n \u2192 Descartar) o env\xEDala en GitHub y vuelve a intentarlo. Tu texto se conserva.",
   "gh.err.draftLarge": "Tu revisi\xF3n pendiente tiene {detail} comentarios, m\xE1s de los que Verdict puede comprobar en una lectura, as\xED que no se envi\xF3 nada. Env\xEDala o desc\xE1rtala en GitHub. Tu texto se conserva.",
@@ -1205,6 +1208,7 @@ var es = {
   "gh.prLoading": "La pull request de esta revisi\xF3n a\xFAn se est\xE1 cargando, as\xED que no se envi\xF3 nada. Tu texto se conserva: env\xEDalo de nuevo cuando est\xE9 lista.",
   "gh.linesUnread": "Las l\xEDneas de este archivo a\xFAn no est\xE1n aqu\xED, as\xED que no se envi\xF3 nada. Tu texto conserva su lugar: actualiza, o c\xF3pialo en un comentario de archivo.",
   "gh.refreshedApart": "Algunos hallazgos apuntan a l\xEDneas que el diff nuevo ya no muestra, as\xED que el head nuevo se abri\xF3 como revisi\xF3n aparte; esta queda como estaba.",
+  "gh.refreshedBig": "Con los hallazgos y las notas de esta revisi\xF3n, el diff nuevo es demasiado grande para un archivo, as\xED que el head nuevo se abri\xF3 como revisi\xF3n aparte; esta queda como estaba.",
   "gh.notReady": "GitHub a\xFAn no se ha cargado.",
   "gh.listTitle": "Hilos de GitHub",
   "gh.noThreads": "A\xFAn no hay hilos",
@@ -1846,7 +1850,8 @@ var fr = {
   "gh.err.changed": "Ceci a chang\xE9 sur GitHub depuis son affichage ici, rien n'a donc \xE9t\xE9 envoy\xE9. La derni\xE8re version est affich\xE9e : v\xE9rifiez-la, puis r\xE9essayez. Votre texte est conserv\xE9.",
   "gh.err.busy": "La requ\xEAte pr\xE9c\xE9dente est encore en cours d'envoi.",
   "gh.err.noPr": "Cette branche n'a pas de pull request sur GitHub.",
-  "gh.err.account": "gh utilise maintenant le compte {detail}, pas celui qui a lu cette PR : rien n'a \xE9t\xE9 envoy\xE9. La PR est affich\xE9e \xE0 nouveau pour {detail} : v\xE9rifiez-la, puis r\xE9essayez. Votre texte est conserv\xE9.",
+  "gh.err.whichPr": "Impossible de savoir \xE0 quelle pull request appartient cette branche : {detail}. Choisissez-la dans la revue ou ouvrez-la par son URL.",
+  "gh.err.account": "gh utilise maintenant le compte {detail}, pas celui qui a lu cette PR : rien n'a \xE9t\xE9 envoy\xE9. Ce que vous avez \xE9crit reste avec l'ancien compte et r\xE9appara\xEEt ici quand gh l'utilise de nouveau.",
   "gh.err.oldDraft": "Votre revue en attente a commenc\xE9 sur un commit plus ancien ({detail}) : ses commentaires sont sur les lignes de ce commit et rien n'a \xE9t\xE9 envoy\xE9. Supprimez-la (Envoyer la revue \u2192 Abandonner) ou envoyez-la sur GitHub, puis r\xE9essayez. Votre texte est conserv\xE9.",
   "gh.err.draftCommit": "GitHub n'indique pas sur quel commit se trouve votre revue en attente : rien n'a \xE9t\xE9 envoy\xE9. Supprimez-la (Envoyer la revue \u2192 Abandonner) ou envoyez-la sur GitHub, puis r\xE9essayez. Votre texte est conserv\xE9.",
   "gh.err.draftLarge": "Votre revue en attente a {detail} commentaires, plus que Verdict ne peut v\xE9rifier en une lecture : rien n'a \xE9t\xE9 envoy\xE9. Envoyez-la ou supprimez-la sur GitHub. Votre texte est conserv\xE9.",
@@ -1885,6 +1890,7 @@ var fr = {
   "gh.prLoading": "La pull request de cette revue est encore en cours de chargement, rien n'a donc \xE9t\xE9 envoy\xE9. Votre texte est conserv\xE9 : renvoyez-le une fois charg\xE9e.",
   "gh.linesUnread": "Les lignes de ce fichier ne sont pas encore l\xE0, rien n'a donc \xE9t\xE9 envoy\xE9. Votre texte garde sa place : actualisez, ou copiez-le dans un commentaire de fichier.",
   "gh.refreshedApart": "Certains constats visent des lignes que le nouveau diff ne montre plus : le nouveau head s'est ouvert comme revue \xE0 part ; celle-ci reste telle quelle.",
+  "gh.refreshedBig": "Avec les constats et les notes de cette revue, le nouveau diff est trop gros pour un seul fichier : le nouveau head s'est ouvert comme revue \xE0 part ; celle-ci reste telle quelle.",
   "gh.notReady": "GitHub n'est pas encore charg\xE9.",
   "gh.listTitle": "Fils GitHub",
   "gh.noThreads": "Pas encore de fil",
@@ -2526,7 +2532,8 @@ var ja = {
   "gh.err.changed": "\u3053\u3053\u306B\u8868\u793A\u3055\u308C\u305F\u5F8C\u306B GitHub \u5074\u3067\u5909\u66F4\u3055\u308C\u305F\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u6700\u65B0\u306E\u72B6\u614B\u3092\u8868\u793A\u3057\u3066\u3044\u307E\u3059\u3002\u78BA\u8A8D\u3057\u3066\u304B\u3089\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002\u5165\u529B\u3057\u305F\u6587\u7AE0\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002",
   "gh.err.busy": "\u524D\u306E\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u307E\u3060\u9001\u4FE1\u4E2D\u3067\u3059\u3002",
   "gh.err.noPr": "\u3053\u306E\u30D6\u30E9\u30F3\u30C1\u306B\u306F GitHub \u306E PR \u304C\u3042\u308A\u307E\u305B\u3093\u3002",
-  "gh.err.account": "gh \u306F\u3053\u306E PR \u3092\u8AAD\u3093\u3060\u30A2\u30AB\u30A6\u30F3\u30C8\u3067\u306F\u306A\u304F {detail} \u3092\u4F7F\u3063\u3066\u3044\u308B\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002{detail} \u3067 PR \u3092\u8868\u793A\u3057\u76F4\u3057\u305F\u306E\u3067\u3001\u78BA\u8A8D\u3057\u3066\u304B\u3089\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u66F8\u3044\u305F\u30C6\u30AD\u30B9\u30C8\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002",
+  "gh.err.whichPr": "\u3053\u306E\u30D6\u30E9\u30F3\u30C1\u304C\u3069\u306E PR \u306E\u3082\u306E\u304B\u5224\u65AD\u3067\u304D\u307E\u305B\u3093: {detail}\u3002\u30EC\u30D3\u30E5\u30FC\u3067\u9078\u3076\u304B\u3001URL \u3067\u958B\u3044\u3066\u304F\u3060\u3055\u3044\u3002",
+  "gh.err.account": "gh \u306F\u3053\u306E PR \u3092\u8AAD\u3093\u3060\u30A2\u30AB\u30A6\u30F3\u30C8\u3067\u306F\u306A\u304F {detail} \u3092\u4F7F\u3063\u3066\u3044\u308B\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u66F8\u3044\u305F\u30C6\u30AD\u30B9\u30C8\u306F\u4EE5\u524D\u306E\u30A2\u30AB\u30A6\u30F3\u30C8\u306E\u3082\u306E\u3068\u3057\u3066\u6B8B\u308A\u3001gh \u304C\u305D\u306E\u30A2\u30AB\u30A6\u30F3\u30C8\u306B\u623B\u308B\u3068\u3053\u3053\u306B\u518D\u3073\u8868\u793A\u3055\u308C\u307E\u3059\u3002",
   "gh.err.oldDraft": "\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u306F\u53E4\u3044\u30B3\u30DF\u30C3\u30C8({detail})\u3067\u59CB\u307E\u3063\u3066\u304A\u308A\u3001\u305D\u306E\u30B3\u30E1\u30F3\u30C8\u306F\u305D\u306E\u30B3\u30DF\u30C3\u30C8\u306E\u884C\u306B\u4ED8\u3044\u3066\u3044\u308B\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30EC\u30D3\u30E5\u30FC\u3092\u9001\u4FE1 \u2192 \u7834\u68C4\u3067\u524A\u9664\u3059\u308B\u304B GitHub \u3067\u9001\u4FE1\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u66F8\u3044\u305F\u30C6\u30AD\u30B9\u30C8\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002",
   "gh.err.draftCommit": "\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u304C\u3069\u306E\u30B3\u30DF\u30C3\u30C8\u306E\u3082\u306E\u304B GitHub \u304C\u793A\u3055\u306A\u3044\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30EC\u30D3\u30E5\u30FC\u3092\u9001\u4FE1 \u2192 \u7834\u68C4\u3067\u524A\u9664\u3059\u308B\u304B GitHub \u3067\u9001\u4FE1\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u66F8\u3044\u305F\u30C6\u30AD\u30B9\u30C8\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002",
   "gh.err.draftLarge": "\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u306E\u30B3\u30E1\u30F3\u30C8\u304C {detail} \u4EF6\u3042\u308A\u3001Verdict \u304C\u4E00\u5EA6\u306B\u78BA\u8A8D\u3067\u304D\u308B\u6570\u3092\u8D85\u3048\u308B\u305F\u3081\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002GitHub \u3067\u9001\u4FE1\u307E\u305F\u306F\u7834\u68C4\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u66F8\u3044\u305F\u30C6\u30AD\u30B9\u30C8\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002",
@@ -2565,6 +2572,7 @@ var ja = {
   "gh.prLoading": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306E\u30D7\u30EB\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u307E\u3060\u8AAD\u307F\u8FBC\u307F\u4E2D\u306E\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u5165\u529B\u3057\u305F\u6587\u7AE0\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002\u8AAD\u307F\u8FBC\u307F\u304C\u7D42\u308F\u3063\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u9001\u4FE1\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "gh.linesUnread": "\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u884C\u304C\u307E\u3060\u8AAD\u307F\u8FBC\u307E\u308C\u3066\u3044\u306A\u3044\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u5165\u529B\u3057\u305F\u6587\u7AE0\u306E\u4F4D\u7F6E\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002\u66F4\u65B0\u3059\u308B\u304B\u3001\u30D5\u30A1\u30A4\u30EB\u30B3\u30E1\u30F3\u30C8\u306B\u30B3\u30D4\u30FC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "gh.refreshedApart": "\u65B0\u3057\u3044 diff \u306B\u306A\u3044\u884C\u3092\u6307\u3059\u6307\u6458\u304C\u3042\u308B\u305F\u3081\u3001\u65B0\u3057\u3044 head \u306F\u5225\u306E\u30EC\u30D3\u30E5\u30FC\u3068\u3057\u3066\u958B\u304D\u307E\u3057\u305F\u3002\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306F\u305D\u306E\u307E\u307E\u3067\u3059\u3002",
+  "gh.refreshedBig": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306E\u6307\u6458\u3068\u30E1\u30E2\u3092\u52A0\u3048\u308B\u3068\u65B0\u3057\u3044 diff \u304C 1 \u3064\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u53CE\u307E\u3089\u306A\u3044\u305F\u3081\u3001\u65B0\u3057\u3044 head \u306F\u5225\u306E\u30EC\u30D3\u30E5\u30FC\u3068\u3057\u3066\u958B\u304D\u307E\u3057\u305F\u3002\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306F\u305D\u306E\u307E\u307E\u3067\u3059\u3002",
   "gh.notReady": "GitHub \u3092\u307E\u3060\u8AAD\u307F\u8FBC\u3093\u3067\u3044\u307E\u305B\u3093\u3002",
   "gh.listTitle": "GitHub \u30B9\u30EC\u30C3\u30C9",
   "gh.noThreads": "\u30B9\u30EC\u30C3\u30C9\u306F\u307E\u3060\u3042\u308A\u307E\u305B\u3093",
@@ -3206,7 +3214,8 @@ var ko = {
   "gh.err.changed": "\uD654\uBA74\uC5D0 \uBCF4\uC778 \uB4A4 GitHub\uC5D0\uC11C \uBC14\uB00C\uC5B4 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC9C0\uAE08 \uCD5C\uC2E0 \uC0C1\uD0DC\uB97C \uBCF4\uC5EC \uB4DC\uB9AC\uB2C8 \uD655\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC2B5\uB2C8\uB2E4.",
   "gh.err.busy": "\uC774\uC804 \uC694\uCCAD\uC744 \uC544\uC9C1 \uBCF4\uB0B4\uB294 \uC911\uC785\uB2C8\uB2E4.",
   "gh.err.noPr": "\uC774 \uBE0C\uB79C\uCE58\uC5D0\uB294 GitHub PR\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.",
-  "gh.err.account": "gh\uAC00 \uC774 PR\uC744 \uC77D\uC740 \uACC4\uC815\uC774 \uC544\uB2CC {detail} \uACC4\uC815\uC744 \uC4F0\uACE0 \uC788\uC5B4 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. {detail} \uACC4\uC815\uC73C\uB85C PR\uC744 \uB2E4\uC2DC \uBCF4\uC5EC \uB4DC\uB9AC\uB2C8 \uD655\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC2B5\uB2C8\uB2E4.",
+  "gh.err.whichPr": "\uC774 \uBE0C\uB79C\uCE58\uAC00 \uC5B4\uB290 PR\uC758 \uAC83\uC778\uC9C0 \uD655\uC2E4\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: {detail}. \uB9AC\uBDF0\uC5D0\uC11C \uACE0\uB974\uAC70\uB098 URL\uB85C \uC5EC\uC138\uC694.",
+  "gh.err.account": "gh\uAC00 \uC774 PR\uC744 \uC77D\uC740 \uACC4\uC815\uC774 \uC544\uB2CC {detail} \uACC4\uC815\uC744 \uC4F0\uACE0 \uC788\uC5B4 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC791\uC131\uD55C \uAE00\uC740 \uC774\uC804 \uACC4\uC815\uC758 \uAC83\uC73C\uB85C \uB0A8\uC544 \uC788\uACE0, gh\uAC00 \uADF8 \uACC4\uC815\uC744 \uB2E4\uC2DC \uC4F0\uBA74 \uC5EC\uAE30\uC5D0 \uB2E4\uC2DC \uB098\uC635\uB2C8\uB2E4.",
   "gh.err.oldDraft": "\uBCF4\uB958 \uC911 \uB9AC\uBDF0\uAC00 \uC774\uC804 \uCEE4\uBC0B({detail})\uC5D0\uC11C \uC2DC\uC791\uB418\uC5B4 \uADF8 \uCF54\uBA58\uD2B8\uAC00 \uADF8 \uCEE4\uBC0B\uC758 \uC904\uC5D0 \uB2EC\uB824 \uC788\uC73C\uBBC0\uB85C \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uB9AC\uBDF0 \uC81C\uCD9C \u2192 \uC0AD\uC81C\uB85C \uC9C0\uC6B0\uAC70\uB098 GitHub\uC5D0\uC11C \uC81C\uCD9C\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC2B5\uB2C8\uB2E4.",
   "gh.err.draftCommit": "GitHub\uAC00 \uBCF4\uB958 \uC911 \uB9AC\uBDF0\uC758 \uCEE4\uBC0B\uC744 \uC54C\uB824 \uC8FC\uC9C0 \uC54A\uC544 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uB9AC\uBDF0 \uC81C\uCD9C \u2192 \uC0AD\uC81C\uB85C \uC9C0\uC6B0\uAC70\uB098 GitHub\uC5D0\uC11C \uC81C\uCD9C\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC2B5\uB2C8\uB2E4.",
   "gh.err.draftLarge": "\uBCF4\uB958 \uC911 \uB9AC\uBDF0\uC758 \uB313\uAE00\uC774 {detail}\uAC1C\uB85C Verdict\uAC00 \uD55C \uBC88\uC5D0 \uD655\uC778\uD560 \uC218 \uC788\uB294 \uC218\uBCF4\uB2E4 \uB9CE\uC544 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. GitHub\uC5D0\uC11C \uC81C\uCD9C\uD558\uAC70\uB098 \uC0AD\uC81C\uD558\uC138\uC694. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC2B5\uB2C8\uB2E4.",
@@ -3245,6 +3254,7 @@ var ko = {
   "gh.prLoading": "\uC774 \uB9AC\uBDF0\uC758 PR\uC744 \uC544\uC9C1 \uBD88\uB7EC\uC624\uB294 \uC911\uC774\uB77C \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC73C\uB2C8 \uB2E4 \uBD88\uB7EC\uC628 \uB4A4 \uB2E4\uC2DC \uBCF4\uB0B4\uC138\uC694.",
   "gh.linesUnread": "\uC774 \uD30C\uC77C\uC758 \uC904\uC774 \uC544\uC9C1 \uC5C6\uC5B4 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC791\uC131\uD55C \uAE00\uACFC \uC704\uCE58\uB294 \uB0A8\uC544 \uC788\uC73C\uB2C8 \uC0C8\uB85C\uACE0\uCE68\uD558\uAC70\uB098 \uD30C\uC77C \uCF54\uBA58\uD2B8\uB85C \uC62E\uACA8 \uC801\uC73C\uC138\uC694.",
   "gh.refreshedApart": "\uC77C\uBD80 \uC9C0\uC801\uC774 \uC0C8 diff\uC5D0 \uC5C6\uB294 \uC904\uC744 \uAC00\uB9AC\uCF1C, \uC0C8 head\uB294 \uBCC4\uB3C4 \uB9AC\uBDF0\uB85C \uC5F4\uC5C8\uC2B5\uB2C8\uB2E4. \uC774 \uB9AC\uBDF0\uB294 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4.",
+  "gh.refreshedBig": "\uC774 \uB9AC\uBDF0\uC758 \uC9C0\uC801\uACFC \uBA54\uBAA8\uB97C \uB354\uD558\uBA74 \uC0C8 diff\uAC00 \uD30C\uC77C \uD558\uB098\uC5D0 \uB2F4\uAE30\uC5D0 \uB108\uBB34 \uCEE4\uC11C, \uC0C8 head\uB294 \uBCC4\uB3C4 \uB9AC\uBDF0\uB85C \uC5F4\uC5C8\uC2B5\uB2C8\uB2E4. \uC774 \uB9AC\uBDF0\uB294 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4.",
   "gh.notReady": "GitHub\uB97C \uC544\uC9C1 \uBD88\uB7EC\uC624\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.",
   "gh.listTitle": "GitHub \uC2A4\uB808\uB4DC",
   "gh.noThreads": "\uC544\uC9C1 \uC2A4\uB808\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4",
@@ -3886,7 +3896,8 @@ var pt = {
   "gh.err.changed": "Isto mudou no GitHub desde que foi exibido aqui, ent\xE3o nada foi enviado. A vers\xE3o mais recente est\xE1 na tela: confira e tente de novo. Seu texto foi mantido.",
   "gh.err.busy": "A requisi\xE7\xE3o anterior ainda est\xE1 sendo enviada.",
   "gh.err.noPr": "Este branch n\xE3o tem pull request no GitHub.",
-  "gh.err.account": "O gh agora usa a conta {detail}, n\xE3o a que leu esta PR, ent\xE3o nada foi enviado. A PR \xE9 mostrada de novo para {detail}: confira e tente de novo. Seu texto foi mantido.",
+  "gh.err.whichPr": "N\xE3o d\xE1 para saber a qual pull request este branch pertence: {detail}. Escolha na revis\xE3o ou abra pela URL.",
+  "gh.err.account": "O gh agora usa a conta {detail}, n\xE3o a que leu esta PR, ent\xE3o nada foi enviado. O que voc\xEA escreveu fica com a conta anterior e volta a aparecer aqui quando o gh usar essa conta.",
   "gh.err.oldDraft": "Sua revis\xE3o pendente come\xE7ou em um commit anterior ({detail}): os coment\xE1rios dela est\xE3o nas linhas desse commit e nada foi enviado. Descarte-a (Enviar revis\xE3o \u2192 Descartar) ou envie-a no GitHub e tente de novo. Seu texto foi mantido.",
   "gh.err.draftCommit": "O GitHub n\xE3o diz em qual commit est\xE1 sua revis\xE3o pendente, ent\xE3o nada foi enviado. Descarte-a (Enviar revis\xE3o \u2192 Descartar) ou envie-a no GitHub e tente de novo. Seu texto foi mantido.",
   "gh.err.draftLarge": "Sua revis\xE3o pendente tem {detail} coment\xE1rios, mais do que o Verdict consegue verificar numa leitura, ent\xE3o nada foi enviado. Envie-a ou descarte-a no GitHub. Seu texto foi mantido.",
@@ -3925,6 +3936,7 @@ var pt = {
   "gh.prLoading": "O pull request desta revis\xE3o ainda est\xE1 carregando, ent\xE3o nada foi enviado. Seu texto foi mantido: envie de novo quando terminar.",
   "gh.linesUnread": "As linhas deste arquivo ainda n\xE3o est\xE3o aqui, ent\xE3o nada foi enviado. Seu texto mant\xE9m o lugar: atualize ou copie-o para um coment\xE1rio de arquivo.",
   "gh.refreshedApart": "Alguns achados apontam para linhas que o diff novo n\xE3o mostra mais, ent\xE3o o head novo abriu como revis\xE3o \xE0 parte; esta fica como estava.",
+  "gh.refreshedBig": "Com os achados e as notas desta revis\xE3o, o diff novo \xE9 grande demais para um arquivo, ent\xE3o o head novo abriu como revis\xE3o \xE0 parte; esta fica como estava.",
   "gh.notReady": "O GitHub ainda n\xE3o carregou.",
   "gh.listTitle": "Threads do GitHub",
   "gh.noThreads": "Ainda n\xE3o h\xE1 threads",
@@ -4566,7 +4578,8 @@ var zh = {
   "gh.err.changed": "\u6B64\u5185\u5BB9\u5728\u6B64\u5904\u663E\u793A\u540E\u5DF2\u5728 GitHub \u4E0A\u53D1\u751F\u53D8\u5316\uFF0C\u56E0\u6B64\u672A\u53D1\u9001\u3002\u73B0\u5728\u663E\u793A\u7684\u662F\u6700\u65B0\u72B6\u6001\uFF1A\u8BF7\u786E\u8BA4\u540E\u91CD\u8BD5\u3002\u60A8\u7684\u6587\u5B57\u5DF2\u4FDD\u7559\u3002",
   "gh.err.busy": "\u4E0A\u4E00\u4E2A\u8BF7\u6C42\u4ECD\u5728\u53D1\u9001\u4E2D\u3002",
   "gh.err.noPr": "\u8BE5\u5206\u652F\u5728 GitHub \u4E0A\u6CA1\u6709\u62C9\u53D6\u8BF7\u6C42\u3002",
-  "gh.err.account": "gh \u73B0\u5728\u4F7F\u7528\u7684\u662F\u8D26\u6237 {detail}\uFF0C\u800C\u4E0D\u662F\u8BFB\u53D6\u6B64 PR \u65F6\u7684\u8D26\u6237\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u3002\u5DF2\u6309 {detail} \u91CD\u65B0\u663E\u793A\u8BE5 PR\uFF1A\u8BF7\u68C0\u67E5\u540E\u518D\u8BD5\u3002\u4F60\u5199\u7684\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002",
+  "gh.err.whichPr": "\u65E0\u6CD5\u786E\u5B9A\u6B64\u5206\u652F\u5C5E\u4E8E\u54EA\u4E2A PR\uFF1A{detail}\u3002\u8BF7\u5728\u8BC4\u5BA1\u4E2D\u9009\u62E9\uFF0C\u6216\u7528 URL \u6253\u5F00\u3002",
+  "gh.err.account": "gh \u73B0\u5728\u4F7F\u7528\u7684\u662F\u8D26\u6237 {detail}\uFF0C\u800C\u4E0D\u662F\u8BFB\u53D6\u6B64 PR \u65F6\u7684\u8D26\u6237\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u3002\u4F60\u5199\u7684\u5185\u5BB9\u4FDD\u7559\u5728\u4E4B\u524D\u7684\u8D26\u6237\u4E0B\uFF1Agh \u518D\u6B21\u4F7F\u7528\u8BE5\u8D26\u6237\u65F6\u4F1A\u91CD\u65B0\u663E\u793A\u5728\u8FD9\u91CC\u3002",
   "gh.err.oldDraft": "\u4F60\u7684\u5F85\u63D0\u4EA4\u8BC4\u5BA1\u662F\u5728\u8F83\u65E7\u7684\u63D0\u4EA4\uFF08{detail}\uFF09\u4E0A\u5F00\u59CB\u7684\uFF0C\u5176\u8BC4\u8BBA\u4F4D\u4E8E\u8BE5\u63D0\u4EA4\u7684\u884C\u4E0A\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u3002\u8BF7\u901A\u8FC7\u201C\u63D0\u4EA4\u8BC4\u5BA1 \u2192 \u653E\u5F03\u201D\u5220\u9664\u5B83\u6216\u5728 GitHub \u4E0A\u63D0\u4EA4\uFF0C\u7136\u540E\u518D\u8BD5\u3002\u4F60\u5199\u7684\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002",
   "gh.err.draftCommit": "GitHub \u6CA1\u6709\u8BF4\u660E\u4F60\u7684\u5F85\u63D0\u4EA4\u8BC4\u5BA1\u4F4D\u4E8E\u54EA\u4E2A\u63D0\u4EA4\u4E0A\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u3002\u8BF7\u901A\u8FC7\u201C\u63D0\u4EA4\u8BC4\u5BA1 \u2192 \u653E\u5F03\u201D\u5220\u9664\u5B83\u6216\u5728 GitHub \u4E0A\u63D0\u4EA4\uFF0C\u7136\u540E\u518D\u8BD5\u3002\u4F60\u5199\u7684\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002",
   "gh.err.draftLarge": "\u4F60\u7684\u5F85\u63D0\u4EA4\u8BC4\u5BA1\u6709 {detail} \u6761\u8BC4\u8BBA\uFF0C\u8D85\u8FC7 Verdict \u4E00\u6B21\u8BFB\u53D6\u80FD\u6838\u5BF9\u7684\u6570\u91CF\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u3002\u8BF7\u5728 GitHub \u4E0A\u63D0\u4EA4\u6216\u653E\u5F03\u5B83\u3002\u4F60\u5199\u7684\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002",
@@ -4605,6 +4618,7 @@ var zh = {
   "gh.prLoading": "\u6B64\u8BC4\u5BA1\u7684\u62C9\u53D6\u8BF7\u6C42\u4ECD\u5728\u52A0\u8F7D\uFF0C\u56E0\u6B64\u672A\u53D1\u9001\u3002\u60A8\u7684\u6587\u5B57\u5DF2\u4FDD\u7559\uFF1A\u52A0\u8F7D\u5B8C\u6210\u540E\u8BF7\u91CD\u65B0\u53D1\u9001\u3002",
   "gh.linesUnread": "\u6B64\u6587\u4EF6\u7684\u884C\u5C1A\u672A\u8BFB\u5165\uFF0C\u56E0\u6B64\u672A\u53D1\u9001\u3002\u60A8\u7684\u6587\u5B57\u548C\u4F4D\u7F6E\u5DF2\u4FDD\u7559\uFF1A\u8BF7\u5237\u65B0\uFF0C\u6216\u5C06\u5176\u590D\u5236\u5230\u6587\u4EF6\u8BC4\u8BBA\u4E2D\u3002",
   "gh.refreshedApart": "\u90E8\u5206\u53D1\u73B0\u6307\u5411\u65B0 diff \u4E2D\u5DF2\u4E0D\u5B58\u5728\u7684\u884C,\u56E0\u6B64\u65B0\u7684 head \u5DF2\u4F5C\u4E3A\u5355\u72EC\u7684\u8BC4\u5BA1\u6253\u5F00;\u6B64\u8BC4\u5BA1\u4FDD\u6301\u4E0D\u53D8\u3002",
+  "gh.refreshedBig": "\u52A0\u4E0A\u6B64\u8BC4\u5BA1\u7684\u53D1\u73B0\u548C\u5907\u6CE8\u540E\uFF0C\u65B0\u7684 diff \u592A\u5927\uFF0C\u65E0\u6CD5\u653E\u5165\u4E00\u4E2A\u6587\u4EF6\uFF0C\u56E0\u6B64\u65B0\u7684 head \u5DF2\u4F5C\u4E3A\u5355\u72EC\u7684\u8BC4\u5BA1\u6253\u5F00\uFF1B\u6B64\u8BC4\u5BA1\u4FDD\u6301\u4E0D\u53D8\u3002",
   "gh.notReady": "GitHub \u5C1A\u672A\u52A0\u8F7D\u3002",
   "gh.listTitle": "GitHub \u8BA8\u8BBA",
   "gh.noThreads": "\u8FD8\u6CA1\u6709\u8BA8\u8BBA",
@@ -6118,7 +6132,7 @@ async function migrate(root, l) {
     copies ??= await reviewCopies(root);
     const ids = new Set(from.entries.map((e) => e.id));
     const settled = copies.flatMap(settledOf).filter((x) => ids.has(x.id) && dated(x.at));
-    next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies, e)), settled).ledger, migrated: [...next.migrated ?? [], old] };
+    next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies, e)), settled, await datesOf(root, [...next.entries, ...from.entries])).ledger, migrated: [...next.migrated ?? [], old] };
   }
   if (next !== l) await writeAtomic(join3(await realReviewsDir(root), ledgerName(l.branch)), JSON.stringify(next, null, 2) + "\n");
   return next;
@@ -6138,12 +6152,13 @@ async function reviewCopies(root) {
 }
 async function fold(root, branch, entries, settled) {
   const ledger = await readLedger(root, branch);
-  const next = addEntries(ledger, entries, settled);
+  const dates = await datesOf(root, [...ledger.entries, ...entries]);
+  const next = addEntries(ledger, entries, settled, dates);
   if (!next.added) return { ledger, added: 0 };
   const known2 = new Map(ledger.entries.map((e) => [e.id, e]));
   const left = new Set(next.ledger.entries.map((e) => e.id));
   const fresh = [];
-  for (const e of next.ledger.entries) if (!known2.has(e.id) || compareSaid(said(known2.get(e.id)), said(e))) fresh.push({ ...e, commit: e.commit || await decisionCommit(root, branch, e.at) });
+  for (const e of next.ledger.entries) if (known2.get(e.id) !== e) fresh.push({ ...e, commit: e.commit || await decisionCommit(root, branch, e.at) });
   const dropped = next.ledger.dropped ?? {};
   const gone = [
     ...Object.entries(dropped).filter(([id, at2]) => ledger.dropped?.[id] !== at2).map(([id, at2]) => ({ id, at: at2 })),
@@ -6151,7 +6166,7 @@ async function fold(root, branch, entries, settled) {
   ];
   const dir = await realReviewsDir(root);
   await excludeReviews(root);
-  const out = addEntries(await readLedger(root, branch), fresh, gone);
+  const out = addEntries(await readLedger(root, branch), fresh, gone, dates);
   if (out.added) await writeAtomic(join3(dir, ledgerName(branch)), JSON.stringify(out.ledger, null, 2) + "\n");
   return out;
 }
@@ -6272,8 +6287,18 @@ function entriesOf(r, commit) {
 }
 var entryId = (r, f) => `${r.id ?? r.title}/${f.id}`;
 var dated = (at2) => time(at2) > -Infinity;
+async function datesOf(root, entries) {
+  const first = new Map(entries.map((e) => [e.id, e.commit]));
+  const twice = new Set(entries.filter((e) => e.commit !== first.get(e.id)).map((e) => e.id));
+  const commits = [...new Set(entries.filter((e) => twice.has(e.id) && /^[0-9a-f]{7,64}$/.test(e.commit)).map((e) => e.commit))];
+  const at2 = await Promise.all(commits.map((c) => run(root, ["log", "-1", "--format=%ct", c, "--"]).then(Number, () => Infinity)));
+  return new Map(commits.map((c, i) => [c, at2[i]]));
+}
 var settledOf = (r) => r.findings.filter((f) => !f.decision || f.decision.state !== "dismissed" && !f.decision.choice && handedOver(r, f)).map((f) => ({ id: entryId(r, f), at: decidedAt(f) }));
-function addEntries(l, entries, settled = []) {
+function addEntries(l, entries, settled = [], dates = /* @__PURE__ */ new Map()) {
+  const age = (e) => dates.get(e.commit) ?? Infinity;
+  const place = (e) => JSON.stringify([e.commit ? 0 : 1, e.commit, e.line, e.file, e.title, e.summary, e.quote]);
+  const older = (a, b) => age(a) === age(b) ? place(a) <= place(b) : age(a) < age(b);
   const have = new Map(l.entries.map((e) => [e.id, e]));
   const dropped = { ...l.dropped };
   const latest = /* @__PURE__ */ new Map();
@@ -6289,8 +6314,16 @@ function addEntries(l, entries, settled = []) {
   }
   for (const e of entries) {
     const was = have.get(e.id);
+    if (was && unchanged(was, e)) {
+      const [made, back] = [older(was, e) ? was : e, time(since(was)) >= time(since(e)) ? was : e];
+      if (made === was && back === was) continue;
+      const { undoneAt: _was, ...rest } = made;
+      have.set(e.id, { ...rest, ...back.undoneAt ? { undoneAt: back.undoneAt } : {} });
+      added++;
+      continue;
+    }
     if (was ? compareSaid(said(was), said(e)) >= 0 : e.id in dropped && compareSaid({ at: dropped[e.id] }, said(e)) > 0) continue;
-    have.set(e.id, was && unchanged(was, e) ? { ...was, undoneAt: since(e) } : e);
+    have.set(e.id, e);
     delete dropped[e.id];
     added++;
   }
@@ -6335,6 +6368,7 @@ function changedFiles(before, after) {
     return !a || !b || diffKey([a]) !== diffKey([b]) || !!a.status && !!b.status && a.status !== b.status;
   });
 }
+var FIT_BYTES = MAX_REVIEW_BYTES - 1024 * 1024;
 
 // src/import.ts
 var isObj4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
