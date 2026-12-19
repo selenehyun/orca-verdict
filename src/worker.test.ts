@@ -228,10 +228,13 @@ test('a CLI path set inside the review’s checkout starts for no role: the dire
   const bin = join(root, 'bin', 'claude')
   await mkdir(join(root, 'bin'))
   await writeFile(bin, await readFile(await fakeCli('ok'), 'utf8'), { mode: 0o755 })
-  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: bin }, results: { 'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false } } }) })
+  // Another workspace has the focus: an open before the tab's bind (no workspacePath) must not take it for the review's.
+  const workspaces = [{ id: 'ws-1', kind: 'worktree' as const, name: 'feature', path: root, branch: 'feature', hostId: 'local' }, { id: 'ws-2', kind: 'folder' as const, name: 'other', path: at.workspacePath, branch: null, hostId: 'local' }]
+  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: bin }, results: { 'workspace.list': { workspaces, truncated: false }, 'workspace.readContext': { workspaceId: 'ws-2', branch: '', displayName: 'other', terminals: [] } } }) })
   const status = await worker.request('director.open', { brief, workspacePath: root })
   const warm = await worker.request('explain.warm', { workspacePath: root })
-  assert.deepEqual([status.available, codeOf(status.reason), warm.ok, codeOf(warm.reason)], [false, 'cli.inCheckout', false, 'cli.inCheckout'])
+  const early = await worker.request('director.open', { brief })
+  assert.deepEqual([status.available, codeOf(status.reason), warm.ok, codeOf(warm.reason), early.available, codeOf(early.reason)], [false, 'cli.inCheckout', false, 'cli.inCheckout', false, 'cli.inCheckout'])
   await rm(root, { recursive: true, force: true })
 })
 

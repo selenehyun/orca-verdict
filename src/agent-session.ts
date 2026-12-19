@@ -5,7 +5,6 @@
 // Also the review editor's other agent-run requests: the agent cursor's director, the on-the-spot explainer
 // and investigator (one CLI process per editor, closed when idle), the skills list and the cost ledger.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies } from './ask-reply'
 import { agentWaiter, asksPerson, deliver, inWorkspace, launch, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
@@ -23,7 +22,7 @@ import { parseReview } from './format'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf, t } from './i18n'
-import { execProgram, outside, programEnv } from './git'
+import { execProgram, outside, spawnCli } from './git'
 import { ghExec } from './github'
 import { isPrBranch, parsePrUrl, samePr } from './gh-model'
 
@@ -333,8 +332,14 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
     const id = p.ok && runActive(p.review) ? p.review.skillRun?.id : undefined
     // Not one this worker drove: its driver stopped on an error, and taking it over would type the skill again.
-    if (id && !driven.has(id) && !drives.has(file) && !pending.has(file) && !starting.has(file))
-      await updateReview(file, (r) => endLostRun(r, id, coded('skills.fail.lost'))).catch((e: unknown) => orca.log(`lost run not ended: ${String(e)}`))
+    if (!id || driven.has(id)) return
+    // Lost only by a record store that answered: a failed read (here or when the worker started) says nothing, and a record
+    // found now (the start's read failed) is taken over as the start would have.
+    const saved = await orca.storage.get(DRIVES_KEY).then((v) => (v ?? {}) as Record<string, Drive>, (e: unknown) => void orca.log(`skill runs not read: ${String(e)}`))
+    if (!saved || drives.has(file) || pending.has(file) || starting.has(file) || driven.has(id)) return
+    const had = saved[`${file}\n${id}`]
+    if (had?.ws?.id) return void drive(file, had, true)
+    await updateReview(file, (r) => endLostRun(r, id, coded('skills.fail.lost'))).catch((e: unknown) => orca.log(`lost run not ended: ${String(e)}`))
   }
   // One run at a time per file: a second press (another tab) while this file's run starts is refused.
   const starting = new Set<string>()
@@ -452,7 +457,14 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
     authors.set(panel.id, brief.agent)
     const ws = await deps.resolveWorkspace(workspacePath).catch(() => undefined)
     const checkout = ws?.path
-    const run = await runnerFor(panel.id, 'director', checkout)
+    let run = await runnerFor(panel.id, 'director', checkout)
+    // Not named by the tab (an open before its bind): the focused workspace may not be the review's, so a CLI inside any
+    // local checkout is refused. A later open that names the review's workspace replaces a director begun elsewhere.
+    if (!workspacePath && run.cli) {
+      const cli = run.cli
+      const { workspaces } = await orca.host.call('workspace.list').catch(() => ({ workspaces: undefined }))
+      if (!workspaces || !workspaces.filter((w) => w.hostId === 'local' || w.hostId === null).every((w) => outside(cli, w.path))) run = { ...run, cli: null, missing: coded('cli.inCheckout', { cli }) }
+    }
     const model = run.model || DEFAULT_MODEL
     const effort = run.effort
     const superseded = () => newestOpen.get(panel.id) !== me
@@ -618,10 +630,18 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
     const ws = await deps.resolveWorkspace(workspacePath)
     const { model, effort, cli, missing } = await runnerFor(panel.id, 'director', ws.path)
     if (!cli) throw new Error(missing)
+    // Through spawnCli, as every role: the CLI is checked again as it starts.
     const stdout = await new Promise<string>((resolve, fail) => {
-      const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, env: programEnv([ws.path]), timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (!e || /^\s*\{[\s\S]*\}\s*$/.test(String(out)) ? resolve(String(out)) : fail(e)))
-      child.stdin?.on('error', () => {}) // EPIPE when the CLI exits first: the callback above reports it
-      child.stdin?.end() // the CLI otherwise waits for stdin before it starts
+      const child = spawnCli([cli], listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, checkout: ws.path })
+      let out = ''
+      const timer = setTimeout(() => child.kill(), 90_000)
+      child.stdout.setEncoding('utf8')
+      child.stderr.on('data', () => {}) // drained, so a chatty CLI never stalls on a full pipe
+      child.stdout.on('data', (d) => ((out += d), out.length > 4 * 1024 * 1024 && child.kill()))
+      child.on('error', (e: Error) => (clearTimeout(timer), fail(e)))
+      child.on('exit', (code: number | null) => (clearTimeout(timer), code === 0 || /^\s*\{[\s\S]*\}\s*$/.test(out) ? resolve(out) : fail(new Error(`claude exited ${code}`))))
+      child.stdin.on('error', () => {}) // EPIPE when the CLI exits first: the exit says why
+      child.stdin.end() // the CLI otherwise waits for stdin before it starts
     })
     const out = parseListOutput(stdout)
     if (typeof out === 'string') throw new Error(out)

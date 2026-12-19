@@ -344,6 +344,18 @@ test('a run its file says is going, with no driver saved, is never sent again: i
   assert.deepEqual(host.callsOf('terminal.sendText').filter((c) => (c as { text: string }).text === '/self-review'), [])
 })
 
+test('a run whose records cannot be read is left running: lost is decided only on a read that answered', async () => {
+  const { bot, file, hostWith, where, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
+  const review = JSON.parse(await readFile(file(bot), 'utf8'))
+  await writeFile(file(bot), JSON.stringify({ ...review, skillRun: { session: 't-1', id: 'live0001', items: [{ name: 'self-review', status: 'running', typed: true }, { name: 'code-review', status: 'queued' }] } }))
+  const host = hostWith({}, { 'storage.get': () => { throw new Error('storage unavailable') } })
+  worker = await mountWorker(main, { host })
+  await bind()
+  await worker.request('skills.ask', { ...where, review: { ...where.review, tags: await tagsOf(file(bot)) }, session: 't-1' }).catch(() => null)
+  await new Promise((ok) => setTimeout(ok, 500))
+  assert.deepEqual(JSON.parse(await readFile(file(bot), 'utf8')).skillRun.items.map((x: { status: string }) => x.status), ['running', 'queued'])
+})
+
 test('a run in a workspace Orca no longer lists is still cancelled, from the editor’s own copy', async () => {
   const { root, bot } = await setup()
   const file = join(bot, '.orca', 'reviews', 'pr.orcareview')
