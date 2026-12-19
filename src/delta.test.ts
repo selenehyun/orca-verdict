@@ -167,7 +167,7 @@ test('finding ids holding the key\'s own ":" and ",": the round ends, and a key 
   r = fixed(send(reduce(r, { type: 'fixVerdict', id: 'auth.ts:41', verdict: 'reopened', at: later }).review), 'auth.ts:41', '2026-12-17T12:00:00Z')
   assert.deepEqual([resend(r, r.handoff!.key).changed, roundDone(r)], [0, true])
   // A key from before v5 holds ids raw.
-  const raw = r.handoff!.key.replace('v5;', 'v4;').replace('auth.ts%3a41', 'auth.ts:41').replace('a%2cb', 'a,b')
+  const raw = r.handoff!.key.replace('v6;', 'v4;').replace('auth.ts%3a41', 'auth.ts:41').replace('a%2cb', 'a,b')
   assert.equal(raw.includes('auth.ts:41:accepted') && raw.includes('a,b:accepted'), true)
   assert.equal(resend(r, raw).changed, 0)
 })
@@ -180,7 +180,7 @@ test('ids that read as another id once encoded, or that encodeURIComponent canno
   const r: Review = { ...s, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(s) } }
   assert.equal(resend(r, r.handoff!.key).changed, 0)
   // The same hand-off in a key from before v5, which held ids raw: nothing changed either.
-  const raw = r.handoff!.key.replace('v5;', 'v4;').replace('foo%3a7', 'foo:7').replace('foo%253A7', 'foo%3A7').replace('a%3aaccepted%2cb', 'a:accepted,b')
+  const raw = r.handoff!.key.replace('v6;', 'v4;').replace('foo%3a7', 'foo:7').replace('foo%253A7', 'foo%3A7').replace('a%3aaccepted%2cb', 'a:accepted,b').replace('09%3a00%3a00Z', '09:00:00Z')
   assert.equal(raw.includes('a:accepted,b:open:ask@q'), true)
   assert.equal(resend(r, raw).changed, 0)
 })

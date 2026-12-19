@@ -13,7 +13,7 @@ const waiting = new Set<{ text: string; done: () => void }>()
 const decodeText = (text: string): ParseResult => {
   const read = parseReview(text)
   // A decision the agent already has shows as handed over, whichever build wrote the file.
-  const value = read.ok && settled(read.review) !== read.review ? { ...read, review: settled(read.review) } : read
+  const value = read.ok ? { ...read, review: settled(read.review) } : read
   raw.set(value, text)
   decoded = text
   for (const w of waiting) if (w.text === text) w.done()

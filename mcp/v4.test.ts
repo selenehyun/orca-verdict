@@ -505,3 +505,11 @@ test('attach_fix: every hunk needs the finding it serves or a reason; a reason a
   assert.deepEqual(looseHunks(fix), [1])
   await assert.rejects(call(root, 'review_attach_fix', { read: now(), id: 'r1', fixes: [{ findingId: 'caps', hunks, changes: [{ line: 2, findingId: 'nope' }, { line: 5, reason: 'r' }] }] }), /no finding nope/)
 })
+
+test('an id of the previous review goes only to its own finding: a new finding that brings it gets a suffix, even when the old one is not in this call', async () => {
+  const { root } = await repo()
+  await call(root, 'review_create', { id: 'r1', title: 'X', repo: REPO, findings: [caps({ id: 'n1' })] })
+  const four = caps({ id: 'n1', line: 4, title: 'An unrelated thing on four', shortTitle: 'four', quote: 'four' })
+  const out = await call(root, 'review_create', { id: 'r2', previous: 'r1', title: 'X', repo: REPO, findings: [four] })
+  assert.deepEqual((await read(out.path)).findings.map((f) => f.id), ['n1-2'])
+})

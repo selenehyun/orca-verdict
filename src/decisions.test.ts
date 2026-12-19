@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { finishSummary, findingState, orderFindings, progress, reduce, sendBlocked, statusLine } from './decisions'
+import { finishSummary, findingState, handedOver, orderFindings, progress, reduce, sendBlocked, settled, statusLine, submissionKey } from './decisions'
 import { parseReview, type Review } from './format'
 import { setLocale } from './i18n'
 
@@ -104,4 +104,24 @@ test('status line: marks and words, fix shown with its short commit', () => {
   assert.deepEqual(statusLine(find(dismissed, 'magic-retries')), ['✕ 기각 · 범위 밖 — 다음 PR'])
   const asked = reduce(r, { type: 'ask', handoff: true, id: 'lost-attempts', entryId: 'q1', text: '왜?', at }).review
   assert.deepEqual(statusLine(find(asked, 'lost-attempts')), ['? 에이전트 답변 대기'])
+})
+
+test('a decision put back to what the agent has: handed over only when no other delivery is in flight, by reduce, settled and handedOver alike', () => {
+  const id = 'no-jitter'
+  const base = sample()
+  const one = (r: Review, a: Parameters<typeof reduce>[1]) => reduce(r, a).review
+  // A delivered, B (a dismissal) sent and being delivered, then another tab goes through a draft and back to A.
+  const a = one(one(base, { type: 'accept', ids: [id], at }), { type: 'submit', at })
+  const handoff = { at, workspace: 'w', key: submissionKey(a), path: 'live' as const, agent: 'claude', terminalId: 't' }
+  const b = one({ ...a, handoff }, { type: 'dismiss', ids: [id], reason: 'intended', at: '2026-12-17T11:00:00Z' })
+  const bSent = { ...one(b, { type: 'submit', at: '2026-12-17T11:00:00Z' }), delivering: { key: submissionKey(one(b, { type: 'submit', at: '2026-12-17T11:00:00Z' })), gen: 'g' } }
+  const backToA = (r: Review) => one(one(r, { type: 'dismiss', ids: [id], reason: 'false-positive', at: '2026-12-17T12:00:00Z' }), { type: 'accept', ids: [id], at: '2026-12-17T12:01:00Z' })
+  const held = backToA(bSent)
+  assert.deepEqual([find(held, id).decision?.state, find(held, id).decision?.submitted, handedOver(held, find(held, id)), find(settled(held), id).decision?.submitted], ['accepted', undefined, false, undefined])
+  // B's hand-off failed and its mark was removed: the agent has A.
+  const { delivering: _d, ...failed } = bSent
+  const back = backToA(failed)
+  assert.deepEqual([find(back, id).decision?.submitted, handedOver(back, find(back, id))], [true, true])
+  const unmarked = { ...back, findings: back.findings.map((f) => (f.id === id ? { ...f, decision: { ...f.decision!, submitted: undefined } } : f)) }
+  assert.deepEqual([handedOver(unmarked, find(unmarked, id)), find(settled(unmarked), id).decision?.submitted], [true, true])
 })

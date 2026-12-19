@@ -100,13 +100,13 @@ export async function newestReviewFile(root: string): Promise<string | undefined
 /** Puts the editor's submitted review on disk, so the agent reads it without the person pressing ⌘S.
  *  `base` is the file as the editor last loaded it: when the disk moved on since (an agent answered
  *  meanwhile), the two are merged by id as editor/sync.ts does, never overwritten. */
-export async function writeSubmitted(file: string, mine: string, base: string): Promise<void> {
+export async function writeSubmitted(file: string, mine: string, base: string): Promise<Review> {
   const [b, m] = [parseReview(base), parseReview(mine)]
   if (!b.ok || !m.ok) throw new Error(coded('handoff.notSubmitted'))
   const baseText = serializeReview(b.review)
   // Through updateReview: an agent write landing while this one is made is merged too, not overwritten.
   // Submitted, whatever the agent's status said meanwhile: its `done` answered the decisions before these.
-  await updateReview(file, (disk) => (serializeReview(disk) === baseText ? m.review : { ...mergeReview(b.review, disk, m.review), status: 'submitted' })).catch((e: unknown) => {
+  return updateReview(file, (disk) => (serializeReview(disk) === baseText ? m.review : { ...mergeReview(b.review, disk, m.review), status: 'submitted' })).catch((e: unknown) => {
     throw e instanceof ToolError ? new Error(coded('handoff.notSubmitted')) : e // a file or merge that does not parse
   })
 }
@@ -133,6 +133,8 @@ export type HandoffOptions = {
   say?: (text: string, wait?: { terminalId: string; agent: string }) => void
   /** The person sends again a submission whose delivery is unknown (a worker went away mid-way), knowing the agent may have it. */
   resend?: boolean
+  /** Given the review as it is on disk once ready, the one about to be handed over (the worker writes its decisions to the ledger). */
+  record?: (r: Review) => Promise<unknown>
 }
 export type { HandoffResult }
 
@@ -156,6 +158,7 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
     if (Date.now() > end) throw new Error(coded('handoff.notSubmitted'))
     await sleep(poll)
   }
+  await o.record?.(review)
   const last = review.handoff
   const key = last && got(review) ? last.key : submissionKey(review)
   if (last?.key === key) {
