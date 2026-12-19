@@ -61,6 +61,10 @@ export const es: Catalog = {
   'cli.inCheckout': '{cli} está dentro de este espacio de trabajo y no se ejecuta: indica una ruta de CLI fuera de él',
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI no tiene la sesión iniciada',
   'cli.error': 'Error de {agent, select, codex {codex} other {claude}} CLI: {error}',
+  'cli.codexOld': 'Para explicar y comprobar se necesita codex {min} o posterior (encontrado: {version})',
+  'cli.mcpList': 'No se pudo leer la lista de servidores MCP de codex, así que no se inició codex: {error}',
+  'cli.mcpChanged': 'Se detuvo codex: sus servidores MCP cambiaron al iniciarse, o no se pudieron volver a leer',
+  'cli.tempFile': 'No se pudo escribir en la carpeta temporal: {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI sigue fallando: {error}',
 
   'aria.changes': 'Cambios',

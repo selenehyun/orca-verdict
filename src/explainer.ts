@@ -178,6 +178,7 @@ const CLI_GONE: (string | undefined)[] = ['cli.notFound', 'cli.signedOut']
 export function cliProblem(error: string, cli: string): string {
   // The agent by its CLI's name (claude, codex); a test stub runs through node.
   const agent = /codex/i.test(cli.split('/').pop() ?? '') ? 'codex' : 'claude'
+  if (codeOf(error)) return error // our own reason, whole and in the person's language
   if (isMissing(error)) return coded('cli.notFound', { agent, where: cli })
   if (isSignedOut(error)) return coded('cli.signedOut', { agent })
   return coded('cli.error', { agent, error: error.replace(/\s+/g, ' ').slice(0, 140) })
@@ -265,7 +266,7 @@ export class Explainer {
         this.stop = null
         resolve({ ...(answer ? { answer } : {}), steps, dropped, ms: since(), ...(sentMs !== undefined ? { sentMs } : {}), ...(firstPieceMs !== undefined ? { firstPieceMs } : {}), ...(firstStepMs !== undefined ? { firstStepMs } : {}), ...(error ? { error } : {}) })
         // A fresh process for the next question, its start-up overlapping the person's reading.
-        if (!proc.exit) proc.kill()
+        proc.kill()
         if (!error || !CLI_GONE.includes(codeOf(error)!)) this.warm()
       }
       const timeout = (key: 'live.timeout' | 'live.unfinished') => () => end(coded(key, { s: Math.round((performance.now() - t0) / 1000) }))

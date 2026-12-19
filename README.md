@@ -34,7 +34,7 @@ After you approve it, leave the plugin enabled. Then start a new agent session, 
 - A workspace on this computer. Verdict cannot open reviews in a remote (SSH) workspace, and says so there.
 - Node.js on `PATH`. Orca starts the MCP server with `node`.
 - For pull requests, the [GitHub CLI](https://cli.github.com) (`gh`), signed in.
-- A signed-in [Claude Code](https://claude.com/claude-code) CLI (`claude`) for the extras that run on the spot: the agent cursor's director, "explain" and "check". Verdict looks for `claude` on `PATH`, then in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin` and `/usr/local/bin`. You can also set the path in settings. The `codex` CLI also works for explain and check.
+- A signed-in [Claude Code](https://claude.com/claude-code) CLI (`claude`) for the extras that run on the spot: the agent cursor's director, "explain" and "check". Verdict looks for `claude` on `PATH`, then in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin` and `/usr/local/bin`. You can also set the path in settings. The `codex` CLI (0.145 or newer) also works for explain and check; it runs there without your own MCP servers, apps, plugins, hooks and saved command rules. A check may search the web, so its search queries can leave your computer. With some Codex models a search also sends recent text of the check, which can include code it has read.
   Without a signed-in CLI, reviewing still works. The editor says the CLI is missing or signed out, the cursor falls back to its built-in rules, and explain and check are not available.
 
 ## Judge an agent's review

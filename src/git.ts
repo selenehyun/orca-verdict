@@ -138,13 +138,43 @@ export function execProgram(name: string, args: string[], options: Parameters<ty
 }
 
 /** spawn for an agent CLI chosen earlier (findCli, runnerFor), checked again as it starts: a link may point into the checkout
- *  by now. PATH as programEnv gives it. Refused, nothing starts: a stand-in child fails at once with cli.inCheckout. */
+ *  by now. Its `kill` ends its whole process group: the CLI may be a wrapper (npm's is) with the real one as its child. On
+ *  Windows, which has no such group, only the process started here ends. PATH as programEnv gives it. Refused, nothing starts: a stand-in child fails at once with cli.inCheckout. */
 export function spawnCli(command: string[], args: string[], o: { cwd?: string; checkout?: string }): ReturnType<typeof spawn> {
   const tops = checkoutsOf([o.cwd ?? '.', ...(o.checkout ? [o.checkout] : [])])
   let why = new Error(coded('cli.inCheckout', { cli: command[0] }))
   if (!within(command[0], tops))
     try {
-      return spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: envFor(tops), ...(o.cwd ? { cwd: o.cwd } : {}) })
+      const child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: envFor(tops), detached: !WIN, ...(o.cwd ? { cwd: o.cwd } : {}) })
+      const alone = child.kill.bind(child)
+      // A wrapper may go first, so its exit does not end this: a number stays the group's while a member lives. Once the
+      // group is found empty (looked at on `exit`, and again before each signal after it) or refuses a signal, another program may get the
+      // number: it is never signalled again. Never 0, 1 or ours (which, being in use, no new process is given either).
+      // shortcut: a group that empties after `exit`, while a process outside it holds the pipe, can have its number taken
+      // by another group before the next look, for up to EXIT_GRACE_MS; a supervisor process that stays in the group closes it.
+      const group = child.pid ?? 0
+      let free = WIN || group <= 1 || group === process.pid
+      let exited = false
+      const look = () => {
+        try {
+          if (!free) process.kill(-group, 0)
+        } catch {
+          free = true // also when it may not be signalled: it may be another user's by now
+        }
+      }
+      child.on('exit', () => ((exited = true), look()))
+      child.on('close', () => (free = true))
+      child.kill = (signal) => {
+        if (exited) look()
+        if (free) return alone(signal)
+        try {
+          return process.kill(-group, signal ?? 'SIGTERM')
+        } catch {
+          free = true // refused: as in look()
+          return alone(signal)
+        }
+      }
+      return child
     } catch (e) {
       why = e as Error // some start errors are thrown (a bad executable format): reported like the others
     }
@@ -154,12 +184,12 @@ export function spawnCli(command: string[], args: string[], o: { cwd?: string; c
 }
 /** `done` once an agent CLI has ended and all it wrote is read: at `close`. `exit` can come before the last output, when what
  *  still writes is a process a wrapper script left behind. One that holds the pipe open without ending gets EXIT_GRACE_MS
- *  from the exit, then the pipes are closed here, so `close` always comes. */
+ *  from the exit, then it is ended and the pipes are closed here, so `close` always comes. */
 const EXIT_GRACE_MS = 5000
 export function onEnd(child: ReturnType<typeof spawn>, done: (code: number | null) => void) {
   let grace: ReturnType<typeof setTimeout> | undefined
   // setImmediate: output that waited behind a busy worker is read before the pipes go.
-  child.on('exit', () => (grace = setTimeout(() => setImmediate(() => (child.stdout.destroy(), child.stderr.destroy())), EXIT_GRACE_MS)))
+  child.on('exit', () => (grace = setTimeout(() => setImmediate(() => (child.kill(), child.stdout.destroy(), child.stderr.destroy())), EXIT_GRACE_MS)))
   child.on('close', (code) => (clearTimeout(grace), done(code)))
 }
 

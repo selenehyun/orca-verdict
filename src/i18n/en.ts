@@ -63,6 +63,10 @@ export const en = {
   'cli.inCheckout': '{cli} is inside this workspace, so it is not run: set a CLI path outside it',
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI is not signed in',
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI error: {error}',
+  'cli.codexOld': 'Verdict needs codex {min} or newer to explain and check (found: {version})',
+  'cli.mcpList': 'codex did not say which MCP servers it has, so it was not started: {error}',
+  'cli.mcpChanged': 'codex was stopped: its MCP servers changed, or could not be read again, as it started',
+  'cli.tempFile': "Couldn't write to the temp folder: {error}",
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI keeps failing: {error}',
 
   // Header and layout

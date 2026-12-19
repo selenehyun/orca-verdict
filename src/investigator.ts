@@ -197,7 +197,7 @@ export function toVerdict(raw: unknown): Omit<InvestigateResult, 'ms'> {
   return { verdict, answer, evidence }
 }
 
-/** As ExplainerOptions: `agent` picks the runner (codex: its sandbox's read-only mode, no web or gh allow-list). */
+/** As ExplainerOptions: `agent` picks the runner (codex: its sandbox's read-only mode, no gh, the web's index only). */
 export type InvestigatorOptions = { command: string[]; agent?: Agent; model: string; effort: string; totalMs?: number; onUsage?: UsageListener }
 
 /** Checks in flight, by request id; each is its own CLI process in the workspace. */
@@ -220,7 +220,7 @@ export class Investigator {
         over = true
         clearTimeout(timer)
         this.running.delete(a.requestId)
-        if (!proc.exit) proc.kill()
+        proc.kill()
         resolve({ ...r, ms: since() })
       }
       const timer = setTimeout(() => end({ evidence: [], error: coded('live.timeout', { s: Math.round((this.opts.totalMs ?? INVESTIGATE_MS) / 1000) }) }), this.opts.totalMs ?? INVESTIGATE_MS)

@@ -10,14 +10,15 @@ declare module 'node:child_process' {
   export function spawn(
     command: string,
     args: string[],
-    options?: { cwd?: string; env?: Record<string, string | undefined>; stdio?: unknown }
+    options?: { cwd?: string; env?: Record<string, string | undefined>; stdio?: unknown; detached?: boolean }
   ): {
     stdin: { write(chunk: string): boolean; end(): void; on(event: 'error', fn: (error: Error) => void): void }
     stdout: { setEncoding(encoding: 'utf8'): void; destroy(): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
     stderr: { setEncoding(encoding: 'utf8'): void; destroy(): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
     on(event: 'exit' | 'close', fn: (code: number | null) => void): void
     on(event: 'error', fn: (error: Error) => void): void
-    kill(signal?: 'SIGKILL'): void
+    kill: (signal?: 'SIGKILL') => boolean
+    pid?: number
   }
 }
 declare module 'node:fs/promises' {
@@ -50,6 +51,7 @@ declare module 'node:fs' {
   export function mkdirSync(path: string, options?: { recursive?: boolean }): void
   export function existsSync(path: string): boolean
   export function writeFileSync(path: string, data: string): void
+  export function rmSync(path: string, options?: { force?: boolean }): void
 }
 declare module 'node:path' {
   export function join(...parts: string[]): string
@@ -86,6 +88,8 @@ declare module 'node:test' {
 }
 declare function setImmediate(fn: (value?: unknown) => void): unknown
 declare var process: {
+  kill(pid: number, signal?: 'SIGTERM' | 'SIGKILL' | 0): true
+  pid: number
   cwd(): string
   argv: string[]
   execPath: string
