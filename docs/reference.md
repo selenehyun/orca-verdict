@@ -189,7 +189,7 @@ flowchart LR
   E --> V[renderer.ts + anchors.ts]
 ```
 
-Each event gets the rules' cues at once; the director (when the CLI is there and the level's budget allows a cue) answers about a second later with a plan in the same catalog, which replaces them. Without the CLI, or signed out, the header says `커서: 규칙만` and the rules carry on. The director process starts when the review opens (one warm-up turn), restarts after 30 turns, ends when the cursor is turned off or the code changes (what was still on its way to it is not sent, or refused), and is asked only when the screen key changed; when a finding is focused it prefetches the hesitation plan.
+Each event gets the rules' cues at once; the director (when the CLI is there and the level's budget allows a cue) answers about a second later with a plan in the same catalog, which replaces them. Without the CLI, or signed out, the header says `커서: 규칙만` and the rules carry on. The director process starts when the review opens (one warm-up turn), restarts after 30 turns, ends when the cursor is turned off, the code changes or another review takes the tab (what was still on its way to it is not sent, or refused), and is asked only when the screen key changed; when a finding is focused it prefetches the hesitation plan.
 
 ### PR mode
 

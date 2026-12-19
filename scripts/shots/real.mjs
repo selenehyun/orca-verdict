@@ -1268,15 +1268,20 @@ if (process.argv[5] === 'popup') {
   // Another review in a tab whose bind was refused: its director is opened for its own ledger.
   await ev(`(() => {
     const H = window.__handlers
+    document.querySelector('.skills-btn').click() // keys reach the page again
     window.__costs = []
+    const get = orca.storage.get
+    orca.storage.get = async (k) => (k === 'cost:other-review-3' && (await new Promise((ok) => setTimeout(ok, 6000))), get(k))
     H['director.close'] = async () => ({ ok: true })
     H['director.open'] = async (x) => (window.__costs.push((x.upload ? JSON.parse(window.__texts[x.upload]) : x).cost), { available: true, model: 'stub', effort: 'low' })
     H['review.bind'] = async () => { throw new Error('\\u2063i18n:workspace.remote{"name":"feature","host":"ssh:devbox"}') }
     window.__pon['review.rebind'].forEach((f) => f())
   })()`)
   await sleep(1000)
-  await ev(`(() => { const r = JSON.parse(window.__text); window.__costs.length = 0; window.__handlers['review.bind'] = async () => ({ workspacePath: '/ws/b', file: '/ws/b/r.orcareview' }); window.__replace(JSON.stringify({ ...r, id: 'other-review-3', title: 'Other 3', repo: { ...r.repo, headSha: 'f'.repeat(40) } })) })()`)
-  await sleep(5000) // its brief crosses in pieces
+  await ev(`(() => { const r = JSON.parse(window.__text); window.__costs.length = 0; window.__handlers['review.bind'] = async () => ({ workspacePath: '/ws/b', file: '/ws/b/r.orcareview' }); window.__replace(JSON.stringify({ ...r, id: 'other-review-3', title: 'Other 3', repo: { ...r.repo, headSha: 'f'.repeat(40) } })); document.activeElement.blur() })()`)
+  // The level changed while the new review still waits for storage opens its director; the draw after it opens no second one.
+  await key('l', 'KeyL')
+  await sleep(10_000) // its brief crosses in pieces
   check((await ev('window.__costs.join()')) === 'cost:other-review-3', `the new review's director is booked on it: ${await ev('window.__costs.join()')}`)
   // Another review takes a PR's tab while its director waits for GitHub's facts, and storage is slow: the first one's never opens.
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'orca', { configurable: true, set(v) {

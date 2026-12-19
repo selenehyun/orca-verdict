@@ -836,6 +836,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const gen = ++opening
     const cost = host.cost()
     const { signal } = sending
+    told = codeOfReview(r)
     director = { available: false, model: '', effort: '', reason: coded('cursor.preparing') }
     let pr
     if (signals.prMode && r.github) {

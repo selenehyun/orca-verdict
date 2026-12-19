@@ -233,6 +233,7 @@ function popover(r: Review): HTMLElement {
     const failed = (s && askFailed.get(askOf(s))) || place().failed
     if (failed && !pending) pop.append(h('p', { class: 'hint', role: 'alert' }, failed))
     else if (pending) pop.append(h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.loading')))
+    else if (s) pop.append(h('p', { class: 'hint' }, t('skills.askedBefore')))
     // Nothing to list and nothing on its way (no workspace for the background call): open the agent.
     const openFailed = host.openFailed()
     if (!s && !pending)
@@ -245,16 +246,17 @@ function popover(r: Review): HTMLElement {
   if (!list.length) pop.append(h('p', { class: 'hint' }, t('skills.empty')))
   const sending = presses.busy(runKey())
   const runBtn = busyBtn(h('span', {}), { class: 'btn sm primary' }, sending, run) as HTMLButtonElement
+  const mine = picked() // of the review drawn here: the next one's may be current before it is drawn
   const paint = () => {
-    const n = list.filter((x) => picked().has(x.name)).length
+    const n = list.filter((x) => mine.has(x.name)).length
     runBtn.lastElementChild!.textContent = t('skills.run', { n })
     runBtn.disabled = !n || sending || runActive(r)
     runBtn.title = runActive(r) ? t('skills.running') : ''
   }
   const ul = h('ul', { class: 'skills-list' })
   for (const sk of list) {
-    const box = h('input', { type: 'checkbox', checked: picked().has(sk.name) }) as HTMLInputElement
-    box.addEventListener('change', () => (box.checked ? picked().add(sk.name) : picked().delete(sk.name), paint()))
+    const box = h('input', { type: 'checkbox', checked: mine.has(sk.name) }) as HTMLInputElement
+    box.addEventListener('change', () => (box.checked ? mine.add(sk.name) : mine.delete(sk.name), paint()))
     // A user-only skill: Verdict types /name into the session, as the person would.
     const typedMark = sk.userOnly ? h('span', { class: 'skills-typed', title: t('skills.typedTitle'), 'aria-label': t('skills.typedTitle') }, t('skills.typed')) : null
     ul.append(h('li', {}, h('label', {}, box, h('span', { class: 'skills-name' }, sk.name, typedMark), sk.description ? h('span', { class: 'skills-desc' }, sk.description) : null)))
