@@ -75,20 +75,28 @@ async function writeLedger(root: string, l: Ledger): Promise<void> {
   await writeAtomic(join(dir, ledgerName(l.branch)), JSON.stringify(l, null, 2) + '\n')
 }
 
-/** Where the branch pointed when the review's first decision was made: the newest reflog entry committed
- *  before it (a later rebase or amend recommits, so it is skipped). A late record must not stamp a later HEAD,
- *  or placeChanged would miss the edits made in between. The branch tip, then HEAD, when git cannot say. */
-async function decisionCommit(root: string, branch: string, r: Pick<Review, 'findings'>): Promise<string> {
-  const first = r.findings.flatMap((f) => (f.decision?.submitted ? [f.decision.at] : [])).sort()[0]
-  const then = first ? (await git(root, ['log', '-g', '-1', '--format=%H', `--before=${first}`, branch, '--']).catch(() => '')).trim() : ''
+/** Where the branch pointed when a decision was made at `at`: the newest reflog entry committed before it
+ *  (a later rebase or amend recommits, so it is skipped). A late record must not stamp a later HEAD, or
+ *  placeChanged would miss the edits made in between. The branch tip, then HEAD, when git cannot say. */
+async function decisionCommit(root: string, branch: string, at: string): Promise<string> {
+  const then = (await git(root, ['log', '-g', '-1', '--format=%H', `--before=${at}`, branch, '--']).catch(() => '')).trim()
   return then || (await git(root, ['rev-parse', '--verify', '-q', `${branch}^{commit}`]).catch(() => '')).trim() || (await gitHead(root)) || 'HEAD'
+}
+/** The review's entries, each stamped with the commit at its own decision; entries the ledger already has
+ *  as they are (addEntries skips them) are not looked up. */
+async function stampedEntries(root: string, branch: string, l: Ledger, r: Pick<Review, 'id' | 'title' | 'findings'>): Promise<LedgerEntry[]> {
+  const have = new Map(l.entries.map((e) => [e.id, e.at]))
+  const entries = entriesOf(r, '')
+  for (const e of entries) if (have.get(e.id) !== e.at) e.commit = await decisionCommit(root, branch, e.at)
+  return entries
 }
 
 /** Adds a submitted review's dismissals and choices to its branch's ledger, stamped with decisionCommit. */
 export async function recordDecisions(root: string, review: Review): Promise<{ branch: string; added: number }> {
   const branch = await branchOf(root, review.repo?.head)
-  const entries = entriesOf(review, await decisionCommit(root, branch, review))
+  const entries = await stampedEntries(root, branch, await readLedger(root, branch), review)
   if (!entries.length) return { branch, added: 0 }
+  // Read again after the git calls: another writer's entries since then stay.
   const { ledger, added } = addEntries(await readLedger(root, branch), entries)
   if (added) await writeLedger(root, ledger)
   return { branch, added }
@@ -122,7 +130,7 @@ export async function syncedLedger(root: string, branch: string): Promise<Ledger
     // undefined: git could not say (not kept, so the next sync asks again).
     const mine = r.status === 'open' || !h || h === 'HEAD' ? false : h === branch || (/^[0-9a-f]{7,64}$/.test(h) && (await git(root, ['merge-base', h, branch]).then((b) => b.startsWith(h), () => undefined)))
     if (mine === undefined) continue
-    const entries = mine ? entriesOf({ ...r, id: r.id ?? name.slice(0, -'.orcareview'.length) }, await decisionCommit(root, branch, r)) : []
+    const entries = mine ? await stampedEntries(root, branch, ledger, { ...r, id: r.id ?? name.slice(0, -'.orcareview'.length) }) : []
     const next = addEntries(ledger, entries)
     read.set(tag, entries.map((e) => e.id))
     ledger = next.ledger
@@ -134,19 +142,22 @@ export async function syncedLedger(root: string, branch: string): Promise<Ledger
 }
 
 /** Whether the decided place changed since the decision: the working tree's diff of the file from the
- *  decision commit touches the lines around it, or a changed line holds the flagged text. */
+ *  decision commit touches the lines around it, or a changed line holds a line of the flagged text (one of
+ *  8 characters or more: `}` is everywhere). A decision commit git no longer has (gc'd) counts as changed. */
 export async function placeChanged(root: string, e: Pick<LedgerEntry, 'commit' | 'file' | 'line' | 'quote'>): Promise<boolean> {
   if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return false
-  const out = await git(root, [...DIFF, '-U0', e.commit, '--', literal(e.file)]).catch(() => '')
+  const out = await git(root, [...DIFF, '-U0', e.commit, '--', literal(e.file)]).catch(() => undefined)
+  if (out === undefined) return git(root, ['cat-file', '-e', `${e.commit}^{commit}`]).then(() => false, () => true)
   const hunks = parseUnifiedDiff(out).flatMap((f) => f.hunks ?? [])
   const near = (n?: number) => n !== undefined && Math.abs(n - e.line) <= 3
-  const quote = e.quote?.trim()
+  const quotes = (e.quote ?? '').split('\n').map(norm).filter((q) => q.length >= 8)
+  const holds = (text: string) => quotes.some((q) => norm(text).includes(q))
   return hunks.some((h) => {
     const m = /^@@ -(\d+)(?:,(\d+))?/.exec(h.header)
     const start = Number(m?.[1] ?? 0)
     const len = m?.[2] === undefined ? 1 : Number(m[2])
     const overlaps = start - 3 <= e.line && e.line <= start + Math.max(len, 1) + 3
-    return overlaps || h.lines.some((l) => near(l.oldNo) || (!!quote && l.text.includes(quote)))
+    return overlaps || h.lines.some((l) => near(l.oldNo) || holds(l.text))
   })
 }
 
@@ -204,14 +215,13 @@ export function entriesOf(r: Pick<Review, 'id' | 'title' | 'findings'>, commit: 
   })
 }
 
-/** Adds entries it does not have yet. An entry already recorded keeps its commit (the one at decision time). */
+/** Adds entries it does not have yet; a later decision on the same finding replaces it, with its own commit. */
 export function addEntries(l: Ledger, entries: LedgerEntry[]): { ledger: Ledger; added: number } {
   const have = new Map(l.entries.map((e) => [e.id, e]))
   let added = 0
   for (const e of entries) {
-    const old = have.get(e.id)
-    if (old && old.at === e.at) continue
-    have.set(e.id, old ? { ...e, commit: old.commit } : e)
+    if (have.get(e.id)?.at === e.at) continue
+    have.set(e.id, e)
     added++
   }
   return { ledger: { ...l, entries: [...have.values()] }, added }

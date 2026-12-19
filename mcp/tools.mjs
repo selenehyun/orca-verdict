@@ -5084,6 +5084,8 @@ function parseUnifiedDiff(diff) {
   let hunk;
   let oldNo = 0;
   let newNo = 0;
+  let oldLeft = 0;
+  let newLeft = 0;
   let oldPath = "";
   for (const raw of diff.split("\n")) {
     if (raw.startsWith("diff --git ")) {
@@ -5092,7 +5094,7 @@ function parseUnifiedDiff(diff) {
       oldPath = "";
       continue;
     }
-    if (!hunk || !/^[ +\-\\]/.test(raw)) {
+    if (!hunk || !(/^[ +\-\\]/.test(raw) || raw === "" && oldLeft > 0 && newLeft > 0)) {
       if (raw.startsWith("--- ")) oldPath = gitPath(raw.slice(4), "a/");
       else if (raw.startsWith("+++ ")) {
         const newPath = gitPath(raw.slice(4), "b/");
@@ -5105,10 +5107,12 @@ function parseUnifiedDiff(diff) {
       else if (file && raw.startsWith("rename from ")) file.previousPath = gitPath(raw.slice(12));
       else if (file && raw.startsWith("rename to ")) file.path = gitPath(raw.slice(10));
       else {
-        const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+        const m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw);
         if (m && file) {
           oldNo = Number(m[1]);
-          newNo = Number(m[2]);
+          newNo = Number(m[3]);
+          oldLeft = Number(m[2] ?? 1);
+          newLeft = Number(m[4] ?? 1);
           hunk = { header: raw, lines: [] };
           file.hunks.push(hunk);
         }
@@ -5121,6 +5125,8 @@ function parseUnifiedDiff(diff) {
     if (raw[0] === "+") line = { type: "add", newNo: newNo++, text: text2 };
     else if (raw[0] === "-") line = { type: "del", oldNo: oldNo++, text: text2 };
     else line = { type: "ctx", oldNo: oldNo++, newNo: newNo++, text: text2 };
+    if (line.type !== "add") oldLeft--;
+    if (line.type !== "del") newLeft--;
     hunk.lines.push(line);
   }
   return files.filter((f) => f.path);
@@ -5290,14 +5296,19 @@ async function writeLedger(root, l) {
   await excludeReviews(root);
   await writeAtomic(join2(dir, ledgerName(l.branch)), JSON.stringify(l, null, 2) + "\n");
 }
-async function decisionCommit(root, branch, r) {
-  const first = r.findings.flatMap((f) => f.decision?.submitted ? [f.decision.at] : []).sort()[0];
-  const then = first ? (await run(root, ["log", "-g", "-1", "--format=%H", `--before=${first}`, branch, "--"]).catch(() => "")).trim() : "";
+async function decisionCommit(root, branch, at2) {
+  const then = (await run(root, ["log", "-g", "-1", "--format=%H", `--before=${at2}`, branch, "--"]).catch(() => "")).trim();
   return then || (await run(root, ["rev-parse", "--verify", "-q", `${branch}^{commit}`]).catch(() => "")).trim() || await gitHead(root) || "HEAD";
+}
+async function stampedEntries(root, branch, l, r) {
+  const have = new Map(l.entries.map((e) => [e.id, e.at]));
+  const entries = entriesOf(r, "");
+  for (const e of entries) if (have.get(e.id) !== e.at) e.commit = await decisionCommit(root, branch, e.at);
+  return entries;
 }
 async function recordDecisions(root, review) {
   const branch = await branchOf(root, review.repo?.head);
-  const entries = entriesOf(review, await decisionCommit(root, branch, review));
+  const entries = await stampedEntries(root, branch, await readLedger(root, branch), review);
   if (!entries.length) return { branch, added: 0 };
   const { ledger, added } = addEntries(await readLedger(root, branch), entries);
   if (added) await writeLedger(root, ledger);
@@ -5324,7 +5335,7 @@ async function syncedLedger(root, branch) {
     const h = r.repo?.head;
     const mine = r.status === "open" || !h || h === "HEAD" ? false : h === branch || /^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", h, branch]).then((b) => b.startsWith(h), () => void 0);
     if (mine === void 0) continue;
-    const entries = mine ? entriesOf({ ...r, id: r.id ?? name.slice(0, -".orcareview".length) }, await decisionCommit(root, branch, r)) : [];
+    const entries = mine ? await stampedEntries(root, branch, ledger, { ...r, id: r.id ?? name.slice(0, -".orcareview".length) }) : [];
     const next = addEntries(ledger, entries);
     read.set(tag, entries.map((e) => e.id));
     ledger = next.ledger;
@@ -5336,16 +5347,18 @@ async function syncedLedger(root, branch) {
 }
 async function placeChanged(root, e) {
   if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return false;
-  const out = await run(root, [...DIFF, "-U0", e.commit, "--", literal(e.file)]).catch(() => "");
+  const out = await run(root, [...DIFF, "-U0", e.commit, "--", literal(e.file)]).catch(() => void 0);
+  if (out === void 0) return run(root, ["cat-file", "-e", `${e.commit}^{commit}`]).then(() => false, () => true);
   const hunks = parseUnifiedDiff(out).flatMap((f) => f.hunks ?? []);
   const near = (n) => n !== void 0 && Math.abs(n - e.line) <= 3;
-  const quote = e.quote?.trim();
+  const quotes = (e.quote ?? "").split("\n").map(norm2).filter((q) => q.length >= 8);
+  const holds = (text2) => quotes.some((q) => norm2(text2).includes(q));
   return hunks.some((h) => {
     const m = /^@@ -(\d+)(?:,(\d+))?/.exec(h.header);
     const start = Number(m?.[1] ?? 0);
     const len = m?.[2] === void 0 ? 1 : Number(m[2]);
     const overlaps = start - 3 <= e.line && e.line <= start + Math.max(len, 1) + 3;
-    return overlaps || h.lines.some((l) => near(l.oldNo) || !!quote && l.text.includes(quote));
+    return overlaps || h.lines.some((l) => near(l.oldNo) || holds(l.text));
   });
 }
 var emptyLedger = (branch) => ({ schema: "orca-review-decisions/1", branch, entries: [] });
@@ -5377,9 +5390,8 @@ function addEntries(l, entries) {
   const have = new Map(l.entries.map((e) => [e.id, e]));
   let added = 0;
   for (const e of entries) {
-    const old = have.get(e.id);
-    if (old && old.at === e.at) continue;
-    have.set(e.id, old ? { ...e, commit: old.commit } : e);
+    if (have.get(e.id)?.at === e.at) continue;
+    have.set(e.id, e);
     added++;
   }
   return { ledger: { ...l, entries: [...have.values()] }, added };
@@ -5589,29 +5601,27 @@ var pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== void 0).m
 async function linesOf(root, repo, files, path, side) {
   const whole = (text2, from) => {
     const ls = text2.split("\n");
-    return { at: (n) => ls[n - 1], from };
+    return { at: (n) => shown.get(n) ?? ls[n - 1], from };
   };
   const f = files.find((x) => x.path === path);
+  const shown = /* @__PURE__ */ new Map();
+  for (const l of f?.hunks?.flatMap((h) => h.lines) ?? []) {
+    const n = side === "head" ? l.newNo : l.oldNo;
+    if (n) shown.set(n, l.text);
+  }
   if (f?.content?.[side] !== void 0) return whole(f.content[side], `${path} (content.${side})`);
   if (repo) {
     const head = repo.headSha ?? repo.head;
     const ref = side === "head" ? head : `${repo.base}...${head}`;
-    const text2 = await gitShow(root, ref, path).catch(() => void 0);
-    if (text2 !== void 0) return whole(text2, `${path} at ${side === "head" ? repo.head : `${repo.base}...${repo.head}`}`);
+    const at2 = side === "base" ? f?.previousPath ?? path : path;
+    const text2 = await gitShow(root, ref, at2).catch(() => void 0);
+    if (text2 !== void 0) return whole(text2, `${at2} at ${side === "head" ? repo.head : `${repo.base}...${repo.head}`}`);
     if (side === "head" && isRepoPath(path)) {
       const wt = await readFile3(join3(root, path), "utf8").catch(() => void 0);
       if (wt !== void 0) return whole(wt, `${path} (working tree)`);
     }
   }
-  if (f?.hunks) {
-    const m = /* @__PURE__ */ new Map();
-    for (const l of f.hunks.flatMap((h) => h.lines)) {
-      const n = side === "head" ? l.newNo : l.oldNo;
-      if (n) m.set(n, l.text);
-    }
-    return { at: (n) => m.get(n), from: `${path} (diff lines only)` };
-  }
-  return void 0;
+  return f?.hunks ? { at: (n) => shown.get(n), from: `${path} (diff lines only)` } : void 0;
 }
 var squash = (s) => s.replace(/\s+/g, " ").trim();
 function findQuote(lines, line, quote) {
@@ -5668,7 +5678,7 @@ ${shaped.errors.join("\n")}`);
   const dropped = [];
   const branch = await branchOf(root, repo?.head);
   const ledger = await syncedLedger(root, branch);
-  const earlier = into ? [] : await previousFindings(dir, id, repo?.head);
+  const earlier = into ? [] : await previousFindings(dir, id, repo?.head, args.previous);
   const taken = /* @__PURE__ */ new Set();
   const findings = [];
   const read = /* @__PURE__ */ new Map();
@@ -5869,7 +5879,10 @@ async function reviewSkillDone(args, ctx) {
   if (next && typed) return { next: { name: next, typed: true, instruction: `Verdict starts /${next} in this session itself. Stop here and do nothing more.` } };
   return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === "string" ? args.workspace : void 0, skillRun?.id) } } : { next: null, message: "No skill left to run (the rest were cancelled or all finished). Stop here." };
 }
-async function previousFindings(dir, id, head) {
+async function previousFindings(dir, id, head, previous) {
+  const named = previous ? parseReview(await readFile3(join3(dir, `${previous}${EXT}`), "utf8").catch(() => "")) : void 0;
+  if (named?.ok) return named.review.findings;
+  if (head === void 0) return [];
   const names = (await readdir3(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
   const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat3(join3(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
   for (const { n } of dated.sort((a, b) => b.t - a.t)) {

@@ -111,35 +111,34 @@ export async function save(file: string, review: Review, exclusive = false): Pro
 
 const pick = (o: Obj, keys: string[]) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]))
 
-/** A file's lines on one side, as far as the review can read them: whole-file content, else git at the
- *  side's ref (the working tree when git has no such file yet), else only the lines the hunks show. */
+/** A file's lines on one side, as far as the review can read them: the lines its hunks show win (what the
+ *  person sees, even working-tree edits); the rest from whole-file content, else git at the side's ref (the
+ *  old path for a renamed file's base; the working tree when git has no such file yet), else nothing. */
 type Lines = { at: (n: number) => string | undefined; from: string }
 async function linesOf(root: string, repo: Review['repo'], files: ReviewFile[], path: string, side: 'base' | 'head'): Promise<Lines | undefined> {
   const whole = (text: string, from: string): Lines => {
     const ls = text.split('\n')
-    return { at: (n) => ls[n - 1], from }
+    return { at: (n) => shown.get(n) ?? ls[n - 1], from }
   }
   const f = files.find((x) => x.path === path)
+  const shown = new Map<number, string>()
+  for (const l of f?.hunks?.flatMap((h) => h.lines) ?? []) {
+    const n = side === 'head' ? l.newNo : l.oldNo
+    if (n) shown.set(n, l.text)
+  }
   if (f?.content?.[side] !== undefined) return whole(f.content[side]!, `${path} (content.${side})`)
   if (repo) {
     const head = repo.headSha ?? repo.head
     const ref = side === 'head' ? head : `${repo.base}...${head}`
-    const text = await gitShow(root, ref, path).catch(() => undefined)
-    if (text !== undefined) return whole(text, `${path} at ${side === 'head' ? repo.head : `${repo.base}...${repo.head}`}`)
+    const at = side === 'base' ? (f?.previousPath ?? path) : path
+    const text = await gitShow(root, ref, at).catch(() => undefined)
+    if (text !== undefined) return whole(text, `${at} at ${side === 'head' ? repo.head : `${repo.base}...${repo.head}`}`)
     if (side === 'head' && isRepoPath(path)) {
       const wt = await readFile(join(root, path), 'utf8').catch(() => undefined)
       if (wt !== undefined) return whole(wt, `${path} (working tree)`)
     }
   }
-  if (f?.hunks) {
-    const m = new Map<number, string>()
-    for (const l of f.hunks.flatMap((h) => h.lines)) {
-      const n = side === 'head' ? l.newNo : l.oldNo
-      if (n) m.set(n, l.text)
-    }
-    return { at: (n) => m.get(n), from: `${path} (diff lines only)` }
-  }
-  return undefined
+  return f?.hunks ? { at: (n) => shown.get(n), from: `${path} (diff lines only)` } : undefined
 }
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 /** Where `quote` (one or more lines, each the whole line or a long enough part of it) starts, searching
@@ -206,7 +205,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const dropped: { id: string; why: string }[] = []
   const branch = await branchOf(root, repo?.head)
   const ledger = await syncedLedger(root, branch)
-  const earlier = into ? [] : await previousFindings(dir, id as string, repo?.head)
+  const earlier = into ? [] : await previousFindings(dir, id as string, repo?.head, args.previous as string | undefined)
   const taken = new Set<string>()
   const findings: Obj[] = []
   // One read per file and side for the whole batch (git show per finding otherwise).
@@ -429,8 +428,12 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
   return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === 'string' ? args.workspace : undefined, skillRun?.id) } } : { next: null, message: 'No skill left to run (the rest were cancelled or all finished). Stop here.' }
 }
 
-/** The findings of the newest other review of the same head in the folder (for stable ids). */
-async function previousFindings(dir: string, id: string, head?: string): Promise<Finding[]> {
+/** The findings of the review named `previous`, else of the newest other review of the same head in the
+ *  folder (for stable ids); none for a review of plain files, whose head says nothing. */
+async function previousFindings(dir: string, id: string, head?: string, previous?: string): Promise<Finding[]> {
+  const named = previous ? parseReview(await readFile(join(dir, `${previous}${EXT}`), 'utf8').catch(() => '')) : undefined
+  if (named?.ok) return named.review.findings
+  if (head === undefined) return []
   const names = (await readdir(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`)
   const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat(join(dir, n)).catch(() => undefined))?.mtimeMs ?? 0 })))
   for (const { n } of dated.sort((a, b) => b.t - a.t)) {

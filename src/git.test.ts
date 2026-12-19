@@ -63,6 +63,17 @@ test('decodes quoted and spaced paths, and keeps files without text hunks', () =
   assert.deepEqual(parseUnifiedDiff(diff).map((f) => [f.path, f.previousPath, f.hunks!.length]), [['b.bin', undefined, 0], ['new.ts', 'old.ts', 0], ['my file.ts', undefined, 1], ['한.ts', undefined, 1]])
 })
 
+test('a blank context line printed without its space (diff.suppressBlankEmpty) keeps the numbering', () => {
+  const diff = ['diff --git a/f b/f', '--- a/f', '+++ b/f', '@@ -1,4 +1,4 @@', ' a', '', ' b', '-c', '+C', ''].join('\n')
+  assert.deepEqual(parseUnifiedDiff(diff)[0].hunks![0].lines.map((l) => [l.type, l.oldNo, l.newNo, l.text]), [
+    ['ctx', 1, 1, 'a'],
+    ['ctx', 2, 2, ''],
+    ['ctx', 3, 3, 'b'],
+    ['del', 4, undefined, 'c'],
+    ['add', undefined, 4, 'C']
+  ])
+})
+
 test('only plain refs reach git', () => {
   for (const ok of ['main', 'HEAD~1', 'feature/x', 'a1b2c3d', 'v1.2.0']) assert.ok(isSafeRef(ok), ok)
   for (const bad of ['--output=/tmp/x', '-p', 'a..b', 'a b', '', 'x;rm', 42]) assert.ok(!isSafeRef(bad), String(bad))

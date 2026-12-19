@@ -96,6 +96,8 @@ test('ledger: submitted dismissals and choices are entries; the same file and sy
   assert.deepEqual(entries.map((e) => [e.id, e.state, e.choice ?? e.reason]), [['r1/a', 'dismissed', 'intended'], ['r1/b', 'chosen', 'y']])
   const l = addEntries(emptyLedger('feature/x'), entries)
   assert.equal(addEntries(l.ledger, entries).added, 0, 'recording twice adds nothing')
+  const again = addEntries(l.ledger, [{ ...entries[0], commit: 'def5678', at: '2026-02-01T00:00:00.000Z' }]).ledger.entries[0]
+  assert.equal(again.commit, 'def5678', 'a re-decision diffs from its own commit')
   assert.equal(matchEntry(l.ledger, { file: 'a.ts', line: 40, title: 'TWO가 대문자로 화면에 나갑니다 (다른 줄)' })?.id, 'r1/a')
   assert.equal(matchEntry(l.ledger, { file: 'a.ts', line: 3, title: '전혀 다른 문제', quote: 'l1' })?.id, 'r1/a', 'the same flagged line')
   assert.equal(matchEntry(l.ledger, { file: 'a.ts', line: 40, title: '전혀 다른 문제', quote: 'l1' }), undefined, 'the same text elsewhere in the file')
