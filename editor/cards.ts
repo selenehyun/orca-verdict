@@ -15,7 +15,7 @@ import { button, codeSel, h, now } from './diff'
 import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
 
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
-let handoff: { text?: string; result?: HandoffResult; error?: string } | undefined
+let handoff: { text?: string; terminalId?: string; result?: HandoffResult; error?: string } | undefined
 const handoffBusy = () => !!handoff && !handoff.result && !handoff.error
 /** The last hand-off: this session's, else the one the file records. Its key is the set of decisions it sent. */
 const lastHandoff = () => handoff?.result ?? review?.handoff
@@ -93,8 +93,15 @@ export function sentChip(r: Review) {
   return h('span', { class: 'progress', role: 'status', 'data-anchor': 'header.status' }, sentText(last))
 }
 export function listenHandoff() {
-  orca.plugin.on('handoff.progress', ({ text }) => {
-    if (handoffBusy()) (handoff = { text }), render()
+  orca.plugin.on('handoff.progress', ({ text, terminalId }) => {
+    if (handoffBusy()) (handoff = { text, terminalId }), render()
+  })
+  // A re-review the worker gave up on (or finished): the button comes back, with why it stopped.
+  orca.plugin.on('review.againEnded', ({ error }) => {
+    if (!againBusy) return
+    againBusy = false
+    if (error) flash(textOf(error), 12_000)
+    render()
   })
   orca.plugin.on('handoff.done', handoffEnded)
 }
@@ -115,7 +122,12 @@ function renderHandoff(r: Review) {
   const code = codeOf(handoff?.error)
   if (code && RETRY_IN_WORKSPACE.includes(code)) return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error)) // only the focus was wrong
   if (handoff?.error) return h('div', { class: 'warn', role: 'alert' }, t('handoff.failed', { error: textOf(handoff.error).replace(/[.。．]\s*$/, '') || 'none' }))
-  if (handoff?.text) return h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), textOf(handoff.text))
+  if (handoff?.text) {
+    const term = handoff.terminalId
+    // The agent waits for an answer in its terminal: the way there sits next to the wait.
+    const go = term && button(t('handoff.showTerminal'), { class: 'btn' }, () => void orca.plugin.request('review.focusTerminal', { terminalId: term }).catch((e: Error) => flash(t('error.openTerminal', { error: textOf(e.message) }))))
+    return h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), textOf(handoff.text), go || null)
+  }
   return h('p', { class: 'hint' }, t('handoff.savedNote'))
 }
 

@@ -29,6 +29,7 @@
     { "kind": "agent:read" },
     { "kind": "notifications:show" },
     { "kind": "terminal:send" },
+    { "kind": "terminal:read" },
     { "kind": "history:read" },
     { "kind": "workspace:create" }
   ],

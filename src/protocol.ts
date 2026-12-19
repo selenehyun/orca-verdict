@@ -133,7 +133,9 @@ declare module 'orca' {
     /** How an investigation ended: a verdict with evidence, or why there is none. */
     'explain.done': { requestId: string; result: InvestigateResult }
     /** While review.handoff waits (for the save, or for a busy agent): what it is waiting for. */
-    'handoff.progress': { text: string }
+    'handoff.progress': { text: string; terminalId?: string }
+    /** A re-review (review.again) ended: its new round opened, or why it stopped. To every review editor. */
+    'review.againEnded': { error?: string }
     /** "로컬 워크트리로 열기" in progress: fetching the PR head, creating the workspace, checking out, opening. */
     'gh.localStep': { step: 'fetch' | 'create' | 'checkout' | 'open' }
     /** How review.handoff ended: the agent that took the fix, or why none did. */

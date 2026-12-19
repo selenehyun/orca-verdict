@@ -79,3 +79,57 @@ test('a finished round: the status item asks the same session for the next round
   assert.equal(sent.length, 1)
   assert.deepEqual(worker.refusals, [])
 })
+
+test('a re-review agent that waits for input, then exits without the review: the item says so with its last lines, and its click opens that terminal', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const first = await call(root, 'review_create', { id: 'self-review-pr-2-0118077b9695', title: 'Y', repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: 's-review' } })
+  const made = parseReview(await readFile(first.path, 'utf8'))
+  if (!made.ok) throw new Error(made.errors.join('\n'))
+  const r = { ...reduce(reduce(made.review, { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review, status: 'done' as const }
+  await writeFile(first.path, serializeReview(r))
+  type State = 'blocked' | 'done' | 'waiting' | 'working'
+  let agents = [{ terminalId: 't-review', title: 'claude', agent: 'claude', state: 'done' as State, stateStartedAt: 1, sessionId: 's-review' }]
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false },
+      'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
+      'notifications.show': { delivered: true },
+      'workspace.open': { opened: true },
+      'editor.open': { opened: true },
+      'statusBar.update': { ok: true },
+      'terminal.focus': { focused: true },
+      'terminal.read': { lines: ['╭────╮', '│ > │', 'Error: review_create failed: quote mismatch', '? for shortcuts', ''], truncated: false },
+      'agents.list': () => ({ agents }),
+      'terminal.sendText': { accepted: true }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  const review = { title: 'Y', findingIds: ['caps'], workspacePath: root }
+  await worker.request('review.again', review, { panel: 'review-tour' })
+  type Item = { text: string; tone?: string; tooltip: string }
+  const last = () => host.callsOf('statusBar.update').at(-1) as Item | undefined
+  const until = async (ok: (i: Item | undefined) => boolean) => {
+    for (let i = 0; i < 20 && !ok(last()); i++) await new Promise((r) => setTimeout(r, 20))
+    return last()!
+  }
+  const status = (state: State) => worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-review', state, receivedAt: Date.now() })
+  agents = [{ ...agents[0], state: 'blocked' as State }]
+  await status('blocked')
+  const blocked = await until((i) => i?.tone === 'warning')
+  assert.match(blocked.text, /claude/)
+  // An editor's report doesn't cover it.
+  const calls = host.callsOf('statusBar.update').length
+  await worker.request('review.status', { text: 'x', tone: 'neutral', review }, { panel: 'review-tour' })
+  assert.equal(host.callsOf('statusBar.update').length, calls)
+  agents = [{ ...agents[0], state: 'working' as State }]
+  await status('working')
+  agents = []
+  await status('done')
+  // The agent's last lines with letters in them, the TUI's box and prompt left out.
+  const said = await until((i) => !!i?.tooltip.includes('quote mismatch'))
+  assert.ok(said.tooltip.includes('Error: review_create failed: quote mismatch / ? for shortcuts') && !said.tooltip.includes('╭'), said.tooltip)
+  assert.ok((worker.posts.find((p) => p.event === 'review.againEnded')?.payload as { error?: string } | undefined)?.error, 'the editor that asked is told')
+  await worker.command('review.openLatest')
+  assert.deepEqual(host.callsOf('terminal.focus'), [{ terminalId: 't-review' }])
+})

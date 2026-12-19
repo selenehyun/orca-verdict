@@ -113,7 +113,8 @@ export type HandoffOptions = {
   pollMs?: number
   saveWaitMs?: number
   idleWaitMs?: number
-  say?: (text: string) => void
+  /** What it waits for; `terminalId` is the agent's terminal when it waits for the person there. */
+  say?: (text: string, wait?: { terminalId: string; agent: string }) => void
 }
 export type { HandoffResult }
 
@@ -175,8 +176,9 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     try {
       // Any agent in the workspace wakes it, so the notice is said once, not on every look.
       for (let end = Date.now() + (o.idleWaitMs ?? 15 * 60_000), said = false; live?.state === 'blocked'; live = await find()) {
-        if (Date.now() >= end) throw new Error(coded('handoff.agentBusy'))
-        if (!said) o.say?.(coded('handoff.agentBusyWait')), (said = true)
+        // The terminal goes with the refusal, so a caller can take the person there.
+        if (Date.now() >= end) throw Object.assign(new Error(coded('handoff.agentBusy')), { terminalId: live.terminalId!, agent: live.agent ?? 'agent' })
+        if (!said) o.say?.(coded('handoff.agentBusyWait'), { terminalId: live.terminalId!, agent: live.agent ?? 'agent' }), (said = true)
         await waiter.next(Math.min(30 * poll, end - Date.now()))
       }
     } finally {

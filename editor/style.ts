@@ -364,6 +364,8 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .summary dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0 0 16px; }
 .summary dt { color: var(--orca-muted-foreground); } .summary dd { margin: 0; }
 .summary .hint { font-size: 11px; color: var(--orca-muted-foreground); }
+/* A wait on an agent that asks for input: the text, then the way to its terminal at the right. */
+.summary .hint:has(.btn) { display: flex; align-items: center; gap: 8px; } .summary .hint:has(.btn) .btn { margin-left: auto; flex: none; }
 /* Block notices only: the 확인 후 변경됨 chips also carry .warn and must not take this margin/padding. */
 .warn:where(:not(.badge, .gh-badge)) { padding: 8px; border-radius: var(--orca-radius); background: color-mix(in srgb, var(--tone-caution) 14%, transparent); margin-bottom: 16px; }
 .summary .handoff { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; margin: 0 0 16px; }
