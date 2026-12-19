@@ -185,16 +185,13 @@ test('ids that read as another id once encoded, or that encodeURIComponent canno
   assert.equal(resend(r, raw).changed, 0)
 })
 
-test('an older key whose ids read as other entries: the decisions it still has submitted pick the reading, else nothing counts as sent', () => {
+test('an older key that reads more than one way counts as changed, whatever the file holds now', () => {
   const ids = new Map([['b1', 'a'], ['b2', 'b'], ['w2', 'a:accepted,b']])
   const named = (r: Review): Review => ({ ...r, findings: r.findings.map((f) => ({ ...f, id: ids.get(f.id) ?? f.id, thread: [] })) })
   const sent = (accept: string[]): Review => ({ ...reduce(reduce(named(load()), { type: 'accept', ids: accept, at }).review, { type: 'submit', at }).review, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: 'v4;a:accepted,b:accepted' } })
-  // `a:accepted,b` was never decided: the key is `a` and `b`, both accepted, as now.
-  assert.equal(resend(sent(['a', 'b']), 'v4;a:accepted,b:accepted').changed, 0)
-  // All three accepted now: either reading fits, so the key is not trusted and a press sends them.
-  assert.ok(resend(sent(['a', 'b', 'a:accepted,b']), 'v4;a:accepted,b:accepted').changed > 0)
-  // Sent as the one decision `a:accepted,b`, then cleared, and a and b accepted: drafts prove no reading, so they go out.
-  const once = sent(['a:accepted,b'])
-  const cleared = reduce(reduce(once, { type: 'restore', entries: [{ id: 'a:accepted,b' }] }).review, { type: 'accept', ids: ['a', 'b'], at: later }).review
+  // `a` and `b` accepted and submitted fit one reading, `a:accepted,b` the other: the file cannot say which was sent.
+  assert.ok(resend(sent(['a', 'b']), 'v4;a:accepted,b:accepted').changed > 0)
+  // Sent as the one decision `a:accepted,b`, then cleared, and a and b accepted.
+  const cleared = reduce(reduce(sent(['a:accepted,b']), { type: 'restore', entries: [{ id: 'a:accepted,b' }] }).review, { type: 'accept', ids: ['a', 'b'], at: later }).review
   assert.ok(resend(cleared, 'v4;a:accepted,b:accepted').changed > 0)
 })

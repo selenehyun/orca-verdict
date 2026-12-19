@@ -3,7 +3,7 @@
 // agent-session.ts; everything else is in the request, Orca or the review file.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { basename, join, relative } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot, workspacePath as pathInWorkspace } from './git'
@@ -313,9 +313,20 @@ export default function activate(orca: OrcaWorkerApi): void {
   // files. `rebound`: the workspace the tab was bound to before it lost the binding, the only place looked at then.
   orca.panels.handle('review.bind', async ({ title, findingIds, workspacePath, id, tags, rebound }, { panel }) => {
     boundFiles.delete(panel.id) // a tab binding again is unbound until this finds its file: a refusal leaves it so
+    // A tab that was bound before (it lost the binding): that exact file, still the review with the tab's text, or the
+    // person reopens it. Never a search: it could land on another copy.
+    if (rebound !== undefined) {
+      const ws = isAbsolute(rebound) && resolve(rebound) === rebound && rebound.endsWith('.orcareview') ? await ownerOf(rebound) : undefined
+      const text = ws ? await readFile(rebound, 'utf8').catch(() => undefined) : undefined
+      const r = text === undefined ? undefined : parseReview(text)
+      const same = !!r?.ok && (id !== undefined ? r.review.id === id : r.review.title === title && r.review.findings.map((f) => f.id).sort().join('\n') === [...findingIds].sort().join('\n'))
+      if (!ws || !same || !tags?.includes(textTag(text!))) throw new Error(coded('handoff.reopen', { files: rebound }))
+      boundFiles.set(panel.id, rebound)
+      return { workspacePath: ws.path, gen: WORKER_GEN, file: rebound }
+    }
     const local = (await orca.host.call('workspace.list')).workspaces.filter(isLocal)
     const focused = await resolveWorkspace(orca).then((w) => w.path, () => undefined)
-    const file = await findReviewFile(local.map((w) => w.path), title, findingIds, id, tags, { ...(focused ? { focused } : {}), ...(rebound ? { only: rebound } : {}) })
+    const file = await findReviewFile(local.map((w) => w.path), title, findingIds, id, tags, focused ? { focused } : {})
     // Not found on this machine: a remote workspace says so instead of "no file".
     if (!file) throw await resolveWorkspace(orca, workspacePath).then(() => new Error(coded('handoff.noFile')), (e: Error) => (codeOf(e.message) === 'workspace.remote' ? e : new Error(coded('handoff.noFile'))))
     const ws = await ownerOf(file)
@@ -324,7 +335,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     // shortcut: keeps the 100 most recently bound tabs; a closed tab's entry is never told, raise it if people keep more open.
     if (boundFiles.size > 100) boundFiles.delete(boundFiles.keys().next().value!)
     if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
-    return { workspacePath: ws.path, gen: WORKER_GEN }
+    return { workspacePath: ws.path, gen: WORKER_GEN, file }
   })
   // The file's text as it is on disk: the editor puts its tab back to it before the hand-off writes.
   orca.panels.handle('review.diskText', async ({ tags }, { panel }) => partsOf({ text: await readFile((await tabFile(panel.id, tags)).file, 'utf8') }))
@@ -339,9 +350,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     try {
       const sub = submitted ? parseReview(submitted.text) : undefined
       const disk = parseReview(await readFile(file, 'utf8').catch(() => ''))
-      // The file before this write proves how an older key reads (what was submitted then), never the press's own decisions.
-      const proof = disk.ok ? disk.review.findings : undefined
-      if (sub?.ok && disk.ok && disk.review.handoff && !resend(sub.review, disk.review.handoff.key, proof).changed) throw new Error(coded('handoff.duplicate'))
+      if (sub?.ok && disk.ok && disk.review.handoff && !resend(sub.review, disk.review.handoff.key).changed) throw new Error(coded('handoff.duplicate'))
       // Written here, so the agent reads the decisions without ⌘S; always, since the editor already put its tab back.
       if (submitted) {
         await writeSubmitted(file, submitted.text, submitted.base)
@@ -357,7 +366,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         orca.panels.post('handoff.progress', { text, ...(wait ? { terminalId: wait.terminalId } : {}) }, to)
         if (wait) void callFor(ws, (waitingOn = wait.terminalId), t('agent.blocked', { agent: wait.agent }), t('agent.blockedHow'), true)
       }
-      const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say, ...(again ? { again } : submitted ? {} : { older: true }), ...(resendUnknown ? { resend: true } : {}), ...(proof ? { proof } : {}) })
+      const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say, ...(again ? { again } : submitted ? {} : { older: true }), ...(resendUnknown ? { resend: true } : {}) })
       handoffs.set(file, job)
       void job.catch(() => null).finally(() => release(waitingOn))
       job.then(
@@ -572,10 +581,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     // An open review editor whose file is in the focused workspace: back to it and its next finding.
     for (const r of fresh()) {
       if (r.review.workspacePath && !inside(r.review.workspacePath, ws)) continue
-      // The tab's bound file or a refusal (another copy may be the finished one): never a new round on a guess. A tab that
-      // lost its binding binds again on its next request; the click goes on to the others meanwhile.
-      const at = await tabFile(r.panel, r.review.tags).catch((e: Error) => (codeOf(e.message) === 'handoff.rebind' ? undefined : Promise.reject(e)))
-      if (!at) continue
+      // The tab's bound file or its refusal, which ends the click (never a new round for another review on a guess). One that
+      // lost its binding is asked to bind again (to the same file only).
+      const at = await tabFile(r.panel, r.review.tags).catch((e: Error) => {
+        if (codeOf(e.message) === 'handoff.rebind') orca.panels.post('review.rebind', {}, { panel: r.panel })
+        throw e
+      })
       const file = at.file
       if (await doneRound(file)) return reviewAgain(ws, file)
       await openInEditor(orca, ws, relative(ws.path, file))

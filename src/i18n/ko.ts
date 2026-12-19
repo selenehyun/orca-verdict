@@ -38,6 +38,7 @@ export const ko: Catalog = {
   'handoff.olderTab': '이 탭은 이전 버전의 Verdict라 요청을 새 인계와 구별할 수 없어요. 탭을 다시 불러온 뒤 보내거나 다시 요청하세요',
   'handoff.notThisFile': '디스크의 리뷰 파일이 이 탭에 열린 내용과 달라요. 그사이 바뀌었거나 옮겨졌어요({files}). 탭을 저장하거나 잠시 뒤 다시 시도하세요',
   'handoff.rebind': '이 탭이 자기 리뷰 파일을 놓쳤어요(Verdict가 다시 시작됐거나 파일이 옮겨지거나 지워졌어요). 다시 찾는 중이니 한 번 더 시도하세요',
+  'handoff.reopen': '이 탭이 열었던 리뷰 파일을 더 이상 찾을 수 없어요({files}). 리뷰 파일을 다시 여세요',
   'handoff.duplicate': "이 판단은 이미 에이전트에게 전달했어요",
   'handoff.unsure': "Orca가 기다리기를 멈췄지만 전달은 아직 진행 중일 수 있어요. 다시 보내기 전에 확인하세요. 두 번 보내지 않아요.",
   'handoff.check': "확인",

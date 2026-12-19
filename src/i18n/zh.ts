@@ -38,6 +38,7 @@ export const zh: Catalog = {
   'handoff.olderTab': '此标签页来自旧版 Verdict，无法区分其请求与新的移交。请重新加载标签页，然后再发送或重新请求',
   'handoff.notThisFile': '磁盘上的评审文件与此标签页打开的内容不一致：它已更改或移动（{files}）。请保存标签页或稍候，然后重试',
   'handoff.rebind': '此标签页找不到它的评审文件了(Verdict 已重启,或文件被移动或删除)。正在重新查找,请再试一次',
+  'handoff.reopen': '此标签页再也找不到它打开的评审文件了({files})。请重新打开评审文件',
   'handoff.duplicate': "这些判断已经交给智能体了",
   'handoff.unsure': "Orca 已停止等待，但交接可能仍在进行。再次发送前请先检查；不会重复发送。",
   'handoff.check': "检查",

@@ -44,6 +44,7 @@ var en = {
   "handoff.olderTab": "This tab is from an older Verdict, so its request cannot be told apart from a new hand-off. Reload the tab, then send or ask again",
   "handoff.notThisFile": "The review file on disk is not the text this tab has open: it changed or moved since ({files}). Save the tab, or wait a moment, then try again",
   "handoff.rebind": "This tab lost track of its review file (Verdict restarted, or the file moved or was deleted). It is finding it again: try once more",
+  "handoff.reopen": "This tab can no longer find its review file as it had it ({files}). Reopen the review file",
   "handoff.duplicate": "These decisions were already handed to the agent",
   "handoff.unsure": "Orca stopped waiting, but the hand-off may still be running. Check before sending again; it isn't sent twice.",
   "handoff.check": "Check",
@@ -691,6 +692,7 @@ var es = {
   "handoff.olderTab": "Esta pesta\xF1a es de una versi\xF3n anterior de Verdict y su solicitud no se distingue de una entrega nueva. Recarga la pesta\xF1a y vuelve a enviar o a pedir",
   "handoff.notThisFile": "El archivo de revisi\xF3n en disco no es el texto que tiene abierto esta pesta\xF1a: cambi\xF3 o se movi\xF3 ({files}). Guarda la pesta\xF1a o espera un momento y vuelve a intentarlo",
   "handoff.rebind": "Esta pesta\xF1a perdi\xF3 su archivo de revisi\xF3n (Verdict se reinici\xF3, o el archivo se movi\xF3 o se borr\xF3). Lo est\xE1 buscando de nuevo: int\xE9ntalo otra vez",
+  "handoff.reopen": "Esta pesta\xF1a ya no encuentra su archivo de revisi\xF3n tal como lo ten\xEDa ({files}). Vuelve a abrir el archivo de revisi\xF3n",
   "handoff.duplicate": "Estas decisiones ya se entregaron al agente",
   "handoff.unsure": "Orca dej\xF3 de esperar, pero la entrega puede seguir en curso. Compru\xE9balo antes de volver a enviar; no se env\xEDa dos veces.",
   "handoff.check": "Comprobar",
@@ -1328,6 +1330,7 @@ var fr = {
   "handoff.olderTab": "Cet onglet vient d'une ancienne version de Verdict : sa demande ne se distingue pas d'une nouvelle transmission. Rechargez l'onglet, puis envoyez ou redemandez",
   "handoff.notThisFile": "Le fichier de revue sur le disque n'est pas le texte ouvert dans cet onglet : il a chang\xE9 ou a \xE9t\xE9 d\xE9plac\xE9 ({files}). Enregistrez l'onglet ou attendez un instant, puis r\xE9essayez",
   "handoff.rebind": "Cet onglet a perdu son fichier de revue (Verdict a red\xE9marr\xE9, ou le fichier a \xE9t\xE9 d\xE9plac\xE9 ou supprim\xE9). Il le recherche : r\xE9essayez",
+  "handoff.reopen": "Cet onglet ne retrouve plus son fichier de revue tel qu'il l'avait ({files}). Rouvrez le fichier de revue",
   "handoff.duplicate": "Ces d\xE9cisions ont d\xE9j\xE0 \xE9t\xE9 confi\xE9es \xE0 l'agent",
   "handoff.unsure": "Orca a cess\xE9 d'attendre, mais la transmission est peut-\xEAtre encore en cours. V\xE9rifiez avant de renvoyer ; rien n'est envoy\xE9 deux fois.",
   "handoff.check": "V\xE9rifier",
@@ -1965,6 +1968,7 @@ var ja = {
   "handoff.olderTab": "\u3053\u306E\u30BF\u30D6\u306F\u53E4\u3044 Verdict \u306E\u3082\u306E\u3067\u3001\u4F9D\u983C\u3092\u65B0\u3057\u3044\u5F15\u304D\u6E21\u3057\u3068\u533A\u5225\u3067\u304D\u307E\u305B\u3093\u3002\u30BF\u30D6\u3092\u518D\u8AAD\u307F\u8FBC\u307F\u3057\u3066\u304B\u3089\u3001\u9001\u4FE1\u307E\u305F\u306F\u518D\u4F9D\u983C\u3057\u3066\u304F\u3060\u3055\u3044",
   "handoff.notThisFile": "\u30C7\u30A3\u30B9\u30AF\u4E0A\u306E\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u304C\u3053\u306E\u30BF\u30D6\u3067\u958B\u3044\u3066\u3044\u308B\u5185\u5BB9\u3068\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002\u5909\u66F4\u307E\u305F\u306F\u79FB\u52D5\u3055\u308C\u3066\u3044\u307E\u3059\uFF08{files}\uFF09\u3002\u30BF\u30D6\u3092\u4FDD\u5B58\u3059\u308B\u304B\u3001\u5C11\u3057\u5F85\u3063\u3066\u304B\u3089\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044",
   "handoff.rebind": "\u3053\u306E\u30BF\u30D6\u306F\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u898B\u5931\u3044\u307E\u3057\u305F(Verdict \u306E\u518D\u8D77\u52D5\u3001\u307E\u305F\u306F\u30D5\u30A1\u30A4\u30EB\u306E\u79FB\u52D5\u30FB\u524A\u9664)\u3002\u63A2\u3057\u76F4\u3057\u3066\u3044\u308B\u306E\u3067\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044",
+  "handoff.reopen": "\u3053\u306E\u30BF\u30D6\u306F\u958B\u3044\u3066\u3044\u305F\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u898B\u3064\u3051\u3089\u308C\u306A\u304F\u306A\u308A\u307E\u3057\u305F({files})\u3002\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u304D\u76F4\u3057\u3066\u304F\u3060\u3055\u3044",
   "handoff.duplicate": "\u3053\u306E\u5224\u65AD\u306F\u3059\u3067\u306B\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u6E21\u3057\u307E\u3057\u305F",
   "handoff.unsure": "Orca \u306F\u5F85\u3064\u306E\u3092\u3084\u3081\u307E\u3057\u305F\u304C\u3001\u5F15\u304D\u6E21\u3057\u306F\u307E\u3060\u9032\u884C\u4E2D\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002\u518D\u9001\u3059\u308B\u524D\u306B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u4E8C\u91CD\u306B\u306F\u9001\u308A\u307E\u305B\u3093\u3002",
   "handoff.check": "\u78BA\u8A8D",
@@ -2602,6 +2606,7 @@ var ko = {
   "handoff.olderTab": "\uC774 \uD0ED\uC740 \uC774\uC804 \uBC84\uC804\uC758 Verdict\uB77C \uC694\uCCAD\uC744 \uC0C8 \uC778\uACC4\uC640 \uAD6C\uBCC4\uD560 \uC218 \uC5C6\uC5B4\uC694. \uD0ED\uC744 \uB2E4\uC2DC \uBD88\uB7EC\uC628 \uB4A4 \uBCF4\uB0B4\uAC70\uB098 \uB2E4\uC2DC \uC694\uCCAD\uD558\uC138\uC694",
   "handoff.notThisFile": "\uB514\uC2A4\uD06C\uC758 \uB9AC\uBDF0 \uD30C\uC77C\uC774 \uC774 \uD0ED\uC5D0 \uC5F4\uB9B0 \uB0B4\uC6A9\uACFC \uB2EC\uB77C\uC694. \uADF8\uC0AC\uC774 \uBC14\uB00C\uC5C8\uAC70\uB098 \uC62E\uACA8\uC84C\uC5B4\uC694({files}). \uD0ED\uC744 \uC800\uC7A5\uD558\uAC70\uB098 \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694",
   "handoff.rebind": "\uC774 \uD0ED\uC774 \uC790\uAE30 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uB193\uCCE4\uC5B4\uC694(Verdict\uAC00 \uB2E4\uC2DC \uC2DC\uC791\uB410\uAC70\uB098 \uD30C\uC77C\uC774 \uC62E\uACA8\uC9C0\uAC70\uB098 \uC9C0\uC6CC\uC84C\uC5B4\uC694). \uB2E4\uC2DC \uCC3E\uB294 \uC911\uC774\uB2C8 \uD55C \uBC88 \uB354 \uC2DC\uB3C4\uD558\uC138\uC694",
+  "handoff.reopen": "\uC774 \uD0ED\uC774 \uC5F4\uC5C8\uB358 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uB354 \uC774\uC0C1 \uCC3E\uC744 \uC218 \uC5C6\uC5B4\uC694({files}). \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uB2E4\uC2DC \uC5EC\uC138\uC694",
   "handoff.duplicate": "\uC774 \uD310\uB2E8\uC740 \uC774\uBBF8 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC804\uB2EC\uD588\uC5B4\uC694",
   "handoff.unsure": "Orca\uAC00 \uAE30\uB2E4\uB9AC\uAE30\uB97C \uBA48\uCDC4\uC9C0\uB9CC \uC804\uB2EC\uC740 \uC544\uC9C1 \uC9C4\uD589 \uC911\uC77C \uC218 \uC788\uC5B4\uC694. \uB2E4\uC2DC \uBCF4\uB0B4\uAE30 \uC804\uC5D0 \uD655\uC778\uD558\uC138\uC694. \uB450 \uBC88 \uBCF4\uB0B4\uC9C0 \uC54A\uC544\uC694.",
   "handoff.check": "\uD655\uC778",
@@ -3239,6 +3244,7 @@ var pt = {
   "handoff.olderTab": "Esta aba \xE9 de uma vers\xE3o anterior do Verdict, ent\xE3o o pedido n\xE3o se distingue de uma nova entrega. Recarregue a aba e envie ou pe\xE7a de novo",
   "handoff.notThisFile": "O arquivo de revis\xE3o no disco n\xE3o \xE9 o texto aberto nesta aba: ele mudou ou foi movido ({files}). Salve a aba ou aguarde um momento e tente de novo",
   "handoff.rebind": "Esta aba perdeu o arquivo da revis\xE3o (o Verdict reiniciou, ou o arquivo foi movido ou apagado). Ela est\xE1 procurando de novo: tente mais uma vez",
+  "handoff.reopen": "Esta aba n\xE3o encontra mais o arquivo da revis\xE3o como o tinha ({files}). Abra o arquivo da revis\xE3o de novo",
   "handoff.duplicate": "Essas decis\xF5es j\xE1 foram entregues ao agente",
   "handoff.unsure": "O Orca parou de esperar, mas a entrega ainda pode estar em andamento. Verifique antes de enviar de novo; nada \xE9 enviado duas vezes.",
   "handoff.check": "Verificar",
@@ -3876,6 +3882,7 @@ var zh = {
   "handoff.olderTab": "\u6B64\u6807\u7B7E\u9875\u6765\u81EA\u65E7\u7248 Verdict\uFF0C\u65E0\u6CD5\u533A\u5206\u5176\u8BF7\u6C42\u4E0E\u65B0\u7684\u79FB\u4EA4\u3002\u8BF7\u91CD\u65B0\u52A0\u8F7D\u6807\u7B7E\u9875\uFF0C\u7136\u540E\u518D\u53D1\u9001\u6216\u91CD\u65B0\u8BF7\u6C42",
   "handoff.notThisFile": "\u78C1\u76D8\u4E0A\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E0E\u6B64\u6807\u7B7E\u9875\u6253\u5F00\u7684\u5185\u5BB9\u4E0D\u4E00\u81F4\uFF1A\u5B83\u5DF2\u66F4\u6539\u6216\u79FB\u52A8\uFF08{files}\uFF09\u3002\u8BF7\u4FDD\u5B58\u6807\u7B7E\u9875\u6216\u7A0D\u5019\uFF0C\u7136\u540E\u91CD\u8BD5",
   "handoff.rebind": "\u6B64\u6807\u7B7E\u9875\u627E\u4E0D\u5230\u5B83\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E86(Verdict \u5DF2\u91CD\u542F,\u6216\u6587\u4EF6\u88AB\u79FB\u52A8\u6216\u5220\u9664)\u3002\u6B63\u5728\u91CD\u65B0\u67E5\u627E,\u8BF7\u518D\u8BD5\u4E00\u6B21",
+  "handoff.reopen": "\u6B64\u6807\u7B7E\u9875\u518D\u4E5F\u627E\u4E0D\u5230\u5B83\u6253\u5F00\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E86({files})\u3002\u8BF7\u91CD\u65B0\u6253\u5F00\u8BC4\u5BA1\u6587\u4EF6",
   "handoff.duplicate": "\u8FD9\u4E9B\u5224\u65AD\u5DF2\u7ECF\u4EA4\u7ED9\u667A\u80FD\u4F53\u4E86",
   "handoff.unsure": "Orca \u5DF2\u505C\u6B62\u7B49\u5F85\uFF0C\u4F46\u4EA4\u63A5\u53EF\u80FD\u4ECD\u5728\u8FDB\u884C\u3002\u518D\u6B21\u53D1\u9001\u524D\u8BF7\u5148\u68C0\u67E5\uFF1B\u4E0D\u4F1A\u91CD\u590D\u53D1\u9001\u3002",
   "handoff.check": "\u68C0\u67E5",
@@ -5288,15 +5295,15 @@ var entryOf = (f, enc, choice = true, note = true, ask = true, why = true) => {
   const q = ask ? newest(f, true) : void 0;
   return [f.id, `${d?.state ?? "open"}${choice && d?.choice ? `=${enc(d.choice)}` : ""}${why && (d?.reason || d?.text) ? `:why@${enc(`${d.reason ?? ""}/${d.text ?? ""}`)}` : ""}${f.fix?.verdict === "reopened" ? `:reopened@${f.fix.at ?? ""}` : ""}${last ? `:note@${enc(last.id)}` : ""}${q ? `:ask@${enc(q.id)}` : ""}`];
 };
-var sentEntries = (findings, sent, proof = findings) => {
+var sentEntries = (findings, sent) => {
   const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at]));
   const body = sent.replace(/^v\d+;/, "");
-  const list = sent.startsWith(KEY_V) ? body.split(",").filter(Boolean).map((x) => split(x)).map(([id, rest]) => [unesc(id), rest]) : olderEntries(findings, body, proof);
+  const list = sent.startsWith(KEY_V) ? body.split(",").filter(Boolean).map((x) => split(x)).map(([id, rest]) => [unesc(id), rest]) : olderEntries(findings, body);
   return list?.map(([id, rest]) => [id, rest.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at2) => (fixAt.get(id) ?? at2) === at2 ? mark : "")]);
 };
 var split = (x) => x.includes(":") ? [x.slice(0, x.indexOf(":")), x.slice(x.indexOf(":") + 1)] : [x, ""];
 var ENTRY = /^(open|accepted|dismissed)(=[^:]*)?(:why@[^:]*)?(:reopened@.*?)?(:note@[^:]*)?(:ask@[^:]*)?$/;
-function olderEntries(findings, body, proof) {
+function olderEntries(findings, body) {
   const state = new Set(findings.map((f) => f.id));
   const readings = [];
   const walk = (p, acc) => {
@@ -5314,10 +5321,7 @@ function olderEntries(findings, body, proof) {
     if (!known2) walk(end(p) + 1, x ? [...acc, split(x)] : acc);
   };
   walk(0, []);
-  if (readings.length === 1) return readings[0];
-  const sent = proof.filter((f) => f.decision?.submitted);
-  const own2 = readings.filter((r) => sent.every((f) => r.some(([id, rest]) => id === f.id && rest.startsWith(f.decision.state))));
-  return own2.length === 1 ? own2[0] : void 0;
+  return readings.length === 1 ? readings[0] : void 0;
 }
 function handedOver(r, f) {
   if (!f.decision || f.decision.submitted || !r.handoff) return !!f.decision?.submitted;

@@ -64,7 +64,7 @@ declare module 'orca' {
     /** Cancels the question or check being answered for this editor. */
     'explain.cancel': { input: { requestId: string }; output: { ok: boolean } }
     /** The workspace that holds this review's file (found by title and finding ids), once per editor: every later request names it. */
-    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[]; /** The workspace the tab was bound to before it lost the binding (handoff.rebind): only there. */ rebound?: string }; output: { workspacePath: string; /** The worker generation answering (worker.started). */ gen?: string } }
+    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[]; /** The file the tab was bound to before it lost the binding (handoff.rebind): that file or nothing. */ rebound?: string }; output: { workspacePath: string; /** The worker generation answering (worker.started). */ gen?: string; /** The file it bound (kept by the editor for a rebind). */ file?: string } }
     /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */
     'review.again': { input: { title: string; findingIds: string[]; workspacePath?: string; /** The review's own id: rounds of one branch share title and finding ids. */ id?: string; tags?: string[] }; output: { ok: true; gen: string } }
     /** The review file's text on disk, found like review.handoff finds it. */
@@ -142,6 +142,8 @@ declare module 'orca' {
     'review.finish': Record<string, never>
     /** The status bar item was clicked while this editor's review is open: show the next finding to decide. */
     'review.focusNext': Record<string, never>
+    /** The tab lost its binding (the status item found it so): bind again, to the same file only. */
+    'review.rebind': Record<string, never>
     /** For the editor that asked, as soon as each streamed: the answer sentence, then each step that
      *  passed the format and no-repeat checks. */
     'explain.live': { requestId: string; answer?: string; step?: Step; progress?: string }

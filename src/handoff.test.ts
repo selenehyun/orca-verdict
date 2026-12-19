@@ -279,15 +279,20 @@ test('a tab is bound to one file: a copy in a worktree nested inside its own is 
   await assert.rejects(worker.request('review.handoff', where, tab), /handoff\.rebind/)
   // Bound with its worktree in focus: the outer file, though the nested copy sits inside the outer worktree too.
   focus = 'ws-1'
-  assert.equal((await worker.request('review.bind', where, tab)).workspacePath, root)
+  const { workspacePath, file: bound } = await worker.request('review.bind', where, tab)
+  assert.deepEqual([workspacePath, bound], [root, file])
   assert.equal((await worker.request('review.handoff', where, tab)).file, file)
   await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
   // The bound file was written since and the tab does not show it yet: its tags match only the copy now. Refused.
   await assert.rejects(worker.request('review.handoff', where, tab), /handoff\.notThisFile/)
-  // The bound file is gone: bind again, and binding again looks only where the tab was bound.
+  // The bound file is gone: bind again, and a rebind binds the file it had (the bind's answer) or none, each try. The tab's
+  // text now matches only the copy, which is never searched for.
   await rm(file)
   await assert.rejects(worker.request('review.diskText', where, tab), /handoff\.rebind/)
-  await assert.rejects(worker.request('review.bind', { ...where, rebound: root }, tab), /handoff\.noFile/)
+  const again = { ...where, tags: [textTag(copyText)], rebound: bound! }
+  await assert.rejects(worker.request('review.bind', again, tab), /handoff\.reopen/)
+  await assert.rejects(worker.request('review.bind', again, tab), /handoff\.reopen/)
+  await assert.rejects(worker.request('review.diskText', { ...where, tags: [textTag(copyText)] }, tab), /handoff\.rebind/)
   assert.equal(await readFile(copy, 'utf8'), copyText)
 })
 
@@ -436,26 +441,44 @@ test('a review opened from outside .orca/reviews (examples/…): the hand-off fi
   assert.equal(got.findings.find((f) => f.id === 'caps')?.state, 'accepted')
 })
 
-test('an older key read through the worker: a decision sent as `a:accepted,b`, cleared, then a and b accepted, is handed over', async () => {
+test('an older key read through the worker: sent as `a:accepted,b`, then a and b submitted, saved, the run fails, and the retry goes', async () => {
   const { root, file } = await reviewFile({ submit: false })
   const r = await read(file)
   const [a, b, w] = ['a', 'b', 'a:accepted,b'].map((id, i) => ({ ...r.findings[0], id, line: 2 + i }))
   // The last hand-off sent `a:accepted,b` alone (a key from before v5); the person cleared it and accepted a and b.
   const before: Review = { ...r, findings: [a, b, w], handoff: { at, path: 'live', agent: 'claude', terminalId: 't-old', workspace: 'feature', key: 'v4;a:accepted,b:accepted' } }
   await writeFile(file, serializeReview(reduce(before, { type: 'accept', ids: ['a', 'b'], at: '2026-12-19T10:00:00Z' }).review))
+  let launches = 0
   const host = mockHost({
     capabilities: CAPS,
-    results: { 'workspace.list': workspaces(root), 'agents.list': { agents: [] }, 'agent.listSessions': { sessions: [], truncated: false }, 'agent.launch': { terminalId: 't-launch' } }
+    results: {
+      'workspace.list': workspaces(root),
+      'agents.list': { agents: [] },
+      'agent.listSessions': { sessions: [], truncated: false },
+      'agent.launch': () => {
+        if (++launches === 1) throw hostError('action_failed', 'no such agent: nope')
+        return { terminalId: 't-launch' }
+      }
+    }
   })
   worker = await mountWorker(main, { host })
   await bindTab(file)
-  const base = await readFile(file, 'utf8')
-  const mine = reduce((parseReview(base) as { review: Review }).review, { type: 'submit', at: '2026-12-19T10:01:00Z' }).review
-  // The submission the card sends holds a and b submitted: they must not prove that the old key already held them.
-  await worker.request('review.handoff', { title: 'Caps', findingIds: ['a', 'b', 'a:accepted,b'], workspacePath: root, tags: [textTag(base)], submitted: { text: serializeReview(mine), base } }, { panel: 'review-tour' })
-  await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
-  assert.equal((worker.posts.find((p) => p.event === 'handoff.done')?.payload as { error?: string }).error, undefined)
-  assert.equal(host.callsOf('agent.launch').length, 1)
+  const send = async () => {
+    const base = await readFile(file, 'utf8')
+    const mine = reduce((parseReview(base) as { review: Review }).review, { type: 'submit', at: '2026-12-19T10:01:00Z' }).review
+    await worker!.request('review.handoff', { title: 'Caps', findingIds: ['a', 'b', 'a:accepted,b'], workspacePath: root, tags: [textTag(base)], submitted: { text: serializeReview(mine), base } }, { panel: 'review-tour' })
+  }
+  const ended = async (n: number) => {
+    await until(() => worker!.posts.filter((p) => p.event === 'handoff.done').length >= n, `${n} handoff.done`)
+    return (worker!.posts.filter((p) => p.event === 'handoff.done')[n - 1]?.payload as { error?: string }).error ?? ''
+  }
+  await send()
+  assert.match(await ended(1), /no such agent/)
+  assert.ok((await read(file)).findings.filter((f) => f.decision?.submitted).length === 2, 'a and b are saved as submitted')
+  // The retry: the file now holds a and b submitted. They must not read as what the old key held.
+  await send()
+  assert.equal(await ended(2), '')
+  assert.equal(launches, 2)
 })
 
 test('send guard: a double click and a held ⌘↵ hit the in-flight send, the same decisions again are refused, one changed decision is sent', async () => {

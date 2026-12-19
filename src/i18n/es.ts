@@ -38,6 +38,7 @@ export const es: Catalog = {
   'handoff.olderTab': 'Esta pestaña es de una versión anterior de Verdict y su solicitud no se distingue de una entrega nueva. Recarga la pestaña y vuelve a enviar o a pedir',
   'handoff.notThisFile': 'El archivo de revisión en disco no es el texto que tiene abierto esta pestaña: cambió o se movió ({files}). Guarda la pestaña o espera un momento y vuelve a intentarlo',
   'handoff.rebind': 'Esta pestaña perdió su archivo de revisión (Verdict se reinició, o el archivo se movió o se borró). Lo está buscando de nuevo: inténtalo otra vez',
+  'handoff.reopen': 'Esta pestaña ya no encuentra su archivo de revisión tal como lo tenía ({files}). Vuelve a abrir el archivo de revisión',
   'handoff.duplicate': "Estas decisiones ya se entregaron al agente",
   'handoff.unsure': "Orca dejó de esperar, pero la entrega puede seguir en curso. Compruébalo antes de volver a enviar; no se envía dos veces.",
   'handoff.check': "Comprobar",

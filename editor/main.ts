@@ -128,12 +128,13 @@ let checksSeenAt: string | undefined
 let home: string | undefined
 /** The worker generation that bound this tab: another one starting has no binding for it. */
 let boundGen: string | undefined
-// Bound again (the worker lost the binding): only in the workspace it was bound to, so it never lands on another copy.
+/** The file the tab was last bound to, kept until a bind succeeds: a rebind binds that file or none (never a search). */
+let boundFile: string | undefined
+// Bound again (the worker lost the binding): to that same file, so it never lands on another copy.
 tab.rebind = () => {
   if (!review) return
-  const was = home
   home = boundGen = undefined
-  void bindHome(review, was)
+  void bindHome(review, boundFile)
 }
 /** The review's workspace for a worker request. Orca rejects an input with an undefined field
  *  ("input: Invalid input"), so with neither a bound workspace nor `repo.workspacePath` it sends none. */
@@ -652,7 +653,7 @@ async function bindHome(r: Review, rebound?: string) {
     home = await orca.plugin
       .request('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags(), ...(rebound ? { rebound } : {}) })
       .then(
-        (x) => (x.gen && waits.seen(x.gen), (boundGen = x.gen), x.workspacePath),
+        (x) => (x.gen && waits.seen(x.gen), (boundGen = x.gen), (boundFile = x.file ?? boundFile), x.workspacePath),
         async (e: unknown) => {
           const code = codeOf(String(e))
           if (code === 'workspace.remote') return ((tries = 0), (unreachable = textOf(String(e))), render(), undefined)
@@ -756,6 +757,7 @@ setInterval(checkLocale, 2000)
 if (orca.host.has('editor.readTypography')) await orca.host.call('editor.readTypography').then(applyTypography).catch((e: unknown) => console.warn('editor typography unavailable', e))
 orca.on('editor.typography.changed', applyTypography)
 orca.plugin.on('review.finish', () => review && openFinish())
+orca.plugin.on('review.rebind', () => tab.rebind())
 orca.plugin.on('review.focusNext', () => {
   const f = current()
   const next = f && !f.decision ? f : panel.after(currentId)[0]

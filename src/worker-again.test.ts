@@ -203,3 +203,35 @@ test('two agents need the person: the item shows the blocked one first and how m
   await worker.command('review.openLatest')
   assert.deepEqual(host.callsOf('terminal.focus'), [{ terminalId: 't-a' }, { terminalId: 't-b' }])
 })
+
+test('the status item on a tab whose file is gone: the click ends with that tab asked to bind again, never another review', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  // B: a finished round in the same workspace, the one a click must not move on to.
+  const b = await call(root, 'review_create', { id: 'rev-b', title: 'B', repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: 's-review' } })
+  const made = parseReview(await readFile(b.path, 'utf8'))
+  if (!made.ok) throw new Error(made.errors.join('\n'))
+  const done = reduce(reduce(made.review, { type: 'dismiss', ids: ['caps'], reason: 'intended', at }).review, { type: 'submit', at }).review
+  await writeFile(b.path, serializeReview({ ...done, status: 'done', handoff: { at, path: 'live', agent: 'claude', sessionId: 's-review', terminalId: 't-1', workspace: 'feature', key: submissionKey(done) } }))
+  const a = await call(root, 'review_create', { id: 'rev-a', title: 'A', repo: { base: 'main', head: 'feature' }, findings: [caps()] })
+  const sent: unknown[] = []
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false },
+      'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
+      'notifications.show': { delivered: true },
+      'editor.open': { opened: true },
+      'statusBar.update': { ok: true },
+      'agents.list': { agents: [{ terminalId: 't-review', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-review' }] },
+      'terminal.sendText': (p: unknown) => (sent.push(p), { accepted: true })
+    }
+  })
+  worker = await mountWorker(main, { host })
+  const tab = { title: 'A', findingIds: ['caps'], id: 'rev-a', workspacePath: root, tags: await tagsOf(a.path) }
+  await worker.request('review.bind', tab, { panel: 'review-tour' })
+  await worker.request('review.status', { text: 'x', tone: 'neutral', review: tab }, { panel: 'review-tour' })
+  await rm(a.path)
+  await worker.command('review.openLatest')
+  assert.ok(worker.posts.some((p) => p.event === 'review.rebind'), 'the tab is asked to bind again')
+  assert.deepEqual([host.callsOf('editor.open'), sent], [[], []])
+})

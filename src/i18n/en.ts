@@ -39,6 +39,7 @@ export const en = {
   'handoff.olderTab': 'This tab is from an older Verdict, so its request cannot be told apart from a new hand-off. Reload the tab, then send or ask again',
   'handoff.notThisFile': 'The review file on disk is not the text this tab has open: it changed or moved since ({files}). Save the tab, or wait a moment, then try again',
   'handoff.rebind': 'This tab lost track of its review file (Verdict restarted, or the file moved or was deleted). It is finding it again: try once more',
+  'handoff.reopen': 'This tab can no longer find its review file as it had it ({files}). Reopen the review file',
   'handoff.duplicate': "These decisions were already handed to the agent",
   'handoff.unsure': "Orca stopped waiting, but the hand-off may still be running. Check before sending again; it isn't sent twice.",
   'handoff.check': "Check",
