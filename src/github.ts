@@ -16,8 +16,8 @@ export type Exec = (args: string[], stdin?: string) => Promise<ExecResult>
 export type Http = { status: number; headers: Record<string, string>; body: string }
 
 export class GhError extends Error {
-  constructor(public code: GhErrorCode, public detail: string, public extra: { retryAt?: number; /** A GraphQL answer whose only errors say its `node` does not exist. */ data?: unknown; url?: string; head?: string; /** whichPr: those that fit. */ prs?: PrRef[] } = {}) {
-    super(coded(`gh.err.${code}`, { detail: extra.prs ? extra.prs.map((p) => `${p.owner}/${p.repo}#${p.number}`).join(', ') : detail.slice(0, 300), ...(extra.url ? { url: extra.url } : {}), ...(extra.retryAt ? { at: new Date(extra.retryAt).toLocaleTimeString() } : {}) }))
+  constructor(public code: GhErrorCode, public detail: string, public extra: { retryAt?: number; /** A GraphQL answer whose only errors say its `node` does not exist. */ data?: unknown; url?: string; head?: string; /** whichPr: those that fit. */ prs?: PrRef[]; /** whichPr: why a place could not be read. */ failed?: unknown } = {}) {
+    super(coded(`gh.err.${code}`, { detail: extra.prs ? extra.prs.map((p) => `${p.owner}/${p.repo}#${p.number}`).join(', ') + (detail && ` (${detail.slice(0, 200)})`) : detail.slice(0, 300), ...(extra.url ? { url: extra.url } : {}), ...(extra.retryAt ? { at: new Date(extra.retryAt).toLocaleTimeString() } : {}) }))
   }
 }
 
@@ -54,7 +54,7 @@ export async function ghPrChecks(cwd: string, head: string, github?: PrRef): Pro
     ref ??= await prOfHead(cwd, head)
   } catch (e) {
     // A failed lookup is not "no PR": the editor keeps the last checks and reads again.
-    if (e instanceof GhError && ['noGh', 'noPr', 'whichPr', 'auth', 'sso'].includes(e.code)) return { available: false, reason: e.code === 'noGh' ? 'noGh' : 'noPr' }
+    if (e instanceof GhError && !e.extra.failed && ['noGh', 'noPr', 'whichPr', 'auth', 'sso'].includes(e.code)) return { available: false, reason: e.code === 'noGh' ? 'noGh' : 'noPr' }
     throw e
   }
   const gh = ghExec(cwd, 20_000)
@@ -758,8 +758,9 @@ const picks = new Map<string, PrRef>()
  *  (its reflog), `pr-<n>` and a fork's URL (as gh pr checkout and src/pr-local.ts write them), push.default `upstream`. Else
  *  it may only be where this one was started: the remote's default branch is never it, another is for the person to tell.
  *
- *  One open PR is the answer; with none open, the newest closed one. More, or one that only may be: or a place that could not be read: `whichPr` names them and
- *  the person picks (`pick`, kept for later lookups). `open`: only an open one. `about`: the PR the caller has in mind, taken when it fits. */
+ *  One open PR is the answer; with none open, the newest closed one. More than one, one that only may be, or one while another
+ *  place could not be read: `whichPr` names them and the person picks (`pick`, kept for later lookups). `open`: only an open
+ *  one. `about`: the PR the caller has in mind, taken when it fits. */
 export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; pick?: PrRef; about?: PrRef; git?: (args: string[]) => Promise<string>; gh?: Exec } = {}): Promise<PrRef> {
   const none = () => new GhError('noPr', '')
   const git = (...args: string[]) => (o.git ?? ((a: string[]) => run(cwd, a)))(args).then(printed, () => '')
@@ -834,7 +835,7 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
   if (!prs.length) throw failed ?? none()
   const key = `${cwd}\0${full}`
   const told = [o.about, o.pick, picks.get(key)].map((x) => x && prs.find((p) => samePr(x, p))).find(Boolean)
-  if (!told) throw new GhError('whichPr', '', { prs })
+  if (!told) throw new GhError('whichPr', failed instanceof Error ? (failed instanceof GhError ? failed.detail : failed.message) : '', { prs, ...(failed ? { failed } : {}) })
   if (o.pick && samePr(o.pick, told)) picks.set(key, told)
   return told
 }

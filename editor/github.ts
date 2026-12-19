@@ -175,12 +175,14 @@ type Desk = {
   /** The draft the running write sends: its box's key and where its text starts there, followed through moves (carryBoxes) and
    *  typing (-1 once typing reaches into it). */
   inflight?: { key: string; start: number; length: number }
+  /** By file listed without its lines: the review whose diff its boxes are still on. */
+  held: Map<string, Review>
   /** Put away: the review its boxes' lines are on. */
   on?: Review
   /** Opened before the load said whose it was, and put together with the one that PR had (seat). */
   into?: Desk
 }
-const newDesk = (of: string): Desk => ({ of, drafts: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', discardArmed: '', asked: [], asking: new Set(), notice: '' })
+const newDesk = (of: string): Desk => ({ of, drafts: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', discardArmed: '', asked: [], asking: new Set(), notice: '', held: new Map() })
 /** Where a desk's boxes are now, for what ends after a wait. */
 const live = (d: Desk): Desk => (d.into ? live(d.into) : d)
 let desk = newDesk('')
@@ -251,7 +253,7 @@ const diffShown = (sure = false) => {
 const headMatches = () => !!load && !diffDiffers(diffShown(), load.pr)
 
 /** Which PR a review is about: the one it names, else its checkout's branch's; with neither, only itself. */
-const prOf = (x: Review) => (x.github ? `${x.github.owner}/${x.github.repo}#${x.github.number}`.toLowerCase() : `ws:${x.repo?.head ?? x.id ?? x.title}:${host.where().workspacePath ?? ''}`)
+const prOf = (x: Review) => (x.github ? `${x.github.owner}/${x.github.repo}#${x.github.number}`.toLowerCase() : `ws:${x.repo?.head ?? x.id ?? x.title}`)
 /** What the load was read for (prOf). */
 let loadedFor = ''
 /** The load is the PR of the review on screen: another one's keeps its own `load` until it is read. */
@@ -268,20 +270,14 @@ function seat(on = r()) {
   const was = desk
   const known = [...desks].find((d) => d.of === of)
   // What was opened before the load said whose it is (a question: nothing else can be) is of the PR it found.
-  const unnamed = !was.named && deskOf() !== undefined
+  const unnamed = !was.named && was.of === prOf(r()!) && deskOf() !== undefined
   if (unnamed && !known) return void Object.assign(was, { of, named: true })
   const unsent = was.submitOpen || [...was.drafts.values()].some((x) => x.trim())
   Object.assign(was, { on, submitOpen: false, discardArmed: '' })
   desks.add((desk = known ?? { ...newDesk(of), ...(deskOf() ? { named: true as const } : {}) }))
   focusKey = ''
   const now = r()!
-  if (desk.on) {
-    const { on: last } = desk
-    const here = (p: string) => !unread(now.files.find((f) => f.path === p))
-    carryBoxes(last, now, changedFiles(last.files, now.files).filter(here))
-    // Lines still to come: the boxes go from the diff they are on then (adopted).
-    for (const f of last.files) if (!here(f.path) && !unread(f) && !held.has(f.path)) held.set(f.path, last)
-  }
+  if (desk.on) carryBoxes(desk.on, now)
   if (unnamed) {
     desks.delete(was)
     was.into = desk
@@ -289,6 +285,7 @@ function seat(on = r()) {
     desk.composer ??= was.composer
     desk.asked.push(...was.asked)
     for (const key of was.asking) desk.asking.add(key)
+    for (const [path, x] of was.held) if (!desk.held.has(path)) desk.held.set(path, x)
   } else if (unsent && was.named && desk.named && was.of.split('@')[0] === of.split('@')[0]) desk.notice = coded('gh.err.account', { detail: load!.pr.viewer })
 }
 /** Whether both reviews are about one PR, as far as they say: a checkout's review goes on as its PR's once 새로고침 pinned it. */
@@ -498,19 +495,24 @@ function adopted(was: Review, next: Review) {
 }
 function adoptDiff(was: Review, next: Review) {
   if (freshened && diffSource(was) === freshened && diffSource(next) !== freshened) (freshened = ''), (undone = !!next.github)
+  moves(held, was, next)
+  carryBoxes(was, next)
+}
+/** The files whose places go to `next` now, by the review they are on; one still listed without its lines waits in `kept`. */
+function moves(kept: Map<string, Review>, was: Review, next: Review) {
   const from = new Map<Review, string[]>()
   const commits = (x: Review) => JSON.stringify([x.github, x.repo])
   const moved = commits(was) !== commits(next)
-  for (const p of new Set([...was.files.map((f) => f.path), ...next.files.map((f) => f.path), ...held.keys()])) {
-    const since = held.get(p) ?? was
+  for (const p of new Set([...was.files.map((f) => f.path), ...next.files.map((f) => f.path), ...kept.keys()])) {
+    const since = kept.get(p) ?? was
     if (unread(next.files.find((f) => f.path === p))) {
-      if (moved || since.files.some((f) => f.path === p && !unread(f))) held.set(p, since)
+      if (moved || since.files.some((f) => f.path === p && !unread(f))) kept.set(p, since)
       continue
     }
-    held.delete(p)
+    kept.delete(p)
     if (changedFiles(since.files.filter((f) => f.path === p), next.files.filter((f) => f.path === p)).length) from.set(since, [...(from.get(since) ?? []), p])
   }
-  for (const [since, paths] of from) carryBoxes(since, next, paths)
+  return from
 }
 /** Adds text to a box's draft, after what is already there; returns where it starts. */
 function keep(on: Desk, key: string, text: string): number {
@@ -531,7 +533,10 @@ function boxOf(key: string): Composer | undefined {
 const gone = (path: string) => !r()?.files.some((f) => f.path === path)
 /** The diff was swapped: everything kept by a place on it (the open box, unsent texts, question cards) moves with its
  *  lines. Lines not found again: the file (under its new name). No file: lostTexts and the cards above the diff. */
-function carryBoxes(was: Review, next: Review, changed: string[]) {
+function carryBoxes(was: Review, next: Review) {
+  for (const [since, paths] of moves(desk.held, was, next)) carryFrom(since, next, paths)
+}
+function carryFrom(was: Review, next: Review, changed: string[]) {
   const move = <T extends { path: string; anchor?: LineAnchor }>(x: T): T => {
     if (!changed.includes(x.path)) return x
     const here = next.files.some((f) => f.path === x.path)
@@ -961,14 +966,14 @@ function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Compo
   const was = open && composerKey(open)
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
   // So does a comment when a question opens, and a question when a comment does: what the send key does is another thing there.
-  const before = was && open.action === action && open.finding === finding && !!open.gh === posts && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
+  const before = was && open.action === action && open.finding === finding && !!open.gh === posts && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
   desk.composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(quote ? { quote, finding } : {}) }
   const key = composerKey(desk.composer)
   // A new range for the open box (shift-press, another drag) keeps what was typed.
   const carry = text ?? before
   if (carry && !desk.drafts.get(key)) {
     desk.drafts.set(key, carry)
-    if (was && carry === before) desk.drafts.delete(was) // moved, not copied: one text is posted once
+    if (!text && was && was !== key) desk.drafts.delete(was) // moved, not copied: one text is posted once
   }
   focusKey = key
   host.openFiles([path])
@@ -1042,7 +1047,7 @@ function lostTexts(): HTMLElement[] {
 }
 
 /** Open threads on a file (the files tab's count). */
-const threadCount = (path: string) => threads.filter((x) => x.path === path && !x.isResolved).length
+const threadCount = (path: string) => (active() ? threads.filter((x) => x.path === path && !x.isResolved).length : 0)
 const viewedOf = (path: string): ViewedState | undefined => (active() ? viewed[path] : undefined)
 const prFacts = (github: GithubSource) =>
   active() && load && samePr(github, load.pr) && github.headSha === load.pr.headSha
@@ -1374,7 +1379,10 @@ async function lookSession(start: boolean) {
     if (!here()) return
     session = { workspace: out.workspace, ...(out.agent ? { agent: out.agent } : {}) }
   } catch (e) {
-    if (!here()) return
+    if (!here()) {
+      if (start) throw e // kept for when that review is back
+      return
+    }
     session = { error: why(e) }
     if (start) {
       host.flash(textOf(session.error!))
