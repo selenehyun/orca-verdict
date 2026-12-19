@@ -4,14 +4,14 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { Finding, Review, ReviewFile } from '../src/format'
-import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
+import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, ownFiles, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
 import { answered, focusTerminal, pendingActions, type Pending, whole, why } from './pending'
 import { carryReview } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
-import { fileStatus, parseReview, serializeReview } from '../src/format'
+import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
 
 export type HubHost = {
   review(): Review | undefined
@@ -156,15 +156,38 @@ const active = () => status === 'ready' && !!load
 const remote = () => !!r()?.github
 /** A URL review whose PR has a new head (not only a new base). */
 const headMoved = () => remote() && r()!.github!.headSha !== load!.pr.headSha
+/** A checkout review whose files an older build pinned to its head although they were the agent's own (uncommitted lines,
+ *  some files only): found once per open (checkOwn); its diff is then no commit's, as a new build would have saved it. */
+let ownAt = ''
+const diffShown = () => {
+  const d = diffAt(r())
+  if (ownAt !== source) return d
+  const { head: _own, ...rest } = d
+  return rest
+}
+async function checkOwn(review: Review, key: string) {
+  const repo = review.repo
+  if (review.github || !repo?.headSha) return
+  const real = await whole('review.refreshDiff', { ...host.where(), base: repo.mergeBase ?? repo.base, head: repo.headSha }).then((x) => x.files, (e: unknown) => console.warn('own files not compared', e))
+  const now = r()
+  if (!real || source !== key || !now) return
+  // A whole text given instead of hunks (content.head) is the commit's only when it is that file there, as the MCP tool decides.
+  const texts = await Promise.all(now.files.filter((f) => f.content?.head !== undefined).map((f) => whole('file.read', { ...host.where(), ref: repo.headSha!, path: f.path }).then((x) => x.text === f.content!.head, () => true)))
+  if (source !== key || (!ownFiles(now.files, real) && !texts.includes(false))) return
+  ownAt = key
+  host.render()
+}
 /** The review's diff is the PR's (the worker checks a write by the same rule): else line threads and line comments
  *  would land on other lines. */
-const headMatches = () => !!load && !diffDiffers(diffAt(r()), load.pr)
+const headMatches = () => !!load && !diffDiffers(diffShown(), load.pr)
 
 /** Loads the PR when the review (or its GitHub head) changes; no-op otherwise. */
 function sync(review: Review) {
-  const key = review.github ? `${review.github.url}@${review.github.headSha}` : `ws:${review.repo?.head ?? ''}:${host.where().workspacePath ?? ''}`
+  // A checkout review's pin too: another review of the same branch is compared again (checkOwn).
+  const key = review.github ? `${review.github.url}@${review.github.headSha}` : `ws:${review.repo?.head ?? ''}@${readHead(review.repo) ?? ''}:${host.where().workspacePath ?? ''}`
   if (key === source) return
   source = key
+  void checkOwn(review, key)
   void fromCache(key).then(() => refresh(true))
 }
 
@@ -346,7 +369,7 @@ function write(label: string, m: Mutation, draftKey?: string, done?: () => void)
 async function send(m: Mutation, draftKey?: string, done?: () => void) {
   notice = ''
   // All the person saw as they pressed: the worker refuses the write when GitHub no longer matches it.
-  const seen = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, diff: diffAt(r()), pending: load!.pr.pending ?? null, mutation: m }
+  const seen = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, diff: diffShown(), pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
   const sent = draftKey && drafts.get(draftKey)
   host.render()
   try {
@@ -366,7 +389,7 @@ async function send(m: Mutation, draftKey?: string, done?: () => void) {
   } catch (e) {
     notice = why(e)
     // Refused for what GitHub holds now: show that, so the next press is about it.
-    if (codeOf(notice) === 'gh.err.changed') await refresh(false)
+    if (codeOf(notice) === 'gh.err.changed' || codeOf(notice) === 'gh.err.account') await refresh(false)
   }
   busy = ''
   host.render()
@@ -687,17 +710,14 @@ function zones(file: ReviewFile): { afterLine: number; fromLine: number; oldLine
     const p = placementOf(x)
     if (p.kind === 'line') out.push({ afterLine: p.afterLine, fromLine: p.fromLine, oldLine: p.oldLine, el: threadEl(x) })
   }
-  for (const a of asked.filter((x) => x.path === file.path && !x.thread)) {
-    if (!a.anchor) continue // under the file's header (looseAsks)
-    const at = anchorLine(file, a.anchor.side, a.anchor.line)
-    const oldLine = oldAnchor(file, a.anchor.side, a.anchor.line)
-    if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, el: askedEl(a) })
+  const own = (a: LineAnchor, el: () => HTMLElement) => {
+    const at = anchorLine(file, a.side, a.line)
+    const oldLine = oldAnchor(file, a.side, a.line)
+    if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, el: el() })
   }
-  if (composer?.path === file.path && composer.anchor) {
-    const at = anchorLine(file, composer.anchor.side, composer.anchor.line)
-    const oldLine = oldAnchor(file, composer.anchor.side, composer.anchor.line)
-    if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, el: composerEl(composer) })
-  }
+  // A card without lines sits under the file's header (looseAsks).
+  for (const a of asked.filter((x) => x.path === file.path && !x.thread)) if (a.anchor) own(a.anchor, () => askedEl(a))
+  if (composer?.path === file.path && composer.anchor) own(composer.anchor, () => composerEl(composer!))
   return out
 }
 
@@ -735,10 +755,12 @@ function lostTexts(): HTMLElement[] {
 const threadCount = (path: string) => threads.filter((x) => x.path === path && !x.isResolved).length
 const viewedOf = (path: string): ViewedState | undefined => (active() ? viewed[path] : undefined)
 /** The diff on screen is another commit's: checking a file would mark code the person has not seen (the worker refuses it). */
-const otherHead = () => !!load && diffDiffers(diffAt(r()), load.pr) === 'head'
+const otherHead = () => !!load && diffDiffers(diffShown(), load.pr) === 'head'
 /** V or the files tab's checkbox: the explicit check that sets GitHub's Viewed. */
 function toggleViewed(path: string) {
   if (!active() || !viewed[path]) return
+  // The files tab's box is not disabled while a write runs: it is put back and says why, never dropped silently.
+  if (busy) return host.flash(t('gh.err.busy')), host.render()
   if (viewed[path] !== 'VIEWED' && otherHead()) return host.flash(canComment()!), host.render()
   void write('viewed', { op: 'viewed', path, viewed: viewed[path] !== 'VIEWED' })
 }
@@ -856,7 +878,7 @@ const armKey = () => (load?.pr.pending ? JSON.stringify(load.pr.pending) : '')
 function overlay(): HTMLElement | null {
   if (!submitOpen || !load) return null
   const pending = load.pr.pending?.count ?? 0
-  const submit = () => void write('submit', { op: 'submit', event: submitEvent, body: draftOf('submit') }, 'submit', () => (submitOpen = false))
+  const submit = () => void write('submit', { op: 'submit', event: submitEvent, body: draftOf('submit') }, 'submit', () => ((submitOpen = false), (submitEvent = 'COMMENT')))
   const radio = (ev: typeof submitEvent) => {
     const input = h('input', { type: 'radio', name: 'gh-event', value: ev }) as HTMLInputElement
     input.checked = submitEvent === ev
@@ -935,7 +957,8 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
 const drop = (card: Asked) => asked.includes(card) && asked.splice(asked.indexOf(card), 1)
 let polling: ReturnType<typeof setInterval> | undefined
 let ticks = 0
-// Newest first: the worker looks at 50 ids at most.
+let looks = 0
+// Newest first: the worker looks at 50 ids at most, so each look asks for the next 50.
 const waiting = () => asked.flatMap((a) => a.turns).filter((x) => x.sent && x.answer === undefined).reverse()
 /** While any question waits: takes its answer (by id), ticks the elapsed time, and turns late ones into the hint. */
 function poll() {
@@ -956,8 +979,9 @@ function poll() {
     // Once every wait is past the hint, look every 10 s instead of every second.
     if (looking || (open.every((x) => x.late) && ticks++ % 10)) return
     looking = true
+    const from = (looks++ % Math.ceil(open.length / 50)) * 50
     void orca.plugin
-      .request('ask.replies', { ids: open.map((x) => x.id) })
+      .request('ask.replies', { ids: open.slice(from, from + 50).map((x) => x.id) })
       .then(({ replies }) => {
         let got = false
         for (const x of open) if (replies[x.id]) (x.answer = replies[x.id].text), (got = true)

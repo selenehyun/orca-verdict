@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, dragLines, findingDraft, hunkLines, hunkView, oldAnchor, rangeEnds, pageOf, parsePrInput, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, diffAt, dragLines, findingDraft, hunkLines, hunkView, oldAnchor, rangeEnds, pageOf, parsePrInput, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 
@@ -9,6 +9,13 @@ const [file] = parseUnifiedDiff(
 )
 const deleted = { path: 'd.ts', status: 'deleted' as const, hunks: [{ header: '@@ -1,2 +0,0 @@', lines: [{ type: 'del' as const, oldNo: 1, text: 'a' }, { type: 'del' as const, oldNo: 2, text: 'b' }] }] }
 const thread = (over: Partial<GhThread>): GhThread => ({ id: 'PRRT_1', path: 'a.ts', subjectType: 'LINE', line: 2, startLine: null, diffSide: 'RIGHT', startDiffSide: null, originalLine: 2, originalStartLine: null, isResolved: false, isOutdated: false, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: false, comments: [], ...over })
+
+// Orca refuses a request holding a key whose value is undefined; diffAt goes in gh.reload and gh.mutate.
+test('the commits a review shows carry no key without a value', () => {
+  const sha = 'a'.repeat(40)
+  assert.deepEqual(diffAt({ repo: { base: 'main', head: 'feature', readAt: sha } }), { baseSha: '' })
+  assert.deepEqual(diffAt({ github: { url: 'https://github.com/o/r/pull/1', owner: 'o', repo: 'r', number: 1, headSha: sha, baseSha: sha } }), { head: sha, baseSha: sha })
+})
 
 test('PR URLs: github.com links with any tail and owner/repo#n; nothing else', () => {
   assert.deepEqual(parsePrUrl('https://github.com/selenehyun/orca-verdict/pull/7/files'), { owner: 'selenehyun', repo: 'orca-verdict', number: 7 })
@@ -144,6 +151,9 @@ test('pages stay under the byte budget and always make progress', () => {
   assert.deepEqual(seen, items.map((x) => x.i))
   assert.equal(pages, 5)
   assert.equal(pageOf([{ big: 'y'.repeat(500) }], 0, 10).items.length, 1, 'one oversized item still goes')
+  // Orca's other limit: 10,000 values. 4,000 short Viewed rows are 12,000 values in 100 kB.
+  const rows = Array.from({ length: 4000 }, (_, i) => [`f${i}`, 'VIEWED'])
+  assert.deepEqual([pageOf(rows, 0, 450_000, true, 9_000).items.length, pageOf(rows, 0, 450_000, true, 9_000).next], [3000, 3000])
 })
 
 test('a finding becomes editable draft text, nothing more', () => {

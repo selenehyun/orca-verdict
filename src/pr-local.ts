@@ -95,8 +95,12 @@ export async function openPrLocally(
   const p = projectId ? info.projects.find((x) => x.id === projectId) : info.projects.length === 1 ? info.projects[0] : undefined
   if (!p) throw new Error(coded(info.projects.length ? 'gh.local.pick' : 'gh.local.noProject', { repo: `${ref.owner}/${ref.repo}` }))
   step('fetch')
-  const into = info.cross ? `refs/remotes/${p.remote}/pr/${ref.number}` : `refs/remotes/${p.remote}/${info.headRef}`
-  await exec('git', ['fetch', '--no-tags', p.remote, `+${info.cross ? `refs/pull/${ref.number}/head` : `refs/heads/${info.headRef}`}:${into}`], p.path)
+  const pull = `refs/remotes/${p.remote}/pr/${ref.number}`
+  const fetch = (from: string, into: string) => exec('git', ['fetch', '--no-tags', p.remote, `+${from}:${into}`], p.path).then(() => into)
+  // A merged PR whose branch was deleted keeps its head as refs/pull/<n>/head only: the worktree then stays on Orca's own
+  // branch at that head, with nothing to check out or track.
+  let gone = false
+  const into = info.cross ? await fetch(`refs/pull/${ref.number}/head`, pull) : await fetch(`refs/heads/${info.headRef}`, `refs/remotes/${p.remote}/${info.headRef}`).catch((e: Error) => (/couldn't find remote ref/i.test(e.message) ? ((gone = true), fetch(`refs/pull/${ref.number}/head`, pull)) : Promise.reject(e)))
   const head = (await exec('git', ['rev-parse', '--verify', `${into}^{commit}`], p.path)).trim()
   // The PR's branch here, chosen before anything is made. git refuses a branch another worktree has checked out, and gh pr
   // checkout takes over a local branch of that name (fast-forwards it, points its upstream at the PR): only a name nobody
@@ -121,6 +125,10 @@ export async function openPrLocally(
   if (!ws) throw new Error(coded('gh.local.lost'))
   step('checkout')
   const made = ws.branch?.replace(/^refs\/heads\//, '')
+  if (gone) {
+    step('open')
+    return { file: await open(ws.path), workspaceId, created: true }
+  }
   await exec('gh', ['pr', 'checkout', String(ref.number), '--repo', `${ref.owner}/${ref.repo}`, ...(local !== info.headRef ? ['--branch', local] : [])], ws.path)
   if (!info.cross) await exec('git', ['branch', `--set-upstream-to=${p.remote}/${info.headRef}`], ws.path)
   // -d refuses a branch that holds anything not on the PR branch, so nothing is lost.

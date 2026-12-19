@@ -27,7 +27,7 @@ const comment = (id: string, body = id, author = 'me', createdAt = '2026-12-18T0
 const threadNode = (id: string, comments: unknown[], hasNext = false, extra = {}) => ({ id, path: 'a.ts', subjectType: 'LINE', line: 2, startLine: null, diffSide: 'RIGHT', startDiffSide: null, originalLine: 2, originalStartLine: null, isResolved: false, isOutdated: false, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: false, comments: { nodes: comments, pageInfo: { hasNextPage: hasNext, endCursor: hasNext ? `${id}-c1` : null } }, ...extra })
 const pr: PrMeta = { id: 'PR_1', owner: 'o', repo: 'r', number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: 'OPEN', isDraft: true, reviewDecision: null, baseSha: 'b'.repeat(40), headSha: 'a'.repeat(40), viewer: 'me' }
 const threadList = (nodes: unknown[]) => http(200, { data: { repository: { pullRequest: { reviewThreads: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } } } })
-const prNow = (p: PrMeta) => http(200, { data: { viewer: { login: p.viewer }, repository: { pullRequest: { id: p.id, number: 7, url: p.url, title: 't', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: p.baseSha, baseRefName: p.baseRef, headRefOid: p.headSha, headRefName: 'b', reviews: { nodes: p.pending ? [{ id: p.pending.id, comments: { totalCount: p.pending.count, nodes: p.pending.mark ? [{ id: p.pending.mark.split('@')[0], updatedAt: p.pending.mark.split('@')[1] }] : [] } }] : [] } } } } })
+const prNow = (p: PrMeta) => http(200, { data: { viewer: { login: p.viewer }, repository: { pullRequest: { id: p.id, number: 7, url: p.url, title: 't', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: p.baseSha, baseRefName: p.baseRef, headRefOid: p.headSha, headRefName: 'b', reviews: { nodes: p.pending ? [{ id: p.pending.id, commit: { oid: p.pending.commit ?? p.headSha }, comments: { totalCount: p.pending.count, nodes: p.pending.mark ? [{ id: p.pending.mark.split('@')[0], updatedAt: p.pending.mark.split('@')[1] }] : [] } }] : [] } } } } })
 /** Sends `m` while GitHub is as `at` says (one list read changes it to `at.then`), from a screen that shows it so but
  *  for `seen`. `route` answers from the first write on; `calls` holds those, `reads` what was read before. */
 type At = { pr?: PrMeta; then?: PrMeta; comment?: { body: string; state: string } | null; threads?: unknown[]; reviews?: unknown[]; mergeBase?: string }
@@ -45,7 +45,7 @@ async function write(m: Mutation, at: At = {}, seen: Partial<Seen> = {}, route: 
     return http(200, at.comment ? { data: { node: at.comment } } : { data: { node: null }, errors: [{ type: 'NOT_FOUND', message: 'Could not resolve' }] })
   })
   const shown = at.pr ?? pr
-  const out = await mutate(new GitHub(exec), ref, { expectedHead: shown.headSha, diff: { head: shown.headSha, baseSha: shown.baseSha }, pending: shown.pending ?? null, ...seen }, m).catch((e: GhError) => e.code)
+  const out = await mutate(new GitHub(exec), ref, { expectedHead: shown.headSha, diff: { head: shown.headSha, baseSha: shown.baseSha }, pending: shown.pending ?? null, viewer: shown.viewer, ...seen } as Seen, m).catch((e: GhError) => e.code)
   return { out, calls, reads }
 }
 
@@ -189,6 +189,13 @@ test('a write is refused, sending nothing, when GitHub no longer matches what th
   assert.deepEqual(await run({ pr: { ...pr, baseRef: 'dev', pending: draft } }, { diff: { head: pr.headSha, baseSha: pr.baseSha, baseRef: 'main' } }), based)
   assert.deepEqual(await run({ ...shown, mergeBase: 'f'.repeat(40) }, { diff: { head: pr.headSha, baseSha: '', mergeBase: 'e'.repeat(40) } }), based)
   assert.deepEqual(await run({ ...shown, mergeBase: 'f'.repeat(40) }, { diff: { head: pr.headSha, baseSha: '', mergeBase: 'f'.repeat(40) } }), ok)
+  // A moved base tip with no merge base kept (its read failed at the build): nothing says the diff held.
+  assert.deepEqual(await run({ pr: { ...pr, baseSha: 'e'.repeat(40), pending: draft } }, { diff: { head: pr.headSha, baseSha: pr.baseSha } }), based)
+  // gh now writes as another account than the one the PR was read with.
+  assert.deepEqual(new Set(Object.values(await run(shown, { viewer: 'other' }))), new Set(['account']))
+  // The draft review was started on an older commit: a new thread would sit on its lines, a submit would be for it.
+  const old = { ...draft, commit: 'c'.repeat(40) }
+  assert.deepEqual(await run({ pr: { ...pr, pending: old } }, { pending: old }), { ...ok, thread: 'oldDraft', submit: 'oldDraft' })
   // The draft review: submitted on the web, opened there, added to, or one comment edited or swapped for another.
   const lost = { ...ok, submit: 'changed', discard: 'changed' }
   assert.deepEqual(await run({ pr }, { pending: draft }), { ...lost, single: 'sent', reply: 'changed' })
@@ -212,7 +219,9 @@ test('a change on GitHub while the lists or the merge base are read refuses the 
   assert.equal(await during(reply, { then: pushed }), 'stale')
   assert.equal(await during(reply, { pr: { ...pr, pending: draft }, then: pr }), 'changed', 'the draft it would join was submitted')
   assert.equal(await during(submit, { then: { ...pr, pending: draft } }), 'changed', 'a draft opened on the web')
-  assert.equal(await during({ op: 'edit', commentId: 'C', body: 'x', was: { body: 'b', state: 'PENDING' } }, { comment: { body: 'b', state: 'PENDING' }, then: pushed }), 'stale')
+  // Edit and delete read the comment last: its text is what they replace.
+  const edit: Mutation = { op: 'edit', commentId: 'C', body: 'x', was: { body: 'b', state: 'PENDING' } }
+  assert.deepEqual((await write(edit, { comment: { body: 'b', state: 'PENDING' } })).reads.map((c) => (c.query?.includes('states: PENDING') ? 'pr' : 'comment')), ['pr', 'comment'])
   // With a draft open the only slow read is the merge base.
   const on = { diff: { head: pr.headSha, baseSha: '', mergeBase: 'f'.repeat(40) } }
   assert.equal(await during(submit, { pr: { ...pr, pending: draft }, then: { ...pr, pending: { ...draft, count: 2 } }, mergeBase: 'f'.repeat(40) }, on), 'changed')
@@ -415,7 +424,7 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data
     const handlers: Record<string, (input: unknown) => Promise<{ key: string }>> = {}
     githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as never, {} as never)
     const { key } = await handlers['gh.load']!({ github: { ...ref, url: pr.url, headSha: pr.headSha, baseSha: pr.baseSha } })
-    const write = (id: string, again?: true) => Promise.resolve().then(() => handlers['gh.mutate']!({ key, id, ...(again ? { again } : {}), expectedHead: pr.headSha, diff: { baseSha: '' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }))
+    const write = (id: string, again?: true) => Promise.resolve().then(() => handlers['gh.mutate']!({ key, id, ...(again ? { again } : {}), expectedHead: pr.headSha, diff: { baseSha: '' }, pending: null, viewer: 'me', mutation: { op: 'resolve', threadId: 'T' } }))
     const lost = await write('never-seen', true).catch((e: Error) => codeOf(e.message))
     assert.equal(lost, 'gh.err.unknownOutcome')
     assert.equal(readFileSync(log, 'utf8'), '')

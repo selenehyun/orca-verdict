@@ -160,8 +160,15 @@ export async function branchPrOf(cwd: string): Promise<PrRef | undefined> {
   return branchPr(ghExec(cwd)).catch(() => undefined)
 }
 
-// One answer with the PR (its body up to ~200 kB of UTF-8) under Orca's 1 MiB: an item too big for its share waits for gh.page.
-const firstPages = (e: Lists) => ({ threads: pageOf(e.threads, 0, 450_000, false), viewed: pageOf(e.viewed, 0, 150_000, false) })
+// One answer with the PR (its body up to ~200 kB of UTF-8) under Orca's 1 MiB and 10,000 values: an item too big for its share waits for gh.page.
+const firstPages = (e: Lists) => ({ threads: pageOf(e.threads, 0, 450_000, false, 6_000), viewed: pageOf(e.viewed, 0, 150_000, false, 2_500) })
+/** The PR, then its threads and Viewed states: what a draft's `mark` says is never newer than the comments shown with it
+ *  (a draft edited meanwhile shows its new text with that mark, or makes the next submit refuse once). */
+async function readPr(gh: GitHub, ref: PrRef) {
+  const meta = await prMeta(gh, ref, { body: true })
+  const [threads, viewed] = await Promise.all([listThreads(gh, ref), listViewed(gh, ref)])
+  return { meta, threads, viewed }
+}
 /** The merge base now, when the base tip moved since the review's build (`since`); else nothing to read. */
 const movedBase = async (gh: GitHub, ref: PrRef, pr: PrMeta, since?: { baseSha: string; mergeBase?: string }): Promise<PrMeta> =>
   // Unreadable: the load goes on without it (a line write reads it again and refuses then).
@@ -172,8 +179,10 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   // Each load's lists, for its own pages; a tab pages right after its load, so the 20 newest are plenty.
   const snaps = new Map<string, Lists>()
   let snapNo = 0
+  // Per worker: a token an earlier worker gave out (the editor pages on after a restart) is never another load's.
+  const life = crypto.randomUUID().slice(0, 8)
   const snapOf = (lists: Lists) => {
-    const snap = `s${++snapNo}`
+    const snap = `s${life}-${++snapNo}`
     snaps.set(snap, lists)
     if (snaps.size > 20) snaps.delete(snaps.keys().next().value!)
     return snap
@@ -196,7 +205,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
         ref = await prOfHead(cwd, repo?.head)
       }
       const gh = new GitHub(ghExec(cwd))
-      const [meta, threads, viewed] = await Promise.all([prMeta(gh, ref, { body: true }), listThreads(gh, ref), listViewed(gh, ref)])
+      const { meta, threads, viewed } = await readPr(gh, ref)
       const pr = await movedBase(gh, ref, meta, github ?? checkoutBase(repo))
       // Per checkout too: a URL review of the same PR must not drop this one's cwd.
       const key = `${pr.viewer}@${ref.owner}/${ref.repo}#${ref.number}${cwd ? `@${cwd}` : ''}`
@@ -233,14 +242,14 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     if (writes.size > 200) writes.delete(writes.keys().next().value!)
     return p
   })
-  const mutateOnce = async ({ key, mutation, expectedHead, diff, pending }: PluginRequests['gh.mutate']['input']): Promise<Applied> => {
+  const mutateOnce = async ({ key, mutation, expectedHead, diff, pending, viewer }: PluginRequests['gh.mutate']['input']): Promise<Applied> => {
     const e = entry(key)
     // One write per PR, whichever tab sends it.
     const lock = `${e.ref.owner}/${e.ref.repo}#${e.ref.number}`.toLowerCase()
     if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
     writing.add(lock)
     try {
-      return await mutate(new GitHub(ghExec(e.cwd)), e.ref, { expectedHead, diff, pending }, mutation)
+      return await mutate(new GitHub(ghExec(e.cwd)), e.ref, { expectedHead, diff, pending, viewer }, mutation)
     } catch (err) {
       throw toError(err)
     } finally {
@@ -279,16 +288,19 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       return cwd ? gitShow(cwd, sha, path).catch(remote) : remote()
     }
     const maps: Maps = {}
-    for (const [key, { from, to }] of Object.entries(asks)) {
+    const one = async ([key, { from, to }]: [string, Versions]) => {
       try {
         const [a, b] = await Promise.all([read(from), read(to)])
         const hunks = a === b ? [] : await diffTexts(a, b)
-        if (a !== b && !hunks.length) throw new Error('no text diff') // binary, or git failed
+        if (a !== b && !hunks.length) throw new Error('no text diff') // binary
         maps[key] = { path: to.path, hunks }
       } catch (e) {
         orca.log(`gh.lines ${key}: ${(e as Error).message}`)
       }
     }
+    // Six at a time: each is up to two GitHub reads and a git diff.
+    const all = Object.entries(asks)
+    for (let i = 0; i < all.length; i += 6) await Promise.all(all.slice(i, i + 6).map(one))
     return partsOf({ maps })
   })
 
@@ -325,7 +337,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     try {
       const gh = new GitHub(ghExec(e.cwd))
       // With the description in the same query: a new head may come with a new one, and one query beats a second round trip.
-      const [meta, threads, viewed] = await Promise.all([prMeta(gh, e.ref, { body: true }), listThreads(gh, e.ref), listViewed(gh, e.ref)])
+      const { meta, threads, viewed } = await readPr(gh, e.ref)
       const pr = await movedBase(gh, e.ref, meta, since)
       const lists = { threads, viewed: Object.entries(viewed) }
       return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists) }

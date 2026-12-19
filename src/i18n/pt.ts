@@ -439,6 +439,8 @@ export const pt: Catalog = {
   'gh.err.changed': "Isto mudou no GitHub desde que foi exibido aqui, então nada foi enviado. A versão mais recente está na tela: confira e tente de novo. Seu texto foi mantido.",
   'gh.err.busy': "A requisição anterior ainda está sendo enviada.",
   'gh.err.noPr': "Este branch não tem pull request no GitHub.",
+  'gh.err.account': "O gh agora usa a conta {detail}, não a que leu esta PR, então nada foi enviado. A PR é mostrada de novo para {detail}: confira e tente de novo. Seu texto foi mantido.",
+  'gh.err.oldDraft': "Sua revisão pendente começou em um commit anterior ({detail}): os comentários dela estão nas linhas desse commit e nada foi enviado. Descarte-a (Enviar revisão → Descartar) ou envie-a no GitHub e tente de novo. Seu texto foi mantido.",
   'gh.badUrl': "Isso não é um pull request: use uma URL de PR, owner/repo#123, owner/repo 123 ou 123.",
   'gh.noRepo': "O gh não encontra um repositório do GitHub neste workspace: digite owner/repo#123.",
   'file.renamedFrom': "de {path}",

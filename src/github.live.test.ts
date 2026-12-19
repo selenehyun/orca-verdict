@@ -7,7 +7,7 @@ import { serializeReview } from './format'
 import { writeFile } from 'node:fs/promises'
 
 /** What a write goes by when the screen shows GitHub as it is. */
-const seenNow = (pr: PrMeta) => ({ expectedHead: pr.headSha, diff: { head: pr.headSha, baseSha: pr.baseSha }, pending: pr.pending ?? null })
+const seenNow = (pr: PrMeta) => ({ expectedHead: pr.headSha, diff: { head: pr.headSha, baseSha: pr.baseSha }, pending: pr.pending ?? null, viewer: pr.viewer })
 
 const target = process.env.VERDICT_LIVE_PR ? parsePrUrl(process.env.VERDICT_LIVE_PR) : undefined
 test('live read: meta, threads, viewed and the PR as a review', async () => {

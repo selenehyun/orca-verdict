@@ -81,6 +81,17 @@ test('fork PR: fetch pull/<n>/head; gh pr checkout sets up the fork; no upstream
   assert.deepEqual(cmds.slice(2), ['/w/new$ gh pr checkout 1 --repo selenehyun/verdict-sandbox'])
 })
 
+test('a merged PR whose branch was deleted opens at its pull ref, on the branch Orca made', async () => {
+  const f = fake()
+  const exec: Run = async (bin, args, cwd) => (args[0] === 'fetch' && args.at(-1)!.startsWith('+refs/heads/') ? (f.cmds.push('fetch heads'), Promise.reject(new Error("fatal: couldn't find remote ref refs/heads/fix/x"))) : f.exec(bin, args, cwd))
+  assert.deepEqual(await openPrLocally(f.orca, ref, undefined, () => {}, async (path) => path, new Set(), exec), { file: '/w/new', workspaceId: 'ws-new', created: true })
+  assert.deepEqual(f.cmds.filter((c) => !c.includes(' remote -v') && !c.includes('pr view') && !c.includes('--quiet') && !c.includes('worktree list')), [
+    'fetch heads',
+    '/p/sandbox$ git fetch --no-tags upstream +refs/pull/1/head:refs/remotes/upstream/pr/1',
+    '/p/sandbox$ git rev-parse --verify refs/remotes/upstream/pr/1^{commit}'
+  ])
+})
+
 test('a workspace already on the PR branch opens; nothing is created or fetched', async () => {
   const f = fake({ workspaces: [{ id: 'ws-1', name: 'fix-x', projectId: 'sandbox', path: '/w/1', branch: 'refs/heads/fix/x' }] })
   assert.deepEqual(await openPrLocally(f.orca, ref, undefined, () => {}, async (p) => p, new Set(), f.exec), { file: '/w/1', workspaceId: 'ws-1', created: false })
