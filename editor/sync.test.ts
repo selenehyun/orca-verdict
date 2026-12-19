@@ -271,6 +271,10 @@ test('a submission that does not go keeps its decisions and what landed meanwhil
     if (broken) host.replace(serializeReview(agentAnswers(parse(text)))) // the file is mended
     await host.flush()
     const saved = parse(host.text)
+    // Once a text holds all of it, the disk's own is shown.
+    holdSubmission(parse(text), saved)
+    const written = { ...saved, status: 'fixing' as const }
+    assert.equal(withSubmission(written, saved), written)
     const f = (id: string) => saved.findings.find((x) => x.id === id)!
     assert.deepEqual([f('post-not-idempotent').decision?.state, f('lost-attempts').decision?.state, f('magic-retries').thread.at(-1)?.text], ['accepted', broken ? 'accepted' : 'dismissed', '상수로 뺄게요'])
     doc.dispose()

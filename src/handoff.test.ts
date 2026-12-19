@@ -474,7 +474,7 @@ test('after a full restart a tab has a new panel id: one copy binds by itself; o
     }) })
   }
   const tags = [textTag(text)]
-  const bind = (chosen?: string, turn?: [number, number]) => worker!.request('review.bind', { title: 'Caps', findingIds: ['caps'], id: 'r1', tags, ...(chosen ? { chosen } : {}), ...(turn ? { turn } : {}) }, { panel: 'review-tour' })
+  const bind = (chosen?: string, turn?: [string, number]) => worker!.request('review.bind', { title: 'Caps', findingIds: ['caps'], id: 'r1', tags, ...(chosen ? { chosen } : {}), ...(turn ? { turn } : {}) }, { panel: 'review-tour' })
   const disk = () => worker!.request('review.diskText', { tags }, { panel: 'review-tour' })
   try {
     await restart()
@@ -501,10 +501,11 @@ test('after a full restart a tab has a new panel id: one copy binds by itself; o
     assert.equal((await bind(copy)).file, copy)
     // A pick the tab gave up on (its 1st) comes after the next one (its 2nd): it binds nothing. A reloaded frame counts from 1 again.
     await writeFile(file, text)
-    assert.equal((await bind(copy, [1_000, 2])).file, copy)
-    await assert.rejects(bind(file, [1_000, 1]), /handoff\.rebind/)
-    assert.equal((await bind(undefined, [1_000, 3])).file, copy)
-    assert.equal((await bind(file, [2_000, 1])).file, file)
+    assert.equal((await bind(copy, ['a', 2])).file, copy)
+    await assert.rejects(bind(file, ['a', 1]), /handoff\.rebind/)
+    assert.equal((await bind(undefined, ['a', 3])).file, copy)
+    assert.equal((await bind(file, ['b', 1])).file, file)
+    await assert.rejects(bind(copy, ['a', 4]), /handoff\.rebind/)
     // A folder in the file's place is not the tab's file, for a request that does not read the text either.
     await rm(file)
     await mkdir(file)

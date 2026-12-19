@@ -379,16 +379,20 @@ export default function activate(orca: OrcaWorkerApi): void {
   // Where the editor's file lives, found once when the tab opens: the one file in all local workspaces that holds the review,
   // with the tab's text. Every later request of the tab uses this file, so moving the focus never moves the review's git,
   // checks or files. More than one such file: never picked here, the person picks (`choose`, then `chosen`).
-  /** The newest bind asked for by each tab, by when its frame started and its number there: a reloaded frame started later, so
-   *  it counts as newer whatever its number. A late one the tab gave up on (a pick that hung) binds nothing. */
-  const bindTurns = new Map<string, [number, number]>()
+  /** The newest bind asked for by each tab: its frame and its number there. A frame not seen yet is the tab reloaded, so it
+   *  replaces the one before (`gone`), whatever its number. A late one the tab gave up on (a pick that hung) binds nothing. */
+  const bindTurns = new Map<string, { frame: string; no: number; gone: string[] }>()
   orca.panels.handle('review.bind', async (input, { panel }) => {
-    const { title, findingIds, workspacePath, id, tags, rebound, chosen, turn = [0, 0] } = unpack(input, panel.id, 'review.bind')
+    const { title, findingIds, workspacePath, id, tags, rebound, chosen, turn } = unpack(input, panel.id, 'review.bind')
     const late = () => {
-      const [at, no] = bindTurns.get(panel.id) ?? turn
-      return turn[0] < at || (turn[0] === at && turn[1] < no)
+      const newest = bindTurns.get(panel.id)
+      return !!turn && !!newest && (newest.gone.includes(turn[0]) || (newest.frame === turn[0] && turn[1] < newest.no))
     }
-    if (!late()) bindTurns.delete(panel.id), bindTurns.set(panel.id, turn)
+    if (turn && !late()) {
+      const was = bindTurns.get(panel.id)
+      bindTurns.delete(panel.id)
+      bindTurns.set(panel.id, { frame: turn[0], no: turn[1], gone: was ? (was.frame === turn[0] ? was.gone : [was.frame, ...was.gone].slice(0, 20)) : [] })
+    }
     if (bindTurns.size > 500) bindTurns.delete(bindTurns.keys().next().value!)
     const bind = async (file: string, real: string, ws: Workspace) => {
       if (late()) throw new Error(coded('handoff.rebind'))

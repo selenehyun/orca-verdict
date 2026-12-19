@@ -1,6 +1,6 @@
 import { parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
 import { mergeResults, mergeReview } from '../src/merge'
-import { resend, settled, submissionKey } from '../src/decisions'
+import { settled } from '../src/decisions'
 import type { EditorSession } from 'orca/frame'
 
 // A decoded document encodes back to its exact text, so sending it makes Orca's buffer byte-identical to
@@ -54,21 +54,24 @@ export async function revertToDisk(session: EditorSession<ParseResult>, diskText
  *  in one place (editor/github.ts adopted), read by every carry (src/gh-model.ts carryReview). */
 export const held = new Map<string, Review>()
 
+/** A review's JSON whatever the order of its keys (a merge writes them in another order). */
+const sorted = (r: Review) => JSON.stringify(r, (_, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v))
 /** The submission on its way, held from before its tab is put back to the disk's text (revertToDisk) until a text from disk
- *  holds it: meanwhile Orca's buffer lacks it, so Orca merges nothing of it. `sent`: what was submitted; `now`: what the tab
- *  last showed, with what the person did since; `base`: the last valid text from disk. */
-let submission: { base: Review; sent: Review; now: Review } | undefined
-export const holdSubmission = (base: Review, sent: Review) => void (submission = { base, sent, now: sent })
+ *  holds it: meanwhile Orca's buffer lacks it, so Orca merges nothing of it. `now`: what the tab last showed, the submission
+ *  with what the person did since; `base`: the last valid text from disk. */
+let submission: { base: Review; now: Review } | undefined
+export const holdSubmission = (base: Review, sent: Review) => void (submission = { base, now: sent })
 export const dropSubmission = () => void (submission = undefined)
 /** The tab shows a text that does not parse in place of `shown`. */
 export const hideShown = (shown: Review | undefined) => void (submission && shown && (submission.now = shown))
 /** The review to show for a text from disk: with the submission it lacks merged in. */
 export function withSubmission(disk: Review, shown: Review | undefined): Review {
   if (!submission) return disk
-  if (!resend(submission.sent, submissionKey(disk)).changed) return dropSubmission(), disk
-  submission.now = mergeReview(submission.base, disk, shown ?? submission.now, held)
-  submission.base = disk
-  return submission.now
+  const now = mergeReview(submission.base, disk, shown ?? submission.now, held)
+  // Notes, verdicts and answers on the spot count too, not only the decisions. The status is the agent's to move on.
+  if (sorted({ ...now, status: disk.status }) === sorted(disk)) return dropSubmission(), disk
+  submission = { base: disk, now }
+  return now
 }
 /** The submission did not go: what the tab shows, or showed before a text that does not parse, goes into Orca's buffer. */
 export function giveBack(session: EditorSession<ParseResult>, shown: Review | undefined): Review | undefined {

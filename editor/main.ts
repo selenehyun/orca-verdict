@@ -66,6 +66,7 @@ let prefsTimer = 0
 const writePrefs = () => {
   clearTimeout(prefsTimer)
   prefsTimer = 0
+  if (!prefsKey) return // this review's own is still being read
   void orca.storage.set(prefsKey, prefs).catch((e: unknown) => console.warn('view state not saved', e))
 }
 const savePrefs = () => {
@@ -198,7 +199,7 @@ export function setReview(next: Review) {
   render()
 }
 export function act(action: Action) {
-  if (!review) return
+  if (!review || !drawn) return // not on screen yet: the person saw the review before it
   const { review: next, undo } = reduce(review, action)
   if (undo) undoStack.push(undo)
   setReview(next)
@@ -303,8 +304,9 @@ export function dismiss(reasonIndex: number, text: string) {
   decided(ids, 'dismissed')
 }
 export function undo() {
+  if (!review || !drawn) return
   const last = undoStack.pop()
-  if (!last || !review) return
+  if (!last) return
   const { review: next } = reduce(review, { ...last, at: now() })
   // Decided again in another tab, or answered by the agent since: that stays.
   if (next === review) return flash(t('toast.undoStale'), 4000)
@@ -690,8 +692,8 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promis
  *    text replaced `show` takes it at once; a bound tab reads what that text changed, a refused one binds again
  *  `home` stays until a bind succeeds. */
 const BIND_MAX_MS = 60_000
-/** This frame's start and its binds so far: the worker tells a late bind from the newest by them (a reloaded frame started later). */
-const frameAt = Date.now()
+/** This frame and its binds so far: the worker tells a late bind from the newest by them (a reloaded frame is another one). */
+const frame = newId()
 let binds = 0
 type Bound = { workspacePath?: string; gen?: string; file?: string } | { refused: string; choices?: Candidate[] }
 function bindHome(r: Review, again = false): Promise<void> {
@@ -702,7 +704,7 @@ function bindHome(r: Review, again = false): Promise<void> {
   // A call Orca never settles must not hold the tab's requests for good; what it answers after that is not taken.
   const over = new AbortController()
   const late = new Promise<Bound>((ok) => setTimeout(() => (over.abort(), ok({ refused: coded('error.host.timeout') })), BIND_MAX_MS))
-  const asked = Promise.race([bindOnce(r, pick, [frameAt, ++binds], over.signal), late])
+  const asked = Promise.race([bindOnce(r, pick, [frame, ++binds], over.signal), late])
   bindSettles(asked.then((x) => ('refused' in x ? x.refused : undefined)))
   binding = asked.then((x) => bindEnded(x, pick))
   if (refusal) render() // its buttons wait for this bind
@@ -725,10 +727,10 @@ function bindEnded(x: Bound, pick: string | undefined) {
     boundFile = x.file ?? boundFile
   }
   render()
-  if (!loaded || (bound && !was) || loadedFrom !== waits.now()) void loads()
+  if (!loaded || (bound && !was) || loadedFrom !== (waits.now() ?? '')) void loads()
   if (rebindAfter) (rebindAfter = false), void rebind()
 }
-async function bindOnce(r: Review, pick: string | undefined, turn: [number, number], over: AbortSignal): Promise<Bound> {
+async function bindOnce(r: Review, pick: string | undefined, turn: [string, number], over: AbortSignal): Promise<Bound> {
   for (let tries = 3; ; tries--) {
     try {
       const x = await ofTab((tags) => {
@@ -745,7 +747,7 @@ async function bindOnce(r: Review, pick: string | undefined, turn: [number, numb
     }
   }
 }
-/** Whether `loads` ran for the review on screen, and the worker it asked. */
+/** Whether `loads` ran for the review on screen, and the worker it asked ('': none had answered yet). */
 let loaded = false
 let loadedFrom: string | undefined
 /** Everything the tab reads from its file's workspace: once when both the first draw and the bind are over, and each time the
@@ -753,9 +755,9 @@ let loadedFrom: string | undefined
 async function loads() {
   const r = review
   if (!r || !drawn || binding) return
-  const restarted = loadedFrom !== undefined && loadedFrom !== waits.now()
+  const restarted = loadedFrom !== undefined && loadedFrom !== (waits.now() ?? '')
   loaded = true
-  loadedFrom = waits.now()
+  loadedFrom = waits.now() ?? ''
   statusSent = '' // the worker takes a report only from a bound tab
   dropFailedChecks()
   if (bound) cursor?.bound()
@@ -832,7 +834,8 @@ function show(result: ParseResult, same = false) {
   if (next !== result.review && !sending) docApi.change({ ok: true, review: next })
   // The places the tab alone holds (GitHub drafts, question cards) follow the new diff, as merge.ts moved the saved ones.
   // A first load after a file that did not parse too: the boxes are still on the review shown before it.
-  hub.adopted(was ?? lastShown ?? review, review)
+  const before = was ?? lastShown
+  hub.adopted(before ?? review, review)
   lastShown = undefined
   // Reading repaired the file (duplicate ids merged or renamed, live steps lifted): write the repaired review back, once.
   if (result.repaired?.length) console.warn(`review-tour: repaired the review file: ${result.repaired.join('; ')}`)
@@ -840,14 +843,15 @@ function show(result: ParseResult, same = false) {
   // Found while the first frame draws (it can scan every workspace). A refused tab, or one whose bind is on its way with an
   // older text, is bound with this one: the write it had not shown, or the person's fix.
   if (!bound) void bindHome(review, !!(refusal || binding))
-  if (firstLoad) return void open(review)
   // Another review in the file (a new round): the old one's view state is saved, its own is read.
-  if (was!.id !== review.id) {
+  const another = !!before && before.id !== review.id
+  if (another) {
     if (prefsTimer) writePrefs()
-    prefsKey = '' // nothing is saved until it is read
+    prefsKey = ''
     drawn = loaded = false
-    return void open(review, true)
+    selected = new Set()
   }
+  if (firstLoad || another) return void open(review, another)
   if (!drawn) return // the first draw is on its way, and shows this text
   if (!same) draw()
   if (review.github || (loaded && bound)) hub.sync(review)
