@@ -225,7 +225,22 @@ test('unknown submit: the pending review gone means it was submitted', async () 
       ? http(502, { message: 'Bad gateway' })
       : http(200, { data: { viewer: { login: 'me' }, repository: { pullRequest: { id: 'PR_1', number: 7, url: pr.url, title: 't', state: 'OPEN', isDraft: true, reviewDecision: null, author: { login: 'me' }, baseRefOid: pr.baseSha, headRefOid: pr.headSha, reviews: { nodes: [] } } } } })
   )
-  assert.deepEqual(await mutate(new GitHub(exec), ref, ctx({ pr: pending }), { op: 'submit', event: 'COMMENT', body: '' }), { reconciled: true })
+  assert.deepEqual(await mutate(new GitHub(exec), ref, ctx({ pr: pending }), { op: 'submit', event: 'COMMENT', body: '', pending: 'PRR_5' }), { reconciled: true })
+})
+
+test('submit and discard refuse a pending review other than the one shown, sending nothing', async () => {
+  const { exec, calls } = fake(() => http(200, { data: {} }))
+  const now = ctx({ pr: { ...pr, pending: { id: 'PRR_new', count: 1 } } })
+  for (const m of [{ op: 'discard', pending: 'PRR_old' }, { op: 'submit', event: 'COMMENT', body: '', pending: null }] as Mutation[]) assert.equal(((await mutate(new GitHub(exec), ref, now, m).catch((e: GhError) => e)) as GhError).code, 'invalid')
+  assert.equal(calls.length, 0)
+})
+
+test('a lost line comment is not taken for the same text on another line', async () => {
+  const { exec } = fake((c) =>
+    c.query!.startsWith('mutation') ? { code: 1, stderr: 'net/http: TLS handshake timeout' } : http(200, { data: { repository: { pullRequest: { reviewThreads: { nodes: [threadNode('T1', [comment('c1', 'same', 'me', new Date().toISOString())])], pageInfo: { hasNextPage: false, endCursor: null } } } } } })
+  )
+  const m: Mutation = { op: 'thread', path: 'a.ts', body: 'same', anchor: { line: 5, side: 'RIGHT' } }
+  assert.equal(((await mutate(new GitHub(exec), ref, ctx({ pr: { ...pr, pending: { id: 'PRR_1', count: 1 } } }), m).catch((e: GhError) => e)) as GhError).code, 'notApplied')
 })
 
 test('a PR by URL: REST patches, blobs rebuilt where the patch is missing, binary and capped marked', async () => {

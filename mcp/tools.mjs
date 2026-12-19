@@ -4710,8 +4710,8 @@ function parseReview(text2) {
   if (data.github !== void 0) {
     const g = data.github;
     const ok = isObj3(g) && typeof g.url === "string" && /^https:\/\/github\.com\//.test(g.url) && typeof g.owner === "string" && typeof g.repo === "string" && Number.isInteger(g.number) && typeof g.headSha === "string" && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === "string" && /^[0-9a-f]{40}$/.test(g.baseSha);
-    if (!ok) err("$.github: expected { url: https://github.com/\u2026, owner, repo, number, headSha, baseSha, filesCapped? }");
-    else github = { url: g.url, owner: g.owner, repo: g.repo, number: g.number, headSha: g.headSha, baseSha: g.baseSha, ...Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped } : {} };
+    if (!ok) err("$.github: expected { url: https://github.com/\u2026, owner, repo, number, headSha, baseSha, baseRef?, filesCapped? }");
+    else github = { url: g.url, owner: g.owner, repo: g.repo, number: g.number, headSha: g.headSha, baseSha: g.baseSha, ...typeof g.baseRef === "string" ? { baseRef: g.baseRef } : {}, ...Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped } : {} };
   }
   const skills = data.skills === void 0 ? void 0 : parseSkillList(data.skills);
   if (typeof skills === "string") err(`$.skills: ${skills}`);

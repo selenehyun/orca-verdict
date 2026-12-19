@@ -51,6 +51,8 @@ export type PrMeta = {
   reviewDecision: string | null
   author?: string
   baseSha: string
+  /** The base branch name: a retarget keeps the head but changes the diff. */
+  baseRef?: string
   headSha: string
   /** The head branch name (to find a local workspace on it). */
   headRef?: string
@@ -267,12 +269,14 @@ export type ThreadState = 'unresolved' | 'outdated' | 'resolved'
 /** The list's three groups: resolved wins (it is done), then outdated. */
 export const threadState = (t: GhThread): ThreadState => (t.isResolved ? 'resolved' : t.isOutdated ? 'outdated' : 'unresolved')
 
-/** Orca refuses a request answer over 1 MiB: big lists cross in pages of at most `budget` JSON bytes. */
+/** Orca refuses a request answer over 1 MiB: big lists cross in pages of at most `budget` JSON bytes (UTF-8). */
+// shortcut: one item over the budget still goes alone (a thread passes 1 MiB only with about six 65k-char CJK comments); split threads by comment if that is ever hit.
 export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000): { items: T[]; next?: number } {
   const out: T[] = []
   let size = 0
+  const utf8 = new TextEncoder()
   for (let i = offset; i < items.length; i++) {
-    const n = JSON.stringify(items[i]).length
+    const n = utf8.encode(JSON.stringify(items[i])).length
     if (out.length && size + n > budget) return { items: out, next: i }
     out.push(items[i])
     size += n
@@ -300,27 +304,31 @@ export function changedFiles(before: Review['files'], after: Review['files']): s
   return [...new Set([...was.keys(), ...now.keys()])].filter((p) => was.get(p) !== now.get(p))
 }
 
-/** A finding on a changed file follows its quoted line to the nearest new-side line with that text; else it stays. */
-function follow(f: Finding, fresh: Review): Finding {
+/** A finding on a changed file follows its quoted line to the nearest new-side line with that text; undefined when
+ *  that line cannot be found (no quote, or its text is gone): its old number would point at other code. */
+function follow(f: Finding, fresh: Review): Finding | undefined {
   const quote = f.quote?.split('\n')[0]?.trim()
   const file = fresh.files.find((x) => x.path === f.file)
-  if (!quote || !file?.hunks) return f
+  if (!quote || !file?.hunks) return undefined
   const lines = file.hunks.flatMap((h) => h.lines).filter((l) => l.type !== 'del' && l.newNo !== undefined)
   if (lines.some((l) => l.newNo === f.line && l.text.trim() === quote)) return f
   const at = lines.filter((l) => l.text.trim() === quote).sort((a, b) => Math.abs(a.newNo! - f.line) - Math.abs(b.newNo! - f.line))[0]?.newNo
-  if (at === undefined) return f
+  if (at === undefined) return undefined
   const shift = at - f.line
   return { ...f, line: at, ...(f.endLine !== undefined ? { endLine: f.endLine + shift } : {}) }
 }
 
 /** The review on the fresh build's diff and head, with its own findings, notes, status and id (a PR-URL review
- *  takes the PR's title and summary too, as opening it again does). */
-export function carryReview(old: Review, fresh: Review): { review: Review; changed: string[] } {
+ *  takes the PR's title and summary too, as opening it again does). `lost`: some finding's line is not found
+ *  again, so this review cannot be carried (the editor opens the new head as its own round). */
+export function carryReview(old: Review, fresh: Review): { review: Review; changed: string[]; lost: boolean } {
   const changed = changedFiles(old.files, fresh.files)
   const moved = new Set(changed)
+  const followed = old.findings.map((f) => (moved.has(f.file) ? follow(f, fresh) : f))
   return {
-    review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), files: fresh.files, github: fresh.github, findings: old.findings.map((f) => (moved.has(f.file) ? follow(f, fresh) : f)) },
-    changed
+    review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), files: fresh.files, github: fresh.github, findings: followed.map((f, i) => f ?? old.findings[i]!) },
+    changed,
+    lost: followed.includes(undefined)
   }
 }
 

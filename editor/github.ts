@@ -150,8 +150,16 @@ export function mountGithub(next: HubHost) {
 const r = () => host.review()
 const active = () => status === 'ready' && !!load
 const remote = () => !!r()?.github
-/** The review's diff is the PR head's: else line threads and line comments would land on other lines. */
-const headMatches = () => !!load && (remote() ? r()!.github!.headSha === load.pr.headSha : load.localHead === load.pr.headSha)
+/** A URL review whose PR has a new head (not only a new base). */
+const headMoved = () => remote() && r()!.github!.headSha !== load!.pr.headSha
+/** The review's diff is the PR's (head, and base branch: a retarget changes the diff): else line threads and
+ *  line comments would land on other lines. A file or cache from before base names were kept skips that part. */
+const headMatches = () => {
+  if (!load) return false
+  const g = r()?.github
+  if (!g) return load.localHead === load.pr.headSha
+  return g.headSha === load.pr.headSha && (!g.baseRef || !load.pr.baseRef || g.baseRef === load.pr.baseRef)
+}
 
 /** Loads the PR when the review (or its GitHub head) changes; no-op otherwise. */
 function sync(review: Review) {
@@ -234,15 +242,26 @@ const freshen = () =>
     const { review: fresh } = await orca.plugin.request('gh.fresh', { github: { owner: pr.owner, repo: pr.repo, number: pr.number } }, LONG)
     const now = r()
     if (!now) return
-    const { review: next, changed } = carryReview(now, fresh)
-    // A finding the new diff no longer shows (its file or line gone) would make the file unreadable: that round
-    // opens as its own file instead, as opening the PR again does, and this one stays as it is.
-    if (!parseReview(serializeReview(next)).ok) {
+    const { review: next, changed, lost } = carryReview(now, fresh)
+    // A finding whose line the new diff no longer holds (its code gone, or its file) would sit on other code or
+    // make the file unreadable: that round opens as its own file instead, as opening the PR again does, and this
+    // one stays as it is.
+    if (lost || !parseReview(serializeReview(next)).ok) {
       await orca.plugin.request('gh.openPr', { url: fresh.github!.url, ...host.where() }, LONG)
       return host.flash(t('gh.refreshedApart'))
     }
     host.replace(next, changed)
     snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
+    // An open box on a changed file was placed on the old diff's line numbers: its text goes on as a file comment.
+    if (composer?.anchor && changed.includes(composer.path)) {
+      const was = composerKey(composer)
+      const text = drafts.get(was)
+      composer = { path: composer.path, ...(composer.quote ? { quote: composer.quote } : {}) }
+      const into = composerKey(composer)
+      const there = drafts.get(into)
+      if (text) drafts.set(into, there ? `${there}\n\n${text}` : text)
+      drafts.delete(was)
+    }
     sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
     const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
     host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
@@ -254,9 +273,14 @@ async function write(label: string, m: Mutation, draftKey?: string, done?: () =>
   notice = ''
   host.render()
   try {
-    const out = await orca.plugin.request('gh.mutate', { key: load.key, expectedHead: snapshotHead, mutation: m })
-    if (draftKey) drafts.delete(draftKey)
-    done?.()
+    const sent = draftKey && drafts.get(draftKey)
+    const out = await orca.plugin.request('gh.mutate', { key: load.key, expectedHead: snapshotHead, ...(r()?.github?.baseRef ? { expectedBaseRef: r()!.github!.baseRef } : {}), mutation: m })
+    const now = draftKey ? drafts.get(draftKey) : undefined
+    if (!draftKey || now === sent) {
+      if (draftKey) drafts.delete(draftKey)
+      done?.()
+    } else if (now && sent && now.startsWith(sent)) drafts.set(draftKey, now.slice(sent.length).trimStart()) // what was sent is on GitHub: only the text typed since stays in the box
+    // else: changed mid-text while on its way: the box stays open with all of it
     if (m.op === 'viewed' && m.viewed) host.viewed?.()
     if (out.reconciled) host.flash(t('gh.reconciled'))
     busy = ''
@@ -449,8 +473,9 @@ function askBox(x: GhThread): HTMLElement {
   )
 }
 
+const composerKey = (c: Composer) => `new:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
 function composerEl(c: Composer): HTMLElement {
-  const key = `new:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
+  const key = composerKey(c)
   const gh = !canComment()
   const pending = !!load?.pr.pending
   const where = c.anchor ? `${c.path}:${c.anchor.startLine ? `${c.anchor.startLine}–${c.anchor.line}` : c.anchor.line}${c.anchor.side === 'LEFT' ? ` (${t('gh.left')})` : ''}` : `${c.path} · ${t('gh.fileComment')}`
@@ -517,7 +542,7 @@ function composerEl(c: Composer): HTMLElement {
 // ---- what the editor asks for ----
 function canComment(): string | undefined {
   if (!active()) return t('gh.notReady')
-  if (!headMatches()) return remote() ? t('gh.err.stale', { detail: shortSha(load!.pr.headSha) }) : load!.unpushed ? t('gh.unpushed', { n: load!.unpushed }) : t('gh.headDiffers')
+  if (!headMatches()) return headMoved() ? t('gh.err.stale', { detail: shortSha(load!.pr.headSha) }) : load!.unpushed ? t('gh.unpushed', { n: load!.unpushed }) : t('gh.headDiffers')
   return undefined
 }
 
@@ -531,10 +556,9 @@ function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Compo
     host.flash(t('gh.notInDiff'))
     anchor = undefined
   }
-  const keyOf = (c: Composer) => `new:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
-  const before = composer ? drafts.get(keyOf(composer)) : undefined
+  const before = composer ? drafts.get(composerKey(composer)) : undefined
   composer = { path, ...(anchor ? { anchor } : {}), ...(quote ? { quote } : {}) }
-  const key = keyOf(composer)
+  const key = composerKey(composer)
   // A new range for the open box (shift-press, another drag) keeps what was typed.
   const carry = text ?? before
   if (carry && !drafts.get(key)) drafts.set(key, carry)
@@ -642,7 +666,7 @@ function banners(): HTMLElement[] {
       h(
         'div',
         { class: 'gh-banner warn', role: 'status' },
-        h('span', {}, remote() ? t('gh.headMoved', { head: shortSha(load!.pr.headSha), mine: shortSha(review!.github!.headSha) }) : load!.unpushed ? t('gh.unpushed', { n: load!.unpushed }) : t('gh.headDiffers')),
+        h('span', {}, headMoved() ? t('gh.headMoved', { head: shortSha(load!.pr.headSha), mine: shortSha(review!.github!.headSha) }) : load!.unpushed ? t('gh.unpushed', { n: load!.unpushed }) : t('gh.headDiffers')),
         busyBtn(t('gh.rebuild'), { class: 'btn sm', disabled: !!busy, 'data-anchor': 'btn.ghFresh' }, pending.busy('gh.fresh'), () => void freshen()),
         failNote(pending, 'gh.fresh', () => void freshen())
       )
@@ -702,7 +726,7 @@ function reveal(id: string) {
 function overlay(): HTMLElement | null {
   if (!submitOpen || !load) return null
   const pending = load.pr.pending?.count ?? 0
-  const submit = () => void write('submit', { op: 'submit', event: submitEvent, body: draftOf('submit') }, 'submit', () => (submitOpen = false))
+  const submit = () => void write('submit', { op: 'submit', event: submitEvent, body: draftOf('submit'), pending: load?.pr.pending?.id ?? null }, 'submit', () => (submitOpen = false))
   const radio = (ev: typeof submitEvent) => {
     const input = h('input', { type: 'radio', name: 'gh-event', value: ev }) as HTMLInputElement
     input.checked = submitEvent === ev
@@ -724,7 +748,7 @@ function overlay(): HTMLElement | null {
         ? btn(discardArmed ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${discardArmed ? ' danger' : ''}`, disabled: !!busy }, () => {
             if (!discardArmed) return (discardArmed = true), host.render()
             discardArmed = false
-            void write('discard', { op: 'discard' }, undefined, () => (submitOpen = false))
+            void write('discard', { op: 'discard', pending: load?.pr.pending?.id ?? null }, undefined, () => (submitOpen = false))
           })
         : null,
       h('span', { class: 'spacer' }),
@@ -981,8 +1005,8 @@ function openForm(): HTMLElement {
     const v = input.value.trim()
     preview.textContent = !v ? '' : parsePrInput(v) ? t('gh.local.looking') : t('gh.badUrl')
     paint()
+    const n = ++asked // also when cleared: a lookup still on its way must not fill the empty form
     if (!v || !parsePrInput(v)) return
-    const n = ++asked
     timer = setTimeout(async () => {
       try {
         const r = await lookUp(v)

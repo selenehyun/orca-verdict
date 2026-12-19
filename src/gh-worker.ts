@@ -43,7 +43,7 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   let rel = ''
   let wrote = false
   for (let n = 0; n < 50 && !wrote; n++) {
-    const fresh = n ? { ...review, id: `${review.id!.slice(0, 70)}-${review.github!.headSha.slice(0, 7)}${n > 1 ? `-${n}` : ''}` } : review
+    const fresh = n ? { ...review, id: `${review.id!.slice(0, 69)}-${review.github!.headSha.slice(0, 7)}${n > 1 ? `-${n}` : ''}` } : review
     rel = join('.orca', 'reviews', `${fresh.id}.orcareview`)
     const next = nextRound(fresh, await readFile(join(ws.path, rel), 'utf8').catch(() => undefined))
     if (!next) continue
@@ -68,6 +68,9 @@ export function nextRound(fresh: Review, oldText?: string): Review | undefined {
   const old = parseReview(oldText)
   if (!old.ok) return undefined
   const o = old.review
+  // Another PR's file under this name (ids are cut at 80 characters): never this PR's round.
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  if (o.github && !(same(o.github.owner, fresh.github.owner) && same(o.github.repo, fresh.github.repo) && o.github.number === fresh.github.number)) return undefined
   // The very same diff, line for line: every anchor (either side) still holds. A retarget or a file the rebuild
   // could not read this time is another round; the earlier file stays as it is.
   if (o.github?.headSha === fresh.github.headSha && diffKey(o.files) === diffKey(fresh.files))
@@ -138,7 +141,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       }
       const gh = new GitHub(ghExec(cwd))
       const [pr, threads, viewed] = await Promise.all([prMeta(gh, ref, { body: true }), listThreads(gh, ref), listViewed(gh, ref)])
-      const key = `${pr.viewer}@${ref.owner}/${ref.repo}#${ref.number}`
+      // Per checkout too: a URL review of the same PR must not drop this one's cwd (its local HEAD check).
+      const key = `${pr.viewer}@${ref.owner}/${ref.repo}#${ref.number}${cwd ? `@${cwd}` : ''}`
       const entry = { ref, cwd, threads, viewed: Object.entries(viewed) }
       cache.set(key, entry)
       const localHead = cwd && repoHead ? await revParse(cwd, repoHead) : undefined
@@ -157,19 +161,21 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     return pageOf<unknown>(kind === 'threads' ? e.threads : e.viewed, offset)
   })
 
-  orca.panels.handle('gh.mutate', async ({ key, expectedHead, mutation }) => {
+  orca.panels.handle('gh.mutate', async ({ key, expectedHead, expectedBaseRef, mutation }) => {
     const e = entry(key)
-    if (writing.has(key)) throw new Error(coded('gh.err.busy'))
-    writing.add(key)
+    // One write per PR, whichever tab sends it.
+    const lock = `${e.ref.owner}/${e.ref.repo}#${e.ref.number}`.toLowerCase()
+    if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
+    writing.add(lock)
     try {
       const gh = new GitHub(ghExec(e.cwd))
       const pr = await prMeta(gh, e.ref)
       const localHead = e.cwd ? await revParse(e.cwd, 'HEAD') : undefined
-      return await mutate(gh, e.ref, { pr, expectedHead, ...(localHead ? { localHead } : {}) }, mutation)
+      return await mutate(gh, e.ref, { pr, expectedHead, ...(expectedBaseRef ? { expectedBaseRef } : {}), ...(localHead ? { localHead } : {}) }, mutation)
     } catch (err) {
       throw toError(err)
     } finally {
-      writing.delete(key)
+      writing.delete(lock)
     }
   })
 

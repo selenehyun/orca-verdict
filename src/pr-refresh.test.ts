@@ -38,9 +38,10 @@ test('a finding on a changed file follows its quoted line; one on an unchanged f
   assert.equal(review.findings[1]!.line, 1)
 })
 
-test('a finding whose quote is gone keeps its line', () => {
-  const gone = { ...fresh, files: [file('a.ts', ['rewritten'])] } as Review
-  assert.equal(carryReview(old, gone).review.findings[0]!.line, 2)
+test('a finding whose quoted line is gone cannot be carried: the new head is another round', () => {
+  assert.equal(carryReview(old, fresh).lost, false)
+  // line 2 is still in the diff, but holds other code now
+  assert.equal(carryReview(old, { ...fresh, files: [file('a.ts', ['x', 'rewritten'])] } as Review).lost, true)
 })
 
 test('changedFiles sees dropped files', () => {
