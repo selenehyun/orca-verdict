@@ -69,10 +69,14 @@ export async function readLedger(root: string, branch: string): Promise<Ledger> 
   }
   return emptyLedger(branch)
 }
-async function writeLedger(root: string, l: Ledger): Promise<void> {
+/** Adds `entries` and drops `settled` ids (addEntries) on the ledger as it is on disk at the write: entries another
+ *  writer added since the caller read it stay. */
+async function saveEntries(root: string, branch: string, entries: LedgerEntry[], settled: string[]): Promise<{ ledger: Ledger; added: number }> {
   const dir = await realReviewsDir(root)
   await excludeReviews(root)
-  await writeAtomic(join(dir, ledgerName(l.branch)), JSON.stringify(l, null, 2) + '\n')
+  const next = addEntries(await readLedger(root, branch), entries, settled)
+  if (next.added) await writeAtomic(join(dir, ledgerName(branch)), JSON.stringify(next.ledger, null, 2) + '\n')
+  return next
 }
 
 /** Where the branch pointed when a decision was made at `at`: the newest reflog entry committed before it
@@ -82,24 +86,31 @@ async function decisionCommit(root: string, branch: string, at: string): Promise
   const then = (await git(root, ['log', '-g', '-1', '--format=%H', `--before=${at}`, branch, '--']).catch(() => '')).trim()
   return then || (await git(root, ['rev-parse', '--verify', '-q', `${branch}^{commit}`]).catch(() => '')).trim() || (await gitHead(root)) || 'HEAD'
 }
-/** The review's entries, each stamped with the commit at its own decision; entries the ledger already has
- *  as they are (addEntries skips them) are not looked up. */
-async function stampedEntries(root: string, branch: string, l: Ledger, r: Pick<Review, 'id' | 'title' | 'findings'>): Promise<LedgerEntry[]> {
+type Decided = Pick<Review, 'id' | 'title' | 'findings' | 'repo'>
+/** The review's entries, each stamped with the commit the person decided on: the local head the review's diff was
+ *  read at (its findings' lines are there), else the branch's commit at the decision. Entries the ledger already has as
+ *  they are (addEntries skips them) are not looked up. */
+async function stampedEntries(root: string, branch: string, l: Ledger, r: Decided): Promise<LedgerEntry[]> {
+  const pinned = r.repo?.headSha
   const have = new Map(l.entries.map((e) => [e.id, e.at]))
-  const entries = entriesOf(r, '')
-  for (const e of entries) if (have.get(e.id) !== e.at) e.commit = await decisionCommit(root, branch, e.at)
+  const entries = entriesOf(r, pinned ?? '')
+  if (!pinned) for (const e of entries) if (have.get(e.id) !== e.at) e.commit = await decisionCommit(root, branch, e.at)
   return entries
 }
 
-/** Adds a submitted review's dismissals and choices to its branch's ledger, stamped with decisionCommit. */
+/** A PR opened by URL (GitHub only, no checkout) is of no local branch: its decisions stay out of every branch's
+ *  ledger, and no branch's ledger drops its findings. */
+export const onBranch = (r: Pick<Review, 'repo' | 'github'>) => !!r.repo || !r.github
+
+/** Adds a submitted review's dismissals and choices to its branch's ledger, and drops its entries for findings
+ *  the person since accepted or undecided (settledIds). */
 export async function recordDecisions(root: string, review: Review): Promise<{ branch: string; added: number }> {
   const branch = await branchOf(root, review.repo?.head)
+  if (!onBranch(review)) return { branch, added: 0 }
   const entries = await stampedEntries(root, branch, await readLedger(root, branch), review)
-  if (!entries.length) return { branch, added: 0 }
-  // Read again after the git calls: another writer's entries since then stay.
-  const { ledger, added } = addEntries(await readLedger(root, branch), entries)
-  if (added) await writeLedger(root, ledger)
-  return { branch, added }
+  const settled = settledIds(review)
+  if (!addEntries(await readLedger(root, branch), entries, settled).added) return { branch, added: 0 }
+  return { branch, added: (await saveEntries(root, branch, entries, settled)).added }
 }
 
 /** Per ledger: the HEAD and branch tip of the last sync, and each review file read then (`<name>:<mtime>`)
@@ -119,6 +130,7 @@ export async function syncedLedger(root: string, branch: string): Promise<Ledger
   let cache = folded.get(ledgerPath(root, branch))
   if (cache?.at !== at) folded.set(ledgerPath(root, branch), (cache = { at, ids: new Map() }))
   const read = new Map<string, string[]>()
+  const [all, settled]: [LedgerEntry[], string[]] = [[], []]
   for (const name of (await readdir(dir).catch(() => [])).filter((n) => n.endsWith('.orcareview'))) {
     const st = await stat(join(dir, name)).catch(() => undefined)
     const tag = `${name}:${st?.mtimeMs}`
@@ -130,13 +142,19 @@ export async function syncedLedger(root: string, branch: string): Promise<Ledger
     // undefined: git could not say (not kept, so the next sync asks again).
     const mine = r.status === 'open' || !h || h === 'HEAD' ? false : h === branch || (/^[0-9a-f]{7,64}$/.test(h) && (await git(root, ['merge-base', h, branch]).then((b) => b.startsWith(h), () => undefined)))
     if (mine === undefined) continue
-    const entries = mine ? await stampedEntries(root, branch, ledger, { ...r, id: r.id ?? name.slice(0, -'.orcareview'.length) }) : []
-    const next = addEntries(ledger, entries)
+    const named = { ...r, id: r.id ?? name.slice(0, -'.orcareview'.length) }
+    const entries = mine ? await stampedEntries(root, branch, ledger, named) : []
+    const gone = mine ? settledIds(named) : []
+    const next = addEntries(ledger, entries, gone)
+    // Only what this sync changes goes to the write: an entry another writer dropped since stays dropped.
+    const known = new Map(ledger.entries.map((e) => [e.id, e.at]))
+    all.push(...entries.filter((e) => known.get(e.id) !== e.at))
+    settled.push(...gone.filter((id) => known.has(id) && !entries.some((e) => e.id === id)))
     read.set(tag, entries.map((e) => e.id))
     ledger = next.ledger
     added += next.added
   }
-  if (added) await writeLedger(root, ledger)
+  if (added) ledger = (await saveEntries(root, branch, all, settled)).ledger
   for (const [tag, ids] of read) cache.ids.set(tag, ids)
   return ledger
 }
@@ -197,7 +215,7 @@ export function entriesOf(r: Pick<Review, 'id' | 'title' | 'findings'>, commit: 
     if (!d?.submitted || (d.state !== 'dismissed' && !d.choice)) return []
     return [
       {
-        id: `${r.id ?? r.title}/${f.id}`,
+        id: entryId(r, f),
         findingId: f.id,
         file: f.file,
         line: f.line,
@@ -215,10 +233,19 @@ export function entriesOf(r: Pick<Review, 'id' | 'title' | 'findings'>, commit: 
   })
 }
 
-/** Adds entries it does not have yet; a later decision on the same finding replaces it, with its own commit. */
-export function addEntries(l: Ledger, entries: LedgerEntry[]): { ledger: Ledger; added: number } {
+const entryId = (r: Pick<Review, 'id' | 'title'>, f: Pick<Finding, 'id'>) => `${r.id ?? r.title}/${f.id}`
+/** The review's findings it decides for now: submitted, or undecided (the decision taken back). One of them with no
+ *  entry (accepted, or taken back, after a dismissal was recorded) has its old entry dropped; a changed decision not
+ *  sent yet keeps it. */
+const settledIds = (r: Pick<Review, 'id' | 'title' | 'findings'>) => r.findings.filter((f) => !f.decision || f.decision.submitted).map((f) => entryId(r, f))
+
+/** Adds entries it does not have yet; a later decision on the same finding replaces it, with its own commit.
+ *  `settled` ids without an entry here are dropped. `added` counts every change. */
+export function addEntries(l: Ledger, entries: LedgerEntry[], settled: string[] = []): { ledger: Ledger; added: number } {
   const have = new Map(l.entries.map((e) => [e.id, e]))
+  const keep = new Set(entries.map((e) => e.id))
   let added = 0
+  for (const id of settled) if (!keep.has(id) && have.delete(id)) added++
   for (const e of entries) {
     if (have.get(e.id)?.at === e.at) continue
     have.set(e.id, e)

@@ -103,4 +103,6 @@ test('send again: a note on a handed-off finding, or a choice made after an olde
   assert.equal(resend(handed, 'b2:accepted').changed, 0)
   const chose = reduce(handed, { type: 'choose', ids: ['b2'], choice: 'Option B', at: later }).review
   assert.equal(resend(chose, 'b2:accepted').changed, 1)
+  const dismissed = reduce(reduce(load(), { type: 'dismiss', ids: ['b2'], reason: 'intended', at }).review, { type: 'submit', at }).review
+  assert.equal(resend(reduce(dismissed, { type: 'dismiss', ids: ['b2'], reason: 'out-of-scope', at: later }).review, submissionKey(dismissed)).changed, 1, 'another dismiss reason')
 })

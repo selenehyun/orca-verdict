@@ -190,19 +190,19 @@ export function statusLine(f: Finding): string[] {
   ].filter(Boolean)
 }
 
-/** Which submission this is: the submitted decisions, the newest note and the newest handed-over question on each
- *  finding. A handoff with the same key is not made again. */
-const KEY_V = 'v3;'
+/** Which submission this is: the submitted decisions (with a dismissal's reason and text), the newest note and the
+ *  newest handed-over question on each finding, decided or not. A handoff with the same key is not made again. */
+const KEY_V = 'v4;'
 const newest = (f: Finding, handed: boolean) => f.thread.filter((e) => e.from === 'human' && (e.handoff !== false) === handed).at(-1)
-// The choice is encoded: an option's text may hold the `,` and `:` the key is split on.
-const keyEntry = (f: Finding, choice = true, note = true, ask = true) => {
+// The choice and the reason are encoded: an option's or a reason's text may hold the `,` and `:` the key is split on.
+const keyEntry = (f: Finding, choice = true, note = true, ask = true, why = true) => {
   const d = f.decision?.submitted ? f.decision : undefined
   const last = note ? newest(f, false) : undefined
   const q = ask ? newest(f, true) : undefined
   // A reopened fix makes it a new submission: the finding goes back to the agent. So does a note or a question written after the hand-off.
-  return `${f.id}:${d?.state ?? 'open'}${choice && d?.choice ? `=${encodeURIComponent(d.choice)}` : ''}${f.fix?.verdict === 'reopened' ? `:reopened@${f.fix.at ?? ''}` : ''}${last ? `:note@${encodeURIComponent(last.id)}` : ''}${q ? `:ask@${encodeURIComponent(q.id)}` : ''}`
+  return `${f.id}:${d?.state ?? 'open'}${choice && d?.choice ? `=${encodeURIComponent(d.choice)}` : ''}${why && (d?.reason || d?.text) ? `:why@${encodeURIComponent(`${d.reason ?? ''}/${d.text ?? ''}`)}` : ''}${f.fix?.verdict === 'reopened' ? `:reopened@${f.fix.at ?? ''}` : ''}${last ? `:note@${encodeURIComponent(last.id)}` : ''}${q ? `:ask@${encodeURIComponent(q.id)}` : ''}`
 }
-const submitted = (r: Review) => r.findings.filter((f) => f.decision?.submitted || newest(f, true))
+const submitted = (r: Review) => r.findings.filter((f) => f.decision?.submitted || newest(f, true) || newest(f, false))
 export const submissionKey = (r: Review) => KEY_V + submitted(r).map((f) => keyEntry(f)).sort().join(',')
 
 /** What pressing send now would hand over, against the last hand-off's key (`sent`): `changed` counts the
@@ -211,19 +211,22 @@ export function resend(r: Review, sent: string | undefined): { key: string; chan
   const next = reduce(r, { type: 'submit', at: '' }).review
   const key = submissionKey(next)
   if (sent === undefined) return { key, changed: 0 }
-  // An older key had no questions (v2), nor notes and, at first, choices (unversioned, no `=`): rebuild ours the
-  // same way, keeping what the person changed after that hand-off.
+  // An older key had no reasons nor notes on undecided findings (v3), no questions (v2), nor notes and, at first,
+  // choices (unversioned, no `=`): rebuild ours the same way, keeping what the person changed after that hand-off.
   // No hand-off time to go by: nothing counts as later, as before (a duplicate is worse than a held send).
   const after = (at: string) => !!r.handoff && at > r.handoff.at
   const later = (f: Finding, handed: boolean) => f.thread.some((e) => e.from === 'human' && (e.handoff !== false) === handed && after(e.at))
-  const v2 = sent.startsWith('v2;')
+  const [v2, v3] = [sent.startsWith('v2;'), sent.startsWith('v3;')]
   const ours = sent.startsWith(KEY_V)
     ? key.slice(KEY_V.length)
     : next.findings
-        .filter((f) => f.decision?.submitted || later(f, true))
-        .map((f) => keyEntry(f, v2 || sent.includes('=') || after(f.decision?.at ?? ''), v2 || later(f, false), later(f, true)))
+        .filter((f) => f.decision?.submitted || (v3 && needsDecision(f) && newest(f, true)) || later(f, true) || later(f, false))
+        .map((f) => keyEntry(f, v2 || v3 || sent.includes('=') || after(f.decision?.at ?? ''), v2 || v3 || later(f, false), v3 || later(f, true), after(f.decision?.at ?? '')))
         .join(',')
-  const [now, was] = [ours, sent.replace(/^v\d+;/, '')].map((k) => new Set(k.split(',').filter(Boolean)))
+  // An older build let a finding outside the change keep a decision; submit now drops it, so its old entry is not a change.
+  const outside = new Set(sent.startsWith(KEY_V) ? [] : next.findings.filter((f) => !needsDecision(f)).map((f) => f.id))
+  const now = new Set(ours.split(',').filter(Boolean))
+  const was = new Set(sent.replace(/^v\d+;/, '').split(',').filter((x) => x && !outside.has(x.split(':')[0])))
   const differ = [...now].filter((x) => !was.has(x)).concat([...was].filter((x) => !now.has(x)))
   return { key, changed: new Set(differ.map((x) => x.split(':')[0])).size }
 }

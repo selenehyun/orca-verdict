@@ -114,6 +114,11 @@ test('ledger: a dismissal is recorded per branch; the same symptom is dropped on
   const f = (await read(third.path)).findings[0]
   assert.equal(f.id, 'caps', 'a re-review keeps the finding id')
   assert.deepEqual([f.revisit?.state, f.revisit?.reason, f.revisit?.text], ['dismissed', 'intended', '상수라서 대문자'])
+
+  // Changed to accepted and sent again: the dismissal leaves the ledger.
+  await writeFile(first.path, serializeReview(reduce(reduce(r, { type: 'accept', ids: ['caps'], at: now() }).review, { type: 'submit', at: now() }).review))
+  await call(root, 'review_get_decisions', { id: 'r1' })
+  assert.deepEqual((await call(root, 'review_get_ledger', {})).entries, [])
 })
 
 test('a re-review keeps the previous review’s id for the same finding', async () => {
