@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { execProgram, outside, gitChangedSince, gitDiff, gitShow, isSafeRef, parseUnifiedDiff, run } from './git'
+import { execProgram, outside, gitChangedSince, gitDiff, gitShow, gitSnapshot, isSafeRef, parseUnifiedDiff, run } from './git'
 import { ownFiles, sideText } from './gh-model'
 import { diffTexts, ghExec } from './github'
 import { makeRepo } from './test-repo'
@@ -82,8 +82,15 @@ test('a blank context line printed without its space (diff.suppressBlankEmpty) k
   ])
 })
 
+test('a file turned into a symlink is one file with both sides, not two with one path', () => {
+  const diff = ['diff --git a/f b/f', 'deleted file mode 100644', '--- a/f', '+++ /dev/null', '@@ -1,2 +0,0 @@', '-a', '-b', 'diff --git a/f b/f', 'new file mode 120000', '--- /dev/null', '+++ b/f', '@@ -0,0 +1 @@', '+target', '\\ No newline at end of file', ''].join('\n')
+  assert.deepEqual(parseUnifiedDiff(diff), [
+    { path: 'f', hunks: [{ header: '@@ -1,2 +1,1 @@', lines: [{ type: 'del', oldNo: 1, text: 'a' }, { type: 'del', oldNo: 2, text: 'b' }, { type: 'add', newNo: 1, text: 'target' }] }] }
+  ])
+})
+
 test('only plain refs reach git', () => {
-  for (const ok of ['main', 'HEAD~1', 'feature/x', 'a1b2c3d', 'v1.2.0']) assert.ok(isSafeRef(ok), ok)
+  for (const ok of ['main', 'HEAD~1', 'feature/x', 'a1b2c3d', 'v1.2.0', 'feature/한글']) assert.ok(isSafeRef(ok), ok)
   for (const bad of ['--output=/tmp/x', '-p', 'a..b', 'a b', '', 'x;rm', 42]) assert.ok(!isSafeRef(bad), String(bad))
 })
 
@@ -157,7 +164,7 @@ test('a diff holds the committed text, not what the text converter of the user m
     await writeFile(join(root, 'sub', '.git', 'info', 'attributes').replace('sub/.git', '.git/modules/sub'), '*.ts diff=mark\n')
     await git('-C', 'sub', 'checkout', '-q', 'main')
     await git('config', 'diff.submodule', 'diff')
-    assert.deepEqual((await gitChangedSince(root, (await git('rev-parse', 'HEAD')).trim())).flatMap((f) => f.hunks!.flatMap((h) => h.lines.map((l) => l.text))).filter((t) => t.includes('converted')), [])
+    assert.deepEqual((await gitChangedSince(root, (await git('rev-parse', 'HEAD')).trim(), await gitSnapshot(root))).flatMap((f) => f.hunks!.flatMap((h) => h.lines.map((l) => l.text))).filter((t) => t.includes('converted')), [])
     // A file GitHub sends without a patch is diffed outside any repository: only a global setting reaches it.
     await writeFile(join(root, 'every'), '* diff=mark\n')
     process.env.GIT_CONFIG_COUNT = '2'

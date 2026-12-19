@@ -197,3 +197,16 @@ test('hand-off: an edit made after the revert stays in the tab and merges with t
   doc.dispose()
   host.dispose()
 })
+
+test('an outside write that does not parse keeps the tab\'s unsaved decision', async () => {
+  const host = mockEditorHost({ text })
+  const doc = await start()
+  if (!doc.value.ok) return assert.fail('sample did not parse')
+  const mine = reduce(doc.value.review, { type: 'accept', ids: ['post-not-idempotent'], at }).review
+  host.conflictNext(text.slice(0, -2)) // an outside editor saved it without its closing brace
+  doc.change({ ok: true, review: mine })
+  await host.flush()
+  assert.equal(parse(host.text).findings.find((x) => x.id === 'post-not-idempotent')?.decision?.state, 'accepted')
+  doc.dispose()
+  host.dispose()
+})

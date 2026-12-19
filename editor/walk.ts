@@ -67,6 +67,9 @@ export const checks = new Map<string, Check | 'pending'>()
 let checksFor = ''
 const checkKey = (f: Finding, s: Stop) => JSON.stringify([sourceKey(s.ref, s.path), f.id, s.key, s.path, s.ref, s.line, s.endLine, s.snippet, s.unconfirmed])
 export const checkOf = (f: Finding, s: Stop) => (s.kind === 'claim' ? undefined : checks.get(checkKey(f, s)))
+const stopsOf = (f: Finding) => [walkStops(f), ...answersOf(f).map((a) => walkStops(f, a.id))].flat()
+/** A card's step checks as they stand, for its redraw key (editor/diff.ts sectionSig). */
+export const checksOf = (f: Finding) => stopsOf(f).map((s) => checkOf(f, s))
 /** One redraw for a burst of checks landing together (a card's stops resolve in the same few ms on open). */
 let soonFrame = 0
 function renderSoon() {
@@ -76,7 +79,7 @@ function renderSoon() {
 export function checkStops(f: Finding) {
   const src = JSON.stringify([inWorkspace(review), review?.repo])
   if (src !== checksFor) ((checksFor = src), checks.clear())
-  for (const s of [walkStops(f), ...answersOf(f).map((a) => walkStops(f, a.id))].flat()) {
+  for (const s of stopsOf(f)) {
     const key = checkKey(f, s)
     if (s.kind === 'claim' || checks.has(key)) continue
     checks.set(key, 'pending')
@@ -630,6 +633,8 @@ export function checksPill(r: Review) {
 let seen: Seen | undefined
 let seenKey = ''
 let changed: ReviewFile[] = []
+// The working tree `changed` was read at: what 지우기 and the last N count as seen, never a change read after it.
+let changedTo: string | undefined
 let outsideOpen: OutsideChange | undefined
 const isSeen = (v: unknown): v is Seen => !!v && typeof v === 'object' && typeof (v as Seen).findings === 'object' && Array.isArray((v as Seen).hunks)
 export async function loadSeen(r: Review) {
@@ -638,13 +643,16 @@ export async function loadSeen(r: Review) {
   // A new round starts from what the person last saw of the earlier one, so the bar shows what changed between rounds.
   const was = !isSeen(v) && r.previous ? await orca.storage.get(`seen:${r.previous}`).catch(() => null) : null
   seen = isSeen(v) ? v : isSeen(was) ? was : undefined
-  if (!seen) await renewSeen(r)
+  changed = []
+  changedTo = undefined
+  if (!seen) await renewSeen(r, r.repo ? await orca.plugin.request('delta.snap', inWorkspace(r)).then((x) => x.snap, () => undefined) : undefined)
 }
-/** Everything as it is now counts as looked at: a new snapshot. */
-async function renewSeen(r: Review) {
-  const snap = r.repo ? await orca.plugin.request('delta.snap', inWorkspace(r)).then((x) => x.snap, () => undefined) : undefined
+/** Everything shown counts as looked at: the findings as they are now and the working tree as `changed` was read
+ *  (nothing read yet: the snapshot stays), so a change made since shows on the next read. */
+async function renewSeen(r: Review, snap = changedTo ?? seen?.snap) {
   seen = snapshot(r, now(), snap)
   changed = []
+  changedTo = undefined
   await orca.storage.set(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e))
 }
 let changesAt = 0
@@ -652,9 +660,17 @@ export async function refreshChanges() {
   const r = review
   if (!r?.repo || !seen?.snap || Date.now() - changesAt < 1500) return
   changesAt = Date.now()
+  const from = seen.snap
   // A failure (no repository, the budget spent) waits a minute instead of failing again on every focus.
-  const files = await whole('delta.changes', { ...inWorkspace(r), snap: seen.snap }).then((x) => x.files, (e: Error) => (console.warn('changes not read', e), (changesAt = Date.now() + 60_000), changed))
-  if (JSON.stringify(files) !== JSON.stringify(changed)) ((changed = files), render())
+  const got = await whole('delta.changes', { ...inWorkspace(r), snap: from }).catch((e: Error) => {
+    console.warn('changes not read', e)
+    changesAt = Date.now() + 60_000
+    return undefined
+  })
+  // Cleared meanwhile: the list is from the snapshot before.
+  if (!got || seen?.snap !== from) return
+  changedTo = got.to
+  if (JSON.stringify(got.files) !== JSON.stringify(changed)) ((changed = got.files), render())
 }
 export const delta = (): Delta => (review ? deltaOf(review, seen, changed) : deltaOf({ findings: [] } as unknown as Review, undefined, []))
 export function lookAt(item: DeltaItem) {

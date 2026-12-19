@@ -178,6 +178,8 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
 }
 
 export function mergeResults(base: ParseResult, outside: ParseResult, mine: ParseResult): ParseResult {
+  // An outside write that does not parse never takes the tab's unsaved edits: they stay, and saving writes them over it.
+  if (!outside.ok && mine.ok) return mine
   if (!base.ok || !outside.ok || !mine.ok) return outside
   const review = mergeReview(base.review, outside.review, mine.review)
   // The same object back, so the editor encodes the file's exact text (editor/sync.ts).

@@ -320,11 +320,11 @@ test('review_attach_fix stores the checks the agent ran; a bad one is refused; t
   const snap = await gitSnapshot(root)
   assert.equal((await git('stash', 'list')).trim(), '', 'no stash entry is made')
   assert.equal((await git('status', '--porcelain')).includes('src/a.ts'), true, 'the uncommitted edit stays')
-  assert.deepEqual(await gitChangedSince(root, snap), [])
+  assert.deepEqual(await gitChangedSince(root, snap, await gitSnapshot(root)), [])
   await writeFile(join(root, 'src/a.ts'), 'one\ntwo\nthree\nfour\nfive\n')
-  const since = await gitChangedSince(root, snap)
+  const since = await gitChangedSince(root, snap, await gitSnapshot(root))
   assert.deepEqual(since.map((f) => [f.path, f.hunks?.[0].lines.map((l) => l.type + ':' + l.text)]), [['src/a.ts', ['add:five']]])
-  await assert.rejects(gitChangedSince(root, '--output=x'), /sha/)
+  await assert.rejects(gitChangedSince(root, '--output=x', snap), /sha/)
 })
 
 test('review_guide returns the full guide, and it names every other tool', async () => {

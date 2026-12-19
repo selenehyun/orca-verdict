@@ -121,9 +121,9 @@ export function execProgram(name: string, args: string[], options: Parameters<ty
   done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
 }
 
-/** A branch, tag or commit: starts alnum (so never an option), no `..` ranges, no spaces. */
+/** A branch, tag or commit: starts alnum or non-ASCII (so never an option; git allows `feature/한글`), no `..` ranges, no spaces. */
 export const isSafeRef = (ref: unknown): ref is string =>
-  typeof ref === 'string' && /^[A-Za-z0-9][A-Za-z0-9._/~^@{}-]{0,199}$/.test(ref) && !ref.includes('..')
+  typeof ref === 'string' && /^[A-Za-z0-9\u0080-\u{10FFFF}][A-Za-z0-9._/~^@{}\u0080-\u{10FFFF}-]{0,199}$/u.test(ref) && !ref.includes('..')
 
 const C_ESC: Record<string, string> = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' }
 /** A path as git prints it: C-quoted with octal UTF-8 bytes when it has special characters
@@ -197,8 +197,21 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
     if (line.type !== 'del') newLeft--
     hunk.lines.push(line)
   }
+  // A type change (file ↔ symlink) is a deleted and an added patch on one path: one file, both sides in one hunk.
+  const one: ReviewFile[] = []
+  for (const f of files) {
+    const prev = one.at(-1)
+    if (!(f.path && prev?.path === f.path && prev.status === 'deleted' && f.status === 'added')) {
+      one.push(f)
+      continue
+    }
+    const lines = [...prev.hunks!, ...f.hunks!].flatMap((h) => h.lines)
+    const dels = lines.filter((l) => l.type === 'del').length
+    const adds = lines.length - dels
+    one[one.length - 1] = { path: f.path, hunks: lines.length ? [{ header: `@@ -${dels ? 1 : 0},${dels} +${adds ? 1 : 0},${adds} @@`, lines }] : [] }
+  }
   // git names an added or deleted file as such, so one without a status is on both sides.
-  return files.filter((f) => f.path).map(bothSides)
+  return one.filter((f) => f.path).map(bothSides)
 }
 
 /** One file's text at a ref (`git show ref:path`), or at the merge base for `base...head` (the old side
@@ -284,8 +297,20 @@ export async function gitSnapshot(cwd: string): Promise<string> {
 /** The commit HEAD names, or '' outside a repository. */
 export const gitHead = (cwd: string) => run(cwd, ['rev-parse', 'HEAD']).then((x) => x.trim(), () => '')
 
-/** What changed in the working tree since `snap` (tracked files), as hunks without context. */
-export async function gitChangedSince(cwd: string, snap: string): Promise<ReviewFile[]> {
-  if (!/^[0-9a-f]{7,64}$/.test(snap)) throw new Error('snap must be a commit sha')
-  return parseUnifiedDiff(await run(cwd, [...DIFF, '-U0', snap, '--']))
+/** What changed from `snap` to `to` (both gitSnapshot commits), as hunks without context. Past run's 16 MiB the files are
+ *  read one by one, and a file too large alone is listed cut (its sizes, no lines), as capFiles cuts a hunk. */
+export async function gitChangedSince(cwd: string, snap: string, to: string): Promise<ReviewFile[]> {
+  if (![snap, to].every((c) => /^[0-9a-f]{7,64}$/.test(c))) throw new Error('snap must be a commit sha')
+  const all = await run(cwd, [...DIFF, '-U0', snap, to, '--']).catch(() => undefined)
+  if (all !== undefined) return parseUnifiedDiff(all)
+  // --numstat -z: `adds\tdels\tpath\0`, or `adds\tdels\t\0old\0new\0` for a rename.
+  const stat = (await run(cwd, [...DIFF, '--numstat', '-z', snap, to, '--'])).split('\0')
+  const files: ReviewFile[] = []
+  for (let i = 0; i < stat.length - 1; i++) {
+    const [adds, dels, named] = stat[i].split('\t')
+    const paths = named ? [named] : [stat[++i], stat[++i]]
+    const one = await run(cwd, [...DIFF, '-U0', snap, to, '--', ...paths.map(literal)]).catch(() => undefined)
+    files.push(...(one !== undefined ? parseUnifiedDiff(one) : [{ path: paths.at(-1)!, hunks: [{ header: `@@ -1,${dels} +1,${adds} @@`, lines: [] }] }]))
+  }
+  return files
 }
