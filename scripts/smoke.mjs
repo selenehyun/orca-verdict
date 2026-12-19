@@ -31,13 +31,18 @@ child.stdout.on('data', (chunk) => {
     waiting.get(msg.id)?.(msg)
   }
 })
+// A server that dies fails the pending call at once, with how it ended.
+const exited = new Promise((_, reject) => child.on('exit', (code, signal) => reject(new Error(`server exited (${signal ?? code})`))))
+exited.catch(() => {})
 let next = 1
 const rpc = (method, params) =>
-  new Promise((resolve) => {
+  Promise.race([exited, new Promise((resolve, reject) => {
     const id = next++
-    waiting.set(id, resolve)
+    // A hung server fails the smoke (and check.sh) instead of blocking it forever.
+    const t = setTimeout(() => reject(new Error(`${method}: no answer in 30 s`)), 30_000).unref()
+    waiting.set(id, (msg) => (clearTimeout(t), waiting.delete(id), resolve(msg)))
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
-  })
+  })])
 const tool = async (name, args) => {
   const res = (await rpc('tools/call', { name, arguments: args })).result
   if (res.isError) throw new Error(`${name}: ${res.content[0].text}`)

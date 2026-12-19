@@ -2,8 +2,6 @@ import { parseReview, serializeReview, type ParseResult, type Review } from '../
 import { mergeResults } from '../src/merge'
 import type { EditorSession } from 'orca/frame'
 
-export { mergeResults, mergeReview } from '../src/merge'
-
 // A decoded document encodes back to its exact text, so sending it makes Orca's buffer byte-identical to
 // the file (Orca marks the tab clean when the buffer equals the disk text it loaded).
 const raw = new WeakMap<ParseResult, string>()

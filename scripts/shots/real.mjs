@@ -107,7 +107,13 @@ ws.onmessage = (m) => {
   if (d.method === 'Runtime.consoleAPICalled') logs.push(d.params.args.map((a) => a.value ?? a.description).join(' '))
   if (d.method === 'Runtime.exceptionThrown') logs.push('EXC ' + d.params.exceptionDetails.exception?.description + ' @' + JSON.stringify(d.params.exceptionDetails.stackTrace?.callFrames?.slice(0, 3).map((f) => f.functionName + ':' + f.lineNumber)))
 }
-const cdp = (method, params = {}) => new Promise((r) => { const i = ++id; waits.set(i, (d) => r(d.result)); ws.send(JSON.stringify({ id: i, method, params })) })
+// A hung or dead Chrome never answers: fail the run instead of waiting forever (the longest page wait is 20 s).
+const cdp = (method, params = {}) => new Promise((r) => {
+  const i = ++id
+  const t = setTimeout(() => (console.error(`CDP ${method} got no answer in 60 s`), process.exit(1)), 60_000)
+  waits.set(i, (d) => (clearTimeout(t), waits.delete(i), r(d.result)))
+  ws.send(JSON.stringify({ id: i, method, params }))
+})
 const ev = async (expr) => (await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result.value
 const mouse = (type, x, y, clickCount = 1, buttons = 1) => cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount })
 const click = async (x, y, n = 1) => { for (let c = 1; c <= n; c++) { await mouse('mousePressed', x, y, c); await mouse('mouseReleased', x, y, c, 0) } }
