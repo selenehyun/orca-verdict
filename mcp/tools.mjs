@@ -4966,6 +4966,8 @@ function parseReview(text2) {
       err("$.handoff: expected { at, path: live|resume|launch, agent, sessionId?, terminalId, workspace, key }");
     else handoff = { at: o.at, path: o.path, agent: o.agent, ...opt(o, "sessionId"), terminalId: o.terminalId, workspace: o.workspace, key: o.key, ...o.queued === true ? { queued: true } : {} };
   }
+  const d = data.delivering;
+  const delivering = isObj3(d) && typeof d.key === "string" && typeof d.gen === "string" ? { key: d.key, gen: d.gen } : void 0;
   const head = {};
   for (const k of ["whatItDoes", "verdict", "notChecked"]) {
     const v = str2(data, k, "$", true);
@@ -4987,7 +4989,7 @@ function parseReview(text2) {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...rid ? { id: rid } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...delivering ? { delivering } : {}, ...rid ? { id: rid } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
     ...repaired.length ? { repaired } : {}
   };
 }
