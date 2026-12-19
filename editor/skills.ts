@@ -282,7 +282,8 @@ const cancel = () => {
   // A run written before runs had ids has none: '' names it, in the bound file only.
   if (r?.skillRun)
     void presses.run('cancel', async () => {
-      if (!host.where().bound) await host.rebind() // the bind failed on open: a press asks again
+      if (!host.where().bound) await host.rebind() // the bind failed on open: a press asks again (the kept file only)
+      if (!host.where().bound) return // refused: the tab says why; never a cancel on an unbound tab
       await orca.plugin.request('skills.cancel', { ...whereOf(r), run: r.skillRun?.id ?? '' })
     })
 }

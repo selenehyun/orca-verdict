@@ -1,6 +1,6 @@
 // 에이전트에게 고치게 하기 over the testing kit's mock host: which agent gets the fix, once per submission.
 import { readFileSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { mock } from 'node:test'
@@ -285,14 +285,23 @@ test('a tab is bound to one file: a copy in a worktree nested inside its own is 
   await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
   // The bound file was written since and the tab does not show it yet: its tags match only the copy now. Refused.
   await assert.rejects(worker.request('review.handoff', where, tab), /handoff\.notThisFile/)
-  // The bound file is gone: bind again, and a rebind binds the file it had (the bind's answer) or none, each try. The tab's
-  // text now matches only the copy, which is never searched for.
+  // The bound path now links to a file outside every workspace, with the text the tab has: never read through.
+  const outside = await mkdtemp(join(tmpdir(), 'verdict-outside-'))
+  const written = await readFile(file, 'utf8')
+  await writeFile(join(outside, 'r1.orcareview'), written)
   await rm(file)
-  await assert.rejects(worker.request('review.diskText', where, tab), /handoff\.rebind/)
-  const again = { ...where, tags: [textTag(copyText)], rebound: bound! }
+  await symlink(join(outside, 'r1.orcareview'), file)
+  const now = { ...where, tags: [textTag(written)] }
+  await assert.rejects(worker.request('review.diskText', now, tab), /handoff\.reopen/)
+  await assert.rejects(worker.request('review.bind', now, tab), /handoff\.reopen/)
+  // The bound file is gone, and the tab binds again without the file it had (a reloaded frame): the worker's own binding
+  // answers, each try. The tab's text now matches only the copy, which is never searched for.
+  await rm(file)
+  await rm(outside, { recursive: true, force: true })
+  const again = { ...where, tags: [textTag(copyText)] }
   await assert.rejects(worker.request('review.bind', again, tab), /handoff\.reopen/)
   await assert.rejects(worker.request('review.bind', again, tab), /handoff\.reopen/)
-  await assert.rejects(worker.request('review.diskText', { ...where, tags: [textTag(copyText)] }, tab), /handoff\.rebind/)
+  await assert.rejects(worker.request('review.diskText', again, tab), /handoff\.reopen/)
   assert.equal(await readFile(copy, 'utf8'), copyText)
 })
 
@@ -374,11 +383,11 @@ test('the worker: a refused launch ends as handoff.done with the reason; no revi
     }
   })
   worker = await mountWorker(main, { host })
+  await assert.rejects(worker.request('review.bind', { title: 'Other', findingIds: ['x'], workspacePath: root, tags: [] }, { panel: 'review-tour' }), /handoff\.noFile/)
   await bindTab(file)
   await worker.request('review.handoff', { title: 'Caps', findingIds: ['caps'], workspacePath: root, tags: await tagsOf(file) }, { panel: 'review-tour' })
   await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
   assert.match((worker.posts.find((p) => p.event === 'handoff.done')?.payload as { error?: string })?.error ?? '', /no such agent/)
-  await assert.rejects(worker.request('review.bind', { title: 'Other', findingIds: ['x'], workspacePath: root, tags: [] }, { panel: 'review-tour' }), /handoff\.noFile/)
 })
 
 test('the hand-off writes the unsaved submission itself, and merges an agent answer that landed since the editor loaded the file', async () => {

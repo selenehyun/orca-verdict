@@ -117,7 +117,7 @@ let refreshed = false
 let heldPlaces: Review | undefined
 export let openTexts = new Set<string>() // cards whose long text the person expanded
 export let message = ''
-/** Why this review's workspace can't be reached (a remote one), shown above the list while the tab is open. */
+/** Why this review's file can't be reached (a remote workspace, a file moved or gone: handoff.reopen), shown above the list while the tab is open. */
 let unreachable = ''
 let messageTimer = 0
 export let settleUntil = 0
@@ -134,7 +134,7 @@ let boundFile: string | undefined
 tab.rebind = () => {
   if (!review) return
   home = boundGen = undefined
-  void bindHome(review, boundFile)
+  void bindHome(review)
 }
 /** The review's workspace for a worker request. Orca rejects an input with an undefined field
  *  ("input: Invalid input"), so with neither a bound workspace nor `repo.workspacePath` it sends none. */
@@ -647,16 +647,17 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promis
 }
 
 /** The workspace that holds this file, once. A worker reload drops the call: asked again a few times
- *  before the requests go without a workspace. A remote workspace is final: it says so on a line of its own. */
-async function bindHome(r: Review, rebound?: string) {
+ *  before the requests go without a workspace. A remote workspace or a file the tab can no longer reach is final: it says
+ *  so on a line of its own. Every bind of the tab goes through here and sends the file it was bound to, if any. */
+async function bindHome(r: Review) {
   for (let tries = 3; !home && tries > 0; tries--) {
     home = await orca.plugin
-      .request('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags(), ...(rebound ? { rebound } : {}) })
+      .request('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags(), ...(boundFile ? { rebound: boundFile } : {}) })
       .then(
-        (x) => (x.gen && waits.seen(x.gen), (boundGen = x.gen), (boundFile = x.file ?? boundFile), x.workspacePath),
+        (x) => (x.gen && waits.seen(x.gen), (boundGen = x.gen), (boundFile = x.file ?? boundFile), unreachable && ((unreachable = ''), render()), x.workspacePath),
         async (e: unknown) => {
           const code = codeOf(String(e))
-          if (code === 'workspace.remote') return ((tries = 0), (unreachable = textOf(String(e))), render(), undefined)
+          if (code === 'workspace.remote' || code === 'handoff.reopen') return ((tries = 0), (unreachable = textOf(String(e))), render(), undefined)
           // A coded error is the worker's answer (no such file): asking again gets the same one. Only a dropped call is asked again.
           if (code) tries = 1
           return tries === 1 ? console.warn('review workspace not found', e) : await new Promise((ok) => setTimeout(ok, 1500)), undefined

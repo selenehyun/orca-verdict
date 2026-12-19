@@ -63,7 +63,9 @@ export const tab = { rebind: () => {} }
 /** A failed host call in plain words: Orca giving up waiting, or Verdict not approved, says what to do; the
  *  rest (the worker's coded messages, other host codes a handler may pass on) keeps its own message. */
 export function why(e: unknown): string {
-  if (codeOf(e instanceof Error ? e.message : String(e)) === 'handoff.rebind') tab.rebind()
+  const answer = codeOf(e instanceof Error ? e.message : String(e))
+  // Bound again to the kept file: one moved or gone comes back as handoff.reopen, which the tab then shows.
+  if (answer === 'handoff.rebind' || answer === 'handoff.reopen') tab.rebind()
   const code = (e as { code?: unknown } | null)?.code
   if (code === 'timeout') return coded('error.host.timeout')
   if (code === 'consent_required') return coded('error.host.consent')

@@ -352,13 +352,13 @@ test('a run in a workspace Orca no longer lists is still cancelled, from the edi
   await worker.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file) })
   await worker.request('skills.cancel', { workspacePath: root, home: bot, bound: bot, review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file) }, run: 'run00001' })
   assert.equal(JSON.parse(await readFile(file, 'utf8')).skillRun.items[0].status, 'cancelled')
-  // A tab whose bind failed (its text is the original's, which no listed workspace holds) is asked to bind again: the
-  // original's run is left alone.
+  // The tab's text is now the original's, which no listed workspace holds: its bind and cancel are refused, and neither
+  // the bound file's run nor the original's is touched.
   const original = join(root, '.orca', 'reviews', 'pr.orcareview')
   await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
   await writeFile(original, (await readFile(file, 'utf8')).replace('"cancelled"', '"running"'))
-  await assert.rejects(worker.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(original) }), /handoff\.notThisFile/)
-  await assert.rejects(worker.request('skills.cancel', { workspacePath: root, home: root, review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(original) }, run: 'run00001' }), /handoff\.rebind/)
+  await assert.rejects(worker.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(original) }), /handoff\.reopen/)
+  await assert.rejects(worker.request('skills.cancel', { workspacePath: root, home: root, review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(original) }, run: 'run00001' }), /handoff\.notThisFile/)
   assert.equal(JSON.parse(await readFile(original, 'utf8')).skillRun.items[0].status, 'running')
   // A run a build before run ids wrote has none: '' names it in the bound file.
   const old = JSON.parse(await readFile(file, 'utf8'))

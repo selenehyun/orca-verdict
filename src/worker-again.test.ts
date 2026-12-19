@@ -204,7 +204,7 @@ test('two agents need the person: the item shows the blocked one first and how m
   assert.deepEqual(host.callsOf('terminal.focus'), [{ terminalId: 't-a' }, { terminalId: 't-b' }])
 })
 
-test('the status item on a tab whose file is gone: the click ends with that tab asked to bind again, never another review', async () => {
+test('the status item on a tab whose file is gone: the click ends with that tab asked to bind again and told to reopen it, never another review', async () => {
   const { root } = await makeRepo()
   cleanup = root
   // B: a finished round in the same workspace, the one a click must not move on to.
@@ -234,4 +234,6 @@ test('the status item on a tab whose file is gone: the click ends with that tab 
   await worker.command('review.openLatest')
   assert.ok(worker.posts.some((p) => p.event === 'review.rebind'), 'the tab is asked to bind again')
   assert.deepEqual([host.callsOf('editor.open'), sent], [[], []])
+  // The click ends naming the file the tab had (reopen it), not "try again": a bind would only answer the same.
+  assert.ok(String((host.callsOf('statusBar.update').at(-1) as { tooltip?: string }).tooltip).includes(a.path), JSON.stringify(host.callsOf('statusBar.update').at(-1)))
 })
