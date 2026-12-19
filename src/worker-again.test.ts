@@ -34,6 +34,7 @@ test('a finished round: the status item asks the same session for the next round
   let r = reduce(made.review, { type: 'dismiss', ids: ['caps'], reason: 'intended', at }).review
   r = reduce(reduce(r, { type: 'accept', ids: ['four'], at }).review, { type: 'submit', at }).review
   r = { ...r, status: 'done', handoff: { at, path: 'live', agent: 'claude', sessionId: 's-review', terminalId: 't-1', workspace: 'feature', key: submissionKey(r) } }
+  r = { ...r, findings: r.findings.map((f) => (f.id === 'four' ? { ...f, fix: { base: 'abc1234', at, hunks: [] } } : f)) }
   await writeFile(first.path, serializeReview(r))
   await call(root, 'review_get_decisions', { id: 'self-review-pr-1-0118077b9695' }) // records the ledger, as the fix agent does
   assert.ok(roundDone(r))

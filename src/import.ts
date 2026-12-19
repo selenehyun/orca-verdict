@@ -66,7 +66,9 @@ function fromSelfReview(r: Obj): { input: CreateInput; skipped: string[] } {
     }
     const section = String(it.section)
     const sev = typeof it.severity === 'string' ? it.severity : 'none'
-    const kind = SECTION_KIND[section] ?? (sev === 'red' || sev === 'yellow' ? 'defect' : 'improvement')
+    // A decide item needs two options to pick from: without them it is sorted like any other item.
+    const options = (Array.isArray(it.options) ? it.options : []).filter(str)
+    const kind = (section === 'decide' && options.length < 2 ? undefined : SECTION_KIND[section]) ?? (sev === 'red' || sev === 'yellow' ? 'defect' : 'improvement')
     const fix = isObj(it.fix) ? it.fix : {}
     const ag = isObj(it.agreement) ? it.agreement : {}
     const agreedBy = [ag.codex === true ? 'codex' : '', ag.claudeCode === true ? 'claude-code' : ''].filter(Boolean)
@@ -85,7 +87,7 @@ function fromSelfReview(r: Obj): { input: CreateInput; skipped: string[] } {
       ...(str(it.consequence) ? { consequence: it.consequence } : {}),
       ...(str(fix.text) ? { suggestion: fix.text } : {}),
       ...(Array.isArray(fix.edits) && fix.edits.length ? { edits: fix.edits } : {}),
-      ...(Array.isArray(it.options) && it.options.length ? { options: it.options } : {}),
+      ...(options.length ? { options } : {}),
       confidence: it.isVerified === false ? 'plausible' : 'confirmed',
       ...(agreedBy.length ? { agreedBy } : {})
     })

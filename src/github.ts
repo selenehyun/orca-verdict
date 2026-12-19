@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { coded } from './i18n'
 import { isSafeRef, parseUnifiedDiff, run } from './git'
-import type { ReviewFile, Review } from './format'
+import { bothSides, type Review, type ReviewFile } from './format'
 import { parsePrUrl, samePr, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrMeta, type ViewedState } from './gh-model'
 
 export type ExecResult = { code: number; stdout: string; stderr: string; missing?: boolean }
@@ -563,7 +563,7 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
     title: `#${ref.number} ${pull.title}`,
     summary: (pull.body ?? '').slice(0, 2000),
     status: 'open',
-    files,
+    files: files.map(bothSides),
     findings: [],
     notes: [],
     // The number survives the 80-char cap: a cut one would give two PRs one file.

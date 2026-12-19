@@ -9,7 +9,7 @@ import { type Handoff, type HandoffResult, parseReview, type Review, serializeRe
 import { coded } from './i18n'
 import { ASKS, IDLE, typable } from './skills'
 import { mergeReview } from './merge'
-import { submissionKey } from './decisions'
+import { canAskAgain, resend, submissionKey } from './decisions'
 import { ToolError, updateReview } from '../mcp/tools'
 
 /** The one prompt every fixing agent gets. Short and stable: the review file says the rest. */
@@ -17,9 +17,9 @@ export const FIX_PROMPT = (file: string) =>
   [
     `The human finished judging the code review ${file}.`,
     'Call the verdict MCP tool review_get_decisions with { path } for that file.',
-    'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones. A finding with fixVerdict "reopened" was fixed before and the owner rejected that fix: fix it again.',
+    'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones. Leave one that already has "fixed" alone, unless its fixVerdict is "reopened": the owner sent that fix back or changed the decision since, so answer it again.',
     'Read every comment: answer questions with review_answer; apply instructions and notes when you fix that finding.',
-    'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran.',
+    'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). For a finding with decision.choice pass choice with the fix or the noChange: the option you applied, verbatim. Pass status "done" with the last one, or with fixes [] when nothing is accepted.',
     'Do not commit, push or post to GitHub: the owner reviews the changes first.'
   ].join(' ')
 
@@ -124,17 +124,26 @@ export type { HandoffResult }
 type Ws = { id: string; name: string; path: string }
 const RESUMABLE = new Set(['claude', 'codebuddy', 'codex', 'qoder', 'qoder-cn', 'qwen-code', 'gemini', 'antigravity', 'opencode', 'opencode2', 'pi', 'mimo-code', 'droid', 'grok', 'devin', 'omp', 'prime-agent', 'copilot', 'cursor', 'kimi', 'muse', 'zcode', 'dsh', 'jcode', 'kiro', 'hermes'])
 
-/** Waits for the saved file to say `submitted`, then hands the fix over once for that submission. */
+/** Waits for the saved file to say `submitted`, then hands the fix over once for that submission; the same decisions go
+ *  out once more only when the agent stopped with answers still owed (canAskAgain), never while it works on them. */
 export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: HandoffOptions): Promise<HandoffResult> {
   const poll = o.pollMs ?? 1000
   // The worker wrote the submitted review first (writeSubmitted); an older editor still waits for ⌘S here.
   let review = await readReview(file)
-  for (const end = Date.now() + (o.saveWaitMs ?? 10 * 60_000); review?.status !== 'submitted'; review = await readReview(file)) {
+  // Asked again: the file holds nothing the agent did not get, so there is no save to wait for.
+  const got = (r: Review) => !!r.handoff && !resend(r, r.handoff.key).changed
+  for (const end = Date.now() + (o.saveWaitMs ?? 10 * 60_000); !review || (review.status !== 'submitted' && !got(review)); review = await readReview(file)) {
     if (Date.now() > end) throw new Error(coded('handoff.notSubmitted'))
     await sleep(poll)
   }
-  const key = submissionKey(review)
-  if (review.handoff?.key === key) return { ...review.handoff, file, already: true }
+  const last = review.handoff
+  const key = last && got(review) ? last.key : submissionKey(review)
+  if (last?.key === key) {
+    if (!canAskAgain(review, last, Date.now())) return { ...last, file, already: true }
+    const { agents } = await orca.host.call('agents.list', { workspaceId: ws.id })
+    const busy = agents.find((a) => (a.terminalId === last.terminalId || (!!last.sessionId && a.sessionId === last.sessionId)) && (a.state === 'working' || ASKS.has(a.state)))
+    if (busy) throw new Error(coded('handoff.working', { agent: busy.agent ?? last.agent }))
+  }
 
   const base = { at: new Date().toISOString(), workspace: ws.name, key }
   const sent = await deliver(orca, ws, FIX_PROMPT(file), { ...o, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) })

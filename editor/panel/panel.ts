@@ -329,7 +329,7 @@ function row(f: Finding, cur: string | undefined, opts: { group?: Group } = {}) 
   }
   // v4 marks: not verified, raised by other reviewers too, decided before and to decide again.
   const marks = (x: Finding) => [
-    x.revisit ? h('span', { class: 'badge revisit' }, t('row.revisit')) : null,
+    x.revisit ? h('span', { class: 'badge revisit' }, t(x.revisit.similar ? 'revisit.similarHead' : 'row.revisit')) : null,
     x.confidence === 'plausible' ? h('span', { class: 'badge unverified' }, t('conf.plausible')) : null,
     x.agreedBy?.length ? h('span', { class: 'badge agreed', title: t('agreed.title', { who: x.agreedBy.join(', ') }) }, `+${x.agreedBy.length}`) : null
   ]

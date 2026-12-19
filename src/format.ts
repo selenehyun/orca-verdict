@@ -18,8 +18,8 @@ export type CodeRef = 'base' | 'head'
 export type FileStatus = 'modified' | 'added' | 'untracked' | 'deleted'
 /** `note` (a PR opened by URL): why a file shows no lines (binary, no patch from GitHub, a pure rename) or that its
  *  diff was rebuilt from the base and head blobs. `previousPath`: a renamed file's old path. */
-export type FileNote = 'binary' | 'missing' | 'rebuilt' | 'renamed'
-export const FILE_NOTES: readonly FileNote[] = ['binary', 'missing', 'rebuilt', 'renamed']
+export type FileNote = 'binary' | 'missing' | 'rebuilt' | 'renamed' | 'emptied'
+export const FILE_NOTES: readonly FileNote[] = ['binary', 'missing', 'rebuilt', 'renamed', 'emptied']
 export type ReviewFile = { path: string; status?: FileStatus; hunks?: Hunk[]; content?: Partial<Record<CodeRef, string>>; note?: FileNote; previousPath?: string }
 /** A review of a GitHub PR opened by URL (no checkout): the diff is GitHub's at `headSha`. */
 export type GithubSource = { url: string; owner: string; repo: string; number: number; headSha: string; baseSha: string; /** The merge base the diff was built on (GitHub's old side). */ mergeBase?: string; baseRef?: string; filesCapped?: number }
@@ -47,6 +47,10 @@ export type Fix = {
   verdict?: FixVerdict
   /** Per hunk (same index): the finding it serves, or a one-line reason. null = not explained. Absent on older fixes. */
   notes?: (FixNote | null)[]
+  /** Instead of hunks: the agent changed nothing for this finding, and why in one line. */
+  noChange?: string
+  /** The option it was made for ('' when plainly accepted): another decision sent later needs a new answer (decisions.ts submit). Absent on older fixes. */
+  choice?: string
 }
 export type FixNote = { findingId?: string; reason?: string }
 export type FixVerdict = 'ok' | 'reopened'
@@ -95,8 +99,9 @@ export type FindingKind = 'defect' | 'improvement' | 'pre-existing' | 'decide'
 export type Confidence = 'confirmed' | 'plausible'
 /** An exact replacement starting at `line`; `before` was checked against the file when the review was made. */
 export type SuggestedEdit = { path: string; line: number; before: string; after: string; unconfirmed?: true }
-/** An earlier decision on the same symptom whose place changed since: the person decides it again. */
-export type Revisit = { state: 'dismissed' | 'chosen'; reason?: DismissReason; text?: string; choice?: string; commit: string; at: string }
+/** An earlier decision the person sees with the finding. Without `similar`: on this very finding, whose place changed
+ *  since. With it: on a finding titled `similar` here or on a neighbouring line, which may be another problem. */
+export type Revisit = { state: 'dismissed' | 'chosen'; reason?: DismissReason; text?: string; choice?: string; commit: string; at: string; similar?: string }
 export type Finding = {
   id: string
   file: string
@@ -200,6 +205,13 @@ export function fileStatus(f: Pick<ReviewFile, 'status' | 'hunks'>): FileStatus 
   if (lines.every((l) => l.type === 'add') && hunks.every((x) => /^@@ -0(,0)? /.test(x.header))) return 'added'
   if (lines.every((l) => l.type === 'del') && hunks.every((x) => / \+0(,0)? @@/.test(x.header))) return 'deleted'
   return 'modified'
+}
+/** A file its source (git, GitHub) gave no added or deleted status: it is on both sides, whatever its hunks alone
+ *  read as. An empty file that got its first lines is `modified`. A kept file with every line gone still reads as
+ *  deleted (only its old lines can be shown and flagged), marked `emptied` so nothing calls it a deleted file. */
+export const bothSides = (f: ReviewFile): ReviewFile => {
+  const read = fileStatus(f)
+  return read === (f.status ?? 'modified') ? f : read === 'deleted' ? { ...f, note: 'emptied' } : { ...f, status: 'modified' }
 }
 /** One side only: shown as one full-width editor, never split. */
 export const isOneSided = (f: Pick<ReviewFile, 'status' | 'hunks'>) => fileStatus(f) !== 'modified'
@@ -387,11 +399,12 @@ export function parseReview(text: string): ParseResult {
           const hunks = parseHunks(f.fix.hunks, `${at}.fix.hunks`)
           const fat = str(f.fix, 'at', `${at}.fix`, true)
           const verdict = f.fix.verdict
+          const noChange = str(f.fix, 'noChange', `${at}.fix`, true)
           if (verdict !== undefined && verdict !== 'ok' && verdict !== 'reopened') err(`${at}.fix.verdict: expected "ok" or "reopened"`)
           if (!commit && !fbase) err(`${at}.fix: expected a commit, or the base of an uncommitted fix`)
           else {
             const notes = f.fix.notes === undefined ? undefined : parseFixNotes(f.fix.notes, hunks.length, `${at}.fix.notes`, err)
-            fix = { ...(commit ? { commit } : { base: fbase }), hunks, ...(fat ? { at: fat } : {}), ...(verdict === 'ok' || verdict === 'reopened' ? { verdict } : {}), ...(notes ? { notes } : {}) }
+            fix = { ...(commit ? { commit } : { base: fbase }), hunks, ...(fat ? { at: fat } : {}), ...(verdict === 'ok' || verdict === 'reopened' ? { verdict } : {}), ...(notes ? { notes } : {}), ...(noChange && !hunks.length ? { noChange } : {}), ...(typeof f.fix.choice === 'string' ? { choice: f.fix.choice } : {}) }
           }
         }
       }
@@ -554,7 +567,8 @@ function parseV4(f: Obj, at: string, err: (m: string) => void): Partial<Finding>
     if (f[k] === undefined) return
     const v = f[k]
     if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !x.trim())) return err(`${at}.${k}: expected an array of non-empty strings`)
-    if (v.length) out[k] = v as string[]
+    // One option is no choice: the card would show it in place of accept and dismiss.
+    if (v.length >= (k === 'options' ? 2 : 1)) out[k] = v as string[]
   }
   strings('options')
   strings('agreedBy')
@@ -577,7 +591,8 @@ function parseV4(f: Obj, at: string, err: (m: string) => void): Partial<Finding>
         ...(typeof r.text === 'string' && r.text ? { text: r.text } : {}),
         ...(typeof r.choice === 'string' && r.choice ? { choice: r.choice } : {}),
         commit: r.commit,
-        at: r.at
+        at: r.at,
+        ...(typeof r.similar === 'string' && r.similar ? { similar: r.similar } : {})
       }
   }
   return out

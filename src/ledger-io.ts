@@ -39,8 +39,8 @@ export function excludeReviews(root: string, log: (m: string) => void = (m) => c
 async function addExclude(root: string): Promise<void> {
   const [out, prefix] = await Promise.all([git(root, ['rev-parse', '--git-path', 'info/exclude']), git(root, ['rev-parse', '--show-prefix'])].map((p) => p.then((s) => s.trim(), () => undefined)))
   if (!out || prefix === undefined) return
-  // Already ignored by any rule (.orca/, a .gitignore, an earlier run): nothing to add.
-  if (await git(root, ['check-ignore', '-q', '--no-index', '.orca/reviews/x.orcareview']).then(() => true, () => false)) return
+  // The folder itself already ignored by any rule (.orca/, a .gitignore, an earlier run): nothing to add. `*.orcareview` is not enough: the ledger sits there too.
+  if (await git(root, ['check-ignore', '-q', '--no-index', '.orca/reviews/']).then(() => true, () => false)) return
   const file = resolve(root, out)
   const text = await readFile(file, 'utf8').catch(() => '')
   await mkdir(dirname(file), { recursive: true })
@@ -56,16 +56,27 @@ export async function branchOf(root: string, fallback?: string): Promise<string>
 }
 
 export const ledgerPath = (root: string, branch: string) => join(reviewsDirOf(root), ledgerName(branch))
+/** The branch's ledger, empty when there is none. One that is there but cannot be read throws: taken as empty, the
+ *  next write would replace every decision in it. */
 export async function readLedger(root: string, branch: string): Promise<Ledger> {
   // Before names were one-to-one, `feature/x` and `feature__x` shared a file: the old name is read only when it holds this branch.
-  for (const file of [ledgerPath(root, branch), join(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, '__').replace(/^\.+/, '_')}.decisions.json`)]) {
-    const raw = await readFile(file, 'utf8').catch(() => '')
+  const own = ledgerPath(root, branch)
+  for (const file of [own, join(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, '__').replace(/^\.+/, '_')}.decisions.json`)]) {
+    const unreadable = (why: string) => new Error(`the decision ledger ${file} cannot be read (${why}); repair it, or delete it to start over`)
+    const raw = await readFile(file, 'utf8').catch((e: Error & { code?: string }) => {
+      if (e.code === 'ENOENT' || e.code === 'ENAMETOOLONG') return '' // a long branch's old name never was a file
+      throw unreadable(e.message)
+    })
     if (!raw) continue
+    let l: Ledger | null
     try {
-      const l = JSON.parse(raw) as Ledger
-      if (l.branch === branch && Array.isArray(l.entries))
-        return { ...emptyLedger(branch), entries: l.entries.filter((e) => e && typeof e.file === 'string' && typeof e.title === 'string') }
-    } catch {}
+      l = JSON.parse(raw) as Ledger | null
+    } catch (e) {
+      throw unreadable((e as Error).message)
+    }
+    if (l?.branch === branch && Array.isArray(l.entries))
+      return { ...emptyLedger(branch), entries: l.entries.filter((e) => e && typeof e.file === 'string' && typeof e.title === 'string') }
+    if (file === own) throw unreadable(`it is not the ledger of ${branch}`)
   }
   return emptyLedger(branch)
 }
@@ -81,7 +92,7 @@ async function saveEntries(root: string, branch: string, entries: LedgerEntry[],
 
 /** Where the branch pointed when a decision was made at `at`: the newest reflog entry committed before it
  *  (a later rebase or amend recommits, so it is skipped). A late record must not stamp a later HEAD, or
- *  placeChanged would miss the edits made in between. The branch tip, then HEAD, when git cannot say. */
+ *  placeOf would miss the edits made in between. The branch tip, then HEAD, when git cannot say. */
 async function decisionCommit(root: string, branch: string, at: string): Promise<string> {
   const then = (await git(root, ['log', '-g', '-1', '--format=%H', `--before=${at}`, branch, '--']).catch(() => '')).trim()
   return then || (await git(root, ['rev-parse', '--verify', '-q', `${branch}^{commit}`]).catch(() => '')).trim() || (await gitHead(root)) || 'HEAD'
@@ -159,24 +170,70 @@ export async function syncedLedger(root: string, branch: string): Promise<Ledger
   return ledger
 }
 
-/** Whether the decided place changed since the decision: the working tree's diff of the file from the
- *  decision commit touches the lines around it, or a changed line holds a line of the flagged text (one of
- *  8 characters or more: `}` is everywhere). A decision commit git no longer has (gc'd) counts as changed. */
-export async function placeChanged(root: string, e: Pick<LedgerEntry, 'commit' | 'file' | 'line' | 'quote'>): Promise<boolean> {
-  if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return false
-  const out = await git(root, [...DIFF, '-U0', e.commit, '--', literal(e.file)]).catch(() => undefined)
-  if (out === undefined) return git(root, ['cat-file', '-e', `${e.commit}^{commit}`]).then(() => false, () => true)
-  const hunks = parseUnifiedDiff(out).flatMap((f) => f.hunks ?? [])
-  const near = (n?: number) => n !== undefined && Math.abs(n - e.line) <= 3
+/** How far apart two lines may be and still be the same place. */
+const NEAR = 3
+/** Reviewers anchor one problem on lines this far apart. */
+const NEIGHBOUR = 10
+/** Where an entry's decided place is now (line ranges), and whether it changed since the decision: in `head`, else in
+ *  the working tree. Changed: the file's diff from the decision commit touches the lines around it, or a changed line
+ *  holds a line of the flagged text (one of 8 characters or more: `}` is everywhere). When git cannot say (the decision commit is gone), it counts as changed, anywhere in the file. */
+async function placeOf(root: string, e: LedgerEntry, head?: string): Promise<{ changed: boolean; at: [number, number][] }> {
+  if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return { changed: false, at: [[e.line, e.line]] }
+  const out = await git(root, [...DIFF, '-U0', e.commit, ...(isSafeRef(head) ? [head] : []), '--', literal(e.file)]).catch(() => undefined)
+  if (out === undefined) return { changed: true, at: [[0, Infinity]] }
   const quotes = (e.quote ?? '').split('\n').map(norm).filter((q) => q.length >= 8)
+  let shift = 0
   const holds = (text: string) => quotes.some((q) => norm(text).includes(q))
-  return hunks.some((h) => {
-    const m = /^@@ -(\d+)(?:,(\d+))?/.exec(h.header)
-    const start = Number(m?.[1] ?? 0)
-    const len = m?.[2] === undefined ? 1 : Number(m[2])
-    const overlaps = start - 3 <= e.line && e.line <= start + Math.max(len, 1) + 3
-    return overlaps || h.lines.some((l) => near(l.oldNo) || holds(l.text))
-  })
+  let changed = false
+  const at: [number, number][] = []
+  for (const h of parseUnifiedDiff(out).flatMap((f) => f.hunks ?? [])) {
+    const [start, len, newStart, newLen] = (/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?/.exec(h.header) ?? []).slice(1).map((n) => Number(n ?? 1))
+    const end = start + Math.max(len, 1) - 1
+    if (start - NEAR <= e.line && e.line <= end + 1 + NEAR) at.push([newStart, newStart + Math.max(newLen, 1) - 1])
+    if (end < e.line) shift += newLen - len
+    changed ||= h.lines.some((l) => holds(l.text))
+    for (const l of h.lines) if (l.newNo && l.type === 'add' && holds(l.text)) at.push([l.newNo, l.newNo]) // moved there
+  }
+  return { changed: changed || at.length > 0, at: [...at, [e.line + shift, e.line + shift]] }
+}
+
+/** What the person already decided on this finding or one like it, from the place (the line the diff maps the decided
+ *  one to, and the flagged text) and the title only; a summary is a label two problems share.
+ *
+ *  | place                          | title         | match                                                      |
+ *  | the same                       | equal         | `same`: hidden (`changed` when the code there changed)     |
+ *  | the same                       | any other     | `similar`                                                  |
+ *  | within NEIGHBOUR lines         | equal         | `similar` (`changed` when the code there changed)          |
+ *  | within NEIGHBOUR lines         | alike         | `similar`                                                  |
+ *  | further away                   | any           | none: new                                                  |
+ *
+ *  The newest entry on this very finding wins, else the newest one at its place, else the newest near it.
+ *  `heads`: what the review shows, a commit or (undefined) the working tree; both when it may hold uncommitted work,
+ *  and then a change in either counts. */
+export async function decidedBefore(root: string, l: Ledger, f: Pick<Finding, 'file' | 'line' | 'title' | 'shortTitle' | 'quote'>, heads: (string | undefined)[]): Promise<{ entry: LedgerEntry; match: 'same' | 'changed' | 'similar' } | undefined> {
+  let here: LedgerEntry | undefined
+  let near: LedgerEntry | undefined
+  for (const entry of l.entries.filter((e) => e.file === f.file).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))) {
+    const equal = foldTitle(entry.title) === foldTitle(f.title)
+    const quoted = sameText(entry.quote, f.quote) // an imported finding has no quote: then the line alone is the place
+    const alike = equal || sameSymptom({ file: entry.file, title: entry.title }, { file: f.file, title: f.title })
+    if (!quoted && !alike) continue // no row can match: no diff to read
+    const places = await Promise.all(heads.map((h) => placeOf(root, entry, h)))
+    const changed = places.some((p) => p.changed)
+    const at = places.flatMap((p) => p.at)
+    // A review of uncommitted work has its lines in the working tree, not in the commit its decisions are diffed from: there the old line counts too.
+    if (heads.includes(undefined)) at.push([entry.line, entry.line])
+    const within = (n: number) => at.some(([from, to]) => f.line >= from - n && f.line <= to + n)
+    // An older entry never hides what this newer one asks again.
+    if (equal && changed && within(NEIGHBOUR)) return { entry, match: 'changed' }
+    if (equal && quoted && within(0)) return { entry, match: 'same' }
+    // Git cannot say where it is now, or a rewritten hunk covers it and no quote tells the line: not a known place.
+    const known = at.every(([, to]) => Number.isFinite(to)) && (!changed || !!(entry.quote && f.quote))
+    if (quoted && known && within(0)) here ??= entry
+    else if (alike && within(NEIGHBOUR)) near ??= entry
+  }
+  const entry = here ?? near
+  return entry && { entry, match: 'similar' }
 }
 
 // ---------- ledger ----------
@@ -255,18 +312,21 @@ export function addEntries(l: Ledger, entries: LedgerEntry[], settled: string[] 
 }
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim()
-/** The same defect: the same file and the same symptom. The symptom is the same when either title/summary
- *  repeats the other, wherever it now is, or when the same flagged text is within 3 lines (a common line such
- *  as `return null` elsewhere in the file is another place). */
-export function sameSymptom(e: Pick<LedgerEntry, 'file' | 'line' | 'title' | 'summary' | 'quote'>, f: Pick<Finding, 'file' | 'line' | 'title' | 'shortTitle' | 'quote'>): boolean {
+/** The same flagged text within a few lines. */
+export const sameSpot = (a: Pick<Finding, 'file' | 'line' | 'quote'>, b: Pick<Finding, 'file' | 'line' | 'quote'>) => !!a.quote && !!b.quote && a.file === b.file && norm(a.quote) === norm(b.quote) && Math.abs(a.line - b.line) <= NEAR
+/** A title whatever its case and spacing; signs and operators stay: `returns -1` is not `returns 1`. */
+const foldTitle = (s: string) => norm(s.normalize('NFC')).toLowerCase()
+/** The same flagged text, or one a long enough part of the other; unknown on either side counts as the same. */
+function sameText(a?: string, b?: string): boolean {
+  if (!a || !b) return true
+  const [short, long] = [norm(a), norm(b)].sort((x, y) => x.length - y.length)
+  return short === long || (short.length >= 8 && long.includes(short))
+}
+/** A like symptom in the same file: either title/summary repeats much of the other. Two problems can read that much
+ *  alike, so this alone never hides a finding (decidedBefore). */
+export function sameSymptom(e: Pick<LedgerEntry, 'file' | 'title' | 'summary'>, f: Pick<Finding, 'file' | 'title' | 'shortTitle'>): boolean {
   if (e.file !== f.file) return false
-  if (e.quote && f.quote && norm(e.quote) === norm(f.quote) && Math.abs(e.line - f.line) <= 3) return true
   const mine = [e.title, e.summary ?? ''].filter(Boolean)
   const theirs = [f.title, f.shortTitle ?? ''].filter(Boolean)
   return theirs.some((x) => repeatsCard(x, mine)) || mine.some((x) => repeatsCard(x, theirs))
-}
-
-/** The newest entry for this finding's symptom, if any. */
-export function matchEntry(l: Ledger, f: Pick<Finding, 'file' | 'line' | 'title' | 'shortTitle' | 'quote'>): LedgerEntry | undefined {
-  return l.entries.filter((e) => sameSymptom(e, f)).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))[0]
 }

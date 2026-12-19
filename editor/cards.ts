@@ -2,7 +2,7 @@
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
 import { type Answer, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, type Review, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, type Stop, verdictLabel, walkStops } from '../src/explain'
-import { finishSummary, needsDecision, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey } from '../src/decisions'
+import { ASK_AGAIN_MS, canAskAgain, finishSummary, needsDecision, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
 import { isStructured, looseHunks } from '../src/decisions'
 import { listTitle } from '../src/panel-model'
@@ -23,12 +23,33 @@ const handoffBusy = () => !!handoff && !handoff.result && !handoff.error
 const lastHandoff = () => handoff?.result ?? review?.handoff
 /** Send is refused while one is in flight, while an unconfirmed one is unchecked, and for the same decisions again. */
 const blocked = () => (review && !unsure ? sendBlocked(review, lastHandoff()?.key, handoffBusy()) : 'busy') // unsure: 확인 first, never twice
+/** Nothing new to send, but the agent stopped with answers still owed: it can be asked again (the worker refuses while it works). */
+const again = () => {
+  const last = lastHandoff()
+  return !!review && !!last && blocked() === 'same' && canAskAgain(review, last, Date.now())
+}
+let againTimer: ReturnType<typeof setTimeout> | undefined
+/** What the send buttons say: 마치기, 변경 n개 다시 보내기 after a hand-off, 수정 n건 다시 요청 once the agent had its time, or 전달됨 (off). */
+function sendLabel(first: string) {
+  const last = review && lastHandoff()
+  if (!last) return first
+  const { changed } = resend(review!, last.key)
+  if (changed) return t('handoff.resend', { n: changed })
+  const owed = unfixed(review!).length
+  if (again()) return t('handoff.again', { n: owed })
+  clearTimeout(againTimer)
+  // Drawn again when the agent's time is up.
+  const wait = Date.parse(last.at) + ASK_AGAIN_MS - Date.now()
+  if (owed && wait > 0) againTimer = setTimeout(render, wait)
+  return t('handoff.sent')
+}
 /** ⌘↵, the finish command: nothing new to send says so instead of opening the dialog again. */
 export function openFinish() {
-  if (blocked() === 'same') return flash(t('handoff.duplicate'), 2500, false)
+  if (blocked() === 'same' && !again()) return flash(t('handoff.duplicate'), 2500, false)
   openMode({ kind: 'finish' })
 }
 function finish() {
+  if (again()) return askAgain(review!)
   const refused = blocked()
   if (refused === 'same') flash(t('handoff.duplicate'), 2500, false)
   if (unsure) flash(t('handoff.unsure'), 4000, false)
@@ -67,6 +88,14 @@ function finish() {
       if (asked && (e as { code?: unknown }).code === 'timeout') return (unsure = mine), (handoff = { error: coded('handoff.unsure') }), render()
       handoffEnded({ error: why(e) })
     })
+}
+/** The same decisions to the agent once more. Nothing is written first: the file holds them since they were sent. */
+function askAgain(r: Review) {
+  handoff = { text: coded('handoff.sending') }
+  render()
+  orca.plugin
+    .request('review.handoff', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) }, LONG)
+    .catch((e: Error) => handoffEnded({ error: why(e) }))
 }
 /** The review sent when Orca gave up waiting on the hand-off: 확인 tells whether it landed. */
 let unsure: Review | undefined
@@ -141,7 +170,7 @@ export function listenHandoff() {
   orca.plugin.on('handoff.done', handoffEnded)
 }
 function renderHandoff(r: Review) {
-  const done = handoff?.result ?? (r.status === 'submitted' ? r.handoff : undefined)
+  const done = handoff?.result ?? (r.status === 'submitted' && !handoff ? r.handoff : undefined) // asked again: how that goes
   if (done)
     return h(
       'div',
@@ -210,6 +239,25 @@ function fixHunks(f: Finding) {
     })
   )
 }
+/** The agent's answer on the card: its change, or why nothing needs changing; then the person's verdict on it. */
+function fixBlock(f: Finding) {
+  const fix = f.fix
+  if (!fix || (!fix.hunks.length && !fix.noChange)) return null
+  const said = fix.noChange ? t('fix.noChange', { reason: fix.noChange }) : fix.commit ? t('card.fixCommit', { hash: fix.commit.slice(0, 7) }) : t('card.fixUncommitted', { base: fix.base?.slice(0, 7) ?? 'HEAD' })
+  return h(
+    'div',
+    { class: `fix${delta().fixed.includes(f.id) || fixPending(f) ? ' new' : ''}`, 'data-anchor': 'card.fix' },
+    h(
+      'div',
+      { class: 'label' },
+      fixPending(f) && !fix.noChange ? h('b', { class: 'fixed-tag' }, t('fix.fixed')) : null,
+      said,
+      // A fix of a finding dismissed since is marked too, but nothing more is asked for it.
+      fix.verdict && f.decision?.state !== 'dismissed' ? h('span', { class: 'verdict' }, t(fix.verdict === 'ok' ? 'fix.okDone' : 'fix.reopenedDone')) : null
+    ),
+    fix.hunks.length ? fixHunks(f) : null
+  )
+}
 /** 배경 / 무슨 일 / 결과 / 고치려면, each only when written; exact edits under 고치려면. */
 function cardParts(f: Finding) {
   const part = (k: Key, v?: string | HTMLElement | null) => (v ? [h('dt', {}, t(k)), h('dd', {}, v)] : [])
@@ -240,8 +288,8 @@ function basisLine(f: Finding) {
 function revisitLine(f: Finding) {
   const v = f.revisit
   if (!v) return null
-  const what = v.state === 'chosen' ? t('revisit.chose', { choice: v.choice ?? '' }) : t('revisit.dismissed', { reason: reasonLabel(v.reason ?? 'false-positive') }) + (v.text ? ` — ${v.text}` : '')
-  return h('div', { class: 'revisit', role: 'note' }, h('b', {}, t('row.revisit')), h('span', {}, t('revisit.line', { decision: what, commit: v.commit.slice(0, 7) })))
+  const decision = v.state === 'chosen' ? t('revisit.chose', { choice: v.choice ?? '' }) : t('revisit.dismissed', { reason: reasonLabel(v.reason ?? 'false-positive') }) + (v.text ? ` — ${v.text}` : '')
+  return h('div', { class: 'revisit', role: 'note' }, h('b', {}, v.similar ? t('revisit.similarHead') : t('row.revisit')), h('span', {}, v.similar ? t('revisit.similar', { title: v.similar, decision }) : t('revisit.line', { decision, commit: v.commit.slice(0, 7) })))
 }
 
 export const kbtn = (label: string, key: string, attrs: Record<string, string | boolean | undefined>, onClick: () => void) =>
@@ -283,6 +331,7 @@ export function renderCard(f: Finding) {
         h('span', { class: 'st' }, where),
         ...status.map((x, i) => h('span', { class: `st${f.fix && i === status.length - 1 ? ' fixed' : ''}` }, x))
       ),
+      revisitLine(f),
       h('p', { class: `claim${textOpen ? '' : ' clamp'}`, 'data-anchor': 'card.claim' }, lead),
       ...(textOpen ? more.map((x) => h('p', { class: 'claim-more' }, x)) : []),
       long
@@ -293,20 +342,7 @@ export function renderCard(f: Finding) {
         : null,
       ...explainParts(f),
       sugg,
-      f.fix && f.fix.hunks.length
-        ? h(
-            'div',
-            { class: `fix${delta().fixed.includes(f.id) || fixPending(f) ? ' new' : ''}`, 'data-anchor': 'card.fix' },
-            h(
-              'div',
-              { class: 'label' },
-              fixPending(f) ? h('b', { class: 'fixed-tag' }, t('fix.fixed')) : null,
-              f.fix.commit ? t('card.fixCommit', { hash: f.fix.commit.slice(0, 7) }) : t('card.fixUncommitted', { base: f.fix.base?.slice(0, 7) ?? 'HEAD' }),
-              f.fix.verdict ? h('span', { class: 'verdict' }, t(f.fix.verdict === 'ok' ? 'fix.okDone' : 'fix.reopenedDone')) : null
-            ),
-            fixHunks(f)
-          )
-        : null,
+      fixBlock(f),
       f.thread.length
         ? h('div', { class: 'thread', role: 'log', 'aria-label': t('aria.comments'), 'data-anchor': 'card.thread' }, ...f.thread.map((m) => h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? (m.handoff === false ? t('who.me') : t('who.meHanded')) : t('who.agent')), m.text)))
         : null
@@ -348,20 +384,7 @@ function renderPartsCard(f: Finding, where: string, status: string[]) {
 function renderLegacyTail(f: Finding): (HTMLElement | null)[] {
   return [
     ...explainParts(f),
-    f.fix && f.fix.hunks.length
-      ? h(
-          'div',
-          { class: `fix${delta().fixed.includes(f.id) || fixPending(f) ? ' new' : ''}`, 'data-anchor': 'card.fix' },
-          h(
-            'div',
-            { class: 'label' },
-            fixPending(f) ? h('b', { class: 'fixed-tag' }, t('fix.fixed')) : null,
-            f.fix.commit ? t('card.fixCommit', { hash: f.fix.commit.slice(0, 7) }) : t('card.fixUncommitted', { base: f.fix.base?.slice(0, 7) ?? 'HEAD' }),
-            f.fix.verdict ? h('span', { class: 'verdict' }, t(f.fix.verdict === 'ok' ? 'fix.okDone' : 'fix.reopenedDone')) : null
-          ),
-          fixHunks(f)
-        )
-      : null,
+    fixBlock(f),
     f.thread.length
       ? h('div', { class: 'thread', role: 'log', 'aria-label': t('aria.comments'), 'data-anchor': 'card.thread' }, ...f.thread.map((m) => h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? (m.handoff === false ? t('who.me') : t('who.meHanded')) : t('who.agent')), m.text)))
       : null
@@ -386,7 +409,7 @@ function cardFoot(f: Finding) {
     return h(
       'div',
       { class: 'card-foot', role: 'toolbar', 'aria-label': t('aria.decision'), 'data-anchor': 'card.actions' },
-      h('span', { class: 'say' }, t('fix.say')),
+      h('span', { class: 'say' }, t(f.fix?.noChange ? 'fix.sayNoChange' : 'fix.say')),
       h('span', { class: 'spacer' }),
       kbtn(t('fix.ok'), 'A', { 'aria-keyshortcuts': 'A', 'data-anchor': 'btn.fixOk' }, () => fixVerdict(f.id, 'ok')),
       kbtn(t('fix.reopen'), 'R', { 'aria-keyshortcuts': 'R', 'data-anchor': 'btn.reopen' }, () => fixVerdict(f.id, 'reopened')),
@@ -639,13 +662,9 @@ export function renderBar() {
     )
   )
 }
-/** The bar's send: 마치기, or 변경 n개 다시 보내기 after a hand-off, or a disabled 전달됨 while nothing changed. */
 function sendButton(done: boolean) {
-  const last = review && lastHandoff()
-  const changed = last ? resend(review!, last.key).changed : 0
-  const label = !last ? t('finish') : changed ? t('handoff.resend', { n: changed }) : t('handoff.sent')
-  const same = !!last && !changed
-  return button([label, h('kbd', {}, keyLabel('⌘↵'))], { class: `btn send${done && !same ? ' primary' : ''}`, 'aria-keyshortcuts': modEnter(), 'data-anchor': 'bar.send', disabled: same || handoffBusy() }, () => openMode({ kind: 'finish' }))
+  const same = blocked() === 'same' && !again()
+  return button([sendLabel(t('finish')), h('kbd', {}, keyLabel('⌘↵'))], { class: `btn send${done && !same && !again() ? ' primary' : ''}`, 'aria-keyshortcuts': modEnter(), 'data-anchor': 'bar.send', disabled: same || handoffBusy() }, () => openMode({ kind: 'finish' }))
 }
 function startComment() {
   if (currentId) openMode({ kind: 'comment', id: currentId })
@@ -654,10 +673,7 @@ function startComment() {
 export function renderSummary(r: Review) {
   const s = finishSummary(r, new Set(prefs.opened))
   const reasons = DISMISS_REASONS.filter((x) => s.byReason[x]).map((x) => `${reasonLabel(x)} ${s.byReason[x]}`).join(', ')
-  const last = lastHandoff()
-  const changed = last ? resend(r, last.key).changed : 0
-  const label = !last ? t('summary.handOff') : changed ? t('handoff.resend', { n: changed }) : t('handoff.sent')
-  const handOff = button(label, { class: 'btn primary', 'data-autofocus': true, disabled: !!blocked() }, () => finish())
+  const handOff = button(sendLabel(t('summary.handOff')), { class: 'btn primary', 'data-autofocus': true, disabled: !!blocked() && !again() }, () => finish())
   return h(
     'div',
     { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sum-title' },

@@ -88,7 +88,7 @@ export function renderDiff(r: Review) {
     s.section.replaceChild(head, s.head)
     s.head = head
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
-    const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
+    const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
     s.track.hidden = s.host.hidden = collapsed || !file.hunks || !!note
     s.top.replaceChildren(...(collapsed ? [] : [hub.fileThreads(file.path)].filter((x): x is HTMLElement => !!x)))
     s.loose.replaceChildren(
@@ -152,7 +152,7 @@ function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
       render()
     }),
     file.previousPath ? h('span', { class: 'file-status renamed', title: file.previousPath }, t('file.renamedFrom', { path: file.previousPath })) : null,
-    status === 'modified' ? null : h('span', { class: `file-status ${status}` }, statusLabel(status)),
+    status === 'modified' || file.note === 'emptied' ? null : h('span', { class: `file-status ${status}` }, statusLabel(status)),
     file.note === 'rebuilt' ? h('span', { class: 'file-status', title: t('file.note.rebuiltTitle') }, t('file.note.rebuilt')) : null,
     // Outside the change: no line counts, and nothing on GitHub to mark viewed.
     ...(away ? [] : [h('span', { class: 'plus' }, `+${plus}`), h('span', { class: 'minus' }, `−${minus}`), ...hub.fileHeadExtras(file.path)]),

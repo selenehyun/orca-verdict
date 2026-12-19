@@ -352,3 +352,31 @@ test('send guard: a double click and a held ⌘↵ hit the in-flight send, the s
   assert.equal(host.callsOf('agent.launch').length, 2)
   assert.deepEqual(worker.refusals, [])
 })
+
+test('asked again: the same decisions go out once more when the agent stopped with a fix owed, never while it works', async () => {
+  const { root, file } = await reviewFile()
+  const long = '2020-01-01T00:00:00.000Z'
+  const r = await read(file)
+  await writeFile(file, serializeReview({ ...r, status: 'fixing', handoff: { at: long, path: 'live', agent: 'claude', terminalId: 't-9', workspace: 'w', key: resend(r, undefined).key } }))
+  let agents: unknown[] = [{ terminalId: 't-9', title: 'x', agent: 'claude', state: 'working', stateStartedAt: 1 }]
+  const host = mockHost({
+    capabilities: CAPS,
+    results: { 'workspace.list': workspaces(root), 'agents.list': () => ({ agents }), 'agent.listSessions': { sessions: [], truncated: false }, 'agent.launch': { terminalId: 't-launch' } }
+  })
+  worker = await mountWorker(main, { host })
+  const ask = { title: 'Caps', findingIds: ['caps'], workspacePath: root }
+  const press = async () => {
+    const n = worker!.posts.filter((p) => p.event === 'handoff.done').length
+    await worker!.request('review.handoff', ask, { panel: 'review-tour' })
+    await until(() => worker!.posts.filter((p) => p.event === 'handoff.done').length > n, 'handoff.done')
+    return JSON.stringify(worker!.posts.filter((p) => p.event === 'handoff.done').at(-1))
+  }
+  assert.match(await press(), /handoff\.working/)
+  assert.equal(host.callsOf('agent.launch').length, 0)
+  agents = []
+  await press()
+  assert.equal(host.callsOf('agent.launch').length, 1)
+  // Just sent: not again yet.
+  assert.match(await press(), /"already":true/)
+  assert.equal(host.callsOf('agent.launch').length, 1)
+})

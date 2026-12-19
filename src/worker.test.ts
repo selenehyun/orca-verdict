@@ -74,6 +74,19 @@ test('openFile opens a workspace-relative path and refuses escapes', async () =>
   assert.deepEqual(worker.refusals, [])
 })
 
+test('openFile in a workspace below the repo’s top: a review’s path opens from the workspace; a file outside it says so', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const host = hostFor(join(root, 'src'))
+  worker = await mountWorker(main, { host })
+  await worker.request('review.openFile', { workspacePath: join(root, 'src'), path: 'src/a.ts' })
+  assert.deepEqual(host.callsOf('editor.open'), [{ workspaceId: 'ws-1', path: 'a.ts' }])
+  // An older review's path from the workspace.
+  await worker.request('review.openFile', { workspacePath: join(root, 'src'), path: 'a.ts' })
+  assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: 'a.ts' })
+  await assert.rejects(worker.request('review.openFile', { workspacePath: join(root, 'src'), path: 'docs/a.md' }), /error\.outsideWorkspace/)
+})
+
 test('"open latest review" opens the newest file in the focused workspace', async () => {
   const { root } = await makeRepo()
   cleanup = root

@@ -6,7 +6,7 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot } from './git'
+import { gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot, workspacePath as pathInWorkspace } from './git'
 import { ghChecks } from './checks'
 import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, inWorkspace, isInside, newestReviewFile, tailOf, writeSubmitted, type HandoffResult } from './handoff'
 import { ASKS } from './skills'
@@ -151,7 +151,10 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('review.openFile', async ({ workspacePath, path }) => {
     if (!isRepoPath(path)) throw new Error('path must be relative to the workspace')
-    await openInEditor(orca, await resolveWorkspace(orca, workspacePath), path)
+    const ws = await resolveWorkspace(orca, workspacePath)
+    const inside = await pathInWorkspace(ws.path, path)
+    if (!inside) throw new Error(coded('error.outsideWorkspace', { path, workspace: ws.name }))
+    await openInEditor(orca, ws, inside)
     return { opened: true as const }
   })
 
