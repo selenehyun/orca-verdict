@@ -62,6 +62,7 @@ export const ko: Catalog = {
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI에 로그인되어 있지 않음',
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI 오류: {error}',
   'cli.mcpList': 'codex의 MCP 서버 목록을 읽지 못해 codex를 실행하지 않음: {error}',
+  'cli.tempFile': '임시 폴더에 쓰지 못했어요: {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI 오류가 이어짐: {error}',
 
   'aria.changes': '변경 내용',

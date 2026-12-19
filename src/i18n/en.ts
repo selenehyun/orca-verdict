@@ -64,6 +64,7 @@ export const en = {
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI is not signed in',
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI error: {error}',
   'cli.mcpList': 'codex did not say which MCP servers it has, so it was not started: {error}',
+  'cli.tempFile': "Couldn't write to the temp folder: {error}",
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI keeps failing: {error}',
 
   // Header and layout

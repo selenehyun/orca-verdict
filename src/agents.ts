@@ -135,12 +135,15 @@ function distrust(cwd: string): string[] {
 /** What else runs outside codex's sandbox or reaches the network, with the person's own setup: an injected line in what the
  *  model reads must find none of it. ChatGPT's app connectors, plugins (their MCP servers), hooks and `notify` programs,
  *  subagents (in 0.145 a role's file still adds servers), image generation, and memories (a tool writes them). A switch a
- *  codex does not know is ignored. */
-const CLOSED = ['features.apps', 'features.plugins', 'features.hooks', 'features.multi_agent', 'features.multi_agent_v2', 'features.image_generation', 'features.memories']
-  .map((f) => `${f}=false`)
+ *  codex does not know is ignored. The second line holds older names of the same features: one left on in the person's
+ *  config wins over the new name turned off. */
+const CLOSED = ['apps', 'plugins', 'hooks', 'multi_agent', 'multi_agent_v2', 'image_generation', 'memories',
+  'connectors', 'codex_hooks', 'collab', 'imagegenext', 'memory_tool']
+  .map((f) => `features.${f}=false`)
   .concat('notify=[]')
   .flatMap((c) => ['-c', c])
 
+const LIST_MS = 8000 // codex gives a server that does not answer 5 s
 /** The `codex mcp list` arguments that name the MCP servers a turn in `cwd` would start. Codex has no switch for all of them
  *  (`mcp_servers={}` is merged), so each is turned off by name; the listing takes the turn's own settings, or it would name
  *  servers of plugins and of the checkout, which cannot be turned off this way. */
@@ -217,11 +220,17 @@ export class CodexProcess {
     // A turn that cannot start ends here, with its own reason.
     const refuse = (error: string) => this.finish({ error, resultMs: performance.now() - t0, partial: [] })
     this.listServers((servers) => {
+      let schema: string
       let args: string[]
       try {
-        args = codexArgs(this.o, schemaFile(this.o.schema), servers)
+        schema = schemaFile(this.o.schema)
       } catch (e) {
-        return refuse((e as Error).message) // the temp folder cannot be written, or the turn's folder went meanwhile
+        return refuse(coded('cli.tempFile', { error: (e as Error).message }))
+      }
+      try {
+        args = codexArgs(this.o, schema, servers)
+      } catch {
+        return refuse(coded('worker.noWorkspace')) // the folder went while the servers were read
       }
       this.start(args, user, t0, onPiece, onAssistant)
     }, refuse)
@@ -244,15 +253,23 @@ export class CodexProcess {
     child.stdout.on('data', (d) => (out += d.toString()))
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (d) => (err = (err + d.toString()).slice(-2000)))
-    child.on('error', (e: Error) => this.child === child && refuse(e.message))
+    const unread = (error: string) => refuse(coded('cli.mcpList', { error }))
+    const timer = setTimeout(() => {
+      if (this.child !== child || !this.done) return
+      unread(`codex mcp list: no answer in ${LIST_MS / 1000} s`)
+      child.kill()
+    }, LIST_MS)
+    child.on('error', (e: Error) => (clearTimeout(timer), this.child === child && refuse(e.message)))
     child.stdin.on('error', () => {}) // EPIPE: its end says why
     child.stdin.end()
     onEnd(child, (code) => {
+      clearTimeout(timer)
       if (this.child !== child || !this.done) return // stopped meanwhile
       const names = code === 0 ? serverNames(out) : undefined
       if (names) then(names)
-      // 127: a wrapper found no codex to run (isMissing). Its stdout is never shown: the servers' settings hold tokens.
-      else refuse(code === 127 ? 'codex exited 127' : coded('cli.mcpList', { error: err.trim().replace(/\s+/g, ' ').slice(-140) || `codex mcp list: exit ${code}` }))
+      else if (code === 127) refuse('codex exited 127') // a wrapper found no codex to run (isMissing)
+      // The servers' settings hold tokens: stdout is never shown, nor the config lines a TOML error quotes (`3 | env = …`).
+      else unread(err.replace(/^\s*\d*\s*\|.*$/gm, '').trim().replace(/\s+/g, ' ').slice(-140) || `codex mcp list: exit ${code}`)
     })
   }
 

@@ -62,6 +62,7 @@ export const pt: Catalog = {
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI não está conectado',
   'cli.error': 'Erro do {agent, select, codex {codex} other {claude}} CLI: {error}',
   'cli.mcpList': 'Não foi possível ler a lista de servidores MCP do codex, por isso ele não foi iniciado: {error}',
+  'cli.tempFile': 'Não foi possível gravar na pasta temporária: {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI continua falhando: {error}',
 
   'aria.changes': 'Alterações',

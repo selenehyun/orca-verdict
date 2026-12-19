@@ -62,6 +62,7 @@ export const zh: Catalog = {
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI 未登录',
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI 错误：{error}',
   'cli.mcpList': '无法读取 codex 的 MCP 服务器列表，因此未启动 codex：{error}',
+  'cli.tempFile': '无法写入临时文件夹：{error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI 持续出错：{error}',
 
   'aria.changes': '变更',

@@ -73,7 +73,7 @@ test('codex runner: one `codex exec --json` per turn, prompt on stdin, the schem
   await writeFile(dirname(schema), '')
   const full = await new Promise<{ raw?: unknown; error?: string }>((done) => p.send('again', done))
   await rm(dirname(schema))
-  assert.match(full.error!, /^(EEXIST|ENOTDIR)/)
+  assert.match(full.error!, /^\u2063i18n:cli\.tempFile\{.*(EEXIST|ENOTDIR)/)
   const f = await new Promise<{ error?: string }>((done) => p.send('FAIL', done))
   assert.equal(f.error, 'model not found')
   const gone = await new Promise<{ error?: string }>((done) => new CodexProcess([process.execPath, stub], { system: 'S', schema: { type: 'object' }, effort: 'low' }).send('GONE', done))
@@ -116,7 +116,7 @@ test('codex runner: no MCP server, app, plugin, rule or program of the person ru
   const run = (command: string[], cwd?: string) => new Promise<{ raw?: unknown; error?: string }>((done) => new CodexProcess(command, { system: 'S', schema: { type: 'object' }, effort: 'low', cwd }).send('q', done))
   const { args } = (await run([process.execPath, stub], tmpdir())).raw as { args: string[] }
   assert.ok(args.includes('mcp_servers={"docs"={enabled=false},"we.ird \\"na\\\\me"={enabled=false}}'), args.join(' '))
-  for (const off of ['features.apps=false', 'features.plugins=false', 'features.hooks=false', 'features.multi_agent=false', 'features.multi_agent_v2=false', 'features.image_generation=false', 'features.memories=false', 'notify=[]', 'web_search="cached"']) assert.equal(args[args.indexOf(off) - 1], '-c', off)
+  for (const off of ['features.apps=false', 'features.plugins=false', 'features.hooks=false', 'features.multi_agent=false', 'features.multi_agent_v2=false', 'features.image_generation=false', 'features.memories=false', 'features.connectors=false', 'features.codex_hooks=false', 'features.collab=false', 'features.imagegenext=false', 'features.memory_tool=false', 'notify=[]', 'web_search="cached"']) assert.equal(args[args.indexOf(off) - 1], '-c', off)
   assert.ok(args.includes('--ignore-rules'))
   const explain = (await run([process.execPath, stub])).raw as { args: string[] }
   assert.ok(explain.args.includes('web_search="disabled"'))
@@ -127,6 +127,9 @@ test('codex runner: no MCP server, app, plugin, rule or program of the person ru
     assert.equal(r.raw, undefined, list)
     assert.match(cliProblem(r.error!, '/bin/codex'), /^\u2063i18n:cli\.mcpList/, list)
   }
+  // A TOML error quotes the config's line: its token stays out of the message.
+  const quoted = await run(['/bin/sh', '-c', `printf 'parse error at line 3\\n  |\\n3 | env = { TOKEN = "sk-secret"\\n  | ^\\nunclosed table\\n' >&2; exit 1`])
+  assert.equal(quoted.error, '\u2063i18n:cli.mcpList{"error":"parse error at line 3 unclosed table"}')
 })
 
 test('codex runner on Windows: trust keys fold A-Z only, with and without the \\\\?\\ prefix, as codex looks them up', async () => {

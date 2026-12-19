@@ -62,6 +62,7 @@ export const ja: Catalog = {
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI にログインしていません',
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI のエラー: {error}',
   'cli.mcpList': 'codex の MCP サーバー一覧を読み取れないため、codex を起動しませんでした: {error}',
+  'cli.tempFile': '一時フォルダーに書き込めません: {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI のエラーが続いています: {error}',
 
   'aria.changes': '変更内容',
