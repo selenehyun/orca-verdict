@@ -22,25 +22,45 @@ export const ALLOWED_TOOLS = [
 ]
 export const DENIED_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Read(./**/.env*)', 'Grep(./**/.env*)', 'Bash(gh auth:*)', 'Bash(gh api:*)']
 
-// gh sends what it is given to any host an argument names (HOST/OWNER/REPO, a URL, git@HOST:…), which a Bash(gh …:*)
-// rule cannot see. So the whole command must be one reading gh command whose words cannot name a host but github.com:
-// a plain word has at most one slash and never both @ and :, a path (a branch, a workflow file) starts with a name that
-// is no domain or IP address, a quoted word has no slash. No other shell syntax.
-const CHARS = 'A-Za-z0-9_.,=+-' // its - stays last in a bracket, else it makes a range
-const WORD = `[@A-Za-z0-9-][@${CHARS}]*(/[@${CHARS}]*)?|[A-Za-z0-9-][:${CHARS}]*(/[:${CHARS}]*)?`
-const PATH = `(--[a-z]+=)?[.]?[A-Za-z][A-Za-z0-9_-]*(/[${CHARS}]*)+`
-const GITHUB = `(-R ?|--repo[ =])?(https://)?github[.]com/[/${CHARS}]*`
-// In the hook's JSON: a backslash only as an escape, and an unescaped quote ends the command.
-const QUOTED = `(--?[a-z]+[ =]?)?'([^'"/\\\\]|\\\\[^/])*'`
-const GH = `gh (run (list|view)|pr (view|checks|diff)|release view|repo view)( (${WORD}|${PATH}|${GITHUB}|${QUOTED}))*( 2>&1)?( [|] (head|tail)( -(n ?)?[0-9]+)?)?`
+// gh sends its request to any host a repository or pull request argument names, which a Bash(gh …:*) rule cannot see.
+// So the hook matches the whole command against what each subcommand takes, every value tied to its place: only -R, the
+// argument of repo view and a pull request URL can name a host (gh 2.85), and those are OWNER/REPO or on github.com.
+// Patterns match the command as it stands in the hook's JSON: a quote in it is \", any other backslash an escape too.
+const OWNER = '[A-Za-z0-9][A-Za-z0-9_-]*' // no dot, so never a host
+const REPO = `(https://github[.]com/|github[.]com/)?${OWNER}/[A-Za-z0-9_.-]+`
+const NUMBER = '[0-9]+'
+const REF = '[A-Za-z0-9_.@][A-Za-z0-9_.@+,=/-]*' // a branch or tag
+const PULL = `${REF}|${OWNER}:${REF}|https://github[.]com/${OWNER}/[A-Za-z0-9_.-]+/pull/[0-9]+(/[a-z]+)?`
+const VALUE = `[A-Za-z0-9_.@/][A-Za-z0-9_.@:+,=/-]*|'([^'"\\\\]|\\\\.)*'` // of a flag gh never reads a host from
+/** A flag and its value; no value: a switch. Both spellings: `--long`, `-s`. */
+const flag = (long: string, short = '', value = '') =>
+  value ? `(--${long}[ =]${short && `|-${short} ?`})(${value})` : `--${long}${short && `|-${short}`}`
+const OUTPUT = [flag('json', '', VALUE), flag('jq', 'q', VALUE), flag('template', 't', VALUE)]
+const IN_REPO = flag('repo', 'R', REPO)
+/** Each reading subcommand: its one argument (if any), then its flags. One not listed is refused (--web opens
+ *  the browser, --watch waits past the check's time limit). */
+const COMMANDS: Record<string, [argument: string, ...flags: string[]]> = {
+  'run list': ['', IN_REPO, ...OUTPUT, flag('all', 'a'), flag('limit', 'L', NUMBER), ...['branch b', 'commit c', 'created', 'event e', 'status s', 'user u', 'workflow w'].map((f) => flag(f.split(' ')[0], f.split(' ')[1], VALUE))],
+  'run view': [NUMBER, IN_REPO, ...OUTPUT, flag('attempt', 'a', NUMBER), flag('job', 'j', NUMBER), flag('exit-status'), flag('log'), flag('log-failed'), flag('verbose', 'v')],
+  'pr view': [PULL, IN_REPO, ...OUTPUT, flag('comments', 'c')],
+  'pr checks': [PULL, IN_REPO, ...OUTPUT, flag('required')],
+  'pr diff': [PULL, IN_REPO, flag('color', '', VALUE), flag('name-only'), flag('patch')],
+  'release view': [REF, IN_REPO, ...OUTPUT],
+  'repo view': [REPO, ...OUTPUT, flag('branch', 'b', VALUE)]
+}
+const GH = `gh (${Object.entries(COMMANDS).map(([name, [argument, ...flags]]) => {
+  const some = `( (${flags.join('|')}))*`
+  return `${name}${some}${argument && `( (${argument})${some})?`}`
+}).join('|')})( 2>&1)?( [|] (head|tail)( -(n ?)?[0-9]+)?)?`
 const CALL = `"tool_input":[{]("[a-z_]+":("([^"\\\\]|\\\\.)*"|[a-z0-9]+),)*"command":"${GH}"[,}]`
 const sh = (s: string) => `'${s.replaceAll("'", "'\\''")}'`
 const decide = (permissionDecision: 'allow' | 'deny', permissionDecisionReason: string) =>
   `echo ${sh(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason } }))}`
-const GH_LIMITS = 'one gh command per call, on github.com (-R OWNER/REPO), no --web; --jq in single quotes with no slash in it; no other quotes, pipes or redirects than a closing | head -N or | tail -N'
-/** Runs before each Bash call, with the call as JSON on stdin. It alone allows gh: when it cannot run, gh is refused.
- *  --web (-w) is taken out first: it opens the person's browser. */
-const BASH_HOOK = `export LC_ALL=C; if grep -Ev '"command":"[^"]* (--web|-[a-z]*w)' | grep -Eq ${sh(CALL)}; then ${decide('allow', 'reads GitHub')}; else ${decide('deny', `Allowed: ${GH_LIMITS}.`)}; fi`
+const GH_LIMITS = 'one gh command per call, with its reading flags only (no --web or --watch, no env in --jq); a repository as OWNER/REPO or its github.com URL, without quotes; a pull request by number when its branch name needs quotes; other flag values plain or in single quotes; nothing after it but 2>&1 and | head -N or | tail -N'
+/** jq reads the environment, tokens included, with `env` and `$ENV`. */
+const READS_ENV = `(--jq|-q)[ =]?('[^']*|[^ ']*)(env|ENV)([^A-Za-z0-9_]|$)`
+/** Runs before each Bash call, with the call as JSON on stdin. It alone allows gh: when it cannot run, gh is refused. */
+const BASH_HOOK = `export LC_ALL=C; if grep -Ev ${sh(READS_ENV)} | grep -Eq ${sh(CALL)}; then ${decide('allow', 'reads GitHub')}; else ${decide('deny', `Allowed: ${GH_LIMITS}.`)}; fi`
 
 export const VERDICT_SCHEMA = {
   type: 'object',
