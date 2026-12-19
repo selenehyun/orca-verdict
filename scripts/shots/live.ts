@@ -21,9 +21,8 @@ if (cmd === 'build') {
   const orca = { panels: { handle: (n: string, f: (i: unknown, c: unknown) => unknown) => void (handlers[n] = f), post: () => {} }, log: (m: string) => console.log(m), settings: { get: async () => undefined }, host: { call: async () => undefined } } as unknown as OrcaWorkerApi
   const ws = { id: 'ws', name: 'live', path: process.env.WS ?? process.cwd() }
   githubRequests(orca, { resolveWorkspace: async () => ws as never, openInEditor: async () => {} })
-  // Reads only: a click in the shot page must not post a review, set Viewed or fetch into the clone.
-  delete handlers['gh.mutate']
-  delete handlers['gh.openLocal']
+  // Reads only (gh.mutate posts to the PR, gh.openPr and gh.openLocal write into the clone): unlisted names get "no handler".
+  const reads = new Set(['gh.load', 'gh.reload', 'gh.page', 'gh.fresh', 'gh.avatar'])
   createServer(async (req, res) => {
     // Only the shot page (served on 127.0.0.1): another page in the browser must not drive the person's gh.
     const origin = req.headers.origin ?? ''
@@ -34,7 +33,7 @@ if (cmd === 'build') {
     for await (const c of req) body += c
     const name = decodeURIComponent(req.url!.slice(1))
     try {
-      const f = handlers[name]
+      const f = reads.has(name) ? handlers[name] : undefined
       if (!f) throw new Error(`no handler ${name}`)
       res.end(JSON.stringify({ ok: await f(JSON.parse(body || '{}'), { panel: { id: 'p' } }) }))
     } catch (e) {
