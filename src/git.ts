@@ -168,12 +168,12 @@ export function spawnCli(command: string[], args: string[], o: { cwd?: string; c
 }
 /** `done` once an agent CLI has ended and all it wrote is read: at `close`. `exit` can come before the last output, when what
  *  still writes is a process a wrapper script left behind. One that holds the pipe open without ending gets EXIT_GRACE_MS
- *  from the exit, then the pipes are closed here, so `close` always comes. */
+ *  from the exit, then it is ended and the pipes are closed here, so `close` always comes. */
 const EXIT_GRACE_MS = 5000
 export function onEnd(child: ReturnType<typeof spawn>, done: (code: number | null) => void) {
   let grace: ReturnType<typeof setTimeout> | undefined
   // setImmediate: output that waited behind a busy worker is read before the pipes go.
-  child.on('exit', () => (grace = setTimeout(() => setImmediate(() => (child.stdout.destroy(), child.stderr.destroy())), EXIT_GRACE_MS)))
+  child.on('exit', () => (grace = setTimeout(() => setImmediate(() => (child.kill(), child.stdout.destroy(), child.stderr.destroy())), EXIT_GRACE_MS)))
   child.on('close', (code) => (clearTimeout(grace), done(code)))
 }
 

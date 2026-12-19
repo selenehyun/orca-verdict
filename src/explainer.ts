@@ -266,7 +266,7 @@ export class Explainer {
         this.stop = null
         resolve({ ...(answer ? { answer } : {}), steps, dropped, ms: since(), ...(sentMs !== undefined ? { sentMs } : {}), ...(firstPieceMs !== undefined ? { firstPieceMs } : {}), ...(firstStepMs !== undefined ? { firstStepMs } : {}), ...(error ? { error } : {}) })
         // A fresh process for the next question, its start-up overlapping the person's reading.
-        if (!proc.exit) proc.kill()
+        proc.kill()
         if (!error || !CLI_GONE.includes(codeOf(error)!)) this.warm()
       }
       const timeout = (key: 'live.timeout' | 'live.unfinished') => () => end(coded(key, { s: Math.round((performance.now() - t0) / 1000) }))

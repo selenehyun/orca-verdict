@@ -220,7 +220,7 @@ export class Investigator {
         over = true
         clearTimeout(timer)
         this.running.delete(a.requestId)
-        if (!proc.exit) proc.kill()
+        proc.kill()
         resolve({ ...r, ms: since() })
       }
       const timer = setTimeout(() => end({ evidence: [], error: coded('live.timeout', { s: Math.round((this.opts.totalMs ?? INVESTIGATE_MS) / 1000) }) }), this.opts.totalMs ?? INVESTIGATE_MS)

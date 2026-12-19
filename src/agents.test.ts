@@ -176,7 +176,7 @@ test('codex runner: a server added as the turn starts stops the turn', async () 
   }
 })
 
-test('codex runner: a cancel or a timeout during the listing ends the turn once, starts no turn, and ends what a wrapper started', async () => {
+test('codex runner: a cancel, a timeout or a gone wrapper during the listing ends the turn once, starts no turn, and ends what a wrapper started', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'verdict-codex-'))
   const wait = setTimeout
   const until = async (what: () => boolean | Promise<boolean>) => {
@@ -194,24 +194,25 @@ test('codex runner: a cancel or a timeout during the listing ends the turn once,
     }
   }
   try {
-    for (const how of ['cancel', 'cancel, the wrapper gone first', 'timeout']) {
+    for (const how of ['cancel', 'cancel, the wrapper gone first', 'the wrapper gone and nobody cancels', 'timeout']) {
       const at = join(dir, how)
       // The wrapper does not exec: the real one is its child.
       const cli = `${NEW}if [ "$0" = mcp ]; then sleep 60 & echo $! > "${at}.tmp"; mv "${at}.tmp" "${at}"; ${how.includes('gone') ? 'exit' : 'wait'}; else touch "${at}-turn"; fi`
       const p = new CodexProcess(['/bin/sh', '-c', cli], { system: 'S', schema: { type: 'object' }, effort: 'low' })
       const ends: (string | undefined)[] = []
-      if (how === 'timeout') mock.timers.enable({ apis: ['setTimeout'] })
+      if (!how.startsWith('cancel')) mock.timers.enable({ apis: ['setTimeout'] })
       p.send('q', (r) => ends.push(r.error))
       assert.ok(await until(() => existsSync(at)), how)
       const pid = Number(await readFile(at, 'utf8'))
       assert.ok(!gone(pid), how)
       if (how.includes('gone')) await new Promise<void>((next) => void wait(next, 200)) // its exit is seen
       if (how === 'timeout') mock.timers.tick(8000)
+      else if (how.includes('nobody')) mock.timers.tick(5000)
       else p.kill()
       mock.timers.reset()
       assert.ok(await until(() => gone(pid)), `${how}: the wrapper's child ended`)
       await new Promise<void>((next) => void wait(next, 100))
-      assert.deepEqual(ends, [how === 'timeout' ? '\u2063i18n:cli.mcpList{"error":"codex mcp list: no answer"}' : 'killed'])
+      assert.deepEqual(ends, [how === 'timeout' ? '\u2063i18n:cli.mcpList{"error":"codex mcp list: no answer"}' : how.includes('nobody') ? '\u2063i18n:cli.mcpList{"error":"codex mcp list: exit 0, not a list"}' : 'killed'])
       assert.ok(!existsSync(`${at}-turn`), how)
     }
   } finally {
