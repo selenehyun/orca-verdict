@@ -3,7 +3,7 @@
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { afterEach, assert, test } from 'orca/testing'
-import { reduce } from '../src/decisions'
+import { reduce, submissionKey } from '../src/decisions'
 import { parseReview, serializeReview, type Review } from '../src/format'
 import { makeRepo, strict } from '../src/test-repo'
 import { callTool } from './tools'
@@ -142,7 +142,7 @@ test('ledger: only the same problem at the same place, unchanged in the reviewed
   await dismissed(root, 'r1', pay())
   const create = (id: string, findings: unknown[]) => call(root, 'review_create', { id, title: 'X', repo: REPO, findings })
   const two = await create('r2', [pay({ id: 'other', title: 'A declined card is reported as paid', shortTitle: 'Declined card shown as paid' }), pay({ id: 'refund', title: 'Timeout cancels the refund', shortTitle: 'Timeout cancels the refund', line: 48, quote: 'await refund(order.id)' }), pay({ id: 'twin', line: 49 })])
-  assert.deepEqual([two.findings, two.dropped, two.revisits], [3, undefined, undefined], 'another problem on the line, a like title elsewhere, the same text elsewhere')
+  assert.deepEqual([two.findings, two.dropped, two.revisits], [3, undefined, ['pay']], 'another problem on the line (it takes the line’s id), a like title elsewhere, the same text elsewhere')
   // Merely alike on the same line, or the same one on a neighbouring line: shown with the earlier decision, as its own finding.
   const like = await create('like', [pay({ id: 'refund', title: 'Timeout cancels the payment of another customer', shortTitle: 'Another customer is not paid' }), pay({ id: 'next', line: 8, quote: 'const v0 = 0' })])
   assert.deepEqual([like.dropped, like.revisits], [undefined, ['refund', 'next']])
@@ -174,6 +174,58 @@ test('ledger: only the same problem at the same place, unchanged in the reviewed
   assert.deepEqual(await create('back', [pay({ line: 37 })]).then((x) => [x.dropped, x.revisits]), [undefined, ['pay']])
 })
 
+test('ledger table: only an equal title at the same place hides; any other title there shows the earlier decision', async () => {
+  const SAME = 'copyUser(src, dst, -1)'
+  const DECIDED = { en: ['A null source crashes the copy', 'Missing null check'], ko: ['src가 null이면 복사가 실패합니다', 'null 검사 누락'], sign: ['Returns -1 when the copy fails', 'Wrong code'], op: ['Compares src == dst by reference', 'Wrong operator'] }
+  const rows: [keyof typeof DECIDED, string, string | undefined, number, 'hidden' | 'similar' | 'new'][] = [
+    // same place, equal title (case and spacing aside)
+    ['en', 'A NULL source  crashes the copy', undefined, 7, 'hidden'],
+    ['ko', 'src가 null이면  복사가 실패합니다', undefined, 7, 'hidden'],
+    // same place, any other title, whatever the summary
+    ['en', 'The target user is overwritten when it is null', 'Missing null check', 7, 'similar'],
+    ['ko', 'dst가 null이면 복사가 실패합니다', 'null 검사 누락', 7, 'similar'],
+    ['sign', 'Returns 1 when the copy fails', 'Wrong code', 7, 'similar'],
+    ['op', 'Compares src != dst by reference', 'Wrong operator', 7, 'similar'],
+    ['en', 'Nobody gets a profile if the original is missing', 'Profile lost', 7, 'similar'],
+    ['ko', '원본이 비어 있으면 프로필이 사라져요', '프로필 유실', 7, 'similar'],
+    // a neighbouring line: an equal or alike title only, whatever the summary
+    ['en', 'Order total ignores the discount of an absent customer', 'Missing null check', 12, 'new'],
+    ['en', 'A null source crashes the copy', undefined, 12, 'similar'],
+    ['ko', 'src가 null이면 복사가 실패합니다', undefined, 12, 'similar'],
+    ['en', 'Nobody gets a profile if the original is missing', 'Profile lost', 12, 'new'],
+    // further away
+    ['en', 'A null source crashes the copy', undefined, 40, 'new'],
+    ['ko', 'src가 null이면 복사가 실패합니다', undefined, 40, 'new']
+  ]
+  for (const key of Object.keys(DECIDED) as (keyof typeof DECIDED)[]) {
+    const { root, git } = await repo()
+    await writeFile(join(root, 'src/pay.ts'), body(0, SAME))
+    await git('add', '.')
+    await git('commit', '-q', '-m', 'copy')
+    const [title, shortTitle] = DECIDED[key]
+    await dismissed(root, 'r1', pay({ quote: SAME, title, shortTitle }))
+    for (const [i, [of, t, s, line, want]] of rows.entries()) {
+      if (of !== key) continue
+      const out = await call(root, 'review_create', { id: `t${i}`, title: 'X', repo: REPO, findings: [pay({ id: 'n', line, quote: line === 7 ? SAME : `const v${line - 8} = ${line - 8}`, title: t, shortTitle: s ?? shortTitle })] })
+      const f = out.findings ? (await read(out.path)).findings[0] : undefined
+      assert.equal(out.dropped ? 'hidden' : f?.revisit?.similar === title ? 'similar' : f?.revisit ? 'changed' : 'new', want, `${t} at ${line}`)
+    }
+  }
+})
+
+test('ledger: an imported finding has no quote, so its line is the place; a lost decision commit makes no place', async () => {
+  const { root } = await repo()
+  const data = (title: string, line = 2) => [{ file: 'src/a.ts', line, summary: title, failure_scenario: 'm' }]
+  const bring = (id: string, d: unknown) => call(root, 'review_import', { id, title: 'X', repo: REPO, data: d })
+  const { path } = await bring('i1', data('Capitals reach the screen'))
+  await writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'dismiss', ids: [(await read(path)).findings[0].id], reason: 'intended', at: now() }).review, { type: 'submit', at: now() }).review))
+  const ledger = (await call(root, 'review_get_ledger', {})).path
+  assert.equal((await read((await bring('i2', data('Nobody can read this label'))).path)).findings[0].revisit?.similar, 'Capitals reach the screen')
+  await rm(path)
+  await writeFile(ledger, (await readFile(ledger, 'utf8')).replace(/"commit": "[0-9a-f]+"/, '"commit": "0123456789abcdef0123456789abcdef01234567"'))
+  assert.equal((await read((await bring('i3', data('Nobody can read this label', 4))).path)).findings[0].revisit, undefined)
+})
+
 test('a workspace below the repo’s top: a changed place is decided again, uncommitted fixes and new files are read', async () => {
   const { root, git } = await repo()
   const ws = join(root, 'src')
@@ -188,13 +240,13 @@ test('a workspace below the repo’s top: a changed place is decided again, unco
   await writeFile(join(root, 'src/a.ts'), 'one\nTWO // 2\nthree\nFOUR\n')
   // Part of the accepted findings is not the round.
   const a = { findingId: 'a', changes: [{ line: 4, findingId: 'a' }] }
-  await assert.rejects(call(ws, 'review_attach_fix', { id: 'r3', fixes: [a], status: 'done' }), /accepted findings still need their fix: n\./)
+  await assert.rejects(call(ws, 'review_attach_fix', { id: 'r3', fixes: [a], status: 'done' }), /accepted findings still need an answer: n\./)
   await call(ws, 'review_attach_fix', { id: 'r3', fixes: [a, { findingId: 'n', changes: [{ line: 1, findingId: 'n' }] }], status: 'done' })
   assert.deepEqual((await read(path)).findings.map((f) => f.fix?.hunks[0].lines.map((l) => l.text)), [['one', 'TWO // 2', 'three', 'four', 'FOUR'], ['fresh line']])
   // The person rejects a fix and the agent takes it back: no diff is left, and the round can still end.
   await writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'fixVerdict', id: 'a', verdict: 'reopened', at: now() }).review, { type: 'submit', at: now() }).review))
   await git('checkout', '-q', '--', 'src/a.ts')
-  await assert.rejects(call(ws, 'review_attach_fix', { id: 'r3', fixes: [], status: 'done' }), /accepted findings still need their fix: a\./)
+  await assert.rejects(call(ws, 'review_attach_fix', { id: 'r3', fixes: [], status: 'done' }), /accepted findings still need an answer: a \(sent back/)
   await call(ws, 'review_attach_fix', { id: 'r3', fixes: [{ findingId: 'a', noChange: 'The line was right; taken back.' }], status: 'done' })
   const back = (await read(path)).findings[0].fix!
   assert.deepEqual([back.hunks, back.noChange, back.verdict], [[], 'The line was right; taken back.', undefined])
@@ -216,6 +268,16 @@ test('paths given from a workspace below the repo’s top are kept from the top,
   await writeFile(join(root, 'GUIDE.md'), 'Another rule.\n')
   const both = await call(ws, 'review_create', { id: 'r2', title: 'X', files, findings: [caps({ id: 'n', file: 'rel.ts', line: 1, quote: 'fresh line', basis: { kind: 'rule', quote: 'Be brief.', ref: 'GUIDE.md:1' } })] })
   assert.equal((await read(both.path)).findings[0].basis?.ref, 'src/GUIDE.md:1')
+  // So for a flagged file of that name; and an older review's path from the workspace still finds its diff.
+  await writeFile(join(root, 'rel.ts'), 'another file\n')
+  const twin = await call(ws, 'review_create', { id: 'r3', title: 'X', files, findings: [caps({ id: 'n', file: 'rel.ts', line: 1, quote: 'fresh line', explain: { steps: [{ kind: 'code', path: 'rel.ts', line: 1, ref: 'head', snippet: 'fresh line', note: 'here' }] } })] })
+  const t = await read(twin.path)
+  assert.deepEqual([t.files[0].path, t.findings[0].file, t.findings[0].explain?.steps.map((s) => (s as { path?: string }).path)], ['src/rel.ts', 'src/rel.ts', ['src/rel.ts']])
+  await rm(join(root, 'rel.ts'))
+  const old = reduce(reduce(await read(twin.path), { type: 'accept', ids: ['n'], at: now() }).review, { type: 'submit', at: now() }).review
+  await writeFile(twin.path, serializeReview({ ...old, files: old.files.map((f) => ({ ...f, path: 'rel.ts' })), findings: old.findings.map((f) => ({ ...f, file: 'rel.ts' })) }))
+  await call(ws, 'review_attach_fix', { id: 'r3', fixes: [{ findingId: 'n', changes: [{ line: 1, findingId: 'n' }] }], status: 'done' })
+  assert.equal((await read(twin.path)).findings[0].fix?.hunks.length, 1)
 })
 
 test('attach_fix: a finding that needs no change says why and the round ends; leaving it out, or no reason, is refused', async () => {
@@ -225,7 +287,7 @@ test('attach_fix: a finding that needs no change says why and the round ends; le
   const hunks = [{ header: '@@ -2 +2 @@', lines: [{ type: 'del', oldNo: 2, text: 'TWO' }, { type: 'add', newNo: 2, text: 'two' }] }]
   const caps1 = { findingId: 'caps', hunks, changes: [{ line: 2, findingId: 'caps' }] }
   const attach = (fixes: unknown[]) => call(root, 'review_attach_fix', { id: 'r1', fixes, status: 'done' })
-  await assert.rejects(attach([caps1]), /accepted findings still need their fix: four\./)
+  await assert.rejects(attach([caps1]), /accepted findings still need an answer: four\./)
   await assert.rejects(attach([caps1, { findingId: 'four', hunks: [], changes: [] }]), /no change to src\/a.ts for four/)
   await assert.rejects(attach([caps1, { findingId: 'four', noChange: ' ' }]), /noChange: one line/)
   await attach([caps1, { findingId: 'four', noChange: 'Left for the next PR, as you wrote.' }])
@@ -239,14 +301,48 @@ test('attach_fix: a fix names the option it applied; one for an option changed m
   const pick = async (choice: string) => writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'choose', ids: ['caps'], choice, at: now() }).review, { type: 'submit', at: now() }).review))
   const attach = (choice?: string, status = 'done') => call(root, 'review_attach_fix', { id: 'r1', fixes: [{ findingId: 'caps', noChange: 'As picked.', ...(choice ? { choice } : {}) }], status })
   await pick('Lower it')
-  await assert.rejects(attach(), /fixes\[\]\.choice: pass the option you applied .* for caps/)
+  await assert.rejects(attach(), /caps: pass the option you applied, picked now: "Lower it"/)
   await pick('Keep it')
-  await assert.rejects(attach('Lower it'), /accepted findings still need their fix: caps\./)
-  await attach('Lower it', 'fixing')
+  await assert.rejects(attach('Lower it'), /still need an answer: caps \(picked now: "Keep it"; the fix was made for "Lower it"\)/)
+  // Not an option: refused with the ones that are; another option than the picked one: kept, and said.
+  await assert.rejects(attach('Keep', 'fixing'), /caps: "Keep" is not one of its options; pass the one you applied verbatim: "Lower it" or "Keep it" \(picked now: "Keep it"\)/)
+  assert.match(((await attach('Lower it', 'fixing')) as { warnings?: string[] }).warnings![0], /caps: picked now: "Keep it", so this fix for "Lower it" is kept/)
   const shown = (await call(root, 'review_get_decisions', { id: 'r1' })) as unknown as { findings: { fixVerdict?: string }[] }
   assert.equal(shown.findings[0].fixVerdict, 'reopened')
   await attach('Keep it')
   assert.equal((await read(path)).status, 'done')
+  // Dismissed later: no fixVerdict asks for an answer that would be refused.
+  await writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'dismiss', ids: ['caps'], reason: 'intended', at: now() }).review, { type: 'submit', at: now() }).review))
+  const gone = (await call(root, 'review_get_decisions', { id: 'r1' })) as unknown as { findings: { state: string; fixVerdict?: string }[] }
+  assert.deepEqual([gone.findings[0].state, gone.findings[0].fixVerdict], ['dismissed', undefined])
+})
+
+test('attach_fix: a single option an older build let the person pick can still be answered', async () => {
+  const { root } = await repo()
+  const { path } = await call(root, 'review_create', { id: 'r1', title: 'X', repo: REPO, findings: [caps()] })
+  const sent = reduce(reduce(await read(path), { type: 'choose', ids: ['caps'], choice: 'Only', at: now() }).review, { type: 'submit', at: now() }).review
+  await writeFile(path, JSON.stringify({ ...sent, findings: [{ ...sent.findings[0], options: ['Only'] }] }))
+  await call(root, 'review_attach_fix', { id: 'r1', fixes: [{ findingId: 'caps', noChange: 'As picked.', choice: 'Only' }], status: 'done' })
+  assert.equal((await read(path)).status, 'done')
+})
+
+test('a decision changed and put back to what was sent is still handed over: owed, and its fix is taken', async () => {
+  const { root } = await repo()
+  const { path } = await call(root, 'review_create', { id: 'r1', title: 'X', repo: REPO, findings: [caps(), caps({ id: 'four', line: 4, title: 'x y z', shortTitle: 'x y z', quote: 'four' })] })
+  const sent = reduce(reduce(await read(path), { type: 'accept', ids: ['caps', 'four'], at: now() }).review, { type: 'submit', at: now() }).review
+  const handoff = { at: now(), path: 'live' as const, agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(sent) }
+  const away = reduce({ ...sent, handoff }, { type: 'dismiss', ids: ['caps'], reason: 'intended', at: now() }).review
+  const four = { findingId: 'four', noChange: 'Right as it is.' }
+  const back = reduce(away, { type: 'accept', ids: ['caps'], at: now() }).review
+  // As saved by this build, and by one that left it unmarked.
+  for (const r of [back, { ...back, findings: back.findings.map((f) => ({ ...f, decision: { state: 'accepted' as const, at: now(), ...(f.id === 'four' ? { submitted: true as const } : {}) } })) }]) {
+    await writeFile(path, serializeReview(r))
+    await assert.rejects(call(root, 'review_attach_fix', { id: 'r1', fixes: [four], status: 'done' }), /still need an answer: caps\./)
+    await call(root, 'review_attach_fix', { id: 'r1', fixes: [four, { findingId: 'caps', noChange: 'Right too.' }], status: 'done' })
+  }
+  // Changed and not put back: not the agent's to answer, and it is told what to send.
+  await writeFile(path, serializeReview(away))
+  await assert.rejects(call(root, 'review_attach_fix', { id: 'r1', fixes: [four, { findingId: 'caps', noChange: 'x' }], status: 'done' }), /not: caps\. Leave them out/)
 })
 
 test('a ledger that cannot be read is never replaced; a review that cannot be written says why', async () => {

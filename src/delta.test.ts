@@ -145,6 +145,12 @@ test('a fix belongs to the decision it was made for: another choice sent later, 
   // The same choice pressed again, or changed and put back before sending, owes nothing.
   assert.equal(roundDone(reduce(queued, { type: 'choose', ids: ['b1'], choice: 'Use a queue', at: later }).review), true)
   assert.deepEqual(unfixed(send(reduce(reduce(queued, { type: 'choose', ids: ['b1'], choice: 'Keep it', at: later }).review, { type: 'choose', ids: ['b1'], choice: 'Use a queue', at: later }).review)), [])
+  // An older build's fix does not name its option: another pick is owed an answer, the same one is not.
+  const old = withFinding(queued, 'b1', (f) => ({ ...f, fix: { ...f.fix!, choice: undefined } }))
+  assert.deepEqual([unfixed(old).length, unfixed(send(reduce(old, { type: 'choose', ids: ['b1'], choice: 'Keep it', at: later }).review)).map((f) => f.id)], [0, ['b1']])
+  // Changed and put back to what was sent: handed over still, nothing to send.
+  const put = reduce(reduce(queued, { type: 'choose', ids: ['b1'], choice: 'Keep it', at: later }).review, { type: 'choose', ids: ['b1'], choice: 'Use a queue', at: later }).review
+  assert.deepEqual([put.findings.find((f) => f.id === 'b1')!.decision!.submitted, resend(put, put.handoff!.key).changed], [true, 0])
   const accepted = answer(send(reduce(load(), { type: 'accept', ids: ['b1'], at }).review), '', at)
   const dismissed = send(reduce(accepted, { type: 'dismiss', ids: ['b1'], reason: 'intended', at: later }).review)
   assert.deepEqual(unfixed(send(reduce(dismissed, { type: 'accept', ids: ['b1'], at: later }).review)).map((f) => f.id), ['b1'])

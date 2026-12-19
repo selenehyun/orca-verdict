@@ -17,9 +17,9 @@ export const FIX_PROMPT = (file: string) =>
   [
     `The human finished judging the code review ${file}.`,
     'Call the verdict MCP tool review_get_decisions with { path } for that file.',
-    'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones. Leave one that already has "fixed" alone, unless its fixVerdict is "reopened": the owner rejected that fix or changed the decision since, so answer it again.',
+    'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones. Leave one that already has "fixed" alone, unless its fixVerdict is "reopened": the owner sent that fix back or changed the decision since, so answer it again.',
     'Read every comment: answer questions with review_answer; apply instructions and notes when you fix that finding.',
-    'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. For a finding with decision.choice pass choice: the option you applied. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). Pass status "done" with the last one, or with fixes [] when nothing is accepted.',
+    'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). For a finding with decision.choice pass choice with the fix or the noChange: the option you applied, verbatim. Pass status "done" with the last one, or with fixes [] when nothing is accepted.',
     'Do not commit, push or post to GitHub: the owner reviews the changes first.'
   ].join(' ')
 

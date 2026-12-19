@@ -28,7 +28,8 @@ const withFindings = (review: Review, ids: Set<string>, fn: (f: Finding) => Find
 })
 
 const sameDecision = (a: Decision | undefined, b: Decision) => a?.state === b.state && a.choice === b.choice && a.reason === b.reason && a.text === b.text
-const fixAnswers = (fix: Fix, d: Decision) => d.state === 'accepted' && (fix.choice === undefined || fix.choice === (d.choice ?? ''))
+/** Whether a fix was made for decision `d`; an older build's, which names no option, counts as made for it. */
+export const fixAnswers = (fix: Fix, d: Decision) => d.state === 'accepted' && (fix.choice === undefined || fix.choice === (d.choice ?? ''))
 
 export function reduce(review: Review, action: Action): Result {
   switch (action.type) {
@@ -48,8 +49,8 @@ export function reduce(review: Review, action: Action): Result {
         type: 'restore',
         entries: review.findings.filter((f) => ids.has(f.id)).map((f) => ({ id: f.id, decision: f.decision }))
       }
-      // The decision it already has, pressed again: nothing to send, so it stays as it was sent.
-      return { review: withFindings(review, ids, (f) => (sameDecision(f.decision, decision) ? f : { ...f, decision })), undo }
+      // The decision it already has, pressed again, or the one last sent, put back: nothing to send, so it is as it was sent.
+      return { review: withFindings(review, ids, (f) => (sameDecision(f.decision, decision) ? f : handedOver(review, { ...f, decision }) ? { ...f, decision: { ...decision, submitted: true } } : { ...f, decision })), undo }
     }
     case 'restore': {
       const by = new Map(action.entries.map((e) => [e.id, e.decision]))
@@ -109,7 +110,8 @@ export function reduce(review: Review, action: Action): Result {
           findings: review.findings.map((f) => {
             if (!f.decision) return f
             // A fix belongs to the decision it was made for: another one sent now leaves the finding without an answer.
-            if (needsDecision(f)) return { ...f, decision: { ...f.decision, submitted: true }, ...(f.fix && !f.decision.submitted && !fixAnswers(f.fix, f.decision) ? { fix: { ...f.fix, verdict: 'reopened' as const } } : {}) }
+            // An older build's fix does not say its option, so a pick sent now is taken as another one.
+            if (needsDecision(f)) return { ...f, decision: { ...f.decision, submitted: true }, ...(f.fix && !handedOver(review, f) && (!fixAnswers(f.fix, f.decision) || (f.fix.choice === undefined && f.decision.choice)) ? { fix: { ...f.fix, verdict: 'reopened' as const } } : {}) }
             const { decision: _drop, ...rest } = f
             return rest
           })
@@ -200,6 +202,20 @@ const keyEntry = (f: Finding, choice = true, note = true, ask = true, why = true
 const submitted = (r: Review) => r.findings.filter((f) => f.decision?.submitted || newest(f, true) || newest(f, false))
 export const submissionKey = (r: Review) => KEY_V + submitted(r).map((f) => keyEntry(f)).sort().join(',')
 
+/** The entries of a hand-off's key `sent`. A reopened fix that was sent and has since been replaced by a newer one is
+ *  served: only its mark is gone, nothing to send. */
+const sentEntries = (findings: Finding[], sent: string): string[] => {
+  const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at]))
+  return sent.replace(/^v\d+;/, '').split(',').filter(Boolean).map((x) => x.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at: string) => ((fixAt.get(x.split(':')[0]) ?? at) === at ? mark : '')))
+}
+/** Whether the agent has this finding's decision as it is now: marked submitted, or changed and put back to what the last
+ *  hand-off sent. The one meaning of "handed over": reduce, unfixed, and the MCP tools that read or answer decisions. */
+export function handedOver(r: Pick<Review, 'findings' | 'handoff'>, f: Finding): boolean {
+  if (!f.decision || f.decision.submitted || !r.handoff) return !!f.decision?.submitted
+  const mine = keyEntry({ ...f, decision: { ...f.decision, submitted: true } }, true, false, false)
+  return sentEntries([f], r.handoff.key).some((x) => x.replace(/:(?:note|ask)@[^:]*/g, '') === mine)
+}
+
 /** What pressing send now would hand over, against the last hand-off's key (`sent`): `changed` counts the
  *  findings whose decision differs. The agent always gets the whole review file; the count is for the button. */
 export function resend(r: Review, sent: string | undefined): { key: string; changed: number } {
@@ -221,10 +237,7 @@ export function resend(r: Review, sent: string | undefined): { key: string; chan
   // An older build let a finding outside the change keep a decision; submit now drops it, so its old entry is not a change.
   const outside = new Set(sent.startsWith(KEY_V) ? [] : next.findings.filter((f) => !needsDecision(f)).map((f) => f.id))
   const now = new Set(ours.split(',').filter(Boolean))
-  // A reopened fix that was sent and has since been replaced by a newer one is served: only its mark is gone, nothing to send.
-  const fixAt = new Map(next.findings.map((f) => [f.id, f.fix?.at]))
-  const served = (x: string) => x.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at: string) => ((fixAt.get(x.split(':')[0]) ?? at) === at ? mark : ''))
-  const was = new Set(sent.replace(/^v\d+;/, '').split(',').filter((x) => x && !outside.has(x.split(':')[0])).map(served))
+  const was = new Set(sentEntries(next.findings, sent).filter((x) => !outside.has(x.split(':')[0])))
   const differ = [...now].filter((x) => !was.has(x)).concat([...was].filter((x) => !now.has(x)))
   return { key, changed: new Set(differ.map((x) => x.split(':')[0])).size }
 }
@@ -237,7 +250,7 @@ export const sendBlocked = (r: Review, sent: string | undefined, busy: boolean):
  *  one the person sent back, or with one made for another option (it landed as they changed their mind). A picked option
  *  without a fix in a `done` review is an older build's finished round. The one rule for a finished round: review_attach_fix, roundDone and canAskAgain ask it. */
 export const unfixed = (r: Review): Finding[] =>
-  r.findings.filter((f) => f.decision?.state === 'accepted' && f.decision.submitted && (f.fix ? f.fix.verdict === 'reopened' || !fixAnswers(f.fix, f.decision) : !(r.status === 'done' && f.decision.choice)))
+  r.findings.filter((f) => f.decision?.state === 'accepted' && handedOver(r, f) && (f.fix ? f.fix.verdict === 'reopened' || !fixAnswers(f.fix, f.decision) : !(r.status === 'done' && f.decision.choice)))
 /** The agent may have stopped part way: nothing new to send, answers still owed, and it had two minutes. Whether it is
  *  working now only the worker can tell (review.handoff). */
 export const ASK_AGAIN_MS = 120_000

@@ -5124,7 +5124,23 @@ function progress(review) {
   const text2 = [t("progress.decided", { decided, total }), ...must.length ? [t("progress.left", { label: mustLabel, n: blockingLeft })] : []].join(" \xB7 ");
   return { decided, total, blockingLeft, mustLabel, text: text2 };
 }
-var unfixed = (r) => r.findings.filter((f) => f.decision?.state === "accepted" && f.decision.submitted && (f.fix ? f.fix.verdict === "reopened" || !fixAnswers(f.fix, f.decision) : !(r.status === "done" && f.decision.choice)));
+var newest = (f, handed) => f.thread.filter((e) => e.from === "human" && e.handoff !== false === handed).at(-1);
+var keyEntry = (f, choice = true, note = true, ask = true, why = true) => {
+  const d = f.decision?.submitted ? f.decision : void 0;
+  const last = note ? newest(f, false) : void 0;
+  const q = ask ? newest(f, true) : void 0;
+  return `${f.id}:${d?.state ?? "open"}${choice && d?.choice ? `=${encodeURIComponent(d.choice)}` : ""}${why && (d?.reason || d?.text) ? `:why@${encodeURIComponent(`${d.reason ?? ""}/${d.text ?? ""}`)}` : ""}${f.fix?.verdict === "reopened" ? `:reopened@${f.fix.at ?? ""}` : ""}${last ? `:note@${encodeURIComponent(last.id)}` : ""}${q ? `:ask@${encodeURIComponent(q.id)}` : ""}`;
+};
+var sentEntries = (findings, sent) => {
+  const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at]));
+  return sent.replace(/^v\d+;/, "").split(",").filter(Boolean).map((x) => x.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at2) => (fixAt.get(x.split(":")[0]) ?? at2) === at2 ? mark : ""));
+};
+function handedOver(r, f) {
+  if (!f.decision || f.decision.submitted || !r.handoff) return !!f.decision?.submitted;
+  const mine = keyEntry({ ...f, decision: { ...f.decision, submitted: true } }, true, false, false);
+  return sentEntries([f], r.handoff.key).some((x) => x.replace(/:(?:note|ask)@[^:]*/g, "") === mine);
+}
+var unfixed = (r) => r.findings.filter((f) => f.decision?.state === "accepted" && handedOver(r, f) && (f.fix ? f.fix.verdict === "reopened" || !fixAnswers(f.fix, f.decision) : !(r.status === "done" && f.decision.choice)));
 var SUMMARY_MAX = 60;
 var TITLE_SOFT_MAX = 90;
 var MESSAGE_SOFT_MAX = 500;
@@ -5371,10 +5387,10 @@ function repeatsCard(label, card) {
   if (!a || !pool.length) return false;
   if (Math.max(...pool.map((b) => commonRun(a, b))) >= Math.max(8, a.length * 0.5)) return true;
   const known2 = new Set(pool.join(" ").split(" "));
-  const words2 = a.split(" ");
-  const last = words2.length - 1;
-  const hits = words2.filter((w, i) => known2.has(w) || i === last && /…$/.test(label.trim()) && [...known2].some((k) => k.startsWith(w))).length;
-  return hits / words2.length >= 0.7;
+  const words = a.split(" ");
+  const last = words.length - 1;
+  const hits = words.filter((w, i) => known2.has(w) || i === last && /…$/.test(label.trim()) && [...known2].some((k) => k.startsWith(w))).length;
+  return hits / words.length >= 0.7;
 }
 
 // src/ledger-io.ts
@@ -5524,19 +5540,26 @@ async function placeOf(root, e, head) {
   return { changed: changed || at2.length > 0, at: [...at2, [e.line + shift, e.line + shift]] };
 }
 async function decidedBefore(root, l, f, heads) {
-  let seen;
-  for (const entry of l.entries.filter((e) => sameSymptom(e, f)).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0)) {
-    const places = await Promise.all(heads.map((h) => placeOf(root, entry, h)));
+  let here;
+  let near;
+  for (const entry2 of l.entries.filter((e) => e.file === f.file).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0)) {
+    const equal = foldTitle(entry2.title) === foldTitle(f.title);
+    const quoted = sameText(entry2.quote, f.quote);
+    const alike = equal || sameSymptom({ file: entry2.file, title: entry2.title }, { file: f.file, title: f.title });
+    if (!quoted && !alike) continue;
+    const places = await Promise.all(heads.map((h) => placeOf(root, entry2, h)));
     const changed = places.some((p) => p.changed);
     const at2 = places.flatMap((p) => p.at);
-    if (heads.includes(void 0)) at2.push([entry.line, entry.line]);
+    if (heads.includes(void 0)) at2.push([entry2.line, entry2.line]);
     const within = (n) => at2.some(([from, to]) => f.line >= from - n && f.line <= to + n);
-    const named = sameWords(entry.title, f.title) || sameWords(entry.summary, f.shortTitle);
-    if (named && !changed && within(0) && sameText(entry.quote, f.quote)) return { entry, match: "same" };
-    if (named && changed && within(NEIGHBOUR)) return { entry, match: "changed" };
-    if (within(NEIGHBOUR)) seen ??= { entry, match: "similar" };
+    if (equal && changed && within(NEIGHBOUR)) return { entry: entry2, match: "changed" };
+    if (equal && quoted && within(0)) return { entry: entry2, match: "same" };
+    const known2 = at2.every(([, to]) => Number.isFinite(to)) && (!changed || !!(entry2.quote && f.quote));
+    if (quoted && known2 && within(0)) here ??= entry2;
+    else if (alike && within(NEIGHBOUR)) near ??= entry2;
   }
-  return seen;
+  const entry = here ?? near;
+  return entry && { entry, match: "similar" };
 }
 var emptyLedger = (branch) => ({ schema: "orca-review-decisions/1", branch, entries: [] });
 var ledgerName = (branch) => `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_").slice(0, 80)}.${createHash("sha256").update(branch).digest("hex").slice(0, 12)}.decisions.json`;
@@ -5579,8 +5602,7 @@ function addEntries(l, entries, settled = []) {
 }
 var norm2 = (s) => s.replace(/\s+/g, " ").trim();
 var sameSpot = (a, b) => !!a.quote && !!b.quote && a.file === b.file && norm2(a.quote) === norm2(b.quote) && Math.abs(a.line - b.line) <= NEAR;
-var words = (s = "") => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-var sameWords = (a, b) => !!words(a) && words(a) === words(b);
+var foldTitle = (s) => norm2(s.normalize("NFC")).toLowerCase();
 function sameText(a, b) {
   if (!a || !b) return true;
   const [short, long] = [norm2(a), norm2(b)].sort((x, y) => x.length - y.length);
@@ -5786,6 +5808,10 @@ ${check.errors.join("\n")}`);
   await writeAtomic(file, text2);
 }
 var pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== void 0).map((k) => [k, o[k]]));
+var linesIn = (text2, from) => {
+  const ls = text2.split("\n");
+  return { at: (n) => ls[n - 1], from };
+};
 async function linesOf(top, repo, files, path, side) {
   const whole = (text2, from) => {
     const ls = text2.split("\n");
@@ -5858,8 +5884,23 @@ async function createReview(args, ctx, opts = { strict: true }) {
     files = await gitDiff(root, repo.mergeBase ?? repo.base, repo.headSha ?? repo.head);
     if (files.length === 0) fail(`git diff ${repo.base}...${repo.head} is empty`);
   }
-  const toTop = await topPaths(root, repo ? [repo.headSha ?? repo.head, repo.mergeBase ?? repo.base] : ["HEAD"]);
-  if (!fromGit && !into && Array.isArray(files)) files = await Promise.all(files.map(async (f) => isObj5(f) && typeof f.path === "string" ? { ...f, path: await toTop(f.path), ...typeof f.previousPath === "string" ? { previousPath: await toTop(f.previousPath) } : {} } : f));
+  const refs = repo ? [repo.headSha ?? repo.head, repo.mergeBase ?? repo.base] : ["HEAD"];
+  const [top, prefix, named] = await Promise.all([gitTop(root), gitPrefix(root), topPaths(root, refs)]);
+  const texts = /* @__PURE__ */ new Map();
+  const textsOf = (path) => texts.get(path) ?? texts.set(path, Promise.all([readFile3(join4(top, path), "utf8"), ...refs.map((ref) => gitShow(top, ref, path))].map((p) => p.catch(() => ""))).then((l) => l.filter(Boolean))).get(path);
+  const fromTop = async (path, quotes) => {
+    const at2 = await named(path);
+    if (at2 !== path || !prefix || path.startsWith(prefix) || !isRepoPath(path)) return at2;
+    const holds = async (p) => (await textsOf(p)).some((text2) => quotes.some((q) => findQuote(linesIn(text2, p), q.line, q.quote) !== void 0));
+    return !await holds(path) && await holds(prefix + path) ? prefix + path : at2;
+  };
+  const given = /* @__PURE__ */ new Map();
+  const toTop = async (path) => given.get(path) ?? named(path);
+  if (!fromGit && !into && Array.isArray(files)) {
+    const quoted = args.findings.filter(isObj5).filter((f) => Number.isInteger(f.line) && typeof f.quote === "string");
+    for (const f of files) if (isObj5(f) && typeof f.path === "string") given.set(f.path, await fromTop(f.path, quoted.filter((q) => q.file === f.path)));
+    files = await Promise.all(files.map(async (f) => isObj5(f) && typeof f.path === "string" ? { ...f, path: await toTop(f.path), ...typeof f.previousPath === "string" ? { previousPath: await toTop(f.previousPath) } : {} } : f));
+  }
   const shaped = parseReview(JSON.stringify({ version: 4, title, files, findings: [], ...repo ? { repo } : {} }));
   if (!shaped.ok) return fail(`invalid review:
 ${shaped.errors.join("\n")}`);
@@ -5874,11 +5915,9 @@ ${shaped.errors.join("\n")}`);
     warnings.push(`findings decided before could not be left out: ${e.message}`);
     return emptyLedger(branch);
   });
-  const top = await gitTop(root);
   const reviewed = repo && (repo.headSha ?? repo.head);
   const heads = fromGit || reviewed && reviewed !== await gitHead(root) ? [reviewed] : [.../* @__PURE__ */ new Set([reviewed, void 0])];
   const earlier = into ? [] : await previousFindings(dir, id, repo?.head, args.previous);
-  const prefix = await gitPrefix(root);
   const taken = /* @__PURE__ */ new Set();
   const findings = [];
   const read = /* @__PURE__ */ new Map();
@@ -5906,8 +5945,9 @@ ${shaped.errors.join("\n")}`);
       if (!REACHES.includes(f.reach)) bad("reach: required, observed (it happened), reachable (a real path leads there) or hypothetical (it only could)");
       if (typeof f.quote !== "string" || !f.quote.trim()) bad("quote: required, the flagged line copied verbatim from the file");
     }
-    if (typeof f.file === "string" && !shown.has(f.file)) f.file = await toTop(f.file);
-    if (isObj5(f.explain) && Array.isArray(f.explain.steps)) f.explain = { ...f.explain, steps: await stepsFromTop(f.explain.steps, toTop) };
+    const asGiven = f.file;
+    if (typeof f.file === "string") f.file = given.get(f.file) ?? (shown.has(f.file) ? f.file : await fromTop(f.file, Number.isInteger(f.line) && typeof f.quote === "string" ? [{ line: f.line, quote: f.quote }] : []));
+    if (isObj5(f.explain) && Array.isArray(f.explain.steps)) f.explain = { ...f.explain, steps: await stepsFromTop(f.explain.steps, async (p) => p === asGiven ? f.file : toTop(p)) };
     const file2 = typeof f.file === "string" ? f.file : void 0;
     const line = Number.isInteger(f.line) ? f.line : void 0;
     if (file2 && line && typeof f.quote === "string" && f.quote.trim()) {
@@ -5924,26 +5964,19 @@ ${shaped.errors.join("\n")}`);
     }
     if (isObj5(f.basis) && f.basis.kind === "rule" && typeof f.basis.ref === "string" && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === "string") {
       const gline = Number(/:(\d+)$/.exec(f.basis.ref)[1]);
-      const given = f.basis.ref.replace(/:\d+$/, "");
-      let gpath = await toTop(given);
-      const guide = async (path) => {
-        const gls = isRepoPath(path) ? (await guideText(path))?.split("\n") : void 0;
-        const gl2 = gls && { at: (n) => gls[n - 1], from: path };
-        return { gl: gl2, found: gl2 && findQuote(gl2, gline, f.basis.quote) };
-      };
-      let { gl, found } = await guide(gpath);
-      if (found === void 0 && prefix && gpath === given) {
-        const own = await guide(prefix + given);
-        if (own.found !== void 0) ({ gl, found } = own), gpath = prefix + given;
-      }
+      const ref = f.basis.ref.replace(/:\d+$/, "");
+      const gpath = await fromTop(ref, [{ line: gline, quote: f.basis.quote }]);
+      const gtext = isRepoPath(gpath) ? await guideText(gpath) : void 0;
+      const gl = gtext === void 0 ? void 0 : linesIn(gtext, gpath);
+      const found = gl && findQuote(gl, gline, f.basis.quote);
       if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace`);
       else if (found === void 0) bad(`basis.quote: not found at ${f.basis.ref} (that line is ${showLine(gl, gline)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`);
       else f.basis = { ...f.basis, ref: `${gpath}:${found}` };
     }
     if (Array.isArray(f.edits)) {
       const kept = [];
-      for (const [j, given] of f.edits.entries()) {
-        const e = isObj5(given) && typeof given.path === "string" && !shown.has(given.path) ? { ...given, path: await toTop(given.path) } : given;
+      for (const [j, raw2] of f.edits.entries()) {
+        const e = isObj5(raw2) && typeof raw2.path === "string" ? { ...raw2, path: given.get(raw2.path) ?? (shown.has(raw2.path) ? raw2.path : await fromTop(raw2.path, Number.isInteger(raw2.line) && typeof raw2.before === "string" ? [{ line: raw2.line, quote: raw2.before }] : [])) } : raw2;
         if (!isObj5(e) || typeof e.path !== "string" || !Number.isInteger(e.line) || typeof e.before !== "string" || typeof e.after !== "string") {
           warnings.push(`${at2}.edits[${j}]: expected { path, line, before, after }; dropped`);
           continue;
@@ -6146,7 +6179,7 @@ async function reviewGetDecisions(args, ctx) {
   const r = await load(file);
   const unrecorded = r.status === "open" ? void 0 : await recordDecisions(root, { ...r, id: r.id ?? id }).then(() => void 0, (e) => e.message);
   const decided = r.findings.map((f) => {
-    if (!f.decision || f.decision.submitted) return f;
+    if (f.decision && handedOver(r, f)) return { ...f, decision: { ...f.decision, submitted: true } };
     const { decision: _d, ...rest } = f;
     return rest;
   });
@@ -6172,7 +6205,7 @@ async function reviewGetDecisions(args, ctx) {
       ...f.edits ? { edits: f.edits } : {},
       ...f.suggestion ? { suggestion: f.suggestion } : {},
       ...f.thread.length ? { thread: f.thread } : {},
-      ...f.fix ? { fixed: f.fix.noChange ? `no change needed: ${f.fix.noChange}` : f.fix.commit ?? "uncommitted", ...owed.has(f.id) ? { fixVerdict: "reopened" } : f.fix.verdict ? { fixVerdict: f.fix.verdict } : {} } : {}
+      ...f.fix ? { fixed: f.fix.noChange ? `no change needed: ${f.fix.noChange}` : f.fix.commit ?? "uncommitted", ...owed.has(f.id) ? { fixVerdict: "reopened" } : f.fix.verdict === "ok" && f.decision?.state === "accepted" ? { fixVerdict: "ok" } : {} } : {}
     })),
     pendingQuestions: decided.filter((f) => findingState(f) === "question").map((f) => ({ findingId: f.id, question: f.thread.at(-1).text })),
     // Every comment the person wrote that no agent entry follows yet. One box for questions and notes:
@@ -6213,6 +6246,7 @@ async function reviewAttachFix(args, ctx) {
   let commitDiff;
   let base;
   const byId = /* @__PURE__ */ new Map();
+  const toTop = await topPaths(root, r.repo ? [r.repo.headSha ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ["HEAD"]);
   const unexplained = [];
   const unlinked = [];
   for (const fx of args.fixes) {
@@ -6228,20 +6262,21 @@ async function reviewAttachFix(args, ctx) {
     }
     if (hunks !== void 0 && !(Array.isArray(hunks) && hunks.every((h) => isObj5(h) && typeof h.header === "string" && Array.isArray(h.lines) && h.lines.every(isObj5))))
       fail("fixes[].hunks: expected [{ header, lines: [{ type, oldNo?, newNo?, text }] }]");
+    const path = await toTop(f.file);
     if (commit === void 0) {
-      const w = await gitWorkingDiff(root, f.file);
+      const w = await gitWorkingDiff(root, path);
       base = w.base;
-      hunks ??= w.files.find((d) => d.path === f.file)?.hunks ?? [];
+      hunks ??= w.files.find((d) => d.path === path)?.hunks ?? [];
     } else if (hunks === void 0) {
       commitDiff ??= await gitDiff(root, `${commit}~1`, commit);
-      hunks = commitDiff.find((d) => d.path === f.file)?.hunks ?? [];
+      hunks = commitDiff.find((d) => d.path === path)?.hunks ?? [];
     }
     if (!hunks.length) fail(`fixes[]: no change to ${f.file} for ${f.id}${commit === void 0 ? " in the working tree" : ` in ${commit}`}; a fix made in another file passes its hunks; a finding that needs no change passes noChange with the reason`);
     byId.set(f.id, { ...commit === void 0 ? { base } : { commit }, hunks, notes: explainHunks(f, hunks, fx.changes, r, unexplained, unlinked) });
   }
   for (const fx of args.fixes) {
-    if (fx.choice !== void 0 && typeof fx.choice !== "string") fail("fixes[].choice: expected the option you applied");
-    if (fx.choice !== void 0 && r.findings.find((f) => f.id === fx.findingId)?.options) byId.get(fx.findingId).choice = fx.choice;
+    if (fx.choice !== void 0 && typeof fx.choice !== "string") fail("fixes[].choice: expected the option you applied, as decision.choice gave it");
+    if (fx.choice) byId.get(fx.findingId).choice = fx.choice;
   }
   if (unexplained.length)
     fail(`explain every changed hunk: give fixes[].changes [{ line, findingId }] (the finding it serves) or [{ line, reason }] (one line why), with line a new-side line inside the hunk. Not explained:
@@ -6252,12 +6287,22 @@ ${unexplained.join("\n")}`);
   const checks = args.checks === void 0 ? void 0 : checksOf(args.checks);
   const head = checks && commit !== void 0 ? (await run(root, ["rev-parse", "--verify", "--quiet", `${commit}^{commit}`]).catch(() => "")).trim() : "";
   if (typeof checks === "string") fail(`checks${checks.startsWith("[") ? "" : ": "}${checks}`);
+  let changed = [];
   await updateReview(file, (r2) => {
     if (r2.status === "open") return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"';
-    const notSent = [...byId.keys()].filter((id) => !r2.findings.some((f) => f.id === id && f.decision?.state === "accepted" && f.decision.submitted));
-    if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${notSent.join(", ")}`;
-    const unnamed = r2.findings.filter((f) => byId.has(f.id) && f.decision?.choice && byId.get(f.id).choice === void 0);
-    if (unnamed.length) return `fixes[].choice: pass the option you applied (decision.choice as review_get_decisions gave it) for ${unnamed.map((f) => f.id).join(", ")}`;
+    const fixed = r2.findings.filter((f) => byId.has(f.id));
+    const ids = (l) => l.map((f) => f.id).join(", ");
+    const notSent = fixed.filter((f) => f.decision?.state !== "accepted" || !handedOver(r2, f));
+    if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${ids(notSent)}. Leave them out (nothing else left: fixes [] with status "done"); one the person hands over later comes back as accepted`;
+    const choices = fixed.flatMap((f) => {
+      const [got, now] = [byId.get(f.id).choice, f.decision?.choice];
+      if (!now) return got === void 0 || f.options?.includes(got) ? [] : [`${f.id}: no option is picked, leave choice out`];
+      const options = [.../* @__PURE__ */ new Set([...f.options ?? [], now])];
+      if (got === void 0) return [`${f.id}: pass the option you applied, picked now: ${JSON.stringify(now)}`];
+      return options.includes(got) ? [] : [`${f.id}: ${JSON.stringify(got)} is not one of its options; pass the one you applied verbatim: ${options.map((o) => JSON.stringify(o)).join(" or ")} (picked now: ${JSON.stringify(now)})`];
+    });
+    if (choices.length) return `fixes[].choice (with a fix and with noChange alike):
+${choices.join("\n")}`;
     const next = {
       ...r2,
       ...usage && typeof usage !== "string" ? { agentUsage: { ...r2.agentUsage, fix: addAgentUsage(r2.agentUsage?.fix, usage) } } : {},
@@ -6265,10 +6310,15 @@ ${unexplained.join("\n")}`);
       status,
       findings: r2.findings.map((f) => byId.has(f.id) ? { ...f, fix: { ...byId.get(f.id), at: at2, choice: byId.get(f.id).choice ?? "" } } : f)
     };
-    const owed = status === "done" ? unfixed({ ...next, status: "fixing" }) : [];
-    return owed.length ? `status: not done yet, accepted findings still need their fix: ${owed.map((f) => f.id).join(", ")}. Read review_get_decisions again (a decision may have changed) and fix them, report one that needs no change with noChange and the reason, or report these fixes with status "fixing"` : next;
+    const owed = unfixed({ ...next, status: "fixing" });
+    const picked = (f) => f.decision?.choice ? `picked now: ${JSON.stringify(f.decision.choice)}` : "accepted now with no option";
+    const moved = owed.filter((f) => f.fix && f.decision && !fixAnswers(f.fix, f.decision));
+    changed = moved.filter((f) => byId.has(f.id)).map((f) => `${f.id}: ${picked(f)}, so this fix for ${JSON.stringify(f.fix.choice)} is kept but does not answer it; send another answer`);
+    if (status !== "done" || !owed.length) return next;
+    const why = owed.map((f) => moved.includes(f) ? `${f.id} (${picked(f)}; the fix was made for ${JSON.stringify(f.fix.choice)})` : f.fix ? `${f.id} (sent back, or decided again since its fix)` : f.id);
+    return `status: not done yet, accepted findings still need an answer: ${why.join(", ")}. Send for each { findingId, changes } with its fix, or { findingId, noChange: one line why } when it needs none, plus choice when it has decision.choice; or report only these fixes with status "fixing"`;
   });
-  return { status, fixed: [...byId.keys()], ...unlinked.length ? { warnings: unlinked.map((u) => `${u}: serves no finding; the person sees it marked`) } : {} };
+  return { status, fixed: [...byId.keys()], ...unlinked.length || changed.length ? { warnings: [...unlinked.map((u) => `${u}: serves no finding; the person sees it marked`), ...changed] } : {} };
 }
 function hunkRange(h) {
   const m = /\+(\d+)(?:,(\d+))?/.exec(h.header);
@@ -6405,7 +6455,7 @@ Poll review_get_decisions and review_get_explain_requests.
 - Explain requests: answer each with review_add_explain_steps, with code steps and traces whose snippets are copied from the real files, and mark the requests they answer.
 
 ## 3. Fix
-Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones (an edit with unconfirmed: true may no longer fit at its line: find its before text in the file first), run the project's checks, and call review_attach_fix with the checks, explaining every changed hunk (the finding it serves, or a one-line reason). An accepted finding that needs no change gets { findingId, noChange: one line why } instead; the person reads it on the card. Pass status "fixing" while some are left and "done" with the last; "done" is refused while an accepted finding has neither. Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
+Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones (an edit with unconfirmed: true may no longer fit at its line: find its before text in the file first), run the project's checks, and call review_attach_fix with the checks, explaining every changed hunk (the finding it serves, or a one-line reason). An accepted finding that needs no change gets { findingId, noChange: one line why } instead; the person reads it on the card. For a finding with decision.choice, pass choice (that option, verbatim) with the fix or the noChange. One that already has "fixed" is answered, unless its fixVerdict is "reopened": the person sent the fix back or changed the decision since, so answer it again. Pass status "fixing" while some are left and "done" with the last; "done" is refused while an accepted finding has neither. Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
 
 ## When Verdict asks
 - A question from Verdict's inline box names an id: answer it with review_reply.
@@ -6572,7 +6622,7 @@ var TOOLS = [
   },
   {
     name: "review_attach_fix",
-    description: 'Attach your fixes for accepted findings (for a decide finding, apply the option in decision.choice) and set status fixing or done. Run the project checks first and report them in checks. Without commit (the usual case: the owner reviews before anything is committed) it records each finding file\u2019s uncommitted working-tree diff against HEAD, shown as an uncommitted change; with a commit it takes that commit\u2019s diff. hunks override either. Explain every changed hunk in changes: the finding it serves, or a one-line reason; a hunk without either is refused, and a reason without a finding is marked for the person. An accepted finding that needs no change (already right, a picked option that keeps things as they are, left for later, a rejected fix you took back) is reported with noChange, one line why; the person reads it on the card. status "done" is refused while an accepted finding has neither (or a reopened fix): report part of them with "fixing". Nothing accepted: status "done" with fixes [] finishes the round.',
+    description: 'Attach your fixes for accepted findings (for a decide finding, apply the option in decision.choice) and set status fixing or done. Run the project checks first and report them in checks. Without commit (the usual case: the owner reviews before anything is committed) it records each finding file\u2019s uncommitted working-tree diff against HEAD, shown as an uncommitted change; with a commit it takes that commit\u2019s diff. hunks override either. Explain every changed hunk in changes: the finding it serves, or a one-line reason; a hunk without either is refused, and a reason without a finding is marked for the person. An accepted finding that needs no change (already right, a picked option that keeps things as they are, left for later, a rejected fix you took back) is reported with noChange, one line why; the person reads it on the card. For a finding with decision.choice pass choice with either one: that option, verbatim. status "done" is refused while an accepted finding has neither, or has fixVerdict "reopened" (the person sent the fix back or changed the decision since): report part of them with "fixing". Nothing accepted: status "done" with fixes [] finishes the round.',
     inputSchema: {
       type: "object",
       properties: {
@@ -6593,7 +6643,7 @@ var TOOLS = [
               findingId: { type: "string" },
               hunks: HUNKS,
               noChange: { type: "string", description: "Instead of hunks and changes: this finding needs no change, and why in one line (at most 160 characters). Shown to the person." },
-              choice: { type: "string", description: "For a finding with decision.choice (required there): the option you applied, as review_get_decisions gave it." },
+              choice: { type: "string", description: "Required for a finding with decision.choice, with a fix and with noChange alike: the option you applied, verbatim. Leave it out for any other finding." },
               changes: {
                 type: "array",
                 description: "One per hunk of this file's diff: line (a new-side line inside the hunk) and findingId (the finding it serves) or reason (one line, why the change is needed).",

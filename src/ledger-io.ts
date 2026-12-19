@@ -197,28 +197,43 @@ async function placeOf(root: string, e: LedgerEntry, head?: string): Promise<{ c
   return { changed: changed || at.length > 0, at: [...at, [e.line + shift, e.line + shift]] }
 }
 
-/** What the person already decided on this finding or one like it, by its newest entry, else the newest one like it:
- *  `same`: clearly this one (the same title or summary, the same flagged text, on the line the decided one is on now,
- *  unchanged), so the caller hides it; `changed`: this one, but its place changed since; `similar`: one like it here or
- *  on a neighbouring line, perhaps another problem. Only `same` hides: when unsure the person sees both.
+/** What the person already decided on this finding or one like it, from the place (the line the diff maps the decided
+ *  one to, and the flagged text) and the title only; a summary is a label two problems share.
+ *
+ *  | place                          | title         | match                                                      |
+ *  | the same                       | equal         | `same`: hidden (`changed` when the code there changed)     |
+ *  | the same                       | any other     | `similar`                                                  |
+ *  | within NEIGHBOUR lines         | equal         | `similar` (`changed` when the code there changed)          |
+ *  | within NEIGHBOUR lines         | alike         | `similar`                                                  |
+ *  | further away                   | any           | none: new                                                  |
+ *
+ *  The newest entry on this very finding wins, else the newest one at its place, else the newest near it.
  *  `heads`: what the review shows, a commit or (undefined) the working tree; both when it may hold uncommitted work,
  *  and then a change in either counts. */
 export async function decidedBefore(root: string, l: Ledger, f: Pick<Finding, 'file' | 'line' | 'title' | 'shortTitle' | 'quote'>, heads: (string | undefined)[]): Promise<{ entry: LedgerEntry; match: 'same' | 'changed' | 'similar' } | undefined> {
-  let seen: { entry: LedgerEntry; match: 'similar' } | undefined
-  for (const entry of l.entries.filter((e) => sameSymptom(e, f)).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))) {
+  let here: LedgerEntry | undefined
+  let near: LedgerEntry | undefined
+  for (const entry of l.entries.filter((e) => e.file === f.file).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))) {
+    const equal = foldTitle(entry.title) === foldTitle(f.title)
+    const quoted = sameText(entry.quote, f.quote) // an imported finding has no quote: then the line alone is the place
+    const alike = equal || sameSymptom({ file: entry.file, title: entry.title }, { file: f.file, title: f.title })
+    if (!quoted && !alike) continue // no row can match: no diff to read
     const places = await Promise.all(heads.map((h) => placeOf(root, entry, h)))
     const changed = places.some((p) => p.changed)
     const at = places.flatMap((p) => p.at)
     // A review of uncommitted work has its lines in the working tree, not in the commit its decisions are diffed from: there the old line counts too.
     if (heads.includes(undefined)) at.push([entry.line, entry.line])
     const within = (n: number) => at.some(([from, to]) => f.line >= from - n && f.line <= to + n)
-    const named = sameWords(entry.title, f.title) || sameWords(entry.summary, f.shortTitle)
-    if (named && !changed && within(0) && sameText(entry.quote, f.quote)) return { entry, match: 'same' }
     // An older entry never hides what this newer one asks again.
-    if (named && changed && within(NEIGHBOUR)) return { entry, match: 'changed' }
-    if (within(NEIGHBOUR)) seen ??= { entry, match: 'similar' }
+    if (equal && changed && within(NEIGHBOUR)) return { entry, match: 'changed' }
+    if (equal && quoted && within(0)) return { entry, match: 'same' }
+    // Git cannot say where it is now, or a rewritten hunk covers it and no quote tells the line: not a known place.
+    const known = at.every(([, to]) => Number.isFinite(to)) && (!changed || !!(entry.quote && f.quote))
+    if (quoted && known && within(0)) here ??= entry
+    else if (alike && within(NEIGHBOUR)) near ??= entry
   }
-  return seen
+  const entry = here ?? near
+  return entry && { entry, match: 'similar' }
 }
 
 // ---------- ledger ----------
@@ -299,9 +314,8 @@ export function addEntries(l: Ledger, entries: LedgerEntry[], settled: string[] 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim()
 /** The same flagged text within a few lines. */
 export const sameSpot = (a: Pick<Finding, 'file' | 'line' | 'quote'>, b: Pick<Finding, 'file' | 'line' | 'quote'>) => !!a.quote && !!b.quote && a.file === b.file && norm(a.quote) === norm(b.quote) && Math.abs(a.line - b.line) <= NEAR
-/** The same words, whatever their case, spacing and punctuation. */
-const words = (s = '') => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-const sameWords = (a?: string, b?: string) => !!words(a) && words(a) === words(b)
+/** A title whatever its case and spacing; signs and operators stay: `returns -1` is not `returns 1`. */
+const foldTitle = (s: string) => norm(s.normalize('NFC')).toLowerCase()
 /** The same flagged text, or one a long enough part of the other; unknown on either side counts as the same. */
 function sameText(a?: string, b?: string): boolean {
   if (!a || !b) return true
