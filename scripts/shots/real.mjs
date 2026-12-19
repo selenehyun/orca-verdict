@@ -1017,7 +1017,7 @@ if (process.argv[5] === 'popup') {
   await ev(`document.querySelector('.summary [data-anchor="handoff.check"]').click()`)
   await sleep(800)
   await key('Escape', 'Escape')
-  await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...reduce(parseReview(JSON.stringify(mine)).review, { type: 'submit', at: handoff.at }).review, handoff: { ...handoff, at: new Date(Date.now() - 600_000).toISOString(), key: delivering.key } }))})`)
+  await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...reduce(parseReview(JSON.stringify(mine)).review, { type: 'submit', at: handoff.at }).review, status: 'fixing', handoff: { ...handoff, at: new Date(Date.now() - 600_000).toISOString(), key: delivering.key } }))})`)
   await sleep(500)
   await ev(`window.__sent = []; document.querySelector('[data-anchor="bar.send"]').click()`)
   await sleep(500)

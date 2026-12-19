@@ -144,7 +144,9 @@ const checkHandoff = () =>
     // Landed: the tab already has the worker's write (an outside write), whose hand-off the dialog shows.
     if (disk.ok && disk.review.handoff && disk.review.handoff.at !== askedAfter && !resend(r, disk.review.handoff.key).changed) return (unsure = handoff = undefined), mode.kind === 'finish' && setMode({ kind: 'none' }), render()
     // Written, not recorded as delivered: still going, unless the worker restarted since (it may have typed it before it went).
-    if (disk.ok && disk.review.status === 'submitted' && !resend(r, submissionKey(disk.review)).changed) return restarted ? handoffEnded({ error: coded('handoff.unknown') }) : flash(t('handoff.stillGoing'), 6000)
+    // Asked again: nothing is written first, so the earlier record still there says the same, whatever the agent's status.
+    const waiting = disk.ok && (askedAfter !== undefined && disk.review.handoff?.at === askedAfter || disk.review.status === 'submitted' && !resend(r, submissionKey(disk.review)).changed)
+    if (waiting) return restarted ? handoffEnded({ error: coded('handoff.unknown') }) : flash(t('handoff.stillGoing'), 6000)
     handoffEnded({ error: coded('handoff.notLanded') })
   })
 function handoffEnded(done: { result?: HandoffResult; error?: string }) {

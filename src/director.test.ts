@@ -188,7 +188,7 @@ test('signed out: the director says so and stops asking', async () => {
   assert.deepEqual([r.source, text(r.reason)], ['fallback', 'claude CLI에 로그인되어 있지 않음'])
   assert.equal((await lines()).filter((l) => l.turn).length, 1)
   assert.ok(isSignedOut('Invalid API key · Please run /login') && !isSignedOut('timeout') && !isSignedOut('API Error: 500 authoring service overloaded'))
-  for (const t of ['authentication_error', 'OAuth token has expired', '401 Unauthorized', 'Not logged in']) assert.ok(isSignedOut(t), t)
+  for (const t of ['authentication_error', 'OAuth token has expired', '401 Unauthorized', 'Not logged in', 'AuthenticationError: token expired', 'Unauthenticated', 'invalid authorization header']) assert.ok(isSignedOut(t), t)
 })
 
 test('a CLI that dies or is missing: fallback with the reason, no hang', async () => {
@@ -205,15 +205,15 @@ test('a CLI that dies or is missing: fallback with the reason, no hang', async (
 
 test('the answer a wrapper script\'s CLI writes after the script is gone is read; one that only holds the pipe does not hang', async () => {
   dir = await mkdtemp(join(tmpdir(), 'director-'))
-  const turn = (script: string) => new Promise<{ raw?: unknown; error?: string; ms: number }>((done) => {
-    const t0 = Date.now()
+  const turn = (script: string) => new Promise<{ raw?: unknown; error?: string }>((done) => {
     const p = new CliProcess(['/bin/sh', '-c', script], [], () => {})
-    p.send('x', (r) => done({ raw: r.raw, error: r.error, ms: Date.now() - t0 }))
+    p.send('x', (r) => done({ raw: r.raw, error: r.error }))
   })
   assert.deepEqual((await turn(`(sleep 0.3; echo '{"type":"result","result":"{\\"cues\\":[]}"}') & exit 0`)).raw, { cues: [] })
-  const held = await turn('sleep 30 & exit 4')
-  assert.match(held.error!, /exited 4/)
-  assert.ok(held.ms < 15_000)
+  let held: { error?: string } | undefined
+  void turn('sleep 45 & exit 4').then((r) => (held = r))
+  await until(() => !!held, 'the turn ends though the pipe is held')
+  assert.match(held!.error!, /exited 4/)
 })
 
 test('a prefetch a real request joined is real: a later prefetch does not displace it', async () => {

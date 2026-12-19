@@ -285,11 +285,12 @@ test('the skills list reads the CLI’s whole JSON, also when it exits non-zero 
 
 test('the skills list ends at 4 MiB of output, also when the CLI ignores the signal to stop', async () => {
   const bin = await fakeCli('ok')
-  await writeFile(bin, "#!/bin/sh\ntrap '' TERM\nhead -c 6000000 /dev/zero\nsleep 20\n", { mode: 0o755 })
+  await writeFile(bin, "#!/bin/sh\ntrap '' TERM\nhead -c 6000000 /dev/zero\nsleep 45\n", { mode: 0o755 })
   worker = (await withTab({ directorCliPath: bin })).w
-  const t0 = Date.now()
-  await assert.rejects(worker.request('skills.list', { locale: 'en' }), /cli\.error.*4 MiB/)
-  assert.ok(Date.now() - t0 < 15_000)
+  let why = ''
+  worker.request('skills.list', { locale: 'en' }).catch((e: Error) => (why = e.message))
+  await until(() => !!why, 'the skills list ends')
+  assert.match(why, /cli\.error.*4 MiB/)
 })
 
 test('no CLI starts without the review’s workspace, and a director is reused only with the same approved CLI', async () => {

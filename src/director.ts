@@ -259,7 +259,7 @@ export function completeCues(text: string): unknown[] {
 
 /** Sign-in problems read differently from a crash: the header says so instead of retrying. Whole words (`authentication_error`
  *  has them too), so an `author` or a `catalog in` is not one. */
-export const isSignedOut = (text: string) => /(?<![a-z])(log ?in|(not )?logged (in|out)|sign(ed)? ?in|auth|authenticat(e|ed|ion)|unauthori[sz]ed|credentials?|api[ _]key|oauth)(?![a-z])/i.test(text)
+export const isSignedOut = (text: string) => /(?<![a-z])(log ?in|(not )?logged (in|out)|sign(ed)? ?in|auth|(un)?authenticat[a-z]*|authori[sz]ation(error)?|unauthori[sz]ed(error)?|credentials?|api[ _]key|oauth)(?![a-z])/i.test(text)
 /** The CLI is not there: spawn's own error, or a wrapper's shell that found nothing to run (127). Anything else "not found" (a
  *  model, a file) is an error of a CLI that runs. */
 export const isMissing = (error: string) => /^spawn .*\bENOENT\b|^(claude|codex) exited 127\b/.test(error)
@@ -488,7 +488,10 @@ export class Director {
     // A real request makes a prefetch it joins real: a later prefetch does not displace it.
     if (pending && !prefetch) pending.job.prefetch = false
     const outcome = pending
-      ? await Promise.race([pending.outcome, new Promise<TurnOutcome>((ok) => setTimeout(() => ok({ resultMs: this.opts.turnTimeoutMs, partial: pending.job.partial() }), prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs))])
+      ? await Promise.race([pending.outcome, new Promise<TurnOutcome>((ok) => setTimeout(() => {
+          if (!prefetch) pending.job.prefetch = true // nobody waits for it any more (a real job has settled by now)
+          ok({ resultMs: this.opts.turnTimeoutMs, partial: pending.job.partial() })
+        }, prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs))])
       : await this.enqueue(key, summarize(screen), prefetch)
     if (outcome.superseded) return { cues: [], dropped: [], source: 'fallback', ms: Math.round(performance.now() - t0), reason: 'superseded' }
     if (outcome.error) {
