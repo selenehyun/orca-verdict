@@ -23,8 +23,8 @@ import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf, t } from './i18n'
 import { execProgram, outside, spawnCli } from './git'
-import { ghExec } from './github'
-import { isPrBranch, parsePrUrl, repoOfRemote, samePr } from './gh-model'
+import { GhError, ghExec, prOfHead } from './github'
+import { isPrBranch, repoOfRemote, samePr } from './gh-model'
 
 type Ws = { id: string; name: string; path: string; branch?: string | null }
 type Deps = {
@@ -61,10 +61,8 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
   // The same branch name is not the same PR (a fork's `main`, a `pr-12` made by hand): passed over when gh resolves that checkout to another PR or none,
   // as prInfo checks. gh missing, signed out or slow says nothing, so the branch name stands then.
   const isThePr = async (path: string) => {
-    const r = await ghExec(path, 15_000)(['pr', 'view', '--json', 'url'])
-    if (r.code !== 0) return !/no (open )?pull requests? found/i.test(r.stderr)
     const [owner, name] = repo.split('/')
-    return samePr(parsePrUrl((JSON.parse(r.stdout) as { url: string }).url), { owner, repo: name, number: number! })
+    return prOfHead(path, undefined, { gh: ghExec(path, 15_000) }).then((pr) => samePr(pr, { owner, repo: name, number: number! }), (e: unknown) => (e instanceof GhError && e.code === 'noPr' ? false : Promise.reject(e)))
   }
   for (const w of [...(number ? on((b) => isPrBranch(b, number)) : []), ...on((b) => b === branch)]) if (!number || (await isThePr(w.path).catch(() => true))) return w
   return same.find((w) => w.origin) ?? same[0]

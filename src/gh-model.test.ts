@@ -233,8 +233,8 @@ test('typing before a draft on its way moves its piece, so only what was posted 
 })
 
 test('a remote is a GitHub repo only by its host, in every way git writes it', () => {
-  for (const url of ['https://github.com/O/App.git', 'git@github.com:o/app.git', 'ssh://git@github.com/o/app', 'ssh://git@ssh.github.com:443/o/app.git', 'https://x-token:abc@github.com/o/app/', 'git://github.com/o/app.git', 'github.com:o/app'])
+  for (const url of ['https://github.com/O/App.git', 'git@github.com:o/app.git', 'ssh://git@github.com/o/app', 'ssh://git@ssh.github.com:443/o/app.git', 'https://x-token:abc@github.com/o/app/', 'github.com:o/app'])
     assert.equal(repoOfRemote(url), 'o/app', url)
-  for (const url of ['https://internal-github.com/o/app.git', 'git@internal-github.com:o/app.git', 'https://github.com.evil.io/o/app', 'https://evil.io/github.com/o/app', 'https://evil.io/x@github.com/o/app', 'git@work:o/app.git', '/srv/github.com/o/app'])
+  for (const url of ['https://internal-github.com/o/app.git', 'git@internal-github.com:o/app.git', 'https://github.com.evil.io/o/app', 'https://evil.io/github.com/o/app', 'https://evil.io/x@github.com/o/app', 'git@work:o/app.git', '/srv/github.com/o/app', 'file://github.com/o/app', 'git://github.com/o/app.git', 'ext::github.com/o/app', 'github.com/o/app'])
     assert.equal(repoOfRemote(url), undefined, url)
 })

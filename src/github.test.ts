@@ -1,6 +1,6 @@
 // The gh adapter against recorded-shape fixtures: a fake `gh` that answers like `gh api --include`.
 import { assert, test } from 'orca/testing'
-import { GhError, GitHub, branchPr, openPrOfBranch, repoOf, buildRemoteReview, diffTexts, fetchAvatar, listThreads, listViewed, mutate, prMeta, type Exec, type Mutation, type Seen } from './github'
+import { GhError, GitHub, repoOf, buildRemoteReview, diffTexts, fetchAvatar, listThreads, listViewed, mutate, prMeta, type Exec, type Mutation, type Seen } from './github'
 import { codeOf } from './i18n'
 import { parseReview, serializeReview } from './format'
 import type { PrMeta } from './gh-model'
@@ -28,9 +28,9 @@ const threadNode = (id: string, comments: unknown[], hasNext = false, extra = {}
 const pr: PrMeta = { id: 'PR_1', owner: 'o', repo: 'r', number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: 'OPEN', isDraft: true, reviewDecision: null, baseSha: 'b'.repeat(40), headSha: 'a'.repeat(40), viewer: 'me' }
 const reviewList = (nodes: unknown[], viewer?: string) => http(200, { data: { ...(viewer ? { viewer: { login: viewer } } : {}), repository: { pullRequest: { reviews: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } } } })
 const threadList = (nodes: unknown[]) => http(200, { data: { repository: { pullRequest: { reviewThreads: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } } } })
-/** A draft comment from its short name here, `id@updatedAt` (`=body`). */
+/** A draft comment from its short name here, `id@updatedAt` (`=body`); after a `#`, the review's own body. */
 const draftNode = (name: string) => ({ id: name.split('@')[0], updatedAt: name.split(/[@=]/)[1], body: name.split('=')[1] ?? '' })
-const prNow = (p: PrMeta, comment?: unknown) => http(200, { data: { viewer: { login: p.viewer }, ...(comment ? { comment } : {}), repository: { pullRequest: { id: p.id, number: 7, url: p.url, title: 't', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: p.baseSha, baseRefName: p.baseRef, headRefOid: p.headSha, headRefName: 'b', reviews: { nodes: p.pending ? [{ id: p.pending.id, commit: p.pending.commit ? { oid: p.pending.commit } : null, comments: { totalCount: p.pending.count, nodes: p.pending.mark ? [draftNode(p.pending.mark)] : [] } }] : [] } } } } })
+const prNow = (p: PrMeta, comment?: unknown) => http(200, { data: { viewer: { login: p.viewer }, ...(comment ? { comment } : {}), repository: { pullRequest: { id: p.id, number: 7, url: p.url, title: 't', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: p.baseSha, baseRefName: p.baseRef, headRefOid: p.headSha, headRefName: 'b', reviews: { nodes: p.pending ? [{ id: p.pending.id, body: p.pending.mark?.split('#')[1] ?? '', commit: p.pending.commit ? { oid: p.pending.commit } : null, comments: { totalCount: p.pending.count, nodes: p.pending.mark?.split('#')[0] ? [draftNode(p.pending.mark.split('#')[0]!)] : [] } }] : [] } } } } })
 /** Sends `m` while GitHub is as `at` says (one list read changes it to `at.then`), from a screen that shows it so but
  *  for `seen`. `route` answers from the first write on; `calls` holds those, `reads` what was read before. */
 type At = { pr?: PrMeta; then?: PrMeta; comment?: { body: string; state: string } | null; threads?: unknown[]; reviews?: unknown[]; mergeBase?: string; /** The account a read after the write is made under. */ viewer?: string }
@@ -224,6 +224,9 @@ test('a write is refused, sending nothing, when GitHub no longer matches what th
   assert.deepEqual(await run(shown, { pending: { id: 'R1', count: 1, mark: 'C1@t0', commit: pr.headSha } }), lost)
   // Edited twice in one second: the same time, other words.
   assert.deepEqual(await run({ pr: { ...pr, pending: { ...draft, mark: 'C1@t1=b' } } }, { pending: { ...draft, mark: 'C1@t1=a' } }), lost)
+  // Only the review's own summary edited, with a comment in it or none.
+  for (const at of ['C1@t1', '']) assert.deepEqual(await run({ pr: { ...pr, pending: { ...draft, mark: `${at}#newer` } } }, { pending: { ...draft, mark: `${at}#shown` } }), lost)
+  assert.deepEqual(await run({ pr: { ...pr, pending: { ...draft, mark: '#written since' } } }, { pending: { ...draft, mark: undefined } }), lost)
   // The comment: edited, submitted or deleted on the web.
   for (const comment of [{ body: 'newer', state: 'PENDING' }, { body: 'shown', state: 'SUBMITTED' }, null]) assert.deepEqual(await run({ ...shown, comment }), { ...ok, edit: 'changed', delete: 'changed' })
 })
@@ -322,9 +325,16 @@ test('a lost submit of a new review is judged only under the account that sent i
   const submit: Mutation = { op: 'submit', event: 'APPROVE', body: 'hello' }
   const lost = (answer: string) => write(submit, {}, {}, (c) => (c.query!.startsWith('mutation') ? { code: 1, stderr: 'net/http: TLS handshake timeout' } : answer)).then((r) => r.out)
   assert.deepEqual(await lost(reviewList([review])), { reconciled: true })
-  // gh runs as another account by the time the reviews are read: they say nothing of what this one sent.
-  const { out } = await write(submit, { viewer: 'other' }, {}, (c) => (c.query!.startsWith('mutation') ? { code: 1, stderr: 'net/http: TLS handshake timeout' } : reviewList([review])))
-  assert.equal(out, 'unknownOutcome')
+  // gh runs as another account by the second page of the reviews: what it shows says nothing of what this one sent.
+  const at: At = {}
+  const pages: unknown[] = []
+  const { out } = await write(submit, at, {}, (c) => {
+    if (c.query!.startsWith('mutation')) return { code: 1, stderr: 'net/http: TLS handshake timeout' }
+    pages.push(c.vars!.after ?? null)
+    if (c.vars!.after) at.viewer = 'other'
+    return http(200, { data: { repository: { pullRequest: { reviews: { nodes: c.vars!.after ? [review] : [], pageInfo: { hasNextPage: !c.vars!.after, endCursor: 'p2' } } } } } })
+  })
+  assert.deepEqual([out, pages], ['unknownOutcome', [null, 'p2']])
 })
 
 test('prMeta asks for the PR body only when told to, and keeps it only when there is one', async () => {
@@ -366,18 +376,26 @@ test('unknown submit: done only when that review now holds the event, not when i
   assert.equal(await submit(null), 'notApplied', 'deleted on the web meanwhile')
 })
 
-test('a lost discard is judged only under the account that sent it: another account sees no draft of the first', async () => {
-  const discard = (viewer: string) =>
-    write({ op: 'discard' }, { pr: { ...pr, pending: { id: 'PRR_5', count: 1, commit: pr.headSha } }, viewer }, {}, (c) => (c.query!.startsWith('mutation') ? http(502, { message: 'Bad gateway' }) : c.query!.includes('node(id: $id)') ? http(200, { data: { node: null } }) : prNow(pr))).then((r) => r.out)
-  assert.deepEqual(await discard(pr.viewer), { reconciled: true })
-  assert.equal(await discard('someone-else'), 'unknownOutcome')
-})
-
-test('a lost discard of a draft that was published on the web is not a discard', async () => {
-  const discard = (node: string) =>
-    write({ op: 'discard' }, { pr: { ...pr, pending: { id: 'PRR_5', count: 1, commit: pr.headSha } } }, {}, (c) => (c.query!.startsWith('mutation') ? http(502, { message: 'Bad gateway' }) : c.query!.includes('node(id: $id)') ? node : prNow(pr))).then((r) => r.out)
-  assert.equal(await discard(http(200, { data: { node: { state: 'COMMENTED' } } })), 'changed')
-  assert.deepEqual(await discard(http(200, { data: { node: null }, errors: [{ type: 'NOT_FOUND', message: 'Could not resolve to a node' }] })), { reconciled: true })
+test('a lost discard is done only when one answer shows the same account, the PR and no such review', async () => {
+  const gone = { type: 'NOT_FOUND', message: 'Could not resolve to a node' }
+  const discard = async (data: object | null, errors?: unknown[], viewer?: string) => {
+    let reads = 0
+    const { out } = await write({ op: 'discard' }, { pr: { ...pr, pending: { id: 'PRR_5', count: 1, commit: pr.headSha } }, viewer }, {}, (c) => (c.query!.startsWith('mutation') ? http(502, { message: 'Bad gateway' }) : (reads++, http(200, { data, ...(errors ? { errors } : {}) }))))
+    assert.equal(reads, 1)
+    return out
+  }
+  const here = { repository: { pullRequest: { id: 'PR_1' } } }
+  assert.deepEqual(await discard({ ...here, node: null }), { reconciled: true })
+  // GitHub answers a review that is gone with an error beside the rest.
+  assert.deepEqual(await discard({ ...here, node: null }, [gone]), { reconciled: true })
+  // Not found by another account, by one that cannot see the PR, or with nothing that shows the account: not known.
+  assert.equal(await discard({ ...here, node: null }, [gone], 'someone-else'), 'unknownOutcome')
+  assert.equal(await discard({ repository: { pullRequest: null }, node: null }, [gone]), 'unknownOutcome')
+  assert.equal(await discard({ repository: null, node: null }, [gone]), 'unknownOutcome')
+  assert.equal(await discard(null, [gone]), 'unknownOutcome')
+  // Published on the web: not a discard. Still a draft: not done.
+  assert.equal(await discard({ ...here, node: { state: 'COMMENTED' } }), 'changed')
+  assert.equal(await discard({ ...here, node: { state: 'PENDING' } }), 'notApplied')
 })
 
 test('a lost line comment is not taken for the same text on another line', async () => {
@@ -390,12 +408,15 @@ test('a lost line comment is not taken for the same text on another line', async
 
 test('a lost thread is not taken for the same words put there on the web while its draft was opened', async () => {
   const draft = { ...pr, pending: { id: 'PRR_1', count: 0, commit: pr.headSha } }
-  const { out } = await write({ op: 'thread', path: 'a.ts', body: 'same', anchor: { line: 2, side: 'RIGHT' } }, {}, {}, (c) =>
-    c.query!.includes('addPullRequestReview(') ? http(200, { data: { addPullRequestReview: { pullRequestReview: { id: 'PRR_1' } } } })
-      : c.query!.startsWith('mutation') ? { code: 1, stderr: 'net/http: TLS handshake timeout' }
-      : c.query!.includes('states: PENDING') ? prNow(draft)
-      : threadList([threadNode('T1', [comment('w1', 'same')])]) // not there in the first check
-  )
+  let after = 0 // reads of the comment ids once the draft is open: w1 is there by then, not in the one before
+  const { out, reads } = await write({ op: 'thread', path: 'a.ts', body: 'same', anchor: { line: 2, side: 'RIGHT' } }, { threads: [threadNode('T0', [comment('w0', 'other')])] }, {}, (c) => {
+    if (c.query!.includes('addPullRequestReview(')) return http(200, { data: { addPullRequestReview: { pullRequestReview: { id: 'PRR_1' } } } })
+    if (c.query!.startsWith('mutation')) return { code: 1, stderr: 'net/http: TLS handshake timeout' }
+    if (c.query!.includes('states: PENDING')) return prNow(draft)
+    if (!c.query!.includes('diffHunk')) after++
+    return threadList([threadNode('T0', [comment('w0', 'other')]), threadNode('T1', [comment('w1', 'same')])])
+  })
+  assert.deepEqual([reads.filter((c) => c.query!.includes('reviewThreads')).length, after], [1, 1])
   assert.equal(out, 'notApplied')
 })
 
@@ -466,34 +487,9 @@ test('a PR too big for one review file still opens: its biggest files without th
   assert.ok(text.length < 8 * 1024 * 1024 && parseReview(text).ok)
 })
 
-test('the branch PR via gh pr view; none found is not an error', async () => {
-  assert.deepEqual(await openPrOfBranch(async (args) => (assert.deepEqual(args, ['pr', 'list', '--head', 'fix/x', '--state', 'open', '--json', 'url,isCrossRepository,headRefOid', '--limit', '30']), { code: 0, stdout: '[{"url":"https://github.com/o/r/pull/10","isCrossRepository":true,"headRefOid":"f0"},{"url":"https://github.com/o/r/pull/9","isCrossRepository":false,"headRefOid":"a1"}]', stderr: '' }), 'fix/x'), { owner: 'o', repo: 'r', number: 9 })
-  // A fork's PR from a branch of the same name is this workspace's only when it stands on that PR's head.
-  const fork: Exec = async () => ({ code: 0, stdout: '[{"url":"https://github.com/o/r/pull/10","isCrossRepository":true,"headRefOid":"f0"}]', stderr: '' })
-  assert.equal(await openPrOfBranch(fork, 'fix/x', 'a1'), undefined)
-  assert.deepEqual(await openPrOfBranch(fork, 'fix/x', 'f0'), { owner: 'o', repo: 'r', number: 10 })
-  // The person's own PR, from their fork: gh resolves the checked-out branch by its remote, commits ahead or not.
-  const mine: Exec = async (args) => (args[1] === 'view' ? { code: 0, stdout: '{"url":"https://github.com/O/r/pull/10"}', stderr: '' } : fork(args))
-  assert.equal((await openPrOfBranch(mine, 'fix/x', 'a1'))?.number, 10)
-  const both: Exec = async () => ({ code: 0, stdout: '[{"url":"https://github.com/o/r/pull/12","isCrossRepository":false,"headRefOid":"c2"},{"url":"https://github.com/o/r/pull/10","isCrossRepository":true,"headRefOid":"f0"}]', stderr: '' })
-  assert.equal((await openPrOfBranch(both, 'fix/x', 'f0'))?.number, 10)
-  assert.equal((await openPrOfBranch(both, 'fix/x', 'a1'))?.number, 12)
-  assert.equal(await openPrOfBranch(async () => ({ code: 0, stdout: '[]', stderr: '' }), 'main'), undefined)
-  assert.equal(await openPrOfBranch(async () => ({ code: -1, stdout: '', stderr: '', missing: true }), 'main'), undefined)
+test("the repo of a bare PR number is the one gh resolves here; none is not an error", async () => {
   assert.deepEqual(await repoOf(async (args) => (assert.deepEqual(args, ['repo', 'view', '--json', 'owner,name']), { code: 0, stdout: '{"owner":{"login":"o"},"name":"r"}', stderr: '' })), { owner: 'o', repo: 'r' })
   assert.equal(await repoOf(async () => ({ code: 1, stdout: '', stderr: 'none of the git remotes point to a known GitHub host' })), undefined)
-  assert.deepEqual(await branchPr(async () => ({ code: 0, stdout: '{"number":5,"url":"https://github.com/o/r/pull/5"}', stderr: '' })), { owner: 'o', repo: 'r', number: 5 })
-  assert.equal(await branchPr(async () => ({ code: 1, stdout: '', stderr: 'no pull requests found for branch "x"' })), undefined)
-  // A failed lookup is not "no PR": the checks pill keeps the last ones and reads again.
-  assert.equal(((await branchPr(async () => ({ code: 1, stdout: '', stderr: 'error connecting to api.github.com' })).catch((e: GhError) => e)) as GhError).code, 'network')
-  // A branch named 1234 is not PR #1234 (gh pr view would read it as the number).
-  const gh: Exec = async (args) => ({ code: 0, stdout: args[1] === 'view' ? '{"url":"https://github.com/o/r/pull/1234"}' : '[]', stderr: '' })
-  assert.equal(await branchPr(gh, '1234'), undefined)
-  assert.deepEqual(await branchPr(gh, 1234), { owner: 'o', repo: 'r', number: 1234 })
-  // A fork's PR from its own main is not this repo's main; an open one beats a newer closed one.
-  const list = '[{"url":"https://github.com/o/r/pull/9","state":"OPEN","isCrossRepository":true},{"url":"https://github.com/o/r/pull/8","state":"CLOSED"},{"url":"https://github.com/o/r/pull/5","state":"OPEN"}]'
-  assert.deepEqual(await branchPr(async () => ({ code: 0, stdout: list, stderr: '' }), 'main'), { owner: 'o', repo: 'r', number: 5 })
-  assert.equal(((await branchPr(async () => ({ code: -1, stdout: '', stderr: '', missing: true })).catch((e: GhError) => e)) as GhError).code, 'noGh')
 })
 
 test('one write id is one write: asking again answers with its outcome, and a worker that never saw it sends nothing', async () => {

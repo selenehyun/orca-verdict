@@ -401,3 +401,25 @@ test("a tab's unsaved 새로고침 never undoes another tab's saved one: the sav
   const mine = carryReview(old, { ...fresh, github: { ...fresh.github!, headSha: '3'.repeat(40) } }).review
   assert.equal(mergeReview(old, outside, mine).github!.headSha, '2'.repeat(40))
 })
+
+test('files read at different times: each place moves from the diff it was last put on, and one whose lines are not read yet stays', () => {
+  const at = (sha: string, files: ReviewFile[]) => ({ ...old, github: undefined, repo: { base: 'main', head: 'f', headSha: sha.repeat(40) }, files }) as Review
+  const note = (id: string, path: string, line: number) => ({ id, file: path, line, text: id, at: 't' })
+  const places = (r: Review) => r.notes.map((n) => [n.id, n.line, n.unconfirmed])
+  const a = { ...at('1', [file('a.ts', ['x', 'one()']), file('b.ts', ['y', 'two()'])]), findings: [], notes: [note('na', 'a.ts', 2), note('nb', 'b.ts', 2)] }
+  // The next diff shows a.ts one line down; b.ts is listed without its lines, so its note is still on the first diff.
+  const second = at('2', [file('a.ts', ['new', 'x', 'one()']), { path: 'b.ts' }])
+  const held = new Map([['b.ts', a]])
+  const b = mergeReview(a, { ...second, findings: [], notes: a.notes }, a, held)
+  assert.deepEqual(places(b), [['na', 3, undefined], ['nb', 2, undefined]])
+  // The third shows both: na moves from the second diff, nb from the first.
+  const third = { ...at('3', [file('a.ts', ['newer', 'new', 'x', 'one()']), file('b.ts', ['1', '2', 'y', 'two()'])]), findings: [] }
+  const want = [['na', 4, undefined], ['nb', 4, undefined]]
+  assert.deepEqual(places(mergeReview(b, { ...third, notes: b.notes }, b, held)), want)
+  // With an unsaved note in the tab (b.ts's, made on the second diff's list) the disk's diff comes in by the same rule.
+  const dirty = { ...b, notes: [...b.notes, note('mine', 'a.ts', 1)] }
+  assert.deepEqual(places(mergeReview(b, { ...third, notes: b.notes }, dirty, held)), [...want, ['mine', 2, undefined]])
+  // A PR's own diff (새로고침) after the local lines could not be read: the same, and what cannot be followed is marked.
+  const fromPr = { ...third, repo: undefined, github: gh('3'.repeat(40)), files: [third.files[0]!, { path: 'b.ts', note: 'missing' as const, hunks: [] }] } as Review
+  assert.deepEqual(places(carryReview(b, fromPr, {}, held).review), [['na', 4, undefined], ['nb', 2, true]])
+})

@@ -8,8 +8,9 @@ import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, join
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../src/i18n'
+import { held } from './sync'
 import { answered, focusTerminal, ofTab, pendingActions, type Pending, sent, sent as sendGrown, tab, whole, why } from './pending'
-import { carryReview, changedFiles, diffSource, followPiece } from '../src/gh-model'
+import { carryReview, changedFiles, diffSource, followPiece, samePr } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
 
@@ -203,6 +204,13 @@ const diffShown = (sure = false) => {
  *  would land on other lines. */
 const headMatches = () => !!load && !diffDiffers(diffShown(), load.pr)
 
+/** Which PR a review is about: the one it names, else its checkout's branch's. */
+const prOf = (x: Review) => (x.github ? `${x.github.owner}/${x.github.repo}#${x.github.number}`.toLowerCase() : `ws:${x.repo?.head ?? ''}:${host.where().workspacePath ?? ''}`)
+/** What the load was read for (prOf). */
+let loadedFor = ''
+/** The load is the PR of the review on screen: another one's keeps its own `load` until it is read. */
+const loadedHere = (x: Review) => !!load && (x.github ? samePr(x.github, load.pr) : loadedFor === prOf(x))
+
 /** Loads the PR when the review (or its GitHub head) changes; no-op otherwise. */
 function sync(review: Review) {
   void ownCheck()
@@ -220,6 +228,7 @@ async function fromCache(key: string) {
   if (!c || load || source !== key) return
   ;({ load, threads, viewed } = c)
   snapshotHead = c.head
+  if (r()) loadedFor = prOf(r()!)
   status = 'ready'
   host.render()
 }
@@ -281,6 +290,7 @@ async function refresh(full: boolean) {
     if (all) wantFull = false
     delete next.first
     load = next
+    if (all) loadedFor = prOf(review)
     if (all) snapshotHead = review.github ? review.github.headSha : next.pr.headSha
     threads = got.threads
     viewed = Object.fromEntries(got.viewed)
@@ -317,14 +327,15 @@ let undone = false
 /** One 새로고침; false when another diff came in while it read, so it is to run again. */
 async function freshenOnce(): Promise<boolean> {
   await refresh(true)
-  // Lines an outside write came without are read in first: its places move onto them, so they are carried from where they are.
+  // Lines an outside write came without are read in first; unread here, the PR's own diff brings them, and each place still
+  // moves from the diff it is on (held).
   await host.linesIn()
-  // A checkout review whose files were not compared to its head (a dropped call) is compared now, or says why not.
+  // A checkout review whose files were not compared to its head (a dropped call) is compared now.
   const failed = await ownCheck()
-  if (failed) throw failed
   const review = r()
   if (status !== 'ready' || !review || !load) return true
-  if (headMatches()) {
+  if (headMatches() && review.files.every((f) => f.hunks)) {
+    if (failed) throw failed // not known to be that head's: "nothing new" cannot be said
     // "Nothing new" only once the commit the PR's diff starts at was read too.
     if (load.pr.mergeBaseError) throw new Error(load.pr.mergeBaseError)
     return true
@@ -337,14 +348,14 @@ async function freshenOnce(): Promise<boolean> {
   // Checked after every read, right before each use: the same test the tab's outside writes go by (show).
   const same = () => !!r() && diffSource(r()!) === diffSource(review)
   if (!same()) return false
-  const { asks } = carryReview(r()!, fresh)
+  const { asks } = carryReview(r()!, fresh, {}, held)
   // Unread, those places are marked unconfirmed instead.
   const { maps } = Object.keys(asks).length ? await whole('gh.lines', { ...of, asks }, LONG).catch((e: unknown) => (console.warn('places not read', e), { maps: {} })) : { maps: {} }
   // A write on its way was checked against the diff it was pressed on: the new one goes in once it is done.
   while (busy) await sending
   if (!same()) return false
   const now = r()!
-  const { review: next, changed, lost } = carryReview(now, fresh, maps)
+  const { review: next, changed, lost } = carryReview(now, fresh, maps, held)
   // A finding whose line the new diff no longer holds (its code gone, or its file) would sit on other code or
   // make the file unreadable: that round opens as its own file instead, as opening the PR again does, and this
   // one stays as it is.
@@ -361,22 +372,22 @@ async function freshenOnce(): Promise<boolean> {
   return true
 }
 
-/** Per file listed without its lines: the last review that showed them, which its boxes are carried from once they are in. */
-const heldBoxes = new Map<string, Review>()
 /** Another diff is on screen (an outside write, lines read in, 새로고침), `was` the one shown before it: at once and in the order
  *  the diffs come, each file's boxes and question cards follow it from the diff they were made or last carried on. A file still
- *  listed but without its lines keeps them on its last lines until they are in; one that left the list (renamed, dropped)
- *  moves them now. A write on its way keeps its draft by the key and place it moves to (inflight). */
+ *  listed but without its lines keeps them on its last lines until they are in (held, which the saved places go by too); one
+ *  that left the list (renamed, dropped) moves them now. A write on its way keeps its draft by the key and place it moves to (inflight). */
 function adopted(was: Review, next: Review) {
   if (freshened && diffSource(was) === freshened && diffSource(next) !== freshened) (freshened = ''), (undone = !!next.github)
   const from = new Map<Review, string[]>()
-  for (const p of new Set([...was.files.map((f) => f.path), ...next.files.map((f) => f.path), ...heldBoxes.keys()])) {
-    const since = heldBoxes.get(p) ?? was
+  const commits = (x: Review) => JSON.stringify([x.github, x.repo])
+  const moved = commits(was) !== commits(next)
+  for (const p of new Set([...was.files.map((f) => f.path), ...next.files.map((f) => f.path), ...held.keys()])) {
+    const since = held.get(p) ?? was
     if (next.files.some((f) => f.path === p && !f.hunks)) {
-      if (since.files.some((f) => f.path === p && f.hunks)) heldBoxes.set(p, since)
+      if (moved || since.files.some((f) => f.path === p && f.hunks)) held.set(p, since)
       continue
     }
-    heldBoxes.delete(p)
+    held.delete(p)
     if (changedFiles(since.files.filter((f) => f.path === p), next.files.filter((f) => f.path === p)).length) from.set(since, [...(from.get(since) ?? []), p])
   }
   for (const [since, paths] of from) carryBoxes(since, next, paths)
@@ -437,7 +448,9 @@ let sending: Promise<void> | undefined
  *  typing (-1 once typing reaches into it). */
 let inflight: { key: string; start: number; length: number } | undefined
 function write(label: string, m: Mutation, draftKey?: string, done?: () => void) {
-  if (busy || !load) return
+  const review = r()
+  if (busy || !load || !review) return
+  if (!loadedHere(review)) return (notice = coded('gh.prLoading')), host.render()
   busy = label
   inflight = draftKey ? { key: draftKey, start: 0, length: drafts.get(draftKey)?.length ?? 0 } : undefined
   return (sending = send(m, draftKey, done))

@@ -487,6 +487,7 @@ export const ko: Catalog = {
   'gh.refreshedSame': "PR head로 이어갑니다. diff가 바뀐 파일은 없습니다.",
   'gh.refreshRaced': "새로고침하는 동안 리뷰의 diff가 계속 바뀌었습니다(에이전트나 다른 탭이 쓰는 중). 끝난 뒤 다시 새로고침하세요.",
   'gh.diffMoved': "확인하는 동안 리뷰의 diff가 바뀌어 보내지 않았습니다. 작성한 글은 남아 있으니 지금 위치를 확인한 뒤 다시 보내세요.",
+  'gh.prLoading': "이 리뷰의 PR을 아직 불러오는 중이라 보내지 않았습니다. 작성한 글은 남아 있으니 다 불러온 뒤 다시 보내세요.",
   'gh.refreshedApart': "일부 지적이 새 diff에 없는 줄을 가리켜, 새 head는 별도 리뷰로 열었습니다. 이 리뷰는 그대로 둡니다.",
   'gh.notReady': "GitHub를 아직 불러오지 않았습니다.",
   'gh.listTitle': "GitHub 스레드",

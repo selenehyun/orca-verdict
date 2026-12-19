@@ -4,7 +4,7 @@ import { appendFile, lstat, mkdir, readdir, readFile, realpath, stat } from 'nod
 import { dirname, join, resolve } from 'node:path'
 import { writeAtomic } from './ask-reply'
 import { compareSaid, decidedAt, handedOver, type Said, time, unchanged } from './decisions'
-import { DIFF, gitHead, isSafeRef, literal, parseUnifiedDiff, run as git } from './git'
+import { DIFF, gitHead, isSafeRef, lineOf, literal, parseUnifiedDiff, run as git } from './git'
 import { type DismissReason, type Finding, isRepoPath, parseReview, readHead, type Review } from './format'
 import { repeatsCard } from './cursor/interact'
 
@@ -72,7 +72,7 @@ export async function ledgerBranch(root: string, o: { ref?: string; head?: strin
   const local = named && named !== 'HEAD' && isSafeRef(named) ? await localBranch(root, named) : undefined
   if (local) return local
   if (o.ref !== undefined) return bare(o.ref)
-  const b = (await git(root, ['symbolic-ref', '-q', 'HEAD']).catch(() => '')).trim()
+  const b = lineOf(await git(root, ['symbolic-ref', '-q', 'HEAD']).catch(() => ''))
   return b.startsWith(HEADS) ? b.slice(HEADS.length) : o.head && isSafeRef(o.head) ? bare(o.head) : 'HEAD'
 }
 

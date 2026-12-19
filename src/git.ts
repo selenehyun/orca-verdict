@@ -141,10 +141,10 @@ export function spawnCli(command: string[], args: string[], o: { cwd?: string; c
 }
 
 /** A branch, tag or commit as git names them (`feature/#12`, `a+b`, `feature/한글`, an emoji), safe as one argument: never an
- *  option or an exclusion (no leading `-` or `^`), no `..` range, no `ref:path`, spaces, globs or controls. Shell syntax
+ *  option or an exclusion (no leading `-` or `^`), no `@` or `@{-1}` (a place in history, not a name), no `..` range, no `ref:path`, spaces, globs or controls. Shell syntax
  *  (`;|<>$`, quotes) and characters that reorder the text around them stay refused, though git takes them. */
 export const isSafeRef = (ref: unknown): ref is string =>
-  typeof ref === 'string' && /^(?![-^~./])(?:[\w./~^@{}#+,&!%=()-]|[^\0-\x9f\u2028\u2029\p{Cs}\p{Bidi_Control}]){1,200}$/u.test(ref) && !ref.includes('..')
+  typeof ref === 'string' && /^(?![-^~./]|@(?:$|\{))(?:[\w./~^@{}#+,&!%=()-]|[^\0-\x9f\u2028\u2029\p{Cs}\p{Bidi_Control}]){1,200}$/u.test(ref) && !ref.includes('..')
 
 const C_ESC: Record<string, string> = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' }
 /** A path as git prints it: C-quoted with octal UTF-8 bytes when it has special characters
@@ -317,6 +317,8 @@ export async function gitSnapshot(cwd: string): Promise<string> {
 }
 
 /** The commit HEAD names, or '' outside a repository. */
+/** The one line git printed, only its end cut: a ref may end in a no-break space, which trim() takes. */
+export const lineOf = (out: string) => out.replace(/\r?\n$/, '')
 export const gitHead = (cwd: string) => run(cwd, ['rev-parse', 'HEAD']).then((x) => x.trim(), () => '')
 
 /** What changed since `snap` in the working tree, or up to the later snapshot `to` (tracked files), as hunks without

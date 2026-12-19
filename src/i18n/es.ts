@@ -487,6 +487,7 @@ export const es: Catalog = {
   'gh.refreshedSame': "Ahora en el head del PR. El diff de ningún archivo cambió.",
   'gh.refreshRaced': "El diff de la revisión siguió cambiando mientras se actualizaba (un agente u otra pestaña la está escribiendo). Actualiza de nuevo cuando termine.",
   'gh.diffMoved': "El diff de la revisión cambió mientras se comprobaba, así que no se envió nada. Tu texto se conserva: mira dónde está ahora y envíalo de nuevo.",
+  'gh.prLoading': "La pull request de esta revisión aún se está cargando, así que no se envió nada. Tu texto se conserva: envíalo de nuevo cuando esté lista.",
   'gh.refreshedApart': "Algunos hallazgos apuntan a líneas que el diff nuevo ya no muestra, así que el head nuevo se abrió como revisión aparte; esta queda como estaba.",
   'gh.notReady': "GitHub aún no se ha cargado.",
   'gh.listTitle': "Hilos de GitHub",

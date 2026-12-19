@@ -487,6 +487,7 @@ export const fr: Catalog = {
   'gh.refreshedSame': "Sur le head de la PR. Aucun diff de fichier n'a changé.",
   'gh.refreshRaced': "Le diff de la revue a encore changé pendant l'actualisation (un agent ou un autre onglet l'écrit). Actualisez de nouveau une fois terminé.",
   'gh.diffMoved': "Le diff de la revue a changé pendant la vérification, rien n'a donc été envoyé. Votre texte est conservé : vérifiez où il se trouve, puis renvoyez-le.",
+  'gh.prLoading': "La pull request de cette revue est encore en cours de chargement, rien n'a donc été envoyé. Votre texte est conservé : renvoyez-le une fois chargée.",
   'gh.refreshedApart': "Certains constats visent des lignes que le nouveau diff ne montre plus : le nouveau head s'est ouvert comme revue à part ; celle-ci reste telle quelle.",
   'gh.notReady': "GitHub n'est pas encore chargé.",
   'gh.listTitle': "Fils GitHub",

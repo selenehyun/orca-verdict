@@ -4,14 +4,14 @@ import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { GhError, GitHub, branchPr, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, listThreads, listViewed, mergeBaseOf, mutate, openPrOfBranch, prMeta, prOfHead, repoOf, type Applied, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, type Applied, type PrRef } from './github'
 import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { parseReview, readHead, serializeReview, type Review } from './format'
 import { coded } from './i18n'
-import { changedFiles, repoOfRemote } from './gh-model'
+import { changedFiles } from './gh-model'
 import { remotesOf } from './agent-session'
 import { unpack } from './handoff'
 import { holdAutoOpen, openPrLocally, prInfo, pullSpec } from './pr-local'
@@ -39,9 +39,9 @@ async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[
   }
   let left = await missing()
   if (!left) return
-  // The remote that fetches from the PR's repo; without one, those that do not show whose they are (behind an SSH host alias).
-  // Never one that is another repo's: its PR of the same number is another PR.
-  const remotes = (await remotesOf(cwd)).map(([name, url]) => ({ name: name!, repo: repoOfRemote(url!) }))
+  // The remote that fetches from the PR's repo; without one, those behind an SSH alias that ssh does not know
+  // either. Never one that is another repo's or on another host: its PR of the same number is another PR.
+  const remotes = await Promise.all((await remotesOf(cwd)).map(async ([name, url]) => ({ name: name!, ...(await githubRepoAt(cwd, url!)) })))
   const isPrs = (repo?: string) => repo?.toLowerCase() === `${pr.owner}/${pr.repo}`.toLowerCase()
   let own = remotes.filter((r) => isPrs(r.repo))
   // A renamed or moved repo's remote may still have its old name, which GitHub answers with the new one.
@@ -50,7 +50,7 @@ async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[
     own = remotes.filter((_, i) => isPrs(now[i]))
   }
   let failed: Error | undefined
-  for (const remote of new Set((own.length ? own : remotes.filter((r) => !r.repo)).map((r) => r.name))) {
+  for (const remote of new Set((own.length ? own : remotes.filter((r) => r.unknown)).map((r) => r.name))) {
     await run(cwd, ['fetch', '--quiet', '--no-tags', remote, pullSpec(remote, pr.number)]).catch((e: Error) => (failed ??= e))
     if (!(left = await missing())) return
   }
@@ -160,7 +160,7 @@ export async function openCreatedPr(
   deps: Deps,
   e: { workspaceId: string; kind: string; path: string; branch: string },
   seen: Set<string>,
-  prOf = (cwd: string, branch: string) => revParse(cwd, 'HEAD').then((at) => openPrOfBranch(ghExec(cwd), branch, at)),
+  prOf = (cwd: string, branch: string): Promise<PrRef | undefined> => prOfHead(cwd, `refs/heads/${branch.replace(/^refs\/heads\//, '')}`, { open: true }).catch(() => undefined),
   open = (ref: PrRef, path: string) => openPullRequest(orca, { ...deps, openInEditor: openQuietly(orca) }, ref, path)
 ): Promise<string | undefined> {
   if (e.kind !== 'worktree' || !isSafeRef(e.branch) || seen.has(e.workspaceId)) return undefined
@@ -179,7 +179,7 @@ export const openQuietly = (orca: OrcaWorkerApi) => async (ws: Workspace, rel: s
 
 /** The focused workspace's branch PR, if it has one (for "open latest review" with no review of its own). */
 export async function branchPrOf(cwd: string): Promise<PrRef | undefined> {
-  return branchPr(ghExec(cwd)).catch(() => undefined)
+  return prOfHead(cwd).catch(() => undefined)
 }
 
 // One answer with the PR (its body up to ~200 kB of UTF-8) under Orca's 1 MiB and 10,000 values: an item too big for its share waits for gh.page.

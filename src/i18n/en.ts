@@ -499,6 +499,7 @@ export const en = {
   'gh.refreshedSame': "Now on the PR head. No file's diff changed.",
   'gh.refreshRaced': "The review's diff kept changing while it refreshed (an agent or another tab is writing it). Refresh again once that is done.",
   'gh.diffMoved': "The review's diff changed while this was being checked, so nothing was sent. Your text is kept: check where it sits now, then send it again.",
+  'gh.prLoading': "This review's pull request is still loading, so nothing was sent. Your text is kept: send it again once it is here.",
   'gh.refreshedApart': "Some findings point at lines the new diff no longer shows, so the new head opened as its own review; this one stays as it was.",
   'gh.notReady': "GitHub isn't loaded yet.",
   'gh.listTitle': "GitHub threads",

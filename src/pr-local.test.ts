@@ -1,8 +1,12 @@
 // "로컬 워크트리로 열기" with a fake host and a fake git/gh: the commands run, in order, per case.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { assert, test } from 'orca/testing'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { codeOf } from './i18n'
-import { holdAutoOpen, openPrLocally, prInfo, type Run } from './pr-local'
+import { holdAutoOpen, openPrLocally, prInfo, run, type Run } from './pr-local'
+import { makeRepo } from './test-repo'
 
 const ref = { owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }
 const meta = (cross = false, canModify = false, state = 'OPEN') => JSON.stringify({ title: 'Verdict sync test', headRefName: 'fix/x', isCrossRepository: cross, maintainerCanModify: canModify, state })
@@ -34,7 +38,11 @@ function fake(opts: { cross?: boolean; canModify?: boolean; state?: string; work
   } as unknown as OrcaWorkerApi
   const exec: Run = async (bin, args, cwd) => {
     cmds.push(`${cwd}$ ${bin} ${args.join(' ')}`)
-    if (bin === 'gh' && args[1] === 'view' && args.at(-1) === 'url') return JSON.stringify({ url: opts.prAt?.[cwd] ?? 'https://github.com/Selenehyun/verdict-sandbox/pull/1' })
+    // A worktree's branch tracks the PR ref `prAt` names (this PR's when it names none).
+    if (bin === 'gh' && args[1] === 'view' && args.at(-1)!.startsWith('url,')) return JSON.stringify({ url: `https://github.com/Selenehyun/${args[4]!.split('/')[1]}/pull/${args[2]}`, state: 'OPEN' })
+    if (cwd.startsWith('/w/') && args[1] === '--symbolic-full-name') return `refs/heads/${(opts.workspaces as { path: string; branch: string }[]).find((w) => w.path === cwd)!.branch.replace('refs/heads/', '')}\n`
+    if (cwd.startsWith('/w/') && args[0] === 'config' && args[1]!.endsWith('.merge')) return `refs/pull/${opts.prAt?.[cwd]?.split('/').at(-1) ?? 1}/head\n`
+    if (args[0] === 'ls-remote') return 'git@github.com:Selenehyun/Verdict-Sandbox.git\n'
     if (bin === 'gh' && args[1] === 'view') return meta(opts.cross, opts.canModify, opts.state)
     if (args[0] === 'remote') return remotes[cwd] ?? ''
     if (args[0] === 'worktree') return (opts.workspaces ?? []).map((w) => `worktree x\nbranch refs/heads/${(w as { branch: string }).branch.replace('refs/heads/', '')}\n`).join('\n')
@@ -181,13 +189,31 @@ test('a closed PR: a branch that would nest with one here (fix beside fix/x) is 
   assert.ok(!moved.cmds.some((c) => c.includes('branch -d') || c.includes('branch -D') || c.includes('switch')))
 })
 
-test("a PR head an earlier version kept where the PR's own branch is fetched to makes way for it", async () => {
-  const f = fake()
-  const exec: Run = async (bin, args, cwd) => {
-    const out = await f.exec(bin, args, cwd)
-    if (bin === 'gh' && args[1] === 'view' && args.at(-1) !== 'url') return out.replace('fix/x', 'pr/3/x')
-    return args[0] === 'for-each-ref' && args.at(-1) === 'refs/remotes/upstream/pr' ? 'refs/remotes/upstream/pr/3\nrefs/remotes/upstream/pr/31\n' : out
+test("what an earlier version kept where a same-repo PR's branch is fetched to makes way for it; nothing of a person's is deleted, and a fork or closed PR deletes nothing", async () => {
+  const origin = await makeRepo()
+  await origin.git('branch', 'pr/3/x', 'feature')
+  for (const n of [1, 2]) await origin.git('update-ref', `refs/pull/${n}/head`, 'feature')
+  const refsAfter = async (opts: Parameters<typeof fake>[0]) => {
+    const clone = await mkdtemp(join(tmpdir(), 'clone-'))
+    const git = (...args: string[]) => run('git', args, clone)
+    await git('clone', '-q', '-o', 'upstream', '--single-branch', '-b', 'main', origin.root, '.')
+    // In the way: upstream/pr/3. A person's: another PR head, another remote's, a branch and a tag of the same name.
+    for (const r of ['refs/remotes/upstream/pr/3', 'refs/remotes/upstream/pr/31', 'refs/remotes/other/pr/3', 'refs/heads/pr/3', 'refs/tags/pr/3']) await git('update-ref', r, 'HEAD')
+    const refs = async () => (await git('for-each-ref', '--format=%(refname)')).trim().split('\n')
+    const before = await refs()
+    const f = fake(opts)
+    const exec: Run = async (bin, args, cwd) => {
+      if (bin === 'git' && cwd === '/p/sandbox' && args[0] !== 'remote') return git(...args)
+      const out = await f.exec(bin, args, cwd)
+      return bin === 'gh' ? out.replace('fix/x', 'pr/3/x') : out
+    }
+    await openPrLocally(f.orca, ref, undefined, () => {}, async () => 'x', new Set(), exec)
+    const after = await refs()
+    await rm(clone, { recursive: true, force: true })
+    return { gone: before.filter((r) => !after.includes(r)), made: after.filter((r) => !before.includes(r)) }
   }
-  await openPrLocally(f.orca, ref, undefined, () => {}, async () => 'x', new Set(), exec)
-  assert.deepEqual(f.cmds.filter((c) => c.includes('update-ref') || c.includes(' fetch ')), ['/p/sandbox$ git update-ref -d refs/remotes/upstream/pr/3', '/p/sandbox$ git fetch --no-tags upstream +refs/heads/pr/3/x:refs/remotes/upstream/pr/3/x'])
+  assert.deepEqual(await refsAfter({}), { gone: ['refs/remotes/upstream/pr/3'], made: ['refs/remotes/upstream/pr/3/x'] })
+  const pulled = { gone: [], made: ['refs/verdict/pull/upstream/1/head'] }
+  assert.deepEqual([await refsAfter({ cross: true }), await refsAfter({ state: 'CLOSED' }), await refsAfter({ state: 'MERGED' })], [pulled, pulled, pulled])
+  await rm(origin.root, { recursive: true, force: true })
 })

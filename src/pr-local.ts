@@ -5,8 +5,8 @@
 // included) and the branch Orca made, now unused, is deleted.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { fetchRemotes } from './agent-session'
-import { execProgram } from './git'
-import { GhError, ghExec, type PrRef } from './github'
+import { execProgram, lineOf } from './git'
+import { GhError, ghExec, prOfHead, type PrRef } from './github'
 import { isPrBranch, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 import { coded } from './i18n'
 
@@ -58,7 +58,8 @@ export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): 
   const named = workspaces.filter((w) => branchOf(w) === meta.headRefName)
   // The same branch name is not the same PR (forks): only a worktree whose branch gh resolves to this PR is reused,
   // the pr-<n> one made below included.
-  const prOf = (path: string) => exec('gh', ['pr', 'view', '--json', 'url'], path).then((out) => parsePrUrl((JSON.parse(out) as { url: string }).url), () => undefined)
+  const prOf = (path: string) =>
+    prOfHead(path, undefined, { git: (args) => exec('git', args, path), gh: (args) => exec('gh', args, path).then((stdout) => ({ code: 0, stdout, stderr: '' }), (e: Error) => ({ code: 1, stdout: '', stderr: e.message })) }).catch(() => undefined)
   let existing: (typeof workspaces)[number] | undefined
   for (const w of [...named, ...workspaces.filter((x) => isPrBranch(branchOf(x), ref.number))]) {
     if (samePr(await prOf(w.path), ref)) {
@@ -105,14 +106,15 @@ export async function openPrLocally(
   step('fetch')
   const tracking = `refs/remotes/${p.remote}/${info.headRef}`
   const fetch = (spec: string) => exec('git', ['fetch', '--no-tags', p.remote, spec], p.path).then(() => spec.slice(spec.indexOf(':') + 1))
-  // A PR head an earlier version kept at refs/remotes/<remote>/pr/<n> blocks a branch named `pr` or `pr/<n>/…`. No branch of
-  // the remote can be there while this one exists, so it goes.
-  if (/^pr(\/|$)/.test(info.headRef))
+  // A merged or closed PR's branch may be deleted, or another one made under its name: its head is refs/pull/<n>/head,
+  // and its worktree is a branch of ours that tracks that ref (prOfHead finds the PR by it, so it is reused next time).
+  const pulled = info.cross || info.closed
+  // A PR head an earlier version kept at refs/remotes/<remote>/pr/<n> blocks a branch named `pr` or `pr/<n>/…`. Such a branch
+  // is on this very remote now, which cannot hold both names: what is in the way is stale.
+  if (!pulled && /^pr(\/|$)/.test(info.headRef))
     for (const r of (await exec('git', ['for-each-ref', '--format=%(refname)', `refs/remotes/${p.remote}/pr`], p.path)).split('\n'))
       if (r && (r.startsWith(`${tracking}/`) || tracking.startsWith(`${r}/`))) await exec('git', ['update-ref', '-d', r], p.path)
-  // A merged or closed PR's branch may be deleted, or another one made under its name: its head is refs/pull/<n>/head,
-  // and its worktree is a branch of ours that tracks that ref (gh pr view finds the PR by it, so it is reused next time).
-  const into = info.cross || info.closed ? await fetch(pullSpec(p.remote, ref.number)) : await fetch(`+refs/heads/${info.headRef}:${tracking}`)
+  const into = pulled ? await fetch(pullSpec(p.remote, ref.number)) : await fetch(`+refs/heads/${info.headRef}:${tracking}`)
   const head = (await exec('git', ['rev-parse', '--verify', `${into}^{commit}`], p.path)).trim()
   // The PR's branch here, chosen before anything is made. git refuses a branch another worktree has checked out, and gh pr
   // checkout takes over a local branch of that name (fast-forwards it, points its upstream at the PR): only a name nobody
@@ -122,7 +124,7 @@ export async function openPrLocally(
   // git keeps `feature` and `feature/x` apart as a file and a folder: a name either side of a branch here is refused.
   const heads = (await exec('git', ['for-each-ref', '--format=%(refname)', 'refs/heads'], p.path)).split('\n')
   const nested = (branch: string) => heads.some((r) => r && (r.startsWith(`refs/heads/${branch}/`) || `refs/heads/${branch}`.startsWith(`${r}/`)))
-  const cfg = (branch: string, k: string) => exec('git', ['config', `branch.${branch}.${k}`], p.path).then((s) => s.trim(), () => '')
+  const cfg = (branch: string, k: string) => exec('git', ['config', `branch.${branch}.${k}`], p.path).then(lineOf, () => '')
   const tracks = async (branch: string, merge: string) => (await cfg(branch, 'remote')) === p.remote && (await cfg(branch, 'merge')) === merge
   // A closed PR's branch of ours (opened before, its worktree since removed) is taken again while it is at the PR's head.
   let kept = false
