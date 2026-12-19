@@ -397,7 +397,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   if (model.getValue() !== text) model.setValue(text)
   // Read again after a failed check: the strip drawn before this read shows the new verdict too.
   const check = stop.kind !== 'claim' && ft.text !== undefined ? verifyPlace(stop, ft.text) : undefined
-  if (check && JSON.stringify(check) !== JSON.stringify(checks.get(`${f.id}/${stop.key}`))) (checks.set(`${f.id}/${stop.key}`, check), renderSoon())
+  if (check && JSON.stringify(check) !== JSON.stringify(checks.get(checkKey(f, stop)))) (checks.set(checkKey(f, stop), check), renderSoon())
   const prev = ed.getModel()
   if (prev !== model) {
     if (prev) walkViews.set(prev.uri.toString(), ed.saveViewState())

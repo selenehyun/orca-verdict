@@ -87,8 +87,9 @@ export function mergeReview(base: Review, outside: Review, mine: Review): Review
       checks = same(outside.checks, base.checks) ? mine.checks : carried.review.checks
       outside = withTabPlaces(base, outside, mine, { ...outside, findings: carried.review.findings, notes: carried.review.notes })
     }
-  } else if (!read && (!same(base.files, outside.files) || !same(base.github, outside.github))) {
+  } else if (!same(base.files, outside.files) || !same(base.github, outside.github)) {
     // The disk brought a new diff: the tab's own notes and answers follow their lines onto it.
+    // shortcut: what the two diffs cannot tell stays unconfirmed (no gh.lines read here, a merge is pure); 새로고침 confirms it.
     const onto = carryReview(mine, outside).review
     mine = { ...mine, findings: onto.findings, notes: onto.notes }
   }
