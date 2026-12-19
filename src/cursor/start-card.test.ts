@@ -45,6 +45,10 @@ test('gate: a skim shows it only before anything was read', () => {
   const r = new StartGate()
   r.event({ kind: 'rest', target: 'old:L12' }, 'quiet')
   assert.equal(r.event({ kind: 'skim' }, 'quiet'), null)
+  const waited = new StartGate()
+  waited.event({ kind: 'idle', seconds: 45, since: 'open' }, 'quiet')
+  waited.event({ kind: 'rest', target: 'L12' }, 'quiet')
+  assert.equal(waited.event({ kind: 'skim' }, 'normal'), null, 'nor for an idle from before the reading')
 })
 
 test('gate: a selection or a viewed file cancels it, and hides it when up', () => {

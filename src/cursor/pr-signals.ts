@@ -157,7 +157,7 @@ export class StartGate {
     if (e.kind === 'idle' && e.since === 'open') this.idle = Math.max(this.idle, e.seconds)
     else if (e.kind === 'skim') this.skimmed = true
     else return null
-    if (this.state !== 'waiting' || !this.due(level)) return null
+    if (this.state !== 'waiting' || !this.due(level) || (e.kind === 'skim' && this.read)) return null
     this.state = 'shown'
     return 'show'
   }

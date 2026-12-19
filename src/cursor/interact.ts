@@ -163,7 +163,7 @@ export function occurrences(files: ReviewFile[], word: string, side: Side): Plac
  *  `lock(key) {` does outside C#. Only that form: `const lock = …` and `async lock(k) {` are always found. */
 const CONTROL: [RegExp, string[]][] = [
   [/(?:)/, ['if', 'elif', 'for', 'while', 'switch', 'catch']],
-  [/\.(cs|php|p[lm]|rb|sh)$/i, ['foreach', 'until', 'unless']],
+  [/(?<!\.([cm]?[jt]sx?|vue|svelte|java|kts?|swift|dart|go|rs))$/i, ['foreach', 'until', 'unless']], // also C++ (Qt), PHP, PowerShell, Perl
   [/\.cs$/i, ['using', 'lock', 'fixed']],
   [/\.(java|kts?|scala|groovy)$/i, ['synchronized']],
   [/\.(kts?|groovy|[cm]?js)$/i, ['with']]
@@ -193,10 +193,11 @@ export function definition(files: ReviewFile[], word: string): Place | undefined
 export function refIn(text: string, files: ReviewFile[]): { path: string; line: number; endLine: number } | undefined {
   // Not the end of another name or of a path this review does not have (`./` aside). A letter of another script ends an ASCII
   // path's sentence (`은src/a.ts`) but is part of a name in that script.
-  // In an open `…` a space before it is part of the path written there, so it is another file.
+  // In an open `…` a name after a space is the end of another path written there (`my notes.md`); one with a folder is a path
+  // of its own, as in a command (`vitest src/a.ts`).
   const quoted = (at: string) => /\s$/.test(at) && (at.slice(at.lastIndexOf('\n') + 1).match(/`/g)?.length ?? 0) % 2 === 1
   const ends = (before: string, name: string) =>
-    before.endsWith(name) && !quoted(before.slice(0, -name.length)) && !(/^[\w.]/.test(name) ? /[\w.\\/-]$/ : /[\p{L}\p{N}_.\\/-]$/u).test(before.slice(0, -name.length).replace(/(^|[^\w.\\/-])\.[\\/]$/, '$1'))
+    before.endsWith(name) && (!quoted(before.slice(0, -name.length)) || (name.includes('/') && files.some((f) => f.path === name))) && !(/^[\w.]/.test(name) ? /[\w.\\/-]$/ : /[\p{L}\p{N}_.\\/-]$/u).test(before.slice(0, -name.length).replace(/(^|[^\w.\\/-])\.[\\/]$/, '$1'))
   const longest = (names: { path: string; name: string }[]) => names.filter((x) => names.every((y) => y.name.length <= x.name.length))
   const whole = files.map(({ path }) => ({ path, name: path }))
   const parts = whole.flatMap(({ path }) => [...path.matchAll(/\//g)].map((x) => ({ path, name: path.slice(x.index + 1) })))

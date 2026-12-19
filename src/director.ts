@@ -266,9 +266,10 @@ export function completeCues(text: string): unknown[] {
 const SIGNED_OUT = [
   /\b(not|no longer) (logged|signed) ?in\b|\b(logged|signed) out\b/i,
   /\b(please|must|need to|have to)( be| run)? ['"`/]*((claude|codex|auth) )*(log|logged|sign|signed) ?in\b|\/login\b|\b(log|sign) ?in (again|required)\b/i,
+  /\b(failed to|could ?n.t|cannot|unable to|not) authenticated?\b/i,
   /authentication[_ ]?error|\bunauthenticated\b|\bunauthori[sz]ed(error)?\b|\bauthentication (is )?(required|failed)\b/i,
-  /\b(invalid|missing|expired|incorrect|revoked|no) ((oauth|access|refresh|auth|bearer|your) )*(api[ _]key|credentials?|(oauth|access|refresh|auth|bearer) token|authori[sz]ation)\b/i,
-  /\b(api[ _]key|credentials?|(oauth|access|refresh|auth|bearer) token)( is| are| has| have)?( been)? (expired|revoked|invalid|missing|required)\b/i
+  /\b(invalid|missing|expired|incorrect|revoked|no) ((oauth|access|refresh|auth|authentication|bearer|your) )*((x-)?api[ _-]key|credentials?|(oauth|access|refresh|auth|bearer) token|authori[sz]ation)\b/i,
+  /\b(api[ _-]key|credentials?|(oauth|access|refresh|auth|bearer) token)( is| are| has| have)?( been)? (expired|revoked|invalid|missing|required)\b/i
 ]
 export const isSignedOut = (text: string) => SIGNED_OUT.some((re) => re.test(text))
 /** The CLI is not there: spawn's own error, or a wrapper's shell that did not find it (127 and the CLI's name). Anything else
