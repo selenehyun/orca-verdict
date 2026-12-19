@@ -123,7 +123,7 @@ export function walkStep(delta: number) {
 // ---- 묻기 (?): asked in the card or at a walkthrough step, answered on the spot (explained, or checked) ----
 // The answer is its own track (explain.answers): the finding's chain is never changed by it.
 /** The one answer being written (or that failed), for its card. */
-export type Live = { id: string; requestId: string; answerId: string; choice: ExplainChoice; text: string; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[] }
+export type Live = { id: string; requestId: string; answerId: string; choice: ExplainChoice; text: string; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean }
 export let live: Live | undefined
 export function setLive(next: Live | undefined) {
   live = next
@@ -178,6 +178,14 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   for (const p of places.values()) {
     const ft = await fileText(p.ref, p.path)
     if (ft.text !== undefined) for (const w of fileWindows(ft.text, p.focus)) files.push({ path: p.path, ref: p.ref, ...w })
+  }
+  // Cancelled (or replaced) while the code was read: nothing was sent yet, so nothing starts.
+  if (live?.requestId !== requestId) return
+  if (live.cancelled) {
+    cursor?.thinking(false)
+    act({ type: 'request', id: live.id, request: live.request })
+    live = { ...live, state: 'error', error: coded('live.cancelled') }
+    return render()
   }
   const earlier = answersOf(f).flatMap((a) => a.steps)
   const ask: ExplainAsk = {
@@ -256,6 +264,7 @@ async function investigateLive(f: Finding, ask: ExplainAsk) {
 export function cancelLive() {
   const l = live
   if (!l || l.state !== 'thinking') return
+  live = { ...l, cancelled: true } // askLive reads it once the code is read, before anything is sent
   void orca.plugin.request('explain.cancel', { requestId: l.requestId }).catch(() => null)
 }
 export function listenExplain() {
@@ -313,7 +322,7 @@ function walkHeadline(f: Finding, track?: string) {
 
 export function renderWalk() {
   const f = walk && review?.findings.find((x) => x.id === walk!.id)
-  const stops = f ? walkStops(f, walk!.track) : []
+  const stops = f ? walkStops(f, walk!.track, review!.files.find((x) => x.path === f.file)) : []
   if (!f || !stops.length) {
     walk = undefined
     walkEl.hidden = true

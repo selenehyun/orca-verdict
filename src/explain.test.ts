@@ -87,4 +87,8 @@ test('migration: live steps appended to the chain move into an answer, content k
   assert.deepEqual(g.explain!.answers, [{ id: 'answer-0f3a9c2e-1111-2222', requestId: '0f3a9c2e-1111-2222', choice: 'path', at, answer: 'push마다 토큰이 노출돼요.', steps: live.slice(1) }])
   assert.equal(liftLiveSteps(g), g, 'nothing left to move: same object, no write')
   assert.deepEqual(walkStops(g, 'answer-0f3a9c2e-1111-2222').map((s) => s.line), [6, 192])
+  // Reading the file moves them, so the MCP tools see the answer too, and the editor writes it back.
+  const read = parseReview(serializeReview({ ...review, findings: [f] }))
+  assert.ok(read.ok && read.repaired?.length)
+  if (read.ok) assert.deepEqual([read.review.findings[0].explain!.steps, read.review.findings[0].explain!.answers?.map((a) => a.id)], [chain, ['answer-0f3a9c2e-1111-2222']])
 })

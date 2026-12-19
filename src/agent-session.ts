@@ -426,11 +426,14 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
     return { ok: true }
   })
 
+  /** Requests cancelled before they started (the cancel overtook the request getting ready). */
+  const cancelled = new Set<string>()
   orca.panels.handle('explain.investigate', async ({ ask, workspacePath }, { panel }) => {
     const ws = await deps.resolveWorkspace(workspacePath).catch(() => undefined)
     if (!ws) return { started: false, error: coded('worker.noWorkspace') }
     const { agent, model, effort, cli, missing } = await runnerFor(panel.id, 'investigate')
     if (!cli) return { started: false, error: missing }
+    if (cancelled.delete(ask.requestId)) return { started: false, error: coded('live.cancelled') }
     const inv = new Investigator({ command: [cli], agent, model, effort, onUsage: costTo(orca, panel.id, 'investigate') })
     checks.set(ask.requestId, inv)
     const to = { panel: panel.id }
@@ -453,6 +456,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
   orca.panels.handle('explain.cancel', ({ requestId }, { panel }) => {
     const hit = checks.get(requestId)?.cancel(requestId) ?? false
     if (!hit) explainers.get(panel.id)?.explainer.cancel()
+    // It may still be getting ready (settings, workspace): it stops before it starts.
+    if (!hit) (cancelled.add(requestId), setTimeout(() => cancelled.delete(requestId), 60_000))
     return { ok: true }
   })
 
@@ -477,6 +482,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
   orca.panels.handle('explain.ask', async ({ ask }, { panel }) => {
     const e = await explainerFor(panel.id)
     if (typeof e === 'string') return { steps: [], dropped: [], ms: 0, error: e, model: '' }
+    if (cancelled.delete(ask.requestId)) return { steps: [], dropped: [], ms: 0, error: coded('live.cancelled'), model: '' }
     const r = await e.ask(ask, (live) => orca.panels.post('explain.live', { requestId: ask.requestId, ...live }, { panel: panel.id }))
     orca.log(`explain ${ask.requestId} (${e.opts.model}, ${ask.choice}): ${r.steps.length} steps, sent ${r.sentMs ?? '-'} ms, first text ${r.firstPieceMs ?? '-'} ms, first step ${r.firstStepMs ?? '-'} ms, all ${r.ms} ms${r.error ? `, ${r.error}` : ''}${r.dropped.length ? `; dropped ${r.dropped.join('; ')}` : ''}`)
     return { ...r, model: e.opts.model || `${e.opts.agent ?? 'claude'} default` }

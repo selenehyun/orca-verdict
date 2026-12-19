@@ -2,6 +2,7 @@
  *  Shared by the editor, the worker and the MCP server. */
 import { type AgentUsage, agentUsageOf } from './cost'
 import { type AgentChecks, checksOf } from './checks'
+import { liftLiveSteps } from './explain'
 import { parseSkillList, parseSkillRun, type SkillList, type SkillRun } from './skills'
 
 export type LineType = 'add' | 'del' | 'ctx'
@@ -173,7 +174,7 @@ export type Review = {
   skills?: SkillList
   skillRun?: SkillRun
 }
-/** `repaired`: what reading fixed on the way (duplicate ids); the document differs from the review until it is written back. */
+/** `repaired`: what reading fixed on the way (duplicate ids, appended live steps); the document differs from the review until it is written back. */
 export type ParseResult = { ok: true; review: Review; repaired?: string[] } | { ok: false; errors: string[]; text: string }
 
 export const FORMAT_VERSION = 4
@@ -498,6 +499,11 @@ export function parseReview(text: string): ParseResult {
   }
 
   if (errors.length > 0 || !title) return { ok: false, errors, text }
+  // Live steps that an older build appended to the chain move into their answer track.
+  findings.forEach((f, i) => {
+    const lifted = liftLiveSteps(f)
+    if (lifted !== f) (findings[i] = lifted), repaired.push(`findings "${f.id}": appended live steps moved into answer tracks`)
+  })
   // Notes and questions are one kind of entry now: a note on a finding's lines becomes a comment in its
   // thread (left for the agent, not handed over). A note on lines without a finding stays a note.
   for (let i = notes.length - 1; i >= 0; i--) {

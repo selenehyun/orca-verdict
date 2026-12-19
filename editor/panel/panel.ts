@@ -496,14 +496,16 @@ document.addEventListener(
     else if (!idle) return
     else if ((e.key === 'j' || e.key === 'k') && host.tab() === 'files') return
     else if (e.key === 'j' || e.key === 'k') {
-      const order = navOrder(panelModel(r))
+      const m = panelModel(r)
+      const order = navOrder(m)
       if (!order.length) return
       const cur = host.currentId()
-      const lead = order.findIndex((id) => id === cur || targets(id).includes(cur ?? ''))
+      const lead = order.findIndex((id) => id === cur || groupTargets(m, id).includes(cur ?? ''))
       host.focus(order[(lead + (e.key === 'j' ? 1 : -1) + order.length) % order.length])
     } else if (e.key === 'Enter' && !t.closest('button, a, summary')) {
       const cur = host.currentId()
-      const g = cur && panelModel(r).first.concat(panelModel(r).batch).flatMap((s) => s.groups).find((x) => x.members.length > 1 && x.members.some((f) => f.id === cur))
+      const m = cur ? panelModel(r) : undefined
+      const g = m && m.first.concat(m.batch).flatMap((s) => s.groups).find((x) => x.members.length > 1 && x.members.some((f) => f.id === cur))
       if (!g) return
       toggleGroup(g.key)
       host.render()

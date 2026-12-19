@@ -1,6 +1,6 @@
 /** Walkthrough of a finding's explanation, and the check that keeps it honest. Pure: shared by the
  *  editor and its tests. */
-import type { Answer, AnswerChoice, CodePlace, CodeRef, ExplainRequest, Finding, Step } from './format'
+import { type Answer, type AnswerChoice, type CodePlace, type CodeRef, type ExplainRequest, type Finding, fileStatus, type ReviewFile, type Step } from './format'
 import { coded, t } from './i18n'
 
 /** One stop of the walkthrough: a claim, a code step, or one hop of a trace. */
@@ -19,13 +19,15 @@ export type Stop = {
   symbol?: string
 }
 
-/** The stops in order: the claim points at the finding's own lines on the new side. */
-/** `track`: an on-the-spot answer's id; its walkthrough is that answer's steps only. */
-export function walkStops(f: Finding, track?: string): Stop[] {
+/** The stops in order: the claim points at the finding's own lines, on the old side for a deleted
+ *  `file` (its findings sit on its old lines), else the new side.
+ *  `track`: an on-the-spot answer's id; its walkthrough is that answer's steps only. */
+export function walkStops(f: Finding, track?: string, file?: Pick<ReviewFile, 'status' | 'hunks'>): Stop[] {
+  const claimRef: CodeRef = file && fileStatus(file) === 'deleted' ? 'base' : 'head'
   const stops: Stop[] = []
   const steps = track ? (answerOf(f, track)?.steps ?? []) : (f.explain?.steps ?? [])
   for (const s of steps) {
-    if (s.kind === 'claim') stops.push({ key: s.id, stepId: s.id, kind: 'claim', path: f.file, ref: 'head', line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}), note: s.text })
+    if (s.kind === 'claim') stops.push({ key: s.id, stepId: s.id, kind: 'claim', path: f.file, ref: claimRef, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}), note: s.text })
     else if (s.kind === 'code') stops.push({ key: s.id, stepId: s.id, kind: 'code', path: s.path, ref: s.ref, line: s.line, ...(s.endLine ? { endLine: s.endLine } : {}), note: s.note, ...(s.snippet !== undefined ? { snippet: s.snippet } : {}) })
     else s.hops.forEach((h, i) => stops.push({ ...h, key: `${s.id}#${i}`, stepId: s.id, kind: 'hop', hop: i }))
   }

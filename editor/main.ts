@@ -1,7 +1,7 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
 import { DISMISS_REASONS, isOneSided, parseReview, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
-import { liftLiveSteps, walkStops } from '../src/explain'
+import { walkStops } from '../src/explain'
 import { type Action, needsDecision, nextUndecided, orderFindings, progress, reasonLabel, reduce, roundDone } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import '../src/protocol'
@@ -592,7 +592,8 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>) {
   // Filled into the document, so each file is kept only while the review still parses: a finding whose line
   // the diff no longer shows (the branch moved) would leave a file that no longer opens.
   const opens = (fs: ReviewFile[]) => parseReview(serializeReview({ ...cur, files: fs })).ok
-  const filled = cur.files.map((f) => (f.hunks ? f : { ...byPath.get(f.path), ...f, hunks: byPath.get(f.path)?.hunks ?? [] }))
+  // A file git did not list stays without hunks: it is reported below, with 다시 시도, not shown empty.
+  const filled = cur.files.map((f) => (f.hunks || !byPath.has(f.path) ? f : { ...byPath.get(f.path), ...f, hunks: byPath.get(f.path)?.hunks ?? [] }))
   // shortcut: one whole-review parse per file when the full one fails (rare: the branch moved); validate per file if big reviews stall here.
   const kept = opens(filled) ? filled : filled.map((f, i) => (f === cur.files[i] || opens(cur.files.map((g, j) => (j === i ? f : g))) ? f : cur.files[i]))
   setReview({ ...cur, files: kept })
@@ -609,7 +610,10 @@ async function bindHome(r: Review) {
       .then(
         (x) => x.workspacePath,
         async (e: unknown) => {
-          if (codeOf(String(e)) === 'workspace.remote') return ((tries = 0), (unreachable = textOf(String(e))), render(), undefined)
+          const code = codeOf(String(e))
+          if (code === 'workspace.remote') return ((tries = 0), (unreachable = textOf(String(e))), render(), undefined)
+          // A coded error is the worker's answer (no such file): asking again gets the same one. Only a dropped call is asked again.
+          if (code) tries = 1
           return tries === 1 ? console.warn('review workspace not found', e) : await new Promise((ok) => setTimeout(ok, 1500)), undefined
         }
       )
@@ -628,14 +632,9 @@ async function show(result: ParseResult, first = false, same = false) {
   }
   const firstLoad = !review
   review = result.review
-  // Live steps that an older build appended to the chain move into their answer track, once, in the document.
-  const lifted = review.findings.map(liftLiveSteps)
-  const moved = lifted.some((f, i) => f !== review!.findings[i])
-  if (moved) review = { ...review, findings: lifted }
-  // Reading repaired the file (duplicate ids merged or renamed): write the repaired review back, once.
+  // Reading repaired the file (duplicate ids merged or renamed, live steps lifted): write the repaired review back, once.
   if (result.repaired?.length) console.warn(`review-tour: repaired the review file: ${result.repaired.join('; ')}`)
-  if (moved) console.warn('review-tour: moved appended live steps into answer tracks')
-  if (moved || result.repaired?.length) docApi.change({ ok: true, review })
+  if (result.repaired?.length) docApi.change({ ok: true, review })
   // Found while the first frame draws (it can scan every workspace); the git and file requests wait for it.
   const bound = firstLoad ? bindHome(review) : Promise.resolve()
   if (firstLoad) {
