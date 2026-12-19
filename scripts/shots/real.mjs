@@ -53,7 +53,7 @@ async function realDirector() {
 }
 // The page loads only these (stub.js, .shots/main.js from build.sh, Monaco's css/worker); the rest of the checkout
 // (.git, .env, src) stays unserved, and the Host check refuses DNS-rebound pages that resolve to 127.0.0.1.
-const SERVED = ['scripts/shots', '.shots', 'vendor'].map((d) => join(root, d) + sep)
+const SERVED = ['scripts/shots', '.shots', 'vendor', 'examples'].map((d) => join(root, d) + sep)
 const server = createServer(async (req, res) => {
   const self = `127.0.0.1:${server.address().port}`
   if (req.headers.host !== self) return res.writeHead(403).end()
@@ -84,7 +84,7 @@ const level = process.argv[2] ?? 'quiet'
 const file = process.argv[3] ?? 'sample.orcareview'
 const mode = process.argv[4] ?? 'unified'
 const profile = mkdtempSync(join(tmpdir(), 'rt-'))
-const chrome = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`, 'about:blank'], { stdio: 'ignore' })
+const chrome = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', ...(process.argv[5] === 'readme' ? ['--force-color-profile=srgb', '--disable-lcd-text', '--hide-scrollbars'] : []), '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`, 'about:blank'], { stdio: 'ignore' })
 chrome.on('error', (e) => (console.error(`Chrome did not start (${e.message}); set CHROME to its binary`), process.exit(1)))
 process.on('exit', () => {
   chrome.kill()
@@ -140,7 +140,14 @@ const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textCon
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}` })
+// README images (scene readme): nothing may depend on when or where they are taken.
+if (process.argv[5] === 'readme') {
+  await cdp('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{ const D = Date, at = D.parse('2026-12-18T09:00:00Z'); globalThis.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(D.now()) } }; D.now = Date.now = () => at + Math.floor(performance.now())
+    addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important }' }))) }` })
+}
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}` })
 await sleep(4000)
 if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'rt-debug.png'), Buffer.from(s.data, 'base64')); console.log(logs.join('\n')); process.exit(0) }
 const results = {}
@@ -151,6 +158,36 @@ const step = async (name, fn) => {
   await sleep(900)
   const after = await selects()
   results[name] = { at: Math.round((await ev('performance.now()')) - t0), label: await shown(), offer: await ev(`!document.querySelector('.ac-ask').hidden`) }
+}
+// The images of README.md and orca-plugin.json (scripts/shots/readme.mjs lists and runs them):
+// real.mjs <level> <file> <mode> readme <ready selector> <out.png> [committed.png]. Saves the screen once it holds
+// still, and prints how many pixels differ visibly from the committed image (-1: none yet, or another size).
+if (process.argv[5] === 'readme') {
+  const fs = await import('node:fs')
+  const [ready, out, committed] = process.argv.slice(6)
+  for (let i = 0; i < 80 && !(await ev(`!!document.querySelector(${JSON.stringify(ready)})`)); i++) await sleep(250)
+  let last, same = 0
+  for (let i = 0; i < 60 && same < 4; i++) {
+    const { data } = await cdp('Page.captureScreenshot')
+    same = data === last ? same + 1 : 0
+    last = data
+    await sleep(200)
+  }
+  const bad = logs.find((l) => l.startsWith('EXC')) ?? (same < 4 ? 'the screen never held still' : !(await ev(`!!document.querySelector(${JSON.stringify(ready)})`)) && `no ${ready} on screen`)
+  if (bad) (console.error(bad), process.exit(1))
+  fs.writeFileSync(out, Buffer.from(last, 'base64'))
+  const old = committed && fs.existsSync(committed) ? fs.readFileSync(committed, 'base64') : ''
+  const differ = old === last ? 0 : !old ? -1 : await ev(`(async () => {
+    const px = async (b64) => { const i = new Image(); i.src = 'data:image/png;base64,' + b64; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); return c.getImageData(0, 0, i.width, i.height) }
+    const a = await px('${old}'), b = await px('${last}')
+    if (a.width !== b.width || a.height !== b.height) return -1
+    let n = 0
+    for (let i = 0; i < a.data.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(a.data[i + c] - b.data[i + c]) > 8)) n++
+    return n
+  })()`)
+  if (!Number.isInteger(differ)) (console.error('could not compare with the committed image'), process.exit(1))
+  console.log('DIFFER', differ)
+  process.exit(0)
 }
 // GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1.orcareview unified gh <scene>): the recorded
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.

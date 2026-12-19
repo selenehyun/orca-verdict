@@ -2,7 +2,7 @@
 // worker's gh.* answers, with an in-memory GitHub that applies writes, so clicks show their real outcome.
 // ?gh=remote (PR-URL review) | ?gh=checkout ; ?moved=1 makes the PR head move past the review's snapshot.
 const q = new URLSearchParams(location.search)
-const rec = await (await fetch('./sandbox-pr1.rec.json')).json()
+const rec = await (await fetch('./' + (q.get('rec') ?? 'sandbox-pr1.rec.json'))).json()
 const pr = { ...rec.pr }
 if (q.get('moved')) pr.headSha = 'c0ffee' + pr.headSha.slice(6)
 let threads = structuredClone(rec.threads)

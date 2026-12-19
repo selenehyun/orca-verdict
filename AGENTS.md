@@ -1,6 +1,6 @@
 # Checks
 
-- Run `sh scripts/check.sh` once, right before pushing. It runs tsc, `orca plugin test`, `check`, `validate`, fails if `scripts/build-mcp.sh` changes the committed bundle, then runs `scripts/smoke.mjs`; it stops at the first failure.
+- Run `sh scripts/check.sh` once, right before pushing. It runs tsc, `orca plugin test`, `check`, `validate`, fails if `scripts/build-mcp.sh` changes the committed bundle, or if the README is stale, then runs `scripts/smoke.mjs`; it stops at the first failure.
 - While iterating, run only what you touched ([Develop](docs/reference.md#develop)).
 - If a check fails, fix the cause before re-running. If it fails twice, stop and report.
 
@@ -9,6 +9,7 @@
 - **Never load the plugin.** No `orca plugin dev load|reload|unload|watch`, no `--approve`. Only the owner's main checkout is loaded in Orca; it is reloaded after merges ([why](docs/reference.md#parallel-development)).
 - **Shots:** use the headless harness in `scripts/shots/` with the seeded sample reviews only, never real repos' data. Never show, focus or activate the owner's Orca window.
 - **UI PRs:** review your shots with [docs/ux-review.md](docs/ux-review.md) and put its "Top fixes" in your report, not the PR conversation.
+- **README:** when a change alters what people see or can do, run `node scripts/docs.mjs`, then check the prose with the `readme-check` skill. Rerun the command after a rebase.
 - **Host APIs:** read `orca skills get orca-plugin-authoring` (and `--reference testing|workflow|recipes|host-api`) instead of guessing. Follow the official template and recipe patterns.
 - **Parallel development:** one worktree and branch per task. Rebase on `origin/main` before opening the PR and again before merging. Keep diffs focused; never drop others' work when resolving conflicts.
 - **PRs:** fill in [the template](.github/pull_request_template.md). Self-review results are recorded only by ticking its box, never as PR comments.

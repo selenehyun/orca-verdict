@@ -26,5 +26,6 @@
 - [ ] Small and focused; rebased on `origin/main`
 - [ ] `sh scripts/check.sh` passes
 - [ ] Before/after shots for UI changes, or `N/A` with reason
+- [ ] README checked against this change (`node scripts/docs.mjs`, then the `readme-check` skill)
 - [ ] Shots use seeded data only
 - [ ] Self-reviewed for correctness (code-review)
