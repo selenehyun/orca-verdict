@@ -441,6 +441,7 @@ export const es: Catalog = {
   'gh.err.noPr': "Esta rama no tiene pull request en GitHub.",
   'gh.err.account': "gh usa ahora la cuenta {detail}, no la que leyó esta PR, así que no se envió nada. La PR se muestra de nuevo para {detail}: revísala y vuelve a intentarlo. Tu texto se conserva.",
   'gh.err.oldDraft': "Tu revisión pendiente se empezó en un commit anterior ({detail}): sus comentarios están en las líneas de ese commit y no se envió nada. Descártala (Enviar revisión → Descartar) o envíala en GitHub y vuelve a intentarlo. Tu texto se conserva.",
+  'gh.err.draftCommit': "GitHub no indica en qué commit está tu revisión pendiente, así que no se envió nada. Descártala (Enviar revisión → Descartar) o envíala en GitHub y vuelve a intentarlo. Tu texto se conserva.",
   'gh.badUrl': "Eso no es un pull request: usa una URL de PR, owner/repo#123, owner/repo 123 o 123.",
   'gh.noRepo': "gh no encuentra un repo de GitHub en este espacio de trabajo: escribe owner/repo#123.",
   'file.renamedFrom': "desde {path}",

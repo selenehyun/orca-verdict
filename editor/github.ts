@@ -4,7 +4,7 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { Finding, Review, ReviewFile } from '../src/format'
-import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, ownFiles, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
+import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, joinThreads, ownFiles, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
@@ -156,26 +156,39 @@ const active = () => status === 'ready' && !!load
 const remote = () => !!r()?.github
 /** A URL review whose PR has a new head (not only a new base). */
 const headMoved = () => remote() && r()!.github!.headSha !== load!.pr.headSha
-/** A checkout review whose files an older build pinned to its head although they were the agent's own (uncommitted lines,
- *  some files only): found once per open (checkOwn); its diff is then no commit's, as a new build would have saved it. */
-let ownAt = ''
-const diffShown = () => {
+/** Whether a checkout review's files are its pinned head's diff (ownFiles, the MCP tool's rule), checked again for
+ *  every review file read in (the same commit can come with other files). `ok` unset: not known yet. */
+let own: { files: Review['files']; done: Promise<void>; ok?: boolean } | undefined
+function ownCheck(): Promise<void> {
+  const review = r()
+  const repo = review?.repo
+  if (!review || review.github || !repo?.headSha) return Promise.resolve()
+  if (own?.files === review.files) return own.done
+  const head = repo.headSha
+  const at = { ...host.where(), ref: head }
+  const o: NonNullable<typeof own> = (own = { files: review.files, done: Promise.resolve() })
+  o.done = (async () => {
+    const real = (await whole('review.refreshDiff', { ...host.where(), base: repo.mergeBase ?? repo.base, head })).files
+    const given = review.files.filter((f) => f.content?.head !== undefined)
+    const texts = new Map(await Promise.all(given.map((f) => whole('file.read', { ...at, path: f.path }).then((x) => [f.path, x.text] as const, () => [f.path, undefined] as const))))
+    o.ok = !ownFiles(review.files, real, texts)
+  })().catch((e: unknown) => {
+    console.warn('own files not compared', e)
+    o.ok = false // not shown to be the commit's diff
+  })
+  void o.done.then(() => own === o && host.render())
+  return o.done
+}
+/** The commits the diff on screen was built from. No head while the check says the files are not that commit's, and,
+ *  for a write (`sure`), until it says they are. */
+const diffShown = (sure = false) => {
   const d = diffAt(r())
-  if (ownAt !== source) return d
+  const review = r()
+  if (!review || review.github || !d.head) return d
+  const ok = own?.files === review.files ? own.ok : undefined
+  if (ok === true || (ok === undefined && !sure)) return d
   const { head: _own, ...rest } = d
   return rest
-}
-async function checkOwn(review: Review, key: string) {
-  const repo = review.repo
-  if (review.github || !repo?.headSha) return
-  const real = await whole('review.refreshDiff', { ...host.where(), base: repo.mergeBase ?? repo.base, head: repo.headSha }).then((x) => x.files, (e: unknown) => console.warn('own files not compared', e))
-  const now = r()
-  if (!real || source !== key || !now) return
-  // A whole text given instead of hunks (content.head) is the commit's only when it is that file there, as the MCP tool decides.
-  const texts = await Promise.all(now.files.filter((f) => f.content?.head !== undefined).map((f) => whole('file.read', { ...host.where(), ref: repo.headSha!, path: f.path }).then((x) => x.text === f.content!.head, () => true)))
-  if (source !== key || (!ownFiles(now.files, real) && !texts.includes(false))) return
-  ownAt = key
-  host.render()
 }
 /** The review's diff is the PR's (the worker checks a write by the same rule): else line threads and line comments
  *  would land on other lines. */
@@ -183,11 +196,10 @@ const headMatches = () => !!load && !diffDiffers(diffShown(), load.pr)
 
 /** Loads the PR when the review (or its GitHub head) changes; no-op otherwise. */
 function sync(review: Review) {
-  // A checkout review's pin too: another review of the same branch is compared again (checkOwn).
+  void ownCheck()
   const key = review.github ? `${review.github.url}@${review.github.headSha}` : `ws:${review.repo?.head ?? ''}@${readHead(review.repo) ?? ''}:${host.where().workspacePath ?? ''}`
   if (key === source) return
   source = key
-  void checkOwn(review, key)
   void fromCache(key).then(() => refresh(true))
 }
 
@@ -230,7 +242,7 @@ async function pages(l: GhLoad) {
       offset = p.next
     }
   }
-  return all
+  return { ...all, threads: joinThreads(all.threads) }
 }
 
 /** Reads overlap (a write's, 새로고침, a new source), and an older one can land last: only a read started after the one
@@ -368,8 +380,9 @@ function write(label: string, m: Mutation, draftKey?: string, done?: () => void)
 }
 async function send(m: Mutation, draftKey?: string, done?: () => void) {
   notice = ''
+  await ownCheck()
   // All the person saw as they pressed: the worker refuses the write when GitHub no longer matches it.
-  const seen = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, diff: diffShown(), pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
+  const seen = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, diff: diffShown(true), pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
   const sent = draftKey && drafts.get(draftKey)
   host.render()
   try {
@@ -381,6 +394,8 @@ async function send(m: Mutation, draftKey?: string, done?: () => void) {
     } else if (m.op === 'edit') editFrom = m.body // an edit replaces the whole comment: the box keeps all of it
     else if (now && sent && now.startsWith(sent)) drafts.set(draftKey, now.slice(sent.length).trimStart()) // what was sent is on GitHub: only the text typed since stays in the box
     // else: changed mid-text while on its way: the box stays open with all of it
+    // The review went out with its verdict: the next one starts at Comment, whatever was typed meanwhile.
+    if (m.op === 'submit') submitEvent = 'COMMENT'
     if (m.op === 'viewed' && m.viewed) host.viewed?.()
     if (out.reconciled) host.flash(t('gh.reconciled'))
     // Viewed changes nothing the next write is checked against, so that one need not wait for it to show.
@@ -754,14 +769,12 @@ function lostTexts(): HTMLElement[] {
 /** Open threads on a file (the files tab's count). */
 const threadCount = (path: string) => threads.filter((x) => x.path === path && !x.isResolved).length
 const viewedOf = (path: string): ViewedState | undefined => (active() ? viewed[path] : undefined)
-/** The diff on screen is another commit's: checking a file would mark code the person has not seen (the worker refuses it). */
-const otherHead = () => !!load && diffDiffers(diffShown(), load.pr) === 'head'
 /** V or the files tab's checkbox: the explicit check that sets GitHub's Viewed. */
 function toggleViewed(path: string) {
   if (!active() || !viewed[path]) return
   // The files tab's box is not disabled while a write runs: it is put back and says why, never dropped silently.
   if (busy) return host.flash(t('gh.err.busy')), host.render()
-  if (viewed[path] !== 'VIEWED' && otherHead()) return host.flash(canComment()!), host.render()
+  if (viewed[path] !== 'VIEWED' && !headMatches()) return host.flash(canComment()!), host.render()
   void write('viewed', { op: 'viewed', path, viewed: viewed[path] !== 'VIEWED' })
 }
 
@@ -773,13 +786,13 @@ function viewedPaths(): string[] {
 function fileHeadExtras(path: string): HTMLElement[] {
   if (!active()) return []
   const state = viewed[path]
-  const box = h('input', { type: 'checkbox', disabled: !!busy || !state || (state !== 'VIEWED' && otherHead()) }) as HTMLInputElement
+  const box = h('input', { type: 'checkbox', disabled: !!busy || !state || (state !== 'VIEWED' && !headMatches()) }) as HTMLInputElement
   box.checked = state === 'VIEWED'
   box.addEventListener('click', (e) => e.stopPropagation())
   box.addEventListener('change', () => void write('viewed', { op: 'viewed', path, viewed: box.checked }))
   return [
     state === 'DISMISSED' ? h('span', { class: 'gh-badge warn', title: t('gh.dismissedTitle') }, t('gh.dismissed')) : null,
-    h('label', { class: 'gh-viewed', title: state !== 'VIEWED' && otherHead() ? canComment() : t('gh.viewedTitle') }, box, h('span', {}, t('gh.viewed'))),
+    h('label', { class: 'gh-viewed', title: state !== 'VIEWED' && !headMatches() ? canComment() : t('gh.viewedTitle') }, box, h('span', {}, t('gh.viewed'))),
     btn(t('gh.fileCommentBtn'), { class: 'btn', title: t('gh.fileCommentTitle') }, () => compose(path))
   ].filter((x): x is HTMLElement => !!x)
 }
@@ -957,8 +970,9 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
 const drop = (card: Asked) => asked.includes(card) && asked.splice(asked.indexOf(card), 1)
 let polling: ReturnType<typeof setInterval> | undefined
 let ticks = 0
-let looks = 0
-// Newest first: the worker looks at 50 ids at most, so each look asks for the next 50.
+// The ids still to look at, newest first: the worker looks at 50 at most, so each look takes the next 50 of them, and a
+// round over all starts again once they are taken (a page number would skip some when answers shrink the list).
+let toLook: string[] = []
 const waiting = () => asked.flatMap((a) => a.turns).filter((x) => x.sent && x.answer === undefined).reverse()
 /** While any question waits: takes its answer (by id), ticks the elapsed time, and turns late ones into the hint. */
 function poll() {
@@ -979,9 +993,11 @@ function poll() {
     // Once every wait is past the hint, look every 10 s instead of every second.
     if (looking || (open.every((x) => x.late) && ticks++ % 10)) return
     looking = true
-    const from = (looks++ % Math.ceil(open.length / 50)) * 50
+    const ids = new Set(open.map((x) => x.id))
+    toLook = toLook.filter((id) => ids.has(id))
+    if (!toLook.length) toLook = [...ids]
     void orca.plugin
-      .request('ask.replies', { ids: open.slice(from, from + 50).map((x) => x.id) })
+      .request('ask.replies', { ids: toLook.splice(0, 50) })
       .then(({ replies }) => {
         let got = false
         for (const x of open) if (replies[x.id]) (x.answer = replies[x.id].text), (got = true)

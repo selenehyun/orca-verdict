@@ -236,9 +236,8 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   if (repo?.headSha && args.files !== undefined && !into) {
     const real = await gitDiff(root, repo.mergeBase ?? repo.base, repo.headSha).catch(() => [])
     const { headSha, ...rest } = repo
-    // A file without hunks is that diff's own only when its whole text, if given, is the commit's.
-    const asGiven = await Promise.all(reviewFiles.map(async (f) => (f.hunks || f.content?.head === undefined || f.content.head === (await gitShow(top, headSha!, f.path).catch(() => undefined)) ? f : { ...f, hunks: [] })))
-    if (ownFiles(asGiven, real)) kept = { ...rest, readAt: headSha }
+    const texts = new Map(await Promise.all(reviewFiles.filter((f) => f.content?.head !== undefined).map(async (f) => [f.path, await gitShow(top, headSha!, f.path).catch(() => undefined)] as const)))
+    if (ownFiles(reviewFiles, real, texts)) kept = { ...rest, readAt: headSha }
   }
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === 'deleted').map((f) => f.path))
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : undefined]))

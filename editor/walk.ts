@@ -529,12 +529,12 @@ export async function refreshChecks() {
   clearTimeout(checksTimer)
   const out = await orca.plugin.request('checks.pr', { ...inWorkspace(r), head: r.repo.head, ...(r.github ? { github: r.github } : {}) }, LONG).catch((e: unknown) => (console.warn('checks not read', e), undefined))
   if (review?.repo?.head !== r.repo.head) return
-  // A failed read (offline, a rate limit) keeps the last checks, and the polling goes on while they still run.
+  // A failed read (offline, a rate limit) keeps the last checks and reads again in 30 s, as while they still run.
   if (out) {
     gh = { head: r.repo.head, ...(out.sha ? { sha: out.sha } : {}), items: out.items, ...(out.reason ? { reason: out.reason } : {}), at: Date.now() }
     render()
   }
-  if ([...ghItems(review), ...agentItems(review?.checks)].some((c) => c.status === 'pending')) checksTimer = window.setTimeout(() => void refreshChecks(), 30_000)
+  if (!out || [...ghItems(review), ...agentItems(review?.checks)].some((c) => c.status === 'pending')) checksTimer = window.setTimeout(() => void refreshChecks(), 30_000)
 }
 const CHECK_GLYPH: Record<CheckStatus, string> = { pass: '✓', fail: '✕', pending: '◌', skipped: '–' }
 export function checksPill(r: Review) {

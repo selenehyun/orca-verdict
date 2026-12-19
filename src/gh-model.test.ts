@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, diffAt, dragLines, findingDraft, hunkLines, hunkView, oldAnchor, rangeEnds, pageOf, parsePrInput, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, diffAt, dragLines, findingDraft, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 
@@ -154,6 +154,29 @@ test('pages stay under the byte budget and always make progress', () => {
   // Orca's other limit: 10,000 values. 4,000 short Viewed rows are 12,000 values in 100 kB.
   const rows = Array.from({ length: 4000 }, (_, i) => [`f${i}`, 'VIEWED'])
   assert.deepEqual([pageOf(rows, 0, 450_000, true, 9_000).items.length, pageOf(rows, 0, 450_000, true, 9_000).next], [3000, 3000])
+})
+
+test('one thread too big for a page crosses in pieces under the limit and is joined whole', () => {
+  const comments = Array.from({ length: 1000 }, (_, i) => ({ id: `c${i}`, author: 'me', avatarUrl: 'a', body: 'ok', createdAt: '2026-12-19T00:00:00Z', url: 'u', state: 'SUBMITTED', viewerCanUpdate: false, viewerCanDelete: false }))
+  const big = thread({ comments })
+  assert.ok(jsonSize(big).values > 10_000, 'Orca refuses it whole')
+  const other = thread({ id: 'PRRT_2' })
+  const sent = splitThreads([big, other])
+  assert.deepEqual(sent.map((t) => [t.id, t.comments.length]), [['PRRT_1', 400], ['PRRT_1', 400], ['PRRT_1', 200], ['PRRT_2', 0]])
+  for (let offset: number | undefined = 0; offset !== undefined; ) {
+    const page: { items: GhThread[]; next?: number } = pageOf(sent, offset)
+    assert.ok(jsonSize(page).values < 10_000)
+    offset = page.next
+  }
+  assert.deepEqual(joinThreads(sent), [big, other])
+})
+
+test('a review\'s files are its commit\'s diff only when every whole text given is that commit\'s, hunks or not', () => {
+  const real = [file]
+  const withText = [{ ...file, content: { head: 'TEXT' } }]
+  assert.equal(ownFiles(withText, real, new Map([['a.ts', 'TEXT']])), false)
+  assert.equal(ownFiles(withText, real, new Map([['a.ts', 'uncommitted']])), true)
+  assert.equal(ownFiles(withText, real, new Map()), true, 'unreadable at the commit')
 })
 
 test('a finding becomes editable draft text, nothing more', () => {

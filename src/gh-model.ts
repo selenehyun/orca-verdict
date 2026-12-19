@@ -79,8 +79,11 @@ export const diffAt = (review?: Pick<Review, 'github' | 'repo'>): DiffAt => {
   return { ...(head ? { head } : {}), baseSha: '', ...checkoutBase(review?.repo) }
 }
 /** Whether a review's own files are not exactly `real`, the diff of the commit it is pinned to (a file without hunks
- *  is filled from that diff). The MCP tool decides `headSha` or `readAt` by it; the editor checks reviews an older build pinned. */
-export const ownFiles = (files: Review['files'], real: Review['files']) => changedFiles(files.map((f) => (f.hunks ? f : (real.find((x) => x.path === f.path) ?? f))), real).length > 0
+ *  is filled from that diff), or give a whole text (content.head, with or without hunks) that is not `texts`' text of
+ *  that file at the commit (none: unreadable, so not shown to be the commit's). The MCP tool decides `headSha` or
+ *  `readAt` by it; the editor checks every review it shows by it before a write that speaks about the diff. */
+export const ownFiles = (files: Review['files'], real: Review['files'], texts: ReadonlyMap<string, string | undefined>) =>
+  files.some((f) => f.content?.head !== undefined && f.content.head !== texts.get(f.path)) || changedFiles(files.map((f) => (f.hunks ? f : (real.find((x) => x.path === f.path) ?? f))), real).length > 0
 /** What keeps the review's diff from being the PR's, so its line numbers and its approval would mean other code: the
  *  head, or the base (a retarget, or a merge base that moved). One rule for the editor (what it offers) and the worker
  *  (what it sends). A moved base tip (always, for a checkout review) needs the review's own merge base: without one
@@ -104,7 +107,7 @@ export type GhLoad = {
   /** The first page of each list, in the same answer (fewer frame messages); the rest via gh.page. */
   first?: { threads: { items: GhThread[]; next?: number }; viewed: { items: [string, ViewedState][]; next?: number } }
 }
-export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'account' | 'oldDraft'
+export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'account' | 'oldDraft' | 'draftCommit'
 
 /** `https://github.com/o/r/pull/12` (any tail), `github.com/o/r/pull/12` or `o/r#12`. */
 export function parsePrUrl(input: string): { owner: string; repo: string; number: number } | undefined {
@@ -314,8 +317,31 @@ export function jsonSize(value: unknown): { bytes: number; values: number } {
   return { bytes: new TextEncoder().encode(text).length, values }
 }
 
+/** A thread too big for a page (1,000 short comments are about 11,000 values) crosses as pieces with its id, each
+ *  with some of its comments, in order; the editor joins them (joinThreads). */
+export function splitThreads(threads: readonly GhThread[], most = 4_000, budget = 300_000): GhThread[] {
+  return threads.flatMap((t) => {
+    const all = jsonSize(t)
+    if (all.values <= most && all.bytes <= budget) return [t]
+    const out: GhThread[] = []
+    let comments: GhComment[] = []
+    let bytes = 0
+    let values = 0
+    for (const c of t.comments) {
+      const n = jsonSize(c)
+      if (comments.length && (bytes + n.bytes > budget || values + n.values > most)) (out.push({ ...t, comments }), (comments = []), (bytes = values = 0))
+      comments.push(c)
+      bytes += n.bytes
+      values += n.values
+    }
+    out.push({ ...t, comments })
+    return out
+  })
+}
+export const joinThreads = (threads: readonly GhThread[]) =>
+  threads.reduce<GhThread[]>((out, t) => (out.at(-1)?.id === t.id ? (out[out.length - 1] = { ...t, comments: [...out.at(-1)!.comments, ...t.comments] }) : out.push(t), out), [])
+
 /** Big lists cross in pages of at most `budget` JSON bytes and `most` values (jsonSize). */
-// shortcut: one item over the budget still goes alone (a thread passes 1 MiB only with about six 65k-char CJK comments); split threads by comment if that is ever hit.
 /** `alone: false` (a page that shares its answer): an item over the budget waits for a page of its own. */
 export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000, alone = true, most = 9_000): { items: T[]; next?: number } {
   const out: T[] = []

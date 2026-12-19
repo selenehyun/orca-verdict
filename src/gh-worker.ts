@@ -5,7 +5,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { GhError, GitHub, branchPr, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, listThreads, listViewed, mergeBaseOf, mutate, openPrOfBranch, prMeta, prOfHead, repoOf, type Applied, type PrRef } from './github'
-import { checkoutBase, pageOf, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
+import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
@@ -211,7 +211,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       const key = `${pr.viewer}@${ref.owner}/${ref.repo}#${ref.number}${cwd ? `@${cwd}` : ''}`
       cache.set(key, { ref, cwd })
       if (cache.size > 200) cache.delete(cache.keys().next().value!)
-      const lists = { threads, viewed: Object.entries(viewed) }
+      const lists = { threads: splitThreads(threads), viewed: Object.entries(viewed) }
       const localHead = cwd && repo ? await revParse(cwd, readHead(repo) ?? repo.head) : undefined
       // Counted on the branch, not the pinned head: after a force-push the pinned commits are on no remote, yet nothing is unpushed.
       const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repo!.head, pr.headSha, ref) : 0
@@ -291,9 +291,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     const one = async ([key, { from, to }]: [string, Versions]) => {
       try {
         const [a, b] = await Promise.all([read(from), read(to)])
-        const hunks = a === b ? [] : await diffTexts(a, b)
-        if (a !== b && !hunks.length) throw new Error('no text diff') // binary
-        maps[key] = { path: to.path, hunks }
+        maps[key] = { path: to.path, hunks: await diffTexts(a, b) }
       } catch (e) {
         orca.log(`gh.lines ${key}: ${(e as Error).message}`)
       }
@@ -339,7 +337,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       // With the description in the same query: a new head may come with a new one, and one query beats a second round trip.
       const { meta, threads, viewed } = await readPr(gh, e.ref)
       const pr = await movedBase(gh, e.ref, meta, since)
-      const lists = { threads, viewed: Object.entries(viewed) }
+      const lists = { threads: splitThreads(threads), viewed: Object.entries(viewed) }
       return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists) }
     } catch (err) {
       throw toError(err)

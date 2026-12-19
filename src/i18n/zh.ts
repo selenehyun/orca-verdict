@@ -441,6 +441,7 @@ export const zh: Catalog = {
   'gh.err.noPr': "该分支在 GitHub 上没有拉取请求。",
   'gh.err.account': "gh 现在使用的是账户 {detail}，而不是读取此 PR 时的账户，因此没有发送。已按 {detail} 重新显示该 PR：请检查后再试。你写的内容已保留。",
   'gh.err.oldDraft': "你的待提交评审是在较旧的提交（{detail}）上开始的，其评论位于该提交的行上，因此没有发送。请通过“提交评审 → 放弃”删除它或在 GitHub 上提交，然后再试。你写的内容已保留。",
+  'gh.err.draftCommit': "GitHub 没有说明你的待提交评审位于哪个提交上，因此没有发送。请通过“提交评审 → 放弃”删除它或在 GitHub 上提交，然后再试。你写的内容已保留。",
   'gh.badUrl': "这不是拉取请求：请输入 PR URL、owner/repo#123、owner/repo 123 或 123。",
   'gh.noRepo': "gh 在此工作区找不到 GitHub 仓库：请输入 owner/repo#123。",
   'file.renamedFrom': "由 {path} 重命名",

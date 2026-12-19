@@ -453,6 +453,7 @@ export const en = {
   'gh.err.noPr': "This branch has no pull request on GitHub.",
   'gh.err.account': "gh now uses the account {detail}, not the one this PR was read with, so nothing was sent. The PR is shown again for {detail}: check it, then try again. Your text is kept.",
   'gh.err.oldDraft': "Your pending review was started on an older commit ({detail}), so its comments sit on that commit's lines and nothing was sent. Discard it (Submit review → Discard) or submit it on GitHub, then try again. Your text is kept.",
+  'gh.err.draftCommit': "GitHub doesn't say which commit your pending review is on, so nothing was sent. Discard it (Submit review → Discard) or submit it on GitHub, then try again. Your text is kept.",
   'gh.badUrl': "That isn't a pull request: use a PR URL, owner/repo#123, owner/repo 123 or 123.",
   'gh.noRepo': "This workspace has no GitHub repo gh can find: type owner/repo#123.",
   'file.renamedFrom': "from {path}",

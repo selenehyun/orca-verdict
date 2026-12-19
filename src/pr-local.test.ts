@@ -5,7 +5,7 @@ import { codeOf } from './i18n'
 import { holdAutoOpen, openPrLocally, prInfo, type Run } from './pr-local'
 
 const ref = { owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }
-const meta = (cross = false, canModify = false) => JSON.stringify({ title: 'Verdict sync test', headRefName: 'fix/x', isCrossRepository: cross, maintainerCanModify: canModify })
+const meta = (cross = false, canModify = false, state = 'OPEN') => JSON.stringify({ title: 'Verdict sync test', headRefName: 'fix/x', isCrossRepository: cross, maintainerCanModify: canModify, state })
 const projects = [
   { id: 'sandbox', name: 'verdict-sandbox', kind: 'git', hostId: 'local', path: '/p/sandbox' },
   { id: 'vg', name: 'vg', kind: 'git', hostId: 'local', path: '/p/vg' },
@@ -16,7 +16,7 @@ const remotes: Record<string, string> = {
   '/p/vg': 'origin\thttps://github.com/selenehyun/vg (fetch)\n',
   '/p/remote': 'origin\tgit@github.com:selenehyun/verdict-sandbox.git (fetch)\n'
 }
-function fake(opts: { cross?: boolean; canModify?: boolean; workspaces?: unknown[]; made?: string; extra?: typeof projects; prAt?: Record<string, string>; branches?: Record<string, string> } = {}) {
+function fake(opts: { cross?: boolean; canModify?: boolean; state?: string; workspaces?: unknown[]; made?: string; extra?: typeof projects; prAt?: Record<string, string>; branches?: Record<string, string> } = {}) {
   const calls: { method: string; params: unknown }[] = []
   const cmds: string[] = []
   let made = false
@@ -34,12 +34,13 @@ function fake(opts: { cross?: boolean; canModify?: boolean; workspaces?: unknown
   const exec: Run = async (bin, args, cwd) => {
     cmds.push(`${cwd}$ ${bin} ${args.join(' ')}`)
     if (bin === 'gh' && args[1] === 'view' && args.at(-1) === 'url') return JSON.stringify({ url: opts.prAt?.[cwd] ?? 'https://github.com/Selenehyun/verdict-sandbox/pull/1' })
-    if (bin === 'gh' && args[1] === 'view') return meta(opts.cross, opts.canModify)
+    if (bin === 'gh' && args[1] === 'view') return meta(opts.cross, opts.canModify, opts.state)
     if (args[0] === 'remote') return remotes[cwd] ?? ''
     if (args[0] === 'worktree') return (opts.workspaces ?? []).map((w) => `worktree x\nbranch refs/heads/${(w as { branch: string }).branch.replace('refs/heads/', '')}\n`).join('\n')
     // `branches`: local branches with their upstream merge ref.
     if (args[0] === 'rev-parse' && args[2] === '--quiet') return opts.branches?.[args[3].slice('refs/heads/'.length)] !== undefined ? 'b'.repeat(40) : Promise.reject(new Error(''))
     if (args[0] === 'rev-parse') return 'a'.repeat(40) + '\n'
+    if (args[0] === 'config' && args.length > 2) return ''
     if (args[0] === 'config' && args[1].endsWith('.remote')) return 'upstream'
     if (args[0] === 'config') return opts.branches?.[/^branch\.(.*)\.merge$/.exec(args[1])![1]] ?? Promise.reject(new Error(''))
     return ''
@@ -50,7 +51,7 @@ function fake(opts: { cross?: boolean; canModify?: boolean; workspaces?: unknown
 test('the dialog preview: title, head branch, the matching local projects (by any remote), fork push note', async () => {
   const f = fake({ cross: true })
   const info = await prInfo(f.orca, ref, f.exec)
-  assert.deepEqual({ ...info, projects: info.projects.map((p) => [p.id, p.remote]) }, { title: 'Verdict sync test', headRef: 'fix/x', cross: true, canPush: false, projects: [['sandbox', 'upstream']] })
+  assert.deepEqual({ ...info, projects: info.projects.map((p) => [p.id, p.remote]) }, { title: 'Verdict sync test', headRef: 'fix/x', cross: true, closed: false, canPush: false, projects: [['sandbox', 'upstream']] })
   assert.equal((await prInfo(fake({ cross: true, canModify: true }).orca, ref, fake({ cross: true, canModify: true }).exec)).canPush, true)
 })
 
@@ -81,14 +82,15 @@ test('fork PR: fetch pull/<n>/head; gh pr checkout sets up the fork; no upstream
   assert.deepEqual(cmds.slice(2), ['/w/new$ gh pr checkout 1 --repo selenehyun/verdict-sandbox'])
 })
 
-test('a merged PR whose branch was deleted opens at its pull ref, on the branch Orca made', async () => {
-  const f = fake()
-  const exec: Run = async (bin, args, cwd) => (args[0] === 'fetch' && args.at(-1)!.startsWith('+refs/heads/') ? (f.cmds.push('fetch heads'), Promise.reject(new Error("fatal: couldn't find remote ref refs/heads/fix/x"))) : f.exec(bin, args, cwd))
-  assert.deepEqual(await openPrLocally(f.orca, ref, undefined, () => {}, async (path) => path, new Set(), exec), { file: '/w/new', workspaceId: 'ws-new', created: true })
+test('a merged PR opens at its pull ref, never a branch made since under its name, on a branch of ours that tracks it', async () => {
+  const f = fake({ state: 'MERGED', branches: { 'fix/x': 'refs/heads/fix/x' } })
+  assert.deepEqual(await openPrLocally(f.orca, ref, undefined, () => {}, async (path) => path, new Set(), f.exec), { file: '/w/new', workspaceId: 'ws-new', created: true })
   assert.deepEqual(f.cmds.filter((c) => !c.includes(' remote -v') && !c.includes('pr view') && !c.includes('--quiet') && !c.includes('worktree list')), [
-    'fetch heads',
     '/p/sandbox$ git fetch --no-tags upstream +refs/pull/1/head:refs/remotes/upstream/pr/1',
-    '/p/sandbox$ git rev-parse --verify refs/remotes/upstream/pr/1^{commit}'
+    '/p/sandbox$ git rev-parse --verify refs/remotes/upstream/pr/1^{commit}',
+    '/w/new$ git branch -m tim/fix-x pr-1',
+    '/w/new$ git config branch.pr-1.remote upstream',
+    '/w/new$ git config branch.pr-1.merge refs/pull/1/head'
   ])
 })
 
