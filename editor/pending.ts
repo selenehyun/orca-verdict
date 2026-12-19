@@ -39,8 +39,8 @@ async function paced<T>(call: () => Promise<T>): Promise<T> {
  *  message, else in pieces under a token the worker joins (src/handoff.ts unpack), as `whole` joins big answers.
  *  `asking` runs right before the request itself: a piece that failed before it never reached the request. */
 export async function sent<K extends Grows>(name: K, input: Exclude<PluginRequestInput<K>, Uploaded>, options?: PluginRequestOptions, asking?: () => void): Promise<PluginRequestOutput<K>> {
-  const text = JSON.stringify(input)
   const size = jsonSize(input)
+  const { text } = size
   let token: string | undefined
   // Orca also refuses a message of over 10,000 values (a review with very many finding ids).
   if (size.bytes > PIECE || size.values > 9_000)

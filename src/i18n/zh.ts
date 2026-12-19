@@ -481,6 +481,7 @@ export const zh: Catalog = {
   'gh.unpushed': "本地分支有 {n} 个 GitHub 上没有的提交,此评审显示的是 PR 中没有的代码。请推送后刷新。在此之前行评论被阻止。",
   'gh.refreshed': "已切换到 PR head。{n} 个文件有变化,已清除其已查看标记:{list}",
   'gh.refreshedSame': "已切换到 PR head。没有文件的 diff 变化。",
+  'gh.refreshRaced': "刷新期间评审的 diff 一直在变(有智能体或其他标签页正在写入)。完成后请再刷新一次。",
   'gh.refreshedApart': "部分发现指向新 diff 中已不存在的行,因此新的 head 已作为单独的评审打开;此评审保持不变。",
   'gh.notReady': "GitHub 尚未加载。",
   'gh.listTitle': "GitHub 讨论",

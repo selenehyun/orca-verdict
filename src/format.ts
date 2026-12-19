@@ -228,9 +228,9 @@ export const bothSides = (f: ReviewFile): ReviewFile => {
 export const isOneSided = (f: Pick<ReviewFile, 'status' | 'hunks'>) => fileStatus(f) !== 'modified'
 const REQUEST_KINDS: readonly ExplainRequest['kind'][] = ['more', 'trace', 'question']
 export const ANSWER_CHOICES: readonly AnswerChoice[] = ['why', 'path', 'fix', 'more']
-/** A path inside the repository: relative, no `..`, not option-like (it reaches `git show`). */
+/** A path inside the repository: relative, no `..`. A leading `-` is a file name (`-legacy.ts`): git gets every path as `ref:path` or after `--`. */
 export const isRepoPath = (v: unknown): v is string =>
-  typeof v === 'string' && v.trim() !== '' && !/^[\\/]|^[A-Za-z]:|^-/.test(v) && !v.split(/[\\/]/).includes('..') && !v.includes('\0')
+  typeof v === 'string' && v.trim() !== '' && !/^[\\/]|^[A-Za-z]:/.test(v) && !v.split(/[\\/]/).includes('..') && !v.includes('\0')
 /** A GitHub owner and repository name (`_`: an Enterprise Managed User's login): the one rule for the PR input and the review file. */
 export const isRepoSlug = (owner: unknown, repo: unknown): boolean =>
   typeof owner === 'string' && /^[A-Za-z0-9_-]+$/.test(owner) && typeof repo === 'string' && /^[A-Za-z0-9._-]+$/.test(repo) && repo !== '.' && repo !== '..'

@@ -1,6 +1,6 @@
 // The gh adapter against recorded-shape fixtures: a fake `gh` that answers like `gh api --include`.
 import { assert, test } from 'orca/testing'
-import { GhError, GitHub, branchPr, openPrOfBranch, repoOf, buildRemoteReview, fetchAvatar, listThreads, listViewed, mutate, prMeta, type Exec, type Mutation, type Seen } from './github'
+import { GhError, GitHub, branchPr, openPrOfBranch, repoOf, buildRemoteReview, diffTexts, fetchAvatar, listThreads, listViewed, mutate, prMeta, type Exec, type Mutation, type Seen } from './github'
 import { codeOf } from './i18n'
 import { parseReview, serializeReview } from './format'
 import type { PrMeta } from './gh-model'
@@ -30,11 +30,12 @@ const threadList = (nodes: unknown[]) => http(200, { data: { repository: { pullR
 const prNow = (p: PrMeta, comment?: unknown) => http(200, { data: { viewer: { login: p.viewer }, ...(comment ? { comment } : {}), repository: { pullRequest: { id: p.id, number: 7, url: p.url, title: 't', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: p.baseSha, baseRefName: p.baseRef, headRefOid: p.headSha, headRefName: 'b', reviews: { nodes: p.pending ? [{ id: p.pending.id, commit: p.pending.commit ? { oid: p.pending.commit } : null, comments: { totalCount: p.pending.count, nodes: p.pending.mark ? [{ id: p.pending.mark.split('@')[0], updatedAt: p.pending.mark.split('@')[1] }] : [] } }] : [] } } } } })
 /** Sends `m` while GitHub is as `at` says (one list read changes it to `at.then`), from a screen that shows it so but
  *  for `seen`. `route` answers from the first write on; `calls` holds those, `reads` what was read before. */
-type At = { pr?: PrMeta; then?: PrMeta; comment?: { body: string; state: string } | null; threads?: unknown[]; reviews?: unknown[]; mergeBase?: string }
+type At = { pr?: PrMeta; then?: PrMeta; comment?: { body: string; state: string } | null; threads?: unknown[]; reviews?: unknown[]; mergeBase?: string; /** The account a read after the write is made under. */ viewer?: string }
 async function write(m: Mutation, at: At = {}, seen: Partial<Seen> = {}, route: Parameters<typeof fake>[0] = () => http(422, { message: 'refused' })) {
   let now = at.pr ?? pr
   const [calls, reads]: Call[][] = [[], []]
   const { exec } = fake((c) => {
+    if (c.query === 'query { viewer { login } }') return http(200, { data: { viewer: { login: at.viewer ?? pr.viewer } } })
     if (calls.length || c.query?.startsWith('mutation')) return calls.push(c), route(c)
     reads.push(c)
     // Edit and delete read their comment in the same query; a deleted one fails all of it.
@@ -335,6 +336,13 @@ test('unknown submit: done only when that review now holds the event, not when i
   assert.equal(await submit(null), 'notApplied', 'deleted on the web meanwhile')
 })
 
+test('a lost discard is judged only under the account that sent it: another account sees no draft of the first', async () => {
+  const discard = (viewer: string) =>
+    write({ op: 'discard' }, { pr: { ...pr, pending: { id: 'PRR_5', count: 1, commit: pr.headSha } }, viewer }, {}, (c) => (c.query!.startsWith('mutation') ? http(502, { message: 'Bad gateway' }) : prNow(pr))).then((r) => r.out)
+  assert.deepEqual(await discard(pr.viewer), { reconciled: true })
+  assert.equal(await discard('someone-else'), 'unknownOutcome')
+})
+
 test('a lost line comment is not taken for the same text on another line', async () => {
   const m: Mutation = { op: 'thread', path: 'a.ts', body: 'same', anchor: { line: 5, side: 'RIGHT' } }
   const { out } = await write(m, { pr: { ...pr, pending: { id: 'PRR_1', count: 1, commit: pr.headSha } } }, {}, (c) =>
@@ -458,4 +466,9 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data
     process.env.PATH = path0
     await rm(bin, { recursive: true, force: true })
   }
+})
+
+test('two texts git calls binary are no empty diff: rebuilding that file fails, so the file is shown as missing', async () => {
+  await assert.rejects(diffTexts('a\0b\n', 'a\0c\n'), /no text diff/)
+  assert.deepEqual(await diffTexts('same\n', 'same\n'), [])
 })
