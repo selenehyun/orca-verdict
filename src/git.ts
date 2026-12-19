@@ -297,22 +297,30 @@ export async function gitSnapshot(cwd: string): Promise<string> {
 /** The commit HEAD names, or '' outside a repository. */
 export const gitHead = (cwd: string) => run(cwd, ['rev-parse', 'HEAD']).then((x) => x.trim(), () => '')
 
-/** What changed in the working tree since `snap` (tracked files), as hunks without context. Past run's 16 MiB the files
- *  are read one by one, and a file too large alone is listed cut (its sizes, no lines), as capFiles cuts a hunk. */
-export async function gitChangedSince(cwd: string, snap: string): Promise<ReviewFile[]> {
-  if (!/^[0-9a-f]{7,64}$/.test(snap)) throw new Error('snap must be a commit sha')
+/** What changed since `snap` in the working tree, or up to the later snapshot `to` (tracked files), as hunks without
+ *  context. Past run's 16 MiB the files are read one by one; a file too large alone, or one whose path cannot be asked
+ *  for again (bytes that are not UTF-8), is listed cut: its sizes and its new content's id, no lines (as capFiles cuts). */
+export async function gitChangedSince(cwd: string, snap: string, to?: string): Promise<ReviewFile[]> {
+  if (![snap, to ?? snap].every((c) => /^[0-9a-f]{7,64}$/.test(c))) throw new Error('snap must be a commit sha')
+  const span = [snap, ...(to ? [to] : [])]
   const tooBig = (e: Error) => (/maxBuffer/.test(e.message) ? undefined : Promise.reject(e))
-  const all = await run(cwd, [...DIFF, '-U0', snap, '--']).catch(tooBig)
+  const all = await run(cwd, [...DIFF, '-U0', ...span, '--']).catch(tooBig)
   if (all !== undefined) return parseUnifiedDiff(all)
   // --numstat -z: `adds\tdels\tpath\0`, or `adds\tdels\t\0old\0new\0` for a rename; `-` counts for a binary file.
-  const stat = (await run(cwd, [...DIFF, '--numstat', '-z', snap, '--'])).split('\0')
+  const stat = (await run(cwd, [...DIFF, '--numstat', '-z', ...span, '--'])).split('\0')
+  const top = to ? cwd : await gitTop(cwd)
+  // The new side's blob: a rebuild with the same line counts is a new change, not the one seen.
+  const blob = (p: string) => run(top, to ? ['rev-parse', '--verify', '-q', `${to}:${p}`] : ['hash-object', '--', p]).then((x) => x.trim().slice(0, 12), () => '')
   const files: ReviewFile[] = []
   for (let i = 0; i < stat.length - 1; i++) {
     const [adds, dels, ...name] = stat[i].split('\t')
     const paths = name.join('\t') ? [name.join('\t')] : [stat[++i], stat[++i]]
-    const one = await run(cwd, [...DIFF, '-U0', snap, '--', ...paths.map(literal)]).catch(tooBig)
-    const cut = { header: `@@ -1,${Number(dels) || 0} +1,${Number(adds) || 0} @@`, lines: [] }
-    files.push(...(one !== undefined ? parseUnifiedDiff(one) : [{ path: paths.at(-1)!, ...(paths[1] ? { previousPath: paths[0] } : {}), hunks: [cut] }]))
+    const path = paths.at(-1)!
+    const one = await run(cwd, [...DIFF, '-U0', ...span, '--', ...paths.map(literal)]).catch(tooBig)
+    // A literal pathspec also matches what is below it (`config` turned into `config/default.json`): that is its own record.
+    const mine = one === undefined ? [] : parseUnifiedDiff(one).filter((f) => f.path === path && (f.previousPath ?? path) === (paths[1] ? paths[0] : path))
+    if (mine.length) files.push(...mine)
+    else files.push({ path, ...(paths[1] ? { previousPath: paths[0] } : {}), hunks: [{ header: `@@ -1,${Number(dels) || 0} +1,${Number(adds) || 0} @@ ${await blob(path)}`, lines: [] }] })
   }
   return files
 }

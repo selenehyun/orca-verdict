@@ -198,15 +198,25 @@ test('hand-off: an edit made after the revert stays in the tab and merges with t
   host.dispose()
 })
 
-test('an outside write that does not parse keeps the tab\'s unsaved decision', async () => {
+test('an outside write that does not parse, then one that does: the tab\'s unsaved decision stays and the agent\'s answer comes in', async () => {
   const host = mockEditorHost({ text })
+  // The session's own merge, called as Orca calls it: a broken write becomes the base of the next merge.
+  let merge: ((base: ParseResult, outside: ParseResult, mine: ParseResult) => ParseResult) | undefined
+  const real = orca
+  const document = { ...real.document!, session: ((o: { merge: typeof merge }) => ((merge = o.merge), real.document!.session(o as never))) as never }
+  Object.defineProperty(globalThis, 'orca', { value: { ...real, document }, configurable: true, writable: true })
   const doc = await start()
-  if (!doc.value.ok) return assert.fail('sample did not parse')
-  const mine = reduce(doc.value.review, { type: 'accept', ids: ['post-not-idempotent'], at }).review
-  host.conflictNext(text.slice(0, -2)) // an outside editor saved it without its closing brace
-  doc.change({ ok: true, review: mine })
-  await host.flush()
-  assert.equal(parse(host.text).findings.find((x) => x.id === 'post-not-idempotent')?.decision?.state, 'accepted')
+  const base = parseReview(text)
+  const broken = parseReview(text.slice(0, -2)) // an outside editor saved it without its closing brace
+  if (!base.ok) return assert.fail('sample did not parse')
+  const mine: ParseResult = { ok: true, review: reduce(base.review, { type: 'accept', ids: ['post-not-idempotent'], at }).review }
+  assert.equal(merge!(base, broken, mine), mine)
+  const next = merge!(broken, parseReview(serializeReview(agentAnswers(base.review))), mine)
+  assert.ok(next.ok)
+  if (!next.ok) return
+  assert.equal(next.review.findings.find((x) => x.id === 'post-not-idempotent')?.decision?.state, 'accepted')
+  assert.equal(next.review.findings.find((x) => x.id === 'magic-retries')?.thread.at(-1)?.text, '상수로 뺄게요')
   doc.dispose()
+  Object.defineProperty(globalThis, 'orca', { value: real, configurable: true, writable: true })
   host.dispose()
 })

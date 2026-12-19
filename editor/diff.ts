@@ -8,7 +8,7 @@ import { failNote, type HubHost } from './github'
 import { type DiffSide, dragLines, type LineAnchor, rangeAnchor } from '../src/gh-model'
 import { locale, t } from '../src/i18n'
 import { quoteOf } from '../src/cursor/interact'
-import { autoOpen, counts, current, currentId, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, typography, viewState } from './main'
+import { autoOpen, counts, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, typography, viewState } from './main'
 import { checksOf, live, scrollToCurrent, walk } from './walk'
 import { earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -354,7 +354,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     const end = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
     const side: DiffSide = view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT'
     const anchor = rangeAnchor(nos.slice(sel.startLineNumber - 1, end), side)
-    codeSel = typeof anchor === 'string' ? undefined : { ed, at: currentId, open: () => openBox(s, path, view, sel.startLineNumber, end, anchor) }
+    codeSel = typeof anchor === 'string' ? undefined : { ed, at: currentId, path, open: () => openBox(s, path, view, sel.startLineNumber, end, anchor) }
     node.replaceChildren(
       typeof anchor === 'string'
         ? h('span', { class: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'))
@@ -371,10 +371,11 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   })
 }
 
-/** The code selection the inline box would open on (? opens it, like the selection's button), while the finding it was
- *  made on (`at`) is still the current one: after J/K or the list, ? asks about the finding moved to (a GitHub comment is
- *  about its lines, not a finding: kept). */
-export let codeSel: { ed: monaco.editor.ICodeEditor; at: string | undefined; open: () => void } | undefined
+/** The code selection the inline box would open on (? opens it, like the selection's button), only while it is what the
+ *  person looks at: the finding it was made on (`at`) still current, its file the one in view, and no walkthrough open. */
+export let codeSel: { ed: monaco.editor.ICodeEditor; at: string | undefined; path: string; open: () => void } | undefined
+export const selHere = () =>
+  !!codeSel && !walk && codeSel.at === currentId && codeSel.path === (currentLine?.file ?? current()?.file) && !!codeSel.ed.getModel() && !codeSel.ed.getSelection()?.isEmpty()
 const hub_canAsk = () => !!(walk ? review?.findings.some((x) => x.id === walk!.id) : current())
 /** The inline box under the last selected line: GitHub comment / review comment, or 질문 about these lines. */
 function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to: number, anchor: LineAnchor) {

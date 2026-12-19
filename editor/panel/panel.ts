@@ -162,7 +162,8 @@ const dot = (l: Level) => h('span', { class: 'dot', style: `--sev: var(--tone-${
 const levelFor = (f: Finding) => (host?.review() ? levelOf(host.review()!, f.severity) : { id: f.severity, label: f.severity, rank: 0, tone: 'neutral' as const })
 const short = (p: string) => p.split('/').pop() ?? p
 const WIDTH_KEY = 'panelWidth'
-const WIDTH = { min: 260, max: 640, initial: 340 }
+// min: the narrow-editor cap's floor (css above), so a width set by hand is never wider than the capped one it starts from.
+const WIDTH = { min: 240, max: 640, initial: 340 }
 
 const style = document.createElement('style')
 style.textContent = css
@@ -184,6 +185,8 @@ function labelFixed() {
   root.setAttribute('aria-label', t('panel.aria'))
   handle.setAttribute('aria-label', t('panel.widthAria'))
   handle.title = t('panel.widthTitle')
+  // The width shown, which the narrow-editor cap may hold under the saved one.
+  handle.setAttribute('aria-valuenow', String(Math.round(root.getBoundingClientRect().width)))
 }
 
 void orca.storage.get(WIDTH_KEY).then(
@@ -193,7 +196,7 @@ void orca.storage.get(WIDTH_KEY).then(
 function setWidth(px: number) {
   const w = Math.round(Math.min(WIDTH.max, Math.max(WIDTH.min, px)))
   document.body.style.setProperty('--panel-w', `${w}px`)
-  handle.setAttribute('aria-valuenow', String(w))
+  return w
 }
 handle.setAttribute('aria-valuemin', String(WIDTH.min))
 handle.setAttribute('aria-valuemax', String(WIDTH.max))
@@ -508,8 +511,8 @@ function sizeByKey(key: string) {
   if (key === 'Enter') return resetWidth()
   const w = root.getBoundingClientRect().width
   document.body.classList.add('list-sized')
-  setWidth(key === 'Home' ? WIDTH.min : key === 'End' ? WIDTH.max : w + (key === 'ArrowLeft' ? -20 : 20))
-  void orca.storage.set(WIDTH_KEY, Number(handle.getAttribute('aria-valuenow'))).catch((err: unknown) => console.warn('panel width not saved', err))
+  const set = setWidth(key === 'Home' ? WIDTH.min : key === 'End' ? WIDTH.max : w + (key === 'ArrowLeft' ? -20 : 20))
+  void orca.storage.set(WIDTH_KEY, set).catch((err: unknown) => console.warn('panel width not saved', err))
   host?.render()
 }
 

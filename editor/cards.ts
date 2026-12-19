@@ -12,7 +12,7 @@ import { mergeReview } from '../src/merge'
 import { focusTerminal, pendingActions, sent, waits, whole, why } from './pending'
 import { busyBtn, failNote, LONG } from './github'
 import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
-import { button, codeSel, h, now } from './diff'
+import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
 
@@ -818,7 +818,7 @@ export function bindKeys() {
       else if (key === 'o' || key === 'O') openInOrca()
       else if (key === 'f' || key === 'F') toggleFocus()
       else if (key === 'e' || key === 'E') (walk ? closeWalk() : currentId && openWalk(currentId))
-      else if (key === '?') codeSel && (hub.active() || codeSel.at === currentId) ? codeSel.open() : requestMore()
+      else if (key === '?') codeSel && selHere() ? codeSel.open() : requestMore()
       else return
     }
     e.preventDefault()
