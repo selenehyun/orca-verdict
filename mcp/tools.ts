@@ -341,6 +341,15 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
           break
         }
       }
+      // No place fits as given: the first whose line does, without its range end (a bad end loses the range, not the item).
+      for (const l of hit ? [] : places) {
+        const path = typeof l.path === 'string' ? await pathOf(l.path) : undefined
+        if (l.endLine !== undefined && isPlace(shown, path, l.line, f.kind === 'pre-existing')) {
+          const { endLine: _e, ...rest } = l
+          hit = { ...rest, path }
+          break
+        }
+      }
       if (!hit) {
         dropped.push({ id: String(f.id), why: `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(', ')})` })
         continue
@@ -710,7 +719,7 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
     const path = await toTop(f.file)
     const where = (fx as Obj).path
     if (where !== undefined && (typeof where !== 'string' || hunks === undefined || !isRepoPath(where))) fail('fixes[].path: with hunks only, the file they are in (the finding\'s file moved), from the repository\'s top')
-    let moved = where === undefined ? undefined : await toTop(where as string)
+    let moved = where as string | undefined
     if (commit === undefined) {
       // Not committed (the owner reviews first): the working tree's diff, captured now, against HEAD.
       const w = await gitWorkingDiff(root, path)

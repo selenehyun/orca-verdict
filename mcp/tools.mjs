@@ -5986,7 +5986,7 @@ function fromSelfReview(r) {
       id: `n${String(n)}`,
       file: loc.path,
       line: loc.line,
-      // A range end as given: review_create's isPlace refuses a bad one and tries the next place.
+      // A range end as given: review_create tries the next place on a bad one, and drops the end only when none fits.
       locations: locations.map((l) => ({ path: l.path, line: l.line, ...l.endLine != null ? { endLine: l.endLine } : {} })),
       severity: sev,
       kind,
@@ -6320,6 +6320,14 @@ ${shaped.errors.join("\n")}`);
           break;
         }
       }
+      for (const l of hit ? [] : places) {
+        const path = typeof l.path === "string" ? await pathOf(l.path) : void 0;
+        if (l.endLine !== void 0 && isPlace(shown, path, l.line, f.kind === "pre-existing")) {
+          const { endLine: _e, ...rest } = l;
+          hit = { ...rest, path };
+          break;
+        }
+      }
       if (!hit) {
         dropped.push({ id: String(f.id), why: `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(", ")})` });
         continue;
@@ -6635,7 +6643,7 @@ async function reviewAttachFix(args, ctx) {
     const path = await toTop(f.file);
     const where = fx.path;
     if (where !== void 0 && (typeof where !== "string" || hunks === void 0 || !isRepoPath(where))) fail("fixes[].path: with hunks only, the file they are in (the finding's file moved), from the repository's top");
-    let moved = where === void 0 ? void 0 : await toTop(where);
+    let moved = where;
     if (commit === void 0) {
       const w = await gitWorkingDiff(root, path);
       base = w.base;
