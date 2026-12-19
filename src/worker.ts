@@ -307,7 +307,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   // The file's text as it is on disk: the editor puts its tab back to it before the hand-off writes.
   orca.panels.handle('review.diskText', async ({ title, findingIds, workspacePath, id }) => partsOf({ text: await readFile((await reviewFile(title, findingIds, workspacePath, id)).file, 'utf8') }))
-  orca.panels.handle('review.handoff', async ({ title, findingIds, workspacePath, id, submitted }, { panel }) => {
+  orca.panels.handle('review.handoff', async ({ title, findingIds, workspacePath, id, submitted, resend: resendUnknown }, { panel }) => {
     const { file, ws } = await reviewFile(title, findingIds, workspacePath, id)
     // Idempotent: a double click, a key repeat or a second window never sends twice. Checked and claimed in
     // one tick (no await between), then the same decisions as the recorded hand-off are refused too.
@@ -332,7 +332,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         orca.panels.post('handoff.progress', { text, ...(wait ? { terminalId: wait.terminalId } : {}) }, to)
         if (wait) void callFor(ws, (waitingOn = wait.terminalId), t('agent.blocked', { agent: wait.agent }), t('agent.blockedHow'), true)
       }
-      const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say })
+      const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say, ...(resendUnknown ? { resend: true } : {}) })
       handoffs.set(file, job)
       void job.catch(() => null).finally(() => release(waitingOn))
       job.then(

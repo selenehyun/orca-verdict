@@ -930,6 +930,24 @@ if (process.argv[5] === 'popup') {
   await key('1', 'Digit1')
   await sleep(300)
   check(!(await ids()).includes('post-not-idempotent:dismissed'), 'a decision another tab saved while D was open is not overwritten by 1')
+  // Another tab edits only a dismiss's text while D is open: 1 leaves that text.
+  const dismissedAs = (text) => {
+    const now = JSON.parse(window.__text)
+    window.__replace(JSON.stringify({ ...now, findings: now.findings.map((f) => (f.id === 'post-not-idempotent' ? { ...f, decision: { state: 'dismissed', reason: 'false-positive', text, at: '2026-12-19T09:01:00Z' } } : f)) }))
+  }
+  await ev(`(${dismissedAs})('a')`)
+  await sleep(500)
+  await press('[data-anchor="row.post-not-idempotent"]')
+  await ev('document.activeElement.blur()')
+  await key('d', 'KeyD')
+  await sleep(300)
+  await ev(`(${dismissedAs})('b')`)
+  await sleep(500)
+  await ev('window.__kept = window.__doc; window.__doc = undefined') // the stub sets it only when the editor writes
+  await key('1', 'Digit1')
+  await sleep(300)
+  check(await ev(`!window.__doc || (window.__doc.review ?? window.__doc).findings.find((f) => f.id === 'post-not-idempotent').decision?.text === 'b'`), 'a dismiss text another tab edited while D was open is not overwritten by 1')
+  await ev('window.__doc ??= window.__kept')
   await press('[data-anchor="row.post-not-idempotent"]')
   await ev('document.activeElement.blur()')
   const before = await ids()
@@ -966,6 +984,18 @@ if (process.argv[5] === 'popup') {
   await key('a', 'KeyA')
   await sleep(500)
   check(!!(await decided()), 'with nothing open A decides')
+  // A delivery a gone worker left unknown, after an earlier one went: 완료 says so, with Retry, not the old success.
+  ;(await import('node:child_process')).execSync(`npx -y esbuild@0.28.2 src/decisions.ts src/format.ts --bundle --platform=node --format=esm --outdir=.shots/rd --out-extension:.js=.mjs --log-level=error`, { cwd: root, stdio: 'inherit' })
+  const { resend } = await import(join(root, '.shots', 'rd', 'decisions.mjs'))
+  const { parseReview } = await import(join(root, '.shots', 'rd', 'format.mjs'))
+  const mine = JSON.parse(await ev('JSON.stringify(window.__doc?.review ?? window.__doc)'))
+  const handoff = { at: '2026-12-19T08:00:00Z', path: 'launch', agent: 'claude', terminalId: 't-0', workspace: 'ws', key: 'old' }
+  const delivering = { key: resend(parseReview(JSON.stringify(mine)).review, undefined).key, gen: 'gone' }
+  await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...mine, status: 'submitted', handoff, delivering }))})`)
+  await sleep(500)
+  await press('[data-anchor="bar.send"]')
+  check(await ev(`!!document.querySelector('.summary .warn[role="alert"] button') && !document.querySelector('.summary .handoff')`), 'an unknown delivery after an earlier one: the summary offers Retry, not the old success')
+  await key('Escape', 'Escape')
   // The cursor off (check.sh runs this scene so): no paid director call, whatever happened above.
   if (level === 'off') check(!(await ev('window.__opens ?? 0')), 'with the cursor off no director opens')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)

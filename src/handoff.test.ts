@@ -367,6 +367,25 @@ test('send guard: a double click and a held ⌘↵ hit the in-flight send, the s
   assert.deepEqual(worker.refusals, [])
 })
 
+test('a delivery a dead worker left unknown: the same submission is refused from any tab, sent only on resend', async () => {
+  const { root, file } = await reviewFile()
+  const r = await read(file)
+  await writeFile(file, serializeReview({ ...r, delivering: { key: resend(r, undefined).key, gen: 'dead' } }))
+  const host = mockHost({
+    capabilities: CAPS,
+    results: { 'workspace.list': workspaces(root), 'agents.list': { agents: [] }, 'agent.listSessions': { sessions: [], truncated: false }, 'agent.launch': { terminalId: 't-launch' } }
+  })
+  worker = await mountWorker(main, { host })
+  const ask = { title: 'Caps', findingIds: ['caps'], workspacePath: root }
+  await worker.request('review.handoff', ask, { panel: 'review-tour' })
+  await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
+  assert.match((worker.posts.find((p) => p.event === 'handoff.done')?.payload as { error?: string })?.error ?? '', /handoff\.unknown/)
+  assert.equal(host.callsOf('agent.launch').length, 0)
+  await worker.request('review.handoff', { ...ask, resend: true }, { panel: 'review-tour' })
+  await until(() => host.callsOf('agent.launch').length === 1, 'launch')
+  await until(async () => !(await read(file)).delivering && !!(await read(file)).handoff, 'marker cleared')
+})
+
 test('asked again: the same decisions go out once more when the agent stopped with a fix owed, never while it works', async () => {
   const { root, file } = await reviewFile()
   const long = '2020-01-01T00:00:00.000Z'

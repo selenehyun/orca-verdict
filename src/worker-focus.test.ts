@@ -206,13 +206,14 @@ async function twoCopies(ctx: Ctx, agents: () => { terminalId: string; state: st
   const sent: { terminalId: string; text: string }[] = []
   // Showing the repo's workspace puts it in focus, as in Orca.
   const focus = { ctx }
-  const hostWith = (storage = {}) => hostOn(root, bot, focus, {
+  const hostWith = (storage = {}, more: Record<string, unknown> = {}) => hostOn(root, bot, focus, {
     'workspace.open': () => ((focus.ctx = inRepo), { opened: true }),
     'terminal.list': () => ({ terminals: [...agents().map((a) => a.terminalId), ...starting()].map((id) => ({ id })), truncated: false }),
     'agents.list': () => ({ agents: agents().map((a) => ({ title: 'claude', agent: 'claude', stateStartedAt: 1, ...a })) }),
     'agent.listSessions': { sessions: [] },
     'terminal.focus': { focused: true },
-    'terminal.sendText': (p: { terminalId: string; text: string }) => (sent.push(p), { accepted: true })
+    'terminal.sendText': (p: { terminalId: string; text: string }) => (sent.push(p), { accepted: true }),
+    ...more
   }, storage)
   const host = hostWith()
   const where = { workspacePath: root, home: bot, review: { title: 'PR', findingIds: [], id: 'rev-1' } }
@@ -346,6 +347,11 @@ test('a run in a workspace Orca no longer lists is still cancelled, from the edi
   await writeFile(original, (await readFile(file, 'utf8')).replace('"cancelled"', '"running"'))
   await assert.rejects(worker.request('skills.cancel', { workspacePath: root, home: root, review: { title: 'PR', findingIds: [], id: 'rev-1' }, run: 'run00001' }), /skills\.noFile/)
   assert.equal(JSON.parse(await readFile(original, 'utf8')).skillRun.items[0].status, 'running')
+  // A run a build before run ids wrote has none: '' names it in the bound file.
+  const old = JSON.parse(await readFile(file, 'utf8'))
+  await writeFile(file, JSON.stringify({ ...old, skillRun: { session: 't-1', items: [{ name: 'code-review', status: 'running' }] } }))
+  await worker.request('skills.cancel', { workspacePath: root, home: bot, bound: bot, review: { title: 'PR', findingIds: [], id: 'rev-1' }, run: '' })
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).skillRun.items[0].status, 'cancelled')
 })
 
 test('a restarted worker takes over only the record of the run its file holds', async () => {
@@ -362,4 +368,17 @@ test('a restarted worker takes over only the record of the run its file holds', 
   await new Promise((ok) => setTimeout(ok, 2500))
   assert.equal(((host.data().storage['skills.drives'] as Record<string, { sent?: { name: string } }>)[`${file(bot)}\nruna0001`]).sent?.name, 'self-review')
   assert.deepEqual(host.callsOf('terminal.sendText').filter((c) => (c as { text: string }).text === '/self-review'), [])
+})
+
+test('a second run pressed while one runs is saved beside it: the first run’s sent skill is never overwritten', async () => {
+  const { bot, file, hostWith, where } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
+  const writes: { key: string; value: Record<string, { sent?: unknown }> }[] = []
+  const host = hostWith({}, { 'storage.set': (p: { key: string; value: Record<string, { sent?: unknown }> }) => (writes.push(JSON.parse(JSON.stringify(p))), null) })
+  worker = await mountWorker(main, { host })
+  await worker.request('skills.run', { ...where, session: 't-1', names: ['self-review'], typed: ['self-review'] })
+  await until(() => writes.some((w) => Object.values(w.value ?? {}).some((d) => d.sent)), 'the first run’s /self-review is recorded', 5000)
+  // Another tab, not yet showing the run, presses 실행: its record is saved before the file refuses it.
+  await assert.rejects(worker.request('skills.run', { ...where, session: 't-1', names: ['self-review'], typed: ['self-review'] }))
+  const both = writes.find((w) => Object.keys(w.value ?? {}).filter((k) => k.startsWith(file(bot))).length === 2)
+  assert.ok(both && Object.values(both.value).some((d) => d.sent), JSON.stringify(writes.map((w) => Object.keys(w.value ?? {}))))
 })

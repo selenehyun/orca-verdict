@@ -168,6 +168,9 @@ export type Review = {
   notes: Note[]
   createdBy?: CreatedBy
   handoff?: Handoff
+  /** A hand-off on its way to the agent: submission `key`, by worker generation `gen`. Still here once that worker is gone,
+   *  nobody knows whether the agent got it: the worker refuses that submission again unless the person resends on purpose. */
+  delivering?: { key: string; gen: string }
   /** The review's own severity levels (scaleOf, below); none = inferred from the findings. */
   scale?: Level[]
   /** review_create's id: the key the editor keeps this review's running cost under. */
@@ -513,6 +516,8 @@ export function parseReview(text: string): ParseResult {
       err('$.handoff: expected { at, path: live|resume|launch, agent, sessionId?, terminalId, workspace, key }')
     else handoff = { at: o.at as string, path: o.path as Handoff['path'], agent: o.agent as string, ...opt(o, 'sessionId'), terminalId: o.terminalId as string, workspace: o.workspace as string, key: o.key as string, ...(o.queued === true ? { queued: true } : {}) }
   }
+  const d = data.delivering
+  const delivering = isObj(d) && typeof d.key === 'string' && typeof d.gen === 'string' ? { key: d.key, gen: d.gen } : undefined
 
   const head: Pick<Review, 'whatItDoes' | 'verdict' | 'notChecked'> = {}
   for (const k of ['whatItDoes', 'verdict', 'notChecked'] as const) {
@@ -539,7 +544,7 @@ export function parseReview(text: string): ParseResult {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(rid ? { id: rid } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(delivering ? { delivering } : {}), ...(rid ? { id: rid } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
     ...(repaired.length ? { repaired } : {})
   }
 }

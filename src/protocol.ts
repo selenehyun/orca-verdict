@@ -68,7 +68,7 @@ declare module 'orca' {
     'review.diskText': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string }; output: { text: string } | Parts }
     /** 에이전트에게 고치게 하기: finds this review's file and starts the handoff (it waits for the save, so
      *  it ends later as `handoff.done`): the session that wrote it, resumed, or a new agent. Once per submission. */
-    'review.handoff': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; submitted?: { text: string; base: string } }; output: { file: string; gen: string } }
+    'review.handoff': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; submitted?: { text: string; base: string }; /** Sends a submission whose delivery is unknown again, on purpose. */ resend?: true }; output: { file: string; gen: string } }
     /** Shows the handoff agent's terminal. */
     'review.focusTerminal': { input: { terminalId: string }; output: { focused: boolean } }
     /** With directorTrace on: appends what the cursor did (shown, ended and why, dropped) to this editor's trace file. */
@@ -125,7 +125,7 @@ declare module 'orca' {
     /** Before a session reports: one claude -p in the review's workspace lists the review skills it can invoke. */
     'skills.list': { input: { workspacePath: string; locale: string }; output: { list: Skill[]; agent: string } }
     /** Drops the queued skills of the run (the running one finishes). */
-    /** Cancels run `run` in the editor's bound file (`bound`) only. */
+    /** Cancels run `run` ('' for one written before runs had ids) in the editor's bound file (`bound`) only. */
     'skills.cancel': { input: SkillsWhere & { run: string }; output: { ok: true } }
     /** Whether that terminal's session started before its Verdict tools had review_reply (needs a restart). */
     'ask.session': { input: { terminalId: string }; output: { stale?: boolean } }

@@ -118,6 +118,8 @@ export type HandoffOptions = {
   idleWaitMs?: number
   /** What it waits for; `terminalId` is the agent's terminal when it waits for the person there. */
   say?: (text: string, wait?: { terminalId: string; agent: string }) => void
+  /** The person sends again a submission whose delivery is unknown (a worker went away mid-way), knowing the agent may have it. */
+  resend?: boolean
 }
 export type { HandoffResult }
 
@@ -145,14 +147,24 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
     if (busy) throw new Error(coded('handoff.working', { agent: busy.agent ?? last.agent }))
   }
 
+  // An earlier worker went away delivering these same decisions: the agent may have them. Every tab's Send comes here.
+  const was = review.delivering
+  if (was && was.gen !== WORKER_GEN && !resend(review, was.key).changed && !o.resend) throw new Error(coded('handoff.unknown'))
+  // Marked first, so a worker gone mid-way leaves the file saying so.
+  await updateReview(file, (now) => ({ ...now, delivering: { key, gen: WORKER_GEN } })).catch(() => undefined)
+  const unmark = ({ delivering: _d, ...now }: Review) => now
   const base = { at: new Date().toISOString(), workspace: ws.name, key }
-  const sent = await deliver(orca, ws, FIX_PROMPT(file), { ...o, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) })
+  const sent = await deliver(orca, ws, FIX_PROMPT(file), { ...o, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) }).catch(async (e: unknown) => {
+    // Not delivered (refused, nobody to take it): nothing unknown left behind.
+    await updateReview(file, unmark).catch(() => undefined)
+    throw e
+  })
   const handoff: Handoff = { ...base, ...sent }
 
   // Recorded on disk (the editor merges it in like any outside write), so a reopen shows it; an agent write
   // meanwhile (it may already be answering) is kept.
   // The prompt is already delivered: a file that cannot be written now (invalid, too large) only loses the record.
-  await updateReview(file, (now) => ({ ...now, handoff })).catch(() => undefined)
+  await updateReview(file, (now) => ({ ...unmark(now), handoff })).catch(() => undefined)
   return { ...handoff, file }
 }
 

@@ -55,13 +55,6 @@ const FOCUS_KEY = 'focusMode'
 export let focusMode = true // F: dim what is not under review and fold quiet context
 let prefsKey = ''
 export let prefs: Prefs = { overrides: {}, listCollapsed: false, opened: [] }
-/** The submission key whose hand-off a worker restart left unknown: Send of it stays off, across reloads. Its own key, not in
- *  the prefs every tab writes whole (another tab's save would drop it). */
-export let unknownHandoff: string | undefined
-export function setUnknownHandoff(key?: string) {
-  unknownHandoff = key
-  void orca.storage.set(`${prefsKey}:unknownHandoff`, key ?? null).catch((e: unknown) => console.warn('hand-off state not saved', e))
-}
 let diffMode: DiffMode = 'unified'
 function viewKey(r: Review): string {
   const text = r.title + '\n' + r.files.map((f) => f.path).join('\n')
@@ -92,8 +85,6 @@ async function loadPrefs(r: Review) {
   // Never `scroll: undefined`: Orca refuses a stored value that holds an undefined key, and the prefs would never save.
   prefs = { overrides: {}, listCollapsed: false, opened: [], ...rest, ...(scroll ? { scroll } : {}) }
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
-  const unknown = await orca.storage.get(`${prefsKey}:unknownHandoff`).catch(() => null)
-  unknownHandoff = typeof unknown === 'string' ? unknown : undefined
   focusMode = (await orca.storage.get(FOCUS_KEY).catch(() => null)) !== false
   diffMode = asMode(await orca.storage.get(DIFF_MODE_KEY).catch(() => null)) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
 }
@@ -273,7 +264,7 @@ function decided(ids: string[], state: 'accepted' | 'dismissed') {
   cursor?.signal({ kind: 'decision', id: ids[0], state, decided: p.decided, remaining: p.total - p.decided })
 }
 /** The decisions of `ids` as they are now: a dismiss acts only if none changed since it opened (another tab may have saved one). */
-const decisionsOf = (ids: string[]) => JSON.stringify(ids.map((id) => { const d = review?.findings.find((x) => x.id === id)?.decision; return d ? [d.state, d.choice ?? '', d.reason ?? ''] : null }))
+const decisionsOf = (ids: string[]) => JSON.stringify(ids.map((id) => { const d = review?.findings.find((x) => x.id === id)?.decision; return d ? [d.state, d.choice ?? '', d.reason ?? '', d.text ?? ''] : null }))
 export function dismiss(reasonIndex: number, text: string) {
   if (mode.kind !== 'dismiss') return
   if (mode.seen !== decisionsOf(mode.ids)) return cancel()
@@ -482,6 +473,7 @@ export const hub = mountGithub({
 // 리뷰 스킬 ▾ (editor/skills.ts): the attached session's review skills, run one after another.
 const skills = mountSkills({
   review: () => review,
+  rebind: () => (review ? bindHome(review) : Promise.resolve()),
   session: () => hub.sessionAgent(),
   openAgent: () => hub.openSession(),
   opening: () => hub.opening(),

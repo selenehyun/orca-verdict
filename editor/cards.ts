@@ -11,7 +11,7 @@ import { inTab, revertToDisk } from './sync'
 import { mergeReview } from '../src/merge'
 import { focusTerminal, pendingActions, waits, whole, why } from './pending'
 import { busyBtn, failNote, LONG } from './github'
-import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setUnknownHandoff, unknownHandoff, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
@@ -51,11 +51,9 @@ function toCheck() {
 /** The last hand-off: this session's, else the one the file records. Its key is the set of decisions it sent. */
 const lastHandoff = () => handoff?.result ?? review?.handoff
 /** Send is refused while one is in flight, while an unconfirmed one is unchecked, and for the same decisions again. */
-const blocked = () => (review && !unsure ? sendBlocked(review, lastHandoff()?.key, handoffBusy(), unknownHandoff) : 'busy') // unsure: 확인 first, never twice
-/** The submission whose delivery a restart left unknown: kept (in the review's view state) until it is known or sent again on purpose. */
-function setUnknown(key?: string) {
-  if (key !== unknownHandoff) setUnknownHandoff(key)
-}
+const blocked = () => (review && !unsure ? sendBlocked(review, lastHandoff()?.key, handoffBusy(), unknownKey()) : 'busy') // unsure: 확인 first, never twice
+/** The submission a gone worker was delivering (the file says so, for every tab): nobody knows whether the agent got it. */
+const unknownKey = () => (review?.delivering && review.delivering.gen !== waits.now() ? review.delivering.key : undefined)
 /** Nothing new to send, but the agent stopped with answers still owed: it can be asked again (the worker refuses while it works). */
 const again = () => {
   const last = lastHandoff()
@@ -81,13 +79,14 @@ export function openFinish() {
   if (blocked() === 'same' && !again()) return flash(t('handoff.duplicate'), 2500, false)
   openMode({ kind: 'finish' })
 }
-function finish() {
+/** `resendUnknown`: the person sends again a submission whose delivery is unknown (the worker refuses it otherwise). */
+function finish(resendUnknown = false) {
   if (again()) return askAgain(review!)
   const refused = blocked()
   if (refused === 'same') flash(t('handoff.duplicate'), 2500, false)
   if (unsure) flash(t('handoff.unsure'), 4000, false)
-  if (refused === 'unknown') flash(textOf(coded('handoff.unknown')), 6000)
-  if (refused || !review) return
+  if (refused === 'unknown' && !resendUnknown) flash(textOf(coded('handoff.unknown')), 6000)
+  if ((refused && !(refused === 'unknown' && resendUnknown)) || !review) return
   act({ type: 'submit', at: now() })
   const r = review
   sendHandoff(r)
@@ -113,7 +112,7 @@ function finish() {
       await revertToDisk(docApi, base).catch(() => setReview(mine))
       asked = true
       sending = mine
-      return orca.plugin.request('review.handoff', { ...where, submitted: { text: serializeReview(mine), base } }, LONG).then(({ gen }) => watchHandoff(gen, true))
+      return orca.plugin.request('review.handoff', { ...where, submitted: { text: serializeReview(mine), base }, ...(resendUnknown ? { resend: true as const } : {}) }, LONG).then(({ gen }) => watchHandoff(gen, true))
     })
     .catch((e: Error) => {
       if (review) docApi.change({ ok: true, review }) // a later worker write merges into it as usual
@@ -145,9 +144,9 @@ const checkHandoff = () =>
     if (unsure !== r) return // handoff.done came meanwhile
     const key = submissionKey(r)
     // Landed: the tab already has the worker's write (an outside write), whose hand-off the dialog shows.
-    if (disk.ok && disk.review.handoff?.key === key) return (unsure = handoff = undefined), setUnknown(), mode.kind === 'finish' && setMode({ kind: 'none' }), render()
+    if (disk.ok && disk.review.handoff?.key === key) return (unsure = handoff = undefined), mode.kind === 'finish' && setMode({ kind: 'none' }), render()
     // Written, not recorded as delivered: still going, unless the worker restarted since (it may have typed it before it went).
-    if (disk.ok && disk.review.status === 'submitted' && submissionKey(disk.review) === key) return restarted ? (setUnknown(key), handoffEnded({ error: coded('handoff.unknown') })) : flash(t('handoff.stillGoing'), 6000)
+    if (disk.ok && disk.review.status === 'submitted' && submissionKey(disk.review) === key) return restarted ? handoffEnded({ error: coded('handoff.unknown') }) : flash(t('handoff.stillGoing'), 6000)
     handoffEnded({ error: coded('handoff.notLanded') })
   })
 function handoffEnded(done: { result?: HandoffResult; error?: string }) {
@@ -158,7 +157,6 @@ function handoffEnded(done: { result?: HandoffResult; error?: string }) {
     handoff = undefined
     flash(t('handoff.duplicate'), 2500, false)
   } else handoff = done
-  if (done.result) setUnknown()
   // Sent: the dialog closes; the header says who has it.
   if (done.result && mode.kind === 'finish') setMode({ kind: 'none' })
   render()
@@ -215,6 +213,10 @@ export function listenHandoff() {
   orca.plugin.on('handoff.done', handoffEnded)
 }
 function renderHandoff(r: Review) {
+  // Nobody knows whether the agent got these decisions: said before any earlier hand-off's record. Send of them stays off
+  // (the worker refuses them for every tab); sending them again is a choice made here.
+  if (blocked() === 'unknown')
+    return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(coded('handoff.unknown'))), ' ', button(t('action.retry'), { class: 'btn sm' }, () => ((handoff = undefined), finish(true))))
   const done = handoff?.result ?? (r.status === 'submitted' && !handoff ? r.handoff : undefined) // asked again: how that goes
   if (done)
     return h(
@@ -229,9 +231,6 @@ function renderHandoff(r: Review) {
   const code = codeOf(handoff?.error)
   // Only the focus was wrong, or nobody knows whether the agent got it: said as it is, not as a failed hand-off.
   if (code && RETRY_IN_WORKSPACE.includes(code)) return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error))
-  // Nobody knows whether the agent got it: Send of the same decisions stays off; sending it again is a choice made here.
-  if (blocked() === 'unknown')
-    return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(coded('handoff.unknown'))), ' ', button(t('action.retry'), { class: 'btn sm' }, () => (setUnknown(), (handoff = undefined), finish())))
   // Decisions changed since: they can go, but what the agent may already have is still said.
   if (code === 'handoff.unknown') return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error))
   if (code === 'handoff.unsure' || code === 'handoff.restarted')

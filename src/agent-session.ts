@@ -363,7 +363,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     const file = bound ? await findReviewFile([bound], review.title, review.findingIds, review.id) : undefined
     if (!file) throw new Error(coded('skills.noFile'))
     // Another run took its place: said, not reported as cancelled.
-    await updateReview(file, (r) => (r.skillRun?.id === run ? cancelRun(r) : runActive(r) ? coded('skills.running') : r))
+    // '' is a run from a build before run ids.
+    await updateReview(file, (r) => ((r.skillRun?.id ?? '') === run ? cancelRun(r) : runActive(r) ? coded('skills.running') : r))
     return { ok: true as const }
   })
 }
