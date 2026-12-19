@@ -13,7 +13,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
 import { mountGithub } from './github'
 import { mountSkills } from './skills'
-import { pendingActions, tab, waits, whole, why } from './pending'
+import { ofTab, pendingActions, sent, waits, whole, why } from './pending'
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
@@ -117,25 +117,25 @@ let refreshed = false
 let heldPlaces: Review | undefined
 export let openTexts = new Set<string>() // cards whose long text the person expanded
 export let message = ''
-/** Why this review's file can't be reached (a remote workspace, a file moved or gone: handoff.reopen), shown above the list while the tab is open. */
+/** Why the last bind of this tab failed (a remote workspace, a file moved or gone, a copy it cannot tell apart, a write it has
+ *  not shown yet), with what to do, shown above the list until a bind succeeds. */
 let unreachable = ''
 let messageTimer = 0
 export let settleUntil = 0
 export let typography: monaco.editor.IEditorOptions = { fontSize: 13, wordWrap: 'off' }
 let checksSeenAt: string | undefined
-/** The workspace that holds this editor's file (review.bind, once when it opens). Never the focus at
- *  request time: the person may have moved it to a bot chat or another worktree since. */
+/** The workspace that holds this editor's file (review.bind). Never the focus at request time: the person may have moved it
+ *  to a bot chat or another worktree since. Kept until another bind succeeds. */
 let home: string | undefined
 /** The worker generation that bound this tab: another one starting has no binding for it. */
 let boundGen: string | undefined
 /** The file the tab was last bound to, kept until a bind succeeds: a rebind binds that file or none (never a search). */
 let boundFile: string | undefined
-// Bound again (the worker lost the binding): to that same file, so it never lands on another copy.
-tab.rebind = () => {
-  if (!review) return
-  home = boundGen = undefined
-  void bindHome(review)
-}
+/** The bind in flight: every caller waits for this one; a rebind asked meanwhile runs once after it. */
+let binding: Promise<void> | undefined
+let rebindAfter = false
+/** Bound again (the worker lost the binding, or answered that the file is lost): to that same file, so it never lands on another copy. */
+const rebind = () => (review ? bindHome(review, true) : Promise.resolve())
 /** The review's workspace for a worker request. Orca rejects an input with an undefined field
  *  ("input: Invalid input"), so with neither a bound workspace nor `repo.workspacePath` it sends none. */
 export const inWorkspace = (r: Review | undefined) => {
@@ -343,7 +343,7 @@ export function openInOrca(path = currentLine?.file ?? current()?.file) {
 }
 listenHandoff()
 // A restarted worker has no binding for this tab: bound again at once, where it was bound before.
-orca.plugin.on('worker.started', ({ gen }) => (waits.started(gen), boundGen !== undefined && gen !== boundGen && tab.rebind()))
+orca.plugin.on('worker.started', ({ gen }) => (waits.started(gen), boundGen !== undefined && gen !== boundGen && void rebind()))
 
 // ---- rendering ----
 /** A finding's level in the open review's scale (its label and tone colour). */
@@ -484,7 +484,7 @@ export const hub = mountGithub({
 // 리뷰 스킬 ▾ (editor/skills.ts): the attached session's review skills, run one after another.
 const skills = mountSkills({
   review: () => review,
-  rebind: () => (review ? bindHome(review) : Promise.resolve()),
+  rebind,
   session: () => hub.sessionAgent(),
   openAgent: () => hub.openSession(),
   opening: () => hub.opening(),
@@ -564,7 +564,9 @@ export function render() {
   snipsShown.clear()
   const banners = hub.banners()
   sweepSnips()
-  slots.hint.replaceChildren(...renderBrief(r), ...banners, ...[unreachable, hint].filter(Boolean).map((x) => h('div', { class: 'hintbar', role: 'status' }, x)), ...renderDelta())
+  // A refused bind says what to do, and its 다시 시도 binds again (the kept file only) once the person did it.
+  const refused = unreachable ? [h('div', { class: 'hintbar', role: 'status' }, unreachable, ' ', button(t('action.retry'), { class: 'btn sm', disabled: !!binding }, () => void rebind().then(render)))] : []
+  slots.hint.replaceChildren(...renderBrief(r), ...banners, ...refused, ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
   const side = panel.render(r)
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   renderDiff(r)
@@ -598,7 +600,7 @@ function pushStatus(r: Review) {
     const key = JSON.stringify(status)
     if (key === statusSent) return
     statusSent = key
-    orca.plugin.request('review.status', status).catch((e: unknown) => ((statusSent = ''), console.warn('status bar not updated', e)))
+    sent('review.status', status).catch((e: unknown) => ((statusSent = ''), console.warn('status bar not updated', e)))
   }, 300)
 }
 
@@ -646,23 +648,36 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promis
   if (left.length) throw new Error(coded('error.diffMoved', { files: left.join(', ') }))
 }
 
-/** The workspace that holds this file, once. A worker reload drops the call: asked again a few times
- *  before the requests go without a workspace. A remote workspace or a file the tab can no longer reach is final: it says
- *  so on a line of its own. Every bind of the tab goes through here and sends the file it was bound to, if any. */
-async function bindHome(r: Review) {
-  for (let tries = 3; !home && tries > 0; tries--) {
-    home = await orca.plugin
-      .request('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags(), ...(boundFile ? { rebound: boundFile } : {}) })
-      .then(
-        (x) => (x.gen && waits.seen(x.gen), (boundGen = x.gen), (boundFile = x.file ?? boundFile), unreachable && ((unreachable = ''), render()), x.workspacePath),
-        async (e: unknown) => {
-          const code = codeOf(String(e))
-          if (code === 'workspace.remote' || code === 'handoff.reopen') return ((tries = 0), (unreachable = textOf(String(e))), render(), undefined)
-          // A coded error is the worker's answer (no such file): asking again gets the same one. Only a dropped call is asked again.
-          if (code) tries = 1
-          return tries === 1 ? console.warn('review workspace not found', e) : await new Promise((ok) => setTimeout(ok, 1500)), undefined
-        }
-      )
+/** The one owner of the tab's binding to its file on this side (the worker's is its panel map, src/worker.ts boundFiles):
+ *  unbound (`home` unset) → binding (`binding`) → bound (`home`, `boundFile`, `boundGen`), or refused (`unreachable` says why
+ *  and what to do). A worker restart, or a request the worker refused for a lost binding (it posts review.rebind), binds
+ *  again (`again`) to `boundFile` only; `home` stays until a bind succeeds. A dropped call is asked again a few times; a
+ *  coded answer is the worker's: a tab behind a write it has not shown yet asks once more when it shows it (ofTab), any
+ *  other is said on the tab. */
+function bindHome(r: Review, again = false): Promise<void> {
+  if (binding) return (rebindAfter ||= again), binding
+  if (!again && home) return Promise.resolve()
+  return (binding = bindOnce(r).finally(() => {
+    binding = undefined
+    render()
+    if (rebindAfter) (rebindAfter = false), void rebind()
+  }))
+}
+async function bindOnce(r: Review) {
+  for (let tries = 3; tries > 0; tries--) {
+    try {
+      const x = await ofTab((tags) => sent('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags, ...(boundFile ? { rebound: boundFile } : {}) }))
+      if (x.gen) waits.seen(x.gen)
+      home = x.workspacePath
+      boundGen = x.gen
+      boundFile = x.file ?? boundFile
+      if (unreachable) (unreachable = ''), render()
+      return
+    } catch (e) {
+      if (codeOf(String(e))) return void ((unreachable = textOf(String(e))), render())
+      if (tries > 1) await new Promise((ok) => setTimeout(ok, 1500))
+      else console.warn('review workspace not found', e)
+    }
   }
 }
 /** `same`: the text already on screen (a write that changed nothing): everything but the redraw. */
@@ -701,8 +716,9 @@ async function show(result: ParseResult, first = false, same = false) {
   // Reading repaired the file (duplicate ids merged or renamed, live steps lifted): write the repaired review back, once.
   if (result.repaired?.length) console.warn(`review-tour: repaired the review file: ${result.repaired.join('; ')}`)
   if (result.repaired?.length) docApi.change({ ok: true, review })
-  // Found while the first frame draws (it can scan every workspace); the git and file requests wait for it.
-  const bound = firstLoad ? bindHome(review) : Promise.resolve()
+  // Found while the first frame draws (it can scan every workspace); the git and file requests wait for it. A refused bind
+  // is tried again on the next text from disk: the write it had not shown, or the person's fix.
+  const bound = firstLoad || unreachable ? bindHome(review, !firstLoad) : Promise.resolve()
   if (firstLoad) {
     await loadPrefs(review)
     await loadCost(review)
@@ -758,7 +774,7 @@ setInterval(checkLocale, 2000)
 if (orca.host.has('editor.readTypography')) await orca.host.call('editor.readTypography').then(applyTypography).catch((e: unknown) => console.warn('editor typography unavailable', e))
 orca.on('editor.typography.changed', applyTypography)
 orca.plugin.on('review.finish', () => review && openFinish())
-orca.plugin.on('review.rebind', () => tab.rebind())
+orca.plugin.on('review.rebind', () => void rebind())
 orca.plugin.on('review.focusNext', () => {
   const f = current()
   const next = f && !f.decision ? f : panel.after(currentId)[0]

@@ -217,10 +217,10 @@ async function twoCopies(ctx: Ctx, agents: () => { terminalId: string; state: st
     ...more
   }, storage)
   const host = hostWith()
-  const where = { workspacePath: root, home: bot, review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file(bot)) } }
+  const where = { workspacePath: root, home: bot, review: { tags: await tagsOf(file(bot)) } }
   const run = async () => JSON.parse(await readFile(file(bot), 'utf8')).skillRun as { items: { status: string; note?: string }[] } | undefined
   // The editor's tab binds to its file when it opens (no panel named: the requests below name none either).
-  const bind = async () => void (await worker!.request('review.bind', { ...where.review, tags: await tagsOf(file(bot)) }))
+  const bind = async () => void (await worker!.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file(bot)) }))
   return { root, bot, git, file, focus, host, hostWith, sent, where, run, bind }
 }
 
@@ -267,7 +267,7 @@ test('a question about a finding names the file its editor is bound to, not the 
   await git('remote', 'add', 'origin', 'https://github.com/o/r.git')
   worker = await mountWorker(main, { host })
   await bind()
-  await worker.request('agent.ask', { workspacePath: bot, github: { owner: 'o', repo: 'r' }, prompt: 'why?', review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file(bot)) }, findingId: 'f1' })
+  await worker.request('agent.ask', { workspacePath: bot, github: { owner: 'o', repo: 'r' }, prompt: 'why?', review: { tags: await tagsOf(file(bot)) }, findingId: 'f1' })
   assert.ok(sent[0].text.includes(`review_answer { path: "${file(bot)}", findingId: "f1", workspace: "${bot}"`), sent[0].text)
 })
 
@@ -350,21 +350,21 @@ test('a run in a workspace Orca no longer lists is still cancelled, from the edi
   const host = hostOn(root, bot, { ctx: inBot }, { 'workspace.list': { workspaces: [{ id: 'ws-bot', kind: 'folder', name: '올치', path: bot, branch: null, hostId: 'local' }], truncated: false } })
   worker = await mountWorker(main, { host })
   await worker.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file) })
-  await worker.request('skills.cancel', { workspacePath: root, home: bot, bound: bot, review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file) }, run: 'run00001' })
+  await worker.request('skills.cancel', { workspacePath: root, home: bot, bound: bot, review: { tags: await tagsOf(file) }, run: 'run00001' })
   assert.equal(JSON.parse(await readFile(file, 'utf8')).skillRun.items[0].status, 'cancelled')
-  // The tab's text is now the original's, which no listed workspace holds: its bind and cancel are refused, and neither
-  // the bound file's run nor the original's is touched.
+  // The tab's text is now the original's, which no listed workspace holds: to the bound file (the same review) that is a
+  // tab behind its file, so its bind and cancel are refused for now, and neither the bound file's run nor the original's is touched.
   const original = join(root, '.orca', 'reviews', 'pr.orcareview')
   await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
   await writeFile(original, (await readFile(file, 'utf8')).replace('"cancelled"', '"running"'))
-  await assert.rejects(worker.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(original) }), /handoff\.reopen/)
-  await assert.rejects(worker.request('skills.cancel', { workspacePath: root, home: root, review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(original) }, run: 'run00001' }), /handoff\.notThisFile/)
+  await assert.rejects(worker.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(original) }), /handoff\.notThisFile/)
+  await assert.rejects(worker.request('skills.cancel', { workspacePath: root, home: root, review: { tags: await tagsOf(original) }, run: 'run00001' }), /handoff\.notThisFile/)
   assert.equal(JSON.parse(await readFile(original, 'utf8')).skillRun.items[0].status, 'running')
   // A run a build before run ids wrote has none: '' names it in the bound file.
   const old = JSON.parse(await readFile(file, 'utf8'))
   await writeFile(file, JSON.stringify({ ...old, skillRun: { session: 't-1', items: [{ name: 'code-review', status: 'running' }] } }))
   await worker.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file) })
-  await worker.request('skills.cancel', { workspacePath: root, home: bot, bound: bot, review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file) }, run: '' })
+  await worker.request('skills.cancel', { workspacePath: root, home: bot, bound: bot, review: { tags: await tagsOf(file) }, run: '' })
   assert.equal(JSON.parse(await readFile(file, 'utf8')).skillRun.items[0].status, 'cancelled')
 })
 
