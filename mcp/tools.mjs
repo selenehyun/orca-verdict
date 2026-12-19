@@ -2,7 +2,7 @@
 
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { lstat, mkdir as mkdir3, readFile as readFile3, realpath, rename as rename3, stat as stat2, writeFile as writeFile3 } from "node:fs/promises";
+import { lstat, mkdir as mkdir3, readFile as readFile3, realpath, rename as rename3, stat as stat3, writeFile as writeFile3 } from "node:fs/promises";
 import { readdir as readdir3 } from "node:fs/promises";
 import { basename, dirname as dirname2, isAbsolute, join as join3, resolve as resolve2, sep } from "node:path";
 
@@ -5014,14 +5014,27 @@ function softWarnings(f) {
 var needsDecision = (f) => f.kind !== "pre-existing";
 
 // src/ledger-io.ts
-import { execFile as execFile2 } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 // src/git.ts
 import { execFile } from "node:child_process";
 var isSafeRef = (ref) => typeof ref === "string" && /^[A-Za-z0-9][A-Za-z0-9._/~^@{}-]{0,199}$/.test(ref) && !ref.includes("..");
+var C_ESC = { a: "\x07", b: "\b", t: "	", n: "\n", v: "\v", f: "\f", r: "\r" };
+function gitPath(s, prefix = "") {
+  const q = /^"((?:[^"\\]|\\.)*)"/.exec(s);
+  const bytes2 = [];
+  for (const [seg, e] of q?.[1].matchAll(/\\([0-7]{3}|.)|[^\\]+/g) ?? []) bytes2.push(...e === void 0 ? new TextEncoder().encode(seg) : [/^[0-7]/.test(e) ? parseInt(e, 8) : (C_ESC[e] ?? e).charCodeAt(0)]);
+  const path = q ? new TextDecoder().decode(new Uint8Array(bytes2)) : s.replace(/\t$/, "");
+  return prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path;
+}
+function headerPath(rest) {
+  const q = /"(?:[^"\\]|\\.)*"$/.exec(rest);
+  if (q) return gitPath(q[0], "b/");
+  const half = (rest.length - 1) / 2;
+  return rest.slice(half) === ` b/${rest.slice(2, half)}` ? rest.slice(2, half) : "";
+}
 function parseUnifiedDiff(diff) {
   const files = [];
   let file;
@@ -5031,18 +5044,24 @@ function parseUnifiedDiff(diff) {
   let oldPath = "";
   for (const raw of diff.split("\n")) {
     if (raw.startsWith("diff --git ")) {
-      file = void 0;
+      files.push(file = { path: headerPath(raw.slice(11)), hunks: [] });
       hunk = void 0;
       oldPath = "";
       continue;
     }
     if (!hunk || !/^[ +\-\\]/.test(raw)) {
-      if (raw.startsWith("--- ")) oldPath = raw.slice(4).replace(/^a\//, "");
+      if (raw.startsWith("--- ")) oldPath = gitPath(raw.slice(4), "a/");
       else if (raw.startsWith("+++ ")) {
-        const newPath = raw.slice(4).replace(/^b\//, "");
-        file = newPath === "/dev/null" ? { path: oldPath, status: "deleted", hunks: [] } : { path: newPath, ...oldPath === "/dev/null" ? { status: "added" } : {}, hunks: [] };
-        files.push(file);
-      } else {
+        const newPath = gitPath(raw.slice(4), "b/");
+        if (!file) files.push(file = { path: "", hunks: [] });
+        file.path = newPath === "/dev/null" ? oldPath : newPath;
+        if (newPath === "/dev/null") file.status = "deleted";
+        else if (oldPath === "/dev/null") file.status = "added";
+      } else if (file && raw.startsWith("new file mode ")) file.status = "added";
+      else if (file && raw.startsWith("deleted file mode ")) file.status = "deleted";
+      else if (file && raw.startsWith("rename from ")) file.previousPath = gitPath(raw.slice(12));
+      else if (file && raw.startsWith("rename to ")) file.path = gitPath(raw.slice(10));
+      else {
         const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
         if (m && file) {
           oldNo = Number(m[1]);
@@ -5061,7 +5080,7 @@ function parseUnifiedDiff(diff) {
     else line = { type: "ctx", oldNo: oldNo++, newNo: newNo++, text: text2 };
     hunk.lines.push(line);
   }
-  return files;
+  return files.filter((f) => f.path);
 }
 function gitShow(cwd, ref, path) {
   if (!isSafeRef(ref)) return Promise.reject(new Error("ref must be a plain git ref"));
@@ -5102,6 +5121,7 @@ async function gitWorkingDiff(cwd, path) {
     out = await run(cwd, ["diff", "--no-color", "--no-ext-diff", "-U3", "--no-index", "--", "/dev/null", path], [0, 1]);
   return { base, files: parseUnifiedDiff(out) };
 }
+var gitHead = (cwd) => run(cwd, ["rev-parse", "HEAD"]).then((x) => x.trim(), () => "");
 
 // src/cursor/cue.ts
 var FORMS = ["pointer", "label", "ring", "spotlight", "highlight", "scroll-hint", "idle"];
@@ -5175,9 +5195,6 @@ function repeatsCard(label, card) {
 }
 
 // src/ledger-io.ts
-var git = (cwd, args) => new Promise(
-  (resolve3, reject) => execFile2("git", ["-C", cwd, ...args], { maxBuffer: 16 * 1024 * 1024 }, (e, out) => e ? reject(new Error(`git ${args[0]} failed: ${e.message}`)) : resolve3(out))
-);
 var reviewsDirOf = (root) => join(root, ".orca", "reviews");
 var excluded = /* @__PURE__ */ new Map();
 function excludeReviews(root, log = (m) => console.warn(m)) {
@@ -5193,9 +5210,9 @@ function excludeReviews(root, log = (m) => console.warn(m)) {
   return p;
 }
 async function addExclude(root) {
-  const [out, prefix] = await Promise.all([git(root, ["rev-parse", "--git-path", "info/exclude"]), git(root, ["rev-parse", "--show-prefix"])].map((p) => p.then((s) => s.trim(), () => void 0)));
+  const [out, prefix] = await Promise.all([run(root, ["rev-parse", "--git-path", "info/exclude"]), run(root, ["rev-parse", "--show-prefix"])].map((p) => p.then((s) => s.trim(), () => void 0)));
   if (!out || prefix === void 0) return;
-  if (await git(root, ["check-ignore", "-q", "--no-index", ".orca/reviews/x.orcareview"]).then(() => true, () => false)) return;
+  if (await run(root, ["check-ignore", "-q", "--no-index", ".orca/reviews/x.orcareview"]).then(() => true, () => false)) return;
   const file = resolve(root, out);
   const text2 = await readFile(file, "utf8").catch(() => "");
   await mkdir(dirname(file), { recursive: true });
@@ -5203,20 +5220,22 @@ async function addExclude(root) {
 `);
 }
 async function branchOf(root, fallback) {
-  const b = (await git(root, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "")).trim();
+  const b = (await run(root, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "")).trim();
   return b && b !== "HEAD" ? b : fallback && isSafeRef(fallback) ? fallback : "HEAD";
 }
-var headOf = async (root) => (await git(root, ["rev-parse", "HEAD"]).catch(() => "")).trim();
 var ledgerPath = (root, branch) => join(reviewsDirOf(root), ledgerName(branch));
 async function readLedger(root, branch) {
-  const raw = await readFile(ledgerPath(root, branch), "utf8").catch(() => "");
-  if (!raw) return emptyLedger(branch);
-  try {
-    const l = JSON.parse(raw);
-    return Array.isArray(l.entries) ? { ...emptyLedger(branch), entries: l.entries.filter((e) => e && typeof e.file === "string" && typeof e.title === "string") } : emptyLedger(branch);
-  } catch {
-    return emptyLedger(branch);
+  for (const file of [ledgerPath(root, branch), join(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)]) {
+    const raw = await readFile(file, "utf8").catch(() => "");
+    if (!raw) continue;
+    try {
+      const l = JSON.parse(raw);
+      if (l.branch === branch && Array.isArray(l.entries))
+        return { ...emptyLedger(branch), entries: l.entries.filter((e) => e && typeof e.file === "string" && typeof e.title === "string") };
+    } catch {
+    }
   }
+  return emptyLedger(branch);
 }
 async function writeLedger(root, l) {
   const file = ledgerPath(root, l.branch);
@@ -5228,33 +5247,45 @@ async function writeLedger(root, l) {
 }
 async function recordDecisions(root, review) {
   const branch = await branchOf(root, review.repo?.head);
-  const entries = entriesOf(review, await headOf(root) || "HEAD");
+  const entries = entriesOf(review, await gitHead(root) || "HEAD");
   if (!entries.length) return { branch, added: 0 };
   const { ledger, added } = addEntries(await readLedger(root, branch), entries);
   if (added) await writeLedger(root, ledger);
   return { branch, added };
 }
+var folded = /* @__PURE__ */ new Map();
 async function syncedLedger(root, branch) {
   const dir = reviewsDirOf(root);
   let ledger = await readLedger(root, branch);
   let added = 0;
-  const head = await headOf(root) || "HEAD";
+  const head = await gitHead(root) || "HEAD";
+  const key = ledgerPath(root, branch);
+  let cache = folded.get(key);
+  if (cache?.head !== head) folded.set(key, cache = { head, seen: /* @__PURE__ */ new Set() });
+  const seen = [];
   for (const name of (await readdir(dir).catch(() => [])).filter((n) => n.endsWith(".orcareview"))) {
+    const st = await stat(join(dir, name)).catch(() => void 0);
+    const tag = `${name}:${st?.mtimeMs}`;
+    if (!st || cache.seen.has(tag)) continue;
     const parsed2 = parseReview(await readFile(join(dir, name), "utf8").catch(() => ""));
-    if (!parsed2.ok || parsed2.review.status === "open") continue;
+    if (!parsed2.ok) continue;
+    seen.push(tag);
+    if (parsed2.review.status === "open") continue;
     const r = parsed2.review;
     const h = r.repo?.head;
-    if (h && h !== branch && h !== "HEAD" && !/^[0-9a-f]{7,64}$/.test(h)) continue;
+    if (!h || h === "HEAD" || h !== branch && !(/^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", "--is-ancestor", h, branch]).then(() => true, () => false)))
+      continue;
     const next = addEntries(ledger, entriesOf({ ...r, id: r.id ?? name.slice(0, -".orcareview".length) }, head));
     ledger = next.ledger;
     added += next.added;
   }
   if (added) await writeLedger(root, ledger);
+  for (const t2 of seen) cache.seen.add(t2);
   return ledger;
 }
 async function placeChanged(root, e) {
   if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return false;
-  const out = await git(root, ["diff", "--no-color", "--no-ext-diff", "-U0", e.commit, "--", e.file]).catch(() => "");
+  const out = await run(root, ["diff", "--no-color", "--no-ext-diff", "-U0", e.commit, "--", e.file]).catch(() => "");
   const hunks = parseUnifiedDiff(out).flatMap((f) => f.hunks ?? []);
   const near = (n) => n !== void 0 && Math.abs(n - e.line) <= 3;
   const quote = e.quote?.trim();
@@ -5267,7 +5298,7 @@ async function placeChanged(root, e) {
   });
 }
 var emptyLedger = (branch) => ({ schema: "orca-review-decisions/1", branch, entries: [] });
-var ledgerName = (branch) => `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`;
+var ledgerName = (branch) => `${branch.replace(/^\.|[^A-Za-z0-9./-]/gu, (c) => [...new TextEncoder().encode(c)].map((b) => `_${b.toString(16).padStart(2, "0")}`).join("")).replaceAll("/", "__")}.decisions.json`;
 function entriesOf(r, commit) {
   return r.findings.flatMap((f) => {
     const d = f.decision;
@@ -5423,7 +5454,7 @@ function fromCodeReview(data) {
 }
 
 // src/ask-reply.ts
-import { mkdir as mkdir2, readdir as readdir2, readFile as readFile2, rename as rename2, rm, stat, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir as mkdir2, readdir as readdir2, readFile as readFile2, rename as rename2, rm, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
 import { join as join2 } from "node:path";
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var repliesDir = (home) => join2(home, ".verdict", "replies");
@@ -5460,7 +5491,7 @@ async function workspaceRoot(args, ctx) {
   const ws = args.workspace ?? ctx.cwd;
   if (typeof ws !== "string" || !isAbsolute(ws)) fail("workspace: expected an absolute path");
   const root = await realpath(ws).catch(() => fail(`workspace: ${ws} does not exist`));
-  if (!(await stat2(root)).isDirectory()) fail("workspace: not a directory");
+  if (!(await stat3(root)).isDirectory()) fail("workspace: not a directory");
   return root;
 }
 async function reviewsDir(args, ctx, create) {
@@ -5800,7 +5831,7 @@ async function reviewSkillDone(args, ctx) {
 }
 async function previousFindings(dir, id, head) {
   const names = (await readdir3(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
-  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat2(join3(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
+  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat3(join3(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
   for (const { n } of dated.sort((a, b) => b.t - a.t)) {
     const p = parseReview(await readFile3(join3(dir, n), "utf8").catch(() => ""));
     if (p.ok && p.review.repo?.head === head) return p.review.findings;
