@@ -8,6 +8,7 @@ export const pt: Catalog = {
   'error.openFile': 'Não foi possível abrir o arquivo: {error}',
   'error.openTerminal': 'Não foi possível abrir o terminal: {error}',
   'error.diff': 'Não foi possível carregar as alterações: {error}',
+  'error.diffMoved': 'Os apontamentos destes arquivos estão em linhas que o diff não mostra mais (o branch mudou): {files}',
   'error.host.timeout': "O worker do Verdict não respondeu a tempo. Ele ainda pode terminar; se nada mudar, tente de novo.",
   'error.host.consent': "O Verdict está desativado ou esta versão ainda não foi aprovada. Aprove em Configurações → Plugins e tente de novo.",
   'error.noSource': 'A revisão não tem dados do repositório nem conteúdo de arquivos',

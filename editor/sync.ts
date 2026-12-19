@@ -17,13 +17,14 @@ const decodeText = (text: string): ParseResult => {
   return value
 }
 
-/** Until the tab holds the file's `diskText`: an agent write Orca has not handed (and merged into) the tab
- *  yet is waited for, at most `ms` (a re-attached tab started from its unsaved buffer never gets it). */
-export function inTab(diskText: string, ms = 1000): Promise<void> {
-  if (diskText === decoded || diskText === encoded) return Promise.resolve()
+/** Whether the tab holds the file's `diskText`: an agent write Orca has not handed (and merged into) the tab
+ *  yet is waited for, at most `ms`; false when it never came (a re-attached tab started from its unsaved buffer never gets it). */
+export function inTab(diskText: string, ms = 1000): Promise<boolean> {
+  if (diskText === decoded || diskText === encoded) return Promise.resolve(true)
   return new Promise((ok) => {
-    const w = { text: diskText, done: () => (waiting.delete(w), clearTimeout(timer), setTimeout(ok)) } // the merge runs first
-    const timer = setTimeout(w.done, ms)
+    const end = (got: boolean) => (waiting.delete(w), clearTimeout(timer), setTimeout(() => ok(got))) // the merge runs first
+    const w = { text: diskText, done: () => end(true) }
+    const timer = setTimeout(() => end(false), ms)
     waiting.add(w)
   })
 }

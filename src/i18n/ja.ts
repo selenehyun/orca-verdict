@@ -8,6 +8,7 @@ export const ja: Catalog = {
   'error.openFile': 'ファイルを開けません: {error}',
   'error.openTerminal': 'ターミナルを開けません: {error}',
   'error.diff': '変更内容を読み込めませんでした: {error}',
+  'error.diffMoved': 'これらのファイルの指摘は、差分にもう表示されない行にあります（ブランチが動きました）: {files}',
   'error.host.timeout': "Verdict のワーカーが時間内に応答しませんでした。まだ完了する可能性があります。変化がなければ再試行してください。",
   'error.host.consent': "Verdict がオフか、このバージョンがまだ承認されていません。設定 → プラグインで承認してから再試行してください。",
   'error.noSource': 'レビューにリポジトリ情報もファイル内容もありません',

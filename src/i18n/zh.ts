@@ -8,6 +8,7 @@ export const zh: Catalog = {
   'error.openFile': '无法打开文件：{error}',
   'error.openTerminal': '无法打开终端：{error}',
   'error.diff': '无法加载变更：{error}',
+  'error.diffMoved': '这些文件的问题所在的行已不在差异中（分支已变动）：{files}',
   'error.host.timeout': "Verdict 的 worker 没有及时响应。它可能仍会完成；如果没有变化，请重试。",
   'error.host.consent': "Verdict 已关闭，或此版本尚未批准。请在 设置 → 插件 中批准后重试。",
   'error.noSource': '评审中既没有仓库信息，也没有文件内容',

@@ -118,6 +118,14 @@ test('the human’s 다시 열기 on a fix survives an agent answer merged in; a
   assert.equal(mergeReview(base, refixed, mine).findings.find((f) => f.id === 'retry-on-4xx')?.fix?.verdict, undefined)
 })
 
+test('an unsaved 새로고침 (new diff, finding moved) survives an agent answer merged in', () => {
+  const base = parse(text)
+  const mine = { ...base, files: [...base.files].reverse(), findings: base.findings.map((f) => (f.id === 'magic-retries' ? { ...f, line: f.line + 5 } : f)) }
+  const merged = mergeReview(base, agentAnswers(base), mine)
+  const f = merged.findings.find((x) => x.id === 'magic-retries')!
+  assert.deepEqual([merged.files.map((x) => x.path), f.line, f.thread.at(-1)?.id], [['src/api/index.ts', 'src/api/client.ts', 'src/api/retry.ts'], 32, 'a9'])
+})
+
 test('the worker’s handoff record survives a merge with the human’s unsaved edits', () => {
   const base = parse(text)
   const handoff = { at, path: 'launch' as const, agent: 'claude', terminalId: 't-1', workspace: 'feature', key: 'k' }

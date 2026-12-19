@@ -37,6 +37,15 @@ test('accept, then undo puts the old decision back', () => {
   assert.deepEqual(r2, r0)
 })
 
+test('undo of 다시 열기 keeps an agent answer that arrived since', () => {
+  const fixed = (f: Review['findings'][number]) => ({ ...f, decision: { state: 'accepted' as const, at, submitted: true }, fix: { hunks: [], at } })
+  const r0 = { ...sample(), findings: sample().findings.map((f) => (f.id === 'retry-on-4xx' ? fixed(f) : f)) }
+  const { review: r1, undo } = reduce(r0, { type: 'fixVerdict', id: 'retry-on-4xx', verdict: 'reopened', at: '2026-12-17T11:00:00Z' })
+  const answered = { ...r1, findings: r1.findings.map((f) => (f.id === 'retry-on-4xx' ? { ...f, thread: [...f.thread, { id: 'a1', from: 'agent' as const, text: 'ok', at }] } : f)) }
+  const f = find(reduce(answered, undo!).review, 'retry-on-4xx')
+  assert.deepEqual([f.fix?.verdict, f.decision, f.thread.at(-1)?.id], [undefined, { state: 'accepted', at, submitted: true }, 'a1'])
+})
+
 test('dismiss many at once with a reason and text; undo restores each one', () => {
   const r0 = sample()
   const ids = ['no-jitter', 'magic-retries']

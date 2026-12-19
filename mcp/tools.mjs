@@ -1,7 +1,7 @@
 // Generated from mcp/tools.ts by esbuild (scripts/build-mcp.sh). Do not edit.
 
 // mcp/tools.ts
-import { randomUUID as randomUUID2 } from "node:crypto";
+import { randomUUID as randomUUID3 } from "node:crypto";
 import { lstat, mkdir as mkdir3, readdir as readdir3, readFile as readFile3, realpath, rename as rename3, stat as stat3, writeFile as writeFile3 } from "node:fs/promises";
 import { basename, dirname as dirname2, isAbsolute, join as join3, resolve as resolve2, sep } from "node:path";
 
@@ -14,6 +14,7 @@ var en = {
   "error.openFile": "Can't open the file: {error}",
   "error.openTerminal": "Can't open the terminal: {error}",
   "error.diff": "Couldn't load the changes: {error}",
+  "error.diffMoved": "These files' findings sit on lines the diff no longer shows (the branch moved): {files}",
   "error.host.timeout": "Verdict's worker didn't answer in time. It may still finish; if nothing changes, try again.",
   "error.host.consent": "Verdict is off or this version isn't approved yet. Approve it under Settings \u2192 Plugins, then try again.",
   "error.noSource": "The review has neither repository info nor file contents",
@@ -631,6 +632,7 @@ var es = {
   "error.openFile": "No se puede abrir el archivo: {error}",
   "error.openTerminal": "No se puede abrir la terminal: {error}",
   "error.diff": "No se pudieron cargar los cambios: {error}",
+  "error.diffMoved": "Los hallazgos de estos archivos est\xE1n en l\xEDneas que el diff ya no muestra (la rama cambi\xF3): {files}",
   "error.host.timeout": "El worker de Verdict no respondi\xF3 a tiempo. Puede que a\xFAn termine; si nada cambia, int\xE9ntalo de nuevo.",
   "error.host.consent": "Verdict est\xE1 desactivado o esta versi\xF3n a\xFAn no est\xE1 aprobada. Apru\xE9bala en Ajustes \u2192 Plugins y vuelve a intentarlo.",
   "error.noSource": "La revisi\xF3n no tiene ni datos del repositorio ni contenido de archivos",
@@ -1237,6 +1239,7 @@ var fr = {
   "error.openFile": "Impossible d'ouvrir le fichier : {error}",
   "error.openTerminal": "Impossible d'ouvrir le terminal : {error}",
   "error.diff": "Impossible de charger les modifications : {error}",
+  "error.diffMoved": "Les remarques de ces fichiers portent sur des lignes que le diff ne montre plus (la branche a boug\xE9) : {files}",
   "error.host.timeout": "Le worker de Verdict n'a pas r\xE9pondu \xE0 temps. Il peut encore aboutir ; si rien ne change, r\xE9essayez.",
   "error.host.consent": "Verdict est d\xE9sactiv\xE9 ou cette version n'est pas encore approuv\xE9e. Approuvez-la dans R\xE9glages \u2192 Plugins, puis r\xE9essayez.",
   "error.noSource": "La revue n'a ni informations de d\xE9p\xF4t ni contenu de fichiers",
@@ -1843,6 +1846,7 @@ var ja = {
   "error.openFile": "\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u3051\u307E\u305B\u3093: {error}",
   "error.openTerminal": "\u30BF\u30FC\u30DF\u30CA\u30EB\u3092\u958B\u3051\u307E\u305B\u3093: {error}",
   "error.diff": "\u5909\u66F4\u5185\u5BB9\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F: {error}",
+  "error.diffMoved": "\u3053\u308C\u3089\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u6307\u6458\u306F\u3001\u5DEE\u5206\u306B\u3082\u3046\u8868\u793A\u3055\u308C\u306A\u3044\u884C\u306B\u3042\u308A\u307E\u3059\uFF08\u30D6\u30E9\u30F3\u30C1\u304C\u52D5\u304D\u307E\u3057\u305F\uFF09: {files}",
   "error.host.timeout": "Verdict \u306E\u30EF\u30FC\u30AB\u30FC\u304C\u6642\u9593\u5185\u306B\u5FDC\u7B54\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u307E\u3060\u5B8C\u4E86\u3059\u308B\u53EF\u80FD\u6027\u304C\u3042\u308A\u307E\u3059\u3002\u5909\u5316\u304C\u306A\u3051\u308C\u3070\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "error.host.consent": "Verdict \u304C\u30AA\u30D5\u304B\u3001\u3053\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u304C\u307E\u3060\u627F\u8A8D\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002\u8A2D\u5B9A \u2192 \u30D7\u30E9\u30B0\u30A4\u30F3\u3067\u627F\u8A8D\u3057\u3066\u304B\u3089\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "error.noSource": "\u30EC\u30D3\u30E5\u30FC\u306B\u30EA\u30DD\u30B8\u30C8\u30EA\u60C5\u5831\u3082\u30D5\u30A1\u30A4\u30EB\u5185\u5BB9\u3082\u3042\u308A\u307E\u305B\u3093",
@@ -2449,6 +2453,7 @@ var ko = {
   "error.openFile": "\uD30C\uC77C\uC744 \uC5F4 \uC218 \uC5C6\uC5B4\uC694: {error}",
   "error.openTerminal": "\uD130\uBBF8\uB110\uC744 \uC5F4 \uC218 \uC5C6\uC5B4\uC694: {error}",
   "error.diff": "\uBCC0\uACBD \uB0B4\uC6A9\uC744 \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC5B4\uC694: {error}",
+  "error.diffMoved": "\uC774 \uD30C\uC77C\uB4E4\uC758 \uC9C0\uC801\uC774 diff\uC5D0 \uB354\uB294 \uC5C6\uB294 \uC904\uC5D0 \uC788\uC5B4\uC694(\uBE0C\uB79C\uCE58\uAC00 \uBC14\uB00C\uC5C8\uC5B4\uC694): {files}",
   "error.host.timeout": "Verdict \uC6CC\uCEE4\uAC00 \uC81C\uB54C \uB2F5\uD558\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC544\uC9C1 \uB05D\uB0A0 \uC218\uB3C4 \uC788\uC5B4\uC694. \uADF8\uB300\uB85C\uBA74 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "error.host.consent": "Verdict\uAC00 \uAEBC\uC838 \uC788\uAC70\uB098 \uC774 \uBC84\uC804\uC774 \uC544\uC9C1 \uC2B9\uC778\uB418\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC124\uC815 \u2192 \uD50C\uB7EC\uADF8\uC778\uC5D0\uC11C \uC2B9\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "error.noSource": "\uB9AC\uBDF0\uC5D0 \uC800\uC7A5\uC18C \uC815\uBCF4\uC640 \uD30C\uC77C \uB0B4\uC6A9\uC774 \uBAA8\uB450 \uC5C6\uC5B4\uC694",
@@ -3055,6 +3060,7 @@ var pt = {
   "error.openFile": "N\xE3o foi poss\xEDvel abrir o arquivo: {error}",
   "error.openTerminal": "N\xE3o foi poss\xEDvel abrir o terminal: {error}",
   "error.diff": "N\xE3o foi poss\xEDvel carregar as altera\xE7\xF5es: {error}",
+  "error.diffMoved": "Os apontamentos destes arquivos est\xE3o em linhas que o diff n\xE3o mostra mais (o branch mudou): {files}",
   "error.host.timeout": "O worker do Verdict n\xE3o respondeu a tempo. Ele ainda pode terminar; se nada mudar, tente de novo.",
   "error.host.consent": "O Verdict est\xE1 desativado ou esta vers\xE3o ainda n\xE3o foi aprovada. Aprove em Configura\xE7\xF5es \u2192 Plugins e tente de novo.",
   "error.noSource": "A revis\xE3o n\xE3o tem dados do reposit\xF3rio nem conte\xFAdo de arquivos",
@@ -3661,6 +3667,7 @@ var zh = {
   "error.openFile": "\u65E0\u6CD5\u6253\u5F00\u6587\u4EF6\uFF1A{error}",
   "error.openTerminal": "\u65E0\u6CD5\u6253\u5F00\u7EC8\u7AEF\uFF1A{error}",
   "error.diff": "\u65E0\u6CD5\u52A0\u8F7D\u53D8\u66F4\uFF1A{error}",
+  "error.diffMoved": "\u8FD9\u4E9B\u6587\u4EF6\u7684\u95EE\u9898\u6240\u5728\u7684\u884C\u5DF2\u4E0D\u5728\u5DEE\u5F02\u4E2D\uFF08\u5206\u652F\u5DF2\u53D8\u52A8\uFF09\uFF1A{files}",
   "error.host.timeout": "Verdict \u7684 worker \u6CA1\u6709\u53CA\u65F6\u54CD\u5E94\u3002\u5B83\u53EF\u80FD\u4ECD\u4F1A\u5B8C\u6210\uFF1B\u5982\u679C\u6CA1\u6709\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5\u3002",
   "error.host.consent": "Verdict \u5DF2\u5173\u95ED\uFF0C\u6216\u6B64\u7248\u672C\u5C1A\u672A\u6279\u51C6\u3002\u8BF7\u5728 \u8BBE\u7F6E \u2192 \u63D2\u4EF6 \u4E2D\u6279\u51C6\u540E\u91CD\u8BD5\u3002",
   "error.noSource": "\u8BC4\u5BA1\u4E2D\u65E2\u6CA1\u6709\u4ED3\u5E93\u4FE1\u606F\uFF0C\u4E5F\u6CA1\u6709\u6587\u4EF6\u5185\u5BB9",
@@ -5458,15 +5465,21 @@ function fromCodeReview(data) {
 // src/ask-reply.ts
 import { mkdir as mkdir2, readdir as readdir2, readFile as readFile2, rename as rename2, rm, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
 import { join as join2 } from "node:path";
+import { randomUUID as randomUUID2 } from "node:crypto";
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var repliesDir = (home) => join2(home, ".verdict", "replies");
+async function writeAtomic(file, text2) {
+  const tmp = `${file}.${randomUUID2()}.tmp`;
+  await writeFile2(tmp, text2, { flag: "wx" }).then(() => rename2(tmp, file)).catch(async (e) => {
+    await rm(tmp, { force: true });
+    throw e;
+  });
+}
 async function writeReply(home, id, reply) {
   if (!ASK_ID_RE.test(id)) throw new Error('id: letters, digits, "-" and "_" only (max 80)');
   const dir = repliesDir(home);
   await mkdir2(dir, { recursive: true });
-  const tmp = join2(dir, `${id}.json.tmp`);
-  await writeFile2(tmp, JSON.stringify(reply));
-  await rename2(tmp, join2(dir, `${id}.json`));
+  await writeAtomic(join2(dir, `${id}.json`), JSON.stringify(reply));
 }
 
 // mcp/tools.ts
@@ -5548,7 +5561,7 @@ ${check.errors.join("\n")}`);
     await writeFile3(file, text2, { flag: "wx" }).catch(() => fail(`${basename(file)} already exists`));
     return;
   }
-  const tmp = join3(dirname2(file), `.${basename(file)}.${randomUUID2()}.tmp`);
+  const tmp = join3(dirname2(file), `.${basename(file)}.${randomUUID3()}.tmp`);
   await writeFile3(tmp, text2, { flag: "wx" });
   await rename3(tmp, file);
 }
@@ -5581,8 +5594,8 @@ async function linesOf(root, repo, files, path, side) {
 }
 var squash = (s) => s.replace(/\s+/g, " ").trim();
 function findQuote(lines, line, quote) {
-  const want = quote.split("\n").map(squash).filter(Boolean);
-  if (!want.length) return void 0;
+  const want = quote.trim().split("\n").map(squash);
+  if (!want[0]) return void 0;
   const hit = (at2) => want.every((q, i) => {
     const got = squash(lines.at(at2 + i) ?? "");
     return q.length < 8 ? got === q : got.includes(q);
@@ -5604,7 +5617,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
     const v = text(args, k, { optional: true, max: k === "whatItDoes" ? 1e3 : 300 });
     if (v) head[k] = v;
   }
-  const id = into ? into.id ?? target.id : args.id ?? `review-${(ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString()).replace(/[^0-9]/g, "").slice(0, 14)}`;
+  const id = into ? into.id ?? target.id : args.id ?? `review-${(ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString()).replace(/[^0-9]/g, "").slice(0, 14)}-${randomUUID3().slice(0, 6)}`;
   if (typeof id !== "string" || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
   if (args.previous !== void 0 && (typeof args.previous !== "string" || !ID_RE.test(args.previous))) fail("previous: the earlier review's id");
   if (!Array.isArray(args.findings) || args.findings.length > 500) fail("findings: expected an array of at most 500");
@@ -5915,7 +5928,7 @@ async function reviewAnswer(args, ctx) {
   const { file } = await locate(args, ctx);
   const findingId = text(args, "findingId", { max: 80 });
   const answer = text(args, "text");
-  const entry = { id: randomUUID2(), from: "agent", text: answer, at: ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString() };
+  const entry = { id: randomUUID3(), from: "agent", text: answer, at: ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString() };
   const next = await updateReview(
     file,
     (r) => r.findings.some((f) => f.id === findingId) ? { ...r, findings: r.findings.map((f) => f.id === findingId ? { ...f, thread: [...f.thread, entry] } : f) } : `findingId: no finding ${findingId}`
@@ -5954,6 +5967,7 @@ async function reviewAttachFix(args, ctx) {
       commitDiff ??= await gitDiff(root, `${commit}~1`, commit);
       hunks = commitDiff.find((d) => d.path === f.file)?.hunks ?? [];
     }
+    if (!hunks.length) fail(`fixes[]: no change to ${f.file} for ${f.id}${commit === void 0 ? " in the working tree" : ` in ${commit}`}; a fix made in another file passes its hunks`);
     byId.set(f.id, hunks);
     notesById.set(f.id, explainHunks(f, hunks, fx.changes, r, unexplained, unlinked));
   }
@@ -5965,13 +5979,18 @@ ${unexplained.join("\n")}`);
   if (typeof usage === "string") fail(usage);
   const checks = args.checks === void 0 ? void 0 : checksOf(args.checks);
   if (typeof checks === "string") fail(`checks${checks.startsWith("[") ? "" : ": "}${checks}`);
-  await updateReview(file, (r2) => ({
-    ...r2,
-    ...usage && typeof usage !== "string" ? { agentUsage: { ...r2.agentUsage, fix: addAgentUsage(r2.agentUsage?.fix, usage) } } : {},
-    ...checks && typeof checks !== "string" ? { checks: { at: at2, items: checks } } : {},
-    status,
-    findings: r2.findings.map((f) => byId.has(f.id) ? { ...f, fix: { ...commit === void 0 ? { base } : { commit }, hunks: byId.get(f.id), at: at2, notes: notesById.get(f.id) } } : f)
-  }));
+  await updateReview(file, (r2) => {
+    if (r2.status === "open") return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"';
+    const notSent = [...byId.keys()].filter((id) => !r2.findings.some((f) => f.id === id && f.decision?.state === "accepted" && f.decision.submitted));
+    if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${notSent.join(", ")}`;
+    return {
+      ...r2,
+      ...usage && typeof usage !== "string" ? { agentUsage: { ...r2.agentUsage, fix: addAgentUsage(r2.agentUsage?.fix, usage) } } : {},
+      ...checks && typeof checks !== "string" ? { checks: { at: at2, items: checks } } : {},
+      status,
+      findings: r2.findings.map((f) => byId.has(f.id) ? { ...f, fix: { ...commit === void 0 ? { base } : { commit }, hunks: byId.get(f.id), at: at2, notes: notesById.get(f.id) } } : f)
+    };
+  });
   return { status, fixed: [...byId.keys()], ...unlinked.length ? { warnings: unlinked.map((u) => `${u}: serves no finding; the person sees it marked`) } : {} };
 }
 function hunkRange(h) {
@@ -6022,7 +6041,7 @@ async function reviewAddExplainSteps(args, ctx) {
   const f = r.findings.find((x) => x.id === findingId) ?? fail(`findingId: no finding ${findingId}`);
   const requests = f.explain?.requests ?? [];
   for (const a of answers) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`);
-  const steps = args.steps.map((s) => isObj5(s) ? { ...s, id: typeof s.id === "string" && ID_RE.test(s.id) ? s.id : randomUUID2() } : s);
+  const steps = args.steps.map((s) => isObj5(s) ? { ...s, id: typeof s.id === "string" && ID_RE.test(s.id) ? s.id : randomUUID3() } : s);
   const at2 = ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString();
   let total = 0;
   await updateReview(file, (now) => ({

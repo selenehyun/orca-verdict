@@ -9,14 +9,21 @@ import { homedir } from "node:os";
 // src/ask-reply.ts
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+async function writeAtomic(file, text) {
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  await writeFile(tmp, text, { flag: "wx" }).then(() => rename(tmp, file)).catch(async (e) => {
+    await rm(tmp, { force: true });
+    throw e;
+  });
+}
 var sessionsDir = (home) => join(home, ".verdict", "sessions");
 async function recordSession(home, sessionId, tools2) {
   if (!ASK_ID_RE.test(sessionId)) return;
   await mkdir(sessionsDir(home), { recursive: true });
   const file = join(sessionsDir(home), `${sessionId}.json`);
-  await writeFile(`${file}.tmp`, JSON.stringify({ tools: tools2 }));
-  await rename(`${file}.tmp`, file);
+  await writeAtomic(file, JSON.stringify({ tools: tools2 }));
 }
 
 // mcp/server.ts

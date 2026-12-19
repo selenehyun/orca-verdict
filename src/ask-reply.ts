@@ -3,18 +3,28 @@
 // read a session's output, so the answer comes back through a file, one per question, per machine.
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 
 export type Reply = { text: string; at: string }
 export const ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
 export const repliesDir = (home: string) => join(home, '.verdict', 'replies')
 
+/** A tmp file of its own, renamed over `file`: two writers of one id never move each other's half-written file. */
+async function writeAtomic(file: string, text: string) {
+  const tmp = `${file}.${randomUUID()}.tmp`
+  await writeFile(tmp, text, { flag: 'wx' })
+    .then(() => rename(tmp, file))
+    .catch(async (e: unknown) => {
+      await rm(tmp, { force: true })
+      throw e
+    })
+}
+
 export async function writeReply(home: string, id: string, reply: Reply): Promise<void> {
   if (!ASK_ID_RE.test(id)) throw new Error('id: letters, digits, "-" and "_" only (max 80)')
   const dir = repliesDir(home)
   await mkdir(dir, { recursive: true })
-  const tmp = join(dir, `${id}.json.tmp`)
-  await writeFile(tmp, JSON.stringify(reply))
-  await rename(tmp, join(dir, `${id}.json`))
+  await writeAtomic(join(dir, `${id}.json`), JSON.stringify(reply))
 }
 
 /** The replies that arrived for `ids` (others are not touched); each is removed once taken. */
@@ -54,8 +64,7 @@ export async function recordSession(home: string, sessionId: string, tools: stri
   if (!ASK_ID_RE.test(sessionId)) return
   await mkdir(sessionsDir(home), { recursive: true })
   const file = join(sessionsDir(home), `${sessionId}.json`)
-  await writeFile(`${file}.tmp`, JSON.stringify({ tools }))
-  await rename(`${file}.tmp`, file)
+  await writeAtomic(file, JSON.stringify({ tools }))
 }
 /** Whether that session's MCP server said it has review_reply; undefined when it never recorded (a server
  *  from before records existed, or a session id that changed since, e.g. after /clear): probably stale. */

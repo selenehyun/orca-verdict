@@ -8,6 +8,7 @@ export const ko: Catalog = {
   'error.openFile': '파일을 열 수 없어요: {error}',
   'error.openTerminal': '터미널을 열 수 없어요: {error}',
   'error.diff': '변경 내용을 불러오지 못했어요: {error}',
+  'error.diffMoved': '이 파일들의 지적이 diff에 더는 없는 줄에 있어요(브랜치가 바뀌었어요): {files}',
   'error.host.timeout': "Verdict 워커가 제때 답하지 않았어요. 아직 끝날 수도 있어요. 그대로면 다시 시도하세요.",
   'error.host.consent': "Verdict가 꺼져 있거나 이 버전이 아직 승인되지 않았어요. 설정 → 플러그인에서 승인한 뒤 다시 시도하세요.",
   'error.noSource': '리뷰에 저장소 정보와 파일 내용이 모두 없어요',

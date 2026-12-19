@@ -179,7 +179,8 @@ test('import: Claude Code code-review findings map severity, verdict and the sce
 
 test('attach_fix: every hunk needs the finding it serves or a reason; a reason alone is kept and marked', async () => {
   const { root } = await repo()
-  await call(root, 'review_create', { id: 'r1', title: 'X', repo: REPO, findings: [caps()] })
+  const { path } = await call(root, 'review_create', { id: 'r1', title: 'X', repo: REPO, findings: [caps()] })
+  await writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'accept', ids: ['caps'], at: now() }).review, { type: 'submit', at: now() }).review))
   const hunks = [
     { header: '@@ -2 +2 @@', lines: [{ type: 'del', oldNo: 2, text: 'TWO' }, { type: 'add', newNo: 2, text: 'two' }] },
     { header: '@@ -4,0 +5 @@', lines: [{ type: 'add', newNo: 5, text: 'ten' }] }

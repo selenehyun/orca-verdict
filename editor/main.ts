@@ -1,6 +1,6 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
-import { DISMISS_REASONS, isOneSided, type ParseResult, type Review, type ReviewFile } from '../src/format'
+import { DISMISS_REASONS, isOneSided, parseReview, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { liftLiveSteps, walkStops } from '../src/explain'
 import { type Action, nextUndecided, orderFindings, progress, reasonLabel, reduce, roundDone } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
@@ -583,7 +583,17 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>) {
     throw new Error(coded('error.diff', { error: why(e) }))
   })
   const byPath = new Map(files.map((f: ReviewFile) => [f.path, f]))
-  if (review) setReview({ ...review, files: review.files.map((f) => (f.hunks ? f : { ...byPath.get(f.path), ...f, hunks: byPath.get(f.path)?.hunks ?? [] })) })
+  if (!review) return
+  const cur = review
+  // Filled into the document, so each file is kept only while the review still parses: a finding whose line
+  // the diff no longer shows (the branch moved) would leave a file that no longer opens.
+  const opens = (fs: ReviewFile[]) => parseReview(serializeReview({ ...cur, files: fs })).ok
+  const filled = cur.files.map((f) => (f.hunks ? f : { ...byPath.get(f.path), ...f, hunks: byPath.get(f.path)?.hunks ?? [] }))
+  // shortcut: one whole-review parse per file when the full one fails (rare: the branch moved); validate per file if big reviews stall here.
+  const kept = opens(filled) ? filled : filled.map((f, i) => (f === cur.files[i] || opens(cur.files.map((g, j) => (j === i ? f : g))) ? f : cur.files[i]))
+  setReview({ ...cur, files: kept })
+  const left = kept.filter((f) => !f.hunks).map((f) => f.path)
+  if (left.length) throw new Error(coded('error.diffMoved', { files: left.join(', ') }))
 }
 
 /** The workspace that holds this file, once. A worker reload drops the call: asked again a few times
