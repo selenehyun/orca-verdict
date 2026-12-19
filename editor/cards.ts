@@ -11,7 +11,7 @@ import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { dropSubmission, holdSubmission, revertToDisk, submissionAway, submitOnto } from './sync'
 import { focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { busyBtn, failNote, LONG } from './github'
-import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusBox, focusFinding, hub, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { accept, act, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, draft, flash, focusBox, focusFinding, hub, inBox, keyMode, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
@@ -547,7 +547,7 @@ function liveError(f: Finding, l: Live) {
     'span',
     { class: 'live-error', role: 'alert' },
     t(l.investigate ? 'live.failedCheck' : 'live.failedExplain', { error: textOf(l.error) }),
-    button(t('action.retry'), { class: 'btn', 'data-autofocus': true }, () => void askLive(f, l.choice, l.text, l.stepId)),
+    button(t('action.retry'), { class: 'btn' }, () => void askLive(f, l.choice, l.text, l.stepId)),
     button(t('action.close'), { class: 'link' }, () => (setLive(undefined), render()))
   )
 }
@@ -652,7 +652,8 @@ function askMoreRow(atStep = false) {
   const q = mode.kind === 'more' ? mode.quote : undefined
   const dropQuote = () => {
     if (mode.kind !== 'more') return
-    setMode({ kind: 'more', id: mode.id, ...(mode.stepId ? { stepId: mode.stepId } : {}) })
+    const { quote: _q, ...rest } = mode
+    setMode(rest)
     render()
     focusBox()
   }
@@ -786,22 +787,24 @@ export function bindKeys() {
     if (typing && t.closest('.gh')) return
     // Space on a button presses it, as everywhere.
     if (e.key === ' ' && t.closest('button, a, summary')) return
-    if (walk && mode.kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
+    const kind = keyMode()
+    if (walk && kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
       if (e.key === 'Escape') once(closeWalk)
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
     } else if (e.key === 'Escape') {
-      if (mode.kind === 'none' && !selected.size) return
-      once(cancel)
+      if (kind === 'none' && !selected.size) return
+      once(kind === 'none' ? clearSelected : cancel)
     } else if (modKey(e) && e.key === 'Enter') {
-      once(() => (mode.kind === 'comment' ? send(e.shiftKey) : mode.kind === 'more' ? sendMore() : mode.kind !== 'finish' ? openFinish() : finish()))
+      once(() => (kind === 'comment' ? send(e.shiftKey) : kind === 'more' ? sendMore() : kind !== 'finish' ? openFinish() : finish()))
     } else if (typing) {
-      if (mode.kind === 'dismiss' && e.key === 'Enter' && !e.isComposing) once(() => mode.kind === 'dismiss' && dismiss(mode.reason, draft))
-      else if (mode.kind === 'more' && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim()) once(sendMore)
-      else if (mode.kind === 'more' && /^[123]$/.test(e.key) && !draft) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
+      if (mode.kind === 'dismiss' && t.closest('.compose') && e.key === 'Enter' && !e.isComposing) once(() => mode.kind === 'dismiss' && dismiss(mode.reason, draft))
+      else if (mode.kind === 'more' && inBox(t) && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim()) once(sendMore)
+      else if (mode.kind === 'more' && inBox(t) && /^[123]$/.test(e.key) && !draft) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
       else return
     } else if (mod || e.altKey) return
     else if (mode.kind === 'dismiss' && /^[123]$/.test(e.key)) once(() => dismiss(Number(e.key) - 1, draft))
-    else if (mode.kind === 'more' && /^[123]$/.test(e.key)) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
+    // With a question box on screen a number is its choice, never the card's: in one nobody is in, it does nothing.
+    else if (mode.kind === 'more' && /^[123]$/.test(e.key)) once(() => kind === 'more' && sendMore(CHOICES[Number(e.key) - 1].choice))
     else if (mode.kind === 'finish') return
     else {
       const key = e.key
