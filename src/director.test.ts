@@ -122,6 +122,9 @@ test('nothing streamed by the deadline: a fallback with no cues (the rules stay)
   const s = screen({ kind: 'dwell', seconds: 8 })
   const r = await d.plan(s, screenKey(s))
   assert.deepEqual([r.source, r.cues, r.reason], ['fallback', [], 'timeout'])
+  // Plain JSON: Orca rejects an answer with an `undefined` anywhere (no first cue here).
+  const { raw: _raw, ...out } = r
+  assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(out))).sort(), Object.keys(out).sort())
 })
 
 test('prefetch: the likely next screen is asked in the background and answered from cache later', async () => {
@@ -208,17 +211,6 @@ test('every plan the worker returns is plain JSON: an empty plan or a timeout ha
   assert.equal(r.source, 'director')
   assert.equal(r.cues.length, 0)
   json(r)
-})
-
-test('a timeout with nothing streamed is plain JSON too', async () => {
-  const slow = await make('ok', 400, { turnTimeoutMs: 100 })
-  await slow.d.start()
-  const s = screen({ kind: 'finding-focused', id: 'retry-on-4xx' })
-  const t = await slow.d.plan(s, screenKey(s))
-  assert.equal(t.source, 'fallback')
-  assert.equal(t.reason, 'timeout')
-  const { raw: _raw, ...out } = t
-  assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(out))).sort(), Object.keys(out).sort(), "no key holds undefined")
 })
 
 test('PR mode: the warm-up turn asks for the start order and summaries and keeps the valid ones; a stored one is not asked again', async () => {

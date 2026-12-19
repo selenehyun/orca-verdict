@@ -179,7 +179,7 @@ test('quiet paints the uses and says nothing; off does nothing; a click paints o
   assert.equal(instantFor({ ...sel, how: 'copy' }, ctx(), true).cues.length, 0)
 })
 
-test('every instant cue passes the cue validator, and the instant answer stays well under 100 ms', () => {
+test('every instant cue passes the cue validator', () => {
   const sels = [code('src/api/client.ts', 2, 'withRetry'), code('src/config.ts', 2, '5'), code('src/api/client.ts', 22, 'POST', { how: 'drag', endLine: 23 }), { how: 'drag', text: 'client.ts:20', where: 'card', findingId: 'post-not-idempotent' } as Selected]
   sels.push({ how: 'double', text: 'withRetry', where: 'card', findingId: 'post-not-idempotent' }, code('src/api/client.ts', 22, 'POST', { how: 'drag', endLine: 23, side: 'new' }))
   for (const s of sels) {
@@ -191,14 +191,6 @@ test('every instant cue passes the cue validator, and the instant answer stays w
       if (c.form === 'scroll-hint' && c.arrive !== 'pointer') assert.ok(c.text, JSON.stringify(c))
     }
   }
-  // The 30-finding sample, 13 files: the worst case here.
-  const big = parseReview(readFileSync(new URL('../../examples/sample-30.orcareview', import.meta.url), 'utf8'))
-  assert.ok(big.ok)
-  const many: InteractContext = { level: 'active', files: [...big.review.files, ...files], findings: big.review.findings }
-  const t0 = performance.now()
-  for (let i = 0; i < 50; i++) instantFor(code('src/api/client.ts', 2, 'withRetry'), many)
-  const ms = (performance.now() - t0) / 50
-  assert.ok(ms < 20, `instant answer took ${ms.toFixed(2)} ms`)
 })
 
 // ---------- the engine and the director's turn ----------

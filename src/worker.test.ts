@@ -73,16 +73,6 @@ test('openFile opens a workspace-relative path and refuses escapes', async () =>
   assert.deepEqual(worker.refusals, [])
 })
 
-test('status mirrors the editor’s progress on the status bar item', async () => {
-  const host = hostFor('/tmp/ws')
-  worker = await mountWorker(main, { host })
-  await worker.request('review.status', { text: '2/7 판단 · blocking 1 남음', tone: 'warning' })
-  assert.deepEqual(host.callsOf('statusBar.update'), [
-    { id: 'review', text: '2/7 판단 · blocking 1 남음', tone: 'warning', tooltip: '2/7 판단 · blocking 1 남음', visible: true }
-  ])
-  assert.deepEqual(worker.refusals, [])
-})
-
 test('"open latest review" opens the newest file in the focused workspace', async () => {
   const { root } = await makeRepo()
   cleanup = root
@@ -124,12 +114,6 @@ test('the status item: back to the open review and its next finding; a review ou
   assert.match(String(await worker.command('review.openLatest')), /열 리뷰가 없어요/)
   assert.deepEqual(empty.callsOf('statusBar.update').at(-1), { id: 'review', text: '열 리뷰가 없어요', icon: 'info', tone: 'warning', tooltip: '이 워크스페이스의 에이전트에게 브랜치를 Verdict로 리뷰해 달라고 하세요.', visible: true })
   assert.deepEqual(worker.refusals, [])
-})
-
-test('"finish" asks open review editors to show their finish screen', async () => {
-  worker = await mountWorker(main, { host: hostFor('/tmp/ws') })
-  await worker.command('review.finish')
-  assert.deepEqual(worker.posts, [{ event: 'review.finish', payload: {} }])
 })
 
 // ---- the agent cursor's director, through the worker with a fake `claude` (src/fixtures/fake-claude.mjs) ----

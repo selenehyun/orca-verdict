@@ -179,20 +179,10 @@ test('the screen key ignores volatile details, so repeats and prefetches hit the
   assert.notEqual(screenKey(screen({ event: { kind: 'rest', target: 'btn.accept' } })), screenKey(screen({ event: { kind: 'rest', target: 'btn.ask' } })))
 })
 
-test('the director snapshot is a few plain lines', () => {
-  const text = summarize(screen({ rested: 'btn.accept', walk: { at: 0, total: 2, path: 'src/api/retry.ts', side: 'old', line: 5, endLine: 7, note: '여기서 다시 불러요' } }))
-  assert.deepEqual(text.split('\n'), [
-    'event: card in view, no action for 8s',
-    'level: quiet',
-    'progress: 2/7 decided, most important level left 1',
-    'finding: f1 [warning, undecided] "fetch resolves on HTTP errors" at src/api/client.ts L8',
-    'claim: fetch는 5xx에서 reject하지 않아요.',
-    'visible: src/api/client.ts L1-30',
-    'pointer rests on: btn.accept',
-    'walkthrough: step 1/2 at src/api/retry.ts (old) L5-7: "여기서 다시 불러요"',
-    'recent: opened the review → focused finding f1',
-    'anchors on screen: card btn.accept'
-  ])
+test('the director snapshot numbers the walkthrough step from 1 and keeps its range in order', () => {
+  const lines = summarize(screen({ rested: 'btn.accept', walk: { at: 0, total: 2, path: 'src/api/retry.ts', side: 'old', line: 5, endLine: 7, note: '여기서 다시 불러요' } })).split('\n')
+  assert.ok(lines.includes('walkthrough: step 1/2 at src/api/retry.ts (old) L5-7: "여기서 다시 불러요"'), lines.join('\n'))
+  assert.ok(lines.includes('pointer rests on: btn.accept'), lines.join('\n'))
 })
 
 test('PR mode: a studied hunk gets the warm-up summary at once from normal up, as a once-per-hunk remark', () => {

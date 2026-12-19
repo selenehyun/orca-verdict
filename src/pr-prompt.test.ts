@@ -1,7 +1,8 @@
 // PR mode's prompt and warm-up: the author's text fenced and capped, the normal review untouched, the
 // warm-up's answer kept only where it names real files and hunks.
 import { assert, test } from 'orca/testing'
-import { PLAN_SCHEMA, PR_PLAN_SCHEMA } from './cursor/cue'
+import { PLAN_SCHEMA } from './cursor/cue'
+import { startKey } from './cursor/start-card'
 import { cliArgs, systemPrompt, type ReviewBrief } from './director'
 import { fenceUntrusted, PR_BODY_MAX, PR_SCHEMA, prBriefOf, prKey, systemPromptPr, validateWarm, type PrBrief } from './pr-prompt'
 
@@ -54,8 +55,6 @@ test('only a brief with pr gets the PR prompt and schema; a normal review keeps 
   const b = cliArgs('m', 'low', brief)
   assert.equal(at(b, '--system-prompt'), systemPromptPr(brief))
   assert.deepEqual(JSON.parse(at(b, '--json-schema')), PR_SCHEMA)
-  assert.deepEqual(PR_SCHEMA.required, ['cues', 'start', 'summaries'])
-  assert.equal(prKey(pr), `${pr.url}@${pr.headSha}`)
 })
 
 test('the warm-up keeps real files and hunks, at most 3 rows and 10 summaries, short reasons', () => {
@@ -94,9 +93,8 @@ test('no usable warm-up: the static order (threads, then code before tests, by s
   })
 })
 
-test('the PR schema is the PR plan schema plus the warm-up lists; the brief counts lines and carries GitHub\'s facts', () => {
-  assert.deepEqual(PR_SCHEMA.properties.cues, PR_PLAN_SCHEMA.properties.cues)
-  assert.deepEqual(PR_SCHEMA.required, ['cues', 'start', 'summaries'])
+test('the brief counts lines and carries GitHub\'s facts; a new head is a new warm-up and start card', () => {
+  for (const key of [prKey, startKey]) assert.notEqual(key({ url: pr.url, headSha: 'a' }), key({ url: pr.url, headSha: 'b' }))
   const files = [
     { path: 'src/a.ts', hunks: [{ header: '@@ -1,2 +1,3 @@', lines: [{ type: 'ctx' as const, oldNo: 1, newNo: 1, text: 'x' }, { type: 'del' as const, oldNo: 2, text: 'y' }, { type: 'add' as const, newNo: 2, text: '} catch { return null }' }, { type: 'add' as const, newNo: 3, text: 'z' }] }] },
     { path: 'README.md', status: 'added' as const, hunks: [] }

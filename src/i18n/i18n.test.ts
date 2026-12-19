@@ -31,7 +31,7 @@ test('formatting: placeholders, plurals by the locale rules, exact cases, select
   assert.equal(format('{e, select, top {up} other {down}}', { e: 'top' }, 'en'), 'up')
   assert.equal(format('{e, select, top {up} other {down {n}}}', { e: 'x', n: 2 }, 'en'), 'down 2')
   assert.equal(format('{missing}!', {}, 'en'), '!')
-  assert.deepEqual(placeholders(en['cue.filesAway']), ['arrow', 'edge', 'n'])
+  assert.deepEqual(placeholders(en['cue.filesAway']), ['arrow', 'edge', 'n'], 'what src/cursor/geometry.ts passes')
 })
 
 test('coded text crosses the worker boundary and shows in the current language', () => {
