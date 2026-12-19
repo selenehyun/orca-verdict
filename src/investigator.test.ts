@@ -52,9 +52,10 @@ test('read-only tools only: no Edit or Write, Bash only for gh reads, files conf
   const denied = args.slice(args.indexOf('--disallowedTools') + 1, args.indexOf('--permission-mode'))
   for (const t of ['Edit', 'Write', 'NotebookEdit', 'Bash(gh api:*)']) assert.ok(denied.includes(t), t)
   assert.ok(!ALLOWED_TOOLS.some((t) => /Edit|Write|git |curl|find|rg/.test(t)))
-  // WebFetch reaches only github.com and the hosts the person's own request links to.
-  const fetches = investigateArgs('m', 'e', '이 빌드 봐줘 https://Main--abc.chromatic.com/x?y=1, http://a.io').filter((t) => t.startsWith('WebFetch'))
-  assert.deepEqual(fetches, ['WebFetch(domain:github.com)', 'WebFetch(domain:main--abc.chromatic.com)', 'WebFetch(domain:a.io)'])
+  // WebFetch reaches only the hosts the person's own request links to.
+  const fetches = investigateArgs('m', 'e', '이 빌드 봐줘 https://Main--abc.chromatic.com/x?y=1, https://user@ci.example.com./run (http://a.io)').filter((t) => t.startsWith('WebFetch'))
+  assert.deepEqual(fetches, ['WebFetch(domain:main--abc.chromatic.com)', 'WebFetch(domain:ci.example.com)', 'WebFetch(domain:a.io)'])
+  assert.deepEqual(investigateArgs('m', 'e', '배포된 번들 확인해 봐').filter((t) => t.startsWith('WebFetch')), [])
   assert.ok(investigatePrompt(ask).includes('walkthrough step ②: head:src/a.ts L3: 여기서 정해요'))
 })
 
