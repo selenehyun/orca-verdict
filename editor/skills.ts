@@ -44,7 +44,7 @@ export function mountSkills(next: SkillsHost) {
   return { button, chips, filtered, sessionLooked }
 }
 
-const whereOf = (r: Review): SkillsWhere => ({ ...host.where(), review: { title: r.title, findingIds: r.findings.map((f) => f.id) } })
+const whereOf = (r: Review): SkillsWhere => ({ ...host.where(), review: { title: r.title, findingIds: r.findings.map((f) => f.id), ...(r.id ? { id: r.id } : {}) } })
 /** The session's own list: one another session reported does not count. */
 const listOf = (r: Review) => {
   const s = host.session()

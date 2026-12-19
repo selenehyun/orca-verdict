@@ -194,7 +194,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     act({ type: 'request', id: f.id, request })
     const where = `${f.file}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`
     const context = [`Finding "${f.title}" (id ${f.id}) at ${where}: ${f.message}`, ...files.filter((x) => x.ref === 'head' && x.path === f.file).map((x) => `\`\`\` (from line ${x.from})\n${x.text}\n\`\`\``)].join('\n')
-    void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, { id: f.id, review: { title: review!.title, findingIds: review!.findings.map((x) => x.id) } })
+    void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, { id: f.id, review: { title: review!.title, findingIds: review!.findings.map((x) => x.id), ...(review!.id ? { id: review!.id } : {}) } })
     return render()
   }
   const r: { answer?: string; steps: Step[]; error?: string } = await orca.plugin

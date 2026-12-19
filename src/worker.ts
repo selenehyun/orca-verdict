@@ -154,7 +154,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   // Each review editor's last report, by panel. Orca sends no "editor closed" and keeps restored tabs of
   // hidden workspaces mounted, so a report counts only while its editor keeps sending (a heartbeat every
   // 30 s while visible) and only for the focused workspace: another workspace's review never shows or wins.
-  type Report = { panel: string; at: number; review: { title: string; findingIds: string[]; workspacePath?: string } }
+  type Report = { panel: string; at: number; review: { title: string; findingIds: string[]; workspacePath?: string; id?: string } }
   const reports = new Map<string, Report>()
   const fresh = () => [...reports.values()].filter((r) => Date.now() - r.at < STATUS_TTL_MS).sort((a, b) => b.at - a.at)
   let expiry: ReturnType<typeof setTimeout> | undefined
@@ -201,13 +201,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   const watched = new Map<string, Watched>()
   /** Report keys being resolved or watched (a report repeats every 30 s; the file is looked up once). */
   const watching = new Set<string>()
-  const keyOf = (r: Report['review']) => [r.workspacePath ?? '', r.title, ...[...r.findingIds].sort()].join('\n')
+  const keyOf = (r: Report['review']) => [r.workspacePath ?? '', r.id ?? '', r.title, ...[...r.findingIds].sort()].join('\n')
   async function watch(review: Report['review']) {
     const key = keyOf(review)
     if (watching.has(key)) return
     watching.add(key)
     const ws = await resolveWorkspace(orca, review.workspacePath).catch(() => undefined)
-    const file = ws && (await findReviewFile([ws.path], review.title, review.findingIds).catch(() => undefined))
+    const file = ws && (await findReviewFile([ws.path], review.title, review.findingIds, review.id).catch(() => undefined))
     const r = file && parseReview(await readFile(file, 'utf8').catch(() => ''))
     if (!ws || !file || !r || !r.ok) return void watching.delete(key)
     const had = watched.get(file)
@@ -287,8 +287,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   // Where the editor's file lives, found once when it opens: every later request names this workspace, so
   // moving the focus (to a bot chat, another worktree) never moves the review's git, checks or files.
-  orca.panels.handle('review.bind', async ({ title, findingIds, workspacePath }) => {
-    const { file, ws } = await reviewFile(title, findingIds, workspacePath)
+  orca.panels.handle('review.bind', async ({ title, findingIds, workspacePath, id }) => {
+    const { file, ws } = await reviewFile(title, findingIds, workspacePath, id)
     if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
     return { workspacePath: ws.path }
   })
@@ -521,7 +521,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     // An open review editor whose file is in the focused workspace: back to it and its next finding.
     for (const r of fresh()) {
       if (r.review.workspacePath && !inside(r.review.workspacePath, ws)) continue
-      const file = await findReviewFile([ws.path], r.review.title, r.review.findingIds)
+      const file = await findReviewFile([ws.path], r.review.title, r.review.findingIds, r.review.id)
       if (!file) continue
       if (await doneRound(file)) return reviewAgain(ws, file)
       await openInEditor(orca, ws, relative(ws.path, file))

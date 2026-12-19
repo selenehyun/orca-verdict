@@ -547,7 +547,7 @@ function pushStatus(r: Review) {
   clearTimeout(statusTimer)
   statusTimer = window.setTimeout(() => {
     const p = progress(r)
-    const status = { text: againBusy ? t('again.busy') : roundDone(r) ? t('again.offer') : t('statusbar.open', { progress: p.text }), tone: p.blockingLeft ? 'warning' : p.decided === p.total ? 'success' : 'neutral', tooltip: againBusy ? t('again.busyHow') : roundDone(r) ? t('again.offerHow') : t('statusbar.openTitle', { title: r.title }), locale: locale(), review: { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r) } } as const
+    const status = { text: againBusy ? t('again.busy') : roundDone(r) ? t('again.offer') : t('statusbar.open', { progress: p.text }), tone: p.blockingLeft ? 'warning' : p.decided === p.total ? 'success' : 'neutral', tooltip: againBusy ? t('again.busyHow') : roundDone(r) ? t('again.offerHow') : t('statusbar.openTitle', { title: r.title }), locale: locale(), review: { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) } } as const
     const key = JSON.stringify(status)
     if (key === statusSent) return
     statusSent = key
@@ -591,7 +591,7 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>) {
 async function bindHome(r: Review) {
   for (let tries = 3; !home && tries > 0; tries--) {
     home = await orca.plugin
-      .request('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r) })
+      .request('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) })
       .then(
         (x) => x.workspacePath,
         async (e: unknown) => {

@@ -104,7 +104,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     // Orca types into terminals of the focused workspace only: show it first (the person pressed 질문).
     // The review file and the runner setting are looked up meanwhile; deliver still comes after all three.
     const [file, runner] = await Promise.all([
-      review && findingId ? findReviewFile([ws.path, ...(workspacePath ? [workspacePath] : [])], review.title, review.findingIds).catch(() => undefined) : undefined,
+      review && findingId ? findReviewFile([ws.path, ...(workspacePath ? [workspacePath] : [])], review.title, review.findingIds, review.id).catch(() => undefined) : undefined,
       orca.settings.get('agentRunner').catch(() => undefined),
       orca.host.call('workspace.open', { workspaceId: ws.id })
     ])
@@ -126,7 +126,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   // 리뷰 스킬: the review file the session reports into (the review's own workspace first, as agent.ask finds it).
   const reviewOf = async ({ workspacePath, github, home, review }: SkillsWhere) => {
     const ws = await place(workspacePath, github)
-    const file = await findReviewFile([...(home ? [home] : []), ws.path, ...(workspacePath ? [workspacePath] : [])], review.title, review.findingIds)
+    const file = await findReviewFile([...(home ? [home] : []), ws.path, ...(workspacePath ? [workspacePath] : [])], review.title, review.findingIds, review.id)
     if (!file) throw new Error(coded('skills.noFile'))
     // Named in the prompts when it is not the agent's own workspace (the MCP tools look there by default).
     const home2 = [home, workspacePath].find((d) => d && d !== ws.path && file.startsWith(d + '/'))
