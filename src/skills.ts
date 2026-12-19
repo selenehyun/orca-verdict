@@ -86,6 +86,13 @@ export function cancelRun<R extends WithRun>(r: R): R {
   return { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => (x.status === 'queued' || x.status === 'running' ? { ...noted(x), status: 'cancelled' as const } : x)) } }
 }
 
+/** Run `run`, which no saved record says what was sent of (the driver's record is lost): it ends here and is never sent
+ *  again, its running skill failed with why, the queued ones cancelled. The person runs it again. */
+export function endLostRun<R extends WithRun>(r: R, run: string | undefined, note: string): R {
+  if (!r.skillRun || (r.skillRun.id ?? '') !== (run ?? '')) return r
+  return { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => (x.status === 'running' ? { ...noted(x, note), status: 'failed' as const } : x.status === 'queued' ? { ...noted(x), status: 'cancelled' as const } : x)) } }
+}
+
 /** `name` finished: marked, and the next queued one starts.
  *  `note`: why it failed (the agent's reason, or what the driver saw), shown on its chip. */
 export function finishSkill<R extends WithRun>(r: R, name: string, status: 'done' | 'failed', note?: string, run?: string): { review: R; next?: string; nextTyped?: true } | string {
@@ -260,13 +267,15 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
         const at = d.now()
         await d.mark({ name: item.name, ...(item.run ? { run: item.run } : {}), what, at })
         // Cancelled (or ended) while the mark was saved: nothing goes, and the mark is taken back.
-        if (!same(await running(), item)) return void (await d.mark(was))
+        // A take-back that is not saved leaves a mark of a text never sent: it is never sent again, nothing more.
+        const takeBack = () => d.mark(was).catch(() => undefined)
+        if (!same(await running(), item)) return void (await takeBack())
         try {
           await go()
           return at
         } catch (e) {
           if (await d.focused()) throw e
-          await d.mark(was)
+          await takeBack()
         }
       }
     }

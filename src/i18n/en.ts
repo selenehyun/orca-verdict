@@ -621,6 +621,7 @@ export const en = {
   'skills.fail.notStarted': "The agent did not start the skill within a minute",
   'skills.fail.noDone': "The agent finished without review_skill_done: check its terminal (a skill may refuse to run, for example on uncommitted changes)",
   'skills.fail.timeout': "No result within two hours",
+  'skills.fail.lost': "Verdict lost track of what it sent for this run: run it again",
   'skills.button': "Review skills",
   'skills.title': "Run review skills of the agent session on this review",
   'skills.aria': "Review skills",

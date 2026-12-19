@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, test } from 'orca/testing'
 import { routeMode, type ExplainAsk } from './explain'
-import { ALLOWED_TOOLS, investigateArgs, investigatePrompt, Investigator, progressLines, toVerdict } from './investigator'
+import { ALLOWED_TOOLS, fetchRules, investigateArgs, investigatePrompt, Investigator, progressLines, toVerdict } from './investigator'
 import { setLocale, text } from './i18n'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
@@ -36,6 +36,10 @@ async function make(mode: string, delay: number, totalMs?: number) {
   const lines = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { spawn?: boolean; args?: string[]; cwd?: string; path?: string; user?: string })
   return { inv, lines }
 }
+
+test('WebFetch is allowed for the linked host itself, not a particle or comma glued to it', () => {
+  assert.deepEqual(fetchRules('https://grafana.example.com에서 배포 버전 확인해줘, see https://CI.example.com, then https://u@docs.example.com./x https://example.com,ops@docs.example.net/x https://docs.example.com한글.net/x https://grafana.example.com에서는 봐 https://docs.가 https://docs.한국/'), ['WebFetch(domain:grafana.example.com)', 'WebFetch(domain:ci.example.com)', 'WebFetch(domain:docs.example.com)', 'WebFetch(domain:docs.example.net)', 'WebFetch(domain:docs.example.xn--com-hb9ll88m.net)', 'WebFetch(domain:docs.xn--3e0b707e)'])
+})
 
 test('a request to check something is investigated; the quick choices and plain questions are explained', () => {
   for (const t of ['배포된 크로매틱 번들에 이 값이 있는지 확인해 봐', 'CI 로그 찾아봐', 'check the deployed bundle', '실제로 그런지 봐줘']) assert.equal(routeMode(t), 'investigate', t)

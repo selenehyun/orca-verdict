@@ -609,6 +609,7 @@ export const fr: Catalog = {
   'skills.fail.notStarted': "L'agent n'a pas démarré en une minute",
   'skills.fail.noDone': "L'agent a fini sans review_skill_done : vérifiez son terminal (une compétence peut refuser de tourner, par exemple avec des modifications non validées)",
   'skills.fail.timeout': "Aucun résultat en deux heures",
+  'skills.fail.lost': "Verdict a perdu la trace de ce qu’il a envoyé pour cette exécution : relancez-la",
   'skills.button': "Compétences de revue",
   'skills.title': "Lancer sur cette revue des compétences de revue de la session de l'agent",
   'skills.aria': "Compétences de revue",

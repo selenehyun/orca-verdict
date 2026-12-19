@@ -609,6 +609,7 @@ export const zh: Catalog = {
   'skills.fail.notStarted': "智能体在一分钟内没有开始",
   'skills.fail.noDone': "智能体结束时没有调用 review_skill_done：请查看其终端（有些技能在有未提交更改时会拒绝运行）",
   'skills.fail.timeout': "两小时内没有结果",
+  'skills.fail.lost': "Verdict 丢失了这次运行已发送内容的记录：请重新运行",
   'skills.button': "审查技能",
   'skills.title': "选择智能体会话的审查技能并在此审查上运行",
   'skills.aria': "审查技能",
