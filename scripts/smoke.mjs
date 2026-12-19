@@ -66,9 +66,10 @@ try {
   })
   console.log('created:', created.path)
 
-  // Write a decision and a question into the file exactly as the editor's session would.
+  // Write a handed-over decision and a question into the file exactly as the editor's session would.
   const doc = JSON.parse(readFileSync(created.path, 'utf8'))
-  doc.findings[0].decision = { state: 'accepted', at: new Date().toISOString() }
+  doc.status = 'submitted'
+  doc.findings[0].decision = { state: 'accepted', at: new Date().toISOString(), submitted: true }
   doc.findings[1].thread.push({ id: 'q1', from: 'human', text: '이 줄은 왜 추가했나요?', at: new Date().toISOString() })
   writeFileSync(created.path, JSON.stringify(doc, null, 2) + '\n')
 

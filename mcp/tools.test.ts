@@ -300,3 +300,14 @@ test('review_guide returns the full guide, and it names every other tool', async
   const { guide } = (await callTool('review_guide', undefined, { cwd: '/' })) as { guide: string }
   for (const t of TOOLS) if (t.name !== 'review_guide') assert.match(guide, new RegExp(`\\b${t.name}\\b`), t.name)
 })
+
+test('review_get_decisions shows only handed-over decisions: one made after the hand-off is not accepted yet', async () => {
+  const { root } = await repo()
+  const { path } = await call(root, 'review_create', { id: 'h1', title: 'H', repo: { base: 'main', head: 'feature' }, findings: FINDINGS })
+  await judge(path as string)
+  const r = parseReview(await readFile(path as string, 'utf8'))
+  if (!r.ok) throw new Error(r.errors.join())
+  await writeFile(path as string, serializeReview(reduce(r.review, { type: 'accept', ids: ['four'], at: now() }).review))
+  const got = await call(root, 'review_get_decisions', { id: 'h1' })
+  assert.deepEqual((got.findings as { id: string; state: string; decision?: unknown }[]).map((f) => [f.id, f.state, !!f.decision]), [['caps', 'accepted', true], ['four', 'undecided', false]])
+})
