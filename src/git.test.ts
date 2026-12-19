@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { execProgram, gitChangedSince, gitDiff, isSafeRef, parseUnifiedDiff, run } from './git'
+import { execProgram, outside, gitChangedSince, gitDiff, isSafeRef, parseUnifiedDiff, run } from './git'
 import { diffTexts, ghExec } from './github'
 import { makeRepo } from './test-repo'
 
@@ -124,6 +124,20 @@ test('git and gh run from a PATH folder named in full, outside the checkout, exe
     assert.equal(env, full.join(':'))
   } finally {
     process.env.PATH = was
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a dotfiles repository at home does not turn the checkout guard off', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'home-')))
+  const was = process.env.HOME
+  process.env.HOME = dir // os.homedir() reads it
+  try {
+    await mkdir(join(dir, '.git'))
+    await mkdir(join(dir, 'work'))
+    assert.deepEqual([outside(join(dir, 'work', 'bin', 'git'), join(dir, 'work')), outside(join(dir, '.local', 'bin', 'git'), join(dir, 'work'))], [false, true])
+  } finally {
+    was === undefined ? delete process.env.HOME : (process.env.HOME = was)
     await rm(dir, { recursive: true, force: true })
   }
 })

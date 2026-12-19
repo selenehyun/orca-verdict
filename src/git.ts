@@ -28,29 +28,37 @@ const exists = (p: string) => {
     return false
   }
 }
-/** The checkout `dir` is in, as given and as it really is: the nearest folder up holding `.git` (a worktree's is a file), else `dir`. */
-function checkoutsOf(dir: string): string[] {
+/** The home folder and a root are the person's own or hold everything: never a checkout a PR author fills. */
+const own = (d: string) => /^([A-Za-z]:)?$/.test(d) || same(d, realOr(homedir()))
+/** The checkouts the folders in `avoid` are in, as given and as they really are: the nearest folder up holding `.git` (a
+ *  worktree's is a file), else the folder itself. Found by walking up, not `git rev-parse`: this decides which git runs. */
+function checkoutsOf(avoid: string[]): string[] {
   const top = (from: string) => {
-    for (let d = from; ; d = dirname(d)) if (exists(join(d, '.git'))) return d
-    else if (dirname(d) === d) return from
+    for (let d = from; ; d = dirname(d)) {
+      if (exists(join(d, '.git'))) return own(d.replace(/[\\/]+$/, '')) ? from : d // a dotfiles repository at ~ is not the checkout
+      if (dirname(d) === d) return from
+    }
   }
-  const tops = [fullPath(dir), realOr(dir)].map(top).flatMap((t) => [t, realOr(t)])
-  // A root holds everything, and the home folder is the person's own, not a checkout a PR author fills.
-  return [...new Set(tops.map((t) => t.replace(/[\\/]+$/, '')))].filter((t) => !/^([A-Za-z]:)?$/.test(t) && !same(t, realOr(homedir())))
+  const tops = avoid.flatMap((dir) => [fullPath(dir), realOr(dir)]).map(top).flatMap((t) => [t, realOr(t)])
+  return [...new Set(tops.map((t) => t.replace(/[\\/]+$/, '')))].filter((t) => !own(t))
 }
-/** `file` (a program or a folder) lies outside the checkout `dir` is in, both where it is named and where it really is:
- *  a checkout's own files never run as a program of ours. */
-export function outside(file: string, dir: string): boolean {
+/** `file` (a program or a folder) lies in one of the checkouts `tops`, where it is named or where it really is. */
+const within = (file: string, tops: string[]) => {
   const at = [fullPath(file), realOr(file)]
-  return checkoutsOf(dir).every((t) => at.every((f) => !same(f.slice(0, t.length + 1), t + sep) && !same(f, t)))
+  return tops.some((t) => at.some((f) => same(f.slice(0, t.length + 1), t + sep) || same(f, t)))
 }
+/** `file` lies outside the checkout `dir` is in, both where it is named and where it really is: a checkout's own files
+ *  never run as a program of ours. */
+export const outside = (file: string, dir: string) => !within(file, checkoutsOf([dir]))
+const fits = (file: string, tops: string[]) => isFullPath(file) && isProgram(file) && !within(file, tops)
 /** One rule for every program we start, found or given: named in full, executable, outside each checkout in `avoid`. */
-export const usable = (file: string, avoid: string[] = []) => isFullPath(file) && isProgram(file) && avoid.every((d) => outside(file, d))
+export const usable = (file: string, avoid: string[] = []) => fits(file, checkoutsOf(avoid))
 /** `env` for a program started in the checkouts `avoid`: PATH keeps only folders named in full and outside them, so what
  *  it starts in turn is not read from there either; none left: no PATH, the system's own folders. */
 export function programEnv(avoid: string[], env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
   if (env.PATH === undefined) return env
-  const keep = pathDirs(env.PATH).filter((d) => isFullPath(d) && avoid.every((a) => outside(d, a)))
+  const tops = checkoutsOf(avoid)
+  const keep = pathDirs(env.PATH).filter((d) => isFullPath(d) && !within(d, tops))
   const { PATH: _, ...rest } = env
   return keep.length ? { ...rest, PATH: keep.map((d) => (WIN && d.includes(';') ? `"${d}"` : d)).join(WIN ? ';' : ':') } : rest
 }
@@ -80,11 +88,12 @@ if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = '1'
  *  one of `avoid` (the checkout it is about to run in, also through a link). On Windows only .com and .exe, as Node starts
  *  without a shell. The folder is not normalised: `a/../b` goes through the link `a` as the system's own search does. */
 export function findProgram(name: string, path: string, more: string[] = [], avoid: string[] = []): string | undefined {
+  const tops = checkoutsOf(avoid)
   for (const dir of [...pathDirs(path), ...more]) {
     if (!isFullPath(dir)) continue
     for (const ext of WIN ? ['.com', '.exe'] : ['']) {
       const file = `${dir.replace(/[\\/]$/, '')}${WIN ? '\\' : '/'}${name}${ext}`
-      if (usable(file, avoid)) return file
+      if (fits(file, tops)) return file
     }
   }
   return undefined
@@ -101,12 +110,13 @@ export function execProgram(name: string, args: string[], options: Parameters<ty
   const path = pathOr((options.env ?? process.env).PATH)
   const avoid = [fullPath(options.cwd ?? '.'), ...(args[0] === '-C' && args[1] ? [fullPath(options.cwd ?? '.', args[1])] : [])]
   const key = `${name}\0${path}`
+  const tops = checkoutsOf(avoid)
   let file = isAbsolute(name) ? name : found.get(key)
-  if (!isAbsolute(name) && !(file && usable(file, avoid))) {
+  if (!isAbsolute(name) && !(file && fits(file, tops))) {
     file = findProgram(name, path, [], avoid)
     if (file) found.set(key, file)
   }
-  if (file && usable(file, avoid)) return execFile(file, args, { ...options, env: programEnv(avoid, options.env) }, done)
+  if (file && fits(file, tops)) return execFile(file, args, { ...options, env: programEnv(avoid, options.env) }, done)
   done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
 }
 

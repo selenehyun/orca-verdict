@@ -4764,10 +4764,10 @@ function parseReview(text2) {
       if (id && ids.has(id)) err(`${at2}.id: "${id}" is used twice`);
       if (id) ids.add(id);
       const file = str2(f, "file", at2);
-      const outside2 = f.kind === "pre-existing";
-      const lines = file === void 0 || outside2 ? void 0 : newLines.get(file);
-      if (file !== void 0 && !outside2 && !newLines.has(file)) err(`${at2}.file: "${file}" is not one of files[].path`);
-      if (file !== void 0 && outside2 && !isRepoPath(file)) err(`${at2}.file: expected a path inside the repository`);
+      const outside = f.kind === "pre-existing";
+      const lines = file === void 0 || outside ? void 0 : newLines.get(file);
+      if (file !== void 0 && !outside && !newLines.has(file)) err(`${at2}.file: "${file}" is not one of files[].path`);
+      if (file !== void 0 && outside && !isRepoPath(file)) err(`${at2}.file: expected a path inside the repository`);
       const line = f.line;
       if (!isLineNo(line)) err(`${at2}.line: expected a positive integer`);
       else if (lines && !lines.has(line)) err(`${at2}.line: ${line} is not a new-side line shown in ${file}`);
@@ -5158,11 +5158,11 @@ function findingState(f) {
   return "undecided";
 }
 function progress(review) {
-  const own = review.findings.filter(needsDecision);
-  const decided = own.filter((f) => f.decision).length;
-  const total = own.length;
+  const own2 = review.findings.filter(needsDecision);
+  const decided = own2.filter((f) => f.decision).length;
+  const total = own2.length;
   const must = mustLevels(review);
-  const blockingLeft = own.filter((f) => must.some((l) => l.id === f.severity) && !f.decision).length;
+  const blockingLeft = own2.filter((f) => must.some((l) => l.id === f.severity) && !f.decision).length;
   const mustLabel = must.map((l) => l.label).join("\xB7");
   const text2 = [t("progress.decided", { decided, total }), ...must.length ? [t("progress.left", { label: mustLabel, n: blockingLeft })] : []].join(" \xB7 ");
   return { decided, total, blockingLeft, mustLabel, text: text2 };
@@ -5267,22 +5267,26 @@ var exists = (p) => {
     return false;
   }
 };
-function checkoutsOf(dir) {
+var own = (d) => /^([A-Za-z]:)?$/.test(d) || same(d, realOr(homedir()));
+function checkoutsOf(avoid) {
   const top = (from) => {
-    for (let d = from; ; d = dirname2(d)) if (exists(join2(d, ".git"))) return d;
-    else if (dirname2(d) === d) return from;
+    for (let d = from; ; d = dirname2(d)) {
+      if (exists(join2(d, ".git"))) return own(d.replace(/[\\/]+$/, "")) ? from : d;
+      if (dirname2(d) === d) return from;
+    }
   };
-  const tops = [fullPath(dir), realOr(dir)].map(top).flatMap((t2) => [t2, realOr(t2)]);
-  return [...new Set(tops.map((t2) => t2.replace(/[\\/]+$/, "")))].filter((t2) => !/^([A-Za-z]:)?$/.test(t2) && !same(t2, realOr(homedir())));
+  const tops = avoid.flatMap((dir) => [fullPath(dir), realOr(dir)]).map(top).flatMap((t2) => [t2, realOr(t2)]);
+  return [...new Set(tops.map((t2) => t2.replace(/[\\/]+$/, "")))].filter((t2) => !own(t2));
 }
-function outside(file, dir) {
+var within = (file, tops) => {
   const at2 = [fullPath(file), realOr(file)];
-  return checkoutsOf(dir).every((t2) => at2.every((f) => !same(f.slice(0, t2.length + 1), t2 + sep) && !same(f, t2)));
-}
-var usable = (file, avoid = []) => isFullPath(file) && isProgram(file) && avoid.every((d) => outside(file, d));
+  return tops.some((t2) => at2.some((f) => same(f.slice(0, t2.length + 1), t2 + sep) || same(f, t2)));
+};
+var fits = (file, tops) => isFullPath(file) && isProgram(file) && !within(file, tops);
 function programEnv(avoid, env = process.env) {
   if (env.PATH === void 0) return env;
-  const keep = pathDirs(env.PATH).filter((d) => isFullPath(d) && avoid.every((a) => outside(d, a)));
+  const tops = checkoutsOf(avoid);
+  const keep = pathDirs(env.PATH).filter((d) => isFullPath(d) && !within(d, tops));
   const { PATH: _, ...rest } = env;
   return keep.length ? { ...rest, PATH: keep.map((d) => WIN && d.includes(";") ? `"${d}"` : d).join(WIN ? ";" : ":") } : rest;
 }
@@ -5302,11 +5306,12 @@ if (process.env.PATH !== void 0) {
 }
 if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = "1";
 function findProgram(name, path, more = [], avoid = []) {
+  const tops = checkoutsOf(avoid);
   for (const dir of [...pathDirs(path), ...more]) {
     if (!isFullPath(dir)) continue;
     for (const ext of WIN ? [".com", ".exe"] : [""]) {
       const file = `${dir.replace(/[\\/]$/, "")}${WIN ? "\\" : "/"}${name}${ext}`;
-      if (usable(file, avoid)) return file;
+      if (fits(file, tops)) return file;
     }
   }
   return void 0;
@@ -5317,12 +5322,13 @@ function execProgram(name, args, options, done) {
   const path = pathOr((options.env ?? process.env).PATH);
   const avoid = [fullPath(options.cwd ?? "."), ...args[0] === "-C" && args[1] ? [fullPath(options.cwd ?? ".", args[1])] : []];
   const key = `${name}\0${path}`;
+  const tops = checkoutsOf(avoid);
   let file = isAbsolute(name) ? name : found.get(key);
-  if (!isAbsolute(name) && !(file && usable(file, avoid))) {
+  if (!isAbsolute(name) && !(file && fits(file, tops))) {
     file = findProgram(name, path, [], avoid);
     if (file) found.set(key, file);
   }
-  if (file && usable(file, avoid)) return execFile(file, args, { ...options, env: programEnv(avoid, options.env) }, done);
+  if (file && fits(file, tops)) return execFile(file, args, { ...options, env: programEnv(avoid, options.env) }, done);
   done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
 }
 var isSafeRef = (ref) => typeof ref === "string" && /^[A-Za-z0-9][A-Za-z0-9._/~^@{}-]{0,199}$/.test(ref) && !ref.includes("..");
@@ -5554,8 +5560,8 @@ async function branchOf(root, fallback) {
 }
 var ledgerPath = (root, branch) => join3(reviewsDirOf(root), ledgerName(branch));
 async function readLedger(root, branch) {
-  const own = ledgerPath(root, branch);
-  for (const file of [own, join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)]) {
+  const own2 = ledgerPath(root, branch);
+  for (const file of [own2, join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)]) {
     const unreadable = (why) => new Error(`the decision ledger ${file} cannot be read (${why}); repair it, or delete it to start over`);
     const raw = await readFile2(file, "utf8").catch((e) => {
       if (e.code === "ENOENT" || e.code === "ENAMETOOLONG") return "";
@@ -5570,7 +5576,7 @@ async function readLedger(root, branch) {
     }
     if (l?.branch === branch && Array.isArray(l.entries))
       return { ...emptyLedger(branch), entries: l.entries.filter((e) => e && typeof e.file === "string" && typeof e.title === "string") };
-    if (file === own) throw unreadable(`it is not the ledger of ${branch}`);
+    if (file === own2) throw unreadable(`it is not the ledger of ${branch}`);
   }
   return emptyLedger(branch);
 }
@@ -5673,12 +5679,12 @@ async function decidedBefore(root, l, f, heads) {
     const changed = places.some((p) => p.changed);
     const at2 = places.flatMap((p) => p.at);
     if (heads.includes(void 0)) at2.push([entry2.line, entry2.line]);
-    const within = (n) => at2.some(([from, to]) => f.line >= from - n && f.line <= to + n);
-    if (equal && changed && within(NEIGHBOUR)) return { entry: entry2, match: "changed" };
-    if (equal && quoted && within(0)) return { entry: entry2, match: "same" };
+    const within2 = (n) => at2.some(([from, to]) => f.line >= from - n && f.line <= to + n);
+    if (equal && changed && within2(NEIGHBOUR)) return { entry: entry2, match: "changed" };
+    if (equal && quoted && within2(0)) return { entry: entry2, match: "same" };
     const known2 = at2.every(([, to]) => Number.isFinite(to)) && (!changed || !!(entry2.quote && f.quote));
-    if (quoted && known2 && within(0)) here ??= entry2;
-    else if (alike && within(NEIGHBOUR)) near ??= entry2;
+    if (quoted && known2 && within2(0)) here ??= entry2;
+    else if (alike && within2(NEIGHBOUR)) near ??= entry2;
   }
   const entry = here ?? near;
   return entry && { entry, match: "similar" };

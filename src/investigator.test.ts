@@ -150,7 +150,7 @@ test('runs in the workspace, streams what it checks, ends in a verdict with evid
   const progress: string[] = []
   const was = process.env.PATH
   process.env.PATH = `${join(dir, 'bin')}:${was}` // a folder inside the workspace never reaches the CLI's own lookups
-  const r = await inv.run(ask, dir, (l) => progress.push(l)).finally(() => (process.env.PATH = was))
+  const r = await inv.run(ask, dir, (l) => progress.push(l)).finally(() => (was === undefined ? delete process.env.PATH : (process.env.PATH = was)))
   assert.equal(r.verdict, 'confirmed')
   assert.equal(r.answer, '배포된 번들에 그 값이 들어 있어요.')
   assert.deepEqual(r.evidence[0], { text: 'iframe.html에서 retries: 3', url: 'https://example.chromatic.com/iframe.html' })
