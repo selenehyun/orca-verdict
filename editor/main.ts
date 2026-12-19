@@ -20,6 +20,7 @@ import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '.
 import { sameAsShown, start } from './sync'
 import { applyTheme, button, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
 import { addLive, askLive, checksPill, delta, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { keyLabel, modEnter } from '../src/cursor/geometry'
 import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill } from './cards'
 
 const style = document.createElement('style')
@@ -499,7 +500,7 @@ export function render() {
       againButton(r),
       sentChip(r) ??
       (p.total && p.decided === p.total
-        ? button([t('finish'), h('kbd', {}, '⌘↵')], { class: 'btn primary cta', 'aria-keyshortcuts': 'Meta+Enter', 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
+        ? button([t('finish'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary cta', 'aria-keyshortcuts': modEnter(), 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
         : h('span', { class: 'progress', role: 'status', 'aria-live': 'polite', 'data-anchor': 'header.status' }, p.text)),
       checksPill(r),
       statusPill(r),

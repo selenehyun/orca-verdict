@@ -12,7 +12,7 @@ import { pendingActions, why } from './pending'
 import { busyBtn, failNote, LONG } from './github'
 import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now } from './diff'
-import { modKey } from '../src/cursor/geometry'
+import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
 
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
@@ -116,7 +116,7 @@ export function sentChip(r: Review) {
   const last = lastHandoff()
   if (!last || handoffBusy() || unsure) return null
   const { changed } = resend(r, last.key)
-  if (changed) return button([t('handoff.resend', { n: changed }), h('kbd', {}, '⌘↵')], { class: 'btn primary cta', 'aria-keyshortcuts': 'Meta+Enter', 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
+  if (changed) return button([t('handoff.resend', { n: changed }), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary cta', 'aria-keyshortcuts': modEnter(), 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
   return h('span', { class: 'progress', role: 'status', 'data-anchor': 'header.status' }, sentText(last))
 }
 export function listenHandoff() {
@@ -164,7 +164,7 @@ function renderHandoff(r: Review) {
     const go = term && button(t('handoff.showTerminal'), { class: 'btn' }, () => void orca.plugin.request('review.focusTerminal', { terminalId: term }).catch((e: Error) => flash(t('error.openTerminal', { error: textOf(e.message) }))))
     return h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), textOf(handoff.text), go || null)
   }
-  return h('p', { class: 'hint' }, t('handoff.savedNote'))
+  return h('p', { class: 'hint' }, keyLabel(t('handoff.savedNote')))
 }
 
 function miniDiff(text: string) {
@@ -564,7 +564,7 @@ function askMoreRow(atStep = false) {
     { class: 'ask-more', role: 'group', 'aria-label': say },
     q ? h('figure', { class: 'ask-quote' }, h('figcaption', {}, q.where ?? t('ask.quoted'), button('×', { class: 'link', 'aria-label': t('ask.dropQuote'), title: t('ask.dropQuote') }, dropQuote)), h('pre', {}, q.text)) : null,
     input,
-    h('div', { class: 'hint', id: 'ask-keys' }, t('ask.keys')),
+    h('div', { class: 'hint', id: 'ask-keys' }, keyLabel(t('ask.keys'))),
     h('div', { class: 'choices' }, ...CHOICES.map((c, i) => kbtn(choiceLabel(c.choice), String(i + 1), { 'aria-keyshortcuts': String(i + 1) }, () => sendMore(c.choice))))
   )
 }
@@ -591,8 +591,8 @@ function renderComment() {
       { class: 'reasons' },
       h('span', { class: 'spacer' }),
       button([t('action.cancel'), k('Esc')], { class: 'btn' }, cancel),
-      button([t('comment.handOff'), k('⇧⌘↵')], { class: 'btn', title: t('comment.handOffTitle') }, () => send(true)),
-      button([t('comment.post'), k('⌘↵')], { class: 'btn primary', title: t('comment.postTitle') }, () => send(false))
+      button([t('comment.handOff'), k(keyLabel('⇧⌘↵'))], { class: 'btn', title: t('comment.handOffTitle') }, () => send(true)),
+      button([t('comment.post'), k(keyLabel('⌘↵'))], { class: 'btn primary', title: t('comment.postTitle') }, () => send(false))
     )
   )
 }
@@ -637,7 +637,7 @@ function sendButton(done: boolean) {
   const changed = last ? resend(review!, last.key).changed : 0
   const label = !last ? t('finish') : changed ? t('handoff.resend', { n: changed }) : t('handoff.sent')
   const same = !!last && !changed
-  return button([label, h('kbd', {}, '⌘↵')], { class: `btn send${done && !same ? ' primary' : ''}`, 'aria-keyshortcuts': 'Meta+Enter', 'data-anchor': 'bar.send', disabled: same || handoffBusy() }, () => openMode({ kind: 'finish' }))
+  return button([label, h('kbd', {}, keyLabel('⌘↵'))], { class: `btn send${done && !same ? ' primary' : ''}`, 'aria-keyshortcuts': modEnter(), 'data-anchor': 'bar.send', disabled: same || handoffBusy() }, () => openMode({ kind: 'finish' }))
 }
 function startComment() {
   if (currentId) openMode({ kind: 'comment', id: currentId })
