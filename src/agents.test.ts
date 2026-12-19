@@ -127,9 +127,9 @@ test('codex runner: no MCP server, app, plugin, rule or program of the person ru
     assert.equal(r.raw, undefined, list)
     assert.match(cliProblem(r.error!, '/bin/codex'), /^\u2063i18n:cli\.mcpList/, list)
   }
-  // A TOML error quotes the config's line: its token stays out of the message.
-  const quoted = await run(['/bin/sh', '-c', `printf 'parse error at line 3\\n  |\\n3 | env = { TOKEN = "sk-secret"\\n  | ^\\nunclosed table\\n' >&2; exit 1`])
-  assert.equal(quoted.error, '\u2063i18n:cli.mcpList{"error":"parse error at line 3 unclosed table"}')
+  // A config error quotes the config: its token stays out of the message.
+  const quoted = await run(['/bin/sh', '-c', `echo 'invalid type: string "sk-secret", expected a map' >&2; exit 1`])
+  assert.equal(quoted.error, '\u2063i18n:cli.mcpList{"error":"codex mcp list: exit 1"}')
 })
 
 test('codex runner on Windows: trust keys fold A-Z only, with and without the \\\\?\\ prefix, as codex looks them up', async () => {

@@ -248,11 +248,9 @@ export class CodexProcess {
     const child = spawnCli(this.command, args, this.o)
     this.child = child
     let out = ''
-    let err = ''
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (d) => (out += d.toString()))
-    child.stderr.setEncoding('utf8')
-    child.stderr.on('data', (d) => (err = (err + d.toString()).slice(-2000)))
+    child.stderr.on('data', () => {}) // read, so it never blocks, and never shown: a config error quotes the config, tokens included
     const unread = (error: string) => refuse(coded('cli.mcpList', { error }))
     const timer = setTimeout(() => {
       if (this.child !== child || !this.done) return
@@ -268,8 +266,7 @@ export class CodexProcess {
       const names = code === 0 ? serverNames(out) : undefined
       if (names) then(names)
       else if (code === 127) refuse('codex exited 127') // a wrapper found no codex to run (isMissing)
-      // The servers' settings hold tokens: stdout is never shown, nor the config lines a TOML error quotes (`3 | env = …`).
-      else unread(err.replace(/^\s*\d*\s*\|.*$/gm, '').trim().replace(/\s+/g, ' ').slice(-140) || `codex mcp list: exit ${code}`)
+      else unread(`codex mcp list: exit ${code}${code === 0 ? ', not a list' : ''}`)
     })
   }
 
