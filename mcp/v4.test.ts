@@ -94,7 +94,7 @@ test('ledger: a dismissal is recorded per branch; the same symptom is dropped on
   await call(root, 'review_get_decisions', { id: 'r1' })
   const ledger = await call(root, 'review_get_ledger', {})
   assert.equal(ledger.branch, 'feature')
-  assert.equal(ledger.path, join(root, '.orca/reviews/feature.decisions.json'))
+  assert.match(ledger.path as string, /\.orca\/reviews\/feature\.[0-9a-f]{12}\.decisions\.json$/)
   const entries = ledger.entries as { id: string; state: string; reason: string; commit: string; file: string }[]
   assert.deepEqual(entries.map((e) => [e.id, e.state, e.reason, e.file]), [['r1/caps', 'dismissed', 'intended', 'src/a.ts']])
   assert.match(entries[0].commit, /^[0-9a-f]{40}$/)

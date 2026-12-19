@@ -42,6 +42,27 @@ test('parses a unified diff into files, hunks and line numbers', () => {
   assert.deepEqual(files[1].hunks![0].lines, [{ type: 'del', oldNo: 1, text: 'bye' }])
 })
 
+test('decodes quoted and spaced paths, and keeps files without text hunks', () => {
+  const diff = [
+    'diff --git a/b.bin b/b.bin',
+    'Binary files a/b.bin and b/b.bin differ',
+    'diff --git a/old.ts b/new.ts',
+    'rename from old.ts',
+    'rename to new.ts',
+    'diff --git a/my file.ts b/my file.ts',
+    '--- a/my file.ts\t',
+    '+++ b/my file.ts\t',
+    '@@ -1 +1 @@',
+    '+x',
+    'diff --git "a/\\355\\225\\234.ts" "b/\\355\\225\\234.ts"',
+    '--- "a/\\355\\225\\234.ts"',
+    '+++ "b/\\355\\225\\234.ts"',
+    '@@ -1 +1 @@',
+    '+y'
+  ].join('\n')
+  assert.deepEqual(parseUnifiedDiff(diff).map((f) => [f.path, f.previousPath, f.hunks!.length]), [['b.bin', undefined, 0], ['new.ts', 'old.ts', 0], ['my file.ts', undefined, 1], ['한.ts', undefined, 1]])
+})
+
 test('only plain refs reach git', () => {
   for (const ok of ['main', 'HEAD~1', 'feature/x', 'a1b2c3d', 'v1.2.0']) assert.ok(isSafeRef(ok), ok)
   for (const bad of ['--output=/tmp/x', '-p', 'a..b', 'a b', '', 'x;rm', 42]) assert.ok(!isSafeRef(bad), String(bad))

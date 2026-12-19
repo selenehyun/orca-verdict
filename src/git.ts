@@ -6,6 +6,25 @@ import { isRepoPath, type DiffLine, type Hunk, type ReviewFile } from './format'
 export const isSafeRef = (ref: unknown): ref is string =>
   typeof ref === 'string' && /^[A-Za-z0-9][A-Za-z0-9._/~^@{}-]{0,199}$/.test(ref) && !ref.includes('..')
 
+const C_ESC: Record<string, string> = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' }
+/** A path as git prints it: C-quoted with octal UTF-8 bytes when it has special characters
+ *  (`"b/\\355\\225\\234.ts"`), else bare, with a TAB after it on `---`/`+++` lines when it has a space. */
+function gitPath(s: string, prefix = ''): string {
+  const q = /^"((?:[^"\\]|\\.)*)"/.exec(s)
+  const bytes: number[] = []
+  for (const [seg, e] of q?.[1].matchAll(/\\([0-7]{3}|.)|[^\\]+/g) ?? []) bytes.push(...(e === undefined ? new TextEncoder().encode(seg) : [/^[0-7]/.test(e) ? parseInt(e, 8) : (C_ESC[e] ?? e).charCodeAt(0)]))
+  const path = q ? new TextDecoder().decode(new Uint8Array(bytes)) : s.replace(/\t$/, '')
+  return prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path
+}
+/** The new path on a `diff --git a/x b/x` line: the quoted last name, else the bare one when both sides
+ *  match (a bare rename with spaces is ambiguous; its `rename to` line names it). */
+function headerPath(rest: string): string {
+  const q = /"(?:[^"\\]|\\.)*"$/.exec(rest)
+  if (q) return gitPath(q[0], 'b/')
+  const half = (rest.length - 1) / 2
+  return rest.slice(half) === ` b/${rest.slice(2, half)}` ? rest.slice(2, half) : ''
+}
+
 export function parseUnifiedDiff(diff: string): ReviewFile[] {
   const files: ReviewFile[] = []
   let file: ReviewFile | undefined
@@ -15,18 +34,25 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
   let oldPath = ''
   for (const raw of diff.split('\n')) {
     if (raw.startsWith('diff --git ')) {
-      file = undefined
+      // Listed here, so a file with no text hunks (binary, mode change, pure rename, empty) is kept too.
+      files.push((file = { path: headerPath(raw.slice(11)), hunks: [] }))
       hunk = undefined
       oldPath = ''
       continue
     }
     if (!hunk || !/^[ +\-\\]/.test(raw)) {
-      if (raw.startsWith('--- ')) oldPath = raw.slice(4).replace(/^a\//, '')
+      if (raw.startsWith('--- ')) oldPath = gitPath(raw.slice(4), 'a/')
       else if (raw.startsWith('+++ ')) {
-        const newPath = raw.slice(4).replace(/^b\//, '')
-        file = newPath === '/dev/null' ? { path: oldPath, status: 'deleted', hunks: [] } : { path: newPath, ...(oldPath === '/dev/null' ? { status: 'added' as const } : {}), hunks: [] }
-        files.push(file)
-      } else {
+        const newPath = gitPath(raw.slice(4), 'b/')
+        if (!file) files.push((file = { path: '', hunks: [] }))
+        file.path = newPath === '/dev/null' ? oldPath : newPath
+        if (newPath === '/dev/null') file.status = 'deleted'
+        else if (oldPath === '/dev/null') file.status = 'added'
+      } else if (file && raw.startsWith('new file mode ')) file.status = 'added'
+      else if (file && raw.startsWith('deleted file mode ')) file.status = 'deleted'
+      else if (file && raw.startsWith('rename from ')) file.previousPath = gitPath(raw.slice(12))
+      else if (file && raw.startsWith('rename to ')) file.path = gitPath(raw.slice(10))
+      else {
         const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw)
         if (m && file) {
           oldNo = Number(m[1])
@@ -45,7 +71,7 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
     else line = { type: 'ctx', oldNo: oldNo++, newNo: newNo++, text }
     hunk.lines.push(line)
   }
-  return files
+  return files.filter((f) => f.path)
 }
 
 /** One file's text at a ref (`git show ref:path`); rejects when the file is not there. */
@@ -71,7 +97,8 @@ export function gitDiff(cwd: string, base: string, head: string): Promise<Review
   )
 }
 
-const run = (cwd: string, args: string[], ok = [0]) =>
+/** `git -C cwd …`; rejects on an exit code not in `ok`. */
+export const run = (cwd: string, args: string[], ok = [0]) =>
   new Promise<string>((resolve, reject) =>
     execFile('git', ['-C', cwd, ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) =>
       error && !ok.includes(Number((error as { code?: unknown }).code)) ? reject(new Error(`git ${args[0]} failed: ${error.message}`)) : resolve(stdout)
