@@ -1,10 +1,62 @@
-// Writes the generated parts of docs/reference.md (settings from orca-plugin.json, MCP tools from the bundled
-// mcp/tools.mjs, so run scripts/build-mcp.sh first). src/docs.test.ts fails while the file is out of date.
-import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { TOOLS } from '../mcp/tools.mjs'
-import { renderDocs } from '../src/docs.ts'
+// Brings README.md and docs/reference.md up to date: the generated blocks (docs-parts.mjs) and every README image
+// (scripts/shots/readme.mjs). `node scripts/docs.mjs` writes; `--check` writes nothing and fails on anything stale,
+// on a missing link target and on an image nobody uses (scripts/check.sh and CI run it).
+import { execFileSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { docParts, renderDocs } from './docs-parts.mjs'
+import { IMAGES, images } from './shots/readme.mjs'
 
 const root = join(import.meta.dirname, '..')
-const file = join(root, 'docs', 'reference.md')
-writeFileSync(file, renderDocs(readFileSync(file, 'utf8'), JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')), TOOLS))
+const check = process.argv.includes('--check')
+const read = (p) => readFileSync(join(root, p), 'utf8')
+if (!check) execFileSync('sh', [join(root, 'scripts/build-mcp.sh')], { stdio: ['ignore', 'ignore', 'inherit'] })
+const { TOOLS } = await import('../mcp/tools.mjs')
+const manifest = JSON.parse(read('orca-plugin.json'))
+const stale = []
+const broken = []
+
+for (const [file, parts] of Object.entries(docParts(manifest, TOOLS))) {
+  const now = read(file)
+  const next = renderDocs(now, parts)
+  if (next === now) continue
+  stale.push(`${file}: a generated block is out of date`)
+  if (!check) writeFileSync(join(root, file), next)
+}
+
+// The fonts are macOS's: elsewhere the same screen draws differently, so images are only checked there.
+if (process.platform === 'darwin') stale.push(...(await images({ write: !check })))
+else console.log('README images: not checked (they are drawn on macOS)')
+
+const pictures = [manifest.cover.path, ...manifest.screenshots.map((s) => s.path)]
+const shown = [...pictures] // and the README's, added below
+
+// GitHub's heading anchors.
+const slug = (h) => h.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-')
+const prose = (doc) => doc.replace(/^```[\s\S]*?^```/gm, '')
+for (const file of ['README.md', 'AGENTS.md', 'docs/reference.md']) {
+  const doc = prose(read(file))
+  const links = [...doc.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)|^\[[^\]]+\]:\s+(\S+)|(?:src|href)="([^"]+)"|srcset="([^"]+)"/gm)]
+  for (const link of links.flatMap(([, md, ref, html, set]) => set?.split(',').map((c) => c.trim().split(/\s+/)[0]) ?? [md ?? ref ?? html])) {
+    if (/^[a-z]+:/.test(link)) continue
+    const [path, anchor] = link.split('#')
+    const target = path ? join(dirname(file), path) : file
+    if (file === 'README.md' && /\.(png|gif|jpe?g|svg|webp)$/.test(target)) shown.push(target)
+    if (!existsSync(join(root, target))) broken.push(`${file}: ${link} does not exist`)
+    else if (anchor && ![...prose(read(target)).matchAll(/^#+ (.+)$/gm)].some((m) => slug(m[1]) === anchor)) broken.push(`${file}: ${link}: no such heading`)
+  }
+}
+const readme = read('README.md')
+for (const p of pictures) if (!existsSync(join(root, p))) broken.push(`orca-plugin.json: ${p} does not exist`)
+for (const p of new Set(shown))
+  if (!IMAGES.includes(p) && !broken.some((b) => b.includes(p))) broken.push(`${p} has no scene in scripts/shots/readme.mjs`)
+for (const f of readdirSync(join(root, 'assets'))) {
+  const p = `assets/${f}`
+  if (p !== manifest.icon && !shown.includes(p)) broken.push(`${p} is used nowhere: delete it`)
+}
+for (const [, name] of readme.matchAll(/`(review_\w+)`/g)) if (!TOOLS.some((t) => t.name === name)) broken.push(`README.md: there is no MCP tool ${name}`)
+
+if (check && stale.length) console.error(`${stale.join('\n')}\nRun: node scripts/docs.mjs   (then read README.md against your change and commit the result)`)
+else for (const s of stale) console.log(`updated: ${s}`)
+if (broken.length) console.error(`${broken.join('\n')}\nFix these by hand.`)
+process.exitCode = broken.length || (check && stale.length) ? 1 : 0

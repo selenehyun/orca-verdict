@@ -2,7 +2,7 @@
 
 The full reference: layout, keys, data, the review loop and the document format. Korean strings quoted here are the Korean UI. Start with the [README](../README.md).
 
-A desktop "review inbox" for an agent's code review. The agent writes a review with the MCP tools, a person judges each finding on the diff in Orca, and the agent reads the decisions back and fixes. Nothing is ever posted to a PR.
+A desktop "review inbox" for an agent's code review. The agent writes a review with the MCP tools, a person judges each finding on the diff in Orca, and the agent reads the decisions back and fixes. Findings and decisions are never posted to a PR by themselves; in a review opened from a GitHub PR, the person posts comments and submits the review.
 
 ```mermaid
 sequenceDiagram
@@ -53,11 +53,12 @@ sequenceDiagram
 | `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
-| `scripts/check.sh` | tsc, plugin test/check/validate, a stale MCP bundle check and smoke, in order; run once before pushing |
-| `scripts/docs.mjs`, `src/docs.ts` | Write the generated parts of this file: the [settings table](#settings) from `orca-plugin.json` and the MCP tool table from `mcp/tools.ts` (via the bundle). `src/docs.test.ts` fails while they are out of date |
-| `assets/` | The plugin icon and the light and dark screenshots on its Orca page (taken with `scripts/shots/`) |
+| `scripts/check.sh` | tsc, plugin test/check/validate, a stale MCP bundle check, the README check and smoke, in order; run once before pushing |
+| `scripts/docs.mjs`, `scripts/docs-parts.mjs` | Bring the README and this file up to date: the generated blocks from `orca-plugin.json` and `mcp/tools.ts`, and the README's images. `--check` fails while something is out of date, a link is broken or an image is unused ([README and images](#readme-and-images)) |
+| `assets/` | The plugin icon, and the light and dark images of the README and the plugin's Orca page (drawn by `scripts/docs.mjs`) |
 | `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
 | `examples/sample.orcareview` | A v4 review: header, 8 findings in all four action sections plus one pre-existing, a rule basis, a decide finding with options, a re-decide, a suggested edit, a fix with hunk notes |
+| `examples/sample-en.orcareview` | The same review with its findings in English; the README's first image |
 | `src/fixtures/v3.orcareview` | The v3 sample kept as is, to check old files open unchanged |
 | `examples/sample-30.orcareview` | 30 findings (blocking 2, warning 8, nit 15, info 5), 13 files, Korean `shortTitle`s, one 3-place same-cause group |
 
@@ -315,7 +316,7 @@ The v3 shape below still holds for everything else.
 
 Code steps and hops are checked against the real file (`content`, else `git show <ref>:<path>` through the worker): the file must exist, the lines must be in it, and `snippet` must equal those lines after trimming. A step that fails shows muted with `확인 안 됨: <reason>`. `path` must be inside the repository (relative, no `..`).
 
-`exportToPr` is only a flag for later; nothing posts to a PR. Thread entries need an `id` to merge; one without gets a stable id derived from its position and time. Invalid files show each problem by path, for example `findings[2].line: 999 is not a new-side line shown in src/api/retry.ts`.
+`exportToPr` is only a flag for later; notes are not posted to a PR. Thread entries need an `id` to merge; one without gets a stable id derived from its position and time. Invalid files show each problem by path, for example `findings[2].line: 999 is not a new-side line shown in src/api/retry.ts`.
 
 ### Severity scale
 
@@ -363,14 +364,14 @@ A `decide` finding comes back `accepted` with `decision.choice`: fix it that way
 ## Develop
 
 ```sh
-sh scripts/check.sh                # tsc, test, check, validate, a stale-bundle check and smoke, once before pushing
+sh scripts/check.sh                # tsc, test, check, validate, the stale bundle and README checks and smoke, once before pushing
 npx -p typescript tsc -p .
 orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
 orca plugin check . --json
 orca plugin validate . --json       # must show no warnings: src/validate.test.ts fails the tests otherwise
 scripts/build-mcp.sh               # mcp/server.mjs (stable entry) + mcp/tools.mjs (reloaded by a running server on change)
 node scripts/smoke.mjs             # the bundled server over stdio, against a temp git repo
-node scripts/docs.mjs              # after changing settings or tools (and scripts/build-mcp.sh): regenerate the tables here
+node scripts/docs.mjs              # after a change people can see: the README's and this file's generated blocks, and the images
 orca plugin dev watch . --check --shot ./.orca/shots --json   # needs approval the first time
 orca plugin shot local.verdict --editor examples/sample.orcareview --theme dark --json
 ```
@@ -383,7 +384,7 @@ The diff view is Monaco's `DiffEditor`, one per file. Each file keeps a track as
 
 ### Screenshots without Orca
 
-`scripts/shots/` (dev only, not part of the plugin) runs the real editor bundle in headless Chrome against a stubbed frame API and a recorded PR (`gh-stub.js`, `sandbox-pr1.rec.json`), driven with trusted CDP input. Output goes to `.shots/` in the checkout (gitignored). It serves only the page's files (`scripts/shots/`, `.shots/`, `vendor/`) on a free loopback port and Chrome picks its own debugging port, so several worktrees can run it at once.
+`scripts/shots/` (dev only, not part of the plugin) runs the real editor bundle in headless Chrome against a stubbed frame API and a recorded PR (`gh-stub.js`, `sandbox-pr1.rec.json`), driven with trusted CDP input. Output goes to `.shots/` in the checkout (gitignored). It serves only the page's files (`scripts/shots/`, `.shots/`, `vendor/`, `examples/`) on a free loopback port and Chrome picks its own debugging port, so several worktrees can run it at once.
 
 ```sh
 sh scripts/shots/build.sh                          # bundles editor/main.ts into .shots/main.js; rerun after editor changes
@@ -395,6 +396,12 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 ```
 
 `real.mjs` takes `THEME=light`, `W=<width>`, `DSF=2`, `LOC=<locale>` and more (see the query string it builds). Set `CHROME` when Chrome is not at its macOS default path.
+
+### README and images
+
+`node scripts/docs.mjs` rebuilds the MCP bundle, then writes the generated blocks and the images in `assets/`. The images are listed in `scripts/shots/readme.mjs` and drawn from seeded samples with a fixed size, language, clock and time zone, without animation. To add one, add a scene there and use `assets/<name>-dark.png` and `-light.png`.
+
+`node scripts/docs.mjs --check` (in `scripts/check.sh`) draws the images again and fails when more than 10 pixels differ. It skips the drawing when nothing that reaches the screen changed since its last clean run in that checkout (`.shots/readme-images-ok`). A macOS or Chrome update can change the text drawing of every image; run the command and commit the new ones. Only macOS has the fonts, so CI (`.github/workflows/docs.yml`) checks everything but the images.
 
 ## Parallel development
 
@@ -431,5 +438,5 @@ After you tag a new version, run `orca plugin install selenehyun/orca-verdict --
 - The review carries hunks, not whole files, so each editor shows the hunks joined, with each `@@` header as a line on both sides; numbers in the gutter are the real file lines. Unchanged code between hunks cannot be expanded.
 - In split view each card is one layer across both columns: an empty view zone on the new side holds its height (Monaco pads the old side to match) and the card follows that zone's `onDomNodeTop`. The old side's lines are not lit for the current finding.
 - 이전 세션에 보내기와 다시 열기 work only while the review's workspace is the focused one in Orca (Orca types into terminals only there); otherwise the summary says `리뷰 워크스페이스를 연 상태에서 다시 누르세요.` and nothing starts.
-- 에이전트에게 고치게 하기 waits for `⌘S`: a plugin cannot save a custom editor tab. The person can still say 저장만 and tell an agent themselves; then the agent sees `status: submitted` on its next `review_get_decisions`.
+- A plugin cannot save a custom editor tab, so 저장만 leaves the decisions in the tab until `⌘S`.
 - A resumed or live session has the `verdict` MCP tools only if Orca started it after the plugin was enabled.

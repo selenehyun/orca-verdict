@@ -1,0 +1,770 @@
+{
+  "version": 4,
+  "title": "Add retry with exponential backoff to ApiClient",
+  "summary": "ApiClient.get/post now retry failed fetches through a new withRetry helper. 3 files, +43 −7.",
+  "status": "open",
+  "repo": {
+    "base": "main",
+    "head": "feature/api-retry"
+  },
+  "files": [
+    {
+      "path": "src/api/retry.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,0 +1,32 @@",
+          "lines": [
+            {
+              "type": "add",
+              "newNo": 1,
+              "text": "export type RetryOptions = {"
+            },
+            {
+              "type": "add",
+              "newNo": 2,
+              "text": "  retries?: number"
+            },
+            {
+              "type": "add",
+              "newNo": 3,
+              "text": "  baseDelayMs?: number"
+            },
+            {
+              "type": "add",
+              "newNo": 4,
+              "text": "  signal?: AbortSignal"
+            },
+            {
+              "type": "add",
+              "newNo": 5,
+              "text": "}"
+            },
+            {
+              "type": "add",
+              "newNo": 6,
+              "text": ""
+            },
+            {
+              "type": "add",
+              "newNo": 7,
+              "text": "const sleep = (ms: number, signal?: AbortSignal) =>"
+            },
+            {
+              "type": "add",
+              "newNo": 8,
+              "text": "  new Promise<void>((resolve, reject) => {"
+            },
+            {
+              "type": "add",
+              "newNo": 9,
+              "text": "    const timer = setTimeout(resolve, ms)"
+            },
+            {
+              "type": "add",
+              "newNo": 10,
+              "text": "    signal?.addEventListener('abort', () => {"
+            },
+            {
+              "type": "add",
+              "newNo": 11,
+              "text": "      clearTimeout(timer)"
+            },
+            {
+              "type": "add",
+              "newNo": 12,
+              "text": "      reject(signal.reason)"
+            },
+            {
+              "type": "add",
+              "newNo": 13,
+              "text": "    })"
+            },
+            {
+              "type": "add",
+              "newNo": 14,
+              "text": "  })"
+            },
+            {
+              "type": "add",
+              "newNo": 15,
+              "text": ""
+            },
+            {
+              "type": "add",
+              "newNo": 16,
+              "text": "export async function withRetry<T>("
+            },
+            {
+              "type": "add",
+              "newNo": 17,
+              "text": "  task: () => Promise<T>,"
+            },
+            {
+              "type": "add",
+              "newNo": 18,
+              "text": "  { retries = 3, baseDelayMs = 200, signal }: RetryOptions = {}"
+            },
+            {
+              "type": "add",
+              "newNo": 19,
+              "text": "): Promise<T> {"
+            },
+            {
+              "type": "add",
+              "newNo": 20,
+              "text": "  let lastError: unknown"
+            },
+            {
+              "type": "add",
+              "newNo": 21,
+              "text": "  for (let attempt = 0; attempt <= retries; attempt++) {"
+            },
+            {
+              "type": "add",
+              "newNo": 22,
+              "text": "    try {"
+            },
+            {
+              "type": "add",
+              "newNo": 23,
+              "text": "      return await task()"
+            },
+            {
+              "type": "add",
+              "newNo": 24,
+              "text": "    } catch (error) {"
+            },
+            {
+              "type": "add",
+              "newNo": 25,
+              "text": "      lastError = error"
+            },
+            {
+              "type": "add",
+              "newNo": 26,
+              "text": "      if (attempt === retries) break"
+            },
+            {
+              "type": "add",
+              "newNo": 27,
+              "text": "      const delay = baseDelayMs * Math.pow(2, attempt)"
+            },
+            {
+              "type": "add",
+              "newNo": 28,
+              "text": "      await sleep(delay, signal)"
+            },
+            {
+              "type": "add",
+              "newNo": 29,
+              "text": "    }"
+            },
+            {
+              "type": "add",
+              "newNo": 30,
+              "text": "  }"
+            },
+            {
+              "type": "add",
+              "newNo": 31,
+              "text": "  throw lastError"
+            },
+            {
+              "type": "add",
+              "newNo": 32,
+              "text": "}"
+            }
+          ]
+        }
+      ],
+      "content": {
+        "head": "export type RetryOptions = {\n  retries?: number\n  baseDelayMs?: number\n  signal?: AbortSignal\n}\n\nconst sleep = (ms: number, signal?: AbortSignal) =>\n  new Promise<void>((resolve, reject) => {\n    const timer = setTimeout(resolve, ms)\n    signal?.addEventListener('abort', () => {\n      clearTimeout(timer)\n      reject(signal.reason)\n    })\n  })\n\nexport async function withRetry<T>(\n  task: () => Promise<T>,\n  { retries = 3, baseDelayMs = 200, signal }: RetryOptions = {}\n): Promise<T> {\n  let lastError: unknown\n  for (let attempt = 0; attempt <= retries; attempt++) {\n    try {\n      return await task()\n    } catch (error) {\n      lastError = error\n      if (attempt === retries) break\n      const delay = baseDelayMs * Math.pow(2, attempt)\n      await sleep(delay, signal)\n    }\n  }\n  throw lastError\n}\n"
+      }
+    },
+    {
+      "path": "src/api/client.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,8 +1,9 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 1,
+              "newNo": 1,
+              "text": "import { config } from '../config'"
+            },
+            {
+              "type": "add",
+              "newNo": 2,
+              "text": "import { withRetry } from './retry'"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 2,
+              "newNo": 3,
+              "text": ""
+            },
+            {
+              "type": "ctx",
+              "oldNo": 3,
+              "newNo": 4,
+              "text": "export class ApiClient {"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 4,
+              "newNo": 5,
+              "text": "  constructor(private readonly baseUrl = config.apiUrl) {}"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 5,
+              "newNo": 6,
+              "text": ""
+            },
+            {
+              "type": "ctx",
+              "oldNo": 6,
+              "newNo": 7,
+              "text": "  async get<T>(path: string): Promise<T> {"
+            },
+            {
+              "type": "del",
+              "oldNo": 7,
+              "text": "    const res = await fetch(this.baseUrl + path)"
+            },
+            {
+              "type": "del",
+              "oldNo": 8,
+              "text": "    return res.json() as Promise<T>"
+            },
+            {
+              "type": "add",
+              "newNo": 8,
+              "text": "    const res = await withRetry(() => fetch(this.baseUrl + path))"
+            },
+            {
+              "type": "add",
+              "newNo": 9,
+              "text": "    return (await res.json()) as T"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 9,
+              "newNo": 10,
+              "text": "  }"
+            }
+          ]
+        },
+        {
+          "header": "@@ -18,12 +19,15 @@ export class ApiClient {",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 18,
+              "newNo": 19,
+              "text": "  async post<T>(path: string, body: unknown): Promise<T> {"
+            },
+            {
+              "type": "del",
+              "oldNo": 19,
+              "text": "    const res = await fetch(this.baseUrl + path, {"
+            },
+            {
+              "type": "del",
+              "oldNo": 20,
+              "text": "      method: 'POST',"
+            },
+            {
+              "type": "del",
+              "oldNo": 21,
+              "text": "      headers: { 'content-type': 'application/json' },"
+            },
+            {
+              "type": "del",
+              "oldNo": 22,
+              "text": "      body: JSON.stringify(body)"
+            },
+            {
+              "type": "del",
+              "oldNo": 23,
+              "text": "    })"
+            },
+            {
+              "type": "add",
+              "newNo": 20,
+              "text": "    const res = await withRetry("
+            },
+            {
+              "type": "add",
+              "newNo": 21,
+              "text": "      () =>"
+            },
+            {
+              "type": "add",
+              "newNo": 22,
+              "text": "        fetch(this.baseUrl + path, {"
+            },
+            {
+              "type": "add",
+              "newNo": 23,
+              "text": "          method: 'POST',"
+            },
+            {
+              "type": "add",
+              "newNo": 24,
+              "text": "          headers: { 'content-type': 'application/json' },"
+            },
+            {
+              "type": "add",
+              "newNo": 25,
+              "text": "          body: JSON.stringify(body)"
+            },
+            {
+              "type": "add",
+              "newNo": 26,
+              "text": "        }),"
+            },
+            {
+              "type": "add",
+              "newNo": 27,
+              "text": "      { retries: 5 }"
+            },
+            {
+              "type": "add",
+              "newNo": 28,
+              "text": "    )"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 24,
+              "newNo": 29,
+              "text": "    if (!res.ok) throw new Error(`POST ${path} failed: ${res.status}`)"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 25,
+              "newNo": 30,
+              "text": "    return (await res.json()) as T"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 26,
+              "newNo": 31,
+              "text": "  }"
+            },
+            {
+              "type": "ctx",
+              "oldNo": 27,
+              "newNo": 32,
+              "text": "}"
+            }
+          ]
+        }
+      ],
+      "content": {
+        "head": "import { config } from '../config'\nimport { withRetry } from './retry'\n\nexport class ApiClient {\n  constructor(private readonly baseUrl = config.apiUrl) {}\n\n  async get<T>(path: string): Promise<T> {\n    const res = await withRetry(() => fetch(this.baseUrl + path))\n    return (await res.json()) as T\n  }\n\n  async delete(path: string): Promise<void> {\n    const res = await fetch(this.baseUrl + path, { method: 'DELETE' })\n    if (!res.ok) throw new Error(`DELETE ${path} failed: ${res.status}`)\n  }\n\n  // Creates a resource: POST /orders makes a new order each time it is called.\n  // The server answers 201 with what it created.\n  async post<T>(path: string, body: unknown): Promise<T> {\n    const res = await withRetry(\n      () =>\n        fetch(this.baseUrl + path, {\n          method: 'POST',\n          headers: { 'content-type': 'application/json' },\n          body: JSON.stringify(body)\n        }),\n      { retries: 5 }\n    )\n    if (!res.ok) throw new Error(`POST ${path} failed: ${res.status}`)\n    return (await res.json()) as T\n  }\n}\n"
+      }
+    },
+    {
+      "path": "src/api/index.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,1 +1,2 @@",
+          "lines": [
+            {
+              "type": "ctx",
+              "oldNo": 1,
+              "newNo": 1,
+              "text": "export { ApiClient } from './client'"
+            },
+            {
+              "type": "add",
+              "newNo": 2,
+              "text": "export { withRetry, type RetryOptions } from './retry'"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "post-not-idempotent",
+      "file": "src/api/client.ts",
+      "line": 20,
+      "endLine": 28,
+      "severity": "blocking",
+      "title": "A retry after a timeout can create the same order up to 6 times",
+      "message": "The order is created but the answer comes late. The client times out and withRetry sends it again.",
+      "suggestion": "Send an Idempotency-Key with every POST, or do not retry POST (retries: 0).",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "Wouldn't retrying a POST create the same order twice? It needs an idempotency key, or no retry at all.",
+            "suggestion": "Use retries: 0 for POST, or send an Idempotency-Key header so the server drops duplicates."
+          },
+          {
+            "id": "post-call",
+            "kind": "code",
+            "path": "src/api/client.ts",
+            "ref": "head",
+            "line": 20,
+            "endLine": 28,
+            "note": "post() now wraps fetch in withRetry. The request has no idempotency key, and retries: 5 sends the same body up to 6 times.",
+            "snippet": "    const res = await withRetry(\n      () =>\n        fetch(this.baseUrl + path, {\n          method: 'POST',\n          headers: { 'content-type': 'application/json' },\n          body: JSON.stringify(body)\n        }),\n      { retries: 5 }\n    )"
+          },
+          {
+            "id": "path",
+            "kind": "trace",
+            "hops": [
+              {
+                "path": "src/api/client.ts",
+                "ref": "head",
+                "line": 20,
+                "symbol": "ApiClient.post",
+                "note": "post() gives withRetry a function that calls fetch.",
+                "snippet": "    const res = await withRetry("
+              },
+              {
+                "path": "src/api/retry.ts",
+                "ref": "head",
+                "line": 21,
+                "endLine": 23,
+                "symbol": "withRetry",
+                "note": "On a failure withRetry calls the same task() again. It does not tell a dropped connection from a request the server already handled.",
+                "snippet": "  for (let attempt = 0; attempt <= retries; attempt++) {\n    try {\n      return await task()"
+              },
+              {
+                "path": "src/api/retry.ts",
+                "ref": "head",
+                "line": 24,
+                "endLine": 28,
+                "symbol": "withRetry",
+                "note": "A timeout or a dropped connection lands in catch, waits, and goes round the loop again.",
+                "snippet": "    } catch (error) {\n      lastError = error\n      if (attempt === retries) break\n      const delay = baseDelayMs * Math.pow(2, attempt)\n      await sleep(delay, signal)"
+              },
+              {
+                "path": "src/api/client.ts",
+                "ref": "head",
+                "line": 22,
+                "endLine": 26,
+                "symbol": "fetch POST",
+                "note": "So the same POST body goes out again. If the server had handled the first one, it creates another order.",
+                "snippet": "        fetch(this.baseUrl + path, {\n          method: 'POST',\n          headers: { 'content-type': 'application/json' },\n          body: JSON.stringify(body)\n        }),"
+              }
+            ]
+          }
+        ],
+        "requests": []
+      },
+      "shortTitle": "POST retried without an idempotency key",
+      "kind": "defect",
+      "reach": "reachable",
+      "confidence": "confirmed",
+      "agreedBy": [
+        "codex"
+      ],
+      "quote": "const res = await withRetry(",
+      "basis": {
+        "kind": "scenario",
+        "quote": "The server handles the POST but its answer times out → withRetry sends the same body again → a second order"
+      },
+      "background": "post() creates orders. With this change a failed POST is sent again up to 5 times.",
+      "consequence": "The person pressed once and gets several orders and charges.",
+      "edits": [
+        {
+          "path": "src/api/client.ts",
+          "line": 24,
+          "before": "          headers: { 'content-type': 'application/json' },",
+          "after": "          headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },"
+        }
+      ]
+    },
+    {
+      "id": "retry-on-4xx",
+      "file": "src/api/client.ts",
+      "line": 8,
+      "severity": "warning",
+      "title": "A 500 from the server is never retried",
+      "message": "fetch does not reject on 4xx or 5xx, so withRetry only sees network errors as failures.",
+      "suggestion": "withRetry(async () => {\n  const res = await fetch(this.baseUrl + path)\n  if (res.status >= 500) throw new Error(`GET ${path}: ${res.status}`)\n  return res\n})",
+      "thread": [],
+      "decision": {
+        "state": "accepted",
+        "at": "2026-12-17T09:12:00Z"
+      },
+      "fix": {
+        "commit": "a1b2c3d",
+        "at": "2026-12-17T09:40:00Z",
+        "hunks": [
+          {
+            "header": "@@ -7,4 +7,8 @@",
+            "lines": [
+              {
+                "type": "ctx",
+                "oldNo": 7,
+                "newNo": 7,
+                "text": "  async get<T>(path: string): Promise<T> {"
+              },
+              {
+                "type": "del",
+                "oldNo": 8,
+                "text": "    const res = await withRetry(() => fetch(this.baseUrl + path))"
+              },
+              {
+                "type": "add",
+                "newNo": 8,
+                "text": "    const res = await withRetry(async () => {"
+              },
+              {
+                "type": "add",
+                "newNo": 9,
+                "text": "      const r = await fetch(this.baseUrl + path)"
+              },
+              {
+                "type": "add",
+                "newNo": 10,
+                "text": "      if (r.status >= 500) throw new Error(`GET ${path}: ${r.status}`)"
+              },
+              {
+                "type": "add",
+                "newNo": 11,
+                "text": "      return r"
+              },
+              {
+                "type": "add",
+                "newNo": 12,
+                "text": "    })"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 9,
+                "newNo": 13,
+                "text": "    return (await res.json()) as T"
+              }
+            ]
+          }
+        ],
+        "notes": [
+          {
+            "findingId": "retry-on-4xx"
+          }
+        ]
+      },
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "fetch resolves on 4xx and 5xx too, so can withRetry retry an HTTP error at all?"
+          }
+        ],
+        "requests": []
+      },
+      "shortTitle": "5xx responses are not retried",
+      "kind": "defect",
+      "reach": "observed",
+      "confidence": "confirmed",
+      "quote": "const res = await withRetry(() => fetch(this.baseUrl + path))",
+      "basis": {
+        "kind": "rule",
+        "quote": "fetch() resolves on HTTP error statuses; only network failures reject.",
+        "ref": "docs/http.md:12"
+      },
+      "background": "get() now wraps fetch in withRetry and tries again when it fails.",
+      "consequence": "A passing 503 fails at once, without a retry."
+    },
+    {
+      "id": "abort-listener-leak",
+      "file": "src/api/retry.ts",
+      "line": 10,
+      "endLine": 13,
+      "severity": "warning",
+      "title": "Every retry leaves an abort listener behind, so memory grows",
+      "message": "When sleep ends normally, the listener it put on the signal stays.",
+      "suggestion": "signal?.addEventListener('abort', onAbort, { once: true })",
+      "thread": [
+        {
+          "id": "t1",
+          "from": "human",
+          "text": "Isn't the listener collected once sleep ends? Does it really pile up?",
+          "at": "2026-12-17T09:14:00Z"
+        },
+        {
+          "id": "t2",
+          "from": "agent",
+          "text": "The caller keeps the signal for a long time, so the listener stays on it after sleep ends. Three retries leave three, and an abort calls reject for timers that already ended.",
+          "at": "2026-12-17T09:15:30Z"
+        }
+      ],
+      "shortTitle": "Abort listener is never removed",
+      "kind": "defect",
+      "reach": "reachable",
+      "confidence": "confirmed",
+      "quote": "signal?.addEventListener('abort', () => {",
+      "basis": {
+        "kind": "scenario",
+        "quote": "withRetry runs many times with one signal → each sleep adds a listener and removes none → they pile up for as long as the signal lives"
+      },
+      "background": "sleep() takes an abort signal so a wait can be cut short."
+    },
+    {
+      "id": "no-jitter",
+      "file": "src/api/retry.ts",
+      "line": 27,
+      "severity": "nit",
+      "title": "When an outage ends, every client retries at the same moment",
+      "message": "The wait has no random part, so clients retry at the same moments.",
+      "suggestion": "-      const delay = baseDelayMs * Math.pow(2, attempt)\n+      const delay = Math.random() * baseDelayMs * 2 ** attempt",
+      "thread": [],
+      "decision": {
+        "state": "dismissed",
+        "reason": "out-of-scope",
+        "text": "Jitter comes in the next PR",
+        "at": "2026-12-17T09:13:00Z"
+      },
+      "shortTitle": "No jitter in the backoff",
+      "kind": "improvement",
+      "reach": "hypothetical",
+      "confidence": "plausible",
+      "quote": "const delay = baseDelayMs * Math.pow(2, attempt)",
+      "basis": {
+        "kind": "scenario",
+        "quote": "Outage → every client retries at 200, 400 and 800 ms → a burst of requests right after recovery"
+      }
+    },
+    {
+      "id": "sleep-already-aborted",
+      "file": "src/api/retry.ts",
+      "line": 9,
+      "severity": "warning",
+      "title": "A cancelled request still waits out the full delay",
+      "message": "If the signal is already aborted, no new abort event comes, so it waits until setTimeout ends.",
+      "suggestion": "+    if (signal?.aborted) return reject(signal.reason)\n     const timer = setTimeout(resolve, ms)",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "Shouldn't sleep end at once when the signal is already aborted? Now it waits the whole delay first."
+          }
+        ],
+        "requests": [
+          {
+            "id": "more-1",
+            "kind": "more",
+            "at": "2026-12-17T09:40:00Z"
+          }
+        ]
+      },
+      "shortTitle": "Aborted signal still waits",
+      "kind": "defect",
+      "reach": "hypothetical",
+      "confidence": "plausible",
+      "quote": "const timer = setTimeout(resolve, ms)",
+      "basis": {
+        "kind": "scenario",
+        "quote": "signal.abort(), then withRetry → no abort event comes → it waits the whole delay"
+      }
+    },
+    {
+      "id": "magic-retries",
+      "file": "src/api/client.ts",
+      "line": 27,
+      "severity": "nit",
+      "title": "The code does not say why POST retries a different number of times",
+      "message": "GET retries 3 times and POST 5. The requirement says 3.",
+      "thread": [],
+      "explain": {
+        "steps": [
+          {
+            "id": "claim",
+            "kind": "claim",
+            "text": "Only POST sets its own retries. Wouldn't a named constant show why?"
+          },
+          {
+            "id": "retries-arg",
+            "kind": "code",
+            "path": "src/api/client.ts",
+            "ref": "head",
+            "line": 27,
+            "note": "POST sets its own retry count here.",
+            "snippet": "      { retries: 3 }"
+          }
+        ],
+        "requests": []
+      },
+      "shortTitle": "Choose the POST retry count",
+      "kind": "decide",
+      "reach": "observed",
+      "confidence": "confirmed",
+      "quote": "{ retries: 5 }",
+      "basis": {
+        "kind": "requirement",
+        "quote": "A payment request is sent again at most 3 times",
+        "ref": "R2"
+      },
+      "options": [
+        "Use 3, the same as GET",
+        "Keep 5 and give the reason in a named constant and a comment"
+      ],
+      "suggestion": "Set retries to the choice and move it into a named constant."
+    },
+    {
+      "id": "lost-attempts",
+      "file": "src/api/retry.ts",
+      "line": 31,
+      "severity": "info",
+      "title": "Only the last error is left, so logs do not show how many times it retried",
+      "message": "withRetry throws only the last error.",
+      "thread": [],
+      "shortTitle": "Attempt count is missing from the error",
+      "kind": "improvement",
+      "reach": "observed",
+      "confidence": "confirmed",
+      "quote": "throw lastError",
+      "basis": {
+        "kind": "scenario",
+        "quote": "3 failures → only the last error is thrown → the log shows no sign of the retries"
+      },
+      "suggestion": "Wrap it as the cause of an error that carries the attempt count.",
+      "revisit": {
+        "state": "dismissed",
+        "reason": "out-of-scope",
+        "text": "Logging is the next PR",
+        "commit": "9f8e7d6",
+        "at": "2026-12-10T09:00:00Z"
+      }
+    },
+    {
+      "id": "config-default",
+      "file": "src/config.ts",
+      "line": 3,
+      "severity": "info",
+      "kind": "pre-existing",
+      "title": "apiUrl defaults to the production address",
+      "shortTitle": "Config defaults to production",
+      "message": "Development calls the production API by default. Not part of this change.",
+      "quote": "apiUrl: 'https://api.example.com'",
+      "thread": []
+    }
+  ],
+  "notes": [
+    {
+      "id": "n1",
+      "file": "src/api/client.ts",
+      "line": 29,
+      "text": "Put part of the response body in the error message too (as a PR comment later)",
+      "at": "2026-12-17T09:16:00Z",
+      "exportToPr": true
+    }
+  ],
+  "whatItDoes": "ApiClient now retries a failed fetch through withRetry: first after 200 ms, then twice as long each time.",
+  "verdict": "Fix the POST retry first",
+  "notChecked": "Whether the live payments API accepts an Idempotency-Key."
+}
