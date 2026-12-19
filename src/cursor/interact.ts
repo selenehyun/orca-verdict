@@ -190,8 +190,10 @@ export function refIn(text: string, files: ReviewFile[]): { path: string; line: 
       for (let at = 0; at >= 0; at = path.indexOf('/', at) + 1 || -1) {
         const len = path.length - at
         if (len <= (best?.len ?? 0) || !before.endsWith(path.slice(at))) continue
-        // Not the end of another name or of a path this review does not have (`./` aside).
-        if (!/[\w./-]$/.test(before.slice(0, -len).replace(/(^|[^\w./-])\.\/$/, '$1'))) best = { path, len }
+        // Not the end of another name or of a path this review does not have (`./` aside). A letter of another script ends
+        // an ASCII path's sentence (`은src/a.ts`) but is part of a name in that script.
+        const part = /^[\w.]/.test(path.slice(at)) ? /[\w./-]$/ : /[\p{L}\p{N}_./-]$/u
+        if (!part.test(before.slice(0, -len).replace(/(^|[^\w./-])\.\/$/, '$1'))) best = { path, len }
       }
     if (!best) continue
     const line = Number(m[1])

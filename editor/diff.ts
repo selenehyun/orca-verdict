@@ -348,6 +348,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   /** The person is in this editor: its file is the one in view, and its selection (none: none) the one ? is about. */
   const take = (sel: monaco.editor.ISelection | null) => {
     codeSel = undefined
+    tookEd = ed
     if (!sel) return
     const nos = view === 'new' ? s.sides.newNos : s.sides.oldNos
     const end = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
@@ -358,7 +359,8 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (typeof anchor !== 'string') codeSel = { ed, at: currentId, path, open: () => openBox(s, path, view, sel.startLineNumber, end, anchor) }
     return { anchor, end }
   }
-  ed.onDidFocusEditorText(() => void take(ed.getSelection()))
+  // Not when the window comes back to the editor it left: the person may have moved on with J since.
+  ed.onDidFocusEditorText(() => void (ed !== tookEd && take(ed.getSelection())))
   ed.onDidChangeCursorSelection((e) => {
     const sel = e.selection
     const at = e.source === 'api' ? undefined : take(sel)
@@ -386,6 +388,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
 
 /** The code selection the inline box would open on (? opens it, like the selection's button), only while it is what the
  *  person looks at: the finding it was made on (`at`) still current, its file the one in view, and no walkthrough open. */
+let tookEd: monaco.editor.ICodeEditor | undefined // the code editor the person was in last
 export let codeSel: { ed: monaco.editor.ICodeEditor; at: string | undefined; path: string; open: () => void } | undefined
 export const selHere = () =>
   !!codeSel && !walk && codeSel.at === currentId && codeSel.path === (currentLine?.file ?? current()?.file) && !!codeSel.ed.getModel() && !codeSel.ed.getSelection()?.isEmpty()

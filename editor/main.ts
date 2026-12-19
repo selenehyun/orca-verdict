@@ -319,13 +319,13 @@ function boxShown(m: Mode) {
   const stepId = m.kind === 'more' ? m.stepId : undefined
   return walk ? m.kind === 'more' && m.id === walk.id && stepId === stopNow()?.stepId : m.id === currentId && !stepId
 }
-/** Boxes the person left with text in them, by moving to another finding or step. */
+/** Boxes the person left with text or quoted code in them, by moving to another finding or step. */
 const asideBoxes: { mode: Mode; draft: string }[] = []
 /** Keys act on `mode`, so a box that is not on screen is not the mode: it is put aside with its text, and is back when the
  *  person is. Every move ends in render(), which calls this first. */
 function settleBox() {
   if (!boxShown(mode)) {
-    if (draft.trim()) asideBoxes.push({ mode, draft })
+    if (draft.trim() || (mode.kind === 'more' && mode.quote)) asideBoxes.push({ mode, draft })
     mode = { kind: 'none' }
     draft = ''
   }

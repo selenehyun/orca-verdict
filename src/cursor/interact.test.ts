@@ -130,6 +130,7 @@ test('file:line in text resolves to a file of this review (by suffix), with a ra
   assert.equal(refIn('see my notes.md:3', odd)?.path, 'docs/my notes.md')
   assert.equal(refIn('(결제.ts:3)', odd)?.path, 'src/결제.ts')
   assert.equal(refIn('./src/결제.ts:3', odd)?.path, 'src/결제.ts')
+  assert.equal(refIn('재결제.ts:3', odd), undefined, 'the end of another name')
   assert.equal(refIn('lib/page.tsx:3', odd), undefined, 'another folder')
 })
 

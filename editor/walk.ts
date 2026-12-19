@@ -128,6 +128,7 @@ export function openWalk(id: string, at = 0, track?: string) {
   if (!f || !walkStops(f, track).length) return
   if (currentId !== id) focusFinding(id, false)
   walk = { id, at, ...(track ? { track } : {}) }
+  walkPlace = '' // asked for: brought into view also when it is the step already open
   render()
 }
 export function closeWalk(understood = false) {
@@ -172,7 +173,7 @@ let liveChain = Promise.resolve()
 export function requestMore(quote = cursor?.selectionQuote()) {
   const f = walk ? review?.findings.find((x) => x.id === walk!.id) : current()
   if (!f) return
-  const stepId = walk && walkStop ? walkStop.stepId : undefined
+  const stepId = stopNow()?.stepId
   openMode({ kind: 'more', id: f.id, ...(stepId ? { stepId } : {}), ...(quote ? { quote } : {}) })
   // The CLI starts while the person picks: the answer meets a process that is already up.
   void tab('explain.warm', {}).catch(() => null)
@@ -405,7 +406,8 @@ export function renderWalk() {
   const last = at === stops.length - 1
   // A redraw makes new buttons: the one the keyboard is on keeps the focus (Space would step forward from the page).
   const buttons = () => [...walkEl.querySelectorAll<HTMLElement>('.narration button')]
-  const held = buttons().findIndex((b) => b === document.activeElement && b.matches(':focus-visible'))
+  const nameOf = (b: HTMLElement) => b.getAttribute('aria-keyshortcuts')?.split(' ')[0] ?? b.textContent // not its place: a streamed step adds one
+  const held = buttons().find((b) => b === document.activeElement && b.matches(':focus-visible'))
   walkEl.replaceChildren(
     h(
       'header',
@@ -428,7 +430,7 @@ export function renderWalk() {
     ),
     walkHost
   )
-  buttons()[held]?.focus()
+  if (held) buttons().find((b) => nameOf(b) === nameOf(held))?.focus()
   void showStop(f, stop, at, stops.length)
 }
 

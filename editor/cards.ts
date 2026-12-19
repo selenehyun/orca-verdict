@@ -729,7 +729,9 @@ function sendButton(done: boolean) {
   return button([sendLabel(t('finish')), h('kbd', {}, keyLabel('⌘↵'))], { class: `btn send${done && !same && !again() ? ' primary' : ''}`, 'aria-keyshortcuts': modEnter(), 'data-anchor': 'bar.send', disabled: same || handoffBusy() }, () => openMode({ kind: 'finish' }))
 }
 function startComment() {
-  if (currentId) openMode({ kind: 'comment', id: currentId })
+  if (!currentId) return
+  if (walk) closeWalk() // the box is in the card
+  openMode({ kind: 'comment', id: currentId })
 }
 
 export function renderSummary(r: Review) {
@@ -767,8 +769,8 @@ export function bindKeys() {
     const t = e.target as HTMLElement
     const typing = t.matches('textarea, input') && !t.classList.contains('inputarea')
     const mod = e.metaKey || e.ctrlKey // any modifier: the single-letter keys below stay off
-    // A key held down repeats only moves (J/K, the walkthrough's steps) and text: each decision, send or button needs its own press.
-    if (e.repeat && (e.key === 'Enter' ? mod || !typing : !typing && !mod && /^[^jk ]$/i.test(e.key))) {
+    // A key held down repeats only moves (J/K, the walkthrough's steps) and text (Enter sends an empty box and a one-line one): each decision, send or button needs its own press.
+    if (e.repeat && (e.key === 'Enter' ? mod || !(t instanceof HTMLTextAreaElement && t.value.trim()) : !typing && !mod && /^[^jk ]$/i.test(e.key))) {
       e.preventDefault()
       return e.stopPropagation()
     }
