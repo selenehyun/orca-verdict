@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot, workspacePath as pathInWorkspace } from './git'
 import { ghChecks } from './checks'
-import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, inWorkspace, isInside, newestReviewFile, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted, type HandoffResult } from './handoff'
+import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, newestReviewFile, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted, type HandoffResult } from './handoff'
 import { ASKS } from './skills'
 import { isRepoPath, parseReview, type Review, type ReviewFile, textTag } from './format'
 import './protocol'
@@ -362,47 +362,51 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!tags.includes(textTag(at.text))) throw new Error(coded('handoff.notThisFile', { files: at.file }))
     return { file: at.file, ws: at.ws, text: at.text }
   }
-  // Where the editor's file lives, found once when the tab opens (by its text, a tie of identical copies going to the focused
-  // workspace): every later request of the tab uses this file, so moving the focus never moves the review's git, checks or files.
+  // Where the editor's file lives, found once when the tab opens: the one file in all local workspaces that holds the review,
+  // with the tab's text. Every later request of the tab uses this file, so moving the focus never moves the review's git,
+  // checks or files. More than one such file: never picked here, the person picks (`choose`, then `chosen`).
   orca.panels.handle('review.bind', async (input, { panel }) => {
-    const { title, findingIds, workspacePath, id, tags, rebound } = unpack(input, panel.id, 'review.bind')
-    // Bound before: that file and only it, whatever its review says now. Gone or moved: the person reopens it; another text:
-    // the tab has not shown a write yet (the editor waits briefly and asks again).
+    const { title, findingIds, workspacePath, id, tags, rebound, chosen } = unpack(input, panel.id, 'review.bind')
+    const bind = async (file: string, real: string, ws: Workspace) => {
+      setBound(panel.id, file, real)
+      if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
+      return { workspacePath: ws.path, gen: WORKER_GEN, file }
+    }
     const bound = await boundOf(panel.id)
-    // Kept by a worker before this one: its file with the tab's text proves it; else it is no proof (see below).
-    const stored = bound?.kept ? await reach(bound.file, bound.real).catch(() => undefined) : undefined
-    if (stored && tags?.includes(textTag(stored.text))) {
-      setBound(panel.id, bound!.file, stored.real)
-      return { workspacePath: stored.ws.path, gen: WORKER_GEN, file: bound!.file }
+    if (chosen !== undefined) {
+      const { ws, real, text } = await reach(chosen)
+      const r = parseReview(text)
+      if (!r.ok || !holdsReview(r.review, title, findingIds, id)) throw new Error(coded('handoff.reopen', { files: chosen }))
+      const done = await bind(chosen, real, ws)
+      if (!tags?.includes(textTag(text))) throw new Error(coded('handoff.notThisFile', { files: chosen }))
+      return done
     }
-    if (bound && !bound.kept) {
+    // Bound before: that file and only it, whatever its review says now. Gone or moved: the person reopens it; another text:
+    // the tab has not shown a write yet (the editor waits briefly and asks again). One kept by a worker before this one is
+    // proved by the tab's text; with another text it is no proof (a new tab given an old id), so the review is looked for.
+    if (bound) {
       const { ws, text } = await reach(bound.file, bound.real)
-      if (!tags?.includes(textTag(text))) throw new Error(coded('handoff.notThisFile', { files: bound.file }))
-      setBound(panel.id, bound.file, bound.real)
-      return { workspacePath: ws.path, gen: WORKER_GEN, file: bound.file }
+      if (tags?.includes(textTag(text))) return bind(bound.file, bound.real, ws)
+      if (!bound.kept) throw new Error(coded('handoff.notThisFile', { files: bound.file }))
     }
-    const dirs = (await orca.host.call('workspace.list')).workspaces.filter(isLocal).map((w) => w.path)
-    // The tab kept a file, but no binding proves it (its entry went, or a kept one does not hold its text): that file only if
-    // it is the one copy anywhere with the tab's text. Else the person reopens it: no tie is broken for a tab already open.
-    if (rebound !== undefined) {
-      const kept = await reach(rebound)
-      if (!tags?.includes(textTag(kept.text))) throw new Error(coded('handoff.notThisFile', { files: rebound }))
-      const one = await findReviewFile(dirs, title, findingIds, id, tags).catch((e: Error) => e)
-      if (one instanceof Error && codeOf(one.message) === 'handoff.notThisFile') throw new Error(coded('handoff.notThisFile', { files: rebound }))
-      if (typeof one !== 'string' || (await realpath(one).catch(() => '')) !== kept.real) throw new Error(coded('handoff.reopen', { files: rebound }))
-      setBound(panel.id, rebound, kept.real)
-      return { workspacePath: kept.ws.path, gen: WORKER_GEN, file: rebound }
+    // The tab kept a file, but no binding proves it: that file, only if it is the one that holds the review.
+    const kept = rebound === undefined ? undefined : await reach(rebound)
+    if (kept && !tags?.includes(textTag(kept.text))) throw new Error(coded('handoff.notThisFile', { files: rebound! }))
+    const { workspaces } = await orca.host.call('workspace.list')
+    const found = await findReviewFile(workspaces.filter(isLocal).map((w) => w.path), title, findingIds, id, tags)
+    if (Array.isArray(found))
+      return { choose: await Promise.all(found.map(async (file) => {
+        const ws = (await ownerOf(file))!
+        return { file, rel: relative(ws.path, file), ws: ws.name }
+      })) }
+    if (kept) {
+      if (!found || (await realpath(found).catch(() => '')) !== kept.real) throw new Error(coded('handoff.reopen', { files: rebound! }))
+      return bind(rebound!, kept.real, kept.ws)
     }
-    // A kept entry with another text, and no file from the tab: a reloaded frame of a tab whose file moved on, or a new tab
-    // with a reused id. Only the one copy with the tab's text, no tie broken; a brand-new tab breaks a tie by the focus.
-    const focused = bound ? undefined : await resolveWorkspace(orca).then((w) => w.path, () => undefined)
-    const file = await findReviewFile(dirs, title, findingIds, id, tags, focused ? { focused } : {})
     // Not found on this machine: a remote workspace (the review's own hint, only for this message) says so instead of "no file".
-    if (!file) throw await resolveWorkspace(orca, workspacePath).then(() => new Error(coded('handoff.noFile')), (e: Error) => (codeOf(e.message) === 'workspace.remote' ? e : new Error(coded('handoff.noFile'))))
-    const { ws, real } = await reach(file)
-    setBound(panel.id, file, real)
-    if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
-    return { workspacePath: ws.path, gen: WORKER_GEN, file }
+    if (!found) throw await resolveWorkspace(orca, workspacePath).then(() => new Error(coded('handoff.noFile')), (e: Error) => (codeOf(e.message) === 'workspace.remote' ? e : new Error(coded('handoff.noFile'))))
+    const { ws, real } = await reach(found)
+    return bind(found, real, ws)
   })
   // The file's text as checked against the tab's: the editor puts its tab back to it before the hand-off writes, and the
   // write merges anything that landed since (writeSubmitted), never overwrites it.

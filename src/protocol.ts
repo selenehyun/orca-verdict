@@ -16,6 +16,8 @@ import type { Applied, Mutation, Seen } from './github'
 
 /** A request input too big for one frame message, sent in pieces (editor/pending.ts sent, src/handoff.ts unpack). */
 export type Uploaded = { upload: string }
+/** A file that holds a tab's review: its full path, its path in its workspace, and the workspace's name. */
+export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
  *  the handler joins them (unpack), whatever the input's declared type says. */
 export type Grows = 'review.handoff' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.lines' | 'director.open' | 'director.plan' | 'cursor.trace'
@@ -66,8 +68,8 @@ declare module 'orca' {
     'cost.bind': { input: { key: string }; output: { ok: boolean } }
     /** Cancels the question or check being answered for this editor. */
     'explain.cancel': { input: { requestId: string }; output: { ok: boolean } }
-    /** The workspace that holds this review's file (found by title and finding ids), once per editor: every later request names it. */
-    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[]; /** The file the tab was bound to before it lost the binding (handoff.rebind): that file or nothing. */ rebound?: string }; output: { workspacePath: string; /** The worker generation answering (worker.started). */ gen?: string; /** The file it bound (kept by the editor for a rebind). */ file?: string } }
+    /** Binds the tab to its review file: the one local file that holds the review with the tab's text. Several: `choose`. */
+    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[]; /** The file the tab was bound to before it lost the binding (handoff.rebind): that file or nothing. */ rebound?: string; /** The file the person picked from `choose`. */ chosen?: string }; output: { workspacePath?: string; /** The worker generation answering (worker.started). */ gen?: string; /** The file it bound (kept by the editor for a rebind). */ file?: string; /** Nothing bound: these files all hold the review, and the person picks one (`rel` in workspace `ws`). */ choose?: Candidate[] } }
     /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */
     'review.again': { input: { tags?: string[] }; output: { ok: true; gen: string } }
     /** The text of the tab's bound file on disk, once the tab has it (tags). */

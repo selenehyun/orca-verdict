@@ -42,10 +42,10 @@ const handlers = {
   'review.status': async () => null,
   // ?home=1: the review's workspace is known (the 리뷰 스킬 cache and background list need it).
   // ?home=remote: the review's workspace is on an SSH host (the worker refuses it by name).
-  'review.bind': async () => {
+  'review.bind': async ({ chosen }) => {
     if (q.get('home') === 'remote') throw new Error('\u2063i18n:workspace.remote{"name":"feature","host":"ssh:devbox"}')
-    // Two identical copies the worker cannot tell apart (HOME_WS=ambiguous): the tab says so, with what to do.
-    if (q.get('home') === 'ambiguous') throw new Error('\u2063i18n:handoff.ambiguous{"files":"/ws/a/.orca/reviews/sample.orcareview, /ws/b/.orca/reviews/sample.orcareview"}')
+    // Two workspaces hold the review (HOME_WS=ambiguous): the person picks this tab's file, and that one binds.
+    if (q.get('home') === 'ambiguous' && !chosen) return { choose: ['sample', 'sample-fix'].map((ws) => ({ file: `/Users/me/work/${ws}/.orca/reviews/sample.orcareview`, rel: '.orca/reviews/sample.orcareview', ws })) }
     return q.get('home') ? { workspacePath: '/ws/sample' } : {}
   },
   // The background claude -p list (src/skills.ts listArgs), as slow as measured (about 6.5 s, shortened).

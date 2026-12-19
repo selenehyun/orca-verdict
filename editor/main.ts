@@ -4,7 +4,7 @@ import { type Decision, DISMISS_REASONS, isOneSided, parseReview, readHead, type
 import { walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
-import '../src/protocol'
+import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { type CursorApi, mountCursor } from './cursor/index'
 import { type Quote, withQuote } from '../src/cursor/interact'
@@ -121,9 +121,13 @@ let heldPlaces: Review | undefined
 let lastShown: Review | undefined
 export let openTexts = new Set<string>() // cards whose long text the person expanded
 export let message = ''
-/** Why the last bind of this tab failed (a remote workspace, a file moved or gone, a copy it cannot tell apart, a write it has
+/** Why the last bind of this tab failed (a remote workspace, a file moved or gone, several files that hold it, a write it has
  *  not shown yet), with what to do, shown above the list until a bind succeeds. */
 let unreachable = ''
+/** The files that all hold this review, for the person to pick this tab's (review.bind `choose`), until a bind succeeds. */
+let choices: Candidate[] = []
+/** The one just picked, for the next bind. */
+let chosen: string | undefined
 let messageTimer = 0
 export let settleUntil = 0
 export let typography: monaco.editor.IEditorOptions = { fontSize: 13, wordWrap: 'off' }
@@ -575,7 +579,7 @@ export function render() {
   const banners = hub.banners()
   sweepSnips()
   // A refused bind says what to do, and its 다시 시도 binds again (the kept file only) once the person did it.
-  const refused = unreachable ? [h('div', { class: 'hintbar', role: 'status' }, unreachable, ' ', button(t('action.retry'), { class: 'btn sm', disabled: !!binding }, () => void rebind().then(render)))] : []
+  const refused = unreachable ? [h('div', { class: 'hintbar', role: 'status' }, unreachable, ' ', ...choices.map((c) => button(`${c.ws}: ${c.rel}`, { class: 'btn sm', title: c.file, disabled: !!binding }, () => ((chosen = c.file), void rebind().then(render)))), button(t('action.retry'), { class: 'btn sm', disabled: !!binding }, () => void rebind().then(render)))] : []
   slots.hint.replaceChildren(...renderBrief(r), ...banners, ...refused, ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
   const side = panel.render(r)
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
@@ -662,7 +666,7 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promis
 /** The one owner of the tab's binding to its file on this side (the worker's is its panel map, src/worker.ts boundFiles):
  *  unbound (`home` unset) → binding (`binding`) → bound (`home`, `boundFile`, `boundGen`), or refused (`unreachable` says why
  *  and what to do). A worker restart, or a request the worker refused for a lost binding (it posts review.rebind), binds
- *  again (`again`) to `boundFile` only; `home` stays until a bind succeeds. A dropped call is asked again a few times; a
+ *  again (`again`) to `boundFile` only; several files that hold the review are the person's to pick (`choices`); `home` stays until a bind succeeds. A dropped call is asked again a few times; a
  *  coded answer is the worker's: a tab behind a write it has not shown yet asks once more when it shows it (ofTab), any
  *  other is said on the tab. */
 function bindHome(r: Review, again = false): Promise<void> {
@@ -677,9 +681,13 @@ function bindHome(r: Review, again = false): Promise<void> {
   return binding
 }
 async function bindOnce(r: Review) {
+  const pick = chosen
+  chosen = undefined
   for (let tries = 3; tries > 0; tries--) {
     try {
-      const x = await ofTab((tags) => sent('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags, ...(boundFile ? { rebound: boundFile } : {}) }))
+      const x = await ofTab((tags) => sent('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags, ...(pick ? { chosen: pick } : boundFile ? { rebound: boundFile } : {}) }))
+      if (x.choose) return void ((choices = x.choose), (unreachable = t('handoff.choose', { n: choices.length })), render())
+      choices = []
       if (x.gen) waits.seen(x.gen)
       home = x.workspacePath
       boundGen = x.gen

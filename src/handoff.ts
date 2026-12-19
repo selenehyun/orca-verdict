@@ -58,14 +58,15 @@ async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, foun
   return found
 }
 
-/** The review file a tab opens (review.bind; later requests use the file it found): the one with this review id when the
- *  editor knows it, else this title and these finding ids, whose text is one the tab last had from disk or wrote (`tags`,
- *  editor/sync.ts diskTags). Orca gives the editor's frame no path, so this is the one rule for which file a tab is, and
- *  nothing is read or written by guess. `dirs`: the workspaces; each file belongs to the deepest that holds it (a worktree
- *  nested in another is its own). A tie of identical copies goes to the one in `focused`. Undefined when no file holds the review; a tab from a build that sends no tags is told to reload. */
-export async function findReviewFile(dirs: string[], title: string, ids: string[], id: string | undefined, tags: string[] | undefined, where: { focused?: string } = {}): Promise<string | undefined> {
-  const want = [...ids].sort().join('\n')
-  const owner = (file: string) => dirs.filter((d) => isInside(d, file)).sort((a, b) => b.length - a.length)[0]
+/** Whether a review is the tab's: the same review id when the tab knows it, else the same title and finding ids. */
+export const holdsReview = (r: Review, title: string, ids: string[], id: string | undefined) =>
+  id !== undefined ? r.id === id : r.title === title && [...r.findings.map((f) => f.id)].sort().join('\n') === [...ids].sort().join('\n')
+/** The review file a tab opens by itself (review.bind; later requests use the file it found): the one file in all the
+ *  workspaces that holds this review (holdsReview), and only when its text is one the tab last had from disk or wrote (`tags`,
+ *  editor/sync.ts diskTags), else handoff.notThisFile. Orca gives the editor's frame no path, so with more than one such file
+ *  nothing is picked, by focus or by text: all of them are returned and the person picks. Undefined when no file holds the
+ *  review; a tab from a build that sends no tags is told to reload. */
+export async function findReviewFile(dirs: string[], title: string, ids: string[], id: string | undefined, tags: string[] | undefined): Promise<string | string[] | undefined> {
   const hits = new Map<string, string>() // file → its text's tag
   for (const dir of new Set(dirs)) {
     for (const file of await reviewFiles(dir)) {
@@ -73,16 +74,15 @@ export async function findReviewFile(dirs: string[], title: string, ids: string[
       const text = await readFile(file, 'utf8').catch(() => '')
       if (id !== undefined && !text.includes(id)) continue // most files are not it: skip their parse
       const r = parseReview(text)
-      if (r.ok && (id !== undefined ? r.review.id === id : r.review.title === title && r.review.findings.map((f) => f.id).sort().join('\n') === want)) hits.set(file, textTag(text))
+      if (r.ok && holdsReview(r.review, title, ids, id)) hits.set(file, textTag(text))
     }
   }
   if (!hits.size) return undefined
   if (!tags) throw new Error(coded('handoff.olderTab'))
-  let mine = [...hits].filter(([, tag]) => tags.includes(tag)).map(([file]) => file)
-  const focused = where.focused
-  if (mine.length > 1 && focused && mine.filter((f) => owner(f) === focused).length === 1) mine = mine.filter((f) => owner(f) === focused)
-  if (mine.length === 1) return mine[0]
-  throw new Error(coded(mine.length ? 'handoff.ambiguous' : 'handoff.notThisFile', { files: [...(mine.length ? mine : hits.keys())].join(', ') }))
+  if (hits.size > 1) return [...hits.keys()]
+  const [[file, tag]] = [...hits]
+  if (!tags.includes(tag)) throw new Error(coded('handoff.notThisFile', { files: file }))
+  return file
 }
 
 /** `file` is in folder `dir`, with the platform's own separators. */

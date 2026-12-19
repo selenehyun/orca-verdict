@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { mock } from 'node:test'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { afterEach, assert, hostError, mockHost, mountWorker, test, type MockHost, type TestWorker } from 'orca/testing'
@@ -275,7 +275,7 @@ test('a review file whose name has control characters is not picked', async () =
   assert.equal(await newestReviewFile(root), file)
 })
 
-test('which file a tab is: exactly one file across the workspaces with the tab\'s text, else refused', async () => {
+test('which file a tab is: the one file across the workspaces that holds its review, with the tab\'s text; of several, none is picked', async () => {
   const { root, file } = await reviewFile({ submit: false })
   const text = await readFile(file, 'utf8')
   const find = (dirs: string[], tags: string[]) => findReviewFile(dirs, 'Caps', ['caps'], 'r1', tags)
@@ -284,16 +284,15 @@ test('which file a tab is: exactly one file across the workspaces with the tab\'
   // A tab from a build that sends no tags: told to reload, the one thing that helps.
   await assert.rejects(findReviewFile([root], 'Caps', ['caps'], 'r1', undefined), /handoff\.olderTab/)
   assert.equal(await find([root], [textTag(text)]), file)
-  // The tab has an older copy in another workspace open: found, though the first workspace holds the id.
+  // Another workspace holds the review too, with the tab's text or not: both are given, for the person to pick.
   const other = await mkdtemp(join(tmpdir(), 'verdict-other-'))
   try {
     const copy = join(other, 'copy.orcareview')
     const copyText = serializeReview({ ...(await read(file)), summary: 'An older copy.' })
     await writeFile(copy, copyText)
-    assert.equal(await find([root, other], [textTag(copyText)]), copy)
-    // The same text twice: no telling which, though one is named by the id.
+    assert.deepEqual(await find([root, other], [textTag(copyText)]), [file, copy])
     await writeFile(copy, text)
-    await assert.rejects(find([root, other], [textTag(text)]), /handoff\.ambiguous/)
+    assert.deepEqual(await find([root, other], [textTag(text)]), [file, copy])
   } finally {
     await rm(other, { recursive: true, force: true })
   }
@@ -306,12 +305,11 @@ test('a tab is bound to one file: a copy in a worktree nested inside its own is 
   await mkdir(dirname(copy), { recursive: true })
   await writeFile(copy, await readFile(file, 'utf8'))
   const copyText = await readFile(copy, 'utf8')
-  let focus = 'ws-x' // a bot chat: no workspace to break the tie
   const host = mockHost({
     capabilities: CAPS,
     results: {
       'workspace.list': { workspaces: [workspaces(root).workspaces[0], { id: 'ws-2', kind: 'worktree', name: 'b', path: nested, branch: 'b', hostId: 'local' }], truncated: false },
-      'workspace.readContext': () => (focus === 'ws-1' ? { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] } : { workspaceId: 'ws-x', branch: 'x', displayName: 'bot', terminals: [] }),
+      'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
       'agents.list': { agents: [] },
       'agent.listSessions': { sessions: [], truncated: false },
       'agent.launch': { terminalId: 't-launch' }
@@ -321,12 +319,14 @@ test('a tab is bound to one file: a copy in a worktree nested inside its own is 
   const tags = await tagsOf(file)
   const tab = { panel: 'review-tour' }
   const where = { title: 'Caps', findingIds: ['caps'], id: 'r1', workspacePath: root, tags }
-  // A first bind that cannot tell the copies apart leaves the tab unbound: its requests ask it to bind again, never guess.
-  await assert.rejects(worker.request('review.bind', where, tab), /handoff\.ambiguous/)
+  // Two copies, one in the focused workspace: the tab stays unbound and gets both, each in its own (deepest) workspace.
+  assert.deepEqual((await worker.request('review.bind', where, tab)).choose, [
+    { file, rel: relative(root, file), ws: 'feature' },
+    { file: copy, rel: '.orca/reviews/r1.orcareview', ws: 'b' }
+  ])
   await assert.rejects(worker.request('review.handoff', where, tab), /handoff\.rebind/)
-  // Bound with its worktree in focus: the outer file, though the nested copy sits inside the outer worktree too.
-  focus = 'ws-1'
-  const { workspacePath, file: bound } = await worker.request('review.bind', where, tab)
+  // The person picks the outer file, though the nested copy sits inside the outer worktree too.
+  const { workspacePath, file: bound } = await worker.request('review.bind', { ...where, chosen: file }, tab)
   assert.deepEqual([workspacePath, bound], [root, file])
   assert.equal((await worker.request('review.handoff', where, tab)).file, file)
   await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
@@ -420,6 +420,53 @@ test('a tab\'s file outlives the worker: after a restart and a frame reload it b
     const own = serializeReview({ ...r, id: 'r2', title: 'Other' })
     await writeFile(join(other, '.orca', 'reviews', 'r2.orcareview'), own)
     assert.equal((await worker.request('review.bind', { title: 'Other', findingIds: ['caps'], id: 'r2', tags: [textTag(own)] }, tab)).file, join(other, '.orca', 'reviews', 'r2.orcareview'))
+  } finally {
+    await rm(other, { recursive: true, force: true })
+  }
+})
+
+test('after a full restart a tab has a new panel id: one copy binds by itself; of two, none does, and the one the person picks is bound', async () => {
+  const { root, file } = await reviewFile()
+  const text = await readFile(file, 'utf8')
+  const other = await mkdtemp(join(tmpdir(), 'verdict-copy-'))
+  const copy = join(other, 'copy.orcareview')
+  // A new panel id finds nothing under it in the storage: the same as a worker with none (the kit has one panel id).
+  const restart = async () => {
+    await worker?.deactivate()
+    worker = await mountWorker(main, { host: mockHost({
+      capabilities: CAPS,
+      results: {
+        'workspace.list': { workspaces: [workspaces(root).workspaces[0], { id: 'ws-2', kind: 'worktree', name: 'copy', path: other, branch: 'copy', hostId: 'local' }], truncated: false },
+        'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] }
+      }
+    }) })
+  }
+  const tags = [textTag(text)]
+  const bind = (chosen?: string) => worker!.request('review.bind', { title: 'Caps', findingIds: ['caps'], id: 'r1', tags, ...(chosen ? { chosen } : {}) }, { panel: 'review-tour' })
+  const disk = () => worker!.request('review.diskText', { tags }, { panel: 'review-tour' })
+  try {
+    await restart()
+    assert.equal((await bind()).file, file)
+    await writeFile(copy, text)
+    await restart()
+    const got = await bind()
+    assert.deepEqual([got.file, got.choose?.map((c) => c.file)], [undefined, [file, copy]])
+    await assert.rejects(disk(), /handoff\.rebind/)
+    // Not a file that holds the review, nor a link out of its workspace: refused, still unbound.
+    await writeFile(join(other, 'else.orcareview'), serializeReview({ ...(await read(file)), id: 'r2' }))
+    await assert.rejects(bind(join(other, 'else.orcareview')), /handoff\.reopen/)
+    await symlink(file, join(other, 'link.orcareview'))
+    await assert.rejects(bind(join(other, 'link.orcareview')), /handoff\.reopen/)
+    await assert.rejects(disk(), /handoff\.rebind/)
+    await rm(join(other, 'link.orcareview'))
+    assert.deepEqual([(await bind(copy)).file, (await bind()).file], [copy, copy])
+    // Only the other copy still has the tab's text: not picked either. The one picked answers that its text is another.
+    await writeFile(file, serializeReview({ ...(await read(file)), summary: 'Moved on.' }))
+    await restart()
+    assert.equal((await bind()).choose?.length, 2)
+    await assert.rejects(bind(file), /handoff\.notThisFile/)
+    await assert.rejects(bind(), /handoff\.notThisFile/)
+    assert.equal((await bind(copy)).file, copy) // a wrong pick can be put right
   } finally {
     await rm(other, { recursive: true, force: true })
   }

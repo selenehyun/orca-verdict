@@ -34,7 +34,7 @@ export const zh: Catalog = {
   'handoff.agentBusy': "撰写评审的智能体正在终端中等待回答，未能交付",
   'handoff.agentBusyWait': "撰写评审的智能体正在终端中等待回答。回答后会交付",
   'handoff.noFile': '在打开的工作区中找不到标题和意见与此评审相同的 .orcareview 文件',
-  'handoff.ambiguous': '有多个文件包含此评审，标签页无法确定打开的是哪一个（{files}）。请保存标签页或删除不用的副本，然后重试',
+  'handoff.choose': "此评审在 {n} 个文件中。请选择此标签页打开的那个；Verdict 只读写该文件",
   'handoff.olderTab': '此标签页来自旧版 Verdict，无法区分其请求与新的移交。请重新加载标签页，然后再发送或重新请求',
   'handoff.notThisFile': '磁盘上的评审文件与此标签页打开的内容不一致：它已更改或移动（{files}）。请保存标签页或稍候，然后重试',
   'handoff.rebind': '此标签页找不到它的评审文件了(Verdict 已重启,或文件被移动或删除)。正在重新查找,请再试一次',

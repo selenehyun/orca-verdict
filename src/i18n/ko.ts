@@ -34,7 +34,7 @@ export const ko: Catalog = {
   'handoff.agentBusy': "리뷰를 쓴 에이전트가 터미널에서 답을 기다리고 있어 전달하지 못했어요",
   'handoff.agentBusyWait': "리뷰를 쓴 에이전트가 터미널에서 답을 기다리고 있어요. 답하면 전달할게요",
   'handoff.noFile': '열린 워크스페이스에서 이 리뷰와 제목·지적이 같은 .orcareview 파일을 찾지 못했어요',
-  'handoff.ambiguous': '이 리뷰가 든 파일이 여러 개라 탭이 어느 파일을 열었는지 알 수 없어요({files}). 탭을 저장하거나 쓰지 않는 사본을 지운 뒤 다시 시도하세요',
+  'handoff.choose': "이 리뷰가 파일 {n}개에 있어요. 이 탭이 연 파일을 고르세요. Verdict는 고른 파일만 읽고 써요",
   'handoff.olderTab': '이 탭은 이전 버전의 Verdict라 요청을 새 인계와 구별할 수 없어요. 탭을 다시 불러온 뒤 보내거나 다시 요청하세요',
   'handoff.notThisFile': '디스크의 리뷰 파일이 이 탭에 열린 내용과 달라요. 그사이 바뀌었거나 옮겨졌어요({files}). 탭을 저장하거나 잠시 뒤 다시 시도하세요',
   'handoff.rebind': '이 탭이 자기 리뷰 파일을 놓쳤어요(Verdict가 다시 시작됐거나 파일이 옮겨지거나 지워졌어요). 다시 찾는 중이니 한 번 더 시도하세요',

@@ -34,7 +34,7 @@ export const es: Catalog = {
   'handoff.agentBusy': "El agente que escribió la revisión espera una respuesta en su terminal, así que no se entregó",
   'handoff.agentBusyWait': "El agente que escribió la revisión espera una respuesta en su terminal. Se entregará cuando se responda",
   'handoff.noFile': 'No se encontró en los espacios de trabajo abiertos ningún archivo .orcareview con el título y las observaciones de esta revisión',
-  'handoff.ambiguous': 'Varios archivos contienen esta revisión y la pestaña no puede saber cuál tiene abierto ({files}). Guarda la pestaña o elimina las copias que no uses y vuelve a intentarlo',
+  'handoff.choose': "Esta revisión está en {n} archivos. Elige el que tiene abierto esta pestaña; Verdict solo lee y escribe ese archivo",
   'handoff.olderTab': 'Esta pestaña es de una versión anterior de Verdict y su solicitud no se distingue de una entrega nueva. Recarga la pestaña y vuelve a enviar o a pedir',
   'handoff.notThisFile': 'El archivo de revisión en disco no es el texto que tiene abierto esta pestaña: cambió o se movió ({files}). Guarda la pestaña o espera un momento y vuelve a intentarlo',
   'handoff.rebind': 'Esta pestaña perdió su archivo de revisión (Verdict se reinició, o el archivo se movió o se borró). Lo está buscando de nuevo: inténtalo otra vez',

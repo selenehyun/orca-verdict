@@ -223,8 +223,8 @@ async function twoCopies(ctx: Ctx, agents: () => { terminalId: string; state: st
   const host = hostWith()
   const where = { github: { owner: 'o', repo: 'r' }, home: bot, review: { tags: await tagsOf(file(bot)) } }
   const run = async () => JSON.parse(await readFile(file(bot), 'utf8')).skillRun as { items: { status: string; note?: string }[] } | undefined
-  // The editor's tab binds to its file when it opens (no panel named: the requests below name none either).
-  const bind = async () => void (await worker!.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file(bot)) }))
+  // The person picks the editor's file of the two when the tab opens (no panel named: the requests below name none either).
+  const bind = async () => void (await worker!.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file(bot)), chosen: file(bot) }))
   return { root, bot, git, file, focus, host, hostWith, sent, where, run, bind }
 }
 
