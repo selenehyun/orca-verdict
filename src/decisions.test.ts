@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { finishSummary, findingState, nextUndecided, orderFindings, progress, reduce, sendBlocked, statusLine } from './decisions'
+import { finishSummary, findingState, orderFindings, progress, reduce, sendBlocked, statusLine } from './decisions'
 import { parseReview, type Review } from './format'
 import { setLocale } from './i18n'
 
@@ -80,14 +80,6 @@ test('questions show as pending until the agent answers', () => {
   assert.equal(findingState(find(r, 'magic-retries')), 'question')
   assert.equal(findingState(find(r, 'abort-listener-leak')), 'answered')
   assert.equal(reduce(r, { type: 'ask', handoff: true, id: 'magic-retries', entryId: 'q2', text: '   ', at }).review, r)
-})
-
-test('next undecided skips decided findings and wraps', () => {
-  const r = sample()
-  assert.equal(nextUndecided(r, 'abort-listener-leak')?.id, 'magic-retries') // skips accepted retry-on-4xx and dismissed no-jitter
-  assert.equal(nextUndecided(r, 'lost-attempts')?.id, 'post-not-idempotent')
-  const all = reduce(r, { type: 'accept', ids: r.findings.map((f) => f.id), at }).review
-  assert.equal(nextUndecided(all, 'lost-attempts'), undefined)
 })
 
 test('finish summary counts and warns about unopened finding-free files', () => {

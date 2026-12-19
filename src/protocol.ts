@@ -13,9 +13,9 @@ import type { GithubSource } from './format'
 import type { GhLoad, Maps, Parts, Versions } from './gh-model'
 import type { Applied, Mutation } from './github'
 
-/** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
+/** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
 export type SkillsWhere = { workspacePath?: string; github?: PrWhere; home?: string; review: { title: string; findingIds: string[]; id?: string } }
 
 /** The director as the editor sees it: whether plans can come, and from what. */
@@ -60,14 +60,14 @@ declare module 'orca' {
     'cost.bind': { input: { key: string }; output: { ok: boolean } }
     /** Cancels the question or check being answered for this editor. */
     'explain.cancel': { input: { requestId: string }; output: { ok: boolean } }
-    /** 에이전트에게 고치게 하기: finds this review's file and starts the handoff (it waits for the save, so
-     *  it ends later as `handoff.done`): the session that wrote it, resumed, or a new agent. Once per submission. */
     /** The workspace that holds this review's file (found by title and finding ids), once per editor: every later request names it. */
     'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string }; output: { workspacePath: string } }
     /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */
     'review.again': { input: { title: string; findingIds: string[]; workspacePath?: string; /** The review's own id: rounds of one branch share title and finding ids. */ id?: string }; output: { ok: true } }
     /** The review file's text on disk, found like review.handoff finds it. */
     'review.diskText': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string }; output: { text: string } | Parts }
+    /** 에이전트에게 고치게 하기: finds this review's file and starts the handoff (it waits for the save, so
+     *  it ends later as `handoff.done`): the session that wrote it, resumed, or a new agent. Once per submission. */
     'review.handoff': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; submitted?: { text: string; base: string } }; output: { file: string } }
     /** Shows the handoff agent's terminal. */
     'review.focusTerminal': { input: { terminalId: string }; output: { focused: boolean } }
@@ -116,7 +116,7 @@ declare module 'orca' {
     'ask.replies': { input: { ids: string[] }; output: { replies: Record<string, { text: string; at: string }> } }
     /** 리뷰 스킬 (src/skills.ts): asks the session (`session`, its terminal) for its review skills; the answer
      *  comes back into the review file through review_skills_report. `home`: the review's own workspace. */
-    'skills.ask': { input: SkillsWhere & { session: string; force?: boolean }; output: { agent?: string; terminalId?: string; skipped?: true } }
+    'skills.ask': { input: SkillsWhere & { session: string; force?: boolean; /** The person just opened this session. Without it or `force`, Orca's focus stays put and a session in an unfocused workspace is not asked. */ pressed?: boolean }; output: { agent?: string; terminalId?: string; skipped?: true } }
     /** Starts running `names` one at a time in that session: written to the review, the first one sent. */
     'skills.run': { input: SkillsWhere & { session: string; names: string[]; typed?: string[] }; output: { agent: string; terminalId: string } }
     /** The review skills in the folders `agent` reads for the workspace (src/agent-session.ts), user-only ones marked. */

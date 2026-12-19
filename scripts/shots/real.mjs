@@ -139,7 +139,7 @@ const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textCon
 
 await cdp('Runtime.enable')
 await cdp('Page.enable')
-await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
+await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
 // README images (scene readme): nothing may depend on when or where they are taken.
 if (process.argv[5] === 'readme') {
   await cdp('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
@@ -873,12 +873,14 @@ if (process.argv[5] === 'tabswitch') {
   const save = async (name) => { const s = await cdp('Page.captureScreenshot'); fs.writeFileSync(join(dir, `${prefix}-${name}.png`), Buffer.from(s.data, 'base64')) }
   // What the person sees, each animation frame from the page's start: scroll offsets, the text at the top of
   // the diff, the band above it and each editor's height. A change is a visible jump.
-  const LOOK = `(() => { const d = document.querySelector('.diff'), l = document.querySelector('.list'); if (!d || !window.__verdict?.renders) return null; const b = d.getBoundingClientRect(); const at = (x, y) => { const e = document.elementFromPoint(x, y); return e ? (e.closest('.view-line, .card, .file-head, .item') ?? e).textContent.trim().slice(0, 50) : '' }; return { shown: d.style.opacity !== '0', diff: Math.round(d.scrollTop), list: Math.round(l?.scrollTop ?? 0), top: at(b.left + 200, b.top + 60), y: Math.round(b.top), tracks: [...document.querySelectorAll('.diff .track')].map(t => t.offsetHeight).join(',') } })()`
+  const LOOK = `(() => { const d = document.querySelector('.diff'), l = document.querySelector('.plist'); if (!d || !window.__verdict?.renders) return null; const b = d.getBoundingClientRect(); const at = (x, y) => { const e = document.elementFromPoint(x, y); return e ? (e.closest('.view-line, .card, .file-head, .row') ?? e).textContent.trim().slice(0, 50) : '' }; return { shown: d.style.opacity !== '0', diff: Math.round(d.scrollTop), list: Math.round(l?.scrollTop ?? 0), top: at(b.left + 200, b.top + 60), y: Math.round(b.top), tracks: [...document.querySelectorAll('.diff .track')].map(t => t.offsetHeight).join(',') } })()`
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__frames = []; const tick = () => { if (window.__frames.length < 2000) { const v = ${LOOK}; const k = JSON.stringify(v); const f = window.__frames; if (!f.length || f[f.length - 1].k !== k) f.push({ ms: Math.round(performance.now()), k, v }) } requestAnimationFrame(tick) }; requestAnimationFrame(tick)` })
   const box = await ev(`(() => { const b = document.querySelector('.diff').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`)
   for (let i = 0; i < Number(process.env.WHEELS ?? 6); i++) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box[0], y: box[1], deltaX: 0, deltaY: -120 }); await sleep(40) }
-  const lbox = await ev(`(() => { const l = document.querySelector('.list'); if (!l || l.scrollHeight <= l.clientHeight) return null; const b = l.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`)
-  if (lbox) for (let i = 0; i < 3; i++) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: lbox[0], y: lbox[1], deltaX: 0, deltaY: 120 }); await sleep(40) }
+  const lbox = await ev(`(() => { const l = document.querySelector('.plist'); if (!l || l.scrollHeight <= l.clientHeight) return null; const b = l.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`)
+  // 520 px high, so the sample's list scrolls. Without a scrolling list the run would report no jump whatever the list did.
+  if (!lbox) { console.error('FAIL: the list (.plist) is missing or too short to scroll'); process.exit(1) }
+  for (let i = 0; i < 3; i++) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: lbox[0], y: lbox[1], deltaX: 0, deltaY: 120 }); await sleep(40) }
   await sleep(1500)
   const before = await ev(LOOK)
   await save('0-before')

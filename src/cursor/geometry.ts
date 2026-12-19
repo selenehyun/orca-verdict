@@ -171,17 +171,17 @@ export function shapeFor(form: Form, target: Rect, view: Rect, opts: { labelWidt
   }
 }
 
-/**
- * A code line range on screen. `box` is the editor's client rect; `startTop`/`endTop` are
- * `getScrolledVisiblePosition` tops (already scrolled) and `lineHeight` its height; the range spans
- * the text area from `contentLeft` to the editor's right edge.
- */
 /** The shown cue's target moved (scroll, layout): `shift` it along without a new start, or `present`
  *  it again when its form, size or words changed. Neither starts another cue. */
 export function followStep(was: { form: Form; rect: Rect; text?: string }, now: { form: Form; rect: Rect; text?: string }): 'shift' | 'present' {
   return now.form !== was.form || now.text !== was.text || Math.abs(now.rect.w - was.rect.w) > 1 || Math.abs(now.rect.h - was.rect.h) > 1 ? 'present' : 'shift'
 }
 
+/**
+ * A code line range on screen. `box` is the editor's client rect; `startTop`/`endTop` are
+ * `getScrolledVisiblePosition` tops (already scrolled) and `lineHeight` its height; the range spans
+ * the text area from `contentLeft` to the editor's right edge.
+ */
 export function linesRect(box: Rect, startTop: number, endTop: number, lineHeight: number, contentLeft: number): Rect {
   return { x: box.x + contentLeft, y: box.y + startTop, w: Math.max(0, box.w - contentLeft - 8), h: endTop - startTop + lineHeight }
 }
@@ -263,6 +263,9 @@ export const modKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (mac() ? e.
 export const keyLabel = (s: string) => (mac() ? s : s.replace(/⌘/g, 'Ctrl+'))
 /** `aria-keyshortcuts` for the modifier with Enter. */
 export const modEnter = () => (mac() ? 'Meta+Enter' : 'Control+Enter')
+/** A key pressed in an open popover or menu, or behind a modal dialog, is for that surface, never for the review. */
+export const inPopup = (e: KeyboardEvent) => !!(e.target as Element | null)?.closest?.('[role="dialog"], [role="menu"]') || !!document.querySelector('[aria-modal="true"]')
+
 /** The key that jumps to a guide's target: a bare Enter (not composing text). */
 export const isJumpKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; isComposing?: boolean }) =>
   e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.isComposing

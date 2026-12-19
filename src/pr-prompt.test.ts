@@ -91,6 +91,8 @@ test('no usable warm-up: the static order (threads, then code before tests, by s
     start: [{ path: 'src/config.ts', reason: '' }, { path: 'src/api/client.ts', reason: '' }, { path: 'src/api/client.test.ts', reason: '' }],
     summaries: {}
   })
+  const py = { ...pr, files: [{ path: 'pkg/test_billing.py', status: 'modified', add: 90, del: 0, viewed: false, threads: 0 }, { path: 'pkg/billing.py', status: 'modified', add: 5, del: 0, viewed: false, threads: 0 }] }
+  assert.deepEqual(validateWarm(undefined, py).start.map((s) => s.path), ['pkg/billing.py', 'pkg/test_billing.py'], 'a Python test file is a test here too')
 })
 
 test('the brief counts lines and carries GitHub\'s facts; a new head is a new warm-up and start card', () => {

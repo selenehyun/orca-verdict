@@ -3,7 +3,7 @@
 // `refresh` after it renders; everything else about the cursor lives here.
 import { anchorKey, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
-import { edgeOf, followStep, labelBox, overlaps, placeBeside, placeClear, shapeFor, type Beside, type Rect } from '../../src/cursor/geometry'
+import { inPopup, edgeOf, followStep, labelBox, overlaps, placeBeside, placeClear, shapeFor, type Beside, type Rect } from '../../src/cursor/geometry'
 import { guideFrame, isJumpKey } from '../../src/cursor/geometry'
 import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, type Place, type Quote, type Selected } from '../../src/cursor/interact'
@@ -17,7 +17,7 @@ import { claimOf, type Stop } from '../../src/explain'
 import { looseHunks } from '../../src/decisions'
 import { levelOf } from '../../src/format'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
-import type { Finding, Review } from '../../src/format'
+import type { Finding, Review, ReviewFile } from '../../src/format'
 import type { DirectorStatus } from '../../src/protocol'
 import { Anchors, type AnchorHost } from './anchors'
 import { CursorRenderer } from './renderer'
@@ -108,7 +108,9 @@ export function mountCursor(host: CursorHost): CursorApi {
   let expanded: Planned | null = null
   /** PR mode: the start card, the static scan (risk tags), and a fast scroll in progress. */
   let start: StartCardApi | null = null
-  let digest: PrDigest | null = null
+  let digest: { files: ReviewFile[]; digest: PrDigest } | null = null
+  /** The static scan of these files, made once for them (it reads every changed line). */
+  const digestOf = (files: ReviewFile[]) => (digest?.files === files ? digest : (digest = { files, digest: prDigest(files) })).digest
   let fast = false
   /** PR mode: no remark while the person writes or scrolls fast. */
   const holdBack = () => host.composing() || fast
@@ -143,7 +145,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const h = host.review()?.files.find((f) => f.path === path)?.hunks?.[index]
     if (!h) return undefined
     const key = `${path}#${index}`
-    return { path, header: h.header, index, diff: hunkDiff(h), key, target: firstChange(path, h), summary: director?.prWarm?.summaries[key], tagged: !!digest?.hunks.some((d) => d.path === path && d.index === index && d.risks.length) }
+    return { path, header: h.header, index, diff: hunkDiff(h), key, target: firstChange(path, h), summary: director?.prWarm?.summaries[key], tagged: !!digest?.digest.hunks.some((d) => d.path === path && d.index === index && d.risks.length) }
   }
   /** The hunk the person is studying: the dwelled one, a selection's, else the one at the middle of the view. */
   function studied(e: CursorEvent) {
@@ -735,7 +737,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       // The likely next state is hesitation on this card: ask for it now, answer from cache later.
       const next: ScreenState = { ...s, event: { kind: 'dwell', seconds: 8 }, recent: [...s.recent.slice(-4), describeEvent({ kind: 'dwell', seconds: 8 })] }
       window.setTimeout(() => {
-        if (lastKey !== key || !director?.available) return
+        if (lastKey !== key || !director?.available || atOff()) return
         void orca.plugin.request('director.plan', { screen: next, key: screenKey(next), prefetch: true }, { timeoutMs: 30_000 }).catch(() => null)
       }, PREFETCH_AFTER_MS)
     }
@@ -762,9 +764,12 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   /** Bumped when the director is opened again (PR mode left): an older open's answer is dropped. */
   let opening = 0
+  let opened = false // the review is on screen
+  const atOff = () => level === 'off' // read after a wait: the person may have turned it off
   async function openDirector() {
     const r = host.review()
-    if (!r || director) return
+    // Off (or its setting not read yet): no paid call. setLevel opens it once the cursor is on.
+    if (!r || director || !opened || tutorial === undefined || level === 'off') return
     const gen = ++opening
     director = { available: false, model: '', effort: '', reason: coded('cursor.preparing') }
     let pr
@@ -772,7 +777,8 @@ export function mountCursor(host: CursorHost): CursorApi {
       // The description and Viewed boxes come with GitHub's load (at once from its cache on a revisit).
       for (const t0 = performance.now(); !host.pr() && performance.now() - t0 < PR_FACTS_WAIT_MS; ) await new Promise((ok) => setTimeout(ok, 200))
       if (gen !== opening) return
-      pr = prBriefOf(r.github, r.files, host.pr() ?? { viewed: () => false, threads: () => 0 })
+      if (atOff()) return void (director = null)
+      pr = prBriefOf(r.github, r.files, host.pr() ?? { viewed: () => false, threads: () => 0 }, digestOf(r.files).text)
     }
     const brief = {
       title: r.title,
@@ -846,6 +852,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (next === 'off') clearSelection()
     engine.setLevel(next)
     lastKey = ''
+    void openDirector()
     if (save) void orca.settings.set(LEVEL_KEY, next).catch((e: unknown) => console.warn('cursor level not saved', e))
     renderControls()
     draw()
@@ -1005,7 +1012,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       }
       return
     }
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || host.blocked()) return
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || host.blocked() || (!menu.contains(el) && inPopup(e))) return
     if (e.key === 'h' || e.key === 'H') startTutorial(true)
     else if (e.key === 'l' || e.key === 'L') setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length])
     else return
@@ -1036,7 +1043,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const r = host.review()
     if (!r) return
     signals.prOpen()
-    digest = prDigest(r.files)
+    digestOf(r.files)
     start = mountStartCard({
       review: () => host.review(),
       order: () => director?.prWarm?.start,
@@ -1059,7 +1066,6 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   addEventListener('pagehide', () => start?.dispose())
 
-  let opened = false
   return {
     signal(e) {
       if (e.kind === 'review-opened') {

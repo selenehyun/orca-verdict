@@ -91,6 +91,21 @@ test('driver: waits for idle, types /name, waits for working then done, asks for
   assert.equal(f.get().skillRun!.items[0].status, 'done')
 })
 
+test('driver: a run taken over from a worker that is gone goes on from the last text sent, never typing it twice', async () => {
+  // The agent became idle at 50 ms: after the text sent at 10, before one "sent" at 90 (it never arrived).
+  for (const [what, at, did] of [['name', 10, ['follow self-review']], ['import', 10, ['fail self-review']], ['name', 90, ['fail self-review']]] as const) {
+    const f = fake(['done'], (doc) => {
+      const out = finishSkill(doc, 'self-review', 'done')
+      if (typeof out !== 'string') f.set(out.review)
+    })
+    f.set(startRun({}, 't1', ['self-review'], ['self-review']) as { skillRun?: SkillRun })
+    f.d.sent = () => ({ name: 'self-review', run: f.get().skillRun!.id, what, at })
+    f.d.stateAt = async () => 50
+    await driveRun(f.d, { pollMs: 1000, startMs: 3000, maxMs: 60_000 })
+    assert.deepEqual(f.did, did)
+  }
+})
+
 test('driver: a typed skill that never starts fails, and the run goes on; untyped ones are left to the agent', async () => {
   const f = fake(['done'], () => {})
   const started = startRun({}, 't1', ['self-review', 'code-review'], ['self-review']) as { skillRun?: SkillRun }

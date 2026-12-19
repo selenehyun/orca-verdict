@@ -6,7 +6,7 @@ import { mergeSkills, runActive, type Skill, type SkillStatus } from '../src/ski
 import type { SkillsWhere } from '../src/protocol'
 import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import { btn, busyBtn, failNote, h } from './github'
-import { pendingActions, why } from './pending'
+import { focusTerminal, pendingActions, why } from './pending'
 
 export type SkillsHost = {
   review(): Review | undefined
@@ -20,6 +20,8 @@ export type SkillsHost = {
   openFailed(): string | undefined
   where(): Omit<SkillsWhere, 'review'>
   render(): void
+  /** The chip filter changed: the list shows other findings. */
+  filtered(): void
   flash(text: string): void
 }
 
@@ -51,7 +53,8 @@ const listOf = (r: Review) => {
   return s && r.skills?.session === s.terminalId ? r.skills.list : undefined
 }
 
-async function ask(force = false) {
+/** `pressed`: the person just opened the session. Otherwise (a review opening) Orca's focus is left alone. */
+async function ask(force = false, pressed = false) {
   const r = host.review()
   const s = host.session()
   if (!r || !s || (!force && (asked.has(s.terminalId) || listOf(r)))) return
@@ -63,10 +66,11 @@ async function ask(force = false) {
     const now = host.review()
     if (asked.has(s.terminalId) && !(now && now.skills?.session === s.terminalId)) (asked.delete(s.terminalId), host.render())
   }, ASK_WAIT_MS))
-  await orca.plugin.request('skills.ask', { ...whereOf(r), session: s.terminalId, ...(force ? { force } : {}) }).catch((e: Error) => {
+  await orca.plugin.request('skills.ask', { ...whereOf(r), session: s.terminalId, ...(force ? { force } : {}), ...(pressed ? { pressed } : {}) }).catch((e: Error) => {
     asked.delete(s.terminalId) // the next open asks again
     failed = textOf(why(e))
-    host.flash(failed)
+    if (force || pressed || codeOf(why(e)) !== 'handoff.retryInWorkspace') host.flash(failed) // unfocused: the popover says it
+    host.render()
   })
 }
 // The list is ready before the popover opens: the last one reported for this workspace and agent (plugin
@@ -112,11 +116,11 @@ async function background(force = false) {
   host.render()
 }
 /** Every session lookup (on open, 에이전트 열기): the session is asked, or the background call runs. */
-function sessionLooked() {
+function sessionLooked(pressed = false) {
   // With a session and nothing cached for its agent yet, the background list fills in until it reports.
   void loadCache().then(() => {
     const s = host.session()
-    if (s) void ask()
+    if (s) void ask(false, pressed)
     if (!s || (s.agent === 'claude' && !cache.claude)) void background()
   })
   void scan()
@@ -164,7 +168,7 @@ function run() {
     const s = host.session()
     if (!s) throw new Error(host.openFailed() ?? coded('skills.noSession'))
     // Another agent opened (the runner setting): its own list must come first, the skills may differ.
-    if (!had && s.agent !== 'claude' && !listOf(r)) return void (await ask(), host.flash(t('skills.loading')))
+    if (!had && s.agent !== 'claude' && !listOf(r)) return void (await ask(false, true), host.flash(t('skills.loading')))
     const out = await orca.plugin.request('skills.run', { ...whereOf(r), session: s.terminalId, names, ...(typed.length ? { typed } : {}) })
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
@@ -175,7 +179,7 @@ function run() {
 function popover(r: Review): HTMLElement {
   const s = host.session()
   const { list, refreshing } = shown(r)
-  const pop = h('div', { class: 'skills-pop', role: 'dialog', 'aria-label': t('skills.aria') })
+  const pop = h('div', { class: 'skills-pop', role: 'dialog', tabindex: '-1', 'aria-label': t('skills.aria') })
   pop.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       open = false
@@ -223,15 +227,25 @@ function popover(r: Review): HTMLElement {
   return pop
 }
 
+/** A popover control by its skill, or its words. */
+const nameOf = (el: HTMLElement) => el.closest('li')?.querySelector('.skills-name')?.textContent ?? `button:${el.textContent}`
+const focusPop = () => document.querySelector<HTMLElement>('.skills-pop input, .skills-pop button')?.focus()
 /** 리뷰 스킬 ▾, next to 에이전트 열기. */
 function button(): HTMLElement | null {
   const r = host.review()
   if (!r) return null
+  // A redraw replaces the popover: the focus stays in it, or A and D would reach the finding behind.
+  const at = open ? document.activeElement?.closest<HTMLElement>('.skills-pop, .skills-pop button, .skills-pop input') : undefined
+  if (at) requestAnimationFrame(() => {
+    const pop = document.querySelector<HTMLElement>('.skills-pop')
+    // The same control, else the popover itself: never another one that Space would press.
+    ;([...(pop?.querySelectorAll<HTMLElement>('button, input') ?? [])].find((x) => nameOf(x) === nameOf(at)) ?? pop)?.focus()
+  })
   const b = btn([t('skills.button'), ' ▾'], { class: 'btn skills-btn', 'aria-haspopup': 'dialog', 'aria-expanded': String(open), title: t('skills.title') }, () => {
     open = !open
     if (open) {
       sessionLooked()
-      requestAnimationFrame(() => (document.querySelector('.skills-pop input, .skills-pop button') as HTMLElement | null)?.focus())
+      requestAnimationFrame(focusPop)
     }
     host.render()
   })
@@ -258,12 +272,12 @@ function chips(): HTMLElement | null {
       btn(
         [x.status === 'running' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : h('span', { class: 'ic', 'aria-hidden': 'true' }, ICON[x.status]), x.name],
         { class: `skill-chip ${x.status}`, 'aria-pressed': String(filter === x.name), title: [t('skills.chipTitle', { name: x.name, status: t(`skills.status.${x.status}`) }), 'note' in x && x.note ? textOf(x.note) : ''].filter(Boolean).join('\n') },
-        () => ((filter = filter === x.name ? undefined : x.name), host.render())
+        () => ((filter = filter === x.name ? undefined : x.name), host.filtered())
       )
     ),
     queued ? busyBtn(t('skills.cancel'), { class: 'btn sm' }, presses.busy('cancel'), cancel) : null,
     // A failed skill: its chip's tooltip says why (with the session's last lines); its terminal shows the rest.
-    failedIn ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, () => void orca.plugin.request('review.focusTerminal', { terminalId: failedIn }).catch((e: Error) => host.flash(t('error.openTerminal', { error: textOf(e.message) })))) : null,
+    failedIn ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, () => focusTerminal(failedIn, host.flash)) : null,
     queued ? failNote(presses, 'cancel', cancel) : null
   )
 }

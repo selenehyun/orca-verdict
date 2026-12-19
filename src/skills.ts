@@ -3,9 +3,9 @@
 // with review_skill_done, whose result names the next one. Both live in the review file, written only by
 // the MCP tools and the worker, so every open editor sees them through its outside-write merge.
 
+import { coded } from './i18n'
 /** `userOnly`: found in a skill folder with disable-model-invocation (scanSkills in src/agent-session.ts): the model cannot
  *  call it, so Verdict types /name into the session as a person would. */
-import { coded } from './i18n'
 export type Skill = { name: string; description: string; userOnly?: true }
 /** What the session reported; `session` is the terminal Verdict asked, so another session asks again. */
 export type SkillList = { session: string; at: string; list: Skill[] }
@@ -77,8 +77,8 @@ export function cancelRun<R extends WithRun>(r: R): R {
   return { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => (x.status === 'queued' || x.status === 'running' ? { ...x, status: 'cancelled' as const } : x)) } }
 }
 
-/** `name` finished: marked, and the next queued one starts. */
-/** `note`: why it failed (the agent's reason, or what the driver saw), shown on its chip. */
+/** `name` finished: marked, and the next queued one starts.
+ *  `note`: why it failed (the agent's reason, or what the driver saw), shown on its chip. */
 export function finishSkill<R extends WithRun>(r: R, name: string, status: 'done' | 'failed', note?: string, run?: string): { review: R; next?: string; nextTyped?: true } | string {
   if (run && run !== r.skillRun?.id) return { review: r }
   const items = r.skillRun?.items ?? []
@@ -98,11 +98,11 @@ export function mergeSkills(reported: Skill[] | undefined, scanned: Skill[]): Sk
   return [...base, ...scanned.filter((s) => !base.some((x) => x.name === s.name))]
 }
 
-/** Asks the session for its review skills (sent through deliver()). */
 /** The review's place as the MCP tools take it; `workspace` when the review is not in the agent's own. */
 const at = (path: string, workspace?: string) => `${workspace ? `workspace: "${workspace}", ` : ''}path: "${path}"`
 const doneCall = (path: string, name: string, workspace?: string, run?: string) => `review_skill_done { ${at(path, workspace)}, name: "${name}"${run ? `, run: "${run}"` : ''}, status: "done" }`
 
+/** Asks the session for its review skills (sent through deliver()). */
 export const askSkillsPrompt = (path: string, session: string, workspace?: string) =>
   [
     '[Verdict] List the review skills you can invoke in this session: built-in, user, project and plugin skills that review code (code review, security review, simplify, ...), only ones you can actually run.',
@@ -168,6 +168,8 @@ export function parseListOutput(stdout: string): { list: Skill[]; result: Record
 // Skills the agent can invoke itself keep the prompt flow; the driver only waits for them to change.
 // Any step that cannot go on (the session is gone, it never starts, time is up, a host call fails) marks
 // that skill failed, so the run never stays running with nobody driving it.
+/** The last text the driver sent for a typed skill: its /name, or the import request after it. */
+export type Sent = { name: string; run?: string; what: 'name' | 'import'; /** When (ms). */ at: number }
 export type DriverDeps = {
   /** The review's run as it is on disk now (undefined: the file is gone or unreadable). */
   run(): Promise<SkillRun | undefined>
@@ -175,6 +177,11 @@ export type DriverDeps = {
   state(session: string): Promise<string | undefined>
   type(session: string, text: string): Promise<void>
   followUp(session: string, name: string, run?: string): Promise<void>
+  /** Kept outside the worker, so a driver that takes a run over never types a skill twice. `mark` comes before the text. */
+  sent?(): Sent | undefined
+  mark?(sent: Sent): Promise<void>
+  /** When the session's agent entered its state (ms): after `sent.at`, it worked on that text. */
+  stateAt?(session: string): Promise<number | undefined>
   /** Marks `name` of run `run` failed with why (a coded text, shown on its chip), and starts the next one as review_skill_done would. */
   fail(name: string, why: string, run?: string): Promise<void>
   sleep(ms: number): Promise<void>
@@ -220,27 +227,37 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
         await until()
         continue
       }
-      // Typed into a working agent it would queue as text; it starts once the session is idle.
-      if (!(await until(idle))) continue
-      await d.type(item.session, `/${item.name}`)
+      // Sent by a worker that is gone: this one waits for that turn's end instead of sending it again.
+      const last = d.sent?.()
+      const taken = same(last, item) ? last?.what : undefined
+      const mark = (what: Sent['what']) => d.mark?.({ name: item.name, ...(item.run ? { run: item.run } : {}), what, at: d.now() })
+      if (!taken) {
+        // Typed into a working agent it would queue as text; it starts once the session is idle.
+        if (!(await until(idle))) continue
+        await mark('name')
+        await d.type(item.session, `/${item.name}`)
+      }
       /** Until the agent worked on what was just sent and its state is in `end` again. */
-      const turn = (end: Set<string>) => {
+      const turn = (end: Set<string>, takenOver = false) => {
         const sent = d.now()
         let worked = false
         return until(async () => {
           const s = await d.state(item.session)
           if (s === undefined) throw new Error(coded('skills.fail.gone'))
           // A prompt on screen (a permission for the skill) means it started too.
-          if (s === 'working' || ASKS.has(s)) worked = true
+          if (s === 'working' || ASKS.has(s) || (takenOver && !worked && IDLE.has(s) && ((await d.stateAt?.(item.session)) ?? 0) > last!.at)) worked = true
           else if (!worked && d.now() - sent > o.startMs) throw new Error(coded('skills.fail.notStarted'))
           return worked && end.has(s)
         })
       }
-      if (!(await turn(IDLE))) continue
-      await d.followUp(item.session, item.name, item.run)
+      if (taken !== 'import') {
+        if (!(await turn(IDLE, taken === 'name'))) continue
+        await mark('import')
+        await d.followUp(item.session, item.name, item.run)
+      }
       // Only done ends the import turn (waiting may be a permission prompt for review_import itself).
       // Done without review_skill_done: the skill refused to run, say.
-      if (!(await turn(IDLE))) continue
+      if (!(await turn(IDLE, taken === 'import'))) continue
       // A grace for review_skill_done, which lands after the turn ends: a status event says nothing about it.
       await (d.pause ?? d.sleep)(o.pollMs)
       if (same(await running(), item)) throw new Error(coded('skills.fail.noDone'))

@@ -97,12 +97,6 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 span.unverified-why { margin-left: 8px; }
 .unverified-why::before { content: '●'; color: var(--tone-caution); margin-right: 6px; font-size: 8px; vertical-align: 1px; }
 .narration kbd { margin-left: 2px; }
-.waiting { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--orca-muted-foreground); }
-.waiting .dot { background: var(--orca-muted-foreground); width: 6px; height: 6px; }
-.waiting.thinking { color: var(--orca-foreground); }
-.waiting.thinking .dot { background: var(--orca-foreground); animation: think 1s ease-in-out infinite; }
-@keyframes think { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .waiting.thinking .dot { animation: none; } }
 .more-row { display: inline-flex; align-items: center; gap: 10px; }
 .more-row .asked { font-size: 11px; color: var(--orca-muted-foreground); }
 .live-error { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
@@ -212,23 +206,6 @@ span.verdict { font-weight: 600; }
 /* Layout */
 .body { display: grid; grid-template-columns: 272px 1fr; min-height: 0; }
 body.list-collapsed .body { grid-template-columns: 0 1fr; }
-body.list-collapsed .list { visibility: hidden; }
-
-/* Left list */
-.list { overflow: auto; padding: 8px 0 24px; background: var(--orca-card); color: var(--orca-card-foreground); }
-.list h2 { margin: 16px 16px 4px; font-size: 11px; font-weight: 500; color: var(--orca-muted-foreground); display: flex; gap: 8px; align-items: center; }
-.list h2 .dot { width: 6px; height: 6px; }
-.item { display: grid; grid-template-columns: 16px 1fr; gap: 0 8px; width: 100%; text-align: left; padding: 4px 16px; border-left: 2px solid transparent; }
-.item:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
-.item[aria-current="true"] { background: color-mix(in srgb, var(--focus) 16%, var(--orca-card)); border-left-color: var(--focus); }
-.item.selected { box-shadow: inset 0 0 0 1px var(--focus); }
-.item .st { text-align: center; color: var(--orca-muted-foreground); }
-.item .st.accepted { color: var(--add); } .item .st.question { color: var(--tone-caution); } .item .st.answered { color: var(--tone-info); }
-.item .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item.tone-critical .t { font-weight: 600; }
-.item .loc { grid-column: 2; font-size: 11px; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item.decided { opacity: .5; }
-.item.decided[aria-current="true"] { opacity: .85; }
 
 /* Diff */
 .diff { overflow: auto; padding: 16px 24px 48px; min-width: 0; scroll-padding: 64px; }
@@ -260,8 +237,6 @@ body.list-collapsed .list { visibility: hidden; }
 .row.add { background: color-mix(in srgb, var(--add) var(--tint), transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--add) 60%, transparent); }
 .row.del { background: color-mix(in srgb, var(--del) var(--tint), transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--del) 60%, transparent); }
 .row.add .sign { color: var(--add); } .row.del .sign { color: var(--del); }
-
-/* Split: old left, new right */
 
 /* Cards: the current finding is the one open card, an inline zone of the editor (like a peek view): square, flush to the code column, hairlines top and bottom, the severity as a 3px rail and an accent top edge. */
 .card { display: flex; flex-direction: column; max-height: 40vh; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); white-space: normal; border-top: 2px solid var(--focus); border-bottom: 1px solid var(--orca-border); box-shadow: inset 3px 0 0 var(--sev); overflow: hidden; }

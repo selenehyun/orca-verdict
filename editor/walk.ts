@@ -153,6 +153,9 @@ export function sendMore(choice: ExplainChoice = 'more') {
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
 export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string) {
+  // One answer shows at a time: the one still being written goes to the agent as an open request. A check runs on and
+  // its verdict still lands on its finding; an explanation ends with the next ask (one process per editor).
+  if (live?.state === 'thinking' && !live.got) act({ type: 'request', id: live.id, request: live.request })
   const investigate = choice === 'more' && routeMode(text) === 'investigate'
   const requestId = newId()
   const answerId = `answer-${requestId}` // its own id: answers and requests are different lists
@@ -201,7 +204,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     mode: investigate ? 'investigate' : 'explain',
     locale: locale()
   }
-  if (investigate) return investigateLive(f, ask)
+  if (investigate) return investigateLive(live, ask)
   // An agent session is attached: the question goes to it, with the finding and the code; it answers in
   // the finding's thread (review_answer). The on-the-spot CLI answer stays the fallback without one.
   if (hub.sessionReady()) {
@@ -235,7 +238,7 @@ const newAnswer = (l: Live): Answer => ({ id: l.answerId, requestId: l.requestId
 
 /** 확인을 맡기기: the worker checks in the review's workspace; progress lines show in the answer row
  *  until the verdict lands in the answer track. */
-async function investigateLive(f: Finding, ask: ExplainAsk) {
+async function investigateLive(asked: Live, ask: ExplainAsk) {
   const { requestId } = ask
   const done = new Promise<InvestigateResult>((resolve) => investigations.set(requestId, resolve))
   const started = await orca.plugin
@@ -243,10 +246,13 @@ async function investigateLive(f: Finding, ask: ExplainAsk) {
     .catch((e: Error) => ({ started: false, error: why(e) }))
   const r = started.started ? await done : { evidence: [], ms: 0, error: started.error ?? coded('live.notStarted') }
   investigations.delete(requestId)
-  const l = live
-  if (l?.requestId !== requestId || !review) return
-  cursor?.thinking(false)
+  if (!review) return
+  // Another question took its place on the card: its request is recorded already (askLive), a verdict still lands.
+  const shown = live?.requestId === requestId
+  if (shown) cursor?.thinking(false)
+  const l = shown ? live! : asked
   if (!r.verdict) {
+    if (!shown) return
     act({ type: 'request', id: l.id, request: l.request })
     live = { ...l, state: 'error', error: r.error ?? coded('live.noVerdict') }
     return render()
@@ -256,10 +262,10 @@ async function investigateLive(f: Finding, ask: ExplainAsk) {
   setReview({
     ...review,
     findings: review.findings.map((x) =>
-      x.id === f.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
+      x.id === l.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
     )
   })
-  live = undefined
+  if (shown) live = undefined
   render()
 }
 export function cancelLive() {

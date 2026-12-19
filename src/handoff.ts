@@ -4,7 +4,7 @@
 // once per submission, so a second press or a reopen shows the same handoff.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { type Handoff, type HandoffResult, parseReview, type Review, serializeReview } from './format'
 import { coded } from './i18n'
 import { ASKS, IDLE, typable } from './skills'
@@ -78,6 +78,12 @@ export async function findReviewFile(dirs: string[], title: string, ids: string[
   return hits.sort((a, b) => b.t - a.t)[0]?.file
 }
 
+/** `file` is in folder `dir`, with the platform's own separators. */
+export const isInside = (dir: string, file: string) => {
+  const rel = relative(dir, file)
+  return !!rel && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
+}
+
 /** The newest review file anywhere in a workspace, found as the hand-off finds files. */
 export async function newestReviewFile(root: string): Promise<string | undefined> {
   const dated = await Promise.all((await reviewFiles(root)).map(async (file) => ({ file, t: (await stat(file)).mtimeMs })))
@@ -147,6 +153,8 @@ export type DeliverOptions = Pick<HandoffOptions, 'fixAgent' | 'focused' | 'poll
   agent?: string
   /** Without a sessionId: any agent live in the workspace's terminals first (the newest, an idle one preferred). */
   anyLive?: boolean
+  /** Only the agent in this terminal (a skill run's session): gone, it is refused, never sent elsewhere. */
+  terminalId?: string
 }
 type Sent = Pick<Handoff, 'path' | 'agent' | 'sessionId' | 'terminalId' | 'queued'>
 
@@ -176,8 +184,8 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   // (1) The session still open in an Orca terminal. A working agent gets it at once: Claude Code queues
   // typed input until its turn ends, Codex takes it into the running turn (both measured). Only `blocked` or
   // `waiting` (a permission or question prompt on screen) waits: typing there would answer the prompt.
-  if (o.sessionId || o.anyLive) {
-    const find = async () => readiest((await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => !o.sessionId || a.sessionId === o.sessionId))
+  if (o.sessionId || o.anyLive || o.terminalId) {
+    const find = async () => readiest((await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => (!o.terminalId || a.terminalId === o.terminalId) && (!o.sessionId || a.sessionId === o.sessionId)))
     // Subscribed before the first look, so an answer given in between still wakes the wait.
     const waiter = agentWaiter(orca, inWorkspace(ws.id))
     let live = await find()
@@ -198,6 +206,7 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
       return { path: 'live', agent: live.agent ?? o.agent ?? 'agent', ...(live.sessionId ? { sessionId: live.sessionId } : {}), terminalId: live.terminalId!, ...(IDLE.has(live.state) ? {} : { queued: true }) }
     }
   }
+  if (o.terminalId) throw new Error(coded('skills.noSession'))
   // (2) Resume an earlier session: the named one, else the workspace's newest that no terminal runs.
   const { sessions } = await orca.host.call('agent.listSessions', { workspaceId: ws.id, limit: 50 })
   const pick = sessions.find((s) => s.sessionId === o.sessionId && !s.running) ?? (o.sessionId ? undefined : sessions.find((s) => !s.running && RESUMABLE.has(s.agent)))

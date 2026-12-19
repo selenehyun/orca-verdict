@@ -9,7 +9,9 @@ import {
   listTitle,
   navOrder,
   panelModel,
-  turnOf
+  stepRow,
+  turnOf,
+  undecidedAfter
 } from './panel-model'
 
 const load = (name: string): Review => {
@@ -136,4 +138,18 @@ test('a comment alone keeps the finding mine; only a handed-over one (or an olde
   assert.equal(said(true), 'agent')
   assert.equal(said(), 'agent', 'older files: every human entry was a question')
   assert.equal(turnOf({ ...f, thread: [{ id: 'c', from: 'human', text: '음', at: 't', handoff: true }, { id: 'a', from: 'agent', text: '네', at: 'u' }] }), 'todo')
+})
+
+test('focus and J/K follow the rows as drawn: by action in a v4 review, from a decided finding, and only among the rows shown', () => {
+  const f = (id: string, over: object) => ({ id, file: 'a.ts', line: 1, title: id, message: 'm', severity: 'warning', thread: [], kind: 'introduced', basis: { kind: 'scenario', quote: 'x' }, reach: 'reachable', ...over })
+  // Drawn: to fix (fix, fix2), then notes (note). By severity alone the note would come before fix2.
+  const r = { version: 4, title: 'T', files: [{ path: 'a.ts' }], findings: [f('fix', { suggestion: 's' }), f('note', { kind: 'improvement' }), f('fix2', { severity: 'nit', suggestion: 's' })] } as unknown as Review
+  assert.deepEqual(undecidedAfter(panelModel(r), 'fix').map((x) => x.id), ['fix2', 'note', 'fix'])
+  assert.equal(stepRow(panelModel(r), 'fix', 1), 'fix2')
+  const some = decide(r, ['fix'])
+  assert.equal(stepRow(panelModel(some), 'fix', 1), 'fix2', 'J from a decided finding: the first row')
+  assert.equal(stepRow(panelModel(some), 'fix', -1), 'note', 'K from a decided finding: the last row')
+  const all = decide(r, ['fix', 'note', 'fix2'])
+  assert.deepEqual(undecidedAfter(panelModel(all), 'fix'), [])
+  assert.equal(stepRow(panelModel(all), 'fix', 1), 'note', 'all decided: through the decided rows')
 })
