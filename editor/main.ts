@@ -456,6 +456,7 @@ const skills = mountSkills({
   session: () => hub.sessionAgent(),
   openAgent: () => hub.openSession(),
   opening: () => hub.opening(),
+  openFailed: () => hub.openFailed(),
   where: () => ({ ...hub.sessionWhere(), ...(inWorkspace(review).workspacePath ? { home: inWorkspace(review).workspacePath } : {}) }),
   render: () => render(),
   flash: (text) => flash(text, 4000)
