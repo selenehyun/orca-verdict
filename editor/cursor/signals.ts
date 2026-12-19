@@ -4,6 +4,7 @@ import type { AnchorRef } from '../../src/cursor/cue'
 import type { UserKind } from '../../src/cursor/engine'
 import type { CursorEvent } from '../../src/cursor/screen'
 import { Settle, type Selected } from '../../src/cursor/interact'
+import { modKey } from '../../src/cursor/geometry'
 import { PrClock, type HunkInView } from '../../src/cursor/pr-signals'
 import type { Anchors, CodeView } from './anchors'
 import type * as monaco from '../../vendor/monaco/monaco.js'
@@ -240,10 +241,10 @@ export class Signals {
   private onKey(e: KeyboardEvent) {
     if (['Shift', 'Meta', 'Control', 'Alt', 'CapsLock'].includes(e.key)) return
     // Copying keeps what the cursor shows: it is about the same selection.
-    if ((e.metaKey || e.ctrlKey) && (e.key === 'c' || e.key === 'C')) return
+    if (modKey(e) && (e.key === 'c' || e.key === 'C')) return
     const t = e.target as HTMLElement
     const typingHere = t.matches?.('textarea, input') && !t.classList.contains('inputarea')
-    if (typingHere && !(e.key === 'Escape' || ((e.metaKey || e.ctrlKey) && e.key === 'Enter'))) {
+    if (typingHere && !(e.key === 'Escape' || (modKey(e) && e.key === 'Enter'))) {
       if (!this.typing) {
         this.typing = true
         this.pr?.engage(now())

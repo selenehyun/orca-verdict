@@ -10,6 +10,7 @@ import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
 import { pendingActions, type Pending, why } from './pending'
 import { carryReview } from '../src/gh-model'
+import { keyLabel, modKey } from '../src/cursor/geometry'
 import { parseReview, serializeReview } from '../src/format'
 
 export type HubHost = {
@@ -313,7 +314,7 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
   ta.addEventListener('blur', () => focusKey === key && (focusKey = ''))
   ta.addEventListener('keydown', (e) => {
     e.stopPropagation()
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') onSubmit()
+    if (modKey(e) && e.key === 'Enter') onSubmit()
     if (e.key === 'Escape') onEscape ? onEscape() : ta.blur()
   })
   if (focusKey === key)
@@ -469,7 +470,7 @@ function askBox(x: GhThread): HTMLElement {
     'div',
     { class: 'gh-ask' },
     textBox(key, t('agent.askPlaceholder'), () => void send()),
-    h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, sessionReady() ? t('agent.askHint', { agent: session.agent!.agent }) : t('agent.askHintNone')), h('span', { class: 'spacer' }), btn([t('agent.send'), h('kbd', {}, '⌘↵')], { class: 'btn sm primary' }, () => void send()))
+    h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, sessionReady() ? t('agent.askHint', { agent: session.agent!.agent }) : t('agent.askHintNone')), h('span', { class: 'spacer' }), btn([t('agent.send'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn sm primary' }, () => void send()))
   )
 }
 
@@ -534,7 +535,7 @@ function composerEl(c: Composer): HTMLElement {
       btn([t('action.cancel'), h('kbd', {}, 'Esc')], { class: 'btn sm' }, close),
       canAsk ? busyBtn(t('agent.ask'), { class: gh ? 'btn sm' : 'btn primary sm' }, asking.has(key), ask) : null,
       gh && !pending && c.anchor ? btn(t('gh.addSingle'), { class: 'btn sm', disabled: !!busy }, () => post(true)) : null,
-      gh ? btn([t(pending ? 'gh.addReviewComment' : 'gh.startReview'), h('kbd', {}, '⌘↵')], { class: 'btn primary sm', disabled: !!busy }, () => post(false)) : null
+      gh ? btn([t(pending ? 'gh.addReviewComment' : 'gh.startReview'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary sm', disabled: !!busy }, () => post(false)) : null
     )
   )
 }
@@ -753,7 +754,7 @@ function overlay(): HTMLElement | null {
         : null,
       h('span', { class: 'spacer' }),
       btn(t('action.cancel'), { class: 'btn' }, () => ((submitOpen = false), host.render())),
-      btn([busy === 'submit' ? t('gh.sending') : t('gh.submit'), h('kbd', {}, '⌘↵')], { class: 'btn primary', disabled: !!busy }, submit)
+      btn([busy === 'submit' ? t('gh.sending') : t('gh.submit'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary', disabled: !!busy }, submit)
     )
   )
   dialog.addEventListener('keydown', (e) => {
@@ -878,7 +879,7 @@ function askedEl(a: Asked): HTMLElement {
     ),
     ...a.turns.map(turnEl),
     last?.answer !== undefined
-      ? h('div', { class: 'gh-ask' }, textBox(key, t('ask.more'), () => void more()), h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), btn([t('agent.ask'), h('kbd', {}, '⌘↵')], { class: 'btn sm primary' }, () => void more())))
+      ? h('div', { class: 'gh-ask' }, textBox(key, t('ask.more'), () => void more()), h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), btn([t('agent.ask'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn sm primary' }, () => void more())))
       : null
   )
 }

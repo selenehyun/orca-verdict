@@ -188,7 +188,8 @@ export const submissionKey = (r: Review) =>
   r.findings
     .filter((f) => f.decision?.submitted)
     // A reopened fix makes it a new submission: the finding goes back to the agent.
-    .map((f) => `${f.id}:${f.decision!.state}${f.fix?.verdict === 'reopened' ? `:reopened@${f.fix.at ?? ''}` : ''}`)
+    // The choice is encoded: an option's text may hold the `,` and `:` the key is split on.
+    .map((f) => `${f.id}:${f.decision!.state}${f.decision!.choice ? `=${encodeURIComponent(f.decision!.choice)}` : ''}${f.fix?.verdict === 'reopened' ? `:reopened@${f.fix.at ?? ''}` : ''}`)
     .sort()
     .join(',')
 
@@ -197,14 +198,15 @@ export const submissionKey = (r: Review) =>
 export function resend(r: Review, sent: string | undefined): { key: string; changed: number } {
   const key = submissionKey(reduce(r, { type: 'submit', at: '' }).review)
   if (sent === undefined) return { key, changed: 0 }
-  const [now, was] = [key, sent].map((k) => new Set(k.split(',').filter(Boolean)))
+  // A key recorded before choices were part of it (no `=`) is compared without them, so it is not sent again.
+  const [now, was] = [sent.includes('=') ? key : key.replace(/=[^:,]*/g, ''), sent].map((k) => new Set(k.split(',').filter(Boolean)))
   const differ = [...now].filter((x) => !was.has(x)).concat([...was].filter((x) => !now.has(x)))
   return { key, changed: new Set(differ.map((x) => x.split(':')[0])).size }
 }
 
 /** Why a send is refused now: one is in flight, or this same set of decisions was already handed over. */
 export const sendBlocked = (r: Review, sent: string | undefined, busy: boolean): 'busy' | 'same' | undefined =>
-  busy ? 'busy' : sent !== undefined && resend(r, sent).key === sent ? 'same' : undefined
+  busy ? 'busy' : sent !== undefined && !resend(r, sent).changed ? 'same' : undefined
 
 /** A round is over: handed to the agent, nothing new to send, and the agent reported fixes (or the review is
  *  done). Verdict then offers 다시 리뷰 요청 (a new round in the same agent session). */

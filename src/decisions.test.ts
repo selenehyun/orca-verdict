@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { finishSummary, findingState, nextUndecided, orderFindings, progress, reduce, statusLine } from './decisions'
+import { finishSummary, findingState, nextUndecided, orderFindings, progress, reduce, sendBlocked, statusLine } from './decisions'
 import { parseReview, type Review } from './format'
 import { setLocale } from './i18n'
 
@@ -54,6 +54,15 @@ test('decisions stay drafts until submit marks them all and sets status', () => 
   assert.equal(r.status, 'submitted')
   assert.ok(r.findings.filter((f) => f.decision).every((f) => f.decision!.submitted))
   assert.ok(r.findings.filter((f) => !f.decision).every((f) => f.decision === undefined))
+})
+
+test('a sent choice changed to another option can be sent again', () => {
+  const one = { ...sample(), findings: [{ ...find(sample(), 'no-jitter'), decision: undefined }] }
+  const sent = reduce(reduce(one, { type: 'choose', ids: ['no-jitter'], choice: 'A, then B', at }).review, { type: 'submit', at }).review
+  const key = 'no-jitter:accepted=A%2C%20then%20B'
+  assert.equal(sendBlocked(sent, key, false), 'same')
+  assert.equal(sendBlocked(sent, 'no-jitter:accepted', false), 'same', 'a key recorded before choices were in it')
+  assert.equal(sendBlocked(reduce(sent, { type: 'choose', ids: ['no-jitter'], choice: 'B', at }).review, key, false), undefined)
 })
 
 test('questions show as pending until the agent answers', () => {

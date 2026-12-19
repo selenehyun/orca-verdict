@@ -28,6 +28,7 @@ export const zh: Catalog = {
   'handoff.retryInWorkspace': '请打开评审工作区后再按一次。',
   'handoff.notFocused': '评审工作区（{workspace}）未打开，无法交给之前的会话。请打开评审工作区后再按一次。',
   'handoff.notSubmitted': '无法把判断写入评审文件',
+  'handoff.notTyped': 'Orca 没有接受发往代理终端的输入',
   'handoff.agentBusy': "撰写评审的智能体正在终端中等待回答，未能交付",
   'handoff.agentBusyWait': "撰写评审的智能体正在终端中等待回答。回答后会交付",
   'handoff.noFile': '在打开的工作区中找不到标题和意见与此评审相同的 .orcareview 文件',
@@ -236,7 +237,6 @@ export const zh: Catalog = {
   'source.fix': '修复智能体',
 
   'summary.handOff': '交给智能体',
-  'summary.save': '保存',
   'summary.accepted': '已接受',
   'summary.acceptedN': '{n} 条（含建议变更 {k}）',
   'summary.dismissed': '已驳回',

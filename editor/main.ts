@@ -20,6 +20,7 @@ import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '.
 import { sameAsShown, start } from './sync'
 import { applyTheme, button, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
 import { addLive, askLive, checksPill, delta, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { keyLabel, modEnter } from '../src/cursor/geometry'
 import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill } from './cards'
 
 const style = document.createElement('style')
@@ -179,8 +180,9 @@ export function act(action: Action) {
   setReview(next)
 }
 export const current = () => review?.findings.find((f) => f.id === currentId)
-/** A/D act on the X selection, else the current finding's whole same-cause group (the panel's ×N row). */
-export const targets = () => (selected.size ? [...selected] : currentId ? panel.targets(currentId) : [])
+/** A/D act on the X selection, else the current finding's whole same-cause group (the panel's ×N row).
+ *  A decide finding is left out: only picking one of its options decides it. */
+export const targets = () => (selected.size ? [...selected] : currentId ? panel.targets(currentId) : []).filter((id) => !review?.findings.find((f) => f.id === id)?.options?.length)
 
 // ---- actions ----
 export function focusFinding(id: string | undefined, scroll = true) {
@@ -498,7 +500,7 @@ export function render() {
       againButton(r),
       sentChip(r) ??
       (p.total && p.decided === p.total
-        ? button([t('finish'), h('kbd', {}, '⌘↵')], { class: 'btn primary cta', 'aria-keyshortcuts': 'Meta+Enter', 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
+        ? button([t('finish'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary cta', 'aria-keyshortcuts': modEnter(), 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
         : h('span', { class: 'progress', role: 'status', 'aria-live': 'polite', 'data-anchor': 'header.status' }, p.text)),
       checksPill(r),
       statusPill(r),

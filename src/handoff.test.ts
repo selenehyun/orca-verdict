@@ -143,6 +143,19 @@ test('(2) no author recorded: the workspace’s newest session that no terminal 
   assert.equal(r.sessionId, 's-old')
 })
 
+test('a prompt Orca refuses to type is not recorded as handed over', async () => {
+  const { file, ws } = await reviewFile({ createdBy: { agent: 'claude', sessionId: 's-author' } })
+  const host = mockHost({
+    capabilities: CAPS,
+    results: {
+      'agents.list': { agents: [{ terminalId: 't-author', title: null, agent: 'claude', state: 'waiting', stateStartedAt: 1, sessionId: 's-author' }] },
+      'terminal.sendText': { accepted: false }
+    }
+  })
+  await assert.rejects(handOff(await orcaOn(host), ws, file, opts), /handoff\.notTyped/)
+  assert.equal((await read(file)).handoff, undefined)
+})
+
 test('(3) no session to reuse: a new agent in the review’s workspace, and the handoff is recorded in the file', async () => {
   const { file, ws } = await reviewFile({ createdBy: { agent: 'claude', sessionId: 's-gone' } })
   const host = mockHost({
