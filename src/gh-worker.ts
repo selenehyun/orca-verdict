@@ -2,13 +2,13 @@
 // press is refused, not queued); every write re-reads the PR first so the head check uses GitHub's state now.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
-import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
+import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, ghExec, listThreads, listViewed, mergeBaseOf, mutate, openPrOfBranch, prMeta, repoOf, type PrRef } from './github'
 import { pageOf, parsePrInput, partsOf, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { isSafeRef } from './git'
-import { excludeReviews } from './ledger-io'
+import { excludeReviews, realReviewsDir } from './ledger-io'
+import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { parseReview, serializeReview, type Review } from './format'
 import { coded } from './i18n'
 import { diffKey } from './gh-model'
@@ -38,11 +38,7 @@ async function unpushedOf(cwd: string, ref: string, prHead: string, number: numb
 export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string): Promise<string> {
   const ws = await deps.resolveWorkspace(workspacePath)
   const review = await buildRemoteReview(new GitHub(ghExec(ws.path)), ref)
-  // A checkout (a fork PR's too) may commit .orca, reviews or the review file as a link: never write through one.
-  const root = await realpath(ws.path)
-  const dir = join(root, '.orca', 'reviews')
-  for (const p of [join(root, '.orca'), dir]) if ((await lstat(p).catch(() => undefined))?.isSymbolicLink()) throw new Error('.orca/reviews must be a real folder inside the workspace, not a link')
-  await mkdir(dir, { recursive: true })
+  const dir = await realReviewsDir(ws.path)
   await excludeReviews(ws.path, (m) => orca.log(m))
   // The PR's file holds the person's work on another head or diff (or does not parse): this round gets its own
   // file, the first free <id>-<head7>[-n]; no earlier file is ever rewritten.
@@ -51,21 +47,13 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   for (let n = 0; n < 50 && !wrote; n++) {
     const fresh = n ? { ...review, id: `${review.id!.slice(0, 69)}-${review.github!.headSha.slice(0, 7)}${n > 1 ? `-${n}` : ''}` } : review
     rel = join('.orca', 'reviews', `${fresh.id}.orcareview`)
-    const file = join(root, rel)
+    const file = join(dir, `${fresh.id}.orcareview`)
     // Only a missing file is free; a link or folder there is not, and any other read error stops.
     const st = await lstat(file).catch((e: { code?: string }) => (e.code === 'ENOENT' ? undefined : Promise.reject(e)))
-    if (st && !st.isFile()) continue
-    const next = nextRound(fresh, st && (await readFile(file, 'utf8')))
-    if (!next) continue
-    // A tmp file renamed over the target: an open tab never reads half a file, and a link put there meanwhile is replaced, not followed.
-    const tmp = join(dir, `.${fresh.id}.${randomUUID()}.tmp`)
-    await writeFile(tmp, serializeReview(next), { flag: 'wx' })
-      .then(() => rename(tmp, file))
-      .catch(async (e: unknown) => {
-        await rm(tmp, { force: true })
-        throw e
-      })
-    wrote = true
+    // New: written only if still missing, and only if the MCP tools can read it back (8 MiB). An earlier file:
+    // refreshed through updateReview, which merges an agent write landing meanwhile; a file it cannot read is taken.
+    if (!st) wrote = (await saveReview(file, fresh, true), true)
+    else if (st.isFile()) wrote = await updateReview(file, (old) => nextRound(fresh, serializeReview(old)) ?? 'taken').then(() => true, (e: unknown) => (e instanceof ToolError ? false : Promise.reject(e)))
   }
   if (!wrote) throw new Error(`no free review file for ${ref.owner}/${ref.repo}#${ref.number} in .orca/reviews`)
   await deps.openInEditor(ws, rel)

@@ -1,7 +1,7 @@
 /** MCP tool handlers for the reviewing agent. They create reviews in `<workspace>/.orca/reviews/<id>.orcareview`
  *  and read or update a review by id there, or by `path` anywhere in the workspace; every input is validated before touching disk. */
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileStatus, isRepoPath, parseReview, serializeReview, type Finding, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings } from '../src/decisions'
@@ -10,7 +10,7 @@ import { importReview } from '../src/import'
 import { gitDiff, gitShow, gitWorkingDiff, isSafeRef, run as gitRun } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
 import { checksOf } from '../src/checks'
-import { writeReply } from '../src/ask-reply'
+import { writeAtomic, writeReply } from '../src/ask-reply'
 import { homedir } from 'node:os'
 import { finishSkill, isSession, runSkillPrompt, skillsOf } from '../src/skills'
 
@@ -96,7 +96,7 @@ const parsed = (raw: string): Review => {
 const load = async (file: string): Promise<Review> => parsed(await readRaw(file))
 
 /** Write next to the target, then rename: a reader never sees half a file. */
-async function save(file: string, review: Review, exclusive = false): Promise<void> {
+export async function save(file: string, review: Review, exclusive = false): Promise<void> {
   const text = serializeReview(review)
   const check = parseReview(text)
   if (!check.ok) fail(`refusing to write an invalid review:\n${check.errors.join('\n')}`)
@@ -106,9 +106,7 @@ async function save(file: string, review: Review, exclusive = false): Promise<vo
     await writeFile(file, text, { flag: 'wx' }).catch(() => fail(`${basename(file)} already exists`))
     return
   }
-  const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`)
-  await writeFile(tmp, text, { flag: 'wx' })
-  await rename(tmp, file)
+  await writeAtomic(file, text)
 }
 
 const pick = (o: Obj, keys: string[]) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]))
@@ -448,10 +446,12 @@ async function reviewImport(args: Obj, ctx: Context) {
     const p = args.path
     if (typeof p !== 'string' || !isAbsolute(p) || !p.endsWith('.json')) fail('path: expected the absolute path of a .json report (or pass data)')
     const root = await workspaceRoot(args, ctx)
+    // Outside the workspace is refused before anything is read there (not even whether it exists), as locate() does.
+    if (![root, resolve(String(args.workspace ?? ctx.cwd))].some((r) => resolve(p as string).startsWith(r + sep))) fail(`path: must be inside the workspace ${root}`)
     const real = await realpath(p as string).catch(() => fail(`path: ${p} does not exist`))
     if (!real.startsWith(root + sep)) fail(`path: must be inside the workspace ${root}`)
+    if ((await stat(real)).size > MAX_FILE_BYTES) fail('report is too large')
     const raw = await readFile(real, 'utf8')
-    if (raw.length > MAX_FILE_BYTES) fail('report is too large')
     try {
       data = JSON.parse(raw)
     } catch (e) {
@@ -522,7 +522,7 @@ async function reviewGetDecisions(args: Obj, ctx: Context) {
 
 async function reviewAnswer(args: Obj, ctx: Context) {
   const { file } = await locate(args, ctx)
-  const findingId = text(args, 'findingId', { max: 80 })
+  const findingId = text(args, 'findingId')
   const answer = text(args, 'text')!
   const entry = { id: randomUUID(), from: 'agent' as const, text: answer, at: new Date().toISOString() }
   const next = await updateReview(file, (r) =>
@@ -558,6 +558,9 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
     if (!isObj(fx) || typeof fx.findingId !== 'string') fail('fixes[]: expected { findingId, hunks?, changes }')
     const f = r.findings.find((x) => x.id === (fx as Obj).findingId) ?? fail(`fixes[]: no finding ${(fx as Obj).findingId}`)
     let hunks = (fx as Obj).hunks as Hunk[] | undefined
+    // Read below before save() checks them: only their shape here.
+    if (hunks !== undefined && !(Array.isArray(hunks) && hunks.every((h) => isObj(h) && typeof h.header === 'string' && Array.isArray(h.lines) && h.lines.every(isObj))))
+      fail('fixes[].hunks: expected [{ header, lines: [{ type, oldNo?, newNo?, text }] }]')
     if (commit === undefined) {
       // Not committed (the owner reviews first): the working tree's diff, captured now, against HEAD.
       const w = await gitWorkingDiff(root, f.file)
@@ -642,7 +645,7 @@ async function reviewGetExplainRequests(args: Obj, ctx: Context) {
 
 async function reviewAddExplainSteps(args: Obj, ctx: Context) {
   const { file } = await locate(args, ctx)
-  const findingId = text(args, 'findingId', { max: 80 })
+  const findingId = text(args, 'findingId')
   if (!Array.isArray(args.steps) || args.steps.length === 0 || args.steps.length > 50) fail('steps: expected an array of 1 to 50 steps')
   if (JSON.stringify(args.steps).length > 200_000) fail('steps: too large')
   const answers = args.answers ?? []

@@ -48,12 +48,13 @@ function finish() {
       // already be in the review sent, else the write drops it. Taken once the tab has it.
       const got = await inTab(base)
       mine = review ?? r
-      // Never reached the tab: merged here on a base with no entries (threads, explain, notes), so neither the disk's
-      // nor the tab's are dropped; decisions and the diff compare as usual.
+      // Never reached the tab: merged here on the disk's review without its entries (threads, explain, notes), so
+      // neither the disk's nor the tab's are dropped; decisions compare as usual. A diff the tab moved (an unsaved
+      // 새로고침) wins; with the tab's own head as the base's, a head only the disk moved (a PR opened again) stays.
       const disk = got ? undefined : parseReview(base)
       if (disk?.ok) {
         const bare = disk.review.findings.map(({ explain: _e, ...f }) => ({ ...f, thread: [] }))
-        mine = mergeReview({ ...disk.review, files: mine.files, github: mine.github, findings: bare, notes: [] }, disk.review, mine)
+        mine = mergeReview({ ...disk.review, github: mine.github, findings: bare, notes: [] }, disk.review, mine)
       }
       await revertToDisk(docApi, base).catch(() => setReview(mine))
       asked = true

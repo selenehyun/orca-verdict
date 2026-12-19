@@ -56,17 +56,20 @@ async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, foun
   return found
 }
 
-/** The review file anywhere in `dirs` (the workspaces, in order) with this title and these finding ids, and
- *  this review id when the editor knows it (rounds of one branch share title and finding ids): the
- *  editor's frame is not told its file's path, so the worker finds it. `.orca/reviews` (where agents write)
- *  is not required: a review opened from elsewhere in the workspace (examples/…) is found too. The newest wins. */
+/** The review file anywhere in `dirs` (the workspaces, in order) with this review id when the editor knows it
+ *  (the tab's title and findings may be ahead of the disk: an unsaved 새로고침, an agent's new finding), else with
+ *  this title and these finding ids: the editor's frame is not told its file's path, so the worker finds it.
+ *  `.orca/reviews` (where agents write) is not required: a review opened from elsewhere in the workspace
+ *  (examples/…) is found too. The newest wins. */
 export async function findReviewFile(dirs: string[], title: string, ids: string[], id?: string): Promise<string | undefined> {
   const want = [...ids].sort().join('\n')
   const hits: { file: string; t: number }[] = []
   for (const dir of new Set(dirs)) {
     for (const file of await reviewFiles(dir)) {
-      const r = parseReview(await readFile(file, 'utf8').catch(() => ''))
-      if (r.ok && r.review.title === title && (id === undefined || r.review.id === id) && r.review.findings.map((f) => f.id).sort().join('\n') === want) hits.push({ file, t: (await stat(file)).mtimeMs })
+      const text = await readFile(file, 'utf8').catch(() => '')
+      if (id !== undefined && !text.includes(id)) continue // most files are not it: skip their parse
+      const r = parseReview(text)
+      if (r.ok && (id !== undefined ? r.review.id === id : r.review.title === title && r.review.findings.map((f) => f.id).sort().join('\n') === want)) hits.push({ file, t: (await stat(file)).mtimeMs })
     }
     // The first workspace that has it wins: the review's own comes first.
     if (hits.length) break

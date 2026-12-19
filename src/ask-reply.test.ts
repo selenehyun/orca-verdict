@@ -17,9 +17,8 @@ test('review_reply routes each answer to its question id; taking one leaves the 
     assert.deepEqual(Object.keys(taken), ['q-a'])
     assert.equal(taken['q-a'].text, '**A**: `cart.ts:12`')
     assert.match(taken['q-a'].at, /^\d{4}-\d\d-\d\dT/)
-    assert.deepEqual(await takeReplies(home, ['q-a']), {}, 'taken once')
+    assert.deepEqual(Object.keys(await takeReplies(home, ['q-a'])), ['q-a'], 'kept for the sweep: the frame may not have received it')
     assert.deepEqual(Object.keys(await takeReplies(home, ['q-b', '../x'])), ['q-b'])
-    assert.deepEqual(await readdir(repliesDir(home)), [])
     await assert.rejects(callTool('review_reply', { id: '../escape', text: 'x' }, ctx), /id/)
     await assert.rejects(callTool('review_reply', { id: 'q-d', text: '' }, ctx), /text/)
   } finally {

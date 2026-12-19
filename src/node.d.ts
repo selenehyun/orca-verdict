@@ -21,7 +21,7 @@ declare module 'node:child_process' {
   }
 }
 declare module 'node:fs/promises' {
-  type Stats = { mtimeMs: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
+  type Stats = { mtimeMs: number; size: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function writeFile(path: string, data: string, options?: { flag?: string }): Promise<void>
   export function appendFile(path: string, data: string): Promise<void>

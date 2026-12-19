@@ -8,11 +8,11 @@ import { homedir } from "node:os";
 
 // src/ask-reply.ts
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 async function writeAtomic(file, text) {
-  const tmp = `${file}.${randomUUID()}.tmp`;
+  const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
   await writeFile(tmp, text, { flag: "wx" }).then(() => rename(tmp, file)).catch(async (e) => {
     await rm(tmp, { force: true });
     throw e;

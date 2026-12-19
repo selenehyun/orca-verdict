@@ -126,6 +126,21 @@ test('an unsaved 새로고침 (new diff, finding moved) survives an agent answer
   assert.deepEqual([merged.files.map((x) => x.path), f.line, f.thread.at(-1)?.id], [['src/api/index.ts', 'src/api/client.ts', 'src/api/retry.ts'], 32, 'a9'])
 })
 
+test('an unsaved 새로고침 that moved retry.ts down 10 lines: an agent finding and a note from the old diff follow it', () => {
+  const note = { id: 'n2', file: 'src/api/retry.ts', line: 5, text: 'n', at }
+  const base = { ...parse(text), notes: [note] }
+  const down = (f: Review['files'][number]) => ({ ...f, hunks: f.hunks!.map((h) => ({ ...h, header: '@@ -1,0 +11,32 @@', lines: h.lines.map((l) => ({ ...l, newNo: l.newNo! + 10 })) })) })
+  const mine = {
+    ...base,
+    files: base.files.map((f) => (f.path === 'src/api/retry.ts' ? down(f) : f)),
+    findings: base.findings.map((f) => (f.file === 'src/api/retry.ts' ? { ...f, line: f.line + 10, ...(f.endLine ? { endLine: f.endLine + 10 } : {}) } : f)),
+    notes: [{ ...note, line: 15 }]
+  }
+  const outside = { ...base, findings: [...base.findings, { id: 'new', file: 'src/api/retry.ts', line: 1, severity: 'nit', title: 'T', message: 'M', thread: [] } as Review['findings'][number]] }
+  const merged = parse(serializeReview(mergeReview(base, outside, mine)))
+  assert.deepEqual([merged.findings.find((f) => f.id === 'new')!.line, merged.notes[0]!.line], [11, 15])
+})
+
 test('the worker’s handoff record survives a merge with the human’s unsaved edits', () => {
   const base = parse(text)
   const handoff = { at, path: 'launch' as const, agent: 'claude', terminalId: 't-1', workspace: 'feature', key: 'k' }
