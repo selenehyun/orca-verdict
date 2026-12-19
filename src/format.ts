@@ -432,10 +432,11 @@ export function parseReview(text: string): ParseResult {
           const fpath = str(f.fix, 'path', `${at}.fix`, true)
           if (fpath !== undefined && !isRepoPath(fpath)) err(`${at}.fix.path: expected a path inside the repository`)
           if (verdict !== undefined && verdict !== 'ok' && verdict !== 'reopened') err(`${at}.fix.verdict: expected "ok" or "reopened"`)
-          if (!commit && !fbase) err(`${at}.fix: expected a commit, or the base of an uncommitted fix`)
+          // A noChange answer changed no code: outside git it has no commit to name.
+          if (!commit && !fbase && !(noChange && !hunks.length)) err(`${at}.fix: expected a commit, or the base of an uncommitted fix`)
           else {
             const notes = f.fix.notes === undefined ? undefined : parseFixNotes(f.fix.notes, hunks.length, `${at}.fix.notes`, err)
-            fix = { ...(commit ? { commit } : { base: fbase }), hunks, ...(fat ? { at: fat } : {}), ...(verdict === 'ok' || verdict === 'reopened' ? { verdict } : {}), ...(notes ? { notes } : {}), ...(noChange && !hunks.length ? { noChange } : {}), ...(typeof f.fix.choice === 'string' ? { choice: f.fix.choice } : {}), ...(read ? { read } : {}), ...(fpath && isRepoPath(fpath) ? { path: fpath } : {}) }
+            fix = { ...(commit ? { commit } : fbase ? { base: fbase } : {}), hunks, ...(fat ? { at: fat } : {}), ...(verdict === 'ok' || verdict === 'reopened' ? { verdict } : {}), ...(notes ? { notes } : {}), ...(noChange && !hunks.length ? { noChange } : {}), ...(typeof f.fix.choice === 'string' ? { choice: f.fix.choice } : {}), ...(read ? { read } : {}), ...(fpath && isRepoPath(fpath) ? { path: fpath } : {}) }
           }
         }
       }

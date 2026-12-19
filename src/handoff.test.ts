@@ -538,8 +538,10 @@ test('send guard: a double click and a held ⌘↵ hit the in-flight send, the s
 
 test('a delivery a dead worker left unknown: the same submission is refused from any tab, sent only on resend; a failed retry keeps the mark', async () => {
   const { root, file } = await reviewFile()
-  const r = await read(file)
-  const dead = { key: resend(r, undefined).key, gen: 'dead' }
+  // A reopened fix whose time holds `%`, and the mark an older worker wrote for it: a v5 key, the time raw, read as written.
+  const read0 = await read(file)
+  const r = { ...read0, findings: [{ ...read0.findings[0], fix: { commit: 'abc1234', hunks: [], at: 'raw%value', verdict: 'reopened' as const } }] }
+  const dead = { key: 'v5;caps:accepted:reopened@raw%value', gen: 'dead' }
   await writeFile(file, serializeReview({ ...r, delivering: dead }))
   let launches = 0
   let markAtLaunch: unknown
@@ -577,7 +579,7 @@ test('a delivery a dead worker left unknown: the same submission is refused from
   await worker.request('review.handoff', { ...(await ask()), resend: true }, { panel: 'review-tour' })
   assert.equal(await ended(4), '')
   const mark = markAtLaunch as { key?: string; gen?: string } | undefined
-  assert.equal(mark?.key, dead.key)
+  assert.equal(mark?.key, 'v6;caps:accepted:reopened@raw%25value')
   assert.ok(mark?.gen && mark.gen !== 'dead', JSON.stringify(mark))
   await until(async () => !(await read(file)).delivering && !!(await read(file)).handoff, 'marker cleared')
 })

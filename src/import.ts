@@ -10,7 +10,7 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined)
 const clip = (s: string, n = SUMMARY_MAX) => {
   const one = s.replace(/\s+/g, ' ').trim()
-  return one.length > n ? one.slice(0, n - 1) + '…' : one
+  return one.length > n ? one.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : one // never half an emoji
 }
 
 /** What review_create takes, as far as an import fills it. */
@@ -80,7 +80,8 @@ function fromSelfReview(r: Obj): { input: CreateInput; skipped: string[] } {
       id: `n${String(n)}`,
       file: loc.path,
       line: loc.line,
-      locations: locations.map((l) => ({ path: l.path, line: l.line, ...(Number.isInteger(l.endLine) && (l.endLine as number) >= (l.line as number) ? { endLine: l.endLine } : {}) })),
+      // A range end as given: review_create tries the next place on a bad one, and drops the end only when none fits.
+      locations: locations.map((l) => ({ path: l.path, line: l.line, ...(l.endLine != null ? { endLine: l.endLine } : {}) })),
       severity: sev,
       kind,
       title,
