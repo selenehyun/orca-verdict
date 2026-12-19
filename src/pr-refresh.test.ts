@@ -207,6 +207,35 @@ test('an agent write over an unsaved 새로고침 neither undoes it nor passes o
   assert.deepEqual([finished.notes[0]!.line, finished.notes[0]!.unconfirmed], [7, undefined])
 })
 
+test("a review of the agent's own files (readAt) is pinned to the PR's head by a refresh; only what its diff shows moves by it", () => {
+  // The agent left out that a.ts has a hunk above line 40, and c.ts as a whole; a.ts:2 is uncommitted.
+  const edit = (path: string, line: number) => ({ path, line, before: 'return null', after: 'x' })
+  const own = {
+    ...old,
+    github: undefined,
+    repo: { base: 'main', head: 'feature', readAt: '1'.repeat(40), mergeBase: 'c'.repeat(40) },
+    findings: [finding({ quote: 'bad()', edits: [edit('a.ts', 40), edit('c.ts', 9)] })],
+    notes: [],
+    checks: { at: 't', items: [{ name: 'test', status: 'pass' }] }
+  } as unknown as Review
+  const now = based(fresh, 'c')
+  const { review, lost, asks } = carryReview(own, now)
+  assert.equal(lost, false)
+  assert.deepEqual(review.repo, { base: 'main', head: 'feature', headSha: '2'.repeat(40), mergeBase: 'c'.repeat(40) })
+  assert.equal(review.findings[0]!.line, 3)
+  assert.deepEqual(review.findings[0]!.edits!.map((e) => [e.line, e.unconfirmed]), [[40, true], [9, true]])
+  assert.deepEqual(asks['head:a.ts'], { from: { sha: '1'.repeat(40), path: 'a.ts' }, to: { sha: '2'.repeat(40), path: 'a.ts' } })
+  // Read from the commit the agent's places were checked at, they are sure.
+  const added = { path: 'a.ts', hunks: [{ header: '@@ -0,0 +1,5 @@', lines: Array.from({ length: 5 }, (_, i) => ({ type: 'add' as const, newNo: i + 1, text: 'n' })) }] }
+  assert.deepEqual(carryReview(own, now, { 'head:a.ts': added, 'head:c.ts': { path: 'c.ts', hunks: [] } }).review.findings[0]!.edits!.map((e) => [e.line, e.unconfirmed]), [[45, undefined], [9, undefined]])
+  // Its checks ran on the agent's working tree, even when the PR's head is the commit it named.
+  assert.deepEqual(agentItems(carryReview(own, { ...now, github: { ...now.github!, headSha: '1'.repeat(40) } }).review.checks), [])
+  // An agent write before the refresh is saved keeps the new pin; a line only the working tree had makes it another round.
+  const pins = mergeReview(own, { ...own, summary: 'later' }, review).repo
+  assert.deepEqual(pins, review.repo)
+  assert.equal(carryReview(own, { ...now, files: [file('a.ts', ['new', 'x'])] } as Review).lost, true)
+})
+
 test('an edit in a file the push renamed, or whose old lines were never read, does not pass as confirmed at a guessed place', () => {
   const edits = [{ path: 'util.ts', line: 40, before: 'return null', after: 'x' }, { path: 'a.ts', line: 80, before: 'return null', after: 'x' }]
   const was = { ...old, files: [{ path: 'a.ts' }, old.files[1]!], findings: [finding({ file: 'b.ts', line: 1, quote: 'same', edits }), finding({ id: 'f3', line: 80, quote: 'return null' })], notes: [] } as Review

@@ -162,4 +162,10 @@ test('a refresh moves a box or question card with its lines, on either side; lin
   assert.equal(carryAnchor(was, other, 'a.ts', right(12)), undefined)
   assert.equal(carryAnchor(was, other, 'a.ts', { line: 11, side: 'LEFT' }), undefined)
   assert.equal(carryAnchor(was, { ...now, files: [] }, 'a.ts', right(12)), undefined)
+  // The base moved by two lines: the old side moves with its text, not to what stands at its old number now.
+  const on = (r: Review, base: string) => ({ ...r, github: { mergeBase: base } }) as Review
+  const based = review('@@ -10,6 +10,7 @@', ' x', '-two', ' y', '-two', '+TWO', '+new', ' three')
+  const at = (r: Review) => carryAnchor(on(was, 'a'), on(r, 'b'), 'a.ts', { line: 11, side: 'LEFT' })
+  assert.equal(at(based), undefined) // same text, other neighbours
+  assert.deepEqual(at(review('@@ -10,6 +10,7 @@', ' x', '-two', ' one', '-two', '+TWO', '+new', ' three')), { line: 13, side: 'LEFT' })
 })

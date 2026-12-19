@@ -159,7 +159,7 @@ The header shows the project's checks when there are any: `검사 통과`, `검�
 
 ### Places after 새로고침
 
-Where lines go on **새로고침** has one answer, `place()` in `src/gh-model.ts`: the PR's two diffs first, then the file's own diff between the old and the new commit (`gh.lines`: the clone's git, else GitHub's file contents). A suggested edit, note or explain place neither can tell keeps its old line and gets `unconfirmed: true`, shown as `새로고침 후 위치를 확인하지 못함`; nothing is dropped. A finding still to decide follows only lines whose neighbours did not change, else it stays with its old round.
+Where lines go on **새로고침** has one answer, `place()` in `src/gh-model.ts`: the PR's two diffs first, then the file's own diff between the old and the new commit (`gh.lines`: the clone's git, else GitHub's file contents). A suggested edit, note or explain place neither can tell keeps its old line and gets `unconfirmed: true`, shown as `새로고침 후 위치를 확인하지 못함`; nothing is dropped. A finding still to decide follows only lines whose neighbours did not change, else it stays with its old round. Comment boxes and question cards need a line the new diff shows, so they follow their text only (`carryAnchor`, the same `follow()` as findings) and otherwise become a file comment. Of a review whose files are the agent's own (`repo.readAt`) only the shown lines count; the rest is placed by the file's diff since that commit.
 
 ### 에이전트에게 고치게 하기
 

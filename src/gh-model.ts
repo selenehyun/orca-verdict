@@ -356,11 +356,11 @@ export function changedFiles(before: Review['files'], after: Review['files']): s
   return [...new Set([...was.keys(), ...now.keys()])].filter((p) => was.get(p) !== now.get(p))
 }
 
-/** The lines a finding or note sits on in a file's diff, trimmed: the new side (a deleted file's old side), as the format checks them. */
-const shownLines = (f: ReviewFile | undefined) => {
-  const deleted = !!f && fileStatus(f) === 'deleted'
+/** One side of a file's diff, trimmed; unless told, the one a finding or note sits on: the new side (a deleted file's old
+ *  side), as the format checks them. */
+const shownLines = (f: ReviewFile | undefined, left = !!f && fileStatus(f) === 'deleted') => {
   return (f?.hunks ?? []).flatMap((h) => h.lines).flatMap((l) => {
-    const no = deleted ? l.oldNo : l.type !== 'del' ? l.newNo : undefined
+    const no = left ? l.oldNo : l.type !== 'del' ? l.newNo : undefined
     return no === undefined ? [] : [{ no, text: l.text.trim() }]
   })
 }
@@ -369,12 +369,12 @@ const shownLines = (f: ReviewFile | undefined) => {
  *  to the nearest place the fresh diff shows it with the same line on each side where the old diff showed one (the
  *  same text alone may be another function's); undefined when it is not there (the old number would point at other
  *  code), null when there is no text to follow. */
-function follow(old: Review, fresh: Review, path: string, line: number, end: number, quote?: string): number | undefined | null {
-  const was = new Map(shownLines(old.files.find((x) => x.path === path)).map((l) => [l.no, l.text]))
+function follow(old: Review, fresh: Review, path: string, line: number, end: number, quote?: string, left?: boolean): number | undefined | null {
+  const was = new Map(shownLines(old.files.find((x) => x.path === path), left).map((l) => [l.no, l.text]))
   const text = Array.from({ length: end - line + 1 }, (_, k) => was.get(line + k))
   const want = text.every((x) => x !== undefined) ? (text as string[]) : quote?.split('\n').map((x) => x.trim())
   if (!want?.some(Boolean)) return null
-  const now = shownLines(fresh.files.find((x) => x.path === path))
+  const now = shownLines(fresh.files.find((x) => x.path === path), left)
   const byNo = new Map(now.map((l) => [l.no, l.text]))
   const [above, below] = [was.get(line - 1), was.get(line + want.length)]
   const at = now
@@ -416,6 +416,10 @@ type Carry = { old: Review; fresh: Review; moved: Set<string>; rebased: boolean;
 /** The commit a review's code is read at. */
 const headOf = (r: Review) => readHead(r.repo) ?? r.github?.headSha
 const baseOf = (r: Review) => r.repo?.mergeBase ?? r.github?.mergeBase
+const rebasedTo = (old: Review, fresh: Review) => {
+  const [was, now] = [baseOf(old), baseOf(fresh)]
+  return was && now ? was !== now : old.github?.baseSha !== fresh.github?.baseSha
+}
 
 /** Where lines `line`..`end` of one side of `path` are after a refresh: the one answer for findings outside the change, notes,
  *  edits and explanations. The two PR diffs settle it when they show the lines, or when both start from the same base. Else
@@ -430,7 +434,10 @@ function place(c: Carry, path: string, ref: 'base' | 'head', line: number, end: 
   const capped = !(was && now) && !!(c.old.github?.filesCapped || c.fresh.github?.filesCapped)
   // Its name left the diff, or was given up in it: the path may no longer exist.
   const renamed = !now && (!!was?.previousPath || c.fresh.files.some((f) => f.previousPath === path))
-  const known = !capped && !renamed && ![was, now].some((f) => f?.note === 'missing' || f?.note === 'binary')
+  // Of the agent's own files (repo.readAt) only the lines shown count: a file or hunk they leave out says nothing, and lines
+  // they do not show were checked at that commit, so the file's own diff from there tells.
+  const own = !!(c.old.repo?.readAt || c.fresh.repo?.readAt)
+  const known = !own && !capped && !renamed && ![was, now].some((f) => f?.note === 'missing' || f?.note === 'binary')
   let gone = false
   if (ref === 'base' ? !c.rebased : !c.moved.has(path) && (allShown || (known && !c.rebased))) return { line, state: 'sure' }
   // A diff whose lines were never read says nothing of where they were: the file's own diff does.
@@ -490,8 +497,7 @@ const checksAfter = ({ earlier: _was, ...checks }: AgentChecks, head?: string): 
 export function carryReview(old: Review, fresh: Review, maps: Maps = {}): { review: Review; changed: string[]; lost: boolean; asks: Record<string, Versions> } {
   const changed = changedFiles(old.files, fresh.files)
   const moved = new Set(changed)
-  const [was, now] = [baseOf(old), baseOf(fresh)]
-  const rebased = was && now ? was !== now : old.github?.baseSha !== fresh.github?.baseSha
+  const rebased = rebasedTo(old, fresh)
   const c: Carry = { old, fresh, moved, rebased, maps, asks: {} }
   const details = old.findings.map((f) => moveDetails(f, c))
   const findings = details.map((f) => {
@@ -512,32 +518,33 @@ export function carryReview(old: Review, fresh: Review, maps: Maps = {}): { revi
     const at = place(c, n.file, 'head', n.line, n.line)
     return at.state === 'gone' ? undefined : movePlace(n, at)
   })
-  // A checkout review's pinned commits follow the diff, so the walkthrough and agents read the code it shows.
+  // A checkout review's pinned commits follow the diff, so the walkthrough and agents read the code it shows: the files are
+  // now exactly that head's, so `headSha` again where `readAt` stood (format.ts Repo).
   const pin = fresh.github
   const repo = old.repo && pin && (({ mergeBase: _was, readAt: _own, ...r }) => ({ ...r, headSha: pin.headSha, ...(pin.mergeBase ? { mergeBase: pin.mergeBase } : {}) }))(old.repo)
   return {
-    review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), ...(repo ? { repo } : {}), ...(old.checks && headOf(old) !== headOf(fresh) ? { checks: checksAfter(old.checks, headOf(fresh)) } : {}), files: fresh.files, github: fresh.github, findings: findings.map((f, i) => f ?? details[i]!), notes: notes.map((n, i) => n ?? old.notes[i]!) },
+    review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), ...(repo ? { repo } : {}), ...(old.checks && diffAt(old).head !== diffAt(fresh).head ? { checks: checksAfter(old.checks, headOf(fresh)) } : {}), files: fresh.files, github: fresh.github, findings: findings.map((f, i) => f ?? details[i]!), notes: notes.map((n, i) => n ?? old.notes[i]!) },
     changed,
     lost: findings.includes(undefined) || notes.includes(undefined),
     asks: c.asks
   }
 }
 
-/** Where lines of a file sit on the fresh diff: the side the format checks follows its text (as a finding does); the old
- *  side of a changed file keeps its numbers while it shows the same text there. Undefined: not found again. */
+/** Where a comment box's or question card's lines sit on the fresh diff: they follow their text as findings do (`follow`),
+ *  on their own side. Undefined: not shown there. No `place`: GitHub takes a comment only on lines the diff shows, so where
+ *  the file's own diff would put others is of no use here. */
 export function carryAnchor(old: Review, fresh: Review, path: string, a: LineAnchor): LineAnchor | undefined {
-  const was = old.files.find((f) => f.path === path)
-  const now = fresh.files.find((f) => f.path === path)
-  if (!was || !now || (a.startSide ?? a.side) !== a.side) return undefined
+  if ((a.startSide ?? a.side) !== a.side) return undefined
   const from = a.startLine ?? a.line
-  const main = (f: ReviewFile) => (fileStatus(f) === 'deleted' ? 'LEFT' : 'RIGHT')
-  if (a.side === main(was) && a.side === main(now)) {
-    const at = follow(old, fresh, path, from, a.line)
-    return at ? { ...a, line: at + a.line - from, ...(a.startLine !== undefined ? { startLine: at } : {}) } : undefined
+  const left = a.side === 'LEFT'
+  // The old side of an unmoved base is the same file: the same lines, if still shown.
+  if (left && !old.repo?.readAt && !rebasedTo(old, fresh)) {
+    const [was, now] = [old, fresh].map((r) => new Map(shownLines(r.files.find((f) => f.path === path), true).map((l) => [l.no, l.text])))
+    for (let n = from; n <= a.line; n++) if (!now!.has(n) || now!.get(n) !== was!.get(n)) return undefined
+    return a
   }
-  if (a.side !== 'LEFT') return undefined
-  const text = (f: ReviewFile) => (f.hunks ?? []).flatMap((x) => x.lines).filter((l) => l.oldNo !== undefined && l.oldNo >= from && l.oldNo <= a.line).map((l) => l.text)
-  return text(now).length === a.line - from + 1 && text(now).join('\n') === text(was).join('\n') ? a : undefined
+  const at = follow(old, fresh, path, from, a.line, undefined, left)
+  return at ? { ...a, line: at + a.line - from, ...(a.startLine !== undefined ? { startLine: at } : {}) } : undefined
 }
 
 // ---------- markdown ----------
