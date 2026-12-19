@@ -935,9 +935,6 @@ function show(result: ParseResult, same = false) {
   // Reading repaired the file (duplicate ids merged or renamed, live steps lifted): write the repaired review back, once.
   if (result.repaired?.length) console.warn(`review-tour: repaired the review file: ${result.repaired.join('; ')}`)
   if (result.repaired?.length) docApi.change({ ok: true, review })
-  // Found while the first frame draws (it can scan every workspace). A refused tab, or one whose bind is on its way with an
-  // older text, is bound with this one: the write it had not shown, or the person's fix.
-  if (!bound) void bindHome(review, !!(refusal || binding))
   // Another review in the file (a new round): the old one's view state is saved, its own is read.
   const another = !!before && (before.id !== review.id || !sameReview(before, review))
   if (replaced.has(result)) flash(t('toast.otherReview'), 6000, false)
@@ -947,6 +944,10 @@ function show(result: ParseResult, same = false) {
     drawn = loaded = false
     selected = new Set()
   }
+  // Found while the first frame draws (it can scan every workspace). A refused tab, or one whose bind is on its way with an
+  // older text, is bound with this one: the write it had not shown, or the person's fix. After `drawn`: a refused tab draws
+  // here, and another review is drawn only once its ledger and view state are (open).
+  if (!bound) void bindHome(review, !!(refusal || binding))
   if (firstLoad || another) return void open(review, another)
   if (!drawn) return // the first draw is on its way, and shows this text
   if (!same) {

@@ -1124,7 +1124,7 @@ if (process.argv[5] === 'popup') {
   await ev(`(() => {
     const H = window.__handlers
     const calls = (window.__calls = [])
-    const texts = {}
+    const texts = (window.__texts = {})
     H['upload.part'] = async ({ token, text }) => (await new Promise((ok) => setTimeout(ok, 300)), (token ??= 'u' + Object.keys(texts).length), (texts[token] = (texts[token] ?? '') + text), { token })
     H['director.open'] = async (x) => (calls.push('open ' + (x.upload ? JSON.parse(texts[x.upload]) : x).brief.code), { available: true, model: 'stub', effort: 'low' })
     H['director.close'] = async () => (calls.push('close'), { ok: true })
@@ -1190,9 +1190,30 @@ if (process.argv[5] === 'popup') {
     H['skills.scan'] = async () => ({ list: [] })
     H['skills.list'] = () => new Promise((ok) => window.__lists.push((name) => ok({ agent: 'claude', list: [{ name, description: '' }] })))
     window.__bindTo = (ws) => { H['review.bind'] = async () => ({ workspacePath: ws, file: ws + '/r.orcareview' }); window.__pon['review.rebind'].forEach((f) => f()) }
-    window.__bindTo('/ws/a')
   })()`)
+  // A skill pressed before the tab's first bind has found its file goes to that file: it is the same review.
+  await ev(`(async () => {
+    const H = window.__handlers
+    window.__attachWas = H['agent.attach']
+    window.__typed = []
+    H['skills.run'] = async () => (window.__typed.push('run'), { agent: 'claude', terminalId: 't1' })
+    H['agent.attach'] = ({ start }) => (start ? new Promise((ok) => (window.__attach = () => ok({ workspace: { id: 'ws1', name: 'z' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } }))) : window.__attachWas())
+    await orca.storage.set('skills:/ws/z', { claude: { at: '2026-12-19T09:00:00Z', list: [{ name: 'early', description: '' }] } })
+    const r = JSON.parse(window.__text)
+    window.__replace(JSON.stringify({ ...r, repo: { ...r.repo, workspacePath: '/ws/z' } }))
+  })()`)
+  await sleep(500)
+  await press('.skills-btn')
+  await sleep(300)
+  await press('.skills-list label')
+  await press('.skills-pop button.primary')
+  await ev(`window.__bindTo('/ws/z')`)
+  await sleep(500)
+  await ev('window.__attach()')
   await sleep(800)
+  check((await ev('window.__typed.join()')) === 'run', `a skill pressed before the first bind is sent once bound: ${await ev('window.__typed.join()')}`)
+  await ev(`window.__handlers['agent.attach'] = window.__attachWas; window.__lists.length = 0; window.__bindTo('/ws/a')`)
+  await sleep(1500)
   await ev(`window.__bindTo('/ws/b')`)
   await sleep(800)
   check((await ev('window.__lists.length')) === 2, 'the second workspace asks for its own list while the first is on its way')
@@ -1214,7 +1235,7 @@ if (process.argv[5] === 'popup') {
     H['agent.attach'] = () => new Promise((ok) => (window.__attach = () => ok({ workspace: { id: 'ws1', name: 'b' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })))
     H['skills.run'] = async () => (window.__typed.push('run'), { agent: 'claude', terminalId: 't1' })
     H['skills.ask'] = async ({ force }) => {
-      if (!force) throw new Error('not now')
+      if (!force) return new Promise((_, fail) => setTimeout(() => fail(new Error('not now')), 2000))
       window.__typed.push('ask')
       window.__other('other-review-2')
       throw new Error('\\u2063i18n:handoff.notThisFile{"files":"x"}')
@@ -1226,10 +1247,24 @@ if (process.argv[5] === 'popup') {
   await sleep(300)
   await ev('window.__attach()')
   await sleep(800)
-  check((await ev('window.__typed.join()')) === '' && (await ev(`document.querySelector('.skills-pop')?.textContent.includes('다른 리뷰') ?? false`)), `the chosen skill is not sent for another review: ${await ev('window.__typed.join()')}`)
+  check((await ev('window.__typed.join()')) === '' && (await ev(`document.body.textContent.includes('스킬을 보내지 않았어요') && !document.querySelector('.skills-pop .fail-note, .skills-pop input:checked')`)), `the chosen skill is not sent for another review: ${await ev('window.__typed.join()')}`)
+  await sleep(2000)
   await press('.skills-head button') // refresh: refused as another review takes the file
   await sleep(1500)
   check((await ev('window.__typed.join()')) === 'ask', `an ask refused as another review came is not sent for that one: ${await ev('window.__typed.join()')}`)
+  // Another review in a tab whose bind was refused: its director is opened for its own ledger.
+  await ev(`(() => {
+    const H = window.__handlers
+    window.__costs = []
+    H['director.close'] = async () => ({ ok: true })
+    H['director.open'] = async (x) => (window.__costs.push((x.upload ? JSON.parse(window.__texts[x.upload]) : x).cost), { available: true, model: 'stub', effort: 'low' })
+    H['review.bind'] = async () => { throw new Error('\\u2063i18n:workspace.remote{"name":"feature","host":"ssh:devbox"}') }
+    window.__pon['review.rebind'].forEach((f) => f())
+  })()`)
+  await sleep(1000)
+  await ev(`(() => { const r = JSON.parse(window.__text); window.__costs.length = 0; window.__handlers['review.bind'] = async () => ({ workspacePath: '/ws/b', file: '/ws/b/r.orcareview' }); window.__replace(JSON.stringify({ ...r, id: 'other-review-3', title: 'Other 3', repo: { ...r.repo, headSha: 'f'.repeat(40) } })) })()`)
+  await sleep(5000) // its brief crosses in pieces
+  check((await ev('window.__costs.join()')) === 'cost:other-review-3', `the new review's director is booked on it: ${await ev('window.__costs.join()')}`)
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's

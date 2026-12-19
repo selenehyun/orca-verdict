@@ -57,8 +57,10 @@ export function mountSkills(next: SkillsHost) {
 const whereOf = (tags: string[]): SkillsWhere => ({ ...host.where(), review: { tags } })
 /** The file and the review on screen. What types into the session is sent for the pair it was made for, at every try: for
  *  another one it would be a wrong message. */
-const shownNow = () => `${host.file() ?? ''}\n${host.cost()}`
-const askOf = (s: { terminalId: string }) => `${s.terminalId}\n${shownNow()}`
+const shownNow = () => ({ file: host.file(), cost: host.cost() })
+/** A file not known at the press (the tab's first bind was on its way) is the one that bind found. */
+const still = (at: ReturnType<typeof shownNow>) => at.cost === host.cost() && (at.file === undefined || at.file === host.file())
+const askOf = (s: { terminalId: string }) => `${s.terminalId}\n${host.file() ?? ''}\n${host.cost()}`
 /** The session's own list: one another session reported does not count. */
 const listOf = (r: Review) => {
   const s = host.session()
@@ -80,11 +82,11 @@ async function ask(force = false, pressed = false) {
     if (asked.delete(id)) host.render()
   }, ASK_WAIT_MS))
   await ofTab((tags) => {
-    if (shownNow() !== at) throw new Error(coded('skills.otherReview'))
+    if (!still(at)) throw new Error(coded('skills.otherReview'))
     return tab('skills.ask', { ...whereOf(tags), session: s.terminalId, ...(force ? { force } : {}), ...(pressed ? { pressed } : {}) }, SEND)
   }).catch((e: Error) => {
     asked.delete(id) // the next open asks again
-    if (shownNow() !== at) return // about a review no longer on screen: the one there now asks for itself
+    if (!still(at)) return // about a review no longer on screen: the one there now asks for itself
     const failed = textOf(why(e))
     askFailed.set(id, failed)
     if (force || pressed || codeOf(why(e)) !== 'handoff.retryInWorkspace') host.flash(failed) // unfocused: the popover says it
@@ -183,22 +185,24 @@ function run() {
   const typed = list.filter((x) => x.userOnly && picked.has(x.name)).map((x) => x.name)
   if (!names.length) return
   const at = shownNow()
-  const still = () => {
-    if (shownNow() !== at) throw new Error(coded('skills.otherReview'))
-  }
+  // Said once, with no retry: that would run the old picks on the review there now.
+  const left = () => (picked.clear(), host.flash(t('skills.otherReview')))
   void presses.run('run', async () => {
     // A list from the background call (claude's): the session the skills run in opens first.
     const had = !!host.session()
     if (!had) await host.openAgent()
-    still()
+    if (!still(at)) return left()
     const s = host.session()
     if (!s) throw new Error(host.openFailed() ?? coded('skills.noSession'))
     // Another agent opened (the runner setting): its own list must come first, the skills may differ.
     if (!had && s.agent !== 'claude' && !listOf(r)) return void (await ask(false, true), host.flash(t('skills.loading')))
     const out = await ofTab((tags) => {
-      still()
+      if (!still(at)) throw new Error(coded('skills.otherReview'))
       return sent('skills.run', { ...whereOf(tags), session: s.terminalId, names, ...(typed.length ? { typed } : {}) }, SEND)
+    }).catch((e: unknown) => {
+      if (codeOf(why(e)) !== 'skills.otherReview') throw e
     })
+    if (!out) return left()
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
     picked.clear()
