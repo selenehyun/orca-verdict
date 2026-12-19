@@ -3,7 +3,7 @@
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { lstat as lstat3, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep } from "node:path";
+import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/i18n/en.ts
 var en = {
@@ -4757,10 +4757,10 @@ function parseReview(text2) {
       if (id && ids.has(id)) err(`${at2}.id: "${id}" is used twice`);
       if (id) ids.add(id);
       const file = str2(f, "file", at2);
-      const outside = f.kind === "pre-existing";
-      const lines = file === void 0 || outside ? void 0 : newLines.get(file);
-      if (file !== void 0 && !outside && !newLines.has(file)) err(`${at2}.file: "${file}" is not one of files[].path`);
-      if (file !== void 0 && outside && !isRepoPath(file)) err(`${at2}.file: expected a path inside the repository`);
+      const outside2 = f.kind === "pre-existing";
+      const lines = file === void 0 || outside2 ? void 0 : newLines.get(file);
+      if (file !== void 0 && !outside2 && !newLines.has(file)) err(`${at2}.file: "${file}" is not one of files[].path`);
+      if (file !== void 0 && outside2 && !isRepoPath(file)) err(`${at2}.file: expected a path inside the repository`);
       const line = f.line;
       if (!isLineNo(line)) err(`${at2}.line: expected a positive integer`);
       else if (lines && !lines.has(line)) err(`${at2}.line: ${line} is not a new-side line shown in ${file}`);
@@ -5237,34 +5237,54 @@ async function writeReply(home, id, reply) {
 
 // src/git.ts
 import { execFile } from "node:child_process";
-import { statSync } from "node:fs";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { lstat } from "node:fs/promises";
-import { isAbsolute, join as join2, resolve as fullPath } from "node:path";
-if (process.platform === "win32") process.env.NoDefaultCurrentDirectoryInExePath = "1";
-function findProgram(name, path = process.env.PATH, more = []) {
-  const win = process.platform === "win32";
-  const dirs = win ? (path ?? "").replaceAll('"', "").split(";") : (path ?? "").split(":");
-  for (const dir of [...dirs, ...more]) {
-    if (!isAbsolute(dir)) continue;
-    for (const ext of win ? [".com", ".exe"] : [""]) {
-      const file = fullPath(dir, name + ext);
-      if (isFile(file)) return file;
-    }
-  }
-  return void 0;
-}
-function isFile(path) {
+import { isAbsolute, join as join2, resolve as fullPath, sep } from "node:path";
+var WIN = process.platform === "win32";
+var isFullPath = (dir) => WIN ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(dir) : dir.startsWith("/");
+var pathDirs = (path) => WIN ? [...path.matchAll(/(?:"[^"]*"?|[^;"])+/g)].map((m) => m[0].replaceAll('"', "")) : path.split(":");
+var realOr = (p) => {
   try {
-    return statSync(path).isFile();
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+};
+function outside(file, dir) {
+  const d = realOr(dir).replace(/[\\/]+$/, "");
+  return /^([A-Za-z]:)?$/.test(d) || !realOr(file).startsWith(d + sep);
+}
+function isProgram(file) {
+  try {
+    if (!statSync(file).isFile()) return false;
+    if (!WIN) accessSync(file, constants.X_OK);
+    return true;
   } catch {
     return false;
   }
 }
+if (process.env.PATH !== void 0) process.env.PATH = pathDirs(process.env.PATH).filter(isFullPath).join(WIN ? ";" : ":");
+if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = "1";
+function findProgram(name, path, more = [], avoid = []) {
+  for (const dir of [...pathDirs(path), ...more]) {
+    if (!isFullPath(dir)) continue;
+    for (const ext of WIN ? [".com", ".exe"] : [""]) {
+      const file = `${dir.replace(/[\\/]$/, "")}${WIN ? "\\" : "/"}${name}${ext}`;
+      if (isProgram(file) && avoid.every((d) => outside(file, d))) return file;
+    }
+  }
+  return void 0;
+}
 var found = /* @__PURE__ */ new Map();
 function execProgram(name, args, options, done) {
-  const key = `${name}\0${process.env.PATH}`;
-  if (!found.get(key)) found.set(key, isAbsolute(name) ? name : findProgram(name));
-  const file = found.get(key);
+  const path = (options.env ?? process.env).PATH ?? (WIN ? "" : "/usr/bin:/bin");
+  const avoid = [fullPath(options.cwd ?? "."), ...args[0] === "-C" && args[1] ? [fullPath(options.cwd ?? ".", args[1])] : []];
+  const key = [name, path, ...avoid].join("\0");
+  let file = isAbsolute(name) ? name : found.get(key);
+  if (!isAbsolute(name) && !(file && isProgram(file))) {
+    file = findProgram(name, path, [], avoid);
+    if (file) found.set(key, file);
+  }
   if (file) return execFile(file, args, options, done);
   done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
 }
@@ -5839,11 +5859,11 @@ async function locate(args, ctx) {
     const fromPath = basename2(p).slice(0, -EXT.length);
     if (id !== void 0 && id !== fromPath) fail("id and path name different reviews");
     const root2 = await workspaceRoot(args, ctx);
-    if (![root2, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep))) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
+    if (![root2, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
     const st2 = await lstat3(p).catch(() => fail(`path: ${p} does not exist`));
     if (st2.isSymbolicLink() || !st2.isFile()) fail("the review must be a regular file, not a link");
     const real = await realpath2(p);
-    if (!real.startsWith(root2 + sep)) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
+    if (!real.startsWith(root2 + sep2)) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
     return { root: root2, file: real, id: fromPath };
   }
   if (typeof id !== "string" || !ASK_ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
@@ -6224,9 +6244,9 @@ async function reviewImport(args, ctx) {
     const p = args.path;
     if (typeof p !== "string" || !isAbsolute2(p) || !p.endsWith(".json")) fail("path: expected the absolute path of a .json report (or pass data)");
     const root = await workspaceRoot(args, ctx);
-    if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep))) fail(`path: must be inside the workspace ${root}`);
+    if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be inside the workspace ${root}`);
     const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));
-    if (!real.startsWith(root + sep)) fail(`path: must be inside the workspace ${root}`);
+    if (!real.startsWith(root + sep2)) fail(`path: must be inside the workspace ${root}`);
     if ((await stat3(real)).size > MAX_FILE_BYTES) fail("report is too large");
     const raw = await readFile3(real, "utf8");
     try {

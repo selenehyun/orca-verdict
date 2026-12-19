@@ -23,7 +23,7 @@ import { parseReview } from './format'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf } from './i18n'
-import { execProgram } from './git'
+import { execProgram, outside } from './git'
 import { ghExec } from './github'
 import { isPrBranch, parsePrUrl, samePr } from './gh-model'
 
@@ -497,7 +497,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
     const ws = await deps.resolveWorkspace(workspacePath).catch(() => undefined)
     if (!ws) return { started: false, error: coded('worker.noWorkspace') }
     const { agent, model, effort, cli, missing } = await runnerFor(panel.id, 'investigate')
-    if (!cli) return { started: false, error: missing }
+    if (!cli || !outside(cli, ws.path)) return { started: false, error: missing }
     if (cancelled.delete(ask.requestId)) return { started: false, error: coded('live.cancelled') }
     const inv = new Investigator({ command: [cli], agent, model, effort, onUsage: costTo(orca, panel.id, 'investigate') })
     checks.set(ask.requestId, inv)
@@ -529,8 +529,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
   // 리뷰 스킬 before a session reports: one claude -p in the review's workspace lists what it can invoke.
   orca.panels.handle('skills.list', async ({ workspacePath, locale }, { panel }) => {
     const { model, effort, cli, missing } = await runnerFor(panel.id, 'director')
-    if (!cli) throw new Error(missing)
     const ws = await deps.resolveWorkspace(workspacePath)
+    if (!cli || !outside(cli, ws.path)) throw new Error(missing)
     const stdout = await new Promise<string>((resolve, fail) => {
       const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (!e || /^\s*\{[\s\S]*\}\s*$/.test(String(out)) ? resolve(String(out)) : fail(e)))
       child.stdin?.on('error', () => {}) // EPIPE when the CLI exits first: the callback above reports it

@@ -34,7 +34,7 @@ export function ghExec(cwd?: string, timeout = 60_000): Exec {
       child?.stdin?.end(stdin ?? '')
     })
   return async (args, stdin) => {
-    for (const bin of found ? [found] : GH_PATHS) {
+    for (const bin of found ? [found, ...GH_PATHS] : GH_PATHS) {
       const r = await once(bin, args, stdin)
       if (r.missing) continue
       found = bin

@@ -1,44 +1,73 @@
 /** `git diff base...head` → review files. Node only: used by the worker and the MCP server, never the editor. */
 import { execFile } from 'node:child_process'
-import { statSync } from 'node:fs'
+import { accessSync, constants, realpathSync, statSync } from 'node:fs'
 import { lstat } from 'node:fs/promises'
-import { isAbsolute, join, resolve as fullPath } from 'node:path'
+import { isAbsolute, join, resolve as fullPath, sep } from 'node:path'
 import { bothSides, isRepoPath, type DiffLine, type Hunk, type ReviewFile } from './format'
 
-// What the programs started here start in turn (the agent CLIs, gh, git) skips the working folder too, where it knows this
-// variable. Not enough for our own calls: Node 18 and 20, which may run the MCP server, do not read it.
-if (process.platform === 'win32') process.env.NoDefaultCurrentDirectoryInExePath = '1'
-
-/** The full path `name` has on PATH, then in `more`, so the folder it is started in never decides which file runs: an
- *  empty or relative entry is skipped. On Windows only .com and .exe, as Node starts without a shell. */
-export function findProgram(name: string, path = process.env.PATH, more: string[] = []): string | undefined {
-  const win = process.platform === 'win32'
-  const dirs = win ? (path ?? '').replaceAll('"', '').split(';') : (path ?? '').split(':')
-  for (const dir of [...dirs, ...more]) {
-    if (!isAbsolute(dir)) continue
-    for (const ext of win ? ['.com', '.exe'] : ['']) {
-      const file = fullPath(dir, name + ext)
-      if (isFile(file)) return file
-    }
-  }
-  return undefined
-}
-export function isFile(path: string): boolean {
+const WIN = process.platform === 'win32'
+/** A folder named in full: `/x`; on Windows `C:\x` or `\\srv\x`, never `\x` or `C:x`, which depend on the current drive or folder. */
+export const isFullPath = (dir: string) => (WIN ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(dir) : dir.startsWith('/'))
+/** PATH's folders as the system splits them: on Windows `;` inside quotes is part of a folder. */
+const pathDirs = (path: string) => (WIN ? [...path.matchAll(/(?:"[^"]*"?|[^;"])+/g)].map((m) => m[0].replaceAll('"', '')) : path.split(':'))
+const realOr = (p: string) => {
   try {
-    return statSync(path).isFile()
+    return realpathSync(p)
+  } catch {
+    return p
+  }
+}
+/** `file` does not really lie inside `dir`, also through a link: a checkout's own files never run as a program of ours. */
+export function outside(file: string, dir: string): boolean {
+  const d = realOr(dir).replace(/[\\/]+$/, '')
+  return /^([A-Za-z]:)?$/.test(d) || !realOr(file).startsWith(d + sep) // a drive's or the system's root holds everything
+}
+/** A file this process may start: on Unix one it may execute, as execFile's own search takes. */
+export function isProgram(file: string): boolean {
+  try {
+    if (!statSync(file).isFile()) return false
+    if (!WIN) accessSync(file, constants.X_OK)
+    return true
   } catch {
     return false
   }
 }
 
-const found = new Map<string, string | undefined>()
-/** execFile for git and gh; every call of them goes through here. A bare name is looked up in the working folder, a
- *  checkout, before PATH on Windows, and for an empty or relative PATH entry anywhere: the full path is started instead,
- *  and a program not on PATH is the ENOENT it always was. A full path is started as given. */
+// Programs started from here (git, gh, the agent CLIs) and what they start in turn look a bare name up on PATH: without
+// empty or relative entries, none of them is read from the folder it runs in, a checkout. The plugin worker and the MCP
+// server are processes of their own, so this reaches their children. On Windows the variable also keeps those children
+// from looking in their working folder first, where they know it (our own calls do not rely on it: Node 18 and 20 ignore it).
+if (process.env.PATH !== undefined) process.env.PATH = pathDirs(process.env.PATH).filter(isFullPath).join(WIN ? ';' : ':')
+if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = '1'
+
+/** The full path `name` has on PATH, then in `more`: only folders named in full, and never a file that really lies inside
+ *  one of `avoid` (the checkout it is about to run in, also through a link). On Windows only .com and .exe, as Node starts
+ *  without a shell. The folder is not normalised: `a/../b` goes through the link `a` as the system's own search does. */
+export function findProgram(name: string, path: string, more: string[] = [], avoid: string[] = []): string | undefined {
+  for (const dir of [...pathDirs(path), ...more]) {
+    if (!isFullPath(dir)) continue
+    for (const ext of WIN ? ['.com', '.exe'] : ['']) {
+      const file = `${dir.replace(/[\\/]$/, '')}${WIN ? '\\' : '/'}${name}${ext}`
+      if (isProgram(file) && avoid.every((d) => outside(file, d))) return file
+    }
+  }
+  return undefined
+}
+
+const found = new Map<string, string>()
+/** execFile for git and gh; every call of them goes through here. A bare name is looked up as findProgram does, away from
+ *  the folders the call works in (its cwd, else this process's, and git's -C), and the full path is started; a program not
+ *  found is the ENOENT it always was. PATH unset searches /usr/bin:/bin, as Node does. A path found before is looked up
+ *  again once it is gone. */
 export function execProgram(name: string, args: string[], options: Parameters<typeof execFile>[2], done: Parameters<typeof execFile>[3]) {
-  const key = `${name}\0${process.env.PATH}`
-  if (!found.get(key)) found.set(key, isAbsolute(name) ? name : findProgram(name))
-  const file = found.get(key)
+  const path = (options.env ?? process.env).PATH ?? (WIN ? '' : '/usr/bin:/bin')
+  const avoid = [fullPath(options.cwd ?? '.'), ...(args[0] === '-C' && args[1] ? [fullPath(options.cwd ?? '.', args[1])] : [])]
+  const key = [name, path, ...avoid].join('\0')
+  let file = isAbsolute(name) ? name : found.get(key)
+  if (!isAbsolute(name) && !(file && isProgram(file))) {
+    file = findProgram(name, path, [], avoid)
+    if (file) found.set(key, file)
+  }
   if (file) return execFile(file, args, options, done)
   done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
 }

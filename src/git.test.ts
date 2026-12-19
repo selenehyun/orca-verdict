@@ -1,10 +1,11 @@
 import { assert, test } from 'orca/testing'
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { gitDiff, isSafeRef, parseUnifiedDiff, run } from './git'
-import { ghExec } from './github'
-import { run as runIn } from './pr-local'
+import { basename, join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { gitChangedSince, gitDiff, isSafeRef, parseUnifiedDiff, run } from './git'
+import { diffTexts, ghExec } from './github'
 import { makeRepo } from './test-repo'
 
 test('parses a unified diff into files, hunks and line numbers', () => {
@@ -90,27 +91,30 @@ test('a kept file emptied, or an empty one filled, is not a deleted nor an added
   assert.deepEqual(parseUnifiedDiff(diff).map((f) => [f.path, f.status, f.note]), [['a.ts', undefined, 'emptied'], ['b.ts', 'modified', undefined]])
 })
 
-test('git and gh are started by their full path on PATH, never from a relative entry, else reported missing', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'programs-'))
-  const bin = join(dir, 'bin')
-  const was = { platform: process.platform, path: process.env.PATH }
-  const platform = (value: string) => Object.defineProperty(process, 'platform', { value })
-  await mkdir(bin)
-  for (const name of ['git', 'gh']) {
-    await writeFile(join(bin, `${name}.exe`), '#!/bin/sh\necho "$0"\n')
-    await chmod(join(bin, `${name}.exe`), 0o755)
+test('git and gh run from a PATH folder named in full, outside the checkout, executable; children get that PATH', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'programs-')))
+  const checkout = join(dir, 'checkout')
+  const rel = relative(process.cwd(), join(dir, 'rel'))
+  const program = async (folder: string, mode = 0o755) => {
+    await mkdir(folder, { recursive: true })
+    for (const name of ['git', 'gh']) await writeFile(join(folder, name), `#!/bin/sh\necho ${basename(folder)}\n`, { mode })
   }
+  await program(join(dir, 'rel'))
+  await program(join(checkout, 'bin'))
+  await program(join(dir, 'plain'), 0o644)
+  await program(join(dir, 'good'))
+  const was = process.env.PATH
+  process.env.PATH = ['', rel, join(checkout, 'bin'), join(dir, 'plain'), join(dir, 'good')].join(':')
   try {
-    platform('win32')
-    process.env.PATH = `;.;bin;"${bin}"`
-    assert.equal(await run(dir, ['status']), `${bin}/git.exe\n`)
-    assert.equal(await runIn('git', ['status'], dir), `${bin}/git.exe\n`)
-    assert.equal((await ghExec(dir)(['--version'])).stdout, `${bin}/gh.exe\n`)
-    process.env.PATH = ';.;bin'
-    assert.equal(await run(dir, ['status']).catch((e: Error) => e.message), 'git status failed: spawn git ENOENT')
+    assert.equal(await run(checkout, ['--version']), 'good\n')
+    assert.equal((await ghExec(checkout)(['--version'])).stdout, 'good\n')
+    const tools = fileURLToPath(new URL('../mcp/tools.mjs', import.meta.url))
+    const env = await new Promise<string>((ok, no) =>
+      execFile(process.execPath, ['-e', `import(${JSON.stringify(tools)}).then(() => process.stdout.write(process.env.PATH))`], { env: { PATH: process.env.PATH } }, (e, out) => (e ? no(e) : ok(out)))
+    )
+    assert.equal(env, [join(checkout, 'bin'), join(dir, 'plain'), join(dir, 'good')].join(':'))
   } finally {
-    platform(was.platform)
-    process.env.PATH = was.path
+    process.env.PATH = was
     await rm(dir, { recursive: true, force: true })
   }
 })
@@ -122,7 +126,21 @@ test('a diff holds the committed text, not what the text converter of the user m
     await git('config', 'diff.mark.textconv', 'sed s/^/converted:/')
     const [file] = await gitDiff(root, 'main', 'feature')
     assert.deepEqual(file.hunks!.flatMap((h) => h.lines.map((l) => `${l.type} ${l.text}`)), ['ctx one', 'del two', 'add TWO', 'ctx three', 'add four'])
+    // diff.submodule=diff runs a diff inside the submodule, which --no-textconv does not reach.
+    await git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', root, 'sub')
+    await git('commit', '-qm', 'sub')
+    await git('-C', 'sub', 'config', 'diff.mark.textconv', 'sed s/^/converted:/')
+    await writeFile(join(root, 'sub', '.git', 'info', 'attributes').replace('sub/.git', '.git/modules/sub'), '*.ts diff=mark\n')
+    await git('-C', 'sub', 'checkout', '-q', 'main')
+    await git('config', 'diff.submodule', 'diff')
+    assert.deepEqual((await gitChangedSince(root, (await git('rev-parse', 'HEAD')).trim())).flatMap((f) => f.hunks!.flatMap((h) => h.lines.map((l) => l.text))).filter((t) => t.includes('converted')), [])
+    // A file GitHub sends without a patch is diffed outside any repository: only a global setting reaches it.
+    await writeFile(join(root, 'every'), '* diff=mark\n')
+    process.env.GIT_CONFIG_COUNT = '2'
+    Object.assign(process.env, { GIT_CONFIG_KEY_0: 'core.attributesFile', GIT_CONFIG_VALUE_0: join(root, 'every'), GIT_CONFIG_KEY_1: 'diff.mark.textconv', GIT_CONFIG_VALUE_1: 'sed s/^/converted:/' })
+    assert.deepEqual((await diffTexts('two\n', 'TWO\n')).flatMap((h) => h.lines.map((l) => l.text)), ['two', 'TWO'])
   } finally {
+    for (const k of ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1']) delete process.env[k]
     await rm(root, { recursive: true, force: true })
   }
 })

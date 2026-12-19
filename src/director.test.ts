@@ -194,7 +194,7 @@ test('the CLI is found from the setting, then PATH', async () => {
   dir = await mkdtemp(join(tmpdir(), 'cli-'))
   const { writeFile, mkdir } = await import('node:fs/promises')
   await mkdir(join(dir, 'bin'))
-  await writeFile(join(dir, 'bin', 'claude'), '#!/bin/sh\n')
+  await writeFile(join(dir, 'bin', 'claude'), '#!/bin/sh\n', { mode: 0o755 })
   assert.equal(await findCli('', { PATH: `/nonexistent:${join(dir, 'bin')}` }), join(dir, 'bin', 'claude'))
   assert.equal(await findCli(join(dir, 'bin', 'claude')), join(dir, 'bin', 'claude'))
   assert.equal(await findCli(join(dir, 'nope')), null)
