@@ -59,7 +59,7 @@ export class CursorRenderer {
     // The only per-move work: one distance check against the spring values (no layout read).
     document.addEventListener('mousemove', (e) => this.pointerAt(e.clientX, e.clientY), { passive: true })
     // Gone from the frame: no pointer to step aside for.
-    document.documentElement.addEventListener('mouseleave', () => (this.pointer = null))
+    document.documentElement.addEventListener('mouseleave', () => this.pointerAt(null))
     // A press in the open detail is not "the person moved on": taken on the window, before the cursor's
     // signals (document, capture) would end the remark. On the quote it opens that line.
     addEventListener(
@@ -235,9 +235,10 @@ export class CursorRenderer {
     this.kick(snap)
   }
 
-  private pointerAt(x: number, y: number) {
+  /** Redraws when the fade changes: a loop at rest would keep the old opacity. */
+  private pointerAt(x: number | null, y = 0) {
     const was = this.near()
-    this.pointer = { x, y }
+    this.pointer = x === null ? null : { x, y }
     if (this.shown && this.near() !== was) this.kick(true)
   }
   /** 0.25 while the pointer is near; attached forms and the guide (it is clicked) never step aside. */

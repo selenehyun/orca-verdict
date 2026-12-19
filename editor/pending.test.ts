@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { answered, pendingActions } from './pending'
+import { answered, pendingActions, workerWaits } from './pending'
 
 test('a press shows pending at once, a second press joins the first, the end repaints', async () => {
   let renders = 0
@@ -61,4 +61,17 @@ test('a write Orca gave up waiting on is asked about, not sent again; with no wo
   assert.deepEqual(await run(late, late, 'done'), ['done', false, true, true])
   assert.deepEqual(await run(late, { code: 'gh.err.notApplied' }), ['\u2063i18n:gh.err.notApplied{}', false, true])
   assert.deepEqual(await run({ code: 'unavailable' }, { code: 'unavailable' }), ['\u2063i18n:gh.err.unknownOutcome{"detail":"unavailable"}', false, true])
+})
+
+test('a wait ends when its worker restarts, before or after the answer that named it, and not on its own start', () => {
+  const w = workerWaits()
+  const ended: string[] = []
+  w.started('a') // the start a request woke: the job's own worker
+  w.watch('a', () => ended.push('same'))
+  w.watch(undefined, () => ended.push('unanswered'))
+  const stop = w.watch('a', () => ended.push('stopped'))
+  stop()
+  w.started('b')
+  w.watch('a', () => ended.push('late answer')) // worker a answered after b had started
+  assert.deepEqual(ended, ['same', 'unanswered', 'late answer'])
 })

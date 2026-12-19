@@ -122,7 +122,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   let flushTimer = 0
   function log(entry: Record<string, unknown>) {
     if (!director?.trace) return
-    trace.push({ ms: Math.round(performance.now() - traceT0), ...entry })
+    // Without its undefined keys (a cue with no text): Orca refuses the whole batch over one.
+    trace.push(JSON.parse(JSON.stringify({ ms: Math.round(performance.now() - traceT0), ...entry })))
     flushTimer ||= window.setTimeout(() => {
       flushTimer = 0
       void orca.plugin.request('cursor.trace', { entries: trace.splice(0) }).catch(() => null)

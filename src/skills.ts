@@ -64,12 +64,14 @@ export const runningSkill = (r: WithRun) => r.skillRun?.items.find((x) => x.stat
 export const runActive = (r: WithRun) => !!r.skillRun?.items.some((x) => x.status === 'running' || x.status === 'queued')
 
 /** A new run: the first skill runs now, the rest wait. Refused while one is still going. */
-export function startRun<R extends WithRun>(r: R, session: string, names: string[], typed: string[] = []): R | string {
+/** A run's id: chosen before the run is written, so the driver's saved record and the file name the same run. */
+export const newRunId = () => Math.random().toString(36).slice(2).padEnd(8, '0').slice(0, 8)
+export function startRun<R extends WithRun>(r: R, session: string, names: string[], typed: string[] = [], id = newRunId()): R | string {
   if (runActive(r)) return 'a skill run is still going; cancel it first'
   if (!isSession(session)) return 'session: the terminal the skills run in'
   const uniq = [...new Set(names)]
   if (!uniq.length || uniq.some((n) => !isName(n))) return 'names: one or more skill names'
-  return { ...r, skillRun: { session, id: Math.random().toString(36).slice(2).padEnd(8, '0').slice(0, 8), items: uniq.map((name, i) => ({ name, status: i ? 'queued' : 'running', ...(typed.includes(name) ? { typed: true as const } : {}) })) } }
+  return { ...r, skillRun: { session, id, items: uniq.map((name, i) => ({ name, status: i ? 'queued' : 'running', ...(typed.includes(name) ? { typed: true as const } : {}) })) } }
 }
 
 const noted = ({ note: _was, ...x }: SkillItem, note?: string): SkillItem => ({ ...x, ...(note?.trim() ? { note: note.trim().slice(0, 300) } : {}) })

@@ -181,6 +181,20 @@ test('(3) no session to reuse: a new agent in the review’s workspace, and the 
   assert.equal(host.callsOf('agent.launch').length, 1)
 })
 
+test('a chosen terminal already closed refuses the prompt and leaves no subscription behind', async () => {
+  const host = mockHost({ capabilities: CAPS, results: { 'agents.list': { agents: [] }, 'terminal.list': { terminals: [], truncated: false } } })
+  const real = await orcaOn(host)
+  let open = 0
+  const on = ((name: never, fn: never) => {
+    const sub = real.events.on(name, fn)
+    open++
+    return { dispose: () => (open--, sub.dispose()) }
+  }) as typeof real.events.on
+  const orca = { ...real, events: { ...real.events, on } }
+  await assert.rejects(deliver(orca, { id: 'ws-1', name: 'feature', path: '/w' }, 'fix', { ...opts, terminalId: 't-gone' }), /skills\.noSession/)
+  assert.equal(open, 0)
+})
+
 test('control characters in a prompt are replaced before it is typed or launched; line breaks stay', async () => {
   const ws = { id: 'ws-1', name: 'feature', path: '/w' }
   const live = { terminalId: 't-live', title: null, agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's' }
@@ -227,7 +241,7 @@ test('the worker: waits for the save, guards a double press, ends as handoff.don
   })
   worker = await mountWorker(main, { host })
   const ask = { title: 'Caps', findingIds: ['caps'], workspacePath: root }
-  assert.deepEqual(await worker.request('review.handoff', ask, { panel: 'review-tour' }), { file })
+  assert.equal((await worker.request('review.handoff', ask, { panel: 'review-tour' })).file, file)
   await assert.rejects(worker.request('review.handoff', ask, { panel: 'review-tour' }), /handoff\.duplicate/) // a second press while the first waits
   await new Promise((r) => setTimeout(r, 50)) // before a "nothing" check: load can only make it pass wrongly
   assert.equal(host.callsOf('agent.launch').length, 0, 'nothing before ⌘S')
@@ -294,7 +308,7 @@ test('a review opened from outside .orca/reviews (examples/…): the hand-off fi
   // What the editor does: read the disk text, then hand off its submission (never saved with ⌘S).
   const { text: base } = (await worker.request('review.diskText', where, { panel: 'review-tour' })) as { text: string }
   const mine = serializeReview(reduce(reduce(await read(file), { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review)
-  assert.deepEqual(await worker.request('review.handoff', { ...where, submitted: { text: mine, base } }, { panel: 'review-tour' }), { file })
+  assert.equal((await worker.request('review.handoff', { ...where, submitted: { text: mine, base } }, { panel: 'review-tour' })).file, file)
   await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
   const done = worker.posts.find((p) => p.event === 'handoff.done')?.payload as { result?: { path: string }; error?: string }
   assert.equal(done?.error, undefined)
@@ -347,7 +361,7 @@ test('send guard: a double click and a held ⌘↵ hit the in-flight send, the s
   const changed = reduce(sent, { type: 'accept', ids: ['caps2'], at }).review
   assert.deepEqual(resend(changed, sent.handoff!.key).changed, 1)
   assert.equal(sendBlocked(changed, sent.handoff!.key, false), undefined)
-  assert.deepEqual(await send(changed), { file })
+  assert.equal((await send(changed)).file, file)
   await done(2)
   assert.equal(host.callsOf('agent.launch').length, 2)
   assert.deepEqual(worker.refusals, [])

@@ -183,6 +183,8 @@ export const launch = (orca: OrcaWorkerApi, workspaceId: string, agent: string, 
 
 /** How long an open terminal may go without an agent reporting from it. */
 export const STARTING_MS = 60_000
+/** This worker process: an editor's wait on a job ends when a worker of another generation starts (worker.started). */
+export const WORKER_GEN = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 /** What is in a terminal now: its agent, `starting` (open, but no agent reported from it yet: Orca lists an agent only once
  *  it does, so one just launched or restored is not there), or `gone`. The one place that tells these apart. */
 export async function sessionIn(orca: OrcaWorkerApi, workspaceId: string, terminalId: string) {

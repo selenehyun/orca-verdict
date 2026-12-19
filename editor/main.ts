@@ -13,7 +13,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
 import { mountGithub } from './github'
 import { mountSkills } from './skills'
-import { pendingActions, whole, why } from './pending'
+import { pendingActions, waits, whole, why } from './pending'
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
@@ -227,6 +227,7 @@ function showFile(path: string) {
   if (!review) return
   const first = orderFindings(review).filter((f) => f.file === path && !f.decision).sort((a, b) => a.line - b.line)[0]
   if (first) return focusFinding(first.id)
+  if (mode.kind === 'dismiss') mode = { kind: 'none' } // its reason buttons were on a card this file does not show
   currentLine = { file: path, line: 1 }
   folded.delete(path)
   openFileSection(path)
@@ -264,9 +265,11 @@ function decided(ids: string[], state: 'accepted' | 'dismissed') {
 }
 export function dismiss(reasonIndex: number, text: string) {
   if (mode.kind !== 'dismiss') return
-  const n = mode.ids.length
+  // Only what is still on the screen it was opened on and still undecided: an outside update may have decided or removed some.
+  const ids = mode.ids.filter((id) => { const f = review?.findings.find((x) => x.id === id); return !!f && !f.options?.length && needsDecision(f) })
+  if (!ids.length) return cancel()
+  const n = ids.length
   flash(t('toast.dismissed', { n, reason: reasonLabel(DISMISS_REASONS[reasonIndex]) }), 2000, false)
-  const ids = mode.ids
   decide({ type: 'dismiss', ids, reason: DISMISS_REASONS[reasonIndex], text: text.trim() || undefined, at: now() })
   decided(ids, 'dismissed')
 }
@@ -326,6 +329,7 @@ export function openInOrca(path = currentLine?.file ?? current()?.file) {
     .catch((e: Error) => flash(t('error.openFile', { error: textOf(why(e)) })))
 }
 listenHandoff()
+orca.plugin.on('worker.started', ({ gen }) => waits.started(gen))
 
 // ---- rendering ----
 /** A finding's level in the open review's scale (its label and tone colour). */
@@ -687,7 +691,8 @@ async function show(result: ParseResult, first = false, same = false) {
     await loadCost(review)
     if (first) currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id
   }
-  if (!current()) currentId = orderFindings(review)[0]?.id
+  // An outside update took the current finding away: a dismiss begun on it ends, like moving on with J/K.
+  if (!current()) (currentId = orderFindings(review)[0]?.id), mode.kind === 'dismiss' && (mode = { kind: 'none' })
   if (first) settleUntil = performance.now() + 1500
   if (!same) render()
   // A tab left a while ago: the agent may have moved things since, so the current finding is shown instead.

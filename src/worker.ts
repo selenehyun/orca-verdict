@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot, workspacePath as pathInWorkspace } from './git'
 import { ghChecks } from './checks'
-import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, inWorkspace, isInside, newestReviewFile, tailOf, writeSubmitted, type HandoffResult } from './handoff'
+import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, inWorkspace, isInside, newestReviewFile, tailOf, WORKER_GEN, writeSubmitted, type HandoffResult } from './handoff'
 import { ASKS } from './skills'
 import { isRepoPath, parseReview, type ReviewFile } from './format'
 import './protocol'
@@ -146,7 +146,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
   const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel) }
   // Editors left open across a restart still wait for events of jobs this worker never had.
-  orca.panels.post('worker.started', {})
+  orca.panels.post('worker.started', { gen: WORKER_GEN })
   directorRequests(orca, ghDeps)
   githubRequests(orca, ghDeps)
   sessionRequests(orca, ghDeps)
@@ -343,7 +343,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       // From here the in-flight job guards it.
       claimed.delete(file)
     }
-    return { file }
+    return { file, gen: WORKER_GEN }
   })
 
   orca.panels.handle('review.focusTerminal', ({ terminalId }) => orca.host.call('terminal.focus', { terminalId }))
@@ -515,7 +515,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('review.again', async ({ title, findingIds, workspacePath, id }, { panel }) => {
     const { file, ws } = await reviewFile(title, findingIds, workspacePath, id)
     await reviewAgain(ws, file, panel.id)
-    return { ok: true as const }
+    return { ok: true as const, gen: WORKER_GEN }
   })
   /** The file's round is over: the next click asks for a new one. */
   const doneRound = async (file: string) => {

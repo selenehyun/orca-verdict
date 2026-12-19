@@ -12,7 +12,9 @@ import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
-const OUT = join(root, '.shots')
+// SHOTS_DIR: where the bundle and shots go (docs.mjs --check puts them outside the checkout); the page still asks for /.shots/.
+const SHOTS = join(root, '.shots')
+const OUT = process.env.SHOTS_DIR ?? SHOTS
 mkdirSync(OUT, { recursive: true })
 process.chdir(here)
 const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.ttf': 'font/ttf' }
@@ -53,7 +55,7 @@ async function realDirector() {
 }
 // The page loads only these (stub.js, .shots/main.js from build.sh, Monaco's css/worker); the rest of the checkout
 // (.git, .env, src) stays unserved, and the Host check refuses DNS-rebound pages that resolve to 127.0.0.1.
-const SERVED = ['scripts/shots', '.shots', 'vendor', 'examples'].map((d) => join(root, d) + sep)
+const SERVED = [...['scripts/shots', 'vendor', 'examples'].map((d) => join(root, d) + sep), OUT + sep]
 const server = createServer(async (req, res) => {
   const self = `127.0.0.1:${server.address().port}`
   if (req.headers.host !== self) return res.writeHead(403).end()
@@ -69,6 +71,7 @@ const server = createServer(async (req, res) => {
   let body, path
   try {
     path = join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname))
+    if (path.startsWith(SHOTS + sep)) path = join(OUT, path.slice(SHOTS.length))
     if (!SERVED.some((d) => path.startsWith(d)) || !statSync(path).isFile()) throw new Error('not a file')
     body = readFileSync(path)
   } catch {
@@ -899,6 +902,55 @@ if (process.argv[5] === 'popup') {
   const answered = await ev(`(window.__doc?.review ?? window.__doc).findings.filter((f) => f.explain?.answers?.some((a) => a.answer === 'late answer')).map((f) => f.id + ':' + f.explain.requests.filter((q) => q.answeredLive).length).join()`)
   check(answered === `${first}:1`, `the replaced explanation landed on its own finding (${first}): ${answered}`)
   const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'popup.png'), Buffer.from(s.data, 'base64'))
+  // A check whose worker restarts ends with that said, whether the restart came after its start was answered or before.
+  const restart = (gen) => `window.__pon['worker.started']?.forEach((f) => f({ gen: '${gen}' }))`
+  const liveError = () => ev(`document.querySelector('.card .live-error')?.textContent ?? ''`)
+  await ev(`window.__handlers['explain.investigate'] = async () => ({ started: true, gen: 'w1' })`)
+  await ask('이 테스트를 실제로 실행해서 확인해줘')
+  await ev(restart('w2'))
+  await sleep(500)
+  const ended = await liveError()
+  check(ended.includes('다시 시작돼서') && !/\.\./.test(ended), `a restart after the start ends the check, said once: ${ended}`)
+  const r = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'restarted-check.png'), Buffer.from(r.data, 'base64'))
+  await ev(`window.__handlers['explain.investigate'] = async () => (${restart('w3')}, { started: true, gen: 'w2' })`)
+  await ask('이 테스트를 다시 실행해서 확인해줘')
+  await sleep(500)
+  check((await liveError()).includes('다시 시작돼서'), 'a restart that came before the start answer ends the check too')
+  // Keys: a dismiss ends when J moves to a file without findings (1 then dismisses nothing); a number while a fix waits for
+  // its verdict changes no choice; Tab goes to the card only from the page, not from a control.
+  const ids = () => ev(`(window.__doc?.review ?? window.__doc).findings.map((f) => f.id + ':' + (f.decision?.state ?? '') + (f.decision?.choice ?? '')).join()`)
+  await press('[data-anchor="row.post-not-idempotent"]')
+  await ev('document.activeElement.blur()')
+  const before = await ids()
+  await key('d', 'KeyD')
+  await sleep(300)
+  check(await ev(`!!document.querySelector('.card [aria-keyshortcuts="1"]')`), 'D opens the dismiss reasons')
+  await ev('document.activeElement.blur()')
+  await key('J', 'KeyJ', 8)
+  await sleep(500)
+  await key('1', 'Digit1')
+  await sleep(300)
+  check((await ids()) === before, 'D, J to a file without findings, then 1: nothing is dismissed')
+  const doc = JSON.parse(await ev('window.__text'))
+  const fix = doc.findings.find((f) => f.fix).fix
+  const pick = doc.findings.find((f) => !f.fix && !f.decision).id // made a decide finding whose fix waits for its verdict
+  await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...doc, findings: doc.findings.map((f) => (f.id === pick ? { ...f, options: ['one', 'two'], decision: { state: 'accepted', at: '2026-12-17T09:12:00Z', submitted: true, choice: 'one' }, fix } : f)) }))})`)
+  await sleep(500)
+  await press(`[data-anchor="row.${pick}"]`)
+  await ev('document.activeElement.blur()')
+  const waiting = await ids()
+  await key('2', 'Digit2')
+  await sleep(300)
+  const afterKey = await ids()
+  check(afterKey === waiting, `a number while a fix waits for its verdict changes no choice: ${waiting} → ${afterKey}`)
+  await ev('document.activeElement.blur()')
+  await key('Tab', 'Tab')
+  await sleep(200)
+  check(await ev(`document.activeElement.classList.contains('card')`), 'Tab from the page goes to the card')
+  await ev(`document.querySelector('[data-anchor="header.level"]').focus()`)
+  await key('Tab', 'Tab')
+  await sleep(200)
+  check(await ev(`!document.activeElement.classList.contains('card') && document.activeElement !== document.querySelector('[data-anchor="header.level"]')`), 'Tab from a control goes on to the next control')
   await ev('document.activeElement.blur()')
   await key('a', 'KeyA')
   await sleep(500)

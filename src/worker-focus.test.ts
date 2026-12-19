@@ -320,3 +320,24 @@ test('a closed session ends the whole run, whichever skill runs, and Orca’s fo
     worker = undefined
   }
 })
+
+test('a run its file says is going, with no driver saved, is taken over when a tab asks for its skills', async () => {
+  const { bot, file, host, where } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
+  // A worker went away between writing the run and saving its driver: storage knows nothing of it.
+  const review = JSON.parse(await readFile(file(bot), 'utf8'))
+  await writeFile(file(bot), JSON.stringify({ ...review, skillRun: { session: 't-1', id: 'orphan01', items: [{ name: 'self-review', status: 'running', typed: true }] } }))
+  worker = await mountWorker(main, { host })
+  await worker.request('skills.ask', { ...where, session: 't-1' }).catch(() => null)
+  await until(() => host.callsOf('terminal.sendText').some((c) => (c as { text: string }).text === '/self-review'), 'the run goes on', 5000)
+})
+
+test('a run in a workspace Orca no longer lists is still cancelled, from the editor’s own copy', async () => {
+  const { root, bot } = await setup()
+  const file = join(bot, '.orca', 'reviews', 'pr.orcareview')
+  await mkdir(join(bot, '.orca', 'reviews'), { recursive: true })
+  await writeFile(file, JSON.stringify({ version: 4, id: 'rev-1', title: 'PR', files: [{ path: 'a.ts', hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }], findings: [], skillRun: { session: 't-1', id: 'run00001', items: [{ name: 'code-review', status: 'running' }] } }))
+  const host = hostOn(root, bot, { ctx: inBot }, { 'workspace.list': { workspaces: [{ id: 'ws-bot', kind: 'folder', name: '올치', path: bot, branch: null, hostId: 'local' }], truncated: false } })
+  worker = await mountWorker(main, { host })
+  await worker.request('skills.cancel', { workspacePath: root, home: bot, review: { title: 'PR', findingIds: [], id: 'rev-1' } })
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).skillRun.items[0].status, 'cancelled')
+})

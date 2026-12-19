@@ -55,7 +55,7 @@ declare module 'orca' {
     'explain.ask': { input: { ask: ExplainAsk; workspacePath?: string }; output: ExplainResult & { model: string } }
     /** 확인을 맡기기: starts a read-only check in the review's workspace. It can outlast a request, so it
      *  streams `explain.live` progress lines and ends as `explain.done`. */
-    'explain.investigate': { input: { ask: ExplainAsk; workspacePath?: string }; output: { started: boolean; error?: string } }
+    'explain.investigate': { input: { ask: ExplainAsk; workspacePath?: string }; output: { started: boolean; error?: string; /** The worker generation running it (worker.started). */ gen?: string } }
     /** Which review's ledger this editor's model calls add to (`cost:<review id>`); the worker writes it. */
     'cost.bind': { input: { key: string }; output: { ok: boolean } }
     /** Cancels the question or check being answered for this editor. */
@@ -63,12 +63,12 @@ declare module 'orca' {
     /** The workspace that holds this review's file (found by title and finding ids), once per editor: every later request names it. */
     'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string }; output: { workspacePath: string } }
     /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */
-    'review.again': { input: { title: string; findingIds: string[]; workspacePath?: string; /** The review's own id: rounds of one branch share title and finding ids. */ id?: string }; output: { ok: true } }
+    'review.again': { input: { title: string; findingIds: string[]; workspacePath?: string; /** The review's own id: rounds of one branch share title and finding ids. */ id?: string }; output: { ok: true; gen: string } }
     /** The review file's text on disk, found like review.handoff finds it. */
     'review.diskText': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string }; output: { text: string } | Parts }
     /** 에이전트에게 고치게 하기: finds this review's file and starts the handoff (it waits for the save, so
      *  it ends later as `handoff.done`): the session that wrote it, resumed, or a new agent. Once per submission. */
-    'review.handoff': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; submitted?: { text: string; base: string } }; output: { file: string } }
+    'review.handoff': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; submitted?: { text: string; base: string } }; output: { file: string; gen: string } }
     /** Shows the handoff agent's terminal. */
     'review.focusTerminal': { input: { terminalId: string }; output: { focused: boolean } }
     /** With directorTrace on: appends what the cursor did (shown, ended and why, dropped) to this editor's trace file. */
@@ -147,8 +147,9 @@ declare module 'orca' {
     'review.againEnded': { error?: string }
     /** "로컬 워크트리로 열기" in progress: fetching the PR head, creating the workspace, checking out, opening. */
     'gh.localStep': { step: 'fetch' | 'create' | 'checkout' | 'open' }
-    /** The worker (re)started, to every editor: a wait for one of its events (explain.done, handoff.done, review.againEnded) never ends otherwise. */
-    'worker.started': Record<string, never>
+    /** The worker (re)started, to every editor: a wait for one of its events (explain.done, handoff.done, review.againEnded)
+     *  started by another generation never ends otherwise. */
+    'worker.started': { gen: string }
     /** How review.handoff ended: the agent that took the fix, or why none did. */
     'handoff.done': { result?: HandoffResult; error?: string }
   }

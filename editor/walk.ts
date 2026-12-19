@@ -9,7 +9,7 @@ import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { withQuote } from '../src/cursor/interact'
 import { coded, locale, t, text as textOf } from '../src/i18n'
-import { whole, why } from './pending'
+import { waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/decisions'
@@ -175,8 +175,6 @@ export function sendMore(choice: ExplainChoice = 'more') {
 }
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
-/** Checks whose start the worker answered: only those die with it (a check still asking may have started this worker). */
-const running = new Set<string>()
 export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string) {
   // One answer shows at a time: the one still being written goes to the agent as an open request. A check runs on, and so
   // does an explanation until the next one (one process per editor): what they bring still lands on their own finding.
@@ -271,11 +269,12 @@ async function investigateLive(asked: Live, ask: ExplainAsk) {
   const done = new Promise<InvestigateResult>((resolve) => investigations.set(requestId, resolve))
   const started = await orca.plugin
     .request('explain.investigate', { ask, ...inWorkspace(review) })
-    .catch((e: Error) => ({ started: false, error: why(e) }))
-  if (started.started) running.add(requestId)
+    .catch((e: Error): { started: boolean; error?: string; gen?: string } => ({ started: false, error: why(e) }))
+  // Done, cancelled or its worker restarted: each resolves the one waiter, so the check ends once.
+  const stop = started.started ? waits.watch(started.gen, () => investigations.get(requestId)?.({ evidence: [], ms: 0, error: coded('worker.restarted') })) : undefined
   const r = started.started ? await done : { evidence: [], ms: 0, error: started.error ?? coded('live.notStarted') }
+  stop?.()
   investigations.delete(requestId)
-  running.delete(requestId)
   if (!review) return
   // Another question took its place on the card: its request is recorded already (askLive), a verdict still lands.
   const shown = live?.requestId === requestId
@@ -308,9 +307,6 @@ export function cancelLive() {
 }
 export function listenExplain() {
   orca.plugin.on('explain.done', ({ requestId, result }) => investigations.get(requestId)?.(result))
-  orca.plugin.on('worker.started', () => {
-    for (const [id, end] of investigations) if (running.has(id)) end({ evidence: [], ms: 0, error: coded('worker.restarted') })
-  })
 }
 
 /** One streamed piece of the answer (its sentence or a step): code checked against the real files,
