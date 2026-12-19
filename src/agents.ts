@@ -137,13 +137,25 @@ function distrust(cwd: string): string[] {
  *  subagents (in 0.145 a role's file still adds servers), image generation, and memories (a tool writes them). A switch a
  *  codex does not know is ignored. The second line holds older names of the same features: one left on in the person's
  *  config wins over the new name turned off. */
-const CLOSED = ['apps', 'plugins', 'hooks', 'multi_agent', 'multi_agent_v2', 'image_generation', 'memories',
+const CLOSED = ['apps', 'plugins', 'hooks', 'multi_agent', 'multi_agent_v2', 'image_generation', 'memories', 'standalone_web_search',
   'connectors', 'codex_hooks', 'collab', 'imagegenext', 'memory_tool']
   .map((f) => `features.${f}=false`)
-  .concat('notify=[]')
+  .concat('agents.enabled=false', 'notify=[]') // agents: most models ask for subagents themselves, whatever the features say
   .flatMap((c) => ['-c', c])
 
-const LIST_MS = 8000 // codex gives a server that does not answer 5 s
+/** The first codex where all of this holds: before 0.145 `agents.enabled` is a config error, and before 0.134 a `profile` in
+ *  the config wins over `-c` for features and web search. */
+const CODEX_MIN = '0.145.0'
+/** `codex --version` names a codex of at least CODEX_MIN (its own pre-releases are older). */
+function isNewEnough(version: string): boolean {
+  const v = /(\d+)\.(\d+)\.(\d+)(-)?/.exec(version)
+  const [major, minor, patch] = v ? v.slice(1, 4).map(Number) : [0, 0, 0]
+  return major > 0 || minor > 145 || (minor === 145 && (patch > 0 || !v?.[4]))
+}
+/** The CLIs found new enough, so each is asked once. An older one is asked again: the person may update it. */
+const newEnough = new Set<string>()
+
+const ASK_MS = 8000 // for a listing: codex gives a server that does not answer 5 s
 /** The `codex mcp list` arguments that name the MCP servers a turn in `cwd` would start. Codex has no switch for all of them
  *  (`mcp_servers={}` is merged), so each is turned off by name; the listing takes the turn's own settings, or it would name
  *  servers of plugins and of the checkout, which cannot be turned off this way. */
@@ -160,9 +172,9 @@ function serverNames(json: string): string[] | undefined {
 }
 
 /** The `codex exec` arguments for one turn (the prompt comes on stdin: `-`), with the MCP `servers` turned off. Throws when
- *  its folder cannot be resolved. `--ignore-rules` (0.122; an older codex refuses to start): a command the person once
- *  allowed for good runs outside the sandbox. A check, which has a folder, may search the web's index (`cached`: no page is
- *  fetched, so nothing can be sent in a URL); an explanation needs no web. */
+ *  its folder cannot be resolved. `--ignore-rules`: a command the person once allowed for good runs outside the sandbox. A
+ *  check, which has a folder, may search the web's index (`cached`: no page is fetched, but the query goes to the search
+ *  provider); an explanation needs no web. `web_search` wins over every other search setting of the person. */
 export function codexArgs(o: Pick<CodexOptions, 'model' | 'effort' | 'cwd'>, schemaPath: string, servers: string[]): string[] {
   const cwd = realpathSync.native(o.cwd ?? '.')
   return [
@@ -201,6 +213,7 @@ export class CodexProcess {
   exit: { code: number | null; error?: string } | null = null
   turns = 0
   private last = ''
+  private asking = new Set<ReturnType<typeof spawn>>()
 
   constructor(private command: string[], private o: CodexOptions) {}
 
@@ -217,24 +230,38 @@ export class CodexProcess {
     this.last = ''
     this.turns++
     this.done = done
+    this.child = null // the last turn's process may still be ending: its end is not this turn's
     // A turn that cannot start ends here, with its own reason.
     const refuse = (error: string) => this.finish({ error, resultMs: performance.now() - t0, partial: [] })
-    this.listServers((servers) => {
-      let schema: string
-      let args: string[]
-      try {
-        schema = schemaFile(this.o.schema)
-      } catch (e) {
-        return refuse(coded('cli.tempFile', { error: (e as Error).message }))
-      }
-      try {
-        args = codexArgs(this.o, schema, servers)
-      } catch {
-        return refuse(coded('worker.noWorkspace')) // the folder went while the servers were read
-      }
-      this.start(args, user, t0, onPiece, onAssistant)
+    this.checkVersion(() => {
+      this.listServers((servers) => {
+        let schema: string
+        let args: string[]
+        try {
+          schema = schemaFile(this.o.schema)
+        } catch (e) {
+          return refuse(coded('cli.tempFile', { error: (e as Error).message }))
+        }
+        try {
+          args = codexArgs(this.o, schema, servers)
+        } catch {
+          return refuse(coded('worker.noWorkspace')) // the folder went while the servers were read
+        }
+        this.start(args, servers, user, t0, onPiece, onAssistant)
+      }, refuse)
     }, refuse)
     return { partial: () => completeCues(this.last) }
+  }
+
+  private checkVersion(then: () => void, refuse: (error: string) => void) {
+    const key = this.command.join('\0')
+    if (newEnough.has(key)) return then()
+    this.ask(['--version'], (code, out) => {
+      const version = out.trim().slice(0, 40)
+      if (code !== 0 || !isNewEnough(version)) return refuse(coded('cli.codexOld', { min: CODEX_MIN, version: version || `exit ${code}` }))
+      newEnough.add(key)
+      then()
+    }, refuse)
   }
 
   /** The MCP servers codex would start, read anew for each turn: the person may add one at any time. Not read: no turn. */
@@ -245,32 +272,37 @@ export class CodexProcess {
     } catch {
       return refuse(coded('worker.noWorkspace')) // not resolved: its folders cannot be named untrusted, so codex does not start
     }
+    this.ask(args, (code, out) => {
+      const names = code === 0 ? serverNames(out) : undefined
+      if (names) then(names)
+      else refuse(coded('cli.mcpList', { error: `codex mcp list: ${code === null ? 'no answer' : `exit ${code}${code === 0 ? ', not a list' : ''}`}` }))
+    }, refuse)
+  }
+
+  /** One short codex command of this turn; `then` gets its exit code (null: none in time) and stdout. It ends with the turn. */
+  private ask(args: string[], then: (code: number | null, out: string) => void, refuse: (error: string) => void) {
+    const turn = this.done
     const child = spawnCli(this.command, args, this.o)
-    this.child = child
+    this.asking.add(child)
     let out = ''
+    const over = (next: () => void) => {
+      clearTimeout(timer)
+      if (!this.asking.delete(child)) return // answered before
+      child.kill()
+      if (this.done === turn) next()
+    }
+    const timer = setTimeout(() => over(() => then(null, '')), ASK_MS)
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (d) => (out += d.toString()))
     child.stderr.on('data', () => {}) // read, so it never blocks, and never shown: a config error quotes the config, tokens included
-    const unread = (error: string) => refuse(coded('cli.mcpList', { error }))
-    const timer = setTimeout(() => {
-      if (this.child !== child || !this.done) return
-      unread(`codex mcp list: no answer in ${LIST_MS / 1000} s`)
-      child.kill()
-    }, LIST_MS)
-    child.on('error', (e: Error) => (clearTimeout(timer), this.child === child && refuse(e.message)))
+    child.on('error', (e: Error) => over(() => refuse(e.message)))
     child.stdin.on('error', () => {}) // EPIPE: its end says why
     child.stdin.end()
-    onEnd(child, (code) => {
-      clearTimeout(timer)
-      if (this.child !== child || !this.done) return // stopped meanwhile
-      const names = code === 0 ? serverNames(out) : undefined
-      if (names) then(names)
-      else if (code === 127) refuse('codex exited 127') // a wrapper found no codex to run (isMissing)
-      else unread(`codex mcp list: exit ${code}${code === 0 ? ', not a list' : ''}`)
-    })
+    // 127: a wrapper found no codex to run (isMissing).
+    onEnd(child, (code) => over(() => (code === 127 ? refuse('codex exited 127') : then(code, out))))
   }
 
-  private start(args: string[], user: string, t0: number, onPiece?: (text: string) => void, onAssistant?: (content: unknown[]) => void) {
+  private start(args: string[], servers: string[], user: string, t0: number, onPiece?: (text: string) => void, onAssistant?: (content: unknown[]) => void) {
     let problem = ''
     let buf = ''
     const child = spawnCli(this.command, args, this.o)
@@ -295,7 +327,15 @@ export class CodexProcess {
       } catch {
         return
       }
-      if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && typeof ev.item.text === 'string') {
+      if (ev.type === 'thread.started') {
+        // Codex has read its config by now, so a server added since the first listing shows in a second one.
+        // shortcut: codex goes on meanwhile (the listing takes ~30 ms, up to 5 s with a server that does not answer);
+        // nothing is open only once codex can turn all servers off with one switch.
+        const stop = (error: string) => (this.finish({ error, resultMs: performance.now() - t0, partial: [] }), child.kill())
+        this.listServers((now) => {
+          if (now.some((n) => !servers.includes(n))) stop(coded('cli.mcpList', { error: 'codex mcp list: changed as the turn started' }))
+        }, stop)
+      } else if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && typeof ev.item.text === 'string') {
         this.last = ev.item.text
         onPiece?.(this.last)
         onAssistant?.([{ type: 'text', text: this.last }])
@@ -325,6 +365,7 @@ export class CodexProcess {
   private finish(r: Parameters<Done>[0]) {
     const d = this.done
     this.done = null
+    for (const child of this.asking) child.kill()
     d?.(r)
   }
 

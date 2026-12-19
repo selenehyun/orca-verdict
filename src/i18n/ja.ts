@@ -61,6 +61,7 @@ export const ja: Catalog = {
   'cli.inCheckout': '{cli} はこのワークスペースの中にあるため実行しません。ワークスペースの外の CLI パスを設定してください',
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI にログインしていません',
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI のエラー: {error}',
+  'cli.codexOld': '説明と確認には codex {min} 以降が必要です（現在: {version}）',
   'cli.mcpList': 'codex の MCP サーバー一覧を読み取れないため、codex を起動しませんでした: {error}',
   'cli.tempFile': '一時フォルダーに書き込めません: {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI のエラーが続いています: {error}',

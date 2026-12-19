@@ -138,13 +138,24 @@ export function execProgram(name: string, args: string[], options: Parameters<ty
 }
 
 /** spawn for an agent CLI chosen earlier (findCli, runnerFor), checked again as it starts: a link may point into the checkout
- *  by now. PATH as programEnv gives it. Refused, nothing starts: a stand-in child fails at once with cli.inCheckout. */
+ *  by now. Its `kill` ends its whole process group: the CLI may be a wrapper (npm's is) with the real one as its child. On
+ *  Windows, which has no such group, only the process started here ends. PATH as programEnv gives it. Refused, nothing starts: a stand-in child fails at once with cli.inCheckout. */
 export function spawnCli(command: string[], args: string[], o: { cwd?: string; checkout?: string }): ReturnType<typeof spawn> {
   const tops = checkoutsOf([o.cwd ?? '.', ...(o.checkout ? [o.checkout] : [])])
   let why = new Error(coded('cli.inCheckout', { cli: command[0] }))
   if (!within(command[0], tops))
     try {
-      return spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: envFor(tops), ...(o.cwd ? { cwd: o.cwd } : {}) })
+      const child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: envFor(tops), detached: !WIN, ...(o.cwd ? { cwd: o.cwd } : {}) })
+      const alone = child.kill.bind(child)
+      child.kill = (signal) => {
+        if (WIN || !child.pid || child.exitCode !== null || child.signalCode !== null) return alone(signal)
+        try {
+          return process.kill(-child.pid, signal ?? 'SIGTERM')
+        } catch {
+          return alone(signal)
+        }
+      }
+      return child
     } catch (e) {
       why = e as Error // some start errors are thrown (a bad executable format): reported like the others
     }

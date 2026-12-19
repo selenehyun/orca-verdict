@@ -61,6 +61,7 @@ export const pt: Catalog = {
   'cli.inCheckout': '{cli} está dentro deste espaço de trabalho e não é executado: defina um caminho de CLI fora dele',
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI não está conectado',
   'cli.error': 'Erro do {agent, select, codex {codex} other {claude}} CLI: {error}',
+  'cli.codexOld': 'Para explicar e verificar é preciso codex {min} ou mais recente (encontrado: {version})',
   'cli.mcpList': 'Não foi possível ler a lista de servidores MCP do codex, por isso ele não foi iniciado: {error}',
   'cli.tempFile': 'Não foi possível gravar na pasta temporária: {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI continua falhando: {error}',
