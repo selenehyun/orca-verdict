@@ -94,6 +94,7 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 .link:hover { color: var(--orca-foreground); }
 .link kbd { height: 16px; min-width: 16px; }
 .unverified-why { font-size: 12px; color: var(--orca-muted-foreground); margin: 4px 0; }
+span.unverified-why { margin-left: 8px; }
 .unverified-why::before { content: '●'; color: var(--tone-caution); margin-right: 6px; font-size: 8px; vertical-align: 1px; }
 .narration kbd { margin-left: 2px; }
 .waiting { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--orca-muted-foreground); }

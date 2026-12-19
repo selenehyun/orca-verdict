@@ -36,6 +36,7 @@ function fake(opts: { cross?: boolean; canModify?: boolean; workspaces?: unknown
     if (bin === 'gh' && args[1] === 'view' && args.at(-1) === 'url') return JSON.stringify({ url: opts.prAt?.[cwd] ?? 'https://github.com/Selenehyun/verdict-sandbox/pull/1' })
     if (bin === 'gh' && args[1] === 'view') return meta(opts.cross, opts.canModify)
     if (args[0] === 'remote') return remotes[cwd] ?? ''
+    if (args[0] === 'worktree') return (opts.workspaces ?? []).map((w) => `worktree x\nbranch refs/heads/${(w as { branch: string }).branch.replace('refs/heads/', '')}\n`).join('\n')
     // `branches`: local branches with their upstream merge ref.
     if (args[0] === 'rev-parse' && args[2] === '--quiet') return opts.branches?.[args[3].slice('refs/heads/'.length)] !== undefined ? 'b'.repeat(40) : Promise.reject(new Error(''))
     if (args[0] === 'rev-parse') return 'a'.repeat(40) + '\n'
@@ -61,7 +62,7 @@ test('same-repo PR: fetch the head, create at it, gh pr checkout, track the PR b
   assert.deepEqual(out, { file: 'opened /w/new', workspaceId: 'ws-new', created: true })
   assert.deepEqual(steps, ['fetch', 'create', 'checkout', 'open'])
   assert.deepEqual(f.calls.find((c) => c.method === 'workspace.create')?.params, { projectId: 'sandbox', name: 'fix/x', baseBranch: 'a'.repeat(40), open: true })
-  assert.deepEqual(f.cmds.filter((c) => !c.includes(' remote -v') && !c.includes('pr view') && !c.includes('--quiet')), [
+  assert.deepEqual(f.cmds.filter((c) => !c.includes(' remote -v') && !c.includes('pr view') && !c.includes('--quiet') && !c.includes('worktree list')), [
     '/p/sandbox$ git fetch --no-tags upstream +refs/heads/fix/x:refs/remotes/upstream/fix/x',
     `/p/sandbox$ git rev-parse --verify refs/remotes/upstream/fix/x^{commit}`,
     '/w/new$ gh pr checkout 1 --repo selenehyun/verdict-sandbox',
@@ -75,7 +76,7 @@ test('same-repo PR: fetch the head, create at it, gh pr checkout, track the PR b
 test('fork PR: fetch pull/<n>/head; gh pr checkout sets up the fork; no upstream of ours', async () => {
   const f = fake({ cross: true, made: 'fix/x' })
   await openPrLocally(f.orca, ref, undefined, () => {}, async () => 'x', new Set(), f.exec)
-  const cmds = f.cmds.filter((c) => !c.includes(' remote -v') && !c.includes('pr view'))
+  const cmds = f.cmds.filter((c) => !c.includes(' remote -v') && !c.includes('pr view') && !c.includes('--quiet') && !c.includes('worktree list'))
   assert.equal(cmds[0], '/p/sandbox$ git fetch --no-tags upstream +refs/pull/1/head:refs/remotes/upstream/pr/1')
   assert.deepEqual(cmds.slice(2), ['/w/new$ gh pr checkout 1 --repo selenehyun/verdict-sandbox'])
 })
@@ -105,6 +106,17 @@ test('a local branch of the PR head name that tracks something else (the owner\'
   const again = fake({ cross: true, branches: { 'fix/x': 'refs/pull/1/head' } })
   await openPrLocally(again.orca, ref, undefined, () => {}, async () => 'x', new Set(), again.exec)
   assert.ok(again.cmds.includes('/w/new$ gh pr checkout 1 --repo selenehyun/verdict-sandbox'))
+})
+
+test('the PR branch is a name nobody uses, chosen before the worktree is made: a pr-1 in another worktree, or of other work, is passed over', async () => {
+  const other = 'https://github.com/selenehyun/verdict-sandbox/pull/9'
+  const ws = (id: string, branch: string) => ({ id, name: id, projectId: 'sandbox', path: `/w/${id}`, branch })
+  const f = fake({ cross: true, prAt: { '/w/1': other, '/w/2': other }, workspaces: [ws('1', 'fix/x'), ws('2', 'pr-1')], branches: { 'pr-1-2': 'refs/heads/mine' } })
+  await openPrLocally(f.orca, ref, undefined, () => {}, async () => 'x', new Set(), f.exec)
+  assert.ok(f.cmds.includes('/w/new$ gh pr checkout 1 --repo selenehyun/verdict-sandbox --branch pr-1-3'))
+  // Opened again: that worktree is found by the name it got.
+  const again = fake({ cross: true, prAt: { '/w/1': other, '/w/2': other }, workspaces: [ws('1', 'fix/x'), ws('2', 'pr-1'), ws('3', 'pr-1-3')] })
+  assert.equal((await openPrLocally(again.orca, ref, undefined, () => {}, async () => 'x', new Set(), again.exec)).workspaceId, '3')
 })
 
 test('no project, or several without a choice: a reason, nothing created', async () => {

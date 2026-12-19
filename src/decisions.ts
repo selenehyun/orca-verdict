@@ -184,6 +184,7 @@ export function statusLine(f: Finding): string[] {
   const d = f.decision
   const st = findingState(f)
   return [
+    f.unconfirmed ? t('check.unconfirmed') : '',
     d ? (d.choice ? t('status.chosen', { choice: d.choice }) : d.state === 'accepted' ? t('status.accepted') : t('status.dismissed', { reason: reasonLabel(d.reason ?? 'false-positive') })) + (d.text ? ` — ${d.text}` : '') + (d.submitted ? t('status.submitted') : '') : '',
     st === 'question' ? t('status.question') : st === 'answered' ? t('status.answered') : '',
     f.fix ? (f.fix.commit ? t('status.fix', { hash: f.fix.commit.slice(0, 7) }) : t('status.fixUncommitted')) : ''

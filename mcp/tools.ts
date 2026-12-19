@@ -509,6 +509,7 @@ async function reviewGetDecisions(args: Obj, ctx: Context) {
       severity: f.severity,
       file: f.file,
       line: f.line,
+      ...(f.unconfirmed ? { unconfirmed: true } : {}),
       title: f.title,
       ...(f.kind ? { kind: f.kind } : {}),
       state: findingState(f),
@@ -597,6 +598,8 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
   const usage = args.usage === undefined ? undefined : agentUsageOf(args.usage)
   if (typeof usage === 'string') fail(usage)
   const checks = args.checks === undefined ? undefined : checksOf(args.checks)
+  // Run on an uncommitted fix: of no commit the review could be on.
+  const head = checks && commit !== undefined ? (await gitRun(root, ['rev-parse', '--verify', '--quiet', `${commit}^{commit}`]).catch(() => '')).trim() : ''
   if (typeof checks === 'string') fail(`checks${checks.startsWith('[') ? '' : ': '}${checks}`)
   // Applied to the file as it is now (the git reads above take a while): only the fixes and status are this call's.
   await updateReview(file, (r) => {
@@ -608,7 +611,7 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
     return {
       ...r,
       ...(usage && typeof usage !== 'string' ? { agentUsage: { ...r.agentUsage, fix: addAgentUsage(r.agentUsage?.fix, usage) } } : {}),
-      ...(checks && typeof checks !== 'string' ? { checks: { at, items: checks } } : {}),
+      ...(checks && typeof checks !== 'string' ? { checks: { at, items: checks, ...(head ? { commit: head } : {}) } } : {}),
       status,
       findings: r.findings.map((f) => (byId.has(f.id) ? { ...f, fix: { ...(commit === undefined ? { base } : { commit: commit as string }), hunks: byId.get(f.id)!, at, notes: notesById.get(f.id)! } } : f))
     }
@@ -761,7 +764,7 @@ Poll review_get_decisions and review_get_explain_requests.
 - Explain requests: answer each with review_add_explain_steps, with code steps and traces whose snippets are copied from the real files, and mark the requests they answer.
 
 ## 3. Fix
-Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones, run the project's checks, and call review_attach_fix with the checks, explaining every changed hunk (the finding it serves, or a one-line reason). Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
+Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones (an edit with unconfirmed: true may no longer fit at its line: find its before text in the file first), run the project's checks, and call review_attach_fix with the checks, explaining every changed hunk (the finding it serves, or a one-line reason). Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
 
 ## When Verdict asks
 - A question from Verdict's inline box names an id: answer it with review_reply.

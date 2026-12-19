@@ -6,7 +6,7 @@ import type { Parts } from '../src/gh-model'
 import { coded } from '../src/i18n'
 import '../src/protocol'
 
-type Big = 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'file.read' | 'delta.changes'
+type Big = 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
 /** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
 export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
   const got = (await orca.plugin.request(name as Big, input as never, options)) as Partial<Parts>

@@ -7,9 +7,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { coded } from './i18n'
-import { isSafeRef, parseUnifiedDiff } from './git'
+import { isSafeRef, parseUnifiedDiff, run } from './git'
 import type { ReviewFile, Review } from './format'
-import { parsePrUrl, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrMeta, type ViewedState } from './gh-model'
+import { parsePrUrl, samePr, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrMeta, type ViewedState } from './gh-model'
 
 export type ExecResult = { code: number; stdout: string; stderr: string; missing?: boolean }
 export type Exec = (args: string[], stdin?: string) => Promise<ExecResult>
@@ -45,17 +45,31 @@ export function ghExec(cwd?: string, timeout = 60_000): Exec {
   }
 }
 
-/** `gh pr checks <head>` in the workspace: GitHub's checks on the PR for that branch, with the commit they ran on
- *  (the PR's head now, read alongside: the branch may have moved past the commit a review is pinned to). */
-export async function ghPrChecks(cwd: string, head: string): Promise<{ available: boolean; reason?: 'noGh' | 'noPr'; json?: string; sha?: string }> {
-  if (!isSafeRef(head)) return { available: false, reason: 'noPr' }
-  // 20 s: under the editor's default request timeout, so a hung gh reads as no PR rather than a failed request.
+/** GitHub's checks (`gh pr checks`) on the review's PR, with the commit they ran on. `github` names the PR of a review that
+ *  is its diff already; else the PR of `head` (prOfHead). */
+export async function ghPrChecks(cwd: string, head: string, github?: PrRef): Promise<{ available: boolean; reason?: 'noGh' | 'noPr'; json?: string; sha?: string }> {
+  let ref = github
+  try {
+    ref ??= await prOfHead(cwd, head)
+  } catch (e) {
+    if (e instanceof GhError) return { available: false, reason: e.code === 'noGh' ? 'noGh' : 'noPr' }
+    throw e
+  }
   const gh = ghExec(cwd, 20_000)
-  const [r, v] = await Promise.all([gh(['pr', 'checks', head, '--json', 'name,bucket,link']), gh(['pr', 'view', head, '--json', 'headRefOid', '--jq', '.headRefOid'])])
-  if (r.missing) return { available: false, reason: 'noGh' }
-  const sha = v.code === 0 ? v.stdout.trim() : ''
-  // 8 = some checks are still running; 1 with JSON = some failed; 1 without = no PR for the branch.
-  return r.stdout.trim().startsWith('[') ? { available: true, json: r.stdout, ...(sha ? { sha } : {}) } : { available: false, reason: 'noPr' }
+  const of = [String(ref.number), '--repo', `${ref.owner}/${ref.repo}`]
+  const headNow = () => gh(['pr', 'view', ...of, '--json', 'headRefOid', '--jq', '.headRefOid']).then((v) => (v.code === 0 ? v.stdout.trim() : ''))
+  // gh pr checks does not say which commit it read: the head is read before and after, and a push in between reads again.
+  let before = await headNow()
+  for (let i = 0; i < 3; i++) {
+    const r = await gh(['pr', 'checks', ...of, '--json', 'name,bucket,link'])
+    if (r.missing) return { available: false, reason: 'noGh' }
+    // 8 = some checks are still running; 1 with JSON = some failed; 1 without = none reported.
+    if (!r.stdout.trim().startsWith('[')) return { available: false, reason: 'noPr' }
+    const sha = await headNow()
+    if (sha && sha === before) return { available: true, json: r.stdout, sha }
+    before = sha
+  }
+  throw new GhError('network', `the head of ${ref.owner}/${ref.repo}#${ref.number} could not be read with its checks`)
 }
 
 /** `gh api --include` output: status line, headers, blank line, body. */
@@ -469,7 +483,7 @@ function patchHunks(patch: string) {
 }
 
 /** Two texts → hunks, with git's own diff on temp files (no repository needed). */
-async function diffTexts(base: string, head: string) {
+export async function diffTexts(base: string, head: string) {
   const dir = await mkdtemp(join(tmpdir(), 'verdict-'))
   try {
     await writeFile(join(dir, 'a'), base)
@@ -480,6 +494,10 @@ async function diffTexts(base: string, head: string) {
     await rm(dir, { recursive: true, force: true })
   }
 }
+
+/** A file's text at a commit, from GitHub. */
+export const fileAt = (gh: GitHub, ref: PrRef, path: string, sha: string) =>
+  gh.request(`repos/${ref.owner}/${ref.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`, { accept: 'application/vnd.github.raw' }).then((r) => r.body)
 
 export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review> {
   type Pull = { title: string; body: string | null; html_url: string; changed_files: number; head: { sha: string }; base: { sha: string; ref?: string } }
@@ -504,10 +522,7 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
   }
   const { items, more } = list
   if (!items.length) throw new GhError('invalid', 'the pull request changes no files')
-  const contents = async (path: string, sha: string) => {
-    const r = await gh.request(`repos/${ref.owner}/${ref.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`, { accept: 'application/vnd.github.raw' })
-    return r.body
-  }
+  const contents = (path: string, sha: string) => fileAt(gh, ref, path, sha)
   // GitHub's PR diff is against the merge base, not base's tip: rebuilt files read their old side there (unknown:
   // they are `missing`, as base's tip would show base's own changes as the PR's), and line writes check it has not moved.
   const mergeBase = await mergeBaseOf(gh, ref, pull.base.sha, pull.head.sha).catch((e) => {
@@ -567,11 +582,33 @@ export async function repoOf(exec: Exec): Promise<{ owner: string; repo: string 
   return j.owner?.login && j.name ? { owner: j.owner.login, repo: j.name } : undefined
 }
 
-/** The open PR whose head is `branch` in the repo gh resolves here (newest first), for a new workspace. */
-export async function openPrOfBranch(exec: Exec, branch: string): Promise<PrRef | undefined> {
-  const r = await exec(['pr', 'list', '--head', branch, '--state', 'open', '--json', 'number,url', '--limit', '1'])
+/** The open PR whose head is `branch` in the repo gh resolves here (newest first), for a new workspace. The one whose
+ *  head the workspace stands on (`at`) first: a fork's branch may have the same name, and its PR counts only then. */
+export async function openPrOfBranch(exec: Exec, branch: string, at?: string): Promise<PrRef | undefined> {
+  const r = await exec(['pr', 'list', '--head', branch, '--state', 'open', '--json', 'url,isCrossRepository,headRefOid', '--limit', '30'])
   if (r.missing || r.code !== 0) return undefined
-  return parsePrUrl((JSON.parse(r.stdout) as { url: string }[])[0]?.url ?? '')
+  const prs = JSON.parse(r.stdout) as { url: string; isCrossRepository: boolean; headRefOid: string }[]
+  const found = prs.find((p) => at && p.headRefOid === at) ?? prs.find((p) => !p.isCrossRepository)
+  if (found || !prs.length) return parsePrUrl(found?.url ?? '')
+  // Only forks' PRs, none on this very commit: the person's own (from their fork, a commit ahead or behind) is the one gh
+  // resolves for the checked-out branch by its remote.
+  const own = await branchPr(exec).catch(() => undefined)
+  return prs.map((p) => parsePrUrl(p.url)).find((p) => p && own && samePr(p, own))
+}
+
+/** The PR of a checkout review's `head`: its own branch's, not whatever is checked out now; none is a `noPr` error. The
+ *  checked-out branch goes without a name (gh reads its config); another one by the PR its config pulls (a fork PR's
+ *  pr-N branch), else by the name it tracks (pr-N on a same-repo PR, a rename), else its own. */
+// shortcut: a branch named like another fork's PR head may find that PR; its head then differs, so writes stay refused (localAhead).
+export async function prOfHead(cwd: string, head?: string): Promise<PrRef> {
+  const [mine, now] = await Promise.all([head, 'HEAD'].map(async (r) => (r && isSafeRef(r) ? (await run(cwd, ['rev-parse', '--symbolic-full-name', r]).catch(() => '')).trim().replace(/^refs\/remotes\/[^/]+\//, 'refs/heads/') : '')))
+  // A head that names no branch (a SHA, a tag) has no PR to find: never the checked-out branch's.
+  if (head && !mine.startsWith('refs/heads/')) throw new GhError('noPr', '')
+  const branch = mine.startsWith('refs/heads/') && mine !== now ? mine.slice('refs/heads/'.length) : undefined
+  const [, pull, tracked] = (branch && /^refs\/(?:pull\/(\d+)\/head|heads\/(.+))$/.exec((await run(cwd, ['config', `branch.${branch}.merge`]).catch(() => '')).trim())) || []
+  const ref = await branchPr(ghExec(cwd), pull ? Number(pull) : tracked || branch)
+  if (!ref) throw new GhError('noPr', '')
+  return ref
 }
 
 /** PR number `of`, the newest PR of branch `of`, else the checked-out branch's; in any state. */

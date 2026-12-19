@@ -51,7 +51,7 @@ export type Fix = {
 export type FixNote = { findingId?: string; reason?: string }
 export type FixVerdict = 'ok' | 'reopened'
 /** One place in the code, as the agent believes it is: `snippet` is the exact text it expects there. */
-export type CodePlace = { path: string; ref: CodeRef; line: number; endLine?: number; note: string; snippet?: string }
+export type CodePlace = { path: string; ref: CodeRef; line: number; endLine?: number; note: string; snippet?: string; unconfirmed?: true }
 export type Hop = CodePlace & { symbol?: string }
 /** An explanation step, from a fixed catalog the editor knows how to draw. `live`: written by the
  *  editor's on-the-spot explainer (a model answering "이해 안 됨"), not by the review agent. */
@@ -94,7 +94,7 @@ export type Reach = 'observed' | 'reachable' | 'hypothetical'
 export type FindingKind = 'defect' | 'improvement' | 'pre-existing' | 'decide'
 export type Confidence = 'confirmed' | 'plausible'
 /** An exact replacement starting at `line`; `before` was checked against the file when the review was made. */
-export type SuggestedEdit = { path: string; line: number; before: string; after: string }
+export type SuggestedEdit = { path: string; line: number; before: string; after: string; unconfirmed?: true }
 /** An earlier decision on the same symptom whose place changed since: the person decides it again. */
 export type Revisit = { state: 'dismissed' | 'chosen'; reason?: DismissReason; text?: string; choice?: string; commit: string; at: string }
 export type Finding = {
@@ -130,12 +130,14 @@ export type Finding = {
   /** The review skill whose run added it (리뷰 스킬, src/skills.ts). */
   skill?: string
   revisit?: Revisit
+  /** 새로고침 could not tell for certain where its lines are now (one seen outside the change); notes, edits and explanation places say the same. */
+  unconfirmed?: true
   decision?: Decision
   thread: ThreadEntry[]
   fix?: Fix
   explain?: Explain
 }
-export type Note = { id: string; file: string; line: number; text: string; at: string; exportToPr?: boolean }
+export type Note = { id: string; file: string; line: number; text: string; at: string; exportToPr?: boolean; unconfirmed?: true }
 export type ReviewStatus = 'open' | 'submitted' | 'fixing' | 'done'
 export type Repo = { workspacePath?: string; base: string; head: string; /** The commit `head` named when the diff was read: the branch moves on, the diff does not. */ headSha?: string; /** The merge base of `base` and `head` then (the diff's old side): once base merges head, a merge base read now is head itself. */ mergeBase?: string }
 /** The agent session that wrote the review (review_create fills it when it can tell), so the fix goes back to it. */
@@ -206,6 +208,10 @@ export const ANSWER_CHOICES: readonly AnswerChoice[] = ['why', 'path', 'fix', 'm
 /** A path inside the repository: relative, no `..`, not option-like (it reaches `git show`). */
 export const isRepoPath = (v: unknown): v is string =>
   typeof v === 'string' && v.trim() !== '' && !/^[\\/]|^[A-Za-z]:|^-/.test(v) && !v.split(/[\\/]/).includes('..') && !v.includes('\0')
+/** A GitHub owner and repository name (`_`: an Enterprise Managed User's login): the one rule for the PR input and the review file. */
+export const isRepoSlug = (owner: unknown, repo: unknown): boolean =>
+  typeof owner === 'string' && /^[A-Za-z0-9_-]+$/.test(owner) && typeof repo === 'string' && /^[A-Za-z0-9._-]+$/.test(repo) && repo !== '.' && repo !== '..'
+const unconfirmedOf = (o: Obj): { unconfirmed?: true } => (o.unconfirmed === true ? { unconfirmed: true } : {})
 const MAX_ERRORS = 20
 
 type Obj = Record<string, unknown>
@@ -424,7 +430,7 @@ export function parseReview(text: string): ParseResult {
       if (!isLineNo(n.line)) err(`${at}.line: expected a positive integer`)
       if (n.exportToPr !== undefined && typeof n.exportToPr !== 'boolean') err(`${at}.exportToPr: expected a boolean`)
       if (id && file && ntext && nat && isLineNo(n.line))
-        notes.push({ id, file, line: n.line, text: ntext, at: nat, ...(n.exportToPr === true ? { exportToPr: true } : {}) })
+        notes.push({ id, file, line: n.line, text: ntext, at: nat, ...(n.exportToPr === true ? { exportToPr: true } : {}), ...unconfirmedOf(n) })
     })
 
   const opt = (o: Obj, k: string) => (typeof o[k] === 'string' && (o[k] as string).trim() ? { [k]: o[k] as string } : {})
@@ -471,12 +477,12 @@ export function parseReview(text: string): ParseResult {
     const c = data.checks
     const items = isObj(c) && typeof c.at === 'string' ? checksOf(c.items) : 'expected { at, items }'
     if (typeof items === 'string') err(`$.checks: ${items}`)
-    else checks = { at: (c as Obj).at as string, items }
+    else checks = { at: (c as Obj).at as string, items, ...(typeof (c as Obj).commit === 'string' ? { commit: (c as Obj).commit as string } : {}), ...((c as Obj).earlier === true ? { earlier: true } : {}) }
   }
   let github: GithubSource | undefined
   if (data.github !== undefined) {
     const g = data.github
-    const ok = isObj(g) && typeof g.url === 'string' && /^https:\/\/github\.com\//.test(g.url) && typeof g.owner === 'string' && /^[A-Za-z0-9-]+$/.test(g.owner) && typeof g.repo === 'string' && /^[A-Za-z0-9._-]+$/.test(g.repo) && g.repo !== '.' && g.repo !== '..' && Number.isInteger(g.number) && (g.number as number) > 0 && typeof g.headSha === 'string' && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === 'string' && /^[0-9a-f]{40}$/.test(g.baseSha)
+    const ok = isObj(g) && typeof g.url === 'string' && /^https:\/\/github\.com\//.test(g.url) && isRepoSlug(g.owner, g.repo) && Number.isInteger(g.number) && (g.number as number) > 0 && typeof g.headSha === 'string' && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === 'string' && /^[0-9a-f]{40}$/.test(g.baseSha)
     if (!ok) err('$.github: expected { url: https://github.com/…, owner, repo, number, headSha, baseSha, mergeBase?, baseRef?, filesCapped? }')
     else github = { url: g.url as string, owner: g.owner as string, repo: g.repo as string, number: g.number as number, headSha: g.headSha as string, baseSha: g.baseSha as string, ...(typeof g.mergeBase === 'string' && /^[0-9a-f]{40}$/.test(g.mergeBase) ? { mergeBase: g.mergeBase } : {}), ...(typeof g.baseRef === 'string' ? { baseRef: g.baseRef } : {}), ...(Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped as number } : {}) }
   }
@@ -530,6 +536,7 @@ function parseV4(f: Obj, at: string, err: (m: string) => void): Partial<Finding>
     if (typeof f[k] !== 'string') return err(`${at}.${k}: expected a string`)
     if ((f[k] as string).trim()) out[k] = f[k] as string
   }
+  Object.assign(out, unconfirmedOf(f))
   s('background')
   s('consequence')
   s('quote')
@@ -557,7 +564,7 @@ function parseV4(f: Obj, at: string, err: (m: string) => void): Partial<Finding>
       out.edits = f.edits.flatMap((e, i) => {
         if (!isObj(e) || !isRepoPath(e.path) || !isLineNo(e.line) || typeof e.before !== 'string' || typeof e.after !== 'string')
           return err(`${at}.edits[${i}]: expected { path, line, before, after }`), []
-        return [{ path: e.path, line: e.line, before: e.before, after: e.after }]
+        return [{ path: e.path, line: e.line, before: e.before, after: e.after, ...unconfirmedOf(e) }]
       })
   }
   if (f.revisit !== undefined) {
@@ -633,7 +640,7 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     if (o.endLine !== undefined && (!isLineNo(o.endLine) || o.endLine < o.line)) return bad('.endLine: expected an integer >= line')
     if (typeof o.note !== 'string' || !o.note.trim()) return bad('.note: expected a non-empty string')
     if (o.snippet !== undefined && typeof o.snippet !== 'string') return bad('.snippet: expected a string')
-    return { path: o.path, ref: o.ref, line: o.line, ...(isLineNo(o.endLine) ? { endLine: o.endLine } : {}), note: o.note, ...(typeof o.snippet === 'string' ? { snippet: o.snippet } : {}) }
+    return { path: o.path, ref: o.ref, line: o.line, ...(isLineNo(o.endLine) ? { endLine: o.endLine } : {}), note: o.note, ...(typeof o.snippet === 'string' ? { snippet: o.snippet } : {}), ...unconfirmedOf(o) }
   }
   // Hand-written steps and requests may lack an id; derive a stable one so merges by id still work.
   // Steps (the chain's and the answers') share one id space, answers and requests each have their own.

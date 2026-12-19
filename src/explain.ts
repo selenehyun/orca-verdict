@@ -16,6 +16,7 @@ export type Stop = {
   endLine?: number
   note: string
   snippet?: string
+  unconfirmed?: true
   symbol?: string
 }
 
@@ -28,7 +29,7 @@ export function walkStops(f: Finding, track?: string, file?: Pick<ReviewFile, 's
   const steps = track ? (answerOf(f, track)?.steps ?? []) : (f.explain?.steps ?? [])
   for (const s of steps) {
     if (s.kind === 'claim') stops.push({ key: s.id, stepId: s.id, kind: 'claim', path: f.file, ref: claimRef, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}), note: s.text })
-    else if (s.kind === 'code') stops.push({ key: s.id, stepId: s.id, kind: 'code', path: s.path, ref: s.ref, line: s.line, ...(s.endLine ? { endLine: s.endLine } : {}), note: s.note, ...(s.snippet !== undefined ? { snippet: s.snippet } : {}) })
+    else if (s.kind === 'code') stops.push({ key: s.id, stepId: s.id, kind: 'code', path: s.path, ref: s.ref, line: s.line, ...(s.endLine ? { endLine: s.endLine } : {}), note: s.note, ...(s.snippet !== undefined ? { snippet: s.snippet } : {}), ...(s.unconfirmed ? { unconfirmed: true } : {}) })
     else s.hops.forEach((h, i) => stops.push({ ...h, key: `${s.id}#${i}`, stepId: s.id, kind: 'hop', hop: i }))
   }
   return stops
@@ -46,13 +47,13 @@ export type Check = { ok: true } | { ok: false; reason: string }
 
 /** Does the code say what the agent claims? The file must exist at the ref, the lines must be in it,
  *  and `snippet` (when given) must equal those lines, each trimmed. `text` undefined = file missing. */
-export function verifyPlace(p: Pick<CodePlace, 'path' | 'ref' | 'line' | 'endLine' | 'snippet'>, text: string | undefined, missing = coded('check.noFile')): Check {
+export function verifyPlace(p: Pick<CodePlace, 'path' | 'ref' | 'line' | 'endLine' | 'snippet' | 'unconfirmed'>, text: string | undefined, missing = coded('check.noFile')): Check {
   if (text === undefined) return { ok: false, reason: coded('check.missingAt', { what: missing, ref: p.ref, path: p.path }) }
   const lines = text.split('\n')
   if (lines.at(-1) === '') lines.pop()
   const end = p.endLine ?? p.line
   if (end > lines.length) return { ok: false, reason: coded('check.noLines', { range: `${p.line}${end !== p.line ? `–${end}` : ''}`, n: lines.length }) }
-  if (p.snippet === undefined) return { ok: true }
+  if (p.snippet === undefined) return p.unconfirmed ? { ok: false, reason: coded('check.unconfirmed') } : { ok: true }
   const want = p.snippet.split('\n').map((l) => l.trim()).filter((l, i, a) => l || (i > 0 && i < a.length - 1))
   const got = lines.slice(p.line - 1, p.line - 1 + Math.max(want.length, end - p.line + 1)).map((l) => l.trim())
   return want.join('\n') === got.join('\n') ? { ok: true } : { ok: false, reason: coded('check.mismatch', { line: p.line }) }

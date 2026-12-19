@@ -296,7 +296,17 @@ test('a base tip that moves the merge base while the file list is read reads the
 })
 
 test('the branch PR via gh pr view; none found is not an error', async () => {
-  assert.deepEqual(await openPrOfBranch(async (args) => (assert.deepEqual(args, ['pr', 'list', '--head', 'fix/x', '--state', 'open', '--json', 'number,url', '--limit', '1']), { code: 0, stdout: '[{"number":9,"url":"https://github.com/o/r/pull/9"}]', stderr: '' }), 'fix/x'), { owner: 'o', repo: 'r', number: 9 })
+  assert.deepEqual(await openPrOfBranch(async (args) => (assert.deepEqual(args, ['pr', 'list', '--head', 'fix/x', '--state', 'open', '--json', 'url,isCrossRepository,headRefOid', '--limit', '30']), { code: 0, stdout: '[{"url":"https://github.com/o/r/pull/10","isCrossRepository":true,"headRefOid":"f0"},{"url":"https://github.com/o/r/pull/9","isCrossRepository":false,"headRefOid":"a1"}]', stderr: '' }), 'fix/x'), { owner: 'o', repo: 'r', number: 9 })
+  // A fork's PR from a branch of the same name is this workspace's only when it stands on that PR's head.
+  const fork: Exec = async () => ({ code: 0, stdout: '[{"url":"https://github.com/o/r/pull/10","isCrossRepository":true,"headRefOid":"f0"}]', stderr: '' })
+  assert.equal(await openPrOfBranch(fork, 'fix/x', 'a1'), undefined)
+  assert.deepEqual(await openPrOfBranch(fork, 'fix/x', 'f0'), { owner: 'o', repo: 'r', number: 10 })
+  // The person's own PR, from their fork: gh resolves the checked-out branch by its remote, commits ahead or not.
+  const mine: Exec = async (args) => (args[1] === 'view' ? { code: 0, stdout: '{"url":"https://github.com/O/r/pull/10"}', stderr: '' } : fork(args))
+  assert.equal((await openPrOfBranch(mine, 'fix/x', 'a1'))?.number, 10)
+  const both: Exec = async () => ({ code: 0, stdout: '[{"url":"https://github.com/o/r/pull/12","isCrossRepository":false,"headRefOid":"c2"},{"url":"https://github.com/o/r/pull/10","isCrossRepository":true,"headRefOid":"f0"}]', stderr: '' })
+  assert.equal((await openPrOfBranch(both, 'fix/x', 'f0'))?.number, 10)
+  assert.equal((await openPrOfBranch(both, 'fix/x', 'a1'))?.number, 12)
   assert.equal(await openPrOfBranch(async () => ({ code: 0, stdout: '[]', stderr: '' }), 'main'), undefined)
   assert.equal(await openPrOfBranch(async () => ({ code: -1, stdout: '', stderr: '', missing: true }), 'main'), undefined)
   assert.deepEqual(await repoOf(async (args) => (assert.deepEqual(args, ['repo', 'view', '--json', 'owner,name']), { code: 0, stdout: '{"owner":{"login":"o"},"name":"r"}', stderr: '' })), { owner: 'o', repo: 'r' })
