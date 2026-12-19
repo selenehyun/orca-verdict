@@ -78,8 +78,9 @@ export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): 
 }
 
 export type Step = 'fetch' | 'create' | 'checkout' | 'open'
-/** While a create of ours runs, the workspace.create.after auto-open stands back (we open it ourselves). */
-export const holdAutoOpen = { n: 0 }
+/** Creates of ours in flight: the workspace.create.after auto-open waits for them, then skips the workspace
+ *  each one made (it is in `seen` by then; we open it ourselves). Other workspaces still auto-open. */
+export const holdAutoOpen = new Set<Promise<unknown>>()
 
 export async function openPrLocally(
   orca: OrcaWorkerApi,
@@ -102,22 +103,22 @@ export async function openPrLocally(
   await exec('git', ['fetch', '--no-tags', p.remote, `+${info.cross ? `refs/pull/${ref.number}/head` : `refs/heads/${info.headRef}`}:${into}`], p.path)
   const head = (await exec('git', ['rev-parse', '--verify', `${into}^{commit}`], p.path)).trim()
   step('create')
-  holdAutoOpen.n++
-  let workspaceId: string
-  try {
-    // At the PR head, so setup runs on the PR's code.
-    ;({ workspaceId } = await orca.host.call('workspace.create', { projectId: p.id, name: info.headRef, baseBranch: head, open: true }))
-    seen.add(workspaceId)
-  } finally {
-    holdAutoOpen.n--
-  }
+  // At the PR head, so setup runs on the PR's code.
+  const create = orca.host.call('workspace.create', { projectId: p.id, name: info.headRef, baseBranch: head, open: true }).then(({ workspaceId }) => (seen.add(workspaceId), workspaceId))
+  holdAutoOpen.add(create)
+  const workspaceId = await create.finally(() => holdAutoOpen.delete(create))
   const ws = (await orca.host.call('workspace.list')).workspaces.find((w) => w.id === workspaceId)
   if (!ws) throw new Error(coded('gh.local.lost'))
   step('checkout')
   const made = ws.branch?.replace(/^refs\/heads\//, '')
-  // git refuses a branch another worktree has checked out: then the PR's branch gets its own local name.
-  const local = info.taken ? `pr-${ref.number}` : info.headRef
-  await exec('gh', ['pr', 'checkout', String(ref.number), '--repo', `${ref.owner}/${ref.repo}`, ...(info.taken ? ['--branch', local] : [])], ws.path)
+  // git refuses a branch another worktree has checked out, and gh pr checkout takes over a local branch of that
+  // name (fast-forwards it, points its upstream at the PR): unless Orca just made it or it tracks this PR, ours gets its own.
+  const tracks = made === info.headRef || await exec('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${info.headRef}`], ws.path).then(
+    async () => (await exec('git', ['config', `branch.${info.headRef}.merge`], ws.path).catch(() => '')).trim() === (info.cross ? `refs/pull/${ref.number}/head` : `refs/heads/${info.headRef}`),
+    () => true
+  )
+  const local = info.taken || !tracks ? `pr-${ref.number}` : info.headRef
+  await exec('gh', ['pr', 'checkout', String(ref.number), '--repo', `${ref.owner}/${ref.repo}`, ...(local !== info.headRef ? ['--branch', local] : [])], ws.path)
   if (!info.cross) await exec('git', ['branch', `--set-upstream-to=${p.remote}/${info.headRef}`], ws.path)
   // -d refuses a branch that holds anything not on the PR branch, so nothing is lost.
   if (made && made !== local) await exec('git', ['branch', '-d', made], ws.path).catch(() => '')

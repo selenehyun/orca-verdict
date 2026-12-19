@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { coded } from './i18n'
 import { isSafeRef, parseUnifiedDiff } from './git'
 import type { ReviewFile, Review } from './format'
-import type { DiffSide, GhComment, GhErrorCode, GhThread, LineAnchor, PrMeta, ViewedState } from './gh-model'
+import { parsePrUrl, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrMeta, type ViewedState } from './gh-model'
 
 export type ExecResult = { code: number; stdout: string; stderr: string; missing?: boolean }
 export type Exec = (args: string[], stdin?: string) => Promise<ExecResult>
@@ -564,13 +564,13 @@ export async function repoOf(exec: Exec): Promise<{ owner: string; repo: string 
 export async function openPrOfBranch(exec: Exec, branch: string): Promise<PrRef | undefined> {
   const r = await exec(['pr', 'list', '--head', branch, '--state', 'open', '--json', 'number,url', '--limit', '1'])
   if (r.missing || r.code !== 0) return undefined
-  const m = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec((JSON.parse(r.stdout) as { url: string }[])[0]?.url ?? '')
-  return m ? { owner: m[1], repo: m[2], number: Number(m[3]) } : undefined
+  return parsePrUrl((JSON.parse(r.stdout) as { url: string }[])[0]?.url ?? '')
 }
 
-/** The PR of `branch` (else of the checked-out branch), in any state. */
-export async function branchPr(exec: Exec, branch?: string): Promise<PrRef | undefined> {
-  const r = await exec(['pr', 'view', ...(branch ? [branch] : []), '--json', 'number,url'])
+/** PR number `of`, the newest PR of branch `of`, else the checked-out branch's; in any state. */
+export async function branchPr(exec: Exec, of?: string | number): Promise<PrRef | undefined> {
+  // A branch through pr list: gh pr view reads an all-digit branch name as a PR number.
+  const r = await exec(typeof of === 'string' ? ['pr', 'list', '--head', of, '--state', 'all', '--json', 'url', '--limit', '1'] : ['pr', 'view', ...(of ? [String(of)] : []), '--json', 'url'])
   if (r.missing) throw new GhError('noGh', 'gh')
   if (r.code !== 0) {
     if (/no pull requests? found/i.test(r.stderr)) return undefined
@@ -578,9 +578,8 @@ export async function branchPr(exec: Exec, branch?: string): Promise<PrRef | und
     if (/SAML|single sign-on/i.test(r.stderr)) throw new GhError('sso', r.stderr.trim())
     return undefined
   }
-  const j = JSON.parse(r.stdout) as { number: number; url: string }
-  const m = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(j.url)
-  return m ? { owner: m[1], repo: m[2], number: Number(m[3]) } : undefined
+  // pr view answers one PR, pr list a list of at most one.
+  return parsePrUrl(([JSON.parse(r.stdout)] as { url?: string }[][]).flat()[0]?.url ?? '')
 }
 
 export type { DiffSide }
