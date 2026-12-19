@@ -1,5 +1,6 @@
 // 확인을 맡기기 against the fake CLI: routing, the read-only tool flags, progress lines, the verdict,
 // the time limit and cancel.
+import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -41,14 +42,14 @@ test('a request to check something is investigated; the quick choices and plain 
   for (const t of ['왜 이게 문제예요?', '', undefined, '이 함수는 누가 불러요?']) assert.equal(routeMode(t), 'explain', String(t))
 })
 
-test('read-only tools only: no Edit or Write, Bash only for gh reads, files confined to the workspace', () => {
+test('read-only tools only: no Edit or Write, no Bash rule, files confined to the workspace', () => {
   const args = investigateArgs('claude-sonnet-5-5', 'medium')
   const at = (flag: string) => args[args.indexOf(flag) + 1]
   assert.equal(at('--permission-mode'), 'dontAsk')
   assert.equal(at('--permission-prompts'), 'none')
   assert.equal(at('--tools'), 'Read,Grep,Glob,WebFetch,WebSearch,Bash')
   assert.ok(ALLOWED_TOOLS.includes('Read(./**)'))
-  for (const t of ALLOWED_TOOLS.filter((t) => t.startsWith('Bash('))) assert.match(t, /^Bash\(gh (run|pr|release|repo) (list|view|checks|diff):\*\)$/, t)
+  assert.ok(!ALLOWED_TOOLS.some((t) => t.startsWith('Bash')), 'the hook alone allows a command')
   const denied = args.slice(args.indexOf('--disallowedTools') + 1, args.indexOf('--permission-mode'))
   for (const t of ['Edit', 'Write', 'NotebookEdit', 'Bash(gh api:*)']) assert.ok(denied.includes(t), t)
   assert.ok(!ALLOWED_TOOLS.some((t) => /Edit|Write|git |curl|find|rg/.test(t)))
@@ -57,6 +58,49 @@ test('read-only tools only: no Edit or Write, Bash only for gh reads, files conf
   assert.deepEqual(fetches, ['WebFetch(domain:main--abc.chromatic.com)', 'WebFetch(domain:ci.example.com)', 'WebFetch(domain:a.io)'])
   assert.deepEqual(investigateArgs('m', 'e', '배포된 번들 확인해 봐').filter((t) => t.startsWith('WebFetch')), [])
   assert.ok(investigatePrompt(ask).includes('walkthrough step ②: head:src/a.ts L3: 여기서 정해요'))
+})
+
+test('the Bash hook allows one reading gh command on github.com and refuses other hosts and shell syntax', async () => {
+  const args = investigateArgs('m', 'e')
+  const { matcher, hooks } = JSON.parse(args[args.indexOf('--settings') + 1]).hooks.PreToolUse[0]
+  assert.equal(matcher, 'Bash')
+  const decision = (command: string) =>
+    new Promise<string>((done, fail) => {
+      const hook = execFile('sh', ['-c', hooks[0].command], (e, out) => (e ? fail(e) : done(JSON.parse(out).hookSpecificOutput.permissionDecision))) as { stdin: { end(s: string): void } }
+      hook.stdin.end(JSON.stringify({ tool_name: 'Bash', tool_input: { description: '"확인"', command, timeout: 5 } }))
+    })
+  for (const c of [
+    'gh pr checks | head',
+    'gh run list --branch tim/feat/x --workflow=.github/workflows/ci.yml',
+    'gh run list --branch feature/x --limit 5 -R owner/repo --json name,conclusion',
+    'gh run view 123 --log-failed 2>&1 | tail -n 100',
+    `gh pr view 12 --json files --jq '.files[] | select(.path == "a") | .path'`,
+    'gh pr view https://github.com/owner/repo/pull/12',
+    'gh release view @scope/pkg@1.0.0 --repo=github.com/owner/repo'
+  ]) assert.equal(await decision(c), 'allow', c)
+  for (const c of [
+    'gh repo view other.example/owner/repo',
+    'gh release view -R other.example/owner/repo',
+    'gh release view --repo=other.example/owner/repo',
+    'gh release view -Rother.example/owner/repo',
+    "gh repo view 'other.example/owner/repo'",
+    "gh repo view 'other.example/owner'/repo",
+    'gh repo view "other.example/owner/repo"',
+    'gh pr view https://other.example/owner/repo/pull/1',
+    'gh pr view https://github.com.other.example/owner/repo/pull/1',
+    'gh repo view 1234567890/owner/repo',
+    'gh repo view git@other.example:owner/repo',
+    'gh repo view $X',
+    'gh repo view a/b | xargs gh repo view',
+    'gh repo view a/b; echo x',
+    'gh repo view a/b\necho x',
+    'gh repo view a/b > out',
+    'GH_HOST=other.example gh repo view a/b',
+    'gh pr view 12 --web',
+    'gh api user',
+    'gh pr comment 1',
+    'echo x'
+  ]) assert.equal(await decision(c), 'deny', c)
 })
 
 test('runs in the workspace, streams what it checks, ends in a verdict with evidence', async () => {

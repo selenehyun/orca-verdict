@@ -4419,8 +4419,10 @@ var isObj2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var STATUSES = ["queued", "running", "done", "failed", "cancelled"];
 var NAME_MAX = 120;
 var DESC_MAX = 300;
-var isName = (v) => typeof v === "string" && !!v.trim() && v.length <= NAME_MAX && !/[\x00-\x1f\x7f`"]/.test(v);
-var isSession = (v) => typeof v === "string" && !!v.trim() && v.length <= 200 && !/[\n"]/.test(v);
+var typable = (text2) => text2.replace(/\r\n?/g, "\n").replace(/\t/g, "  ").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "\uFFFD");
+var oneLine = (v) => typable(v) === v && !v.includes("\n");
+var isName = (v) => typeof v === "string" && !!v.trim() && v.length <= NAME_MAX && oneLine(v) && !/[`"]/.test(v);
+var isSession = (v) => typeof v === "string" && !!v.trim() && v.length <= 200 && oneLine(v) && !v.includes('"');
 function skillsOf(raw) {
   if (!Array.isArray(raw) || raw.length > 100) return "expected an array of at most 100 { name, description }";
   const out = [];

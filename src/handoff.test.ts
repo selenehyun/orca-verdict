@@ -1,5 +1,5 @@
 // 에이전트에게 고치게 하기 over the testing kit's mock host: which agent gets the fix, once per submission.
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { mock } from 'node:test'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -7,7 +7,7 @@ import { afterEach, assert, hostError, mockHost, mountWorker, test, type MockHos
 import { callTool } from '../mcp/tools'
 import { reduce, resend, sendBlocked } from './decisions'
 import { parseReview, serializeReview, type Review } from './format'
-import { FIX_PROMPT, handOff, writeSubmitted } from './handoff'
+import { deliver, FIX_PROMPT, handOff, newestReviewFile, writeSubmitted } from './handoff'
 import { makeRepo, strict, until } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
@@ -179,6 +179,31 @@ test('(3) no session to reuse: a new agent in the review’s workspace, and the 
   const again = await handOff(await orcaOn(host), ws, file, opts)
   assert.equal(again.already, true)
   assert.equal(host.callsOf('agent.launch').length, 1)
+})
+
+test('control characters in a prompt are replaced before it is typed or launched; line breaks stay', async () => {
+  const ws = { id: 'ws-1', name: 'feature', path: '/w' }
+  const live = { terminalId: 't-live', title: null, agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's' }
+  let agents = [live]
+  const host = mockHost({
+    capabilities: CAPS,
+    results: { 'agents.list': () => ({ agents }), 'agent.listSessions': { sessions: [], truncated: false }, 'agent.launch': { terminalId: 't-launch' }, 'terminal.sendText': { accepted: true } }
+  })
+  const orca = await orcaOn(host)
+  const raw = 'a\r\nb\rc\n\td\x1b[C\x00\x7f\x9b 한글'
+  await deliver(orca, ws, raw, { ...opts, anyLive: true })
+  agents = []
+  await deliver(orca, ws, raw, { ...opts, anyLive: true })
+  const clean = 'a\nb\nc\n  d\ufffd[C\ufffd\ufffd\ufffd 한글'
+  assert.equal((host.callsOf('terminal.sendText')[0] as { text: string }).text, clean)
+  assert.equal((host.callsOf('agent.launch')[0] as { prompt: string }).prompt, clean)
+})
+
+test('a review file whose name has control characters is not picked', async () => {
+  const { root, file } = await reviewFile({ submit: false })
+  await writeFile(join(root, 'a\x1bb.orcareview'), await readFile(file, 'utf8'))
+  await utimes(file, new Date(1), new Date(1)) // the other one is newer
+  assert.equal(await newestReviewFile(root), file)
 })
 
 test('an existing session outside the focused workspace: refused before anything starts', async () => {

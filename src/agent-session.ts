@@ -8,7 +8,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies } from './ask-reply'
-import { agentWaiter, deliver, findReviewFile, inWorkspace, readiest, tailOf } from './handoff'
+import { agentWaiter, deliver, findReviewFile, inWorkspace, launch, readiest, tailOf, typeInto } from './handoff'
 import { askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, importPrompt, listArgs, parseListOutput, runSkillPrompt, type Skill, startRun } from './skills'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -107,7 +107,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
       return { workspace: { id: ws.id, name: ws.name }, ...(live ? { agent: live } : {}) }
     }
     const runner = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), 'explain').agent
-    const { terminalId } = await orca.host.call('agent.launch', { workspaceId: ws.id, agent: runner, prompt: SESSION_PROMPT(pr ?? ws.name) })
+    const { terminalId } = await launch(orca, ws.id, runner, SESSION_PROMPT(pr ?? ws.name))
     return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent: runner, state: 'working' }, launched: true }
   })
 
@@ -186,7 +186,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
       // Orca types into terminals of the focused workspace only.
       type: async (session, text) => {
         await orca.host.call('workspace.open', { workspaceId: ws.id })
-        if (!(await orca.host.call('terminal.sendText', { terminalId: session, text, enter: true })).accepted) throw new Error(coded('handoff.notTyped'))
+        await typeInto(orca, session, text)
       },
       followUp: async (session, name, run) => void (await send(ws, importPrompt(file, name, workspace, run), session)),
       // As review_skill_done would: marked, and a next skill the agent runs itself gets its prompt.

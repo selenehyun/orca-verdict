@@ -19,8 +19,13 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const STATUSES: readonly SkillStatus[] = ['queued', 'running', 'done', 'failed', 'cancelled']
 const NAME_MAX = 120
 const DESC_MAX = 300
-const isName = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.length <= NAME_MAX && !/[\x00-\x1f\x7f`"]/.test(v)
-export const isSession = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.length <= 200 && !/[\n"]/.test(v)
+/** Text as it may reach an agent's terminal, where a control character is a key press: prompts quote diff lines,
+ *  paths and names from the repo. Line breaks stay (as \n, never Enter), a tab becomes spaces, the rest shows as �. */
+export const typable = (text: string) => text.replace(/\r\n?/g, '\n').replace(/\t/g, '  ').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '�')
+
+const oneLine = (v: string) => typable(v) === v && !v.includes('\n')
+const isName = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.length <= NAME_MAX && oneLine(v) && !/[`"]/.test(v)
+export const isSession = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.length <= 200 && oneLine(v) && !v.includes('"')
 
 /** The reported skills, checked; a string says what is wrong. Duplicate names keep the first. */
 export function skillsOf(raw: unknown): Skill[] | string {

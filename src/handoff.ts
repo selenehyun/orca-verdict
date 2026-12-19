@@ -7,7 +7,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { type Handoff, type HandoffResult, parseReview, type Review, serializeReview } from './format'
 import { coded } from './i18n'
-import { ASKS, IDLE } from './skills'
+import { ASKS, IDLE, typable } from './skills'
 import { mergeReview } from './merge'
 import { submissionKey } from './decisions'
 import { ToolError, updateReview } from '../mcp/tools'
@@ -44,11 +44,12 @@ export const AGAIN_PROMPT = (file: string, id: string, previous: string) =>
 
 /** Folders a review file is not looked for in: dependencies, build output, VCS. */
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 'coverage', '.next'])
-/** Every .orcareview file under `root` (hidden folders but .orca, and SKIP, left out).
+/** Every .orcareview file under `root` (hidden folders but .orca, SKIP, and names with control characters left out).
  *  shortcut: stops after 20 000 entries per workspace; a review deeper in a huge tree is not found, raise it then. */
 async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, found: string[] = []): Promise<string[]> {
   for (const e of await readdir(root, { withFileTypes: true }).catch(() => [])) {
     if (--budget.n < 0) break
+    if (typable(e.name) !== e.name) continue // prompts name the file by its path
     // open-pull-request.orcareview is the open-PR form (review.openPr), not a review.
     if (e.isFile() && e.name.endsWith('.orcareview') && e.name !== 'open-pull-request.orcareview') found.push(join(root, e.name))
     else if (e.isDirectory() && depth > 0 && !SKIP.has(e.name) && (!e.name.startsWith('.') || e.name === '.orca')) await reviewFiles(join(root, e.name), depth - 1, budget, found)
@@ -154,6 +155,15 @@ type Sent = Pick<Handoff, 'path' | 'agent' | 'sessionId' | 'terminalId' | 'queue
 export const readiest = <A extends { terminalId?: string | null; state: string; stateStartedAt: number }>(agents: A[]) =>
   agents.filter((a) => a.terminalId).sort((a, b) => Number(IDLE.has(b.state)) - Number(IDLE.has(a.state)) || Number(ASKS.has(a.state)) - Number(ASKS.has(b.state)) || b.stateStartedAt - a.stateStartedAt)[0]
 
+// The only two ways text reaches an agent's terminal, so both make it typable.
+/** Types `text` and Enter. Orca can refuse it (the terminal closed, the focus moved): then the agent never got it. */
+export async function typeInto(orca: OrcaWorkerApi, terminalId: string, text: string): Promise<void> {
+  if (!(await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true })).accepted) throw new Error(coded('handoff.notTyped'))
+}
+/** A new agent in the workspace, started with `prompt`. */
+export const launch = (orca: OrcaWorkerApi, workspaceId: string, agent: string, prompt: string) =>
+  orca.host.call('agent.launch', { workspaceId, agent, prompt: typable(prompt) })
+
 /** Gets `prompt` to an agent in `ws`: (1) the live session (queued if it works, waits while it is blocked);
  *  (2) else that session (or the workspace's newest one) resumed; (3) else a new agent. */
 export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: DeliverOptions): Promise<Sent> {
@@ -161,10 +171,6 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   // Checked before anything starts, so a refusal leaves no resumed agent without its prompt.
   const canType = async () => {
     if (!(await o.focused())) throw new Error(coded('handoff.notFocused', { workspace: ws.name }))
-  }
-  // Orca can refuse the text (the terminal closed, the focus moved): then the agent never got it.
-  const type = async (terminalId: string) => {
-    if (!(await orca.host.call('terminal.sendText', { terminalId, text: prompt, enter: true })).accepted) throw new Error(coded('handoff.notTyped'))
   }
 
   // (1) The session still open in an Orca terminal. A working agent gets it at once: Claude Code queues
@@ -188,7 +194,7 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     }
     if (live) {
       await canType()
-      await type(live.terminalId!)
+      await typeInto(orca, live.terminalId!, prompt)
       return { path: 'live', agent: live.agent ?? o.agent ?? 'agent', ...(live.sessionId ? { sessionId: live.sessionId } : {}), terminalId: live.terminalId!, ...(IDLE.has(live.state) ? {} : { queued: true }) }
     }
   }
@@ -200,11 +206,11 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     const r = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: pick.agent as never, sessionId: pick.sessionId })
     // The resumed agent gets the prompt once it is ready, like a launch prompt.
     await waitIdle(orca, ws.id, r.terminalId, poll)
-    await type(r.terminalId)
+    await typeInto(orca, r.terminalId, prompt)
     return { path: 'resume', agent: pick.agent, sessionId: pick.sessionId, terminalId: r.terminalId }
   }
   // (3) A new agent.
-  const { terminalId } = await orca.host.call('agent.launch', { workspaceId: ws.id, agent: o.fixAgent, prompt })
+  const { terminalId } = await launch(orca, ws.id, o.fixAgent, prompt)
   return { path: 'launch', agent: o.fixAgent, terminalId }
 }
 
