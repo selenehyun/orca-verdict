@@ -2,7 +2,7 @@
 
 Judge an agent's code review inside [Orca](https://www.onorca.dev). An agent writes its review through Verdict's MCP tools. You go through the findings on the diff and accept, dismiss or question each one. The agent then reads your decisions back and fixes what you accepted.
 
-You can also [review a GitHub pull request](#review-a-pull-request) yourself in the same view. An agent's findings and your decisions stay on your machine; only what you post in a pull request review goes to GitHub.
+You can also [review a GitHub pull request](#review-a-pull-request) yourself in the same view. Verdict posts nothing to GitHub by itself: only what you post in a pull request goes there.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/screenshot-light.png">
@@ -45,10 +45,10 @@ Start it with a prompt like this:
 
 1. The agent reads what you already decided on this branch (`review_get_ledger`), so it does not raise it again. Then it writes the review with `review_create`, or brings in an existing self-review report or Claude Code review with `review_import`.
 2. You open the review: the status bar item, the command below, or the `.orcareview` file in `.orca/reviews/`. Accept (`A`), dismiss (`D`) or comment (`C`) on each finding. `E` walks you through it step by step in the code, and `?` asks about it or has it checked on the spot.
-3. Press `⌘↵` and hand it to the agent. Verdict saves your decisions and passes them to the session that wrote the review, reopens it, or starts a new agent.
+3. Press `⌘↵` and hand it to the agent. There is nothing to save first: Verdict writes your decisions to the file and passes them to the session that wrote the review, reopens it, or starts a new agent.
 4. The agent fixes the accepted findings and calls `review_attach_fix`, explaining every changed hunk. The fix shows up in the same review for you to confirm or send back.
 
-The agent answers your comments in the card while you review. If you are elsewhere in Orca when it answers, attaches a fix or finishes a new review round, you get a desktop notification.
+Save with `⌘S` while you review and the agent can answer your comments, in the card, before you finish. If you are elsewhere in Orca when it answers, attaches a fix or finishes a new review round, you get a desktop notification.
 
 **Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. If a run stops, it says why.
 
