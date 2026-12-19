@@ -4,10 +4,10 @@
 // once per submission, so a second press or a reopen shows the same handoff.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { basename, isAbsolute, join, relative, sep } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { type Handoff, type HandoffResult, parseReview, type Review, serializeReview, textTag } from './format'
 import { coded } from './i18n'
-import type { Uploaded } from './protocol'
+import type { Grows, Uploaded } from './protocol'
 import { ASKS, IDLE, typable } from './skills'
 import { mergeReview } from './merge'
 import { canAskAgain, handedOver, needsDecision, resend, submissionKey } from './decisions'
@@ -165,16 +165,18 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
     if (busy) throw new Error(coded('handoff.working', { agent: busy.agent ?? last.agent }))
   }
 
-  // An earlier worker went away delivering these same decisions: the agent may have them. Every tab's Send comes here.
+  // A delivery of these same decisions that never recorded its end: the agent may have them. An earlier worker went away
+  // mid-way, or this one sent it and could not save the record (this worker's own run in flight never comes here: the
+  // worker refuses a second hand-off of the file). Every tab's Send comes here.
   const was = review.delivering
-  if (was && was.gen !== WORKER_GEN && !resend(review, was.key).changed && !o.resend) throw new Error(coded('handoff.unknown'))
+  if (was && !resend(review, was.key).changed && !o.resend) throw new Error(coded('handoff.unknown'))
   // Marked first, so a worker gone mid-way leaves the file saying so: a mark that cannot be saved sends nothing.
   await updateReview(file, (now) => ({ ...now, delivering: { key, gen: WORKER_GEN } }))
   const unmark = ({ delivering: _d, ...now }: Review) => now
   const base = { at: new Date().toISOString(), workspace: ws.name, key }
   const sent = await deliver(orca, ws, FIX_PROMPT(file), { ...o, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) }).catch(async (e: unknown) => {
-    // Not delivered (refused, nobody to take it): an earlier worker's unknown mark stays; this worker's own goes.
-    await updateReview(file, (now) => (was && was.gen !== WORKER_GEN ? { ...now, delivering: was } : unmark(now))).catch(() => undefined)
+    // Not delivered (refused, nobody to take it): an earlier unknown mark stays; this run's own goes.
+    await updateReview(file, (now) => (was ? { ...now, delivering: was } : unmark(now))).catch(() => undefined)
     throw e
   })
   const handoff: Handoff = { ...base, ...sent }
@@ -279,8 +281,10 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   if (pick && RESUMABLE.has(pick.agent)) {
     await canType()
     const r = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: pick.agent as never, sessionId: pick.sessionId })
-    // The resumed agent gets the prompt once it is ready, like a launch prompt.
-    await waitIdle(orca, ws.id, r.terminalId, poll)
+    // The resumed agent gets the prompt once it is ready, like a launch prompt. One that still asks the person (a permission
+    // or question on screen) is left to them, as a live one is: typing there would answer it. One that never reported is typed into.
+    const last = await waitIdle(orca, ws.id, r.terminalId, poll)
+    if (last && ASKS.has(last.state)) throw asksPerson(last)
     await typeInto(orca, r.terminalId, prompt)
     return { path: 'resume', agent: pick.agent, sessionId: pick.sessionId, terminalId: r.terminalId }
   }
@@ -289,18 +293,21 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   return { path: 'launch', agent: o.fixAgent, terminalId }
 }
 
-/** Until the agent in `terminalId` is ready for input (or 60 s). */
+/** Until the agent in `terminalId` is ready for input (or 60 s): the agent as last seen, if it ever reported. */
 async function waitIdle(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, poll: number) {
   const waiter = agentWaiter(orca, inWorkspace(workspaceId, terminalId))
+  let last: SessionOf | undefined
   try {
     for (const end = Date.now() + 60_000; Date.now() < end; await waiter.next(Math.min(5 * poll, end - Date.now()))) {
-      const a = (await orca.host.call('agents.list', { workspaceId })).agents.find((x) => x.terminalId === terminalId)
-      if (a && IDLE.has(a.state)) return
+      last = (await orca.host.call('agents.list', { workspaceId })).agents.find((x) => x.terminalId === terminalId) ?? last
+      if (last && IDLE.has(last.state)) return last
     }
+    return last
   } finally {
     waiter.dispose()
   }
 }
+type SessionOf = Exclude<Awaited<ReturnType<typeof sessionIn>>, string>
 
 // ---------- agent-wait ----------
 // Waiting on agents without polling: `agent.status.changed` (contributes.events) wakes a wait at once.
@@ -361,27 +368,44 @@ export async function tailOf(orca: OrcaWorkerApi, terminalId: string, n = 3, max
 /** A request input over Orca's frame message limit (64 KiB) crosses in pieces (editor/pending.ts sent) and is joined
  *  here under a token, for the panel that sent it and the request it is for: a whole review at hand-off, the code an
  *  explanation reads. Kept until read; one abandoned part way (the tab closed, a piece refused) goes after 5 minutes. */
-type Upload = { panel: string; name: string; parts: string[]; at: number }
+type Upload = { panel: string; name: string; parts: string[]; size: number; at: number }
 const uploads = new Map<string, Upload>()
 const UPLOAD_MS = 5 * 60_000
+/** Characters one upload may hold: a hand-off's review twice (8 MiB each at most, mcp/tools.ts), escaped. */
+const UPLOAD_MAX = 40_000_000
 let uploadsMade = 0
+let sweeper: ReturnType<typeof setTimeout> | undefined
 const gone = (token: string) => new Error(`upload ${token} is gone: send again`)
+/** Drops uploads untouched for 5 minutes; while any is left, it runs again by itself (a tab gone mid-way sends nothing more). */
+function sweep() {
+  const now = Date.now()
+  for (const [k, u] of uploads) if (now - u.at > UPLOAD_MS) uploads.delete(k)
+  if (uploads.size && !sweeper) {
+    sweeper = setTimeout(() => ((sweeper = undefined), sweep()), UPLOAD_MS)
+    void (sweeper as unknown as { unref?: () => void }).unref?.() // never what keeps the process alive
+  }
+}
 const mineOf = (token: string, panel: string, name: string) => {
+  sweep()
   const u = uploads.get(token)
   if (!u || u.panel !== panel || u.name !== name) throw gone(token)
   return u
 }
-export function uploadPart(panel: string, input: { token?: string; name: string; text: string }): { token: string } {
+export function uploadPart(panel: string, input: { token?: string; name: Grows; text: string }): { token: string } {
   const now = Date.now()
-  for (const [k, u] of uploads) if (now - u.at > UPLOAD_MS) uploads.delete(k)
   const token = input.token ?? `u${++uploadsMade}-${now}`
-  const u = input.token === undefined ? { panel, name: input.name, parts: [], at: now } : mineOf(input.token, panel, input.name)
-  uploads.set(token, { ...u, parts: [...u.parts, input.text], at: now })
+  const u = input.token === undefined ? { panel, name: input.name, parts: [], size: 0, at: now } : mineOf(input.token, panel, input.name)
+  if (u.size + input.text.length > UPLOAD_MAX) throw (uploads.delete(token), new Error(`upload ${token} is too large`))
+  u.parts.push(input.text)
+  // Deleted first, so the newest piece moves it to the end: the oldest left alone goes first.
+  uploads.delete(token)
+  uploads.set(token, { ...u, size: u.size + input.text.length, at: now })
   if (uploads.size > 32) uploads.delete(uploads.keys().next().value!)
+  sweep()
   return { token }
 }
 /** The input as the editor meant it: sent whole, or joined from the pieces this panel sent for this request. */
-export function unpack<T extends object>(input: T | Uploaded, panel: string, name: string): T {
+export function unpack<T extends object>(input: T | Uploaded, panel: string, name: Grows): T {
   const token = (input as Partial<Uploaded>).upload
   if (typeof token !== 'string') return input as T
   const u = mineOf(token, panel, name)

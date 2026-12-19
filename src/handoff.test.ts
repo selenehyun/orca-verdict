@@ -9,7 +9,7 @@ import { afterEach, assert, hostError, mockHost, mountWorker, test, type MockHos
 import { callTool } from '../mcp/tools'
 import { reduce, resend, sendBlocked } from './decisions'
 import { parseReview, serializeReview, textTag, type Review } from './format'
-import { deliver, findReviewFile, FIX_PROMPT, handOff, newestReviewFile, writeSubmitted } from './handoff'
+import { deliver, findReviewFile, FIX_PROMPT, handOff, newestReviewFile, WORKER_GEN, writeSubmitted } from './handoff'
 import { makeRepo, strict, tagsOf, until } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
@@ -305,6 +305,44 @@ test('a tab is bound to one file: a copy in a worktree nested inside its own is 
   assert.equal(await readFile(copy, 'utf8'), copyText)
 })
 
+test('a bound tab keeps its file: behind an agent write it waits (not reopen), and after its frame reloads with an id-less review grown since, an identical copy in focus is not taken', async () => {
+  const { root, file } = await reviewFile()
+  const { id: _id, ...r } = await read(file)
+  const text0 = serializeReview(r) // an id-less review, as an older build wrote it
+  await writeFile(file, text0)
+  const other = await mkdtemp(join(tmpdir(), 'verdict-copy-'))
+  const host = mockHost({
+    capabilities: CAPS,
+    results: {
+      'workspace.list': { workspaces: [workspaces(root).workspaces[0], { id: 'ws-2', kind: 'worktree', name: 'copy', path: other, branch: 'copy', hostId: 'local' }], truncated: false },
+      'workspace.readContext': { workspaceId: 'ws-2', branch: 'copy', displayName: 'copy', terminals: [] }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  const bind = (rv: Review, text: string) => worker!.request('review.bind', { title: rv.title, findingIds: rv.findings.map((f) => f.id), tags: [textTag(text)] }, { panel: 'review-tour' })
+  try {
+    assert.equal((await bind(r, text0)).file, file)
+    // An agent adds a finding; the same text also sits in the focused workspace.
+    const grown = { ...r, findings: [...r.findings, { ...r.findings[0]!, id: 'more' }] }
+    const text1 = serializeReview(grown)
+    await writeFile(file, text1)
+    await writeFile(join(other, 'copy.orcareview'), text1)
+    await assert.rejects(bind(r, text0), /handoff\.notThisFile/)
+    assert.equal((await bind(grown, text1)).file, file)
+  } finally {
+    await rm(other, { recursive: true, force: true })
+  }
+})
+
+test('a delivery this worker made but could not record is unknown too: the same submission is not sent again', async () => {
+  const { file, ws } = await reviewFile()
+  const r = await read(file)
+  await writeFile(file, serializeReview({ ...r, delivering: { key: resend(r, undefined).key, gen: WORKER_GEN } }))
+  const host = mockHost({ capabilities: CAPS, results: { 'agents.list': { agents: [] }, 'agent.listSessions': { sessions: [], truncated: false }, 'agent.launch': { terminalId: 't-launch' } } })
+  await assert.rejects(handOff(await orcaOn(host), ws, file, opts), /handoff\.unknown/)
+  assert.equal(host.callsOf('agent.launch').length, 0)
+})
+
 test('a question from the card: its request is written, the prompt names it, and review_answer with it marks it answered', async () => {
   const { root, file } = await reviewFile()
   const typed: string[] = []
@@ -326,9 +364,9 @@ test('a question from the card: its request is written, the prompt names it, and
   await bindTab(file)
   const request = { id: 'q1', kind: 'question' as const, text: 'Why caps?', at }
   // A tab too old to send tags: told to reload, and nothing goes to the agent without the card's record and answer path.
-  await assert.rejects(worker.request('agent.ask', { workspacePath: root, prompt: 'Why caps?', review: { title: 'Caps', findingIds: ['caps'], id: 'r1' }, findingId: 'caps', request }, { panel: 'review-tour' }), /handoff\.olderTab/)
+  await assert.rejects(worker.request('agent.ask', { workspacePath: root, prompt: 'Why caps?', review: {}, findingId: 'caps', request }, { panel: 'review-tour' }), /handoff\.olderTab/)
   assert.deepEqual(typed, [])
-  await worker.request('agent.ask', { workspacePath: root, prompt: 'Why caps?', review: { title: 'Caps', findingIds: ['caps'], id: 'r1', tags: await tagsOf(file) }, findingId: 'caps', request }, { panel: 'review-tour' })
+  await worker.request('agent.ask', { workspacePath: root, prompt: 'Why caps?', review: { tags: await tagsOf(file) }, findingId: 'caps', request }, { panel: 'review-tour' })
   assert.match(typed.join('\n'), /requestId: "q1"/)
   assert.equal((await read(file)).findings[0].explain?.requests[0]?.answeredAt, undefined)
   await callTool('review_answer', { id: 'r1', findingId: 'caps', text: 'They are constants.', requestId: 'q1' }, { cwd: root })
@@ -385,7 +423,7 @@ test('the worker: a refused launch ends as handoff.done with the reason; no revi
   worker = await mountWorker(main, { host })
   await assert.rejects(worker.request('review.bind', { title: 'Other', findingIds: ['x'], workspacePath: root, tags: [] }, { panel: 'review-tour' }), /handoff\.noFile/)
   await bindTab(file)
-  await worker.request('review.handoff', { title: 'Caps', findingIds: ['caps'], workspacePath: root, tags: await tagsOf(file) }, { panel: 'review-tour' })
+  await worker.request('review.handoff', { tags: await tagsOf(file) }, { panel: 'review-tour' })
   await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
   assert.match((worker.posts.find((p) => p.event === 'handoff.done')?.payload as { error?: string })?.error ?? '', /no such agent/)
 })
@@ -475,7 +513,7 @@ test('an older key read through the worker: sent as `a:accepted,b`, then a and b
   const send = async () => {
     const base = await readFile(file, 'utf8')
     const mine = reduce((parseReview(base) as { review: Review }).review, { type: 'submit', at: '2026-12-19T10:01:00Z' }).review
-    await worker!.request('review.handoff', { title: 'Caps', findingIds: ['a', 'b', 'a:accepted,b'], workspacePath: root, tags: [textTag(base)], submitted: { text: serializeReview(mine), base } }, { panel: 'review-tour' })
+    await worker!.request('review.handoff', { tags: [textTag(base)], submitted: { text: serializeReview(mine), base } }, { panel: 'review-tour' })
   }
   const ended = async (n: number) => {
     await until(() => worker!.posts.filter((p) => p.event === 'handoff.done').length >= n, `${n} handoff.done`)
@@ -593,7 +631,7 @@ test('a mark that cannot be saved sends nothing', async () => {
   await bindTab(file)
   await chmod(dirname(file), 0o555)
   try {
-    await worker.request('review.handoff', { title: 'Caps', findingIds: ['caps'], workspacePath: root, tags: await tagsOf(file) }, { panel: 'review-tour' })
+    await worker.request('review.handoff', { tags: await tagsOf(file) }, { panel: 'review-tour' })
     await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
     assert.notEqual((worker.posts.find((p) => p.event === 'handoff.done')?.payload as { error?: string })?.error ?? '', '')
     assert.equal(host.callsOf('agent.launch').length, 0)

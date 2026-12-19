@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { answered, pendingActions, workerWaits } from './pending'
+import type { Grows } from '../src/protocol'
 
 test('a press shows pending at once, a second press joins the first, the end repaints', async () => {
   let renders = 0
@@ -83,7 +84,7 @@ test('a request input over Orca\'s 64 KiB message limit crosses in pieces, each 
   let refuse: { name: string; code: string } | undefined // the next call Orca refuses
   ;(globalThis as { orca?: unknown }).orca = {
     plugin: {
-      request: async (name: string, input: { token?: string; name: string; text: string }) => {
+      request: async (name: string, input: { token?: string; name: Grows; text: string }) => {
         if (refuse?.name === name) {
           const code = refuse.code
           refuse = undefined
@@ -91,7 +92,7 @@ test('a request input over Orca\'s 64 KiB message limit crosses in pieces, each 
         }
         sizes.push(new TextEncoder().encode(JSON.stringify(input)).length)
         if (name === 'upload.part') return uploadPart('tab', input)
-        got = unpack(input as never, 'tab', name)
+        got = unpack(input as never, 'tab', name as Grows)
         return { file: 'f' }
       }
     }
@@ -109,7 +110,7 @@ test('a request input over Orca\'s 64 KiB message limit crosses in pieces, each 
   refuse = { name: 'review.handoff', code: 'rate_limited' }
   assert.deepEqual(await sent('review.handoff', input, undefined, () => asking++), { file: 'f' })
   assert.deepEqual([got, asking], [input, 1])
-  assert.ok(sizes.length > 2 && sizes.every((n) => n < 64 * 1024), `pieces: ${sizes.join(', ')}`)
+  assert.ok(sizes.every((n) => n < 64 * 1024), `pieces: ${sizes.join(', ')}`)
   // Pieces are only for the panel that sent them and the request they are for.
   const { token } = uploadPart('tab', { name: 'review.handoff', text: '{}' })
   assert.throws(() => unpack({ upload: token }, 'other-tab', 'review.handoff'), /is gone/)

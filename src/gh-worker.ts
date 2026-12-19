@@ -13,6 +13,7 @@ import { parseReview, readHead, serializeReview, type Review } from './format'
 import { coded } from './i18n'
 import { changedFiles } from './gh-model'
 import { remotesOf, repoOfRemote } from './agent-session'
+import { unpack } from './handoff'
 import { holdAutoOpen, openPrLocally, prInfo } from './pr-local'
 
 type Workspace = { id: string; name: string; path: string }
@@ -232,7 +233,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   // Each write's outcome by its id, the 200 newest: an editor whose request timed out asks again and gets this one's,
   // never a second write (editor/pending.ts answered).
   const writes = new Map<string, Promise<Applied>>()
-  orca.panels.handle('gh.mutate', (input) => {
+  orca.panels.handle('gh.mutate', (sent, { panel }) => {
+    const input = unpack(sent, panel.id, 'gh.mutate')
     const known = writes.get(input.id)
     if (known) return known
     // This worker never saw it: the one that did has stopped, and may have sent it.
@@ -280,7 +282,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
 
   // What the PR's two diffs cannot say of a place (src/gh-model.ts place): the file's own diff between the two commits, from the
   // clone, else from GitHub (a review opened by URL; a pin the clone lost). One that cannot be read is left out: it stays unconfirmed.
-  orca.panels.handle('gh.lines', async ({ github, checkout, asks }) => {
+  orca.panels.handle('gh.lines', async (input, { panel }) => {
+    const { github, checkout, asks } = unpack(input, panel.id, 'gh.lines')
     const gh = new GitHub(ghExec())
     const cwd = checkout && (await deps.resolveWorkspace(checkout.workspacePath)).path
     const read = ({ sha, path }: Versions['from']) => {

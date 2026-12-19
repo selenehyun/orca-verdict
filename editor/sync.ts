@@ -9,26 +9,27 @@ const raw = new WeakMap<ParseResult, string>()
 // The last text Orca handed the tab and the last one the tab sent: a file with either text is already in the tab.
 let decoded: string | undefined
 let encoded: string | undefined
-const waiting = new Set<{ text: string; done: () => void }>()
+const waiting = new Set<() => void>()
 const decodeText = (text: string): ParseResult => {
   const read = parseReview(text)
   // A decision the agent already has shows as handed over, whichever build wrote the file.
   const value = read.ok && settled(read.review) !== read.review ? { ...read, review: settled(read.review) } : read
   raw.set(value, text)
   decoded = text
-  for (const w of waiting) if (w.text === text) w.done()
+  for (const done of waiting) done()
   return value
 }
 
-/** Whether the tab holds the file's `diskText`: an agent write Orca has not handed (and merged into) the tab
- *  yet is waited for, at most `ms`; false when it never came (a re-attached tab started from its unsaved buffer never gets it). */
-export function inTab(diskText: string, ms = 1000): Promise<boolean> {
-  if (diskText === decoded || diskText === encoded) return Promise.resolve(true)
+/** Whether the tab moved on since it sent `tags` (diskTags): Orca handed it a text from disk meanwhile, or does within `ms`
+ *  (an agent write it had not shown yet). False when none came (a re-attached tab started from its unsaved buffer never gets one). */
+export function caughtUp(tags: string[], ms = 2000): Promise<boolean> {
+  // Only a text from disk counts: one the tab wrote itself meanwhile is not the write it waits for.
+  if (decoded !== undefined && !tags.includes(textTag(decoded))) return Promise.resolve(true)
   return new Promise((ok) => {
-    const end = (got: boolean) => (waiting.delete(w), clearTimeout(timer), setTimeout(() => ok(got))) // the merge runs first
-    const w = { text: diskText, done: () => end(true) }
+    const end = (got: boolean) => (waiting.delete(done), clearTimeout(timer), setTimeout(() => ok(got))) // the merge runs first
+    const done = () => end(true)
     const timer = setTimeout(() => end(false), ms)
-    waiting.add(w)
+    waiting.add(done)
   })
 }
 

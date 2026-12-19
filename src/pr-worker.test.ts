@@ -89,7 +89,7 @@ test('새로고침 of a checkout review brings the PR head into its clone before
     const at = (c: string, path: string) => ({ sha: c, path })
     const main = await sha(origin.root, 'main')
     const asks = { 'head:src/a.ts': { from: at(main, 'src/a.ts'), to: at(pushed, 'src/a.ts') }, 'head:gone.ts': { from: at(main, 'gone.ts'), to: at(pushed, 'gone.ts') } }
-    const { maps } = (await (handlers['gh.lines'] as unknown as (i: object) => Promise<{ maps: Record<string, { hunks: { header: string }[] }> }>)({ github, checkout: {}, asks }))
+    const { maps } = (await (handlers['gh.lines'] as unknown as (i: object, at: object) => Promise<{ maps: Record<string, { hunks: { header: string }[] }> }>)({ github, checkout: {}, asks }, { panel: { id: 'tab' } }))
     assert.deepEqual(Object.entries(maps).map(([k, f]) => [k, f.hunks.map((h) => h.header)]), [['head:src/a.ts', ['@@ -1,3 +1,4 @@']]])
   })
   for (const d of [origin.root, clone, fork.root]) await rm(d, { recursive: true, force: true })
