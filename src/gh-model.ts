@@ -408,7 +408,7 @@ export function findingDraft(f: { title: string; message: string; suggestion?: s
 // editor swaps the result into the open tab, so its drafts, current finding and scroll are untouched.
 /** A diff's identity: paths and every line's type, numbers and text (not fields a newer build may add). */
 export const diffKey = (files: Review['files']) =>
-  JSON.stringify(files.map((f) => [f.path, f.previousPath ?? '', (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]))
+  JSON.stringify(files.map((f) => [f.path, f.previousPath ?? '', fileStatus(f), (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]))
 
 /** Files whose diff differs between the two reviews, added or dropped ones included. */
 export function changedFiles(before: Review['files'], after: Review['files']): string[] {
@@ -417,12 +417,12 @@ export function changedFiles(before: Review['files'], after: Review['files']): s
   return [...new Set([...was.keys(), ...now.keys()])].filter((p) => was.get(p) !== now.get(p))
 }
 
-/** One side of a file's diff, trimmed; unless told, the one a finding or note sits on: the new side (a deleted file's old
+/** One side of a file's diff (trailing spaces aside: indentation is code); unless told, the one a finding or note sits on: the new side (a deleted file's old
  *  side), as the format checks them. */
 const shownLines = (f: ReviewFile | undefined, left = !!f && fileStatus(f) === 'deleted'): Shown => {
   const list = (f?.hunks ?? []).flatMap((h) => h.lines).flatMap((l) => {
     const no = left ? l.oldNo : l.type !== 'del' ? l.newNo : undefined
-    return no === undefined ? [] : [{ no, text: l.text.trim() }]
+    return no === undefined ? [] : [{ no, text: l.text.trimEnd() }]
   })
   return { list, byNo: new Map(list.map((l) => [l.no, l.text])) }
 }
@@ -438,12 +438,16 @@ const sidesOf = (old: Review, fresh: Review, path: string, left?: boolean): Side
  *  same text alone may be another function's); undefined when it is not there (the old number would point at other
  *  code), null when there is no text to follow. */
 function follow({ was: { byNo: was }, now: { list: now, byNo } }: Sides, line: number, end: number, quote?: string): number | undefined | null {
-  const text = Array.from({ length: end - line + 1 }, (_, k) => was.get(line + k))
-  const want = text.every((x) => x !== undefined) ? (text as string[]) : quote?.split('\n').map((x) => x.trim())
-  if (!want?.some(Boolean)) return null
+  // A range longer than the lines shown is not all shown (and a huge one is never built).
+  const text = end - line < was.size ? Array.from({ length: end - line + 1 }, (_, k) => was.get(line + k)) : [undefined]
+  const shown = text.every((x) => x !== undefined)
+  // The quote is the agent's text, its indentation unsure: only it is compared trimmed.
+  const norm = shown ? (s: string) => s : (s: string) => s.trim()
+  const want = shown ? (text as string[]) : quote?.split('\n').map(norm)
+  if (!want?.some((w) => w.trim())) return null
   const [above, below] = [was.get(line - 1), was.get(line + want.length)]
   const at = now
-    .filter((l, i) => want.every((w, k) => now[i + k]?.text === w && now[i + k]!.no === l.no + k))
+    .filter((l, i) => want.every((w, k) => now[i + k] !== undefined && norm(now[i + k]!.text) === w && now[i + k]!.no === l.no + k))
     .filter((l) => (above === undefined || byNo.get(l.no - 1) === above) && (below === undefined || byNo.get(l.no + want.length) === below))
     .sort((x, y) => Math.abs(x.no - line) - Math.abs(y.no - line))[0]?.no
   return at
@@ -493,6 +497,9 @@ const rebasedTo = (old: Review, fresh: Review) => {
  *  'unsure': `line` is the best guess, and the place is to be marked unconfirmed. 'gone': the fresh head changed the lines. */
 function place(c: Carry, path: string, ref: 'base' | 'head', line: number, end: number): { line: number; state: 'sure' | 'unsure' | 'gone' } {
   const [was, now] = [c.old, c.fresh].map((r) => r.files.find((x) => x.path === path))
+  // shortcut: a range over 10,000 lines (a wrong endLine) is not followed: it stays, unconfirmed. Raise it if real ranges get that long.
+  if (end - line > 10_000) return { line, state: 'unsure' }
+  const name = (f: ReviewFile | undefined) => (ref === 'base' ? f?.previousPath : undefined) ?? path
   const sides = c.shown(path)
   const shown = ref === 'head' ? sides.was.byNo : new Map<number, string>()
   const range = Array.from({ length: end - line + 1 }, (_, k) => line + k)
@@ -506,7 +513,8 @@ function place(c: Carry, path: string, ref: 'base' | 'head', line: number, end: 
   const own = !!(c.old.repo?.readAt || c.fresh.repo?.readAt)
   const known = !own && !capped && !renamed && ![was, now].some((f) => f?.note === 'missing' || f?.note === 'binary')
   let gone = false
-  if (ref === 'base' ? !c.rebased : !c.moved.has(path) && (allShown || (known && !c.rebased))) return { line, state: 'sure' }
+  // The same base, but another file under it (another rename source) is not the same lines.
+  if (ref === 'base' ? !c.rebased && name(was) === name(now) : !c.moved.has(path) && (allShown || (known && !c.rebased))) return { line, state: 'sure' }
   // A diff whose lines were never read says nothing of where they were: the file's own diff does.
   if (ref === 'head' && !(was && !was.hunks) && (allShown || (known && !c.rebased))) {
     // Lines the old diff showed follow their text; the others move with the hunks above them. All by as much, or the range was cut.
@@ -523,7 +531,6 @@ function place(c: Carry, path: string, ref: 'base' | 'head', line: number, end: 
   }
   // Lines of the agent's own files may be in no commit, so no diff between commits tells where they went.
   if (own && ref === 'head' && (range.some((n) => shown.has(n)) || was?.content?.head !== undefined)) return { line, state: gone ? 'gone' : 'unsure' }
-  const name = (f: ReviewFile | undefined) => (ref === 'base' ? f?.previousPath : undefined) ?? path
   const side = ref === 'head' ? headOf : baseOf
   const [from, to] = [{ sha: side(c.old), path: name(was) }, { sha: side(c.fresh), path: name(now) }]
   if (from.sha && from.sha === to.sha && from.path === to.path) return { line, state: 'sure' }
@@ -599,7 +606,7 @@ export function carryReview(old: Review, fresh: Review, maps: Maps = {}): { revi
   const pin = fresh.github
   const repo = old.repo && pin && (({ mergeBase: _was, readAt: _own, ...r }) => ({ ...r, headSha: pin.headSha, ...(pin.mergeBase ? { mergeBase: pin.mergeBase } : {}) }))(old.repo)
   return {
-    review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), ...(repo ? { repo } : {}), ...(old.checks && diffAt(old).head !== diffAt(fresh).head ? { checks: checksAfter(old.checks, headOf(fresh)) } : {}), files: fresh.files, github: fresh.github, findings: findings.map((f, i) => f ?? details[i]!), notes: notes.map((n, i) => n ?? old.notes[i]!) },
+    review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), ...(repo ? { repo } : {}), ...(old.checks && diffAt(old).head !== diffAt(fresh).head ? { checks: checksAfter(old.checks, headOf(fresh)) } : {}), files: fresh.files, github: fresh.github, findings: findings.map((f, i) => f ?? { ...details[i]!, unconfirmed: true }), notes: notes.map((n, i) => n ?? { ...old.notes[i]!, unconfirmed: true }) },
     changed,
     lost: findings.includes(undefined) || notes.includes(undefined),
     asks: c.asks

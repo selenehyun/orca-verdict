@@ -44,25 +44,28 @@ function fileText(ref: CodeRef, path: string): Promise<FileText> {
   }
   return got
 }
-/** Each code step and hop, checked against the real file: `${findingId}/${stop.key}`. */
+/** Each code step and hop, checked against the real file, by its finding and place: a step the agent moved (same id) is checked again. */
 export const checks = new Map<string, Check | 'pending'>()
-export const checkOf = (f: Finding, s: Stop) => (s.kind === 'claim' ? undefined : checks.get(`${f.id}/${s.key}`))
+// The checks hold for the sources they were made against: another workspace or ref starts them over.
+let checksFor = ''
+const checkKey = (f: Finding, s: Stop) => JSON.stringify([checksFor, f.id, s.key, s.path, s.ref, s.line, s.endLine, s.snippet, s.unconfirmed])
+export const checkOf = (f: Finding, s: Stop) => (s.kind === 'claim' ? undefined : checks.get(checkKey(f, s)))
 /** One redraw for a burst of checks landing together (a card's stops resolve in the same few ms on open). */
 let soonFrame = 0
 function renderSoon() {
   cancelAnimationFrame(soonFrame)
   soonFrame = requestAnimationFrame(() => render())
 }
-// The checks hold for the sources they were made against: another workspace or ref starts them over.
-let checksFor = ''
 export function checkStops(f: Finding) {
   const src = JSON.stringify([inWorkspace(review), review?.repo])
   if (src !== checksFor) ((checksFor = src), checks.clear())
   for (const s of [walkStops(f), ...answersOf(f).map((a) => walkStops(f, a.id))].flat()) {
-    const key = `${f.id}/${s.key}`
+    const key = checkKey(f, s)
     if (s.kind === 'claim' || checks.has(key)) continue
     checks.set(key, 'pending')
     void fileText(s.ref, s.path).then((ft) => {
+      // Read at sources the checks no longer hold for (cleared since): dropped.
+      if (checks.get(key) !== 'pending') return
       checks.set(key, verifyPlace(s, ft.text))
       renderSoon()
     })
@@ -300,7 +303,7 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     if (step) {
       // Checked before it shows, like the agent's steps: an unverified one says so from the first frame.
       const probe: Finding = { ...f, explain: { steps: [], requests: [], answers: [{ id: to.answerId, choice: to.choice, at: now(), steps: [step] }] } }
-      for (const s of walkStops(probe, to.answerId)) if (s.kind !== 'claim') checks.set(`${f.id}/${s.key}`, verifyPlace(s, (await fileText(s.ref, s.path)).text))
+      for (const s of walkStops(probe, to.answerId)) if (s.kind !== 'claim') checks.set(checkKey(f, s), verifyPlace(s, (await fileText(s.ref, s.path)).text))
     }
     const l = asked()
     if (!l || !review) return

@@ -266,3 +266,17 @@ test('an edit in a file the push renamed, or whose old lines were never read, do
   assert.deepEqual(review.findings[0]!.edits!.map((e) => [e.line, e.unconfirmed]), [[40, true], [80, true]])
   assert.deepEqual([review.findings[1]!.line, review.findings[1]!.unconfirmed], [85, true])
 })
+
+test('the disk brings a new diff: a note the tab added since follows its line onto it, and the tab’s answeredLive stays', () => {
+  const ask = { id: 'q1', kind: 'question' as const, at: 't' }
+  const base = { ...old, findings: [finding({ quote: 'bad()', explain: { steps: [], requests: [ask] } })] } as Review
+  const mine = { ...base, notes: [{ id: 'n2', file: 'a.ts', line: 2, text: 'here', at: 't' }], findings: [finding({ quote: 'bad()', explain: { steps: [], requests: [{ ...ask, answeredLive: 'u' }] } })] } as Review
+  const outside = { ...carryReview(base, fresh).review, summary: 'agent' }
+  const merged = mergeReview(base, outside, mine)
+  assert.deepEqual([merged.notes[0]!.line, merged.notes[0]!.unconfirmed, merged.findings[0]!.explain!.requests[0]!.answeredLive], [3, undefined, 'u'])
+})
+
+test('a line whose indentation moved is not the same code', () => {
+  const a = (lines: string[]) => ({ ...old, findings: [finding({ quote: 'charge()' })], files: [file('a.ts', lines)] }) as Review
+  assert.equal(carryReview(a(['if x:', '    charge()']), a(['if x:', 'charge()'])).lost, true)
+})

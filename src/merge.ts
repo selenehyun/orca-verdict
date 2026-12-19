@@ -87,6 +87,10 @@ export function mergeReview(base: Review, outside: Review, mine: Review): Review
       checks = same(outside.checks, base.checks) ? mine.checks : carried.review.checks
       outside = withTabPlaces(base, outside, mine, { ...outside, findings: carried.review.findings, notes: carried.review.notes })
     }
+  } else if (!read && (!same(base.files, outside.files) || !same(base.github, outside.github))) {
+    // The disk brought a new diff: the tab's own notes and answers follow their lines onto it.
+    const onto = carryReview(mine, outside).review
+    mine = { ...mine, findings: onto.findings, notes: onto.notes }
   }
   const baseById = new Map(base.findings.map((f) => [f.id, f]))
   const mineById = new Map(mine.findings.map((f) => [f.id, f]))
@@ -103,7 +107,8 @@ export function mergeReview(base: Review, outside: Review, mine: Review): Review
       o.explain || m.explain
         ? {
             steps: unionById(b?.explain?.steps ?? [], o.explain?.steps ?? [], m.explain?.steps ?? []),
-            requests: unionById(b?.explain?.requests ?? [], o.explain?.requests ?? [], m.explain?.requests ?? []),
+            // The tab's answeredLive stays on the agent's copy too (as format.ts merges a request written twice).
+            requests: unionById(b?.explain?.requests ?? [], o.explain?.requests ?? [], m.explain?.requests ?? []).map((q) => ({ ...m.explain?.requests.find((x) => x.id === q.id), ...q })),
             // On-the-spot answers are the editor's (the human side): mine wins, the agent only keeps them.
             ...answersOf(unionById(b?.explain?.answers ?? [], o.explain?.answers ?? [], m.explain?.answers ?? []), m.explain?.answers ?? [])
           }
