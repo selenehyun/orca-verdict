@@ -12,14 +12,14 @@ export type DiffLine = { type: LineType; oldNo?: number; newNo?: number; text: s
 export type Hunk = { header: string; lines: DiffLine[] }
 /** Which side of the diff a code reference points at. */
 export type CodeRef = 'base' | 'head'
-/** `hunks` absent: the file is listed by ref only; the editor asks the worker to fill it from git.
- *  `content`: whole-file text per side, for reviews without a repo (the walkthrough shows whole files). */
 /** `added` and `untracked` (new, not in git yet) have only a head side, `deleted` only a base side. */
 export type FileStatus = 'modified' | 'added' | 'untracked' | 'deleted'
-/** `note` (a PR opened by URL): why a file shows no lines (binary, no patch from GitHub, a pure rename) or that its
- *  diff was rebuilt from the base and head blobs. `previousPath`: a renamed file's old path. */
 export type FileNote = 'binary' | 'missing' | 'rebuilt' | 'renamed' | 'emptied'
 export const FILE_NOTES: readonly FileNote[] = ['binary', 'missing', 'rebuilt', 'renamed', 'emptied']
+/** `hunks` absent: the file is listed by ref only; the editor asks the worker to fill it from git.
+ *  `content`: whole-file text per side, for reviews without a repo (the walkthrough shows whole files).
+ *  `note` (a PR opened by URL): why a file shows no lines (binary, no patch from GitHub, a pure rename) or that its
+ *  diff was rebuilt from the base and head blobs. `previousPath`: a renamed file's old path. */
 export type ReviewFile = { path: string; status?: FileStatus; hunks?: Hunk[]; content?: Partial<Record<CodeRef, string>>; note?: FileNote; previousPath?: string }
 /** A review of a GitHub PR opened by URL (no checkout): the diff is GitHub's at `headSha`. */
 export type GithubSource = { url: string; owner: string; repo: string; number: number; headSha: string; baseSha: string; /** The merge base the diff was built on (GitHub's old side). */ mergeBase?: string; baseRef?: string; filesCapped?: number }
@@ -68,10 +68,10 @@ export type Step = (
  *  `answeredLive`: when the editor's on-the-spot explainer answered it (live steps); the agent still sees it. */
 export type ExplainRequest = { id: string; kind: 'more' | 'trace' | 'question'; text?: string; at: string; answeredAt?: string; answeredLive?: string }
 export type AnswerChoice = 'why' | 'path' | 'fix' | 'more'
-/** An on-the-spot answer to one "이해 안 됨" question: its own short track of steps beside the main
- *  chain (which it never changes). `answer` is the one-sentence reply; steps are code or trace only. */
 export type Verdict = 'confirmed' | 'refuted' | 'unknown'
-/** `stepId`: the walkthrough step it was asked at. `mode: 'investigate'`: a check the model ran (read-only
+/** An on-the-spot answer to one "이해 안 됨" question: its own short track of steps beside the main
+ *  chain (which it never changes). `answer` is the one-sentence reply; steps are code or trace only.
+ *  `stepId`: the walkthrough step it was asked at. `mode: 'investigate'`: a check the model ran (read-only
  *  tools in the workspace), ending in a verdict with its evidence (a URL, file:line or command output). */
 export type Answer = {
   id: string
@@ -168,6 +168,9 @@ export type Review = {
   notes: Note[]
   createdBy?: CreatedBy
   handoff?: Handoff
+  /** A hand-off on its way to the agent: submission `key`, by worker generation `gen`. Still here once that worker is gone,
+   *  nobody knows whether the agent got it: the worker refuses that submission again unless the person resends on purpose. */
+  delivering?: { key: string; gen: string }
   /** The review's own severity levels (scaleOf, below); none = inferred from the findings. */
   scale?: Level[]
   /** review_create's id: the key the editor keeps this review's running cost under. */
@@ -513,6 +516,8 @@ export function parseReview(text: string): ParseResult {
       err('$.handoff: expected { at, path: live|resume|launch, agent, sessionId?, terminalId, workspace, key }')
     else handoff = { at: o.at as string, path: o.path as Handoff['path'], agent: o.agent as string, ...opt(o, 'sessionId'), terminalId: o.terminalId as string, workspace: o.workspace as string, key: o.key as string, ...(o.queued === true ? { queued: true } : {}) }
   }
+  const d = data.delivering
+  const delivering = isObj(d) && typeof d.key === 'string' && typeof d.gen === 'string' ? { key: d.key, gen: d.gen } : undefined
 
   const head: Pick<Review, 'whatItDoes' | 'verdict' | 'notChecked'> = {}
   for (const k of ['whatItDoes', 'verdict', 'notChecked'] as const) {
@@ -539,7 +544,7 @@ export function parseReview(text: string): ParseResult {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(rid ? { id: rid } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(delivering ? { delivering } : {}), ...(rid ? { id: rid } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
     ...(repaired.length ? { repaired } : {})
   }
 }

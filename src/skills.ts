@@ -64,12 +64,14 @@ export const runningSkill = (r: WithRun) => r.skillRun?.items.find((x) => x.stat
 export const runActive = (r: WithRun) => !!r.skillRun?.items.some((x) => x.status === 'running' || x.status === 'queued')
 
 /** A new run: the first skill runs now, the rest wait. Refused while one is still going. */
-export function startRun<R extends WithRun>(r: R, session: string, names: string[], typed: string[] = []): R | string {
+/** A run's id: chosen before the run is written, so the driver's saved record and the file name the same run. */
+export const newRunId = () => Math.random().toString(36).slice(2).padEnd(8, '0').slice(0, 8)
+export function startRun<R extends WithRun>(r: R, session: string, names: string[], typed: string[] = [], id = newRunId()): R | string {
   if (runActive(r)) return 'a skill run is still going; cancel it first'
   if (!isSession(session)) return 'session: the terminal the skills run in'
   const uniq = [...new Set(names)]
   if (!uniq.length || uniq.some((n) => !isName(n))) return 'names: one or more skill names'
-  return { ...r, skillRun: { session, id: Math.random().toString(36).slice(2).padEnd(8, '0').slice(0, 8), items: uniq.map((name, i) => ({ name, status: i ? 'queued' : 'running', ...(typed.includes(name) ? { typed: true as const } : {}) })) } }
+  return { ...r, skillRun: { session, id, items: uniq.map((name, i) => ({ name, status: i ? 'queued' : 'running', ...(typed.includes(name) ? { typed: true as const } : {}) })) } }
 }
 
 const noted = ({ note: _was, ...x }: SkillItem, note?: string): SkillItem => ({ ...x, ...(note?.trim() ? { note: note.trim().slice(0, 300) } : {}) })
@@ -106,7 +108,7 @@ export function mergeSkills(reported: Skill[] | undefined, scanned: Skill[]): Sk
 }
 
 /** The review's place as the MCP tools take it; `workspace` when the review is not in the agent's own. */
-const at = (path: string, workspace?: string) => `${workspace ? `workspace: "${workspace}", ` : ''}path: "${path}"`
+const at = (path: string, workspace?: string, key = 'path') => `${workspace ? `workspace: "${workspace}", ` : ''}${key}: "${path}"`
 const doneCall = (path: string, name: string, workspace?: string, run?: string) => `review_skill_done { ${at(path, workspace)}, name: "${name}"${run ? `, run: "${run}"` : ''}, status: "done" }`
 
 /** Asks the session for its review skills (sent through deliver()). */
@@ -121,7 +123,7 @@ export const askSkillsPrompt = (path: string, session: string, workspace?: strin
 export const importPrompt = (path: string, name: string, workspace?: string, run?: string) =>
   [
     `[Verdict] The /${name} skill you just ran has finished. Put the findings it reported into the review at ${path}:`,
-    `review_import { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", data (its findings or report), repo } or review_create { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", findings }.`,
+    `review_import { ${at(path, workspace, 'into')}, skill: "${name}", data (its findings or report), repo } or review_create { ${at(path, workspace, 'into')}, skill: "${name}", findings }.`,
     `Then call ${doneCall(path, name, workspace, run)}. If it produced no report (it refused or stopped early), call it with the same name and run, status "failed" and a reason; never import an earlier report instead. Do not change code.`
   ].join(' ')
 
@@ -129,7 +131,7 @@ export const importPrompt = (path: string, name: string, workspace?: string, run
 export const runSkillPrompt = (path: string, name: string, workspace?: string, run?: string) =>
   [
     `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base...head, or its files), reviewing only, without changing code.`,
-    `Put its findings into that review: review_import { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
+    `Put its findings into that review: review_import { ${at(path, workspace, 'into')}, skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${at(path, workspace, 'into')}, skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
     `When it has finished, also with no findings, call ${doneCall(path, name, workspace, run)}.`,
     `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with the same name and run, status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
     'Its result names the next skill to run, if any; run nothing else.'
@@ -194,15 +196,15 @@ export type DriverDeps = {
   owes(name: string, run?: string): boolean
   /** Kept outside the worker, so a driver that takes a run over never sends a text twice. `mark` comes before the text, and
    *  takes it back (the one before, if any) when Orca refused it. */
-  sent?(): Sent | undefined
-  mark?(sent: Sent | undefined): Promise<void>
+  sent(): Sent | undefined
+  mark(sent: Sent | undefined): Promise<void>
   /** When the session's agent entered its state (ms): after `sent.at`, it worked on that text. */
-  stateAt?(session: string): Promise<number | undefined>
+  stateAt(session: string): Promise<number | undefined>
   /** Marks `name` of run `run` failed with why (a coded text, shown on its chip), and starts the next one as review_skill_done would. */
   fail(name: string, why: string, run?: string): Promise<void>
   sleep(ms: number): Promise<void>
-  /** A wait nothing cuts short (sleep may end early on an agent event); defaults to sleep. */
-  pause?(ms: number): Promise<void>
+  /** A wait nothing cuts short (sleep may end early on an agent event). */
+  pause(ms: number): Promise<void>
   now(): number
 }
 /** maxMs: per skill, from when it starts running (waiting for the person to open its workspace does not count). */
@@ -254,15 +256,17 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
     const send = async (what: Sent['what'], when: () => Promise<boolean>, go: () => Promise<void>) => {
       for (;;) {
         if (!(await when())) return undefined
-        const was = d.sent?.()
+        const was = d.sent()
         const at = d.now()
-        await d.mark?.({ name: item.name, ...(item.run ? { run: item.run } : {}), what, at })
+        await d.mark({ name: item.name, ...(item.run ? { run: item.run } : {}), what, at })
+        // Cancelled (or ended) while the mark was saved: nothing goes, and the mark is taken back.
+        if (!same(await running(), item)) return void (await d.mark(was))
         try {
           await go()
           return at
         } catch (e) {
           if (await d.focused()) throw e
-          await d.mark?.(was)
+          await d.mark(was)
         }
       }
     }
@@ -273,7 +277,7 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
       return until(async () => {
         const s = await look()
         // A prompt on screen (a permission for the skill) means it started too.
-        if (s === 'working' || ASKS.has(s) || (IDLE.has(s) && ((await d.stateAt?.(item.session)) ?? 0) > at)) worked = true
+        if (s === 'working' || ASKS.has(s) || (IDLE.has(s) && ((await d.stateAt(item.session)) ?? 0) > at)) worked = true
         else if (!worked && d.now() - began > o.startMs) throw new Error(coded('skills.fail.notStarted'))
         return worked && IDLE.has(s) && done()
       })
@@ -281,7 +285,7 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
     try {
       if (item.note) await d.hold(item.name, false, item.run) // left by a worker that is gone
       // Sent by a worker that is gone: this one goes on from there instead of sending it again.
-      const before = d.sent?.()
+      const before = d.sent()
       const last = same(before, item) ? before : undefined
       if (!item.typed) {
         let at = last?.at
@@ -309,7 +313,7 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
       // Done without review_skill_done: the skill refused to run, say.
       if (!(await turn(at, async () => true))) continue
       // A grace for review_skill_done, which lands after the turn ends: a status event says nothing about it.
-      await (d.pause ?? d.sleep)(o.pollMs)
+      await d.pause(o.pollMs)
       if (same(await running(), item)) throw new Error(coded('skills.fail.noDone'))
     } catch (e) {
       await d.fail(item.name, (e as Error).message, item.run)

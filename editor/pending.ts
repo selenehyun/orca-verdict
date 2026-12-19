@@ -51,6 +51,34 @@ export async function answered<T>(ask: (again: boolean) => Promise<T>): Promise<
   }
 }
 
+/** Waits for a job's end event (explain.done, handoff.done, review.againEnded), which only the worker that took the job sends.
+ *  The one rule for a restart: a wait is tied to the worker generation that answered its start, and a worker.started of another
+ *  generation ends it, whether it came before that answer or after. A wait with no answer (`gen` undefined) ends on any later start. */
+export function workerWaits() {
+  let current: string | undefined
+  const waits = new Map<object, { gen?: string; end: () => void }>()
+  return {
+    started(gen: string) {
+      current = gen
+      // A copy: an `end` may add a wait, which this start must not end.
+      for (const [k, w] of [...waits]) if (w.gen !== gen) waits.delete(k), w.end()
+    },
+    /** The worker that answered a request while no start was seen yet (it was running before this editor opened). */
+    seen(gen: string) {
+      current ??= gen
+    },
+    now: () => current,
+    /** `end` runs once, on a restart; the returned stop is called when the job ends any other way (done, cancel, timeout). */
+    watch(gen: string | undefined, end: () => void): () => void {
+      const k = {}
+      if (gen && current && gen !== current) return end(), () => {}
+      waits.set(k, { gen, end })
+      return () => void waits.delete(k)
+    },
+  }
+}
+export const waits = workerWaits()
+
 export type Pending = ReturnType<typeof pendingActions>
 
 export function pendingActions(render: () => void) {

@@ -15,4 +15,6 @@ before=$(cat mcp/server.mjs mcp/tools.mjs | cksum)
 sh scripts/build-mcp.sh
 [ "$before" = "$(cat mcp/server.mjs mcp/tools.mjs | cksum)" ] || { echo 'mcp/*.mjs was stale: rebuilt it, commit the result' >&2; exit 1; }
 node scripts/docs.mjs --check
+# Popovers, late answers, a worker restart, the keys and the cursor off (scripts/shots/real.mjs popup); Chrome and its fonts are macOS's here, as for the images.
+if [ "$(uname)" = Darwin ]; then sh scripts/shots/build.sh; node scripts/shots/real.mjs off sample.orcareview unified popup; fi
 node scripts/smoke.mjs

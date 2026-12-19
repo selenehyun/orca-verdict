@@ -38,7 +38,8 @@ export class CursorRenderer {
   private s = Object.fromEntries(SHAPE_KEYS.map((k) => [k, { v: 0, vel: 0, t: 0 }])) as Record<(typeof SHAPE_KEYS)[number], SpringState>
   private frame = 0
   private last = 0
-  private near = 1
+  /** Where the person's pointer was last seen, for the fade near it (worked out on each draw, so it never carries over to the next cue). */
+  private pointer: { x: number; y: number } | null = null
   private form: Form | null = null
   private timers: number[] = []
   private shown = false
@@ -57,6 +58,8 @@ export class CursorRenderer {
     document.body.append(this.dimEl, this.el, this.tagEl, this.capEl, this.detEl)
     // The only per-move work: one distance check against the spring values (no layout read).
     document.addEventListener('mousemove', (e) => this.pointerAt(e.clientX, e.clientY), { passive: true })
+    // Gone from the frame: no pointer to step aside for.
+    document.documentElement.addEventListener('mouseleave', () => this.pointerAt(null))
     // A press in the open detail is not "the person moved on": taken on the window, before the cursor's
     // signals (document, capture) would end the remark. On the quote it opens that line.
     addEventListener(
@@ -232,14 +235,16 @@ export class CursorRenderer {
     this.kick(snap)
   }
 
-  private pointerAt(x: number, y: number) {
-    if (!this.shown) return
-    // Attached forms and the guide (it is clicked) never step aside.
+  /** Redraws when the fade changes: a loop at rest would keep the old opacity. */
+  private pointerAt(x: number | null, y = 0) {
+    const was = this.near()
+    this.pointer = x === null ? null : { x, y }
+    if (this.shown && this.near() !== was) this.kick(true)
+  }
+  /** 0.25 while the pointer is near; attached forms and the guide (it is clicked) never step aside. */
+  private near() {
     const attached = this.form === 'ring' || this.form === 'spotlight' || this.form === 'highlight' || this.form === 'scroll-hint'
-    const near = !attached && distanceTo(x, y, this.box()) < NEAR_PX ? 0.25 : 1
-    if (near === this.near) return
-    this.near = near
-    this.kick(true)
+    return this.pointer && !attached && distanceTo(this.pointer.x, this.pointer.y, this.box()) < NEAR_PX ? 0.25 : 1
   }
 
   private kick(drawNow = false) {
@@ -277,7 +282,7 @@ export class CursorRenderer {
     st.height = `${Math.max(0, v('h'))}px`
     st.borderRadius = `${Math.max(0, v('r1'))}px ${Math.max(0, v('r2'))}px ${Math.max(0, v('r3'))}px ${Math.max(0, v('r4'))}px`
     st.background = `rgba(var(--agent), ${Math.max(0, Math.min(1, v('fill')))})`
-    st.opacity = String(Math.max(0, Math.min(1, v('op'))) * this.near)
+    st.opacity = String(Math.max(0, Math.min(1, v('op'))) * this.near())
     this.tagEl.style.transform = `translate(${v('x')}px, ${v('y') - 14}px)`
   }
 

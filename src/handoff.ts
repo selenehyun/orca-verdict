@@ -118,6 +118,8 @@ export type HandoffOptions = {
   idleWaitMs?: number
   /** What it waits for; `terminalId` is the agent's terminal when it waits for the person there. */
   say?: (text: string, wait?: { terminalId: string; agent: string }) => void
+  /** The person sends again a submission whose delivery is unknown (a worker went away mid-way), knowing the agent may have it. */
+  resend?: boolean
 }
 export type { HandoffResult }
 
@@ -145,14 +147,24 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
     if (busy) throw new Error(coded('handoff.working', { agent: busy.agent ?? last.agent }))
   }
 
+  // An earlier worker went away delivering these same decisions: the agent may have them. Every tab's Send comes here.
+  const was = review.delivering
+  if (was && was.gen !== WORKER_GEN && !resend(review, was.key).changed && !o.resend) throw new Error(coded('handoff.unknown'))
+  // Marked first, so a worker gone mid-way leaves the file saying so: a mark that cannot be saved sends nothing.
+  await updateReview(file, (now) => ({ ...now, delivering: { key, gen: WORKER_GEN } }))
+  const unmark = ({ delivering: _d, ...now }: Review) => now
   const base = { at: new Date().toISOString(), workspace: ws.name, key }
-  const sent = await deliver(orca, ws, FIX_PROMPT(file), { ...o, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) })
+  const sent = await deliver(orca, ws, FIX_PROMPT(file), { ...o, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) }).catch(async (e: unknown) => {
+    // Not delivered (refused, nobody to take it): an earlier worker's unknown mark stays; this worker's own goes.
+    await updateReview(file, (now) => (was && was.gen !== WORKER_GEN ? { ...now, delivering: was } : unmark(now))).catch(() => undefined)
+    throw e
+  })
   const handoff: Handoff = { ...base, ...sent }
 
   // Recorded on disk (the editor merges it in like any outside write), so a reopen shows it; an agent write
   // meanwhile (it may already be answering) is kept.
   // The prompt is already delivered: a file that cannot be written now (invalid, too large) only loses the record.
-  await updateReview(file, (now) => ({ ...now, handoff })).catch(() => undefined)
+  await updateReview(file, (now) => ({ ...unmark(now), handoff })).catch(() => undefined)
   return { ...handoff, file }
 }
 
@@ -183,6 +195,8 @@ export const launch = (orca: OrcaWorkerApi, workspaceId: string, agent: string, 
 
 /** How long an open terminal may go without an agent reporting from it. */
 export const STARTING_MS = 60_000
+/** This worker process: an editor's wait on a job ends when a worker of another generation starts (worker.started). */
+export const WORKER_GEN = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 /** What is in a terminal now: its agent, `starting` (open, but no agent reported from it yet: Orca lists an agent only once
  *  it does, so one just launched or restored is not there), or `gone`. The one place that tells these apart. */
 export async function sessionIn(orca: OrcaWorkerApi, workspaceId: string, terminalId: string) {
@@ -223,8 +237,9 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     const find = async () => (o.terminalId ? sessionReady(orca, ws.id, o.terminalId) : readiest((await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => !o.sessionId || a.sessionId === o.sessionId)))
     // Subscribed before the first look, so an answer given in between still wakes the wait.
     const waiter = agentWaiter(orca, inWorkspace(ws.id))
-    let live = await find()
+    let live: Awaited<ReturnType<typeof find>>
     try {
+      live = await find() // inside: a refusal (the chosen terminal closed) still ends the subscription
       // Any agent in the workspace wakes it, so the notice is said once, not on every look.
       for (let end = Date.now() + (o.idleWaitMs ?? 15 * 60_000), said = false; live && ASKS.has(live.state); live = await find()) {
         if (Date.now() >= end) throw asksPerson(live)

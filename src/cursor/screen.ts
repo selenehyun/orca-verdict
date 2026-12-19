@@ -32,7 +32,6 @@ export type CursorEvent =
   | { kind: 'typing'; on: boolean }
   | { kind: 'walk-step'; findingId: string; at: number; total: number }
   | { kind: 'walk-closed' }
-  | { kind: 'tutorial-requested' }
   /** A selection settled (drag, click or double-click on a word, copy), in code, a card or a step. `near`:
    *  the finding it overlaps or is closest to; `shown`: what the instant answer already said. */
   | { kind: 'select'; sel: Selected; near?: { id: string; overlaps: boolean }; shown?: string }
@@ -86,7 +85,6 @@ export function describeEvent(e: CursorEvent): string {
     case 'typing': return e.on ? 'started typing' : 'stopped typing'
     case 'walk-step': return `walkthrough step ${e.at + 1}/${e.total}`
     case 'walk-closed': return 'closed the walkthrough'
-    case 'tutorial-requested': return 'asked for the tutorial'
     case 'select': {
       const verb = { drag: 'selected', click: 'clicked', double: 'double-clicked', copy: 'copied' }[e.sel.how]
       const where = e.sel.where === 'code' ? `${e.sel.path}${e.sel.side === 'old' ? ' (old)' : ''} ${range(e.sel.line ?? 0, e.sel.endLine)}` : e.sel.where === 'card' ? `the card of ${e.sel.findingId ?? 'a finding'}` : 'the walkthrough step'

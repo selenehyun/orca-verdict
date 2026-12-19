@@ -122,7 +122,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   let flushTimer = 0
   function log(entry: Record<string, unknown>) {
     if (!director?.trace) return
-    trace.push({ ms: Math.round(performance.now() - traceT0), ...entry })
+    // Without its undefined keys (a cue with no text): Orca refuses the whole batch over one.
+    trace.push(JSON.parse(JSON.stringify({ ms: Math.round(performance.now() - traceT0), ...entry })))
     flushTimer ||= window.setTimeout(() => {
       flushTimer = 0
       void orca.plugin.request('cursor.trace', { entries: trace.splice(0) }).catch(() => null)
@@ -635,9 +636,6 @@ export function mountCursor(host: CursorHost): CursorApi {
         engine.cancel('rule', true)
         engine.cancel('director', true)
         break
-      case 'tutorial-requested':
-        startTutorial(true)
-        return
     }
     // PR mode: a remark while the person writes or scrolls fast would be in the way; the moment passes.
     if (signals.prMode && holdBack() && (e.kind === 'hunk-dwell' || e.kind === 'rest')) return draw()

@@ -19,6 +19,8 @@ export type SkillsHost = {
   /** Why the last 에이전트 열기 failed (until the next press). */
   openFailed(): string | undefined
   where(): Omit<SkillsWhere, 'review'>
+  /** Asks review.bind again (it failed when the review opened); `bound` is set when it finds the file. */
+  rebind(): Promise<void>
   render(): void
   /** The chip filter changed: the list shows other findings. */
   filtered(): void
@@ -276,7 +278,12 @@ function chips(): HTMLElement | null {
 
 const cancel = () => {
   const r = host.review()
-  if (r) void presses.run('cancel', () => orca.plugin.request('skills.cancel', whereOf(r)))
+  // A run written before runs had ids has none: '' names it, in the bound file only.
+  if (r?.skillRun)
+    void presses.run('cancel', async () => {
+      if (!host.where().bound) await host.rebind() // the bind failed on open: a press asks again
+      await orca.plugin.request('skills.cancel', { ...whereOf(r), run: r.skillRun?.id ?? '' })
+    })
 }
 
 /** The review the finding list shows: only the chosen skill's findings while a chip is pressed. */

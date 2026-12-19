@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot, workspacePath as pathInWorkspace } from './git'
 import { ghChecks } from './checks'
-import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, inWorkspace, isInside, newestReviewFile, tailOf, writeSubmitted, type HandoffResult } from './handoff'
+import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, inWorkspace, isInside, newestReviewFile, tailOf, WORKER_GEN, writeSubmitted, type HandoffResult } from './handoff'
 import { ASKS } from './skills'
 import { isRepoPath, parseReview, type ReviewFile } from './format'
 import './protocol'
@@ -60,9 +60,9 @@ async function resolveWorkspace(orca: OrcaWorkerApi, workspacePath?: string): Pr
   return here(hit)
 }
 
-/** Orca refuses a panel answer over 1 MiB (UTF-8 bytes). A huge working-tree change (a lockfile, a generated
- *  bundle) keeps its files, but a hunk past this budget is sent cut (its header, no lines): 마지막으로 본 이후
- *  lists it as too large to show. */
+/** A huge working-tree change (a lockfile, a generated bundle) keeps its files, but a hunk past this budget is sent cut
+ *  (its header, no lines): 마지막으로 본 이후 lists it as too large to show instead of drawing every line. (partsOf already
+ *  carries an answer over Orca's 1 MiB limit: this bounds what is read into the tab and drawn.) */
 export const DELTA_BUDGET = 700_000
 export function capFiles(files: ReviewFile[], budget = DELTA_BUDGET): ReviewFile[] {
   let left = budget
@@ -145,6 +145,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
   const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel) }
+  // Editors left open across a restart still wait for events of jobs this worker never had.
+  orca.panels.post('worker.started', { gen: WORKER_GEN })
   directorRequests(orca, ghDeps)
   githubRequests(orca, ghDeps)
   sessionRequests(orca, ghDeps)
@@ -301,11 +303,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('review.bind', async ({ title, findingIds, workspacePath, id }) => {
     const { file, ws } = await reviewFile(title, findingIds, workspacePath, id)
     if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
-    return { workspacePath: ws.path }
+    return { workspacePath: ws.path, gen: WORKER_GEN }
   })
   // The file's text as it is on disk: the editor puts its tab back to it before the hand-off writes.
   orca.panels.handle('review.diskText', async ({ title, findingIds, workspacePath, id }) => partsOf({ text: await readFile((await reviewFile(title, findingIds, workspacePath, id)).file, 'utf8') }))
-  orca.panels.handle('review.handoff', async ({ title, findingIds, workspacePath, id, submitted }, { panel }) => {
+  orca.panels.handle('review.handoff', async ({ title, findingIds, workspacePath, id, submitted, resend: resendUnknown }, { panel }) => {
     const { file, ws } = await reviewFile(title, findingIds, workspacePath, id)
     // Idempotent: a double click, a key repeat or a second window never sends twice. Checked and claimed in
     // one tick (no await between), then the same decisions as the recorded hand-off are refused too.
@@ -330,7 +332,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         orca.panels.post('handoff.progress', { text, ...(wait ? { terminalId: wait.terminalId } : {}) }, to)
         if (wait) void callFor(ws, (waitingOn = wait.terminalId), t('agent.blocked', { agent: wait.agent }), t('agent.blockedHow'), true)
       }
-      const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say })
+      const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say, ...(resendUnknown ? { resend: true } : {}) })
       handoffs.set(file, job)
       void job.catch(() => null).finally(() => release(waitingOn))
       job.then(
@@ -341,7 +343,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       // From here the in-flight job guards it.
       claimed.delete(file)
     }
-    return { file }
+    return { file, gen: WORKER_GEN }
   })
 
   orca.panels.handle('review.focusTerminal', ({ terminalId }) => orca.host.call('terminal.focus', { terminalId }))
@@ -513,7 +515,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('review.again', async ({ title, findingIds, workspacePath, id }, { panel }) => {
     const { file, ws } = await reviewFile(title, findingIds, workspacePath, id)
     await reviewAgain(ws, file, panel.id)
-    return { ok: true as const }
+    return { ok: true as const, gen: WORKER_GEN }
   })
   /** The file's round is over: the next click asks for a new one. */
   const doneRound = async (file: string) => {

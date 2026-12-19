@@ -171,6 +171,16 @@ test('director: open warms one CLI process per editor, plans come back validated
   assert.deepEqual(worker.refusals, [])
 })
 
+test('director: two opens at once leave one process, the newer one', async () => {
+  const bin = await fakeCli('ok')
+  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: bin } }) })
+  const [older, newer] = await Promise.all([worker.request('director.open', { brief }), worker.request('director.open', { brief: { ...brief, title: 'Newer' } })])
+  assert.deepEqual([older.available, newer.available], [false, true])
+  await worker.request('director.plan', { screen, key: 'k1' })
+  const spawned = (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').filter((l) => JSON.parse(l).spawn)
+  assert.equal(spawned.length, 1)
+})
+
 test('director: a PR-mode open answers the start order, stores it by head, and the next open of that head reuses it', async () => {
   const bin = await fakeCli('slowwarm')
   const host = mockHost({ settings: { directorCliPath: bin } })

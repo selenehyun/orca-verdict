@@ -1,6 +1,7 @@
 // 에이전트에게 고치게 하기 over the testing kit's mock host: which agent gets the fix, once per submission.
-import { mkdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { chmod, mkdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { mock } from 'node:test'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { afterEach, assert, hostError, mockHost, mountWorker, test, type MockHost, type TestWorker } from 'orca/testing'
@@ -181,6 +182,20 @@ test('(3) no session to reuse: a new agent in the review’s workspace, and the 
   assert.equal(host.callsOf('agent.launch').length, 1)
 })
 
+test('a chosen terminal already closed refuses the prompt and leaves no subscription behind', async () => {
+  const host = mockHost({ capabilities: CAPS, results: { 'agents.list': { agents: [] }, 'terminal.list': { terminals: [], truncated: false } } })
+  const real = await orcaOn(host)
+  let open = 0
+  const on = ((name: never, fn: never) => {
+    const sub = real.events.on(name, fn)
+    open++
+    return { dispose: () => (open--, sub.dispose()) }
+  }) as typeof real.events.on
+  const orca = { ...real, events: { ...real.events, on } }
+  await assert.rejects(deliver(orca, { id: 'ws-1', name: 'feature', path: '/w' }, 'fix', { ...opts, terminalId: 't-gone' }), /skills\.noSession/)
+  assert.equal(open, 0)
+})
+
 test('control characters in a prompt are replaced before it is typed or launched; line breaks stay', async () => {
   const ws = { id: 'ws-1', name: 'feature', path: '/w' }
   const live = { terminalId: 't-live', title: null, agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's' }
@@ -227,7 +242,7 @@ test('the worker: waits for the save, guards a double press, ends as handoff.don
   })
   worker = await mountWorker(main, { host })
   const ask = { title: 'Caps', findingIds: ['caps'], workspacePath: root }
-  assert.deepEqual(await worker.request('review.handoff', ask, { panel: 'review-tour' }), { file })
+  assert.equal((await worker.request('review.handoff', ask, { panel: 'review-tour' })).file, file)
   await assert.rejects(worker.request('review.handoff', ask, { panel: 'review-tour' }), /handoff\.duplicate/) // a second press while the first waits
   await new Promise((r) => setTimeout(r, 50)) // before a "nothing" check: load can only make it pass wrongly
   assert.equal(host.callsOf('agent.launch').length, 0, 'nothing before ⌘S')
@@ -294,7 +309,7 @@ test('a review opened from outside .orca/reviews (examples/…): the hand-off fi
   // What the editor does: read the disk text, then hand off its submission (never saved with ⌘S).
   const { text: base } = (await worker.request('review.diskText', where, { panel: 'review-tour' })) as { text: string }
   const mine = serializeReview(reduce(reduce(await read(file), { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review)
-  assert.deepEqual(await worker.request('review.handoff', { ...where, submitted: { text: mine, base } }, { panel: 'review-tour' }), { file })
+  assert.equal((await worker.request('review.handoff', { ...where, submitted: { text: mine, base } }, { panel: 'review-tour' })).file, file)
   await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
   const done = worker.posts.find((p) => p.event === 'handoff.done')?.payload as { result?: { path: string }; error?: string }
   assert.equal(done?.error, undefined)
@@ -347,10 +362,77 @@ test('send guard: a double click and a held ⌘↵ hit the in-flight send, the s
   const changed = reduce(sent, { type: 'accept', ids: ['caps2'], at }).review
   assert.deepEqual(resend(changed, sent.handoff!.key).changed, 1)
   assert.equal(sendBlocked(changed, sent.handoff!.key, false), undefined)
-  assert.deepEqual(await send(changed), { file })
+  assert.equal((await send(changed)).file, file)
   await done(2)
   assert.equal(host.callsOf('agent.launch').length, 2)
   assert.deepEqual(worker.refusals, [])
+})
+
+test('a delivery a dead worker left unknown: the same submission is refused from any tab, sent only on resend; a failed retry keeps the mark', async () => {
+  const { root, file } = await reviewFile()
+  const r = await read(file)
+  const dead = { key: resend(r, undefined).key, gen: 'dead' }
+  await writeFile(file, serializeReview({ ...r, delivering: dead }))
+  let launches = 0
+  let markAtLaunch: unknown
+  const host = mockHost({
+    capabilities: CAPS,
+    results: {
+      'workspace.list': workspaces(root),
+      'agents.list': { agents: [] },
+      'agent.listSessions': { sessions: [], truncated: false },
+      'agent.launch': () => {
+        if (++launches === 1) throw hostError('action_failed', 'no such agent: nope')
+        markAtLaunch = JSON.parse(readFileSync(file, 'utf8')).delivering
+        return { terminalId: 't-launch' }
+      }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  const ask = { title: 'Caps', findingIds: ['caps'], workspacePath: root }
+  const ended = async (n: number) => {
+    await until(() => worker!.posts.filter((p) => p.event === 'handoff.done').length >= n, `${n} handoff.done`)
+    return (worker!.posts.filter((p) => p.event === 'handoff.done')[n - 1]?.payload as { error?: string })?.error ?? ''
+  }
+  await worker.request('review.handoff', ask, { panel: 'review-tour' })
+  assert.match(await ended(1), /handoff\.unknown/)
+  assert.equal(launches, 0)
+  // Retry refused before anything went out: the earlier unknown mark stays, so another tab's Send is still refused.
+  await worker.request('review.handoff', { ...ask, resend: true }, { panel: 'review-tour' })
+  assert.match(await ended(2), /no such agent/)
+  assert.deepEqual((await read(file)).delivering, dead)
+  await worker.request('review.handoff', ask, { panel: 'review-tour' })
+  assert.match(await ended(3), /handoff\.unknown/)
+  assert.equal(launches, 1)
+  // Retry that goes: the file was marked by this worker before the agent got the prompt, and cleared once recorded.
+  await worker.request('review.handoff', { ...ask, resend: true }, { panel: 'review-tour' })
+  assert.equal(await ended(4), '')
+  const mark = markAtLaunch as { key?: string; gen?: string } | undefined
+  assert.equal(mark?.key, dead.key)
+  assert.ok(mark?.gen && mark.gen !== 'dead', JSON.stringify(mark))
+  await until(async () => !(await read(file)).delivering && !!(await read(file)).handoff, 'marker cleared')
+})
+
+test('a mark that cannot be saved sends nothing', async () => {
+  if ((process as { getuid?: () => number }).getuid?.() === 0) return // root writes into a read-only folder anyway
+  const { root, file } = await reviewFile()
+  const host = mockHost({
+    capabilities: CAPS,
+    results: { 'workspace.list': workspaces(root), 'agents.list': { agents: [] }, 'agent.listSessions': { sessions: [], truncated: false }, 'agent.launch': { terminalId: 't-launch' } }
+  })
+  worker = await mountWorker(main, { host })
+  await chmod(dirname(file), 0o555)
+  try {
+    await worker.request('review.handoff', { title: 'Caps', findingIds: ['caps'], workspacePath: root }, { panel: 'review-tour' })
+    await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
+    assert.notEqual((worker.posts.find((p) => p.event === 'handoff.done')?.payload as { error?: string })?.error ?? '', '')
+    assert.equal(host.callsOf('agent.launch').length, 0)
+    const r = await read(file)
+    assert.equal(r.handoff, undefined)
+    assert.equal(r.delivering, undefined)
+  } finally {
+    await chmod(dirname(file), 0o755)
+  }
 })
 
 test('asked again: the same decisions go out once more when the agent stopped with a fix owed, never while it works', async () => {

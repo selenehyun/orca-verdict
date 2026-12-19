@@ -96,10 +96,6 @@ export class Signals {
     this.activity()
   }
 
-  get isTyping() {
-    return this.typing
-  }
-
   get prMode() {
     return !!this.pr
   }

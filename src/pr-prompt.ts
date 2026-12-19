@@ -5,7 +5,7 @@ import { PR_PLAN_SCHEMA, TEXT_MAX } from './cursor/cue'
 import type { ReviewBrief } from './director'
 import type { GithubSource, ReviewFile } from './format'
 import { LANGUAGE_NAME, resolveLocale } from './i18n'
-import { prDigest, TEST } from './pr-digest'
+import { TEST } from './pr-digest'
 
 /** What the director knows about the PR, stable per head (it sits in the system prompt: prompt cache). */
 export type PrBrief = {
@@ -197,7 +197,7 @@ function staticStart(pr: PrBrief): StartRow[] {
 /** What GitHub says about the PR beyond its diff: the description, the viewer's Viewed boxes, open threads. */
 export type PrFacts = { body?: string; viewed(path: string): boolean; threads(path: string): number }
 /** The director's PR brief for this head: the files with their counts, Viewed state and open threads, and the digest. */
-export function prBriefOf(github: Pick<GithubSource, 'url' | 'headSha'>, files: ReviewFile[], facts: PrFacts, digest = prDigest(files).text): PrBrief {
+export function prBriefOf(github: Pick<GithubSource, 'url' | 'headSha'>, files: ReviewFile[], facts: PrFacts, digest: string): PrBrief {
   const count = (f: ReviewFile, type: 'add' | 'del') => (f.hunks ?? []).reduce((n, h) => n + h.lines.filter((l) => l.type === type).length, 0)
   return {
     url: github.url,

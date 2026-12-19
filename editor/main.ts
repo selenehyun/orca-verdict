@@ -13,7 +13,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
 import { mountGithub } from './github'
 import { mountSkills } from './skills'
-import { pendingActions, whole, why } from './pending'
+import { pendingActions, waits, whole, why } from './pending'
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
@@ -80,8 +80,10 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 async function loadPrefs(r: Review) {
   prefsKey = viewKey(r)
   const saved = (await orca.storage.get(prefsKey).catch(() => null)) as Partial<Prefs> | null
-  const { split: _v2, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
-  prefs = { overrides: {}, listCollapsed: false, opened: [], ...rest, scroll: asScroll(rest.scroll) }
+  const { split: _v2, scroll: stored, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
+  const scroll = asScroll(stored)
+  // Never `scroll: undefined`: Orca refuses a stored value that holds an undefined key, and the prefs would never save.
+  prefs = { overrides: {}, listCollapsed: false, opened: [], ...rest, ...(scroll ? { scroll } : {}) }
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
   focusMode = (await orca.storage.get(FOCUS_KEY).catch(() => null)) !== false
   diffMode = asMode(await orca.storage.get(DIFF_MODE_KEY).catch(() => null)) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
@@ -98,7 +100,7 @@ export function setView(next: ViewState) {
 // ---- session state ----
 type Mode =
   | { kind: 'none' }
-  | { kind: 'dismiss'; ids: string[]; reason: number }
+  | { kind: 'dismiss'; ids: string[]; reason: number; /** The targets' decisions when it opened. */ seen?: string }
   | { kind: 'comment'; id: string }
   | { kind: 'more'; id: string; stepId?: string; quote?: Quote }
   | { kind: 'finish' }
@@ -194,6 +196,8 @@ export const targets = () =>
 // ---- actions ----
 export function focusFinding(id: string | undefined, scroll = true) {
   if (!id || !review) return
+  // The reason buttons are drawn on the open card: a dismiss begun on other findings ends when J/K or a click moves on.
+  if (mode.kind === 'dismiss' && !mode.ids.includes(id)) mode = { kind: 'none' }
   currentId = id
   const f = current()
   if (f) currentLine = { file: f.file, line: f.endLine ?? f.line }
@@ -223,6 +227,7 @@ function showFile(path: string) {
   if (!review) return
   const first = orderFindings(review).filter((f) => f.file === path && !f.decision).sort((a, b) => a.line - b.line)[0]
   if (first) return focusFinding(first.id)
+  if (mode.kind === 'dismiss') mode = { kind: 'none' } // its reason buttons were on a card this file does not show
   currentLine = { file: path, line: 1 }
   folded.delete(path)
   openFileSection(path)
@@ -258,11 +263,16 @@ function decided(ids: string[], state: 'accepted' | 'dismissed') {
   const p = progress(review)
   cursor?.signal({ kind: 'decision', id: ids[0], state, decided: p.decided, remaining: p.total - p.decided })
 }
+/** The decisions of `ids` as they are now: a dismiss acts only if none changed since it opened (another tab may have saved one). */
+const decisionsOf = (ids: string[]) => JSON.stringify(ids.map((id) => { const d = review?.findings.find((x) => x.id === id)?.decision; return d ? [d.state, d.choice ?? '', d.reason ?? '', d.text ?? ''] : null }))
 export function dismiss(reasonIndex: number, text: string) {
   if (mode.kind !== 'dismiss') return
-  const n = mode.ids.length
+  if (mode.seen !== decisionsOf(mode.ids)) return cancel()
+  // Only what is still on the screen it was opened on and still undecided: an outside update may have decided or removed some.
+  const ids = mode.ids.filter((id) => { const f = review?.findings.find((x) => x.id === id); return !!f && !f.options?.length && needsDecision(f) })
+  if (!ids.length) return cancel()
+  const n = ids.length
   flash(t('toast.dismissed', { n, reason: reasonLabel(DISMISS_REASONS[reasonIndex]) }), 2000, false)
-  const ids = mode.ids
   decide({ type: 'dismiss', ids, reason: DISMISS_REASONS[reasonIndex], text: text.trim() || undefined, at: now() })
   decided(ids, 'dismissed')
 }
@@ -273,7 +283,7 @@ export function undo() {
   flash(t('toast.undone'), 2000)
 }
 export function openMode(next: Mode, text = '') {
-  mode = next
+  mode = next.kind === 'dismiss' ? { ...next, seen: decisionsOf(next.ids) } : next
   draft = text
   // Asking or noting counts as acting on the card (the tutorial's "press one now" step passes).
   if (next.kind === 'comment') cursor?.user('decision')
@@ -322,6 +332,7 @@ export function openInOrca(path = currentLine?.file ?? current()?.file) {
     .catch((e: Error) => flash(t('error.openFile', { error: textOf(why(e)) })))
 }
 listenHandoff()
+orca.plugin.on('worker.started', ({ gen }) => waits.started(gen))
 
 // ---- rendering ----
 /** A finding's level in the open review's scale (its label and tone colour). */
@@ -462,11 +473,13 @@ export const hub = mountGithub({
 // 리뷰 스킬 ▾ (editor/skills.ts): the attached session's review skills, run one after another.
 const skills = mountSkills({
   review: () => review,
+  rebind: () => (review ? bindHome(review) : Promise.resolve()),
   session: () => hub.sessionAgent(),
   openAgent: () => hub.openSession(),
   opening: () => hub.opening(),
   openFailed: () => hub.openFailed(),
-  where: () => ({ ...hub.sessionWhere(), ...(inWorkspace(review).workspacePath ? { home: inWorkspace(review).workspacePath } : {}) }),
+  // `bound`: only as review.bind found it (cancel writes there); `home` may be the file's own repo.workspacePath, a hint for lists.
+  where: () => ({ ...hub.sessionWhere(), ...(inWorkspace(review).workspacePath ? { home: inWorkspace(review).workspacePath } : {}), ...(home ? { bound: home } : {}) }),
   render: () => render(),
   // What X picked may not be in the list any more: A never decides a finding the person cannot see.
   filtered: () => ((selected = new Set()), render()),
@@ -629,7 +642,7 @@ async function bindHome(r: Review) {
     home = await orca.plugin
       .request('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) })
       .then(
-        (x) => x.workspacePath,
+        (x) => (x.gen && waits.seen(x.gen), x.workspacePath),
         async (e: unknown) => {
           const code = codeOf(String(e))
           if (code === 'workspace.remote') return ((tries = 0), (unreachable = textOf(String(e))), render(), undefined)
@@ -683,7 +696,8 @@ async function show(result: ParseResult, first = false, same = false) {
     await loadCost(review)
     if (first) currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id
   }
-  if (!current()) currentId = orderFindings(review)[0]?.id
+  // An outside update took the current finding away: a dismiss begun on it ends, like moving on with J/K.
+  if (!current()) (currentId = orderFindings(review)[0]?.id), mode.kind === 'dismiss' && (mode = { kind: 'none' })
   if (first) settleUntil = performance.now() + 1500
   if (!same) render()
   // A tab left a while ago: the agent may have moved things since, so the current finding is shown instead.

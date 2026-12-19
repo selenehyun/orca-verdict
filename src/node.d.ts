@@ -21,7 +21,7 @@ declare module 'node:child_process' {
   }
 }
 declare module 'node:fs/promises' {
-  type Stats = { mtimeMs: number; size: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
+  type Stats = { mtimeMs: number; size: number; dev: number; ino: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function writeFile(path: string, data: string, options?: { flag?: string; mode?: number }): Promise<void>
   export function appendFile(path: string, data: string): Promise<void>
@@ -46,6 +46,7 @@ declare module 'node:fs' {
   export const realpathSync: { (path: string): string; native(path: string): string }
   export const constants: { X_OK: number }
   export function mkdtempSync(prefix: string): string
+  export function mkdirSync(path: string, options?: { recursive?: boolean }): void
   export function existsSync(path: string): boolean
   export function writeFileSync(path: string, data: string): void
 }

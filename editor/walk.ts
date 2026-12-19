@@ -9,7 +9,7 @@ import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { withQuote } from '../src/cursor/interact'
 import { coded, locale, t, text as textOf } from '../src/i18n'
-import { whole, why } from './pending'
+import { waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/decisions'
@@ -269,8 +269,11 @@ async function investigateLive(asked: Live, ask: ExplainAsk) {
   const done = new Promise<InvestigateResult>((resolve) => investigations.set(requestId, resolve))
   const started = await orca.plugin
     .request('explain.investigate', { ask, ...inWorkspace(review) })
-    .catch((e: Error) => ({ started: false, error: why(e) }))
+    .catch((e: Error): { started: boolean; error?: string; gen?: string } => ({ started: false, error: why(e) }))
+  // Done, cancelled or its worker restarted: each resolves the one waiter, so the check ends once.
+  const stop = started.started ? waits.watch(started.gen, () => investigations.get(requestId)?.({ evidence: [], ms: 0, error: coded('worker.restarted') })) : undefined
   const r = started.started ? await done : { evidence: [], ms: 0, error: started.error ?? coded('live.notStarted') }
+  stop?.()
   investigations.delete(requestId)
   if (!review) return
   // Another question took its place on the card: its request is recorded already (askLive), a verdict still lands.
@@ -299,6 +302,8 @@ export function cancelLive() {
   if (!l || l.state !== 'thinking') return
   live = { ...l, cancelled: true } // askLive reads it once the code is read, before anything is sent
   void orca.plugin.request('explain.cancel', { requestId: l.requestId }).catch(() => null)
+  // A check ends here: its explain.done may never come (a restarted worker does not know it), and a later one finds no waiter.
+  investigations.get(l.requestId)?.({ evidence: [], ms: 0, error: coded('live.cancelled') })
 }
 export function listenExplain() {
   orca.plugin.on('explain.done', ({ requestId, result }) => investigations.get(requestId)?.(result))

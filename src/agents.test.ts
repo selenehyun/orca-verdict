@@ -1,5 +1,8 @@
 import { assert, test } from 'orca/testing'
 import { fileURLToPath } from 'node:url'
+import { existsSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { agentOf, migrateModel, RECOMMENDED, resolveAgent, resolveModel } from './agents'
 import { codexArgs, CodexProcess, dropNulls, strictSchema } from './agents'
 import { STEPS_SCHEMA } from './explainer'
@@ -58,6 +61,11 @@ test('codex runner: one `codex exec --json` per turn, prompt on stdin, the schem
   assert.match(raw.prompt, /^SYSTEM\n\n---\n\nthe question/)
   assert.deepEqual((usage[0] as { models: { input: number; output: number; cacheRead: number; costUsd: number }[] }).models.map((m) => [m.input, m.output, m.cacheRead, m.costUsd]), [[200, 20, 800, 0]])
   assert.ok(progress.some((c) => (c as { name?: string }).name === 'Bash'), 'commands show as progress')
+  // The system cleaned the temp folder while the worker ran: the next turn writes the schema again.
+  const schema = raw.args[raw.args.indexOf('--output-schema') + 1]
+  await rm(dirname(schema), { recursive: true })
+  assert.equal((await new Promise<{ error?: string }>((done) => p.send('again', done))).error, undefined)
+  assert.ok(existsSync(schema))
   const f = await new Promise<{ error?: string }>((done) => p.send('FAIL', done))
   assert.equal(f.error, 'model not found')
   const gone = await new Promise<{ error?: string }>((done) => new CodexProcess([process.execPath, stub], { system: 'S', schema: { type: 'object' }, effort: 'low' }).send('GONE', done))

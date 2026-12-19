@@ -1,14 +1,18 @@
 // Brings README.md and docs/reference.md up to date: the generated blocks (docs-parts.mjs) and every README image
-// (scripts/shots/readme.mjs). `node scripts/docs.mjs` writes; `--check` writes nothing and fails on anything stale,
-// on a missing link target and on an image nobody uses (scripts/check.sh and CI run it).
+// (scripts/shots/readme.mjs). `node scripts/docs.mjs` writes; `--check` writes nothing in the checkout (it builds into a
+// folder of the system's temp dir, one per checkout, and keeps its cache there, so a read-only checkout passes) and
+// fails on anything stale, on a missing link target and on an image nobody uses (scripts/check.sh and CI run it).
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { docParts, renderDocs } from './docs-parts.mjs'
-import { IMAGES, images } from './shots/readme.mjs'
 
 const root = join(import.meta.dirname, '..')
 const check = process.argv.includes('--check')
+if (check) process.env.SHOTS_DIR ??= join(tmpdir(), `verdict-shots-${createHash('sha256').update(root).digest('hex').slice(0, 12)}`)
+const { IMAGES, images } = await import('./shots/readme.mjs')
 const read = (p) => readFileSync(join(root, p), 'utf8')
 if (!check) execFileSync('sh', [join(root, 'scripts/build-mcp.sh')], { stdio: ['ignore', 'ignore', 'inherit'] })
 const { TOOLS } = await import('../mcp/tools.mjs')

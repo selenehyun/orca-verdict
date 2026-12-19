@@ -265,8 +265,13 @@ export const keyLabel = (s: string) => (mac() ? s : s.replace(/⌘/g, 'Ctrl+'))
 export const modEnter = () => (mac() ? 'Meta+Enter' : 'Control+Enter')
 /** While a popover, menu or dialog is open, keys are for it, never for the review behind, wherever the focus is (a redraw can
  *  drop it on the page). Ours are there only while open; Monaco keeps its closed find box in the page, so only a key in it counts. */
-export const inPopup = (e: KeyboardEvent) =>
-  !!(e.target as Element | null)?.closest?.('[role="dialog"], [role="menu"]') || !!document.querySelector(':is([role="dialog"], [role="menu"]):not([hidden], .monaco-editor *)')
+export const inPopup = (e: KeyboardEvent) => {
+  const at = e.target as Element | null
+  if (at?.closest?.('[role="dialog"], [role="menu"]')) return true
+  // A text field outside it (reached with Tab) keeps its own keys: typing, Enter, ⌘↵ (Esc still closes the popover).
+  if (e.key !== 'Escape' && at?.matches?.('textarea, input') && !at.classList.contains('inputarea')) return false
+  return !!document.querySelector(':is([role="dialog"], [role="menu"]):not([hidden], .monaco-editor *)')
+}
 
 /** The key that jumps to a guide's target: a bare Enter (not composing text). */
 export const isJumpKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; isComposing?: boolean }) =>

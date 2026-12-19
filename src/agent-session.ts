@@ -8,21 +8,21 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies } from './ask-reply'
-import { agentWaiter, asksPerson, deliver, findReviewFile, inWorkspace, isInside, launch, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto } from './handoff'
-import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, holdSkill, importPrompt, listArgs, parseListOutput, runningSkill, runSkillPrompt, type Sent, type Skill, startRun } from './skills'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { agentWaiter, asksPerson, deliver, findReviewFile, inWorkspace, isInside, launch, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto, WORKER_GEN } from './handoff'
+import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, holdSkill, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun } from './skills'
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { summarize } from './cursor/screen'
 import { DEFAULT_MODEL, Director, findCli } from './director'
 import { prKey, type PrWarm, validateWarm } from './pr-prompt'
 import { Explainer } from './explainer'
-import { Investigator } from './investigator'
+import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, type CallUsage, type Source, usageOf } from './cost'
 import type { DirectorStatus, PrWhere, SkillsWhere } from './protocol'
 import { parseReview } from './format'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
-import { coded, codeOf } from './i18n'
+import { coded, codeOf, t } from './i18n'
 import { execProgram, outside, programEnv } from './git'
 import { ghExec } from './github'
 import { isPrBranch, parsePrUrl, samePr } from './gh-model'
@@ -158,6 +158,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   const askedAt = new Map<string, number>()
   orca.panels.handle('skills.ask', async (where) => {
     const { ws, file, workspace } = await reviewOf(where)
+    void adopt(file, ws, workspace)
     const key = `${where.session}\n${file}`
     if (!where.force && Date.now() - (askedAt.get(key) ?? 0) < 60_000) return { skipped: true as const }
     askedAt.set(key, Date.now())
@@ -182,15 +183,29 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
    *  the last text sent. `owed`: the untyped skill of run `run` whose prompt is the driver's to send. */
   type Drive = { ws: Ws; workspace?: string; run?: string; sent?: Sent; owed?: string }
   const drives = new Map<string, Drive>()
+  /** Runs saved before their file says they run: a worker gone in between leaves a record the next one takes over. */
+  const pending = new Map<string, Drive>()
+  /** Runs this worker has driven (adopt leaves them alone). */
+  const driven = new Set<string>()
   const born = generation
-  const save = () => (driveSaves = driveSaves.then(() => orca.storage.set(DRIVES_KEY, Object.fromEntries(drives))).catch((e: unknown) => orca.log(`skill runs not saved: ${String(e)}`)))
+  // Orca refuses a stored value that holds an undefined key (`owed` and `sent` are cleared that way): JSON drops those keys.
+  // One record per file and run (`file\nrun`): a run about to start never replaces the record of the one already going.
+  const records = () => [...drives, ...pending].map(([file, d]) => [`${file}\n${d.run ?? ''}`, d] as const)
+  const save = () => (driveSaves = driveSaves.then(() => orca.storage.set(DRIVES_KEY, JSON.parse(JSON.stringify(Object.fromEntries(records()))))).catch((e: unknown) => orca.log(`skill runs not saved: ${String(e)}`)))
   let driveSaves: Promise<unknown> = orca.storage.get(DRIVES_KEY).then(
-    (v) => {
-      for (const [file, d] of Object.entries((v ?? {}) as Record<string, Drive>)) if (d?.ws?.id) drive(file, d, true)
+    async (v) => {
+      for (const [key, d] of Object.entries((v ?? {}) as Record<string, Drive>)) {
+        if (!d?.ws?.id) continue
+        const file = key.split('\n')[0]
+        const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
+        // Only the record of the run the file holds: one never written, or an earlier one, would send a skill again.
+        if (p.ok && d.run && p.review.skillRun?.id === d.run) drive(file, d, true)
+      }
     },
     (e: unknown) => orca.log(`skill runs not read: ${String(e)}`)
   )
   const drive = (file: string, state: Drive, takenOver = false) => {
+    if (state.run) driven.add(state.run)
     const had = drives.get(file)
     // The last run's driver has not seen its run end yet: it goes on with this one.
     if (had) return void ((had.run = state.run), (had.owed = state.owed), save())
@@ -205,16 +220,26 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
       const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
       return p.ok ? p.review.skillRun : undefined
     }
-    const hold = (name: string, on: boolean, id?: string) =>
-      updateReview(file, (r) => holdSkill(r, name, on ? coded('skills.waitFocus', { workspace: ws.name }) : undefined, id)).then(() => undefined, (e: unknown) => orca.log(`skill note not written: ${String(e)}`))
+    /** Skills of this run that said they wait (once each: the person may come and go many times). */
+    const told = new Set<string>()
+    const hold = async (name: string, on: boolean, id?: string) => {
+      let title = ''
+      await updateReview(file, (r) => ((title = r.title), holdSkill(r, name, on ? coded('skills.waitFocus', { workspace: ws.name }) : undefined, id))).then(() => undefined, (e: unknown) => orca.log(`skill note not written: ${String(e)}`))
+      // The person is elsewhere (the workspace is not in focus): the chip alone would go unseen.
+      if (!on || told.has(`${id}:${name}`)) return
+      told.add(`${id}:${name}`)
+      await orca.host.call('notifications.show', { title: t('skills.waitFocus', { workspace: ws.name }), body: t('notify.body', { review: title || name, workspace: ws.name }) }).catch((e: Error) => orca.log(`notification not shown: ${e.message}`))
+    }
     const look = (session: string) => sessionIn(orca, ws.id, session).catch((e: unknown) => (takenOver ? ('gone' as const) : Promise.reject(e)))
     // After a restart Orca may bring a workspace's terminals back only once it is shown: until then a session that is not
     // there is not gone.
+    const listed = () => orca.host.call('workspace.list').then((r) => r.workspaces.some((w) => w.id === ws.id), () => true)
     const restored = async () => {
       for (let said = false; ; await waiter.next(DRIVE.pollMs)) {
         const now = await run()
         const item = now && runningSkill({ skillRun: now })
-        if (!item || typeof (await look(now.session)) !== 'string' || (await isFocused(ws))) return
+        // A deleted workspace never comes into focus: the driver finds the session gone and fails the run.
+        if (!item || typeof (await look(now.session)) !== 'string' || (await isFocused(ws)) || !(await listed())) return
         if (!said) await hold(item.name, true, now.id)
         said = true
       }
@@ -283,6 +308,16 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
         if (born === generation) drives.delete(file), void save()
       })
   }
+  /** A run its file says is going with no driver anywhere (its record lost): taken over, so it goes on or ends instead of
+   *  blocking the next run. Checked whenever a tab of the review asks for its skills. */
+  const adopt = async (file: string, ws: Ws, workspace?: string) => {
+    await driveSaves
+    if (drives.has(file) || pending.has(file) || starting.has(file)) return
+    const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
+    const id = p.ok && runActive(p.review) ? p.review.skillRun?.id : undefined
+    // Not one this worker drove: its driver stopped on an error, and taking it over would type the skill again.
+    if (id && !driven.has(id) && !drives.has(file) && !pending.has(file) && !starting.has(file)) drive(file, { ws, ...(workspace ? { workspace } : {}), run: id }, true)
+  }
   // One run at a time per file: a second press (another tab) while this file's run starts is refused.
   const starting = new Set<string>()
   orca.panels.handle('skills.run', async (where) => {
@@ -302,17 +337,34 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     if (ASKS.has(live.state)) return unblock(asksPerson(live))
     const [first] = where.names
     const typed = where.typed ?? []
-    const { skillRun } = await updateReview(file, (r) => startRun(r, where.session, where.names, typed))
-    drive(file, { ws, ...(workspace ? { workspace } : {}), ...(skillRun?.id ? { run: skillRun.id } : {}), ...(typed.includes(first) ? {} : { owed: first }) })
+    const state: Drive = { ws, ...(workspace ? { workspace } : {}), run: newRunId(), ...(typed.includes(first) ? {} : { owed: first }) }
+    // Saved under the id the file will hold before the file says it runs: a worker gone right after the write leaves a
+    // record the next worker takes over (it goes on, or ends with the session gone), never a run nobody drives.
+    pending.set(file, state)
+    await save()
+    try {
+      await updateReview(file, (r) => startRun(r, where.session, where.names, typed, state.run))
+    } catch (e) {
+      pending.delete(file)
+      void save()
+      throw e
+    }
+    pending.delete(file)
+    drive(file, state)
     // The one time a run brings its workspace forward: the person just pressed 실행. Refused, the driver waits for the focus.
     await orca.host.call('workspace.open', { workspaceId: ws.id }).catch((e: unknown) => orca.log(`workspace not shown: ${String(e)}`))
     return { agent: live.agent ?? 'agent', terminalId: where.session }
   }
   // The skill folders' review skills (user-only ones too), merged into the agent's report by the editor.
   orca.panels.handle('skills.scan', async ({ workspacePath, agent }) => ({ list: await scanSkills((await deps.resolveWorkspace(workspacePath)).path, agent) }))
-  orca.panels.handle('skills.cancel', async (where) => {
-    const { file } = await reviewOf(where)
-    await updateReview(file, cancelRun)
+  orca.panels.handle('skills.cancel', async ({ bound, review, run }) => {
+    // Only the file the editor is bound to (review.bind found it; the PR's workspace may be gone) and only the run it shows:
+    // a path hint could name an older copy of the review, whose run is not this one.
+    const file = bound ? await findReviewFile([bound], review.title, review.findingIds, review.id) : undefined
+    if (!file) throw new Error(coded('skills.noFile'))
+    // Another run took its place: said, not reported as cancelled.
+    // '' is a run from a build before run ids.
+    await updateReview(file, (r) => ((r.skillRun?.id ?? '') === run ? cancelRun(r) : runActive(r) ? coded('skills.running') : r))
     return { ok: true as const }
   })
 }
@@ -373,12 +425,19 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
       })
       .catch((e: unknown) => orca.log(`pr warm-up not saved: ${String(e)}`)))
 
+  /** The newest open per panel: an older one still awaiting (its settings, its stored warm-up) neither sets its brief nor starts a process. */
+  const newestOpen = new Map<string, object>()
   orca.panels.handle('director.open', async ({ brief, workspacePath }, { panel }) => {
+    const me = {}
+    newestOpen.set(panel.id, me)
     authors.set(panel.id, brief.agent)
     const checkout = (await deps.resolveWorkspace(workspacePath).catch(() => undefined))?.path
     const run = await runnerFor(panel.id, 'director', checkout)
     const model = run.model || DEFAULT_MODEL
     const effort = run.effort
+    const superseded = () => newestOpen.get(panel.id) !== me
+    const gone = { available: false, model, effort, reason: 'superseded' }
+    if (superseded()) return gone
     let s = sessions.get(panel.id)
     const head = brief.pr ? prKey(brief.pr) : undefined
     // A new head is a new prompt and a new warm-up: a fresh process, not setBrief.
@@ -389,16 +448,19 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
       await s.warming
       return s.status
     }
-    s?.director.close()
     const cli = run.cli
     const stored = head ? await prWarms().then((m) => m[head]) : undefined
+    if (superseded()) return gone
     if (!cli) {
       const status = { available: false, model, effort, reason: run.missing, ...(brief.pr ? { prWarm: stored ?? validateWarm(undefined, brief.pr) } : {}) }
+      sessions.get(panel.id)?.director.close()
       sessions.delete(panel.id)
       return status
     }
     const director = new Director({ command: [cli], model, effort, brief, checkout, onUsage: costTo(orca, panel.id, brief.pr ? 'cursor·pr' : 'cursor'), ...(stored ? { prWarm: stored } : {}) })
     s = { director, status: { available: true, cli, model, effort }, used: Date.now(), ...(head ? { head } : {}) }
+    // The one it replaces: closed, or its process is left running.
+    sessions.get(panel.id)?.director.close()
     sessions.set(panel.id, s)
     if ((await orca.settings.get('directorTrace').catch(() => false)) === true) {
       const ws = await deps.resolveWorkspace(workspacePath).catch(() => null)
@@ -408,6 +470,9 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
         s.status.trace = s.trace.path
       }
     }
+    // A newer open replaced this session while the trace setting was read: that one closed it, and it never starts. One that
+    // reused it (same model and head) counts on this start.
+    if (sessions.get(panel.id) !== s) return gone
     startReaper()
     const t0 = performance.now()
     await director.start()
@@ -505,12 +570,12 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
     const inv = new Investigator({ command: [cli], agent, model, effort, onUsage: costTo(orca, panel.id, 'investigate') })
     checks.set(ask.requestId, inv)
     const to = { panel: panel.id }
-    void inv.run(ask, ws.path, (progress) => orca.panels.post('explain.live', { requestId: ask.requestId, progress }, to)).then((result) => {
+    void inv.run(ask, ws.path, (progress) => orca.panels.post('explain.live', { requestId: ask.requestId, progress }, to)).catch((e: Error): InvestigateResult => ({ evidence: [], ms: 0, error: e.message })).then((result) => {
       checks.delete(ask.requestId)
       orca.log(`investigate ${ask.requestId} (${inv.opts.model}, ${ws.name}): ${result.verdict ?? '-'} in ${result.ms} ms${result.error ? `, ${result.error}` : ''}`)
       orca.panels.post('explain.done', { requestId: ask.requestId, result }, to)
     })
-    return { started: true }
+    return { started: true, gen: WORKER_GEN }
   })
 
   orca.panels.handle('cost.bind', ({ key }, { panel }) => {
@@ -649,7 +714,15 @@ const json = async <T>(path: string): Promise<T | undefined> => {
     return undefined
   }
 }
-/** Installed Claude Code plugins' skills, as plugin:name: user scope, or project scope for this workspace;
+/** One directory however it is written (a symlinked path, another case on a case-insensitive disk): the same file on disk. */
+const sameDir = async (a: string, b: string) => {
+  const [x, y] = await Promise.all([stat(a), stat(b)]).catch(() => [])
+  return !!x && !!y && x.dev === y.dev && x.ino === y.ino
+}
+const findAsync = async <T>(list: T[], ok: (x: T) => Promise<boolean> | boolean) => {
+  for (const x of list) if (await ok(x)) return x
+}
+/** Installed Claude Code plugins' skills, as plugin:name: user scope, or project and local scope for this workspace;
  *  not one the settings turn off (enabledPlugins false). */
 async function pluginSkills(config: string, workspace: string): Promise<Found[]> {
   const data = (await json<Installed>(join(config, 'plugins', 'installed_plugins.json'))) ?? {}
@@ -657,7 +730,7 @@ async function pluginSkills(config: string, workspace: string): Promise<Found[]>
   const out: Found[] = []
   for (const [key, installs] of Object.entries(data.plugins ?? {})) {
     if (off[key] === false) continue
-    const at = (Array.isArray(installs) ? installs : []).find((x) => x.installPath && (x.scope !== 'project' || x.projectPath === workspace))
+    const at = await findAsync(Array.isArray(installs) ? installs : [], async (x) => !!x.installPath && ((x.scope !== 'project' && x.scope !== 'local' && !x.projectPath) || (!!x.projectPath && (await sameDir(x.projectPath, workspace)))))
     if (at?.installPath) out.push(...(await readSkills(join(at.installPath, 'skills'), `${key.split('@')[0]}:`)))
   }
   return out

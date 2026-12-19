@@ -12,7 +12,9 @@ import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
-const OUT = join(root, '.shots')
+// SHOTS_DIR: where the bundle and shots go (docs.mjs --check puts them outside the checkout); the page still asks for /.shots/.
+const SHOTS = join(root, '.shots')
+const OUT = process.env.SHOTS_DIR ?? SHOTS
 mkdirSync(OUT, { recursive: true })
 process.chdir(here)
 const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.ttf': 'font/ttf' }
@@ -53,7 +55,7 @@ async function realDirector() {
 }
 // The page loads only these (stub.js, .shots/main.js from build.sh, Monaco's css/worker); the rest of the checkout
 // (.git, .env, src) stays unserved, and the Host check refuses DNS-rebound pages that resolve to 127.0.0.1.
-const SERVED = ['scripts/shots', '.shots', 'vendor', 'examples'].map((d) => join(root, d) + sep)
+const SERVED = [...['scripts/shots', 'vendor', 'examples'].map((d) => join(root, d) + sep), OUT + sep]
 const server = createServer(async (req, res) => {
   const self = `127.0.0.1:${server.address().port}`
   if (req.headers.host !== self) return res.writeHead(403).end()
@@ -69,6 +71,7 @@ const server = createServer(async (req, res) => {
   let body, path
   try {
     path = join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname))
+    if (path.startsWith(SHOTS + sep)) path = join(OUT, path.slice(SHOTS.length))
     if (!SERVED.some((d) => path.startsWith(d)) || !statSync(path).isFile()) throw new Error('not a file')
     body = readFileSync(path)
   } catch {
@@ -677,7 +680,7 @@ if (process.argv[5] === 'gh') {
     await press('button', '해결'); await sleep(900); await shot('resolved')
   }
   console.log(JSON.stringify(await ev('window.__gh?.writes')), logs.filter((l) => /EXC|rror/.test(l)).join('\n'))
-  process.exit(0)
+  process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0) // shots.sh and the others go by this status
 }
 // Split-view blank space (node real.mjs active split-wrap.orcareview split stress [rounds]): the owner's case. Toggle
 // unified/split and move with J a few rounds, open the finding on a wrapped line in a mixed hunk, then check that
@@ -899,10 +902,117 @@ if (process.argv[5] === 'popup') {
   const answered = await ev(`(window.__doc?.review ?? window.__doc).findings.filter((f) => f.explain?.answers?.some((a) => a.answer === 'late answer')).map((f) => f.id + ':' + f.explain.requests.filter((q) => q.answeredLive).length).join()`)
   check(answered === `${first}:1`, `the replaced explanation landed on its own finding (${first}): ${answered}`)
   const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'popup.png'), Buffer.from(s.data, 'base64'))
+  // A check whose worker restarts ends with that said, whether the restart came after its start was answered or before.
+  const restart = (gen) => `window.__pon['worker.started']?.forEach((f) => f({ gen: '${gen}' }))`
+  const liveError = () => ev(`document.querySelector('.card .live-error')?.textContent ?? ''`)
+  await ev(`window.__handlers['explain.investigate'] = async () => ({ started: true, gen: 'w1' })`)
+  await ask('이 테스트를 실제로 실행해서 확인해줘')
+  await ev(restart('w2'))
+  await sleep(500)
+  const ended = await liveError()
+  check(ended.includes('다시 시작돼서') && !/\.\./.test(ended), `a restart after the start ends the check, said once: ${ended}`)
+  const r = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'restarted-check.png'), Buffer.from(r.data, 'base64'))
+  await ev(`window.__handlers['explain.investigate'] = async () => (${restart('w3')}, { started: true, gen: 'w2' })`)
+  await ask('이 테스트를 다시 실행해서 확인해줘')
+  await sleep(500)
+  check((await liveError()).includes('다시 시작돼서'), 'a restart that came before the start answer ends the check too')
+  // Keys: a dismiss ends when J moves to a file without findings (1 then dismisses nothing); a number while a fix waits for
+  // its verdict changes no choice; Tab goes to the card only from the page, not from a control.
+  const ids = () => ev(`(window.__doc?.review ?? window.__doc).findings.map((f) => f.id + ':' + (f.decision?.state ?? '') + (f.decision?.choice ?? '')).join()`)
+  // Another tab accepts the finding while this one has D open: 1 then leaves that decision alone.
+  await press('[data-anchor="row.post-not-idempotent"]')
+  await ev('document.activeElement.blur()')
+  await key('d', 'KeyD')
+  await sleep(300)
+  const other = JSON.parse(await ev('window.__text'))
+  await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...other, findings: other.findings.map((f) => (f.id === 'post-not-idempotent' ? { ...f, decision: { state: 'accepted', at: '2026-12-19T09:00:00Z' } } : f)) }))})`)
+  await sleep(500)
+  await key('1', 'Digit1')
+  await sleep(300)
+  check(!(await ids()).includes('post-not-idempotent:dismissed'), 'a decision another tab saved while D was open is not overwritten by 1')
+  // Another tab edits only a dismiss's text while D is open: 1 leaves that text.
+  const dismissedAs = (text) => {
+    const now = JSON.parse(window.__text)
+    window.__replace(JSON.stringify({ ...now, findings: now.findings.map((f) => (f.id === 'post-not-idempotent' ? { ...f, decision: { state: 'dismissed', reason: 'false-positive', text, at: '2026-12-19T09:01:00Z' } } : f)) }))
+  }
+  await ev(`(${dismissedAs})('a')`)
+  await sleep(500)
+  await press('[data-anchor="row.post-not-idempotent"]')
+  await ev('document.activeElement.blur()')
+  await key('d', 'KeyD')
+  await sleep(300)
+  await ev(`(${dismissedAs})('b')`)
+  await sleep(500)
+  await ev('window.__kept = window.__doc; window.__doc = undefined') // the stub sets it only when the editor writes
+  await key('1', 'Digit1')
+  await sleep(300)
+  check(await ev(`!window.__doc || (window.__doc.review ?? window.__doc).findings.find((f) => f.id === 'post-not-idempotent').decision?.text === 'b'`), 'a dismiss text another tab edited while D was open is not overwritten by 1')
+  await ev('window.__doc ??= window.__kept')
+  await press('[data-anchor="row.post-not-idempotent"]')
+  await ev('document.activeElement.blur()')
+  const before = await ids()
+  await key('d', 'KeyD')
+  await sleep(300)
+  check(await ev(`!!document.querySelector('.card [aria-keyshortcuts="1"]')`), 'D opens the dismiss reasons')
+  await ev('document.activeElement.blur()')
+  await key('J', 'KeyJ', 8)
+  await sleep(500)
+  await key('1', 'Digit1')
+  await sleep(300)
+  check((await ids()) === before, 'D, J to a file without findings, then 1: nothing is dismissed')
+  const doc = JSON.parse(await ev('window.__text'))
+  const fix = doc.findings.find((f) => f.fix).fix
+  const pick = doc.findings.find((f) => !f.fix && !f.decision).id // made a decide finding whose fix waits for its verdict
+  await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...doc, findings: doc.findings.map((f) => (f.id === pick ? { ...f, options: ['one', 'two'], decision: { state: 'accepted', at: '2026-12-17T09:12:00Z', submitted: true, choice: 'one' }, fix } : f)) }))})`)
+  await sleep(500)
+  await press(`[data-anchor="row.${pick}"]`)
+  await ev('document.activeElement.blur()')
+  const waiting = await ids()
+  await key('2', 'Digit2')
+  await sleep(300)
+  const afterKey = await ids()
+  check(afterKey === waiting, `a number while a fix waits for its verdict changes no choice: ${waiting} → ${afterKey}`)
+  await ev('document.activeElement.blur()')
+  await key('Tab', 'Tab')
+  await sleep(200)
+  check(await ev(`document.activeElement.classList.contains('card')`), 'Tab from the page goes to the card')
+  await ev(`document.querySelector('[data-anchor="header.level"]').focus()`)
+  await key('Tab', 'Tab')
+  await sleep(200)
+  check(await ev(`!document.activeElement.classList.contains('card') && document.activeElement !== document.querySelector('[data-anchor="header.level"]')`), 'Tab from a control goes on to the next control')
   await ev('document.activeElement.blur()')
   await key('a', 'KeyA')
   await sleep(500)
   check(!!(await decided()), 'with nothing open A decides')
+  // A delivery a gone worker left unknown, after an earlier one went: 완료 says so, with Retry, not the old success.
+  ;(await import('node:child_process')).execSync(`npx -y esbuild@0.28.2 src/decisions.ts src/format.ts --bundle --platform=node --format=esm --outdir=.shots/rd --out-extension:.js=.mjs --log-level=error`, { cwd: root, stdio: 'inherit' })
+  const { resend } = await import(join(root, '.shots', 'rd', 'decisions.mjs'))
+  const { parseReview } = await import(join(root, '.shots', 'rd', 'format.mjs'))
+  const mine = JSON.parse(await ev('JSON.stringify(window.__doc?.review ?? window.__doc)'))
+  const handoff = { at: '2026-12-19T08:00:00Z', path: 'launch', agent: 'claude', terminalId: 't-0', workspace: 'ws', key: 'old' }
+  const delivering = { key: resend(parseReview(JSON.stringify(mine)).review, undefined).key, gen: 'gone' }
+  await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...mine, status: 'submitted', handoff, delivering }))})`)
+  await sleep(500)
+  await press('[data-anchor="bar.send"]')
+  check(await ev(`!!document.querySelector('.summary .warn[role="alert"] button') && !document.querySelector('.summary .handoff')`), 'an unknown delivery after an earlier one: the summary offers Retry, not the old success')
+  // Retry gets no answer (unsure): this tab checks first, then may send again, and that press goes out.
+  await ev(`(() => {
+    window.__sent = []
+    window.__handlers['review.diskText'] = async () => ({ text: window.__text })
+    window.__handlers['review.handoff'] = async (p) => { window.__sent.push(p); throw Object.assign(new Error('Request timed out after 120000ms'), { code: 'timeout' }) }
+  })()`)
+  await ev(`document.querySelector('.summary .warn[role="alert"] button').click()`)
+  await sleep(800)
+  check(await ev(`window.__sent.length === 1 && window.__sent[0].resend === true && !!document.querySelector('.summary [data-anchor="handoff.check"]')`), 'a Retry with no answer: the tab offers 확인 first')
+  await ev(restart('w9'))
+  await ev(`document.querySelector('.summary [data-anchor="handoff.check"]').click()`)
+  await sleep(800)
+  await ev(`document.querySelector('.summary .warn[role="alert"] button')?.click()`)
+  await sleep(800)
+  check(await ev(`window.__sent.length === 2 && window.__sent[1].resend === true`), 'after 확인 finds it unknown, Retry in the same tab sends again')
+  await key('Escape', 'Escape')
+  // The cursor off (check.sh runs this scene so): no paid director call, whatever happened above.
+  if (level === 'off') check(!(await ev('window.__opens ?? 0')), 'with the cursor off no director opens')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample.orcareview unified tabswitch <prefix> [outdir]): the owner's

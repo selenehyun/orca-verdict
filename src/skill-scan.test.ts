@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, assert, test } from 'orca/testing'
 import { frontmatter, isReviewSkill, scanSkills } from './agent-session'
-import { driveRun, type DriverDeps } from './skills'
+import { driveRun, type DriverDeps, type Sent } from './skills'
 import { cancelRun, finishSkill, mergeSkills, parseSkillRun, startRun, type SkillRun } from './skills'
 
 const dirs: string[] = []
@@ -39,15 +39,18 @@ test('scan: project, user and installed plugin skills; user-only marked; project
   const plugin = join(root, 'cache', 'ponytail')
   await skill(join(plugin, 'skills'), 'ponytail-review', 'description: Quality review of a change')
   await skill(join(root, 'cache', 'other', 'skills'), 'other-review', 'description: review')
+  await skill(join(root, 'cache', 'here', 'skills'), 'here-review', 'description: review')
+  await symlink(ws, join(root, 'link')) // the install names this workspace by another path
   await mkdir(join(config, 'plugins'), { recursive: true })
-  await writeFile(join(config, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'ponytail@market': [{ scope: 'user', installPath: plugin }], 'other@m': [{ scope: 'project', projectPath: '/elsewhere', installPath: join(root, 'cache', 'other') }] } }))
+  await writeFile(join(config, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'ponytail@market': [{ scope: 'user', installPath: plugin }], 'other@m': [{ scope: 'project', projectPath: '/elsewhere', installPath: join(root, 'cache', 'other') }], 'mine@m': [{ scope: 'local', projectPath: '/elsewhere', installPath: join(root, 'cache', 'other') }], 'here@m': [{ scope: 'local', projectPath: join(root, 'link'), installPath: join(root, 'cache', 'here') }] } }))
   await skill(join(ws, '.agents', 'skills'), 'codex-review', 'description: review\ndisable-model-invocation: true')
 
   const got = await scanSkills(ws, 'claude', { CLAUDE_CONFIG_DIR: config }, home)
   assert.deepEqual(got, [
     { name: 'self-review', description: 'Review the branch before a PR', userOnly: true },
     { name: 'code-audit', description: 'audit' },
-    { name: 'ponytail:ponytail-review', description: 'Quality review of a change' }
+    { name: 'ponytail:ponytail-review', description: 'Quality review of a change' },
+    { name: 'here:here-review', description: 'review' }
   ])
   assert.deepEqual(await scanSkills(ws, 'codex', {}, home), [{ name: 'codex-review', description: 'review' }], 'codex: no typed skills')
 })
@@ -64,6 +67,7 @@ function fake(states: string[], onFollowUp: (run: { skillRun?: SkillRun }) => vo
   let t = 0
   let i = 0
   const did: string[] = []
+  let sent: Sent | undefined
   const d: DriverDeps = {
     run: async () => doc.skillRun,
     state: async () => states[Math.min(i++, states.length - 1)],
@@ -78,7 +82,11 @@ function fake(states: string[], onFollowUp: (run: { skillRun?: SkillRun }) => vo
       const out = finishSkill(doc, name, 'failed', why)
       if (typeof out !== 'string') doc = out.review
     },
+    sent: () => sent,
+    mark: async (x) => void (sent = x),
+    stateAt: async () => undefined,
     sleep: async (ms) => void (t += ms),
+    pause: async (ms) => void (t += ms),
     now: () => t
   }
   return { d, did, set: (r: { skillRun?: SkillRun }) => (doc = r), get: () => doc }
@@ -209,4 +217,17 @@ test('a late review_skill_done from a cancelled run does not finish a new run of
   const own = finishSkill(onDisk, 'code-review', 'done', undefined, second.skillRun.id)
   assert.ok(typeof own !== 'string')
   assert.equal(own.review.skillRun!.items[0].status, 'done')
+})
+
+test('driver: a run cancelled while the mark is saved sends nothing', async () => {
+  const f = fake(['done'], () => {})
+  f.set(startRun({}, 't1', ['code-review']) as { skillRun?: SkillRun })
+  f.d.owes = () => true
+  const mark = f.d.mark
+  f.d.mark = async (x) => {
+    if (x) f.set(cancelRun(f.get())) // the person presses Cancel meanwhile
+    await mark(x)
+  }
+  await driveRun(f.d, { pollMs: 1000, startMs: 10_000, maxMs: 60_000 })
+  assert.deepEqual([f.did, f.d.sent()], [[], undefined])
 })

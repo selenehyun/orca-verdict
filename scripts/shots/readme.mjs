@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 const root = join(import.meta.dirname, '..', '..')
-const out = join(root, '.shots')
+const out = process.env.SHOTS_DIR ?? join(root, '.shots')
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 /** The same screen draws byte for byte the same; this only forgives a few stray edge pixels. */
 const MAX_PIXELS = 10
@@ -33,7 +33,7 @@ function inputsKey() {
 async function draw(s) {
   // Not the caller's whole environment: real.mjs reads names such as DEBUG, WRAP and COLOR from it.
   const { PATH, HOME, TMPDIR } = process.env
-  const env = { PATH, HOME, TMPDIR, CHROME, W: '1440', DSF: '1', LOC: 'en', THEME: s.theme, GH: '', ...s.env }
+  const env = { PATH, HOME, TMPDIR, SHOTS_DIR: out, CHROME, W: '1440', DSF: '1', LOC: 'en', THEME: s.theme, GH: '', ...s.env }
   const shot = join(out, `readme-${s.name}-${s.theme}.png`)
   const { stdout } = await promisify(execFile)(process.execPath, [join(root, 'scripts/shots/real.mjs'), 'quiet', `../../${s.file}`, 'split', 'readme', s.ready, shot, join(root, s.path)], { env })
   const differ = Number(/DIFFER (-?\d+)/.exec(stdout)?.[1] ?? NaN)
@@ -63,5 +63,5 @@ export async function images({ write }) {
   const stale = results.filter((r) => r.stale)
   if (write) for (const r of stale) copyFileSync(r.shot, join(root, r.path))
   if (write || !stale.length) writeFileSync(seen, inputsKey())
-  return stale.map((r) => `${r.path} is out of date (${r.differ < 0 ? 'new or another size' : `${r.differ} pixels differ`}; now: .shots/${r.shot.split('/').at(-1)})`)
+  return stale.map((r) => `${r.path} is out of date (${r.differ < 0 ? 'new or another size' : `${r.differ} pixels differ`}; now: ${r.shot})`)
 }
