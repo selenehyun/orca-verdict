@@ -53,6 +53,7 @@ var en = {
   "worker.noWorkspace": "Couldn't find the review's workspace in Orca",
   // claude CLI problems (cursor, explanations, checks)
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI not found ({where})",
+  "cli.inCheckout": "{cli} is inside this workspace, so it is not run: set a CLI path outside it",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI is not signed in",
   "cli.error": "{agent, select, codex {codex} other {claude}} CLI error: {error}",
   "cli.failing": "{agent, select, codex {codex} other {claude}} CLI keeps failing: {error}",
@@ -686,6 +687,7 @@ var es = {
   "handoff.working": "{agent} sigue trabajando en esto. Vuelve a pedirlo cuando pare.",
   "worker.noWorkspace": "No se encontr\xF3 el espacio de trabajo de la revisi\xF3n en Orca",
   "cli.notFound": "No se encontr\xF3 {agent, select, codex {codex} other {claude}} CLI ({where})",
+  "cli.inCheckout": "{cli} est\xE1 dentro de este espacio de trabajo y no se ejecuta: indica una ruta de CLI fuera de \xE9l",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI no tiene la sesi\xF3n iniciada",
   "cli.error": "Error de {agent, select, codex {codex} other {claude}} CLI: {error}",
   "cli.failing": "{agent, select, codex {codex} other {claude}} CLI sigue fallando: {error}",
@@ -1310,6 +1312,7 @@ var fr = {
   "handoff.working": "{agent} y travaille encore. Redemandez quand il s'arr\xEAte.",
   "worker.noWorkspace": "Espace de travail de la revue introuvable dans Orca",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI introuvable ({where})",
+  "cli.inCheckout": "{cli} est dans cet espace de travail, il n\u2019est donc pas lanc\xE9 : indiquez un chemin de CLI en dehors",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI n'est pas connect\xE9",
   "cli.error": "Erreur de {agent, select, codex {codex} other {claude}} CLI : {error}",
   "cli.failing": "{agent, select, codex {codex} other {claude}} CLI \xE9choue encore : {error}",
@@ -1934,6 +1937,7 @@ var ja = {
   "handoff.working": "{agent} \u304C\u307E\u3060\u4F5C\u696D\u4E2D\u3067\u3059\u3002\u6B62\u307E\u3063\u3066\u304B\u3089\u518D\u4F9D\u983C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "worker.noWorkspace": "\u30EC\u30D3\u30E5\u30FC\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u304C Orca \u306B\u898B\u3064\u304B\u308A\u307E\u305B\u3093",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI \u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\uFF08{where}\uFF09",
+  "cli.inCheckout": "{cli} \u306F\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u4E2D\u306B\u3042\u308B\u305F\u3081\u5B9F\u884C\u3057\u307E\u305B\u3093\u3002\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u5916\u306E CLI \u30D1\u30B9\u3092\u8A2D\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u3066\u3044\u307E\u305B\u3093",
   "cli.error": "{agent, select, codex {codex} other {claude}} CLI \u306E\u30A8\u30E9\u30FC: {error}",
   "cli.failing": "{agent, select, codex {codex} other {claude}} CLI \u306E\u30A8\u30E9\u30FC\u304C\u7D9A\u3044\u3066\u3044\u307E\u3059: {error}",
@@ -2558,6 +2562,7 @@ var ko = {
   "handoff.working": "{agent} \uC5D0\uC774\uC804\uD2B8\uAC00 \uC544\uC9C1 \uC791\uC5C5 \uC911\uC774\uC5D0\uC694. \uBA48\uCD94\uBA74 \uB2E4\uC2DC \uC694\uCCAD\uD558\uC138\uC694.",
   "worker.noWorkspace": "\uB9AC\uBDF0\uC758 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C Orca\uC5D0\uC11C \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC74C ({where})",
+  "cli.inCheckout": "{cli}\uC774(\uAC00) \uC774 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 \uC548\uC5D0 \uC788\uC5B4 \uC2E4\uD589\uD558\uC9C0 \uC54A\uC74C: \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 \uBC16\uC758 CLI \uACBD\uB85C\uB97C \uC124\uC815\uD558\uC138\uC694",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI\uC5D0 \uB85C\uADF8\uC778\uB418\uC5B4 \uC788\uC9C0 \uC54A\uC74C",
   "cli.error": "{agent, select, codex {codex} other {claude}} CLI \uC624\uB958: {error}",
   "cli.failing": "{agent, select, codex {codex} other {claude}} CLI \uC624\uB958\uAC00 \uC774\uC5B4\uC9D0: {error}",
@@ -3182,6 +3187,7 @@ var pt = {
   "handoff.working": "{agent} ainda est\xE1 trabalhando nisso. Pe\xE7a de novo quando parar.",
   "worker.noWorkspace": "O espa\xE7o de trabalho da revis\xE3o n\xE3o foi encontrado no Orca",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI n\xE3o encontrado ({where})",
+  "cli.inCheckout": "{cli} est\xE1 dentro deste espa\xE7o de trabalho e n\xE3o \xE9 executado: defina um caminho de CLI fora dele",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI n\xE3o est\xE1 conectado",
   "cli.error": "Erro do {agent, select, codex {codex} other {claude}} CLI: {error}",
   "cli.failing": "{agent, select, codex {codex} other {claude}} CLI continua falhando: {error}",
@@ -3806,6 +3812,7 @@ var zh = {
   "handoff.working": "{agent} \u4ECD\u5728\u5904\u7406\u3002\u7B49\u5B83\u505C\u4E0B\u540E\u518D\u8BF7\u6C42\u3002",
   "worker.noWorkspace": "\u5728 Orca \u4E2D\u627E\u4E0D\u5230\u8BC4\u5BA1\u7684\u5DE5\u4F5C\u533A",
   "cli.notFound": "\u627E\u4E0D\u5230 {agent, select, codex {codex} other {claude}} CLI\uFF08{where}\uFF09",
+  "cli.inCheckout": "{cli} \u4F4D\u4E8E\u6B64\u5DE5\u4F5C\u533A\u5185\uFF0C\u56E0\u6B64\u4E0D\u4F1A\u8FD0\u884C\uFF1A\u8BF7\u8BBE\u7F6E\u5DE5\u4F5C\u533A\u5916\u7684 CLI \u8DEF\u5F84",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI \u672A\u767B\u5F55",
   "cli.error": "{agent, select, codex {codex} other {claude}} CLI \u9519\u8BEF\uFF1A{error}",
   "cli.failing": "{agent, select, codex {codex} other {claude}} CLI \u6301\u7EED\u51FA\u9519\uFF1A{error}",
@@ -5239,20 +5246,23 @@ async function writeReply(home, id, reply) {
 import { execFile } from "node:child_process";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { lstat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { isAbsolute, join as join2, resolve as fullPath, sep } from "node:path";
 var WIN = process.platform === "win32";
 var isFullPath = (dir) => WIN ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(dir) : dir.startsWith("/");
 var pathDirs = (path) => WIN ? [...path.matchAll(/(?:"[^"]*"?|[^;"])+/g)].map((m) => m[0].replaceAll('"', "")) : path.split(":");
+var same = (a, b) => WIN || process.platform === "darwin" ? a.toLowerCase() === b.toLowerCase() : a === b;
 var realOr = (p) => {
   try {
-    return realpathSync(p);
+    return realpathSync.native(p);
   } catch {
     return p;
   }
 };
 function outside(file, dir) {
   const d = realOr(dir).replace(/[\\/]+$/, "");
-  return /^([A-Za-z]:)?$/.test(d) || !realOr(file).startsWith(d + sep);
+  if (/^([A-Za-z]:)?$/.test(d) || same(d, realOr(homedir()))) return true;
+  return !same(realOr(file).slice(0, d.length + 1), d + sep);
 }
 function isProgram(file) {
   try {
@@ -5263,7 +5273,9 @@ function isProgram(file) {
     return false;
   }
 }
-if (process.env.PATH !== void 0) process.env.PATH = pathDirs(process.env.PATH).filter(isFullPath).join(WIN ? ";" : ":");
+var full = process.env.PATH === void 0 ? void 0 : pathDirs(process.env.PATH).filter(isFullPath);
+if (full?.length) process.env.PATH = full.map((d) => WIN && d.includes(";") ? `"${d}"` : d).join(WIN ? ";" : ":");
+else delete process.env.PATH;
 if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = "1";
 function findProgram(name, path, more = [], avoid = []) {
   for (const dir of [...pathDirs(path), ...more]) {
@@ -5275,13 +5287,14 @@ function findProgram(name, path, more = [], avoid = []) {
   }
   return void 0;
 }
+var pathOr = (path) => path ?? (WIN ? "" : "/usr/bin:/bin");
 var found = /* @__PURE__ */ new Map();
 function execProgram(name, args, options, done) {
-  const path = (options.env ?? process.env).PATH ?? (WIN ? "" : "/usr/bin:/bin");
+  const path = pathOr((options.env ?? process.env).PATH);
   const avoid = [fullPath(options.cwd ?? "."), ...args[0] === "-C" && args[1] ? [fullPath(options.cwd ?? ".", args[1])] : []];
-  const key = [name, path, ...avoid].join("\0");
+  const key = `${name}\0${path}`;
   let file = isAbsolute(name) ? name : found.get(key);
-  if (!isAbsolute(name) && !(file && isProgram(file))) {
+  if (!isAbsolute(name) && !(file && isProgram(file) && avoid.every((d) => outside(file, d)))) {
     file = findProgram(name, path, [], avoid);
     if (file) found.set(key, file);
   }
@@ -5818,7 +5831,7 @@ function fromCodeReview(data) {
 }
 
 // mcp/tools.ts
-import { homedir } from "node:os";
+import { homedir as homedir2 } from "node:os";
 var ToolError = class extends Error {
   name = "ToolError";
 };
@@ -6107,10 +6120,10 @@ ${shaped.errors.join("\n")}`);
         f.revisit = { state: e.state, ...e.reason ? { reason: e.reason } : {}, ...e.text ? { text: e.text } : {}, ...e.choice ? { choice: e.choice } : {}, commit: e.commit, at: e.at, ...before.match === "similar" ? { similar: e.title } : {} };
         if (before.match === "changed" && !taken.has(e.findingId)) f.id = e.findingId;
       }
-      const same = before?.match !== "changed" && (earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle }, probe)) ?? earlier.find((x) => sameSpot(x, probe)));
-      if (same && !taken.has(same.id) && same.id !== f.id) {
-        warnings.push(`${at2}: id ${String(f.id)} \u2192 ${same.id}, the same finding in the previous review`);
-        f.id = same.id;
+      const same2 = before?.match !== "changed" && (earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle }, probe)) ?? earlier.find((x) => sameSpot(x, probe)));
+      if (same2 && !taken.has(same2.id) && same2.id !== f.id) {
+        warnings.push(`${at2}: id ${String(f.id)} \u2192 ${same2.id}, the same finding in the previous review`);
+        f.id = same2.id;
       }
     }
     if (typeof f.id === "string" && taken.has(f.id)) {
@@ -6156,10 +6169,10 @@ async function appendFindings(file, batch, extra, checked) {
     skipped = [];
     renamed = [];
     const norm3 = (v) => String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-    const same = (a, b) => a.file === b.file && a.line === b.line && (a.endLine ?? a.line) === (b.endLine ?? b.line) && norm3(a.title) === norm3(b.title) && norm3(a.message) === norm3(b.message);
+    const same2 = (a, b) => a.file === b.file && a.line === b.line && (a.endLine ?? a.line) === (b.endLine ?? b.line) && norm3(a.title) === norm3(b.title) && norm3(a.message) === norm3(b.message);
     const seen = [...r.findings];
     findings = findings.filter((f) => {
-      const hit = seen.find((x) => same(f, x));
+      const hit = seen.find((x) => same2(f, x));
       if (hit) skipped.push({ id: String(f.id), same: String(hit.id) });
       else seen.push(f);
       return !hit;
@@ -6331,7 +6344,7 @@ async function reviewAnswer(args, ctx) {
 async function reviewReply(args, ctx) {
   const id = text(args, "id", { max: 80 });
   if (!ASK_ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
-  await writeReply(homedir(), id, { text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString() });
+  await writeReply(homedir2(), id, { text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString() });
   return { id, delivered: true };
 }
 async function reviewAttachFix(args, ctx) {

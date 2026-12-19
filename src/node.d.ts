@@ -43,7 +43,7 @@ declare module 'node:fs' {
   export function readdirSync(path: string): string[]
   export function statSync(path: string): { isDirectory(): boolean; isFile(): boolean }
   export function accessSync(path: string, mode: number): void
-  export function realpathSync(path: string): string
+  export const realpathSync: { (path: string): string; native(path: string): string }
   export const constants: { X_OK: number }
   export function mkdtempSync(prefix: string): string
   export function existsSync(path: string): boolean

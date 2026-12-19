@@ -2,6 +2,7 @@
 import { execFile } from 'node:child_process'
 import { accessSync, constants, realpathSync, statSync } from 'node:fs'
 import { lstat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { isAbsolute, join, resolve as fullPath, sep } from 'node:path'
 import { bothSides, isRepoPath, type DiffLine, type Hunk, type ReviewFile } from './format'
 
@@ -10,9 +11,11 @@ const WIN = process.platform === 'win32'
 export const isFullPath = (dir: string) => (WIN ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(dir) : dir.startsWith('/'))
 /** PATH's folders as the system splits them: on Windows `;` inside quotes is part of a folder. */
 const pathDirs = (path: string) => (WIN ? [...path.matchAll(/(?:"[^"]*"?|[^;"])+/g)].map((m) => m[0].replaceAll('"', '')) : path.split(':'))
+/** Paths compare without case where the file system ignores it (Windows, macOS). */
+const same = (a: string, b: string) => (WIN || process.platform === 'darwin' ? a.toLowerCase() === b.toLowerCase() : a === b)
 const realOr = (p: string) => {
   try {
-    return realpathSync(p)
+    return realpathSync.native(p)
   } catch {
     return p
   }
@@ -20,7 +23,9 @@ const realOr = (p: string) => {
 /** `file` does not really lie inside `dir`, also through a link: a checkout's own files never run as a program of ours. */
 export function outside(file: string, dir: string): boolean {
   const d = realOr(dir).replace(/[\\/]+$/, '')
-  return /^([A-Za-z]:)?$/.test(d) || !realOr(file).startsWith(d + sep) // a drive's or the system's root holds everything
+  // A root holds everything, and the home folder is the person's own, not a checkout a PR author fills.
+  if (/^([A-Za-z]:)?$/.test(d) || same(d, realOr(homedir()))) return true
+  return !same(realOr(file).slice(0, d.length + 1), d + sep)
 }
 /** A file this process may start: on Unix one it may execute, as execFile's own search takes. */
 export function isProgram(file: string): boolean {
@@ -37,7 +42,9 @@ export function isProgram(file: string): boolean {
 // empty or relative entries, none of them is read from the folder it runs in, a checkout. The plugin worker and the MCP
 // server are processes of their own, so this reaches their children. On Windows the variable also keeps those children
 // from looking in their working folder first, where they know it (our own calls do not rely on it: Node 18 and 20 ignore it).
-if (process.env.PATH !== undefined) process.env.PATH = pathDirs(process.env.PATH).filter(isFullPath).join(WIN ? ';' : ':')
+const full = process.env.PATH === undefined ? undefined : pathDirs(process.env.PATH).filter(isFullPath)
+if (full?.length) process.env.PATH = full.map((d) => (WIN && d.includes(';') ? `"${d}"` : d)).join(WIN ? ';' : ':')
+else delete process.env.PATH // none left: the system's own folders, as with no PATH at all
 if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = '1'
 
 /** The full path `name` has on PATH, then in `more`: only folders named in full, and never a file that really lies inside
@@ -54,17 +61,19 @@ export function findProgram(name: string, path: string, more: string[] = [], avo
   return undefined
 }
 
+/** Where a bare name is looked up with no PATH, as Node does. */
+export const pathOr = (path: string | undefined) => path ?? (WIN ? '' : '/usr/bin:/bin')
 const found = new Map<string, string>()
 /** execFile for git and gh; every call of them goes through here. A bare name is looked up as findProgram does, away from
  *  the folders the call works in (its cwd, else this process's, and git's -C), and the full path is started; a program not
  *  found is the ENOENT it always was. PATH unset searches /usr/bin:/bin, as Node does. A path found before is looked up
  *  again once it is gone. */
 export function execProgram(name: string, args: string[], options: Parameters<typeof execFile>[2], done: Parameters<typeof execFile>[3]) {
-  const path = (options.env ?? process.env).PATH ?? (WIN ? '' : '/usr/bin:/bin')
+  const path = pathOr((options.env ?? process.env).PATH)
   const avoid = [fullPath(options.cwd ?? '.'), ...(args[0] === '-C' && args[1] ? [fullPath(options.cwd ?? '.', args[1])] : [])]
-  const key = [name, path, ...avoid].join('\0')
+  const key = `${name}\0${path}`
   let file = isAbsolute(name) ? name : found.get(key)
-  if (!isAbsolute(name) && !(file && isProgram(file))) {
+  if (!isAbsolute(name) && !(file && isProgram(file) && avoid.every((d) => outside(file!, d)))) {
     file = findProgram(name, path, [], avoid)
     if (file) found.set(key, file)
   }

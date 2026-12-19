@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, TEXT_MAX, validatePlan, type Cue } from './cursor/cue'
 import { summarize, type ScreenState } from './cursor/screen'
-import { findProgram, isFullPath, isProgram } from './git'
+import { findProgram, isFullPath, isProgram, pathOr } from './git'
 import { coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 import { PR_SCHEMA, prWarmTurn, systemPromptPr, validateWarm, type PrBrief, type PrWarm } from './pr-prompt'
 
@@ -592,5 +592,5 @@ export async function findCli(setting: string | undefined, env: Record<string, s
   const set = setting?.trim()
   if (set) return isFullPath(set) && isProgram(set) ? set : null
   const more = [join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local'), ...(process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])]
-  return findProgram(name, env.PATH ?? '', more) ?? null
+  return findProgram(name, pathOr(env.PATH), more) ?? null
 }

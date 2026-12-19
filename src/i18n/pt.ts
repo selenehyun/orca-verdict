@@ -47,6 +47,7 @@ export const pt: Catalog = {
   'worker.noWorkspace': 'O espaço de trabalho da revisão não foi encontrado no Orca',
 
   'cli.notFound': '{agent, select, codex {codex} other {claude}} CLI não encontrado ({where})',
+  'cli.inCheckout': '{cli} está dentro deste espaço de trabalho e não é executado: defina um caminho de CLI fora dele',
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI não está conectado',
   'cli.error': 'Erro do {agent, select, codex {codex} other {claude}} CLI: {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI continua falhando: {error}',

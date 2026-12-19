@@ -47,6 +47,7 @@ export const fr: Catalog = {
   'worker.noWorkspace': "Espace de travail de la revue introuvable dans Orca",
 
   'cli.notFound': '{agent, select, codex {codex} other {claude}} CLI introuvable ({where})',
+  'cli.inCheckout': '{cli} est dans cet espace de travail, il n’est donc pas lancé : indiquez un chemin de CLI en dehors',
   'cli.signedOut': "{agent, select, codex {codex} other {claude}} CLI n'est pas connecté",
   'cli.error': 'Erreur de {agent, select, codex {codex} other {claude}} CLI : {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI échoue encore : {error}',
