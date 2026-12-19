@@ -81,9 +81,6 @@ export function hunkRanges(s: Sides): { old: [number, number]; new: [number, num
 /** Index of the hunk holding modified model line `at`. */
 export const hunkOf = (s: Sides, at: number): number => s.headers.filter((h) => h <= at).length - 1
 
-/** Split view: where a card under modified model line `m` goes on each side. Under `m` when the next line
- *  is shared (context, a header); inside a change, at the end of the change on both sides, so the card has
- *  the same lines above it on the left and the right. */
 /** Split: the line on the other side on the same row as line `n` of side `from` inside its change (or the
  *  change's last line there when that side is shorter), for the twin of a card under that row. */
 export function splitRow(s: Sides, n: number, from: 'old' | 'new' = 'old'): number {
@@ -97,6 +94,9 @@ export function splitRow(s: Sides, n: number, from: 'old' | 'new' = 'old'): numb
   return Math.min(before[b] + (n - before[a]), end)
 }
 
+/** Split view: where a card under modified model line `m` goes on each side. Under `m` when the next line
+ *  is shared (context, a header); inside a change, at the end of the change on both sides, so the card has
+ *  the same lines above it on the left and the right. */
 export function splitAnchor(s: Sides, m: number): { orig: number; mod: number } {
   const next = s.pairs.find(([, pm]) => pm > m)
   return next ? { orig: next[0] - 1, mod: next[1] - 1 } : { orig: s.oldNos.length, mod: s.newNos.length }

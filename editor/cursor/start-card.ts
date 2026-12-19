@@ -2,7 +2,7 @@
 // for someone who opened a PR and is not reviewing. Click or 1-3 reveals a file, Esc hides it; once per
 // PR head (orca.storage `pr-start:<url@head>`). When it shows is src/cursor/pr-signals.ts.
 import type { AnchorRef } from '../../src/cursor/cue'
-import { placeClear, type Rect } from '../../src/cursor/geometry'
+import { inPopup, placeClear, type Rect } from '../../src/cursor/geometry'
 import type { CursorEvent, Level } from '../../src/cursor/screen'
 import { startKey, startRows, StartGate } from '../../src/cursor/pr-signals'
 import type { StartRow } from '../../src/pr-prompt'
@@ -121,7 +121,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
 
   // Capture, before the review keys and the cursor's own Esc: while the card is up, 1-3 and Esc are its.
   const onKey = (e: KeyboardEvent) => {
-    if (el.hidden || e.metaKey || e.ctrlKey || e.altKey) return
+    if (el.hidden || inPopup(e) || e.metaKey || e.ctrlKey || e.altKey) return
     if (host.blocked()) return hide()
     const tg = e.target as HTMLElement
     if ((tg.matches?.('textarea, input') && !tg.classList.contains('inputarea')) || tg.isContentEditable) return

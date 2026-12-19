@@ -8,8 +8,8 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies } from './ask-reply'
-import { agentWaiter, deliver, findReviewFile, inWorkspace, launch, readiest, tailOf, typeInto } from './handoff'
-import { askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, importPrompt, listArgs, parseListOutput, runSkillPrompt, type Skill, startRun } from './skills'
+import { agentWaiter, asksPerson, deliver, findReviewFile, inWorkspace, isInside, launch, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto } from './handoff'
+import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, holdSkill, importPrompt, listArgs, parseListOutput, runningSkill, runSkillPrompt, type Sent, type Skill, startRun } from './skills'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { summarize } from './cursor/screen'
@@ -89,6 +89,14 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     if (!ws) throw new Error(coded('agent.noWorkspace', { repo: `${github.owner}/${github.repo}`, remote: (await remoteFor(orca, github.repo).catch(() => undefined)) ?? 'none' }))
     return ws
   }
+  /** The review's file, for a prompt to the agent in `ws`: its own workspace (the one the editor is bound to) before the
+   *  agent's, which may hold a copy with the same id. `workspace` names it in the prompt when it is not the agent's own
+   *  (the MCP tools look there by default). */
+  const locate = async (ws: Ws, own: (string | undefined)[], review: SkillsWhere['review']) => {
+    const bound = own.filter((d): d is string => !!d)
+    const file = await findReviewFile([...bound, ws.path], review.title, review.findingIds, review.id)
+    return file && { file, workspace: bound.find((d) => d !== ws.path && isInside(d, file)) }
+  }
   // The agent waits for an answer in its terminal (typing there would answer its prompt): the person is taken there.
   const unblock = async (e: unknown): Promise<never> => {
     const b = e as Error & { terminalId?: string; agent?: string }
@@ -115,14 +123,12 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     const ws = await place(workspacePath, github)
     // Orca types into terminals of the focused workspace only: show it first (the person pressed 질문).
     // The review file and the runner setting are looked up meanwhile; deliver still comes after all three.
-    const [file, runner] = await Promise.all([
-      review && findingId ? findReviewFile([ws.path, ...(workspacePath ? [workspacePath] : [])], review.title, review.findingIds, review.id).catch(() => undefined) : undefined,
+    const [at, runner] = await Promise.all([
+      review && findingId ? locate(ws, [workspacePath], review).catch(() => undefined) : undefined,
       orca.settings.get('agentRunner').catch(() => undefined),
       orca.host.call('workspace.open', { workspaceId: ws.id })
     ])
-    // Outside the agent's own workspace the MCP tools look only when told where (as the skills' prompts do).
-    const home = workspacePath && workspacePath !== ws.path && file?.startsWith(workspacePath + '/') ? `, workspace: "${workspacePath}"` : ''
-    const text = file ? `${prompt} Then record your answer in Verdict with the verdict MCP tool review_answer { path: "${file}", findingId: "${findingId}"${home}, text }.` : prompt
+    const text = at ? `${prompt} Then record your answer in Verdict with the verdict MCP tool review_answer { path: "${at.file}", findingId: "${findingId}"${at.workspace ? `, workspace: "${at.workspace}"` : ''}, text }.` : prompt
     const fixAgent = resolveAgent(runner, 'explain').agent
     const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0 }).catch(unblock)
     return { ...sent, workspace: { id: ws.id, name: ws.name } }
@@ -137,59 +143,108 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     return { stale: (await sessionHasReply(homedir(), a.sessionId)) !== true }
   })
   orca.panels.handle('ask.replies', async ({ ids }) => ({ replies: await takeReplies(homedir(), Array.isArray(ids) ? ids.slice(0, 50) : []) }))
-  // 리뷰 스킬: the review file the session reports into (the review's own workspace first, as agent.ask finds it).
+  // 리뷰 스킬: the review file the session reports into.
   const reviewOf = async ({ workspacePath, github, home, review }: SkillsWhere) => {
     const ws = await place(workspacePath, github)
-    const file = await findReviewFile([...(home ? [home] : []), ws.path, ...(workspacePath ? [workspacePath] : [])], review.title, review.findingIds, review.id)
-    if (!file) throw new Error(coded('skills.noFile'))
-    // Named in the prompts when it is not the agent's own workspace (the MCP tools look there by default).
-    const home2 = [home, workspacePath].find((d) => d && d !== ws.path && file.startsWith(d + '/'))
-    return { ws, file, workspace: home2 }
+    const at = await locate(ws, [home, workspacePath], review)
+    if (!at) throw new Error(coded('skills.noFile'))
+    return { ws, ...at }
   }
-  // To the session the editor names (by its agent session id), else the workspace's live one as agent.ask does.
-  const send = async (ws: Ws, text: string, terminalId: string) => {
-    // The setting is read while the workspace opens; agents.list waits for the open (it may restore terminals).
-    const [, runner] = await Promise.all([orca.host.call('workspace.open', { workspaceId: ws.id }), orca.settings.get('agentRunner').catch(() => undefined)])
-    const fixAgent = resolveAgent(runner, 'explain').agent
-    const named = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.find((a) => a.terminalId === terminalId)
-    const to = named?.sessionId ? { sessionId: named.sessionId, ...(named.agent ? { agent: named.agent } : {}) } : { anyLive: true }
-    const sent = await deliver(orca, ws, text, { ...to, fixAgent, focused: async () => true, idleWaitMs: 0 }).catch(unblock)
-    return { agent: sent.agent, terminalId: sent.terminalId }
-  }
-  // Each tab of a review asks on open: one ask per session and review a minute (a refresh forces one).
+  /** Orca types into terminals of the focused workspace only. It comes forward right after a press and at no other time. */
+  const isFocused = (ws: Ws) => deps.resolveWorkspace().then((w) => w.id === ws.id, () => false)
+  // Each tab of a review asks on open: one ask per session and review a minute (a refresh forces one). Nobody pressed
+  // anything then (no `force`, no `pressed`): Orca's focus stays where it is, and an unfocused workspace is refused.
   const askedAt = new Map<string, number>()
   orca.panels.handle('skills.ask', async (where) => {
     const { ws, file, workspace } = await reviewOf(where)
     const key = `${where.session}\n${file}`
     if (!where.force && Date.now() - (askedAt.get(key) ?? 0) < 60_000) return { skipped: true as const }
     askedAt.set(key, Date.now())
-    return send(ws, askSkillsPrompt(file, where.session, workspace), where.session).catch((e: unknown) => {
+    const quiet = !where.force && !where.pressed
+    const show = async () => {
+      if (!quiet) await orca.host.call('workspace.open', { workspaceId: ws.id })
+      else if (!(await isFocused(ws))) throw new Error(coded('handoff.retryInWorkspace'))
+      return true
+    }
+    try {
+      if (quiet) await show()
+      // `focused` is asked right before the text goes, so a press shows the workspace only once the session is known to be there.
+      // fixAgent is never launched: a terminal is named.
+      const sent = await deliver(orca, ws, askSkillsPrompt(file, where.session, workspace), { terminalId: where.session, fixAgent: '', focused: show, idleWaitMs: 0 }).catch((e: unknown) => (quiet ? Promise.reject(e) : unblock(e)))
+      return { agent: sent.agent, terminalId: sent.terminalId }
+    } catch (e) {
       askedAt.delete(key)
       throw e
-    })
+    }
   })
-  /** Review files with a run whose typed skills the driver is starting (one driver per file). */
-  const driving = new Set<string>()
-  const drive = (ws: Ws, file: string, workspace?: string) => {
-    if (driving.has(file)) return
-    driving.add(file)
+  /** The drivers at work, by review file (one each). Kept in Orca's storage too, so a restarted worker takes them over from
+   *  the last text sent. `owed`: the untyped skill of run `run` whose prompt is the driver's to send. */
+  type Drive = { ws: Ws; workspace?: string; run?: string; sent?: Sent; owed?: string }
+  const drives = new Map<string, Drive>()
+  const born = generation
+  const save = () => (driveSaves = driveSaves.then(() => orca.storage.set(DRIVES_KEY, Object.fromEntries(drives))).catch((e: unknown) => orca.log(`skill runs not saved: ${String(e)}`)))
+  let driveSaves: Promise<unknown> = orca.storage.get(DRIVES_KEY).then(
+    (v) => {
+      for (const [file, d] of Object.entries((v ?? {}) as Record<string, Drive>)) if (d?.ws?.id) drive(file, d, true)
+    },
+    (e: unknown) => orca.log(`skill runs not read: ${String(e)}`)
+  )
+  const drive = (file: string, state: Drive, takenOver = false) => {
+    const had = drives.get(file)
+    // The last run's driver has not seen its run end yet: it goes on with this one.
+    if (had) return void ((had.run = state.run), (had.owed = state.owed), save())
+    drives.set(file, state)
+    void save()
+    const { ws, workspace } = state
     // A status change in the workspace wakes the driver at once; its 2 s tick stays for the run file,
     // which the agent's MCP calls change mid-turn without a status change.
     const waiter = agentWaiter(orca, inWorkspace(ws.id))
-    void driveRun({
-      run: async () => {
-        const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
-        return p.ok ? p.review.skillRun : undefined
+    const run = async () => {
+      if (born !== generation) return undefined // the worker went away: the next one takes the run over
+      const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
+      return p.ok ? p.review.skillRun : undefined
+    }
+    const hold = (name: string, on: boolean, id?: string) =>
+      updateReview(file, (r) => holdSkill(r, name, on ? coded('skills.waitFocus', { workspace: ws.name }) : undefined, id)).then(() => undefined, (e: unknown) => orca.log(`skill note not written: ${String(e)}`))
+    const look = (session: string) => sessionIn(orca, ws.id, session).catch((e: unknown) => (takenOver ? ('gone' as const) : Promise.reject(e)))
+    // After a restart Orca may bring a workspace's terminals back only once it is shown: until then a session that is not
+    // there is not gone.
+    const restored = async () => {
+      for (let said = false; ; await waiter.next(DRIVE.pollMs)) {
+        const now = await run()
+        const item = now && runningSkill({ skillRun: now })
+        if (!item || typeof (await look(now.session)) !== 'string' || (await isFocused(ws))) return
+        if (!said) await hold(item.name, true, now.id)
+        said = true
+      }
+    }
+    let unlisted: number | undefined
+    void (takenOver ? restored() : Promise.resolve()).then(() => driveRun({
+      run,
+      state: async (session) => {
+        const s = await look(session)
+        if (typeof s !== 'string') return (unlisted = undefined), s.state
+        unlisted ??= Date.now()
+        return Date.now() - unlisted < (s === 'starting' ? STARTING_MS : takenOver ? 30_000 : 0) ? 'starting' : undefined
       },
-      state: async (session) => (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.find((a) => a.terminalId === session)?.state,
-      // Orca types into terminals of the focused workspace only.
-      type: async (session, text) => {
-        await orca.host.call('workspace.open', { workspaceId: ws.id })
-        await typeInto(orca, session, text)
+      stateAt: async (session) => {
+        const s = await look(session)
+        return typeof s === 'string' ? undefined : s.stateStartedAt
       },
-      followUp: async (session, name, run) => void (await send(ws, importPrompt(file, name, workspace, run), session)),
-      // As review_skill_done would: marked, and a next skill the agent runs itself gets its prompt.
-      fail: async (name, why0, run) => {
+      focused: () => isFocused(ws),
+      hold,
+      type: (session, text) => typeInto(orca, session, text),
+      followUp: (session, name, id) => typeInto(orca, session, importPrompt(file, name, workspace, id)),
+      prompt: (session, name, id) => typeInto(orca, session, runSkillPrompt(file, name, workspace, id)),
+      owes: (name, id) => state.owed === name && state.run === id,
+      sent: () => state.sent,
+      mark: async (sent) => {
+        state.sent = sent
+        await save()
+      },
+      // As review_skill_done would: marked, and the next skill starts; one the agent runs itself is owed its prompt.
+      fail: async (name, why0, runId) => {
+        if (born !== generation) return
         orca.log(`skill ${name} failed: ${why0}`)
         // The session's terminal shows why (a skill that refused to run, an error): its last lines go on the
         // chip with the reason, quotes left out so the coded note stays within the 300 characters a note keeps.
@@ -199,28 +254,33 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
         const long = tail && coded('agent.gaveUp', { what: why0, how: coded('skills.fail.lastLines', { tail }) })
         // A note is kept to 300 characters, and a cut coded note shows nothing: the reason alone then.
         const why = long && long.length <= 300 ? long : why0
-        let next: { name: string; typed: boolean } | undefined
+        // Owed before the file says it runs: a worker that goes away in between leaves no skill that waits for a prompt nobody sends.
+        const next = p.ok ? p.review.skillRun?.items.find((x) => x.status === 'queued') : undefined
+        // Not when a new run started meanwhile: what it owes stands.
+        if (state.run === runId) state.owed = next && !next.typed ? next.name : undefined
+        await save()
         let ended = false
         // A file that can't be read or written throws, so the driver stops instead of finding the skill still running and
         // typing it again; one review_skill_done already ended is fine, the driver goes on with the next.
-        const r = await updateReview(file, (r) => {
-          const out = finishSkill(r, name, 'failed', why, run)
+        await updateReview(file, (r) => {
+          const out = finishSkill(r, name, 'failed', why, runId)
           if (typeof out === 'string') return ((ended = true), out)
           ended = false // change may run again
-          next = out.next ? { name: out.next, typed: !!out.nextTyped } : undefined
           return out.review
         }).catch((e: unknown) => {
-          if (ended) return undefined
-          throw e
+          if (!ended) throw e
+          if (state.run === runId) state.owed = undefined // review_skill_done named the next one
         })
-        if (r?.skillRun && next && !next.typed) await send(ws, runSkillPrompt(file, next.name, workspace, r.skillRun.id), r.skillRun.session).catch(() => undefined)
       },
       sleep: (ms) => waiter.next(ms),
       pause: (ms) => new Promise((ok) => setTimeout(ok, ms)),
       now: () => Date.now()
-    }, DRIVE)
+    }, DRIVE))
       .catch((e: unknown) => orca.log(`skill run ${file}: ${String(e)}`))
-      .finally(() => (driving.delete(file), waiter.dispose()))
+      .finally(() => {
+        waiter.dispose()
+        if (born === generation) drives.delete(file), void save()
+      })
   }
   // One run at a time per file: a second press (another tab) while this file's run starts is refused.
   const starting = new Set<string>()
@@ -235,22 +295,17 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     }
   })
   const startSkills = async (where: SkillsWhere & { session: string; names: string[]; typed?: string[] }, { ws, file, workspace }: Awaited<ReturnType<typeof reviewOf>>) => {
+    // The session first: one still starting is waited for, one that is gone or asks the person is refused, with no run and no
+    // change of focus. The run's driver sends everything from here on.
+    const live = await sessionReady(orca, ws.id, where.session)
+    if (ASKS.has(live.state)) return unblock(asksPerson(live))
+    const [first] = where.names
     const typed = where.typed ?? []
     const { skillRun } = await updateReview(file, (r) => startRun(r, where.session, where.names, typed))
-    // Not delivered (no session, a failed look, a refused prompt): the run is dropped again.
-    const drop = async (e: unknown): Promise<never> => {
-      await updateReview(file, cancelRun).catch(() => undefined)
-      throw e
-    }
-    // A typed first skill is the driver's, in a session that must be there; else it goes as a prompt.
-    if (typed.includes(where.names[0])) {
-      const live = await orca.host.call('agents.list', { workspaceId: ws.id }).then((r) => r.agents.find((a) => a.terminalId === where.session), drop)
-      if (!live) return drop(new Error(coded('skills.noSession')))
-      drive(ws, file, workspace)
-      return { agent: live.agent ?? 'claude', terminalId: where.session }
-    }
-    if (typed.length) drive(ws, file, workspace)
-    return send(ws, runSkillPrompt(file, where.names[0], workspace, skillRun?.id), where.session).catch(drop)
+    drive(file, { ws, ...(workspace ? { workspace } : {}), ...(skillRun?.id ? { run: skillRun.id } : {}), ...(typed.includes(first) ? {} : { owed: first }) })
+    // The one time a run brings its workspace forward: the person just pressed 실행. Refused, the driver waits for the focus.
+    await orca.host.call('workspace.open', { workspaceId: ws.id }).catch((e: unknown) => orca.log(`workspace not shown: ${String(e)}`))
+    return { agent: live.agent ?? 'agent', terminalId: where.session }
   }
   // The skill folders' review skills (user-only ones too), merged into the agent's report by the editor.
   orca.panels.handle('skills.scan', async ({ workspacePath, agent }) => ({ list: await scanSkills((await deps.resolveWorkspace(workspacePath)).path, agent) }))
@@ -266,8 +321,12 @@ const IDLE_CLOSE_MS = 10 * 60_000
 /** The cursor's own trace (what it showed, how long, what replaced it) keeps this many recent entries. */
 const CURSOR_TRACE_KEEP = 2000
 /** PR mode: the warm-up's start order and summaries by `url@headSha` (`orca.storage`), the newest heads kept. */
-export const PR_WARM_KEY = 'director.prWarm'
+const PR_WARM_KEY = 'director.prWarm'
 const PR_WARM_KEEP = 30
+/** The skill runs a driver is at work on, by review file (`orca.storage`), for the next worker. */
+const DRIVES_KEY = 'skills.drives'
+/** Raised when the worker deactivates: the drivers started before it stop. */
+let generation = 0
 type Session = { director: Director; status: DirectorStatus; used: number; /** PR mode: `url@headSha` of the brief it started with. */ head?: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { path: string; doc: { startedAt: string; model: string; effort: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
 const sessions = new Map<string, Session>()
 /** The on-the-spot explainer, per review editor (its own process and model). */
@@ -460,7 +519,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
 
   orca.panels.handle('explain.cancel', ({ requestId }, { panel }) => {
     const hit = checks.get(requestId)?.cancel(requestId) ?? false
-    if (!hit) explainers.get(panel.id)?.explainer.cancel()
+    if (!hit) explainers.get(panel.id)?.explainer.cancel(requestId)
     // It may still be getting ready (settings, workspace): it stops before it starts.
     if (!hit) (cancelled.add(requestId), setTimeout(() => cancelled.delete(requestId), 60_000))
     return { ok: true }
@@ -494,7 +553,6 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
 }
 
-/** Each model call's usage goes to the editor that caused it, which keeps the review's running cost. */
 /** Each editor's review ledger key (`cost.bind`), and the calls that landed before it said. */
 const costKeys = new Map<string, string>()
 const costEarly = new Map<string, { source: Source; usage: CallUsage; warm: boolean }[]>()
@@ -509,6 +567,7 @@ function addCost(orca: OrcaWorkerApi, panel: string, c: { source: Source; usage:
     .then(async () => orca.storage.set(key, addCall(asLedger(await orca.storage.get(key)), c.source, c.usage, c.warm)))
     .catch((e: unknown) => orca.log(`cost not saved: ${String(e)}`))
 }
+/** Each model call's usage goes to the editor that caused it, which keeps the review's running cost. */
 const costTo = (orca: OrcaWorkerApi, panel: string, source: Source) => (usage: CallUsage, warm: boolean) => addCost(orca, panel, { source, usage, warm })
 
 function startReaper() {
@@ -522,6 +581,7 @@ function startReaper() {
 
 /** Closes every director, explainer and investigation (the worker deactivates). */
 export function closeRequests(): void {
+  generation++
   for (const s of sessions.values()) s.director.close()
   sessions.clear()
   for (const x of explainers.values()) x.explainer.close()

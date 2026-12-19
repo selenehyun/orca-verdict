@@ -227,15 +227,16 @@ export function cliArgs(model: string, effort: string, brief: ReviewBrief): stri
   ]
 }
 
-/** The complete objects inside the streamed `cues` array so far (the rest is still arriving). */
+/** The complete objects inside the streamed `cues` (a plan) or `steps` (an explanation) array so far (the rest is still
+ *  arriving). Found by its key: the explanation's `answer` comes first and may hold a `[` itself. */
 export function completeCues(text: string): unknown[] {
-  const start = text.indexOf('[')
-  if (start < 0) return []
+  const key = /"(?:cues|steps)"\s*:\s*\[/.exec(text)
+  if (!key) return []
   const out: unknown[] = []
   let depth = 0
   let inString = false
   let from = -1
-  for (let i = start + 1; i < text.length; i++) {
+  for (let i = key.index + key[0].length; i < text.length; i++) {
     const c = text[i]
     if (inString) {
       if (c === '\\') i++

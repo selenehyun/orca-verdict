@@ -12,7 +12,7 @@ import { whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/decisions'
-import { act, current, currentId, cursor, diffEl, draft, flash, focusFinding, hub, inWorkspace, mode, openMode, render, review, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
+import { act, current, currentId, cursor, diffEl, draft, flash, focusFinding, hub, inWorkspace, keepPopupFocus, mode, openMode, render, review, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
 import { addZone, button, h, newId, now, sections } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 import { LONG } from './github'
@@ -129,6 +129,8 @@ export let live: Live | undefined
 export function setLive(next: Live | undefined) {
   live = next
 }
+/** Explanations another question replaced on the card, by request id: what still arrives lands on their own finding. */
+const replaced = new Map<string, Live>()
 let liveChain = Promise.resolve()
 
 /** Opens the one ask box: in the walkthrough it asks about the step on screen, else about the finding.
@@ -153,6 +155,12 @@ export function sendMore(choice: ExplainChoice = 'more') {
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
 export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string) {
+  // One answer shows at a time: the one still being written goes to the agent as an open request. A check runs on, and so
+  // does an explanation until the next one (one process per editor): what they bring still lands on their own finding.
+  if (live?.state === 'thinking') {
+    if (!live.got) act({ type: 'request', id: live.id, request: live.request })
+    if (!live.investigate) replaced.set(live.requestId, live)
+  }
   const investigate = choice === 'more' && routeMode(text) === 'investigate'
   const requestId = newId()
   const answerId = `answer-${requestId}` // its own id: answers and requests are different lists
@@ -181,7 +189,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     if (ft.text !== undefined) for (const w of fileWindows(ft.text, p.focus)) files.push({ path: p.path, ref: p.ref, ...w })
   }
   // Cancelled (or replaced) while the code was read: nothing was sent yet, so nothing starts.
-  if (live?.requestId !== requestId) return
+  if (live?.requestId !== requestId) return void replaced.delete(requestId)
   if (live.cancelled) {
     cursor?.thinking(false)
     act({ type: 'request', id: live.id, request: live.request })
@@ -201,7 +209,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     mode: investigate ? 'investigate' : 'explain',
     locale: locale()
   }
-  if (investigate) return investigateLive(f, ask)
+  if (investigate) return investigateLive(live, ask)
   // An agent session is attached: the question goes to it, with the finding and the code; it answers in
   // the finding's thread (review_answer). The on-the-spot CLI answer stays the fallback without one.
   if (hub.sessionReady()) {
@@ -220,7 +228,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   if (r.answer) addLive(requestId, { answer: r.answer })
   for (const step of r.steps) addLive(requestId, { step })
   await liveChain
-  if (live?.requestId !== requestId) return
+  if (live?.requestId !== requestId) return void replaced.delete(requestId)
   cursor?.thinking(false)
   if (!live.got) {
     act({ type: 'request', id: live.id, request: live.request })
@@ -235,7 +243,7 @@ const newAnswer = (l: Live): Answer => ({ id: l.answerId, requestId: l.requestId
 
 /** 확인을 맡기기: the worker checks in the review's workspace; progress lines show in the answer row
  *  until the verdict lands in the answer track. */
-async function investigateLive(f: Finding, ask: ExplainAsk) {
+async function investigateLive(asked: Live, ask: ExplainAsk) {
   const { requestId } = ask
   const done = new Promise<InvestigateResult>((resolve) => investigations.set(requestId, resolve))
   const started = await orca.plugin
@@ -243,10 +251,13 @@ async function investigateLive(f: Finding, ask: ExplainAsk) {
     .catch((e: Error) => ({ started: false, error: why(e) }))
   const r = started.started ? await done : { evidence: [], ms: 0, error: started.error ?? coded('live.notStarted') }
   investigations.delete(requestId)
-  const l = live
-  if (l?.requestId !== requestId || !review) return
-  cursor?.thinking(false)
+  if (!review) return
+  // Another question took its place on the card: its request is recorded already (askLive), a verdict still lands.
+  const shown = live?.requestId === requestId
+  if (shown) cursor?.thinking(false)
+  const l = shown ? live! : asked
   if (!r.verdict) {
+    if (!shown) return
     act({ type: 'request', id: l.id, request: l.request })
     live = { ...l, state: 'error', error: r.error ?? coded('live.noVerdict') }
     return render()
@@ -256,10 +267,10 @@ async function investigateLive(f: Finding, ask: ExplainAsk) {
   setReview({
     ...review,
     findings: review.findings.map((x) =>
-      x.id === f.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
+      x.id === l.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
     )
   })
-  live = undefined
+  if (shown) live = undefined
   render()
 }
 export function cancelLive() {
@@ -277,36 +288,39 @@ export function listenExplain() {
  *  In arrival order. */
 export function addLive(requestId: string, piece: { answer?: string; step?: Step }) {
   liveChain = liveChain.then(async () => {
-    const f = live?.requestId === requestId ? review?.findings.find((x) => x.id === live!.id) : undefined
+    const asked = () => (live?.requestId === requestId ? live : replaced.get(requestId))
+    const to = asked()
+    const f = to && review?.findings.find((x) => x.id === to.id)
     if (!f || !review) return
-    const had = answerOf(f, live!.answerId)
+    const had = answerOf(f, to.answerId)
     const { step } = piece
     if (step && had?.steps.some((s) => s.id === step.id)) return
     if (!step && (!piece.answer || had?.answer)) return
     if (step) {
       // Checked before it shows, like the agent's steps: an unverified one says so from the first frame.
-      const probe: Finding = { ...f, explain: { steps: [], requests: [], answers: [{ id: live!.answerId, choice: live!.choice, at: now(), steps: [step] }] } }
-      for (const s of walkStops(probe, live!.answerId)) if (s.kind !== 'claim') checks.set(`${f.id}/${s.key}`, verifyPlace(s, (await fileText(s.ref, s.path)).text))
+      const probe: Finding = { ...f, explain: { steps: [], requests: [], answers: [{ id: to.answerId, choice: to.choice, at: now(), steps: [step] }] } }
+      for (const s of walkStops(probe, to.answerId)) if (s.kind !== 'claim') checks.set(`${f.id}/${s.key}`, verifyPlace(s, (await fileText(s.ref, s.path)).text))
     }
-    const l = live
-    if (l?.requestId !== requestId || !review) return
+    const l = asked()
+    if (!l || !review) return
+    const shown = l === live
     const first = !l.got
     const firstStep = !!step && !had?.steps.length
-    live = { ...l, got: l.got + 1 }
+    if (shown) live = { ...l, got: l.got + 1 }
     const update = (x: Finding): Finding => {
       const answers = answersOf(x)
       const cur = answers.find((a) => a.id === l.answerId) ?? newAnswer(l)
       const next = { ...cur, ...(piece.answer ? { answer: piece.answer } : {}), steps: step ? [...cur.steps, step] : cur.steps }
       // The person got an answer: the finding stays theirs (the agent still sees the request).
       const request = { ...l.request, answeredLive: now() }
-      const requests = x.explain?.requests.some((q) => q.id === requestId) ? x.explain.requests : [...(x.explain?.requests ?? []), request]
+      const requests = x.explain?.requests.some((q) => q.id === requestId) ? x.explain.requests.map((q) => (q.id === requestId ? { ...q, answeredLive: request.answeredLive } : q)) : [...(x.explain?.requests ?? []), request]
       return { ...x, explain: { steps: x.explain?.steps ?? [], requests, answers: answers.some((a) => a.id === l.answerId) ? answers.map((a) => (a.id === l.answerId ? next : a)) : [...answers, next] } }
     }
     setReview({ ...review, findings: review.findings.map((x) => (x.id === f.id ? update(x) : x)) })
     // Content is arriving: it is the answer now, so the cursor's busy label goes.
-    if (first) cursor?.thinking(false)
+    if (shown && first) cursor?.thinking(false)
     // Only when the person is still on that card and not already walking: never move them.
-    if (firstStep && currentId === f.id && mode.kind === 'none' && !walk) openWalk(f.id, 0, l.answerId)
+    if (shown && firstStep && currentId === f.id && mode.kind === 'none' && !walk) openWalk(f.id, 0, l.answerId)
   })
 }
 
@@ -434,22 +448,33 @@ export async function loadCost(r: Review) {
   await orca.plugin.request('cost.bind', { key: costKey }).catch((e: unknown) => console.warn('cost not bound', e))
 }
 
+const drawBar = () => {
+  const refocus = keepPopupFocus()
+  slots.bar.replaceChildren(renderBar())
+  refocus()
+}
 export function wireIndicators() {
   orca.storage.onDidChange(({ key }) => {
     if (key !== costKey) return
     void orca.storage.get(key).then((v) => {
       ledger = asLedger(v)
       costTick = Date.now()
-      slots.bar.replaceChildren(renderBar())
+      drawBar()
     })
   })
   addEventListener('focus', () => void refreshChanges())
+  // A click elsewhere closes these two, as it does the skills popover and the cursor's menu: an open one keeps the review's keys.
+  addEventListener('click', (e) => {
+    if ((!costOpen && !checksOpen) || (e.target as Element | null)?.closest?.('.cost-wrap, .checks-wrap')) return
+    costOpen = checksOpen = false
+    render()
+  })
 }
 
 const kTokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n))
 export function costButton() {
   const b = breakdown(ledger, review?.agentUsage)
-  const toggle = () => ((costOpen = !costOpen), slots.bar.replaceChildren(renderBar()))
+  const toggle = () => ((costOpen = !costOpen), drawBar())
   return h(
     'span',
     { class: 'cost-wrap', 'data-anchor': 'bar.cost' },
@@ -457,7 +482,7 @@ export function costButton() {
     costOpen
       ? h(
           'div',
-          { class: 'cost-pop', role: 'dialog', 'aria-label': t('cost.aria') },
+          { class: 'cost-pop', role: 'dialog', tabindex: '-1', 'aria-label': t('cost.aria') },
           h('div', { class: 'cost-head' }, h('b', {}, t('cost.head', { usd: usd(b.total) })), button(t('action.close'), { class: 'link' }, toggle)),
           b.rows.length
             ? h(
@@ -543,7 +568,7 @@ export function checksPill(r: Review) {
     checksOpen
       ? h(
           'div',
-          { class: 'checks-pop', role: 'dialog', 'aria-label': t('checks.aria') },
+          { class: 'checks-pop', role: 'dialog', tabindex: '-1', 'aria-label': t('checks.aria') },
           h('div', { class: 'cost-head' }, h('b', {}, label), button(t('action.close'), { class: 'link' }, toggle)),
           list(t('checks.agent', { time: r.checks ? new Date(r.checks.at).toLocaleTimeString(locale()) : '' }), own),
           list(t('checks.agentEarlier', { time: r.checks ? new Date(r.checks.at).toLocaleTimeString(locale()) : '' }), earlier),

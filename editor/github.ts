@@ -8,7 +8,7 @@ import { anchorLine, findingDraft, hunkView, oldAnchor, parsePrInput, placeThrea
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
-import { pendingActions, type Pending, whole, why } from './pending'
+import { focusTerminal, pendingActions, type Pending, whole, why } from './pending'
 import { carryReview, checkoutBase } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, serializeReview } from '../src/format'
@@ -27,8 +27,8 @@ export type HubHost = {
   canAsk(): boolean
   /** An outdated thread's own hunk as a small read-only diff editor, kept by thread across renders. */
   snippet(id: string, view: NonNullable<ReturnType<typeof hunkView>>): HTMLElement
-  /** Each session lookup ended (with or without one): 리뷰 스킬 asks the session, or the background call, for its skills. */
-  sessionLooked?(): void
+  /** Each session lookup ended (with or without one; `pressed`: 에이전트 열기): 리뷰 스킬 asks the session, or the background call, for its skills. */
+  sessionLooked?(pressed: boolean): void
   /** A file was just checked Viewed (V, the files tab or its header box): the person is reviewing. */
   viewed?(): void
 }
@@ -64,11 +64,11 @@ export function btn(label: Child | Child[], attrs: Record<string, string | boole
   })
   return b
 }
-/** A control whose press waits on the host (editor/pending.ts): while it runs, a spinner before its label,
- *  disabled against a second press, aria-busy. */
 /** Worker jobs that read a whole PR, make a worktree or launch an agent: the host's longest wait (120 s), not
  *  its 30 s default, so a slow but working job is not reported as failed. */
 export const LONG = { timeoutMs: 120_000 }
+/** A control whose press waits on the host (editor/pending.ts): while it runs, a spinner before its label,
+ *  disabled against a second press, aria-busy. */
 export function busyBtn(label: Child | Child[], attrs: Record<string, string | boolean | undefined>, busy: boolean, onClick: () => void) {
   const parts = Array.isArray(label) ? label : [label]
   return btn(busy ? [h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', ...parts] : parts, { ...attrs, disabled: busy || attrs.disabled, 'aria-busy': busy ? 'true' : undefined }, onClick)
@@ -595,8 +595,8 @@ function findingButton(f: Finding): HTMLElement | null {
   )
 }
 
-/** Line threads and the composer as cards under their line (afterLine is a modified-model line). */
-/** `own`: the box being written stays under its last line in split too (a card moves to the change end). */
+/** Line threads and the composer as cards under their line (afterLine is a modified-model line).
+ *  `own`: the box being written stays under its last line in split too (a card moves to the change end). */
 function zones(file: ReviewFile): { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; el: HTMLElement }[] {
   const out: { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; el: HTMLElement }[] = []
   for (const x of active() ? threads.filter((y) => y.path === file.path) : []) {
@@ -867,7 +867,7 @@ async function lookStale(a: Asked) {
 function askedEl(a: Asked): HTMLElement {
   const key = `ask-more:${a.turns[0]?.id}`
   const last = a.turns[a.turns.length - 1]
-  const focus = () => a.terminalId && void orca.plugin.request('review.focusTerminal', { terminalId: a.terminalId }).catch((e: Error) => host.flash(t('error.openTerminal', { error: textOf(why(e)) })))
+  const focus = () => a.terminalId && focusTerminal(a.terminalId, host.flash)
   const more = async () => {
     const text = draftOf(key)
     if (!text || asking.has(key)) return
@@ -925,12 +925,12 @@ async function lookSession(start: boolean) {
     session = { error: why(e) }
     if (start) {
       host.flash(textOf(session.error!))
-      host.sessionLooked?.()
+      host.sessionLooked?.(start)
       host.render()
       throw e // the press's own place (the skills popover) says it too, with 다시 시도
     }
   }
-  host.sessionLooked?.()
+  host.sessionLooked?.(start)
   host.render()
 }
 // Status changes of that agent arrive as events (no polling).

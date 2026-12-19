@@ -597,6 +597,7 @@ var en = {
   "skills.refresh": "Refresh",
   "skills.empty": "This session reported no review skills",
   "skills.run": "Run ({n})",
+  "skills.waitFocus": "Goes on once you open the {workspace} workspace",
   "skills.running": "Skills are still running",
   "skills.noSession": "No agent session is open. Open the agent first and it sends its skill list.",
   "skills.sent": "Sent {name} to {agent}",
@@ -1207,6 +1208,7 @@ var es = {
   "skills.refresh": "Actualizar",
   "skills.empty": "Esta sesi\xF3n no inform\xF3 habilidades de revisi\xF3n",
   "skills.run": "Ejecutar ({n})",
+  "skills.waitFocus": "Contin\xFAa cuando abras el espacio de trabajo {workspace}",
   "skills.running": "Las habilidades siguen ejecut\xE1ndose",
   "skills.noSession": "No hay ninguna sesi\xF3n de agente abierta. Abre el agente primero y enviar\xE1 su lista de habilidades.",
   "skills.sent": "{name} enviado a {agent}",
@@ -1817,6 +1819,7 @@ var fr = {
   "skills.refresh": "Actualiser",
   "skills.empty": "Cette session n'a signal\xE9 aucune comp\xE9tence de revue",
   "skills.run": "Lancer ({n})",
+  "skills.waitFocus": "Reprend quand vous ouvrez l'espace de travail {workspace}",
   "skills.running": "Des comp\xE9tences sont en cours",
   "skills.noSession": "Aucune session d'agent ouverte. Ouvrez d'abord l'agent : il enverra sa liste de comp\xE9tences.",
   "skills.sent": "{name} envoy\xE9 \xE0 {agent}",
@@ -2427,6 +2430,7 @@ var ja = {
   "skills.refresh": "\u66F4\u65B0",
   "skills.empty": "\u3053\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u304C\u5831\u544A\u3057\u305F\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB\u306F\u3042\u308A\u307E\u305B\u3093",
   "skills.run": "\u5B9F\u884C ({n}\u4EF6)",
+  "skills.waitFocus": "{workspace} \u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u958B\u304F\u3068\u7D9A\u3051\u307E\u3059",
   "skills.running": "\u30B9\u30AD\u30EB\u3092\u5B9F\u884C\u4E2D\u3067\u3059",
   "skills.noSession": "\u958B\u3044\u3066\u3044\u308B\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30BB\u30C3\u30B7\u30E7\u30F3\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u5148\u306B\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3092\u958B\u304F\u3068\u30B9\u30AD\u30EB\u4E00\u89A7\u304C\u5C4A\u304D\u307E\u3059\u3002",
   "skills.sent": "{agent} \u306B {name} \u3092\u9001\u308A\u307E\u3057\u305F",
@@ -3037,6 +3041,7 @@ var ko = {
   "skills.refresh": "\uC0C8\uB85C\uACE0\uCE68",
   "skills.empty": "\uC774 \uC138\uC158\uC774 \uC54C\uB824\uC900 \uB9AC\uBDF0 \uC2A4\uD0AC\uC774 \uC5C6\uC5B4\uC694",
   "skills.run": "\uC2E4\uD589 ({n}\uAC1C)",
+  "skills.waitFocus": "{workspace} \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uC5F4\uBA74 \uC774\uC5B4\uC11C \uD574\uC694",
   "skills.running": "\uC2A4\uD0AC\uC744 \uC2E4\uD589\uD558\uB294 \uC911\uC774\uC5D0\uC694",
   "skills.noSession": "\uC5F4\uB9B0 \uC5D0\uC774\uC804\uD2B8 \uC138\uC158\uC774 \uC5C6\uC5B4\uC694. \uC5D0\uC774\uC804\uD2B8\uB97C \uBA3C\uC800 \uC5F4\uBA74 \uC2A4\uD0AC \uBAA9\uB85D\uC744 \uBCF4\uB0B4\uC694.",
   "skills.sent": "{agent}\uC5D0\uAC8C {name}\uC744(\uB97C) \uBCF4\uB0C8\uC5B4\uC694",
@@ -3647,6 +3652,7 @@ var pt = {
   "skills.refresh": "Atualizar",
   "skills.empty": "Esta sess\xE3o n\xE3o informou habilidades de revis\xE3o",
   "skills.run": "Executar ({n})",
+  "skills.waitFocus": "Continua quando voc\xEA abrir o espa\xE7o de trabalho {workspace}",
   "skills.running": "As habilidades ainda est\xE3o em execu\xE7\xE3o",
   "skills.noSession": "Nenhuma sess\xE3o de agente aberta. Abra o agente primeiro e ele enviar\xE1 a lista de habilidades.",
   "skills.sent": "{name} enviado para {agent}",
@@ -4257,6 +4263,7 @@ var zh = {
   "skills.refresh": "\u5237\u65B0",
   "skills.empty": "\u6B64\u4F1A\u8BDD\u672A\u62A5\u544A\u5BA1\u67E5\u6280\u80FD",
   "skills.run": "\u8FD0\u884C\uFF08{n} \u4E2A\uFF09",
+  "skills.waitFocus": "\u6253\u5F00 {workspace} \u5DE5\u4F5C\u533A\u540E\u7EE7\u7EED",
   "skills.running": "\u6280\u80FD\u4ECD\u5728\u8FD0\u884C",
   "skills.noSession": "\u6CA1\u6709\u6253\u5F00\u7684\u667A\u80FD\u4F53\u4F1A\u8BDD\u3002\u5148\u6253\u5F00\u667A\u80FD\u4F53\uFF0C\u5B83\u4F1A\u53D1\u9001\u6280\u80FD\u5217\u8868\u3002",
   "skills.sent": "\u5DF2\u5C06 {name} \u53D1\u9001\u7ED9 {agent}",
@@ -4470,6 +4477,7 @@ function parseSkillRun(raw) {
   return { session: raw.session, ...typeof raw.id === "string" && /^[a-z0-9]{1,20}$/.test(raw.id) ? { id: raw.id } : {}, items };
 }
 var runningSkill = (r) => r.skillRun?.items.find((x) => x.status === "running");
+var noted = ({ note: _was, ...x }, note) => ({ ...x, ...note?.trim() ? { note: note.trim().slice(0, 300) } : {} });
 function finishSkill(r, name, status, note, run2) {
   if (run2 && run2 !== r.skillRun?.id) return { review: r };
   const items = r.skillRun?.items ?? [];
@@ -4477,7 +4485,7 @@ function finishSkill(r, name, status, note, run2) {
   if (at2 < 0 && items.some((x) => x.name === name && x.status === "cancelled")) return { review: r };
   if (at2 < 0) return `${name} is not running in this review (running: ${runningSkill(r)?.name ?? "none"})`;
   const nextAt = items.findIndex((x) => x.status === "queued");
-  const next = items.map((x, i) => i === at2 ? { ...x, status, ...note?.trim() ? { note: note.trim().slice(0, 300) } : {} } : i === nextAt ? { ...x, status: "running" } : x);
+  const next = items.map((x, i) => i === at2 ? { ...noted(x, note), status } : i === nextAt ? { ...x, status: "running" } : x);
   return { review: { ...r, skillRun: { ...r.skillRun, items: next } }, ...nextAt >= 0 ? { next: items[nextAt].name, ...items[nextAt].typed ? { nextTyped: true } : {} } : {} };
 }
 var at = (path, workspace) => `${workspace ? `workspace: "${workspace}", ` : ""}path: "${path}"`;

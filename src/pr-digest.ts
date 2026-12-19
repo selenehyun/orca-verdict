@@ -15,7 +15,8 @@ export type PrDigest = { hunks: DigestHunk[]; gaps: TestGap[]; skipped: string[]
 export const DIGEST_MAX_CHARS = 12_000
 
 const SKIP = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|Gemfile\.lock|poetry\.lock|composer\.lock|go\.sum)$|\.lock$|(^|\/)\.env(\.[^/]*)?$|\.min\.(js|css)$|\.map$|(^|\/)(dist|build|vendor|node_modules|__generated__)\/|\.generated\.|\.pb\.go$|_pb2\.py$|\.snap$/
-const TEST = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[a-z]+$|_test\.(go|py)$|(^|\/)test_[^/]+\.py$/
+/** A test file, for the digest's gaps and the static start order (src/pr-prompt.ts). */
+export const TEST = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[a-z]+$|_test\.\w+$|(^|\/)test_[^/]+\.py$/
 // Symbols and test gaps only for code; prose like "the type of change" would read as a declaration.
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|swift|rb|php|cs|c|cc|cpp|h|hpp|scala|vue|svelte)$/
 const SCHEMA_PATH = /(^|\/)(routes?|schemas?|migrations?)(\/|\.)|\.(proto|graphql|gql|sql|prisma)$|openapi|swagger/i
@@ -92,14 +93,14 @@ export function prDigest(files: ReviewFile[], maxChars = DIGEST_MAX_CHARS): PrDi
 
   const testKeys = new Set(tests.map((f) => testKey(f.path)))
   // Only added test lines count: a deleted assertion or untouched context does not test the change.
-  const testText = tests.flatMap((f) => (f.hunks ?? []).flatMap((h) => h.lines.filter((l) => l.type === 'add').map((l) => l.text))).join('\n')
+  const tested = new Set(tests.flatMap((f) => (f.hunks ?? []).flatMap((h) => h.lines.filter((l) => l.type === 'add').flatMap((l) => l.text.match(/[\w$]+/g) ?? []))))
   const gaps: TestGap[] = []
   const seen = new Set<string>()
   for (const h of hunks) {
     if (TEST.test(h.path) || testKeys.has(testKey(h.path)) || testKeys.has(stem(h.path))) continue
     for (const symbol of h.symbols) {
       const key = `${h.path}|${symbol}`
-      if (seen.has(key) || new RegExp(`(?<![\\w$])${symbol.replace(/\$/g, '\\$')}(?![\\w$])`).test(testText)) continue
+      if (seen.has(key) || tested.has(symbol)) continue
       seen.add(key)
       gaps.push({ path: h.path, index: h.index, symbol })
     }

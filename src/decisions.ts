@@ -133,17 +133,6 @@ export function orderFindings(review: Review): Finding[] {
   )
 }
 
-/** The next undecided finding after `fromId` in list order, wrapping; undefined when all are decided. */
-export function nextUndecided(review: Review, fromId?: string): Finding | undefined {
-  const order = orderFindings(review)
-  const start = order.findIndex((f) => f.id === fromId)
-  for (let i = 1; i <= order.length; i++) {
-    const f = order[(start + i + order.length) % order.length]
-    if (!f.decision && needsDecision(f)) return f
-  }
-  return undefined
-}
-
 export function progress(review: Review) {
   // Findings seen outside the change are listed, never decided: they are not counted.
   const own = review.findings.filter(needsDecision)

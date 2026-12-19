@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot } from './git'
 import { ghChecks } from './checks'
-import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, inWorkspace, newestReviewFile, tailOf, writeSubmitted, type HandoffResult } from './handoff'
+import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, inWorkspace, isInside, newestReviewFile, tailOf, writeSubmitted, type HandoffResult } from './handoff'
 import { ASKS } from './skills'
 import { isRepoPath, parseReview, type ReviewFile } from './format'
 import './protocol'
@@ -289,7 +289,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const file = await findReviewFile(order.map((w) => w.path), title, findingIds, id)
     // Not found on this machine: a remote workspace says so instead of "no file".
     if (!file) throw await resolveWorkspace(orca, workspacePath).then(() => new Error(coded('handoff.noFile')), (e: Error) => (codeOf(e.message) === 'workspace.remote' ? e : new Error(coded('handoff.noFile'))))
-    const ws = order.filter((w) => file.startsWith(trimSlash(w.path) + '/')).sort((a, b) => b.path.length - a.path.length)[0]
+    const ws = order.filter((w) => isInside(w.path, file)).sort((a, b) => b.path.length - a.path.length)[0]
     if (!ws) throw new Error(`no workspace contains ${file}`)
     return { file, ws }
   }

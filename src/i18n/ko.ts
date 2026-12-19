@@ -590,6 +590,7 @@ export const ko: Catalog = {
   'skills.refresh': "새로고침",
   'skills.empty': "이 세션이 알려준 리뷰 스킬이 없어요",
   'skills.run': "실행 ({n}개)",
+  'skills.waitFocus': "{workspace} 워크스페이스를 열면 이어서 해요",
   'skills.running': "스킬을 실행하는 중이에요",
   'skills.noSession': "열린 에이전트 세션이 없어요. 에이전트를 먼저 열면 스킬 목록을 보내요.",
   'skills.sent': "{agent}에게 {name}을(를) 보냈어요",

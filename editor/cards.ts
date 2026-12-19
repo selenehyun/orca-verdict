@@ -9,11 +9,11 @@ import { listTitle } from '../src/panel-model'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { inTab, revertToDisk } from './sync'
 import { mergeReview } from '../src/merge'
-import { pendingActions, whole, why } from './pending'
+import { focusTerminal, pendingActions, whole, why } from './pending'
 import { busyBtn, failNote, LONG } from './github'
 import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now } from './diff'
-import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
+import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
 
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
@@ -148,9 +148,7 @@ function renderHandoff(r: Review) {
       { class: 'handoff', role: 'status' },
       h('span', {}, t('handoff.where', { path: t(done.queued ? 'handoff.queued' : `handoff.path.${done.path}`), workspace: done.workspace })),
       h('span', { class: 'who' }, `${done.agent}${done.sessionId ? ` · ${t('handoff.session', { id: done.sessionId.slice(0, 8) })}` : ''} · ${new Date(done.at).toLocaleTimeString(locale())}`),
-      button(t('handoff.showTerminal'), { class: 'btn' }, () => {
-        orca.plugin.request('review.focusTerminal', { terminalId: done.terminalId }).catch((e: Error) => flash(t('error.openTerminal', { error: textOf(why(e)) })))
-      }),
+      button(t('handoff.showTerminal'), { class: 'btn' }, () => focusTerminal(done.terminalId, flash)),
       // The worker wrote the file and the tab reloaded it: nothing to save.
       h('span', { class: 'who' }, t('handoff.noSave'))
     )
@@ -169,7 +167,7 @@ function renderHandoff(r: Review) {
   if (handoff?.text) {
     const term = handoff.terminalId
     // The agent waits for an answer in its terminal: the way there sits next to the wait.
-    const go = term && button(t('handoff.showTerminal'), { class: 'btn' }, () => void orca.plugin.request('review.focusTerminal', { terminalId: term }).catch((e: Error) => flash(t('error.openTerminal', { error: textOf(e.message) }))))
+    const go = term && button(t('handoff.showTerminal'), { class: 'btn' }, () => focusTerminal(term, flash))
     return h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), textOf(handoff.text), go || null)
   }
   return h('p', { class: 'hint' }, keyLabel(t('handoff.savedNote')))
@@ -688,6 +686,16 @@ export function renderSummary(r: Review) {
 export function bindKeys() {
   document.addEventListener('keydown', (e) => {
     if (!review || e.defaultPrevented) return
+    if (mode.kind !== 'finish' && inPopup(e)) {
+      // Esc closes an open popover or menu from anywhere (a modal dialog has its own Esc).
+      const openers = () => [...document.querySelectorAll<HTMLElement>('[aria-haspopup]')]
+      const at = openers().findIndex((x) => x.getAttribute('aria-expanded') === 'true')
+      if (e.key !== 'Escape' || at < 0 || document.querySelector('[aria-modal="true"]')) return
+      openers()[at].click()
+      openers()[at]?.focus()
+      e.preventDefault()
+      return e.stopPropagation()
+    }
     const t = e.target as HTMLElement
     const typing = t.matches('textarea, input') && !t.classList.contains('inputarea')
     if (typing && t.closest('.gh')) return
@@ -716,9 +724,9 @@ export function bindKeys() {
       const key = e.key
       const files = listTab() === 'files'
       if (files && (key === 'j' || key === 'k')) stepFile(key === 'j' ? 1 : -1)
-      else if ((key === 'v' || key === 'V') && hub.active()) hub.toggleViewed(currentLine?.file ?? current()?.file ?? review.files[0].path)
       else if (key === 'j') stepFinding(1)
       else if (key === 'k') stepFinding(-1)
+      else if ((key === 'v' || key === 'V') && hub.active()) hub.toggleViewed(currentLine?.file ?? current()?.file ?? review.files[0].path)
       else if (key === 'J') stepFile(1)
       else if (key === 'K') stepFile(-1)
       else if ((key === 'a' || key === 'A') && current() && fixPending(current()!)) fixVerdict(currentId!, 'ok')

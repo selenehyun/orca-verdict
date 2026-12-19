@@ -2,7 +2,7 @@
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
 import { DISMISS_REASONS, isOneSided, parseReview, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { walkStops } from '../src/explain'
-import { type Action, needsDecision, nextUndecided, orderFindings, progress, reasonLabel, reduce, roundDone } from '../src/decisions'
+import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
@@ -206,12 +206,9 @@ export function focusFinding(id: string | undefined, scroll = true) {
   }
   cursor?.signal({ kind: 'finding-focused', id })
 }
-export function stepFinding(delta: number) {
-  if (!review) return
-  const order = orderFindings(review)
-  if (!order.length) return
-  const i = order.findIndex((f) => f.id === currentId)
-  focusFinding(order[(i + delta + order.length) % order.length].id)
+export function stepFinding(by: 1 | -1) {
+  const id = panel.step(currentId, by)
+  if (id) focusFinding(id)
 }
 export function stepFile(delta: number) {
   if (!review) return
@@ -230,10 +227,13 @@ function showFile(path: string) {
   render()
   sections.get(path)?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
 }
-function afterDecision() {
+/** Decides, then moves on to the next undecided row of the list as it was drawn. */
+function decide(action: Action) {
+  const rows = panel.after(currentId)
+  act(action)
   selected = new Set()
   mode = { kind: 'none' }
-  const next = review && nextUndecided(review, currentId)
+  const next = rows.find((x) => !review?.findings.find((f) => f.id === x.id)?.decision)
   if (next) focusFinding(next.id)
   else render()
 }
@@ -241,15 +241,13 @@ export function accept() {
   const ids = targets()
   if (!ids.length) return
   flash(t('toast.accepted', { n: ids.length }), 2000, false)
-  act({ type: 'accept', ids, at: now() })
-  afterDecision()
+  decide({ type: 'accept', ids, at: now() })
   decided(ids, 'accepted')
 }
 /** A decide finding: the option the person picked is its decision, handed over like any other. */
 export function choose(id: string, choice: string) {
   flash(t('toast.chosen', { choice }), 2000, false)
-  act({ type: 'choose', ids: [id], choice, at: now() })
-  afterDecision()
+  decide({ type: 'choose', ids: [id], choice, at: now() })
   decided([id], 'accepted')
 }
 /** Tells the cursor (after the next card is focused, so its cue is about the new screen). */
@@ -263,8 +261,7 @@ export function dismiss(reasonIndex: number, text: string) {
   const n = mode.ids.length
   flash(t('toast.dismissed', { n, reason: reasonLabel(DISMISS_REASONS[reasonIndex]) }), 2000, false)
   const ids = mode.ids
-  act({ type: 'dismiss', ids, reason: DISMISS_REASONS[reasonIndex], text: text.trim() || undefined, at: now() })
-  afterDecision()
+  decide({ type: 'dismiss', ids, reason: DISMISS_REASONS[reasonIndex], text: text.trim() || undefined, at: now() })
   decided(ids, 'dismissed')
 }
 export function undo() {
@@ -399,6 +396,7 @@ const panel = mountPanel({
   setSelected: (ids) => ((selected = ids), render()),
   focus: (id) => focusFinding(id),
   showFile,
+  filtered: (r) => skills.filtered(r),
   opened: () => prefs.opened,
   accept,
   dismiss: () => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 }),
@@ -430,7 +428,7 @@ export function lineCounts(file: ReviewFile) {
 }
 // GitHub PR sync (editor/github.ts): the PR's threads, Viewed and pending review, beside the findings.
 export const hub = mountGithub({
-  sessionLooked: () => skills.sessionLooked(),
+  sessionLooked: (pressed) => skills.sessionLooked(pressed),
   viewed: () => cursor?.viewed(),
   review: () => review,
   where: () => inWorkspace(review),
@@ -467,6 +465,8 @@ const skills = mountSkills({
   openFailed: () => hub.openFailed(),
   where: () => ({ ...hub.sessionWhere(), ...(inWorkspace(review).workspacePath ? { home: inWorkspace(review).workspacePath } : {}) }),
   render: () => render(),
+  // What X picked may not be in the list any more: A never decides a finding the person cannot see.
+  filtered: () => ((selected = new Set()), render()),
   flash: (text) => flash(text, 4000)
 })
 
@@ -474,9 +474,22 @@ const skills = mountSkills({
 export const RETRY_IN_WORKSPACE: readonly Key[] = ['handoff.retryInWorkspace', 'handoff.notFocused']
 /** How often the screen was drawn and editors made: read by the shots harness (scene tabswitch); plain counts. */
 export const counts = ((globalThis as unknown as { __verdict: { renders: number; editors: number } }).__verdict = { renders: 0, editors: 0 })
+/** A redraw replaces an open popover and its controls: gives the focus back to the same control (by its skill, its words or
+ *  its title), else to the popover itself, never to another one that Space would press. */
+export function keepPopupFocus(): () => void {
+  const was = document.activeElement as HTMLElement | null
+  const pop = was?.closest<HTMLElement>('[role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *)')
+  if (!was || !pop) return () => {}
+  const name = (el: HTMLElement) => el.closest('li')?.querySelector('.skills-name')?.textContent ?? `button:${el.textContent || el.title}`
+  return () => {
+    const now = document.querySelector<HTMLElement>(`.${pop.classList[0]}`)
+    ;(was.isConnected ? was : [...(now?.querySelectorAll<HTMLElement>('button, input') ?? [])].find((x) => name(x) === name(was)) ?? now)?.focus()
+  }
+}
 export function render() {
   if (!review) return
   counts.renders++
+  const refocus = keepPopupFocus()
   const r = review
   diffEl.setAttribute('aria-label', t('aria.changes'))
   walkEl.setAttribute('aria-label', t('aria.walk'))
@@ -525,12 +538,13 @@ export function render() {
   const banners = hub.banners()
   sweepSnips()
   slots.hint.replaceChildren(...renderBrief(r), ...banners, ...[unreachable, hint].filter(Boolean).map((x) => h('div', { class: 'hintbar', role: 'status' }, x)), ...renderDelta())
-  const side = panel.render(r, skills.filtered(r))
+  const side = panel.render(r)
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   renderDiff(r)
   renderWalk()
   slots.bar.replaceChildren(renderBar())
   slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
+  refocus()
   pushStatus(r)
   cursor?.refresh()
 }
@@ -691,7 +705,7 @@ orca.on('editor.typography.changed', applyTypography)
 orca.plugin.on('review.finish', () => review && openFinish())
 orca.plugin.on('review.focusNext', () => {
   const f = current()
-  const next = f && !f.decision ? f : review && nextUndecided(review, currentId)
+  const next = f && !f.decision ? f : panel.after(currentId)[0]
   if (next) focusFinding(next.id)
 })
 orca.plugin.on('explain.live', ({ requestId, answer, step, progress }) => {

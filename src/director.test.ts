@@ -69,6 +69,7 @@ test('streamed text yields each cue as soon as it is complete', () => {
   assert.deepEqual(completeCues('{"cues":[{"form":"ring","target":"card"},{"form":"lab'), [{ form: 'ring', target: 'card' }])
   assert.deepEqual(completeCues('{"cues":[{"form":"label","text":"a } b \\" c"}]}'), [{ form: 'label', text: 'a } b " c' }])
   assert.deepEqual(completeCues('{"cu'), [])
+  assert.deepEqual(completeCues('{"answer":"items[0] is {null}","steps":[{"id":"s1"},{"id'), [{ id: 's1' }], 'a [ in the answer before the steps')
 })
 
 test('a plan: one warm-up turn, then the screen summary as the turn, validated cues back', async () => {

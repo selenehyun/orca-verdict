@@ -590,6 +590,7 @@ export const es: Catalog = {
   'skills.refresh': "Actualizar",
   'skills.empty': "Esta sesión no informó habilidades de revisión",
   'skills.run': "Ejecutar ({n})",
+  'skills.waitFocus': "Continúa cuando abras el espacio de trabajo {workspace}",
   'skills.running': "Las habilidades siguen ejecutándose",
   'skills.noSession': "No hay ninguna sesión de agente abierta. Abre el agente primero y enviará su lista de habilidades.",
   'skills.sent': "{name} enviado a {agent}",

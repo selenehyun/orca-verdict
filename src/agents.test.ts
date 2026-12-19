@@ -56,10 +56,12 @@ test('codex runner: one `codex exec --json` per turn, prompt on stdin, the schem
   assert.equal(r.error, undefined)
   assert.ok(raw.args.includes('--output-schema') && raw.args.includes('read-only'))
   assert.match(raw.prompt, /^SYSTEM\n\n---\n\nthe question/)
-  assert.deepEqual((usage[0] as { models: { input: number; output: number; cacheRead: number; costUsd: number }[] }).models.map((m) => [m.input, m.output, m.cacheRead, m.costUsd]), [[200, 25, 800, 0]])
+  assert.deepEqual((usage[0] as { models: { input: number; output: number; cacheRead: number; costUsd: number }[] }).models.map((m) => [m.input, m.output, m.cacheRead, m.costUsd]), [[200, 20, 800, 0]])
   assert.ok(progress.some((c) => (c as { name?: string }).name === 'Bash'), 'commands show as progress')
   const f = await new Promise<{ error?: string }>((done) => p.send('FAIL', done))
   assert.equal(f.error, 'model not found')
+  const gone = await new Promise<{ error?: string }>((done) => new CodexProcess([process.execPath, stub], { system: 'S', schema: { type: 'object' }, effort: 'low' }).send('GONE', done))
+  assert.equal(gone.error, 'codex exited 1: Reconnecting... 1/5 (stream disconnected before completion)')
   assert.equal(p.exit, null, 'a turn ending is not the process failing')
 })
 

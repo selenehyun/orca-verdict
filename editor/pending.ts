@@ -3,7 +3,7 @@
 // beside the control with a retry until the next run. Nothing else on the screen waits for it.
 import type { PluginRequestInput, PluginRequestOptions, PluginRequestOutput } from 'orca'
 import type { Parts } from '../src/gh-model'
-import { coded } from '../src/i18n'
+import { coded, t, text as textOf } from '../src/i18n'
 import '../src/protocol'
 
 type Big = 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
@@ -28,6 +28,10 @@ export function why(e: unknown): string {
   if (code === 'consent_required') return coded('error.host.consent')
   return e instanceof Error ? e.message : String(e)
 }
+
+/** Shows an agent's terminal, or says why it can't. */
+export const focusTerminal = (terminalId: string, flash: (text: string) => void) =>
+  void orca.plugin.request('review.focusTerminal', { terminalId }).catch((e: unknown) => flash(t('error.openTerminal', { error: textOf(why(e)) })))
 
 export type Pending = ReturnType<typeof pendingActions>
 

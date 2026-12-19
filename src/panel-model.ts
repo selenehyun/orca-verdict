@@ -135,6 +135,22 @@ export function navOrder(m: PanelModel): string[] {
   return [...m.first, ...m.batch].flatMap((s) => s.groups.map((g) => g.lead.id))
 }
 
+/** J (1) and K (-1) from finding `id`: the next row as drawn, wrapping. From one that is in no open row (decided,
+ *  filtered out) they start at the list's ends; with every finding decided they go through the rest. */
+export function stepRow(m: PanelModel, id: string | undefined, by: 1 | -1): string | undefined {
+  const open = navOrder(m)
+  const order = open.length ? open : [...m.outside, ...m.decided].map((f) => f.id)
+  const at = order.findIndex((x) => x === id || (!!id && groupTargets(m, x).includes(id)))
+  return order[at < 0 ? (by > 0 ? 0 : order.length - 1) : (at + by + order.length) % order.length]
+}
+
+/** The undecided findings as drawn, starting after `id` and wrapping: where the focus goes once `id` is decided. */
+export function undecidedAfter(m: PanelModel, id: string | undefined): Finding[] {
+  const order = [...m.first, ...m.batch].flatMap((s) => s.groups.flatMap((g) => g.members)).filter(needsDecision)
+  const at = order.findIndex((f) => f.id === id) + 1
+  return [...order.slice(at), ...order.slice(0, at)]
+}
+
 /** What a batch level's "accept all / dismiss all" acts on: its undecided findings that are the person's
  *  turn (one handed to the agent waits for its answer), every member of each row. */
 export function bulkIds(s: SevSection): string[] {

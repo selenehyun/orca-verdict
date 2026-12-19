@@ -4,7 +4,7 @@
 // once per submission, so a second press or a reopen shows the same handoff.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { type Handoff, type HandoffResult, parseReview, type Review, serializeReview } from './format'
 import { coded } from './i18n'
 import { ASKS, IDLE, typable } from './skills'
@@ -78,6 +78,12 @@ export async function findReviewFile(dirs: string[], title: string, ids: string[
   return hits.sort((a, b) => b.t - a.t)[0]?.file
 }
 
+/** `file` is in folder `dir`, with the platform's own separators. */
+export const isInside = (dir: string, file: string) => {
+  const rel = relative(dir, file)
+  return !!rel && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
+}
+
 /** The newest review file anywhere in a workspace, found as the hand-off finds files. */
 export async function newestReviewFile(root: string): Promise<string | undefined> {
   const dated = await Promise.all((await reviewFiles(root)).map(async (file) => ({ file, t: (await stat(file)).mtimeMs })))
@@ -147,6 +153,8 @@ export type DeliverOptions = Pick<HandoffOptions, 'fixAgent' | 'focused' | 'poll
   agent?: string
   /** Without a sessionId: any agent live in the workspace's terminals first (the newest, an idle one preferred). */
   anyLive?: boolean
+  /** Only the agent in this terminal (the session the person chose): waited for while it starts, refused when gone, never sent elsewhere. */
+  terminalId?: string
 }
 type Sent = Pick<Handoff, 'path' | 'agent' | 'sessionId' | 'terminalId' | 'queued'>
 
@@ -164,6 +172,32 @@ export async function typeInto(orca: OrcaWorkerApi, terminalId: string, text: st
 export const launch = (orca: OrcaWorkerApi, workspaceId: string, agent: string, prompt: string) =>
   orca.host.call('agent.launch', { workspaceId, agent, prompt: typable(prompt) })
 
+/** How long an open terminal may go without an agent reporting from it. */
+export const STARTING_MS = 60_000
+/** What is in a terminal now: its agent, `starting` (open, but no agent reported from it yet: Orca lists an agent only once
+ *  it does, so one just launched or restored is not there), or `gone`. The one place that tells these apart. */
+export async function sessionIn(orca: OrcaWorkerApi, workspaceId: string, terminalId: string) {
+  const agent = (await orca.host.call('agents.list', { workspaceId })).agents.find((a) => a.terminalId === terminalId)
+  if (agent) return agent
+  const { terminals, truncated } = await orca.host.call('terminal.list', { workspaceId })
+  return truncated || terminals.some((t) => t.id === terminalId) ? ('starting' as const) : ('gone' as const)
+}
+/** The agent in a chosen terminal, waited for while it starts; a terminal that is gone is refused at once. */
+export async function sessionReady(orca: OrcaWorkerApi, workspaceId: string, terminalId: string) {
+  const waiter = agentWaiter(orca, inWorkspace(workspaceId, terminalId))
+  try {
+    for (const end = Date.now() + STARTING_MS; ; await waiter.next(2000)) {
+      const s = await sessionIn(orca, workspaceId, terminalId)
+      if (typeof s !== 'string') return s
+      if (s === 'gone' || Date.now() >= end) throw new Error(coded('skills.noSession'))
+    }
+  } finally {
+    waiter.dispose()
+  }
+}
+/** Refused: the agent waits for the person. Its terminal goes along, so a caller can take them there. */
+export const asksPerson = (a: { terminalId: string | null; agent: string | null }) => Object.assign(new Error(coded('handoff.agentBusy')), { terminalId: a.terminalId!, agent: a.agent ?? 'agent' })
+
 /** Gets `prompt` to an agent in `ws`: (1) the live session (queued if it works, waits while it is blocked);
  *  (2) else that session (or the workspace's newest one) resumed; (3) else a new agent. */
 export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: DeliverOptions): Promise<Sent> {
@@ -176,16 +210,15 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   // (1) The session still open in an Orca terminal. A working agent gets it at once: Claude Code queues
   // typed input until its turn ends, Codex takes it into the running turn (both measured). Only `blocked` or
   // `waiting` (a permission or question prompt on screen) waits: typing there would answer the prompt.
-  if (o.sessionId || o.anyLive) {
-    const find = async () => readiest((await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => !o.sessionId || a.sessionId === o.sessionId))
+  if (o.sessionId || o.anyLive || o.terminalId) {
+    const find = async () => (o.terminalId ? sessionReady(orca, ws.id, o.terminalId) : readiest((await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => !o.sessionId || a.sessionId === o.sessionId)))
     // Subscribed before the first look, so an answer given in between still wakes the wait.
     const waiter = agentWaiter(orca, inWorkspace(ws.id))
     let live = await find()
     try {
       // Any agent in the workspace wakes it, so the notice is said once, not on every look.
       for (let end = Date.now() + (o.idleWaitMs ?? 15 * 60_000), said = false; live && ASKS.has(live.state); live = await find()) {
-        // The terminal goes with the refusal, so a caller can take the person there.
-        if (Date.now() >= end) throw Object.assign(new Error(coded('handoff.agentBusy')), { terminalId: live.terminalId!, agent: live.agent ?? 'agent' })
+        if (Date.now() >= end) throw asksPerson(live)
         if (!said) o.say?.(coded('handoff.agentBusyWait'), { terminalId: live.terminalId!, agent: live.agent ?? 'agent' }), (said = true)
         await waiter.next(Math.min(30 * poll, end - Date.now()))
       }

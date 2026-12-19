@@ -6,8 +6,9 @@
 import { DISMISS_REASONS, type Finding, type Review } from '../../src/format'
 import { levelOf, type Level } from '../../src/format'
 import { reasonLabel } from '../../src/decisions'
+import { inPopup } from '../../src/cursor/geometry'
 import { t } from '../../src/i18n'
-import { bulkIds, cleanFiles, groupTargets, listTitle, navOrder, panelModel, turnOf, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'
+import { bulkIds, cleanFiles, groupTargets, listTitle, panelModel, stepRow, turnOf, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'
 
 // The left panel's CSS (v5). Colours from --orca-* and the editor's --sev-* / --focus; the 3px severity
 // stripe on each row is the same colour as the open card's left rail.
@@ -117,6 +118,8 @@ export type PanelHost = {
   focus(id: string): void
   /** Opens a file's section; opening a finding-free file is what marks it seen. */
   showFile(path: string): void
+  /** The review with only the findings the list shows (a skill chip's filter). */
+  filtered(r: Review): Review
   /** The files the person opened (seen). */
   opened(): readonly string[]
   /** The editor's own A and D, so "accept all / dismiss all" do exactly what they do on a selection. */
@@ -167,8 +170,8 @@ document.head.append(style)
 
 let host: PanelHost | undefined
 const openGroups = new Set<string>()
-/** Folds the person opened: decided and clean. */
-const openFolds: Record<string, boolean> = { decided: false, clean: false, outside: false }
+/** Folds the person opened (true) or closed (false). */
+const openFolds: Record<string, boolean | undefined> = {}
 
 const root = h('aside', { class: 'panel', 'data-anchor': 'list' })
 const head = h('div', { class: 'ph' })
@@ -193,19 +196,35 @@ function setWidth(px: number) {
 
 export function mountPanel(next: PanelHost) {
   host = next
-  return { render: paint, targets }
+  return { render: paint, targets, after, step }
 }
 
+/** The list as the person sees it (a skill chip's filter applied): what A/D, J/K and the next focus go by. */
+const drawn = () => {
+  const r = host?.review()
+  return r && panelModel(host!.filtered(r))
+}
 /** A/D on a grouped row decide the whole group (the X selection wins when there is one). */
 function targets(id: string): string[] {
-  const r = host?.review()
-  return r ? groupTargets(panelModel(r), id) : [id]
+  const m = drawn()
+  return m ? groupTargets(m, id) : [id]
+}
+/** J and K (editor/cards.ts). */
+function step(id: string | undefined, by: 1 | -1): string | undefined {
+  const m = drawn()
+  return m && stepRow(m, id, by)
+}
+/** The undecided findings from the row after `id` on, as drawn. */
+function after(id: string | undefined): Finding[] {
+  const m = drawn()
+  return m ? undecidedAfter(m, id) : []
 }
 
 // ---- drawing ----
 
-/** `rows`: the review whose findings the list shows (a skill chip's filter); counts and coverage stay r's. */
-function paint(r: Review, rows: Review = r): HTMLElement {
+/** Only the rows follow a skill chip's filter; counts and coverage stay the review's. */
+function paint(r: Review): HTMLElement {
+  const rows = host!.filtered(r)
   const m = panelModel(r)
   const cur = host?.currentId()
   labelFixed()
@@ -364,11 +383,9 @@ function sevHead(s: SevSection) {
 }
 const doneLine = (s: SevSection) => h('div', { class: 'done-line', 'data-anchor': `section.${s.sev}` }, t('sec.allDone', { level: s.level.label, n: s.total }))
 
-/** A fold is open when the person opened it, or while it holds the current finding (A lands there). */
+/** A fold is as the person left it; untouched, the decided one is open while it holds the current finding. */
 function isOpen(key: string): boolean {
-  const f = host?.review()?.findings.find((x) => x.id === host?.currentId())
-  if (openFolds[key] || !f) return !!openFolds[key]
-  return key === 'decided' && !!f.decision
+  return openFolds[key] ?? (key === 'decided' && !!host?.review()?.findings.find((x) => x.id === host?.currentId())?.decision)
 }
 /** A batch level's one line: what accepting or dismissing all of it does, with the count, before any click.
  *  Dismiss opens the card's usual reason choice for all of them; U undoes either at once. */
@@ -487,24 +504,16 @@ document.addEventListener(
   'keydown',
   (e) => {
     const r = host?.review()
-    if (!host || !r || e.defaultPrevented || e.altKey) return
+    if (!host || !r || e.defaultPrevented || e.altKey || inPopup(e)) return
     const t = e.target as HTMLElement
     if (t.matches('textarea, input') && !t.classList.contains('inputarea')) return
     const mod = e.metaKey || e.ctrlKey
     const idle = host.mode() === 'none'
     if (mod) return
     else if (!idle) return
-    else if ((e.key === 'j' || e.key === 'k') && host.tab() === 'files') return
-    else if (e.key === 'j' || e.key === 'k') {
-      const m = panelModel(r)
-      const order = navOrder(m)
-      if (!order.length) return
+    else if (e.key === 'Enter' && !t.closest('button, a, summary')) {
       const cur = host.currentId()
-      const lead = order.findIndex((id) => id === cur || groupTargets(m, id).includes(cur ?? ''))
-      host.focus(order[(lead + (e.key === 'j' ? 1 : -1) + order.length) % order.length])
-    } else if (e.key === 'Enter' && !t.closest('button, a, summary')) {
-      const cur = host.currentId()
-      const m = cur ? panelModel(r) : undefined
+      const m = cur ? drawn() : undefined
       const g = m && m.first.concat(m.batch).flatMap((s) => s.groups).find((x) => x.members.length > 1 && x.members.some((f) => f.id === cur))
       if (!g) return
       toggleGroup(g.key)

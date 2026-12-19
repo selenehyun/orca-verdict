@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { coded } from './i18n'
 import { isSafeRef, parseUnifiedDiff, run } from './git'
 import type { ReviewFile, Review } from './format'
-import { parsePrUrl, samePr, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrMeta, type ViewedState } from './gh-model'
+import { parsePrUrl, samePr, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrMeta, type ViewedState } from './gh-model'
 
 export type ExecResult = { code: number; stdout: string; stderr: string; missing?: boolean }
 export type Exec = (args: string[], stdin?: string) => Promise<ExecResult>
@@ -572,7 +572,6 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
   }
 }
 
-/** The PR of the branch checked out in `cwd` (`gh pr view`), or undefined when it has none. */
 /** The GitHub repo gh resolves for this folder (its remote), for a bare PR number. */
 export async function repoOf(exec: Exec): Promise<{ owner: string; repo: string } | undefined> {
   const r = await exec(['repo', 'view', '--json', 'owner,name'])
@@ -627,4 +626,3 @@ export async function branchPr(exec: Exec, of?: string | number): Promise<PrRef 
   return parsePrUrl((prs.find((p) => p.state === 'OPEN') ?? prs[0])?.url ?? '')
 }
 
-export type { DiffSide }

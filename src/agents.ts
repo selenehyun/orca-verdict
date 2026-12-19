@@ -7,7 +7,7 @@
 // one-line ask, against the director's ~1 s budget. So the director always runs on claude; codex runs
 // explain and check, which already allow seconds.
 import { spawn } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CallUsage } from './cost'
@@ -93,11 +93,11 @@ export function dropNulls(v: unknown): unknown {
 }
 
 let schemaDir: string | undefined
-/** `--output-schema` takes a file: one per schema, written once per worker. */
+/** `--output-schema` takes a file: one per schema, written once per worker (another turn's CLI may be reading it). */
 const schemaFile = (schema: object) => {
   schemaDir ??= mkdtempSync(join(tmpdir(), 'review-codex-'))
   const f = join(schemaDir, `${Math.abs([...JSON.stringify(schema)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7))}.json`)
-  writeFileSync(f, JSON.stringify(strictSchema(schema)))
+  if (!existsSync(f)) writeFileSync(f, JSON.stringify(strictSchema(schema)))
   return f
 }
 
@@ -117,13 +117,14 @@ export function codexArgs(o: Pick<CodexOptions, 'model' | 'effort' | 'cwd'>, sch
   ]
 }
 
-/** One codex JSONL event's usage (`turn.completed`): tokens only, codex reports no price. */
+/** One codex JSONL event's usage (`turn.completed`): tokens only, codex reports no price. Its `output_tokens` hold the
+ *  reasoning ones already (0.179: a turn's total is input + output). */
 export function codexUsage(ev: { usage?: Record<string, unknown> }, model: string, ms: number): CallUsage | undefined {
   const u = ev.usage
   if (!u) return undefined
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
   const cached = n(u.cached_input_tokens)
-  return { models: [{ model, costUsd: 0, input: Math.max(0, n(u.input_tokens) - cached), output: n(u.output_tokens) + n(u.reasoning_output_tokens), cacheRead: cached, cacheCreation: n(u.cache_write_input_tokens) }], ms }
+  return { models: [{ model, costUsd: 0, input: Math.max(0, n(u.input_tokens) - cached), output: n(u.output_tokens), cacheRead: cached, cacheCreation: n(u.cache_write_input_tokens) }], ms }
 }
 
 export class CodexProcess {
@@ -146,6 +147,7 @@ export class CodexProcess {
     }
     const t0 = performance.now()
     let last = ''
+    let problem = ''
     let buf = ''
     this.turns++
     this.done = done
@@ -176,14 +178,15 @@ export class CodexProcess {
           const u = codexUsage(ev, this.o.model ?? 'codex', performance.now() - t0)
           if (u) this.o.onUsage?.(u, false)
           this.finish({ raw: parse(last), resultMs: performance.now() - t0, partial: completeCues(last) })
-        } else if (ev.type === 'turn.failed' || ev.type === 'error') this.finish({ error: String(ev.error?.message ?? ev.message ?? 'codex failed').slice(0, 300), resultMs: performance.now() - t0, partial: [] })
+        } else if (ev.type === 'error') problem = String(ev.message ?? '') // not the end: "Reconnecting... 1/5" is one, and the turn goes on
+        else if (ev.type === 'turn.failed') this.finish({ error: String(ev.error?.message ?? (problem || 'codex failed')).slice(0, 300), resultMs: performance.now() - t0, partial: [] })
       }
     })
     const ended = (code: number | null, error?: string) => {
       // Each turn is its own process: its normal end after the answer is not a failure.
       if (!this.done || this.child !== child) return
       this.exit = { code, ...(error ? { error } : {}) }
-      this.finish({ error: error ?? `codex exited ${code}${this.stderr ? `: ${this.stderr.trim().slice(-300)}` : ''}`, resultMs: performance.now() - t0, partial: completeCues(last) })
+      this.finish({ error: error ?? `codex exited ${code}${problem || this.stderr ? `: ${(problem || this.stderr).trim().slice(-300)}` : ''}`, resultMs: performance.now() - t0, partial: completeCues(last) })
     }
     child.on('error', (e: Error) => ended(null, e.message))
     child.stdin.on('error', () => child.kill()) // EPIPE: uncaught it would end the worker; the exit event says why

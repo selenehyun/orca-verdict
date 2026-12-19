@@ -5,7 +5,7 @@ import { PR_PLAN_SCHEMA, TEXT_MAX } from './cursor/cue'
 import type { ReviewBrief } from './director'
 import type { GithubSource, ReviewFile } from './format'
 import { LANGUAGE_NAME, resolveLocale } from './i18n'
-import { prDigest } from './pr-digest'
+import { prDigest, TEST } from './pr-digest'
 
 /** What the director knows about the PR, stable per head (it sits in the system prompt: prompt cache). */
 export type PrBrief = {
@@ -186,11 +186,10 @@ export function validateWarm(raw: unknown, pr: PrBrief): PrWarm {
   return { start: start.length ? start : staticStart(pr), summaries }
 }
 
-const TESTISH = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[a-z]+$|_test\.\w+$/
 function staticStart(pr: PrBrief): StartRow[] {
   return pr.files
     .filter((f) => !f.viewed && f.add + f.del > 0)
-    .sort((a, b) => b.threads - a.threads || Number(TESTISH.test(a.path)) - Number(TESTISH.test(b.path)) || b.add + b.del - (a.add + a.del))
+    .sort((a, b) => b.threads - a.threads || Number(TEST.test(a.path)) - Number(TEST.test(b.path)) || b.add + b.del - (a.add + a.del))
     .slice(0, START_MAX)
     .map((f) => ({ path: f.path, reason: '' }))
 }
@@ -198,13 +197,13 @@ function staticStart(pr: PrBrief): StartRow[] {
 /** What GitHub says about the PR beyond its diff: the description, the viewer's Viewed boxes, open threads. */
 export type PrFacts = { body?: string; viewed(path: string): boolean; threads(path: string): number }
 /** The director's PR brief for this head: the files with their counts, Viewed state and open threads, and the digest. */
-export function prBriefOf(github: Pick<GithubSource, 'url' | 'headSha'>, files: ReviewFile[], facts: PrFacts): PrBrief {
+export function prBriefOf(github: Pick<GithubSource, 'url' | 'headSha'>, files: ReviewFile[], facts: PrFacts, digest = prDigest(files).text): PrBrief {
   const count = (f: ReviewFile, type: 'add' | 'del') => (f.hunks ?? []).reduce((n, h) => n + h.lines.filter((l) => l.type === type).length, 0)
   return {
     url: github.url,
     headSha: github.headSha,
     ...(facts.body ? { body: facts.body } : {}),
     files: files.map((f) => ({ path: f.path, status: f.status ?? 'modified', add: count(f, 'add'), del: count(f, 'del'), viewed: facts.viewed(f.path), threads: facts.threads(f.path) })),
-    digest: prDigest(files).text
+    digest
   }
 }
