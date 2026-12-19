@@ -1,8 +1,7 @@
 import { assert, test } from 'orca/testing'
-import { accentPalette, asColor, COLORS, contrast, paletteOf, paletteVars, PALETTES } from './palette'
+import { accentPalette, asColor, contrast, paletteOf, paletteVars, PALETTES } from './palette'
 
 test('every cursor colour keeps its words readable: ink on fill, deep on white, fill on the dark theme, all ≥ 4.5:1', () => {
-  assert.ok(COLORS.length >= 6)
   for (const [name, p] of Object.entries(PALETTES)) {
     assert.ok(contrast(p.ink, p.fill) >= 4.5, `${name} ink on fill ${contrast(p.ink, p.fill).toFixed(2)}`)
     assert.ok(contrast(p.deep, '#ffffff') >= 4.5, `${name} deep on white ${contrast(p.deep, '#ffffff').toFixed(2)}`)

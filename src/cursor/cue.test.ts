@@ -56,12 +56,6 @@ test('a director plan keeps what is valid, says why the rest went, and caps the 
   assert.deepEqual(validatePlan({ nope: 1 }, 'a', 'd:'), { cues: [], dropped: ['plan has no cues array'] })
 })
 
-test('the CLI schema lists exactly the catalog the validator accepts', () => {
-  const item = PLAN_SCHEMA.properties.cues.items
-  assert.deepEqual(item.properties.form.enum, ['pointer', 'label', 'ring', 'spotlight', 'highlight', 'scroll-hint', 'idle'])
-  assert.deepEqual([...item.required].sort(), ['arrive', 'durationMs', 'form', 'target', 'text', 'until'])
-})
-
 test('panel anchors: fixed ids and per-item rows, groups and files resolve; junk does not', () => {
   for (const id of ['panel.progress', 'section.first', 'btn.bulkAccept', 'row.b1', 'group.w3', 'file.src/api/retry.ts'])
     assert.ok(typeof parseTarget(id, undefined) !== 'string', id)

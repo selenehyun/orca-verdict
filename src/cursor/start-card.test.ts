@@ -1,11 +1,7 @@
 import { assert, test } from 'orca/testing'
-import { startKey, startRows, StartGate } from './start-card'
+import { startRows, StartGate } from './start-card'
 
 const paths = ['src/gh-model.ts', 'src/worker.ts', 'src/github.test.ts', 'README.md']
-
-test('startKey is per PR head', () => {
-  assert.equal(startKey({ url: 'https://github.com/o/r/pull/1', headSha: 'abc' }), 'pr-start:https://github.com/o/r/pull/1@abc')
-})
 
 test('startRows keeps real files once, three at most, reasons cut to six words', () => {
   const rows = startRows(

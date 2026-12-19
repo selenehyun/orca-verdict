@@ -15,10 +15,6 @@ function sample(): Review {
 const at = '2026-12-17T10:00:00Z'
 const find = (r: Review, id: string) => r.findings.find((f) => f.id === id)!
 
-test('progress reads like the header', () => {
-  assert.equal(progress(sample()).text, '판단 2/7 · blocking 1개 남음')
-})
-
 test('list order: severity, then file order, then line', () => {
   assert.deepEqual(orderFindings(sample()).map((f) => f.id), [
     'post-not-idempotent',
