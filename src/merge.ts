@@ -54,7 +54,7 @@ function withTabPlaces(base: Review, outside: Review, mine: Review, carried: Rev
     return { ...rest, line: tab.line, ...(tab.endLine !== undefined ? { endLine: tab.endLine } : {}), ...(tab.unconfirmed ? { unconfirmed: true } : {}) } as T
   }
   const step = (s: Step, sb?: Step, so?: Step, sm?: Step): Step => {
-    if (s.kind === 'code' && so?.kind === 'code' && sm?.kind === 'code') return at(s, sb?.kind === 'code' ? sb : undefined, so, sm)
+    if (s.kind === 'code' && so?.kind === 'code' && sm?.kind === 'code') return !sb || sb.kind === 'code' ? at(s, sb, so, sm) : s // a step the disk turned into code is its own new one
     if (s.kind !== 'trace' || so?.kind !== 'trace' || sm?.kind !== 'trace' || sm.hops.length !== so.hops.length) return s
     // A trace the disk cut or grew is its own new one.
     if (sb && (sb.kind !== 'trace' || sb.hops.length !== so.hops.length)) return s
@@ -68,8 +68,16 @@ function withTabPlaces(base: Review, outside: Review, mine: Review, carried: Rev
   })
   return { ...carried, findings, notes: carried.notes.map((n) => at(n, find(base.notes, n.id), find(outside.notes, n.id), find(mine.notes, n.id))) }
 }
-/** Every finding and note of `r` marked unconfirmed, at its own line. */
-const unsure = (r: Review): Review => ({ ...r, findings: r.findings.map((f) => ({ ...f, unconfirmed: true })), notes: r.notes.map((n) => ({ ...n, unconfirmed: true })) })
+/** Every place of `r` in `files` (finding, note, edit, step, hop) marked unconfirmed, at its own line. */
+function unsure(r: Review, files: string[]): Review {
+  const mark = <T extends At>(x: T): T => (files.includes((x.file ?? x.path)!) ? { ...x, unconfirmed: true } : x)
+  const step = (s: Step): Step => (s.kind === 'code' ? mark(s) : s.kind === 'trace' ? { ...s, hops: s.hops.map(mark) } : s)
+  return {
+    ...r,
+    notes: r.notes.map(mark),
+    findings: r.findings.map((f) => ({ ...mark(f), ...(f.edits ? { edits: f.edits.map(mark) } : {}), ...(f.explain ? { explain: { ...f.explain, steps: f.explain.steps.map(step) } } : {}) }))
+  }
+}
 
 /** Three-way merge by finding id. The agent (outside) owns the findings, diff, fixes and its answers;
  *  the human (mine) owns decisions, questions, notes and finishing. Both sides' new thread entries
@@ -115,10 +123,10 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
     // Only with other lines or commits: a hand-off merges on the tab's head as the base's (editor/cards.ts), where the disk's same
     // diff holds its places.
     if (!same(base.files, outside.files) || !same(base.repo, outside.repo)) {
-      const from = carryReview(base, outside).review
+      const { review: from, changed } = carryReview(base, outside)
       // The agent has not reported since: its checks are of the head they ran on, as 새로고침 says (gh-model.ts checksAfter).
       if (same(outside.checks, base.checks)) checks = from.checks
-      outside = withTabPlaces(base, outside, carry ? from : unsure(base), outside)
+      outside = withTabPlaces(base, outside, carry ? from : unsure(base, changed), outside)
       carried = true
     }
   }

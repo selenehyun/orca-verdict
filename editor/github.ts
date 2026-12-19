@@ -322,8 +322,12 @@ const freshen = () =>
     }
     host.replace(next, changed)
     snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
-    heldBoxes.clear() // carried from here on, files without lines included
-    carryBoxes(now, next, changed)
+    boxMoves++ // an adopted() still waiting carries from lines the boxes are no longer on
+    // A box on a file waiting for its lines is on the lines of the review that last showed them.
+    const held = new Map(heldBoxes)
+    heldBoxes.clear()
+    carryBoxes(now, next, changed.filter((p) => !held.has(p)))
+    for (const [p, since] of held) if (changed.includes(p)) carryBoxes(since, next, [p])
     sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
     const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
     host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
@@ -332,11 +336,14 @@ const freshen = () =>
 /** Per file that came without its lines: the last review that showed them, which its boxes are carried from once they are in. */
 const heldBoxes = new Map<string, Review>()
 let adopting = Promise.resolve()
+let boxMoves = 0
 /** Another diff came in (a document replaced from outside, lines read in): the boxes and question cards follow it, as after
  *  새로고침, and also after a write on its way is done (its box closes by its key). A file without its lines waits for them. */
-const adopted = (was: Review, next: Review) =>
-  void (adopting = adopting.then(async () => {
+function adopted(was: Review, next: Review) {
+  const moves = boxMoves
+  adopting = adopting.then(async () => {
     while (busy) await sending
+    if (moves !== boxMoves) return // 새로고침 carried them since, from the review shown then
     const from = new Map<Review, string[]>()
     for (const p of new Set([...was.files, ...next.files].map((f) => f.path))) {
       const since = heldBoxes.get(p) ?? was
@@ -349,7 +356,8 @@ const adopted = (was: Review, next: Review) =>
     }
     for (const [since, paths] of from) carryBoxes(since, next, paths)
     host.render()
-  }))
+  }).catch((e: unknown) => console.warn('boxes not carried', e))
+}
 /** Adds text to a box's draft, after what is already there. */
 const keep = (key: string, text: string) => drafts.set(key, [...new Set([drafts.get(key), text])].filter((x) => x?.trim()).join('\n\n'))
 /** A `new:` draft's box, from its key (composerKey). */

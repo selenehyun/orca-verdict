@@ -54,7 +54,7 @@ export function start() {
     encode: (value) => ({ kind: 'text', text: (encoded = raw.get(value) ?? (value.ok ? serializeReview(value.review) : value.text)) }),
     merge: (base, outside, mine) => {
       const value = mergeResults(base, outside, mine)
-      mergedHere.add(value)
+      if (base.ok && outside.ok && mine.ok) mergedHere.add(value) // a side that did not parse merged nothing
       return value
     }
   })

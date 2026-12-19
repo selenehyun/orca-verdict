@@ -439,6 +439,7 @@ export const hub = mountGithub({
   replace: (next, changed) => {
     // The view state follows the new file list (its key hashes the paths); a changed file is not seen any more.
     prefs.opened = prefs.opened.filter((p) => !changed.includes(p))
+    heldPlaces = undefined // 새로고침 carried the places onto lines it read
     prefsKey = viewKey(next)
     savePrefs()
     setReview(next)
@@ -656,10 +657,11 @@ async function show(result: ParseResult, first = false, same = false) {
   // A clean tab takes the disk's review without Orca's merge: its places follow the new diff by the same merge (src/merge.ts),
   // once there are lines to follow (a refs-only write waits for loadDiff). A dirty tab's was merged already (editor/sync.ts).
   const source = (r: Review) => JSON.stringify([r.files, r.github ?? null, r.repo ?? null])
-  if (was && !first && !same && !mergedHere.has(result) && source(heldPlaces ?? was) !== source(next)) {
-    const from = heldPlaces ?? was
+  const from = heldPlaces ?? was
+  if (!same) heldPlaces = undefined // held only until the next outside write, which carries from it or holds it again
+  if (was && from && !first && !same && !mergedHere.has(result) && source(from) !== source(next)) {
     if (next.repo && next.files.some((f) => !f.hunks)) heldPlaces = from
-    else ((heldPlaces = undefined), (next = mergeReview(from, next, from)))
+    else next = mergeReview(from, next, from)
   }
   // Only a carry that moved something makes the tab differ from the file.
   if (next !== result.review && serializeReview(next) === serializeReview(result.review)) next = result.review
