@@ -43,13 +43,14 @@ function finish(handOff: boolean) {
   // The worker writes the file; the tab goes back to the file's text first so Orca shows no unsaved dot.
   // A failure puts the review back into the tab (a refused revert: the submitted one), so nothing is lost.
   let asked = false
+  let mine = r
   orca.plugin
     .request('review.diskText', where)
     .then(async ({ text: base }) => {
       // `base` is the merge base of the worker's write: what it holds (an agent answer that just landed) must
       // already be in the review sent, else the write drops it. Taken once the tab has it.
       await inTab(base)
-      const mine = review ?? r
+      mine = review ?? r
       await revertToDisk(docApi, base).catch(() => setReview(mine))
       asked = true
       return orca.plugin.request('review.handoff', { ...where, submitted: { text: serializeReview(mine), base } }, LONG)
@@ -58,7 +59,7 @@ function finish(handOff: boolean) {
       if (review) docApi.change({ ok: true, review }) // a later worker write merges into it as usual
       // Orca stopped waiting on the hand-off, not the worker: it may still land, so sending stays off until
       // 확인 reads the file (or handoff.done comes).
-      if (asked && (e as { code?: unknown }).code === 'timeout') return (unsure = r), (handoff = { error: coded('handoff.unsure') }), render()
+      if (asked && (e as { code?: unknown }).code === 'timeout') return (unsure = mine), (handoff = { error: coded('handoff.unsure') }), render()
       handoffEnded({ error: why(e) })
     })
 }

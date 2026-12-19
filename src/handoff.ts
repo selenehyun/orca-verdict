@@ -66,10 +66,10 @@ export async function findReviewFile(dirs: string[], title: string, ids: string[
   const want = [...ids].sort().join('\n')
   const hits: { file: string; t: number }[] = []
   for (const dir of new Set(dirs)) {
-    await Promise.all((await reviewFiles(dir)).map(async (file) => {
+    for (const file of await reviewFiles(dir)) {
       const r = parseReview(await readFile(file, 'utf8').catch(() => ''))
       if (r.ok && r.review.title === title && (id === undefined || r.review.id === id) && r.review.findings.map((f) => f.id).sort().join('\n') === want) hits.push({ file, t: (await stat(file)).mtimeMs })
-    }))
+    }
     // The first workspace that has it wins: the review's own comes first.
     if (hits.length) break
   }
@@ -140,7 +140,8 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
 
   // Recorded on disk (the editor merges it in like any outside write), so a reopen shows it; an agent write
   // meanwhile (it may already be answering) is kept.
-  await updateReview(file, (now) => ({ ...now, handoff }))
+  // The prompt is already delivered: a file that cannot be written now (invalid, too large) only loses the record.
+  await updateReview(file, (now) => ({ ...now, handoff })).catch(() => undefined)
   return { ...handoff, file }
 }
 

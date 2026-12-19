@@ -189,7 +189,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
         const r = await updateReview(file, (r) => {
           const out = finishSkill(r, name, 'failed', why)
           if (typeof out === 'string') return out
-          if (out.next) next = { name: out.next, typed: !!out.nextTyped }
+          next = out.next ? { name: out.next, typed: !!out.nextTyped } : undefined // change may run again
           return out.review
         }).catch(() => undefined)
         if (r?.skillRun && next && !next.typed) await send(ws, runSkillPrompt(file, next.name, workspace), r.skillRun.session).catch(() => undefined)
