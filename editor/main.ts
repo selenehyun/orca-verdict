@@ -49,13 +49,19 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
-/** `unknownHandoff`: the submission key whose hand-off a worker restart left unknown (Send of it stays off, across reloads). */
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; tab?: 'findings' | 'files'; scroll?: Scroll; unknownHandoff?: string }
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; tab?: 'findings' | 'files'; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
 const FOCUS_KEY = 'focusMode'
 export let focusMode = true // F: dim what is not under review and fold quiet context
 let prefsKey = ''
 export let prefs: Prefs = { overrides: {}, listCollapsed: false, opened: [] }
+/** The submission key whose hand-off a worker restart left unknown: Send of it stays off, across reloads. Its own key, not in
+ *  the prefs every tab writes whole (another tab's save would drop it). */
+export let unknownHandoff: string | undefined
+export function setUnknownHandoff(key?: string) {
+  unknownHandoff = key
+  void orca.storage.set(`${prefsKey}:unknownHandoff`, key ?? null).catch((e: unknown) => console.warn('hand-off state not saved', e))
+}
 let diffMode: DiffMode = 'unified'
 function viewKey(r: Review): string {
   const text = r.title + '\n' + r.files.map((f) => f.path).join('\n')
@@ -71,7 +77,7 @@ const writePrefs = () => {
   prefsTimer = 0
   void orca.storage.set(prefsKey, prefs).catch((e: unknown) => console.warn('view state not saved', e))
 }
-export const savePrefs = () => {
+const savePrefs = () => {
   clearTimeout(prefsTimer)
   prefsTimer = window.setTimeout(writePrefs, 300)
 }
@@ -86,6 +92,8 @@ async function loadPrefs(r: Review) {
   // Never `scroll: undefined`: Orca refuses a stored value that holds an undefined key, and the prefs would never save.
   prefs = { overrides: {}, listCollapsed: false, opened: [], ...rest, ...(scroll ? { scroll } : {}) }
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
+  const unknown = await orca.storage.get(`${prefsKey}:unknownHandoff`).catch(() => null)
+  unknownHandoff = typeof unknown === 'string' ? unknown : undefined
   focusMode = (await orca.storage.get(FOCUS_KEY).catch(() => null)) !== false
   diffMode = asMode(await orca.storage.get(DIFF_MODE_KEY).catch(() => null)) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
 }
@@ -265,7 +273,7 @@ function decided(ids: string[], state: 'accepted' | 'dismissed') {
   cursor?.signal({ kind: 'decision', id: ids[0], state, decided: p.decided, remaining: p.total - p.decided })
 }
 /** The decisions of `ids` as they are now: a dismiss acts only if none changed since it opened (another tab may have saved one). */
-const decisionsOf = (ids: string[]) => JSON.stringify(ids.map((id) => review?.findings.find((x) => x.id === id)?.decision ?? null))
+const decisionsOf = (ids: string[]) => JSON.stringify(ids.map((id) => { const d = review?.findings.find((x) => x.id === id)?.decision; return d ? [d.state, d.choice ?? '', d.reason ?? ''] : null }))
 export function dismiss(reasonIndex: number, text: string) {
   if (mode.kind !== 'dismiss') return
   if (mode.seen !== decisionsOf(mode.ids)) return cancel()
@@ -478,8 +486,8 @@ const skills = mountSkills({
   openAgent: () => hub.openSession(),
   opening: () => hub.opening(),
   openFailed: () => hub.openFailed(),
-  // `home` only as review.bind found it: the file's own repo.workspacePath may name an older copy of the review.
-  where: () => ({ ...hub.sessionWhere(), ...(home ? { home } : {}) }),
+  // `bound`: only as review.bind found it (cancel writes there); `home` may be the file's own repo.workspacePath, a hint for lists.
+  where: () => ({ ...hub.sessionWhere(), ...(inWorkspace(review).workspacePath ? { home: inWorkspace(review).workspacePath } : {}), ...(home ? { bound: home } : {}) }),
   render: () => render(),
   // What X picked may not be in the list any more: A never decides a finding the person cannot see.
   filtered: () => ((selected = new Set()), render()),

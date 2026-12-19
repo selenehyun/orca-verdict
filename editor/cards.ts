@@ -11,7 +11,7 @@ import { inTab, revertToDisk } from './sync'
 import { mergeReview } from '../src/merge'
 import { focusTerminal, pendingActions, waits, whole, why } from './pending'
 import { busyBtn, failNote, LONG } from './github'
-import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, savePrefs, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setUnknownHandoff, unknownHandoff, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
@@ -51,12 +51,10 @@ function toCheck() {
 /** The last hand-off: this session's, else the one the file records. Its key is the set of decisions it sent. */
 const lastHandoff = () => handoff?.result ?? review?.handoff
 /** Send is refused while one is in flight, while an unconfirmed one is unchecked, and for the same decisions again. */
-const blocked = () => (review && !unsure ? sendBlocked(review, lastHandoff()?.key, handoffBusy(), prefs.unknownHandoff) : 'busy') // unsure: 확인 first, never twice
+const blocked = () => (review && !unsure ? sendBlocked(review, lastHandoff()?.key, handoffBusy(), unknownHandoff) : 'busy') // unsure: 확인 first, never twice
 /** The submission whose delivery a restart left unknown: kept (in the review's view state) until it is known or sent again on purpose. */
 function setUnknown(key?: string) {
-  if (key) prefs.unknownHandoff = key
-  else delete prefs.unknownHandoff
-  savePrefs()
+  if (key !== unknownHandoff) setUnknownHandoff(key)
 }
 /** Nothing new to send, but the agent stopped with answers still owed: it can be asked again (the worker refuses while it works). */
 const again = () => {
@@ -233,7 +231,9 @@ function renderHandoff(r: Review) {
   if (code && RETRY_IN_WORKSPACE.includes(code)) return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error))
   // Nobody knows whether the agent got it: Send of the same decisions stays off; sending it again is a choice made here.
   if (blocked() === 'unknown')
-    return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(coded('handoff.unknown'))), ' ', button(t('action.retry'), { class: 'btn sm' }, () => (setUnknown(), (handoff = undefined), render())))
+    return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(coded('handoff.unknown'))), ' ', button(t('action.retry'), { class: 'btn sm' }, () => (setUnknown(), (handoff = undefined), finish())))
+  // Decisions changed since: they can go, but what the agent may already have is still said.
+  if (code === 'handoff.unknown') return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error))
   if (code === 'handoff.unsure' || code === 'handoff.restarted')
     return h(
       'div',
@@ -243,7 +243,7 @@ function renderHandoff(r: Review) {
       busyBtn(t('handoff.check'), { class: 'btn sm', 'data-anchor': 'handoff.check' }, presses.busy('check'), () => void checkHandoff()),
       failNote(presses, 'check', () => void checkHandoff())
     )
-  if (handoff?.error && code !== 'handoff.unknown') return h('div', { class: 'warn', role: 'alert' }, t('handoff.failed', { error: textOf(handoff.error).replace(/[.。．]\s*$/, '') || 'none' }))
+  if (handoff?.error) return h('div', { class: 'warn', role: 'alert' }, t('handoff.failed', { error: textOf(handoff.error).replace(/[.。．]\s*$/, '') || 'none' }))
   if (handoff?.text) {
     const term = handoff.terminalId
     // The agent waits for an answer in its terminal: the way there sits next to the wait.

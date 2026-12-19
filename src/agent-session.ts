@@ -357,12 +357,13 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   // The skill folders' review skills (user-only ones too), merged into the agent's report by the editor.
   orca.panels.handle('skills.scan', async ({ workspacePath, agent }) => ({ list: await scanSkills((await deps.resolveWorkspace(workspacePath)).path, agent) }))
-  orca.panels.handle('skills.cancel', async ({ home, review, run }) => {
+  orca.panels.handle('skills.cancel', async ({ bound, review, run }) => {
     // Only the file the editor is bound to (review.bind found it; the PR's workspace may be gone) and only the run it shows:
     // a path hint could name an older copy of the review, whose run is not this one.
-    const file = home ? await findReviewFile([home], review.title, review.findingIds, review.id) : undefined
+    const file = bound ? await findReviewFile([bound], review.title, review.findingIds, review.id) : undefined
     if (!file) throw new Error(coded('skills.noFile'))
-    await updateReview(file, (r) => (r.skillRun?.id === run ? cancelRun(r) : r))
+    // Another run took its place: said, not reported as cancelled.
+    await updateReview(file, (r) => (r.skillRun?.id === run ? cancelRun(r) : runActive(r) ? coded('skills.running') : r))
     return { ok: true as const }
   })
 }

@@ -16,7 +16,7 @@ import type { Applied, Mutation, Seen } from './github'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
-export type SkillsWhere = { workspacePath?: string; github?: PrWhere; home?: string; review: { title: string; findingIds: string[]; id?: string } }
+export type SkillsWhere = { workspacePath?: string; github?: PrWhere; home?: string; /** The editor's file folder as review.bind found it. */ bound?: string; review: { title: string; findingIds: string[]; id?: string } }
 
 /** The director as the editor sees it: whether plans can come, and from what. */
 export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm; /** PR mode: the model's start order and summaries are still coming; `director.open` again answers once they are there. */ warming?: boolean }
@@ -125,7 +125,7 @@ declare module 'orca' {
     /** Before a session reports: one claude -p in the review's workspace lists the review skills it can invoke. */
     'skills.list': { input: { workspacePath: string; locale: string }; output: { list: Skill[]; agent: string } }
     /** Drops the queued skills of the run (the running one finishes). */
-    /** Cancels run `run` in the editor's bound file (`home`) only. */
+    /** Cancels run `run` in the editor's bound file (`bound`) only. */
     'skills.cancel': { input: SkillsWhere & { run: string }; output: { ok: true } }
     /** Whether that terminal's session started before its Verdict tools had review_reply (needs a restart). */
     'ask.session': { input: { terminalId: string }; output: { stale?: boolean } }
