@@ -131,6 +131,7 @@ Orca starts a plugin's MCP server with the manifest's `command` and `args`, unch
 There is no build step for the worker or the editor. Two bundles are committed: the MCP server (`scripts/build-mcp.sh`) and Monaco (`scripts/vendor-monaco.sh`).
 
 ```sh
+orca plugin types .     # once in a new clone: the types tsc needs
 sh scripts/check.sh     # every check, before pushing
 node scripts/docs.mjs   # updates this README's generated parts and images
 ```

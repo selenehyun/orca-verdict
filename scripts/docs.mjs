@@ -28,28 +28,31 @@ for (const [file, parts] of Object.entries(docParts(manifest, TOOLS))) {
 if (process.platform === 'darwin') stale.push(...(await images({ write: !check })))
 else console.log('README images: not checked (they are drawn on macOS)')
 
+const pictures = [manifest.cover.path, ...manifest.screenshots.map((s) => s.path)]
+const shown = [...pictures] // and the README's, added below
+
 // GitHub's heading anchors.
 const slug = (h) => h.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-')
 const prose = (doc) => doc.replace(/^```[\s\S]*?^```/gm, '')
 for (const file of ['README.md', 'AGENTS.md', 'docs/reference.md']) {
   const doc = prose(read(file))
-  for (const [, md, html] of doc.matchAll(/\]\(([^)\s]+)\)|(?:src|srcset|href)="([^"]+)"/g)) {
-    const link = md ?? html
+  const links = [...doc.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)|^\[[^\]]+\]:\s+(\S+)|(?:src|href)="([^"]+)"|srcset="([^"]+)"/gm)]
+  for (const link of links.flatMap(([, md, ref, html, set]) => set?.split(',').map((c) => c.trim().split(/\s+/)[0]) ?? [md ?? ref ?? html])) {
     if (/^[a-z]+:/.test(link)) continue
     const [path, anchor] = link.split('#')
     const target = path ? join(dirname(file), path) : file
+    if (file === 'README.md' && /\.(png|gif|jpe?g|svg|webp)$/.test(target)) shown.push(target)
     if (!existsSync(join(root, target))) broken.push(`${file}: ${link} does not exist`)
     else if (anchor && ![...prose(read(target)).matchAll(/^#+ (.+)$/gm)].some((m) => slug(m[1]) === anchor)) broken.push(`${file}: ${link}: no such heading`)
   }
 }
 const readme = read('README.md')
-const pictures = [manifest.cover.path, ...manifest.screenshots.map((s) => s.path)]
 for (const p of pictures) if (!existsSync(join(root, p))) broken.push(`orca-plugin.json: ${p} does not exist`)
-for (const p of [...pictures, ...[...readme.matchAll(/[\w./-]+\.(?:png|gif|jpe?g|svg|webp)/g)].map((m) => m[0])])
+for (const p of new Set(shown))
   if (!IMAGES.includes(p) && !broken.some((b) => b.includes(p))) broken.push(`${p} has no scene in scripts/shots/readme.mjs`)
 for (const f of readdirSync(join(root, 'assets'))) {
   const p = `assets/${f}`
-  if (!readme.includes(p) && ![manifest.icon, ...pictures].includes(p)) broken.push(`${p} is used nowhere: delete it`)
+  if (p !== manifest.icon && !shown.includes(p)) broken.push(`${p} is used nowhere: delete it`)
 }
 for (const [, name] of readme.matchAll(/`(review_\w+)`/g)) if (!TOOLS.some((t) => t.name === name)) broken.push(`README.md: there is no MCP tool ${name}`)
 

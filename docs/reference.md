@@ -384,7 +384,7 @@ The diff view is Monaco's `DiffEditor`, one per file. Each file keeps a track as
 
 ### Screenshots without Orca
 
-`scripts/shots/` (dev only, not part of the plugin) runs the real editor bundle in headless Chrome against a stubbed frame API and a recorded PR (`gh-stub.js`, `sandbox-pr1.rec.json`), driven with trusted CDP input. Output goes to `.shots/` in the checkout (gitignored). It serves only the page's files (`scripts/shots/`, `.shots/`, `vendor/`) on a free loopback port and Chrome picks its own debugging port, so several worktrees can run it at once.
+`scripts/shots/` (dev only, not part of the plugin) runs the real editor bundle in headless Chrome against a stubbed frame API and a recorded PR (`gh-stub.js`, `sandbox-pr1.rec.json`), driven with trusted CDP input. Output goes to `.shots/` in the checkout (gitignored). It serves only the page's files (`scripts/shots/`, `.shots/`, `vendor/`, `examples/`) on a free loopback port and Chrome picks its own debugging port, so several worktrees can run it at once.
 
 ```sh
 sh scripts/shots/build.sh                          # bundles editor/main.ts into .shots/main.js; rerun after editor changes
@@ -401,7 +401,7 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 `node scripts/docs.mjs` rebuilds the MCP bundle, then writes the generated blocks and the images in `assets/`. The images are listed in `scripts/shots/readme.mjs` and drawn from seeded samples with a fixed size, language, clock and time zone, without animation. To add one, add a scene there and use `assets/<name>-dark.png` and `-light.png`.
 
-`node scripts/docs.mjs --check` (in `scripts/check.sh`) draws the images again and fails when more than 10 pixels differ visibly. It skips the drawing when nothing that reaches the screen changed since its last clean run in that checkout (`.shots/readme-images-ok`). A macOS or Chrome update can change the text drawing of every image; run the command and commit the new ones. Only macOS has the fonts, so CI (`.github/workflows/docs.yml`) checks everything but the images.
+`node scripts/docs.mjs --check` (in `scripts/check.sh`) draws the images again and fails when more than 10 pixels differ. It skips the drawing when nothing that reaches the screen changed since its last clean run in that checkout (`.shots/readme-images-ok`). A macOS or Chrome update can change the text drawing of every image; run the command and commit the new ones. Only macOS has the fonts, so CI (`.github/workflows/docs.yml`) checks everything but the images.
 
 ## Parallel development
 

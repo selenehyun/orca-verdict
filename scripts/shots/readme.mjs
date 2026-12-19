@@ -31,12 +31,25 @@ function inputsKey() {
 }
 
 async function draw(s) {
-  const env = { ...process.env, W: '1440', DSF: '1', LOC: 'en', THEME: s.theme, GH: '', ...s.env }
+  // Not the caller's whole environment: real.mjs reads names such as DEBUG, WRAP and COLOR from it.
+  const { PATH, HOME, TMPDIR } = process.env
+  const env = { PATH, HOME, TMPDIR, CHROME, W: '1440', DSF: '1', LOC: 'en', THEME: s.theme, GH: '', ...s.env }
   const shot = join(out, `readme-${s.name}-${s.theme}.png`)
   const { stdout } = await promisify(execFile)(process.execPath, [join(root, 'scripts/shots/real.mjs'), 'quiet', `../../${s.file}`, 'split', 'readme', s.ready, shot, join(root, s.path)], { env })
   const differ = Number(/DIFFER (-?\d+)/.exec(stdout)?.[1] ?? NaN)
   if (Number.isNaN(differ)) throw new Error(`${s.path}: no answer from real.mjs: ${stdout}`)
-  return { path: s.path, shot, differ, stale: differ < 0 || differ > MAX_PIXELS }
+  return { path: s.path, shot, differ, stale: differ < 0 || differ > MAX_PIXELS, bytes: readFileSync(shot) }
+}
+
+/** A difference counts only once two draws in a row agree: a busy machine can fail one or catch it still loading. */
+async function settled(s) {
+  let last, error
+  for (let i = 0; i < 4; i++) {
+    const r = await draw(s).catch((e) => ((error = e), undefined))
+    if (r && (!r.stale || last?.bytes.equals(r.bytes))) return r
+    last = r
+  }
+  throw error ?? new Error(`${s.path}: no two draws came out the same`)
 }
 
 /** Draws the images and returns a line per stale one; `write` replaces those. Skips the drawing when nothing that
@@ -46,11 +59,7 @@ export async function images({ write }) {
   execFileSync('sh', [join(root, 'scripts/shots/build.sh')], { stdio: ['ignore', 'ignore', 'pipe'] })
   const seen = join(out, 'readme-images-ok')
   try { if (readFileSync(seen, 'utf8') === inputsKey()) return [] } catch {}
-  const results = await Promise.all(SHOTS.map(async (s) => {
-    const first = await draw(s)
-    // Drawn again before it counts: a busy machine can catch a screen that was still loading.
-    return first.stale ? draw(s) : first
-  }))
+  const results = await Promise.all(SHOTS.map(settled))
   const stale = results.filter((r) => r.stale)
   if (write) for (const r of stale) copyFileSync(r.shot, join(root, r.path))
   if (write || !stale.length) writeFileSync(seen, inputsKey())

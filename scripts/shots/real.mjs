@@ -182,7 +182,7 @@ if (process.argv[5] === 'readme') {
     const a = await px('${old}'), b = await px('${last}')
     if (a.width !== b.width || a.height !== b.height) return -1
     let n = 0
-    for (let i = 0; i < a.data.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(a.data[i + c] - b.data[i + c]) > 8)) n++
+    for (let i = 0; i < a.data.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(a.data[i + c] - b.data[i + c]) > 2)) n++
     return n
   })()`)
   if (!Number.isInteger(differ)) (console.error('could not compare with the committed image'), process.exit(1))
