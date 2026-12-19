@@ -155,6 +155,15 @@ test('a stale copy of a review never brings back a dismissal the person took bac
     assert.deepEqual(await ids(), [], 'nor on the next sync, with both files already read')
     await rm(join(dir, 'r1.orcareview'))
     assert.deepEqual(await ids(), [], 'nor once only the old copy is left')
+    // Three copies: one never decided does not hide when the decision was taken back.
+    await rm(ledgerPath(root, 'feature'))
+    assert.deepEqual(await ids(), ['r1/f1 01'])
+    await put({}, accepted(2))
+    await writeFile(join(dir, 'z-old.orcareview'), review(dismissed(1)))
+    assert.deepEqual(await ids(), [])
+    await rm(join(dir, 'a-copy.orcareview'))
+    assert.deepEqual(await ids(), [])
+    await rm(join(dir, 'z-old.orcareview'))
     // Put back to undecided by undo: the time of the undo counts.
     await put({ undoneAt: '2026-01-04T00:00:00Z' }, dismissed(3))
     assert.deepEqual(await ids(), [])
@@ -166,6 +175,13 @@ test('a stale copy of a review never brings back a dismissal the person took bac
     const stale = parseReview(review(accepted(5)))
     assert.ok(stale.ok && (await recordDecisions(root, stale.review)).added === 0)
     assert.deepEqual(await ids(), ['r1/f1 06'])
+    // The same dismissal put back by undo is still of the commit it was made on.
+    const made = (await syncedLedger(root, 'feature')).entries[0].commit
+    await git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'b')
+    await git(root, 'branch', '-f', 'feature')
+    await put({ ...dismissed(6), undoneAt: '2026-01-08T00:00:00Z' }, accepted(7))
+    const [back] = (await syncedLedger(root, 'feature')).entries
+    assert.deepEqual([back.at, back.undoneAt, back.commit === made], ['2026-01-06T00:00:00Z', '2026-01-08T00:00:00Z', true])
   } finally {
     await cleanup()
   }

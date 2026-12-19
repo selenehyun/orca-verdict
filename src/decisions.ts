@@ -39,15 +39,16 @@ export const decidedAt = (f: Pick<Finding, 'decision' | 'undoneAt'>) => [f.decis
 /** Two decisions made apart from each other, in two tabs: whether `a` stays. The later made one does, the later sent one of the
  *  same; an undo took back another decision than `b`, so it never beats it, however late it was pressed. */
 export const outlasts = (a: Decision | undefined, b: Decision | undefined) => (a?.at ?? '') > (b?.at ?? '') || (a?.at === b?.at && (a?.sentAt ?? '') >= (b?.sentAt ?? ''))
-const unchanged = (now: Decision | undefined, made: Decision | undefined) => now?.at === made?.at && sameDecision(now, made)
+export const unchanged = (now: Decision | undefined, made: Decision | undefined) => now?.at === made?.at && sameDecision(now, made)
 /** `f` with decision `d` put back, and when. Where the one it replaces was sent since, the agent has that one: `d` is submitted
  *  only if the agent has it too, and keeps when the newest was sent (fixAnswers). */
-const putBack = (r: Review, f: Finding, d: Decision | undefined, at: string): Finding => {
-  const { decision: now, ...rest } = f
-  if (!d) return { ...rest, undoneAt: at }
+export const putBack = (r: Review, f: Finding, d: Decision | undefined, at?: string): Finding => {
+  const { decision: now, undoneAt: _was, ...bare } = f
+  const rest = { ...bare, ...(at ? { undoneAt: at } : {}) }
+  if (!d) return rest
   const { submitted, ...draft } = d
   const sentAt = now?.sentAt ?? d.sentAt
-  return { ...rest, decision: { ...draft, ...(submitted && (!now?.submitted || agentHas(r, f, d)) ? { submitted } : {}), ...(sentAt ? { sentAt } : {}) }, undoneAt: at }
+  return { ...rest, decision: { ...draft, ...(submitted && (!now?.submitted || agentHas(r, f, d)) ? { submitted } : {}), ...(sentAt ? { sentAt } : {}) } }
 }
 
 /** Whether a fix was made for decision `d` as last sent: for its option, and read from a file that had that send (a late
@@ -75,9 +76,8 @@ export function reduce(review: Review, action: Action): Result {
           : action.type === 'choose'
             ? { state: 'accepted', choice: action.choice, at: action.at }
             : { state: 'dismissed', reason: action.reason, ...(action.text ? { text: action.text } : {}), at: action.at }
-      const entries = review.findings.filter((f) => ids.has(f.id) && !sameDecision(f.decision, decision)).map((f) => ({ id: f.id, made: decision, decision: f.decision }))
-      if (!entries.length) return { review }
-      const undo: Undo = { type: 'restore', entries }
+      // One that has it already keeps its own: undoing this press leaves it as it is, and undoes nothing pressed before.
+      const undo: Undo = { type: 'restore', entries: review.findings.filter((f) => ids.has(f.id)).map((f) => ({ id: f.id, made: sameDecision(f.decision, decision) ? f.decision! : decision, decision: f.decision })) }
       // The decision it already has, pressed again, or the one last sent, put back: nothing to send, so it is as it was sent.
       // Not over a submitted one: that went out after the last recorded hand-off (it may still be on its way), so the
       // hand-off's key no longer says what the agent has.
@@ -88,7 +88,7 @@ export function reduce(review: Review, action: Action): Result {
     case 'restore': {
       const by = new Map(action.entries.map((e) => [e.id, e]))
       const ids = new Set(review.findings.filter((f) => by.has(f.id) && unchanged(f.decision, by.get(f.id)!.made)).map((f) => f.id))
-      return { review: ids.size ? withFindings(review, ids, (f) => putBack(review, f, by.get(f.id)!.decision, action.at)) : review }
+      return { review: ids.size ? withFindings(review, ids, (f) => (unchanged(by.get(f.id)!.decision, by.get(f.id)!.made) ? f : putBack(review, f, by.get(f.id)!.decision, action.at))) : review }
     }
     case 'ask': {
       const text = action.text.trim()

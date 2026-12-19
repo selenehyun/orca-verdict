@@ -5846,7 +5846,7 @@ async function migrate(root, l) {
 function takenBack(copies, e) {
   const same2 = copies.filter((r) => e.id === `${r.id}/${e.findingId}`);
   const gone = same2.flatMap(settledOf).filter((x) => x.id === e.id);
-  return gone.some((x) => x.at && x.at >= e.at) || gone.some((x) => !x.at) && !same2.some((r) => entriesOf(r, "").some((x) => x.id === e.id));
+  return gone.some((x) => x.at && x.at >= since(e)) || gone.some((x) => !x.at) && !same2.some((r) => entriesOf(r, "").some((x) => x.id === e.id));
 }
 async function reviewCopies(root) {
   const dir = reviewsDirOf(root);
@@ -5860,11 +5860,11 @@ async function fold(root, branch, entries, settled) {
   const ledger = await readLedger(root, branch);
   const next = addEntries(ledger, entries, settled);
   if (!next.added) return { ledger, added: 0 };
-  const known2 = new Map(ledger.entries.map((e) => [e.id, e.at]));
+  const known2 = new Map(ledger.entries.map((e) => [e.id, since(e)]));
   const left = new Set(next.ledger.entries.map((e) => e.id));
   const fresh = [];
-  for (const e of next.ledger.entries) if (known2.get(e.id) !== e.at) fresh.push({ ...e, commit: e.commit || await decisionCommit(root, branch, e.at) });
-  const gone = settled.filter((x) => known2.has(x.id) && !left.has(x.id));
+  for (const e of next.ledger.entries) if (known2.get(e.id) !== since(e)) fresh.push({ ...e, commit: e.commit || await decisionCommit(root, branch, e.at) });
+  const gone = [...known2.keys()].filter((id) => !left.has(id)).map((id) => ({ id, at: next.ledger.dropped?.[id] ?? "" }));
   const dir = await realReviewsDir(root);
   await excludeReviews(root);
   const out = addEntries(await readLedger(root, branch), fresh, gone);
@@ -5939,7 +5939,7 @@ async function placeOf(root, e, head, diffs) {
 async function decidedBefore(root, l, f, heads, diffs = /* @__PURE__ */ new Map(), tree) {
   let here;
   let near;
-  for (const entry2 of l.entries.filter((e) => e.file === f.file).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0)) {
+  for (const entry2 of l.entries.filter((e) => e.file === f.file).sort((a, b) => since(a) < since(b) ? 1 : since(a) > since(b) ? -1 : 0)) {
     const equal = foldTitle(entry2.title) === foldTitle(f.title);
     const quoted = sameText(entry2.quote, f.quote);
     const alike = equal || sameSymptom({ file: entry2.file, title: entry2.title }, { file: f.file, title: f.title });
@@ -5958,6 +5958,7 @@ async function decidedBefore(root, l, f, heads, diffs = /* @__PURE__ */ new Map(
   const entry = here ?? near;
   return entry && { entry, match: "similar" };
 }
+var since = (e) => e.undoneAt ?? e.at;
 var emptyLedger = (branch) => ({ schema: "orca-review-decisions/1", branch, entries: [] });
 var ledgerName = (branch) => `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_").slice(0, 80)}.${createHash("sha256").update(branch).digest("hex").slice(0, 12)}.decisions.json`;
 function entriesOf(r, commit) {
@@ -5978,7 +5979,8 @@ function entriesOf(r, commit) {
         ...d.text ? { text: d.text } : {},
         ...d.choice ? { choice: d.choice } : {},
         commit,
-        at: decidedAt(f)
+        at: d.at,
+        ...decidedAt(f) > d.at ? { undoneAt: decidedAt(f) } : {}
       }
     ];
   });
@@ -5988,20 +5990,21 @@ var settledOf = (r) => r.findings.filter((f) => !f.decision || f.decision.submit
 function addEntries(l, entries, settled = []) {
   const have = new Map(l.entries.map((e) => [e.id, e]));
   const dropped = { ...l.dropped };
-  const gone = new Map(Object.entries(dropped));
-  for (const x of settled) if (x.at > (gone.get(x.id) ?? "")) gone.set(x.id, x.at);
+  const latest = /* @__PURE__ */ new Map();
+  for (const x of settled) if (x.at >= (latest.get(x.id) ?? "")) latest.set(x.id, x.at);
   const given = new Set(entries.map((e) => e.id));
   let added = 0;
-  for (const { id, at: at2 } of settled) {
+  for (const [id, at2] of latest) {
     const was = have.get(id);
-    if (!was || (at2 ? gone.get(id) < was.at : given.has(id))) continue;
+    if (!was || (at2 ? at2 < since(was) : given.has(id))) continue;
     have.delete(id);
-    if (at2) dropped[id] = gone.get(id);
+    if (at2) dropped[id] = at2;
     added++;
   }
   for (const e of entries) {
-    if ((have.get(e.id)?.at ?? gone.get(e.id) ?? "") >= e.at) continue;
-    have.set(e.id, e);
+    const was = have.get(e.id);
+    if ([was ? since(was) : "", dropped[e.id] ?? "", latest.get(e.id) ?? ""].some((at2) => at2 >= since(e))) continue;
+    have.set(e.id, was?.at === e.at ? { ...was, undoneAt: since(e) } : e);
     delete dropped[e.id];
     added++;
   }

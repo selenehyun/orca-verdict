@@ -136,6 +136,9 @@ test('undo puts back only the decision its own action made: one another tab made
   const one = reduce(other.review, { ...other.undo!, at: t(12) }).review
   assert.deepEqual(find(one, id).decision, { state: 'accepted', at: t(10) })
   assert.equal(find(reduce(one, { ...accepted.undo!, at: t(13) }).review, id).decision, undefined)
+  // Pressed again on the decision it already has: undoing that press changes no decision.
+  const twice = reduce(accepted.review, { type: 'accept', ids: [id], at: t(11) })
+  assert.deepEqual(find(reduce(twice.review, { ...twice.undo!, at: t(12) }).review, id), find(accepted.review, id))
   // Sent since: what is put back is not what the agent has.
   const sent = reduce(reduce(reduce(accepted.review, { type: 'submit', at: t(10) }).review, { type: 'dismiss', ids: [id], reason: 'intended', at: t(11) }).review, { type: 'submit', at: t(11) }).review
   const back = reduce(sent, { type: 'restore', at: t(12), entries: [{ id, made: { state: 'dismissed', reason: 'intended', at: t(11) }, decision: { state: 'accepted', at: t(10), submitted: true, sentAt: t(10) } }] }).review

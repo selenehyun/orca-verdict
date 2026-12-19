@@ -128,7 +128,7 @@ async function migrate(root: string, l: Ledger): Promise<Ledger> {
 function takenBack(copies: Review[], e: LedgerEntry): boolean {
   const same = copies.filter((r) => e.id === `${r.id}/${e.findingId}`)
   const gone = same.flatMap(settledOf).filter((x) => x.id === e.id)
-  return gone.some((x) => x.at && x.at >= e.at) || (gone.some((x) => !x.at) && !same.some((r) => entriesOf(r, '').some((x) => x.id === e.id)))
+  return gone.some((x) => x.at && x.at >= since(e)) || (gone.some((x) => !x.at) && !same.some((r) => entriesOf(r, '').some((x) => x.id === e.id)))
 }
 /** Every review in the reviews folder, with its id or else its file name, as a ledger keys it. */
 async function reviewCopies(root: string): Promise<Review[]> {
@@ -146,11 +146,11 @@ async function fold(root: string, branch: string, entries: LedgerEntry[], settle
   const ledger = await readLedger(root, branch)
   const next = addEntries(ledger, entries, settled)
   if (!next.added) return { ledger, added: 0 }
-  const known = new Map(ledger.entries.map((e) => [e.id, e.at]))
+  const known = new Map(ledger.entries.map((e) => [e.id, since(e)]))
   const left = new Set(next.ledger.entries.map((e) => e.id))
   const fresh: LedgerEntry[] = []
-  for (const e of next.ledger.entries) if (known.get(e.id) !== e.at) fresh.push({ ...e, commit: e.commit || (await decisionCommit(root, branch, e.at)) })
-  const gone = settled.filter((x) => known.has(x.id) && !left.has(x.id))
+  for (const e of next.ledger.entries) if (known.get(e.id) !== since(e)) fresh.push({ ...e, commit: e.commit || (await decisionCommit(root, branch, e.at)) })
+  const gone = [...known.keys()].filter((id) => !left.has(id)).map((id) => ({ id, at: next.ledger.dropped?.[id] ?? '' }))
   const dir = await realReviewsDir(root)
   await excludeReviews(root)
   const out = addEntries(await readLedger(root, branch), fresh, gone)
@@ -271,7 +271,7 @@ async function placeOf(root: string, e: LedgerEntry, head: string | undefined, d
 export async function decidedBefore(root: string, l: Ledger, f: Pick<Finding, 'file' | 'line' | 'title' | 'shortTitle' | 'quote'>, heads: (string | undefined)[], diffs: Diffs = new Map(), tree?: string): Promise<{ entry: LedgerEntry; match: 'same' | 'changed' | 'similar' } | undefined> {
   let here: LedgerEntry | undefined
   let near: LedgerEntry | undefined
-  for (const entry of l.entries.filter((e) => e.file === f.file).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))) {
+  for (const entry of l.entries.filter((e) => e.file === f.file).sort((a, b) => (since(a) < since(b) ? 1 : since(a) > since(b) ? -1 : 0))) {
     const equal = foldTitle(entry.title) === foldTitle(f.title)
     const quoted = sameText(entry.quote, f.quote) // an imported finding has no quote: then the line alone is the place
     const alike = equal || sameSymptom({ file: entry.file, title: entry.title }, { file: f.file, title: f.title })
@@ -315,7 +315,11 @@ export type LedgerEntry = {
   /** The branch's commit when the decision was made: a re-review diffs the file from here. */
   commit: string
   at: string
+  /** When undo put this decision back after another one (Finding.undoneAt): it orders the entries, `at` and `commit` stay the decision's. */
+  undoneAt?: string
 }
+/** An entry's time for newest wins (decidedAt). */
+const since = (e: LedgerEntry) => e.undoneAt ?? e.at
 export type Ledger = { schema: 'orca-review-decisions/1'; branch: string; entries: LedgerEntry[]; /** Older ledgers merged in (migrate). */ migrated?: string[]; /** Entries taken back, by id, and when: a copy of the review that still holds the older decision does not bring it back. */ dropped?: Record<string, string> }
 export const emptyLedger = (branch: string): Ledger => ({ schema: 'orca-review-decisions/1', branch, entries: [] })
 
@@ -342,7 +346,8 @@ export function entriesOf(r: Pick<Review, 'id' | 'title' | 'findings'>, commit: 
         ...(d.text ? { text: d.text } : {}),
         ...(d.choice ? { choice: d.choice } : {}),
         commit,
-        at: decidedAt(f)
+        at: d.at,
+        ...(decidedAt(f) > d.at ? { undoneAt: decidedAt(f) } : {})
       }
     ]
   })
@@ -362,20 +367,22 @@ const settledOf = (r: Pick<Review, 'id' | 'title' | 'findings'>): Settled[] =>
 export function addEntries(l: Ledger, entries: LedgerEntry[], settled: Settled[] = []): { ledger: Ledger; added: number } {
   const have = new Map(l.entries.map((e) => [e.id, e]))
   const dropped = { ...l.dropped }
-  const gone = new Map(Object.entries(dropped))
-  for (const x of settled) if (x.at > (gone.get(x.id) ?? '')) gone.set(x.id, x.at)
+  const latest = new Map<string, string>()
+  for (const x of settled) if (x.at >= (latest.get(x.id) ?? '')) latest.set(x.id, x.at)
   const given = new Set(entries.map((e) => e.id))
   let added = 0
-  for (const { id, at } of settled) {
+  for (const [id, at] of latest) {
     const was = have.get(id)
-    if (!was || (at ? gone.get(id)! < was.at : given.has(id))) continue
+    if (!was || (at ? at < since(was) : given.has(id))) continue
     have.delete(id)
-    if (at) dropped[id] = gone.get(id)!
+    if (at) dropped[id] = at
     added++
   }
   for (const e of entries) {
-    if ((have.get(e.id)?.at ?? gone.get(e.id) ?? '') >= e.at) continue
-    have.set(e.id, e)
+    const was = have.get(e.id)
+    if ([was ? since(was) : '', dropped[e.id] ?? '', latest.get(e.id) ?? ''].some((at) => at >= since(e))) continue
+    // The same decision put back by undo: still of the commit and line it was made on.
+    have.set(e.id, was?.at === e.at ? { ...was, undoneAt: since(e) } : e)
     delete dropped[e.id]
     added++
   }

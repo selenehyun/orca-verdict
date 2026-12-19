@@ -2,7 +2,7 @@
 // direct write at hand-off (src/handoff.ts) use the same rules.
 import { type Answer, type Finding, parseReview, type ParseResult, type Review, type ReviewFile, serializeReview, type Step } from './format'
 import { carryReview } from './gh-model'
-import { outlasts } from './decisions'
+import { outlasts, putBack, unchanged } from './decisions'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -150,10 +150,12 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
     const m = mineById.get(o.id)
     if (!m) return o
     const b = baseById.get(o.id)
-    // Decided on both sides since: the newer decision stays (decisions.ts outlasts).
-    const mineDecides = !same(b?.decision, m.decision) && (same(b?.decision, o.decision) || outlasts(m.decision, o.decision))
-    const { decision, undoneAt } = mineDecides ? m : o
-    const { decision: _drop, undoneAt: _undone, ...rest } = o
+    // Decided on both sides since: the newer decision stays (decisions.ts outlasts). One side only sent the decision they both
+    // had: the other's new decision, or its undo of that one, stays.
+    const [mineNew, diskNew] = [!unchanged(b?.decision, m.decision), !unchanged(b?.decision, o.decision)]
+    const mineDecides = mineNew !== diskNew ? mineNew : !same(b?.decision, m.decision) && (same(b?.decision, o.decision) || outlasts(m.decision, o.decision))
+    // The disk's was sent after the tab's: the agent has that one (putBack).
+    const { decision, undoneAt, ...rest } = !mineDecides ? o : (m.decision?.sentAt ?? '') < (o.decision?.sentAt ?? '') ? putBack(outside, o, m.decision, m.undoneAt) : { ...o, decision: m.decision, undoneAt: m.undoneAt }
     // Steps are the agent's, requests the human's; both merge by id, and the agent's copy of a request
     // (with answeredAt) wins.
     const explain =

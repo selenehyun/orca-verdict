@@ -124,16 +124,14 @@ export async function latestSelfMarkdown(root: string): Promise<{ dir: string; t
   )
   return found.filter((x) => !!x).sort((a, b) => b!.t - a!.t)[0]
 }
-/** Opens the review imported from a report, importing it first unless that very report already was. */
-async function openReport(orca: OrcaWorkerApi, ws: Workspace, file: string): Promise<string | undefined> {
-  const data: unknown = JSON.parse(await readFile(file, 'utf8'))
-  const id = importId(data)
+/** The review of a report, imported first unless that very report already was. */
+async function importReport(ws: Workspace, file: string): Promise<{ rel: string; have: boolean } | undefined> {
+  const id = importId(JSON.parse(await readFile(file, 'utf8')))
   if (!id) return undefined
   const rel = join(REVIEWS, `${id}.orcareview`)
   const have = await stat(join(ws.path, rel)).then(() => true, () => false)
-  if (!have) await callTool('review_import', { workspace: ws.path, data, id }, { cwd: ws.path })
-  await openInEditor(orca, ws, rel)
-  return `${have ? 'Opened' : 'Imported and opened'} ${rel}`
+  if (!have) await callTool('review_import', { workspace: ws.path, path: file, id }, { cwd: ws.path })
+  return { rel, have }
 }
 
 /** Orca starts the manifest's MCP server without a plugin path, so its launcher reads this file to find mcp/server.mjs. */
@@ -680,12 +678,17 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (md && md.t > newestAt && md.t > (report?.t ?? 0)) return convert(ws, md)
     if (report && report.t > newestAt) {
       const which = `${report.file}:${report.t}`
-      const opened = await openReport(orca, ws, report.file).catch((e: Error) => e)
-      if (typeof opened === 'string') return opened
-      if (opened && refused !== which) {
-        refused = which
-        orca.log(`self-review import failed: ${opened.message}`)
-        return notice(t('statusbar.importFailed'), t('statusbar.importFailedHow', { error: textOf(opened.message) }), 'warning')
+      const got = await importReport(ws, report.file).catch((e: Error) => e)
+      if (got instanceof Error) {
+        if (refused !== which) {
+          refused = which
+          orca.log(`self-review import failed: ${got.message}`)
+          const error = textOf(got.message)
+          return notice(t('statusbar.importFailed'), newest ? t('statusbar.importFailedHow', { error }) : error, 'warning')
+        }
+      } else if (got) {
+        await openInEditor(orca, ws, got.rel)
+        return `${got.have ? 'Opened' : 'Imported and opened'} ${got.rel}`
       }
     }
     if (newest) {
