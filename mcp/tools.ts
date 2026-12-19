@@ -5,7 +5,7 @@ import { lstat, readdir, readFile, realpath, stat, writeFile } from 'node:fs/pro
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileStatus, isRepoPath, parseReview, serializeReview, type Finding, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings } from '../src/decisions'
-import { branchOf, excludeReviews, ledgerPath, matchEntry, placeChanged, realReviewsDir, recordDecisions, reviewsDirOf, sameSymptom, syncedLedger } from '../src/ledger-io'
+import { branchOf, emptyLedger, excludeReviews, ledgerPath, matchEntry, onBranch, placeChanged, realReviewsDir, recordDecisions, reviewsDirOf, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { importReview } from '../src/import'
 import { gitDiff, gitShow, gitWorkingDiff, isSafeRef, run as gitRun } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
@@ -206,7 +206,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const warnings: string[] = [...(opts.skipped ?? []).map((s) => `skipped ${s}`)]
   const dropped: { id: string; why: string }[] = []
   const branch = await branchOf(root, repo?.head)
-  const ledger = await syncedLedger(root, branch)
+  const ledger = into && !onBranch(into) ? emptyLedger(branch) : await syncedLedger(root, branch)
   const earlier = into ? [] : await previousFindings(dir, id as string, repo?.head, args.previous as string | undefined)
   const taken = new Set<string>()
   const findings: Obj[] = []

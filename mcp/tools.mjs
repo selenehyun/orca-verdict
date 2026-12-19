@@ -5315,28 +5315,34 @@ async function readLedger(root, branch) {
   }
   return emptyLedger(branch);
 }
-async function writeLedger(root, l) {
+async function saveEntries(root, branch, entries, settled) {
   const dir = await realReviewsDir(root);
   await excludeReviews(root);
-  await writeAtomic(join2(dir, ledgerName(l.branch)), JSON.stringify(l, null, 2) + "\n");
+  const next = addEntries(await readLedger(root, branch), entries, settled);
+  if (next.added) await writeAtomic(join2(dir, ledgerName(branch)), JSON.stringify(next.ledger, null, 2) + "\n");
+  return next;
 }
 async function decisionCommit(root, branch, at2) {
   const then = (await run(root, ["log", "-g", "-1", "--format=%H", `--before=${at2}`, branch, "--"]).catch(() => "")).trim();
   return then || (await run(root, ["rev-parse", "--verify", "-q", `${branch}^{commit}`]).catch(() => "")).trim() || await gitHead(root) || "HEAD";
 }
 async function stampedEntries(root, branch, l, r) {
+  const pinned = r.repo?.headSha;
   const have = new Map(l.entries.map((e) => [e.id, e.at]));
-  const entries = entriesOf(r, "");
-  for (const e of entries) if (have.get(e.id) !== e.at) e.commit = await decisionCommit(root, branch, e.at);
+  const entries = entriesOf(r, pinned ?? "");
+  if (!pinned) {
+    for (const e of entries) if (have.get(e.id) !== e.at) e.commit = await decisionCommit(root, branch, e.at);
+  }
   return entries;
 }
+var onBranch = (r) => !!r.repo || !r.github;
 async function recordDecisions(root, review) {
   const branch = await branchOf(root, review.repo?.head);
+  if (!onBranch(review)) return { branch, added: 0 };
   const entries = await stampedEntries(root, branch, await readLedger(root, branch), review);
-  if (!entries.length) return { branch, added: 0 };
-  const { ledger, added } = addEntries(await readLedger(root, branch), entries);
-  if (added) await writeLedger(root, ledger);
-  return { branch, added };
+  const settled = settledIds(review);
+  if (!addEntries(await readLedger(root, branch), entries, settled).added) return { branch, added: 0 };
+  return { branch, added: (await saveEntries(root, branch, entries, settled)).added };
 }
 var folded = /* @__PURE__ */ new Map();
 async function syncedLedger(root, branch) {
@@ -5349,6 +5355,7 @@ async function syncedLedger(root, branch) {
   let cache = folded.get(ledgerPath(root, branch));
   if (cache?.at !== at2) folded.set(ledgerPath(root, branch), cache = { at: at2, ids: /* @__PURE__ */ new Map() });
   const read = /* @__PURE__ */ new Map();
+  const [all, settled] = [[], []];
   for (const name of (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(".orcareview"))) {
     const st = await stat2(join2(dir, name)).catch(() => void 0);
     const tag = `${name}:${st?.mtimeMs}`;
@@ -5359,13 +5366,18 @@ async function syncedLedger(root, branch) {
     const h = r.repo?.head;
     const mine = r.status === "open" || !h || h === "HEAD" ? false : h === branch || /^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", h, branch]).then((b) => b.startsWith(h), () => void 0);
     if (mine === void 0) continue;
-    const entries = mine ? await stampedEntries(root, branch, ledger, { ...r, id: r.id ?? name.slice(0, -".orcareview".length) }) : [];
-    const next = addEntries(ledger, entries);
+    const named = { ...r, id: r.id ?? name.slice(0, -".orcareview".length) };
+    const entries = mine ? await stampedEntries(root, branch, ledger, named) : [];
+    const gone = mine ? settledIds(named) : [];
+    const next = addEntries(ledger, entries, gone);
+    const known2 = new Map(ledger.entries.map((e) => [e.id, e.at]));
+    all.push(...entries.filter((e) => known2.get(e.id) !== e.at));
+    settled.push(...gone.filter((id) => known2.has(id) && !entries.some((e) => e.id === id)));
     read.set(tag, entries.map((e) => e.id));
     ledger = next.ledger;
     added += next.added;
   }
-  if (added) await writeLedger(root, ledger);
+  if (added) ledger = (await saveEntries(root, branch, all, settled)).ledger;
   for (const [tag, ids] of read) cache.ids.set(tag, ids);
   return ledger;
 }
@@ -5393,7 +5405,7 @@ function entriesOf(r, commit) {
     if (!d?.submitted || d.state !== "dismissed" && !d.choice) return [];
     return [
       {
-        id: `${r.id ?? r.title}/${f.id}`,
+        id: entryId(r, f),
         findingId: f.id,
         file: f.file,
         line: f.line,
@@ -5410,9 +5422,13 @@ function entriesOf(r, commit) {
     ];
   });
 }
-function addEntries(l, entries) {
+var entryId = (r, f) => `${r.id ?? r.title}/${f.id}`;
+var settledIds = (r) => r.findings.filter((f) => !f.decision || f.decision.submitted).map((f) => entryId(r, f));
+function addEntries(l, entries, settled = []) {
   const have = new Map(l.entries.map((e) => [e.id, e]));
+  const keep = new Set(entries.map((e) => e.id));
   let added = 0;
+  for (const id of settled) if (!keep.has(id) && have.delete(id)) added++;
   for (const e of entries) {
     if (have.get(e.id)?.at === e.at) continue;
     have.set(e.id, e);
@@ -5701,7 +5717,7 @@ ${shaped.errors.join("\n")}`);
   const warnings = [...(opts.skipped ?? []).map((s) => `skipped ${s}`)];
   const dropped = [];
   const branch = await branchOf(root, repo?.head);
-  const ledger = await syncedLedger(root, branch);
+  const ledger = into && !onBranch(into) ? emptyLedger(branch) : await syncedLedger(root, branch);
   const earlier = into ? [] : await previousFindings(dir, id, repo?.head, args.previous);
   const taken = /* @__PURE__ */ new Set();
   const findings = [];
