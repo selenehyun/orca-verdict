@@ -19,7 +19,7 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const STATUSES: readonly SkillStatus[] = ['queued', 'running', 'done', 'failed', 'cancelled']
 const NAME_MAX = 120
 const DESC_MAX = 300
-const isName = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.length <= NAME_MAX && !/[\n`"]/.test(v)
+const isName = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.length <= NAME_MAX && !/[\x00-\x1f\x7f`"]/.test(v)
 export const isSession = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.length <= 200 && !/[\n"]/.test(v)
 
 /** The reported skills, checked; a string says what is wrong. Duplicate names keep the first. */
@@ -28,7 +28,7 @@ export function skillsOf(raw: unknown): Skill[] | string {
   const out: Skill[] = []
   for (const [i, s] of raw.entries()) {
     const name = isObj(s) && typeof s.name === 'string' ? s.name.trim() : undefined
-    if (!isName(name)) return `[${i}].name: a skill name (at most ${NAME_MAX} characters, no quotes or newlines)`
+    if (!isName(name)) return `[${i}].name: a skill name (at most ${NAME_MAX} characters, no quotes or control characters)`
     const description = typeof (s as Obj).description === 'string' ? ((s as Obj).description as string).trim().split('\n')[0].slice(0, DESC_MAX) : ''
     if (!out.some((x) => x.name === name)) out.push({ name, description })
   }
@@ -179,7 +179,7 @@ export type DriverDeps = {
 }
 /** maxMs: per skill, from when it starts running. */
 export const DRIVE = { pollMs: 2000, startMs: 60_000, maxMs: 2 * 60 * 60_000 }
-const IDLE = new Set(['done', 'waiting'])
+export const IDLE = new Set(['done', 'waiting'])
 const DONE = new Set(['done'])
 
 export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {

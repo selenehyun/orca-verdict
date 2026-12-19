@@ -107,13 +107,6 @@ export function findingState(f: Finding): FindingState {
   if (f.thread.some((e) => e.from === 'agent')) return 'answered'
   return 'undecided'
 }
-export const STATE_ICON: Record<FindingState, string> = {
-  undecided: '○',
-  accepted: '✓',
-  dismissed: '✕',
-  question: '?',
-  answered: '•'
-}
 
 /** List and J/K order: the review scale's rank (most important first), then the files' order, then line. */
 export function orderFindings(review: Review): Finding[] {

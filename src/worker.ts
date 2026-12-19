@@ -179,6 +179,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('review.status', async ({ text, tone, tooltip, locale, review }, { panel }) => {
     if (locale) setLocale(locale)
     if (review) {
+      // A closed tab's report never comes again: dropped once it no longer counts.
+      for (const [k, r] of reports) if (Date.now() - r.at >= STATUS_TTL_MS) reports.delete(k)
       reports.set(panel.id, { panel: panel.id, at: Date.now(), review })
       // Awaited: what the review holds now is the baseline before this report answers, so news right after it counts.
       await watch(review).catch((e: unknown) => orca.log(`watch: ${String(e)}`))
@@ -468,12 +470,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   /** Re-reviews in flight, by the earlier round's file: its editor and the status item say so meanwhile. */
-  const again = new Map<string, string>()
+  const again = new Map<string, { id: string; panels: Set<string> }>()
   const reviewingNotice = () => notice(t('again.busy'), t('again.busyHow'), 'bot', 'neutral')
   /** 다시 리뷰 요청: the agent session that made `file` reviews HEAD again as a new round (once at a time). */
   async function reviewAgain(ws: Workspace, file: string, panel?: string): Promise<string> {
     const pending = again.get(file)
-    if (pending && jobs.has(pending)) return reviewingNotice()
+    // Another tab pressing it meanwhile is told when it ends too.
+    if (pending && jobs.has(pending.id)) return (panel && pending.panels.add(panel), reviewingNotice())
     const parsed = parseReview(await readFile(file, 'utf8'))
     if (!parsed.ok) throw new Error(parsed.errors[0])
     const prev = parsed.review
@@ -484,13 +487,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     let id = head ? `${stem}-${head}` : `${stem}-r2`
     for (let n = 2; id === previous || (await exists(join(ws.path, REVIEWS, `${id}.orcareview`))); n++) id = `${stem}-${head || 'r'}-${n}`
     const by = prev.createdBy
+    const panels = new Set(panel ? [panel] : [])
     await agentJob(ws, id, AGAIN_PROMPT(file, id, previous), { ...(by?.sessionId ? { sessionId: by.sessionId } : { anyLive: true }), ...(by?.agent ? { agent: by.agent } : {}) }, `re-review ${previous}`, {
       busy: reviewingNotice,
       opened: { head: t('notify.again'), review: prev.title },
-      // The editor that asked shows "reviewing again" until told.
-      ended: panel ? (error) => orca.panels.post('review.againEnded', error ? { error } : {}, { panel }) : undefined
+      // The editors that asked show "reviewing again" until told.
+      ended: (error) => panels.forEach((p) => orca.panels.post('review.againEnded', error ? { error } : {}, { panel: p }))
     })
-    again.set(file, id)
+    again.set(file, { id, panels })
     return reviewingNotice()
   }
   orca.panels.handle('review.again', async ({ title, findingIds, workspacePath, id }, { panel }) => {

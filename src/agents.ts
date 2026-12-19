@@ -37,7 +37,6 @@ export const RECOMMENDED_MODELS: Record<Agent, Record<Role, { model?: string; ef
 /** The roles an agent can run within their latency (see the top). */
 export const CAN_RUN: Record<Agent, readonly Role[]> = { claude: ['director', 'explain', 'investigate'], codex: ['explain', 'investigate'] }
 
-export const isAgent = (v: unknown): v is Agent => (AGENTS as readonly unknown[]).includes(v)
 /** The CLI name of the agent a review was written by (`createdBy.agent`: "claude", "Claude Code", "codex-cli"...). */
 export const agentOf = (name: string | undefined): Agent | undefined => AGENTS.find((a) => name?.toLowerCase().includes(a))
 
@@ -189,6 +188,7 @@ export class CodexProcess {
       this.finish({ error: error ?? `codex exited ${code}${this.stderr ? `: ${this.stderr.trim().slice(-300)}` : ''}`, resultMs: performance.now() - t0, partial: completeCues(last) })
     }
     child.on('error', (e: Error) => ended(null, e.message))
+    child.stdin.on('error', () => child.kill()) // EPIPE: uncaught it would end the worker; the exit event says why
     child.on('exit', (code) => ended(code))
     child.stdin.write(`${this.o.system}\n\n---\n\n${user}`)
     child.stdin.end()

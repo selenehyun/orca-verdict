@@ -712,6 +712,12 @@ export function mountCursor(host: CursorHost): CursorApi {
       return null
     })
     if (!r) return
+    // The worker closed it after 10 idle minutes: open it again (the next event asks).
+    if (r.reason === 'director not open' && director?.available) {
+      director = null
+      lastKey = ''
+      return void openDirector()
+    }
     if (r.reason && /CLI/.test(r.reason) && director?.available) {
       director = { ...director, available: false, reason: r.reason }
       renderControls()

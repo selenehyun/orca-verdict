@@ -31,6 +31,7 @@ export function ghExec(cwd?: string, timeout = 60_000): Exec {
         const code = (error as { code?: unknown } | null)?.code
         resolve({ code: typeof code === 'number' ? code : error ? -1 : 0, stdout: String(stdout), stderr: String(stderr), ...(code === 'ENOENT' ? { missing: true } : {}) })
       })
+      child.stdin?.on('error', () => {}) // EPIPE when gh exits first: the callback above reports the exit
       child.stdin?.end(stdin ?? '')
     })
   return async (args, stdin) => {

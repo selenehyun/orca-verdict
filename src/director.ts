@@ -54,13 +54,14 @@ export type PlanResult = {
 }
 
 export const DEFAULT_MODEL = 'claude-haiku-5-5'
-export const DEFAULT_EFFORT = 'low'
 export const TURN_TIMEOUT_MS = 2500
 export const MAX_TURNS = 30
 const CACHE_SIZE = 40
 const PREFETCH_TIMEOUT_MS = 20_000
 /** PR mode's structured warm-up (start order, summaries) runs this long at most; then the static order stands. */
 export const PR_WARM_TIMEOUT_MS = 60_000
+/** A director turn still running this long is stuck: its process is killed and the next turn gets a fresh one. */
+const STUCK_MS = 60_000
 
 // ---------- prompt ----------
 
@@ -313,6 +314,9 @@ export class CliProcess {
       this.onExit()
     }
     this.child.on('error', (e: Error) => ended(null, e.message))
+    // A CLI gone before it read its input: EPIPE comes on stdin, uncaught it would end the worker.
+    // The exit event then says why, with its code and stderr (signed out, not found).
+    this.child.stdin.on('error', () => this.child.kill())
     this.child.on('exit', (code) => ended(code))
   }
 
@@ -362,6 +366,7 @@ export class CliProcess {
 
   /** Ends a turn nobody waits for any more (the explainer's deadline): no answer, no tokens after. */
   kill() {
+    this.exit ??= { code: null, error: 'killed' }
     this.finish({ error: 'killed' })
     this.child.kill()
   }
@@ -420,7 +425,7 @@ export class Director {
     const user = pr ? prWarmTurn(true) : 'event: opened the review\nlevel: quiet\nfinding: none\n(warm-up turn: answer {"cues": []})'
     this.warm ??= this.enqueue('warm-up', user, false).then((o) => {
       this.warm = null
-      if (o.error) this.noteError(o.error)
+      if (o.error && o.error !== 'killed') this.noteError(o.error)
     })
     return this.warm
   }
@@ -540,7 +545,10 @@ export class Director {
           resolve(o)
         },
         run: () => {
-          sent = this.ensure().send(user, (r) => {
+          const proc = this.ensure()
+          const stuck = setTimeout(() => proc.kill(), STUCK_MS)
+          sent = proc.send(user, (r) => {
+            clearTimeout(stuck)
             if (r.raw !== undefined && !warmUp) this.remember(key, r.raw)
             job.settle(r)
             // Used up: start the next process now, so its start-up overlaps the person's reading.

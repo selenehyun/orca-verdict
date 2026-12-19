@@ -112,6 +112,7 @@ test('old ↔ new value: a literal in place, a config key, nothing for an unchan
   assert.deepEqual(valueChange('retries', '  retries: 5,', '  retries: 3,'), { key: 'retries', was: '3', now: '5' })
   assert.deepEqual(valueChange("'30s'", "  timeout: '30s',", "  timeout: '10s',"), { was: "'10s'", now: "'30s'" })
   assert.deepEqual(valueChange('MAX', 'export const MAX = 4', 'export const MAX = 3'), { key: 'MAX', was: '3', now: '4' })
+  assert.deepEqual(valueChange('*', 'n *= 2', 'n *= 3'), { key: '*', was: '3', now: '2' }, 'a regex character as the key')
   assert.equal(valueChange('5', '  retries: 5,', '  retries: 5,'), undefined, 'same value')
   assert.equal(valueChange('fetch', 'const res = await withRetry(() => fetch(x))', 'const res = await fetch(x)'), undefined, 'not a value')
 })

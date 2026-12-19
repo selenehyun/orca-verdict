@@ -5,14 +5,14 @@ declare module 'node:child_process' {
     args: string[],
     options: { maxBuffer?: number; cwd?: string; timeout?: number; env?: Record<string, string | undefined> },
     callback: (error: Error | null, stdout: string, stderr: string) => void
-  ): { stdin: { end(chunk?: string): void } | null }
+  ): { stdin: { end(chunk?: string): void; on(event: 'error', fn: (error: Error) => void): void } | null }
   export function execFile(file: string, args: string[], callback: (error: Error | null, stdout: string, stderr: string) => void): unknown
   export function spawn(
     command: string,
     args: string[],
     options?: { cwd?: string; env?: Record<string, string | undefined>; stdio?: unknown }
   ): {
-    stdin: { write(chunk: string): boolean; end(): void }
+    stdin: { write(chunk: string): boolean; end(): void; on(event: 'error', fn: (error: Error) => void): void }
     stdout: { setEncoding(encoding: 'utf8'): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
     stderr: { setEncoding(encoding: 'utf8'): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
     on(event: 'exit', fn: (code: number | null) => void): void

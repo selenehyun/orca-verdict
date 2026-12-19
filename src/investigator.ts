@@ -10,7 +10,6 @@ import type { ExplainAsk } from './explain'
 import { VERDICTS, type Verdict } from './format'
 
 export const INVESTIGATE_MODEL = 'claude-sonnet-5-5'
-export const INVESTIGATE_EFFORT = 'medium'
 export const INVESTIGATE_MS = 180_000
 
 /** Read-only: file tools confined to the workspace (no .env), web search, and only `gh` subcommands that

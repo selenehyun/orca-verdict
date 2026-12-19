@@ -10,7 +10,6 @@ import { parseExplain, type Step } from './format'
 import { codeOf, coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 
 export const EXPLAIN_MODEL = 'claude-sonnet-5-5'
-export const EXPLAIN_EFFORT = 'low'
 /** No step by then: the person is told and can retry. */
 export const FIRST_STEP_MS = 15_000
 /** The whole answer; steps that streamed before it are kept. */
