@@ -49,8 +49,9 @@ export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>
 /** Orca refuses a frame message over 64 KiB (66,560 bytes with its envelope): an input past this crosses in pieces. */
 const PIECE = 48_000
 /** Orca allows 600 messages in 10 s: a call it refused before running (rate_limited) waits out the limit and goes again. */
-async function paced<T>(call: () => Promise<T>): Promise<T> {
+async function paced<T>(call: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   for (;;) {
+    signal?.throwIfAborted()
     try {
       return await call()
     } catch (e) {
@@ -62,7 +63,7 @@ async function paced<T>(call: () => Promise<T>): Promise<T> {
 }
 /** A request whose input grows with the review (a whole review, the code an answer reads): sent whole when it fits one
  *  message, else in pieces under a token the worker joins (src/handoff.ts unpack), as `whole` joins big answers.
- *  `asking` runs right before the request itself: a piece that failed before it never reached the request. */
+ *  `options.signal` stops what is not sent yet. `asking` runs right before the request itself: a piece that failed before it never reached the request. */
 export async function sent<K extends Grows>(name: K, input: Exclude<PluginRequestInput<K>, Uploaded>, options?: PluginRequestOptions, asking?: () => void): Promise<PluginRequestOutput<K>> {
   await bound(name, input)
   const size = jsonSize(input)
@@ -76,11 +77,11 @@ export async function sent<K extends Grows>(name: K, input: Exclude<PluginReques
       while (jsonSize(text.slice(i, i + n)).bytes > PIECE) n = Math.floor(n / 2)
       if (/[\uD800-\uDBFF]/.test(text[i + n - 1] ?? '')) n-- // a surrogate pair stays whole
       const piece = text.slice(i, i + n)
-      token = (await paced(() => orca.plugin.request('upload.part', { ...(token ? { token } : {}), name, text: piece }))).token
+      token = (await paced(() => orca.plugin.request('upload.part', { ...(token ? { token } : {}), name, text: piece }), options?.signal)).token
       i += n
     }
   asking?.()
-  return paced(() => orca.plugin.request(name as Grows, (token ? { upload: token } : input) as never, options)) as Promise<PluginRequestOutput<K>>
+  return paced(() => orca.plugin.request(name as Grows, (token ? { upload: token } : input) as never, options), options?.signal) as Promise<PluginRequestOutput<K>>
 }
 
 /** A request about the tab's file, with the tab's tags (which file it is). Refused because the file holds a write the tab has

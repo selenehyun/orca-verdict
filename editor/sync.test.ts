@@ -3,7 +3,7 @@ import { assert, mockEditorHost, test } from 'orca/testing'
 import { reduce } from '../src/decisions'
 import { parseReview, serializeReview, type ParseResult, type Review } from '../src/format'
 import { mergeReview } from '../src/merge'
-import { revertToDisk, sameAsShown, start } from './sync'
+import { giveBack, hideShown, holdSubmission, revertToDisk, sameAsShown, start, withSubmission } from './sync'
 
 const text = readFileSync(new URL('../examples/sample.orcareview', import.meta.url), 'utf8')
 const at = '2026-12-17T10:00:00Z'
@@ -245,4 +245,35 @@ test('decided in two tabs at once: the newer decision stays, whichever side it c
   // The other side only sent the decision undone here: the undo stays.
   const sent = reduce(accepted.review, { type: 'submit', at: late }).review
   assert.equal(state(mergeReview(accepted.review, sent, undone)), undefined)
+})
+
+test('a submission that does not go keeps its decisions and what landed meanwhile: an answer during the put-back, or a text that does not parse', async () => {
+  for (const broken of [false, true]) {
+    const host = mockEditorHost({ text })
+    const doc = await start()
+    // What editor/main.ts shows: each outside text with the submission on its way.
+    let shown: Review | undefined = reduce(parse(text), { type: 'accept', ids: ['post-not-idempotent', 'lost-attempts'], at }).review
+    doc.onReplace((v) => {
+      if (!v.ok) return hideShown(shown), void (shown = undefined)
+      shown = withSubmission(v.review, shown)
+    })
+    doc.change({ ok: true, review: shown })
+    holdSubmission(parse(text), shown)
+    await host.flush()
+    if (!broken) host.conflictNext(serializeReview(agentAnswers(parse(text)))) // lands before the put-back is over
+    await revertToDisk(doc, text)
+    if (broken) host.replace('{ "version": 4, ')
+    await host.flush()
+    assert.equal(shown === undefined, broken)
+    // Changed since it was sent: the newer decision stays.
+    if (shown) doc.change({ ok: true, review: (shown = reduce(shown, { type: 'dismiss', ids: ['lost-attempts'], reason: 'intended', at }).review) })
+    giveBack(doc, shown)
+    if (broken) host.replace(serializeReview(agentAnswers(parse(text)))) // the file is mended
+    await host.flush()
+    const saved = parse(host.text)
+    const f = (id: string) => saved.findings.find((x) => x.id === id)!
+    assert.deepEqual([f('post-not-idempotent').decision?.state, f('lost-attempts').decision?.state, f('magic-retries').thread.at(-1)?.text], ['accepted', broken ? 'accepted' : 'dismissed', '상수로 뺄게요'])
+    doc.dispose()
+    host.dispose()
+  }
 })

@@ -17,7 +17,7 @@ import { bindSettles, ofTab, pendingActions, sent, tab, waits, whole, why } from
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
-import { diskTags, held, mergedHere, sameAsShown, start } from './sync'
+import { diskTags, giveBack, held, hideShown, mergedHere, sameAsShown, start, withSubmission } from './sync'
 import { fillHunks, mergeReview } from '../src/merge'
 import { diffSource } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
@@ -75,17 +75,20 @@ const savePrefs = () => {
 // Best effort: a frame being torn down may not get the write out, hence the short wait above too.
 addEventListener('pagehide', () => prefsTimer && writePrefs())
 document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && prefsTimer && writePrefs())
-async function loadPrefs(r: Review) {
-  prefsKey = viewKey(r)
+async function loadPrefs(r: Review, still: () => boolean) {
+  const key = viewKey(r)
   const get = (key: string) => orca.storage.get(key).catch(() => null)
-  const [saved, focus, layout] = (await Promise.all([get(prefsKey), get(FOCUS_KEY), get(DIFF_MODE_KEY)])) as [Partial<Prefs> | null, unknown, unknown]
+  const [saved, focus, layout] = (await Promise.all([get(key), get(FOCUS_KEY), get(DIFF_MODE_KEY)])) as [Partial<Prefs> | null, unknown, unknown]
+  const split = asMode(layout) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
+  if (!still()) return
+  prefsKey = key
   const { split: _v2, scroll: stored, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
   const scroll = asScroll(stored)
   // Never `scroll: undefined`: Orca refuses a stored value that holds an undefined key, and the prefs would never save.
   prefs = { overrides: {}, listCollapsed: false, opened: [], ...rest, ...(scroll ? { scroll } : {}) }
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
   focusMode = focus !== false
-  diffMode = asMode(layout) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
+  diffMode = split
 }
 export const viewState = (): ViewState => ({ mode: diffMode, overrides: prefs.overrides })
 export function setView(next: ViewState) {
@@ -199,6 +202,12 @@ export function act(action: Action) {
   const { review: next, undo } = reduce(review, action)
   if (undo) undoStack.push(undo)
   setReview(next)
+}
+/** A submission that did not go is the tab's unsaved edit again, shown again if a text that does not parse took its place. */
+export function submissionBack() {
+  const shown = review
+  const back = giveBack(docApi, shown)
+  if (!shown && back) show({ ok: true, review: back })
 }
 export const current = () => review?.findings.find((f) => f.id === currentId)
 /** A/D act on the X selection, else the current finding's whole same-cause group (the panel's ×N row).
@@ -676,10 +685,14 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promis
  *                 `loads` ran once, so each place says why it has nothing
  *    picked       the bind with the `chosen` file: bound, or refused and the person picks again
  *    rebound      a worker restart, a request the worker refused for a lost binding (review.rebind), 다시 시도, or a new text in
- *                 a refused tab: bound to `boundFile` only. Not bound before: `loads` again
+ *                 a refused tab: bound to `boundFile` only. Not bound before, or another worker (what the old one held for
+ *                 the tab is gone): `loads` again
  *    text replaced `show` takes it at once; a bound tab reads what that text changed, a refused one binds again
  *  `home` stays until a bind succeeds. */
 const BIND_MAX_MS = 60_000
+/** This frame's start and its binds so far: the worker tells a late bind from the newest by them (a reloaded frame started later). */
+const frameAt = Date.now()
+let binds = 0
 type Bound = { workspacePath?: string; gen?: string; file?: string } | { refused: string; choices?: Candidate[] }
 function bindHome(r: Review, again = false): Promise<void> {
   if (binding) return (rebindAfter ||= again), binding
@@ -689,7 +702,7 @@ function bindHome(r: Review, again = false): Promise<void> {
   // A call Orca never settles must not hold the tab's requests for good; what it answers after that is not taken.
   const over = new AbortController()
   const late = new Promise<Bound>((ok) => setTimeout(() => (over.abort(), ok({ refused: coded('error.host.timeout') })), BIND_MAX_MS))
-  const asked = Promise.race([bindOnce(r, pick, over.signal), late])
+  const asked = Promise.race([bindOnce(r, pick, [frameAt, ++binds], over.signal), late])
   bindSettles(asked.then((x) => ('refused' in x ? x.refused : undefined)))
   binding = asked.then((x) => bindEnded(x, pick))
   if (refusal) render() // its buttons wait for this bind
@@ -712,16 +725,15 @@ function bindEnded(x: Bound, pick: string | undefined) {
     boundFile = x.file ?? boundFile
   }
   render()
-  if (!loaded || (bound && !was)) void loads()
+  if (!loaded || (bound && !was) || loadedFrom !== waits.now()) void loads()
   if (rebindAfter) (rebindAfter = false), void rebind()
 }
-async function bindOnce(r: Review, pick: string | undefined, over: AbortSignal): Promise<Bound> {
+async function bindOnce(r: Review, pick: string | undefined, turn: [number, number], over: AbortSignal): Promise<Bound> {
   for (let tries = 3; ; tries--) {
     try {
       const x = await ofTab((tags) => {
-        over.throwIfAborted()
         const now = review ?? r // a text that came meanwhile may have another title or other findings
-        return sent('review.bind', { title: now.title, findingIds: now.findings.map((f) => f.id), ...inWorkspace(now), ...(now.id ? { id: now.id } : {}), tags, ...(pick ? { chosen: pick } : boundFile ? { rebound: boundFile } : {}) })
+        return sent('review.bind', { title: now.title, findingIds: now.findings.map((f) => f.id), ...inWorkspace(now), ...(now.id ? { id: now.id } : {}), tags, turn, ...(pick ? { chosen: pick } : boundFile ? { rebound: boundFile } : {}) }, { signal: over })
       })
       return x.choose ? { refused: coded('handoff.choose', { n: x.choose.length }), choices: x.choose } : x
     } catch (e) {
@@ -733,19 +745,22 @@ async function bindOnce(r: Review, pick: string | undefined, over: AbortSignal):
     }
   }
 }
-/** Whether `loads` ran for the review on screen. */
+/** Whether `loads` ran for the review on screen, and the worker it asked. */
 let loaded = false
+let loadedFrom: string | undefined
 /** Everything the tab reads from its file's workspace: once when both the first draw and the bind are over, and each time the
- *  tab goes from not bound to bound, since what ran in between was refused. */
+ *  tab goes from not bound to bound, since what ran in between was refused, or to another worker. */
 async function loads() {
   const r = review
   if (!r || !drawn || binding) return
+  const restarted = loadedFrom !== undefined && loadedFrom !== waits.now()
   loaded = true
+  loadedFrom = waits.now()
   statusSent = '' // the worker takes a report only from a bound tab
   dropFailedChecks()
   if (bound) cursor?.bound()
   skills.sessionLooked()
-  if (bound || r.github) hub.sync(r, bound) // a refused tab's banner says it once
+  if (bound || r.github) hub.sync(r, restarted ? 'all' : bound ? 'failed' : undefined) // a refused tab's banner says it once
   loadDiff(true)
   checksSeenAt = r.checks?.at
   void refreshChecks()
@@ -755,22 +770,24 @@ async function loads() {
 }
 let opens = 0
 let shownOnce = false
-/** The first draw (again after a text that did not parse): the person's view state first, then the newest text that came. */
-async function open(r: Review) {
+/** The first draw (again after a text that did not parse, or when the file holds `another` review): the person's view state
+ *  first, then the newest text that came. */
+async function open(r: Review, another = false) {
   const no = ++opens
-  await Promise.all([loadPrefs(r), loadCost(r)])
+  await Promise.all([loadPrefs(r, () => no === opens), loadCost(r)])
   if (no !== opens || !review) return
   drawn = true
   const first = !shownOnce
   shownOnce = true
   const returning = !!prefs.lastFocused
-  if (first) {
+  if (first || another) {
+    if (!current() && mode.kind === 'dismiss') mode = { kind: 'none' }
     currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id
     settleUntil = performance.now() + 1500
   }
   draw()
   // A tab left a while ago: the agent may have moved things since, so the current finding is shown instead.
-  if (first && prefs.scroll && Date.now() - prefs.scroll.at < RESTORE_MAX_MS) restoreScroll(prefs.scroll)
+  if ((first || another) && prefs.scroll && Date.now() - prefs.scroll.at < RESTORE_MAX_MS) restoreScroll(prefs.scroll)
   // A PR opened by URL names its PR; a checkout review needs its workspace first (loads).
   if (review.github) hub.sync(review)
   if (first) cursor?.signal({ kind: 'review-opened', returning, ...(review.github && !review.findings.length ? { pr: true } : {}) })
@@ -787,6 +804,7 @@ function draw() {
 function show(result: ParseResult, same = false) {
   if (!result.ok) {
     lastShown = review ?? lastShown
+    hideShown(review)
     review = undefined
     drawn = loaded = false
     opens++ // a first draw on its way shows nothing
@@ -802,14 +820,16 @@ function show(result: ParseResult, same = false) {
   const had = new Set(review?.files.flatMap((f) => (f.hunks ? [f.path] : [])))
   const dropped = result.review.files.some((f) => !f.hunks && had.has(f.path))
   const was = review
-  let next = result.review
+  // A submission on its way is not in Orca's buffer: it is merged in here, and goes to the buffer only if it fails (submissionBack).
+  let next = withSubmission(result.review, was)
+  const sending = next !== result.review
   // A clean tab takes the disk's review without Orca's merge: its places follow the new diff by the same merge (src/merge.ts),
   // a file listed without its lines once loadDiff read them (held). A dirty tab's was merged already (editor/sync.ts).
-  if (was && !same && !mergedHere.has(result) && diffSource(was) !== diffSource(next)) next = mergeReview(was, next, was, held)
+  if (was && !same && !sending && !mergedHere.has(result) && diffSource(was) !== diffSource(next)) next = mergeReview(was, next, was, held)
   // Only a carry that moved something makes the tab differ from the file.
   if (next !== result.review && serializeReview(next) === serializeReview(result.review)) next = result.review
   review = next
-  if (next !== result.review) docApi.change({ ok: true, review: next })
+  if (next !== result.review && !sending) docApi.change({ ok: true, review: next })
   // The places the tab alone holds (GitHub drafts, question cards) follow the new diff, as merge.ts moved the saved ones.
   // A first load after a file that did not parse too: the boxes are still on the review shown before it.
   hub.adopted(was ?? lastShown ?? review, review)
@@ -821,6 +841,13 @@ function show(result: ParseResult, same = false) {
   // older text, is bound with this one: the write it had not shown, or the person's fix.
   if (!bound) void bindHome(review, !!(refusal || binding))
   if (firstLoad) return void open(review)
+  // Another review in the file (a new round): the old one's view state is saved, its own is read.
+  if (was!.id !== review.id) {
+    if (prefsTimer) writePrefs()
+    prefsKey = '' // nothing is saved until it is read
+    drawn = loaded = false
+    return void open(review, true)
+  }
   if (!drawn) return // the first draw is on its way, and shows this text
   if (!same) draw()
   if (review.github || (loaded && bound)) hub.sync(review)

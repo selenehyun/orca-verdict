@@ -82,7 +82,7 @@ declare module 'node:util' {
   export function promisify(fn: Function): (...args: any[]) => Promise<any>
 }
 declare module 'node:test' {
-  export const mock: { timers: { enable(o: { apis: 'setTimeout'[] }): void; tick(ms: number): void; reset(): void } }
+  export const mock: { timers: { enable(o: { apis: ('setTimeout' | 'Date')[] }): void; tick(ms: number): void; reset(): void } }
 }
 declare function setImmediate(fn: (value?: unknown) => void): unknown
 declare var process: {

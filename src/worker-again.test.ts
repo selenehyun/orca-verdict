@@ -307,3 +307,62 @@ test('a review with no id, in a file whose name is no id: the next round gets an
   await worker.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-review', state: 'done', receivedAt: Date.now() })
   await until(() => last() === 'progress', 'the progress is back')
 })
+
+test('rounds whose file names differ only in letter case write two files; one that ended leaves nothing to join; a report does not cover a running one', async () => {
+  const { root, git } = await makeRepo()
+  cleanup = root
+  const made = await call(root, 'review_create', { id: 'r', title: 'N', repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: 's-review' } })
+  const p = parseReview(await readFile(made.path, 'utf8'))
+  if (!p.ok) throw new Error(p.errors.join('\n'))
+  const { id: _id, ...noId } = finished(p.review, 's-review')
+  await rm(made.path)
+  let agents = [{ terminalId: 't-review', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-review' }]
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false },
+      'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
+      'notifications.show': { delivered: true },
+      'workspace.open': { opened: true },
+      'editor.open': { opened: true },
+      'statusBar.update': { ok: true },
+      'terminal.focus': { focused: true },
+      'terminal.read': { lines: ['bye'], truncated: false },
+      'agents.list': () => ({ agents }),
+      'terminal.sendText': { accepted: true }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  const tabs = await Promise.all(['Foo one', 'foo@one'].map(async (name) => {
+    const file = join(root, '.orca', 'reviews', `${name}.orcareview`)
+    await writeFile(file, serializeReview({ ...noId, title: name }))
+    return { title: name, findingIds: ['caps'], tags: await tagsOf(file), chosen: file }
+  }))
+  // The test host has one panel: it is the tab of the file picked last.
+  const press = async (n: number) => {
+    const { chosen: _chosen, ...tab } = tabs[n]!
+    await worker!.request('review.bind', tabs[n]!)
+    await worker!.request('review.again', tab)
+  }
+  const ids = () => (host.callsOf('terminal.sendText') as { text: string }[]).map((x) => /review_create with id "([^"]+)"/.exec(x.text)![1])
+  const head = (await git('rev-parse', 'HEAD')).trim().slice(0, 12)
+  await press(0)
+  await until(() => ids().length === 1, 'the first prompt')
+  await worker.request('review.status', { text: 'progress', tone: 'neutral', review: { title: 'Foo one', findingIds: ['caps'], tags: tabs[0]!.tags } })
+  assert.match((host.callsOf('statusBar.update').at(-1) as { text: string }).text, /다시 리뷰하는 중/)
+  await press(1)
+  await until(() => ids().length === 2, 'the second prompt')
+  assert.deepEqual(ids(), [`Foo-one-${head}`, `foo-one-${head}-2`])
+  // The agent is gone without a file: both rounds end. The next press asks again, under the free name.
+  const status = () => worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-review', state: 'done', receivedAt: Date.now() })
+  await status()
+  agents = []
+  await status()
+  const ended = () => worker!.posts.filter((x) => x.event === 'review.againEnded').length
+  await until(() => ended() === 2, 'both end')
+  agents = [{ terminalId: 't-review', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-review' }]
+  await press(1)
+  await until(() => ids().length === 3, 'a new prompt')
+  await press(0)
+  await until(() => ids().length === 4, 'another round, not the one the other file waits for')
+  assert.deepEqual(ids().slice(2), [`foo-one-${head}`, `Foo-one-${head}-2`])
+})
