@@ -61,13 +61,28 @@ export type PrMeta = {
   /** The head branch name (to find a local workspace on it). */
   headRef?: string
   viewer: string
-  /** The viewer's unsubmitted review, if any (others' pending reviews are invisible to the API). */
-  pending?: { id: string; count: number }
+  /** The viewer's unsubmitted review, if any (others' pending reviews are invisible to the API). `mark`
+   *  changes with any draft added, deleted or edited: its newest comment's id and the latest edit. */
+  pending?: { id: string; count: number; mark?: string }
 }
-/** A checkout review's pinned merge base as gh.load/gh.reload's `since` and gh.mutate's `expectedBase`: its base
+/** A checkout review's pinned merge base as gh.load's `since` and in diffAt: its base
  *  tip on GitHub is unknown (''), so GitHub's merge base is read every time and compared with the local one. */
 export const checkoutBase = (repo?: Review['repo']) => (repo?.mergeBase ? { baseSha: '', mergeBase: repo.mergeBase } : undefined)
-/** What `gh.load` answers: the PR now, plus (checkout mode) the commit the review's diff was made from. */
+/** The commits the review's diff was built from: a PR review's own, or a checkout's pins. No `head`: a checkout
+ *  review from before heads were pinned; its branch has moved on since, so nothing says what it shows. */
+export type DiffAt = { head?: string; baseSha: string; baseRef?: string; mergeBase?: string }
+export const diffAt = (review?: Pick<Review, 'github' | 'repo'>): DiffAt => {
+  const g = review?.github
+  return g ? { head: g.headSha, baseSha: g.baseSha, baseRef: g.baseRef, mergeBase: g.mergeBase } : { head: review?.repo?.headSha, baseSha: '', ...checkoutBase(review?.repo) }
+}
+/** What keeps the review's diff from being the PR's, so its line numbers and its approval would mean other code: the
+ *  head, or the base (a retarget, or a merge base that moved). One rule for the editor (what it offers) and the worker
+ *  (what it sends). `pr.mergeBase` unread, or a review from before base names or merge bases were kept, skips that part. */
+export const diffDiffers = (at: DiffAt, pr: Pick<PrMeta, 'headSha' | 'baseRef' | 'mergeBase'>): 'head' | 'base' | undefined => {
+  const moved = (a?: string, b?: string) => !!a && !!b && a !== b
+  return at.head !== pr.headSha ? 'head' : moved(at.baseRef, pr.baseRef) || moved(at.mergeBase, pr.mergeBase) ? 'base' : undefined
+}
+/** What `gh.load` answers: the PR now, plus (checkout mode) what GitHub does not have yet. */
 export type GhLoad = {
   key: string
   /** This load's own copy of the lists, for gh.page: another tab's reload never moves this one's pages. */
@@ -75,14 +90,12 @@ export type GhLoad = {
   pr: PrMeta
   threads: number
   files: number
-  localHead?: string
-  workspaceHead?: string
   /** Commits on the review's branch that no remote has (checkout reviews whose head is not the PR's): only a push makes them match. */
   unpushed?: number
   /** The first page of each list, in the same answer (fewer frame messages); the rest via gh.page. */
   first?: { threads: { items: GhThread[]; next?: number }; viewed: { items: [string, ViewedState][]; next?: number } }
 }
-export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'busy' | 'noPr'
+export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr'
 
 /** `https://github.com/o/r/pull/12` (any tail), `github.com/o/r/pull/12` or `o/r#12`. */
 export function parsePrUrl(input: string): { owner: string; repo: string; number: number } | undefined {
@@ -507,6 +520,23 @@ export function carryReview(old: Review, fresh: Review, maps: Maps = {}): { revi
     lost: findings.includes(undefined) || notes.includes(undefined),
     asks: c.asks
   }
+}
+
+/** Where lines of a file sit on the fresh diff: the side the format checks follows its text (as a finding does); the old
+ *  side of a changed file keeps its numbers while it shows the same text there. Undefined: not found again. */
+export function carryAnchor(old: Review, fresh: Review, path: string, a: LineAnchor): LineAnchor | undefined {
+  const was = old.files.find((f) => f.path === path)
+  const now = fresh.files.find((f) => f.path === path)
+  if (!was || !now || (a.startSide ?? a.side) !== a.side) return undefined
+  const from = a.startLine ?? a.line
+  const main = (f: ReviewFile) => (fileStatus(f) === 'deleted' ? 'LEFT' : 'RIGHT')
+  if (a.side === main(was) && a.side === main(now)) {
+    const at = follow(old, fresh, path, from, a.line)
+    return at ? { ...a, line: at + a.line - from, ...(a.startLine !== undefined ? { startLine: at } : {}) } : undefined
+  }
+  if (a.side !== 'LEFT') return undefined
+  const text = (f: ReviewFile) => (f.hunks ?? []).flatMap((x) => x.lines).filter((l) => l.oldNo !== undefined && l.oldNo >= from && l.oldNo <= a.line).map((l) => l.text)
+  return text(now).length === a.line - from + 1 && text(now).join('\n') === text(was).join('\n') ? a : undefined
 }
 
 // ---------- markdown ----------

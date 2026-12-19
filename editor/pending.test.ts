@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { pendingActions } from './pending'
+import { answered, pendingActions } from './pending'
 
 test('a press shows pending at once, a second press joins the first, the end repaints', async () => {
   let renders = 0
@@ -44,4 +44,21 @@ test("Orca giving up on a call reads as what to do, not the host's message", asy
   const p = pendingActions(() => {})
   await p.run('x', () => Promise.reject(Object.assign(new Error('Request timed out after 30000ms'), { code: 'timeout' })))
   assert.equal(p.error('x'), '\u2063i18n:error.host.timeout')
+})
+
+test('a write Orca gave up waiting on is asked about, not sent again; with no worker left its outcome is unknown', async () => {
+  const run = async (...script: (string | { code: string })[]) => {
+    const asks: boolean[] = []
+    const got = await answered(async (again) => {
+      asks.push(again)
+      const x = script.shift()!
+      if (typeof x === 'string') return x
+      throw Object.assign(new Error(x.code.startsWith('gh.') ? `\u2063i18n:${x.code}{}` : x.code), { code: x.code })
+    }).catch((e: Error) => e.message)
+    return [got, ...asks]
+  }
+  const late = { code: 'timeout' }
+  assert.deepEqual(await run(late, late, 'done'), ['done', false, true, true])
+  assert.deepEqual(await run(late, { code: 'gh.err.notApplied' }), ['\u2063i18n:gh.err.notApplied{}', false, true])
+  assert.deepEqual(await run({ code: 'unavailable' }, { code: 'unavailable' }), ['\u2063i18n:gh.err.unknownOutcome{"detail":"unavailable"}', false, true])
 })

@@ -1,7 +1,8 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, dragLines, findingDraft, hunkLines, hunkView, oldAnchor, rangeEnds, pageOf, parsePrInput, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, dragLines, findingDraft, hunkLines, hunkView, oldAnchor, rangeEnds, pageOf, parsePrInput, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
+import type { Review } from './format'
 
 const [file] = parseUnifiedDiff(
   ['--- a/a.ts', '+++ b/a.ts', '@@ -1,4 +1,4 @@', ' one', '-two', '+TWO', '+two-b', ' three', '@@ -20,2 +21,3 @@', ' twenty', '-gone', '+x', '+y'].join('\n')
@@ -147,4 +148,18 @@ test('pages stay under the byte budget and always make progress', () => {
 
 test('a finding becomes editable draft text, nothing more', () => {
   assert.equal(findingDraft({ title: 'Retry loops forever', message: 'No cap.', suggestion: 'Cap at 3.' }), '**Retry loops forever**\n\nNo cap.\n\n\nCap at 3.')
+})
+
+test('a refresh moves a box or question card with its lines, on either side; lines not found again have no place', () => {
+  const review = (...lines: string[]) => ({ version: 4, title: 't', summary: '', status: 'open', findings: [], notes: [], files: parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', ...lines].join('\n')) }) as Review
+  const was = review('@@ -10,4 +10,5 @@', ' one', '-two', '+TWO', '+new', ' three', ' four')
+  const now = review('@@ -1,1 +1,3 @@', ' top', '+a', '+b', '@@ -10,4 +12,5 @@', ' one', '-two', '+TWO', '+new', ' three', ' four')
+  const right = (line: number, startLine?: number) => ({ line, side: 'RIGHT' as const, ...(startLine ? { startLine, startSide: 'RIGHT' as const } : {}) })
+  assert.deepEqual(carryAnchor(was, now, 'a.ts', right(12)), right(14))
+  assert.deepEqual(carryAnchor(was, now, 'a.ts', right(12, 11)), right(14, 13))
+  assert.deepEqual(carryAnchor(was, now, 'a.ts', { line: 11, side: 'LEFT' }), { line: 11, side: 'LEFT' })
+  const other = review('@@ -10,4 +10,4 @@', ' one', '-2', '+TOO', ' three', ' four')
+  assert.equal(carryAnchor(was, other, 'a.ts', right(12)), undefined)
+  assert.equal(carryAnchor(was, other, 'a.ts', { line: 11, side: 'LEFT' }), undefined)
+  assert.equal(carryAnchor(was, { ...now, files: [] }, 'a.ts', right(12)), undefined)
 })

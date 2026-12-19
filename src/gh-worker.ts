@@ -1,10 +1,11 @@
 // The worker's GitHub requests (src/github.ts over the person's gh). One write per PR at a time (a double
 // press is refused, not queued); every write re-reads the PR first so the head check uses GitHub's state now.
+import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { GhError, GitHub, branchPr, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, listThreads, listViewed, mergeBaseOf, mutate, openPrOfBranch, prMeta, prOfHead, repoOf, type PrRef } from './github'
+import { GhError, GitHub, branchPr, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, listThreads, listViewed, mergeBaseOf, mutate, openPrOfBranch, prMeta, prOfHead, readBefore, repoOf, type Applied, type PrRef } from './github'
 import { checkoutBase, pageOf, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
@@ -17,8 +18,7 @@ import { holdAutoOpen, openPrLocally, prInfo } from './pr-local'
 
 type Workspace = { id: string; name: string; path: string }
 type Deps = { resolveWorkspace: (path?: string) => Promise<Workspace>; openInEditor: (ws: Workspace, rel: string) => Promise<void> }
-/** `head`: a checkout review's own head, for the local-head check (the workspace may have another branch out). */
-type Entry = { ref: PrRef; cwd?: string; head?: string }
+type Entry = { ref: PrRef; cwd?: string }
 type Lists = { threads: GhThread[]; viewed: [string, ViewedState][] }
 
 const revParse = (cwd: string, ref: string) =>
@@ -199,19 +199,16 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       const gh = new GitHub(ghExec(cwd))
       const [meta, threads, viewed] = await Promise.all([prMeta(gh, ref, { body: true }), listThreads(gh, ref), listViewed(gh, ref)])
       const pr = await movedBase(gh, ref, meta, github ?? checkoutBase(repo))
-      // Per checkout and pinned head too: a URL review of the same PR must not drop this one's cwd, nor another
-      // round of it swap in its head (writes check the local head against it).
-      const head = repo ? repo.headSha ?? repo.head : undefined
-      const key = `${pr.viewer}@${ref.owner}/${ref.repo}#${ref.number}${cwd ? `@${cwd}` : ''}${head ? `@${head}` : ''}`
-      cache.set(key, { ref, cwd, ...(head ? { head } : {}) })
+      // Per checkout too: a URL review of the same PR must not drop this one's cwd.
+      const key = `${pr.viewer}@${ref.owner}/${ref.repo}#${ref.number}${cwd ? `@${cwd}` : ''}`
+      cache.set(key, { ref, cwd })
       if (cache.size > 200) cache.delete(cache.keys().next().value!)
       const lists = { threads, viewed: Object.entries(viewed) }
       const localHead = cwd && repo ? await revParse(cwd, repo.headSha ?? repo.head) : undefined
-      const workspaceHead = cwd ? await revParse(cwd, 'HEAD') : undefined
       // Counted on the branch, not the pinned head: after a force-push the pinned commits are on no remote, yet nothing is unpushed.
       const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repo!.head, pr.headSha, ref) : 0
       orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
-      return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists), ...(localHead ? { localHead } : {}), ...(workspaceHead ? { workspaceHead } : {}), ...(unpushed ? { unpushed } : {}) }
+      return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists), ...(unpushed ? { unpushed } : {}) }
     } catch (e) {
       orca.log(`gh.load failed in ${Date.now() - t0} ms: ${(e as Error).message}`)
       throw toError(e)
@@ -224,7 +221,20 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     return pageOf<unknown>(kind === 'threads' ? e.threads : e.viewed, offset)
   })
 
-  orca.panels.handle('gh.mutate', async ({ key, expectedHead, expectedBaseRef, expectedBase, mutation }) => {
+  // Each write's outcome by its id, the 200 newest: an editor whose request timed out asks again and gets this one's,
+  // never a second write (editor/pending.ts answered).
+  const writes = new Map<string, Promise<Applied>>()
+  orca.panels.handle('gh.mutate', (input) => {
+    const known = writes.get(input.id)
+    if (known) return known
+    // This worker never saw it: the one that did has stopped, and may have sent it.
+    if (input.again) throw toError(new GhError('unknownOutcome', 'the Verdict worker restarted'))
+    const p = mutateOnce(input)
+    writes.set(input.id, p)
+    if (writes.size > 200) writes.delete(writes.keys().next().value!)
+    return p
+  })
+  const mutateOnce = async ({ key, mutation, expectedHead, diff, pending }: PluginRequests['gh.mutate']['input']): Promise<Applied> => {
     const e = entry(key)
     // One write per PR, whichever tab sends it.
     const lock = `${e.ref.owner}/${e.ref.repo}#${e.ref.number}`.toLowerCase()
@@ -232,15 +242,14 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     writing.add(lock)
     try {
       const gh = new GitHub(ghExec(e.cwd))
-      const pr = await prMeta(gh, e.ref)
-      const localHead = e.cwd ? await revParse(e.cwd, e.head ?? 'HEAD') : undefined
-      return await mutate(gh, e.ref, { pr, expectedHead, ...(expectedBaseRef ? { expectedBaseRef } : {}), ...(expectedBase ? { expectedBase } : {}), ...(localHead ? { localHead } : {}) }, mutation)
+      const [pr, before] = await Promise.all([prMeta(gh, e.ref), readBefore(gh, e.ref, mutation)])
+      return await mutate(gh, e.ref, { pr, before, expectedHead, diff, pending }, mutation)
     } catch (err) {
       throw toError(err)
     } finally {
       writing.delete(lock)
     }
-  })
+  }
 
   orca.panels.handle('gh.openPr', async ({ url, workspacePath }) => {
     const ref = await resolvePrInput(url, async () => (await deps.resolveWorkspace(workspacePath)).path)

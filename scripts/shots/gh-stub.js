@@ -4,6 +4,7 @@
 const q = new URLSearchParams(location.search)
 const rec = await (await fetch('./' + (q.get('rec') ?? 'sandbox-pr1.rec.json'))).json()
 const pr = { ...rec.pr }
+export const head = rec.pr.headSha
 if (q.get('moved')) pr.headSha = 'c0ffee' + pr.headSha.slice(6)
 let threads = structuredClone(rec.threads)
 // Avatars: the recording has none; ?avatars=1 gives each comment one, and gh.avatar answers a drawn face
@@ -19,7 +20,7 @@ for (let i = 0; i < Number(q.get('many') ?? 0); i++) { const k = structuredClone
 const pending = () => threads.flatMap((t) => t.comments).filter((c) => c.state === 'PENDING').length
 const meta = () => ({ ...pr, ...(pendingId && pending() ? { pending: { id: pendingId, count: pending() } } : {}) })
 const comment = (body) => ({ id: 'C_' + ++n, author: pr.viewer, body, createdAt: now(), url: pr.url, state: 'PENDING', viewerCanUpdate: true, viewerCanDelete: true })
-const answer = () => ({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) } }, ...(q.get('gh') === 'checkout' ? { localHead: pr.headSha, workspaceHead: pr.headSha } : {}) })
+const answer = () => ({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) } } })
 const slow = (ms) => new Promise((r) => setTimeout(r, ms))
 window.__gh = { threads: () => threads, viewed, writes: [] }
 Object.assign(window.__handlers, {
