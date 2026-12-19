@@ -725,7 +725,7 @@ export async function branchPr(exec: Exec, of?: string | number): Promise<PrRef 
   const r = await exec(typeof of === 'string' ? ['pr', 'list', '--head', of, '--state', 'all', '--json', 'url,state,isCrossRepository', '--limit', '30'] : ['pr', 'view', ...(of ? [String(of)] : []), '--json', 'url'])
   if (r.missing) throw new GhError('noGh', 'gh')
   if (r.code !== 0) {
-    if (/no pull requests? found|git remotes|not a git repository|could not determine current branch/i.test(r.stderr)) return undefined
+    if (/no pull requests? found|could not resolve to a|git remotes|not a git repository|could not determine current branch/i.test(r.stderr)) return undefined
     if (/gh auth login|not logged in/i.test(r.stderr)) throw new GhError('auth', r.stderr.trim())
     if (/SAML|single sign-on/i.test(r.stderr)) throw new GhError('sso', r.stderr.trim())
     // Offline, a rate limit, a server error: not "no PR".

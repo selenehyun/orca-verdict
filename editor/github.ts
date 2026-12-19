@@ -173,8 +173,9 @@ function ownCheck(): Promise<void> {
     const texts = new Map(await Promise.all(given.map((f) => whole('file.read', { ...at, path: f.path }).then((x) => [f.path, x.text] as const, () => [f.path, undefined] as const))))
     o.ok = !ownFiles(review.files, real, texts)
   })().catch((e: unknown) => {
+    // Not compared (a dropped call): asked again at the next read or write, and no write meanwhile speaks for the head.
     console.warn('own files not compared', e)
-    o.ok = false // not shown to be the commit's diff
+    if (own === o) own = undefined
   })
   void o.done.then(() => own === o && host.render())
   return o.done
@@ -380,10 +381,12 @@ function write(label: string, m: Mutation, draftKey?: string, done?: () => void)
 }
 async function send(m: Mutation, draftKey?: string, done?: () => void) {
   notice = ''
-  await ownCheck()
   // All the person saw as they pressed: the worker refuses the write when GitHub no longer matches it.
-  const seen = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, diff: diffShown(true), pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
+  const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
   const sent = draftKey && drafts.get(draftKey)
+  // The diff's head only once the files are known to be that commit's.
+  await ownCheck()
+  const seen = { ...saw, diff: diffShown(true) }
   host.render()
   try {
     const out = await answered((again) => orca.plugin.request('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
