@@ -18,23 +18,23 @@ import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 
 // ---- explanations: whole files, checks, the walkthrough ----
 type FileText = { text?: string; error?: string }
-/** Whole-file text per (ref, path), for this editor session only. Embedded content first, then git. */
+/** Whole-file text read from git per (workspace, actual ref, path), for this editor session only; a failed
+ *  read is not kept, so the next look asks again. Embedded content is read from the review each time. */
 const fileCache = new Map<string, Promise<FileText>>()
 function fileText(ref: CodeRef, path: string): Promise<FileText> {
-  const key = `${ref}:${path}`
   const r = review!
+  const embedded = r.files.find((f) => f.path === path)?.content?.[ref]
+  if (embedded !== undefined) return Promise.resolve({ text: embedded })
+  if (!r.repo) return Promise.resolve({ error: coded('error.noSource') })
+  // The base side is read at the merge base (`base...head`), as the diff is.
+  const where = { ...inWorkspace(r), ref: ref === 'base' ? `${r.repo.base}...${r.repo.head}` : r.repo.head, path }
+  const key = JSON.stringify(where)
   let got = fileCache.get(key)
   if (!got) {
-    const embedded = r.files.find((f) => f.path === path)?.content?.[ref]
-    got =
-      embedded !== undefined
-        ? Promise.resolve({ text: embedded })
-        : r.repo
-          ? orca.plugin.request('file.read', { ...inWorkspace(r), ref: ref === 'base' ? `${r.repo.base}...${r.repo.head}` : r.repo.head, path }).then(
-              ({ text }) => ({ text }),
-              (e: Error) => ({ error: why(e) })
-            )
-          : Promise.resolve({ error: coded('error.noSource') })
+    got = orca.plugin.request('file.read', where).then(
+      ({ text }) => ({ text }),
+      (e: Error) => (fileCache.delete(key), { error: why(e) })
+    )
     fileCache.set(key, got)
   }
   return got
@@ -48,7 +48,11 @@ function renderSoon() {
   cancelAnimationFrame(soonFrame)
   soonFrame = requestAnimationFrame(() => render())
 }
+// The checks hold for the sources they were made against: another workspace or ref starts them over.
+let checksFor = ''
 export function checkStops(f: Finding) {
+  const src = JSON.stringify([inWorkspace(review), review?.repo])
+  if (src !== checksFor) ((checksFor = src), checks.clear())
   for (const s of [walkStops(f), ...answersOf(f).map((a) => walkStops(f, a.id))].flat()) {
     const key = `${f.id}/${s.key}`
     if (s.kind === 'claim' || checks.has(key)) continue
@@ -358,6 +362,11 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const ext = stop.path.slice(stop.path.lastIndexOf('.'))
   const language = monaco.languages.getLanguages().find((l) => l.extensions?.includes(ext))?.id
   const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(text, language, uri)
+  // The same file at another ref, or read again after a failure.
+  if (model.getValue() !== text) model.setValue(text)
+  // Read again after a failed check: the strip drawn before this read shows the new verdict too.
+  const check = stop.kind !== 'claim' && ft.text !== undefined ? verifyPlace(stop, ft.text) : undefined
+  if (check && JSON.stringify(check) !== JSON.stringify(checks.get(`${f.id}/${stop.key}`))) (checks.set(`${f.id}/${stop.key}`, check), renderSoon())
   const prev = ed.getModel()
   if (prev !== model) {
     if (prev) walkViews.set(prev.uri.toString(), ed.saveViewState())
@@ -488,7 +497,7 @@ export function checksPill(r: Review) {
   const own = r.checks?.items ?? []
   const s = checkSummary([...own, ...(gh?.items ?? [])])
   if (s.state === 'none') return null
-  const label = s.state === 'fail' ? t('checks.fail', { n: s.failed }) : s.state === 'pending' ? t('checks.pending') : t('checks.pass')
+  const label = s.state === 'fail' ? t('checks.fail', { n: s.failed }) : s.state === 'pending' ? t('checks.pending') : s.state === 'skipped' ? t('checks.skipped') : t('checks.pass')
   const toggle = () => ((checksOpen = !checksOpen), render())
   const list = (title: string, items: ProjectCheck[]) =>
     items.length
@@ -604,7 +613,9 @@ export function renderDelta(): HTMLElement[] {
         }) : null
       ),
       outsideOpen
-        ? h('div', { class: 'delta-hunk' }, h('div', { class: 'label' }, t('delta.outsideAt', { path: outsideOpen.path, line: outsideOpen.line, adds: outsideOpen.adds, dels: outsideOpen.dels })), hunksDiff([{ header: '', lines: outsideOpen.lines }]))
+        ? outsideOpen.cut
+          ? h('div', { class: 'delta-hunk' }, h('div', { class: 'label' }, t('delta.outsideCut', { path: outsideOpen.path, line: outsideOpen.line })))
+          : h('div', { class: 'delta-hunk' }, h('div', { class: 'label' }, t('delta.outsideAt', { path: outsideOpen.path, line: outsideOpen.line, adds: outsideOpen.adds, dels: outsideOpen.dels })), hunksDiff([{ header: '', lines: outsideOpen.lines }]))
         : null
     )
   ]

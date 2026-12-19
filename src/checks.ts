@@ -39,11 +39,11 @@ export function ghChecks(json: string): ProjectCheck[] {
   return rows.filter(isObj).flatMap((r) => (typeof r.name === 'string' && r.name ? [{ name: r.name, status: fromBucket(r.bucket), ...(typeof r.link === 'string' && /^https?:\/\//.test(r.link) ? { url: r.link } : {}) }] : []))
 }
 
-/** The header's one word: failed wins, then running, then passed; `none` hides it. */
-export type CheckSummary = { state: 'none' | 'pass' | 'fail' | 'pending'; failed: number; pending: number; total: number }
+/** The header's one word: failed wins, then running, then passed, then skipped (all of them); `none` hides it. */
+export type CheckSummary = { state: 'none' | 'pass' | 'fail' | 'pending' | 'skipped'; failed: number; pending: number; total: number }
 export function checkSummary(items: readonly ProjectCheck[]): CheckSummary {
   const failed = items.filter((c) => c.status === 'fail').length
   const pending = items.filter((c) => c.status === 'pending').length
-  const state = !items.length ? 'none' : failed ? 'fail' : pending ? 'pending' : 'pass'
+  const state = !items.length ? 'none' : failed ? 'fail' : pending ? 'pending' : items.some((c) => c.status === 'pass') ? 'pass' : 'skipped'
   return { state, failed, pending, total: items.length }
 }

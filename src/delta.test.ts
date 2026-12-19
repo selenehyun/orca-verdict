@@ -5,7 +5,7 @@ import { checkSummary, checksOf, ghChecks } from './checks'
 import { reduce } from './decisions'
 import { deltaItems, deltaOf, isEmpty, markSeen, snapshot } from './decisions'
 import { parseReview, serializeReview, type Review, type ReviewFile } from './format'
-import { submissionKey } from './decisions'
+import { resend, submissionKey } from './decisions'
 
 const load = (): Review => {
   const r = parseReview(readFileSync(new URL('../examples/sample-30.orcareview', import.meta.url), 'utf8'))
@@ -77,6 +77,28 @@ test('checks: the agent report is validated, gh rows are mapped, the header pick
   assert.deepEqual(ghChecks('no pull requests found'), [])
   assert.equal(checkSummary([]).state, 'none')
   assert.equal(checkSummary([{ name: 'a', status: 'pass' }, { name: 'b', status: 'skipped' }]).state, 'pass')
+  assert.equal(checkSummary([{ name: 'a', status: 'skipped' }]).state, 'skipped', 'nothing ran: not passed')
   assert.equal(checkSummary([{ name: 'a', status: 'pass' }, { name: 'b', status: 'pending' }]).state, 'pending')
   assert.deepEqual(checkSummary([{ name: 'a', status: 'fail' }, { name: 'b', status: 'pending' }, { name: 'c', status: 'fail' }]), { state: 'fail', failed: 2, pending: 1, total: 3 })
+})
+
+test('since last looked: the same change at two places is two items; a hunk cut for size is still listed', () => {
+  const r = load()
+  const one = (old: number) => ({ header: `@@ -${old} +${old} @@`, lines: [{ type: 'del' as const, oldNo: old, text: 'x' }, { type: 'add' as const, newNo: old, text: 'y' }] })
+  const d = deltaOf(r, snapshot(r, at, 'abc1234'), [{ path: 'src/far.ts', hunks: [one(400), one(900), { header: '@@ -1200 +1200,9000 @@', lines: [] }] }])
+  assert.deepEqual(d.outside.map((o) => [o.line, !!o.cut]), [[400, false], [900, false], [1200, true]])
+  assert.equal(new Set(d.outside.map((o) => o.id)).size, 3)
+})
+
+test('send again: a note on a handed-off finding, or a choice made after an older-format hand-off, is a change', () => {
+  const sent = reduce(reduce(load(), { type: 'accept', ids: ['b2'], at }).review, { type: 'submit', at }).review
+  const handed = { ...sent, handoff: { at, path: 'live' as const, agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(sent) } }
+  assert.equal(resend(handed, handed.handoff.key).changed, 0)
+  const noted = reduce(handed, { type: 'ask', id: 'b2', entryId: 'n1', text: 'also rename it', at: later, handoff: false }).review
+  assert.equal(resend(noted, handed.handoff.key).changed, 1)
+  // Keys from before notes and choices were in them: `b2:accepted`.
+  assert.equal(resend(noted, 'b2:accepted').changed, 1)
+  assert.equal(resend(handed, 'b2:accepted').changed, 0)
+  const chose = reduce(handed, { type: 'choose', ids: ['b2'], choice: 'Option B', at: later }).review
+  assert.equal(resend(chose, 'b2:accepted').changed, 1)
 })

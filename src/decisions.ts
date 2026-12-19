@@ -183,23 +183,32 @@ export function statusLine(f: Finding): string[] {
   ].filter(Boolean)
 }
 
-/** Which submission this is: the submitted decisions. A handoff with the same key is not made again. */
-export const submissionKey = (r: Review) =>
-  r.findings
-    .filter((f) => f.decision?.submitted)
-    // A reopened fix makes it a new submission: the finding goes back to the agent.
-    // The choice is encoded: an option's text may hold the `,` and `:` the key is split on.
-    .map((f) => `${f.id}:${f.decision!.state}${f.decision!.choice ? `=${encodeURIComponent(f.decision!.choice)}` : ''}${f.fix?.verdict === 'reopened' ? `:reopened@${f.fix.at ?? ''}` : ''}`)
-    .sort()
-    .join(',')
+/** Which submission this is: the submitted decisions and the newest note on each. A handoff with the same key is not made again. */
+const KEY_V = 'v2;'
+// The choice is encoded: an option's text may hold the `,` and `:` the key is split on.
+const keyEntry = (f: Finding, choice = true, note = true) => {
+  const d = f.decision!
+  const last = note ? f.thread.filter((e) => e.from === 'human' && e.handoff === false).at(-1) : undefined
+  // A reopened fix makes it a new submission: the finding goes back to the agent. So does a note written after the hand-off.
+  return `${f.id}:${d.state}${choice && d.choice ? `=${encodeURIComponent(d.choice)}` : ''}${f.fix?.verdict === 'reopened' ? `:reopened@${f.fix.at ?? ''}` : ''}${last ? `:note@${encodeURIComponent(last.id)}` : ''}`
+}
+const submitted = (r: Review) => r.findings.filter((f) => f.decision?.submitted)
+export const submissionKey = (r: Review) => KEY_V + submitted(r).map((f) => keyEntry(f)).sort().join(',')
 
 /** What pressing send now would hand over, against the last hand-off's key (`sent`): `changed` counts the
  *  findings whose decision differs. The agent always gets the whole review file; the count is for the button. */
 export function resend(r: Review, sent: string | undefined): { key: string; changed: number } {
-  const key = submissionKey(reduce(r, { type: 'submit', at: '' }).review)
+  const next = reduce(r, { type: 'submit', at: '' }).review
+  const key = submissionKey(next)
   if (sent === undefined) return { key, changed: 0 }
-  // A key recorded before choices were part of it (no `=`) is compared without them, so it is not sent again.
-  const [now, was] = [sent.includes('=') ? key : key.replace(/=[^:,]*/g, ''), sent].map((k) => new Set(k.split(',').filter(Boolean)))
+  // An unversioned key had no notes and, at first, no choices (no `=`): rebuild ours the same way, keeping
+  // what the person changed after that hand-off.
+  // No hand-off time to go by: nothing counts as later, as before (a duplicate is worse than a held send).
+  const after = (at: string) => !!r.handoff && at > r.handoff.at
+  const ours = sent.startsWith(KEY_V)
+    ? key.slice(KEY_V.length)
+    : submitted(next).map((f) => keyEntry(f, sent.includes('=') || after(f.decision!.at), f.thread.some((e) => e.from === 'human' && e.handoff === false && after(e.at)))).join(',')
+  const [now, was] = [ours, sent.startsWith(KEY_V) ? sent.slice(KEY_V.length) : sent].map((k) => new Set(k.split(',').filter(Boolean)))
   const differ = [...now].filter((x) => !was.has(x)).concat([...was].filter((x) => !now.has(x)))
   return { key, changed: new Set(differ.map((x) => x.split(':')[0])).size }
 }
@@ -248,7 +257,8 @@ export type Seen = {
   /** Outside changes already looked at since `snap`. */
   hunks: string[]
 }
-export type OutsideChange = { id: string; path: string; line: number; adds: number; dels: number; lines: DiffLine[] }
+/** `cut`: too large to send (capFiles); its lines are not here. */
+export type OutsideChange = { id: string; path: string; line: number; adds: number; dels: number; lines: DiffLine[]; cut?: true }
 export type Delta = { fixed: string[]; answered: string[]; outside: OutsideChange[]; lines: number }
 export type DeltaItem = { kind: 'finding'; id: string } | { kind: 'outside'; id: string }
 
@@ -259,10 +269,11 @@ export function snapshot(r: Review, at: string, snap?: string): Seen {
   return { at, ...(snap ? { snap } : {}), findings: Object.fromEntries(r.findings.map((f) => [f.id, seenOf(f)])), hunks: [] }
 }
 
-/** A short stable id for a changed stretch: its file and its lines. */
-function hunkId(path: string, lines: DiffLine[]) {
+/** A short stable id for a changed stretch: its file, where it starts in the snapshot (fixed while the person
+ *  works on), and its lines. */
+function hunkId(path: string, at: string, lines: DiffLine[]) {
   let h = 5381
-  for (const c of path + '\n' + lines.map((l) => `${l.type[0]}${l.text}`).join('\n')) h = ((h << 5) + h + c.charCodeAt(0)) | 0
+  for (const c of `${path}\n${at}\n` + lines.map((l) => `${l.type[0]}${l.text}`).join('\n')) h = ((h << 5) + h + c.charCodeAt(0)) | 0
   return `${path}:${(h >>> 0).toString(36)}`
 }
 
@@ -285,14 +296,19 @@ export function deltaOf(r: Review, seen: Seen | undefined, changed: readonly Rev
   for (const file of changed)
     for (const h of file.hunks ?? []) {
       const lines = h.lines.filter((l) => l.type !== 'ctx')
-      if (!lines.length) continue
+      // No lines at all: a hunk the worker cut for size (capFiles), listed without its lines.
+      if (!lines.length && h.lines.length) continue
       const adds = lines.filter((l) => l.type === 'add')
       // A deletion only has the new-side line it sits before (the header's +N).
       const line = adds[0]?.newNo ?? Number(/\+(\d+)/.exec(h.header)?.[1] ?? 1)
-      const end = adds.at(-1)?.newNo ?? line
-      const id = hunkId(file.path, lines)
+      // A cut hunk counts its header's sizes (`-a,b +c,d`, context included: a little over).
+      const [, b = '1', d = '1'] = h.lines.length ? [] : (/-\d+(?:,(\d+))? \+\d+(?:,(\d+))?/.exec(h.header) ?? [])
+      const end = adds.at(-1)?.newNo ?? (h.lines.length ? line : line + Math.max(Number(d), 1) - 1)
+      // A cut hunk has no lines to tell a later change in the same stretch: its whole header does.
+      const id = hunkId(file.path, h.lines.length ? (/-\d+/.exec(h.header)?.[0] ?? '') : h.header, lines)
       if (seen.hunks.includes(id) || inFinding(r, file.path, line, end)) continue
-      outside.push({ id, path: file.path, line, adds: adds.length, dels: lines.length - adds.length, lines })
+      const cut = h.lines.length ? {} : { adds: Number(d), dels: Number(b), cut: true as const }
+      outside.push({ id, path: file.path, line, adds: adds.length, dels: lines.length - adds.length, lines, ...cut })
     }
   return { fixed, answered, outside, lines: outside.reduce((n, o) => n + o.adds + o.dels, 0) }
 }
