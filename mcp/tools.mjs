@@ -5476,7 +5476,7 @@ function execProgram(name, args, options, done) {
   if (file && fits(file, tops)) return execFile(file, args, { ...options, env: programEnv(avoid, options.env) }, done);
   done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
 }
-var isSafeRef = (ref) => typeof ref === "string" && /^[A-Za-z0-9\u0080-\u{10FFFF}][A-Za-z0-9._/~^@{}\u0080-\u{10FFFF}-]{0,199}$/u.test(ref) && !ref.includes("..");
+var isSafeRef = (ref) => typeof ref === "string" && /^(?:[A-Za-z0-9]|[^\0-\x7f\p{White_Space}\p{C}])(?:[A-Za-z0-9._/~^@{}-]|[^\0-\x7f\p{White_Space}\p{C}]){0,199}$/u.test(ref) && !ref.includes("..");
 var C_ESC = { a: "\x07", b: "\b", t: "	", n: "\n", v: "\v", f: "\f", r: "\r" };
 function gitPath(s, prefix = "") {
   const q = /^"((?:[^"\\]|\\.)*)"/.exec(s);

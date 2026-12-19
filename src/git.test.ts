@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { execProgram, outside, gitChangedSince, gitDiff, gitShow, gitSnapshot, isSafeRef, parseUnifiedDiff, run } from './git'
+import { execProgram, outside, gitChangedSince, gitDiff, gitShow, isSafeRef, parseUnifiedDiff, run } from './git'
 import { ownFiles, sideText } from './gh-model'
 import { diffTexts, ghExec } from './github'
 import { makeRepo } from './test-repo'
@@ -164,7 +164,7 @@ test('a diff holds the committed text, not what the text converter of the user m
     await writeFile(join(root, 'sub', '.git', 'info', 'attributes').replace('sub/.git', '.git/modules/sub'), '*.ts diff=mark\n')
     await git('-C', 'sub', 'checkout', '-q', 'main')
     await git('config', 'diff.submodule', 'diff')
-    assert.deepEqual((await gitChangedSince(root, (await git('rev-parse', 'HEAD')).trim(), await gitSnapshot(root))).flatMap((f) => f.hunks!.flatMap((h) => h.lines.map((l) => l.text))).filter((t) => t.includes('converted')), [])
+    assert.deepEqual((await gitChangedSince(root, (await git('rev-parse', 'HEAD')).trim())).flatMap((f) => f.hunks!.flatMap((h) => h.lines.map((l) => l.text))).filter((t) => t.includes('converted')), [])
     // A file GitHub sends without a patch is diffed outside any repository: only a global setting reaches it.
     await writeFile(join(root, 'every'), '* diff=mark\n')
     process.env.GIT_CONFIG_COUNT = '2'

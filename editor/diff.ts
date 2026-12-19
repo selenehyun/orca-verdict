@@ -372,7 +372,8 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
 }
 
 /** The code selection the inline box would open on (? opens it, like the selection's button), while the finding it was
- *  made on (`at`) is still the current one: after J/K or the list, ? asks about the finding moved to. */
+ *  made on (`at`) is still the current one: after J/K or the list, ? asks about the finding moved to (a GitHub comment is
+ *  about its lines, not a finding: kept). */
 export let codeSel: { ed: monaco.editor.ICodeEditor; at: string | undefined; open: () => void } | undefined
 const hub_canAsk = () => !!(walk ? review?.findings.some((x) => x.id === walk!.id) : current())
 /** The inline box under the last selected line: GitHub comment / review comment, or 질문 about these lines. */

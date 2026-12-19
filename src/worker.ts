@@ -268,12 +268,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('answer.part', ({ token, offset }) => partOf(token, offset))
 
   orca.panels.handle('delta.snap', async ({ workspacePath }) => ({ snap: await gitSnapshot((await resolveWorkspace(orca, workspacePath)).path) }))
-  // `to`: the working tree the list was read at, so 지우기 counts only what was shown as seen (editor/walk.ts renewSeen).
-  orca.panels.handle('delta.changes', async ({ workspacePath, snap }) => {
-    const cwd = (await resolveWorkspace(orca, workspacePath)).path
-    const to = await gitSnapshot(cwd)
-    return partsOf({ to, files: capFiles(await gitChangedSince(cwd, snap, to)) })
-  })
+  orca.panels.handle('delta.changes', async ({ workspacePath, snap }) => partsOf({ files: capFiles(await gitChangedSince((await resolveWorkspace(orca, workspacePath)).path, snap)) }))
   orca.panels.handle('checks.pr', async ({ workspacePath, head, github }) => {
     const r = await ghPrChecks((await resolveWorkspace(orca, workspacePath)).path, head, github)
     return { available: r.available, ...(r.reason ? { reason: r.reason } : {}), ...(r.sha ? { sha: r.sha } : {}), items: r.json ? ghChecks(r.json) : [] }

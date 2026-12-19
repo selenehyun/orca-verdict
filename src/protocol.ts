@@ -81,7 +81,7 @@ declare module 'orca' {
     /** "마지막으로 본 이후": the working tree now, as a commit sha to diff against later. */
     'delta.snap': { input: { workspacePath?: string }; output: { snap: string } }
     /** What changed in the working tree since that sha (tracked files, no context lines). */
-    'delta.changes': { input: { workspacePath?: string; snap: string }; output: { to: string; files: ReviewFile[] } | Parts }
+    'delta.changes': { input: { workspacePath?: string; snap: string }; output: { files: ReviewFile[] } | Parts }
     /** GitHub's checks (`gh pr checks`) for the review's PR: `github` when it names one, else the PR of `head`; `available: false` without gh or a PR. */
     'checks.pr': { input: { workspacePath?: string; head: string; github?: GithubSource }; output: { available: boolean; reason?: 'noGh' | 'noPr'; /** The commit the checks ran on (the PR head). */ sha?: string; items: ProjectCheck[] } }
     /** GitHub PR sync (src/gh-worker.ts, through the person's gh). A review opened by URL names its PR

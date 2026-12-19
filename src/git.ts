@@ -121,9 +121,9 @@ export function execProgram(name: string, args: string[], options: Parameters<ty
   done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
 }
 
-/** A branch, tag or commit: starts alnum or non-ASCII (so never an option; git allows `feature/한글`), no `..` ranges, no spaces. */
+/** A branch, tag or commit: starts alnum or a non-ASCII letter (so never an option; git allows `feature/한글`), no `..` ranges, no spaces or controls. */
 export const isSafeRef = (ref: unknown): ref is string =>
-  typeof ref === 'string' && /^[A-Za-z0-9\u0080-\u{10FFFF}][A-Za-z0-9._/~^@{}\u0080-\u{10FFFF}-]{0,199}$/u.test(ref) && !ref.includes('..')
+  typeof ref === 'string' && /^(?:[A-Za-z0-9]|[^\0-\x7f\p{White_Space}\p{C}])(?:[A-Za-z0-9._/~^@{}-]|[^\0-\x7f\p{White_Space}\p{C}]){0,199}$/u.test(ref) && !ref.includes('..')
 
 const C_ESC: Record<string, string> = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' }
 /** A path as git prints it: C-quoted with octal UTF-8 bytes when it has special characters
@@ -297,20 +297,22 @@ export async function gitSnapshot(cwd: string): Promise<string> {
 /** The commit HEAD names, or '' outside a repository. */
 export const gitHead = (cwd: string) => run(cwd, ['rev-parse', 'HEAD']).then((x) => x.trim(), () => '')
 
-/** What changed from `snap` to `to` (both gitSnapshot commits), as hunks without context. Past run's 16 MiB the files are
- *  read one by one, and a file too large alone is listed cut (its sizes, no lines), as capFiles cuts a hunk. */
-export async function gitChangedSince(cwd: string, snap: string, to: string): Promise<ReviewFile[]> {
-  if (![snap, to].every((c) => /^[0-9a-f]{7,64}$/.test(c))) throw new Error('snap must be a commit sha')
-  const all = await run(cwd, [...DIFF, '-U0', snap, to, '--']).catch(() => undefined)
+/** What changed in the working tree since `snap` (tracked files), as hunks without context. Past run's 16 MiB the files
+ *  are read one by one, and a file too large alone is listed cut (its sizes, no lines), as capFiles cuts a hunk. */
+export async function gitChangedSince(cwd: string, snap: string): Promise<ReviewFile[]> {
+  if (!/^[0-9a-f]{7,64}$/.test(snap)) throw new Error('snap must be a commit sha')
+  const tooBig = (e: Error) => (/maxBuffer/.test(e.message) ? undefined : Promise.reject(e))
+  const all = await run(cwd, [...DIFF, '-U0', snap, '--']).catch(tooBig)
   if (all !== undefined) return parseUnifiedDiff(all)
-  // --numstat -z: `adds\tdels\tpath\0`, or `adds\tdels\t\0old\0new\0` for a rename.
-  const stat = (await run(cwd, [...DIFF, '--numstat', '-z', snap, to, '--'])).split('\0')
+  // --numstat -z: `adds\tdels\tpath\0`, or `adds\tdels\t\0old\0new\0` for a rename; `-` counts for a binary file.
+  const stat = (await run(cwd, [...DIFF, '--numstat', '-z', snap, '--'])).split('\0')
   const files: ReviewFile[] = []
   for (let i = 0; i < stat.length - 1; i++) {
-    const [adds, dels, named] = stat[i].split('\t')
-    const paths = named ? [named] : [stat[++i], stat[++i]]
-    const one = await run(cwd, [...DIFF, '-U0', snap, to, '--', ...paths.map(literal)]).catch(() => undefined)
-    files.push(...(one !== undefined ? parseUnifiedDiff(one) : [{ path: paths.at(-1)!, hunks: [{ header: `@@ -1,${dels} +1,${adds} @@`, lines: [] }] }]))
+    const [adds, dels, ...name] = stat[i].split('\t')
+    const paths = name.join('\t') ? [name.join('\t')] : [stat[++i], stat[++i]]
+    const one = await run(cwd, [...DIFF, '-U0', snap, '--', ...paths.map(literal)]).catch(tooBig)
+    const cut = { header: `@@ -1,${Number(dels) || 0} +1,${Number(adds) || 0} @@`, lines: [] }
+    files.push(...(one !== undefined ? parseUnifiedDiff(one) : [{ path: paths.at(-1)!, ...(paths[1] ? { previousPath: paths[0] } : {}), hunks: [cut] }]))
   }
   return files
 }

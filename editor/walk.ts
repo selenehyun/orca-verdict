@@ -633,8 +633,6 @@ export function checksPill(r: Review) {
 let seen: Seen | undefined
 let seenKey = ''
 let changed: ReviewFile[] = []
-// The working tree `changed` was read at: what 지우기 and the last N count as seen, never a change read after it.
-let changedTo: string | undefined
 let outsideOpen: OutsideChange | undefined
 const isSeen = (v: unknown): v is Seen => !!v && typeof v === 'object' && typeof (v as Seen).findings === 'object' && Array.isArray((v as Seen).hunks)
 export async function loadSeen(r: Review) {
@@ -644,15 +642,22 @@ export async function loadSeen(r: Review) {
   const was = !isSeen(v) && r.previous ? await orca.storage.get(`seen:${r.previous}`).catch(() => null) : null
   seen = isSeen(v) ? v : isSeen(was) ? was : undefined
   changed = []
-  changedTo = undefined
-  if (!seen) await renewSeen(r, r.repo ? await orca.plugin.request('delta.snap', inWorkspace(r)).then((x) => x.snap, () => undefined) : undefined)
+  if (!seen) await renewSeen(r)
 }
-/** Everything shown counts as looked at: the findings as they are now and the working tree as `changed` was read
- *  (nothing read yet: the snapshot stays), so a change made since shows on the next read. */
-async function renewSeen(r: Review, snap = changedTo ?? seen?.snap) {
-  seen = snapshot(r, now(), snap)
-  changed = []
-  changedTo = undefined
+/** Everything shown counts as looked at: a new snapshot. A change made since the list was read (the working tree differs
+ *  from it now) was never shown: the snapshot stays, the shown changes count as seen and the new list shows. */
+async function renewSeen(r: Review) {
+  const was = seen
+  const shown = changed
+  const read = r.repo && was?.snap ? await whole('delta.changes', { ...inWorkspace(r), snap: was.snap }).then((x) => x.files, () => undefined) : undefined
+  if (was && read && JSON.stringify(read) !== JSON.stringify(shown)) {
+    seen = { ...snapshot(r, now(), was.snap), hunks: [...was.hunks, ...deltaOf(r, was, shown).outside.map((o) => o.id)] }
+    changed = read
+  } else {
+    const snap = r.repo ? await orca.plugin.request('delta.snap', inWorkspace(r)).then((x) => x.snap, () => undefined) : undefined
+    seen = snapshot(r, now(), snap)
+    changed = []
+  }
   await orca.storage.set(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e))
 }
 let changesAt = 0
@@ -669,7 +674,6 @@ export async function refreshChanges() {
   })
   // Cleared meanwhile: the list is from the snapshot before.
   if (!got || seen?.snap !== from) return
-  changedTo = got.to
   if (JSON.stringify(got.files) !== JSON.stringify(changed)) ((changed = got.files), render())
 }
 export const delta = (): Delta => (review ? deltaOf(review, seen, changed) : deltaOf({ findings: [] } as unknown as Review, undefined, []))

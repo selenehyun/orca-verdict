@@ -66,7 +66,7 @@ test('an open review keeps the workspace its file is in after the focus moves to
   // ...then the person opens a bot chat. Every request names the bound workspace, never the focus.
   focus.ctx = inBot
   const { snap } = await worker.request('delta.snap', { workspacePath })
-  assert.deepEqual(((await worker.request('delta.changes', { workspacePath, snap })) as { files: ReviewFile[] }).files, [])
+  assert.deepEqual(await worker.request('delta.changes', { workspacePath, snap }), { files: [] })
   assert.deepEqual(((await worker.request('review.refreshDiff', { workspacePath, base: 'main', head: 'feature' })) as { files: ReviewFile[] }).files.map((f) => f.path), ['src/a.ts'])
   await worker.request('review.openFile', { workspacePath, path: 'src/a.ts' })
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-repo', path: 'src/a.ts' })
