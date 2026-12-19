@@ -331,7 +331,7 @@ test('a closed session ends the whole run, whichever skill runs, and Orca’s fo
   }
 })
 
-test('a run its file says is going, with no driver saved, is taken over when a tab asks for its skills', async () => {
+test('a run its file says is going, with no driver saved, is never sent again: it ends failed, to be run again', async () => {
   const { bot, file, host, where, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
   // A worker went away between writing the run and saving its driver: storage knows nothing of it.
   const review = JSON.parse(await readFile(file(bot), 'utf8'))
@@ -339,7 +339,9 @@ test('a run its file says is going, with no driver saved, is taken over when a t
   worker = await mountWorker(main, { host })
   await bind()
   await worker.request('skills.ask', { ...where, review: { ...where.review, tags: await tagsOf(file(bot)) }, session: 't-1' }).catch(() => null)
-  await until(() => host.callsOf('terminal.sendText').some((c) => (c as { text: string }).text === '/self-review'), 'the run goes on', 5000)
+  await until(async () => JSON.parse(await readFile(file(bot), 'utf8')).skillRun.items[0].status === 'failed', 'the run ends', 5000)
+  assert.match(JSON.parse(await readFile(file(bot), 'utf8')).skillRun.items[0].note, /skills\.fail\.lost/)
+  assert.deepEqual(host.callsOf('terminal.sendText').filter((c) => (c as { text: string }).text === '/self-review'), [])
 })
 
 test('a run in a workspace Orca no longer lists is still cancelled, from the editor’s own copy', async () => {

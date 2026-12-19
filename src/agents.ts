@@ -6,13 +6,13 @@
 // fresh process per turn carries its own ~16k-token prompt: the first message came after ~5 s on a
 // one-line ask, against the director's ~1 s budget. So the director always runs on claude; codex runs
 // explain and check, which already allow seconds.
-import { spawn } from 'node:child_process'
+import type { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CallUsage } from './cost'
 import { completeCues, type UsageListener } from './director'
-import { programEnv } from './git'
+import { spawnCli } from './git'
 export const AGENTS = ['claude', 'codex'] as const
 export type Agent = (typeof AGENTS)[number]
 export type Role = 'director' | 'explain' | 'investigate'
@@ -155,7 +155,7 @@ export class CodexProcess {
     let buf = ''
     this.turns++
     this.done = done
-    const child = spawn(this.command[0], [...this.command.slice(1), ...codexArgs(this.o, schemaFile(this.o.schema))], { stdio: ['pipe', 'pipe', 'pipe'], env: programEnv([this.o.cwd ?? '.', ...(this.o.checkout ? [this.o.checkout] : [])]), ...(this.o.cwd ? { cwd: this.o.cwd } : {}) })
+    const child = spawnCli(this.command, codexArgs(this.o, schemaFile(this.o.schema)), this.o)
     this.child = child
     // Decoded across chunks: a character split between two reads stays whole.
     child.stderr.setEncoding('utf8')

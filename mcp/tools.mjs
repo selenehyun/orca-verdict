@@ -616,6 +616,7 @@ var en = {
   "skills.fail.notStarted": "The agent did not start the skill within a minute",
   "skills.fail.noDone": "The agent finished without review_skill_done: check its terminal (a skill may refuse to run, for example on uncommitted changes)",
   "skills.fail.timeout": "No result within two hours",
+  "skills.fail.lost": "Verdict lost track of what it sent for this run: run it again",
   "skills.button": "Review skills",
   "skills.title": "Run review skills of the agent session on this review",
   "skills.aria": "Review skills",
@@ -1254,6 +1255,7 @@ var es = {
   "skills.fail.notStarted": "El agente no empez\xF3 en un minuto",
   "skills.fail.noDone": "El agente termin\xF3 sin review_skill_done: revisa su terminal (una habilidad puede negarse a ejecutarse, por ejemplo con cambios sin confirmar)",
   "skills.fail.timeout": "Sin resultado en dos horas",
+  "skills.fail.lost": "Verdict perdi\xF3 el registro de lo que envi\xF3 en esta ejecuci\xF3n: ejec\xFAtala de nuevo",
   "skills.button": "Habilidades de revisi\xF3n",
   "skills.title": "Ejecuta en esta revisi\xF3n habilidades de revisi\xF3n de la sesi\xF3n del agente",
   "skills.aria": "Habilidades de revisi\xF3n",
@@ -1892,6 +1894,7 @@ var fr = {
   "skills.fail.notStarted": "L'agent n'a pas d\xE9marr\xE9 en une minute",
   "skills.fail.noDone": "L'agent a fini sans review_skill_done : v\xE9rifiez son terminal (une comp\xE9tence peut refuser de tourner, par exemple avec des modifications non valid\xE9es)",
   "skills.fail.timeout": "Aucun r\xE9sultat en deux heures",
+  "skills.fail.lost": "Verdict a perdu la trace de ce qu\u2019il a envoy\xE9 pour cette ex\xE9cution : relancez-la",
   "skills.button": "Comp\xE9tences de revue",
   "skills.title": "Lancer sur cette revue des comp\xE9tences de revue de la session de l'agent",
   "skills.aria": "Comp\xE9tences de revue",
@@ -2530,6 +2533,7 @@ var ja = {
   "skills.fail.notStarted": "1\u5206\u4EE5\u5185\u306B\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u958B\u59CB\u3057\u307E\u305B\u3093\u3067\u3057\u305F",
   "skills.fail.noDone": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C review_skill_done \u306A\u3057\u3067\u7D42\u4E86\u3057\u307E\u3057\u305F\u3002\u30BF\u30FC\u30DF\u30CA\u30EB\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\uFF08\u672A\u30B3\u30DF\u30C3\u30C8\u306E\u5909\u66F4\u304C\u3042\u308B\u3068\u5B9F\u884C\u3092\u62D2\u3080\u30B9\u30AD\u30EB\u3082\u3042\u308A\u307E\u3059\uFF09",
   "skills.fail.timeout": "2\u6642\u9593\u4EE5\u5185\u306B\u7D50\u679C\u304C\u5C4A\u304D\u307E\u305B\u3093\u3067\u3057\u305F",
+  "skills.fail.lost": "Verdict \u306F\u3053\u306E\u5B9F\u884C\u3067\u4F55\u3092\u9001\u3063\u305F\u304B\u5206\u304B\u3089\u306A\u304F\u306A\u308A\u307E\u3057\u305F\u3002\u3082\u3046\u4E00\u5EA6\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044",
   "skills.button": "\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB",
   "skills.title": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30BB\u30C3\u30B7\u30E7\u30F3\u306E\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB\u3092\u9078\u3093\u3067\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u5B9F\u884C\u3057\u307E\u3059",
   "skills.aria": "\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB",
@@ -3168,6 +3172,7 @@ var ko = {
   "skills.fail.notStarted": "1\uBD84 \uC548\uC5D0 \uC5D0\uC774\uC804\uD2B8\uAC00 \uC2DC\uC791\uD558\uC9C0 \uC54A\uC558\uC5B4\uC694",
   "skills.fail.noDone": "\uC5D0\uC774\uC804\uD2B8\uAC00 review_skill_done \uC5C6\uC774 \uB05D\uB0AC\uC5B4\uC694. \uD130\uBBF8\uB110\uC744 \uD655\uC778\uD558\uC138\uC694 (\uCEE4\uBC0B\uD558\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC774 \uC788\uC73C\uBA74 \uC2E4\uD589\uC744 \uAC70\uBD80\uD558\uB294 \uC2A4\uD0AC\uB3C4 \uC788\uC5B4\uC694)",
   "skills.fail.timeout": "2\uC2DC\uAC04 \uC548\uC5D0 \uACB0\uACFC\uAC00 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694",
+  "skills.fail.lost": "Verdict\uAC00 \uC774 \uC2E4\uD589\uC5D0\uC11C \uBB34\uC5C7\uC744 \uBCF4\uB0C8\uB294\uC9C0 \uAE30\uB85D\uC744 \uC783\uC5C8\uC5B4\uC694. \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694",
   "skills.button": "\uB9AC\uBDF0 \uC2A4\uD0AC",
   "skills.title": "\uC5D0\uC774\uC804\uD2B8 \uC138\uC158\uC758 \uB9AC\uBDF0 \uC2A4\uD0AC\uC744 \uACE8\uB77C \uC774 \uB9AC\uBDF0\uC5D0 \uC2E4\uD589\uD574\uC694",
   "skills.aria": "\uB9AC\uBDF0 \uC2A4\uD0AC",
@@ -3806,6 +3811,7 @@ var pt = {
   "skills.fail.notStarted": "O agente n\xE3o come\xE7ou em um minuto",
   "skills.fail.noDone": "O agente terminou sem review_skill_done: confira o terminal (uma habilidade pode se recusar a rodar, por exemplo com altera\xE7\xF5es n\xE3o confirmadas)",
   "skills.fail.timeout": "Sem resultado em duas horas",
+  "skills.fail.lost": "O Verdict perdeu o registro do que enviou nesta execu\xE7\xE3o: execute de novo",
   "skills.button": "Habilidades de revis\xE3o",
   "skills.title": "Executar nesta revis\xE3o habilidades de revis\xE3o da sess\xE3o do agente",
   "skills.aria": "Habilidades de revis\xE3o",
@@ -4444,6 +4450,7 @@ var zh = {
   "skills.fail.notStarted": "\u667A\u80FD\u4F53\u5728\u4E00\u5206\u949F\u5185\u6CA1\u6709\u5F00\u59CB",
   "skills.fail.noDone": "\u667A\u80FD\u4F53\u7ED3\u675F\u65F6\u6CA1\u6709\u8C03\u7528 review_skill_done\uFF1A\u8BF7\u67E5\u770B\u5176\u7EC8\u7AEF\uFF08\u6709\u4E9B\u6280\u80FD\u5728\u6709\u672A\u63D0\u4EA4\u66F4\u6539\u65F6\u4F1A\u62D2\u7EDD\u8FD0\u884C\uFF09",
   "skills.fail.timeout": "\u4E24\u5C0F\u65F6\u5185\u6CA1\u6709\u7ED3\u679C",
+  "skills.fail.lost": "Verdict \u4E22\u5931\u4E86\u8FD9\u6B21\u8FD0\u884C\u5DF2\u53D1\u9001\u5185\u5BB9\u7684\u8BB0\u5F55\uFF1A\u8BF7\u91CD\u65B0\u8FD0\u884C",
   "skills.button": "\u5BA1\u67E5\u6280\u80FD",
   "skills.title": "\u9009\u62E9\u667A\u80FD\u4F53\u4F1A\u8BDD\u7684\u5BA1\u67E5\u6280\u80FD\u5E76\u5728\u6B64\u5BA1\u67E5\u4E0A\u8FD0\u884C",
   "skills.aria": "\u5BA1\u67E5\u6280\u80FD",
@@ -5388,7 +5395,7 @@ async function writeReply(home, id, reply) {
 }
 
 // src/git.ts
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";

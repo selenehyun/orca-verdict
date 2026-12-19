@@ -95,12 +95,17 @@ Output: {"verdict": "confirmed" | "refuted" | "unknown", "answer": "...", "evide
 
 /** WebFetch only to the hosts the person's own request links to: the workspace and the PR text the check reads
  *  may carry injected steps, and an open WebFetch would let them send workspace files anywhere. GitHub is read with gh. */
-export const fetchRules = (request = '') => {
-  // The host's own characters only: a particle or comma glued to it ("…example.com에서", "…example.com,") is not part of it,
-  // nor is text before a later `@` (userinfo takes no comma, bracket or backslash).
-  // shortcut: a non-ASCII (IDN) host is cut at that letter and left out when no dot is left; convert it with URL if people link those.
-  const hosts = [...request.matchAll(/https?:\/\/(?:[A-Za-z0-9._~%!$&'*+;=:-]*@)?([A-Za-z0-9.-]+)/gi)].map((m) => m[1].replace(/\.+$/, '').toLowerCase())
-  return [...new Set(hosts.filter((h) => h.includes('.')))].map((h) => `WebFetch(domain:${h})`)
+export const fetchRules = (request = '') => [...new Set([...request.matchAll(/https?:\/\/\S+/gi)].map((m) => linkedHost(m[0])).filter(Boolean))].map((h) => `WebFetch(domain:${h})`)
+const PUNCT = /[.,;:!?)\]}"'”’»>]+$/u
+const PARTICLE = /(?:에서|에게|으로|부터|까지|이랑|에|을|를|이|가|은|는|와|과|도|로|의|만)$/u
+/** The host a link as written in a sentence reaches, as a URL parser reads it (userinfo, IDN): sentence punctuation and a
+ *  Korean particle after it are dropped only when what is left parses. A host that still ends in Hangul (a particle, or an
+ *  IDN?) is ambiguous: none. */
+function linkedHost(raw: string): string {
+  const pick = (had: string, bare: string) => (bare !== had && URL.canParse(bare) ? bare : had)
+  const link = pick(pick(raw, raw.replace(PUNCT, '')), raw.replace(PUNCT, '').replace(PARTICLE, '').replace(PUNCT, ''))
+  if (!URL.canParse(link) || /[\u3131-\uD7A3]$/u.test(link.slice(link.indexOf('//') + 2).split(/[/?#]/)[0])) return ''
+  return new URL(link).hostname.replace(/\.$/, '')
 }
 
 export function investigateArgs(model: string, effort: string, request?: string): string[] {

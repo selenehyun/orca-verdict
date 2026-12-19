@@ -38,7 +38,7 @@ async function make(mode: string, delay: number, totalMs?: number) {
 }
 
 test('WebFetch is allowed for the linked host itself, not a particle or comma glued to it', () => {
-  assert.deepEqual(fetchRules('https://grafana.example.com에서 배포 버전 확인해줘, see https://CI.example.com, then https://u@docs.example.com./x https://a.example.org,ops@b.com https://ab한.com'), ['WebFetch(domain:grafana.example.com)', 'WebFetch(domain:ci.example.com)', 'WebFetch(domain:docs.example.com)', 'WebFetch(domain:a.example.org)'])
+  assert.deepEqual(fetchRules('https://grafana.example.com에서 배포 버전 확인해줘, see https://CI.example.com, then https://u@docs.example.com./x https://example.com,ops@docs.example.net/x https://docs.example.com한글.net/x https://grafana.example.com에서는 봐'), ['WebFetch(domain:grafana.example.com)', 'WebFetch(domain:ci.example.com)', 'WebFetch(domain:docs.example.com)', 'WebFetch(domain:docs.example.net)', 'WebFetch(domain:docs.example.xn--com-hb9ll88m.net)'])
 })
 
 test('a request to check something is investigated; the quick choices and plain questions are explained', () => {

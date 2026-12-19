@@ -1,5 +1,5 @@
 /** `git diff base...head` → review files. Node only: used by the worker and the MCP server, never the editor. */
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { accessSync, constants, realpathSync, statSync } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -127,6 +127,17 @@ export function execProgram(name: string, args: string[], options: Parameters<ty
     return child
   }
   return start()
+}
+
+/** spawn for an agent CLI chosen earlier (findCli, runnerFor), checked again as it starts: a link may point into the checkout
+ *  by now. PATH as programEnv gives it. Refused, nothing starts: a stand-in child fails at once with cli.inCheckout. */
+export function spawnCli(command: string[], args: string[], o: { cwd?: string; checkout?: string }): ReturnType<typeof spawn> {
+  const tops = checkoutsOf([o.cwd ?? '.', ...(o.checkout ? [o.checkout] : [])])
+  if (!within(command[0], tops)) return spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: envFor(tops), ...(o.cwd ? { cwd: o.cwd } : {}) })
+  const pipe = { setEncoding: () => pipe, on: () => pipe, write: () => true, end: () => pipe }
+  const why = new Error(coded('cli.inCheckout', { cli: command[0] }))
+  const refused = { stdin: pipe, stdout: pipe, stderr: pipe, kill: () => true, on: (event: string, f: (e: Error) => void) => (event === 'error' && setTimeout(() => f(why)), refused) }
+  return refused as unknown as ReturnType<typeof spawn>
 }
 
 /** A branch, tag or commit: starts alnum or a non-ASCII letter (so never an option; git allows `feature/한글`), no `..` ranges, no spaces or controls. */

@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { execProgram, outside, gitChangedSince, gitDiff, gitShow, isSafeRef, parseUnifiedDiff, run } from './git'
+import { execProgram, outside, spawnCli, gitChangedSince, gitDiff, gitShow, isSafeRef, parseUnifiedDiff, run } from './git'
 import { ownFiles, sideText } from './gh-model'
 import { diffTexts, ghExec } from './github'
 import { makeRepo } from './test-repo'
@@ -137,6 +137,21 @@ test('git and gh run from a PATH folder named in full, outside the checkout, exe
     assert.equal(env, full.join(':'))
   } finally {
     process.env.PATH = was
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('an agent CLI that lies in the checkout by the time it starts (a link moved) is not started', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'cli-')))
+  await mkdir(join(dir, 'repo', '.git'), { recursive: true })
+  await writeFile(join(dir, 'repo', 'claude'), `#!/bin/sh\ntouch ${join(dir, 'ran')}\n`, { mode: 0o755 })
+  await symlink(join(dir, 'repo', 'claude'), join(dir, 'claude')) // chosen while it pointed outside
+  try {
+    const why = await new Promise<string>((ok) => spawnCli([join(dir, 'claude')], [], { checkout: join(dir, 'repo') }).on('error', (e: Error) => ok(e.message)))
+    assert.match(why, /cli\.inCheckout/)
+    await new Promise((ok) => setTimeout(ok, 100))
+    assert.equal(await realpath(join(dir, 'ran')).catch(() => 'not run'), 'not run')
+  } finally {
     await rm(dir, { recursive: true, force: true })
   }
 })

@@ -4,14 +4,14 @@
 // replaces an older waiting one, and a prefetch never delays a real request. A turn that misses the
 // deadline resolves as a fallback (with any cues already streamed); its late answer still fills the
 // cache, so a prefetched or repeated screen is answered at once.
-import { spawn } from 'node:child_process'
+import type { spawn } from 'node:child_process'
 import { usageOf, type CallUsage } from './cost'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, TEXT_MAX, validatePlan, type Cue } from './cursor/cue'
 import { summarize, type ScreenState } from './cursor/screen'
-import { findProgram, pathOr, programEnv, usable } from './git'
-import { coded, LANGUAGE_NAME, resolveLocale } from './i18n'
+import { findProgram, pathOr, spawnCli, usable } from './git'
+import { coded, codeOf, LANGUAGE_NAME, resolveLocale } from './i18n'
 import { PR_SCHEMA, prWarmTurn, systemPromptPr, validateWarm, type PrBrief, type PrWarm } from './pr-prompt'
 
 export type ReviewBrief = {
@@ -290,7 +290,7 @@ export class CliProcess {
 
   constructor(command: string[], args: string[], private onExit: () => void, o: { cwd?: string; checkout?: string; onUsage?: UsageListener } = {}) {
     this.onUsage = o.onUsage
-    this.child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: programEnv([o.cwd ?? '.', ...(o.checkout ? [o.checkout] : [])]), ...(o.cwd ? { cwd: o.cwd } : {}) })
+    this.child = spawnCli(command, args, o)
     // Decoded across chunks: a character split between two reads stays whole.
     this.child.stderr.setEncoding('utf8')
     this.child.stderr.on('data', (d) => (this.stderr = (this.stderr + d.toString()).slice(-2000)))
@@ -402,7 +402,7 @@ export class Director {
   private proc: CliProcess | null = null
   private waiting: Job | null = null
   private cache = new Map<string, unknown>()
-  private opts: Required<Omit<DirectorOptions, 'prWarm' | 'checkout'>> & Pick<DirectorOptions, 'checkout'>
+  readonly opts: Required<Omit<DirectorOptions, 'prWarm' | 'checkout'>> & Pick<DirectorOptions, 'checkout'>
   /** Set once the CLI cannot be used (missing, signed out): every plan is a fallback after it. */
   unavailable: string | null = null
   private failures = 0
@@ -509,6 +509,7 @@ export class Director {
   }
 
   private noteError(error: string) {
+    if (codeOf(error) === 'cli.inCheckout') return void (this.unavailable = error)
     if (/ENOENT|not found|no such file/i.test(error)) this.unavailable = coded('cli.notFound', { agent: 'claude', where: this.opts.command[0] })
     else if (isSignedOut(error)) this.unavailable = coded('cli.signedOut', { agent: 'claude' })
     else if (++this.failures >= 3) this.unavailable = coded('cli.failing', { agent: 'claude', error: error.slice(0, 120) })

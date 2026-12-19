@@ -9,7 +9,7 @@ import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies } from './ask-reply'
 import { agentWaiter, asksPerson, deliver, inWorkspace, launch, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
-import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, holdSkill, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun } from './skills'
+import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun } from './skills'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { summarize } from './cursor/screen'
@@ -163,7 +163,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   const askedAt = new Map<string, number>()
   orca.panels.handle('skills.ask', async (where, { panel }) => {
     const { ws, file, workspace } = await reviewOf(where, panel.id)
-    void adopt(file, ws, workspace)
+    void adopt(file)
     const key = `${where.session}\n${file}`
     if (!where.force && Date.now() - (askedAt.get(key) ?? 0) < 60_000) return { skipped: true as const }
     askedAt.set(key, Date.now())
@@ -298,7 +298,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
         const next = p.ok ? p.review.skillRun?.items.find((x) => x.status === 'queued') : undefined
         // Not when a new run started meanwhile: what it owes stands.
         if (state.run === runId) state.owed = next && !next.typed ? next.name : undefined
-        await save()
+        // Saved before the file starts the next one, or a restart would find it running with nobody owing its prompt: not
+        // saved, the driver stops here and the run ends as lost (adopt).
+        await store()
         let ended = false
         // A file that can't be read or written throws, so the driver stops instead of finding the skill still running and
         // typing it again; one review_skill_done already ended is fine, the driver goes on with the next.
@@ -322,15 +324,17 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
         if (born === generation && drives.get(file) === state) drives.delete(file), void save()
       })
   }
-  /** A run its file says is going with no driver anywhere (its record lost): taken over, so it goes on or ends instead of
-   *  blocking the next run. Checked whenever a tab of the review asks for its skills. */
-  const adopt = async (file: string, ws: Ws, workspace?: string) => {
+  /** A run its file says is going with no driver anywhere (its record lost): nobody can say what of it was sent, so it is
+   *  never sent again; it ends failed, for the person to run again, instead of blocking the next run. Checked whenever a tab
+   *  of the review asks for its skills. shortcut: not on review.bind yet (a tab whose session already reported skips the ask). */
+  const adopt = async (file: string) => {
     await driveSaves
     if (drives.has(file) || pending.has(file) || starting.has(file)) return
     const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
     const id = p.ok && runActive(p.review) ? p.review.skillRun?.id : undefined
     // Not one this worker drove: its driver stopped on an error, and taking it over would type the skill again.
-    if (id && !driven.has(id) && !drives.has(file) && !pending.has(file) && !starting.has(file)) drive(file, { ws, ...(workspace ? { workspace } : {}), run: id }, true)
+    if (id && !driven.has(id) && !drives.has(file) && !pending.has(file) && !starting.has(file))
+      await updateReview(file, (r) => endLostRun(r, id, coded('skills.fail.lost'))).catch((e: unknown) => orca.log(`lost run not ended: ${String(e)}`))
   }
   // One run at a time per file: a second press (another tab) while this file's run starts is refused.
   const starting = new Set<string>()
@@ -412,15 +416,16 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
   /** Each editor's review author (its brief), for the runner setting's `auto`. */
   const authors = new Map<string, string | undefined>()
   /** The agent, model, effort and CLI that run one role for this editor (src/agents.ts). The claude CLI
-   *  path keeps its old key (directorCliPath); codex has its own. A CLI inside the review's checkout is none (every role). */
-  const runnerFor = async (panel: string, role: Role, checkout?: string) => {
+   *  path keeps its old key (directorCliPath); codex has its own. Every role needs the review's checkout, confirmed: without
+   *  one, or with the CLI inside it, there is no CLI. */
+  const runnerFor = async (panel: string, role: Role, checkout: string | undefined) => {
     const { agent, note } = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), role, authors.get(panel))
     if (note) orca.log(note)
     const stored = await orca.settings.get(`${role}Model`).catch(() => undefined)
     const { model = '', effort } = resolveModel(agent, role, migrateModel(role, stored), await orca.settings.get(`${role}Effort`).catch(() => undefined))
     const found = await findCli(await str(agent === 'codex' ? 'codexCliPath' : 'directorCliPath', ''), undefined, agent, checkout)
-    const cli = found && (!checkout || outside(found, checkout)) ? found : null
-    const missing = found && !cli ? coded('cli.inCheckout', { cli: found }) : coded('cli.notFound', { agent, where: 'PATH, ~/.local/bin, /opt/homebrew/bin' })
+    const cli = found && checkout && outside(found, checkout) ? found : null
+    const missing = !checkout ? coded('worker.noWorkspace') : found && !cli ? coded('cli.inCheckout', { cli: found }) : coded('cli.notFound', { agent, where: 'PATH, ~/.local/bin, /opt/homebrew/bin' })
     return { agent, model, effort, cli, missing }
   }
   const prWarms = async (): Promise<Record<string, PrWarm>> => {
@@ -455,8 +460,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
     if (superseded()) return gone
     let s = sessions.get(panel.id)
     const head = brief.pr ? prKey(brief.pr) : undefined
-    // A new head is a new prompt and a new warm-up: a fresh process, not setBrief.
-    if (s && s.status.model === model && s.status.effort === effort && s.head === head) {
+    // A new head is a new prompt and a new warm-up: a fresh process, not setBrief. Only the same approved CLI in the same checkout.
+    if (s && run.cli && s.director.opts.command[0] === run.cli && s.director.opts.checkout === checkout && s.status.model === model && s.status.effort === effort && s.head === head) {
       s.director.setBrief(brief)
       s.used = Date.now()
       // The editor asks again for the PR warm-up's answer: it waits here, not on its first open.

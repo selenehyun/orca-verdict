@@ -86,6 +86,13 @@ export function cancelRun<R extends WithRun>(r: R): R {
   return { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => (x.status === 'queued' || x.status === 'running' ? { ...noted(x), status: 'cancelled' as const } : x)) } }
 }
 
+/** Run `run`, which no saved record says what was sent of (the driver's record is lost): it ends here and is never sent
+ *  again, its running skill failed with why, the queued ones cancelled. The person runs it again. */
+export function endLostRun<R extends WithRun>(r: R, run: string | undefined, note: string): R {
+  if (!r.skillRun || (r.skillRun.id ?? '') !== (run ?? '')) return r
+  return { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => (x.status === 'running' ? { ...noted(x, note), status: 'failed' as const } : x.status === 'queued' ? { ...noted(x), status: 'cancelled' as const } : x)) } }
+}
+
 /** `name` finished: marked, and the next queued one starts.
  *  `note`: why it failed (the agent's reason, or what the driver saw), shown on its chip. */
 export function finishSkill<R extends WithRun>(r: R, name: string, status: 'done' | 'failed', note?: string, run?: string): { review: R; next?: string; nextTyped?: true } | string {
