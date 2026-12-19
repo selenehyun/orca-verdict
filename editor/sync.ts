@@ -42,6 +42,9 @@ export async function revertToDisk(session: EditorSession<ParseResult>, diskText
   await session.flush()
 }
 
+/** Documents Orca merged with the tab's unsaved edits (mergeResults): the places in them were carried already. */
+export const mergedHere = new WeakSet<ParseResult>()
+
 /** The only code that talks to Orca's document: decode, write back, merge outside writes. */
 export function start() {
   const document = orca.document
@@ -49,6 +52,10 @@ export function start() {
   return document.session<ParseResult>({
     decode: (content) => (content.kind === 'text' ? decodeText(content.text) : { ok: false, errors: ['Expected a text document.'], text: '' }),
     encode: (value) => ({ kind: 'text', text: (encoded = raw.get(value) ?? (value.ok ? serializeReview(value.review) : value.text)) }),
-    merge: mergeResults
+    merge: (base, outside, mine) => {
+      const value = mergeResults(base, outside, mine)
+      if (base.ok && outside.ok && mine.ok) mergedHere.add(value) // a side that did not parse merged nothing
+      return value
+    }
   })
 }

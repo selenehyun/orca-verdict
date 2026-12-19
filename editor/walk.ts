@@ -23,16 +23,30 @@ type FileText = { text?: string; error?: string }
 /** Whole-file text read from git per (workspace, actual ref, path), for this editor session only; a failed
  *  read is not kept, so the next look asks again. Embedded content is read from the review each time. */
 const fileCache = new Map<string, Promise<FileText>>()
-function fileText(ref: CodeRef, path: string): Promise<FileText> {
-  const r = review!
-  const embedded = r.files.find((f) => f.path === path)?.content?.[ref]
-  if (embedded !== undefined) return Promise.resolve({ text: embedded })
-  if (!r.repo) return Promise.resolve({ error: coded('error.noSource') })
+/** Where `fileText` reads one side of `path` for the review shown: its embedded text, or git (workspace, commit, path). */
+function sourceOf(ref: CodeRef, path: string, r = review!) {
+  const file = r.files.find((f) => f.path === path)
+  if (file?.content?.[ref] !== undefined) return { content: file.content, text: file.content[ref]! }
+  if (!r.repo) return {}
   // The base side is read at the merge base (`base...head`), as the diff is; the head at the commit the diff was read at.
   const head = readHead(r.repo) ?? r.repo.head
   // A renamed file's base side is under its old path.
-  const at = ref === 'base' ? (r.files.find((f) => f.path === path)?.previousPath ?? path) : path
-  const where = { ...inWorkspace(r), ref: ref === 'base' ? `${r.repo.mergeBase ?? r.repo.base}...${head}` : head, path: at }
+  const at = ref === 'base' ? (file?.previousPath ?? path) : path
+  return { where: { ...inWorkspace(r), ref: ref === 'base' ? `${r.repo.mergeBase ?? r.repo.base}...${head}` : head, path: at } }
+}
+const contentIds = new WeakMap<object, number>()
+let contentCount = 0
+/** `sourceOf` as a key: embedded text by its object (a review written again gets new ones: checked again, never stale). */
+function sourceKey(ref: CodeRef, path: string): string {
+  const { content, where } = sourceOf(ref, path)
+  if (!content) return JSON.stringify(where ?? null)
+  if (!contentIds.has(content)) contentIds.set(content, ++contentCount)
+  return `embedded ${contentIds.get(content)} ${ref}`
+}
+function fileText(ref: CodeRef, path: string): Promise<FileText> {
+  const { text, where } = sourceOf(ref, path)
+  if (text !== undefined) return Promise.resolve({ text })
+  if (!where) return Promise.resolve({ error: coded('error.noSource') })
   const key = JSON.stringify(where)
   let got = fileCache.get(key)
   if (!got) {
@@ -44,25 +58,30 @@ function fileText(ref: CodeRef, path: string): Promise<FileText> {
   }
   return got
 }
-/** Each code step and hop, checked against the real file: `${findingId}/${stop.key}`. */
+/** Each code step and hop, checked against the real file, by the text it was read from, its finding and its place: a step
+ *  the agent moved (same id), or a file read elsewhere now (other commit, old path, embedded text), is checked again. A read
+ *  that ends after its source changed stores nothing (each completion takes the key again and compares). */
 export const checks = new Map<string, Check | 'pending'>()
-export const checkOf = (f: Finding, s: Stop) => (s.kind === 'claim' ? undefined : checks.get(`${f.id}/${s.key}`))
+// Cleared when the workspace or commits change, so old keys do not pile up.
+let checksFor = ''
+const checkKey = (f: Finding, s: Stop) => JSON.stringify([sourceKey(s.ref, s.path), f.id, s.key, s.path, s.ref, s.line, s.endLine, s.snippet, s.unconfirmed])
+export const checkOf = (f: Finding, s: Stop) => (s.kind === 'claim' ? undefined : checks.get(checkKey(f, s)))
 /** One redraw for a burst of checks landing together (a card's stops resolve in the same few ms on open). */
 let soonFrame = 0
 function renderSoon() {
   cancelAnimationFrame(soonFrame)
   soonFrame = requestAnimationFrame(() => render())
 }
-// The checks hold for the sources they were made against: another workspace or ref starts them over.
-let checksFor = ''
 export function checkStops(f: Finding) {
   const src = JSON.stringify([inWorkspace(review), review?.repo])
   if (src !== checksFor) ((checksFor = src), checks.clear())
   for (const s of [walkStops(f), ...answersOf(f).map((a) => walkStops(f, a.id))].flat()) {
-    const key = `${f.id}/${s.key}`
+    const key = checkKey(f, s)
     if (s.kind === 'claim' || checks.has(key)) continue
     checks.set(key, 'pending')
     void fileText(s.ref, s.path).then((ft) => {
+      // Read from a source the review no longer has, or cleared since: dropped.
+      if (checks.get(key) !== 'pending' || !review || checkKey(f, s) !== key) return
       checks.set(key, verifyPlace(s, ft.text))
       renderSoon()
     })
@@ -125,7 +144,8 @@ export function walkStep(delta: number) {
 // ---- 묻기 (?): asked in the card or at a walkthrough step, answered on the spot (explained, or checked) ----
 // The answer is its own track (explain.answers): the finding's chain is never changed by it.
 /** The one answer being written (or that failed), for its card. */
-export type Live = { id: string; requestId: string; answerId: string; choice: ExplainChoice; text: string; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean }
+/** `asked`: the review as the question was sent: the code the model reads is that one's (sourceOf). */
+export type Live = { id: string; asked: Review; requestId: string; answerId: string; choice: ExplainChoice; text: string; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean }
 export let live: Live | undefined
 export function setLive(next: Live | undefined) {
   live = next
@@ -170,7 +190,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   // it; write it up front with a pending mark if that matters.
   const said = [choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ')
   const request: ExplainRequest = { id: requestId, kind: choice === 'path' ? 'trace' : text ? 'question' : 'more', ...(said ? { text: said } : {}), at: now() }
-  live = { id: f.id, requestId, answerId, choice, text, request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
+  live = { id: f.id, asked: review!, requestId, answerId, choice, text, request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
   render()
   cursor?.thinking(true, investigate ? t('ask.checking') : choice === 'more' ? undefined : choiceLabel(choice))
 
@@ -294,13 +314,28 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     const f = to && review?.findings.find((x) => x.id === to.id)
     if (!f || !review) return
     const had = answerOf(f, to.answerId)
-    const { step } = piece
-    if (step && had?.steps.some((s) => s.id === step.id)) return
+    let { step } = piece
+    if (step && had?.steps.some((s) => s.id === step!.id)) return
     if (!step && (!piece.answer || had?.answer)) return
     if (step) {
       // Checked before it shows, like the agent's steps: an unverified one says so from the first frame.
       const probe: Finding = { ...f, explain: { steps: [], requests: [], answers: [{ id: to.answerId, choice: to.choice, at: now(), steps: [step] }] } }
-      for (const s of walkStops(probe, to.answerId)) if (s.kind !== 'claim') checks.set(`${f.id}/${s.key}`, verifyPlace(s, (await fileText(s.ref, s.path)).text))
+      let moved = false
+      const stops = walkStops(probe, to.answerId).filter((s) => s.kind !== 'claim')
+      for (const s of stops) {
+        const key = checkKey(f, s)
+        const { text } = await fileText(s.ref, s.path)
+        if (!review) return
+        if (checkKey(f, s) === key) checks.set(key, verifyPlace(s, text))
+        else moved = true
+      }
+      if (!review) return
+      // Right before it is stored, every hop against the code the question was asked about: a source that changed since (새로고침,
+      // a new diff, other embedded text) makes its lines the old code's, so it says so.
+      const sourceText = (s: Stop, r: Review) => ((x) => x.text ?? JSON.stringify(x.where ?? null))(sourceOf(s.ref, s.path, r))
+      if (stops.some((s) => sourceText(s, to.asked) !== sourceText(s, review!))) moved = true
+      const unsure = <T extends object>(x: T) => ({ ...x, unconfirmed: true as const })
+      if (moved) step = step.kind === 'code' ? unsure(step) : step.kind === 'trace' ? { ...step, hops: step.hops.map(unsure) } : step
     }
     const l = asked()
     if (!l || !review) return
@@ -378,6 +413,7 @@ export function renderWalk() {
 
 async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const token = ++walkToken
+  const key = checkKey(f, stop)
   const ft = await fileText(stop.ref, stop.path)
   if (token !== walkToken) return
   if (!walkEditor) {
@@ -394,7 +430,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   if (model.getValue() !== text) model.setValue(text)
   // Read again after a failed check: the strip drawn before this read shows the new verdict too.
   const check = stop.kind !== 'claim' && ft.text !== undefined ? verifyPlace(stop, ft.text) : undefined
-  if (check && JSON.stringify(check) !== JSON.stringify(checks.get(`${f.id}/${stop.key}`))) (checks.set(`${f.id}/${stop.key}`, check), renderSoon())
+  if (check && review && checkKey(f, stop) === key && JSON.stringify(check) !== JSON.stringify(checks.get(key))) (checks.set(key, check), renderSoon())
   const prev = ed.getModel()
   if (prev !== model) {
     if (prev) walkViews.set(prev.uri.toString(), ed.saveViewState())

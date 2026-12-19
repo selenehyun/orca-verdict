@@ -46,7 +46,8 @@ export const openRequests = (f: Finding) => (f.explain?.requests ?? []).filter((
 export type Check = { ok: true } | { ok: false; reason: string }
 
 /** Does the code say what the agent claims? The file must exist at the ref, the lines must be in it,
- *  and `snippet` (when given) must equal those lines, each trimmed. `text` undefined = file missing. */
+ *  and `snippet` (when given) must equal those lines as written: only line endings (\\r) are set aside, since indentation is code
+ *  (src/gh-model.ts follows lines by the same rule). `text` undefined = file missing. */
 export function verifyPlace(p: Pick<CodePlace, 'path' | 'ref' | 'line' | 'endLine' | 'snippet' | 'unconfirmed'>, text: string | undefined, missing = coded('check.noFile')): Check {
   if (text === undefined) return { ok: false, reason: coded('check.missingAt', { what: missing, ref: p.ref, path: p.path }) }
   const lines = text.split('\n')
@@ -56,8 +57,10 @@ export function verifyPlace(p: Pick<CodePlace, 'path' | 'ref' | 'line' | 'endLin
   // Matching text at a guessed line may be another function's (src/gh-model.ts place).
   const matched: Check = p.unconfirmed ? { ok: false, reason: coded('check.unconfirmed') } : { ok: true }
   if (p.snippet === undefined) return matched
-  const want = p.snippet.split('\n').map((l) => l.trim()).filter((l, i, a) => l || (i > 0 && i < a.length - 1))
-  const got = lines.slice(p.line - 1, p.line - 1 + Math.max(want.length, end - p.line + 1)).map((l) => l.trim())
+  const bare = (l: string) => l.replace(/\r$/, '')
+  // Every line of it counts, a blank or whitespace-only one too; only the line ending after its last line is not one.
+  const want = p.snippet.replace(/\r?\n$/, '').split('\n').map(bare)
+  const got = lines.slice(p.line - 1, p.line - 1 + Math.max(want.length, end - p.line + 1)).map(bare)
   return want.join('\n') === got.join('\n') ? matched : { ok: false, reason: coded('check.mismatch', { line: p.line }) }
 }
 

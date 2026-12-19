@@ -4674,7 +4674,7 @@ var isRepoSlug = (owner, repo) => typeof owner === "string" && /^[A-Za-z0-9_-]+$
 var unconfirmedOf = (o) => o.unconfirmed === true ? { unconfirmed: true } : {};
 var MAX_ERRORS = 20;
 var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var isLineNo = (v) => Number.isInteger(v) && v > 0;
+var isLineNo = (v) => Number.isSafeInteger(v) && v > 0;
 var oneOf = (list, v) => typeof v === "string" && list.includes(v);
 function parseReview(text2) {
   let data;
@@ -5795,9 +5795,11 @@ var sideText = (read) => read.catch((e) => codeOf(String(e)) === "git.noPath" ? 
 var ownFiles = (files, real, texts) => givenTexts(files).some((g) => g.text !== texts.get(g.key)) || changedFiles(files.map((f) => f.hunks ? f : real.find((x) => x.path === f.path) ?? f), real).length > 0;
 var diffKey = (files) => JSON.stringify(files.map((f) => [f.path, f.previousPath ?? "", (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]));
 function changedFiles(before, after) {
-  const was = new Map(before.map((f) => [f.path, diffKey([f])]));
-  const now = new Map(after.map((f) => [f.path, diffKey([f])]));
-  return [.../* @__PURE__ */ new Set([...was.keys(), ...now.keys()])].filter((p) => was.get(p) !== now.get(p));
+  const [was, now] = [before, after].map((l) => new Map(l.map((f) => [f.path, f])));
+  return [.../* @__PURE__ */ new Set([...was.keys(), ...now.keys()])].filter((p) => {
+    const [a, b] = [was.get(p), now.get(p)];
+    return !a || !b || diffKey([a]) !== diffKey([b]) || !!a.status && !!b.status && a.status !== b.status;
+  });
 }
 
 // src/import.ts

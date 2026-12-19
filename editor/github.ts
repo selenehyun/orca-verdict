@@ -9,7 +9,7 @@ import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
 import { answered, focusTerminal, pendingActions, type Pending, whole, why } from './pending'
-import { carryReview } from '../src/gh-model'
+import { carryReview, changedFiles } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
 
@@ -148,7 +148,7 @@ let openedOnce = false
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, active, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy('agent.open'), openFailed: () => (pending.busy('agent.open') ? undefined : pending.error('agent.open')), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prBody: () => load?.pr.body, composing: () => !!composer || !!editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+  return { sync, adopted, active, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy('agent.open'), openFailed: () => (pending.busy('agent.open') ? undefined : pending.error('agent.open')), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prBody: () => load?.pr.body, composing: () => !!composer || !!editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
 }
 
 const r = () => host.review()
@@ -309,7 +309,12 @@ const freshen = () =>
     const { asks } = carryReview(before, fresh)
     // Unread, those places are marked unconfirmed instead.
     const { maps } = Object.keys(asks).length ? await whole('gh.lines', { ...of, asks }, LONG).catch((e: unknown) => (console.warn('places not read', e), { maps: {} })) : { maps: {} }
-    while (busy) await sending // a write on its way keeps its box and lines until it is done
+    // A write on its way keeps its box and lines until it is done; the diffs that came before this one move the boxes first.
+    for (let q: Promise<void> | undefined; busy || q !== adopting; ) {
+      q = adopting
+      while (busy) await sending
+      await q
+    }
     const now = r()
     if (!now) return
     const { review: next, changed, lost } = carryReview(now, fresh, maps)
@@ -322,12 +327,44 @@ const freshen = () =>
     }
     host.replace(next, changed)
     snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
-    carryBoxes(now, next, changed)
+    moveBoxes(next, boxesOn ?? now)
     sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
     const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
     host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
   })
 
+/** The review the boxes sit on, which every carry starts from (새로고침 and outside writes alike, in the order they land). */
+let boxesOn: Review | undefined
+/** Per file that came without its lines: the last review that showed them, which its boxes are carried from once they are in. */
+const heldBoxes = new Map<string, Review>()
+/** The boxes and question cards follow `next` from the diff each is on; a file without its lines waits for them. */
+function moveBoxes(next: Review, was = boxesOn ?? next) {
+  const from = new Map<Review, string[]>()
+  for (const p of new Set([...was.files.map((f) => f.path), ...next.files.map((f) => f.path), ...heldBoxes.keys()])) {
+    const since = heldBoxes.get(p) ?? was
+    if (next.files.some((f) => f.path === p && !f.hunks)) {
+      if (since.files.some((f) => f.path === p && f.hunks)) heldBoxes.set(p, since)
+      continue
+    }
+    heldBoxes.delete(p)
+    if (changedFiles(since.files.filter((f) => f.path === p), next.files.filter((f) => f.path === p)).length) from.set(since, [...(from.get(since) ?? []), p])
+  }
+  for (const [since, paths] of from) carryBoxes(since, next, paths)
+  boxesOn = next
+}
+let adopting = Promise.resolve()
+/** Another diff came in (a document replaced from outside, lines read in; 새로고침 waits for these): once a write on its way is done (its box
+ *  closes by its key), the boxes follow each diff in the order they came, never skipping one (a block it copied is not theirs). */
+function adopted(was: Review, next: Review) {
+  boxesOn ??= was
+  adopting = adopting
+    .then(async () => {
+      while (busy) await sending
+      moveBoxes(next)
+      host.render()
+    })
+    .catch((e: unknown) => console.warn('boxes not carried', e))
+}
 /** Adds text to a box's draft, after what is already there. */
 const keep = (key: string, text: string) => drafts.set(key, [...new Set([drafts.get(key), text])].filter((x) => x?.trim()).join('\n\n'))
 /** A `new:` draft's box, from its key (composerKey). */
@@ -714,8 +751,9 @@ function findingButton(f: Finding): HTMLElement | null {
   if (!active() || !file) return null
   // A deleted file's findings sit on its old lines, as the gutter's comments there do.
   const side = fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
+  // A line not confirmed since the diff changed may be other code: the draft goes on the file, for the person to place.
   return btn(t('gh.toPr'), { class: 'btn', title: t('gh.toPrTitle'), 'data-anchor': 'btn.toPr' }, () =>
-    compose(f.file, { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }, findingDraft(f))
+    compose(f.file, f.unconfirmed ? undefined : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }, findingDraft(f))
   )
 }
 

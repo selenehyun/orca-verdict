@@ -17,8 +17,8 @@ import { pendingActions, whole, why } from './pending'
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
-import { sameAsShown, start } from './sync'
-import { fillHunks } from '../src/merge'
+import { mergedHere, sameAsShown, start } from './sync'
+import { fillHunks, mergeReview } from '../src/merge'
 import { applyTheme, button, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
 import { addLive, askLive, checksPill, delta, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter } from '../src/cursor/geometry'
@@ -111,6 +111,8 @@ export let mode: Mode = { kind: 'none' }
 export let draft = ''
 export let expanded = new Set<string>()
 let refreshed = false
+/** The review shown before an outside write that came without its lines (refs-only): its places follow once they are read in. */
+let heldPlaces: Review | undefined
 export let openTexts = new Set<string>() // cards whose long text the person expanded
 export let message = ''
 /** Why this review's workspace can't be reached (a remote one), shown above the list while the tab is open. */
@@ -437,6 +439,7 @@ export const hub = mountGithub({
   replace: (next, changed) => {
     // The view state follows the new file list (its key hashes the paths); a changed file is not seen any more.
     prefs.opened = prefs.opened.filter((p) => !changed.includes(p))
+    heldPlaces = undefined // 새로고침 carried the places onto lines it read
     prefsKey = viewKey(next)
     savePrefs()
     setReview(next)
@@ -598,15 +601,24 @@ export function loadDiff(again = false) {
   refreshed = true
   void diffLoad.run('diff', () => refreshDiff(r, r.repo!)).then((ok) => ok || flash(textOf(diffLoad.error('diff'))))
 }
-async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>) {
+async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promise<void> {
   const { files } = await whole('review.refreshDiff', { ...inWorkspace(r), base: repo.mergeBase ?? repo.base, head: readHead(repo) ?? repo.head }).catch((e: unknown) => {
     throw new Error(coded('error.diff', { error: why(e) }))
   })
-  if (!review) return
+  // Read for another review (its commits or workspace changed meanwhile): read again for the one shown, never pasted onto it.
+  if (!review || JSON.stringify([inWorkspace(review), review.repo]) !== JSON.stringify([inWorkspace(r), repo])) return review?.repo && !review.files.every((f) => f.hunks) ? refreshDiff(review, review.repo) : undefined
   // A file git did not list stays without hunks: it is reported below, with 다시 시도, not shown empty.
-  const kept = fillHunks(review, files)
-  setReview({ ...review, files: kept })
-  const left = kept.filter((f) => !f.hunks).map((f) => f.path)
+  const was = review
+  let next: Review = { ...review, files: fillHunks(review, files) }
+  // The lines an outside write came without are here: its places follow them from the review shown before it (show), and
+  // only then must the review open (its places are still on the old lines).
+  const all = heldPlaces && fillHunks(review, files, false)
+  const moved = all?.every((f) => f.hunks) && mergeReview(heldPlaces!, { ...review, files: all }, heldPlaces!)
+  // Else the checked fill: what it cannot show is reported below, and the places wait for 다시 시도.
+  if (moved && parseReview(serializeReview(moved)).ok) ((next = moved), (heldPlaces = undefined))
+  setReview(next)
+  hub.adopted(was, next)
+  const left = next.files.filter((f) => !f.hunks).map((f) => f.path)
   if (left.length) throw new Error(coded('error.diffMoved', { files: left.join(', ') }))
 }
 
@@ -643,7 +655,24 @@ async function show(result: ParseResult, first = false, same = false) {
   // An outside write took the place of lines this tab had read in (merge.ts keeps the file's diff when the tab's cannot hold its findings): read again.
   const had = new Set(review?.files.flatMap((f) => (f.hunks ? [f.path] : [])))
   const dropped = result.review.files.some((f) => !f.hunks && had.has(f.path))
-  review = result.review
+  const was = review
+  let next = result.review
+  // A clean tab takes the disk's review without Orca's merge: its places follow the new diff by the same merge (src/merge.ts),
+  // once there are lines to follow (a refs-only write waits for loadDiff). A dirty tab's was merged already (editor/sync.ts).
+  const source = (r: Review) => JSON.stringify([r.files, r.github ?? null, r.repo ?? null])
+  const from = heldPlaces ?? was
+  if (!same) heldPlaces = undefined // held only until the next outside write, which carries from it or holds it again
+  if (was && from && !first && !same && !mergedHere.has(result) && source(from) !== source(next)) {
+    if (next.repo && next.files.some((f) => !f.hunks)) heldPlaces = from
+    else next = mergeReview(from, next, from)
+  }
+  // Only a carry that moved something makes the tab differ from the file.
+  if (next !== result.review && serializeReview(next) === serializeReview(result.review)) next = result.review
+  review = next
+  if (next !== result.review) docApi.change({ ok: true, review: next })
+  // The places the tab alone holds (GitHub drafts, question cards) follow the new diff, as merge.ts moved the saved ones.
+  // A first load after a file that did not parse too: the boxes are still on the review shown before it.
+  hub.adopted(was ?? review, review)
   // Reading repaired the file (duplicate ids merged or renamed, live steps lifted): write the repaired review back, once.
   if (result.repaired?.length) console.warn(`review-tour: repaired the review file: ${result.repaired.join('; ')}`)
   if (result.repaired?.length) docApi.change({ ok: true, review })

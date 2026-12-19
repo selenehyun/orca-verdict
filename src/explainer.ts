@@ -37,7 +37,7 @@ Output: {"answer": "...", "steps": [...]}.
 Rules:
 - Answer only the question. Do not re-walk the chain. To use a place the chain already shows, refer to it by its number in the answer or a note ("②에서 본 chromatic.yml:192"), do not make a step for it. A step must add a place, or a point about a place, that the chain does not cover. Steps at a place already shown are dropped unless their note is clearly new.
 - Use only the files shown in the request, at the ref shown ("base" = before the change, "head" = after). Line numbers are the numbers printed at the start of each line there.
-- "snippet" is the exact text of lines line..endLine, copied character for character without the line numbers (leading spaces may differ). Every snippet is checked against the file; a wrong one is shown to the person as unverified. Keep ranges short: 1 to 6 lines.
+- "snippet" is the exact text of lines line..endLine, copied character for character, indentation included, without the line numbers. Every snippet is checked against the file; a wrong one is shown to the person as unverified. Keep ranges short: 1 to 6 lines.
 - "answer" and "note": short, in the person's language (the request names the language), plain words, no markdown. Do not judge whether the finding is right beyond what the code shows.
 - The person is waiting with the screen open: start writing at once, with little or no deliberation. Write the answer first; work out the steps while you write them. Nothing outside the JSON.`
 

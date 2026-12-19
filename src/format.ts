@@ -230,7 +230,8 @@ const MAX_ERRORS = 20
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
-const isLineNo = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0
+// Safe integers only: past them n + 1 === n, and a walk over a range never ends.
+const isLineNo = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v)
 
 /** Parses v1 (no `version`), v2, v3 or v4 text into a v4 review. A v1 file loads as status `open` with no decisions. */
