@@ -206,6 +206,9 @@ export const ANSWER_CHOICES: readonly AnswerChoice[] = ['why', 'path', 'fix', 'm
 /** A path inside the repository: relative, no `..`, not option-like (it reaches `git show`). */
 export const isRepoPath = (v: unknown): v is string =>
   typeof v === 'string' && v.trim() !== '' && !/^[\\/]|^[A-Za-z]:|^-/.test(v) && !v.split(/[\\/]/).includes('..') && !v.includes('\0')
+/** A GitHub owner and repository name (`_`: an Enterprise Managed User's login): the one rule for the PR input and the review file. */
+export const isRepoSlug = (owner: unknown, repo: unknown): boolean =>
+  typeof owner === 'string' && /^[A-Za-z0-9_-]+$/.test(owner) && typeof repo === 'string' && /^[A-Za-z0-9._-]+$/.test(repo) && repo !== '.' && repo !== '..'
 const MAX_ERRORS = 20
 
 type Obj = Record<string, unknown>
@@ -476,7 +479,7 @@ export function parseReview(text: string): ParseResult {
   let github: GithubSource | undefined
   if (data.github !== undefined) {
     const g = data.github
-    const ok = isObj(g) && typeof g.url === 'string' && /^https:\/\/github\.com\//.test(g.url) && typeof g.owner === 'string' && /^[A-Za-z0-9-]+$/.test(g.owner) && typeof g.repo === 'string' && /^[A-Za-z0-9._-]+$/.test(g.repo) && g.repo !== '.' && g.repo !== '..' && Number.isInteger(g.number) && (g.number as number) > 0 && typeof g.headSha === 'string' && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === 'string' && /^[0-9a-f]{40}$/.test(g.baseSha)
+    const ok = isObj(g) && typeof g.url === 'string' && /^https:\/\/github\.com\//.test(g.url) && isRepoSlug(g.owner, g.repo) && Number.isInteger(g.number) && (g.number as number) > 0 && typeof g.headSha === 'string' && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === 'string' && /^[0-9a-f]{40}$/.test(g.baseSha)
     if (!ok) err('$.github: expected { url: https://github.com/…, owner, repo, number, headSha, baseSha, mergeBase?, baseRef?, filesCapped? }')
     else github = { url: g.url as string, owner: g.owner as string, repo: g.repo as string, number: g.number as number, headSha: g.headSha as string, baseSha: g.baseSha as string, ...(typeof g.mergeBase === 'string' && /^[0-9a-f]{40}$/.test(g.mergeBase) ? { mergeBase: g.mergeBase } : {}), ...(typeof g.baseRef === 'string' ? { baseRef: g.baseRef } : {}), ...(Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped as number } : {}) }
   }

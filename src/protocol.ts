@@ -77,8 +77,8 @@ declare module 'orca' {
     'delta.snap': { input: { workspacePath?: string }; output: { snap: string } }
     /** What changed in the working tree since that sha (tracked files, no context lines). */
     'delta.changes': { input: { workspacePath?: string; snap: string }; output: { files: ReviewFile[] } | Parts }
-    /** GitHub's checks for the PR of `head` (`gh pr checks`); `available: false` without gh or a PR. */
-    'checks.pr': { input: { workspacePath?: string; head: string }; output: { available: boolean; reason?: 'noGh' | 'noPr'; /** The commit the checks ran on (the PR head). */ sha?: string; items: ProjectCheck[] } }
+    /** GitHub's checks (`gh pr checks`) for the review's PR: `github` when it names one, else the PR of `head`; `available: false` without gh or a PR. */
+    'checks.pr': { input: { workspacePath?: string; head: string; github?: GithubSource }; output: { available: boolean; reason?: 'noGh' | 'noPr'; /** The commit the checks ran on (the PR head). */ sha?: string; items: ProjectCheck[] } }
     /** GitHub PR sync (src/gh-worker.ts, through the person's gh). A review opened by URL names its PR
      *  (`github`); else `repo` (a checkout review's): the PR of its head branch in the review's workspace
      *  (`gh pr view`), its pinned head resolved there and its pinned merge base compared with GitHub's, to tell
@@ -90,8 +90,9 @@ declare module 'orca' {
     'gh.page': { input: { snap: string; kind: 'threads' | 'viewed'; offset: number }; output: { items: unknown[]; next?: number } }
     /** One write; refused when the PR head is not `expectedHead` (or, for line writes, its base branch not `expectedBaseRef` or its merge base not `expectedBase`'s), or while another write to it runs. */
     'gh.mutate': { input: { key: string; expectedHead: string; expectedBaseRef?: string; expectedBase?: { sha: string; mergeBase: string }; mutation: Mutation }; output: Applied }
-    /** 새로고침: the PR's review built from GitHub at its current head; nothing written. */
-    'gh.fresh': { input: { github: { owner: string; repo: string; number: number } }; output: { review: Review } | Parts }
+    /** 새로고침: the PR's review built from GitHub at its current head; nothing written. `checkout` (a checkout review): its
+     *  clone gets the head too, since the review then reads code there at that commit; refused when it cannot. */
+    'gh.fresh': { input: { github: { owner: string; repo: string; number: number }; checkout?: { workspacePath?: string } }; output: { review: Review } | Parts }
     /** Builds the PR's review from GitHub (no checkout) in the workspace and opens it. */
     'gh.openPr': { input: { url: string; workspacePath?: string }; output: { file: string } }
     /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */

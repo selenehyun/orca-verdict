@@ -18,6 +18,7 @@ import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
 import { sameAsShown, start } from './sync'
+import { fillHunks } from '../src/merge'
 import { applyTheme, button, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
 import { addLive, askLive, checksPill, delta, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter } from '../src/cursor/geometry'
@@ -441,6 +442,7 @@ export const hub = mountGithub({
     prefsKey = viewKey(next)
     savePrefs()
     setReview(next)
+    void refreshChecks() // the ones shown are the old head's
   },
   openFiles: (paths) => {
     for (const p of paths) if (review?.files.some((f) => f.path === p)) expanded.add(p)
@@ -586,17 +588,10 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>) {
   const { files } = await whole('review.refreshDiff', { ...inWorkspace(r), base: repo.mergeBase ?? repo.base, head: repo.headSha ?? repo.head }).catch((e: unknown) => {
     throw new Error(coded('error.diff', { error: why(e) }))
   })
-  const byPath = new Map(files.map((f: ReviewFile) => [f.path, f]))
   if (!review) return
-  const cur = review
-  // Filled into the document, so each file is kept only while the review still parses: a finding whose line
-  // the diff no longer shows (the branch moved) would leave a file that no longer opens.
-  const opens = (fs: ReviewFile[]) => parseReview(serializeReview({ ...cur, files: fs })).ok
   // A file git did not list stays without hunks: it is reported below, with 다시 시도, not shown empty.
-  const filled = cur.files.map((f) => (f.hunks || !byPath.has(f.path) ? f : { ...byPath.get(f.path), ...f, hunks: byPath.get(f.path)?.hunks ?? [] }))
-  // shortcut: one whole-review parse per file when the full one fails (rare: the branch moved); validate per file if big reviews stall here.
-  const kept = opens(filled) ? filled : filled.map((f, i) => (f === cur.files[i] || opens(cur.files.map((g, j) => (j === i ? f : g))) ? f : cur.files[i]))
-  setReview({ ...cur, files: kept })
+  const kept = fillHunks(review, files)
+  setReview({ ...review, files: kept })
   const left = kept.filter((f) => !f.hunks).map((f) => f.path)
   if (left.length) throw new Error(coded('error.diffMoved', { files: left.join(', ') }))
 }
@@ -631,6 +626,9 @@ async function show(result: ParseResult, first = false, same = false) {
     return renderError(result.errors)
   }
   const firstLoad = !review
+  // An outside write took the place of lines this tab had read in (merge.ts keeps the file's diff when the tab's cannot hold its findings): read again.
+  const had = new Set(review?.files.flatMap((f) => (f.hunks ? [f.path] : [])))
+  const dropped = result.review.files.some((f) => !f.hunks && had.has(f.path))
   review = result.review
   // Reading repaired the file (duplicate ids merged or renamed, live steps lifted): write the repaired review back, once.
   if (result.repaired?.length) console.warn(`review-tour: repaired the review file: ${result.repaired.join('; ')}`)
@@ -655,7 +653,7 @@ async function show(result: ParseResult, first = false, same = false) {
   if (firstLoad && review) (await loadSeen(review), render())
   if (!review) return
   hub.sync(review)
-  loadDiff()
+  loadDiff(dropped)
   void refreshChanges()
   // The agent reported checks, or the review just opened: GitHub's are read again (at most every 30 s).
   if (first || review.checks?.at !== checksSeenAt) {

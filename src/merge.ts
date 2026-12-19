@@ -1,6 +1,6 @@
 // Three-way merge of a review by id: the editor's outside-write merge (editor/sync.ts) and the worker's
 // direct write at hand-off (src/handoff.ts) use the same rules.
-import type { Answer, Finding, ParseResult, Review } from './format'
+import { type Answer, type Finding, parseReview, type ParseResult, type Review, type ReviewFile, serializeReview } from './format'
 import { carryReview } from './gh-model'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -23,19 +23,39 @@ const answersOf = (all: Answer[], mine: Answer[]) => {
   return list.length ? { answers: list } : {}
 }
 
+/** `r`'s files with the lines they lack (an agent wrote the review without hunks) taken from `from`, each file only while
+ *  the review still opens: a finding whose line that diff does not show (the branch moved) would leave a file that does not. */
+export function fillHunks(r: Review, from: ReviewFile[]): ReviewFile[] {
+  const byPath = new Map(from.map((f) => [f.path, f]))
+  const opens = (files: ReviewFile[]) => parseReview(serializeReview({ ...r, files })).ok
+  const filled = r.files.map((f) => {
+    const got = f.hunks ? undefined : byPath.get(f.path)
+    return got?.hunks ? { ...got, ...f, hunks: got.hunks } : f
+  })
+  // shortcut: one whole-review parse per file when the full one fails (rare: the branch moved); validate per file if big reviews stall here.
+  return opens(filled) ? filled : filled.map((f, i) => (f === r.files[i] || opens(r.files.map((g, j) => (j === i ? f : g))) ? f : r.files[i]!))
+}
+
 /** Three-way merge by finding id. The agent (outside) owns the findings, diff, fixes and its answers;
  *  the human (mine) owns decisions, questions, notes and finishing. Both sides' new thread entries
  *  and notes are kept. */
 export function mergeReview(base: Review, outside: Review, mine: Review): Review {
   // The worker wrote this very review at hand-off: keep the disk's text so the tab matches the file.
   if (same(outside, mine)) return outside
-  // 새로고침 or the refs-only fill moved the tab's diff and is not saved yet: its diff, head (and pinned commits), title and finding places win.
-  let moved = !same(base.files, mine.files) || !same(base.github, mine.github)
+  // The tab read in the lines a refs-only file lacks: the same diff, now shown. No place moved, so nothing is followed.
+  const read = same(base.github, mine.github) && !same(base.files, mine.files) && mine.files.length === base.files.length && base.files.every((f, i) => f.path === mine.files[i]!.path && (!f.hunks || same(f, mine.files[i])))
+  // 새로고침 moved the tab's diff and is not saved yet: its diff, head (and pinned commits), title and finding places win.
+  let moved = !read && (!same(base.files, mine.files) || !same(base.github, mine.github))
   if (moved) {
     // The agent's findings and notes sit on the disk's diff: they follow their lines onto the tab's, as 새로고침 moved
     // the tab's own. One the new diff does not show keeps the disk's diff (새로고침 again carries or splits it).
     const carried = carryReview(outside, mine)
-    if (carried.lost) moved = false
+    if (carried.lost) {
+      // The tab's own notes and answers sit on its diff: back onto the disk's with it.
+      moved = false
+      const back = carryReview(mine, outside).review
+      mine = { ...mine, findings: back.findings, notes: back.notes }
+    }
     else outside = { ...outside, findings: carried.review.findings, notes: carried.review.notes }
   }
   const baseById = new Map(base.findings.map((f) => [f.id, f]))
@@ -63,13 +83,15 @@ export function mergeReview(base: Review, outside: Review, mine: Review): Review
     const fix = o.fix && m.fix && o.fix.at === m.fix.at && !same(b?.fix?.verdict, m.fix.verdict) ? { ...o.fix, verdict: m.fix.verdict } : o.fix
     return { ...rest, ...(fix ? { fix } : {}), ...(decision ? { decision } : {}), thread: unionById(b?.thread ?? [], o.thread, m.thread), ...(explain ? { explain } : {}) }
   })
-  return {
+  const merged: Review = {
     ...outside,
     ...(moved ? { files: mine.files, github: mine.github, ...(mine.repo && !same(mine.repo, base.repo) ? { repo: mine.repo } : {}), ...(mine.title !== base.title ? { title: mine.title } : {}), ...(mine.summary !== base.summary ? { summary: mine.summary } : {}) } : {}),
     status: mine.status !== base.status ? mine.status : outside.status,
     notes: unionById(base.notes, outside.notes, mine.notes),
     findings
   }
+  // Read at the commits the disk's review names still; else they are read again (editor/main.ts show).
+  return read && same(base.repo, outside.repo) ? { ...merged, files: fillHunks(merged, mine.files) } : merged
 }
 
 export function mergeResults(base: ParseResult, outside: ParseResult, mine: ParseResult): ParseResult {

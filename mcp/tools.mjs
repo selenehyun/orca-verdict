@@ -4495,6 +4495,7 @@ function fileStatus(f) {
 var REQUEST_KINDS = ["more", "trace", "question"];
 var ANSWER_CHOICES = ["why", "path", "fix", "more"];
 var isRepoPath = (v) => typeof v === "string" && v.trim() !== "" && !/^[\\/]|^[A-Za-z]:|^-/.test(v) && !v.split(/[\\/]/).includes("..") && !v.includes("\0");
+var isRepoSlug = (owner, repo) => typeof owner === "string" && /^[A-Za-z0-9_-]+$/.test(owner) && typeof repo === "string" && /^[A-Za-z0-9._-]+$/.test(repo) && repo !== "." && repo !== "..";
 var MAX_ERRORS = 20;
 var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isLineNo = (v) => Number.isInteger(v) && v > 0;
@@ -4752,7 +4753,7 @@ function parseReview(text2) {
   let github;
   if (data.github !== void 0) {
     const g = data.github;
-    const ok = isObj3(g) && typeof g.url === "string" && /^https:\/\/github\.com\//.test(g.url) && typeof g.owner === "string" && /^[A-Za-z0-9-]+$/.test(g.owner) && typeof g.repo === "string" && /^[A-Za-z0-9._-]+$/.test(g.repo) && g.repo !== "." && g.repo !== ".." && Number.isInteger(g.number) && g.number > 0 && typeof g.headSha === "string" && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === "string" && /^[0-9a-f]{40}$/.test(g.baseSha);
+    const ok = isObj3(g) && typeof g.url === "string" && /^https:\/\/github\.com\//.test(g.url) && isRepoSlug(g.owner, g.repo) && Number.isInteger(g.number) && g.number > 0 && typeof g.headSha === "string" && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === "string" && /^[0-9a-f]{40}$/.test(g.baseSha);
     if (!ok) err("$.github: expected { url: https://github.com/\u2026, owner, repo, number, headSha, baseSha, mergeBase?, baseRef?, filesCapped? }");
     else github = { url: g.url, owner: g.owner, repo: g.repo, number: g.number, headSha: g.headSha, baseSha: g.baseSha, ...typeof g.mergeBase === "string" && /^[0-9a-f]{40}$/.test(g.mergeBase) ? { mergeBase: g.mergeBase } : {}, ...typeof g.baseRef === "string" ? { baseRef: g.baseRef } : {}, ...Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped } : {} };
   }

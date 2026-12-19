@@ -24,14 +24,14 @@ import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf } from './i18n'
 import { ghExec } from './github'
-import { parsePrUrl } from './gh-model'
+import { isPrBranch, parsePrUrl, samePr } from './gh-model'
 
 type Ws = { id: string; name: string; path: string; branch?: string | null }
 type Deps = { resolveWorkspace: (path?: string) => Promise<Ws> }
 export type SessionAgent = { terminalId: string; agent: string; state: string }
 
 /** Every remote of the folder as [name, url] (a fork checkout has the PR's repo as upstream, not origin). */
-const remotesOf = (cwd: string) =>
+export const remotesOf = (cwd: string) =>
   new Promise<string[][]>((resolve) => execFile('git', ['-C', cwd, 'remote', '-v'], (e, out) => resolve(e ? [] : String(out).split('\n').map((l) => l.split(/\s+/)).filter((r) => r[1]))))
 /** `git@github.com:o/r.git`, `https://github.com/o/r(.git)` → `o/r` (lower case). */
 export const repoOfRemote = (url: string) => /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url)?.[1].toLowerCase()
@@ -49,18 +49,17 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
     const hits = remotes[i].filter(([, u]) => repoOfRemote(u) === repo.toLowerCase())
     if (hits.length) same.push({ ...w, origin: hits.some(([n]) => n === 'origin') })
   })
-  const on = (name: string | undefined) => same.find((w) => name && w.branch?.replace(/^refs\/heads\//, '') === name)
-  const named = on(branch)
-  // The same branch name is not the same PR (a fork's `main`): dropped when gh resolves that checkout to another PR or none,
+  const on = (is: (name: string) => boolean) => same.filter((w) => w.branch && is(w.branch.replace(/^refs\/heads\//, '')))
+  // The same branch name is not the same PR (a fork's `main`, a `pr-12` made by hand): passed over when gh resolves that checkout to another PR or none,
   // as prInfo checks. gh missing, signed out or slow says nothing, so the branch name stands then.
   const isThePr = async (path: string) => {
     const r = await ghExec(path, 15_000)(['pr', 'view', '--json', 'url'])
     if (r.code !== 0) return !/no (open )?pull requests? found/i.test(r.stderr)
-    const at = parsePrUrl((JSON.parse(r.stdout) as { url: string }).url)
-    return !!at && `${at.owner}/${at.repo}`.toLowerCase() === repo.toLowerCase() && at.number === number
+    const [owner, name] = repo.split('/')
+    return samePr(parsePrUrl((JSON.parse(r.stdout) as { url: string }).url), { owner, repo: name, number: number! })
   }
-  const prs = on(number ? `pr-${number}` : undefined) ?? (named && (!number || (await isThePr(named.path).catch(() => true))) ? named : undefined)
-  return prs ?? same.find((w) => w.origin) ?? same[0]
+  for (const w of [...(number ? on((b) => isPrBranch(b, number)) : []), ...on((b) => b === branch)]) if (!number || (await isThePr(w.path).catch(() => true))) return w
+  return same.find((w) => w.origin) ?? same[0]
 }
 
 /** A remote (SSH, runtime) workspace that looks like the repo's (its project or its folder named after it): Verdict can't read its git from here, so the refusal names it instead of saying there is none. */

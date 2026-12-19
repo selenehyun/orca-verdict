@@ -15,6 +15,7 @@ import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, typ
 import { act, current, currentId, cursor, diffEl, draft, flash, focusFinding, hub, inWorkspace, mode, openMode, render, review, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
 import { addZone, button, h, newId, now, sections } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
+import { LONG } from './github'
 
 // ---- explanations: whole files, checks, the walkthrough ----
 type FileText = { text?: string; error?: string }
@@ -491,25 +492,25 @@ export function costButton() {
 // ---- 검사: the project's checks in the header (src/checks.ts) ----
 // What the fix agent reported (review.checks) and, when the review names a branch, GitHub's checks on its
 // PR (worker: gh pr checks) while the PR's head is the commit the review is pinned to. Read again every 30 s while any still runs, never faster; stops when all ended.
-export let gh: { head: string; items: ProjectCheck[]; reason?: 'noGh' | 'noPr'; at: number } | undefined
+export let gh: { head: string; /** The commit they ran on. */ sha?: string; items: ProjectCheck[]; reason?: 'noGh' | 'noPr'; at: number } | undefined
 let checksOpen = false
 let checksTimer = 0
+/** GitHub's checks while they are this code's: the PR may be past the commit the review is pinned to, and 새로고침 moves the pin. */
+const ghItems = (r?: Review): ProjectCheck[] => (gh && !(gh.sha && r?.repo?.headSha && gh.sha !== r.repo.headSha) ? gh.items : [])
 export async function refreshChecks() {
   const r = review
   if (!r?.repo?.head) return
   clearTimeout(checksTimer)
-  const out = await orca.plugin.request('checks.pr', { ...inWorkspace(r), head: r.repo.head }).catch((e: unknown) => (console.warn('checks not read', e), undefined))
+  const out = await orca.plugin.request('checks.pr', { ...inWorkspace(r), head: r.repo.head, ...(r.github ? { github: r.github } : {}) }, LONG).catch((e: unknown) => (console.warn('checks not read', e), undefined))
   if (!out || review?.repo?.head !== r.repo.head) return
-  // The branch's PR has moved past the commit this review is pinned to: its checks are not this code's.
-  const pinned = r.repo.headSha
-  gh = { head: r.repo.head, items: pinned && out.sha && out.sha !== pinned ? [] : out.items, ...(out.reason ? { reason: out.reason } : {}), at: Date.now() }
+  gh = { head: r.repo.head, ...(out.sha ? { sha: out.sha } : {}), items: out.items, ...(out.reason ? { reason: out.reason } : {}), at: Date.now() }
   render()
-  if ([...gh.items, ...(review?.checks?.items ?? [])].some((c) => c.status === 'pending')) checksTimer = window.setTimeout(() => void refreshChecks(), 30_000)
+  if ([...ghItems(review), ...(review?.checks?.items ?? [])].some((c) => c.status === 'pending')) checksTimer = window.setTimeout(() => void refreshChecks(), 30_000)
 }
 const CHECK_GLYPH: Record<CheckStatus, string> = { pass: '✓', fail: '✕', pending: '◌', skipped: '–' }
 export function checksPill(r: Review) {
   const own = r.checks?.items ?? []
-  const s = checkSummary([...own, ...(gh?.items ?? [])])
+  const s = checkSummary([...own, ...ghItems(r)])
   if (s.state === 'none') return null
   const label = s.state === 'fail' ? t('checks.fail', { n: s.failed }) : s.state === 'pending' ? t('checks.pending') : s.state === 'skipped' ? t('checks.skipped') : t('checks.pass')
   const toggle = () => ((checksOpen = !checksOpen), render())
@@ -544,7 +545,7 @@ export function checksPill(r: Review) {
           { class: 'checks-pop', role: 'dialog', 'aria-label': t('checks.aria') },
           h('div', { class: 'cost-head' }, h('b', {}, label), button(t('action.close'), { class: 'link' }, toggle)),
           list(t('checks.agent', { time: r.checks ? new Date(r.checks.at).toLocaleTimeString(locale()) : '' }), own),
-          list(t('checks.github', { head: gh?.head ?? '' }), gh?.items ?? []),
+          list(t('checks.github', { head: gh?.head ?? '' }), ghItems(r)),
           gh?.reason === 'noGh' ? h('p', { class: 'hint' }, t('checks.noGh')) : null
         )
       : null

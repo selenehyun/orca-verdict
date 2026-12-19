@@ -247,7 +247,7 @@ const freshen = () =>
     if (load.unpushed) return host.flash(t('gh.unpushed', { n: load.unpushed }))
     // The PR the load found (a checkout review's own branch PR), not whatever the workspace has checked out now.
     const { pr } = load
-    const { review: fresh } = await whole('gh.fresh', { github: { owner: pr.owner, repo: pr.repo, number: pr.number } }, LONG)
+    const { review: fresh } = await whole('gh.fresh', { github: { owner: pr.owner, repo: pr.repo, number: pr.number }, ...(review.repo ? { checkout: host.where() } : {}) }, LONG)
     const now = r()
     if (!now) return
     const { review: next, changed, lost } = carryReview(now, fresh)
