@@ -1,13 +1,13 @@
 // Harness only: drives the real editor bundle (real Monaco) in headless Chrome with trusted input
 // (CDP Input.dispatchMouseEvent / dispatchKeyEvent, the same path a person's mouse takes), not synthetic DOM events.
 // node scripts/shots/real.mjs [level] [file] [mode] [scene]   (after scripts/shots/build.sh)
-// Serves the repo itself on a free port and lets Chrome pick its own debugging port, so worktrees run side by
+// Serves the page's files from the repo on a free loopback port and lets Chrome pick its own debugging port, so worktrees run side by
 // side. Shots go to .shots/ at the repo root (gitignored).
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { dirname, extname, join, relative } from 'node:path'
+import { dirname, extname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -51,17 +51,25 @@ async function realDirector() {
     }
   }
 }
+// The page loads only these (stub.js, .shots/main.js from build.sh, Monaco's css/worker); the rest of the checkout
+// (.git, .env, src) stays unserved, and the Host check refuses DNS-rebound pages that resolve to 127.0.0.1.
+const SERVED = ['scripts/shots', '.shots', 'vendor'].map((d) => join(root, d) + sep)
 const server = createServer(async (req, res) => {
+  const self = `127.0.0.1:${server.address().port}`
+  if (req.headers.host !== self) return res.writeHead(403).end()
+  // Model calls: only the shot page itself, not another page in the person's browser posting no-cors.
   if (real && req.method === 'POST' && req.url.startsWith('/director/')) {
+    if (req.headers.origin !== `http://${self}`) return res.writeHead(403).end()
     let input = ''
     for await (const c of req) input += c
-    const out = await real[req.url.slice('/director/'.length)](JSON.parse(input)).catch((e) => ({ error: String(e) }))
+    const name = req.url.slice('/director/'.length)
+    const out = await Promise.resolve().then(() => real[name](JSON.parse(input))).catch((e) => ({ error: String(e) }))
     return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out))
   }
   let body, path
   try {
     path = join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname))
-    if (relative(root, path).startsWith('..') || !statSync(path).isFile()) throw new Error('not a file')
+    if (!SERVED.some((d) => path.startsWith(d)) || !statSync(path).isFile()) throw new Error('not a file')
     body = readFileSync(path)
   } catch {
     return res.writeHead(404).end()
