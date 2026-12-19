@@ -1,13 +1,14 @@
 // 에이전트에게 고치게 하기 over the testing kit's mock host: which agent gets the fix, once per submission.
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { mock } from 'node:test'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { afterEach, assert, hostError, mockHost, mountWorker, test, type MockHost, type TestWorker } from 'orca/testing'
 import { callTool } from '../mcp/tools'
 import { reduce, resend, sendBlocked } from './decisions'
 import { parseReview, serializeReview, type Review } from './format'
 import { FIX_PROMPT, handOff, writeSubmitted } from './handoff'
-import { makeRepo, strict } from './test-repo'
+import { makeRepo, strict, until } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
 
@@ -18,6 +19,7 @@ const CAPS = ['workspace:read', 'workspace:write', 'storage:own', 'settings:own'
 let worker: TestWorker | undefined
 let cleanup: string | undefined
 afterEach(async () => {
+  mock.timers.reset()
   await worker?.deactivate()
   worker = undefined
   if (cleanup) await rm(cleanup, { recursive: true, force: true })
@@ -92,15 +94,17 @@ test('(1) a blocked session: its status change wakes the wait at once, not the 3
       'terminal.sendText': { accepted: true }
     }
   })
-  const t0 = Date.now()
-  const job = handOff(await orcaOn(host), ws, file, { ...opts, pollMs: 1000 })
-  await new Promise((r) => setTimeout(r, 30))
+  const orca = await orcaOn(host)
+  // A fake clock: the 1 s poll never fires on its own, so only the status event can wake the wait.
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const job = handOff(orca, ws, file, { ...opts, pollMs: 1000 })
+  await until(() => host.callsOf('agents.list').length === 1, 'the first look at the blocked session')
   assert.equal(host.callsOf('terminal.sendText').length, 0, 'held while blocked')
   state = 'done'
   await worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-author', state: 'done', receivedAt: Date.now() })
+  await until(() => host.callsOf('terminal.sendText').length > 0, 'the status event wakes the wait', 10_000)
   const r = await job
   assert.equal(r.path, 'live')
-  assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`)
   assert.equal(host.callsOf('agents.list').length, 2)
 })
 
@@ -183,10 +187,10 @@ test('the worker: waits for the save, guards a double press, ends as handoff.don
   const ask = { title: 'Caps', findingIds: ['caps'], workspacePath: root }
   assert.deepEqual(await worker.request('review.handoff', ask, { panel: 'review-tour' }), { file })
   await assert.rejects(worker.request('review.handoff', ask, { panel: 'review-tour' }), /handoff\.duplicate/) // a second press while the first waits
-  await new Promise((r) => setTimeout(r, 50))
+  await new Promise((r) => setTimeout(r, 50)) // before a "nothing" check: load can only make it pass wrongly
   assert.equal(host.callsOf('agent.launch').length, 0, 'nothing before ⌘S')
   await submit(file)
-  for (let i = 0; i < 40 && !worker.posts.some((p) => p.event === 'handoff.done'); i++) await new Promise((r) => setTimeout(r, 100))
+  await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
   const done = worker.posts.find((p) => p.event === 'handoff.done')?.payload as { result?: { path: string; terminalId: string } }
   assert.equal(done?.result?.path, 'launch')
   assert.equal(host.callsOf('agent.launch').length, 1)
@@ -208,7 +212,7 @@ test('the worker: a refused launch ends as handoff.done with the reason; no revi
   })
   worker = await mountWorker(main, { host })
   await worker.request('review.handoff', { title: 'Caps', findingIds: ['caps'], workspacePath: root }, { panel: 'review-tour' })
-  for (let i = 0; i < 20 && !worker.posts.some((p) => p.event === 'handoff.done'); i++) await new Promise((r) => setTimeout(r, 50))
+  await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
   assert.match((worker.posts.find((p) => p.event === 'handoff.done')?.payload as { error?: string })?.error ?? '', /no such agent/)
   await assert.rejects(worker.request('review.handoff', { title: 'Other', findingIds: ['x'], workspacePath: root }, { panel: 'review-tour' }), /handoff\.noFile/)
 })
@@ -249,7 +253,7 @@ test('a review opened from outside .orca/reviews (examples/…): the hand-off fi
   const { text: base } = (await worker.request('review.diskText', where, { panel: 'review-tour' })) as { text: string }
   const mine = serializeReview(reduce(reduce(await read(file), { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review)
   assert.deepEqual(await worker.request('review.handoff', { ...where, submitted: { text: mine, base } }, { panel: 'review-tour' }), { file })
-  for (let i = 0; i < 40 && !worker.posts.some((p) => p.event === 'handoff.done'); i++) await new Promise((r) => setTimeout(r, 50))
+  await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
   const done = worker.posts.find((p) => p.event === 'handoff.done')?.payload as { result?: { path: string }; error?: string }
   assert.equal(done?.error, undefined)
   assert.equal(done?.result?.path, 'launch')
@@ -279,7 +283,7 @@ test('send guard: a double click and a held ⌘↵ hit the in-flight send, the s
     return worker!.request('review.handoff', { ...where, submitted: { text: serializeReview(reduce(r, { type: 'submit', at }).review), base } }, { panel: 'review-tour' })
   }
   const done = async (n: number) => {
-    for (let i = 0; i < 60 && worker!.posts.filter((p) => p.event === 'handoff.done').length < n; i++) await new Promise((r) => setTimeout(r, 50))
+    await until(() => worker!.posts.filter((p) => p.event === 'handoff.done').length >= n, `${n} handoff.done`)
   }
   const accepted = reduce(reduce(await read(file), { type: 'accept', ids: ['caps'], at }).review, { type: 'dismiss', ids: ['caps2'], reason: 'false-positive', at }).review
   // The editor's own guard: busy while one is in flight (the second click, the repeated key).

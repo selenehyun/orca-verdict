@@ -249,7 +249,12 @@ export function agentWaiter(orca: OrcaWorkerApi, match: (e: Status) => boolean) 
           fired = false
           ok()
         }
-        const timer = setTimeout(done, fired || closed ? 0 : ms)
+        // Already fired (or closed): resolve now, with no timer to wait on.
+        if (fired || closed) {
+          fired = false
+          return ok()
+        }
+        const timer = setTimeout(done, ms)
         wake = done
       }),
     dispose: () => {

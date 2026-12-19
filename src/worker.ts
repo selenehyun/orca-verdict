@@ -180,7 +180,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (locale) setLocale(locale)
     if (review) {
       reports.set(panel.id, { panel: panel.id, at: Date.now(), review })
-      void watch(review)
+      // Awaited: what the review holds now is the baseline before this report answers, so news right after it counts.
+      await watch(review).catch((e: unknown) => orca.log(`watch: ${String(e)}`))
       const ws = await resolveWorkspace(orca).catch(() => undefined)
       if (!ws || !inside(review.workspacePath, ws)) return { ok: true as const }
     }

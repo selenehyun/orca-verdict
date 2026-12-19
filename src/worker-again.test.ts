@@ -6,7 +6,7 @@ import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 
 import { callTool } from '../mcp/tools'
 import { reduce, roundDone, submissionKey } from './decisions'
 import { parseReview, serializeReview } from './format'
-import { makeRepo, strict } from './test-repo'
+import { makeRepo, strict, until } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
 
@@ -57,7 +57,8 @@ test('a finished round: the status item asks the same session for the next round
   await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'X', findingIds: ['caps', 'four'], workspacePath: root } }, { panel: 'review-tour' })
   assert.match(String(await worker.command('review.openLatest')), /에이전트가 다시 리뷰하는 중/)
   assert.match(String(await worker.command('review.openLatest')), /에이전트가 다시 리뷰하는 중/, 'a second click while it works sends nothing')
-  await new Promise((r) => setTimeout(r, 50))
+  await until(() => sent.length > 0, 'the next-round prompt is sent')
+  await new Promise((r) => setTimeout(r, 50)) // before a "nothing more" check: load can only make it pass wrongly
   assert.equal(sent.length, 1)
   assert.equal(sent[0].terminalId, 't-review')
   const head = (await git('rev-parse', 'HEAD')).trim().slice(0, 12)
@@ -73,7 +74,7 @@ test('a finished round: the status item asks the same session for the next round
   // tick), and they are told, once.
   focused = 'ws-x'
   await worker.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-review', state: 'done', receivedAt: Date.now() })
-  for (let i = 0; i < 10 && (host.callsOf('editor.open').at(-1) as { path?: string } | undefined)?.path !== rel; i++) await new Promise((r) => setTimeout(r, 20))
+  await until(() => (host.callsOf('editor.open').at(-1) as { path?: string } | undefined)?.path === rel, 'the next round opens on the status event', 5_000)
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: rel })
   assert.deepEqual(host.callsOf('notifications.show'), [{ title: '에이전트의 새 리뷰 라운드가 준비됐어요', body: 'X · feature' }])
   assert.equal(sent.length, 1)
@@ -109,14 +110,14 @@ test('a re-review agent that waits for input, then exits without the review: the
   await worker.request('review.again', review, { panel: 'review-tour' })
   type Item = { text: string; tone?: string; tooltip: string }
   const last = () => host.callsOf('statusBar.update').at(-1) as Item | undefined
-  const until = async (ok: (i: Item | undefined) => boolean) => {
-    for (let i = 0; i < 20 && !ok(last()); i++) await new Promise((r) => setTimeout(r, 20))
+  const itemWhen = async (ok: (i: Item | undefined) => boolean) => {
+    await until(() => ok(last()), 'the status item changes')
     return last()!
   }
   const status = (state: State) => worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-review', state, receivedAt: Date.now() })
   agents = [{ ...agents[0], state: 'blocked' as State }]
   await status('blocked')
-  const blocked = await until((i) => i?.tone === 'warning')
+  const blocked = await itemWhen((i) => i?.tone === 'warning')
   assert.match(blocked.text, /claude/)
   // An editor's report doesn't cover it.
   const calls = host.callsOf('statusBar.update').length
@@ -127,7 +128,7 @@ test('a re-review agent that waits for input, then exits without the review: the
   agents = []
   await status('done')
   // The agent's last lines with letters in them, the TUI's box and prompt left out.
-  const said = await until((i) => !!i?.tooltip.includes('quote mismatch'))
+  const said = await itemWhen((i) => !!i?.tooltip.includes('quote mismatch'))
   assert.ok(said.tooltip.includes('Error: review_create failed: quote mismatch / ? for shortcuts') && !said.tooltip.includes('╭'), said.tooltip)
   assert.ok((worker.posts.find((p) => p.event === 'review.againEnded')?.payload as { error?: string } | undefined)?.error, 'the editor that asked is told')
   await worker.command('review.openLatest')
@@ -165,12 +166,12 @@ test('two agents need the person: the item shows the blocked one first and how m
   for (const m of made) await worker.request('review.again', { title: m.title, findingIds: ['caps'], workspacePath: root }, { panel: m.title })
   const status = () => worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-a', state: 'working', receivedAt: Date.now() })
   const tip = async (ok: (s: string) => boolean) => {
-    for (let i = 0; i < 50 && !ok(String((host.callsOf('statusBar.update').at(-1) as { tooltip?: string } | undefined)?.tooltip)); i++) await new Promise((r) => setTimeout(r, 20))
+    await until(() => ok(String((host.callsOf('statusBar.update').at(-1) as { tooltip?: string } | undefined)?.tooltip)), 'the status item tooltip changes')
     return String((host.callsOf('statusBar.update').at(-1) as { tooltip?: string }).tooltip)
   }
   // Each job looks once per change (the next change waits for that), as Orca's status events are spaced.
   const looked = async (n: number) => {
-    for (let i = 0; i < 50 && host.callsOf('agents.list').length < n; i++) await new Promise((r) => setTimeout(r, 20))
+    await until(() => host.callsOf('agents.list').length >= n, `${n} agents.list looks`)
   }
   await looked(4) // two deliveries, then each job's first look
   // a blocks, then b (newer) exits without its review.

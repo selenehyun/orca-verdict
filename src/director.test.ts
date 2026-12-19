@@ -11,6 +11,7 @@ import { screenKey, type ScreenState } from './cursor/screen'
 import { cliArgs, completeCues, Director, findCli, isSignedOut, systemPrompt, type ReviewBrief } from './director'
 import { setLocale, text } from './i18n'
 import { PR_SCHEMA } from './pr-prompt'
+import { until } from './test-repo'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
 setLocale('ko')
@@ -159,7 +160,7 @@ test('turns are serial: the newest waiting request replaces an older one, and a 
 test('a fresh process after maxTurns, started right away', async () => {
   const { d, lines } = await make('ok', 10, { maxTurns: 2 })
   for (const s of [screen({ kind: 'dwell', seconds: 8 }), screen({ kind: 'dwell', seconds: 20 }), screen({ kind: 'rest', target: 'btn.ask' })]) assert.equal((await d.plan(s, screenKey(s))).source, 'director')
-  await new Promise((done) => setTimeout(done, 100))
+  await until(async () => (await lines()).filter((l) => l.spawn).length >= 2, 'the fresh process starts')
   const log = await lines()
   assert.equal(log.filter((l) => l.spawn).length, 2)
   assert.deepEqual(log.filter((l) => l.turn).map((l) => l.turn), [1, 2, 1])
@@ -272,8 +273,7 @@ test('a request for a screen whose prefetch is still running waits for that turn
   const { d, lines } = await make('ok', 300)
   await d.start()
   const s = screen({ kind: 'dwell', seconds: 8 })
-  const early = d.plan(s, screenKey(s), true)
-  await new Promise((r) => setTimeout(r, 50))
+  const early = d.plan(s, screenKey(s), true) // in flight from this tick on
   const r = await d.plan(s, screenKey(s))
   assert.equal(r.source, 'director')
   assert.equal((await early).source, 'director')

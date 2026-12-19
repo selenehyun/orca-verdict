@@ -1,9 +1,9 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
-import { makeRepo } from './test-repo'
+import { makeRepo, until } from './test-repo'
 import * as main from './worker'
 import { setLocale, text } from './i18n'
 
@@ -79,7 +79,8 @@ test('"open latest review" opens the newest file in the focused workspace', asyn
   const dir = join(root, '.orca', 'reviews')
   await mkdir(dir, { recursive: true })
   await writeFile(join(dir, 'old.orcareview'), '{}')
-  await new Promise((r) => setTimeout(r, 20))
+  const old = new Date(Date.now() - 60_000)
+  await utimes(join(dir, 'old.orcareview'), old, old)
   await writeFile(join(dir, 'new.orcareview'), '{}')
   await writeFile(join(dir, 'notes.txt'), 'x')
   const host = hostFor(root)
@@ -151,7 +152,7 @@ test('director: open warms one CLI process per editor, plans come back validated
   assert.deepEqual(plan.cues.map((c) => c.form), ['highlight', 'label'])
   assert.equal('raw' in plan, false)
   await worker.request('director.plan', { screen, key: 'k1' })
-  await new Promise((r) => setTimeout(r, 50))
+  await until(() => (host.data().storage[main.LATENCY_KEY] as unknown[] | undefined)?.length === 2, 'both latencies stored')
   const log = host.data().storage[main.LATENCY_KEY] as { source: string; ms: number }[]
   assert.deepEqual(log.map((x) => x.source), ['director', 'cache'])
   assert.ok(log.every((x) => typeof x.ms === 'number'))
@@ -174,7 +175,7 @@ test('director: a PR-mode open answers the start order, stores it by head, and t
   const ready = await worker.request('director.open', { brief: { ...brief, findings: [], pr } })
   assert.deepEqual(ready.prWarm, warm)
   assert.equal(ready.warming, undefined)
-  await new Promise((r) => setTimeout(r, 50))
+  await until(() => host.data().storage[main.PR_WARM_KEY] !== undefined, 'the warm-up stored by head')
   assert.deepEqual(host.data().storage[main.PR_WARM_KEY], { [`${pr.url}@${pr.headSha}`]: warm })
   await worker.request('director.close', {})
   assert.deepEqual((await worker.request('director.open', { brief: { ...brief, findings: [], pr } })).prWarm, warm)

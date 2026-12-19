@@ -32,3 +32,17 @@ export const strict = <T extends { title: string; shortTitle?: string; suggestio
   quote,
   ...f
 })
+
+// The real timer, kept before a test fakes the clock (node:test mock.timers replaces the global).
+const realTimeout = setTimeout
+
+/** Waits for `ok()` to hold, polling every 10 ms on the real clock: never a fixed sleep, so a loaded
+ *  machine only makes it slower. Throws `what` if it never holds (a hang guard, not a time limit: 30 s is
+ *  far past any real wait here). */
+export async function until(ok: () => boolean | Promise<boolean>, what: string, limitMs = 30_000): Promise<void> {
+  const end = Date.now() + limitMs
+  while (!(await ok())) {
+    if (Date.now() > end) throw new Error(`never happened: ${what}`)
+    await new Promise((r) => realTimeout(r, 10))
+  }
+}
