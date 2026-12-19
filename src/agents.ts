@@ -231,9 +231,10 @@ export class CodexProcess {
     }
     const t0 = performance.now()
     this.last = ''
+    this.stderr = ''
     this.turns++
-    this.done = done
-    this.child = null // the last turn's process may still be ending: its end is not this turn's
+    this.done = (r) => done(r) // its own function each time: it tells this turn from the next one
+    this.child = null
     // A turn that cannot start ends here, with its own reason.
     const refuse = (error: string) => this.finish({ error, resultMs: performance.now() - t0, partial: [] })
     let list: string[]
@@ -308,13 +309,43 @@ export class CodexProcess {
   }
 
   private start(args: string[], list: string[], servers: string[], user: string, t0: number, onPiece?: (text: string) => void, onAssistant?: (content: unknown[]) => void) {
+    const turn = this.done
+    const since = () => performance.now() - t0
     let problem = ''
     let buf = ''
+    let last = ''
+    let over = false
+    // Codex has read its config by its first event, so a server added since the first listing shows in a second one. What the
+    // turn says, its end too, waits in `held` for that: the answer may come first, and may come from the new server.
+    // shortcut: codex itself goes on meanwhile (the listing takes ~40 ms, up to 5 s with a server that does not answer), so
+    // the new server starts and may be called; closed only once codex can turn all servers off with one switch.
+    let looking = false
+    let held: (() => void)[] | null = []
+    const show = (f: () => void) => void (held ? held.push(f) : f())
+    const look = () => {
+      if (looking) return
+      looking = true
+      const stop = () => (this.finish({ error: coded('cli.mcpChanged'), resultMs: since(), partial: [] }), child.kill())
+      this.listServers(list, (now) => {
+        if (now.some((n) => !servers.includes(n))) return stop()
+        const said = held ?? []
+        held = null
+        for (const f of said) if (this.done === turn) f()
+      }, stop)
+    }
+    /** The turn's end, once. A failure before codex began has nothing to look for and keeps its own reason. */
+    const end = (r: Parameters<Done>[0]) => {
+      if (over) return
+      over = true
+      if (r.error !== undefined && !looking) return this.finish(r)
+      look()
+      show(() => this.finish(r))
+    }
     const child = spawnCli(this.command, args, this.o)
     this.child = child
     // Decoded across chunks: a character split between two reads stays whole.
     child.stderr.setEncoding('utf8')
-    child.stderr.on('data', (d) => (this.stderr = (this.stderr + d.toString()).slice(-2000)))
+    child.stderr.on('data', (d) => this.done === turn && (this.stderr = (this.stderr + d.toString()).slice(-2000)))
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (d) => {
       buf += d.toString()
@@ -326,37 +357,37 @@ export class CodexProcess {
       }
     })
     const read = (line: string) => {
+      if (this.done !== turn) return // cancelled or stopped: what it still says is not the next turn's
       let ev: { type?: string; item?: { type?: string; text?: string; command?: string }; usage?: Record<string, unknown>; error?: { message?: string }; message?: string }
       try {
         ev = JSON.parse(line)
       } catch {
         return
       }
-      if (ev.type === 'thread.started') {
-        // Codex has read its config by now, so a server added since the first listing shows in a second one.
-        // shortcut: codex goes on meanwhile (the listing takes ~30 ms, up to 5 s with a server that does not answer);
-        // nothing is open only once codex can turn all servers off with one switch.
-        const stop = () => (this.finish({ error: coded('cli.mcpChanged'), resultMs: performance.now() - t0, partial: [] }), child.kill())
-        this.listServers(list, (now) => now.some((n) => !servers.includes(n)) && stop(), stop)
-      } else if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && typeof ev.item.text === 'string') {
-        this.last = ev.item.text
-        onPiece?.(this.last)
-        onAssistant?.([{ type: 'text', text: this.last }])
-      } else if (ev.type === 'item.started' && ev.item?.type === 'command_execution' && ev.item.command) onAssistant?.([{ type: 'tool_use', name: 'Bash', input: { command: ev.item.command } }])
-      else if (ev.type === 'turn.completed') {
-        const u = codexUsage(ev, this.o.model ?? 'codex', performance.now() - t0)
+      if (ev.type === 'thread.started') look()
+      else if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && typeof ev.item.text === 'string') {
+        const text = (last = ev.item.text)
+        show(() => {
+          this.last = text
+          onPiece?.(text)
+          onAssistant?.([{ type: 'text', text }])
+        })
+      } else if (ev.type === 'item.started' && ev.item?.type === 'command_execution' && ev.item.command) {
+        const command = ev.item.command
+        show(() => onAssistant?.([{ type: 'tool_use', name: 'Bash', input: { command } }]))
+      } else if (ev.type === 'turn.completed') {
+        const u = codexUsage(ev, this.o.model ?? 'codex', since())
         if (u) this.o.onUsage?.(u, false)
-        this.finish({ raw: parse(this.last), resultMs: performance.now() - t0, partial: completeCues(this.last) })
+        end({ raw: parse(last), resultMs: since(), partial: completeCues(last) })
       } else if (ev.type === 'error') problem = String(ev.message ?? '') // not the end: "Reconnecting... 1/5" is one, and the turn goes on
-      else if (ev.type === 'turn.failed') this.finish({ error: String(ev.error?.message ?? (problem || 'codex failed')).slice(0, 300), resultMs: performance.now() - t0, partial: [] })
+      else if (ev.type === 'turn.failed') end({ error: String(ev.error?.message ?? (problem || 'codex failed')).slice(0, 300), resultMs: since(), partial: [] })
     }
     const ended = (code: number | null, error?: string) => {
-      // Each turn is its own process: its normal end after the answer is not a failure.
-      if (this.child !== child) return
       read(buf) // a last line that came without its line break
-      if (!this.done) return
+      // Each turn is its own process: its normal end after the answer is not a failure.
+      if (over || this.done !== turn) return
       this.exit = { code, ...(error ? { error } : {}) }
-      this.finish({ error: error ?? `codex exited ${code}${problem || this.stderr ? `: ${(problem || this.stderr).trim().slice(-300)}` : ''}`, resultMs: performance.now() - t0, partial: completeCues(this.last) })
+      end({ error: error ?? `codex exited ${code}${problem || this.stderr ? `: ${(problem || this.stderr).trim().slice(-300)}` : ''}`, resultMs: since(), partial: [] })
     }
     child.on('error', (e: Error) => ended(null, e.message))
     child.stdin.on('error', () => child.kill()) // EPIPE: uncaught it would end the worker; its end says why

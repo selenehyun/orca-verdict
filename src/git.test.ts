@@ -171,6 +171,28 @@ test('an agent CLI that lies in the checkout by the time it starts (a link moved
   }
 })
 
+test('a process group with no member left is not signalled: another program may have its number by then', async () => {
+  if (process.platform === 'win32') return
+  // The CLI ends and leaves one process, in a group of its own, that holds the output open: no `close` yet.
+  const cli = `const c = require('node:child_process').spawn('sleep', ['30'], { detached: true, stdio: 'inherit' }); c.unref(); console.log(c.pid)`
+  const child = spawnCli([process.execPath, '-e', cli], [], {})
+  const kill = process.kill
+  let left = 0
+  try {
+    child.stdout.on('data', (d) => (left = Number(d.toString())))
+    await new Promise<void>((ok) => child.on('exit', () => setTimeout(ok, 100)))
+    assert.ok(left > 1 && kill(left, 0), 'it still holds the output')
+    // The system gave the number to a stranger's group: every signal to it would arrive there.
+    const hit: unknown[] = []
+    process.kill = (pid, signal) => (pid === -child.pid! ? (hit.push(signal), true) : kill(pid, signal))
+    child.kill()
+    assert.deepEqual(hit, [])
+  } finally {
+    process.kill = kill
+    if (left > 1) kill(left, 'SIGKILL')
+  }
+})
+
 test('a dotfiles repository at home does not turn the checkout guard off', async () => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'home-')))
   const was = process.env.HOME

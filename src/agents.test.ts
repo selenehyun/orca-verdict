@@ -165,12 +165,27 @@ test('codex runner: a codex whose own config could win over the switches is refu
   for (const fine of ['codex-cli 0.145.0', 'codex-cli 0.146.0-alpha.1', 'codex-cli 1.0.0']) assert.deepEqual((await run(fine)).raw, { ok: 1 }, fine)
 })
 
-test('codex runner: a server added as the turn starts stops the turn', async () => {
+test('codex runner: a server added as the turn starts stops the turn, also one that answered first, and nothing of the answer shows', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'verdict-codex-'))
+  const started = `echo '{"type":"thread.started"}'; `
+  const answer = `echo '{"type":"item.started","item":{"type":"command_execution","command":"ls"}}'; echo '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"cues\\":[{\\"a\\":1}]}"}}'; echo '{"type":"turn.completed"}'`
+  const late = `sleep 0.3; echo '[{"name":"late"}]'`
+  const same = `sleep 0.3; echo '[]'`
   try {
-    const cli = `${NEW}if [ "$0" = mcp ]; then [ -e "${dir}/on" ] && echo '[{"name":"late"}]' || echo '[]'; else touch "${dir}/on"; echo '{"type":"thread.started"}'; exec sleep 30; fi`
-    const r = await new Promise<{ raw?: unknown; error?: string }>((done) => new CodexProcess(['/bin/sh', '-c', cli], { system: 'S', schema: { type: 'object' }, effort: 'low' }).send('q', done))
-    assert.equal(r.error, '\u2063i18n:cli.mcpChanged')
+    for (const [name, turn, second, want] of [
+      ['still at work', `${started}exec sleep 30`, late, ['\u2063i18n:cli.mcpChanged', undefined, []]],
+      ['answered first', started + answer, late, ['\u2063i18n:cli.mcpChanged', undefined, []]],
+      ['answered, the list unreadable', started + answer, 'sleep 0.3; exit 1', ['\u2063i18n:cli.mcpChanged', undefined, []]],
+      ['answered without a first event', answer, late, ['\u2063i18n:cli.mcpChanged', undefined, []]],
+      ['answered, no new server', started + answer, same, [undefined, { cues: [{ a: 1 }] }, ['tool_use', '{"cues":[{"a":1}]}', 'text']]]
+    ] as const) {
+      const on = join(dir, name)
+      const cli = `${NEW}if [ "$0" = mcp ]; then if [ -e "${on}" ]; then ${second}; else echo '[]'; fi; else touch "${on}"; ${turn}; fi`
+      const shown: unknown[] = []
+      const r = await new Promise<{ raw?: unknown; error?: string }>((done) =>
+        new CodexProcess(['/bin/sh', '-c', cli], { system: 'S', schema: { type: 'object' }, effort: 'low' }).send('q', done, (t) => shown.push(t), (c) => shown.push((c[0] as { type: string }).type)))
+      assert.deepEqual([r.error, r.raw, shown], want, name)
+    }
   } finally {
     await rm(dir, { recursive: true })
   }

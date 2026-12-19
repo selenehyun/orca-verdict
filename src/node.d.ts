@@ -89,6 +89,7 @@ declare module 'node:test' {
 declare function setImmediate(fn: (value?: unknown) => void): unknown
 declare var process: {
   kill(pid: number, signal?: 'SIGTERM' | 'SIGKILL' | 0): true
+  pid: number
   cwd(): string
   argv: string[]
   execPath: string

@@ -147,13 +147,28 @@ export function spawnCli(command: string[], args: string[], o: { cwd?: string; c
     try {
       const child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: envFor(tops), detached: !WIN, ...(o.cwd ? { cwd: o.cwd } : {}) })
       const alone = child.kill.bind(child)
-      // Until `close`, not `exit`: a wrapper may go first. After it the group is empty and its number free for another program.
-      let closed = false
-      child.on('close', () => (closed = true))
-      child.kill = (signal) => {
-        if (WIN || !child.pid || closed) return alone(signal)
+      // A wrapper may go first, so its exit does not end this: a number stays the group's while a member lives. Once the
+      // group is found empty (looked at on `exit`, and again before each signal after it), another program may get the
+      // number: it is never signalled again. Never 0, 1 or ours (which, being in use, no new process is given either).
+      // shortcut: a group that empties after `exit`, while a process outside it holds the pipe, can have its number taken
+      // by another group before the next look, for up to EXIT_GRACE_MS; a supervisor process that stays in the group closes it.
+      const group = child.pid ?? 0
+      let free = WIN || group <= 1 || group === process.pid
+      let exited = false
+      const look = () => {
         try {
-          return process.kill(-child.pid, signal ?? 'SIGTERM')
+          if (!free) process.kill(-group, 0)
+        } catch {
+          free = true
+        }
+      }
+      child.on('exit', () => ((exited = true), look()))
+      child.on('close', () => (free = true))
+      child.kill = (signal) => {
+        if (exited) look()
+        if (free) return alone(signal)
+        try {
+          return process.kill(-group, signal ?? 'SIGTERM')
         } catch {
           return alone(signal)
         }
