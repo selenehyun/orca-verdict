@@ -220,6 +220,18 @@ test('director: no CLI or signed out → the editor is told, plans fall back to 
   assert.deepEqual([plan.source, plan.cues, text(plan.reason)], ['fallback', [], 'claude CLI에 로그인되어 있지 않음'])
 })
 
+test('a CLI path set inside the review’s checkout starts for no role: the director and the explainer refuse it too', async () => {
+  const { root } = await makeRepo()
+  const bin = join(root, 'bin', 'claude')
+  await mkdir(join(root, 'bin'))
+  await writeFile(bin, await readFile(await fakeCli('ok'), 'utf8'), { mode: 0o755 })
+  worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: bin }, results: { 'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false } } }) })
+  const status = await worker.request('director.open', { brief, workspacePath: root })
+  const warm = await worker.request('explain.warm', { workspacePath: root })
+  assert.deepEqual([status.available, text(status.reason), warm.ok, text(warm.reason!)], [false, `${bin}이(가) 이 워크스페이스 안에 있어 실행하지 않음: 워크스페이스 밖의 CLI 경로를 설정하세요`, false, `${bin}이(가) 이 워크스페이스 안에 있어 실행하지 않음: 워크스페이스 밖의 CLI 경로를 설정하세요`])
+  await rm(root, { recursive: true, force: true })
+})
+
 test('director: with tracing on, every call is written to .orca/traces in the review’s workspace', async () => {
   const { root } = await makeRepo()
   const bin = await fakeCli('ok')

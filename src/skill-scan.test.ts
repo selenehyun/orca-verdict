@@ -35,20 +35,23 @@ test('scan: project, user and installed plugin skills; user-only marked; project
   await skill(join(ws, '.claude', 'skills'), 'self-review', 'name: self-review\ndescription: Review the branch before a PR\ndisable-model-invocation: true')
   await skill(join(ws, '.claude', 'skills'), 'deploy', 'description: Ship it')
   await skill(join(config, 'skills'), 'self-review', 'description: a user copy (the project one wins)')
-  await skill(join(home, '.claude', 'skills'), 'code-audit', 'description: audit')
+  await skill(join(home, '.claude', 'skills'), 'code-audit', 'description: audit') // not read: CLAUDE_CONFIG_DIR names the profile
+  await skill(join(root, 'cache', 'off', 'skills'), 'off-review', 'description: review')
+  await mkdir(join(ws, '.claude'), { recursive: true })
+  await writeFile(join(ws, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'off@m': true } }))
+  await writeFile(join(ws, '.claude', 'settings.local.json'), JSON.stringify({ enabledPlugins: { 'off@m': false } }))
   const plugin = join(root, 'cache', 'ponytail')
   await skill(join(plugin, 'skills'), 'ponytail-review', 'description: Quality review of a change')
   await skill(join(root, 'cache', 'other', 'skills'), 'other-review', 'description: review')
   await skill(join(root, 'cache', 'here', 'skills'), 'here-review', 'description: review')
   await symlink(ws, join(root, 'link')) // the install names this workspace by another path
   await mkdir(join(config, 'plugins'), { recursive: true })
-  await writeFile(join(config, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'ponytail@market': [{ scope: 'user', installPath: plugin }], 'other@m': [{ scope: 'project', projectPath: '/elsewhere', installPath: join(root, 'cache', 'other') }], 'mine@m': [{ scope: 'local', projectPath: '/elsewhere', installPath: join(root, 'cache', 'other') }], 'here@m': [{ scope: 'local', projectPath: join(root, 'link'), installPath: join(root, 'cache', 'here') }] } }))
+  await writeFile(join(config, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'ponytail@market': [{ scope: 'user', installPath: plugin }], 'other@m': [{ scope: 'project', projectPath: '/elsewhere', installPath: join(root, 'cache', 'other') }], 'mine@m': [{ scope: 'local', projectPath: '/elsewhere', installPath: join(root, 'cache', 'other') }], 'here@m': [{ scope: 'local', projectPath: join(root, 'link'), installPath: join(root, 'cache', 'here') }], 'off@m': [{ scope: 'user', installPath: join(root, 'cache', 'off') }] } }))
   await skill(join(ws, '.agents', 'skills'), 'codex-review', 'description: review\ndisable-model-invocation: true')
 
   const got = await scanSkills(ws, 'claude', { CLAUDE_CONFIG_DIR: config }, home)
   assert.deepEqual(got, [
     { name: 'self-review', description: 'Review the branch before a PR', userOnly: true },
-    { name: 'code-audit', description: 'audit' },
     { name: 'ponytail:ponytail-review', description: 'Quality review of a change' },
     { name: 'here:here-review', description: 'review' }
   ])

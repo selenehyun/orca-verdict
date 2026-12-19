@@ -12,6 +12,8 @@ const WIN = process.platform === 'win32'
 export const isFullPath = (dir: string) => (WIN ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(dir) : dir.startsWith('/'))
 /** PATH's folders as the system splits them: on Windows `;` inside quotes is part of a folder. */
 const pathDirs = (path: string) => (WIN ? [...path.matchAll(/(?:"[^"]*"?|[^;"])+/g)].map((m) => m[0].replaceAll('"', '')) : path.split(':'))
+/** A folder without its trailing separators (on Unix `\\` is a letter of the name). */
+const trim = (d: string) => d.replace(WIN ? /[\\/]+$/ : /\/+$/, '')
 /** Paths compare without case where the file system ignores it (Windows, macOS). */
 const same = (a: string, b: string) => (WIN || process.platform === 'darwin' ? a.toLowerCase() === b.toLowerCase() : a === b)
 const realOr = (p: string) => {
@@ -36,12 +38,12 @@ const own = (d: string) => /^([A-Za-z]:)?$/.test(d) || same(d, realOr(homedir())
 function checkoutsOf(avoid: string[]): string[] {
   const top = (from: string) => {
     for (let d = from; ; d = dirname(d)) {
-      if (exists(join(d, '.git'))) return own(d.replace(/[\\/]+$/, '')) ? from : d // a dotfiles repository at ~ is not the checkout
+      if (exists(join(d, '.git'))) return own(trim(d)) ? from : d // a dotfiles repository at ~ is not the checkout
       if (dirname(d) === d) return from
     }
   }
   const tops = avoid.flatMap((dir) => [fullPath(dir), realOr(dir)]).map(top).flatMap((t) => [t, realOr(t)])
-  return [...new Set(tops.map((t) => t.replace(/[\\/]+$/, '')))].filter((t) => !own(t))
+  return [...new Set(tops.map(trim))].filter((t) => !own(t))
 }
 /** `file` (a program or a folder) lies in one of the checkouts `tops`, where it is named or where it really is. */
 const within = (file: string, tops: string[]) => {
@@ -56,9 +58,10 @@ const fits = (file: string, tops: string[]) => isFullPath(file) && isProgram(fil
 export const usable = (file: string, avoid: string[] = []) => fits(file, checkoutsOf(avoid))
 /** `env` for a program started in the checkouts `avoid`: PATH keeps only folders named in full and outside them, so what
  *  it starts in turn is not read from there either; none left: no PATH, the system's own folders. */
-export function programEnv(avoid: string[], env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
+export const programEnv = (avoid: string[], env: Record<string, string | undefined> = process.env) => envFor(checkoutsOf(avoid), env)
+// An empty PATH goes too: an empty folder in it is the working folder to sh and execvp.
+function envFor(tops: string[], env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
   if (env.PATH === undefined) return env
-  const tops = checkoutsOf(avoid)
   const keep = pathDirs(env.PATH).filter((d) => isFullPath(d) && !within(d, tops))
   const { PATH: _, ...rest } = env
   return keep.length ? { ...rest, PATH: keep.map((d) => (WIN && d.includes(';') ? `"${d}"` : d)).join(WIN ? ';' : ':') } : rest
@@ -78,7 +81,8 @@ export function isProgram(file: string): boolean {
 // empty or relative entries, none of them is read from the folder it runs in, a checkout. The plugin worker and the MCP
 // server are processes of their own, so this reaches their children. On Windows the variable also keeps those children
 // from looking in their working folder first, where they know it (our own calls do not rely on it: Node 18 and 20 ignore it).
-if (process.env.PATH !== undefined) {
+// An empty PATH stays as it is here: our own lookup then finds nothing, as the person set it.
+if (process.env.PATH) {
   const env = programEnv([])
   if (env.PATH === undefined) delete process.env.PATH
   else process.env.PATH = env.PATH
@@ -88,37 +92,41 @@ if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = '1'
 /** The full path `name` has on PATH, then in `more`: only folders named in full, and never a file that really lies inside
  *  one of `avoid` (the checkout it is about to run in, also through a link). On Windows only .com and .exe, as Node starts
  *  without a shell. The folder is not normalised: `a/../b` goes through the link `a` as the system's own search does. */
-export function findProgram(name: string, path: string, more: string[] = [], avoid: string[] = []): string | undefined {
-  const tops = checkoutsOf(avoid)
+export const findProgram = (name: string, path: string, more: string[] = [], avoid: string[] = []): string | undefined => programs(name, path, more, checkoutsOf(avoid)).next().value || undefined
+/** Every file findProgram may take, in its order. */
+function* programs(name: string, path: string, more: string[], tops: string[]) {
   for (const dir of [...pathDirs(path), ...more]) {
     if (!isFullPath(dir)) continue
     for (const ext of WIN ? ['.com', '.exe'] : ['']) {
-      const file = `${dir.replace(/[\\/]$/, '')}${WIN ? '\\' : '/'}${name}${ext}`
-      if (fits(file, tops)) return file
+      const file = `${trim(dir)}${WIN ? '\\' : '/'}${name}${ext}`
+      if (fits(file, tops)) yield file
     }
   }
-  return undefined
 }
 
 /** Where a bare name is looked up with no PATH, as Node does. */
 export const pathOr = (path: string | undefined) => path ?? (WIN ? '' : '/usr/bin:/bin')
-const found = new Map<string, string>()
 /** execFile for git and gh; every call of them goes through here. A bare name is looked up as findProgram does, away from
  *  the folders the call works in (its cwd, else this process's, and git's -C), and the full path is started; a program not
- *  found is the ENOENT it always was. PATH unset searches /usr/bin:/bin, as Node does. A path found before is looked up
- *  again once it is gone, and a full path given (gh's Homebrew ones) passes the same rule. */
-export function execProgram(name: string, args: string[], options: Parameters<typeof execFile>[2], done: Parameters<typeof execFile>[3]) {
-  const path = pathOr((options.env ?? process.env).PATH)
+ *  found is the ENOENT it always was. PATH unset searches /usr/bin:/bin, as Node does. Looked up on each call (a few stats),
+ *  so a PATH folder that gains the program wins at once; one that fails to start (a script whose interpreter is gone) gives
+ *  way to the next, as execvp does. A full path given (gh's Homebrew ones) passes the same rule. `stdin` goes to each. */
+export function execProgram(name: string, args: string[], options: Parameters<typeof execFile>[2], done: Parameters<typeof execFile>[3], stdin?: string) {
   const avoid = [fullPath(options.cwd ?? '.'), ...(args[0] === '-C' && args[1] ? [fullPath(options.cwd ?? '.', args[1])] : [])]
-  const key = `${name}\0${path}`
   const tops = checkoutsOf(avoid)
-  let file = isAbsolute(name) ? name : found.get(key)
-  if (!isAbsolute(name) && !(file && fits(file, tops))) {
-    file = findProgram(name, path, [], avoid)
-    if (file) found.set(key, file)
+  const files = isAbsolute(name) ? [name].filter((f) => fits(f, tops)).values() : programs(name, pathOr((options.env ?? process.env).PATH), [], tops)
+  const env = envFor(tops, options.env)
+  const start = (failed?: Error): ReturnType<typeof execFile> | undefined => {
+    const file = files.next().value
+    if (!file) return void done(failed ?? Object.assign(new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
+    const child = execFile(file, args, { ...options, env }, (e, out, err) => (e && (e as { code?: unknown }).code === 'ENOENT' ? start(e) : done(e, out, err)))
+    if (stdin !== undefined) {
+      child.stdin?.on('error', () => {}) // EPIPE when it exits first: the callback reports it
+      child.stdin?.end(stdin)
+    }
+    return child
   }
-  if (file && fits(file, tops)) return execFile(file, args, { ...options, env: programEnv(avoid, options.env) }, done)
-  done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
+  return start()
 }
 
 /** A branch, tag or commit: starts alnum or a non-ASCII letter (so never an option; git allows `feature/한글`), no `..` ranges, no spaces or controls. */

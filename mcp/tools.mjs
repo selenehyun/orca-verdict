@@ -5396,6 +5396,7 @@ import { dirname as dirname2, isAbsolute, join as join2, resolve as fullPath, se
 var WIN = process.platform === "win32";
 var isFullPath = (dir) => WIN ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(dir) : dir.startsWith("/");
 var pathDirs = (path) => WIN ? [...path.matchAll(/(?:"[^"]*"?|[^;"])+/g)].map((m) => m[0].replaceAll('"', "")) : path.split(":");
+var trim = (d) => d.replace(WIN ? /[\\/]+$/ : /\/+$/, "");
 var same = (a, b) => WIN || process.platform === "darwin" ? a.toLowerCase() === b.toLowerCase() : a === b;
 var realOr = (p) => {
   try {
@@ -5416,21 +5417,21 @@ var own = (d) => /^([A-Za-z]:)?$/.test(d) || same(d, realOr(homedir()));
 function checkoutsOf(avoid) {
   const top = (from) => {
     for (let d = from; ; d = dirname2(d)) {
-      if (exists(join2(d, ".git"))) return own(d.replace(/[\\/]+$/, "")) ? from : d;
+      if (exists(join2(d, ".git"))) return own(trim(d)) ? from : d;
       if (dirname2(d) === d) return from;
     }
   };
   const tops = avoid.flatMap((dir) => [fullPath(dir), realOr(dir)]).map(top).flatMap((t2) => [t2, realOr(t2)]);
-  return [...new Set(tops.map((t2) => t2.replace(/[\\/]+$/, "")))].filter((t2) => !own(t2));
+  return [...new Set(tops.map(trim))].filter((t2) => !own(t2));
 }
 var within = (file, tops) => {
   const at2 = [fullPath(file), realOr(file)];
   return tops.some((t2) => at2.some((f) => same(f.slice(0, t2.length + 1), t2 + sep) || same(f, t2)));
 };
 var fits = (file, tops) => isFullPath(file) && isProgram(file) && !within(file, tops);
-function programEnv(avoid, env = process.env) {
+var programEnv = (avoid, env = process.env) => envFor(checkoutsOf(avoid), env);
+function envFor(tops, env = process.env) {
   if (env.PATH === void 0) return env;
-  const tops = checkoutsOf(avoid);
   const keep = pathDirs(env.PATH).filter((d) => isFullPath(d) && !within(d, tops));
   const { PATH: _, ...rest } = env;
   return keep.length ? { ...rest, PATH: keep.map((d) => WIN && d.includes(";") ? `"${d}"` : d).join(WIN ? ";" : ":") } : rest;
@@ -5444,37 +5445,39 @@ function isProgram(file) {
     return false;
   }
 }
-if (process.env.PATH !== void 0) {
+if (process.env.PATH) {
   const env = programEnv([]);
   if (env.PATH === void 0) delete process.env.PATH;
   else process.env.PATH = env.PATH;
 }
 if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = "1";
-function findProgram(name, path, more = [], avoid = []) {
-  const tops = checkoutsOf(avoid);
+function* programs(name, path, more, tops) {
   for (const dir of [...pathDirs(path), ...more]) {
     if (!isFullPath(dir)) continue;
     for (const ext of WIN ? [".com", ".exe"] : [""]) {
-      const file = `${dir.replace(/[\\/]$/, "")}${WIN ? "\\" : "/"}${name}${ext}`;
-      if (fits(file, tops)) return file;
+      const file = `${trim(dir)}${WIN ? "\\" : "/"}${name}${ext}`;
+      if (fits(file, tops)) yield file;
     }
   }
-  return void 0;
 }
 var pathOr = (path) => path ?? (WIN ? "" : "/usr/bin:/bin");
-var found = /* @__PURE__ */ new Map();
-function execProgram(name, args, options, done) {
-  const path = pathOr((options.env ?? process.env).PATH);
+function execProgram(name, args, options, done, stdin) {
   const avoid = [fullPath(options.cwd ?? "."), ...args[0] === "-C" && args[1] ? [fullPath(options.cwd ?? ".", args[1])] : []];
-  const key = `${name}\0${path}`;
   const tops = checkoutsOf(avoid);
-  let file = isAbsolute(name) ? name : found.get(key);
-  if (!isAbsolute(name) && !(file && fits(file, tops))) {
-    file = findProgram(name, path, [], avoid);
-    if (file) found.set(key, file);
-  }
-  if (file && fits(file, tops)) return execFile(file, args, { ...options, env: programEnv(avoid, options.env) }, done);
-  done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
+  const files = isAbsolute(name) ? [name].filter((f) => fits(f, tops)).values() : programs(name, pathOr((options.env ?? process.env).PATH), [], tops);
+  const env = envFor(tops, options.env);
+  const start = (failed) => {
+    const file = files.next().value;
+    if (!file) return void done(failed ?? Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
+    const child = execFile(file, args, { ...options, env }, (e, out, err) => e && e.code === "ENOENT" ? start(e) : done(e, out, err));
+    if (stdin !== void 0) {
+      child.stdin?.on("error", () => {
+      });
+      child.stdin?.end(stdin);
+    }
+    return child;
+  };
+  return start();
 }
 var isSafeRef = (ref) => typeof ref === "string" && /^(?:[A-Za-z0-9]|[^\0-\x7f\p{White_Space}\p{C}])(?:[A-Za-z0-9._/~^@{}-]|[^\0-\x7f\p{White_Space}\p{C}]){0,199}$/u.test(ref) && !ref.includes("..");
 var C_ESC = { a: "\x07", b: "\b", t: "	", n: "\n", v: "\v", f: "\f", r: "\r" };
@@ -6290,13 +6293,13 @@ ${shaped.errors.join("\n")}`);
     if (file2 && line && typeof f.quote === "string" && f.quote.trim()) {
       const side = deleted.has(file2) ? "base" : "head";
       const lines2 = await linesAt(file2, side);
-      const found2 = lines2 && findQuote(lines2, line, f.quote);
+      const found = lines2 && findQuote(lines2, line, f.quote);
       if (!lines2) bad(`quote: cannot read ${file2} to check it; give files[].content.${side} or repo`);
-      else if (found2 === void 0) bad(`quote: ${JSON.stringify(f.quote.trim().slice(0, 120))} is not at ${file2}:${line} (that line is ${showLine(lines2, line)}) nor within ${QUOTE_SEARCH} lines (${lines2.from}). Copy the flagged line verbatim and give its line number.`);
-      else if (found2 !== line) {
-        f.line = found2;
-        if (Number.isInteger(f.endLine)) f.endLine = f.endLine + found2 - line;
-        warnings.push(`${at2}: line ${line} corrected to ${found2}, where the quote is`);
+      else if (found === void 0) bad(`quote: ${JSON.stringify(f.quote.trim().slice(0, 120))} is not at ${file2}:${line} (that line is ${showLine(lines2, line)}) nor within ${QUOTE_SEARCH} lines (${lines2.from}). Copy the flagged line verbatim and give its line number.`);
+      else if (found !== line) {
+        f.line = found;
+        if (Number.isInteger(f.endLine)) f.endLine = f.endLine + found - line;
+        warnings.push(`${at2}: line ${line} corrected to ${found}, where the quote is`);
       }
     }
     if (isObj5(f.basis) && f.basis.kind === "rule" && typeof f.basis.ref === "string" && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === "string") {
@@ -6305,10 +6308,10 @@ ${shaped.errors.join("\n")}`);
       const gpath = await fromTop(ref, [{ line: gline, quote: f.basis.quote }]);
       const gtext = isRepoPath(gpath) ? await guideText(gpath) : void 0;
       const gl = gtext === void 0 ? void 0 : linesIn(gtext, gpath);
-      const found2 = gl && findQuote(gl, gline, f.basis.quote);
+      const found = gl && findQuote(gl, gline, f.basis.quote);
       if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace`);
-      else if (found2 === void 0) bad(`basis.quote: not found at ${f.basis.ref} (that line is ${showLine(gl, gline)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`);
-      else f.basis = { ...f.basis, ref: `${gpath}:${found2}` };
+      else if (found === void 0) bad(`basis.quote: not found at ${f.basis.ref} (that line is ${showLine(gl, gline)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`);
+      else f.basis = { ...f.basis, ref: `${gpath}:${found}` };
     }
     if (Array.isArray(f.edits)) {
       const kept2 = [];

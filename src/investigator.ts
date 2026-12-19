@@ -96,8 +96,10 @@ Output: {"verdict": "confirmed" | "refuted" | "unknown", "answer": "...", "evide
 /** WebFetch only to the hosts the person's own request links to: the workspace and the PR text the check reads
  *  may carry injected steps, and an open WebFetch would let them send workspace files anywhere. GitHub is read with gh. */
 export const fetchRules = (request = '') => {
-  const host = (u: string) => URL.canParse(u) ? new URL(u).hostname.replace(/\.$/, '') : ''
-  return [...new Set([...request.matchAll(/https?:\/\/[^\s"'<>()]+/gi)].map((m) => host(m[0])).filter(Boolean))].map((h) => `WebFetch(domain:${h})`)
+  // The host's own characters only: a particle or comma glued to it ("…example.com에서", "…example.com,") is not part of it.
+  // shortcut: a non-ASCII (IDN) host is cut at its first such letter; convert it with URL if people link those.
+  const hosts = [...request.matchAll(/https?:\/\/(?:[^\s/?#@]*@)?([A-Za-z0-9.-]+)/gi)].map((m) => m[1].replace(/\.+$/, '').toLowerCase())
+  return [...new Set(hosts.filter(Boolean))].map((h) => `WebFetch(domain:${h})`)
 }
 
 export function investigateArgs(model: string, effort: string, request?: string): string[] {

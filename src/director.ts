@@ -589,10 +589,10 @@ export class Director {
 // ---------- finding the CLI ----------
 
 /** The `claude` binary: the setting when given, else PATH, else the installer's usual places. Always a full path: it is
- *  started in a checkout, which a relative one would be read from; the callers that know the checkout also refuse a CLI in it. */
+ *  started in a checkout, which a relative one would be read from; runnerFor (src/agent-session.ts) refuses a set one inside it. */
 export async function findCli(setting: string | undefined, env: Record<string, string | undefined> = process.env, name: 'claude' | 'codex' = 'claude', checkout?: string): Promise<string | null> {
   const set = setting?.trim()
-  if (set) return usable(set) ? set : null // one inside the checkout is refused by the caller, with its own message
+  if (set) return usable(set) ? set : null // one inside the checkout is refused by runnerFor, with its own message
   const more = [join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local'), ...(process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])]
   return findProgram(name, pathOr(env.PATH), more, checkout ? [checkout] : []) ?? null
 }

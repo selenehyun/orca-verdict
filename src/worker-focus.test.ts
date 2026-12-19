@@ -385,10 +385,42 @@ test('a restarted worker takes over only the record of the run its file holds', 
   assert.deepEqual(host.callsOf('terminal.sendText').filter((c) => (c as { text: string }).text === '/self-review'), [])
 })
 
+test('a run started in another workspace while the cancelled one’s driver is still there is driven in its own workspace', async () => {
+  const { root, bot, file, focus, hostWith, where, bind } = await twoCopies(inRepo, () => [])
+  const of = (p: { workspaceId?: string }) => (p.workspaceId === 'ws-bot' ? { id: 't-b', state: 'done' } : { id: 't-a', state: 'working' })
+  const host = hostWith({}, {
+    'agents.list': (p: { workspaceId?: string }) => ({ agents: [{ title: 'claude', agent: 'claude', stateStartedAt: 1, terminalId: of(p).id, state: of(p).state }] }),
+    'terminal.list': (p: { workspaceId?: string }) => ({ terminals: [{ id: of(p).id }], truncated: false }),
+    'workspace.open': (p: { workspaceId: string }) => ((focus.ctx = p.workspaceId === 'ws-bot' ? inBot : inRepo), { opened: true })
+  })
+  worker = await mountWorker(main, { host })
+  await bind()
+  const tags = async () => ({ ...where.review, tags: await tagsOf(file(bot)) })
+  await worker.request('skills.run', { ...where, workspacePath: root, session: 't-a', names: ['self-review'], typed: ['self-review'] })
+  const first = JSON.parse(await readFile(file(bot), 'utf8')).skillRun.id
+  await worker.request('skills.cancel', { ...where, review: await tags(), run: first })
+  await worker.request('skills.run', { ...where, workspacePath: bot, review: await tags(), session: 't-b', names: ['self-review'], typed: ['self-review'] })
+  await until(() => host.callsOf('terminal.sendText').some((c) => (c as { terminalId: string }).terminalId === 't-b'), '/self-review goes to the new run’s session', 5000)
+})
+
+test('a skill whose sent mark cannot be saved is not typed: it fails, so a restart never sends it again', async () => {
+  const { hostWith, where, run, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
+  const set = (p: { value: Record<string, { sent?: unknown }> }) => {
+    if (Object.values(p.value ?? {}).some((d) => d.sent)) throw new Error('disk full')
+    return { ok: true }
+  }
+  const host = hostWith({}, { 'storage.set': set })
+  worker = await mountWorker(main, { host })
+  await bind()
+  await worker.request('skills.run', { ...where, session: 't-1', names: ['self-review'], typed: ['self-review'] })
+  await until(async () => (await run())!.items[0].status === 'failed', 'the skill fails', 5000)
+  assert.deepEqual(host.callsOf('terminal.sendText'), [])
+})
+
 test('a second run pressed while one runs is saved beside it: the first run’s sent skill is never overwritten', async () => {
   const { bot, file, hostWith, where, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
   const writes: { key: string; value: Record<string, { sent?: unknown }> }[] = []
-  const host = hostWith({}, { 'storage.set': (p: { key: string; value: Record<string, { sent?: unknown }> }) => (writes.push(JSON.parse(JSON.stringify(p))), null) })
+  const host = hostWith({}, { 'storage.set': (p: { key: string; value: Record<string, { sent?: unknown }> }) => (writes.push(JSON.parse(JSON.stringify(p))), { ok: true }) })
   worker = await mountWorker(main, { host })
   await bind()
   await worker.request('skills.run', { ...where, session: 't-1', names: ['self-review'], typed: ['self-review'] })

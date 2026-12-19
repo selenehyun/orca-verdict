@@ -112,17 +112,22 @@ test('git and gh run from a PATH folder named in full, outside the checkout, exe
   await program(join(checkout, 'bin'))
   await program(join(dir, 'plain'), 0o644)
   await program(join(dir, 'good'))
+  await mkdir(join(dir, 'broken'))
+  for (const name of ['git', 'gh']) await writeFile(join(dir, 'broken', name), '#!/nonexistent/sh\n', { mode: 0o755 }) // fails to start, as execvp skips it
+  await mkdir(join(dir, 'later')) // gains git once the first call is done
   await mkdir(join(checkout, '.git'))
   await mkdir(join(checkout, 'links'))
   await mkdir(pkg)
   for (const name of ['git', 'gh']) await symlink(join(dir, 'rel', name), join(checkout, 'links', name)) // named inside, really outside
   const was = process.env.PATH
-  const full = [join(checkout, 'bin'), join(checkout, 'links'), join(dir, 'plain'), join(dir, 'good')]
+  const full = [join(checkout, 'bin'), join(checkout, 'links'), join(dir, 'plain'), join(dir, 'later'), join(dir, 'broken'), join(dir, 'good')]
   process.env.PATH = ['', rel, ...full].join(':')
-  const good = `good ${join(dir, 'plain')}:${join(dir, 'good')}\n`
+  const kept = `${join(dir, 'plain')}:${join(dir, 'later')}:${join(dir, 'broken')}:${join(dir, 'good')}\n`
   try {
-    assert.equal(await run(pkg, ['--version']), good)
-    assert.equal((await ghExec(pkg)(['--version'])).stdout, good)
+    assert.equal(await run(pkg, ['--version']), `good ${kept}`)
+    assert.equal((await ghExec(pkg)(['--version'])).stdout, `good ${kept}`)
+    await program(join(dir, 'later'))
+    assert.equal(await run(pkg, ['--version']), `later ${kept}`)
     const given = await new Promise((ok) => execProgram(join(checkout, 'bin', 'gh'), [], { cwd: pkg }, (e) => ok((e as { code?: string } | null)?.code)))
     assert.equal(given, 'ENOENT')
     const tools = fileURLToPath(new URL('../mcp/tools.mjs', import.meta.url))

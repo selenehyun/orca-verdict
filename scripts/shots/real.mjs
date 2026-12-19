@@ -7,14 +7,14 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { dirname, extname, join, sep } from 'node:path'
+import { dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
 // SHOTS_DIR: where the bundle and shots go (docs.mjs --check puts them outside the checkout); the page still asks for /.shots/.
 const SHOTS = join(root, '.shots')
-const OUT = process.env.SHOTS_DIR ?? SHOTS
+const OUT = resolve(root, process.env.SHOTS_DIR ?? SHOTS) // relative: the checkout's, as build.sh reads it
 mkdirSync(OUT, { recursive: true })
 process.chdir(here)
 const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.ttf': 'font/ttf' }
@@ -23,9 +23,9 @@ const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'tex
 const real = process.env.REAL_DIRECTOR ? await realDirector() : null
 async function realDirector() {
   const { execSync } = await import('node:child_process')
-  execSync(`npx -y esbuild@0.28.2 src/director.ts src/pr-prompt.ts --bundle --platform=node --format=esm --outdir=.shots/rd --out-extension:.js=.mjs --log-level=error`, { cwd: root, stdio: 'inherit' })
-  const { Director, findCli } = await import(join(root, '.shots', 'rd', 'director.mjs'))
-  const { validateWarm } = await import(join(root, '.shots', 'rd', 'pr-prompt.mjs'))
+  execSync(`npx -y esbuild@0.28.2 src/director.ts src/pr-prompt.ts --bundle --platform=node --format=esm --outdir="${join(OUT, 'rd')}" --out-extension:.js=.mjs --log-level=error`, { cwd: root, stdio: 'inherit' })
+  const { Director, findCli } = await import(join(OUT, 'rd', 'director.mjs'))
+  const { validateWarm } = await import(join(OUT, 'rd', 'pr-prompt.mjs'))
   let d = null
   let status = null
   let warming = null
@@ -985,9 +985,9 @@ if (process.argv[5] === 'popup') {
   await sleep(500)
   check(!!(await decided()), 'with nothing open A decides')
   // A delivery a gone worker left unknown, after an earlier one went: 완료 says so, with Retry, not the old success.
-  ;(await import('node:child_process')).execSync(`npx -y esbuild@0.28.2 src/decisions.ts src/format.ts --bundle --platform=node --format=esm --outdir=.shots/rd --out-extension:.js=.mjs --log-level=error`, { cwd: root, stdio: 'inherit' })
-  const { resend } = await import(join(root, '.shots', 'rd', 'decisions.mjs'))
-  const { parseReview } = await import(join(root, '.shots', 'rd', 'format.mjs'))
+  ;(await import('node:child_process')).execSync(`npx -y esbuild@0.28.2 src/decisions.ts src/format.ts --bundle --platform=node --format=esm --outdir="${join(OUT, 'rd')}" --out-extension:.js=.mjs --log-level=error`, { cwd: root, stdio: 'inherit' })
+  const { resend } = await import(join(OUT, 'rd', 'decisions.mjs'))
+  const { parseReview } = await import(join(OUT, 'rd', 'format.mjs'))
   const mine = JSON.parse(await ev('JSON.stringify(window.__doc?.review ?? window.__doc)'))
   const handoff = { at: '2026-12-19T08:00:00Z', path: 'launch', agent: 'claude', terminalId: 't-0', workspace: 'ws', key: 'old' }
   const delivering = { key: resend(parseReview(JSON.stringify(mine)).review, undefined).key, gen: 'gone' }

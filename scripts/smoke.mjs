@@ -23,6 +23,7 @@ git('commit', '-q', '-am', 'change')
 const child = spawn('node', [server], { cwd: root, stdio: ['pipe', 'pipe', 'inherit'] })
 let buf = ''
 const waiting = new Map()
+child.stdout.setEncoding('utf8') // a character split across chunks stays whole
 child.stdout.on('data', (chunk) => {
   buf += chunk
   for (let i; (i = buf.indexOf('\n')) >= 0; ) {
