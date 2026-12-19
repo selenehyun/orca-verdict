@@ -635,7 +635,7 @@ export const fr: Catalog = {
   'skills.run': "Lancer ({n})",
   'skills.waitFocus': "Reprend quand vous ouvrez l'espace de travail {workspace}",
   'skills.running': "Des compétences sont en cours",
-  'skills.otherReview': "L'onglet affiche maintenant une autre revue : les compétences n'ont pas été envoyées",
+  'skills.otherReview': "L'onglet affiche maintenant une autre revue ou un autre fichier : les compétences n'ont pas été envoyées",
   'skills.noSession': "Aucune session d'agent ouverte. Ouvrez d'abord l'agent : il enverra sa liste de compétences.",
   'skills.sent': "{name} envoyé à {agent}",
   'skills.cancel': "Annuler le reste",

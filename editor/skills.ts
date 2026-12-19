@@ -33,7 +33,10 @@ export type SkillsHost = {
 
 let host: SkillsHost
 let open = false
-const picked = new Set<string>()
+/** The ticked skills and the run's press (its busy mark, its failure and Retry) belong to the review they were made on. */
+const picks = new Map<string, Set<string>>()
+const picked = () => picks.get(host.cost()) ?? picks.set(host.cost(), new Set()).get(host.cost())!
+const runKey = () => `run ${host.cost()}`
 const ASK_WAIT_MS = 120_000
 /** A session that was just opened is waited for (STARTING_MS in src/handoff.ts). */
 const SEND = { timeoutMs: 90_000 }
@@ -181,32 +184,32 @@ function run() {
   const r = host.review()
   if (!r) return
   const list = shown(r).list ?? []
-  const names = list.map((x) => x.name).filter((n) => picked.has(n))
-  const typed = list.filter((x) => x.userOnly && picked.has(x.name)).map((x) => x.name)
+  const mine = picked()
+  const names = list.map((x) => x.name).filter((n) => mine.has(n))
+  const typed = list.filter((x) => x.userOnly && mine.has(x.name)).map((x) => x.name)
   if (!names.length) return
   const at = shownNow()
-  // Said once, with no retry: that would run the old picks on the review there now.
-  const left = () => (picked.clear(), host.flash(t('skills.otherReview')))
-  void presses.run('run', async () => {
+  const key = runKey()
+  const check = () => {
+    if (!still(at)) throw new Error(coded('skills.otherReview'))
+  }
+  void presses.run(key, async () => {
     // A list from the background call (claude's): the session the skills run in opens first.
     const had = !!host.session()
     if (!had) await host.openAgent()
-    if (!still(at)) return left()
+    check()
     const s = host.session()
     if (!s) throw new Error(host.openFailed() ?? coded('skills.noSession'))
     // Another agent opened (the runner setting): its own list must come first, the skills may differ.
-    if (!had && s.agent !== 'claude' && !listOf(r)) return void (await ask(false, true), host.flash(t('skills.loading')))
+    if (!had && s.agent !== 'claude' && !listOf(r)) return void (await ask(false, true), check(), host.flash(t('skills.loading')))
     const out = await ofTab((tags) => {
-      if (!still(at)) throw new Error(coded('skills.otherReview'))
+      check()
       return sent('skills.run', { ...whereOf(tags), session: s.terminalId, names, ...(typed.length ? { typed } : {}) }, SEND)
-    }).catch((e: unknown) => {
-      if (codeOf(why(e)) !== 'skills.otherReview') throw e
     })
-    if (!out) return left()
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
-    picked.clear()
-  }).then((ok) => !ok && !open && presses.error('run') !== host.openFailed() && host.flash(textOf(presses.error('run') ?? ''))) // the popover with its note was closed
+    mine.clear()
+  }).then((ok) => !ok && (!open || key !== runKey()) && presses.error(key) !== host.openFailed() && host.flash(textOf(presses.error(key) ?? ''))) // the popover with its note was closed, or is another review's
 }
 
 function popover(r: Review): HTMLElement {
@@ -235,24 +238,24 @@ function popover(r: Review): HTMLElement {
     return pop
   }
   if (!list.length) pop.append(h('p', { class: 'hint' }, t('skills.empty')))
-  const sending = presses.busy('run')
+  const sending = presses.busy(runKey())
   const runBtn = busyBtn(h('span', {}), { class: 'btn sm primary' }, sending, run) as HTMLButtonElement
   const paint = () => {
-    const n = list.filter((x) => picked.has(x.name)).length
+    const n = list.filter((x) => picked().has(x.name)).length
     runBtn.lastElementChild!.textContent = t('skills.run', { n })
     runBtn.disabled = !n || sending || runActive(r)
     runBtn.title = runActive(r) ? t('skills.running') : ''
   }
   const ul = h('ul', { class: 'skills-list' })
   for (const sk of list) {
-    const box = h('input', { type: 'checkbox', checked: picked.has(sk.name) }) as HTMLInputElement
-    box.addEventListener('change', () => (box.checked ? picked.add(sk.name) : picked.delete(sk.name), paint()))
+    const box = h('input', { type: 'checkbox', checked: picked().has(sk.name) }) as HTMLInputElement
+    box.addEventListener('change', () => (box.checked ? picked().add(sk.name) : picked().delete(sk.name), paint()))
     // A user-only skill: Verdict types /name into the session, as the person would.
     const typedMark = sk.userOnly ? h('span', { class: 'skills-typed', title: t('skills.typedTitle'), 'aria-label': t('skills.typedTitle') }, t('skills.typed')) : null
     ul.append(h('li', {}, h('label', {}, box, h('span', { class: 'skills-name' }, sk.name, typedMark), sk.description ? h('span', { class: 'skills-desc' }, sk.description) : null)))
   }
   paint()
-  pop.append(ul, h('div', { class: 'skills-foot' }, runActive(r) ? h('span', { class: 'hint' }, t('skills.running')) : !s ? h('span', { class: 'hint' }, t('skills.opensAgent')) : null, h('span', { class: 'spacer' }), failNote(presses, 'run', run), runBtn))
+  pop.append(ul, h('div', { class: 'skills-foot' }, runActive(r) ? h('span', { class: 'hint' }, t('skills.running')) : !s ? h('span', { class: 'hint' }, t('skills.opensAgent')) : null, h('span', { class: 'spacer' }), failNote(presses, runKey(), run), runBtn))
   return pop
 }
 
