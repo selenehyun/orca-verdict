@@ -136,9 +136,9 @@ export async function openPrLocally(
   step('checkout')
   const made = ws.branch?.replace(/^refs\/heads\//, '')
   if (info.closed && made) {
-    // Ours, at the same head: the worktree goes onto it as it is (its config and reflog kept), and the branch Orca made, at
-    // that same head, is dropped (-d: it holds nothing more).
-    if (kept) await exec('git', ['switch', local], ws.path).then(() => exec('git', ['branch', '-d', made], ws.path).catch(() => ''))
+    // Ours, at the same head: the worktree goes onto it as it is (its config and reflog kept). The branch Orca made stays:
+    // nothing here deletes a branch.
+    if (kept) await exec('git', ['switch', local], ws.path)
     else if (made !== local) await exec('git', ['branch', '-m', made, local], ws.path)
     await exec('git', ['config', `branch.${local}.remote`, p.remote], ws.path)
     await exec('git', ['config', `branch.${local}.merge`, `refs/pull/${ref.number}/head`], ws.path)

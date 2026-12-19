@@ -421,6 +421,18 @@ export const diffKey = (files: Review['files']) =>
 /** What a review's lines and places are measured against: its files (status, content, lines) and the commits it names.
  *  Any change of it is another diff (editor/main.ts show, 새로고침 before it applies). */
 export const diffSource = (r: Review) => JSON.stringify([r.files, r.github ?? null, r.repo ?? null])
+
+/** Where a piece of a text starts once `was` became `now` by one edit: moved by an edit before it, kept by one after it,
+ *  -1 once the edit reaches into it. */
+export function followPiece(was: string, now: string, start: number, length: number): number {
+  if (start < 0) return -1
+  let pre = 0
+  while (pre < was.length && pre < now.length && was[pre] === now[pre]) pre++
+  let suf = 0
+  while (suf < was.length - pre && suf < now.length - pre && was[was.length - 1 - suf] === now[now.length - 1 - suf]) suf++
+  if (was.length - suf <= start) return start + now.length - was.length
+  return pre >= start + length ? start : -1
+}
 /** Files whose diff differs between the two reviews, added or dropped ones included. A status both name must agree (an added
  *  and a deleted file can have the same lines: none); one an older file left out says nothing. */
 export function changedFiles(before: Review['files'], after: Review['files']): string[] {

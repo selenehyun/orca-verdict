@@ -173,5 +173,10 @@ test('a closed PR: a branch that would nest with one here (fix beside fix/x) is 
   const again = fake({ state: 'CLOSED', branches: { 'fix/x': 'refs/heads/fix/x', 'pr-1': 'refs/pull/1/head' }, atHead: 'pr-1' })
   await openPrLocally(again.orca, ref, undefined, () => {}, async (path) => path, new Set(), again.exec)
   assert.ok(again.cmds.includes('/w/new$ git switch pr-1'))
-  assert.ok(!again.cmds.some((c) => c.includes('branch -d pr-1') || c.includes('branch -m')), 'never deleted nor renamed over')
+  assert.ok(!again.cmds.some((c) => c.includes('branch -d') || c.includes('branch -D') || c.includes('branch -m')), 'never deleted nor renamed over')
+  // Our pr-1 moved on since (diverged): it stays as it is, and the new worktree's branch takes the next name.
+  const moved = fake({ state: 'CLOSED', branches: { 'fix/x': 'refs/heads/fix/x', 'pr-1': 'refs/pull/1/head' } })
+  await openPrLocally(moved.orca, ref, undefined, () => {}, async (path) => path, new Set(), moved.exec)
+  assert.ok(moved.cmds.includes('/w/new$ git branch -m tim/fix-x pr-1-2'))
+  assert.ok(!moved.cmds.some((c) => c.includes('branch -d') || c.includes('branch -D') || c.includes('switch')))
 })

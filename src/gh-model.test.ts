@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, diffAt, dragLines, findingDraft, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, diffAt, dragLines, findingDraft, followPiece, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 
@@ -222,4 +222,12 @@ test('a refresh moves a box or question card with its lines, on either side; lin
   const at = (r: Review) => carryAnchor(on(was, 'a'), on(r, 'b'), 'a.ts', { line: 11, side: 'LEFT' })
   assert.equal(at(based), undefined) // same text, other neighbours
   assert.deepEqual(at(review('@@ -10,6 +10,7 @@', ' x', '-two', ' one', '-two', '+TWO', '+new', ' three')), { line: 13, side: 'LEFT' })
+})
+
+test('typing before a draft on its way moves its piece, so only what was posted leaves the box', () => {
+  // `Fix` is being posted; the person types `Also: ` in front of it meanwhile.
+  const start = followPiece('Fix', 'Also: Fix', 0, 3)
+  assert.equal(start, 6)
+  assert.equal(followPiece('Also: Fix', 'Also: Fix!', start, 3), 6)
+  assert.equal(followPiece('Also: Fix', 'Also: Fux', start, 3), -1)
 })

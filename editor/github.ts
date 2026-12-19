@@ -9,7 +9,7 @@ import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../src/i18n'
 import { answered, focusTerminal, pendingActions, type Pending, sent, whole, why } from './pending'
-import { carryReview, changedFiles, diffSource } from '../src/gh-model'
+import { carryReview, changedFiles, diffSource, followPiece } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
 
@@ -403,7 +403,7 @@ function carryBoxes(was: Review, next: Review, changed: string[]) {
   const on = inflight?.key
   for (const x of moved) {
     const at = keep(x.into, x.text)
-    if (inflight && x.key === on && x.text.trim()) inflight = { ...inflight, key: x.into, start: inflight.start + at }
+    if (inflight && x.key === on && x.text.trim()) inflight = { ...inflight, key: x.into, start: inflight.start < 0 ? -1 : inflight.start + at }
   }
   if (composer) {
     const to = move(composer)
@@ -421,12 +421,13 @@ function carryBoxes(was: Review, next: Review, changed: string[]) {
 }
 
 let sending: Promise<void> | undefined
-/** The draft the running write sends: its box's key and where its text starts there, both followed through moves (carryBoxes). */
-let inflight: { key: string; start: number } | undefined
+/** The draft the running write sends: its box's key and where its text starts there, followed through moves (carryBoxes) and
+ *  typing (-1 once typing reaches into it). */
+let inflight: { key: string; start: number; length: number } | undefined
 function write(label: string, m: Mutation, draftKey?: string, done?: () => void) {
   if (busy || !load) return
   busy = label
-  inflight = draftKey ? { key: draftKey, start: 0 } : undefined
+  inflight = draftKey ? { key: draftKey, start: 0, length: drafts.get(draftKey)?.length ?? 0 } : undefined
   return (sending = send(m, draftKey, done))
 }
 async function send(m: Mutation, draftKey?: string, done?: () => void) {
@@ -448,7 +449,7 @@ async function send(m: Mutation, draftKey?: string, done?: () => void) {
       done?.()
     } else if (m.op === 'edit') editFrom = m.body // an edit replaces the whole comment: the box keeps all of it
     // What was sent is on GitHub: exactly its range goes, the rest stays in the box (typed since, or a box it was carried next to).
-    else if (now && sent && now.slice(at.start, at.start + sent.length) === sent)
+    else if (now && sent && at.start >= 0 && now.slice(at.start, at.start + sent.length) === sent)
       drafts.set(at.key, [now.slice(0, at.start), now.slice(at.start + sent.length)].map((x) => x.trim()).filter(Boolean).join('\n\n'))
     // else: changed mid-text while on its way: the box stays open with all of it
     // The review went out with its verdict: the next one starts at Comment, whatever was typed meanwhile.
@@ -483,7 +484,10 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
   if (!drafts.has(key) && initial) drafts.set(key, initial)
   const ta = h('textarea', { class: 'gh-input', rows: '3', placeholder, 'aria-label': placeholder, 'data-key': key }) as HTMLTextAreaElement
   ta.value = drafts.get(key) ?? ''
-  ta.addEventListener('input', () => drafts.set(key, ta.value))
+  ta.addEventListener('input', () => {
+    if (inflight?.key === key) inflight = { ...inflight, start: followPiece(drafts.get(key) ?? '', ta.value, inflight.start, inflight.length) }
+    drafts.set(key, ta.value)
+  })
   ta.addEventListener('focus', () => (focusKey = key))
   ta.addEventListener('blur', () => focusKey === key && (focusKey = ''))
   ta.addEventListener('keydown', (e) => {
