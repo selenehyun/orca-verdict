@@ -19,6 +19,7 @@ import { levelOf } from '../../src/format'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { Finding, Review, ReviewFile } from '../../src/format'
 import type { DirectorStatus } from '../../src/protocol'
+import { sent } from '../pending'
 import { Anchors, type AnchorHost } from './anchors'
 import { CursorRenderer } from './renderer'
 import { DWELL_S, Signals } from './signals'
@@ -28,8 +29,6 @@ import * as monaco from '../../vendor/monaco/monaco.js'
 
 export type CursorHost = AnchorHost & {
   review(): Review | undefined
-  /** The workspace the review's file lives in, for a worker request. */
-  where(): { workspacePath?: string }
   current(): Finding | undefined
   walk(): { finding: Finding; at: number; total: number; stop: Stop } | undefined
   /** A modal (the finish summary) is open: the cursor steps back. */
@@ -126,7 +125,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     trace.push(JSON.parse(JSON.stringify({ ms: Math.round(performance.now() - traceT0), ...entry })))
     flushTimer ||= window.setTimeout(() => {
       flushTimer = 0
-      void orca.plugin.request('cursor.trace', { entries: trace.splice(0) }).catch(() => null)
+      void sent('cursor.trace', { entries: trace.splice(0) }).catch(() => null)
     }, 5000)
   }
 
@@ -706,7 +705,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     lastKey = key
     const version = engine.screen
     const askedAt = performance.now()
-    const r = await orca.plugin.request('director.plan', { screen: s, key }, { timeoutMs: 10_000 }).catch((err: Error) => {
+    const r = await sent('director.plan', { screen: s, key }, { timeoutMs: 10_000 }).catch((err: Error) => {
       // A worker reload drops calls in flight; the next event asks again, so that is not worth a warning.
       if (!/worker disconnected/.test(err.message)) console.warn('director.plan failed', err)
       return null
@@ -734,7 +733,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       const next: ScreenState = { ...s, event: { kind: 'dwell', seconds: 8 }, recent: [...s.recent.slice(-4), describeEvent({ kind: 'dwell', seconds: 8 })] }
       window.setTimeout(() => {
         if (lastKey !== key || !director?.available || atOff()) return
-        void orca.plugin.request('director.plan', { screen: next, key: screenKey(next), prefetch: true }, { timeoutMs: 30_000 }).catch(() => null)
+        void sent('director.plan', { screen: next, key: screenKey(next), prefetch: true }, { timeoutMs: 30_000 }).catch(() => null)
       }, PREFETCH_AFTER_MS)
     }
   }
@@ -754,7 +753,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const e: CursorEvent = { kind: 'hunk-dwell', path: h.path, hunk: h.index, seconds: DWELL_S[0] }
     if (!director?.available || !signals.prMode || !prWorthAsking(e)) return false
     const s = screen(e)
-    void orca.plugin.request('director.plan', { screen: s, key: screenKey(s), prefetch: true }, { timeoutMs: 30_000 }).catch(() => null)
+    void sent('director.plan', { screen: s, key: screenKey(s), prefetch: true }, { timeoutMs: 30_000 }).catch(() => null)
     return true
   }
 
@@ -791,7 +790,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       ...(pr ? { pr } : {})
     }
     const open = (timeoutMs: number) =>
-      orca.plugin.request('director.open', { brief, ...host.where() }, { timeoutMs }).catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }) as DirectorStatus)
+      sent('director.open', { brief }, { timeoutMs }).catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }) as DirectorStatus)
     const got = await open(60_000)
     if (gen !== opening) return
     director = got

@@ -4,10 +4,10 @@
 // once per submission, so a second press or a reopen shows the same handoff.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { basename, isAbsolute, join, relative, sep } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { type Handoff, type HandoffResult, parseReview, type Review, serializeReview, textTag } from './format'
 import { coded } from './i18n'
-import type { Uploaded } from './protocol'
+import type { Grows, Uploaded } from './protocol'
 import { ASKS, IDLE, typable } from './skills'
 import { mergeReview } from './merge'
 import { canAskAgain, handedOver, needsDecision, resend, submissionKey } from './decisions'
@@ -58,14 +58,15 @@ async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, foun
   return found
 }
 
-/** The review file a tab opens (review.bind; later requests use the file it found): the one with this review id when the
- *  editor knows it, else this title and these finding ids, whose text is one the tab last had from disk or wrote (`tags`,
- *  editor/sync.ts diskTags). Orca gives the editor's frame no path, so this is the one rule for which file a tab is, and
- *  nothing is read or written by guess. `dirs`: the workspaces; each file belongs to the deepest that holds it (a worktree
- *  nested in another is its own). A tie of identical copies goes to the one in `focused`. Undefined when no file holds the review; a tab from a build that sends no tags is told to reload. */
-export async function findReviewFile(dirs: string[], title: string, ids: string[], id: string | undefined, tags: string[] | undefined, where: { focused?: string } = {}): Promise<string | undefined> {
-  const want = [...ids].sort().join('\n')
-  const owner = (file: string) => dirs.filter((d) => isInside(d, file)).sort((a, b) => b.length - a.length)[0]
+/** Whether a review is the tab's: the same review id when the tab knows it, else the same title and finding ids. */
+export const holdsReview = (r: Review, title: string, ids: string[], id: string | undefined) =>
+  id !== undefined ? r.id === id : r.title === title && [...r.findings.map((f) => f.id)].sort().join('\n') === [...ids].sort().join('\n')
+/** The review file a tab opens by itself (review.bind; later requests use the file it found): the one file in all the
+ *  workspaces that holds this review (holdsReview), and only when its text is one the tab last had from disk or wrote (`tags`,
+ *  editor/sync.ts diskTags), else handoff.notThisFile. Orca gives the editor's frame no path, so with more than one such file
+ *  nothing is picked, by focus or by text: all of them are returned and the person picks. Undefined when no file holds the
+ *  review; a tab from a build that sends no tags is told to reload. */
+export async function findReviewFile(dirs: string[], title: string, ids: string[], id: string | undefined, tags: string[] | undefined): Promise<string | string[] | undefined> {
   const hits = new Map<string, string>() // file → its text's tag
   for (const dir of new Set(dirs)) {
     for (const file of await reviewFiles(dir)) {
@@ -73,16 +74,15 @@ export async function findReviewFile(dirs: string[], title: string, ids: string[
       const text = await readFile(file, 'utf8').catch(() => '')
       if (id !== undefined && !text.includes(id)) continue // most files are not it: skip their parse
       const r = parseReview(text)
-      if (r.ok && (id !== undefined ? r.review.id === id : r.review.title === title && r.review.findings.map((f) => f.id).sort().join('\n') === want)) hits.set(file, textTag(text))
+      if (r.ok && holdsReview(r.review, title, ids, id)) hits.set(file, textTag(text))
     }
   }
   if (!hits.size) return undefined
   if (!tags) throw new Error(coded('handoff.olderTab'))
-  let mine = [...hits].filter(([, tag]) => tags.includes(tag)).map(([file]) => file)
-  const focused = where.focused
-  if (mine.length > 1 && focused && mine.filter((f) => owner(f) === focused).length === 1) mine = mine.filter((f) => owner(f) === focused)
-  if (mine.length === 1) return mine[0]
-  throw new Error(coded(mine.length ? 'handoff.ambiguous' : 'handoff.notThisFile', { files: [...(mine.length ? mine : hits.keys())].join(', ') }))
+  if (hits.size > 1) return [...hits.keys()]
+  const [[file, tag]] = [...hits]
+  if (!tags.includes(tag)) throw new Error(coded('handoff.notThisFile', { files: file }))
+  return file
 }
 
 /** `file` is in folder `dir`, with the platform's own separators. */
@@ -168,16 +168,18 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
     if (busy) throw new Error(coded('handoff.working', { agent: busy.agent ?? last.agent }))
   }
 
-  // An earlier worker went away delivering these same decisions: the agent may have them. Every tab's Send comes here.
+  // A delivery of these same decisions that never recorded its end: the agent may have them. An earlier worker went away
+  // mid-way, or this one sent it and could not save the record (this worker's own run in flight never comes here: the
+  // worker refuses a second hand-off of the file). Every tab's Send comes here.
   const was = review.delivering
-  if (was && was.gen !== WORKER_GEN && !resend(review, was.key).changed && !o.resend) throw new Error(coded('handoff.unknown'))
+  if (was && !resend(review, was.key).changed && !o.resend) throw new Error(coded('handoff.unknown'))
   // Marked first, so a worker gone mid-way leaves the file saying so: a mark that cannot be saved sends nothing.
   await updateReview(file, (now) => ({ ...now, delivering: { key, gen: WORKER_GEN } }))
   const unmark = ({ delivering: _d, ...now }: Review) => now
   const base = { at: new Date().toISOString(), workspace: ws.name, key }
   const sent = await deliver(orca, ws, FIX_PROMPT(file), { ...o, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) }).catch(async (e: unknown) => {
-    // Not delivered (refused, nobody to take it): an earlier worker's unknown mark stays; this worker's own goes.
-    await updateReview(file, (now) => (was && was.gen !== WORKER_GEN ? { ...now, delivering: was } : unmark(now))).catch(() => undefined)
+    // Not delivered (refused, nobody to take it): an earlier unknown mark stays; this run's own goes.
+    await updateReview(file, (now) => (was ? { ...now, delivering: was } : unmark(now))).catch(() => undefined)
     throw e
   })
   const handoff: Handoff = { ...base, ...sent }
@@ -209,6 +211,14 @@ export const readiest = <A extends { terminalId?: string | null; state: string; 
 /** Types `text` and Enter. Orca can refuse it (the terminal closed, the focus moved): then the agent never got it. */
 export async function typeInto(orca: OrcaWorkerApi, terminalId: string, text: string): Promise<void> {
   if (!(await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true })).accepted) throw new Error(coded('handoff.notTyped'))
+}
+/** The one rule right before a prompt goes into an agent's terminal (deliver's live and resumed paths): that terminal's latest
+ *  status, read now. One asking the person (a permission or question on screen) is left to them, as typing would answer it;
+ *  one that never reported is typed into. */
+async function typeIfFree(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, text: string) {
+  const now = (await orca.host.call('agents.list', { workspaceId })).agents.find((a) => a.terminalId === terminalId)
+  if (now && ASKS.has(now.state)) throw asksPerson(now)
+  await typeInto(orca, terminalId, text)
 }
 /** A new agent in the workspace, started with `prompt`. */
 export const launch = (orca: OrcaWorkerApi, workspaceId: string, agent: string, prompt: string) =>
@@ -272,7 +282,7 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     }
     if (live) {
       await canType()
-      await typeInto(orca, live.terminalId!, prompt)
+      await typeIfFree(orca, ws.id, live.terminalId!, prompt)
       return { path: 'live', agent: live.agent ?? o.agent ?? 'agent', ...(live.sessionId ? { sessionId: live.sessionId } : {}), terminalId: live.terminalId!, ...(IDLE.has(live.state) ? {} : { queued: true }) }
     }
   }
@@ -282,9 +292,9 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   if (pick && RESUMABLE.has(pick.agent)) {
     await canType()
     const r = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: pick.agent as never, sessionId: pick.sessionId })
-    // The resumed agent gets the prompt once it is ready, like a launch prompt.
+    // The resumed agent gets the prompt once it is ready (or after 60 s), like a launch prompt, by the live path's rule.
     await waitIdle(orca, ws.id, r.terminalId, poll)
-    await typeInto(orca, r.terminalId, prompt)
+    await typeIfFree(orca, ws.id, r.terminalId, prompt)
     return { path: 'resume', agent: pick.agent, sessionId: pick.sessionId, terminalId: r.terminalId }
   }
   // (3) A new agent.
@@ -292,7 +302,7 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   return { path: 'launch', agent: o.fixAgent, terminalId }
 }
 
-/** Until the agent in `terminalId` is ready for input (or 60 s). */
+/** Until the agent in `terminalId` is ready for input, or 60 s. */
 async function waitIdle(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, poll: number) {
   const waiter = agentWaiter(orca, inWorkspace(workspaceId, terminalId))
   try {
@@ -364,27 +374,44 @@ export async function tailOf(orca: OrcaWorkerApi, terminalId: string, n = 3, max
 /** A request input over Orca's frame message limit (64 KiB) crosses in pieces (editor/pending.ts sent) and is joined
  *  here under a token, for the panel that sent it and the request it is for: a whole review at hand-off, the code an
  *  explanation reads. Kept until read; one abandoned part way (the tab closed, a piece refused) goes after 5 minutes. */
-type Upload = { panel: string; name: string; parts: string[]; at: number }
+type Upload = { panel: string; name: string; parts: string[]; size: number; at: number }
 const uploads = new Map<string, Upload>()
 const UPLOAD_MS = 5 * 60_000
+/** Characters one upload may hold: a hand-off's review twice (8 MiB each at most, mcp/tools.ts), escaped. */
+const UPLOAD_MAX = 40_000_000
 let uploadsMade = 0
+let sweeper: ReturnType<typeof setTimeout> | undefined
 const gone = (token: string) => new Error(`upload ${token} is gone: send again`)
+/** Drops uploads untouched for 5 minutes; while any is left, it runs again by itself (a tab gone mid-way sends nothing more). */
+function sweep() {
+  const now = Date.now()
+  for (const [k, u] of uploads) if (now - u.at > UPLOAD_MS) uploads.delete(k)
+  if (uploads.size && !sweeper) {
+    sweeper = setTimeout(() => ((sweeper = undefined), sweep()), UPLOAD_MS)
+    void (sweeper as unknown as { unref?: () => void }).unref?.() // never what keeps the process alive
+  }
+}
 const mineOf = (token: string, panel: string, name: string) => {
+  sweep()
   const u = uploads.get(token)
   if (!u || u.panel !== panel || u.name !== name) throw gone(token)
   return u
 }
-export function uploadPart(panel: string, input: { token?: string; name: string; text: string }): { token: string } {
+export function uploadPart(panel: string, input: { token?: string; name: Grows; text: string }): { token: string } {
   const now = Date.now()
-  for (const [k, u] of uploads) if (now - u.at > UPLOAD_MS) uploads.delete(k)
   const token = input.token ?? `u${++uploadsMade}-${now}`
-  const u = input.token === undefined ? { panel, name: input.name, parts: [], at: now } : mineOf(input.token, panel, input.name)
-  uploads.set(token, { ...u, parts: [...u.parts, input.text], at: now })
+  const u = input.token === undefined ? { panel, name: input.name, parts: [], size: 0, at: now } : mineOf(input.token, panel, input.name)
+  if (u.size + input.text.length > UPLOAD_MAX) throw (uploads.delete(token), new Error(`upload ${token} is too large`))
+  u.parts.push(input.text)
+  // Deleted first, so the newest piece moves it to the end: the oldest left alone goes first.
+  uploads.delete(token)
+  uploads.set(token, { ...u, size: u.size + input.text.length, at: now })
   if (uploads.size > 32) uploads.delete(uploads.keys().next().value!)
+  sweep()
   return { token }
 }
 /** The input as the editor meant it: sent whole, or joined from the pieces this panel sent for this request. */
-export function unpack<T extends object>(input: T | Uploaded, panel: string, name: string): T {
+export function unpack<T extends object>(input: T | Uploaded, panel: string, name: Grows): T {
   const token = (input as Partial<Uploaded>).upload
   if (typeof token !== 'string') return input as T
   const u = mineOf(token, panel, name)

@@ -4,12 +4,22 @@
 import type { PluginRequestInput, PluginRequestOptions, PluginRequestOutput } from 'orca'
 import { jsonSize, type Parts } from '../src/gh-model'
 import { codeOf, coded, t, text as textOf } from '../src/i18n'
-import type { Uploaded } from '../src/protocol'
+import type { Grows, Uploaded } from '../src/protocol'
+import { caughtUp, diskTags } from './sync'
+
+let bindGate: Promise<unknown> = Promise.resolve()
+/** The tab's bind (editor/main.ts bindHome): every request about the tab waits until it settles. One the bind could not
+ *  settle is then refused by the worker (its tab has no file): never served from the focused workspace meanwhile. */
+export const bindSettles = (bind: Promise<unknown>) => void (bindGate = bind.catch(() => undefined))
+/** A request that starts from the review tab, sent once its bind settles. */
+export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bindGate, orca.plugin.request(...a))) as typeof orca.plugin.request
 
 type Big = 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
 /** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
 export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
-  const got = (await orca.plugin.request(name as Big, input as never, options)) as Partial<Parts>
+  await bindGate
+  // gh.lines' asks can grow past a message: its input crosses in pieces too.
+  const got = (await (name === 'gh.lines' ? sent('gh.lines', input as never, options) : orca.plugin.request(name as Big, input as never, options))) as Partial<Parts>
   if (typeof got.parts !== 'string') return got as Exclude<PluginRequestOutput<K>, Parts>
   let text = ''
   for (let offset: number | undefined = 0; offset !== undefined; ) {
@@ -20,7 +30,6 @@ export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>
   return JSON.parse(text)
 }
 
-type Grows = 'review.handoff' | 'explain.ask' | 'explain.investigate' | 'agent.ask'
 /** Orca refuses a frame message over 64 KiB (66,560 bytes with its envelope): an input past this crosses in pieces. */
 const PIECE = 48_000
 /** Orca allows 600 messages in 10 s: a call it refused before running (rate_limited) waits out the limit and goes again. */
@@ -39,6 +48,7 @@ async function paced<T>(call: () => Promise<T>): Promise<T> {
  *  message, else in pieces under a token the worker joins (src/handoff.ts unpack), as `whole` joins big answers.
  *  `asking` runs right before the request itself: a piece that failed before it never reached the request. */
 export async function sent<K extends Grows>(name: K, input: Exclude<PluginRequestInput<K>, Uploaded>, options?: PluginRequestOptions, asking?: () => void): Promise<PluginRequestOutput<K>> {
+  if (name !== 'review.bind') await bindGate
   const size = jsonSize(input)
   const { text } = size
   let token: string | undefined
@@ -57,15 +67,20 @@ export async function sent<K extends Grows>(name: K, input: Exclude<PluginReques
   return paced(() => orca.plugin.request(name as Grows, (token ? { upload: token } : input) as never, options)) as Promise<PluginRequestOutput<K>>
 }
 
-/** The tab's binding to its file (editor/main.ts sets `rebind`): the worker answered handoff.rebind (it restarted, the bind
- *  failed, the file is gone), so the tab finds its file again; the press that got the answer is made once more by the person. */
-export const tab = { rebind: () => {} }
+/** A request about the tab's file, with the tab's tags (which file it is). Refused because the file holds a write the tab has
+ *  not shown yet (handoff.notThisFile): asked once more as soon as the tab shows it, within 2 s; else the refusal stands. */
+export async function ofTab<T>(ask: (tags: string[]) => Promise<T>): Promise<T> {
+  const tags = diskTags()
+  try {
+    return await ask(tags)
+  } catch (e) {
+    if (codeOf(e instanceof Error ? e.message : String(e)) !== 'handoff.notThisFile' || !(await caughtUp(tags))) throw e
+    return ask(diskTags())
+  }
+}
 /** A failed host call in plain words: Orca giving up waiting, or Verdict not approved, says what to do; the
  *  rest (the worker's coded messages, other host codes a handler may pass on) keeps its own message. */
 export function why(e: unknown): string {
-  const answer = codeOf(e instanceof Error ? e.message : String(e))
-  // Bound again to the kept file: one moved or gone comes back as handoff.reopen, which the tab then shows.
-  if (answer === 'handoff.rebind' || answer === 'handoff.reopen') tab.rebind()
   const code = (e as { code?: unknown } | null)?.code
   if (code === 'timeout') return coded('error.host.timeout')
   if (code === 'consent_required') return coded('error.host.consent')

@@ -8,7 +8,7 @@ import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, join
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../src/i18n'
-import { answered, focusTerminal, pendingActions, type Pending, sent, whole, why } from './pending'
+import { answered, focusTerminal, ofTab, pendingActions, type Pending, sent, sent as sendGrown, tab, whole, why } from './pending'
 import { carryReview, changedFiles, diffSource, followPiece } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
@@ -173,9 +173,9 @@ function ownCheck(): Promise<unknown> {
   const head = repo.headSha
   const o: NonNullable<typeof own> = (own = { files: review.files, key, done: Promise.resolve() })
   o.done = (async () => {
-    const real = (await whole('review.refreshDiff', { ...host.where(), base: repo.mergeBase ?? repo.base, head })).files
+    const real = (await whole('review.refreshDiff', { base: repo.mergeBase ?? repo.base, head })).files
     // Any failure but a path missing at that commit (a dropped call): the check runs again.
-    o.ok = await isOwn(review.files, { ...repo, headSha: head }, real, (ref, path) => sideText(whole('file.read', { ...host.where(), ref, path }).then((x) => x.text)))
+    o.ok = await isOwn(review.files, { ...repo, headSha: head }, real, (ref, path) => sideText(whole('file.read', { ref, path }).then((x) => x.text)))
   })().then(
     () => undefined,
     (e: unknown) => {
@@ -272,7 +272,7 @@ async function refresh(full: boolean) {
   try {
     const next: GhLoad =
       all || !load
-        ? await orca.plugin.request('gh.load', review.github ? { github: review.github } : { ...host.where(), ...(review.repo ? { repo: review.repo } : {}) }, LONG)
+        ? await tab('gh.load', review.github ? { github: review.github } : review.repo ? { repo: review.repo } : {}, LONG)
         : { ...(await orca.plugin.request('gh.reload', { key: load.key, since: diffAt(review) })), ...(load.unpushed ? { unpushed: load.unpushed } : {}) }
     const got = await pages(next)
     if (late()) return
@@ -322,7 +322,7 @@ async function freshenOnce(): Promise<boolean> {
   if (load.unpushed) return host.flash(t('gh.unpushed', { n: load.unpushed })), true
   // The PR the load found (a checkout review's own branch PR), not whatever the workspace has checked out now.
   const { pr } = load
-  const of = { github: { owner: pr.owner, repo: pr.repo, number: pr.number }, ...(review.repo ? { checkout: host.where() } : {}) }
+  const of = { github: { owner: pr.owner, repo: pr.repo, number: pr.number }, ...(review.repo ? { checkout: true as const } : {}) }
   const { review: fresh } = await whole('gh.fresh', of, LONG)
   // Checked after every read, right before each use: the same test the tab's outside writes go by (show).
   const same = () => !!r() && diffSource(r()!) === diffSource(review)
@@ -339,7 +339,7 @@ async function freshenOnce(): Promise<boolean> {
   // make the file unreadable: that round opens as its own file instead, as opening the PR again does, and this
   // one stays as it is.
   if (lost || !parseReview(serializeReview(next)).ok) {
-    await orca.plugin.request('gh.openPr', { url: fresh.github!.url, ...host.where() }, LONG)
+    await tab('gh.openPr', { url: fresh.github!.url }, LONG)
     return host.flash(t('gh.refreshedApart')), true
   }
   host.replace(next, changed) // the boxes follow it too (adopted)
@@ -440,7 +440,7 @@ async function send(m: Mutation, draftKey?: string, done?: () => void) {
   const seen = { ...saw, diff: diffShown(true) }
   host.render()
   try {
-    const out = await answered((again) => orca.plugin.request('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
+    const out = await answered((again) => sendGrown('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
     // Where the draft is now: another diff may have moved its box meanwhile, next to text already there (carryBoxes).
     const at = draftKey ? inflight : undefined
     const now = at ? drafts.get(at.key) : undefined
@@ -1123,7 +1123,7 @@ let sessionLooked = ''
 /** The place the worker looks for the session: the review's workspace, or (a PR by URL) its repo and branch. */
 const sessionWhere = () => {
   const review = r()
-  return review?.github ? { github: { owner: review.github.owner, repo: review.github.repo, number: review.github.number, ...(load?.pr.headRef ? { headRef: load.pr.headRef } : {}) } } : host.where()
+  return review?.github ? { github: { owner: review.github.owner, repo: review.github.repo, number: review.github.number, ...(load?.pr.headRef ? { headRef: load.pr.headRef } : {}) } } : {}
 }
 const sessionReady = () => !!session.agent
 const pending = pendingActions(() => host.render())
@@ -1131,7 +1131,7 @@ const pending = pendingActions(() => host.render())
 const openSession = () => pending.run('agent.open', () => lookSession(true)).then(() => undefined)
 async function lookSession(start: boolean) {
   try {
-    const out = await orca.plugin.request('agent.attach', { ...sessionWhere(), start, ...(load ? { pr: load.pr.url } : {}) })
+    const out = await tab('agent.attach', { ...sessionWhere(), start, ...(load ? { pr: load.pr.url } : {}) })
     session = { workspace: out.workspace, ...(out.agent ? { agent: out.agent } : {}) }
   } catch (e) {
     session = { error: why(e) }
@@ -1153,7 +1153,7 @@ orca.on?.('agent.status.changed', (e: { terminalId?: string; state: string }) =>
 function sessionChip(): HTMLElement | null {
   const review = r()
   if (!review) return null
-  const key = JSON.stringify(sessionWhere())
+  const key = JSON.stringify([sessionWhere(), host.where()])
   if (key !== sessionLooked && (active() || !review.github)) {
     sessionLooked = key
     void lookSession(false)
@@ -1165,7 +1165,7 @@ function sessionChip(): HTMLElement | null {
   return busyBtn(opening ? label : [h('span', { class: `agent-dot ${a ? a.state : 'none'}`, 'aria-hidden': 'true' }), label], { class: 'btn agent-chip', title, 'data-anchor': 'header.agent' }, opening, () => void openSession())
 }
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
-async function askAgent(question: string, context: string, finding?: { id: string; review: { title: string; findingIds: string[]; id?: string; tags?: string[] }; request?: ExplainRequest }, replyId?: string): Promise<{ terminalId: string } | undefined> {
+async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest }, replyId?: string): Promise<{ terminalId: string } | undefined> {
   const review = r()
   const pr = load ? `${load.pr.url} (head ${shortSha(load.pr.headSha)})` : review?.title ?? ''
   const how = finding
@@ -1176,7 +1176,9 @@ async function askAgent(question: string, context: string, finding?: { id: strin
   const prompt = [`[Verdict] The reviewer asks about ${pr}:`, question, context ? `Context:\n${context}` : '', how, 'Do not change code, commit, push or post to GitHub.'].filter(Boolean).join('\n\n')
   try {
     // The review's own workspace too: its file may live elsewhere than the PR's checkout (agent-session.ts).
-    const out = await sent('agent.ask', { ...host.where(), ...sessionWhere(), prompt, ...(finding ? { review: finding.review, findingId: finding.id, ...(finding.request ? { request: finding.request } : {}) } : {}) })
+    // With a finding: the tab's file (its tags), the answer's way back to the card.
+    const ask = (tags: string[]) => sent('agent.ask', { ...sessionWhere(), prompt, ...(finding ? { review: { tags }, findingId: finding.id, ...(finding.request ? { request: finding.request } : {}) } : {}) })
+    const out = await (finding ? ofTab(ask) : ask([]))
     session = { ...session, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
     if (!replyId) host.flash(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
     host.render()
@@ -1205,7 +1207,7 @@ let formBusy = false
 let formStatus: HTMLElement | undefined
 orca.plugin.on('gh.localStep', ({ step }) => formBusy && formStatus && (formStatus.textContent = t(`gh.local.step.${step}`)))
 type PrInfo = Awaited<ReturnType<typeof lookUp>>
-const lookUp = (url: string) => orca.plugin.request('gh.prInfo', { url, ...host.where() })
+const lookUp = (url: string) => orca.plugin.request('gh.prInfo', { url })
 /** "Verdict: open pull request…" (Mod+Alt+G): a dialog, as close to Orca's own as a tab allows. As they
  *  type, the PR it means (title, head branch) and where it would open; Enter does the last choice. */
 function openForm(): HTMLElement {
@@ -1271,7 +1273,7 @@ function openForm(): HTMLElement {
     status.textContent = which === 'local' ? t('gh.local.looking') : t('gh.opening')
     try {
       if (which === 'local') await orca.plugin.request('gh.openLocal', { github: info!.github, ...(pickRow.hidden ? {} : { projectId: pick.value }) }, LONG)
-      else await orca.plugin.request('gh.openPr', { url: v, ...host.where() }, LONG)
+      else await orca.plugin.request('gh.openPr', { url: v, focused: true }, LONG)
       status.textContent = which === 'local' ? t('gh.local.done') : t('gh.opened')
     } catch (e) {
       status.setAttribute('role', 'alert')

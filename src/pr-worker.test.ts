@@ -43,7 +43,7 @@ test('an Enterprise Managed User PR (owner with _) opens: its review file is wri
   const { root } = await makeRepo()
   await withGh(prApi('jdoe_acme', '1'.repeat(40), '2'.repeat(40)), async () => {
     const opened: string[] = []
-    const rel = await openPullRequest({ log: () => {} } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: root }), openInEditor: async (_ws, r) => void opened.push(r) }, { owner: 'jdoe_acme', repo: 'app', number: 3 }, root)
+    const rel = await openPullRequest({ log: () => {} } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: root }), openInEditor: async (_ws, r) => void opened.push(r), tabWs: async () => assert.fail('no tab') }, { owner: 'jdoe_acme', repo: 'app', number: 3 }, root)
     assert.deepEqual(opened, ['.orca/reviews/gh-jdoe_acme-app-3.orcareview'])
     const read = parseReview(await readFile(join(root, rel), 'utf8'))
     assert.equal(read.ok && read.review.github?.owner, 'jdoe_acme')
@@ -57,19 +57,19 @@ test('새로고침 of a checkout review brings the PR head into its clone before
   await run(clone, ['clone', '-q', '--no-local', '--single-branch', '-b', 'main', origin.root, '.'])
   await origin.git('update-ref', 'refs/pull/3/head', 'feature')
   const head = await sha(origin.root, 'feature')
-  type Fresh = (i: { github: object; checkout?: object }) => Promise<{ review: { github: { headSha: string } } }>
+  type Fresh = (i: { github: object; checkout?: true }, at: { panel: { id: string } }) => Promise<{ review: { github: { headSha: string } } }>
   const handlers: Record<string, Fresh> = {}
-  githubRequests({ log: () => {}, panels: { handle: (n: string, f: Fresh) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: clone }), openInEditor: async () => {} })
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: Fresh) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => assert.fail('not the focused workspace'), openInEditor: async () => {}, tabWs: async () => ({ id: 'w', name: 'w', path: clone }) })
   const github = { owner: 'o', repo: 'app', number: 3 }
   const has = (c: string) => run(clone, ['cat-file', '-e', `${c}^{commit}`]).then(() => true, () => false)
   await withGh(prApi('o', head, await sha(origin.root, 'main')), async () => {
     assert.equal(await has(head), false)
-    assert.equal((await handlers['gh.fresh']!({ github, checkout: {} })).review.github.headSha, head)
+    assert.equal((await handlers['gh.fresh']!({ github, checkout: true }, { panel: { id: 'tab' } })).review.github.headSha, head)
     assert.equal(await has(head), true)
   })
   await withGh(prApi('o', 'd'.repeat(40), await sha(origin.root, 'main')), async () => {
-    await assert.rejects(handlers['gh.fresh']!({ github, checkout: {} }))
-    await handlers['gh.fresh']!({ github }) // a PR opened by URL reads no clone
+    await assert.rejects(handlers['gh.fresh']!({ github, checkout: true }, { panel: { id: 'tab' } }))
+    await handlers['gh.fresh']!({ github }, { panel: { id: 'tab' } }) // a PR opened by URL reads no clone
   })
   // The PR's repo is a remote whose URL does not say so (an SSH host alias); origin, the person's fork, has no such PR.
   const pushed = await sha(origin.root, 'feature')
@@ -81,7 +81,7 @@ test('새로고침 of a checkout review brings the PR head into its clone before
   await origin.git('update-ref', 'refs/pull/3/head', 'feature')
   const next = await sha(origin.root, 'feature')
   await withGh(prApi('o', next, await sha(origin.root, 'main')), async () => {
-    assert.equal((await handlers['gh.fresh']!({ github, checkout: {} })).review.github.headSha, next)
+    assert.equal((await handlers['gh.fresh']!({ github, checkout: true }, { panel: { id: 'tab' } })).review.github.headSha, next)
     assert.equal(await has(next), true)
   })
   // gh.lines: a file's own diff between two commits, from the clone; what it cannot read is left out.
@@ -89,7 +89,7 @@ test('새로고침 of a checkout review brings the PR head into its clone before
     const at = (c: string, path: string) => ({ sha: c, path })
     const main = await sha(origin.root, 'main')
     const asks = { 'head:src/a.ts': { from: at(main, 'src/a.ts'), to: at(pushed, 'src/a.ts') }, 'head:gone.ts': { from: at(main, 'gone.ts'), to: at(pushed, 'gone.ts') } }
-    const { maps } = (await (handlers['gh.lines'] as unknown as (i: object) => Promise<{ maps: Record<string, { hunks: { header: string }[] }> }>)({ github, checkout: {}, asks }))
+    const { maps } = (await (handlers['gh.lines'] as unknown as (i: object, at: object) => Promise<{ maps: Record<string, { hunks: { header: string }[] }> }>)({ github, checkout: true, asks }, { panel: { id: 'tab' } }))
     assert.deepEqual(Object.entries(maps).map(([k, f]) => [k, f.hunks.map((h) => h.header)]), [['head:src/a.ts', ['@@ -1,3 +1,4 @@']]])
   })
   for (const d of [origin.root, clone, fork.root]) await rm(d, { recursive: true, force: true })

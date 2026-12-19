@@ -173,6 +173,8 @@ span.verdict { font-weight: 600; }
 .seg.solo:hover { background: var(--ctl-hover); border-color: var(--ctl-line-hover); }
 .seg.solo[aria-pressed="true"] { border-color: var(--focus); background: color-mix(in srgb, var(--focus) 18%, var(--orca-background)); box-shadow: none; }
 .hintbar { padding: 4px 16px; font-size: 11px; color: var(--orca-muted-foreground); background: var(--orca-muted); }
+.hintbar:has(.btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hintbar .btn { max-width: 100%; height: auto; min-height: var(--ctl-h-sm); white-space: normal; overflow-wrap: anywhere; }
 .checks-wrap { position: relative; }
 .checks { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 var(--ctl-px); border-radius: var(--ctl-radius); font-size: var(--ctl-font); white-space: nowrap; border: 1px solid var(--ctl-line); }
 .checks.fail { color: var(--tone-critical); border-color: color-mix(in srgb, var(--tone-critical) 45%, var(--ctl-line)); }

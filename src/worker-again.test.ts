@@ -1,11 +1,11 @@
 // 다시 리뷰 요청: a finished round asks the agent session that wrote it for the next one, once, and the new
 // round (linked to the earlier one, decisions carried by the ledger) opens by itself.
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
 import { callTool } from '../mcp/tools'
 import { reduce, roundDone, submissionKey } from './decisions'
-import { parseReview, serializeReview } from './format'
+import { parseReview, serializeReview, type Review } from './format'
 import { makeRepo, strict, until, tagsOf } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
@@ -22,6 +22,11 @@ afterEach(async () => {
 delete process.env.CLAUDE_CODE_SESSION_ID
 const at = '2026-12-18T10:00:00Z'
 const caps = (o: Record<string, unknown> = {}) => strict({ id: 'caps', file: 'src/a.ts', line: 2, severity: 'warning', title: '대문자 TWO가 그대로 화면에 나갑니다', shortTitle: 'TWO가 대문자', message: 'm', ...o }, 'TWO')
+/** A round the person submitted and its agent finished: the one `review.again` asks a next round for. */
+function finished(r: Review, sessionId: string) {
+  const sent = { ...reduce(reduce(r, { type: 'dismiss', ids: ['caps'], reason: 'intended', at }).review, { type: 'submit', at }).review, status: 'done' as const }
+  return { ...sent, handoff: { at, path: 'live' as const, agent: 'claude', sessionId, terminalId: 't-1', workspace: 'feature', key: submissionKey(sent) } }
+}
 const call = (root: string, name: string, args: Record<string, unknown>) => callTool(name, args, { cwd: root }) as Promise<{ path: string; dropped?: { id: string }[] }>
 
 test('a finished round: the status item asks the same session for the next round once, which opens by itself and carries the decisions', async () => {
@@ -58,7 +63,7 @@ test('a finished round: the status item asks the same session for the next round
   assert.equal(sent.length, 0)
   // Its editor reports; the next click asks the session that wrote it (not the newer codex one).
   await worker.request('review.bind', { title: 'X', findingIds: ['caps', 'four'], workspacePath: root, tags: await tagsOf(first.path) }, { panel: 'review-tour' })
-  await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'X', findingIds: ['caps', 'four'], workspacePath: root, tags: await tagsOf(first.path) } }, { panel: 'review-tour' })
+  await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'X', findingIds: ['caps', 'four'], tags: await tagsOf(first.path) } }, { panel: 'review-tour' })
   assert.match(String(await worker.command('review.openLatest')), /에이전트가 다시 리뷰하는 중/)
   assert.match(String(await worker.command('review.openLatest')), /에이전트가 다시 리뷰하는 중/, 'a second click while it works sends nothing')
   await until(() => sent.length > 0, 'the next-round prompt is sent')
@@ -91,8 +96,7 @@ test('a re-review agent that waits for input, then exits without the review: the
   const first = await call(root, 'review_create', { id: 'self-review-pr-2-0118077b9695', title: 'Y', repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: 's-review' } })
   const made = parseReview(await readFile(first.path, 'utf8'))
   if (!made.ok) throw new Error(made.errors.join('\n'))
-  const r = { ...reduce(reduce(made.review, { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review, status: 'done' as const }
-  await writeFile(first.path, serializeReview(r))
+  await writeFile(first.path, serializeReview(finished(made.review, 's-review')))
   type State = 'blocked' | 'done' | 'waiting' | 'working'
   let agents = [{ terminalId: 't-review', title: 'claude', agent: 'claude', state: 'done' as State, stateStartedAt: 1, sessionId: 's-review' }]
   let shown = false
@@ -111,7 +115,7 @@ test('a re-review agent that waits for input, then exits without the review: the
     }
   })
   worker = await mountWorker(main, { host })
-  const review = { title: 'Y', findingIds: ['caps'], workspacePath: root, tags: await tagsOf(first.path) }
+  const review = { title: 'Y', findingIds: ['caps'], tags: await tagsOf(first.path) }
   await worker.request('review.bind', review, { panel: 'review-tour' })
   await worker.request('review.again', review, { panel: 'review-tour' })
   type Item = { text: string; tone?: string; tooltip: string }
@@ -121,6 +125,8 @@ test('a re-review agent that waits for input, then exits without the review: the
     return last()!
   }
   const status = (state: State) => worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-review', state, receivedAt: Date.now() })
+  // The prompt is in its terminal before the agent stops on a question (one asking before it would not be typed into).
+  await until(() => host.callsOf('terminal.sendText').length > 0, 'the prompt is typed')
   agents = [{ ...agents[0], state: 'blocked' as State }]
   await status('blocked')
   const blocked = await itemWhen((i) => i?.tone === 'warning')
@@ -149,17 +155,18 @@ test('a re-review agent that waits for input, then exits without the review: the
 test('two agents need the person: the item shows the blocked one first and how many more, and each click reaches the next', async () => {
   const { root } = await makeRepo()
   cleanup = root
-  const made: { title: string; session: string }[] = [{ title: 'A', session: 's-a' }, { title: 'B', session: 's-b' }]
-  const paths: string[] = []
-  for (const [i, m] of made.entries()) {
-    const out = await call(root, 'review_create', { id: `self-review-pr-${i + 3}-0118077b9695`, title: m.title, repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: m.session } })
-    const p = parseReview(await readFile(out.path, 'utf8'))
-    if (!p.ok) throw new Error(p.errors.join('\n'))
-    await writeFile(out.path, serializeReview({ ...reduce(reduce(p.review, { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review, status: 'done' }))
-    paths.push(out.path)
-  }
+  const out = await call(root, 'review_create', { id: 'self-review-pr-3-0118077b9695', title: 'A', repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: 's-a' } })
+  const p = parseReview(await readFile(out.path, 'utf8'))
+  if (!p.ok) throw new Error(p.errors.join('\n'))
+  await writeFile(out.path, serializeReview(finished(p.review, 's-a')))
+  // A Markdown-only self-review newer than it: the status item hands it to the newest idle agent (b).
+  const dir = join(root, '_workspace', 'code-review', 'pr-4')
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, '06_verified_findings.md'), '# x\n')
+  const later = new Date(Date.now() + 5000)
+  await utimes(join(dir, '06_verified_findings.md'), later, later)
   type State = 'blocked' | 'done' | 'waiting' | 'working'
-  const row = (id: string, state: State) => ({ terminalId: `t-${id}`, title: 'claude', agent: 'claude', state, stateStartedAt: 1, sessionId: `s-${id}` })
+  const row = (id: string, state: State) => ({ terminalId: `t-${id}`, title: 'claude', agent: 'claude', state, stateStartedAt: id === 'b' ? 2 : 1, sessionId: `s-${id}` })
   let agents = [row('a', 'done'), row('b', 'done')]
   const host = mockHost({
     results: {
@@ -176,11 +183,11 @@ test('two agents need the person: the item shows the blocked one first and how m
     }
   })
   worker = await mountWorker(main, { host })
-  for (const [i, m] of made.entries()) {
-    const tab = { title: m.title, findingIds: ['caps'], workspacePath: root, tags: await tagsOf(paths[i]!) }
-    await worker.request('review.bind', tab, { panel: m.title })
-    await worker.request('review.again', tab, { panel: m.title })
-  }
+  // A's tab asks for its next round (session a); the item's click converts the Markdown (b). One worker has one tab here.
+  const tab = { title: 'A', findingIds: ['caps'], tags: await tagsOf(out.path) }
+  await worker.request('review.bind', tab)
+  await worker.request('review.again', tab)
+  await worker.command('review.openLatest')
   const status = () => worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-a', state: 'working', receivedAt: Date.now() })
   const tip = async (ok: (s: string) => boolean) => {
     await until(() => ok(String((host.callsOf('statusBar.update').at(-1) as { tooltip?: string } | undefined)?.tooltip)), 'the status item tooltip changes')
@@ -190,11 +197,11 @@ test('two agents need the person: the item shows the blocked one first and how m
   const looked = async (n: number) => {
     await until(() => host.callsOf('agents.list').length >= n, `${n} agents.list looks`)
   }
-  await looked(4) // two deliveries, then each job's first look
+  await looked(6) // two deliveries (a look to find the agent, one right before typing), then each job's first look
   // a blocks, then b (newer) exits without its review.
   agents = [row('a', 'blocked'), row('b', 'working')]
   await status()
-  await looked(6)
+  await looked(8)
   agents = [row('a', 'blocked')]
   await status()
   const both = await tip((s) => s.split('\n').length === 2)
@@ -236,4 +243,28 @@ test('the status item on a tab whose file is gone: the click ends with that tab 
   assert.deepEqual([host.callsOf('editor.open'), sent], [[], []])
   // The click ends naming the file the tab had (reopen it), not "try again": a bind would only answer the same.
   assert.ok(String((host.callsOf('statusBar.update').at(-1) as { tooltip?: string }).tooltip).includes(a.path), JSON.stringify(host.callsOf('statusBar.update').at(-1)))
+})
+
+test('a round that is not over is not asked again: the tab\'s button and the status item share one condition', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const open = await call(root, 'review_create', { id: 'rev-open', title: 'Open', repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: 's-review' } })
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false },
+      'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
+      'editor.open': { opened: true },
+      'workspace.open': { opened: true },
+      'statusBar.update': { ok: true },
+      'agents.list': { agents: [{ terminalId: 't-review', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-review' }] },
+      'terminal.sendText': { accepted: true }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  const tab = { title: 'Open', findingIds: ['caps'], id: 'rev-open', tags: await tagsOf(open.path) }
+  await worker.request('review.bind', tab)
+  await assert.rejects(worker.request('review.again', tab), /again\.notDone/)
+  await worker.request('review.status', { text: 'x', tone: 'neutral', review: tab })
+  await worker.command('review.openLatest')
+  assert.deepEqual([host.callsOf('terminal.sendText'), host.callsOf('editor.open').length], [[], 1])
 })
