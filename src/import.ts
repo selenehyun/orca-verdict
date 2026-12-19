@@ -3,15 +3,13 @@
  *  - Claude Code code-review findings ({ file, line, summary, failure_scenario, severity, verdict, category }).
  *  Pure: the MCP server and the worker's palette command read the file and create the review. */
 import { SUMMARY_MAX } from './decisions'
-import type { Level } from './format'
+import { type Level, textTag } from './format'
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined)
-const clip = (s: string, n = SUMMARY_MAX) => {
-  const one = s.replace(/\s+/g, ' ').trim()
-  return one.length > n ? one.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : one // never half an emoji
-}
+const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : s) // never half an emoji
+const clip = (s: string, n = SUMMARY_MAX) => cut(s.replace(/\s+/g, ' ').trim(), n)
 
 /** What review_create takes, as far as an import fills it. */
 export type CreateInput = {
@@ -80,8 +78,8 @@ function fromSelfReview(r: Obj): { input: CreateInput; skipped: string[] } {
       id: `n${String(n)}`,
       file: loc.path,
       line: loc.line,
-      // A range end as given: review_create tries the next place on a bad one, and drops the end only when none fits.
-      locations: locations.map((l) => ({ path: l.path, line: l.line, ...(l.endLine != null ? { endLine: l.endLine } : {}) })),
+      // A range end as given (null too): review_create tries the next place on a bad one, and drops the end only when none fits.
+      locations: locations.map((l) => ({ path: l.path, line: l.line, ...(l.endLine !== undefined ? { endLine: l.endLine } : {}) })),
       severity: sev,
       kind,
       title,
@@ -99,9 +97,10 @@ function fromSelfReview(r: Obj): { input: CreateInput; skipped: string[] } {
   const ild = isObj(r.ildukm) ? r.ildukm : undefined
   return {
     input: {
-      title: `self-review — ${str(r.target) ?? 'report'}`,
-      ...(str(r.summary) ? { summary: r.summary as string } : {}),
-      ...(ild && str(ild.verdict) ? { verdict: `${ild.verdict}${str(ild.reason) ? ` — ${ild.reason}` : ''}` } : {}),
+      // Cut to review_create's limits (title 200, summary 2000, verdict 300): one long text must not lose the report.
+      title: cut(`self-review — ${str(r.target) ?? 'report'}`, 200),
+      ...(str(r.summary) ? { summary: cut(r.summary as string, 2000) } : {}),
+      ...(ild && str(ild.verdict) ? { verdict: cut(`${ild.verdict}${str(ild.reason) ? ` — ${ild.reason}` : ''}`, 300) } : {}),
       ...(str(r.base) && str(r.head) ? { repo: { base: r.base as string, head: r.head as string } } : {}),
       scale: SELF_REVIEW_SCALE,
       findings
@@ -137,10 +136,13 @@ function fromCodeReview(data: unknown): { input: CreateInput; skipped: string[] 
   return { input: { title: 'Claude Code code-review', scale: CODE_REVIEW_SCALE, findings }, skipped }
 }
 
-/** The review id an imported self-review report gets: the same report and head always map to one review. */
+/** The review id a self-review gets: of its target, its `content` and the head, so only the same report finds the review made from
+ *  it, and a report written again (or of another target that reads the same here) becomes its own. The head stays last: 다시 리뷰
+ *  요청 replaces it (worker.ts reviewAgain). */
+export const reportId = (target: string, content: string, head: string) =>
+  ['self-review', target.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 36), textTag(`${target}\n${content}`).replace('.', '-'), head.replace(/[^0-9a-f]/gi, '').slice(0, 12)].filter(Boolean).join('-')
+/** reportId of a `10_report.json`; undefined for anything else. */
 export function importId(report: unknown): string | undefined {
   if (!isObj(report) || report.schema !== 'self-review-report/1') return undefined
-  const target = String(report.target ?? 'report').replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 50)
-  const head = String(report.head ?? '').replace(/[^0-9a-f]/gi, '').slice(0, 12)
-  return `self-review-${target}${head ? `-${head}` : ''}`
+  return reportId(String(report.target ?? 'report'), JSON.stringify(report), String(report.head ?? ''))
 }

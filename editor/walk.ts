@@ -146,9 +146,9 @@ export function walkStep(delta: number) {
 
 // ---- 묻기 (?): asked in the card or at a walkthrough step, answered on the spot (explained, or checked) ----
 // The answer is its own track (explain.answers): the finding's chain is never changed by it.
-/** The one answer being written (or that failed), for its card. */
 /** `asked`: the review as the question was sent: the code the model reads is that one's (sourceOf). */
 export type Live = { id: string; asked: Review; requestId: string; answerId: string; choice: ExplainChoice; text: string; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean }
+/** The one answer being written (or that failed), for its card. */
 export let live: Live | undefined
 export function setLive(next: Live | undefined) {
   live = next

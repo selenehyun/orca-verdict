@@ -364,8 +364,7 @@ export function splitThreads(threads: readonly GhThread[], most = 4_000, budget 
 export const joinThreads = (threads: readonly GhThread[]) =>
   threads.reduce<GhThread[]>((out, t) => (out.at(-1)?.id === t.id ? (out[out.length - 1] = { ...t, comments: [...out.at(-1)!.comments, ...t.comments] }) : out.push(t), out), [])
 
-/** Big lists cross in pages of at most `budget` JSON bytes and `most` values (jsonSize). */
-/** `alone: false` (a page that shares its answer): an item over the budget waits for a page of its own. */
+/** Big lists cross in pages of at most `budget` JSON bytes and `most` values (jsonSize). `alone: false` (a page that shares its answer): an item over the budget waits for a page of its own. */
 export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000, alone = true, most = 9_000): { items: T[]; next?: number } {
   const out: T[] = []
   let bytes = 0

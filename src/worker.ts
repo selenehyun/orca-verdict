@@ -15,7 +15,7 @@ import './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { excludeReviews, realReviewsDir, recordDecisions } from './ledger-io'
 import { writeAtomic } from './ask-reply'
-import { importId } from './import'
+import { importId, reportId } from './import'
 import { callTool } from '../mcp/tools'
 import { ghPrChecks } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPullRequest, resolvePrInput } from './gh-worker'
@@ -124,13 +124,14 @@ export async function latestSelfMarkdown(root: string): Promise<{ dir: string; t
   )
   return found.filter((x) => !!x).sort((a, b) => b!.t - a!.t)[0]
 }
-/** Opens the review imported from a report, importing it first unless that report and head already were. */
+/** Opens the review imported from a report, importing it first unless that very report already was. */
 async function openReport(orca: OrcaWorkerApi, ws: Workspace, file: string): Promise<string | undefined> {
-  const id = importId(JSON.parse(await readFile(file, 'utf8')))
+  const data: unknown = JSON.parse(await readFile(file, 'utf8'))
+  const id = importId(data)
   if (!id) return undefined
   const rel = join(REVIEWS, `${id}.orcareview`)
   const have = await stat(join(ws.path, rel)).then(() => true, () => false)
-  if (!have) await callTool('review_import', { workspace: ws.path, path: file, id }, { cwd: ws.path })
+  if (!have) await callTool('review_import', { workspace: ws.path, data, id }, { cwd: ws.path })
   await openInEditor(orca, ws, rel)
   return `${have ? 'Opened' : 'Imported and opened'} ${rel}`
 }
@@ -457,7 +458,8 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   /** Says it on the status item: the command's return text is not shown to the person. */
   const notice = async (text: string, tooltip: string, icon: 'info' | 'bot' | 'warning' | 'refresh', tone: 'neutral' | 'warning' = 'warning') => {
-    await orca.host.call('statusBar.update', { id: STATUS_ITEM, text, icon, tone, tooltip, visible: true }).catch((e: Error) => orca.log(`status item not updated: ${e.message}`))
+    // Orca refuses a longer tooltip, and the notice with it.
+    await orca.host.call('statusBar.update', { id: STATUS_ITEM, text, icon, tone, tooltip: tooltip.slice(0, 256), visible: true }).catch((e: Error) => orca.log(`status item not updated: ${e.message}`))
     return `${text}. ${tooltip}`
   }
   /** An agent needs the person: the item says so until its click opens the terminal, and a desktop
@@ -576,10 +578,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     ).finally(() => (jobs.delete(key), busies.delete(key)))
   }
 
-  /** Hands a Markdown-only self-review to an agent in `ws` (once per target and head) and opens the review it creates. */
+  /** Hands a Markdown-only self-review to an agent in `ws` (once per target, text and head) and opens the review it creates. */
   async function convert(ws: Workspace, md: NonNullable<Awaited<ReturnType<typeof latestSelfMarkdown>>>): Promise<string> {
     const head = (await gitHead(ws.path)).slice(0, 12)
-    const id = `self-review-${md.target.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 50)}${head ? `-${head}` : ''}`
+    const id = reportId(md.target, (await Promise.all(md.files.map((n) => readFile(join(md.dir, n), 'utf8')))).join('\n'), head)
     const rel = join(REVIEWS, `${id}.orcareview`)
     const busy = () => notice(t('statusbar.converting'), t('statusbar.convertingHow', { target: md.target }), 'bot', 'neutral')
     if (jobs.has(join(ws.path, rel))) return busy()
@@ -632,6 +634,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     return r.ok && roundDone(r.review)
   }
 
+  /** The report whose failed import the last click said: the next click opens the newest review instead. */
+  let refused: string | undefined
   // The status item: back to the open review (its tab, the next finding to decide), else the focused
   // workspace's newest review anywhere in it, else a visible notice. Every outcome shows on the item.
   async function openLatest(): Promise<string> {
@@ -670,13 +674,19 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     const newest = await newestReviewFile(ws.path)
     const newestAt = newest ? (await stat(newest)).mtimeMs : 0
-    // A self-review newer than every review: a report is imported once per report and head; Markdown only goes to an agent.
+    // A self-review newer than every review: a report is imported once, again when it changed; Markdown only goes to an agent.
     const report = await latestSelfReport(ws.path)
     const md = await latestSelfMarkdown(ws.path)
     if (md && md.t > newestAt && md.t > (report?.t ?? 0)) return convert(ws, md)
     if (report && report.t > newestAt) {
-      const opened = await openReport(orca, ws, report.file).catch((e: Error) => (orca.log(`self-review import failed: ${e.message}`), undefined))
-      if (opened) return opened
+      const which = `${report.file}:${report.t}`
+      const opened = await openReport(orca, ws, report.file).catch((e: Error) => e)
+      if (typeof opened === 'string') return opened
+      if (opened && refused !== which) {
+        refused = which
+        orca.log(`self-review import failed: ${opened.message}`)
+        return notice(t('statusbar.importFailed'), t('statusbar.importFailedHow', { error: textOf(opened.message) }), 'warning')
+      }
     }
     if (newest) {
       await openInEditor(orca, ws, relative(ws.path, newest))

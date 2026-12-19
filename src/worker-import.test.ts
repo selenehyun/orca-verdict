@@ -1,5 +1,5 @@
 // "Verdict: open latest review" picks up a self-review report (10_report.json) newer than every
-// review: imported once per report and head, then opened.
+// review: imported once, again as its own review when the report changed, then opened.
 import { mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
@@ -24,7 +24,7 @@ const hostFor = (path: string) =>
     }
   })
 
-test('open latest imports a newer self-review report once and opens it; the same report and head is reused', async () => {
+test('open latest imports a newer self-review report once and opens it; a changed one becomes its own review, and a failed import is said', async () => {
   const { root, git } = await makeRepo()
   cleanup = root
   const reviews = join(root, '.orca', 'reviews')
@@ -35,20 +35,36 @@ test('open latest imports a newer self-review report once and opens it; the same
   await mkdir(join(root, '_workspace', 'code-review', 'feature_prev'), { recursive: true })
   await mkdir(join(root, '_workspace', 'code-review', 'feature'), { recursive: true })
   const item = { n: 1, section: 'fix', severity: 'yellow', title: 'TWO가 대문자로 나갑니다', isVerified: true, agreement: { codex: false, claudeCode: false, isFocusArea: false }, locations: [{ path: 'src/a.ts', line: 2 }], what: '무슨 일', fix: { text: '소문자로', edits: [] }, ids: [] }
-  await writeFile(report, JSON.stringify({ schema: 'self-review-report/1', target: 'feature', root, base: 'main', head, summary: 's', items: [item] }))
+  const write = (o: object) => writeFile(report, JSON.stringify({ schema: 'self-review-report/1', target: 'feature', root: 'r', base: 'main', head, summary: 's', items: [item], ...o }))
+  await write({})
   const later = new Date(Date.now() + 5000)
   await utimes(report, later, later)
   const host = hostFor(root)
   worker = await mountWorker(main, { host })
-  const rel = join('.orca', 'reviews', `self-review-feature-${head.slice(0, 12)}.orcareview`)
-  assert.equal(await worker.command('review.openLatest'), `Imported and opened ${rel}`)
+  const first = String(await worker.command('review.openLatest'))
+  const rel = first.replace('Imported and opened ', '')
+  assert.match(first, new RegExp(`^Imported and opened .*self-review-feature-[0-9a-z-]+-${head.slice(0, 12)}\\.orcareview$`))
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: rel })
   const r = parseReview(await readFile(join(root, rel), 'utf8'))
   assert.ok(r.ok && r.review.findings[0].id === 'n1' && r.review.findings[0].suggestion === '소문자로')
-  // The report is rewritten later (same head): the earlier import is opened, not duplicated.
-  const again = new Date(Date.now() + 10_000)
-  await utimes(report, again, again)
+  // The same report written later: the earlier import is opened, not duplicated.
+  const touch = (s: number) => utimes(report, new Date(Date.now() + s * 1000), new Date(Date.now() + s * 1000))
+  await touch(10)
   assert.equal(await worker.command('review.openLatest'), `Opened ${rel}`)
-  assert.deepEqual((await readdir(reviews)).filter((n) => n.endsWith('.orcareview')).sort(), ['older.orcareview', `self-review-feature-${head.slice(0, 12)}.orcareview`])
+  const files = async () => (await readdir(reviews)).filter((n) => n.endsWith('.orcareview')).length
+  assert.equal(await files(), 2)
+  // Run again on the same head with another finding: its own review; the first one stays as it was.
+  const before = await readFile(join(root, rel), 'utf8')
+  await write({ items: [item, { ...item, n: 2, title: 'four', locations: [{ path: 'src/a.ts', line: 4 }] }] })
+  await touch(20)
+  const second = String(await worker.command('review.openLatest'))
+  assert.match(second, /^Imported and opened /)
+  assert.deepEqual([second === first, await files(), await readFile(join(root, rel), 'utf8') === before], [false, 3, true])
+  // An import that fails is said on the status item; the next click opens the newest review instead.
+  await write({ base: 'no-such-branch' })
+  await touch(30)
+  await worker.command('review.openLatest')
+  assert.match((host.callsOf('statusBar.update').at(-1) as { text: string }).text, /셀프 리뷰를 가져오지 못했어요|Couldn't import the self-review/)
+  assert.match(String(await worker.command('review.openLatest')), /^Opened /)
   assert.deepEqual(worker.refusals, [])
 })

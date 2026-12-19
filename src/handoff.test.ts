@@ -833,7 +833,7 @@ test('asked again: the same decisions go out once more when the agent stopped wi
   const { root, file } = await reviewFile()
   const long = '2020-01-01T00:00:00.000Z'
   const r = await read(file)
-  await writeFile(file, serializeReview({ ...r, status: 'fixing', handoff: { at: long, path: 'live', agent: 'claude', terminalId: 't-9', workspace: 'w', key: resend(r, undefined).key } }))
+  await writeFile(file, serializeReview({ ...r, status: 'fixing', handoff: { at: long, path: 'live', agent: 'claude', terminalId: 't-9', workspace: 'w', key: 'v5;caps:accepted' } }))
   let agents: unknown[] = [{ terminalId: 't-9', title: 'x', agent: 'claude', state: 'working', stateStartedAt: 1 }]
   const host = mockHost({
     capabilities: CAPS,
@@ -853,6 +853,8 @@ test('asked again: the same decisions go out once more when the agent stopped wi
   agents = []
   await press()
   assert.equal(host.callsOf('agent.launch').length, 1)
+  // Recorded under today's key, not the older build's it was first sent with.
+  assert.equal((await read(file)).handoff?.key, 'v6;caps:accepted')
   // Just sent: not again yet.
   assert.match(await press(), /"already":true/)
   assert.equal(host.callsOf('agent.launch').length, 1)

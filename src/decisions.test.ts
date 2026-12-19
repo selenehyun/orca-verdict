@@ -33,8 +33,8 @@ test('accept, then undo puts the old decision back', () => {
   const { review: r1, undo } = reduce(r0, { type: 'accept', ids: ['post-not-idempotent'], at })
   assert.equal(find(r1, 'post-not-idempotent').decision?.state, 'accepted')
   assert.equal(progress(r1).blockingLeft, 0)
-  const r2 = reduce(r1, undo!).review
-  assert.deepEqual(r2, r0)
+  const r2 = reduce(r1, { ...undo!, at: '2026-12-17T13:00:00Z' }).review
+  assert.deepEqual(r2, { ...r0, findings: r0.findings.map((f) => (f.id === 'post-not-idempotent' ? { ...f, undoneAt: '2026-12-17T13:00:00Z' } : f)) })
 })
 
 test('undo of 다시 열기 keeps an agent answer that arrived since', () => {
@@ -42,7 +42,7 @@ test('undo of 다시 열기 keeps an agent answer that arrived since', () => {
   const r0 = { ...sample(), findings: sample().findings.map((f) => (f.id === 'retry-on-4xx' ? fixed(f) : f)) }
   const { review: r1, undo } = reduce(r0, { type: 'fixVerdict', id: 'retry-on-4xx', verdict: 'reopened', at: '2026-12-17T11:00:00Z' })
   const answered = { ...r1, findings: r1.findings.map((f) => (f.id === 'retry-on-4xx' ? { ...f, thread: [...f.thread, { id: 'a1', from: 'agent' as const, text: 'ok', at }] } : f)) }
-  const f = find(reduce(answered, undo!).review, 'retry-on-4xx')
+  const f = find(reduce(answered, { ...undo!, at: '2026-12-17T13:00:00Z' }).review, 'retry-on-4xx')
   assert.deepEqual([f.fix?.verdict, f.decision, f.thread.at(-1)?.id], [undefined, { state: 'accepted', at, submitted: true }, 'a1'])
 })
 
@@ -51,7 +51,7 @@ test('dismiss many at once with a reason and text; undo restores each one', () =
   const ids = ['no-jitter', 'magic-retries']
   const { review: r1, undo } = reduce(r0, { type: 'dismiss', ids, reason: 'intended', text: '의도', at })
   for (const id of ids) assert.deepEqual(find(r1, id).decision, { state: 'dismissed', reason: 'intended', text: '의도', at })
-  const r2 = reduce(r1, undo!).review
+  const r2 = reduce(r1, { ...undo!, at: '2026-12-17T13:00:00Z' }).review
   assert.deepEqual(find(r2, 'no-jitter').decision, find(r0, 'no-jitter').decision) // the earlier out-of-scope dismissal
   assert.equal(find(r2, 'magic-retries').decision, undefined)
 })
@@ -124,4 +124,35 @@ test('a decision put back to what the agent has: handed over only when no other 
   assert.deepEqual([find(back, id).decision?.submitted, handedOver(back, find(back, id))], [true, true])
   const unmarked = { ...back, findings: back.findings.map((f) => (f.id === id ? { ...f, decision: { ...f.decision!, submitted: undefined } } : f)) }
   assert.deepEqual([handedOver(unmarked, find(unmarked, id)), find(settled(unmarked), id).decision?.submitted], [true, true])
+})
+
+test('undo puts back only the decision its own action made: one another tab made since stays', () => {
+  const id = 'magic-retries'
+  const t = (h: number) => `2026-12-17T${h}:00:00Z`
+  const accepted = reduce(sample(), { type: 'accept', ids: [id], at: t(10) })
+  const other = reduce(accepted.review, { type: 'dismiss', ids: [id], reason: 'intended', at: t(11) })
+  assert.equal(reduce(other.review, { ...accepted.undo!, at: t(12) }).review, other.review)
+  // In one tab, undo after undo goes back all the way.
+  const one = reduce(other.review, { ...other.undo!, at: t(12) }).review
+  assert.deepEqual(find(one, id).decision, { state: 'accepted', at: t(10) })
+  assert.equal(find(reduce(one, { ...accepted.undo!, at: t(13) }).review, id).decision, undefined)
+  // Sent since: what is put back is not what the agent has.
+  const sent = reduce(reduce(reduce(accepted.review, { type: 'submit', at: t(10) }).review, { type: 'dismiss', ids: [id], reason: 'intended', at: t(11) }).review, { type: 'submit', at: t(11) }).review
+  const back = reduce(sent, { type: 'restore', at: t(12), entries: [{ id, made: { state: 'dismissed', reason: 'intended', at: t(11) }, decision: { state: 'accepted', at: t(10), submitted: true, sentAt: t(10) } }] }).review
+  assert.deepEqual(find(back, id).decision, { state: 'accepted', at: t(10), sentAt: t(11) })
+  // 다시 열기, then decided again in another tab.
+  const fixed = { ...accepted.review, findings: accepted.review.findings.map((f) => (f.id === id ? { ...f, fix: { hunks: [], at: t(10) } } : f)) }
+  const reopened = reduce(fixed, { type: 'fixVerdict', id, verdict: 'reopened', at: t(11) })
+  const again = reduce(reopened.review, { type: 'dismiss', ids: [id], reason: 'intended', at: t(12) }).review
+  assert.equal(reduce(again, { ...reopened.undo!, at: t(13) }).review, again)
+})
+
+test('a decision an older tab saved as submitted while another one is on its way does not count as handed over', () => {
+  const id = 'no-jitter'
+  const a = reduce(reduce(sample(), { type: 'accept', ids: [id], at }).review, { type: 'submit', at }).review
+  const b = reduce(reduce(a, { type: 'dismiss', ids: [id], reason: 'intended', at }).review, { type: 'submit', at }).review
+  const mid: Review = { ...a, handoff: { at, workspace: 'w', key: submissionKey(a), path: 'live', agent: 'claude', terminalId: 't' }, delivering: { key: submissionKey(b), gen: 'g' } }
+  assert.deepEqual([handedOver(mid, find(mid, id)), find(settled(mid), id).decision?.submitted], [false, undefined])
+  // The one on its way does: the agent may read it before the record is written.
+  assert.equal(handedOver({ ...mid, findings: b.findings }, find(b, id)), true)
 })

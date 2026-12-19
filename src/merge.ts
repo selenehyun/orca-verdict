@@ -2,6 +2,7 @@
 // direct write at hand-off (src/handoff.ts) use the same rules.
 import { type Answer, type Finding, parseReview, type ParseResult, type Review, type ReviewFile, serializeReview, type Step } from './format'
 import { carryReview } from './gh-model'
+import { outlasts } from './decisions'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -37,17 +38,16 @@ export function fillHunks(r: Review, from: ReviewFile[], check = true): ReviewFi
   return !check || opens(filled) ? filled : filled.map((f, i) => (f === r.files[i] || opens(r.files.map((g, j) => (j === i ? f : g))) ? f : r.files[i]!))
 }
 
-/** `carried` (the disk's review on the adopted diff), but where the agent left a place as it was at `base`, as `mine` has it: the
- *  tab's 새로고침 may have read the files to tell, which a merge cannot; or `base` carried onto the disk's own new diff. What `base`
- *  lacks and both have is `mine`'s too (editor/cards.ts). */
 type At = { line: number; endLine?: number; unconfirmed?: true; file?: string; path?: string; ref?: string }
 /** What names a place's code, never its words: the file (or path and side) and the lines. */
 const whereOf = (x: At) => JSON.stringify([x.file ?? x.path, x.ref ?? null, x.line, x.endLine ?? null])
 /** The disk left the place where `base` had it (or `base` lacks it: editor/cards.ts), and the tab holds it in the same file. */
 const tabPlaced = (was?: At, disk?: At, tab?: At) => !!disk && !!tab && (tab.file ?? tab.path) === (disk.file ?? disk.path) && tab.ref === disk.ref && (!was || whereOf(was) === whereOf(disk))
 const find = <T extends { id: string }>(list: T[] | undefined, id: string) => list?.find((x) => x.id === id)
-/** Every place of `carried` (finding, note, edit, step, hop), each on its own: where the disk left it as `base` had it, at the
- *  line `mine` has; whatever the disk set itself (another file, line or side), and every word, the disk's. */
+/** Every place of `carried` (the disk's review on the adopted diff; finding, note, edit, step, hop), each on its own: where the disk
+ *  left it as `base` had it, or `base` lacks it (editor/cards.ts), at the line `mine` has: the tab's 새로고침 may have read the files
+ *  to tell, which a merge cannot, or it is `base` carried onto the disk's own new diff. Whatever the disk set itself (another
+ *  file, line or side), and every word, the disk's. */
 function withTabPlaces(base: Review, outside: Review, mine: Review, carried: Review): Review {
   const at = <T extends At>(to: T, was?: At, disk?: At, tab?: At): T => {
     if (!tab || !tabPlaced(was, disk, tab)) return to
@@ -150,9 +150,10 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
     const m = mineById.get(o.id)
     if (!m) return o
     const b = baseById.get(o.id)
-    const mineChangedDecision = !same(b?.decision, m.decision)
-    const decision = mineChangedDecision ? m.decision : o.decision
-    const { decision: _drop, ...rest } = o
+    // Decided on both sides since: the newer decision stays (decisions.ts outlasts).
+    const mineDecides = !same(b?.decision, m.decision) && (same(b?.decision, o.decision) || outlasts(m.decision, o.decision))
+    const { decision, undoneAt } = mineDecides ? m : o
+    const { decision: _drop, undoneAt: _undone, ...rest } = o
     // Steps are the agent's, requests the human's; both merge by id, and the agent's copy of a request
     // (with answeredAt) wins.
     const explain =
@@ -166,8 +167,10 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
           }
         : undefined
     // 수정 확인 / 다시 열기 is the human's, on the fix both sides hold (same `at`); a fix the agent attached since starts unjudged.
-    const fix = o.fix && m.fix && o.fix.at === m.fix.at && !same(b?.fix?.verdict, m.fix.verdict) ? { ...o.fix, verdict: m.fix.verdict } : o.fix
-    return { ...rest, ...(fix ? { fix } : {}), ...(decision ? { decision } : {}), thread: unionById(b?.thread ?? [], o.thread, m.thread), ...(explain ? { explain } : {}) }
+    // Judged on both sides: 다시 열기 is a decision too, so the verdict goes with the side whose decision stays.
+    const judged = b?.fix?.at === o.fix?.at ? b?.fix?.verdict : undefined
+    const fix = o.fix && m.fix && o.fix.at === m.fix.at && !same(judged, m.fix.verdict) && (mineDecides || same(judged, o.fix.verdict)) ? { ...o.fix, verdict: m.fix.verdict } : o.fix
+    return { ...rest, ...(fix ? { fix } : {}), ...(decision ? { decision } : {}), ...(undoneAt ? { undoneAt } : {}), thread: unionById(b?.thread ?? [], o.thread, m.thread), ...(explain ? { explain } : {}) }
   })
   const merged: Review = {
     ...outside,

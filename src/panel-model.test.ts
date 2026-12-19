@@ -99,7 +99,7 @@ test('a batch level offers its remaining findings at once: every member of each 
   assert.deepEqual(bulkIds(m.first[0]), ['b1', 'b2'])
   const { review: after, undo } = reduce(r, { type: 'dismiss', ids: bulkIds(nit), reason: 'intended', at })
   assert.equal(bulkIds(panelModel(after).batch.find((s) => s.sev === 'nit')!).length, 0)
-  r = reduce(after, undo!).review
+  r = reduce(after, { ...undo!, at }).review
   assert.equal(bulkIds(panelModel(r).batch.find((s) => s.sev === 'nit')!).length, 15, 'U puts all 15 back')
 })
 

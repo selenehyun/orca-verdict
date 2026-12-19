@@ -220,3 +220,16 @@ test('an outside write that does not parse, then one that does: the tab\'s unsav
   Object.defineProperty(globalThis, 'orca', { value: real, configurable: true, writable: true })
   host.dispose()
 })
+
+test('decided in two tabs at once: the newer decision stays, whichever side it comes from; an undo never takes back the other tab’s', () => {
+  const base = parse(text)
+  const id = 'magic-retries'
+  const [early, late] = ['2026-12-17T10:00:00Z', '2026-12-17T11:00:00Z']
+  const accepted = reduce(base, { type: 'accept', ids: [id], at: early })
+  const dismissed = reduce(base, { type: 'dismiss', ids: [id], reason: 'intended', at: late }).review
+  const state = (r: Review) => r.findings.find((f) => f.id === id)?.decision?.state
+  assert.deepEqual([state(mergeReview(base, dismissed, accepted.review)), state(mergeReview(base, accepted.review, dismissed))], ['dismissed', 'dismissed'])
+  const over = reduce(accepted.review, { type: 'dismiss', ids: [id], reason: 'intended', at: late }).review
+  const undone = reduce(accepted.review, { ...accepted.undo!, at: '2026-12-17T12:00:00Z' }).review
+  assert.deepEqual([state(mergeReview(accepted.review, over, undone)), state(mergeReview(accepted.review, undone, over))], ['dismissed', 'dismissed'])
+})

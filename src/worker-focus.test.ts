@@ -145,7 +145,7 @@ test('a Markdown-only self-review goes to the agent once, shows progress, and op
   assert.equal(sent[0].terminalId, 't-1')
   assert.match(sent[0].text, /06_verified_findings\.md/)
   const id = /id "([^"]+)"/.exec(sent[0].text)![1]
-  assert.match(id, /^self-review-pr-2042-[0-9a-f]{12}$/)
+  assert.match(id, /^self-review-pr-2042-m-6nxd4l-[0-9a-f]{12}$/)
   assert.equal((host.callsOf('statusBar.update').at(-1) as { text: string }).text, '에이전트가 리뷰를 Verdict로 옮기는 중')
   // The agent writes the review: it opens by itself.
   const rel = join('.orca', 'reviews', `${id}.orcareview`)

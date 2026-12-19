@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { excludeReviews, ledgerBranch, ledgerPath, readLedger, syncedLedger } from './ledger-io'
+import { parseReview } from './format'
+import { excludeReviews, ledgerBranch, ledgerPath, readLedger, recordDecisions, syncedLedger } from './ledger-io'
 
 const git = (cwd: string, ...args: string[]) =>
   new Promise<string>((resolve, reject) => execFile('git', ['-C', cwd, ...args], (e, out) => (e ? reject(e) : resolve(out))))
@@ -127,6 +128,72 @@ test('an older full-name and doubled-prefix ledger merge into the branch’s own
     // Merged once: an entry dropped from the branch's ledger since does not come back from the old file.
     await writeFile(ledgerPath(root, 'feature'), JSON.stringify({ ...l, entries: l.entries.filter((e) => e.id !== 'r2/f2') }))
     assert.deepEqual((await readLedger(root, 'feature')).entries.map((e) => e.id), ['r1/f1', 'r5/f5', 'r4/f4'])
+  } finally {
+    await cleanup()
+  }
+})
+
+test('a stale copy of a review never brings back a dismissal the person took back, nor drops a newer one', async () => {
+  try {
+    const root = await repo()
+    await git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'a')
+    await git(root, 'branch', 'feature')
+    const dir = join(root, '.orca', 'reviews')
+    await mkdir(dir, { recursive: true })
+    const review = (o: object) => JSON.stringify({ version: 4, id: 'r1', title: 'R', status: 'submitted', repo: { base: 'main', head: 'feature' }, files: [{ path: 'a.ts' }], notes: [], findings: [{ id: 'f1', severity: 'major', file: 'a.ts', line: 1, title: 'T', message: 'M', thread: [], ...o }] })
+    const dismissed = (day: number) => ({ decision: { state: 'dismissed', reason: 'intended', at: `2026-01-0${day}T00:00:00Z`, submitted: true } })
+    const accepted = (day: number) => ({ decision: { state: 'accepted', at: `2026-01-0${day}T00:00:00Z`, submitted: true } })
+    const put = async (now: object, copy: object) => {
+      await writeFile(join(dir, 'r1.orcareview'), review(now))
+      await writeFile(join(dir, 'a-copy.orcareview'), review(copy))
+    }
+    const ids = async () => (await syncedLedger(root, 'feature')).entries.map((e) => `${e.id} ${e.at.slice(8, 10)}`)
+    await put(dismissed(1), dismissed(1))
+    assert.deepEqual(await ids(), ['r1/f1 01'])
+    await put(accepted(2), dismissed(1))
+    assert.deepEqual(await ids(), [])
+    assert.deepEqual(await ids(), [], 'nor on the next sync, with both files already read')
+    await rm(join(dir, 'r1.orcareview'))
+    assert.deepEqual(await ids(), [], 'nor once only the old copy is left')
+    // Put back to undecided by undo: the time of the undo counts.
+    await put({ undoneAt: '2026-01-04T00:00:00Z' }, dismissed(3))
+    assert.deepEqual(await ids(), [])
+    // The stale copy is the one that was accepted, or never decided.
+    await put(dismissed(6), accepted(5))
+    assert.deepEqual(await ids(), ['r1/f1 06'])
+    await put(dismissed(6), {})
+    assert.deepEqual(await ids(), ['r1/f1 06'])
+    const stale = parseReview(review(accepted(5)))
+    assert.ok(stale.ok && (await recordDecisions(root, stale.review)).added === 0)
+    assert.deepEqual(await ids(), ['r1/f1 06'])
+  } finally {
+    await cleanup()
+  }
+})
+
+test('refs/heads/x is the branch x for every reader and writer, also beside a branch called refs/heads/x', async () => {
+  try {
+    const root = await repo()
+    await git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'a')
+    await git(root, 'update-ref', 'refs/heads/x', 'HEAD')
+    await git(root, 'update-ref', 'refs/heads/refs/heads/x', 'HEAD')
+    assert.deepEqual([await ledgerBranch(root, { ref: 'refs/heads/x' }), await ledgerBranch(root, { head: 'refs/heads/x' }), await ledgerBranch(root, { ref: 'refs/heads/refs/heads/x' })], ['x', 'x', 'refs/heads/x'])
+    await git(root, 'symbolic-ref', 'HEAD', 'refs/heads/refs/heads/x')
+    assert.equal(await ledgerBranch(root), 'refs/heads/x')
+  } finally {
+    await cleanup()
+  }
+})
+
+test('excludeReviews: a workspace folder with glob characters or a leading # is hidden as itself', async () => {
+  try {
+    const root = await repo()
+    for (const name of ['[app]', '#x', '!y']) {
+      const ws = join(root, name)
+      await mkdir(ws)
+      await excludeReviews(ws)
+      assert.equal(await statusWithReview(ws), '', name)
+    }
   } finally {
     await cleanup()
   }
