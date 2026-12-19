@@ -1,6 +1,6 @@
 # Checks
 
-- Run `sh scripts/check.sh` once, after committing and right before pushing. It fails on a tracked symlink, runs tsc, `orca plugin test`, `check`, `validate`, `release-entry`, fails if `scripts/build-mcp.sh` changes the committed bundle, or if the README is stale, then runs `scripts/smoke.mjs`; it stops at the first failure.
+- Run `sh scripts/check.sh` once, after committing and right before pushing. It fails on a tracked symlink, runs tsc, `orca plugin test`, `check`, `validate`, `release-entry`, fails if `scripts/build-mcp.sh` changes the committed bundle, or if the README is stale, runs the `popup` shot scene (macOS, headless Chrome), then runs `scripts/smoke.mjs`; it stops at the first failure.
 - While iterating, run only what you touched ([Develop](docs/reference.md#develop)).
 - If a check fails, fix the cause before re-running. If it fails twice, stop and report.
 

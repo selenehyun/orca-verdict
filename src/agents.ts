@@ -7,7 +7,7 @@
 // one-line ask, against the director's ~1 s budget. So the director always runs on claude; codex runs
 // explain and check, which already allow seconds.
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CallUsage } from './cost'
@@ -98,7 +98,10 @@ let schemaDir: string | undefined
 const schemaFile = (schema: object) => {
   schemaDir ??= mkdtempSync(join(tmpdir(), 'review-codex-'))
   const f = join(schemaDir, `${Math.abs([...JSON.stringify(schema)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7))}.json`)
-  if (!existsSync(f)) writeFileSync(f, JSON.stringify(strictSchema(schema)))
+  if (!existsSync(f)) {
+    mkdirSync(schemaDir, { recursive: true }) // a temp folder the system cleaned while the worker ran
+    writeFileSync(f, JSON.stringify(strictSchema(schema)))
+  }
   return f
 }
 

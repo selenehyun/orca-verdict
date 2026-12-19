@@ -46,6 +46,7 @@ declare module 'node:fs' {
   export const realpathSync: { (path: string): string; native(path: string): string }
   export const constants: { X_OK: number }
   export function mkdtempSync(prefix: string): string
+  export function mkdirSync(path: string, options?: { recursive?: boolean }): void
   export function existsSync(path: string): boolean
   export function writeFileSync(path: string, data: string): void
 }

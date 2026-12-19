@@ -635,9 +635,6 @@ export function mountCursor(host: CursorHost): CursorApi {
         engine.cancel('rule', true)
         engine.cancel('director', true)
         break
-      case 'tutorial-requested':
-        startTutorial(true)
-        return
     }
     // PR mode: a remark while the person writes or scrolls fast would be in the way; the moment passes.
     if (signals.prMode && holdBack() && (e.kind === 'hunk-dwell' || e.kind === 'rest')) return draw()

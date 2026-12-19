@@ -677,7 +677,7 @@ if (process.argv[5] === 'gh') {
     await press('button', '해결'); await sleep(900); await shot('resolved')
   }
   console.log(JSON.stringify(await ev('window.__gh?.writes')), logs.filter((l) => /EXC|rror/.test(l)).join('\n'))
-  process.exit(0)
+  process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0) // shots.sh and the others go by this status
 }
 // Split-view blank space (node real.mjs active split-wrap.orcareview split stress [rounds]): the owner's case. Toggle
 // unified/split and move with J a few rounds, open the finding on a wrapped line in a mixed hunk, then check that
@@ -903,6 +903,8 @@ if (process.argv[5] === 'popup') {
   await key('a', 'KeyA')
   await sleep(500)
   check(!!(await decided()), 'with nothing open A decides')
+  // The cursor off (check.sh runs this scene so): no paid director call, whatever happened above.
+  if (level === 'off') check(!(await ev('window.__opens ?? 0')), 'with the cursor off no director opens')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample.orcareview unified tabswitch <prefix> [outdir]): the owner's

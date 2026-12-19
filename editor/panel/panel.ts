@@ -519,7 +519,8 @@ document.addEventListener(
       toggleGroup(g.key)
       host.render()
     } else if (e.key === 'Escape' && t.closest('.card')) t.blur()
-    else if (e.key === 'Tab' && !e.shiftKey && !t.closest('.card')) {
+    // Only from nowhere (the page) or the read-only code: Tab on any other control goes on to the next one.
+    else if (e.key === 'Tab' && !e.shiftKey && (t === document.body || t.matches('.inputarea, .native-edit-context'))) {
       const card = document.getElementById(`card-${host.currentId()}`)
       if (!card) return
       card.focus()

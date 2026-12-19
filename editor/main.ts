@@ -80,8 +80,10 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 async function loadPrefs(r: Review) {
   prefsKey = viewKey(r)
   const saved = (await orca.storage.get(prefsKey).catch(() => null)) as Partial<Prefs> | null
-  const { split: _v2, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
-  prefs = { overrides: {}, listCollapsed: false, opened: [], ...rest, scroll: asScroll(rest.scroll) }
+  const { split: _v2, scroll: stored, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
+  const scroll = asScroll(stored)
+  // Never `scroll: undefined`: Orca refuses a stored value that holds an undefined key, and the prefs would never save.
+  prefs = { overrides: {}, listCollapsed: false, opened: [], ...rest, ...(scroll ? { scroll } : {}) }
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
   focusMode = (await orca.storage.get(FOCUS_KEY).catch(() => null)) !== false
   diffMode = asMode(await orca.storage.get(DIFF_MODE_KEY).catch(() => null)) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
@@ -194,6 +196,8 @@ export const targets = () =>
 // ---- actions ----
 export function focusFinding(id: string | undefined, scroll = true) {
   if (!id || !review) return
+  // The reason buttons are drawn on the open card: a dismiss begun on other findings ends when J/K or a click moves on.
+  if (mode.kind === 'dismiss' && !mode.ids.includes(id)) mode = { kind: 'none' }
   currentId = id
   const f = current()
   if (f) currentLine = { file: f.file, line: f.endLine ?? f.line }

@@ -223,8 +223,9 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     const find = async () => (o.terminalId ? sessionReady(orca, ws.id, o.terminalId) : readiest((await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => !o.sessionId || a.sessionId === o.sessionId)))
     // Subscribed before the first look, so an answer given in between still wakes the wait.
     const waiter = agentWaiter(orca, inWorkspace(ws.id))
-    let live = await find()
+    let live: Awaited<ReturnType<typeof find>>
     try {
+      live = await find() // inside: a refusal (the chosen terminal closed) still ends the subscription
       // Any agent in the workspace wakes it, so the notice is said once, not on every look.
       for (let end = Date.now() + (o.idleWaitMs ?? 15 * 60_000), said = false; live && ASKS.has(live.state); live = await find()) {
         if (Date.now() >= end) throw asksPerson(live)

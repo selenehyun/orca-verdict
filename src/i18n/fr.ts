@@ -45,6 +45,7 @@ export const fr: Catalog = {
   'handoff.again': "{n, plural, one {Redemander # correction} other {Redemander # corrections}}",
   'handoff.working': "{agent} y travaille encore. Redemandez quand il s'arrête.",
   'worker.noWorkspace': "Espace de travail de la revue introuvable dans Orca",
+  'worker.restarted': "Le processus de Verdict a redémarré et l’a abandonné. Réessayez",
 
   'cli.notFound': '{agent, select, codex {codex} other {claude}} CLI introuvable ({where})',
   'cli.inCheckout': '{cli} est dans cet espace de travail, il n’est donc pas lancé : indiquez un chemin de CLI en dehors',

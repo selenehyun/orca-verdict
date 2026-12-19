@@ -19,6 +19,10 @@ import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButto
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
 let handoff: { text?: string; terminalId?: string; result?: HandoffResult; error?: string } | undefined
 const handoffBusy = () => !!handoff && !handoff.result && !handoff.error
+/** The worker answered review.handoff (or review.again): its job runs there, and only a later worker.started means it is gone.
+ *  One that has not answered yet may be the request that started this worker. */
+let handoffTaken = false
+let againTaken = false
 /** The last hand-off: this session's, else the one the file records. Its key is the set of decisions it sent. */
 const lastHandoff = () => handoff?.result ?? review?.handoff
 /** Send is refused while one is in flight, while an unconfirmed one is unchecked, and for the same decisions again. */
@@ -57,6 +61,7 @@ function finish() {
   act({ type: 'submit', at: now() })
   const r = review
   handoff = { text: coded('handoff.sending') }
+  handoffTaken = false
   render()
   const where = { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) }
   // The worker writes the file; the tab goes back to the file's text first so Orca shows no unsaved dot.
@@ -79,7 +84,7 @@ function finish() {
       }
       await revertToDisk(docApi, base).catch(() => setReview(mine))
       asked = true
-      return orca.plugin.request('review.handoff', { ...where, submitted: { text: serializeReview(mine), base } }, LONG)
+      return orca.plugin.request('review.handoff', { ...where, submitted: { text: serializeReview(mine), base } }, LONG).then(() => void (handoffTaken = true))
     })
     .catch((e: Error) => {
       if (review) docApi.change({ ok: true, review }) // a later worker write merges into it as usual
@@ -92,9 +97,11 @@ function finish() {
 /** The same decisions to the agent once more. Nothing is written first: the file holds them since they were sent. */
 function askAgain(r: Review) {
   handoff = { text: coded('handoff.sending') }
+  handoffTaken = false
   render()
   orca.plugin
     .request('review.handoff', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) }, LONG)
+    .then(() => void (handoffTaken = true))
     .catch((e: Error) => handoffEnded({ error: why(e) }))
 }
 /** The review sent when Orca gave up waiting on the hand-off: 확인 tells whether it landed. */
@@ -141,10 +148,11 @@ export function againButton(r: Review) {
   if (!roundDone(r) && !againBusy) return null
   return button(againBusy ? t('again.busy') : t('again.offer'), { class: 'btn cta', title: t(againBusy ? 'again.busyHow' : 'again.offerHow'), disabled: againBusy, 'data-anchor': 'header.again' }, () => {
     againBusy = true
+    againTaken = false
     render()
     orca.plugin
       .request('review.again', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) }, LONG)
-      .then(() => flash(t('again.busyHow'), 4000, false))
+      .then(() => ((againTaken = true), flash(t('again.busyHow'), 4000, false)))
       .catch((e: Error) => ((againBusy = false), flash(textOf(why(e))), render()))
   })
 }
@@ -168,6 +176,11 @@ export function listenHandoff() {
     render()
   })
   orca.plugin.on('handoff.done', handoffEnded)
+  // The worker restarted: the hand-off and the re-review it ran are gone, and their events never come.
+  orca.plugin.on('worker.started', () => {
+    if (handoffBusy() && handoffTaken) handoffEnded({ error: coded('worker.restarted') })
+    if (againBusy && againTaken) (againBusy = false), flash(t('worker.restarted'), 12_000)
+  })
 }
 function renderHandoff(r: Review) {
   const done = handoff?.result ?? (r.status === 'submitted' && !handoff ? r.handoff : undefined) // asked again: how that goes
@@ -748,7 +761,8 @@ export function bindKeys() {
       else if ((key === 'a' || key === 'A') && current() && fixPending(current()!)) fixVerdict(currentId!, 'ok')
       else if ((key === 'r' || key === 'R') && current() && fixPending(current()!)) fixVerdict(currentId!, 'reopened')
       else if (key === 'n' || key === 'N') stepDelta()
-      else if (/^[1-9]$/.test(key) && current()?.options?.[Number(key) - 1] && needsDecision(current()!)) choose(currentId!, current()!.options![Number(key) - 1])
+      // A fix waiting for its verdict shows only the fix buttons: a number would change the choice behind it.
+      else if (/^[1-9]$/.test(key) && current()?.options?.[Number(key) - 1] && needsDecision(current()!) && !fixPending(current()!)) choose(currentId!, current()!.options![Number(key) - 1])
       // A decide card is decided by picking an option, not by A or D.
       else if ('aAdD'.includes(key) && current()?.options?.length) return
       else if (key === 'a' || key === 'A') accept()

@@ -46,6 +46,7 @@ export const en = {
   'handoff.again': "{n, plural, one {Ask again for # fix} other {Ask again for # fixes}}",
   'handoff.working': "{agent} is still working on these. Ask again once it stops.",
   'worker.noWorkspace': "Couldn't find the review's workspace in Orca",
+  'worker.restarted': "Verdict's worker restarted and dropped this. Try again",
 
   // claude CLI problems (cursor, explanations, checks)
   'cli.notFound': '{agent, select, codex {codex} other {claude}} CLI not found ({where})',

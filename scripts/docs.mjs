@@ -1,5 +1,6 @@
 // Brings README.md and docs/reference.md up to date: the generated blocks (docs-parts.mjs) and every README image
-// (scripts/shots/readme.mjs). `node scripts/docs.mjs` writes; `--check` writes nothing and fails on anything stale,
+// (scripts/shots/readme.mjs). `node scripts/docs.mjs` writes; `--check` changes no tracked file (it builds into the
+// gitignored .shots/ and keeps its cache there) and fails on anything stale,
 // on a missing link target and on an image nobody uses (scripts/check.sh and CI run it).
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'

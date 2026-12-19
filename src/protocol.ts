@@ -147,6 +147,8 @@ declare module 'orca' {
     'review.againEnded': { error?: string }
     /** "로컬 워크트리로 열기" in progress: fetching the PR head, creating the workspace, checking out, opening. */
     'gh.localStep': { step: 'fetch' | 'create' | 'checkout' | 'open' }
+    /** The worker (re)started, to every editor: a wait for one of its events (explain.done, handoff.done, review.againEnded) never ends otherwise. */
+    'worker.started': Record<string, never>
     /** How review.handoff ended: the agent that took the fix, or why none did. */
     'handoff.done': { result?: HandoffResult; error?: string }
   }

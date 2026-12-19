@@ -45,6 +45,7 @@ export const ko: Catalog = {
   'handoff.again': "수정 {n}건 다시 요청",
   'handoff.working': "{agent} 에이전트가 아직 작업 중이에요. 멈추면 다시 요청하세요.",
   'worker.noWorkspace': '리뷰의 워크스페이스를 Orca에서 찾지 못했어요',
+  'worker.restarted': "Verdict 워커가 다시 시작돼서 중단됐어요. 다시 시도하세요",
 
   'cli.notFound': '{agent, select, codex {codex} other {claude}} CLI를 찾을 수 없음 ({where})',
   'cli.inCheckout': '{cli}이(가) 이 워크스페이스 안에 있어 실행하지 않음: 워크스페이스 밖의 CLI 경로를 설정하세요',

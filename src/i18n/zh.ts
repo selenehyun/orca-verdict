@@ -45,6 +45,7 @@ export const zh: Catalog = {
   'handoff.again': "再次请求 {n} 处修复",
   'handoff.working': "{agent} 仍在处理。等它停下后再请求。",
   'worker.noWorkspace': '在 Orca 中找不到评审的工作区',
+  'worker.restarted': "Verdict 的后台进程已重启，此操作已中断。请重试",
 
   'cli.notFound': '找不到 {agent, select, codex {codex} other {claude}} CLI（{where}）',
   'cli.inCheckout': '{cli} 位于此工作区内，因此不会运行：请设置工作区外的 CLI 路径',

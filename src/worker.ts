@@ -60,9 +60,9 @@ async function resolveWorkspace(orca: OrcaWorkerApi, workspacePath?: string): Pr
   return here(hit)
 }
 
-/** Orca refuses a panel answer over 1 MiB (UTF-8 bytes). A huge working-tree change (a lockfile, a generated
- *  bundle) keeps its files, but a hunk past this budget is sent cut (its header, no lines): 마지막으로 본 이후
- *  lists it as too large to show. */
+/** A huge working-tree change (a lockfile, a generated bundle) keeps its files, but a hunk past this budget is sent cut
+ *  (its header, no lines): 마지막으로 본 이후 lists it as too large to show instead of drawing every line. (partsOf already
+ *  carries an answer over Orca's 1 MiB limit: this bounds what is read into the tab and drawn.) */
 export const DELTA_BUDGET = 700_000
 export function capFiles(files: ReviewFile[], budget = DELTA_BUDGET): ReviewFile[] {
   let left = budget
@@ -145,6 +145,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
   const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel) }
+  // Editors left open across a restart still wait for events of jobs this worker never had.
+  orca.panels.post('worker.started', {})
   directorRequests(orca, ghDeps)
   githubRequests(orca, ghDeps)
   sessionRequests(orca, ghDeps)

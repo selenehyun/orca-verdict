@@ -16,13 +16,13 @@ import { summarize } from './cursor/screen'
 import { DEFAULT_MODEL, Director, findCli } from './director'
 import { prKey, type PrWarm, validateWarm } from './pr-prompt'
 import { Explainer } from './explainer'
-import { Investigator } from './investigator'
+import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, type CallUsage, type Source, usageOf } from './cost'
 import type { DirectorStatus, PrWhere, SkillsWhere } from './protocol'
 import { parseReview } from './format'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
-import { coded, codeOf } from './i18n'
+import { coded, codeOf, t } from './i18n'
 import { execProgram, outside, programEnv } from './git'
 import { ghExec } from './github'
 import { isPrBranch, parsePrUrl, samePr } from './gh-model'
@@ -183,7 +183,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   type Drive = { ws: Ws; workspace?: string; run?: string; sent?: Sent; owed?: string }
   const drives = new Map<string, Drive>()
   const born = generation
-  const save = () => (driveSaves = driveSaves.then(() => orca.storage.set(DRIVES_KEY, Object.fromEntries(drives))).catch((e: unknown) => orca.log(`skill runs not saved: ${String(e)}`)))
+  // Orca refuses a stored value that holds an undefined key (`owed` and `sent` are cleared that way): JSON drops those keys.
+  const save = () => (driveSaves = driveSaves.then(() => orca.storage.set(DRIVES_KEY, JSON.parse(JSON.stringify(Object.fromEntries(drives))))).catch((e: unknown) => orca.log(`skill runs not saved: ${String(e)}`)))
   let driveSaves: Promise<unknown> = orca.storage.get(DRIVES_KEY).then(
     (v) => {
       for (const [file, d] of Object.entries((v ?? {}) as Record<string, Drive>)) if (d?.ws?.id) drive(file, d, true)
@@ -205,16 +206,26 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
       const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
       return p.ok ? p.review.skillRun : undefined
     }
-    const hold = (name: string, on: boolean, id?: string) =>
-      updateReview(file, (r) => holdSkill(r, name, on ? coded('skills.waitFocus', { workspace: ws.name }) : undefined, id)).then(() => undefined, (e: unknown) => orca.log(`skill note not written: ${String(e)}`))
+    /** Skills of this run that said they wait (once each: the person may come and go many times). */
+    const told = new Set<string>()
+    const hold = async (name: string, on: boolean, id?: string) => {
+      let title = ''
+      await updateReview(file, (r) => ((title = r.title), holdSkill(r, name, on ? coded('skills.waitFocus', { workspace: ws.name }) : undefined, id))).then(() => undefined, (e: unknown) => orca.log(`skill note not written: ${String(e)}`))
+      // The person is elsewhere (the workspace is not in focus): the chip alone would go unseen.
+      if (!on || told.has(`${id}:${name}`)) return
+      told.add(`${id}:${name}`)
+      await orca.host.call('notifications.show', { title: t('skills.waitFocus', { workspace: ws.name }), body: t('notify.body', { review: title || name, workspace: ws.name }) }).catch((e: Error) => orca.log(`notification not shown: ${e.message}`))
+    }
     const look = (session: string) => sessionIn(orca, ws.id, session).catch((e: unknown) => (takenOver ? ('gone' as const) : Promise.reject(e)))
     // After a restart Orca may bring a workspace's terminals back only once it is shown: until then a session that is not
     // there is not gone.
+    const listed = () => orca.host.call('workspace.list').then((r) => r.workspaces.some((w) => w.id === ws.id), () => true)
     const restored = async () => {
       for (let said = false; ; await waiter.next(DRIVE.pollMs)) {
         const now = await run()
         const item = now && runningSkill({ skillRun: now })
-        if (!item || typeof (await look(now.session)) !== 'string' || (await isFocused(ws))) return
+        // A deleted workspace never comes into focus: the driver finds the session gone and fails the run.
+        if (!item || typeof (await look(now.session)) !== 'string' || (await isFocused(ws)) || !(await listed())) return
         if (!said) await hold(item.name, true, now.id)
         said = true
       }
@@ -311,7 +322,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   // The skill folders' review skills (user-only ones too), merged into the agent's report by the editor.
   orca.panels.handle('skills.scan', async ({ workspacePath, agent }) => ({ list: await scanSkills((await deps.resolveWorkspace(workspacePath)).path, agent) }))
   orca.panels.handle('skills.cancel', async (where) => {
-    const { file } = await reviewOf(where)
+    // The editor's own file first: the PR's workspace (reviewOf) may be gone, and a run must still be cancellable.
+    const own = [where.home, where.workspacePath].filter((d): d is string => !!d)
+    const file = (await findReviewFile(own, where.review.title, where.review.findingIds, where.review.id)) ?? (await reviewOf(where)).file
     await updateReview(file, cancelRun)
     return { ok: true as const }
   })
@@ -399,6 +412,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
     }
     const director = new Director({ command: [cli], model, effort, brief, checkout, onUsage: costTo(orca, panel.id, brief.pr ? 'cursor·pr' : 'cursor'), ...(stored ? { prWarm: stored } : {}) })
     s = { director, status: { available: true, cli, model, effort }, used: Date.now(), ...(head ? { head } : {}) }
+    // Another open for this panel may have set its director during the awaits above: closed, or its process is left running.
+    sessions.get(panel.id)?.director.close()
     sessions.set(panel.id, s)
     if ((await orca.settings.get('directorTrace').catch(() => false)) === true) {
       const ws = await deps.resolveWorkspace(workspacePath).catch(() => null)
@@ -505,7 +520,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
     const inv = new Investigator({ command: [cli], agent, model, effort, onUsage: costTo(orca, panel.id, 'investigate') })
     checks.set(ask.requestId, inv)
     const to = { panel: panel.id }
-    void inv.run(ask, ws.path, (progress) => orca.panels.post('explain.live', { requestId: ask.requestId, progress }, to)).then((result) => {
+    void inv.run(ask, ws.path, (progress) => orca.panels.post('explain.live', { requestId: ask.requestId, progress }, to)).catch((e: Error): InvestigateResult => ({ evidence: [], ms: 0, error: e.message })).then((result) => {
       checks.delete(ask.requestId)
       orca.log(`investigate ${ask.requestId} (${inv.opts.model}, ${ws.name}): ${result.verdict ?? '-'} in ${result.ms} ms${result.error ? `, ${result.error}` : ''}`)
       orca.panels.post('explain.done', { requestId: ask.requestId, result }, to)
@@ -649,7 +664,7 @@ const json = async <T>(path: string): Promise<T | undefined> => {
     return undefined
   }
 }
-/** Installed Claude Code plugins' skills, as plugin:name: user scope, or project scope for this workspace;
+/** Installed Claude Code plugins' skills, as plugin:name: user scope, or project and local scope for this workspace;
  *  not one the settings turn off (enabledPlugins false). */
 async function pluginSkills(config: string, workspace: string): Promise<Found[]> {
   const data = (await json<Installed>(join(config, 'plugins', 'installed_plugins.json'))) ?? {}
@@ -657,7 +672,7 @@ async function pluginSkills(config: string, workspace: string): Promise<Found[]>
   const out: Found[] = []
   for (const [key, installs] of Object.entries(data.plugins ?? {})) {
     if (off[key] === false) continue
-    const at = (Array.isArray(installs) ? installs : []).find((x) => x.installPath && (x.scope !== 'project' || x.projectPath === workspace))
+    const at = (Array.isArray(installs) ? installs : []).find((x) => x.installPath && ((x.scope !== 'project' && x.scope !== 'local' && !x.projectPath) || x.projectPath === workspace))
     if (at?.installPath) out.push(...(await readSkills(join(at.installPath, 'skills'), `${key.split('@')[0]}:`)))
   }
   return out

@@ -315,6 +315,7 @@ test('a closed session ends the whole run, whichever skill runs, and Orca’s fo
     agents = []
     await until(async () => (await run())!.items.every((x) => x.status === 'failed'), `both skills end: ${names}`, 8000)
     assert.equal(host.callsOf('workspace.open').length, 1) // the press
+    assert.deepEqual(worker.refusals, [], 'every save of the runs is taken (no undefined key)')
     await worker.deactivate()
     worker = undefined
   }

@@ -45,6 +45,7 @@ export const es: Catalog = {
   'handoff.again': "{n, plural, one {Volver a pedir # corrección} other {Volver a pedir # correcciones}}",
   'handoff.working': "{agent} sigue trabajando en esto. Vuelve a pedirlo cuando pare.",
   'worker.noWorkspace': 'No se encontró el espacio de trabajo de la revisión en Orca',
+  'worker.restarted': "El proceso de Verdict se reinició y lo dejó a medias. Inténtalo de nuevo",
 
   'cli.notFound': 'No se encontró {agent, select, codex {codex} other {claude}} CLI ({where})',
   'cli.inCheckout': '{cli} está dentro de este espacio de trabajo y no se ejecuta: indica una ruta de CLI fuera de él',

@@ -45,6 +45,7 @@ export const ja: Catalog = {
   'handoff.again': "修正 {n} 件を再依頼",
   'handoff.working': "{agent} がまだ作業中です。止まってから再依頼してください。",
   'worker.noWorkspace': 'レビューのワークスペースが Orca に見つかりません',
+  'worker.restarted': "Verdict のワーカーが再起動したため中断しました。もう一度試してください",
 
   'cli.notFound': '{agent, select, codex {codex} other {claude}} CLI が見つかりません（{where}）',
   'cli.inCheckout': '{cli} はこのワークスペースの中にあるため実行しません。ワークスペースの外の CLI パスを設定してください',
