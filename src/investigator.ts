@@ -31,7 +31,8 @@ const REPO = `(https://github[.]com/|github[.]com/)?${OWNER}/[A-Za-z0-9_.-]+`
 const NUMBER = '[0-9]+'
 const REF = '[A-Za-z0-9_.@][A-Za-z0-9_.@+,=/-]*' // a branch or tag
 const PULL = `${REF}|${OWNER}:${REF}|https://github[.]com/${OWNER}/[A-Za-z0-9_.-]+/pull/[0-9]+(/[a-z]+)?`
-const VALUE = `[A-Za-z0-9_.@/][A-Za-z0-9_.@:+,=/-]*|'([^'"\\\\]|\\\\.)*'` // of a flag gh never reads a host from
+const PLAIN = '[A-Za-z0-9_.@/][A-Za-z0-9_.@:+,=/-]*'
+const VALUE = `${PLAIN}|'([^'"\\\\]|\\\\.)*'` // of a flag gh never reads a host from
 /** A flag and its value; no value: a switch. Both spellings: `--long`, `-s`. */
 const flag = (long: string, short = '', value = '') =>
   value ? `(--${long}[ =]${short && `|-${short} ?`})(${value})` : `--${long}${short && `|-${short}`}`
@@ -48,19 +49,22 @@ const COMMANDS: Record<string, [argument: string, ...flags: string[]]> = {
   'release view': [REF, IN_REPO, ...OUTPUT],
   'repo view': [REPO, ...OUTPUT, flag('branch', 'b', VALUE)]
 }
+// One grep over gh's output: no file, no -r or -f. A quoted pattern must not start with -, or grep reads it as a flag.
+const GREP = `grep( (-[inEFv]+|-[ABC] ?[0-9]+))* (${PLAIN}|'([^'"\\\\-]|\\\\.)([^'"\\\\]|\\\\.)*')`
 const GH = `gh (${Object.entries(COMMANDS).map(([name, [argument, ...flags]]) => {
   const some = `( (${flags.join('|')}))*`
   return `${name}${some}${argument && `( (${argument})${some})?`}`
-}).join('|')})( 2>&1)?( [|] (head|tail)( -(n ?)?[0-9]+)?)?`
+}).join('|')})( 2>&1)?( [|] ${GREP})?( [|] (head|tail)( -(n ?)?[0-9]+)?)?`
 const CALL = `"tool_input":[{]("[a-z_]+":("([^"\\\\]|\\\\.)*"|[a-z0-9]+),)*"command":"${GH}"[,}]`
 const sh = (s: string) => `'${s.replaceAll("'", "'\\''")}'`
 const decide = (permissionDecision: 'allow' | 'deny', permissionDecisionReason: string) =>
   `echo ${sh(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason } }))}`
-const GH_LIMITS = 'one gh command per call, with its reading flags only (no --web or --watch, no env in --jq); a repository as OWNER/REPO or its github.com URL, without quotes; a pull request by number when its branch name needs quotes; other flag values plain or in single quotes; nothing after it but 2>&1 and | head -N or | tail -N'
+const GH_LIMITS = 'one gh command per call, with its reading flags only (no --web or --watch, no env in --jq); a repository as OWNER/REPO or its github.com URL, without quotes; a pull request by number when its branch name needs quotes; other flag values plain or in single quotes; nothing after it but 2>&1, then one | grep (-i -n -E -F -v -A N -B N -C N, one pattern, plain or in single quotes), then | head -N or | tail -N'
 /** jq reads the environment, tokens included, with `env` and `$ENV`. */
-const READS_ENV = `(--jq|-q)[ =]?('[^']*|[^ ']*)(env|ENV)([^A-Za-z0-9_]|$)`
-/** Runs before each Bash call, with the call as JSON on stdin. It alone allows gh: when it cannot run, gh is refused. */
-const BASH_HOOK = `export LC_ALL=C; if grep -Ev ${sh(READS_ENV)} | grep -Eq ${sh(CALL)}; then ${decide('allow', 'reads GitHub')}; else ${decide('deny', `Allowed: ${GH_LIMITS}.`)}; fi`
+const READS_ENV = ` (--jq|-q)[ =]?('[^']*|[^ ']*)(env|ENV)([^A-Za-z0-9_]|$)`
+/** Runs before each Bash call, with the call as JSON on stdin. It alone allows gh: when it cannot run, gh is refused.
+ *  READS_ENV sees the command only: the rest of the call holds folder names and free text. */
+const BASH_HOOK = `export LC_ALL=C; if grep -Eo ${sh(CALL)} | grep -Eo '"command":"gh .*' | grep -Evq ${sh(READS_ENV)}; then ${decide('allow', 'reads GitHub')}; else ${decide('deny', `Allowed: ${GH_LIMITS}.`)}; fi`
 
 export const VERDICT_SCHEMA = {
   type: 'object',

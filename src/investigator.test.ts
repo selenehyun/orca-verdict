@@ -67,7 +67,7 @@ test('the Bash hook allows one reading gh command on github.com and refuses othe
   const decision = (command: string) =>
     new Promise<string>((done, fail) => {
       const hook = execFile('sh', ['-c', hooks[0].command], (e, out) => (e ? fail(e) : done(JSON.parse(out).hookSpecificOutput.permissionDecision))) as { stdin: { end(s: string): void } }
-      hook.stdin.end(JSON.stringify({ tool_name: 'Bash', tool_input: { description: '"확인"', command, timeout: 5 } }))
+      hook.stdin.end(JSON.stringify({ transcript_path: '/h/-w-app-qa-env/s.jsonl', cwd: '/w/app-qa-env', tool_name: 'Bash', tool_input: { description: '"확인" --jq env', command, timeout: 5 } }))
     })
   for (const c of [
     'gh pr checks | head',
@@ -82,6 +82,11 @@ test('the Bash hook allows one reading gh command on github.com and refuses othe
     `gh pr checks 12 --json name --jq '.[].environment'`,
     'gh repo view https://github.com/owner/repo -b main',
     'gh run list -w ci.yml -L 5',
+    'gh run list --workflow deploy-qa-env.yml',
+    "gh run list --branch 'fix/mysql-qa-env'",
+    'gh release view v1-qa-env',
+    'gh run view 123 --log | grep -i error',
+    "gh run view 123 --log 2>&1 | grep -inE -C 3 'fail(ed|ure) \\[env\\]' | tail -n 20",
     "gh run list --branch 'feat/한글' --created '>=2026-01-01'",
     'gh run list --branch release-1.2/x/y@z',
     `gh repo view owner/repo --json name --jq '.name // "a/b/c"'`
@@ -124,6 +129,16 @@ test('the Bash hook allows one reading gh command on github.com and refuses othe
     'gh pr view 12 --json url -q env.HOME',
     `gh pr view 12 --json url --jq='.url\n$ENV'`,
     `gh pr view 12 --json url --jq '"a"' --web`,
+    'gh pr diff 12 | grep',
+    'gh pr diff 12 | grep name a.txt',
+    "gh pr diff 12 | grep 'a b' a.txt",
+    'gh pr diff 12 | grep -r name',
+    "gh pr diff 12 | grep '-rname'",
+    'gh pr diff 12 | grep -f a.txt',
+    "gh pr diff 12 | grep '-fa.txt'",
+    'gh pr diff 12 | grep -e a -e b',
+    'gh pr diff 12 | grep a | grep b',
+    'gh pr diff 12 | head | grep a',
     'gh api user',
     'gh pr comment 1',
     'echo x'
