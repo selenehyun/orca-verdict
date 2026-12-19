@@ -5636,7 +5636,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
     const v = text(args, k, { optional: true, max: k === "whatItDoes" ? 1e3 : 300 });
     if (v) head[k] = v;
   }
-  const id = into ? into.id ?? target.id : args.id ?? `review-${(ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString()).replace(/[^0-9]/g, "").slice(0, 14)}-${randomUUID3().slice(0, 6)}`;
+  const id = into ? into.id ?? target.id : args.id ?? `review-${(/* @__PURE__ */ new Date()).toISOString().replace(/[^0-9]/g, "").slice(0, 14)}-${randomUUID3().slice(0, 6)}`;
   if (typeof id !== "string" || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
   if (args.previous !== void 0 && (typeof args.previous !== "string" || !ID_RE.test(args.previous))) fail("previous: the earlier review's id");
   if (!Array.isArray(args.findings) || args.findings.length > 500) fail("findings: expected an array of at most 500");
@@ -5773,7 +5773,7 @@ ${shaped.errors.join("\n")}`);
   if (errors.length) fail(`fix these findings and call again (nothing was written):
 ${errors.join("\n")}`);
   if (into) return appendFindings(target.file, findings, { warnings, dropped });
-  const sid = (ctx.env ?? process.env).CLAUDE_CODE_SESSION_ID;
+  const sid = process.env.CLAUDE_CODE_SESSION_ID;
   const createdBy = isObj5(args.createdBy) ? pick(args.createdBy, ["agent", "sessionId"]) : sid ? { agent: "claude", sessionId: sid } : void 0;
   const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
   if (typeof usage === "string") fail(usage);
@@ -5844,7 +5844,7 @@ async function reviewSkillsReport(args, ctx) {
   if (!isSession(args.session)) fail("session: the session string Verdict gave you");
   const list = skillsOf(args.skills);
   if (typeof list === "string") fail(`skills${list}`);
-  const at2 = ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString();
+  const at2 = (/* @__PURE__ */ new Date()).toISOString();
   await updateReview(file, (r) => ({ ...r, skills: { session: args.session, at: at2, list } }));
   return { path: file, skills: list.length };
 }
@@ -5950,7 +5950,7 @@ async function reviewAnswer(args, ctx) {
   const { file } = await locate(args, ctx);
   const findingId = text(args, "findingId", { max: 80 });
   const answer = text(args, "text");
-  const entry = { id: randomUUID3(), from: "agent", text: answer, at: ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString() };
+  const entry = { id: randomUUID3(), from: "agent", text: answer, at: (/* @__PURE__ */ new Date()).toISOString() };
   const next = await updateReview(
     file,
     (r) => r.findings.some((f) => f.id === findingId) ? { ...r, findings: r.findings.map((f) => f.id === findingId ? { ...f, thread: [...f.thread, entry] } : f) } : `findingId: no finding ${findingId}`
@@ -5960,7 +5960,7 @@ async function reviewAnswer(args, ctx) {
 async function reviewReply(args, ctx) {
   const id = text(args, "id", { max: 80 });
   if (!ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
-  await writeReply(ctx.env?.HOME ?? homedir(), id, { text: text(args, "text"), at: ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString() });
+  await writeReply(homedir(), id, { text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString() });
   return { id, delivered: true };
 }
 async function reviewAttachFix(args, ctx) {
@@ -5996,7 +5996,7 @@ async function reviewAttachFix(args, ctx) {
   if (unexplained.length)
     fail(`explain every changed hunk: give fixes[].changes [{ line, findingId }] (the finding it serves) or [{ line, reason }] (one line why), with line a new-side line inside the hunk. Not explained:
 ${unexplained.join("\n")}`);
-  const at2 = ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString();
+  const at2 = (/* @__PURE__ */ new Date()).toISOString();
   const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
   if (typeof usage === "string") fail(usage);
   const checks = args.checks === void 0 ? void 0 : checksOf(args.checks);
@@ -6064,7 +6064,7 @@ async function reviewAddExplainSteps(args, ctx) {
   const requests = f.explain?.requests ?? [];
   for (const a of answers) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`);
   const steps = args.steps.map((s) => isObj5(s) ? { ...s, id: typeof s.id === "string" && ID_RE.test(s.id) ? s.id : randomUUID3() } : s);
-  const at2 = ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString();
+  const at2 = (/* @__PURE__ */ new Date()).toISOString();
   let total = 0;
   await updateReview(file, (now) => ({
     ...now,

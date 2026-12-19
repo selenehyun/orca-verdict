@@ -11,7 +11,7 @@ const dirs: string[] = []
 afterEach(async () => {
   for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true })
 })
-const call = (root: string, name: string, args: Record<string, unknown>) => callTool(name, args, { cwd: root, now }) as Promise<Record<string, unknown>>
+const call = (root: string, name: string, args: Record<string, unknown>) => callTool(name, args, { cwd: root }) as Promise<Record<string, unknown>>
 const read = async (file: string) => {
   const p = parseReview(await readFile(file, 'utf8'))
   if (!p.ok) throw new Error(p.errors.join('\n'))
@@ -48,7 +48,9 @@ test('MCP: the session reports its skills, each skill adds tagged findings into 
   const file = created.path as string
 
   await call(root, 'review_skills_report', { path: file, session: 'term-1', skills: [{ name: 'code-review', description: '정확성 리뷰\nmore' }, { name: 'simplify' }, { name: 'code-review' }] })
-  assert.deepEqual((await read(file)).skills, { session: 'term-1', at: now(), list: [{ name: 'code-review', description: '정확성 리뷰' }, { name: 'simplify', description: '' }] })
+  const { at: reportedAt, ...skills } = (await read(file)).skills!
+  assert.match(reportedAt, /^\d{4}-\d\d-\d\dT/)
+  assert.deepEqual(skills, { session: 'term-1', list: [{ name: 'code-review', description: '정확성 리뷰' }, { name: 'simplify', description: '' }] })
 
   // The worker starts the run (skills.run); the agent reports into the same review, tagged.
   await updateReview(file, (r) => startRun(r, 'term-1', ['code-review', 'simplify']))

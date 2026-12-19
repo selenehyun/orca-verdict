@@ -9,6 +9,8 @@ import { makeRepo, strict } from '../src/test-repo'
 import { callTool } from './tools'
 
 const now = () => '2026-12-18T10:00:00Z'
+// Run inside a Claude Code session or not, reviews here record no session of their own.
+delete process.env.CLAUDE_CODE_SESSION_ID
 const dirs: string[] = []
 afterEach(async () => {
   for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true })
@@ -19,7 +21,7 @@ async function repo() {
   return r
 }
 type Out = Record<string, unknown> & { path: string; warnings?: string[]; dropped?: { id: string; why: string }[]; revisits?: string[] }
-const call = (root: string, name: string, args: Record<string, unknown>) => callTool(name, args, { cwd: root, now, env: {} }) as Promise<Out>
+const call = (root: string, name: string, args: Record<string, unknown>) => callTool(name, args, { cwd: root }) as Promise<Out>
 const REPO = { base: 'main', head: 'feature' }
 const caps = (o: Record<string, unknown> = {}) => strict({ id: 'caps', file: 'src/a.ts', line: 2, severity: 'warning', title: '대문자 TWO가 그대로 화면에 나갑니다', shortTitle: 'TWO가 대문자', message: 'm', ...o }, 'TWO')
 async function read(file: string): Promise<Review> {
