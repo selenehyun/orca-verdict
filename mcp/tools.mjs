@@ -4717,7 +4717,10 @@ var unconfirmedOf = (o) => o.unconfirmed === true ? { unconfirmed: true } : {};
 var MAX_ERRORS = 20;
 var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isLineNo = (v) => Number.isSafeInteger(v) && v > 0;
-var isPlace = (shown, path, line, outside) => isLineNo(line) && typeof path === "string" && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(line) ?? true));
+var isPlace = (shown, path, line, outside, endLine) => {
+  const at2 = (n) => isLineNo(n) && typeof path === "string" && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true));
+  return at2(line) && (endLine === void 0 || at2(endLine) && endLine >= line);
+};
 var oneOf = (list, v) => typeof v === "string" && list.includes(v);
 function parseReview(text2) {
   let data;
@@ -5287,14 +5290,14 @@ var sentEntries = (findings, sent) => {
 var split = (x) => x.includes(":") ? [x.slice(0, x.indexOf(":")), x.slice(x.indexOf(":") + 1)] : [x, ""];
 var ENTRY = /^(open|accepted|dismissed)(=[^:]*)?(:why@[^:]*)?(:reopened@.*?)?(:note@[^:]*)?(:ask@[^:]*)?$/;
 function olderEntries(findings, body) {
-  const state = new Map(findings.map((f) => [f.id, f.decision?.state ?? "open"]));
+  const state = new Set(findings.map((f) => f.id));
   const readings = [];
   const walk = (p, acc) => {
     if (readings.length > 16) return;
     if (p >= body.length) return void readings.push(acc);
     const end = (from) => body.indexOf(",", from) < 0 ? body.length : body.indexOf(",", from);
     let known2 = false;
-    for (const id of state.keys()) {
+    for (const id of state) {
       if (!body.startsWith(`${id}:`, p)) continue;
       const from = p + id.length + 1;
       const rest = body.slice(from, end(from));
@@ -5305,7 +5308,8 @@ function olderEntries(findings, body) {
   };
   walk(0, []);
   if (readings.length === 1) return readings[0];
-  const own2 = readings.filter((r) => r.every(([id, rest]) => !state.has(id) || rest.startsWith(state.get(id))));
+  const sent = findings.filter((f) => f.decision?.submitted);
+  const own2 = readings.filter((r) => sent.every((f) => r.some(([id, rest]) => id === f.id && rest.startsWith(f.decision.state))));
   return own2.length === 1 ? own2[0] : void 0;
 }
 function handedOver(r, f) {
@@ -6244,7 +6248,7 @@ ${shaped.errors.join("\n")}`);
       let hit;
       for (const l of places) {
         const path = typeof l.path === "string" ? given.get(l.path) ?? (shown.has(l.path) ? l.path : await fromTop(l.path, [])) : void 0;
-        if (isPlace(shown, path, l.line, f.kind === "pre-existing")) {
+        if (isPlace(shown, path, l.line, f.kind === "pre-existing", l.endLine)) {
           hit = { ...l, path };
           break;
         }

@@ -58,26 +58,36 @@ async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, foun
   return found
 }
 
-/** The review file the editor has open, anywhere in `dirs` (the workspaces): the one with this review id when the editor
- *  knows it, else this title and these finding ids, whose text is one the tab last had from disk or wrote (`tags`,
- *  editor/sync.ts diskTags). Orca gives the editor's frame no path, so this is the one rule for which file a tab is:
- *  exactly one file across every workspace must match, else nothing is read or written by guess (a copy with the
- *  same text, a file that changed or moved since the tab saw it, a tab from a build that sends no tags). Undefined
- *  when no file holds the review. */
-export async function findReviewFile(dirs: string[], title: string, ids: string[], id: string | undefined, tags: string[] | undefined): Promise<string | undefined> {
+/** The review file the editor has open: the one with this review id when the editor knows it, else this title and these
+ *  finding ids, whose text is one the tab last had from disk or wrote (`tags`, editor/sync.ts diskTags). Orca gives the
+ *  editor's frame no path, so this is the one rule for which file a tab is, and nothing is read or written by guess.
+ *  `own`: the workspace the tab was bound to when it opened. When it holds the review it is the only place looked at: a
+ *  file there whose text the tab does not have is the tab lagging behind a write (refused), never a copy elsewhere.
+ *  Otherwise every workspace in `dirs`, where a tie of identical copies goes to the one in `focused`. Undefined when no
+ *  file holds the review; a tab from a build that sends no tags is told to reload. */
+export async function findReviewFile(dirs: string[], title: string, ids: string[], id: string | undefined, tags: string[] | undefined, where: { own?: string; focused?: string } = {}): Promise<string | undefined> {
   const want = [...ids].sort().join('\n')
-  const hits = new Map<string, string>() // file → its text's tag
-  for (const dir of new Set(dirs)) {
-    for (const file of await reviewFiles(dir)) {
-      if (hits.has(file)) continue // a workspace inside another
-      const text = await readFile(file, 'utf8').catch(() => '')
-      if (id !== undefined && !text.includes(id)) continue // most files are not it: skip their parse
-      const r = parseReview(text)
-      if (r.ok && (id !== undefined ? r.review.id === id : r.review.title === title && r.review.findings.map((f) => f.id).sort().join('\n') === want)) hits.set(file, textTag(text))
+  const holding = async (roots: string[]) => {
+    const hits = new Map<string, string>() // file → its text's tag
+    for (const dir of new Set(roots)) {
+      for (const file of await reviewFiles(dir)) {
+        if (hits.has(file)) continue // a workspace inside another
+        const text = await readFile(file, 'utf8').catch(() => '')
+        if (id !== undefined && !text.includes(id)) continue // most files are not it: skip their parse
+        const r = parseReview(text)
+        if (r.ok && (id !== undefined ? r.review.id === id : r.review.title === title && r.review.findings.map((f) => f.id).sort().join('\n') === want)) hits.set(file, textTag(text))
+      }
     }
+    return hits
   }
+  let hits = where.own ? await holding([where.own]) : new Map<string, string>()
+  const inOwn = hits.size > 0
+  if (!inOwn) hits = await holding(dirs)
   if (!hits.size) return undefined
-  const mine = [...hits].filter(([, tag]) => tags?.includes(tag)).map(([file]) => file)
+  if (!tags) throw new Error(coded('handoff.olderTab'))
+  let mine = [...hits].filter(([, tag]) => tags.includes(tag)).map(([file]) => file)
+  const focused = where.focused
+  if (!inOwn && mine.length > 1 && focused && mine.filter((f) => isInside(focused, f)).length === 1) mine = mine.filter((f) => isInside(focused, f))
   if (mine.length === 1) return mine[0]
   throw new Error(coded(mine.length ? 'handoff.ambiguous' : 'handoff.notThisFile', { files: [...(mine.length ? mine : hits.keys())].join(', ') }))
 }

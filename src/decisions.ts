@@ -250,14 +250,14 @@ const ENTRY = /^(open|accepted|dismissed)(=[^:]*)?(:why@[^:]*)?(:reopened@.*?)?(
  *  of known ids followed by a well-formed rest (values were encoded, so a rest ends at the next `,`). More than one:
  *  the one whose states are the findings' own; still more than one (or none of them), undefined. */
 function olderEntries(findings: Finding[], body: string): Entry[] | undefined {
-  const state = new Map(findings.map((f) => [f.id, f.decision?.state ?? 'open']))
+  const state = new Set(findings.map((f) => f.id))
   const readings: Entry[][] = []
   const walk = (p: number, acc: Entry[]): void => {
     if (readings.length > 16) return // a crafted key: ambiguous anyway
     if (p >= body.length) return void readings.push(acc)
     const end = (from: number) => (body.indexOf(',', from) < 0 ? body.length : body.indexOf(',', from))
     let known = false
-    for (const id of state.keys()) {
+    for (const id of state) {
       if (!body.startsWith(`${id}:`, p)) continue
       const from = p + id.length + 1
       const rest = body.slice(from, end(from))
@@ -269,7 +269,11 @@ function olderEntries(findings: Finding[], body: string): Entry[] | undefined {
   }
   walk(0, [])
   if (readings.length === 1) return readings[0]
-  const own = readings.filter((r) => r.every(([id, rest]) => !state.has(id) || rest.startsWith(state.get(id)!)))
+  // Only what the file proves picks a reading: a decision still marked submitted was in the last key as it is. A draft
+  // proves nothing (it may be new since), so a key still open to more than one reading counts as not sent: sending
+  // twice is undone by the agent, a decision never sent is lost.
+  const sent = findings.filter((f) => f.decision?.submitted)
+  const own = readings.filter((r) => sent.every((f) => r.some(([id, rest]) => id === f.id && rest.startsWith(f.decision!.state))))
   return own.length === 1 ? own[0] : undefined
 }
 /** Whether the agent has this finding's decision as it is now: marked submitted, or changed and put back to what the last
@@ -309,7 +313,7 @@ export function resend(r: Review, sent: string | undefined): { key: string; chan
         .map((f) => entryOf(f, uri, v2 || v3 || sent.includes('=') || after(f.decision?.at ?? ''), v2 || v3 || later(f, false), v3 || later(f, true), after(f.decision?.at ?? '')))
   // An older build let a finding outside the change keep a decision; submit now drops it, so its old entry is not a change.
   const outside = new Set(v5 || v4 ? [] : next.findings.filter((f) => !needsDecision(f)).map((f) => f.id))
-  const entries = sentEntries(next.findings, sent)
+  const entries = sentEntries(r.findings, sent) // what is submitted before this press proves an older key's reading, not the press
   // An older key that reads more than one way: every finding counts as changed, so nothing goes out or ends on its own
   // (ask again, a finished round), and a press sends it all.
   if (!entries) return { key, changed: Math.max(1, new Set(ours.map((x) => x[0])).size) }

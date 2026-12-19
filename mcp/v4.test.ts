@@ -476,9 +476,10 @@ test('import: Claude Code code-review findings map severity, verdict and the sce
 test('import: a place is taken by the parser\'s rule, the first one the diff shows; none is dropped with the reason', async () => {
   const { root } = await repo()
   const item = (n: number, locations: unknown[]) => ({ n, section: 'fix', severity: 'yellow', title: `item ${n}`, what: 'w', locations })
-  const report = { schema: 'self-review-report/1', target: 'pr-9', base: 'main', head: 'feature', items: [item(1, [{ path: 'README.md', line: 1 }, { path: 'src/a.ts', line: 2 }]), item(2, [{ path: 'src/a.ts', line: 0 }])] }
+  const report = { schema: 'self-review-report/1', target: 'pr-9', base: 'main', head: 'feature', items: [item(1, [{ path: 'README.md', line: 1 }, { path: 'src/a.ts', line: 2 }]), item(2, [{ path: 'src/a.ts', line: 0 }]), item(3, [{ path: 'src/a.ts', line: 2, endLine: 9 }, { path: 'src/a.ts', line: 2 }])] }
   const out = await call(root, 'review_import', { data: report })
-  assert.deepEqual((await read(out.path)).findings.map((f) => [f.id, f.file, f.line]), [['n1', 'src/a.ts', 2]])
+  // A range must end on a shown line too (line 9 is not): the next place is taken instead of the import failing.
+  assert.deepEqual((await read(out.path)).findings.map((f) => [f.id, f.file, f.line, f.endLine]), [['n1', 'src/a.ts', 2, undefined], ['n3', 'src/a.ts', 2, undefined]])
   assert.deepEqual(out.dropped?.map((d) => d.id), ['n2'])
   // Claude Code findings: a line 0 is no place either.
   const cc = await call(root, 'review_import', { data: [{ file: 'src/a.ts', line: 0, summary: 'zero', failure_scenario: 'a → b', severity: 'important' }, { file: 'src/a.ts', line: 2, summary: 'two', failure_scenario: 'a → b', severity: 'important' }], repo: REPO })

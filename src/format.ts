@@ -249,9 +249,11 @@ export const textTag = (text: string) => {
 }
 /** Where a finding may be: a positive line, on a line the diff shows in one of its files (`shown`: path → the lines
  *  shown, undefined when they cannot be checked), or for one found outside the change (`outside`) anywhere inside
- *  the repository. The one rule: the parser, review_create and the imports that pick a location by it. */
-export const isPlace = (shown: ReadonlyMap<string, ReadonlySet<number> | undefined>, path: unknown, line: unknown, outside: boolean): boolean =>
-  isLineNo(line) && typeof path === 'string' && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(line) ?? true))
+ *  the repository; with `endLine`, the range ends on such a line too, not before `line`. The one rule: the parser, review_create and the imports that pick a location by it. */
+export const isPlace = (shown: ReadonlyMap<string, ReadonlySet<number> | undefined>, path: unknown, line: unknown, outside: boolean, endLine?: unknown): boolean => {
+  const at = (n: unknown) => isLineNo(n) && typeof path === 'string' && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true))
+  return at(line) && (endLine === undefined || (at(endLine) && (endLine as number) >= (line as number)))
+}
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v)
 
 /** Parses v1 (no `version`), v2, v3 or v4 text into a v4 review. A v1 file loads as status `open` with no decisions. */

@@ -295,7 +295,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
       let hit: Obj | undefined
       for (const l of places) {
         const path = typeof l.path === 'string' ? (given.get(l.path) ?? (shown.has(l.path) ? l.path : await fromTop(l.path, []))) : undefined
-        if (isPlace(shown, path, l.line, f.kind === 'pre-existing')) {
+        if (isPlace(shown, path, l.line, f.kind === 'pre-existing', l.endLine)) {
           hit = { ...l, path }
           break
         }

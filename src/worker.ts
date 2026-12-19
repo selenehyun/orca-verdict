@@ -284,14 +284,15 @@ export default function activate(orca: OrcaWorkerApi): void {
   const handoffs = new Map<string, Promise<HandoffResult>>()
   const claimed = new Set<string>()
   /** The review file (found by its title and finding ids) and the workspace that holds it. */
-  async function reviewFile(title: string, findingIds: string[], workspacePath?: string, id?: string, tags?: string[]) {
+  /** `bind`: the first request of a tab, whose workspacePath is only the file's own hint, not where the tab was bound. */
+  async function reviewFile(title: string, findingIds: string[], workspacePath?: string, id?: string, tags?: string[], bind = false) {
     const { workspaces } = await orca.host.call('workspace.list')
     const local = workspaces.filter(isLocal)
     const named = workspacePath ? local.filter((w) => trimSlash(w.path) === trimSlash(workspacePath)) : []
     const focused = await resolveWorkspace(orca).then((w) => [w], () => [])
-    // The review's own workspace first, then the focused one, then any: the file is found by its title and finding ids.
+    // The workspace the tab was bound to, alone when it holds the review; else any, a tie going to the focused one.
     const order = [...named, ...focused, ...local]
-    const file = await findReviewFile(order.map((w) => w.path), title, findingIds, id, tags)
+    const file = await findReviewFile(order.map((w) => w.path), title, findingIds, id, tags, { ...(bind ? {} : { own: named[0]?.path }), focused: focused[0]?.path })
     // Not found on this machine: a remote workspace says so instead of "no file".
     if (!file) throw await resolveWorkspace(orca, workspacePath).then(() => new Error(coded('handoff.noFile')), (e: Error) => (codeOf(e.message) === 'workspace.remote' ? e : new Error(coded('handoff.noFile'))))
     const ws = order.filter((w) => isInside(w.path, file)).sort((a, b) => b.path.length - a.path.length)[0]
@@ -301,7 +302,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   // Where the editor's file lives, found once when it opens: every later request names this workspace, so
   // moving the focus (to a bot chat, another worktree) never moves the review's git, checks or files.
   orca.panels.handle('review.bind', async ({ title, findingIds, workspacePath, id, tags }) => {
-    const { file, ws } = await reviewFile(title, findingIds, workspacePath, id, tags)
+    const { file, ws } = await reviewFile(title, findingIds, workspacePath, id, tags, true)
     if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
     return { workspacePath: ws.path, gen: WORKER_GEN }
   })

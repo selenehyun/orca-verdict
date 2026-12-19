@@ -93,9 +93,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   /** The review's file, for a prompt to the agent in `ws`: its own workspace (the one the editor is bound to) before the
    *  agent's, which may hold a copy with the same id. `workspace` names it in the prompt when it is not the agent's own
    *  (the MCP tools look there by default). */
-  const locate = async (ws: Ws, own: (string | undefined)[], review: SkillsWhere['review']) => {
+  const locate = async (ws: Ws, own: (string | undefined)[], review: SkillsWhere['review'], tab: string | undefined) => {
     const bound = own.filter((d): d is string => !!d)
-    const file = await findReviewFile([...bound, ws.path], review.title, review.findingIds, review.id, review.tags)
+    const file = await findReviewFile([...bound, ws.path], review.title, review.findingIds, review.id, review.tags, { own: tab })
     return file && { file, workspace: bound.find((d) => d !== ws.path && isInside(d, file)) }
   }
   // The agent waits for an answer in its terminal (typing there would answer its prompt): the person is taken there.
@@ -127,7 +127,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     // The review file and the runner setting are looked up meanwhile; deliver still comes after all three.
     const [at, runner] = await Promise.all([
       // Several copies and no telling which is the tab's: said, not asked without the way back to the card.
-      review && findingId ? locate(ws, [workspacePath], review).catch((e: Error) => (codeOf(e.message) === 'handoff.ambiguous' || codeOf(e.message) === 'handoff.notThisFile' ? Promise.reject(e) : undefined)) : undefined,
+      review && findingId ? locate(ws, [workspacePath], review, workspacePath).catch((e: Error) => (codeOf(e.message) === 'handoff.ambiguous' || codeOf(e.message) === 'handoff.notThisFile' ? Promise.reject(e) : undefined)) : undefined,
       orca.settings.get('agentRunner').catch(() => undefined),
       orca.host.call('workspace.open', { workspaceId: ws.id })
     ])
@@ -149,9 +149,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
   orca.panels.handle('ask.replies', async ({ ids }) => ({ replies: await takeReplies(homedir(), Array.isArray(ids) ? ids.slice(0, 50) : []) }))
   // 리뷰 스킬: the review file the session reports into.
-  const reviewOf = async ({ workspacePath, github, home, review }: SkillsWhere) => {
+  const reviewOf = async ({ workspacePath, github, home, bound, review }: SkillsWhere) => {
     const ws = await place(workspacePath, github)
-    const at = await locate(ws, [home, workspacePath], review)
+    const at = await locate(ws, [bound, home, workspacePath], review, bound)
     if (!at) throw new Error(coded('skills.noFile'))
     return { ws, ...at }
   }

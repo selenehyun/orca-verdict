@@ -229,6 +229,8 @@ test('which file a tab is: exactly one file across the workspaces with the tab\'
   const find = (dirs: string[], tags: string[]) => findReviewFile(dirs, 'Caps', ['caps'], 'r1', tags)
   // The only file holding the review, but not the text the tab has (it changed or moved since).
   await assert.rejects(find([root], ['x']), /handoff\.notThisFile/)
+  // A tab from a build that sends no tags: told to reload, the one thing that helps.
+  await assert.rejects(findReviewFile([root], 'Caps', ['caps'], 'r1', undefined), /handoff\.olderTab/)
   assert.equal(await find([root], [textTag(text)]), file)
   // The tab has an older copy in another workspace open: found, though the first workspace holds the id.
   const other = await mkdtemp(join(tmpdir(), 'verdict-other-'))
@@ -240,6 +242,37 @@ test('which file a tab is: exactly one file across the workspaces with the tab\'
     // The same text twice: no telling which, though one is named by the id.
     await writeFile(copy, text)
     await assert.rejects(find([root, other], [textTag(text)]), /handoff\.ambiguous/)
+  } finally {
+    await rm(other, { recursive: true, force: true })
+  }
+})
+
+test('two worktrees with the same review: the tab binds to the focused one, hands off there, and never falls to the other', async () => {
+  const { root, file } = await reviewFile()
+  const other = await mkdtemp(join(tmpdir(), 'verdict-other-'))
+  try {
+    const copy = join(other, '.orca', 'reviews', 'r1.orcareview')
+    await mkdir(join(other, '.orca', 'reviews'), { recursive: true })
+    await writeFile(copy, await readFile(file, 'utf8')) // a tracked review: the same text in both
+    const host = mockHost({
+      capabilities: CAPS,
+      results: {
+        'workspace.list': { workspaces: [workspaces(root).workspaces[0], { id: 'ws-2', kind: 'worktree', name: 'other', path: other, branch: 'other', hostId: 'local' }], truncated: false },
+        'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
+        'agents.list': { agents: [] },
+        'agent.listSessions': { sessions: [], truncated: false },
+        'agent.launch': { terminalId: 't-launch' }
+      }
+    })
+    worker = await mountWorker(main, { host })
+    const tags = await tagsOf(file)
+    assert.equal((await worker.request('review.bind', { title: 'Caps', findingIds: ['caps'], id: 'r1', tags }, { panel: 'review-tour' })).workspacePath, root)
+    const where = { title: 'Caps', findingIds: ['caps'], id: 'r1', workspacePath: root, tags }
+    assert.equal((await worker.request('review.handoff', where, { panel: 'review-tour' })).file, file)
+    await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
+    assert.ok((await read(file)).handoff && !(await read(copy)).handoff)
+    // The bound file was written since and the tab does not show it yet: its tags now match only the other copy.
+    await assert.rejects(worker.request('review.diskText', where, { panel: 'review-tour' }), /handoff\.notThisFile/)
   } finally {
     await rm(other, { recursive: true, force: true })
   }
