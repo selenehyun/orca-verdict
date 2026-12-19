@@ -482,6 +482,14 @@ if (process.argv[5] === 'gh') {
     await shot('agent-ask')
     await press('.gh-ask button.primary'); await sleep(800); await shot('agent-sent')
   }
+  // 고치게 하기 while the agent that wrote the review waits for input: the wait says so and offers its terminal.
+  if (scene === 'handoffwait') {
+    await ev(`window.__handlers['review.diskText'] = async () => ({ text: window.__text }); window.__handlers['review.handoff'] = async () => ({ file: 'x' }); window.__pon['review.finish'].forEach((f) => f({}))`)
+    await sleep(600)
+    await press('.summary .btn.primary')
+    await ev(`window.__pon['handoff.progress'].forEach((f) => f({ text: '\\u2063i18n:handoff.agentBusyWait', terminalId: 't-1' }))`)
+    await sleep(400); await shot('handoff-wait')
+  }
   // A file comment box (파일 코멘트), typed into.
   if (scene === 'filecomment') {
     await press('button', '파일 코멘트'); await type('이 파일 전체에 대한 코멘트예요'); await shot('file-comment')

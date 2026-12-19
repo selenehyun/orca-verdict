@@ -16,7 +16,7 @@ import { parseReview } from './format'
 import { updateReview } from '../mcp/tools'
 import type { SkillsWhere } from './protocol'
 import { resolveAgent } from './agents'
-import { coded } from './i18n'
+import { coded, codeOf } from './i18n'
 
 type Ws = { id: string; name: string; path: string; branch?: string | null }
 type Deps = { resolveWorkspace: (path?: string) => Promise<Ws> }
@@ -43,6 +43,13 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
   return same.find((w) => branch && w.branch?.replace(/^refs\/heads\//, '') === branch) ?? same.find((w) => w.origin) ?? same[0]
 }
 
+/** A remote (SSH, runtime) workspace that looks like the repo's (its project or its folder named after it): Verdict can't read its git from here, so the refusal names it instead of saying there is none. */
+async function remoteFor(orca: OrcaWorkerApi, name: string): Promise<string | undefined> {
+  const n = name.toLowerCase()
+  const { workspaces } = await orca.host.call('workspace.list')
+  return workspaces.find((w) => w.hostId !== 'local' && w.hostId !== null && (w.project?.toLowerCase() === n || w.path.toLowerCase().split(/[\\/]/).at(-1) === n))?.name
+}
+
 const IDLE = new Set(['done', 'waiting'])
 async function liveAgent(orca: OrcaWorkerApi, ws: Ws): Promise<SessionAgent | undefined> {
   const live = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => a.terminalId)
@@ -61,8 +68,16 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   const place = async (workspacePath?: string, github?: { owner: string; repo: string; headRef?: string }): Promise<Ws> => {
     if (!github) return deps.resolveWorkspace(workspacePath)
     const ws = await workspaceForPr(orca, `${github.owner}/${github.repo}`, github.headRef)
-    if (!ws) throw new Error(coded('agent.noWorkspace', { repo: `${github.owner}/${github.repo}` }))
+    if (!ws) throw new Error(coded('agent.noWorkspace', { repo: `${github.owner}/${github.repo}`, remote: (await remoteFor(orca, github.repo).catch(() => undefined)) ?? 'none' }))
     return ws
+  }
+  // The agent waits for an answer in its terminal (typing there would answer its prompt): the person is taken there.
+  const unblock = async (e: unknown): Promise<never> => {
+    const b = e as Error & { terminalId?: string; agent?: string }
+    if (codeOf(b.message) !== 'handoff.agentBusy' || !b.terminalId) throw e
+    const agent = b.agent ?? 'agent'
+    const shown = await orca.host.call('terminal.focus', { terminalId: b.terminalId }).then(() => true, () => false)
+    throw new Error(shown ? coded('agent.blockedAsk', { agent }) : coded('agent.gaveUp', { what: coded('agent.blocked', { agent }), how: coded('agent.blockedHow') }))
   }
 
   orca.panels.handle('agent.attach', async ({ workspacePath, github, start, pr }) => {
@@ -89,7 +104,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     ])
     const text = file ? `${prompt} Then record your answer in Verdict with the verdict MCP tool review_answer { path: "${file}", findingId: "${findingId}", text }.` : prompt
     const fixAgent = resolveAgent(runner, 'explain').agent
-    const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0 })
+    const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0 }).catch(unblock)
     return { ...sent, workspace: { id: ws.id, name: ws.name } }
   })
 
@@ -118,7 +133,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     const fixAgent = resolveAgent(runner, 'explain').agent
     const named = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.find((a) => a.terminalId === terminalId)
     const to = named?.sessionId ? { sessionId: named.sessionId, ...(named.agent ? { agent: named.agent } : {}) } : { anyLive: true }
-    const sent = await deliver(orca, ws, text, { ...to, fixAgent, focused: async () => true, idleWaitMs: 0 })
+    const sent = await deliver(orca, ws, text, { ...to, fixAgent, focused: async () => true, idleWaitMs: 0 }).catch(unblock)
     return { agent: sent.agent, terminalId: sent.terminalId }
   }
   // Each tab of a review asks on open: one ask per session and review a minute (a refresh forces one).
