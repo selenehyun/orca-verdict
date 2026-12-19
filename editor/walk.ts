@@ -684,15 +684,20 @@ let gen = 0
 let renewing = 0
 const isSeen = (v: unknown): v is Seen => !!v && typeof v === 'object' && typeof (v as Seen).findings === 'object' && Array.isArray((v as Seen).hunks)
 export async function loadSeen(r: Review) {
+  // A read that failed before (the tab had no file yet) holds nothing back.
+  clearTimeout(changesTimer)
+  changesTimer = changesAt = 0
+  const ws = wsNow(r)
+  const at = (id: string) => `seen:${id}${ws ? `@${ws}` : ''}`
+  const id = ledgerKey(r).slice('cost:'.length)
+  // Bound again to the same file: the state stays, with the outside change the person is reading.
+  if (seen && seenKey === at(id)) return
   const g = ++gen
   // Nothing read for the state before this one may land on it, nor start while it loads (refreshChanges needs `seen`).
   seen = undefined
   changed = []
   outsideOpen = undefined
-  changesAt = 0
-  seenAt = wsNow(r)
-  const at = (id: string) => `seen:${id}${seenAt ? `@${seenAt}` : ''}`
-  const id = ledgerKey(r).slice('cost:'.length)
+  seenAt = ws
   seenKey = at(id)
   // A state kept without its workspace (an older version) may hold another checkout's snapshot: only its findings count.
   const load = async (id: string): Promise<Seen | undefined> => {
