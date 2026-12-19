@@ -1,8 +1,6 @@
 /** What a human does to a review, as a pure reducer, plus the counts the UI and status bar show. */
-import { levelOf, mustLevels } from './scale'
-import { DISMISS_REASONS, type Decision, type DismissReason, type ExplainRequest, type Finding, type FixVerdict, type Note, type Review } from './format'
+import { type Decision, type DiffLine, DISMISS_REASONS, type DismissReason, type ExplainRequest, type Finding, type FindingKind, type Fix, type FixVerdict, levelOf, mustLevels, type Note, type Review, type ReviewFile } from './format'
 import { t } from './i18n'
-import { needsDecision } from './finding-rules'
 
 export type Action =
   | { type: 'accept'; ids: string[]; at: string }
@@ -212,3 +210,170 @@ export const sendBlocked = (r: Review, sent: string | undefined, busy: boolean):
  *  done). Verdict then offers 다시 리뷰 요청 (a new round in the same agent session). */
 export const roundDone = (r: Review): boolean =>
   !!r.handoff && r.status !== 'open' && resend(r, r.handoff.key).changed === 0 && (r.status === 'done' || r.findings.some((f) => !!f.fix))
+
+// ---------- notify ----------
+// What the person hears about when they are not looking at a review: agent answers and attached
+// fixes, each counted once by id, so a file read again (another status change) never says it twice.
+export type Marks = { answers: string[]; fixes: string[] }
+
+/** Every agent answer (thread entry id) and attached fix (finding id + its time) in `r`. */
+export function marksOf(r: Review): Marks {
+  return {
+    answers: r.findings.flatMap((f) => f.thread.filter((e) => e.from === 'agent').map((e) => `${f.id}/${e.id}`)),
+    fixes: r.findings.flatMap((f) => (f.fix ? [`${f.id}@${f.fix.at ?? f.fix.commit ?? JSON.stringify(f.fix.hunks)}`] : []))
+  }
+}
+
+/** How many answers and fixes `now` has that `before` did not. */
+export function newsSince(before: Marks, now: Marks): { answers: number; fixes: number } {
+  const was = (xs: string[]) => new Set(xs)
+  const [a, f] = [was(before.answers), was(before.fixes)]
+  return { answers: now.answers.filter((x) => !a.has(x)).length, fixes: now.fixes.filter((x) => !f.has(x)).length }
+}
+
+// ---------- delta ----------
+/**
+ *  "마지막으로 본 이후": what changed in a review since the person last looked at it. Per person (the
+ *  editor keeps `Seen` in orca.storage by review), pure here. Three kinds of new: a fix the agent
+ *  attached, an agent answer in a finding's thread, and changed lines outside every finding (from the
+ *  worker's `git diff <snapshot>`, where the snapshot is the working tree when the person last looked). */
+export type Seen = {
+  at: string
+  /** A commit of the working tree then (`git stash create`, or HEAD when it was clean). */
+  snap?: string
+  /** Per finding: the fix's `at` and how many agent entries its thread had. */
+  findings: Record<string, { fixAt?: string; agent: number }>
+  /** Outside changes already looked at since `snap`. */
+  hunks: string[]
+}
+export type OutsideChange = { id: string; path: string; line: number; adds: number; dels: number; lines: DiffLine[] }
+export type Delta = { fixed: string[]; answered: string[]; outside: OutsideChange[]; lines: number }
+export type DeltaItem = { kind: 'finding'; id: string } | { kind: 'outside'; id: string }
+
+const agentEntries = (f: Finding) => f.thread.filter((e) => e.from === 'agent').length
+const seenOf = (f: Finding) => ({ ...(f.fix?.at ? { fixAt: f.fix.at } : {}), agent: agentEntries(f) })
+
+export function snapshot(r: Review, at: string, snap?: string): Seen {
+  return { at, ...(snap ? { snap } : {}), findings: Object.fromEntries(r.findings.map((f) => [f.id, seenOf(f)])), hunks: [] }
+}
+
+/** A short stable id for a changed stretch: its file and its lines. */
+function hunkId(path: string, lines: DiffLine[]) {
+  let h = 5381
+  for (const c of path + '\n' + lines.map((l) => `${l.type[0]}${l.text}`).join('\n')) h = ((h << 5) + h + c.charCodeAt(0)) | 0
+  return `${path}:${(h >>> 0).toString(36)}`
+}
+
+/** Lines near a finding (its range ± 3) or inside one of its fixes count as that finding's, not outside. */
+const NEAR = 3
+function inFinding(r: Review, path: string, from: number, to: number) {
+  return r.findings.some((f) => {
+    if (f.file !== path) return false
+    if (from <= (f.endLine ?? f.line) + NEAR && to >= f.line - NEAR) return true
+    const fixed = (f.fix?.hunks ?? []).flatMap((h) => h.lines).flatMap((l) => (l.newNo !== undefined && l.type !== 'ctx' ? [l.newNo] : []))
+    return fixed.some((n) => n >= from && n <= to)
+  })
+}
+
+export function deltaOf(r: Review, seen: Seen | undefined, changed: readonly ReviewFile[]): Delta {
+  if (!seen) return { fixed: [], answered: [], outside: [], lines: 0 }
+  const fixed = r.findings.filter((f) => f.fix?.at && f.fix.at !== seen.findings[f.id]?.fixAt).map((f) => f.id)
+  const answered = r.findings.filter((f) => agentEntries(f) > (seen.findings[f.id]?.agent ?? 0)).map((f) => f.id)
+  const outside: OutsideChange[] = []
+  for (const file of changed)
+    for (const h of file.hunks ?? []) {
+      const lines = h.lines.filter((l) => l.type !== 'ctx')
+      if (!lines.length) continue
+      const adds = lines.filter((l) => l.type === 'add')
+      // A deletion only has the new-side line it sits before (the header's +N).
+      const line = adds[0]?.newNo ?? Number(/\+(\d+)/.exec(h.header)?.[1] ?? 1)
+      const end = adds.at(-1)?.newNo ?? line
+      const id = hunkId(file.path, lines)
+      if (seen.hunks.includes(id) || inFinding(r, file.path, line, end)) continue
+      outside.push({ id, path: file.path, line, adds: adds.length, dels: lines.length - adds.length, lines })
+    }
+  return { fixed, answered, outside, lines: outside.reduce((n, o) => n + o.adds + o.dels, 0) }
+}
+
+/** The one key's order: fixed and answered findings in list order, then outside changes by file. */
+export function deltaItems(d: Delta, order: readonly string[]): DeltaItem[] {
+  const ids = new Set([...d.fixed, ...d.answered])
+  return [...order.filter((id) => ids.has(id)).map((id) => ({ kind: 'finding' as const, id })), ...d.outside.map((o) => ({ kind: 'outside' as const, id: o.id }))]
+}
+
+/** Looked at: the finding's fix and answers, or one outside change, are no longer new. */
+export function markSeen(seen: Seen, r: Review, item: DeltaItem): Seen {
+  if (item.kind === 'outside') return seen.hunks.includes(item.id) ? seen : { ...seen, hunks: [...seen.hunks, item.id] }
+  const f = r.findings.find((x) => x.id === item.id)
+  return f ? { ...seen, findings: { ...seen.findings, [f.id]: seenOf(f) } } : seen
+}
+
+export const isEmpty = (d: Delta) => !d.fixed.length && !d.answered.length && !d.outside.length
+
+// ---------- finding-rules ----------
+/** What makes a finding readable, as checks the MCP server runs on what the review agent sends: hard limits
+ *  (errors) and soft ones (warnings it gets back). Also which section of the list a finding belongs to.
+ *  Pure: shared by the MCP server, the panel model and the tests. Warnings are for the agent, in English. */
+/** The list row and cursor label text (`summary`, stored as `shortTitle`). */
+export const SUMMARY_MAX = 60
+/** Past these the card stops reading at a glance. */
+export const TITLE_SOFT_MAX = 90
+export const MESSAGE_SOFT_MAX = 500
+/** How far from the given line the flagged text may be found (then the line is corrected). */
+export const QUOTE_SEARCH = 20
+
+/** A line reference inside prose: `retry.ts:41`, `L41`, `line 41`, `41번 줄`, `41行目`, `第41行`. */
+const LINE_REF = /[\w-]+\.[A-Za-z]{1,5}:\d+|\bL\d+\b|\blines? \d+|\d+\s*번(째)?\s*줄|\d+\s*行目|第\s*\d+\s*行/i
+export const hasLineRef = (s: string | undefined) => !!s && LINE_REF.test(s)
+
+/** A title that names the defect instead of what happens: ends in a defect noun, or starts with one. */
+const DEFECT_NAME_END = /(누락|없음|부재|미흡|미비|오류|버그|결함|위반|미처리|미사용|부족|문제)[.。]?$|(?:^|\s)(missing|lacks?|bug|issue|violation|problem|error)[.]?$/i
+const DEFECT_NAME_START = /^(missing|no|lack of|unused|incorrect|wrong|bad|improper|unhandled|potential)\b/i
+export const readsAsDefectName = (title: string) => DEFECT_NAME_END.test(title.trim()) || DEFECT_NAME_START.test(title.trim())
+
+/** Things tools already catch (Never Review): type errors, formatting, lint a fixer fixes, import order. */
+const NEVER: [RegExp, string][] = [
+  [/\btype ?(error|check)|\bTS\d{4}\b|타입 (에러|오류)|型エラー|类型错误/i, 'a type error (the type checker catches it)'],
+  [/\bformat(ting)?\b|\bindent(ation)?\b|trailing (comma|whitespace)|\bwhitespace\b|포맷|들여쓰기|공백|フォーマット|格式/i, 'formatting (the formatter fixes it)'],
+  [/\b(es|ox)?lint\b.*\b(--fix|auto-?fix|fixable|fixer)\b|\b(--fix|auto-?fix|fixable)\b.*\blint/i, 'a lint rule with a fixer (the linter fixes it)'],
+  [/import[ /](order|sort)|imports? (are |is )?(not )?(sorted|ordered)|import 순서|インポート順|导入顺序/i, 'import order (the linter fixes it)']
+]
+export function neverReview(f: Pick<Finding, 'title' | 'message'> & { category?: string }): string | undefined {
+  const text = `${f.category ?? ''} ${f.title} ${f.message}`
+  return NEVER.find(([re]) => re.test(text))?.[1]
+}
+
+/** Soft limits: the finding is kept, the agent hears what to write better next time. */
+export function softWarnings(f: Pick<Finding, 'id' | 'title' | 'message' | 'background' | 'consequence' | 'suggestion'> & { category?: string }): string[] {
+  const at = `finding ${f.id}`
+  const out: string[] = []
+  if (f.title.length > TITLE_SOFT_MAX) out.push(`${at}: title is ${f.title.length} characters; say in one short sentence what happens if it stays (≤ ${TITLE_SOFT_MAX}).`)
+  if (readsAsDefectName(f.title)) out.push(`${at}: title "${f.title}" names the defect; write the consequence instead ("이대로 두면 무슨 일": e.g. "재시도 때 결제가 두 번 나갑니다").`) // i18n-exempt: agent-facing warning
+  if (f.message.length > MESSAGE_SOFT_MAX) out.push(`${at}: message (무슨 일) is ${f.message.length} characters; keep it to the concrete situation in 1-3 sentences (≤ ${MESSAGE_SOFT_MAX}).`) // i18n-exempt: agent-facing warning
+  for (const k of ['title', 'background', 'message', 'consequence'] as const)
+    if (hasLineRef(f[k])) out.push(`${at}: ${k} has a line number in a sentence; the card shows the place, so say "the flagged line" instead.`)
+  const never = neverReview(f)
+  if (never) out.push(`${at}: looks like ${never}, which is on the Never Review list; leave it to the tool unless no tool catches it here.`)
+  return out
+}
+
+/** The list's sections by what the person does, not by severity. Severity only orders inside one. */
+export type ActionSection = 'fix' | 'decide' | 'note' | 'outside'
+export const kindOf = (f: Pick<Finding, 'kind'>): FindingKind => f.kind ?? 'defect'
+export function sectionOf(f: Pick<Finding, 'kind' | 'revisit'>): ActionSection {
+  if (f.revisit) return 'decide'
+  const k = kindOf(f)
+  return k === 'decide' ? 'decide' : k === 'improvement' ? 'note' : k === 'pre-existing' ? 'outside' : 'fix'
+}
+/** Findings found outside the change are listed, not decided: they never count as left. */
+export const needsDecision = (f: Pick<Finding, 'kind'>) => f.kind !== 'pre-existing'
+/** A review written with the v4 fields: the list goes by action. Older reviews keep the severity sections. */
+export const byAction = (r: Pick<Review, 'findings'>) => r.findings.some((f) => f.kind !== undefined || f.basis !== undefined)
+/** The card shows the four parts (배경 / 무슨 일 / 결과 / 고치려면) for a finding that has any of them. */
+export const isStructured = (f: Pick<Finding, 'background' | 'consequence' | 'basis' | 'kind'>) => !!(f.background || f.consequence || f.basis || f.kind)
+
+/** Fix hunks nobody explained (null) or that serve no finding (a reason only): the card marks them, the cursor points there. */
+export function looseHunks(fix: Pick<Fix, 'hunks' | 'notes'> | undefined): number[] {
+  if (!fix?.notes) return []
+  return fix.hunks.flatMap((_, i) => (!fix.notes![i]?.findingId ? [i] : []))
+}

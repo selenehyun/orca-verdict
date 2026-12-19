@@ -2,7 +2,7 @@
 // warm-up's answer kept only where it names real files and hunks.
 import { assert, test } from 'orca/testing'
 import { PLAN_SCHEMA } from './cursor/cue'
-import { startKey } from './cursor/start-card'
+import { startKey } from './cursor/pr-signals'
 import { cliArgs, systemPrompt, type ReviewBrief } from './director'
 import { fenceUntrusted, PR_BODY_MAX, PR_SCHEMA, prBriefOf, prKey, systemPromptPr, validateWarm, type PrBrief } from './pr-prompt'
 

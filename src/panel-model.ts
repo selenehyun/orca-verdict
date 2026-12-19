@@ -2,8 +2,8 @@
  *  Pure: no DOM, no `orca`. The editor's panel (editor/panel/) only draws this. */
 import { findingState, orderFindings } from './decisions'
 import { fileStatus, type Finding, type Review, type ReviewFile, type Severity } from './format'
-import { scaleOf, levelOf, type Level } from './scale'
-import { byAction, needsDecision, sectionOf, type ActionSection } from './finding-rules'
+import { scaleOf, levelOf, type Level } from './format'
+import { byAction, needsDecision, sectionOf, type ActionSection } from './decisions'
 import { t } from './i18n'
 
 /** Whose turn a finding is: `todo`/`verify` are mine, `agent` waits on the agent, `draft`/`closed` are decided. */

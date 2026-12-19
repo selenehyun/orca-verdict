@@ -2,7 +2,7 @@ import { assert, test } from 'orca/testing'
 import { orderFindings, progress } from './decisions'
 import { parseReview, type Review } from './format'
 import { bulkIds, panelModel } from './panel-model'
-import { levelOf, scaleOf } from './scale'
+import { levelOf, scaleOf } from './format'
 import { setLocale } from './i18n'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).

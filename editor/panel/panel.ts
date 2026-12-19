@@ -4,7 +4,7 @@
 // asks the editor (PanelHost) to focus, decide and scroll; the document is never touched here. Its width
 // lives in orca.storage; "seen" is the editor's opened files.
 import { DISMISS_REASONS, type Finding, type Review } from '../../src/format'
-import { levelOf, type Level } from '../../src/scale'
+import { levelOf, type Level } from '../../src/format'
 import { reasonLabel } from '../../src/decisions'
 import { t } from '../../src/i18n'
 import { bulkIds, cleanFiles, groupTargets, listTitle, navOrder, panelModel, turnOf, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'

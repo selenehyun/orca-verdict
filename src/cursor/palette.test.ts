@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { accentPalette, asColor, contrast, paletteOf, paletteVars, PALETTES } from './palette'
+import { accentPalette, asColor, contrast, paletteOf, paletteVars, PALETTES } from './geometry'
 
 test('every cursor colour keeps its words readable: ink on fill, deep on white, fill on the dark theme, all ≥ 4.5:1', () => {
   for (const [name, p] of Object.entries(PALETTES)) {

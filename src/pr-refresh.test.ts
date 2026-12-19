@@ -1,7 +1,7 @@
-// 새로고침's carry-over (src/pr-refresh.ts): the new diff and head in, the person's work kept.
+// 새로고침's carry-over (src/gh-model.ts): the new diff and head in, the person's work kept.
 import { assert, test } from 'orca/testing'
 import type { Finding, Review, ReviewFile } from './format'
-import { carryReview, changedFiles } from './pr-refresh'
+import { carryReview, changedFiles } from './gh-model'
 
 const file = (path: string, lines: string[], from = 1): ReviewFile => ({ path, hunks: [{ header: `@@ -0,0 +${from},${lines.length} @@`, lines: lines.map((text, i) => ({ type: 'add' as const, newNo: from + i, text })) }] })
 const gh = (headSha: string) => ({ url: 'https://github.com/o/r/pull/1', owner: 'o', repo: 'r', number: 1, headSha, baseSha: 'b'.repeat(40) })

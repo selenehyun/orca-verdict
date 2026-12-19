@@ -4,7 +4,7 @@ import { type Answer, DISMISS_REASONS, type Finding, type HandoffResult, type Hu
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, type Stop, verdictLabel, walkStops } from '../src/explain'
 import { finishSummary, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
-import { isStructured, looseHunks } from '../src/finding-rules'
+import { isStructured, looseHunks } from '../src/decisions'
 import { listTitle } from '../src/panel-model'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { revertToDisk } from './sync'

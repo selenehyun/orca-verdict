@@ -2,8 +2,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, assert, test } from 'orca/testing'
-import { frontmatter, isReviewSkill, scanSkills } from './skill-scan'
-import { driveRun, type DriverDeps } from './skill-driver'
+import { frontmatter, isReviewSkill, scanSkills } from './agent-session'
+import { driveRun, type DriverDeps } from './skills'
 import { finishSkill, mergeSkills, startRun, type SkillRun } from './skills'
 
 const dirs: string[] = []

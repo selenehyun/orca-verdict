@@ -11,7 +11,7 @@ import { coded, locale, t, text as textOf } from '../src/i18n'
 import { why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
-import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/delta'
+import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { act, current, currentId, cursor, diffEl, draft, flash, focusFinding, hub, inWorkspace, mode, openMode, render, review, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
 import { addZone, button, h, newId, now, sections } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
@@ -528,7 +528,7 @@ export function checksPill(r: Review) {
   )
 }
 
-// ---- 마지막으로 본 이후: what changed since the person last looked (src/delta.ts) ----
+// ---- 마지막으로 본 이후: what changed since the person last looked (src/decisions.ts) ----
 // Per person in orca.storage (`seen:<review>`): the findings' fixes and answers then, and the working tree
 // as a commit (worker: git stash create). The document arrives again on every outside write
 // (orca.document session onReplace), and the working tree is read again on focus, so both stay current.

@@ -29,6 +29,6 @@ More in Orca's [test anti-patterns](https://github.com/stablyai/orca/blob/main/d
 
 # Footguns
 
-- `orca plugin validate` checks host calls only in the first 64 files the entries load, and does not follow a folder import such as `./cursor`. The repo is at that limit (`src/validate.test.ts` fails on the warning): fold a small helper into its neighbour instead of adding a file.
+- `orca plugin validate` checks host calls only in the first 64 files the entries load: breadth-first from `src/worker.ts`, then `editor/main.ts`, each file counted once. `import type` counts too. It never follows a folder import such as `./cursor`: name `./cursor/index` (`src/validate.test.ts` fails on one). Past 64, validate warns and `src/validate.test.ts` fails, so fold a small module into its same-folder neighbour instead of adding a file. Fold a `node:*` module only into a worker-only one (`src/frame-imports.test.ts` guards the editor).
 - `~/.verdict/mcp-server` and the dev key `local.verdict` are one per machine: loading from a worktree swaps them for every agent.
 - Shortcuts: never hard-code `metaKey`; use the platform modifier (Cmd on macOS, Ctrl elsewhere).
