@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
 import { makeRepo, until } from './test-repo'
 import * as main from './worker'
-import { setLocale, text } from './i18n'
+import { codeOf, setLocale, text } from './i18n'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
 setLocale('ko')
@@ -228,7 +228,7 @@ test('a CLI path set inside the review’s checkout starts for no role: the dire
   worker = await mountWorker(main, { host: mockHost({ settings: { directorCliPath: bin }, results: { 'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false } } }) })
   const status = await worker.request('director.open', { brief, workspacePath: root })
   const warm = await worker.request('explain.warm', { workspacePath: root })
-  assert.deepEqual([status.available, text(status.reason), warm.ok, text(warm.reason!)], [false, `${bin}이(가) 이 워크스페이스 안에 있어 실행하지 않음: 워크스페이스 밖의 CLI 경로를 설정하세요`, false, `${bin}이(가) 이 워크스페이스 안에 있어 실행하지 않음: 워크스페이스 밖의 CLI 경로를 설정하세요`])
+  assert.deepEqual([status.available, codeOf(status.reason), warm.ok, codeOf(warm.reason)], [false, 'cli.inCheckout', false, 'cli.inCheckout'])
   await rm(root, { recursive: true, force: true })
 })
 

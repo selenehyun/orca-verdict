@@ -260,13 +260,15 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
         const at = d.now()
         await d.mark({ name: item.name, ...(item.run ? { run: item.run } : {}), what, at })
         // Cancelled (or ended) while the mark was saved: nothing goes, and the mark is taken back.
-        if (!same(await running(), item)) return void (await d.mark(was))
+        // A take-back that is not saved leaves a mark of a text never sent: it is never sent again, nothing more.
+        const takeBack = () => d.mark(was).catch(() => undefined)
+        if (!same(await running(), item)) return void (await takeBack())
         try {
           await go()
           return at
         } catch (e) {
           if (await d.focused()) throw e
-          await d.mark(was)
+          await takeBack()
         }
       }
     }

@@ -275,8 +275,12 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
       sent: () => state.sent,
       // Not saved: the text does not go (the skill fails), or a restart would send it again.
       mark: async (sent) => {
+        const was = state.sent
         state.sent = sent
-        await store()
+        await store().catch((e: unknown) => {
+          state.sent = was
+          throw e
+        })
       },
       // As review_skill_done would: marked, and the next skill starts; one the agent runs itself is owed its prompt.
       fail: async (name, why0, runId) => {
@@ -554,7 +558,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveW
       return had.explainer
     }
     had?.explainer.close()
-    if (!cli) return missing
+    if (!cli) return explainers.delete(panel), missing
     const explainer = new Explainer({ command: [cli], agent, model, effort, checkout, onUsage: costTo(orca, panel, 'explain') })
     explainers.set(panel, { explainer, used: Date.now() })
     startReaper()
