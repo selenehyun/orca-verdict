@@ -66,12 +66,13 @@ async function writeLedger(root: string, l: Ledger): Promise<void> {
   await rename(tmp, file)
 }
 
-/** The branch's commit when the review's first decision was made: a late record must not stamp a later HEAD,
- *  or placeChanged would miss the edits made in between. HEAD when git cannot say. */
+/** Where the branch pointed when the review's first decision was made: the newest reflog entry committed
+ *  before it (a later rebase or amend recommits, so it is skipped). A late record must not stamp a later HEAD,
+ *  or placeChanged would miss the edits made in between. The branch tip, then HEAD, when git cannot say. */
 async function decisionCommit(root: string, branch: string, r: Pick<Review, 'findings'>): Promise<string> {
   const first = r.findings.flatMap((f) => (f.decision?.submitted ? [f.decision.at] : [])).sort()[0]
-  const at = first ? (await git(root, ['rev-list', '-1', `--before=${first}`, branch, '--']).catch(() => '')).trim() : ''
-  return at || (await gitHead(root)) || 'HEAD'
+  const then = first ? (await git(root, ['log', '-g', '-1', '--format=%H', `--before=${first}`, branch, '--']).catch(() => '')).trim() : ''
+  return then || (await git(root, ['rev-parse', '--verify', '-q', `${branch}^{commit}`]).catch(() => '')).trim() || (await gitHead(root)) || 'HEAD'
 }
 
 /** Adds a submitted review's dismissals and choices to its branch's ledger, stamped with decisionCommit. */
@@ -158,7 +159,7 @@ export type LedgerEntry = {
   reason?: DismissReason
   text?: string
   choice?: string
-  /** HEAD when the decision was recorded: a re-review diffs the file from here. */
+  /** The branch's commit when the decision was made: a re-review diffs the file from here. */
   commit: string
   at: string
 }

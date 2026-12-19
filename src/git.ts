@@ -74,12 +74,15 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
   return files.filter((f) => f.path)
 }
 
-/** One file's text at a ref (`git show ref:path`); rejects when the file is not there. */
-export function gitShow(cwd: string, ref: string, path: string): Promise<string> {
-  if (!isSafeRef(ref)) return Promise.reject(new Error('ref must be a plain git ref'))
-  if (!isRepoPath(path)) return Promise.reject(new Error('path must be inside the repository'))
+/** One file's text at a ref (`git show ref:path`), or at the merge base for `base...head` (the old side
+ *  gitDiff shows); rejects when the file is not there. */
+export async function gitShow(cwd: string, ref: string, path: string): Promise<string> {
+  const refs = ref.split('...')
+  if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error('ref must be a plain git ref')
+  if (!isRepoPath(path)) throw new Error('path must be inside the repository')
+  const at = refs.length === 2 ? (await run(cwd, ['merge-base', ...refs])).trim() : ref
   return new Promise((resolve, reject) =>
-    execFile('git', ['-C', cwd, 'show', `${ref}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) =>
+    execFile('git', ['-C', cwd, 'show', `${at}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) =>
       error ? reject(new Error(`${path} is not in ${ref}`)) : resolve(stdout)
     )
   )

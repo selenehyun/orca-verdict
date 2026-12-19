@@ -4420,7 +4420,7 @@ function finishSkill(r, name, status, note, run2) {
 var at = (path, workspace) => `${workspace ? `workspace: "${workspace}", ` : ""}path: "${path}"`;
 var doneCall = (path, name, workspace, run2) => `review_skill_done { ${at(path, workspace)}, name: "${name}"${run2 ? `, run: "${run2}"` : ""}, status: "done" }`;
 var runSkillPrompt = (path, name, workspace, run2) => [
-  `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base..head, or its files), reviewing only, without changing code.`,
+  `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base...head, or its files), reviewing only, without changing code.`,
   `Put its findings into that review: review_import { ${workspace ? `workspace: "${workspace}", ` : ""}into: "${path}", skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${workspace ? `workspace: "${workspace}", ` : ""}into: "${path}", skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
   `When it has finished, also with no findings, call ${doneCall(path, name, workspace, run2)}.`,
   `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with the same name and run, status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
@@ -5083,13 +5083,15 @@ function parseUnifiedDiff(diff) {
   }
   return files.filter((f) => f.path);
 }
-function gitShow(cwd, ref, path) {
-  if (!isSafeRef(ref)) return Promise.reject(new Error("ref must be a plain git ref"));
-  if (!isRepoPath(path)) return Promise.reject(new Error("path must be inside the repository"));
+async function gitShow(cwd, ref, path) {
+  const refs = ref.split("...");
+  if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error("ref must be a plain git ref");
+  if (!isRepoPath(path)) throw new Error("path must be inside the repository");
+  const at2 = refs.length === 2 ? (await run(cwd, ["merge-base", ...refs])).trim() : ref;
   return new Promise(
     (resolve3, reject) => execFile(
       "git",
-      ["-C", cwd, "show", `${ref}:${path}`],
+      ["-C", cwd, "show", `${at2}:${path}`],
       { maxBuffer: 8 * 1024 * 1024 },
       (error, stdout) => error ? reject(new Error(`${path} is not in ${ref}`)) : resolve3(stdout)
     )
@@ -5244,8 +5246,8 @@ async function writeLedger(root, l) {
 }
 async function decisionCommit(root, branch, r) {
   const first = r.findings.flatMap((f) => f.decision?.submitted ? [f.decision.at] : []).sort()[0];
-  const at2 = first ? (await run(root, ["rev-list", "-1", `--before=${first}`, branch, "--"]).catch(() => "")).trim() : "";
-  return at2 || await gitHead(root) || "HEAD";
+  const then = first ? (await run(root, ["log", "-g", "-1", "--format=%H", `--before=${first}`, branch, "--"]).catch(() => "")).trim() : "";
+  return then || (await run(root, ["rev-parse", "--verify", "-q", `${branch}^{commit}`]).catch(() => "")).trim() || await gitHead(root) || "HEAD";
 }
 async function recordDecisions(root, review) {
   const branch = await branchOf(root, review.repo?.head);
@@ -5562,7 +5564,7 @@ async function linesOf(root, repo, files, path, side) {
   const f = files.find((x) => x.path === path);
   if (f?.content?.[side] !== void 0) return whole(f.content[side], `${path} (content.${side})`);
   if (repo) {
-    const ref = side === "head" ? repo.head : repo.base;
+    const ref = side === "head" ? repo.head : `${repo.base}...${repo.head}`;
     const text2 = await gitShow(root, ref, path).catch(() => void 0);
     if (text2 !== void 0) return whole(text2, `${path} at ${ref}`);
     if (side === "head" && isRepoPath(path)) {

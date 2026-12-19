@@ -124,7 +124,7 @@ async function linesOf(root: string, repo: Review['repo'], files: ReviewFile[], 
   const f = files.find((x) => x.path === path)
   if (f?.content?.[side] !== undefined) return whole(f.content[side]!, `${path} (content.${side})`)
   if (repo) {
-    const ref = side === 'head' ? repo.head : repo.base
+    const ref = side === 'head' ? repo.head : `${repo.base}...${repo.head}`
     const text = await gitShow(root, ref, path).catch(() => undefined)
     if (text !== undefined) return whole(text, `${path} at ${ref}`)
     if (side === 'head' && isRepoPath(path)) {
