@@ -400,6 +400,12 @@ return [0, JSON.stringify(${JSON.stringify(lists)}[repo + ' ' + args[3]] ?? [])]
     assert.deepEqual([await of('fix', { pick: { owner: 'x', repo: 'y', number: 1 } }), await of('fix', { about }), await of('fix')], ['whichPr o/app#9 me/new#4', 'o/app#9', 'whichPr o/app#9 me/new#4'])
     assert.deepEqual([await of('fix', { pick: { owner: 'me', repo: 'new', number: 4 } }), await of('fix'), is((await branchPrOf(root))!)], ['me/new#4', 'me/new#4', 'me/new#4'])
   })
+  // The place it is pushed to cannot be read: the PR of the other is not known to be the only one.
+  await withGh(`if (args.at(-1).startsWith('repos/me/')) return [1, '', 'Resource protected by organization SAML enforcement']
+if (args[0] === 'api') return api({ full_name: 'o/app' })
+return [0, JSON.stringify(args[args.indexOf('--repo') + 1] === 'o/app' ? ${JSON.stringify([pr('o/app', 5, 'o/app')])} : [])]`, async () => {
+    assert.equal(await prOfHead(root, 'solo').then(() => 'taken', (e: { code: string }) => e.code), 'whichPr')
+  })
   await rm(root, { recursive: true, force: true })
 })
 

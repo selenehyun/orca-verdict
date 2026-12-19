@@ -758,7 +758,7 @@ const picks = new Map<string, PrRef>()
  *  (its reflog), `pr-<n>` and a fork's URL (as gh pr checkout and src/pr-local.ts write them), push.default `upstream`. Else
  *  it may only be where this one was started: the remote's default branch is never it, another is for the person to tell.
  *
- *  One open PR is the answer; with none open, the newest closed one. More, or one that only may be: `whichPr` names them and
+ *  One open PR is the answer; with none open, the newest closed one. More, or one that only may be: or a place that could not be read: `whichPr` names them and
  *  the person picks (`pick`, kept for later lookups). `open`: only an open one. `about`: the PR the caller has in mind, taken when it fits. */
 export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; pick?: PrRef; about?: PrRef; git?: (args: string[]) => Promise<string>; gh?: Exec } = {}): Promise<PrRef> {
   const none = () => new GhError('noPr', '')
@@ -827,7 +827,8 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
     return { open: open.length > 0, prs: all.filter((p, i) => all.findIndex((q) => samePr(q, p)) === i) }
   }
   const sure = await fits(places)
-  if (sure.prs.length === 1) return sure.prs[0]!
+  // The other place could not be read: the one found is not known to be the only one.
+  if (sure.prs.length === 1 && !failed) return sure.prs[0]!
   const may = sure.prs.length ? undefined : await fits(maybe)
   const prs = may ? (may.open ? may.prs : []) : sure.prs
   if (!prs.length) throw failed ?? none()

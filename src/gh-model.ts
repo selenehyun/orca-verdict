@@ -733,12 +733,15 @@ function carryOf(old: Review, fresh: Review, maps: Maps, asks: Carry['asks']): C
   return { old, fresh, shown, moved, rebased, maps, asks }
 }
 
+/** Every place in code an explanation points at. */
+const codesOf = (f?: Finding) => [...(f?.explain?.steps ?? []), ...(f?.explain?.answers ?? []).flatMap((a) => a.steps)].flatMap((s): CodePlace[] => (s.kind === 'code' ? [s] : s.kind === 'trace' ? s.hops : []))
+
 /** A marked place on a file without its lines may have been moved meanwhile, by the file's own diff and not for certain
  *  (place): it goes back to where its held review has it, so every carry starts from the line that was sure. Told by what it is,
  *  without its line; one the held review has twice, or not at all, stays. */
 function onHeld(r: Review, held: Held): Review {
   type Placed = { line: number; endLine?: number; unconfirmed?: true }
-  const what = (p: Placed) => JSON.stringify({ ...p, line: 0, endLine: 0, unconfirmed: 0 })
+  const what = ({ line: _line, endLine: _end, unconfirmed: _mark, ...is }: Placed) => JSON.stringify(is)
   const back = <T extends Placed>(p: T, path: string, twins: (on: Review) => T[], is = what): T => {
     const on = p.unconfirmed && held.get(path)
     if (!on) return p
@@ -746,13 +749,12 @@ function onHeld(r: Review, held: Held): Review {
     return !was || more || was.line === p.line ? p : { ...p, line: was.line, ...(p.endLine !== undefined ? { endLine: p.endLine + was.line - p.line } : {}) }
   }
   const findingOf = (on: Review, id: string) => on.findings.find((f) => f.id === id)
-  const codes = (f?: Finding) => [...(f?.explain?.steps ?? []), ...(f?.explain?.answers ?? []).flatMap((a) => a.steps)].flatMap((s): CodePlace[] => (s.kind === 'code' ? [s] : s.kind === 'trace' ? s.hops : []))
   const id = (x: Placed) => (x as unknown as { id: string }).id
   return {
     ...r,
     notes: r.notes.map((n) => back(n, n.file, (on) => on.notes.filter((x) => x.file === n.file), id)),
     findings: r.findings.map((f) => {
-      const step = (s: Step): Step => (s.kind === 'code' ? back(s, s.path, (on) => codes(findingOf(on, f.id)) as (typeof s)[]) : s.kind === 'trace' ? { ...s, hops: s.hops.map((x) => back(x, x.path, (on) => codes(findingOf(on, f.id)))) } : s)
+      const step = (s: Step): Step => (s.kind === 'code' ? back(s, s.path, (on) => codesOf(findingOf(on, f.id)) as (typeof s)[]) : s.kind === 'trace' ? { ...s, hops: s.hops.map((x) => back(x, x.path, (on) => codesOf(findingOf(on, f.id)))) } : s)
       return {
         ...back(f, f.file, (on) => on.findings.filter((x) => x.file === f.file), id),
         ...(f.edits ? { edits: f.edits.map((e) => back(e, e.path, (on) => findingOf(on, f.id)?.edits ?? [])) } : {}),
@@ -841,16 +843,16 @@ export function carryReview(now: Review, fresh: Review, maps: Maps = {}, held?: 
 /** How far lines nothing is on may fill a review file: the last 1 MiB of the size it is written and read with is for what
  *  findings, notes and answers add later. */
 const FIT_BYTES = MAX_REVIEW_BYTES - 1024 * 1024
-/** The one size budget of a review file, measured as it is written, whole: lines a finding or note is on stay up to
- *  MAX_REVIEW_BYTES, all others while the file stays within FIT_BYTES. The biggest of those leave their lines out first
+/** The one size budget of a review file, measured as it is written, whole: lines a finding (its edits and steps too), a note
+ *  or one of the editor's boxes (`boxes`, their files) is on stay up to MAX_REVIEW_BYTES, all others while the file stays within FIT_BYTES. The biggest of those leave their lines out first
  *  (`missing`). Undefined when it would still not fit, or lose lines something is on. */
-export function fitted(review: Review): Review | undefined {
+export function fitted(review: Review, boxes: string[] = []): Review | undefined {
   const bytes = (r: Pick<Review, 'files'>) => new TextEncoder().encode(serializeReview(r as Review)).length
   const bare = review.files.map((f) => (f.hunks?.length ? bothSides({ ...f, hunks: [], note: 'missing' }) : f))
   // Each file's lines measured alone, against the same file without them: the whole past the limit is never built as one text.
   const lines = review.files.map((f, i) => (f === bare[i] ? 0 : bytes({ files: [f] }) - bytes({ files: [bare[i]!] })))
   const least = bytes({ ...review, files: bare })
-  const used = new Set([...review.findings.map((f) => f.file), ...review.notes.map((n) => n.file)])
+  const used = new Set([...boxes, ...review.notes.map((n) => n.file), ...review.findings.flatMap((f) => [f.file, ...(f.edits ?? []).map((e) => e.path), ...codesOf(f).map((p) => p.path)])])
   const isUsed = (i: number) => used.has(review.files[i]!.path)
   let size = least
   const kept = new Set([...lines.keys()].sort((a, b) => Number(isUsed(b)) - Number(isUsed(a)) || lines[a]! - lines[b]!).filter((i) => size + lines[i]! <= (isUsed(i) ? MAX_REVIEW_BYTES : FIT_BYTES) && ((size += lines[i]!), true)))
