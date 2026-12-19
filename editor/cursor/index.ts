@@ -61,6 +61,8 @@ export type CursorApi = {
   selectionQuote(): Quote | undefined
   /** PR mode: a file was checked Viewed (the start card goes). */
   viewed(): void
+  /** The tab got its file after it had none: a director refused meanwhile is asked for again. */
+  bound(): void
 }
 const THINKING = 'explain:thinking'
 let asks = 0
@@ -1105,6 +1107,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       draw()
     },
     viewed: () => start?.viewed(),
+    bound: () => void (director && !director.available && reopenDirector()),
     refresh() {
       if (signals.prMode && host.review()?.findings.length) leavePr()
       anchors.refresh()

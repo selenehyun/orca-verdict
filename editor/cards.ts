@@ -7,7 +7,8 @@ import { toggleAll } from '../src/diff-model'
 import { isStructured, looseHunks } from '../src/decisions'
 import { listTitle } from '../src/panel-model'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
-import { diskTags, revertToDisk } from './sync'
+import { caughtUp, diskTags, revertToDisk } from './sync'
+import { mergeReview } from '../src/merge'
 import { focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { busyBtn, failNote, LONG } from './github'
 import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
@@ -98,6 +99,7 @@ function finish(resendUnknown = false) {
   // A failure puts the review back into the tab (a refused revert: the submitted one), so nothing is lost.
   let asked = false
   let mine = r
+  let from: { base: string; tags: string[] } | undefined
   // `base` is the merge base of the worker's write. The worker answers only with a text the tab has (its tags; an agent
   // answer the tab has not shown yet is waited for briefly, else refused), so what it holds is in the review sent.
   ofTab((tags) => whole('review.diskText', { tags }))
@@ -105,10 +107,16 @@ function finish(resendUnknown = false) {
       mine = review ?? r
       await revertToDisk(docApi, base).catch(() => setReview(mine))
       sending = mine
-      return sent('review.handoff', { tags: diskTags(), submitted: { text: serializeReview(mine), base }, ...(resendUnknown ? { resend: true as const } : {}) }, LONG, () => (asked = true)).then(({ gen }) => watchHandoff(gen, true))
+      from = { base, tags: diskTags() }
+      // An agent write that lands right here is waited for and asked again (ofTab), with the same submission on the same base:
+      // the worker merges the two.
+      return ofTab((tags) => ((asked = false), sent('review.handoff', { tags, submitted: { text: serializeReview(mine), base }, ...(resendUnknown ? { resend: true as const } : {}) }, LONG, () => (asked = true)))).then(({ gen }) => watchHandoff(gen, true))
     })
-    .catch((e: Error) => {
-      if (review) docApi.change({ ok: true, review }) // a later worker write merges into it as usual
+    .catch(async (e: Error) => {
+      // A text that landed in the put-back tab took the submission off it: merged in again, unless that text holds it.
+      const was = from && (await caughtUp(from.tags, 0)) ? parseReview(from.base) : undefined
+      if (review && was?.ok && resend(mine, submissionKey(review)).changed) setReview(mergeReview(was.review, review, mine))
+      else if (review) docApi.change({ ok: true, review }) // a later worker write merges into it as usual
       // Orca stopped waiting on the hand-off, not the worker: it may still land, so sending stays off until
       // 확인 reads the file (or handoff.done comes).
       if (asked && (e as { code?: unknown }).code === 'timeout') return noAnswer(mine)

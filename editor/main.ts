@@ -20,8 +20,9 @@ import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '.
 import { diskTags, held, mergedHere, sameAsShown, start } from './sync'
 import { fillHunks, mergeReview } from '../src/merge'
 import { diffSource } from '../src/gh-model'
+import { ledgerKey } from '../src/cost'
 import { applyTheme, button, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
-import { addLive, askLive, checksPill, delta, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { addLive, askLive, checksPill, delta, dropFailedChecks, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter } from '../src/cursor/geometry'
 import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill } from './cards'
 
@@ -57,12 +58,8 @@ export let focusMode = true // F: dim what is not under review and fold quiet co
 let prefsKey = ''
 export let prefs: Prefs = { overrides: {}, listCollapsed: false, opened: [] }
 let diffMode: DiffMode = 'unified'
-function viewKey(r: Review): string {
-  const text = r.title + '\n' + r.files.map((f) => f.path).join('\n')
-  let hash = 0x811c9dc5
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193)
-  return `view:${(hash >>> 0).toString(16)}`
-}
+/** By the review's id (a new round is another review; a changed file list is not), as its cost and seen state are. */
+const viewKey = (r: Review) => `view:${ledgerKey(r).slice('cost:'.length)}`
 // Orca allows a plugin 120 frame messages per 10 s across all its editors: J/K held down would spend them here.
 // Short, because Orca drops this frame the moment another file tab is shown: a scroll must be in by then.
 let prefsTimer = 0
@@ -80,14 +77,15 @@ addEventListener('pagehide', () => prefsTimer && writePrefs())
 document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && prefsTimer && writePrefs())
 async function loadPrefs(r: Review) {
   prefsKey = viewKey(r)
-  const saved = (await orca.storage.get(prefsKey).catch(() => null)) as Partial<Prefs> | null
+  const get = (key: string) => orca.storage.get(key).catch(() => null)
+  const [saved, focus, layout] = (await Promise.all([get(prefsKey), get(FOCUS_KEY), get(DIFF_MODE_KEY)])) as [Partial<Prefs> | null, unknown, unknown]
   const { split: _v2, scroll: stored, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
   const scroll = asScroll(stored)
   // Never `scroll: undefined`: Orca refuses a stored value that holds an undefined key, and the prefs would never save.
   prefs = { overrides: {}, listCollapsed: false, opened: [], ...rest, ...(scroll ? { scroll } : {}) }
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
-  focusMode = (await orca.storage.get(FOCUS_KEY).catch(() => null)) !== false
-  diffMode = asMode(await orca.storage.get(DIFF_MODE_KEY).catch(() => null)) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
+  focusMode = focus !== false
+  diffMode = asMode(layout) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
 }
 export const viewState = (): ViewState => ({ mode: diffMode, overrides: prefs.overrides })
 export function setView(next: ViewState) {
@@ -106,6 +104,8 @@ type Mode =
   | { kind: 'more'; id: string; stepId?: string; quote?: Quote }
   | { kind: 'finish' }
 export let review: Review | undefined
+/** Its view state is read (open); until then nothing draws it. */
+let drawn = false
 export let currentId: string | undefined
 export let currentLine: { file: string; line: number } | undefined
 export let selected = new Set<string>()
@@ -113,15 +113,16 @@ let undoStack: Undo[] = []
 export let mode: Mode = { kind: 'none' }
 export let draft = ''
 export let expanded = new Set<string>()
-let refreshed = false
 /** The last review shown before a file that did not parse: the boxes are on its lines. */
 let lastShown: Review | undefined
 export let openTexts = new Set<string>() // cards whose long text the person expanded
 export let message = ''
-/** Why the last bind of this tab failed (a remote workspace, a file moved or gone, several files that hold it, a write it has
- *  not shown yet), with what to do, shown above the list until a bind succeeds. */
-let unreachable = ''
-/** The files that all hold this review, for the person to pick this tab's (review.bind `choose`), until a bind succeeds. */
+/** Whether the last bind that settled gave this tab its file. */
+let bound = false
+/** Why it did not (a remote workspace, a file moved or gone, several files that hold it, a write it has not shown yet, no
+ *  answer), with what to do, shown above the list until a bind succeeds. Coded text (src/i18n.ts). */
+let refusal = ''
+/** The files that may all be this tab's, for the person to pick one (review.bind `choose`), until a bind succeeds. */
 let choices: Candidate[] = []
 /** The one just picked, for the next bind. */
 let chosen: string | undefined
@@ -350,7 +351,7 @@ export function openInOrca(path = currentLine?.file ?? current()?.file) {
 }
 listenHandoff()
 // A restarted worker has no binding for this tab: bound again at once, where it was bound before.
-orca.plugin.on('worker.started', ({ gen }) => (waits.started(gen), boundGen !== undefined && gen !== boundGen && void rebind()))
+orca.plugin.on('worker.started', ({ gen }) => (waits.started(gen), (refusal || (boundGen !== undefined && gen !== boundGen)) && void rebind()))
 
 // ---- rendering ----
 /** A finding's level in the open review's scale (its label and tone colour). */
@@ -383,11 +384,11 @@ function keepScroll() {
 }
 diffEl.addEventListener('scroll', keepScroll, { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
-export function putBack() {
-  if (!restore) return
-  diffEl.scrollTop = restore.diff
+export function putBack(at = restore) {
+  if (!at) return
+  diffEl.scrollTop = at.diff
   const l = plist()
-  if (l) l.scrollTop = restore.list
+  if (l) l.scrollTop = at.list
 }
 function endRestore() {
   restore = undefined
@@ -462,7 +463,8 @@ export const hub = mountGithub({
   sessionLooked: (pressed) => skills.sessionLooked(pressed),
   viewed: () => cursor?.viewed(),
   review: () => review,
-  where: () => inWorkspace(review),
+  // Another place once a refused tab is bound: its PR and session are looked up again.
+  where: () => (refusal ? {} : inWorkspace(review)),
   render: () => render(),
   flash: (text) => flash(text, 4000),
   replace: (next, changed) => {
@@ -503,7 +505,7 @@ const skills = mountSkills({
   opening: () => hub.opening(),
   openFailed: () => hub.openFailed(),
   // `bound`: only as review.bind found it (cancel writes there); `home` may be the file's own repo.workspacePath, a hint for lists.
-  where: () => ({ ...hub.sessionWhere(), ...(inWorkspace(review).workspacePath ? { home: inWorkspace(review).workspacePath } : {}), ...(home ? { bound: home } : {}) }),
+  where: () => ({ ...hub.sessionWhere(), ...(inWorkspace(review).workspacePath ? { home: inWorkspace(review).workspacePath } : {}), ...(bound && home ? { bound: home } : {}) }),
   render: () => render(),
   // What X picked may not be in the list any more: A never decides a finding the person cannot see.
   filtered: () => ((selected = new Set()), render()),
@@ -527,7 +529,7 @@ export function keepPopupFocus(): () => void {
   }
 }
 export function render() {
-  if (!review) return
+  if (!review || !drawn) return
   counts.renders++
   const refocus = keepPopupFocus()
   const r = review
@@ -578,7 +580,7 @@ export function render() {
   const banners = hub.banners()
   sweepSnips()
   // A refused bind says what to do, and its 다시 시도 binds again (the kept file only) once the person did it.
-  const refused = unreachable ? [h('div', { class: 'hintbar', role: 'status' }, unreachable, ' ', ...choices.map((c) => button(`${c.ws}: ${c.rel}`, { class: 'btn sm', title: c.file, disabled: !!binding }, () => ((chosen = c.file), void rebind().then(render)))), button(t('action.retry'), { class: 'btn sm', disabled: !!binding }, () => void rebind().then(render)))] : []
+  const refused = refusal ? [h('div', { class: 'hintbar', role: 'status' }, textOf(refusal), ' ', ...choices.map((c) => button(`${c.ws}: ${c.rel}`, { class: 'btn sm', title: c.file, disabled: !!binding }, () => ((chosen = c.file), void rebind()))), button(t('action.retry'), { class: 'btn sm', disabled: !!binding }, () => void rebind()))] : []
   slots.hint.replaceChildren(...renderBrief(r), ...banners, ...refused, ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
   const side = panel.render(r)
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
@@ -634,11 +636,12 @@ function renderError(errors: string[]) {
 /** The files' lines when the review has none (an agent wrote it without hunks): each file head says
  *  why a failed read failed, with 다시 시도 (editor/diff.ts). */
 export const diffLoad = pendingActions(() => render())
+let diffAsked = false
 export function loadDiff(again = false) {
   const r = review
-  if (!r?.repo || r.files.every((f) => f.hunks) || (refreshed && !again)) return
-  refreshed = true
-  void diffLoad.run('diff', () => refreshDiff(r, r.repo!)).then((ok) => ok || flash(textOf(diffLoad.error('diff'))))
+  if (!r?.repo || r.files.every((f) => f.hunks) || (diffAsked && !again)) return
+  diffAsked = true
+  void diffLoad.run('diff', () => refreshDiff(r, r.repo!)).then((ok) => ok || !bound || flash(textOf(diffLoad.error('diff')))) // a refused tab's banner says it
 }
 async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promise<void> {
   const read = await whole('review.refreshDiff', { base: repo.mergeBase ?? repo.base, head: readHead(repo) ?? repo.head }).catch((e: unknown) => new Error(coded('error.diff', { error: why(e) })))
@@ -663,49 +666,127 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promis
   if (left.length) throw new Error(coded('error.diffMoved', { files: left.join(', ') }))
 }
 
-/** The one owner of the tab's binding to its file on this side (the worker's is its panel map, src/worker.ts boundFiles):
- *  unbound (`home` unset) → binding (`binding`) → bound (`home`, `boundFile`, `boundGen`), or refused (`unreachable` says why
- *  and what to do). A worker restart, or a request the worker refused for a lost binding (it posts review.rebind), binds
- *  again (`again`) to `boundFile` only; several files that hold the review are the person's to pick (`choices`); `home` stays until a bind succeeds. A dropped call is asked again a few times; a
- *  coded answer is the worker's: a tab behind a write it has not shown yet asks once more when it shows it (ofTab), any
- *  other is said on the tab. */
+/** The one owner of the tab's binding to its file on this side (the worker's is its panel map, src/worker.ts boundFiles).
+ *  The life of a tab, and what is loaded and listened to at each step:
+ *    opened       Orca's outside writes are listened to (onReplace, at the end of this file) before anything is waited for
+ *    first text   shown once its view state is read (open); bindHome looks for the file, and every request of the tab waits
+ *                 for that (editor/pending.ts bound)
+ *    bound        `loads` reads everything that comes from the file's workspace
+ *    refused      `refusal` says why and what to do; the tab's requests end here with it, so none asks for another bind.
+ *                 `loads` ran once, so each place says why it has nothing
+ *    picked       the bind with the `chosen` file: bound, or refused and the person picks again
+ *    rebound      a worker restart, a request the worker refused for a lost binding (review.rebind), 다시 시도, or a new text in
+ *                 a refused tab: bound to `boundFile` only. Not bound before: `loads` again
+ *    text replaced `show` takes it at once; a bound tab reads what that text changed, a refused one binds again
+ *  `home` stays until a bind succeeds. */
+const BIND_MAX_MS = 60_000
+type Bound = { workspacePath?: string; gen?: string; file?: string } | { refused: string; choices?: Candidate[] }
 function bindHome(r: Review, again = false): Promise<void> {
   if (binding) return (rebindAfter ||= again), binding
-  if (!again && home) return Promise.resolve()
-  binding = bindOnce(r).finally(() => {
-    binding = undefined
-    render()
-    if (rebindAfter) (rebindAfter = false), void rebind()
-  })
-  bindSettles(binding)
-  return binding
-}
-async function bindOnce(r: Review) {
+  if (!again && bound) return Promise.resolve()
   const pick = chosen
   chosen = undefined
-  for (let tries = 3; tries > 0; tries--) {
+  // A call Orca never settles must not hold the tab's requests for good; what it answers after that is not taken.
+  const late = new Promise<Bound>((ok) => setTimeout(() => ok({ refused: coded('error.host.timeout') }), BIND_MAX_MS))
+  const asked = Promise.race([bindOnce(r, pick), late])
+  bindSettles(asked.then((x) => ('refused' in x ? x.refused : undefined)))
+  binding = asked.then((x) => bindEnded(x, pick))
+  if (refusal) render() // its buttons wait for this bind
+  return binding
+}
+function bindEnded(x: Bound, pick: string | undefined) {
+  const was = bound
+  binding = undefined
+  if ('refused' in x) {
+    bound = false
+    refusal = x.refused
+    choices = x.choices ?? (pick ? choices : []) // a refused pick leaves the others to pick from
+  } else {
+    bound = true
+    refusal = ''
+    choices = []
+    if (x.gen) waits.seen(x.gen)
+    home = x.workspacePath
+    boundGen = x.gen
+    boundFile = x.file ?? boundFile
+  }
+  render()
+  if (bound ? !was : !loaded) void loads()
+  if (rebindAfter) (rebindAfter = false), void rebind()
+}
+async function bindOnce(r: Review, pick: string | undefined): Promise<Bound> {
+  for (let tries = 3; ; tries--) {
     try {
-      const x = await ofTab((tags) => sent('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags, ...(pick ? { chosen: pick } : boundFile ? { rebound: boundFile } : {}) }))
-      if (x.choose) return void ((choices = x.choose), (unreachable = t('handoff.choose', { n: choices.length })), render())
-      choices = []
-      if (x.gen) waits.seen(x.gen)
-      home = x.workspacePath
-      boundGen = x.gen
-      boundFile = x.file ?? boundFile
-      if (unreachable) (unreachable = ''), render()
-      return
+      const x = await ofTab((tags) => {
+        const now = review ?? r // a text that came meanwhile may have another title or other findings
+        return sent('review.bind', { title: now.title, findingIds: now.findings.map((f) => f.id), ...inWorkspace(now), ...(now.id ? { id: now.id } : {}), tags, ...(pick ? { chosen: pick } : boundFile ? { rebound: boundFile } : {}) })
+      })
+      return x.choose ? { refused: coded('handoff.choose', { n: x.choose.length }), choices: x.choose } : x
     } catch (e) {
-      if (codeOf(String(e))) return void ((unreachable = textOf(String(e))), render())
-      if (tries > 1) await new Promise((ok) => setTimeout(ok, 1500))
-      else console.warn('review workspace not found', e)
+      // A coded answer is the worker's, or a tab behind a write it has not shown yet (asked once more already, ofTab). A dropped call is asked again.
+      const said = e instanceof Error ? e.message : String(e)
+      if (codeOf(said) || tries <= 1) return { refused: codeOf(said) ? said : why(e) }
+      await new Promise((ok) => setTimeout(ok, 1500))
     }
   }
 }
-/** `same`: the text already on screen (a write that changed nothing): everything but the redraw. */
-async function show(result: ParseResult, first = false, same = false) {
+/** Whether `loads` ran for the review on screen. */
+let loaded = false
+/** Everything the tab reads from its file's workspace: once when both the first draw and the bind are over, and each time the
+ *  tab goes from not bound to bound, since what ran in between was refused. */
+async function loads() {
+  const r = review
+  if (!r || !drawn || binding) return
+  loaded = true
+  statusSent = '' // the worker takes a report only from a bound tab
+  dropFailedChecks()
+  if (bound) cursor?.bound()
+  skills.sessionLooked()
+  if (bound || r.github) hub.sync(r) // a refused tab's banner says it once
+  loadDiff(true)
+  checksSeenAt = r.checks?.at
+  void refreshChecks()
+  await loadSeen(r)
+  render()
+  void refreshChanges()
+}
+let opens = 0
+let shownOnce = false
+/** The first draw (again after a text that did not parse): the person's view state first, then the newest text that came. */
+async function open(r: Review) {
+  const no = ++opens
+  await Promise.all([loadPrefs(r), loadCost(r)])
+  if (no !== opens || !review) return
+  drawn = true
+  const first = !shownOnce
+  shownOnce = true
+  const returning = !!prefs.lastFocused
+  if (first) {
+    currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id
+    settleUntil = performance.now() + 1500
+  }
+  draw()
+  // A tab left a while ago: the agent may have moved things since, so the current finding is shown instead.
+  if (first && prefs.scroll && Date.now() - prefs.scroll.at < RESTORE_MAX_MS) restoreScroll(prefs.scroll)
+  // A PR opened by URL names its PR; a checkout review needs its workspace first (loads).
+  if (review.github) hub.sync(review)
+  if (first) cursor?.signal({ kind: 'review-opened', returning, ...(review.github && !review.findings.length ? { pr: true } : {}) })
+  void loads() // or when the bind ends
+}
+function draw() {
+  // An outside update took the current finding away: a dismiss begun on it ends, like moving on with J/K.
+  if (!current()) (currentId = orderFindings(review!)[0]?.id), mode.kind === 'dismiss' && (mode = { kind: 'none' })
+  render()
+}
+/** A text from Orca: the tab's first, or an outside write. Taken at once, so texts are shown in the order they came and the
+ *  person's next action never goes on an older one. `same`: the text already on screen (a write that changed nothing):
+ *  everything but the redraw. */
+function show(result: ParseResult, same = false) {
   if (!result.ok) {
     lastShown = review ?? lastShown
     review = undefined
+    drawn = loaded = false
+    opens++ // a first draw on its way shows nothing
     if (hub.isLauncher(result.text)) {
       slots.top.replaceChildren()
       slots.bar.replaceChildren()
@@ -721,7 +802,7 @@ async function show(result: ParseResult, first = false, same = false) {
   let next = result.review
   // A clean tab takes the disk's review without Orca's merge: its places follow the new diff by the same merge (src/merge.ts),
   // a file listed without its lines once loadDiff read them (held). A dirty tab's was merged already (editor/sync.ts).
-  if (was && !first && !same && !mergedHere.has(result) && diffSource(was) !== diffSource(next)) next = mergeReview(was, next, was, held)
+  if (was && !same && !mergedHere.has(result) && diffSource(was) !== diffSource(next)) next = mergeReview(was, next, was, held)
   // Only a carry that moved something makes the tab differ from the file.
   if (next !== result.review && serializeReview(next) === serializeReview(result.review)) next = result.review
   review = next
@@ -733,32 +814,18 @@ async function show(result: ParseResult, first = false, same = false) {
   // Reading repaired the file (duplicate ids merged or renamed, live steps lifted): write the repaired review back, once.
   if (result.repaired?.length) console.warn(`review-tour: repaired the review file: ${result.repaired.join('; ')}`)
   if (result.repaired?.length) docApi.change({ ok: true, review })
-  // Found while the first frame draws (it can scan every workspace); the git and file requests wait for it. A refused bind
-  // is tried again on the next text from disk: the write it had not shown, or the person's fix.
-  const bound = firstLoad || unreachable ? bindHome(review, !firstLoad) : Promise.resolve()
-  if (firstLoad) {
-    await loadPrefs(review)
-    await loadCost(review)
-    if (first) currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id
-  }
-  // An outside update took the current finding away: a dismiss begun on it ends, like moving on with J/K.
-  if (!current()) (currentId = orderFindings(review)[0]?.id), mode.kind === 'dismiss' && (mode = { kind: 'none' })
-  if (first) settleUntil = performance.now() + 1500
-  if (!same) render()
-  // A tab left a while ago: the agent may have moved things since, so the current finding is shown instead.
-  if (first && prefs.scroll && Date.now() - prefs.scroll.at < RESTORE_MAX_MS) restoreScroll(prefs.scroll)
-  // A PR opened by URL names its PR; a checkout review needs its workspace first (below).
-  if (review.github) hub.sync(review)
-  if (first) cursor?.signal({ kind: 'review-opened', returning: firstLoad && !!prefs.lastFocused, ...(review.github && !review.findings.length ? { pr: true } : {}) })
-  await bound
-  if (firstLoad) skills.sessionLooked() // the review's workspace is known now: its skill list loads
-  if (firstLoad && review) (await loadSeen(review), render())
-  if (!review) return
-  hub.sync(review)
+  // Found while the first frame draws (it can scan every workspace). A refused tab, or one whose bind is on its way with an
+  // older text, is bound with this one: the write it had not shown, or the person's fix.
+  if (!bound) void bindHome(review, !!(refusal || binding))
+  if (firstLoad) return void open(review)
+  if (!drawn) return // the first draw is on its way, and shows this text
+  if (!same) draw()
+  if (review.github || (loaded && bound)) hub.sync(review)
+  if (!loaded) return // loads reads it all, this text's too
   loadDiff(dropped)
   void refreshChanges()
-  // The agent reported checks, or the review just opened: GitHub's are read again (at most every 30 s).
-  if (first || review.checks?.at !== checksSeenAt) {
+  // The agent reported checks: GitHub's are read again (at most every 30 s).
+  if (review.checks?.at !== checksSeenAt) {
     checksSeenAt = review.checks?.at
     if (Date.now() - (gh?.at ?? 0) >= 30_000) void refreshChecks()
   }
@@ -791,7 +858,10 @@ setInterval(checkLocale, 2000)
 if (orca.host.has('editor.readTypography')) await orca.host.call('editor.readTypography').then(applyTypography).catch((e: unknown) => console.warn('editor typography unavailable', e))
 orca.on('editor.typography.changed', applyTypography)
 orca.plugin.on('review.finish', () => review && openFinish())
-orca.plugin.on('review.rebind', () => void rebind())
+orca.plugin.on('review.rebind', () => {
+  bound = false // the worker just refused a request of this tab: `loads` again once it is bound
+  void rebind()
+})
 orca.plugin.on('review.focusNext', () => {
   const f = current()
   const next = f && !f.decision ? f : panel.after(currentId)[0]
@@ -815,11 +885,7 @@ new ResizeObserver(() => {
     if (review && listState().collapsed !== document.body.classList.contains('list-collapsed')) render()
     for (const s of sections.values()) fitHeight(s)
     walkEditor?.layout()
-    if (wasHidden && shownAt && !restore) {
-      diffEl.scrollTop = shownAt.diff
-      const l = plist()
-      if (l) l.scrollTop = shownAt.list
-    }
+    if (wasHidden && !restore) putBack(shownAt)
     wasHidden = false
   })
 }).observe(document.body)
@@ -828,7 +894,8 @@ new ResizeObserver(() => {
 function codeViews(): CodeView[] {
   const views: CodeView[] = []
   if (walk && walkEditor && walkStop) {
-    const id = (n: number) => n
+    const lines = walkEditor.getModel()?.getLineCount() ?? 0
+    const id = (n: number) => (n <= lines ? n : undefined) // a file that could not be read shows a message instead of its lines
     views.push({ path: walkStop.path, side: walkStop.ref === 'base' ? 'old' : 'new', editor: walkEditor, toModel: id, fromModel: id })
     return views
   }
@@ -900,6 +967,8 @@ cursor = mountCursor({
   viewport: () => (walk ? walkHost : diffEl)
 })
 
-await show(docApi.value, true)
+// Listening and the first text in one tick: Orca tells an outside write only to who listens then and never repeats it, so
+// one missed here would be overwritten by the next decision. Writes before this are in `value` already.
 // Orca may send the same text again (a write that changed nothing): what is on screen already shows it.
-docApi.onReplace((value) => void show(value, false, sameAsShown(value, review)))
+docApi.onReplace((value) => show(value, sameAsShown(value, review)))
+show(docApi.value)

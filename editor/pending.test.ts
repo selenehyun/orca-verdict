@@ -118,6 +118,34 @@ test('a request input over Orca\'s 64 KiB message limit crosses in pieces, each 
   assert.deepEqual(unpack({ upload: token }, 'tab', 'review.handoff'), {})
 })
 
+test('a tab whose bind was refused sends nothing that needs its file, so no request asks for another bind; bound again, it does', async () => {
+  const { bindSettles, sent, tab, whole } = await import('./pending')
+  const asked: string[] = []
+  ;(globalThis as { orca?: unknown }).orca = { plugin: { request: async (name: string) => (asked.push(name), {}) } }
+  const github = { owner: 'o', repo: 'r', number: 1 }
+  const all = () => Promise.allSettled([
+    whole('file.read', { ref: 'HEAD', path: 'a.ts' }),
+    tab('agent.attach', { start: false }),
+    sent('gh.mutate', {} as never),
+    whole('gh.fresh', { github, checkout: true }),
+    // Answered without the tab's file.
+    sent('review.status', { text: '', tone: 'neutral' }),
+    tab('gh.load', { github: github as never }),
+    sent('gh.mutate', { again: true } as never)
+  ])
+  try {
+    bindSettles(Promise.resolve('why not'))
+    const got = await all()
+    assert.deepEqual(got.map((x) => (x.status === 'rejected' ? (x.reason as Error).message : 'sent')), ['why not', 'why not', 'why not', 'why not', 'sent', 'sent', 'sent'])
+    assert.deepEqual(asked.sort(), ['gh.load', 'gh.mutate', 'review.status'])
+  } finally {
+    bindSettles(Promise.resolve(undefined))
+  }
+  asked.length = 0
+  await all()
+  assert.equal(asked.length, 7)
+})
+
 test('pieces of a request that never came are dropped after 5 minutes', async () => {
   const { unpack, uploadPart } = await import('../src/handoff')
   let now = 0
@@ -126,7 +154,6 @@ test('pieces of a request that never came are dropped after 5 minutes', async ()
   try {
     const { token } = uploadPart('tab', { name: 'explain.ask', text: '{}' })
     now = 5 * 60_000 + 1
-    uploadPart('tab', { name: 'explain.ask', text: '{}' })
     assert.throws(() => unpack({ upload: token }, 'tab', 'explain.ask'), /is gone/)
   } finally {
     Date.now = real

@@ -296,7 +296,7 @@ test('a review file whose name has control characters is not picked', async () =
   const { root, file } = await reviewFile({ submit: false })
   await writeFile(join(root, 'a\x1bb.orcareview'), await readFile(file, 'utf8'))
   await utimes(file, new Date(1), new Date(1)) // the other one is newer
-  assert.equal(await newestReviewFile(root), file)
+  assert.equal((await newestReviewFile(root))?.file, file)
 })
 
 test('which file a tab is: the one file across the workspaces that holds its review, with the tab\'s text; of several, none is picked', async () => {
@@ -443,7 +443,15 @@ test('a tab\'s file outlives the worker: after a restart and a frame reload it b
     worker = await mountWorker(main, { host: host(second.data().storage) })
     const own = serializeReview({ ...r, id: 'r2', title: 'Other' })
     await writeFile(join(other, '.orca', 'reviews', 'r2.orcareview'), own)
-    assert.equal((await worker.request('review.bind', { title: 'Other', findingIds: ['caps'], id: 'r2', tags: [textTag(own)] }, tab)).file, join(other, '.orca', 'reviews', 'r2.orcareview'))
+    const r2 = join(other, '.orca', 'reviews', 'r2.orcareview')
+    const asOther = (chosen?: string) => worker!.request('review.bind', { title: 'Other', findingIds: ['caps'], id: 'r2', tags: [textTag(own)], ...(chosen ? { chosen } : {}) }, tab)
+    assert.equal((await asOther()).file, r2)
+    // The old id's file is gone: the new tab is not refused for it, but what is found may be a copy of that file, so the person confirms it.
+    await worker.deactivate()
+    worker = await mountWorker(main, { host: host(second.data().storage) })
+    await rm(file)
+    assert.deepEqual((await asOther()).choose, [{ file: r2, rel: '.orca/reviews/r2.orcareview', ws: 'copy' }])
+    assert.equal((await asOther(r2)).file, r2)
   } finally {
     await rm(other, { recursive: true, force: true })
   }
@@ -489,8 +497,8 @@ test('after a full restart a tab has a new panel id: one copy binds by itself; o
     await restart()
     assert.equal((await bind()).choose?.length, 2)
     await assert.rejects(bind(file), /handoff\.notThisFile/)
-    await assert.rejects(bind(), /handoff\.notThisFile/)
-    assert.equal((await bind(copy)).file, copy) // a wrong pick can be put right
+    assert.equal((await bind()).choose?.length, 2) // a wrong pick binds nothing: the person picks again
+    assert.equal((await bind(copy)).file, copy)
   } finally {
     await rm(other, { recursive: true, force: true })
   }

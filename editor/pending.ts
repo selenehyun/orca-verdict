@@ -7,17 +7,31 @@ import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import type { Grows, Uploaded } from '../src/protocol'
 import { caughtUp, diskTags } from './sync'
 
-let bindGate: Promise<unknown> = Promise.resolve()
-/** The tab's bind (editor/main.ts bindHome): every request about the tab waits until it settles. One the bind could not
- *  settle is then refused by the worker (its tab has no file): never served from the focused workspace meanwhile. */
-export const bindSettles = (bind: Promise<unknown>) => void (bindGate = bind.catch(() => undefined))
+let bindGate: Promise<string | undefined> = Promise.resolve(undefined)
+/** The tab's bind (editor/main.ts bindHome), settling to why it was refused, or nothing once bound: every request about the
+ *  tab waits for it. */
+export const bindSettles = (bind: Promise<string | undefined>) => void (bindGate = bind)
+/** What the worker answers without the tab's file: the bind and the status report, the running director's own requests, and
+ *  what names its PR itself (a read; or how a write already sent ended). */
+function needsFile(name: string, input: unknown): boolean {
+  const x = input as { github?: unknown; checkout?: unknown; again?: unknown }
+  if (['review.bind', 'review.status', 'director.plan', 'cursor.trace'].includes(name)) return false
+  return name === 'gh.load' ? !x.github : name === 'gh.fresh' || name === 'gh.lines' ? !!x.checkout : name === 'gh.mutate' ? !x.again : true
+}
+/** Lets a request of the tab through once its bind settles. On a refused tab it ends here, with the tab's own reason: the
+ *  worker would only refuse it and ask for another bind, which draws and asks again. */
+async function bound(name: string, input: unknown) {
+  if (name === 'review.bind') return
+  const refused = await bindGate
+  if (refused && needsFile(name, input)) throw new Error(refused)
+}
 /** A request that starts from the review tab, sent once its bind settles. */
-export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bindGate, orca.plugin.request(...a))) as typeof orca.plugin.request
+export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bound(a[0], a[1]), orca.plugin.request(...a))) as typeof orca.plugin.request
 
 type Big = 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
 /** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
 export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
-  await bindGate
+  await bound(name, input)
   // gh.lines' asks can grow past a message: its input crosses in pieces too.
   const got = (await (name === 'gh.lines' ? sent('gh.lines', input as never, options) : orca.plugin.request(name as Big, input as never, options))) as Partial<Parts>
   if (typeof got.parts !== 'string') return got as Exclude<PluginRequestOutput<K>, Parts>
@@ -48,7 +62,7 @@ async function paced<T>(call: () => Promise<T>): Promise<T> {
  *  message, else in pieces under a token the worker joins (src/handoff.ts unpack), as `whole` joins big answers.
  *  `asking` runs right before the request itself: a piece that failed before it never reached the request. */
 export async function sent<K extends Grows>(name: K, input: Exclude<PluginRequestInput<K>, Uploaded>, options?: PluginRequestOptions, asking?: () => void): Promise<PluginRequestOutput<K>> {
-  if (name !== 'review.bind') await bindGate
+  await bound(name, input)
   const size = jsonSize(input)
   const { text } = size
   let token: string | undefined

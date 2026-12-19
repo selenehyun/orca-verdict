@@ -36,7 +36,7 @@ export const en = {
   'handoff.agentBusy': "The agent that wrote the review is waiting for an answer in its terminal, so it wasn't handed over",
   'handoff.agentBusyWait': "The agent that wrote the review is waiting for an answer in its terminal. It's handed over once that's answered",
   'handoff.noFile': "No .orcareview file with this review's title and findings was found in the open workspaces",
-  'handoff.choose': "This review is in {n} files. Choose the one this tab has open; Verdict reads and writes only that file",
+  'handoff.choose': "{n, plural, one {This review is in # file} other {This review is in # files}}. Choose the one this tab has open; Verdict reads and writes only that file",
   'handoff.olderTab': 'This tab is from an older Verdict, so its request cannot be told apart from a new hand-off. Reload the tab, then send or ask again',
   'handoff.notThisFile': 'The review file on disk is not the text this tab has open: it changed or moved since ({files}). Save the tab, or wait a moment, then try again',
   'handoff.rebind': 'This tab lost track of its review file (Verdict restarted, or the file moved or was deleted). It is finding it again: try once more',

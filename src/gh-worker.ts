@@ -266,7 +266,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     if (known) return known
     // This worker never saw it: the one that did has stopped, and may have sent it.
     if (input.again) throw toError(new GhError('unknownOutcome', 'the Verdict worker restarted'))
-    const p = mutateOnce(input)
+    // From a tab that still has its file only: a refused one writes nothing (its cached load would still let it).
+    const p = deps.tabWs(panel.id).then(() => mutateOnce(input))
     writes.set(input.id, p)
     if (writes.size > 200) writes.delete(writes.keys().next().value!)
     return p

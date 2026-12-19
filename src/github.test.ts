@@ -516,7 +516,8 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data
   process.env.PATH = `${bin}:${path0}`
   try {
     const handlers: Record<string, (input: unknown, at?: unknown) => Promise<{ key: string }>> = {}
-    githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as never, {} as never)
+    let lostFile = false
+    githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as never, { tabWs: async () => { if (lostFile) throw new Error('no file') } } as never)
     const { key } = await handlers['gh.load']!({ github: { ...ref, url: pr.url, headSha: pr.headSha, baseSha: pr.baseSha } }, { panel: { id: 'tab' } })
     const write = (id: string, again?: true) => Promise.resolve().then(() => handlers['gh.mutate']!({ key, id, ...(again ? { again } : {}), expectedHead: pr.headSha, diff: { baseSha: '' }, pending: null, viewer: 'me', mutation: { op: 'resolve', threadId: 'T' } }, { panel: { id: 'tab' } }))
     const lost = await write('never-seen', true).catch((e: Error) => codeOf(e.message))
@@ -524,6 +525,11 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data
     assert.equal(readFileSync(log, 'utf8'), '')
     assert.deepEqual(await Promise.all([write('w1'), write('w1', true)]), [{}, {}]) // while it runs
     assert.deepEqual(await write('w1', true), {}) // and after
+    assert.equal(readFileSync(log, 'utf8'), 'x')
+    // The tab lost its file since it loaded the PR: nothing new is written, and the sent write still tells its outcome.
+    lostFile = true
+    await assert.rejects(write('w2'), /no file/)
+    assert.deepEqual(await write('w1', true), {})
     assert.equal(readFileSync(log, 'utf8'), 'x')
   } finally {
     process.env.PATH = path0

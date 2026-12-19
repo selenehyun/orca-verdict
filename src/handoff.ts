@@ -35,11 +35,11 @@ export const CONVERT_PROMPT = (dir: string, files: string[], id: string) =>
   ].join(' ')
 
 /** 다시 리뷰 요청: the same agent session reviews the branch again as a new round, linked to the last one. */
-export const AGAIN_PROMPT = (file: string, id: string, previous: string) =>
+export const AGAIN_PROMPT = (file: string, id: string, previous: string | undefined) =>
   [
     `The human judged the code review ${file} and the fixes are in. Review this branch again, as it is now (HEAD and the working tree), as a new round.`,
     'Call the verdict MCP tool review_get_ledger first: the decisions the person already made on this branch carry over, and review_create drops findings they already dismissed or decided unless their place changed.',
-    `Then call review_create with id "${id}" and previous "${previous}" (the earlier round), with the same v4 fields as before (basis, reach, quote, kind, confidence, agreedBy).`,
+    `Then call review_create with id "${id}"${previous ? ` and previous "${previous}" (the earlier round)` : ''}, with the same v4 fields as before (basis, reach, quote, kind, confidence, agreedBy).`,
     'Do not change code, commit or post anything: Verdict opens the new round by itself once it exists.'
   ].join(' ')
 
@@ -91,10 +91,12 @@ export const isInside = (dir: string, file: string) => {
   return !!rel && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
 
-/** The newest review file anywhere in a workspace, found as the hand-off finds files. */
-export async function newestReviewFile(root: string): Promise<string | undefined> {
-  const dated = await Promise.all((await reviewFiles(root)).map(async (file) => ({ file, t: (await stat(file)).mtimeMs })))
-  return dated.sort((a, b) => b.t - a.t)[0]?.file
+/** The newest review file anywhere in a workspace but the folders `nested` in it, found as the hand-off finds files. */
+export async function newestReviewFile(root: string, nested: string[] = []): Promise<{ file: string; t: number } | undefined> {
+  const files = (await reviewFiles(root)).filter((file) => !nested.some((dir) => isInside(dir, file)))
+  // One deleted since the walk is passed over.
+  const dated = await Promise.all(files.map((file) => stat(file).then((x) => [{ file, t: x.mtimeMs }], () => [])))
+  return dated.flat().sort((a, b) => b.t - a.t)[0]
 }
 
 /** Puts the editor's submitted review on disk, so the agent reads it without the person pressing ⌘S.
@@ -406,7 +408,8 @@ function sweep() {
   const now = Date.now()
   for (const [k, u] of uploads) if (now - u.at > UPLOAD_MS) uploads.delete(k)
   if (uploads.size && !sweeper) {
-    sweeper = setTimeout(() => ((sweeper = undefined), sweep()), UPLOAD_MS)
+    // The oldest is first (uploadPart): it runs the moment that one is due.
+    sweeper = setTimeout(() => ((sweeper = undefined), sweep()), uploads.values().next().value!.at + UPLOAD_MS + 1 - now)
     void (sweeper as unknown as { unref?: () => void }).unref?.() // never what keeps the process alive
   }
 }

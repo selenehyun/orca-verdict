@@ -268,3 +268,42 @@ test('a round that is not over is not asked again: the tab\'s button and the sta
   await worker.command('review.openLatest')
   assert.deepEqual([host.callsOf('terminal.sendText'), host.callsOf('editor.open').length], [[], 1])
 })
+
+test('a review with no id, in a file whose name is no id: the next round gets an id review_create takes; when it lands the item says the open review\'s progress again', async () => {
+  const { root, git } = await makeRepo()
+  cleanup = root
+  const made = await call(root, 'review_create', { id: 'r', title: 'N', repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: 's-review' } })
+  const p = parseReview(await readFile(made.path, 'utf8'))
+  if (!p.ok) throw new Error(p.errors.join('\n'))
+  const { id: _id, ...noId } = finished(p.review, 's-review')
+  const file = join(root, '.orca', 'reviews', '_리뷰 1차.orcareview')
+  await writeFile(file, serializeReview(noId))
+  await rm(made.path)
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false },
+      'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
+      'editor.open': { opened: true },
+      'workspace.open': { opened: true },
+      'statusBar.update': { ok: true },
+      'agents.list': { agents: [{ terminalId: 't-review', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-review' }] },
+      'terminal.sendText': { accepted: true }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  const tab = { title: 'N', findingIds: ['caps'], tags: await tagsOf(file) }
+  await worker.request('review.bind', tab)
+  await worker.request('review.status', { text: 'progress', tone: 'neutral', review: tab })
+  // Two presses at once are one round.
+  await Promise.all([worker.request('review.again', tab), worker.request('review.again', tab)])
+  await until(() => host.callsOf('terminal.sendText').length > 0, 'the prompt is typed')
+  const id = `1-${(await git('rev-parse', 'HEAD')).trim().slice(0, 12)}`
+  const typed = host.callsOf('terminal.sendText') as { text: string }[]
+  assert.equal(typed.length, 1)
+  assert.ok(typed[0]!.text.includes(`review_create with id "${id}", with the same`), typed[0]!.text)
+  const last = () => (host.callsOf('statusBar.update').at(-1) as { text: string }).text
+  assert.match(last(), /다시 리뷰하는 중/)
+  await call(root, 'review_create', { id, title: 'N2', repo: { base: 'main', head: 'feature' }, findings: [] })
+  await worker.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-review', state: 'done', receivedAt: Date.now() })
+  await until(() => last() === 'progress', 'the progress is back')
+})

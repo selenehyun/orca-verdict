@@ -489,7 +489,8 @@ let costTick = 0
 export async function loadCost(r: Review) {
   costKey = ledgerKey(r)
   ledger = asLedger(await orca.storage.get(costKey).catch(() => null))
-  await orca.plugin.request('cost.bind', { key: costKey }).catch((e: unknown) => console.warn('cost not bound', e))
+  // Not waited for: the worker keeps what is spent before it.
+  void orca.plugin.request('cost.bind', { key: costKey }).catch((e: unknown) => console.warn('cost not bound', e))
 }
 
 const drawBar = () => {
@@ -648,7 +649,11 @@ export async function loadSeen(r: Review) {
   if (g !== gen) return
   seen = isSeen(v) ? v : isSeen(was) ? was : undefined
   changed = []
-  if (!seen) await renewSeen(r)
+  changesAt = 0 // a read that failed before (the tab had no file yet) holds nothing back
+  if (!seen) return renewSeen(r)
+  // Kept without a working tree (it could not be read then): changes count from now, what was seen of the findings stays.
+  const snap = r.repo && !seen.snap ? await tab('delta.snap', {}).then((x) => x.snap, () => undefined) : undefined
+  if (snap && g === gen) void orca.storage.set(seenKey, (seen = { ...seen, snap })).catch((e: unknown) => console.warn('seen not saved', e))
 }
 /** Everything shown counts as looked at. The candidate snapshot is taken first, then what changed from the old one up to
  *  it: the same as shown, and the candidate is the new snapshot; else (a change came after the list was read, or git
@@ -676,6 +681,10 @@ async function renewSeen(r: Review) {
   }
 }
 let changesAt = 0
+/** Checks and files read while the tab had no file: read again. */
+export function dropFailedChecks() {
+  for (const [k, c] of checks) if (c !== 'pending' && !c.ok) checks.delete(k)
+}
 export async function refreshChanges() {
   const r = review
   if (!r?.repo || !seen?.snap || renewing || Date.now() - changesAt < 1500) return

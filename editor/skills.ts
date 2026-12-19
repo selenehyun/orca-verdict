@@ -6,7 +6,7 @@ import { mergeSkills, runActive, type Skill, type SkillStatus } from '../src/ski
 import type { SkillsWhere } from '../src/protocol'
 import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import { btn, busyBtn, failNote, h } from './github'
-import { focusTerminal, ofTab, pendingActions, tab, why } from './pending'
+import { focusTerminal, ofTab, pendingActions, sent, tab, why } from './pending'
 
 export type SkillsHost = {
   review(): Review | undefined
@@ -107,8 +107,8 @@ function remember(agent: string, list: Skill[]) {
 }
 /** No session: the background call reports what claude can invoke in the review's workspace. */
 async function background(force = false) {
-  const at = home()
-  if (!at || bg === 'running' || (bg === 'done' && !force)) return
+  // Only once the tab is bound: a list refused before that would count as asked for.
+  if (!host.where().bound || bg === 'running' || (bg === 'done' && !force)) return
   bg = 'running'
   failed = ''
   host.render()
@@ -172,7 +172,7 @@ function run() {
     if (!s) throw new Error(host.openFailed() ?? coded('skills.noSession'))
     // Another agent opened (the runner setting): its own list must come first, the skills may differ.
     if (!had && s.agent !== 'claude' && !listOf(r)) return void (await ask(false, true), host.flash(t('skills.loading')))
-    const out = await ofTab((tags) => tab('skills.run', { ...whereOf(tags), session: s.terminalId, names, ...(typed.length ? { typed } : {}) }, SEND))
+    const out = await ofTab((tags) => sent('skills.run', { ...whereOf(tags), session: s.terminalId, names, ...(typed.length ? { typed } : {}) }, SEND))
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
     picked.clear()

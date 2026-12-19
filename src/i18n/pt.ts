@@ -35,7 +35,7 @@ export const pt: Catalog = {
   'handoff.agentBusy': "O agente que escreveu a revisão está esperando uma resposta no terminal, então nada foi entregue",
   'handoff.agentBusyWait': "O agente que escreveu a revisão está esperando uma resposta no terminal. A entrega acontece depois da resposta",
   'handoff.noFile': 'Nenhum arquivo .orcareview com o título e os apontamentos desta revisão foi encontrado nos espaços de trabalho abertos',
-  'handoff.choose': "Esta revisão está em {n} arquivos. Escolha o que esta aba tem aberto; o Verdict lê e grava só esse arquivo",
+  'handoff.choose': "{n, plural, one {Esta revisão está em # arquivo} other {Esta revisão está em # arquivos}}. Escolha o que esta aba tem aberto; o Verdict lê e grava só esse arquivo",
   'handoff.olderTab': 'Esta aba é de uma versão anterior do Verdict, então o pedido não se distingue de uma nova entrega. Recarregue a aba e envie ou peça de novo',
   'handoff.notThisFile': 'O arquivo de revisão no disco não é o texto aberto nesta aba: ele mudou ou foi movido ({files}). Salve a aba ou aguarde um momento e tente de novo',
   'handoff.rebind': 'Esta aba perdeu o arquivo da revisão (o Verdict reiniciou, ou o arquivo foi movido ou apagado). Ela está procurando de novo: tente mais uma vez',
