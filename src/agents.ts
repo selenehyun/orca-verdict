@@ -215,7 +215,6 @@ export class CodexProcess {
   stderr = ''
   exit: { code: number | null; error?: string } | null = null
   turns = 0
-  private last = ''
   private asking = new Set<ReturnType<typeof spawn>>()
 
   constructor(private command: string[], private o: CodexOptions) {}
@@ -230,7 +229,8 @@ export class CodexProcess {
       return { partial: () => [] }
     }
     const t0 = performance.now()
-    this.last = ''
+    let shown = ''
+    const piece = (text: string) => ((shown = text), onPiece?.(text))
     this.stderr = ''
     this.turns++
     this.done = (r) => done(r) // its own function each time: it tells this turn from the next one
@@ -258,10 +258,10 @@ export class CodexProcess {
         } catch {
           return refuse(coded('worker.noWorkspace')) // the folder went while the servers were read
         }
-        this.start(args, list, servers, user, t0, onPiece, onAssistant)
+        this.start(args, list, servers, user, t0, piece, onAssistant)
       }, refuse)
     }, refuse)
-    return { partial: () => completeCues(this.last) }
+    return { partial: () => completeCues(shown) }
   }
 
   private checkVersion(then: () => void, refuse: (error: string) => void) {
@@ -308,7 +308,7 @@ export class CodexProcess {
     onEnd(child, (code) => over(() => (code === 127 ? refuse('codex exited 127') : then(code, out))))
   }
 
-  private start(args: string[], list: string[], servers: string[], user: string, t0: number, onPiece?: (text: string) => void, onAssistant?: (content: unknown[]) => void) {
+  private start(args: string[], list: string[], servers: string[], user: string, t0: number, onPiece: (text: string) => void, onAssistant?: (content: unknown[]) => void) {
     const turn = this.done
     const since = () => performance.now() - t0
     let problem = ''
@@ -320,29 +320,26 @@ export class CodexProcess {
     // shortcut: codex itself goes on meanwhile (the listing takes ~40 ms, up to 5 s with a server that does not answer), so
     // the new server starts and may be called; closed only once codex can turn all servers off with one switch.
     let looking = false
-    let failed: string | undefined
     let held: (() => void)[] | null = []
     const show = (f: () => void) => void (held ? held.push(f) : f())
     const look = () => {
       if (looking) return
       looking = true
-      const stop = (error = coded('cli.mcpChanged')) => (this.finish({ error, resultMs: since(), partial: [] }), child.kill())
+      const stop = () => (this.finish({ error: coded('cli.mcpChanged'), resultMs: since(), partial: [] }), child.kill())
       this.listServers(list, (now) => {
         if (now.some((n) => !servers.includes(n))) return stop()
         const said = held ?? []
         held = null
         for (const f of said) if (this.done === turn) f()
-      }, () => stop(failed)) // not read: a turn that failed by itself keeps its reason
+      }, stop) // not read: also when the turn failed by itself, since its reason may quote a new server
     }
-    /** The turn's end, once. What codex left behind ends here, not after the wait. A failure before codex began has nothing
-     *  to wait for. */
+    /** The turn's end, once. What codex left behind ends here, not after the wait. With no event from codex
+     *  it is a failure to begin: nothing to wait for, and it keeps its reason. */
     const end = (r: Parameters<Done>[0]) => {
       if (over) return
       over = true
       child.kill()
-      failed = r.error
-      if (failed !== undefined && !looking) return this.finish(r)
-      look()
+      if (!looking) return this.finish(r)
       show(() => this.finish(r))
     }
     const child = spawnCli(this.command, args, this.o)
@@ -372,12 +369,11 @@ export class CodexProcess {
         if (u) this.o.onUsage?.(u, false) // also when the turn was stopped meanwhile: the tokens are spent
       }
       if (this.done !== turn) return // cancelled or stopped: what it still says is not the next turn's
-      if (ev.type === 'thread.started') look()
-      else if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && typeof ev.item.text === 'string') {
+      if (ev.type) look()
+      if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && typeof ev.item.text === 'string') {
         const text = (last = ev.item.text)
         show(() => {
-          this.last = text
-          onPiece?.(text)
+          onPiece(text)
           onAssistant?.([{ type: 'text', text }])
         })
       } else if (ev.type === 'item.started' && ev.item?.type === 'command_execution' && ev.item.command) {

@@ -177,7 +177,9 @@ test('codex runner: a server added as the turn starts stops the turn, also one t
       ['answered first', started + answer, late, ['\u2063i18n:cli.mcpChanged', undefined, []]],
       ['answered, the list unreadable', started + answer, 'sleep 0.3; exit 1', ['\u2063i18n:cli.mcpChanged', undefined, []]],
       ['answered without a first event', answer, late, ['\u2063i18n:cli.mcpChanged', undefined, []]],
-      ['failed, the list unreadable', `${started}echo '{"type":"turn.failed","error":{"message":"usage limit"}}'`, 'sleep 0.3; exit 1', ['usage limit', undefined, []]],
+      ['failed, the list unreadable', `${started}echo '{"type":"turn.failed","error":{"message":"usage limit"}}'`, 'sleep 0.3; exit 1', ['\u2063i18n:cli.mcpChanged', undefined, []]],
+      ['began, then died with a message, the list unreadable', `${started}echo FROM-LATE >&2; exit 3`, 'sleep 0.3; exit 1', ['\u2063i18n:cli.mcpChanged', undefined, []]],
+      ['died before it began', 'echo no model >&2; exit 3', 'exit 1', ['codex exited 3: no model', undefined, []]],
       ['failed, a new server', `${started}echo '{"type":"turn.failed","error":{"message":"usage limit"}}'`, late, ['\u2063i18n:cli.mcpChanged', undefined, []]],
       ['answered, then failed', `${started}${answer.replace('turn.completed"', 'turn.failed","error":{"message":"usage limit"}')}`, same, ['usage limit', undefined, ['tool_use', '{"cues":[{"a":1}]}', 'text']]],
       // What it left behind is gone before the listing is back: else that names a server.

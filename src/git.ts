@@ -148,7 +148,7 @@ export function spawnCli(command: string[], args: string[], o: { cwd?: string; c
       const child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: envFor(tops), detached: !WIN, ...(o.cwd ? { cwd: o.cwd } : {}) })
       const alone = child.kill.bind(child)
       // A wrapper may go first, so its exit does not end this: a number stays the group's while a member lives. Once the
-      // group is found empty (looked at on `exit`, and again before each signal after it), another program may get the
+      // group is found empty (looked at on `exit`, and again before each signal after it) or refuses a signal, another program may get the
       // number: it is never signalled again. Never 0, 1 or ours (which, being in use, no new process is given either).
       // shortcut: a group that empties after `exit`, while a process outside it holds the pipe, can have its number taken
       // by another group before the next look, for up to EXIT_GRACE_MS; a supervisor process that stays in the group closes it.
@@ -170,6 +170,7 @@ export function spawnCli(command: string[], args: string[], o: { cwd?: string; c
         try {
           return process.kill(-group, signal ?? 'SIGTERM')
         } catch {
+          free = true // refused: as in look()
           return alone(signal)
         }
       }

@@ -174,10 +174,11 @@ test('an agent CLI that lies in the checkout by the time it starts (a link moved
 test('a process group with no member left is not signalled: another program may have its number by then', async () => {
   if (process.platform === 'win32') return
   const kill = process.kill
-  for (const when of ['empty as the CLI ends', 'empty a little later']) {
-    const later = when === 'empty a little later'
-    // The CLI ends and leaves a process in a group of its own that holds the output open: no `close` yet. In the second
-    // case another one stays in the CLI's group until it is ended here.
+  for (const when of ['empty as the CLI ends', 'empty a little later', 'empty between the look and the signal']) {
+    const later = when !== 'empty as the CLI ends'
+    const between = when === 'empty between the look and the signal'
+    // The CLI ends and leaves a process in a group of its own that holds the output open: no `close` yet. In the other
+    // cases another one stays in the CLI's group until it is ended here.
     const cli = `const { spawn } = require('node:child_process'); const left = (detached, stdio) => { const c = spawn('sleep', ['30'], { detached, stdio }); c.unref(); return c.pid }; console.log(left(true, 'inherit')${later ? `, left(false, 'ignore')` : ''})`
     const child = spawnCli([process.execPath, '-e', cli], [], {})
     let out = ''
@@ -199,8 +200,21 @@ test('a process group with no member left is not signalled: another program may 
       for (let i = 0; i < 200 && alive(-child.pid!); i++) await new Promise((ok) => setTimeout(ok, 25))
       // Signals to the number are caught here, as a stranger's group would get them. In the first case it has it already.
       const hit: unknown[] = []
-      process.kill = (pid, signal) => (pid === -child.pid! && (signal !== 0 || !later) ? (signal !== 0 && hit.push(signal), true) : kill(pid, signal))
+      // In the third the look still finds the group, the first signal finds none, and a stranger has the number after that.
+      let refused = !between
+      process.kill = (pid, signal) => {
+        if (pid !== -child.pid! || (signal === 0 && later && !between)) return kill(pid, signal)
+        if (signal === 0) return true
+        if (!refused) {
+          refused = true
+          throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
+        }
+        hit.push(signal)
+        return true
+      }
       child.kill()
+      child.kill()
+      assert.ok(refused, 'the signal was refused once')
       assert.deepEqual(hit, [], when)
     } finally {
       process.kill = kill
