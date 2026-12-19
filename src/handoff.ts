@@ -155,8 +155,8 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
   const unmark = ({ delivering: _d, ...now }: Review) => now
   const base = { at: new Date().toISOString(), workspace: ws.name, key }
   const sent = await deliver(orca, ws, FIX_PROMPT(file), { ...o, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) }).catch(async (e: unknown) => {
-    // Not delivered (refused, nobody to take it): the file says what it said before, an earlier unknown one included.
-    await updateReview(file, (now) => (was ? { ...now, delivering: was } : unmark(now))).catch(() => undefined)
+    // Not delivered (refused, nobody to take it): an earlier worker's unknown mark stays; this worker's own goes.
+    await updateReview(file, (now) => (was && was.gen !== WORKER_GEN ? { ...now, delivering: was } : unmark(now))).catch(() => undefined)
     throw e
   })
   const handoff: Handoff = { ...base, ...sent }

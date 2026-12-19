@@ -414,6 +414,7 @@ test('a delivery a dead worker left unknown: the same submission is refused from
 })
 
 test('a mark that cannot be saved sends nothing', async () => {
+  if ((process as { getuid?: () => number }).getuid?.() === 0) return // root writes into a read-only folder anyway
   const { root, file } = await reviewFile()
   const host = mockHost({
     capabilities: CAPS,
@@ -426,6 +427,9 @@ test('a mark that cannot be saved sends nothing', async () => {
     await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
     assert.notEqual((worker.posts.find((p) => p.event === 'handoff.done')?.payload as { error?: string })?.error ?? '', '')
     assert.equal(host.callsOf('agent.launch').length, 0)
+    const r = await read(file)
+    assert.equal(r.handoff, undefined)
+    assert.equal(r.delivering, undefined)
   } finally {
     await chmod(dirname(file), 0o755)
   }

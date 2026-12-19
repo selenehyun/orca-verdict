@@ -217,8 +217,10 @@ export function listenHandoff() {
 function renderHandoff(r: Review) {
   // Nobody knows whether the agent got these decisions: said before any earlier hand-off's record. Send of them stays off
   // (the worker refuses them for every tab); sending them again is a choice made here.
+  // A Retry that failed says why (the workspace not focused…); the file still says unknown, so Retry stays.
+  const failed = handoff?.error && codeOf(handoff.error) !== 'handoff.unknown' ? handoff.error : undefined
   if (!unsure && unknownNow())
-    return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(coded('handoff.unknown'))), ' ', button(t('action.retry'), { class: 'btn sm' }, () => ((handoff = undefined), finish(true))))
+    return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(coded('handoff.unknown'))), failed ? h('span', {}, ' ', textOf(failed)) : null, ' ', button(t('action.retry'), { class: 'btn sm' }, () => ((handoff = undefined), finish(true))))
   const done = handoff?.result ?? (r.status === 'submitted' && !handoff ? r.handoff : undefined) // asked again: how that goes
   if (done)
     return h(
@@ -234,7 +236,8 @@ function renderHandoff(r: Review) {
   // Only the focus was wrong, or nobody knows whether the agent got it: said as it is, not as a failed hand-off.
   if (code && RETRY_IN_WORKSPACE.includes(code)) return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error))
   // Decisions changed since: they can go, but what the agent may already have is still said.
-  if (code === 'handoff.unknown') return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error))
+  // (Or the tab has not merged the file's mark yet: Retry is offered here too, so 확인 never ends without a way on.)
+  if (code === 'handoff.unknown') return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(handoff!.error)), ' ', button(t('action.retry'), { class: 'btn sm' }, () => ((handoff = undefined), finish(true))))
   if (code === 'handoff.unsure' || code === 'handoff.restarted')
     return h(
       'div',
