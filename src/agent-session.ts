@@ -107,7 +107,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
       orca.settings.get('agentRunner').catch(() => undefined),
       orca.host.call('workspace.open', { workspaceId: ws.id })
     ])
-    const text = file ? `${prompt} Then record your answer in Verdict with the verdict MCP tool review_answer { path: "${file}", findingId: "${findingId}", text }.` : prompt
+    // Outside the agent's own workspace the MCP tools look only when told where (as the skills' prompts do).
+    const home = workspacePath && workspacePath !== ws.path && file?.startsWith(workspacePath + '/') ? `, workspace: "${workspacePath}"` : ''
+    const text = file ? `${prompt} Then record your answer in Verdict with the verdict MCP tool review_answer { path: "${file}", findingId: "${findingId}"${home}, text }.` : prompt
     const fixAgent = resolveAgent(runner, 'explain').agent
     const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0 }).catch(unblock)
     return { ...sent, workspace: { id: ws.id, name: ws.name } }

@@ -1,7 +1,24 @@
 // A press whose host call is slow (agent.launch, terminal.sendText, a GitHub request): the control repaints
 // at once as pending and ignores a second press, the call runs in the background, and its failure stays
 // beside the control with a retry until the next run. Nothing else on the screen waits for it.
+import type { PluginRequestInput, PluginRequestOptions, PluginRequestOutput } from 'orca'
+import type { Parts } from '../src/gh-model'
 import { coded } from '../src/i18n'
+import '../src/protocol'
+
+type Big = 'review.diskText' | 'review.refreshDiff' | 'gh.fresh'
+/** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
+export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
+  const got = (await orca.plugin.request(name as Big, input as never, options)) as Partial<Parts>
+  if (typeof got.parts !== 'string') return got as Exclude<PluginRequestOutput<K>, Parts>
+  let text = ''
+  for (let offset: number | undefined = 0; offset !== undefined; ) {
+    const p: { text: string; next?: number } = await orca.plugin.request('answer.part', { token: got.parts, offset })
+    text += p.text
+    offset = p.next
+  }
+  return JSON.parse(text)
+}
 
 /** A failed host call in plain words: Orca giving up waiting, or Verdict not approved, says what to do; the
  *  rest (the worker's coded messages, other host codes a handler may pass on) keeps its own message. */

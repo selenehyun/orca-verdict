@@ -9,7 +9,7 @@ import { listTitle } from '../src/panel-model'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { inTab, revertToDisk } from './sync'
 import { mergeReview } from '../src/merge'
-import { pendingActions, why } from './pending'
+import { pendingActions, whole, why } from './pending'
 import { busyBtn, failNote, LONG } from './github'
 import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now } from './diff'
@@ -42,8 +42,7 @@ function finish() {
   // A failure puts the review back into the tab (a refused revert: the submitted one), so nothing is lost.
   let asked = false
   let mine = r
-  orca.plugin
-    .request('review.diskText', where)
+  whole('review.diskText', where)
     .then(async ({ text: base }) => {
       // `base` is the merge base of the worker's write: what it holds (an agent answer that just landed) must
       // already be in the review sent, else the write drops it. Taken once the tab has it.
@@ -77,7 +76,7 @@ const checkHandoff = () =>
   presses.run('check', async () => {
     const r = unsure
     if (!r) return
-    const { text } = await orca.plugin.request('review.diskText', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) })
+    const { text } = await whole('review.diskText', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) })
     const disk = parseReview(text)
     if (unsure !== r) return // handoff.done came meanwhile
     const key = submissionKey(r)

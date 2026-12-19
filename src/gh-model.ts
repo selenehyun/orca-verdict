@@ -53,6 +53,8 @@ export type PrMeta = {
   baseSha: string
   /** The base branch name: a retarget keeps the head but changes the diff. */
   baseRef?: string
+  /** The merge base now (the diff's old side), read only when the base tip moved since the review's build. */
+  mergeBase?: string
   headSha: string
   /** The head branch name (to find a local workspace on it). */
   headRef?: string
@@ -63,6 +65,8 @@ export type PrMeta = {
 /** What `gh.load` answers: the PR now, plus (checkout mode) the commit the review's diff was made from. */
 export type GhLoad = {
   key: string
+  /** This load's own copy of the lists, for gh.page: another tab's reload never moves this one's pages. */
+  snap: string
   pr: PrMeta
   threads: number
   files: number
@@ -271,17 +275,41 @@ export const threadState = (t: GhThread): ThreadState => (t.isResolved ? 'resolv
 
 /** Orca refuses a request answer over 1 MiB: big lists cross in pages of at most `budget` JSON bytes (UTF-8). */
 // shortcut: one item over the budget still goes alone (a thread passes 1 MiB only with about six 65k-char CJK comments); split threads by comment if that is ever hit.
-export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000): { items: T[]; next?: number } {
+/** `alone: false` (a page that shares its answer): an item over the budget waits for a page of its own. */
+export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000, alone = true): { items: T[]; next?: number } {
   const out: T[] = []
   let size = 0
   const utf8 = new TextEncoder()
   for (let i = offset; i < items.length; i++) {
     const n = utf8.encode(JSON.stringify(items[i])).length
-    if (out.length && size + n > budget) return { items: out, next: i }
+    if ((out.length || !alone) && size + n > budget) return { items: out, next: i }
     out.push(items[i])
     size += n
   }
   return { items: out }
+}
+
+/** An answer too big for one (a whole review, a diff) crosses as parts of its JSON text: the worker keeps the text
+ *  under a token until its last part is read, or 8 newer ones came; the editor joins them (editor/pending.ts whole). */
+export type Parts = { parts: string }
+const kept = new Map<string, string>()
+let made = 0
+export function partsOf<T>(value: T): T | Parts {
+  const text = JSON.stringify(value)
+  if (new TextEncoder().encode(text).length <= 900_000) return value
+  const token = `p${++made}-${Date.now()}`
+  kept.set(token, text)
+  if (kept.size > 8) kept.delete(kept.keys().next().value!)
+  return { parts: token }
+}
+/** 300,000 UTF-16 units are at most 900 kB as UTF-8 (JSON text has no raw control characters to escape). */
+export function partOf(token: string, offset: number): { text: string; next?: number } {
+  const text = kept.get(token)
+  if (text === undefined) throw new Error(`answer ${token} is gone: ask again`)
+  let end = Math.min(offset + 300_000, text.length)
+  if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]!)) end-- // a surrogate pair stays whole
+  if (end >= text.length) kept.delete(token)
+  return { text: text.slice(offset, end), ...(end < text.length ? { next: end } : {}) }
 }
 
 /** A finding as the text a person edits before it goes to the pending review: nothing posts by itself. */
@@ -304,31 +332,49 @@ export function changedFiles(before: Review['files'], after: Review['files']): s
   return [...new Set([...was.keys(), ...now.keys()])].filter((p) => was.get(p) !== now.get(p))
 }
 
-/** A finding on a changed file follows its quoted line to the nearest new-side line with that text; undefined when
- *  that line cannot be found (no quote, or its text is gone): its old number would point at other code. */
-function follow(f: Finding, fresh: Review): Finding | undefined {
-  const quote = f.quote?.split('\n')[0]?.trim()
-  const file = fresh.files.find((x) => x.path === f.file)
-  if (!quote || !file?.hunks) return undefined
-  const lines = file.hunks.flatMap((h) => h.lines).filter((l) => l.type !== 'del' && l.newNo !== undefined)
-  if (lines.some((l) => l.newNo === f.line && l.text.trim() === quote)) return f
-  const at = lines.filter((l) => l.text.trim() === quote).sort((a, b) => Math.abs(a.newNo! - f.line) - Math.abs(b.newNo! - f.line))[0]?.newNo
-  if (at === undefined) return undefined
-  const shift = at - f.line
-  return { ...f, line: at, ...(f.endLine !== undefined ? { endLine: f.endLine + shift } : {}) }
+/** The lines a finding or note sits on in a file's diff, trimmed: the new side (a deleted file's old side), as the format checks them. */
+const shownLines = (f: ReviewFile | undefined) =>
+  (f?.hunks ?? []).flatMap((h) => h.lines).flatMap((l) => {
+    const no = fileStatus(f!) === 'deleted' ? l.oldNo : l.type !== 'del' ? l.newNo : undefined
+    return no === undefined ? [] : [{ no, text: l.text.trim() }]
+  })
+
+/** Lines `line`..`end` of a changed file follow their text in the old diff (else `quote`), every line of it in a row,
+ *  to the nearest place the fresh diff shows it; undefined when it is not there (the old number would point at other
+ *  code), null when there is no text to follow. */
+function follow(old: Review, fresh: Review, path: string, line: number, end: number, quote?: string): number | undefined | null {
+  const was = new Map(shownLines(old.files.find((x) => x.path === path)).map((l) => [l.no, l.text]))
+  const text = Array.from({ length: end - line + 1 }, (_, k) => was.get(line + k))
+  const want = text.every((x) => x !== undefined) ? (text as string[]) : quote?.split('\n').map((x) => x.trim())
+  if (!want?.some(Boolean)) return null
+  const now = shownLines(fresh.files.find((x) => x.path === path))
+  const at = now
+    .filter((l, i) => want.every((w, k) => now[i + k]?.text === w && now[i + k]!.no === l.no + k))
+    .sort((x, y) => Math.abs(x.no - line) - Math.abs(y.no - line))[0]?.no
+  return at
 }
 
 /** The review on the fresh build's diff and head, with its own findings, notes, status and id (a PR-URL review
- *  takes the PR's title and summary too, as opening it again does). `lost`: some finding's line is not found
- *  again, so this review cannot be carried (the editor opens the new head as its own round). */
+ *  takes the PR's title and summary too, as opening it again does). `lost`: some finding's or note's line is not
+ *  found again, so this review cannot be carried (the editor opens the new head as its own round). */
 export function carryReview(old: Review, fresh: Review): { review: Review; changed: string[]; lost: boolean } {
   const changed = changedFiles(old.files, fresh.files)
   const moved = new Set(changed)
-  const followed = old.findings.map((f) => (moved.has(f.file) ? follow(f, fresh) : f))
+  const findings = old.findings.map((f) => {
+    if (!moved.has(f.file)) return f
+    const at = follow(old, fresh, f.file, f.line, f.endLine ?? f.line, f.quote)
+    return at == null ? undefined : { ...f, line: at, ...(f.endLine !== undefined ? { endLine: f.endLine + at - f.line } : {}) }
+  })
+  const notes = old.notes.map((n) => {
+    if (!moved.has(n.file)) return n
+    // A note on a line the old diff did not show (a file without hunks) stays as it was.
+    const at = follow(old, fresh, n.file, n.line, n.line)
+    return at === null ? n : at === undefined ? undefined : { ...n, line: at }
+  })
   return {
-    review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), files: fresh.files, github: fresh.github, findings: followed.map((f, i) => f ?? old.findings[i]!) },
+    review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), files: fresh.files, github: fresh.github, findings: findings.map((f, i) => f ?? old.findings[i]!), notes: notes.map((n, i) => n ?? old.notes[i]!) },
     changed,
-    lost: followed.includes(undefined)
+    lost: findings.includes(undefined) || notes.includes(undefined)
   }
 }
 

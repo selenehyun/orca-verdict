@@ -21,7 +21,7 @@ export type FileNote = 'binary' | 'missing' | 'rebuilt' | 'renamed'
 export const FILE_NOTES: readonly FileNote[] = ['binary', 'missing', 'rebuilt', 'renamed']
 export type ReviewFile = { path: string; status?: FileStatus; hunks?: Hunk[]; content?: Partial<Record<CodeRef, string>>; note?: FileNote; previousPath?: string }
 /** A review of a GitHub PR opened by URL (no checkout): the diff is GitHub's at `headSha`. */
-export type GithubSource = { url: string; owner: string; repo: string; number: number; headSha: string; baseSha: string; baseRef?: string; filesCapped?: number }
+export type GithubSource = { url: string; owner: string; repo: string; number: number; headSha: string; baseSha: string; /** The merge base the diff was built on (GitHub's old side). */ mergeBase?: string; baseRef?: string; filesCapped?: number }
 export type DismissReason = 'false-positive' | 'intended' | 'out-of-scope'
 export type Decision = {
   state: 'accepted' | 'dismissed'
@@ -136,7 +136,7 @@ export type Finding = {
 }
 export type Note = { id: string; file: string; line: number; text: string; at: string; exportToPr?: boolean }
 export type ReviewStatus = 'open' | 'submitted' | 'fixing' | 'done'
-export type Repo = { workspacePath?: string; base: string; head: string }
+export type Repo = { workspacePath?: string; base: string; head: string; /** The commit `head` named when the diff was read: the branch moves on, the diff does not. */ headSha?: string }
 /** The agent session that wrote the review (review_create fills it when it can tell), so the fix goes back to it. */
 export type CreatedBy = { agent?: string; sessionId?: string }
 /** How 에이전트에게 고치게 하기 reached an agent, written by the worker once per submission (`key`). */
@@ -285,7 +285,8 @@ export function parseReview(text: string): ParseResult {
       const base = str(data.repo, 'base', '$.repo')
       const head = str(data.repo, 'head', '$.repo')
       const workspacePath = str(data.repo, 'workspacePath', '$.repo', true)
-      if (base && head) repo = { ...(workspacePath ? { workspacePath } : {}), base, head }
+      const headSha = typeof data.repo.headSha === 'string' && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(data.repo.headSha) ? data.repo.headSha : undefined
+      if (base && head) repo = { ...(workspacePath ? { workspacePath } : {}), base, head, ...(headSha ? { headSha } : {}) }
     }
   }
 
@@ -474,8 +475,8 @@ export function parseReview(text: string): ParseResult {
   if (data.github !== undefined) {
     const g = data.github
     const ok = isObj(g) && typeof g.url === 'string' && /^https:\/\/github\.com\//.test(g.url) && typeof g.owner === 'string' && typeof g.repo === 'string' && Number.isInteger(g.number) && typeof g.headSha === 'string' && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === 'string' && /^[0-9a-f]{40}$/.test(g.baseSha)
-    if (!ok) err('$.github: expected { url: https://github.com/…, owner, repo, number, headSha, baseSha, baseRef?, filesCapped? }')
-    else github = { url: g.url as string, owner: g.owner as string, repo: g.repo as string, number: g.number as number, headSha: g.headSha as string, baseSha: g.baseSha as string, ...(typeof g.baseRef === 'string' ? { baseRef: g.baseRef } : {}), ...(Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped as number } : {}) }
+    if (!ok) err('$.github: expected { url: https://github.com/…, owner, repo, number, headSha, baseSha, mergeBase?, baseRef?, filesCapped? }')
+    else github = { url: g.url as string, owner: g.owner as string, repo: g.repo as string, number: g.number as number, headSha: g.headSha as string, baseSha: g.baseSha as string, ...(typeof g.mergeBase === 'string' && /^[0-9a-f]{40}$/.test(g.mergeBase) ? { mergeBase: g.mergeBase } : {}), ...(typeof g.baseRef === 'string' ? { baseRef: g.baseRef } : {}), ...(Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped as number } : {}) }
   }
   const skills = data.skills === undefined ? undefined : parseSkillList(data.skills)
   if (typeof skills === 'string') err(`$.skills: ${skills}`)

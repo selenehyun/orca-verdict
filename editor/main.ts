@@ -13,7 +13,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
 import { mountGithub } from './github'
 import { mountSkills } from './skills'
-import { pendingActions, why } from './pending'
+import { pendingActions, whole, why } from './pending'
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
@@ -579,7 +579,7 @@ export function loadDiff(again = false) {
   void diffLoad.run('diff', () => refreshDiff(r, r.repo!)).then((ok) => ok || flash(textOf(diffLoad.error('diff'))))
 }
 async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>) {
-  const { files } = await orca.plugin.request('review.refreshDiff', { ...inWorkspace(r), base: repo.base, head: repo.head }).catch((e: unknown) => {
+  const { files } = await whole('review.refreshDiff', { ...inWorkspace(r), base: repo.base, head: repo.headSha ?? repo.head }).catch((e: unknown) => {
     throw new Error(coded('error.diff', { error: why(e) }))
   })
   const byPath = new Map(files.map((f: ReviewFile) => [f.path, f]))

@@ -5,8 +5,8 @@ import { execFile } from 'node:child_process'
 import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, ghExec, listThreads, listViewed, mutate, openPrOfBranch, prMeta, repoOf, type PrRef } from './github'
-import { pageOf, parsePrInput, type GhThread, type ViewedState } from './gh-model'
+import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, ghExec, listThreads, listViewed, mergeBaseOf, mutate, openPrOfBranch, prMeta, repoOf, type PrRef } from './github'
+import { pageOf, parsePrInput, partsOf, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { isSafeRef } from './git'
 import { excludeReviews } from './ledger-io'
 import { parseReview, serializeReview, type Review } from './format'
@@ -16,7 +16,8 @@ import { holdAutoOpen, openPrLocally, prInfo } from './pr-local'
 
 type Workspace = { id: string; name: string; path: string }
 type Deps = { resolveWorkspace: (path?: string) => Promise<Workspace>; openInEditor: (ws: Workspace, rel: string) => Promise<void> }
-type Entry = { ref: PrRef; cwd?: string; threads: GhThread[]; viewed: [string, ViewedState][] }
+type Entry = { ref: PrRef; cwd?: string }
+type Lists = { threads: GhThread[]; viewed: [string, ViewedState][] }
 
 const revParse = (cwd: string, ref: string) =>
   isSafeRef(ref)
@@ -133,10 +134,24 @@ export async function branchPrOf(cwd: string): Promise<PrRef | undefined> {
   return branchPr(ghExec(cwd)).catch(() => undefined)
 }
 
-const firstPages = (e: Entry) => ({ threads: pageOf(e.threads, 0), viewed: pageOf(e.viewed, 0) })
+// One answer with the PR (its body up to ~200 kB of UTF-8) under Orca's 1 MiB: an item too big for its share waits for gh.page.
+const firstPages = (e: Lists) => ({ threads: pageOf(e.threads, 0, 450_000, false), viewed: pageOf(e.viewed, 0, 150_000, false) })
+/** The merge base now, when the base tip moved since the review's build (`since`); else nothing to read. */
+const movedBase = async (gh: GitHub, ref: PrRef, pr: PrMeta, since?: { baseSha: string; mergeBase?: string }): Promise<PrMeta> =>
+  // Unreadable: the load goes on without it (a line write reads it again and refuses then).
+  since?.mergeBase && pr.baseSha !== since.baseSha ? { ...pr, ...(await mergeBaseOf(gh, ref, pr.baseSha, pr.headSha).then((mergeBase) => ({ mergeBase }), () => ({}))) } : pr
 
 export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   const cache = new Map<string, Entry>()
+  // Each load's lists, for its own pages; a tab pages right after its load, so the 20 newest are plenty.
+  const snaps = new Map<string, Lists>()
+  let snapNo = 0
+  const snapOf = (lists: Lists) => {
+    const snap = `s${++snapNo}`
+    snaps.set(snap, lists)
+    if (snaps.size > 20) snaps.delete(snaps.keys().next().value!)
+    return snap
+  }
   const writing = new Set<string>()
   const entry = (key: string) => {
     const e = cache.get(key)
@@ -156,28 +171,30 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
         if (!ref) throw new GhError('noPr', '')
       }
       const gh = new GitHub(ghExec(cwd))
-      const [pr, threads, viewed] = await Promise.all([prMeta(gh, ref, { body: true }), listThreads(gh, ref), listViewed(gh, ref)])
+      const [meta, threads, viewed] = await Promise.all([prMeta(gh, ref, { body: true }), listThreads(gh, ref), listViewed(gh, ref)])
+      const pr = await movedBase(gh, ref, meta, github)
       // Per checkout too: a URL review of the same PR must not drop this one's cwd (its local HEAD check).
       const key = `${pr.viewer}@${ref.owner}/${ref.repo}#${ref.number}${cwd ? `@${cwd}` : ''}`
-      const entry = { ref, cwd, threads, viewed: Object.entries(viewed) }
-      cache.set(key, entry)
+      cache.set(key, { ref, cwd })
+      const lists = { threads, viewed: Object.entries(viewed) }
       const localHead = cwd && repoHead ? await revParse(cwd, repoHead) : undefined
       const workspaceHead = cwd ? await revParse(cwd, 'HEAD') : undefined
       const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repoHead!, pr.headSha, ref.number) : 0
       orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
-      return { key, pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(entry), ...(localHead ? { localHead } : {}), ...(workspaceHead ? { workspaceHead } : {}), ...(unpushed ? { unpushed } : {}) }
+      return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists), ...(localHead ? { localHead } : {}), ...(workspaceHead ? { workspaceHead } : {}), ...(unpushed ? { unpushed } : {}) }
     } catch (e) {
       orca.log(`gh.load failed in ${Date.now() - t0} ms: ${(e as Error).message}`)
       throw toError(e)
     }
   })
 
-  orca.panels.handle('gh.page', ({ key, kind, offset }) => {
-    const e = entry(key)
+  orca.panels.handle('gh.page', ({ snap, kind, offset }) => {
+    const e = snaps.get(snap)
+    if (!e) throw new Error(coded('gh.err.notFound', { detail: 'refresh the PR first' }))
     return pageOf<unknown>(kind === 'threads' ? e.threads : e.viewed, offset)
   })
 
-  orca.panels.handle('gh.mutate', async ({ key, expectedHead, expectedBaseRef, mutation }) => {
+  orca.panels.handle('gh.mutate', async ({ key, expectedHead, expectedBaseRef, expectedBase, mutation }) => {
     const e = entry(key)
     // One write per PR, whichever tab sends it.
     const lock = `${e.ref.owner}/${e.ref.repo}#${e.ref.number}`.toLowerCase()
@@ -187,7 +204,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       const gh = new GitHub(ghExec(e.cwd))
       const pr = await prMeta(gh, e.ref)
       const localHead = e.cwd ? await revParse(e.cwd, 'HEAD') : undefined
-      return await mutate(gh, e.ref, { pr, expectedHead, ...(expectedBaseRef ? { expectedBaseRef } : {}), ...(localHead ? { localHead } : {}) }, mutation)
+      return await mutate(gh, e.ref, { pr, expectedHead, ...(expectedBaseRef ? { expectedBaseRef } : {}), ...(expectedBase ? { expectedBase } : {}), ...(localHead ? { localHead } : {}) }, mutation)
     } catch (err) {
       throw toError(err)
     } finally {
@@ -207,7 +224,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   // 새로고침: the PR's review built from GitHub at its current head, for the editor to carry its state into.
   orca.panels.handle('gh.fresh', async ({ github }) => {
     try {
-      return { review: await buildRemoteReview(new GitHub(ghExec()), { owner: github.owner, repo: github.repo, number: github.number }) }
+      return partsOf({ review: await buildRemoteReview(new GitHub(ghExec()), { owner: github.owner, repo: github.repo, number: github.number }) })
     } catch (e) {
       throw toError(e)
     }
@@ -231,24 +248,25 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     }
   })
 
-  // Avatars per URL for this worker's life: one fetch each, failures too (the editor shows the initial).
+  // Avatars per URL, the 300 newest: one fetch each, failures too (the editor shows the initial).
   const avatars = new Map<string, Promise<string | undefined>>()
   orca.panels.handle('gh.avatar', async ({ url }) => {
     if (!avatars.has(url)) avatars.set(url, fetchAvatar(url))
+    if (avatars.size > 300) avatars.delete(avatars.keys().next().value!)
     const data = await avatars.get(url)
     return data ? { data } : {}
   })
 
   // Re-reads only the threads and Viewed states (after a write), keeping the key.
-  orca.panels.handle('gh.reload', async ({ key }) => {
+  orca.panels.handle('gh.reload', async ({ key, since }) => {
     const e = entry(key)
     try {
       const gh = new GitHub(ghExec(e.cwd))
       // With the description in the same query: a new head may come with a new one, and one query beats a second round trip.
-      const [pr, threads, viewed] = await Promise.all([prMeta(gh, e.ref, { body: true }), listThreads(gh, e.ref), listViewed(gh, e.ref)])
-      const next = { ...e, threads, viewed: Object.entries(viewed) }
-      cache.set(key, next)
-      return { key, pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(next) }
+      const [meta, threads, viewed] = await Promise.all([prMeta(gh, e.ref, { body: true }), listThreads(gh, e.ref), listViewed(gh, e.ref)])
+      const pr = await movedBase(gh, e.ref, meta, since)
+      const lists = { threads, viewed: Object.entries(viewed) }
+      return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists) }
     } catch (err) {
       throw toError(err)
     }

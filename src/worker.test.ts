@@ -1,4 +1,5 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
+import type { ReviewFile } from './format'
 import { mkdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -39,7 +40,7 @@ test('refreshDiff runs git diff in the review’s workspace', async () => {
   const { root } = await makeRepo()
   cleanup = root
   worker = await mountWorker(main, { host: hostFor(root) })
-  const { files } = await worker.request('review.refreshDiff', { workspacePath: root + '/', base: 'main', head: 'feature' })
+  const { files } = (await worker.request('review.refreshDiff', { workspacePath: root + '/', base: 'main', head: 'feature' })) as { files: ReviewFile[] }
   assert.deepEqual(files.map((f) => f.path), ['src/a.ts'])
   assert.deepEqual(files[0].hunks![0].lines.filter((l) => l.type !== 'ctx').map((l) => l.type + ':' + l.text), ['del:two', 'add:TWO', 'add:four'])
   assert.deepEqual(worker.refusals, [])

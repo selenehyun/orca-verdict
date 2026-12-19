@@ -10,7 +10,7 @@ import type { ScreenState } from './cursor/screen'
 import type { PlanSource, ReviewBrief } from './director'
 import type { PrWarm } from './pr-prompt'
 import type { GithubSource } from './format'
-import type { GhLoad } from './gh-model'
+import type { GhLoad, Parts } from './gh-model'
 import type { Applied, Mutation } from './github'
 
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
@@ -31,8 +31,10 @@ declare module 'orca' {
     /** Rebuilds the diff with `git diff base...head` in the review's workspace. */
     'review.refreshDiff': {
       input: { workspacePath?: string; base: string; head: string }
-      output: { files: ReviewFile[] }
+      output: { files: ReviewFile[] } | Parts
     }
+    /** The next part of an answer too big for one (Parts); the editor joins them (editor/pending.ts whole). */
+    'answer.part': { input: { token: string; offset: number }; output: { text: string; next?: number } }
     /** One file's whole text at a git ref, for the walkthrough (`git show ref:path` in the workspace). */
     'file.read': {
       input: { workspacePath?: string; ref: string; path: string }
@@ -63,7 +65,7 @@ declare module 'orca' {
     /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */
     'review.again': { input: { title: string; findingIds: string[]; workspacePath?: string; /** The review's own id: rounds of one branch share title and finding ids. */ id?: string }; output: { ok: true } }
     /** The review file's text on disk, found like review.handoff finds it. */
-    'review.diskText': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string }; output: { text: string } }
+    'review.diskText': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string }; output: { text: string } | Parts }
     'review.handoff': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; submitted?: { text: string; base: string } }; output: { file: string } }
     /** Shows the handoff agent's terminal. */
     'review.focusTerminal': { input: { terminalId: string }; output: { focused: boolean } }
@@ -80,13 +82,13 @@ declare module 'orca' {
      *  `repoHead` (the review's head ref) is resolved there to tell whether the review's diff is the PR head's. */
     'gh.load': { input: { github?: GithubSource; workspacePath?: string; repoHead?: string }; output: GhLoad }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
-    'gh.reload': { input: { key: string }; output: GhLoad }
+    'gh.reload': { input: { key: string; /** The review's base tip and merge base: a moved tip reads the merge base again (PrMeta.mergeBase). */ since?: { baseSha: string; mergeBase?: string } }; output: GhLoad }
     /** The loaded threads or Viewed states, in pages under Orca's 1 MiB answer limit. */
-    'gh.page': { input: { key: string; kind: 'threads' | 'viewed'; offset: number }; output: { items: unknown[]; next?: number } }
-    /** One write; refused when the PR head is not `expectedHead` (or, for line writes, its base branch not `expectedBaseRef`), or while another write to it runs. */
-    'gh.mutate': { input: { key: string; expectedHead: string; expectedBaseRef?: string; mutation: Mutation }; output: Applied }
+    'gh.page': { input: { snap: string; kind: 'threads' | 'viewed'; offset: number }; output: { items: unknown[]; next?: number } }
+    /** One write; refused when the PR head is not `expectedHead` (or, for line writes, its base branch not `expectedBaseRef` or its merge base not `expectedBase`'s), or while another write to it runs. */
+    'gh.mutate': { input: { key: string; expectedHead: string; expectedBaseRef?: string; expectedBase?: { sha: string; mergeBase: string }; mutation: Mutation }; output: Applied }
     /** 새로고침: the PR's review built from GitHub at its current head; nothing written. */
-    'gh.fresh': { input: { github: { owner: string; repo: string; number: number } }; output: { review: Review } }
+    'gh.fresh': { input: { github: { owner: string; repo: string; number: number } }; output: { review: Review } | Parts }
     /** Builds the PR's review from GitHub (no checkout) in the workspace and opens it. */
     'gh.openPr': { input: { url: string; workspacePath?: string }; output: { file: string } }
     /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */
