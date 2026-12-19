@@ -2,7 +2,7 @@
 // the deadline with streamed cues, the cache and prefetch, turn order, restarts and sign-in errors.
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, test } from 'orca/testing'
@@ -198,6 +198,10 @@ test('the CLI is found from the setting, then PATH', async () => {
   assert.equal(await findCli('', { PATH: `/nonexistent:${join(dir, 'bin')}` }), join(dir, 'bin', 'claude'))
   assert.equal(await findCli(join(dir, 'bin', 'claude')), join(dir, 'bin', 'claude'))
   assert.equal(await findCli(join(dir, 'nope')), null)
+  // A relative path would be read from the checkout the CLI is started in.
+  const rel = relative(process.cwd(), join(dir, 'bin'))
+  assert.equal(await findCli(join(rel, 'claude')), null)
+  assert.equal(await findCli('', { PATH: `:${rel}:${join(dir, 'bin')}` }), join(dir, 'bin', 'claude'))
 })
 
 test('every plan the worker returns is plain JSON: an empty plan or a timeout has no undefined first cue', async () => {

@@ -6,11 +6,11 @@
 // cache, so a prefetched or repeated screen is answered at once.
 import { spawn } from 'node:child_process'
 import { usageOf, type CallUsage } from './cost'
-import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, TEXT_MAX, validatePlan, type Cue } from './cursor/cue'
 import { summarize, type ScreenState } from './cursor/screen'
+import { findProgram, isFile } from './git'
 import { coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 import { PR_SCHEMA, prWarmTurn, systemPromptPr, validateWarm, type PrBrief, type PrWarm } from './pr-prompt'
 
@@ -586,14 +586,11 @@ export class Director {
 
 // ---------- finding the CLI ----------
 
-const isFile = (p: string) => stat(p).then((s) => s.isFile(), () => false)
-
-/** The `claude` binary: the setting when given, else PATH, else the installer's usual places. */
+/** The `claude` binary: the setting when given, else PATH, else the installer's usual places. Always a full path: it is
+ *  started in a checkout, which a relative one would be read from. */
 export async function findCli(setting: string | undefined, env: Record<string, string | undefined> = process.env, name: 'claude' | 'codex' = 'claude'): Promise<string | null> {
-  if (setting && setting.trim()) return (await isFile(setting.trim())) ? setting.trim() : null
-  const dirs = [...(env.PATH ?? '').split(':').filter(Boolean), join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local'), '/opt/homebrew/bin', '/usr/local/bin']
-  // All at once, the first in PATH order wins.
-  const hits = await Promise.all(dirs.map((d) => isFile(join(d, name))))
-  const at = hits.indexOf(true)
-  return at < 0 ? null : join(dirs[at], name)
+  const set = setting?.trim()
+  if (set) return isAbsolute(set) && isFile(resolve(set)) ? resolve(set) : null
+  const more = [join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local'), ...(process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])]
+  return findProgram(name, env.PATH ?? '', more) ?? null
 }

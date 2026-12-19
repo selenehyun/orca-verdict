@@ -23,6 +23,7 @@ import { parseReview } from './format'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf } from './i18n'
+import { execProgram } from './git'
 import { ghExec } from './github'
 import { isPrBranch, parsePrUrl, samePr } from './gh-model'
 
@@ -32,7 +33,7 @@ export type SessionAgent = { terminalId: string; agent: string; state: string }
 
 /** Every remote of the folder as [name, url] (a fork checkout has the PR's repo as upstream, not origin). */
 export const remotesOf = (cwd: string) =>
-  new Promise<string[][]>((resolve) => execFile('git', ['-C', cwd, 'remote', '-v'], (e, out) => resolve(e ? [] : String(out).split('\n').map((l) => l.split(/\s+/)).filter((r) => r[1]))))
+  new Promise<string[][]>((resolve) => execProgram('git', ['-C', cwd, 'remote', '-v'], {}, (e, out) => resolve(e ? [] : String(out).split('\n').map((l) => l.split(/\s+/)).filter((r) => r[1]))))
 /** `git@github.com:o/r.git`, `https://github.com/o/r(.git)` → `o/r` (lower case). */
 export const repoOfRemote = (url: string) => /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url)?.[1].toLowerCase()
 

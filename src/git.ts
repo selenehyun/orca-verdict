@@ -1,8 +1,47 @@
 /** `git diff base...head` → review files. Node only: used by the worker and the MCP server, never the editor. */
 import { execFile } from 'node:child_process'
+import { statSync } from 'node:fs'
 import { lstat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join, resolve as fullPath } from 'node:path'
 import { bothSides, isRepoPath, type DiffLine, type Hunk, type ReviewFile } from './format'
+
+// What the programs started here start in turn (the agent CLIs, gh, git) skips the working folder too, where it knows this
+// variable. Not enough for our own calls: Node 18 and 20, which may run the MCP server, do not read it.
+if (process.platform === 'win32') process.env.NoDefaultCurrentDirectoryInExePath = '1'
+
+/** The full path `name` has on PATH, then in `more`, so the folder it is started in never decides which file runs: an
+ *  empty or relative entry is skipped. On Windows only .com and .exe, as Node starts without a shell. */
+export function findProgram(name: string, path = process.env.PATH, more: string[] = []): string | undefined {
+  const win = process.platform === 'win32'
+  const dirs = win ? (path ?? '').replaceAll('"', '').split(';') : (path ?? '').split(':')
+  for (const dir of [...dirs, ...more]) {
+    if (!isAbsolute(dir)) continue
+    for (const ext of win ? ['.com', '.exe'] : ['']) {
+      const file = fullPath(dir, name + ext)
+      if (isFile(file)) return file
+    }
+  }
+  return undefined
+}
+export function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
+const found = new Map<string, string | undefined>()
+/** execFile for git and gh; every call of them goes through here. A bare name is looked up in the working folder, a
+ *  checkout, before PATH on Windows, and for an empty or relative PATH entry anywhere: the full path is started instead,
+ *  and a program not on PATH is the ENOENT it always was. A full path is started as given. */
+export function execProgram(name: string, args: string[], options: Parameters<typeof execFile>[2], done: Parameters<typeof execFile>[3]) {
+  const key = `${name}\0${process.env.PATH}`
+  if (!found.get(key)) found.set(key, isAbsolute(name) ? name : findProgram(name))
+  const file = found.get(key)
+  if (file) return execFile(file, args, options, done)
+  done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
+}
 
 /** A branch, tag or commit: starts alnum (so never an option), no `..` ranges, no spaces. */
 export const isSafeRef = (ref: unknown): ref is string =>
@@ -92,7 +131,7 @@ export async function gitShow(cwd: string, ref: string, path: string): Promise<s
   if (!isRepoPath(path)) throw new Error('path must be inside the repository')
   const at = refs.length === 2 ? (await run(cwd, ['merge-base', ...refs])).trim() : ref
   return new Promise((resolve, reject) =>
-    execFile('git', ['-C', cwd, 'show', `${at}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) =>
+    execProgram('git', ['-C', cwd, 'show', `${at}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) =>
       error ? reject(new Error(`${path} is not in ${ref}`)) : resolve(stdout)
     )
   )
@@ -104,13 +143,15 @@ export function gitDiff(cwd: string, base: string, head: string): Promise<Review
   return run(cwd, [...DIFF, '-U3', `${base}...${head}`, '--']).then(parseUnifiedDiff)
 }
 
-/** `git diff` as parseUnifiedDiff reads it, whatever the user's color, external tool, prefix or rename settings
- *  (`-M`: diff.renames=copies would print a copy as a header with no lines, so it shows as an added file). */
-export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', '-M']
+/** `git diff` as parseUnifiedDiff reads it, whatever the user's color, external tool, text converter, prefix or rename
+ *  settings (`-M`: diff.renames=copies would print a copy as a header with no lines, so it shows as an added file).
+ *  A converter (textconv) may decrypt, and the review file and the agents would hold that text; diff.submodule=diff runs
+ *  a nested diff that does not pass --no-textconv on. */
+export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--submodule=short', '--src-prefix=a/', '--dst-prefix=b/', '-M']
 /** `git -C cwd …`, paths always from the repo's top (the config, not --no-relative: git before 2.28 refuses that); rejects on an exit code not in `ok`. */
 export const run = (cwd: string, args: string[], ok = [0]) =>
   new Promise<string>((resolve, reject) =>
-    execFile('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) =>
+    execProgram('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) =>
       error && !ok.includes(Number((error as { code?: unknown }).code)) ? reject(new Error(`git ${args[0]} failed: ${error.message}`)) : resolve(stdout)
     )
   )

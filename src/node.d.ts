@@ -1,12 +1,12 @@
 // Only the Node APIs this plugin's worker, MCP server and tests use: the plugin ships no @types/node.
 declare module 'node:child_process' {
+  export function execFile(file: string, args: string[], callback: (error: Error | null, stdout: string, stderr: string) => void): unknown
   export function execFile(
     file: string,
     args: string[],
     options: { maxBuffer?: number; cwd?: string; timeout?: number; env?: Record<string, string | undefined> },
     callback: (error: Error | null, stdout: string, stderr: string) => void
   ): { stdin: { end(chunk?: string): void; on(event: 'error', fn: (error: Error) => void): void } | null }
-  export function execFile(file: string, args: string[], callback: (error: Error | null, stdout: string, stderr: string) => void): unknown
   export function spawn(
     command: string,
     args: string[],
@@ -84,6 +84,7 @@ declare var process: {
   cwd(): string
   argv: string[]
   execPath: string
+  platform: string
   env: Record<string, string | undefined>
   stdin: unknown
   stdout: { write(chunk: string): boolean }

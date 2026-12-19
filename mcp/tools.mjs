@@ -3,7 +3,7 @@
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { lstat as lstat3, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname3, isAbsolute, join as join4, resolve as resolve2, sep } from "node:path";
+import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep } from "node:path";
 
 // src/i18n/en.ts
 var en = {
@@ -5237,8 +5237,37 @@ async function writeReply(home, id, reply) {
 
 // src/git.ts
 import { execFile } from "node:child_process";
+import { statSync } from "node:fs";
 import { lstat } from "node:fs/promises";
-import { join as join2 } from "node:path";
+import { isAbsolute, join as join2, resolve as fullPath } from "node:path";
+if (process.platform === "win32") process.env.NoDefaultCurrentDirectoryInExePath = "1";
+function findProgram(name, path = process.env.PATH, more = []) {
+  const win = process.platform === "win32";
+  const dirs = win ? (path ?? "").replaceAll('"', "").split(";") : (path ?? "").split(":");
+  for (const dir of [...dirs, ...more]) {
+    if (!isAbsolute(dir)) continue;
+    for (const ext of win ? [".com", ".exe"] : [""]) {
+      const file = fullPath(dir, name + ext);
+      if (isFile(file)) return file;
+    }
+  }
+  return void 0;
+}
+function isFile(path) {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+var found = /* @__PURE__ */ new Map();
+function execProgram(name, args, options, done) {
+  const key = `${name}\0${process.env.PATH}`;
+  if (!found.get(key)) found.set(key, isAbsolute(name) ? name : findProgram(name));
+  const file = found.get(key);
+  if (file) return execFile(file, args, options, done);
+  done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
+}
 var isSafeRef = (ref) => typeof ref === "string" && /^[A-Za-z0-9][A-Za-z0-9._/~^@{}-]{0,199}$/.test(ref) && !ref.includes("..");
 var C_ESC = { a: "\x07", b: "\b", t: "	", n: "\n", v: "\v", f: "\f", r: "\r" };
 function gitPath(s, prefix = "") {
@@ -5313,7 +5342,7 @@ async function gitShow(cwd, ref, path) {
   if (!isRepoPath(path)) throw new Error("path must be inside the repository");
   const at2 = refs.length === 2 ? (await run(cwd, ["merge-base", ...refs])).trim() : ref;
   return new Promise(
-    (resolve3, reject) => execFile(
+    (resolve3, reject) => execProgram(
       "git",
       ["-C", cwd, "show", `${at2}:${path}`],
       { maxBuffer: 8 * 1024 * 1024 },
@@ -5325,9 +5354,9 @@ function gitDiff(cwd, base, head) {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error("base and head must be plain git refs"));
   return run(cwd, [...DIFF, "-U3", `${base}...${head}`, "--"]).then(parseUnifiedDiff);
 }
-var DIFF = ["diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M"];
+var DIFF = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", "-M"];
 var run = (cwd, args, ok = [0]) => new Promise(
-  (resolve3, reject) => execFile(
+  (resolve3, reject) => execProgram(
     "git",
     ["-C", cwd, "-c", "diff.relative=false", ...args],
     { maxBuffer: 16 * 1024 * 1024 },
@@ -5789,7 +5818,7 @@ function text(args, key, { optional = false, max = MAX_TEXT } = {}) {
 }
 async function workspaceRoot(args, ctx) {
   const ws = args.workspace ?? ctx.cwd;
-  if (typeof ws !== "string" || !isAbsolute(ws)) fail("workspace: expected an absolute path");
+  if (typeof ws !== "string" || !isAbsolute2(ws)) fail("workspace: expected an absolute path");
   const root = await realpath2(ws).catch(() => fail(`workspace: ${ws} does not exist`));
   if (!(await stat3(root)).isDirectory()) fail("workspace: not a directory");
   return root;
@@ -5805,7 +5834,7 @@ async function reviewsDir(args, ctx, create) {
 async function locate(args, ctx) {
   let id = args.id;
   if (args.path !== void 0) {
-    if (typeof args.path !== "string" || !isAbsolute(args.path) || !args.path.endsWith(EXT)) fail(`path: expected an absolute ${EXT} path`);
+    if (typeof args.path !== "string" || !isAbsolute2(args.path) || !args.path.endsWith(EXT)) fail(`path: expected an absolute ${EXT} path`);
     const p = args.path;
     const fromPath = basename2(p).slice(0, -EXT.length);
     if (id !== void 0 && id !== fromPath) fail("id and path name different reviews");
@@ -6003,13 +6032,13 @@ ${shaped.errors.join("\n")}`);
     if (file2 && line && typeof f.quote === "string" && f.quote.trim()) {
       const side = deleted.has(file2) ? "base" : "head";
       const lines2 = await linesAt(file2, side);
-      const found = lines2 && findQuote(lines2, line, f.quote);
+      const found2 = lines2 && findQuote(lines2, line, f.quote);
       if (!lines2) bad(`quote: cannot read ${file2} to check it; give files[].content.${side} or repo`);
-      else if (found === void 0) bad(`quote: ${JSON.stringify(f.quote.trim().slice(0, 120))} is not at ${file2}:${line} (that line is ${showLine(lines2, line)}) nor within ${QUOTE_SEARCH} lines (${lines2.from}). Copy the flagged line verbatim and give its line number.`);
-      else if (found !== line) {
-        f.line = found;
-        if (Number.isInteger(f.endLine)) f.endLine = f.endLine + found - line;
-        warnings.push(`${at2}: line ${line} corrected to ${found}, where the quote is`);
+      else if (found2 === void 0) bad(`quote: ${JSON.stringify(f.quote.trim().slice(0, 120))} is not at ${file2}:${line} (that line is ${showLine(lines2, line)}) nor within ${QUOTE_SEARCH} lines (${lines2.from}). Copy the flagged line verbatim and give its line number.`);
+      else if (found2 !== line) {
+        f.line = found2;
+        if (Number.isInteger(f.endLine)) f.endLine = f.endLine + found2 - line;
+        warnings.push(`${at2}: line ${line} corrected to ${found2}, where the quote is`);
       }
     }
     if (isObj5(f.basis) && f.basis.kind === "rule" && typeof f.basis.ref === "string" && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === "string") {
@@ -6018,10 +6047,10 @@ ${shaped.errors.join("\n")}`);
       const gpath = await fromTop(ref, [{ line: gline, quote: f.basis.quote }]);
       const gtext = isRepoPath(gpath) ? await guideText(gpath) : void 0;
       const gl = gtext === void 0 ? void 0 : linesIn(gtext, gpath);
-      const found = gl && findQuote(gl, gline, f.basis.quote);
+      const found2 = gl && findQuote(gl, gline, f.basis.quote);
       if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace`);
-      else if (found === void 0) bad(`basis.quote: not found at ${f.basis.ref} (that line is ${showLine(gl, gline)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`);
-      else f.basis = { ...f.basis, ref: `${gpath}:${found}` };
+      else if (found2 === void 0) bad(`basis.quote: not found at ${f.basis.ref} (that line is ${showLine(gl, gline)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`);
+      else f.basis = { ...f.basis, ref: `${gpath}:${found2}` };
     }
     if (Array.isArray(f.edits)) {
       const kept2 = [];
@@ -6193,7 +6222,7 @@ async function reviewImport(args, ctx) {
   let data = args.data;
   if (data === void 0) {
     const p = args.path;
-    if (typeof p !== "string" || !isAbsolute(p) || !p.endsWith(".json")) fail("path: expected the absolute path of a .json report (or pass data)");
+    if (typeof p !== "string" || !isAbsolute2(p) || !p.endsWith(".json")) fail("path: expected the absolute path of a .json report (or pass data)");
     const root = await workspaceRoot(args, ctx);
     if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep))) fail(`path: must be inside the workspace ${root}`);
     const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));

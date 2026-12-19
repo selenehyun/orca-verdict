@@ -1,5 +1,11 @@
 import { assert, test } from 'orca/testing'
-import { isSafeRef, parseUnifiedDiff } from './git'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { gitDiff, isSafeRef, parseUnifiedDiff, run } from './git'
+import { ghExec } from './github'
+import { run as runIn } from './pr-local'
+import { makeRepo } from './test-repo'
 
 test('parses a unified diff into files, hunks and line numbers', () => {
   const diff = [
@@ -82,4 +88,41 @@ test('only plain refs reach git', () => {
 test('a kept file emptied, or an empty one filled, is not a deleted nor an added one', () => {
   const diff = ['diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1 +0,0 @@', '-last', 'diff --git a/b.ts b/b.ts', '--- a/b.ts', '+++ b/b.ts', '@@ -0,0 +1 @@', '+first', ''].join('\n')
   assert.deepEqual(parseUnifiedDiff(diff).map((f) => [f.path, f.status, f.note]), [['a.ts', undefined, 'emptied'], ['b.ts', 'modified', undefined]])
+})
+
+test('git and gh are started by their full path on PATH, never from a relative entry, else reported missing', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'programs-'))
+  const bin = join(dir, 'bin')
+  const was = { platform: process.platform, path: process.env.PATH }
+  const platform = (value: string) => Object.defineProperty(process, 'platform', { value })
+  await mkdir(bin)
+  for (const name of ['git', 'gh']) {
+    await writeFile(join(bin, `${name}.exe`), '#!/bin/sh\necho "$0"\n')
+    await chmod(join(bin, `${name}.exe`), 0o755)
+  }
+  try {
+    platform('win32')
+    process.env.PATH = `;.;bin;"${bin}"`
+    assert.equal(await run(dir, ['status']), `${bin}/git.exe\n`)
+    assert.equal(await runIn('git', ['status'], dir), `${bin}/git.exe\n`)
+    assert.equal((await ghExec(dir)(['--version'])).stdout, `${bin}/gh.exe\n`)
+    process.env.PATH = ';.;bin'
+    assert.equal(await run(dir, ['status']).catch((e: Error) => e.message), 'git status failed: spawn git ENOENT')
+  } finally {
+    platform(was.platform)
+    process.env.PATH = was.path
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a diff holds the committed text, not what the text converter of the user makes of it', async () => {
+  const { root, git } = await makeRepo()
+  try {
+    await writeFile(join(root, '.git', 'info', 'attributes'), '*.ts diff=mark\n')
+    await git('config', 'diff.mark.textconv', 'sed s/^/converted:/')
+    const [file] = await gitDiff(root, 'main', 'feature')
+    assert.deepEqual(file.hunks!.flatMap((h) => h.lines.map((l) => `${l.type} ${l.text}`)), ['ctx one', 'del two', 'add TWO', 'ctx three', 'add four'])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
