@@ -8,6 +8,7 @@ import { isStructured, looseHunks } from '../src/decisions'
 import { listTitle } from '../src/panel-model'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { inTab, revertToDisk } from './sync'
+import { mergeReview } from '../src/merge'
 import { pendingActions, why } from './pending'
 import { busyBtn, failNote, LONG } from './github'
 import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
@@ -46,8 +47,15 @@ function finish() {
     .then(async ({ text: base }) => {
       // `base` is the merge base of the worker's write: what it holds (an agent answer that just landed) must
       // already be in the review sent, else the write drops it. Taken once the tab has it.
-      await inTab(base)
+      const got = await inTab(base)
       mine = review ?? r
+      // Never reached the tab: merged here on a base with no entries (threads, explain, notes), so neither the disk's
+      // nor the tab's are dropped; decisions and the diff compare as usual.
+      const disk = got ? undefined : parseReview(base)
+      if (disk?.ok) {
+        const bare = disk.review.findings.map(({ explain: _e, ...f }) => ({ ...f, thread: [] }))
+        mine = mergeReview({ ...disk.review, files: mine.files, github: mine.github, findings: bare, notes: [] }, disk.review, mine)
+      }
       await revertToDisk(docApi, base).catch(() => setReview(mine))
       asked = true
       return orca.plugin.request('review.handoff', { ...where, submitted: { text: serializeReview(mine), base } }, LONG)

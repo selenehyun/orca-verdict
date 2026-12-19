@@ -8,6 +8,7 @@ export const fr: Catalog = {
   'error.openFile': "Impossible d'ouvrir le fichier : {error}",
   'error.openTerminal': "Impossible d'ouvrir le terminal : {error}",
   'error.diff': 'Impossible de charger les modifications : {error}',
+  'error.diffMoved': 'Les remarques de ces fichiers portent sur des lignes que le diff ne montre plus (la branche a bougé) : {files}',
   'error.host.timeout': "Le worker de Verdict n'a pas répondu à temps. Il peut encore aboutir ; si rien ne change, réessayez.",
   'error.host.consent': "Verdict est désactivé ou cette version n'est pas encore approuvée. Approuvez-la dans Réglages → Plugins, puis réessayez.",
   'error.noSource': "La revue n'a ni informations de dépôt ni contenu de fichiers",

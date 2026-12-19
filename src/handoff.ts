@@ -3,14 +3,13 @@
 // session (or the workspace's newest one) resumed; (3) else a new agent. Recorded in the review file
 // once per submission, so a second press or a reopen shows the same handoff.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { type Handoff, type HandoffResult, parseReview, type Review, serializeReview } from './format'
 import { coded } from './i18n'
 import { mergeReview } from './merge'
 import { submissionKey } from './decisions'
-import { updateReview } from '../mcp/tools'
-import { randomUUID } from 'node:crypto'
+import { ToolError, updateReview } from '../mcp/tools'
 
 /** The one prompt every fixing agent gets. Short and stable: the review file says the rest. */
 export const FIX_PROMPT = (file: string) =>
@@ -84,18 +83,13 @@ export async function newestReviewFile(root: string): Promise<string | undefined
  *  `base` is the file as the editor last loaded it: when the disk moved on since (an agent answered
  *  meanwhile), the two are merged by id as editor/sync.ts does, never overwritten. */
 export async function writeSubmitted(file: string, mine: string, base: string): Promise<void> {
-  const disk = await readFile(file, 'utf8')
-  let text = mine
-  if (disk !== base) {
-    const [b, o, m] = [parseReview(base), parseReview(disk), parseReview(mine)]
-    if (!b.ok || !o.ok || !m.ok) throw new Error(coded('handoff.notSubmitted'))
-    text = serializeReview(mergeReview(b.review, o.review, m.review))
-  }
-  if (!parseReview(text).ok) throw new Error(coded('handoff.notSubmitted'))
-  // shortcut: an agent write landing between the read and the rename is lost; the window is a few ms; re-read after the rename if that is ever seen.
-  const tmp = `${file}.${randomUUID()}.tmp`
-  await writeFile(tmp, text, { flag: 'wx' })
-  await rename(tmp, file)
+  const [b, m] = [parseReview(base), parseReview(mine)]
+  if (!b.ok || !m.ok) throw new Error(coded('handoff.notSubmitted'))
+  const baseText = serializeReview(b.review)
+  // Through updateReview: an agent write landing while this one is made is merged too, not overwritten.
+  await updateReview(file, (disk) => (serializeReview(disk) === baseText ? m.review : mergeReview(b.review, disk, m.review))).catch((e: unknown) => {
+    throw e instanceof ToolError ? new Error(coded('handoff.notSubmitted')) : e // a file or merge that does not parse
+  })
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))

@@ -17,8 +17,8 @@ export type Action =
   /** The person looked at an attached fix: 수정 확인 (`ok`) or 다시 열기 (`reopened`: the decision is no
    *  longer submitted, so the next hand-off gives the finding back to the agent). */
   | { type: 'fixVerdict'; id: string; verdict: FixVerdict; at: string }
-  /** Undo of a fix verdict: the finding as it was. */
-  | { type: 'replace'; finding: Finding }
+  /** Undo of a fix verdict: that fix's verdict and the decision as they were; nothing once another fix arrived. */
+  | { type: 'unjudge'; id: string; fixAt?: string; verdict?: FixVerdict; decision?: Decision }
 
 export type Result = { review: Review; undo?: Action }
 
@@ -83,11 +83,18 @@ export function reduce(review: Review, action: Action): Result {
           fix: { ...x.fix!, verdict: action.verdict },
           ...(reopened && x.decision ? { decision: { state: x.decision.state, ...(x.decision.reason ? { reason: x.decision.reason } : {}), ...(x.decision.text ? { text: x.decision.text } : {}), ...(x.decision.choice ? { choice: x.decision.choice } : {}), at: action.at } } : {})
         })),
-        undo: { type: 'replace', finding: f }
+        undo: { type: 'unjudge', id: f.id, fixAt: f.fix.at, verdict: f.fix.verdict, decision: f.decision }
       }
     }
-    case 'replace':
-      return { review: withFindings(review, new Set([action.finding.id]), () => action.finding) }
+    case 'unjudge':
+      return {
+        review: withFindings(review, new Set([action.id]), (f) => {
+          if (!f.fix || f.fix.at !== action.fixAt) return f
+          const { verdict: _v, ...fix } = f.fix
+          const { decision: _d, ...rest } = f
+          return { ...rest, fix: action.verdict ? { ...fix, verdict: action.verdict } : fix, ...(action.decision ? { decision: action.decision } : {}) }
+        })
+      }
     case 'submit':
       return {
         review: {

@@ -146,8 +146,9 @@ const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 /** Where `quote` (one or more lines, each the whole line or a long enough part of it) starts, searching
  *  outward from `line`; undefined when it is not within QUOTE_SEARCH lines. */
 function findQuote(lines: Lines, line: number, quote: string): number | undefined {
-  const want = quote.split('\n').map(squash).filter(Boolean)
-  if (!want.length) return undefined
+  // Blank lines inside the quote stay: they are lines of the file too.
+  const want = quote.trim().split('\n').map(squash)
+  if (!want[0]) return undefined
   const hit = (at: number) => want.every((q, i) => {
     const got = squash(lines.at(at + i) ?? '')
     return q.length < 8 ? got === q : got.includes(q)
@@ -174,7 +175,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     const v = text(args, k, { optional: true, max: k === 'whatItDoes' ? 1000 : 300 })
     if (v) head[k] = v
   }
-  const id = into ? (into.id ?? target!.id) : args.id ?? `review-${(ctx.now?.() ?? new Date().toISOString()).replace(/[^0-9]/g, '').slice(0, 14)}`
+  const id = into ? (into.id ?? target!.id) : args.id ?? `review-${(ctx.now?.() ?? new Date().toISOString()).replace(/[^0-9]/g, '').slice(0, 14)}-${randomUUID().slice(0, 6)}` // two in one second do not collide
   if (typeof id !== 'string' || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)')
   if (args.previous !== undefined && (typeof args.previous !== 'string' || !ID_RE.test(args.previous))) fail('previous: the earlier review\'s id')
   if (!Array.isArray(args.findings) || args.findings.length > 500) fail('findings: expected an array of at most 500')
@@ -562,6 +563,7 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
       commitDiff ??= await gitDiff(root, `${commit}~1`, commit as string)
       hunks = commitDiff.find((d) => d.path === f.file)?.hunks ?? []
     }
+    if (!hunks.length) fail(`fixes[]: no change to ${f.file} for ${f.id}${commit === undefined ? ' in the working tree' : ` in ${commit}`}; a fix made in another file passes its hunks`)
     byId.set(f.id, hunks)
     notesById.set(f.id, explainHunks(f, hunks, (fx as Obj).changes, r, unexplained, unlinked))
   }
@@ -573,13 +575,19 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
   const checks = args.checks === undefined ? undefined : checksOf(args.checks)
   if (typeof checks === 'string') fail(`checks${checks.startsWith('[') ? '' : ': '}${checks}`)
   // Applied to the file as it is now (the git reads above take a while): only the fixes and status are this call's.
-  await updateReview(file, (r) => ({
-    ...r,
-    ...(usage && typeof usage !== 'string' ? { agentUsage: { ...r.agentUsage, fix: addAgentUsage(r.agentUsage?.fix, usage) } } : {}),
-    ...(checks && typeof checks !== 'string' ? { checks: { at, items: checks } } : {}),
-    status,
-    findings: r.findings.map((f) => (byId.has(f.id) ? { ...f, fix: { ...(commit === undefined ? { base } : { commit: commit as string }), hunks: byId.get(f.id)!, at, notes: notesById.get(f.id)! } } : f))
-  })) // save() re-validates the hunks the agent sent
+  await updateReview(file, (r) => {
+    // Checked on the file as it is now: the person submits (and may reopen) while the agent works.
+    if (r.status === 'open') return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"'
+    const notSent = [...byId.keys()].filter((id) => !r.findings.some((f) => f.id === id && f.decision?.state === 'accepted' && f.decision.submitted))
+    if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${notSent.join(', ')}`
+    return {
+      ...r,
+      ...(usage && typeof usage !== 'string' ? { agentUsage: { ...r.agentUsage, fix: addAgentUsage(r.agentUsage?.fix, usage) } } : {}),
+      ...(checks && typeof checks !== 'string' ? { checks: { at, items: checks } } : {}),
+      status,
+      findings: r.findings.map((f) => (byId.has(f.id) ? { ...f, fix: { ...(commit === undefined ? { base } : { commit: commit as string }), hunks: byId.get(f.id)!, at, notes: notesById.get(f.id)! } } : f))
+    }
+  }) // save() re-validates the hunks the agent sent
   return { status, fixed: [...byId.keys()], ...(unlinked.length ? { warnings: unlinked.map((u) => `${u}: serves no finding; the person sees it marked`) } : {}) }
 }
 

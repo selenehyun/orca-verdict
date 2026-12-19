@@ -28,6 +28,8 @@ const answersOf = (all: Answer[], mine: Answer[]) => {
 export function mergeReview(base: Review, outside: Review, mine: Review): Review {
   // The worker wrote this very review at hand-off: keep the disk's text so the tab matches the file.
   if (same(outside, mine)) return outside
+  // 새로고침 or the refs-only fill moved the tab's diff and is not saved yet: its diff, head, title and finding places win.
+  const moved = !same(base.files, mine.files) || !same(base.github, mine.github)
   const baseById = new Map(base.findings.map((f) => [f.id, f]))
   const mineById = new Map(mine.findings.map((f) => [f.id, f]))
   const findings = outside.findings.map((o): Finding => {
@@ -36,7 +38,8 @@ export function mergeReview(base: Review, outside: Review, mine: Review): Review
     const b = baseById.get(o.id)
     const mineChangedDecision = !same(b?.decision, m.decision)
     const decision = mineChangedDecision ? m.decision : o.decision
-    const { decision: _drop, ...rest } = o
+    const placed = moved && b && (b.line !== m.line || b.endLine !== m.endLine)
+    const { decision: _drop, ...rest } = placed ? { ...o, line: m.line, endLine: m.endLine } : o
     // Steps are the agent's, requests the human's; both merge by id, and the agent's copy of a request
     // (with answeredAt) wins.
     const explain =
@@ -54,6 +57,7 @@ export function mergeReview(base: Review, outside: Review, mine: Review): Review
   })
   return {
     ...outside,
+    ...(moved ? { files: mine.files, github: mine.github, ...(mine.title !== base.title ? { title: mine.title } : {}), ...(mine.summary !== base.summary ? { summary: mine.summary } : {}) } : {}),
     status: mine.status !== base.status ? mine.status : outside.status,
     notes: unionById(base.notes, outside.notes, mine.notes),
     findings

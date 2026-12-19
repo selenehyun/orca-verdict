@@ -97,6 +97,7 @@ test('opening a PR again: same head refreshes in place; the person’s work on a
   assert.equal(nextRound({ ...fresh, files: [{ path: 'b.ts', hunks: [] }] }, old), undefined, 'a retarget that changes the diff is another round')
   assert.ok(nextRound({ ...fresh, files: fresh.files.map((f) => ({ ...f, note: undefined })) }, old), 'a field the build adds or drops is not another diff')
   assert.equal(nextRound(pushed, serializeReview({ ...fresh, verdict: 'ok' })), undefined, 'an agent verdict is work too')
+  assert.equal(nextRound(pushed, serializeReview({ ...fresh, skillRun: { session: 's', items: [{ name: 'x', status: 'running' }] } })), undefined, 'a skill run is work too')
   assert.equal(nextRound(fresh, 'not json'), undefined, 'a file that does not parse is kept')
   assert.equal(nextRound(fresh), fresh)
 })

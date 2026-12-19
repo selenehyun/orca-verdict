@@ -18,6 +18,12 @@ async function repo() {
   return r
 }
 const call = (root: string, name: string, args: Record<string, unknown>) => callTool(name, args, { cwd: root, now }) as Promise<Record<string, unknown>>
+/** The person accepts `ids` and submits, as the editor writes it. */
+async function judge(file: string, ids = ['caps']) {
+  const r = parseReview(await readFile(file, 'utf8'))
+  if (!r.ok) throw new Error(r.errors.join('\n'))
+  await writeFile(file, serializeReview(reduce(reduce(r.review, { type: 'accept', ids, at: now() }).review, { type: 'submit', at: now() }).review))
+}
 const FINDINGS = [
   strict({ id: 'caps', file: 'src/a.ts', line: 2, severity: 'warning', title: 'Why caps?', shortTitle: '왜 대문자?', message: 'TWO is shouting.', suggestion: '-TWO\n+two', decision: { state: 'accepted', at: 'x' } }, 'TWO'),
   strict({ id: 'four', file: 'src/a.ts', line: 4, severity: 'nit', title: 'New line', message: 'Needed?' }, 'four')
@@ -204,6 +210,8 @@ test('review_attach_fix without a commit records the uncommitted diff against HE
   await call(root, 'review_create', { id: 'u1', title: 'U', repo: { base: 'main', head: 'feature' }, findings })
   await writeFile(join(root, 'src/a.ts'), 'one\ntwo\nthree\nfour\n')
   await writeFile(join(root, 'src/b.ts'), 'b\n')
+  await assert.rejects(call(root, 'review_attach_fix', { id: 'u1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }] }), /not submitted this review yet/)
+  await judge(join(root, '.orca/reviews/u1.orcareview'))
   const out = await call(root, 'review_attach_fix', { id: 'u1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], status: 'fixing' })
   assert.deepEqual(out.fixed, ['caps'])
   const r = parseReview(await readFile(join(root, '.orca/reviews/u1.orcareview'), 'utf8'))
@@ -241,6 +249,7 @@ test('usage the review agent and the fix agent report is kept apart and added up
   const { root } = await repo()
   const out = await call(root, 'review_create', { id: 'c1', title: 'C', repo: { base: 'main', head: 'feature' }, findings: [FINDINGS[0]], usage: { costUsd: 1.25, outputTokens: 900, model: 'claude-opus-5-5' } })
   await writeFile(join(root, 'src/a.ts'), 'one\ntwo\nthree\nfour\n')
+  await judge(out.path as string)
   await call(root, 'review_attach_fix', { id: 'c1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], usage: { costUsd: 0.5 } })
   await call(root, 'review_attach_fix', { id: 'c1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], usage: { costUsd: 0.25, inputTokens: 10 } })
   await assert.rejects(call(root, 'review_attach_fix', { id: 'c1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], usage: { costUsd: 'free' } }), /usage.costUsd/)
@@ -264,6 +273,7 @@ test('review_attach_fix stores the checks the agent ran; a bad one is refused; t
   const { root, git } = await repo()
   await call(root, 'review_create', { id: 'k1', title: 'K', repo: { base: 'main', head: 'feature' }, findings: [FINDINGS[0]] })
   await writeFile(join(root, 'src/a.ts'), 'one\ntwo\nthree\nfour\n')
+  await judge(join(root, '.orca/reviews/k1.orcareview'))
   await assert.rejects(call(root, 'review_attach_fix', { id: 'k1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], checks: [{ name: 'tsc', status: 'ok' }] }), /checks\[0\]\.status/)
   await call(root, 'review_attach_fix', { id: 'k1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], checks: [{ name: 'tsc', status: 'pass' }, { name: 'unit', status: 'fail' }] })
   const r = parseReview(await readFile(join(root, '.orca/reviews/k1.orcareview'), 'utf8'))

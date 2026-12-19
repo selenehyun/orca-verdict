@@ -2,7 +2,8 @@
 // press is refused, not queued); every write re-reads the PR first so the head check uses GitHub's state now.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, ghExec, listThreads, listViewed, mutate, openPrOfBranch, prMeta, repoOf, type PrRef } from './github'
 import { pageOf, parsePrInput, type GhThread, type ViewedState } from './gh-model'
@@ -36,7 +37,11 @@ async function unpushedOf(cwd: string, ref: string, prHead: string, number: numb
 export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string): Promise<string> {
   const ws = await deps.resolveWorkspace(workspacePath)
   const review = await buildRemoteReview(new GitHub(ghExec(ws.path)), ref)
-  await mkdir(join(ws.path, '.orca', 'reviews'), { recursive: true })
+  // A checkout (a fork PR's too) may commit .orca, reviews or the review file as a link: never write through one.
+  const root = await realpath(ws.path)
+  const dir = join(root, '.orca', 'reviews')
+  for (const p of [join(root, '.orca'), dir]) if ((await lstat(p).catch(() => undefined))?.isSymbolicLink()) throw new Error('.orca/reviews must be a real folder inside the workspace, not a link')
+  await mkdir(dir, { recursive: true })
   await excludeReviews(ws.path, (m) => orca.log(m))
   // The PR's file holds the person's work on another head or diff (or does not parse): this round gets its own
   // file, the first free <id>-<head7>[-n]; no earlier file is ever rewritten.
@@ -45,9 +50,20 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   for (let n = 0; n < 50 && !wrote; n++) {
     const fresh = n ? { ...review, id: `${review.id!.slice(0, 69)}-${review.github!.headSha.slice(0, 7)}${n > 1 ? `-${n}` : ''}` } : review
     rel = join('.orca', 'reviews', `${fresh.id}.orcareview`)
-    const next = nextRound(fresh, await readFile(join(ws.path, rel), 'utf8').catch(() => undefined))
+    const file = join(root, rel)
+    // Only a missing file is free; a link or folder there is not, and any other read error stops.
+    const st = await lstat(file).catch((e: { code?: string }) => (e.code === 'ENOENT' ? undefined : Promise.reject(e)))
+    if (st && !st.isFile()) continue
+    const next = nextRound(fresh, st && (await readFile(file, 'utf8')))
     if (!next) continue
-    await writeFile(join(ws.path, rel), serializeReview(next))
+    // A tmp file renamed over the target: an open tab never reads half a file, and a link put there meanwhile is replaced, not followed.
+    const tmp = join(dir, `.${fresh.id}.${randomUUID()}.tmp`)
+    await writeFile(tmp, serializeReview(next), { flag: 'wx' })
+      .then(() => rename(tmp, file))
+      .catch(async (e: unknown) => {
+        await rm(tmp, { force: true })
+        throw e
+      })
     wrote = true
   }
   if (!wrote) throw new Error(`no free review file for ${ref.owner}/${ref.repo}#${ref.number} in .orca/reviews`)
@@ -57,7 +73,7 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
 }
 
 /** Fields only the person, an agent or a round of work fill: a file with any of them is not replaced. */
-const WRITTEN = ['handoff', 'whatItDoes', 'verdict', 'notChecked', 'agentUsage', 'checks', 'createdBy', 'scale'] as const
+const WRITTEN = ['handoff', 'whatItDoes', 'verdict', 'notChecked', 'agentUsage', 'checks', 'createdBy', 'scale', 'skills', 'skillRun'] as const
 
 /** What to write when a PR's review file is opened again: on the same head and diff the earlier file refreshed in
  *  place (GitHub-derived fields new, everything the person and agents wrote kept); `fresh` when there is no
