@@ -5,7 +5,7 @@ import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, isPlace, isRepoPath, parseReview, readHead, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, fixAnswers, handedOver, newestSent, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
-import { branchName, branchOf, decidedBefore, emptyLedger, excludeReviews, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
+import { decidedBefore, emptyLedger, excludeReviews, ledgerBranch, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { givenTexts, ownFiles, sideText } from '../src/gh-model'
 import { importReview } from '../src/import'
 import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run as gitRun, topPaths } from '../src/git'
@@ -249,7 +249,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const errors: string[] = []
   const warnings: string[] = [...(opts.skipped ?? []).map((s) => `skipped ${s}`)]
   const dropped: { id: string; why: string }[] = []
-  const branch = await branchOf(root, repo?.head)
+  const branch = await ledgerBranch(root, { head: repo?.head })
   const ledger = into && !onBranch(into) ? emptyLedger(branch) : await syncedLedger(root, branch).catch((e: Error) => {
     warnings.push(`findings decided before could not be left out: ${e.message}`)
     return emptyLedger(branch)
@@ -261,55 +261,18 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const heads = await Promise.all(asked.map(async (h) => (h === undefined || !isSafeRef(h) ? h : (await gitRun(root, ['rev-parse', '--verify', '--quiet', `${h}^{commit}`]).catch(() => '')).trim() || h)))
   const tree = heads.includes(undefined) ? await gitSnapshot(root).catch(() => undefined) : undefined
   const earlier = into ? [] : await previousFindings(dir, id as string, repo?.head, args.previous as string | undefined)
-  const taken = new Set<string>()
   const diffs = new Map<string, Promise<string | undefined>>()
-  let findings: Obj[] = []
   // One read per file and side for the whole batch (git show per finding otherwise).
   const read = new Map<string, Promise<Lines | undefined>>()
   const linesAt = (path: string, side: 'base' | 'head') => read.get(`${side}:${path}`) ?? read.set(`${side}:${path}`, linesOf(top, repo, reviewFiles, path, side)).get(`${side}:${path}`)!
   const guides = new Map<string, Promise<string | undefined>>()
   const guideText = (path: string) => guides.get(path) ?? guides.set(path, readFile(join(top, path), 'utf8').catch(() => undefined)).get(path)!
   type Probe = Parameters<typeof decidedBefore>[2]
-  const HOLE: Obj = {}
-  const hidden: { f: Obj; at: string; probe: Probe; slot: number }[] = []
-  /** The rest of a finding once what was decided before on it is known: dropped when the same, else kept at `slot`. */
-  const keep = (f: Obj, at: string, slot: number, probe?: Probe, before?: Awaited<ReturnType<typeof decidedBefore>>) => {
-    const e = before?.entry
-    if (e && before.match === 'same') {
-      dropped.push({ id: String(f.id), why: `decided before (${e.state === 'chosen' ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ''}`}${e.text ? `: ${e.text}` : ''}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` })
-      return
-    }
-    if (probe) {
-      if (e) {
-        f.revisit = { state: e.state, ...(e.reason ? { reason: e.reason } : {}), ...(e.text ? { text: e.text } : {}), ...(e.choice ? { choice: e.choice } : {}), commit: e.commit, at: e.at, ...(before.match === 'similar' ? { similar: e.title } : {}) }
-        if (before.match === 'changed' && !taken.has(e.findingId)) f.id = e.findingId
-      }
-      // Re-reviews keep ids: the same symptom in the branch's previous review keeps that finding's id.
-      const same = before?.match !== 'changed' && (earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle }, probe)) ?? earlier.find((x) => sameSpot(x, probe)))
-      if (same && !taken.has(same.id) && same.id !== f.id) {
-        warnings.push(`${at}: id ${String(f.id)} → ${same.id}, the same finding in the previous review`)
-        f.id = same.id
-      }
-    }
-    // A rename above may have taken an id a later finding brings itself: that one gets a suffix.
-    if (typeof f.id === 'string' && taken.has(f.id)) {
-      let n = 2
-      while (taken.has(`${f.id}-${n}`)) n++
-      warnings.push(`${at}: id ${f.id} → ${f.id}-${n}, another finding already has ${f.id}`)
-      f.id = `${f.id}-${n}`
-    }
-    if (typeof f.id === 'string') taken.add(f.id)
-    findings[slot] = {
-      ...pick(f, FINDING_KEYS),
-      ...(skill ? { skill } : {}),
-      thread: [],
-      ...(isObj(f.revisit) ? { revisit: f.revisit } : {}),
-      ...(isObj(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {})
-    }
-  }
+  /** Each finding in the call's order once checked: decided against the ledger and given its id after the loop. */
+  const items: { raw?: unknown; f: Obj; at: string; probe?: Probe }[] = []
   for (const [i, raw] of (args.findings as unknown[]).entries()) {
     if (!isObj(raw)) {
-      findings.push(raw as Obj)
+      items.push({ raw, f: {}, at: '' })
       continue
     }
     const f: Obj = { ...raw }
@@ -413,16 +376,57 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     }
     // Decided before on this branch: dropped when clearly the same finding on unchanged code, else shown with that decision.
     const probe = file && typeof f.title === 'string' ? { file, line: f.line as number, title: f.title, ...(typeof f.shortTitle === 'string' ? { shortTitle: f.shortTitle } : {}), ...(typeof f.quote === 'string' ? { quote: f.quote } : {}) } : undefined
-    const first = probe && (await decidedBefore(root, ledger, probe, heads, diffs, tree))
-    // Hidden by the snapshot the batch began with: checked again on the working tree just before the save (below).
-    if (probe && tree && first?.match === 'same') hidden.push({ f, at, probe, slot: findings.push(HOLE) - 1 })
-    else keep(f, at, findings.push(HOLE) - 1, probe, first)
+    items.push({ f, at, ...(probe ? { probe } : {}) })
   }
-  // The working tree as it is now (it may have moved while the batch was checked), all at once right before the save: nothing
-  // is hidden that the tree's own diff shows as changed. Only these: the rest is shown anyway.
-  for (const h of hidden) keep(h.f, h.at, h.slot, h.probe, await decidedBefore(root, ledger, h.probe, heads))
-  findings = findings.filter((f) => f !== HOLE)
   if (errors.length) fail(`fix these findings and call again (nothing was written):\n${errors.join('\n')}`)
+  // Decided before on this branch, every finding against one snapshot of the working tree; when the tree moved before the
+  // save, all again on a new one (a hide must hold for the code saved with it). Still moving after a few tries: nothing hidden.
+  const treeOf = (snap: string) => gitRun(root, ['rev-parse', `${snap}^{tree}`]).then((x) => x.trim(), () => snap)
+  let snap = tree
+  let decided: (Awaited<ReturnType<typeof decidedBefore>> | undefined)[] = []
+  for (let tries = 0; ; tries++) {
+    decided = []
+    for (const it of items) decided.push(it.probe && (await decidedBefore(root, ledger, it.probe, heads, diffs, snap)))
+    const now = snap && (await gitSnapshot(root).catch(() => undefined))
+    if (!snap || !now || (await treeOf(now)) === (await treeOf(snap))) break
+    if (tries === 2) {
+      decided = decided.map((d) => (d?.match === 'same' ? { ...d, match: 'similar' as const } : d))
+      break
+    }
+    snap = now
+  }
+  // Ids in the call's order: first every link to a finding that exists (the ledger's on a changed place, else the same one in
+  // the branch's previous review), so none goes to an unrelated finding; then the rest, a taken id getting a suffix.
+  const taken = new Set<string>()
+  const linked = new Set<number>()
+  items.forEach(({ f, at, probe }, k) => {
+    const before = decided[k]
+    if (!probe || before?.match === 'same') return
+    const e = before?.entry
+    if (e) f.revisit = { state: e.state, ...(e.reason ? { reason: e.reason } : {}), ...(e.text ? { text: e.text } : {}), ...(e.choice ? { choice: e.choice } : {}), commit: e.commit, at: e.at, ...(before!.match === 'similar' ? { similar: e.title } : {}) }
+    const same = before?.match !== 'changed' && (earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle }, probe)) ?? earlier.find((x) => sameSpot(x, probe)))
+    const to = before?.match === 'changed' ? e!.findingId : same ? same.id : undefined
+    if (to === undefined || taken.has(to)) return
+    if (same && to !== f.id) warnings.push(`${at}: id ${String(f.id)} → ${to}, the same finding in the previous review`)
+    f.id = to
+    taken.add(to)
+    linked.add(k)
+  })
+  const findings: Obj[] = []
+  items.forEach(({ raw, f, at }, k) => {
+    if (raw !== undefined) return void findings.push(raw as Obj)
+    const e = decided[k]?.entry
+    if (e && decided[k]!.match === 'same')
+      return void dropped.push({ id: String(f.id), why: `decided before (${e.state === 'chosen' ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ''}`}${e.text ? `: ${e.text}` : ''}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` })
+    if (!linked.has(k) && typeof f.id === 'string' && taken.has(f.id)) {
+      let n = 2
+      while (taken.has(`${f.id}-${n}`)) n++
+      warnings.push(`${at}: id ${f.id} → ${f.id}-${n}, another finding already has ${f.id}`)
+      f.id = `${f.id}-${n}`
+    }
+    if (!linked.has(k) && typeof f.id === 'string') taken.add(f.id)
+    findings.push({ ...pick(f, FINDING_KEYS), ...(skill ? { skill } : {}), thread: [], ...(isObj(f.revisit) ? { revisit: f.revisit } : {}), ...(isObj(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {}) })
+  })
   if (into) return appendFindings(target!.file, findings, { warnings, dropped }, into)
   // Who wrote it, so 에이전트에게 고치게 하기 can hand the fix back to that session. Claude Code gives its
   // MCP servers its session id; other agents may pass createdBy themselves.
@@ -583,7 +587,7 @@ async function reviewImport(args: Obj, ctx: Context) {
 async function reviewGetLedger(args: Obj, ctx: Context) {
   const root = await workspaceRoot(args, ctx)
   if (args.branch !== undefined && !isSafeRef(args.branch)) fail('branch: expected a branch name')
-  const branch = args.branch === undefined ? await branchOf(root) : branchName(args.branch as string)
+  const branch = await ledgerBranch(root, args.branch === undefined ? {} : { ref: args.branch as string })
   const l = await syncedLedger(root, branch).catch((e: Error) => fail(e.message))
   return { branch, path: ledgerPath(root, branch), entries: l.entries }
 }
@@ -698,7 +702,6 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
   const toTop = await reviewPaths(root, r)
   const unexplained: string[] = []
   const unlinked: string[] = []
-  const gone: string[] = []
   for (const fx of args.fixes as unknown[]) {
     if (!isObj(fx) || typeof fx.findingId !== 'string') fail('fixes[]: expected { findingId, hunks?, changes } or { findingId, noChange }')
     const f = r.findings.find((x) => x.id === (fx as Obj).findingId) ?? fail(`fixes[]: no finding ${(fx as Obj).findingId}`)
@@ -720,22 +723,24 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
     const where = (fx as Obj).path
     if (where !== undefined && (typeof where !== 'string' || hunks === undefined || !isRepoPath(where))) fail('fixes[].path: with hunks only, the file they are in (the finding\'s file moved), from the repository\'s top')
     let moved = where as string | undefined
+    let gone = false
     if (commit === undefined) {
       // Not committed (the owner reviews first): the working tree's diff, captured now, against HEAD.
       const w = await gitWorkingDiff(root, path)
       base = w.base
       let got = fixedFile(w.files, path)
       // Gone from its path: a diff of that path alone cannot see where git moved it, the whole tree's can.
-      // A move git does not know yet (plain mv, new file untracked) still reads as a deletion: the call says so (gone).
+      // A move git does not know yet (plain mv, new file untracked) still reads as a deletion: refused below unless intended.
       if (hunks === undefined && (!got || fileStatus(got) === 'deleted')) got = fixedFile(await (wholeTree ??= gitRun(root, [...DIFF, '-U3', 'HEAD', '--']).then(parseUnifiedDiff)), path) ?? got
-      if (hunks === undefined) [hunks, moved] = [got?.hunks ?? [], got?.path]
-      if ((fx as Obj).hunks === undefined && got && fileStatus(got) === 'deleted') gone.push(`${f.id}: ${got.path} reads as deleted; if you moved it, pass hunks with path (the file it is in now)`)
+      if (hunks === undefined) [hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === 'deleted']
     } else if (hunks === undefined) {
       // No hunks given: take the commit's own diff of the finding's file.
       commitDiff ??= await gitDiff(root, `${commit}~1`, commit)
       const got = fixedFile(commitDiff, path)
-      ;[hunks, moved] = [got?.hunks ?? [], got?.path]
+      ;[hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === 'deleted']
     }
+    // A deletion read from git is the fix only when the call says so: a file moved where git cannot see (not added yet) reads as one too.
+    if (gone && (fx as Obj).deleted !== true) fail(`fixes[]: ${f.file} reads as deleted for ${f.id}; if you deleted it on purpose pass deleted: true, if you moved it pass hunks with path (the file it is in now)`)
     if (!hunks.length) fail(`fixes[]: no change to ${f.file} for ${f.id}${commit === undefined ? ' in the working tree' : ` in ${commit}`}; a fix made in another file passes its hunks; a finding that needs no change passes noChange with the reason`)
     byId.set(f.id, { ...(commit === undefined ? { base } : { commit }), hunks, ...(moved && moved !== path ? { path: moved } : {}), notes: explainHunks(f, hunks, (fx as Obj).changes, r, unexplained, unlinked) })
   }
@@ -810,7 +815,7 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
     const why = owed.map((f) => (moved.includes(f) ? (stale(f) ? `${f.id} (sent again after the decisions its fix read)` : `${f.id} (${picked(f)}; the fix was made for ${JSON.stringify(f.fix!.choice)})`) : f.fix ? `${f.id} (sent back, or decided again since its fix)` : f.id))
     return `status: not done yet, accepted findings still need an answer: ${why.join(', ')}. Send for each { findingId, changes } with its fix, or { findingId, noChange: one line why } when it needs none, plus choice when it has decision.choice; or report only these fixes with status "fixing"`
   }) // save() re-validates the hunks the agent sent
-  return { status: stored, fixed: [...byId.keys()].filter((id) => !notRecorded.includes(id)), ...(unlinked.length || changed.length || gone.length ? { warnings: [...unlinked.map((u) => `${u}: serves no finding; the person sees it marked`), ...changed, ...gone] } : {}) }
+  return { status: stored, fixed: [...byId.keys()].filter((id) => !notRecorded.includes(id)), ...(unlinked.length || changed.length ? { warnings: [...unlinked.map((u) => `${u}: serves no finding; the person sees it marked`), ...changed] } : {}) }
 }
 
 /** The new-side lines a hunk covers (a pure deletion: the line it sits at). */
@@ -1171,6 +1176,7 @@ export const TOOLS = [
               findingId: { type: 'string' },
               hunks: HUNKS,
               path: { type: 'string', description: 'With hunks, when the finding\'s file moved: the file they are in now, from the repository\'s top.' },
+              deleted: { type: 'boolean', description: 'true when deleting the finding\'s file is the fix: without hunks, a deletion read from git is refused unless this says it is meant (a file moved but not added yet reads as deleted).' },
               noChange: { type: 'string', description: 'Instead of hunks and changes: this finding needs no change, and why in one line (at most 160 characters). Shown to the person.' },
               choice: { type: 'string', description: 'Required for a finding with decision.choice, with a fix and with noChange alike: the option you applied, verbatim. Leave it out for any other finding.' },
               changes: {

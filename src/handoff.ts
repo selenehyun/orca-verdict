@@ -133,6 +133,8 @@ export type HandoffOptions = {
   say?: (text: string, wait?: { terminalId: string; agent: string }) => void
   /** The person sends again a submission whose delivery is unknown (a worker went away mid-way), knowing the agent may have it. */
   resend?: boolean
+  /** Given the review as it is on disk once ready, the one about to be handed over (the worker writes its decisions to the ledger). */
+  record?: (r: Review) => Promise<unknown>
 }
 export type { HandoffResult }
 
@@ -156,6 +158,7 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
     if (Date.now() > end) throw new Error(coded('handoff.notSubmitted'))
     await sleep(poll)
   }
+  await o.record?.(review)
   const last = review.handoff
   const key = last && got(review) ? last.key : submissionKey(review)
   if (last?.key === key) {

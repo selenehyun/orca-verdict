@@ -10,7 +10,7 @@ import { gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot, workspacePath 
 import { ghChecks } from './checks'
 import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, inWorkspace, isInside, newestReviewFile, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted, type HandoffResult } from './handoff'
 import { ASKS } from './skills'
-import { isRepoPath, parseReview, type ReviewFile, textTag } from './format'
+import { isRepoPath, parseReview, type Review, type ReviewFile, textTag } from './format'
 import './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { excludeReviews, realReviewsDir, recordDecisions } from './ledger-io'
@@ -369,10 +369,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (sub?.ok && disk.ok && disk.review.handoff && !resend(sub.review, disk.review.handoff.key).changed) throw new Error(coded('handoff.duplicate'))
       // Written here, so the agent reads the decisions without ⌘S; always, since the editor already put its tab back.
       if (submitted) {
-        const saved = await writeSubmitted(file, submitted.text, submitted.base)
-        // The dismissals and choices as saved (merged with a write made meanwhile) go to the branch's decision ledger now, with the
-        // branch's commit as the decision commit, keyed as review_get_decisions keys them: by the file name when the review has no id.
-        await recordDecisions(ws.path, { ...saved, id: saved.id ?? basename(file).replace(/\.orcareview$/, '') }).catch((e: Error) => orca.log(`ledger not written: ${e.message}`))
+        await writeSubmitted(file, submitted.text, submitted.base)
       }
       const fixAgent = await fixAgentSetting()
       const to = { panel: panel.id }
@@ -382,7 +379,11 @@ export default function activate(orca: OrcaWorkerApi): void {
         orca.panels.post('handoff.progress', { text, ...(wait ? { terminalId: wait.terminalId } : {}) }, to)
         if (wait) void callFor(ws, (waitingOn = wait.terminalId), t('agent.blocked', { agent: wait.agent }), t('agent.blockedHow'), true)
       }
-      const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say, ...(again ? { again } : submitted ? {} : { older: true }), ...(resendUnknown ? { resend: true } : {}) })
+      // The dismissals and choices of the file as handed over (this tab's merged submission, or what an older tab saved) go to the
+      // branch's decision ledger, with the branch's commit as the decision commit, keyed as review_get_decisions keys them: by the
+      // file name when the review has no id.
+      const record = (r: Review) => recordDecisions(ws.path, { ...r, id: r.id ?? basename(file).replace(/\.orcareview$/, '') }).catch((e: Error) => orca.log(`ledger not written: ${e.message}`))
+      const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say, record, ...(again ? { again } : submitted ? {} : { older: true }), ...(resendUnknown ? { resend: true } : {}) })
       handoffs.set(file, job)
       void job.catch(() => null).finally(() => release(waitingOn))
       job.then(

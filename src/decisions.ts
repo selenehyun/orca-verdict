@@ -63,7 +63,7 @@ export function reduce(review: Review, action: Action): Result {
       // hand-off's key no longer says what the agent has.
       // It keeps when it was last sent: put back, the fixes that read before that still do not answer it (fixAnswers).
       const mine = (f: Finding): Decision => (f.decision?.sentAt ? { ...decision, sentAt: f.decision.sentAt } : decision)
-      return { review: withFindings(review, ids, (f) => (sameDecision(f.decision, decision) ? f : !f.decision?.submitted && !!review.handoff && inKey(review.findings, review.handoff.key, { ...f, decision }) ? { ...f, decision: { ...mine(f), submitted: true } } : { ...f, decision: mine(f) })), undo }
+      return { review: withFindings(review, ids, (f) => (sameDecision(f.decision, decision) ? f : !f.decision?.submitted && agentHas(review, f, decision) ? { ...f, decision: { ...mine(f), submitted: true } } : { ...f, decision: mine(f) })), undo }
     }
     case 'restore': {
       const by = new Map(action.entries.map((e) => [e.id, e.decision]))
@@ -205,12 +205,15 @@ export function statusLine(f: Finding): string[] {
 
 /** Which submission this is: the submitted decisions (with a dismissal's reason and text), the newest note and the
  *  newest handed-over question on each finding, decided or not. A handoff with the same key is not made again. */
-const KEY_V = 'v5;'
+const KEY_V = 'v6;'
 // `%`, `,` and `:` escaped in the id and every value: the key splits on `,` and `:`, and this round-trips every string (a
 // lone surrogate too, where encodeURIComponent throws).
 const esc = (s: string) => s.replace(/[%,:]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
-// A reopened fix's time keeps its `:` (the entry's grammar allows them, and keys on disk hold them raw); `%` and `,` are escaped.
-const escAt = (s: string) => s.replace(/[%,]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
+/** How a key writes its values and a reopened fix's time: v6 escapes every one, v5 kept the time raw, v4 and older held
+ *  values URI-encoded. Each key is read as its version wrote it. */
+type Codec = { val: (s: string) => string; at: (s: string) => string }
+const V6: Codec = { val: esc, at: esc }
+const V5: Codec = { val: esc, at: (s) => s }
 const unesc = (s: string) => s.replace(/%(25|2c|3a)/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16)))
 // A key before v5 held the id raw and its values URI-encoded; it never held a string encodeURIComponent throws on.
 const uri = (s: string) => {
@@ -220,22 +223,25 @@ const uri = (s: string) => {
     return esc(s)
   }
 }
+const OLD: Codec = { val: uri, at: (s) => s }
+const structured = (sent: string) => sent.startsWith(KEY_V) || sent.startsWith('v5;')
+const codecOf = (sent: string) => (sent.startsWith(KEY_V) ? V6 : sent.startsWith('v5;') ? V5 : OLD)
 /** One finding in a key: its id and the rest, compared as a pair (the one compare rule: resend, handedOver). */
 type Entry = [id: string, rest: string]
 const newest = (f: Finding, handed: boolean) => f.thread.filter((e) => e.from === 'human' && (e.handoff !== false) === handed).at(-1)
-const entryOf = (f: Finding, enc: (s: string) => string, choice = true, note = true, ask = true, why = true): Entry => {
+const entryOf = (f: Finding, { val: enc, at: encAt }: Codec, choice = true, note = true, ask = true, why = true): Entry => {
   const d = f.decision?.submitted ? f.decision : undefined
   const last = note ? newest(f, false) : undefined
   const q = ask ? newest(f, true) : undefined
   // A reopened fix makes it a new submission: the finding goes back to the agent. So does a note or a question written after the hand-off.
-  return [f.id, `${d?.state ?? 'open'}${choice && d?.choice ? `=${enc(d.choice)}` : ''}${why && (d?.reason || d?.text) ? `:why@${enc(`${d.reason ?? ''}/${d.text ?? ''}`)}` : ''}${f.fix?.verdict === 'reopened' ? `:reopened@${enc === esc ? escAt(f.fix.at ?? '') : (f.fix.at ?? '')}` : ''}${last ? `:note@${enc(last.id)}` : ''}${q ? `:ask@${enc(q.id)}` : ''}`]
+  return [f.id, `${d?.state ?? 'open'}${choice && d?.choice ? `=${enc(d.choice)}` : ''}${why && (d?.reason || d?.text) ? `:why@${enc(`${d.reason ?? ''}/${d.text ?? ''}`)}` : ''}${f.fix?.verdict === 'reopened' ? `:reopened@${encAt(f.fix.at ?? '')}` : ''}${last ? `:note@${enc(last.id)}` : ''}${q ? `:ask@${enc(q.id)}` : ''}`]
 }
 const submitted = (r: Review) => r.findings.filter((f) => f.decision?.submitted || newest(f, true) || newest(f, false))
 export const submissionKey = (r: Review) =>
   KEY_V +
   submitted(r)
     .map((f) => {
-      const [id, rest] = entryOf(f, esc)
+      const [id, rest] = entryOf(f, V6)
       return `${esc(id)}:${rest}`
     })
     .sort()
@@ -244,9 +250,9 @@ export const submissionKey = (r: Review) =>
 /** The entries of a hand-off's key `sent`, or undefined when an older key reads more than one way. A reopened fix that
  *  was sent and has since been replaced by a newer one is served: only its mark is gone, nothing to send. */
 const sentEntries = (findings: Finding[], sent: string): Entry[] | undefined => {
-  const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at === undefined ? undefined : sent.startsWith(KEY_V) ? escAt(f.fix.at) : f.fix.at]))
+  const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at === undefined ? undefined : codecOf(sent).at(f.fix.at)]))
   const body = sent.replace(/^v\d+;/, '')
-  const list = sent.startsWith(KEY_V) ? body.split(',').filter(Boolean).map((x) => split(x)).map(([id, rest]): Entry => [unesc(id), rest]) : olderEntries(findings, body)
+  const list = structured(sent) ? body.split(',').filter(Boolean).map((x) => split(x)).map(([id, rest]): Entry => [unesc(id), rest]) : olderEntries(findings, body)
   return list?.map(([id, rest]) => [id, rest.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at: string) => ((fixAt.get(id) ?? at) === at ? mark : ''))])
 }
 const split = (x: string): Entry => (x.includes(':') ? [x.slice(0, x.indexOf(':')), x.slice(x.indexOf(':') + 1)] : [x, ''])
@@ -281,13 +287,16 @@ function olderEntries(findings: Finding[], body: string): Entry[] | undefined {
 /** Whether the agent has this finding's decision as it is now: marked submitted, or changed and put back to what the last
  *  hand-off sent. The one meaning of "handed over": reduce, unfixed, and the MCP tools that read or answer decisions. */
 export function handedOver(r: Pick<Review, 'findings' | 'handoff' | 'delivering'>, f: Finding): boolean {
-  if (!f.decision || f.decision.submitted || !r.handoff) return !!f.decision?.submitted
-  // Made after the hand-off while another submission is being delivered: that one may reach the agent instead.
-  return (f.decision.at <= r.handoff.at || !r.delivering) && inKey(r.findings, r.handoff.key, { ...f, decision: f.decision })
+  return !!f.decision && (!!f.decision.submitted || agentHas(r, f, f.decision))
+}
+/** Whether the agent has decision `d` on `f` as far as the file can tell: the last hand-off's key holds it, and so does the key
+ *  of a delivery in flight, which may reach the agent instead. The one rule: reduce's put-back, settled, and the MCP reads and fixes. */
+function agentHas(r: Pick<Review, 'findings' | 'handoff' | 'delivering'>, f: Finding, d: Decision): boolean {
+  return !!r.handoff && inKey(r.findings, r.handoff.key, { ...f, decision: d }) && (!r.delivering || inKey(r.findings, r.delivering.key, { ...f, decision: d }))
 }
 /** Whether the key `sent` holds `f`'s decision as it is. */
 function inKey(findings: Finding[], sent: string, f: Finding & { decision: Decision }): boolean {
-  const [id, mine] = entryOf({ ...f, decision: { ...f.decision, submitted: true } }, sent.startsWith(KEY_V) ? esc : uri, true, false, false)
+  const [id, mine] = entryOf({ ...f, decision: { ...f.decision, submitted: true } }, codecOf(sent), true, false, false)
   // An older key that reads more than one way: not taken as handed over (it goes out again when sent).
   return !!sentEntries(findings, sent)?.some((x) => x[0] === id && x[1].replace(/:(?:note|ask)@[^:]*/g, '') === mine)
 }
@@ -311,12 +320,12 @@ export function resend(r: Review, sent: string | undefined): { key: string; chan
   const after = (at: string) => !!r.handoff && at > r.handoff.at
   const later = (f: Finding, handed: boolean) => f.thread.some((e) => e.from === 'human' && (e.handoff !== false) === handed && after(e.at))
   const [v2, v3] = [sent.startsWith('v2;'), sent.startsWith('v3;')]
-  const [v4, v5] = [sent.startsWith('v4;'), sent.startsWith(KEY_V)]
+  const [v4, v5] = [sent.startsWith('v4;'), structured(sent)]
   const ours = v5 || v4
-    ? submitted(next).map((f) => entryOf(f, v5 ? esc : uri))
+    ? submitted(next).map((f) => entryOf(f, codecOf(sent)))
     : next.findings
         .filter((f) => f.decision?.submitted || (v3 && needsDecision(f) && newest(f, true)) || later(f, true) || later(f, false))
-        .map((f) => entryOf(f, uri, v2 || v3 || sent.includes('=') || after(f.decision?.at ?? ''), v2 || v3 || later(f, false), v3 || later(f, true), after(f.decision?.at ?? '')))
+        .map((f) => entryOf(f, OLD, v2 || v3 || sent.includes('=') || after(f.decision?.at ?? ''), v2 || v3 || later(f, false), v3 || later(f, true), after(f.decision?.at ?? '')))
   // An older build let a finding outside the change keep a decision; submit now drops it, so its old entry is not a change.
   const outside = new Set(v5 || v4 ? [] : next.findings.filter((f) => !needsDecision(f)).map((f) => f.id))
   const entries = sentEntries(r.findings, sent)

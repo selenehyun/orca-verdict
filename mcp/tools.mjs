@@ -5279,9 +5279,10 @@ function progress(review) {
   const text2 = [t("progress.decided", { decided, total }), ...must.length ? [t("progress.left", { label: mustLabel, n: blockingLeft })] : []].join(" \xB7 ");
   return { decided, total, blockingLeft, mustLabel, text: text2 };
 }
-var KEY_V = "v5;";
+var KEY_V = "v6;";
 var esc = (s) => s.replace(/[%,:]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
-var escAt = (s) => s.replace(/[%,]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
+var V6 = { val: esc, at: esc };
+var V5 = { val: esc, at: (s) => s };
 var unesc = (s) => s.replace(/%(25|2c|3a)/g, (_m, h) => String.fromCharCode(parseInt(h, 16)));
 var uri = (s) => {
   try {
@@ -5290,17 +5291,20 @@ var uri = (s) => {
     return esc(s);
   }
 };
+var OLD = { val: uri, at: (s) => s };
+var structured = (sent) => sent.startsWith(KEY_V) || sent.startsWith("v5;");
+var codecOf = (sent) => sent.startsWith(KEY_V) ? V6 : sent.startsWith("v5;") ? V5 : OLD;
 var newest = (f, handed) => f.thread.filter((e) => e.from === "human" && e.handoff !== false === handed).at(-1);
-var entryOf = (f, enc, choice = true, note = true, ask = true, why = true) => {
+var entryOf = (f, { val: enc, at: encAt }, choice = true, note = true, ask = true, why = true) => {
   const d = f.decision?.submitted ? f.decision : void 0;
   const last = note ? newest(f, false) : void 0;
   const q = ask ? newest(f, true) : void 0;
-  return [f.id, `${d?.state ?? "open"}${choice && d?.choice ? `=${enc(d.choice)}` : ""}${why && (d?.reason || d?.text) ? `:why@${enc(`${d.reason ?? ""}/${d.text ?? ""}`)}` : ""}${f.fix?.verdict === "reopened" ? `:reopened@${enc === esc ? escAt(f.fix.at ?? "") : f.fix.at ?? ""}` : ""}${last ? `:note@${enc(last.id)}` : ""}${q ? `:ask@${enc(q.id)}` : ""}`];
+  return [f.id, `${d?.state ?? "open"}${choice && d?.choice ? `=${enc(d.choice)}` : ""}${why && (d?.reason || d?.text) ? `:why@${enc(`${d.reason ?? ""}/${d.text ?? ""}`)}` : ""}${f.fix?.verdict === "reopened" ? `:reopened@${encAt(f.fix.at ?? "")}` : ""}${last ? `:note@${enc(last.id)}` : ""}${q ? `:ask@${enc(q.id)}` : ""}`];
 };
 var sentEntries = (findings, sent) => {
-  const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at === void 0 ? void 0 : sent.startsWith(KEY_V) ? escAt(f.fix.at) : f.fix.at]));
+  const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at === void 0 ? void 0 : codecOf(sent).at(f.fix.at)]));
   const body = sent.replace(/^v\d+;/, "");
-  const list = sent.startsWith(KEY_V) ? body.split(",").filter(Boolean).map((x) => split(x)).map(([id, rest]) => [unesc(id), rest]) : olderEntries(findings, body);
+  const list = structured(sent) ? body.split(",").filter(Boolean).map((x) => split(x)).map(([id, rest]) => [unesc(id), rest]) : olderEntries(findings, body);
   return list?.map(([id, rest]) => [id, rest.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at2) => (fixAt.get(id) ?? at2) === at2 ? mark : "")]);
 };
 var split = (x) => x.includes(":") ? [x.slice(0, x.indexOf(":")), x.slice(x.indexOf(":") + 1)] : [x, ""];
@@ -5326,11 +5330,13 @@ function olderEntries(findings, body) {
   return readings.length === 1 ? readings[0] : void 0;
 }
 function handedOver(r, f) {
-  if (!f.decision || f.decision.submitted || !r.handoff) return !!f.decision?.submitted;
-  return (f.decision.at <= r.handoff.at || !r.delivering) && inKey(r.findings, r.handoff.key, { ...f, decision: f.decision });
+  return !!f.decision && (!!f.decision.submitted || agentHas(r, f, f.decision));
+}
+function agentHas(r, f, d) {
+  return !!r.handoff && inKey(r.findings, r.handoff.key, { ...f, decision: d }) && (!r.delivering || inKey(r.findings, r.delivering.key, { ...f, decision: d }));
 }
 function inKey(findings, sent, f) {
-  const [id, mine] = entryOf({ ...f, decision: { ...f.decision, submitted: true } }, sent.startsWith(KEY_V) ? esc : uri, true, false, false);
+  const [id, mine] = entryOf({ ...f, decision: { ...f.decision, submitted: true } }, codecOf(sent), true, false, false);
   return !!sentEntries(findings, sent)?.some((x) => x[0] === id && x[1].replace(/:(?:note|ask)@[^:]*/g, "") === mine);
 }
 var unfixed = (r) => r.findings.filter((f) => f.decision?.state === "accepted" && handedOver(r, f) && (f.fix ? f.fix.verdict === "reopened" || !fixAnswers(f.fix, f.decision) : !(r.status === "done" && f.decision.choice)));
@@ -5715,35 +5721,68 @@ async function addExclude(root) {
   await appendFile(file, `${text2 && !text2.endsWith("\n") ? "\n" : ""}${prefix}.orca/reviews/
 `);
 }
-var branchName = (ref) => ref.replace(/^refs\/heads\//, "");
-async function branchOf(root, head) {
-  const fallback = head && branchName(head);
-  if (fallback && fallback !== "HEAD" && isSafeRef(fallback) && await run(root, ["rev-parse", "--verify", "-q", `refs/heads/${fallback}`]).then(() => true, () => false)) return fallback;
+var isBranch = (root, b) => isSafeRef(b) && b !== "HEAD" && run(root, ["rev-parse", "--verify", "-q", `refs/heads/${b}`]).then(() => true, () => false);
+async function localBranch(root, ref) {
+  for (let b = ref; b; b = b.slice("refs/heads/".length)) {
+    if (await isBranch(root, b)) return b;
+    if (!b.startsWith("refs/heads/")) return void 0;
+  }
+  return void 0;
+}
+var bare = (ref) => ref.replace(/^(refs\/heads\/)+/, "");
+async function ledgerBranch(root, o = {}) {
+  const named = o.ref ?? o.head;
+  const local = named && named !== "HEAD" && isSafeRef(named) ? await localBranch(root, named) : void 0;
+  if (local) return local;
+  if (o.ref !== void 0) return bare(o.ref);
   const b = (await run(root, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "")).trim();
-  return b && b !== "HEAD" ? b : fallback && isSafeRef(fallback) ? fallback : "HEAD";
+  return b && b !== "HEAD" ? b : o.head && isSafeRef(o.head) ? bare(o.head) : "HEAD";
 }
 var ledgerPath = (root, branch) => join3(reviewsDirOf(root), ledgerName(branch));
 async function readLedger(root, branch) {
   const own2 = ledgerPath(root, branch);
-  const full = `refs/heads/${branch}`;
-  for (const file of [own2, join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`), ledgerPath(root, full)]) {
-    const unreadable = (why) => new Error(`the decision ledger ${file} cannot be read (${why}); repair it, or delete it to start over`);
-    const raw = await readFile2(file, "utf8").catch((e) => {
-      if (e.code === "ENOENT" || e.code === "ENAMETOOLONG") return "";
-      throw unreadable(e.message);
-    });
-    if (!raw) continue;
-    let l;
-    try {
-      l = JSON.parse(raw);
-    } catch (e) {
-      throw unreadable(e.message);
-    }
-    if ((l?.branch === branch || file !== own2 && l?.branch === full) && Array.isArray(l.entries))
-      return { ...emptyLedger(branch), entries: l.entries.filter((e) => e && typeof e.file === "string" && typeof e.title === "string") };
-    if (file === own2) throw unreadable(`it is not the ledger of ${branch}`);
+  for (const file of [own2, join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)]) {
+    const l = await ledgerFile(file);
+    if (l?.branch === branch) return migrate(root, l);
+    if (l && file === own2) throw unreadable(file, `it is not the ledger of ${branch}`);
   }
-  return emptyLedger(branch);
+  return migrate(root, emptyLedger(branch));
+}
+var unreadable = (file, why) => new Error(`the decision ledger ${file} cannot be read (${why}); repair it, or delete it to start over`);
+async function ledgerFile(file) {
+  const raw = await readFile2(file, "utf8").catch((e) => {
+    if (e.code === "ENOENT" || e.code === "ENAMETOOLONG") return "";
+    throw unreadable(file, e.message);
+  });
+  if (!raw) return void 0;
+  let l;
+  try {
+    l = JSON.parse(raw);
+  } catch (e) {
+    throw unreadable(file, e.message);
+  }
+  if (!l || typeof l.branch !== "string" || !Array.isArray(l.entries)) throw unreadable(file, "it is not a decision ledger");
+  return { ...emptyLedger(l.branch), entries: l.entries.filter((e) => e && typeof e.file === "string" && typeof e.title === "string"), ...Array.isArray(l.migrated) ? { migrated: l.migrated.filter((m) => typeof m === "string") } : {} };
+}
+async function migrate(root, l) {
+  let next = l;
+  for (const old of [`refs/heads/${l.branch}`, `refs/heads/refs/heads/${l.branch}`]) {
+    if (next.migrated?.includes(old)) continue;
+    const from = await ledgerFile(ledgerPath(root, old)).catch(() => void 0);
+    if (from?.branch !== old || await isBranch(root, old)) continue;
+    const have = new Map(next.entries.map((e) => [e.id, e]));
+    for (const e of from.entries) if ((have.get(e.id)?.at ?? "") < e.at && !await takenBack(root, e)) have.set(e.id, e);
+    next = { ...next, entries: [...have.values()], migrated: [...next.migrated ?? [], old] };
+  }
+  if (next !== l) await writeAtomic(join3(await realReviewsDir(root), ledgerName(l.branch)), JSON.stringify(next, null, 2) + "\n");
+  return next;
+}
+async function takenBack(root, e) {
+  const rid = e.id.slice(0, e.id.length - e.findingId.length - 1);
+  const parsed2 = /^[A-Za-z0-9_-]{1,80}$/.test(rid) ? parseReview(await readFile2(join3(reviewsDirOf(root), `${rid}.orcareview`), "utf8").catch(() => "")) : void 0;
+  const f = parsed2?.ok ? parsed2.review.findings.find((x) => x.id === e.findingId) : void 0;
+  const d = f?.decision;
+  return !!f && (!d || !!d.submitted && d.state !== "dismissed" && !d.choice);
 }
 async function saveEntries(root, branch, entries, settled) {
   const dir = await realReviewsDir(root);
@@ -5767,7 +5806,7 @@ async function stampedEntries(root, branch, l, r) {
 }
 var onBranch = (r) => !!r.repo || !r.github;
 async function recordDecisions(root, review) {
-  const branch = await branchOf(root, review.repo?.head);
+  const branch = await ledgerBranch(root, { head: review.repo?.head });
   if (!onBranch(review)) return { branch, added: 0 };
   const entries = await stampedEntries(root, branch, await readLedger(root, branch), review);
   const settled = settledIds(review);
@@ -5794,7 +5833,7 @@ async function syncedLedger(root, branch) {
     if (!parsed2.ok) continue;
     const r = parsed2.review;
     const h = r.repo?.head;
-    const mine = r.status === "open" || !h || h === "HEAD" ? false : branchName(h) === branch || /^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", h, branch]).then((b) => b.startsWith(h), () => void 0);
+    const mine = r.status === "open" || !h || h === "HEAD" ? false : await ledgerBranch(root, { ref: h }) === branch || /^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", h, branch]).then((b) => b.startsWith(h), () => void 0);
     if (mine === void 0) continue;
     const named = { ...r, id: r.id ?? name.slice(0, -".orcareview".length) };
     const entries = mine ? await stampedEntries(root, branch, ledger, named) : [];
@@ -6237,7 +6276,7 @@ ${shaped.errors.join("\n")}`);
   const errors = [];
   const warnings = [...(opts.skipped ?? []).map((s) => `skipped ${s}`)];
   const dropped = [];
-  const branch = await branchOf(root, repo?.head);
+  const branch = await ledgerBranch(root, { head: repo?.head });
   const ledger = into && !onBranch(into) ? emptyLedger(branch) : await syncedLedger(root, branch).catch((e) => {
     warnings.push(`findings decided before could not be left out: ${e.message}`);
     return emptyLedger(branch);
@@ -6247,50 +6286,15 @@ ${shaped.errors.join("\n")}`);
   const heads = await Promise.all(asked.map(async (h) => h === void 0 || !isSafeRef(h) ? h : (await run(root, ["rev-parse", "--verify", "--quiet", `${h}^{commit}`]).catch(() => "")).trim() || h));
   const tree = heads.includes(void 0) ? await gitSnapshot(root).catch(() => void 0) : void 0;
   const earlier = into ? [] : await previousFindings(dir, id, repo?.head, args.previous);
-  const taken = /* @__PURE__ */ new Set();
   const diffs = /* @__PURE__ */ new Map();
-  let findings = [];
   const read = /* @__PURE__ */ new Map();
   const linesAt = (path, side) => read.get(`${side}:${path}`) ?? read.set(`${side}:${path}`, linesOf(top, repo, reviewFiles, path, side)).get(`${side}:${path}`);
   const guides = /* @__PURE__ */ new Map();
   const guideText = (path) => guides.get(path) ?? guides.set(path, readFile3(join4(top, path), "utf8").catch(() => void 0)).get(path);
-  const HOLE = {};
-  const hidden = [];
-  const keep = (f, at2, slot, probe, before) => {
-    const e = before?.entry;
-    if (e && before.match === "same") {
-      dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` });
-      return;
-    }
-    if (probe) {
-      if (e) {
-        f.revisit = { state: e.state, ...e.reason ? { reason: e.reason } : {}, ...e.text ? { text: e.text } : {}, ...e.choice ? { choice: e.choice } : {}, commit: e.commit, at: e.at, ...before.match === "similar" ? { similar: e.title } : {} };
-        if (before.match === "changed" && !taken.has(e.findingId)) f.id = e.findingId;
-      }
-      const same2 = before?.match !== "changed" && (earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle }, probe)) ?? earlier.find((x) => sameSpot(x, probe)));
-      if (same2 && !taken.has(same2.id) && same2.id !== f.id) {
-        warnings.push(`${at2}: id ${String(f.id)} \u2192 ${same2.id}, the same finding in the previous review`);
-        f.id = same2.id;
-      }
-    }
-    if (typeof f.id === "string" && taken.has(f.id)) {
-      let n = 2;
-      while (taken.has(`${f.id}-${n}`)) n++;
-      warnings.push(`${at2}: id ${f.id} \u2192 ${f.id}-${n}, another finding already has ${f.id}`);
-      f.id = `${f.id}-${n}`;
-    }
-    if (typeof f.id === "string") taken.add(f.id);
-    findings[slot] = {
-      ...pick(f, FINDING_KEYS),
-      ...skill ? { skill } : {},
-      thread: [],
-      ...isObj5(f.revisit) ? { revisit: f.revisit } : {},
-      ...isObj5(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {}
-    };
-  };
+  const items = [];
   for (const [i, raw] of args.findings.entries()) {
     if (!isObj5(raw)) {
-      findings.push(raw);
+      items.push({ raw, f: {}, at: "" });
       continue;
     }
     const f = { ...raw };
@@ -6386,14 +6390,54 @@ ${shaped.errors.join("\n")}`);
       continue;
     }
     const probe = file2 && typeof f.title === "string" ? { file: file2, line: f.line, title: f.title, ...typeof f.shortTitle === "string" ? { shortTitle: f.shortTitle } : {}, ...typeof f.quote === "string" ? { quote: f.quote } : {} } : void 0;
-    const first = probe && await decidedBefore(root, ledger, probe, heads, diffs, tree);
-    if (probe && tree && first?.match === "same") hidden.push({ f, at: at2, probe, slot: findings.push(HOLE) - 1 });
-    else keep(f, at2, findings.push(HOLE) - 1, probe, first);
+    items.push({ f, at: at2, ...probe ? { probe } : {} });
   }
-  for (const h of hidden) keep(h.f, h.at, h.slot, h.probe, await decidedBefore(root, ledger, h.probe, heads));
-  findings = findings.filter((f) => f !== HOLE);
   if (errors.length) fail(`fix these findings and call again (nothing was written):
 ${errors.join("\n")}`);
+  const treeOf = (snap2) => run(root, ["rev-parse", `${snap2}^{tree}`]).then((x) => x.trim(), () => snap2);
+  let snap = tree;
+  let decided = [];
+  for (let tries = 0; ; tries++) {
+    decided = [];
+    for (const it of items) decided.push(it.probe && await decidedBefore(root, ledger, it.probe, heads, diffs, snap));
+    const now = snap && await gitSnapshot(root).catch(() => void 0);
+    if (!snap || !now || await treeOf(now) === await treeOf(snap)) break;
+    if (tries === 2) {
+      decided = decided.map((d) => d?.match === "same" ? { ...d, match: "similar" } : d);
+      break;
+    }
+    snap = now;
+  }
+  const taken = /* @__PURE__ */ new Set();
+  const linked = /* @__PURE__ */ new Set();
+  items.forEach(({ f, at: at2, probe }, k) => {
+    const before = decided[k];
+    if (!probe || before?.match === "same") return;
+    const e = before?.entry;
+    if (e) f.revisit = { state: e.state, ...e.reason ? { reason: e.reason } : {}, ...e.text ? { text: e.text } : {}, ...e.choice ? { choice: e.choice } : {}, commit: e.commit, at: e.at, ...before.match === "similar" ? { similar: e.title } : {} };
+    const same2 = before?.match !== "changed" && (earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle }, probe)) ?? earlier.find((x) => sameSpot(x, probe)));
+    const to = before?.match === "changed" ? e.findingId : same2 ? same2.id : void 0;
+    if (to === void 0 || taken.has(to)) return;
+    if (same2 && to !== f.id) warnings.push(`${at2}: id ${String(f.id)} \u2192 ${to}, the same finding in the previous review`);
+    f.id = to;
+    taken.add(to);
+    linked.add(k);
+  });
+  const findings = [];
+  items.forEach(({ raw, f, at: at2 }, k) => {
+    if (raw !== void 0) return void findings.push(raw);
+    const e = decided[k]?.entry;
+    if (e && decided[k].match === "same")
+      return void dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` });
+    if (!linked.has(k) && typeof f.id === "string" && taken.has(f.id)) {
+      let n = 2;
+      while (taken.has(`${f.id}-${n}`)) n++;
+      warnings.push(`${at2}: id ${f.id} \u2192 ${f.id}-${n}, another finding already has ${f.id}`);
+      f.id = `${f.id}-${n}`;
+    }
+    if (!linked.has(k) && typeof f.id === "string") taken.add(f.id);
+    findings.push({ ...pick(f, FINDING_KEYS), ...skill ? { skill } : {}, thread: [], ...isObj5(f.revisit) ? { revisit: f.revisit } : {}, ...isObj5(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {} });
+  });
   if (into) return appendFindings(target.file, findings, { warnings, dropped }, into);
   const sid = process.env.CLAUDE_CODE_SESSION_ID;
   const createdBy = isObj5(args.createdBy) ? pick(args.createdBy, ["agent", "sessionId"]) : sid ? { agent: "claude", sessionId: sid } : void 0;
@@ -6533,7 +6577,7 @@ async function reviewImport(args, ctx) {
 async function reviewGetLedger(args, ctx) {
   const root = await workspaceRoot(args, ctx);
   if (args.branch !== void 0 && !isSafeRef(args.branch)) fail("branch: expected a branch name");
-  const branch = args.branch === void 0 ? await branchOf(root) : branchName(args.branch);
+  const branch = await ledgerBranch(root, args.branch === void 0 ? {} : { ref: args.branch });
   const l = await syncedLedger(root, branch).catch((e) => fail(e.message));
   return { branch, path: ledgerPath(root, branch), entries: l.entries };
 }
@@ -6625,7 +6669,6 @@ async function reviewAttachFix(args, ctx) {
   const toTop = await reviewPaths(root, r);
   const unexplained = [];
   const unlinked = [];
-  const gone = [];
   for (const fx of args.fixes) {
     if (!isObj5(fx) || typeof fx.findingId !== "string") fail("fixes[]: expected { findingId, hunks?, changes } or { findingId, noChange }");
     const f = r.findings.find((x) => x.id === fx.findingId) ?? fail(`fixes[]: no finding ${fx.findingId}`);
@@ -6644,18 +6687,19 @@ async function reviewAttachFix(args, ctx) {
     const where = fx.path;
     if (where !== void 0 && (typeof where !== "string" || hunks === void 0 || !isRepoPath(where))) fail("fixes[].path: with hunks only, the file they are in (the finding's file moved), from the repository's top");
     let moved = where;
+    let gone = false;
     if (commit === void 0) {
       const w = await gitWorkingDiff(root, path);
       base = w.base;
       let got = fixedFile(w.files, path);
       if (hunks === void 0 && (!got || fileStatus(got) === "deleted")) got = fixedFile(await (wholeTree ??= run(root, [...DIFF, "-U3", "HEAD", "--"]).then(parseUnifiedDiff)), path) ?? got;
-      if (hunks === void 0) [hunks, moved] = [got?.hunks ?? [], got?.path];
-      if (fx.hunks === void 0 && got && fileStatus(got) === "deleted") gone.push(`${f.id}: ${got.path} reads as deleted; if you moved it, pass hunks with path (the file it is in now)`);
+      if (hunks === void 0) [hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === "deleted"];
     } else if (hunks === void 0) {
       commitDiff ??= await gitDiff(root, `${commit}~1`, commit);
       const got = fixedFile(commitDiff, path);
-      [hunks, moved] = [got?.hunks ?? [], got?.path];
+      [hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === "deleted"];
     }
+    if (gone && fx.deleted !== true) fail(`fixes[]: ${f.file} reads as deleted for ${f.id}; if you deleted it on purpose pass deleted: true, if you moved it pass hunks with path (the file it is in now)`);
     if (!hunks.length) fail(`fixes[]: no change to ${f.file} for ${f.id}${commit === void 0 ? " in the working tree" : ` in ${commit}`}; a fix made in another file passes its hunks; a finding that needs no change passes noChange with the reason`);
     byId.set(f.id, { ...commit === void 0 ? { base } : { commit }, hunks, ...moved && moved !== path ? { path: moved } : {}, notes: explainHunks(f, hunks, fx.changes, r, unexplained, unlinked) });
   }
@@ -6719,7 +6763,7 @@ ${choices.join("\n")}`;
     const why = owed.map((f) => moved.includes(f) ? stale(f) ? `${f.id} (sent again after the decisions its fix read)` : `${f.id} (${picked(f)}; the fix was made for ${JSON.stringify(f.fix.choice)})` : f.fix ? `${f.id} (sent back, or decided again since its fix)` : f.id);
     return `status: not done yet, accepted findings still need an answer: ${why.join(", ")}. Send for each { findingId, changes } with its fix, or { findingId, noChange: one line why } when it needs none, plus choice when it has decision.choice; or report only these fixes with status "fixing"`;
   });
-  return { status: stored, fixed: [...byId.keys()].filter((id) => !notRecorded.includes(id)), ...unlinked.length || changed.length || gone.length ? { warnings: [...unlinked.map((u) => `${u}: serves no finding; the person sees it marked`), ...changed, ...gone] } : {} };
+  return { status: stored, fixed: [...byId.keys()].filter((id) => !notRecorded.includes(id)), ...unlinked.length || changed.length ? { warnings: [...unlinked.map((u) => `${u}: serves no finding; the person sees it marked`), ...changed] } : {} };
 }
 function hunkRange(h) {
   const m = /\+(\d+)(?:,(\d+))?/.exec(h.header);
@@ -7046,6 +7090,7 @@ var TOOLS = [
               findingId: { type: "string" },
               hunks: HUNKS,
               path: { type: "string", description: "With hunks, when the finding's file moved: the file they are in now, from the repository's top." },
+              deleted: { type: "boolean", description: "true when deleting the finding's file is the fix: without hunks, a deletion read from git is refused unless this says it is meant (a file moved but not added yet reads as deleted)." },
               noChange: { type: "string", description: "Instead of hunks and changes: this finding needs no change, and why in one line (at most 160 characters). Shown to the person." },
               choice: { type: "string", description: "Required for a finding with decision.choice, with a fix and with noChange alike: the option you applied, verbatim. Leave it out for any other finding." },
               changes: {
