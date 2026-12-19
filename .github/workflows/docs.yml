@@ -1,4 +1,4 @@
-# Only what runs without Orca: tsc and `orca plugin test/check/validate` need the app, and the README's images
+# Only what runs without Orca: tsc and `orca plugin test/check/validate/release-entry` need the app, and the README's images
 # need macOS fonts. Those stay in scripts/check.sh.
 name: docs
 on:
@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: No symlinks or submodules (Orca refuses to load them)
+        run: if git ls-files -s | grep -E '^1[26]0000 '; then exit 1; fi
       - name: The committed MCP bundle matches its source
         run: sh scripts/build-mcp.sh && git diff --exit-code -- mcp
       - name: README blocks, links and images in use

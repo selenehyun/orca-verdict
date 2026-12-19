@@ -53,7 +53,7 @@ sequenceDiagram
 | `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
-| `scripts/check.sh` | tsc, plugin test/check/validate, a stale MCP bundle check, the README check and smoke, in order; run once before pushing |
+| `scripts/check.sh` | No symlinks, tsc, plugin test/check/validate/release-entry, a stale MCP bundle check, the README check and smoke, in order; run once before pushing |
 | `scripts/docs.mjs`, `scripts/docs-parts.mjs` | Bring the README and this file up to date: the generated blocks from `orca-plugin.json` and `mcp/tools.ts`, and the README's images. `--check` fails while something is out of date, a link is broken or an image is unused ([README and images](#readme-and-images)) |
 | `assets/` | The plugin icon, and the light and dark images of the README and the plugin's Orca page (drawn by `scripts/docs.mjs`) |
 | `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
