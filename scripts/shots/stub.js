@@ -5,7 +5,8 @@ const file = q.get('file') ?? 'interact-demo.orcareview'
 let text = await (await fetch('./' + file)).text()
 // ?nohunks=1: the diff is read from the workspace after open (review.refreshDiff), as for a review the agent wrote
 // without hunks; =fail: that read fails the first time.
-if (q.get('nohunks')) text = JSON.stringify({ ...JSON.parse(text), files: JSON.parse(text).files.map(({ hunks, ...f }) => f) })
+// =norepo: no repo either, so nothing can read them.
+if (q.get('nohunks')) text = JSON.stringify({ ...JSON.parse(text), files: JSON.parse(text).files.map(({ hunks, ...f }) => f), ...(q.get('nohunks') === 'norepo' ? { repo: undefined } : {}) })
 let diffReads = 0
 // ?persist=1: storage outlives a reload, as orca.storage outlives an editor tab Orca tore down (scene tabswitch).
 const mem = (q.get('persist') && JSON.parse(sessionStorage.getItem('mem') ?? 'null')) || { 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, focusMode: false }

@@ -4,7 +4,7 @@
 import type { Finding, Review } from '../src/format'
 import { mergeSkills, runActive, type Skill, type SkillStatus } from '../src/skills'
 import type { SkillsWhere } from '../src/protocol'
-import { t, text as textOf } from '../src/i18n'
+import { coded, t, text as textOf } from '../src/i18n'
 import { btn, busyBtn, failNote, h } from './github'
 import { pendingActions, why } from './pending'
 
@@ -16,6 +16,8 @@ export type SkillsHost = {
   openAgent(): Promise<void>
   /** 에이전트 열기 is on its way (the chip's press or this popover's). */
   opening(): boolean
+  /** Why the last 에이전트 열기 failed (until the next press). */
+  openFailed(): string | undefined
   where(): Omit<SkillsWhere, 'review'>
   render(): void
   flash(text: string): void
@@ -160,14 +162,14 @@ function run() {
     const had = !!host.session()
     if (!had) await host.openAgent()
     const s = host.session()
-    if (!s) return
+    if (!s) throw new Error(host.openFailed() ?? coded('skills.noSession'))
     // Another agent opened (the runner setting): its own list must come first, the skills may differ.
     if (!had && s.agent !== 'claude' && !listOf(r)) return void (await ask(), host.flash(t('skills.loading')))
     const out = await orca.plugin.request('skills.run', { ...whereOf(r), session: s.terminalId, names, ...(typed.length ? { typed } : {}) })
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
     picked.clear()
-  }).then((ok) => !ok && !open && host.flash(textOf(presses.error('run') ?? ''))) // the popover with its note was closed
+  }).then((ok) => !ok && !open && presses.error('run') !== host.openFailed() && host.flash(textOf(presses.error('run') ?? ''))) // the popover with its note was closed
 }
 
 function popover(r: Review): HTMLElement {
@@ -191,7 +193,12 @@ function popover(r: Review): HTMLElement {
     if (failed && !pending) pop.append(h('p', { class: 'hint', role: 'alert' }, failed))
     else if (pending) pop.append(h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.loading')))
     // Nothing to list and nothing on its way (no workspace for the background call): open the agent.
-    if (!s && !pending) pop.append(h('p', { class: 'hint' }, t('skills.noSession')), h('div', { class: 'skills-foot' }, busyBtn(t('agent.open'), { class: 'btn sm primary' }, host.opening(), () => void host.openAgent())))
+    const openFailed = host.openFailed()
+    if (!s && !pending)
+      pop.append(
+        h('p', { class: 'hint' }, t('skills.noSession')),
+        h('div', { class: 'skills-foot' }, openFailed ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(openFailed)) : null, h('span', { class: 'spacer' }), busyBtn(t(openFailed ? 'action.retry' : 'agent.open'), { class: 'btn sm primary' }, host.opening(), () => void host.openAgent()))
+      )
     return pop
   }
   if (!list.length) pop.append(h('p', { class: 'hint' }, t('skills.empty')))

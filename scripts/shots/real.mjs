@@ -595,10 +595,31 @@ if (process.argv[5] === 'gh') {
   // The diff read after open fails once (NOHUNKS=fail node real.mjs quiet sample.orcareview unified gh diff).
   if (scene === 'diff') {
     await sleep(400); await shot('diff-failed')
+    console.log('alerts in file heads at the failure:', await ev(`document.querySelectorAll('.hunk-head [role=alert], .hunk-head[role=alert]').length`))
     console.log('file head:', await ev(`[...document.querySelectorAll('.hunk-head')].map(e => e.textContent.trim()).join(' | ')`))
     await ev(`document.querySelector('.hunk-head button')?.click()`); await sleep(300); await shot('diff-retrying')
     await sleep(2000); await shot('diff-after')
     console.log('file head after:', await ev(`[...document.querySelectorAll('.hunk-head')].map(e => e.textContent.trim()).join(' | ')`))
+  }
+  // No repo and no hunks: the parser refuses the file, and the error screen says why.
+  if (scene === 'norepo') { await sleep(400); await shot('diff-norepo'); console.log('error screen:', await ev(`document.querySelector('.error')?.textContent.trim()`)) }
+  // A hand-off Orca gave up waiting on (node real.mjs quiet sample.orcareview unified gh handoff): what the
+  // dialog says, and what 확인 finds when nothing landed (the decisions back in the tab).
+  if (scene === 'handoff') {
+    await ev(`(() => {
+      window.__handlers['review.diskText'] = async () => ({ text: window.__text })
+      window.__handlers['review.handoff'] = async () => { await new Promise((r) => setTimeout(r, 300)); throw Object.assign(new Error('Request timed out after 120000ms'), { code: 'timeout' }) }
+    })()`)
+    const decided = () => ev(`(window.__doc?.review ?? window.__doc)?.findings?.filter(f => f.decision).length ?? 'n/a'`)
+    await key('a', 'KeyA'); await sleep(400)
+    console.log('decided before send:', await decided())
+    await key('Enter', 'Enter', 4); await sleep(600)
+    await ev(`document.querySelector('[data-autofocus]')?.click()`); await sleep(1200); await shot('handoff-timeout')
+    console.log('dialog:', await ev(`[...document.querySelectorAll('.handoff, .warn, .hint')].map(e => e.textContent.trim()).filter(Boolean).join(' | ')`))
+    console.log('decided after timeout:', await decided())
+    await ev(`document.querySelector('[data-anchor="handoff.check"]')?.click()`); await sleep(800); await shot('handoff-checked')
+    console.log('after check:', await ev(`[...document.querySelectorAll('.handoff, .warn')].map(e => e.textContent.trim()).filter(Boolean).join(' | ')`))
+    console.log('decided after check:', await decided())
   }
   if (scene === 'resolve') {
     await scrollTo('.gh-c', 'kept range'); await sleep(400)

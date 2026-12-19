@@ -88,7 +88,7 @@ export function renderDiff(r: Review) {
     s.track.hidden = s.host.hidden = collapsed || !file.hunks || noted
     s.top.replaceChildren(...(collapsed ? [] : [hub.fileThreads(file.path)].filter((x): x is HTMLElement => !!x)))
     s.loose.replaceChildren(
-      ...(collapsed ? [] : noted ? [h('div', { class: 'hunk-head file-note' }, t(`file.note.${file.note!}`)), ...findings.map(renderCard)] : !file.hunks ? [h('div', { class: 'hunk-head' }, failNote(diffLoad, 'diff', () => loadDiff(true)) ?? t('diff.loading')), ...findings.map(renderCard)] : [])
+      ...(collapsed ? [] : noted ? [h('div', { class: 'hunk-head file-note' }, t(`file.note.${file.note!}`)), ...findings.map(renderCard)] : !file.hunks ? [h('div', { class: 'hunk-head' }, linesNote() ?? t('diff.loading')), ...findings.map(renderCard)] : [])
     )
     if (!collapsed && file.hunks && !noted) {
       // A file's editor is only redone when something it shows changed (each redo relays its zones).
@@ -108,6 +108,13 @@ export function renderDiff(r: Review) {
     }
 }
 
+/** A failed read of the files' lines, in each such file head with 다시 시도. Quiet: the bar announces it once
+ *  (main.ts loadDiff), not every file head on every redraw. */
+function linesNote() {
+  const note = failNote(diffLoad, 'diff', () => loadDiff(true))
+  note?.removeAttribute('role')
+  return note
+}
 /** Everything a file's editor, cards and notes depend on. The current card also depends on the open
  *  mode, its expanded parts and its step checks. */
 function sectionSig(file: ReviewFile, r: Review): string {

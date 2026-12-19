@@ -1,15 +1,15 @@
 // The finding cards, the comment and dismiss boxes and the bottom bar; 마치기 and the hand-off to an agent
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
-import { type Answer, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, type Review, serializeReview } from '../src/format'
+import { type Answer, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, type Review, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, type Stop, verdictLabel, walkStops } from '../src/explain'
-import { finishSummary, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine } from '../src/decisions'
+import { finishSummary, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
 import { isStructured, looseHunks } from '../src/finding-rules'
 import { listTitle } from '../src/panel-model'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { revertToDisk } from './sync'
-import { why } from './pending'
-import { LONG } from './github'
+import { pendingActions, why } from './pending'
+import { busyBtn, failNote, LONG } from './github'
 import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now } from './diff'
 import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
@@ -19,8 +19,8 @@ let handoff: { text?: string; terminalId?: string; result?: HandoffResult; error
 const handoffBusy = () => !!handoff && !handoff.result && !handoff.error
 /** The last hand-off: this session's, else the one the file records. Its key is the set of decisions it sent. */
 const lastHandoff = () => handoff?.result ?? review?.handoff
-/** Send is refused while one is in flight and for the same decisions again (double click, ⌘↵ repeat). */
-const blocked = () => (review ? sendBlocked(review, lastHandoff()?.key, handoffBusy()) : 'busy')
+/** Send is refused while one is in flight, while an unconfirmed one is unchecked, and for the same decisions again. */
+const blocked = () => (review && !unsure ? sendBlocked(review, lastHandoff()?.key, handoffBusy()) : 'busy') // unsure: 확인 first, never twice
 /** ⌘↵, the finish command: nothing new to send says so instead of opening the dialog again. */
 export function openFinish() {
   if (blocked() === 'same') return flash(t('handoff.duplicate'), 2500, false)
@@ -33,6 +33,7 @@ function finish(handOff: boolean) {
   }
   const refused = blocked()
   if (refused === 'same') flash(t('handoff.duplicate'), 2500, false)
+  if (unsure) flash(t('handoff.unsure'), 4000, false)
   if (refused || !review) return
   act({ type: 'submit', at: now() })
   const r = review
@@ -41,18 +42,42 @@ function finish(handOff: boolean) {
   const where = { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r) }
   // The worker writes the file; the tab goes back to the file's text first so Orca shows no unsaved dot.
   // A failure puts the review back into the tab (a refused revert: the submitted one), so nothing is lost.
+  let asked = false
   orca.plugin
     .request('review.diskText', where)
     .then(async ({ text: base }) => {
       await revertToDisk(docApi, base).catch(() => setReview(r))
+      asked = true
       return orca.plugin.request('review.handoff', { ...where, submitted: { text: serializeReview(r), base } }, LONG)
     })
     .catch((e: Error) => {
-      if (review) docApi.change({ ok: true, review })
+      if (review) docApi.change({ ok: true, review }) // a later worker write merges into it as usual
+      // Orca stopped waiting on the hand-off, not the worker: it may still land, so sending stays off until
+      // 확인 reads the file (or handoff.done comes).
+      if (asked && (e as { code?: unknown }).code === 'timeout') return (unsure = r), (handoff = { error: coded('handoff.unsure') }), render()
       handoffEnded({ error: why(e) })
     })
 }
+/** The review sent when Orca gave up waiting on the hand-off: 확인 tells whether it landed. */
+let unsure: Review | undefined
+const presses = pendingActions(() => render())
+/** 확인: the file on disk says whether the hand-off landed (the agent has it), is on its way (the decisions are
+ *  written, the agent not reached yet), or never arrived (send again: the review is still in the tab). */
+const checkHandoff = () =>
+  presses.run('check', async () => {
+    const r = unsure
+    if (!r) return
+    const { text } = await orca.plugin.request('review.diskText', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r) })
+    const disk = parseReview(text)
+    if (unsure !== r) return // handoff.done came meanwhile
+    const key = submissionKey(r)
+    // Landed: the tab already has the worker's write (an outside write), whose hand-off the dialog shows.
+    if (disk.ok && disk.review.handoff?.key === key) return (unsure = handoff = undefined), mode.kind === 'finish' && setMode({ kind: 'none' }), render()
+    if (disk.ok && disk.review.status === 'submitted' && submissionKey(disk.review) === key) return flash(t('handoff.stillGoing'), 6000)
+    handoffEnded({ error: coded('handoff.notLanded') })
+  })
 function handoffEnded(done: { result?: HandoffResult; error?: string }) {
+  unsure = undefined
   // The worker refused a duplicate: a short note, nothing else changes.
   if (codeOf(done.error) === 'handoff.duplicate') {
     handoff = undefined
@@ -87,7 +112,7 @@ export function againButton(r: Review) {
 /** The header's hand-off state: sent and unchanged (who has it, since when), or how many decisions changed since. */
 export function sentChip(r: Review) {
   const last = lastHandoff()
-  if (!last || handoffBusy()) return null
+  if (!last || handoffBusy() || unsure) return null
   const { changed } = resend(r, last.key)
   if (changed) return button([t('handoff.resend', { n: changed }), h('kbd', {}, '⌘↵')], { class: 'btn primary cta', 'aria-keyshortcuts': 'Meta+Enter', 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
   return h('span', { class: 'progress', role: 'status', 'data-anchor': 'header.status' }, sentText(last))
@@ -121,6 +146,15 @@ function renderHandoff(r: Review) {
     )
   const code = codeOf(handoff?.error)
   if (code && RETRY_IN_WORKSPACE.includes(code)) return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error)) // only the focus was wrong
+  if (code === 'handoff.unsure')
+    return h(
+      'div',
+      { class: 'warn', role: 'status' },
+      h('span', {}, textOf(handoff!.error)),
+      ' ',
+      busyBtn(t('handoff.check'), { class: 'btn sm', 'data-anchor': 'handoff.check' }, presses.busy('check'), () => void checkHandoff()),
+      failNote(presses, 'check', () => void checkHandoff())
+    )
   if (handoff?.error) return h('div', { class: 'warn', role: 'alert' }, t('handoff.failed', { error: textOf(handoff.error).replace(/[.。．]\s*$/, '') || 'none' }))
   if (handoff?.text) {
     const term = handoff.terminalId
