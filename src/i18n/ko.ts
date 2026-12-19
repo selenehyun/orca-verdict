@@ -641,7 +641,6 @@ export const ko: Catalog = {
   'skills.status.failed': "실패",
   'skills.status.cancelled': "취소됨",
   'git.noPath': "{path}이(가) {ref}에 없습니다",
-  'skills.noFile': "워크스페이스에서 이 리뷰 파일을 찾지 못했어요",
   'agent.ask': "질문",
   'agent.askTitle': "이 스레드에 대해 에이전트 세션에 질문",
   'agent.askPlaceholder': "질문 (스레드와 코드가 함께 갑니다)",

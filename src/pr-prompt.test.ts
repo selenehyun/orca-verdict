@@ -107,7 +107,8 @@ test('no usable warm-up: the static order (threads, then code before tests, by s
 })
 
 test('the brief counts lines and carries GitHub\'s facts; a new head is a new warm-up and start card', () => {
-  for (const key of [prKey, startKey]) assert.notEqual(key({ url: pr.url, headSha: 'a' }), key({ url: pr.url, headSha: 'b' }))
+  for (const key of [prKey, startKey]) assert.notEqual(key({ url: pr.url, headSha: 'a', digest: '' }), key({ url: pr.url, headSha: 'b', digest: '' }))
+  assert.notEqual(prKey({ url: pr.url, headSha: 'a', digest: 'x.ts#0' }), prKey({ url: pr.url, headSha: 'a', digest: 'y.ts#0' }), 'the same head on another base')
   const files = [
     { path: 'src/a.ts', hunks: [{ header: '@@ -1,2 +1,3 @@', lines: [{ type: 'ctx' as const, oldNo: 1, newNo: 1, text: 'x' }, { type: 'del' as const, oldNo: 2, text: 'y' }, { type: 'add' as const, newNo: 2, text: '} catch { return null }' }, { type: 'add' as const, newNo: 3, text: 'z' }] }] },
     { path: 'README.md', status: 'added' as const, hunks: [] }

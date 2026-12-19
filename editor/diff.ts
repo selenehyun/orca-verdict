@@ -9,7 +9,7 @@ import { type DiffSide, dragLines, type LineAnchor, rangeAnchor } from '../src/g
 import { locale, t } from '../src/i18n'
 import { quoteOf } from '../src/cursor/interact'
 import { autoOpen, counts, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, typography, viewState } from './main'
-import { checksOf, live, scrollToCurrent, walk } from './walk'
+import { checksOf, delta, live, scrollToCurrent, walk } from './walk'
 import { earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
 type Child = Node | string | false | undefined | null
@@ -68,8 +68,9 @@ export const sections = new Map<string, Section>()
 export function renderDiff(r: Review) {
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
-  // A finding seen outside the change may sit in a file the diff does not have: that file gets a section of its cards.
-  const outside = [...new Set(r.findings.filter((f) => !needsDecision(f)).map((f) => f.file))].filter((p) => !r.files.some((f) => f.path === p)).map((path): ReviewFile => ({ path }))
+  // A finding seen outside the change, or a note whose file left the diff, gets a section of its cards.
+  const outside = [...new Set([...r.findings.filter((f) => !needsDecision(f)), ...r.notes].map((x) => x.file))].filter((p) => !r.files.some((f) => f.path === p)).map((path): ReviewFile => ({ path }))
+  const fixed = new Set(delta().fixed)
   ;[...r.files, ...outside].forEach((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
@@ -80,23 +81,24 @@ export function renderDiff(r: Review) {
     }
     if (diffEl.children[i] !== s.section) diffEl.insertBefore(s.section, diffEl.children[i] ?? null)
     const findings = r.findings.filter((f) => f.file === file.path)
-    const collapsed = autoOpen(r) ? folded.has(file.path) : findings.length === 0 && !expanded.has(file.path)
+    const away = outside.includes(file)
+    const collapsed = autoOpen(r) ? folded.has(file.path) : findings.length === 0 && !away && !expanded.has(file.path)
     const status = fileStatus(file)
     s.section.className = `file${collapsed ? ' collapsed' : ''}${cur?.file === file.path ? ' current' : ''}${status === 'modified' ? '' : ` one-sided ${status === 'deleted' ? 'deleted' : 'added'}`}`
-    const away = outside.includes(file)
     const head = fileHead(file, collapsed, away)
     s.section.replaceChild(head, s.head)
     s.head = head
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
+    const cards = () => [...findings.map(renderCard), ...r.notes.filter((n) => n.file === file.path).map(renderNote)]
     const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
     s.track.hidden = s.host.hidden = collapsed || !file.hunks || !!note
     s.top.replaceChildren(...(collapsed ? [] : [hub.fileThreads(file.path)].filter((x): x is HTMLElement => !!x)))
     s.loose.replaceChildren(
-      ...(collapsed ? [] : note ? [h('div', { class: 'hunk-head file-note' }, note), ...findings.map(renderCard)] : !file.hunks ? [h('div', { class: 'hunk-head' }, linesNote() ?? t('diff.loading')), ...findings.map(renderCard)] : [])
+      ...(collapsed ? [] : note ? [h('div', { class: 'hunk-head file-note' }, note), ...cards()] : !file.hunks ? [h('div', { class: 'hunk-head' }, linesNote() ?? t('diff.loading')), ...cards()] : [])
     )
     if (!collapsed && file.hunks && !note) {
       // A file's editor is only redone when something it shows changed (each redo relays its zones).
-      const sig = sectionSig(file, r)
+      const sig = sectionSig(file, r, fixed)
       if (s.sig !== sig || !s.editor || s.drawn !== file.hunks) updateEditor(s, file, r)
       s.sig = sig
       s.drawn = file.hunks
@@ -121,12 +123,14 @@ function linesNote() {
 }
 /** Everything a file's editor, cards and notes depend on. The current card also depends on the open
  *  mode, its expanded parts and its step checks. */
-function sectionSig(file: ReviewFile, r: Review): string {
+function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>): string {
   const cur = current()
   const mine = cur?.file === file.path
   return JSON.stringify([
     r.findings.filter((f) => f.file === file.path),
     r.notes.filter((n) => n.file === file.path),
+    // A fix's "new" mark: the seen state loads after the first draw, and goes once looked at.
+    r.findings.filter((f) => f.file === file.path && fixed.has(f.id)).map((f) => f.id),
     hub.sig(file.path),
     isSplit(file.path),
     focusMode,
@@ -339,22 +343,31 @@ export function sweepSnips() {
 function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, view: 'new' | 'old') {
   const node = h('div', { class: 'gh-sel' })
   let shown = false
-  const widget: monaco.editor.IContentWidget = { getId: () => `gh-sel-${view}-${path}`, getDomNode: () => node, getPosition: () => null }
   let pos: monaco.editor.IContentWidgetPosition | null = null
-  widget.getPosition = () => pos
+  const widget: monaco.editor.IContentWidget = { getId: () => `gh-sel-${view}-${path}`, getDomNode: () => node, getPosition: () => pos }
+  /** The person is in this editor: its file is the one in view, and its selection (none: none) the one ? is about. */
+  const take = (sel: monaco.editor.ISelection | null) => {
+    codeSel = undefined
+    if (!sel) return
+    const nos = view === 'new' ? s.sides.newNos : s.sides.oldNos
+    const end = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
+    setCurrentLine({ file: path, line: nos[end - 1] ?? currentLine?.line ?? 1 })
+    if (!(hub.active() || hub_canAsk()) || sel.isEmpty()) return
+    const side: DiffSide = view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT'
+    const anchor = rangeAnchor(nos.slice(sel.startLineNumber - 1, end), side)
+    if (typeof anchor !== 'string') codeSel = { ed, at: currentId, path, open: () => openBox(s, path, view, sel.startLineNumber, end, anchor) }
+    return { anchor, end }
+  }
+  ed.onDidFocusEditorText(() => void take(ed.getSelection()))
   ed.onDidChangeCursorSelection((e) => {
     const sel = e.selection
-    const ok = (hub.active() || hub_canAsk()) && !sel.isEmpty() && e.source !== 'api'
-    if (!ok) {
+    const at = e.source === 'api' ? undefined : take(sel)
+    if (!at) {
       if (shown) (ed.removeContentWidget(widget), (shown = false))
       if (codeSel?.ed === ed) codeSel = undefined
       return
     }
-    const nos = view === 'new' ? s.sides.newNos : s.sides.oldNos
-    const end = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
-    const side: DiffSide = view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT'
-    const anchor = rangeAnchor(nos.slice(sel.startLineNumber - 1, end), side)
-    codeSel = typeof anchor === 'string' ? undefined : { ed, at: currentId, path, open: () => openBox(s, path, view, sel.startLineNumber, end, anchor) }
+    const { anchor, end } = at
     node.replaceChildren(
       typeof anchor === 'string'
         ? h('span', { class: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'))
@@ -436,15 +449,18 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
       const l = lineAt(m)
       if (l && l !== b) paint(a, (b = l))
     }
-    const up = () => {
+    // `pointercancel`: the system took the pointer away; the drag ends and opens nothing.
+    const up = (u: PointerEvent) => {
       window.removeEventListener('pointermove', move, true)
       window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
       dragging = false
       drag.clear()
-      finish(a, b)
+      if (u.type === 'pointerup') finish(a, b)
     }
     window.addEventListener('pointermove', move, true)
     window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
   }
   // Capture, so Monaco's own gutter press (a line selection) never starts.
   for (const type of ['pointerdown', 'mousedown'] as const) ed.getDomNode()!.addEventListener(type, press, true)
@@ -544,11 +560,11 @@ function placeZones(s: Section, path: string, r: Review) {
   const ghFile = r.files.find((f) => f.path === path)
   // Split: a thread on deleted (LEFT) rows goes under its last deleted row on the left editor, with a twin on
   // the right on the same row. Unified keeps it on the line above the deletion (see placeThread's oldLine).
-  const underOld = new Map<number, { els: HTMLElement[] }>()
+  const underOld = new Map<number, HTMLElement[]>()
   const own = new Map<number, HTMLElement[]>()
   if (ghFile)
     for (const z of hub.zones(ghFile))
-      if (z.oldLine && s.split) underOld.set(z.oldLine, { els: [...(underOld.get(z.oldLine)?.els ?? []), z.el] })
+      if (z.oldLine && s.split) underOld.set(z.oldLine, [...(underOld.get(z.oldLine) ?? []), z.el])
       else if (z.own && s.split) own.set(z.afterLine, [...(own.get(z.afterLine) ?? []), z.el])
       else put(z.afterLine, z.el)
   const cur = current()
@@ -585,7 +601,7 @@ function placeZones(s: Section, path: string, r: Review) {
         twins.push({ afterLine: origLine, zone: twin })
       }
     }
-    for (const [oldLine, { els }] of underOld) {
+    for (const [oldLine, els] of underOld) {
       const key = `${path}:${s.split}:old${oldLine}:${els.map((e) => e.className).join()}`
       const twin: monaco.editor.IViewZone = { domNode: h('div', { class: 'zone' }), afterLineNumber: splitRow(s.sides, oldLine), heightInPx: zoneHeights.get(key) ?? els.length * 40, ordinal: 1, showInHiddenAreas: true }
       const id = acc.addZone(twin)

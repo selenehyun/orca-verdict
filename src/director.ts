@@ -481,7 +481,7 @@ export class Director {
     const path = sel?.path ?? screen.walk?.path ?? screen.finding?.file ?? h?.path
     const side = sel?.side ?? screen.walk?.side ?? 'new'
     // PR mode: a remark's basis is checked against the hunk the person is studying, as the turn shows it.
-    const hunk = this.opts.brief.pr && h?.diff ? { key: `${h.path}#${h.index}`, diff: codeLines(h.diff) } : undefined
+    const hunk = this.opts.brief.pr && h?.diff ? { key: h.key, diff: codeLines(h.diff) } : undefined
     const validate = (raw: unknown, source: PlanSource, extra: Partial<PlanResult> = {}): PlanResult => {
       const v = validatePlan(raw, path, `director:${key}:`, side, hunk)
       return { cues: v.cues, dropped: v.dropped, source, ms: Math.round(performance.now() - t0), raw, ...extra }

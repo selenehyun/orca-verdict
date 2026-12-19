@@ -705,15 +705,11 @@ export function renderBar() {
   const k = (key: string) => h('kbd', {}, key)
   const p = review ? progress(review) : undefined
   const done = !!p && p.total > 0 && p.decided === p.total
-  const composer =
-    mode.kind === 'dismiss'
-      ? renderDismiss()
-      : null
   const left = p ? p.total - p.decided : 0
   return h(
     'footer',
     { class: 'bar-wrap', 'data-anchor': 'bar' },
-    composer,
+    renderDismiss(),
     h(
       'div',
       { class: 'bar' },
@@ -768,6 +764,14 @@ export function renderSummary(r: Review) {
 export function bindKeys() {
   document.addEventListener('keydown', (e) => {
     if (!review || e.defaultPrevented) return
+    const t = e.target as HTMLElement
+    const typing = t.matches('textarea, input') && !t.classList.contains('inputarea')
+    const mod = e.metaKey || e.ctrlKey // any modifier: the single-letter keys below stay off
+    // A key held down repeats only moves (J/K, the walkthrough's steps) and text: each decision, send or button needs its own press.
+    if (e.repeat && (e.key === 'Enter' ? mod || !typing : !typing && !mod && /^[^jk ]$/i.test(e.key))) {
+      e.preventDefault()
+      return e.stopPropagation()
+    }
     if (mode.kind !== 'finish' && inPopup(e)) {
       // Esc closes an open popover or menu from anywhere (a modal dialog has its own Esc).
       const openers = () => [...document.querySelectorAll<HTMLElement>('[aria-haspopup]')]
@@ -778,10 +782,9 @@ export function bindKeys() {
       e.preventDefault()
       return e.stopPropagation()
     }
-    const t = e.target as HTMLElement
-    const typing = t.matches('textarea, input') && !t.classList.contains('inputarea')
     if (typing && t.closest('.gh')) return
-    const mod = e.metaKey || e.ctrlKey // any modifier: the single-letter keys below stay off
+    // Space on a button presses it, as everywhere.
+    if (e.key === ' ' && t.closest('button, a, summary')) return
     if (walk && mode.kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
       if (e.key === 'Escape') closeWalk()
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)

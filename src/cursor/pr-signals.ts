@@ -4,6 +4,7 @@ import type { GithubSource, Hunk } from '../format'
 import type { AnchorRef, Side } from './cue'
 import type { CursorEvent, Level } from './screen'
 import type { StartRow } from '../pr-prompt'
+import { textId } from '../pr-digest'
 
 /** Idle thresholds after the review opened (or after the last activity once the person engaged). The
  *  rules pick by level: quiet waits for the second. */
@@ -12,8 +13,11 @@ export const IDLE_S = [45, 90] as const
 export const SKIM_BURSTS = 3
 export const SKIM_WINDOW_MS = 20_000
 
-/** The hunk at the middle of the code view. */
-export type HunkInView = { path: string; header: string; index: number }
+/** What a cursor answer about a hunk (a summary, a tag, a plan, a remark) belongs to: the head it was read at and the hunk
+ *  itself. Never its index, which another commit shifts. */
+export const hunkKey = (head: string, path: string, h: Pick<Hunk, 'header' | 'lines'>) => `${path}|${h.header}|${textId(`${head}\n${hunkDiff(h, Infinity)}`)}`
+/** The hunk at the middle of the code view (`key`: hunkKey). */
+export type HunkInView = { path: string; index: number; key: string }
 
 /** A studied hunk's lines for the director (`+`/`-`/` ` markers), at most this many. */
 export const HUNK_LINES = 80
@@ -93,8 +97,7 @@ export class PrClock {
 
   /** The hunk-dwell for this hunk and threshold, once each. */
   hunkDwell(h: HunkInView, seconds: number): CursorEvent | null {
-    // By header, not index: a pushed commit shifts the indexes, and a changed hunk is a new one.
-    const key = `${h.path}|${h.header}|${seconds}`
+    const key = `${h.key}|${seconds}`
     if (this.hunkFired.has(key)) return null
     this.hunkFired.add(key)
     return { kind: 'hunk-dwell', path: h.path, hunk: h.index, seconds }
@@ -144,7 +147,7 @@ export class StartGate {
     if (reads(e)) this.read = true
     if (this.state !== 'waiting' || level === 'off') return null
     // Quiet waits for the longer stretch. `open` only: idle after reading is someone thinking, not someone lost.
-    const idle = e.kind === 'idle' && e.since === 'open' && e.seconds === (level === 'quiet' ? IDLE_S[1] : IDLE_S[0])
+    const idle = e.kind === 'idle' && e.since === 'open' && e.seconds >= (level === 'quiet' ? IDLE_S[1] : IDLE_S[0])
     if (!idle && !(e.kind === 'skim' && !this.read)) return null
     this.state = 'shown'
     return 'show'
@@ -153,6 +156,11 @@ export class StartGate {
   /** A file was marked viewed: they are reviewing. */
   viewed(): 'hide' | null {
     return this.stop()
+  }
+
+  /** Due, but there was no start order to show yet: a later moment may still show it. */
+  wait() {
+    if (this.state === 'shown') this.state = 'waiting'
   }
 
   /** Picked, dismissed, or already shown for this head (storage): never again this open. */

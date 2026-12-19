@@ -9,7 +9,7 @@ export type RuleContext = {
   level: Level
   finding?: { id: string; file: string; line: number; endLine?: number; looseFix?: boolean; /** What to look at on its lines (lookAt). */ look?: string }
   walk?: { path: string; side: 'old' | 'new'; line: number; endLine?: number; note: string; at: number; total: number }
-  /** PR mode: the hunk being studied (`path#n`), where a remark on it sits, and the warm-up's summary of it. */
+  /** PR mode: the hunk being studied (`key`: hunkKey), where a remark on it sits, and the warm-up's summary of it. */
   hunk?: { key: string; target?: AnchorRef; summary?: string }
 }
 

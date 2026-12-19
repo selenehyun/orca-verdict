@@ -641,7 +641,6 @@ export const es: Catalog = {
   'skills.status.failed': "Falló",
   'skills.status.cancelled': "Cancelado",
   'git.noPath': "{path} no está en {ref}",
-  'skills.noFile': "El archivo de esta revisión no está en el espacio de trabajo",
   'agent.ask': "Preguntar",
   'agent.askTitle': "Preguntar a la sesión de agente sobre este hilo",
   'agent.askPlaceholder': "Tu pregunta (el hilo y su código van con ella)",

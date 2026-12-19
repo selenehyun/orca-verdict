@@ -14,6 +14,7 @@ Object.assign(globalThis, {
     addEventListener: (_: string, f: (e: unknown) => void) => listeners.push(f),
     querySelector: (selector: string) => (popover && selector.includes('[role="dialog"]') ? {} : null)
   },
+  ResizeObserver: class { observe() {} },
   orca: { storage: { get: async () => null, set: async () => {} } }
 })
 const { mountPanel } = await import('./panel')

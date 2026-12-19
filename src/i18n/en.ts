@@ -653,7 +653,6 @@ export const en = {
   'skills.status.failed': "Failed",
   'skills.status.cancelled': "Cancelled",
   'git.noPath': "{path} is not in {ref}",
-  'skills.noFile': "This review's file is not in the workspace",
   'agent.ask': "Ask",
   'agent.askTitle': "Ask the agent session about this thread",
   'agent.askPlaceholder': "Your question (the thread and its code go with it)",

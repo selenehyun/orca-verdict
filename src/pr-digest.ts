@@ -6,6 +6,13 @@ import type { Hunk, ReviewFile } from './format'
 
 export type RiskTag = 'migration' | 'error' | 'concurrency' | 'security' | 'api' | 'schema'
 export type Risk = { tag: RiskTag; basis: string }
+/** A short stable id of a text (FNV-1a). */
+export function textId(text: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
+  return (h >>> 0).toString(36)
+}
+
 export type DigestHunk = { path: string; index: number; header: string; add: number; del: number; symbols: string[]; risks: Risk[] }
 /** A changed function or class in a source file with no changed test file for it and no test hunk naming it. */
 export type TestGap = { path: string; index: number; symbol: string }

@@ -115,6 +115,7 @@ export declare namespace editor {
     /** `source`: 'mouse', 'keyboard', 'api', … */
     onDidChangeCursorSelection(listener: (e: { selection: ISelection; source: string }) => void): IDisposable
     getSelection(): ISelection | null
+    onDidFocusEditorText(listener: () => void): IDisposable
     hasTextFocus(): boolean
     createDecorationsCollection(decorations?: IModelDeltaDecoration[]): IEditorDecorationsCollection
     changeViewZones(callback: (accessor: IViewZoneChangeAccessor) => void): void

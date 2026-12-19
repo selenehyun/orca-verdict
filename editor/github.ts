@@ -9,7 +9,7 @@ import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../src/i18n'
 import { held } from './sync'
-import { answered, focusTerminal, ofTab, pendingActions, type Pending, sent, sent as sendGrown, tab, whole, why } from './pending'
+import { answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { carryReview, changedFiles, diffSource, followPiece, samePr, unread } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
@@ -466,7 +466,7 @@ async function send(m: Mutation, draftKey?: string, done?: () => void) {
   // All the person saw as they pressed: the worker refuses the write when GitHub no longer matches it.
   const at = diffSource(r()!)
   const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
-  const sent = draftKey && drafts.get(draftKey)
+  const typed = draftKey && drafts.get(draftKey)
   // The diff's head only once the files are known to be that commit's.
   await ownCheck()
   const now = r()
@@ -475,17 +475,17 @@ async function send(m: Mutation, draftKey?: string, done?: () => void) {
   const seen = { ...saw, diff: diffShown(true) }
   host.render()
   try {
-    const out = await answered((again) => sendGrown('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
+    const out = await answered((again) => sent('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
     // Where the draft is now: another diff may have moved its box meanwhile, next to text already there (carryBoxes).
     const at = draftKey ? inflight : undefined
     const now = at ? drafts.get(at.key) : undefined
-    if (!at || now === sent) {
+    if (!at || now === typed) {
       if (at) drafts.delete(at.key)
       done?.()
     } else if (m.op === 'edit') editFrom = m.body // an edit replaces the whole comment: the box keeps all of it
     // What was sent is on GitHub: exactly its range goes, the rest stays in the box (typed since, or a box it was carried next to).
-    else if (now && sent && at.start >= 0 && now.slice(at.start, at.start + sent.length) === sent)
-      drafts.set(at.key, [now.slice(0, at.start), now.slice(at.start + sent.length)].map((x) => x.trim()).filter(Boolean).join('\n\n'))
+    else if (now && typed && at.start >= 0 && now.slice(at.start, at.start + typed.length) === typed)
+      drafts.set(at.key, [now.slice(0, at.start), now.slice(at.start + typed.length)].map((x) => x.trim()).filter(Boolean).join('\n\n'))
     // else: changed mid-text while on its way: the box stays open with all of it
     // The review went out with its verdict: the next one starts at Comment, whatever was typed meanwhile.
     if (m.op === 'submit') submitEvent = 'COMMENT'
@@ -998,7 +998,7 @@ const armKey = () => (load?.pr.pending ? JSON.stringify(load.pr.pending) : '')
 function overlay(): HTMLElement | null {
   if (!submitOpen || !load) return null
   const pending = load.pr.pending?.count ?? 0
-  const submit = () => void write('submit', { op: 'submit', event: submitEvent, body: draftOf('submit') }, 'submit', () => ((submitOpen = false), (submitEvent = 'COMMENT')))
+  const submit = () => void write('submit', { op: 'submit', event: submitEvent, body: draftOf('submit') }, 'submit', () => (submitOpen = false))
   const radio = (ev: typeof submitEvent) => {
     const input = h('input', { type: 'radio', name: 'gh-event', value: ev }) as HTMLInputElement
     input.checked = submitEvent === ev

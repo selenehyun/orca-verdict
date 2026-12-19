@@ -247,10 +247,10 @@ export class CueEngine {
         (u === 'decision' && kind === 'decision') ||
         (u === 'dwell' && kind === 'dwell' && target === anchorKey(a.target))
       if (match) this.finish('until')
-      else if (!manual(a) && (kind === 'click' || kind === 'key' || kind === 'decision') && a.form !== 'idle' && a.form !== 'scroll-hint' && !(kind === 'click' && a.priority >= PRIORITY.answer)) this.finish('input')
+      else if (!manual(a) && acted && a.form !== 'idle' && a.form !== 'scroll-hint' && !(kind === 'click' && a.priority >= PRIORITY.answer)) this.finish('input')
     }
     // An act drops what waited from before it, not the answer to the screen it just brought.
-    if (kind === 'click' || kind === 'key' || kind === 'decision') this.drop((c) => !manual(c) && c !== this.active?.cue && !this.fresh(c), 'input')
+    if (acted) this.drop((c) => !manual(c) && c !== this.active?.cue && !this.fresh(c), 'input')
   }
 
   /** A cue of the screen the person brought within NAV_MS. */
@@ -346,6 +346,12 @@ export class CueEngine {
         if (!manual(top) && t < this.active.holdUntil) break
       }
       this.queue.splice(i, 1)
+      // Refused before it ends anything: a cue that will not show must not take the playing one away.
+      const why = this.refuse(top, t)
+      if (why) {
+        this.onDrop(top, why)
+        continue
+      }
       if (this.active) {
         // The person's tutorial or walkthrough label pauses (back at the front of its turn) with the time it had left.
         const a = this.active
@@ -354,11 +360,6 @@ export class CueEngine {
           this.queue.unshift(a.cue)
           this.active = null
         } else this.finish('preempted')
-      }
-      const why = this.refuse(top, t)
-      if (why) {
-        this.onDrop(top, why)
-        continue
       }
       this.start(top, t)
     }

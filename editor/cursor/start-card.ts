@@ -72,6 +72,8 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
 
   async function show() {
     const r = host.review()
+    // The director has not answered yet (or is being asked about a new head): a later moment may show it.
+    if (!host.order()) return gate.wait()
     // Only files a row can jump to: a binary or rename-only file has no changed line.
     rows = r?.github ? startRows(host.order(), r.files.filter((f) => fileStart(r, f.path)).map((f) => f.path)) : []
     if (!r?.github || !rows.length || host.blocked()) return gate.close()

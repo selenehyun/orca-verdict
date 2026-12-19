@@ -71,3 +71,10 @@ test('gate: shown stays true only until it is closed', () => {
   g.viewed()
   assert.ok(!g.shown)
 })
+
+test('gate: due before there was an order to show, it may still show later', () => {
+  const g = new StartGate()
+  assert.equal(g.event({ kind: 'idle', seconds: 45, since: 'open' }, 'normal'), 'show')
+  g.wait()
+  assert.equal(g.event({ kind: 'idle', seconds: 90, since: 'open' }, 'normal'), 'show')
+})

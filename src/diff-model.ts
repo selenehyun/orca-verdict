@@ -107,7 +107,7 @@ export type DiffMode = 'unified' | 'split'
 /** `mode` is the whole review's choice; `overrides` flips single files away from it. */
 export type ViewState = { mode: DiffMode; overrides: Record<string, DiffMode> }
 
-export const isSplit = (s: ViewState, path: string) => (s.overrides[path] ?? s.mode) === 'split'
+export const isSplit = (s: ViewState, path: string) => (Object.hasOwn(s.overrides, path) ? s.overrides[path] : s.mode) === 'split'
 
 /** S: switch the whole review; per-file overrides are cleared, as GitHub's toggle does. */
 export const toggleAll = (s: ViewState): ViewState => ({ mode: s.mode === 'split' ? 'unified' : 'split', overrides: {} })

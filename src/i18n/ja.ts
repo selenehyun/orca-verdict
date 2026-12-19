@@ -641,7 +641,6 @@ export const ja: Catalog = {
   'skills.status.failed': "失敗",
   'skills.status.cancelled': "取り消し済み",
   'git.noPath': "{path} は {ref} にありません",
-  'skills.noFile': "このレビューのファイルがワークスペースにありません",
   'agent.ask': "質問",
   'agent.askTitle': "このスレッドについてエージェントセッションに質問",
   'agent.askPlaceholder': "質問 (スレッドとコードも一緒に送られます)",

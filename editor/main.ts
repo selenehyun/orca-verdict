@@ -22,7 +22,7 @@ import { fillHunks, mergeReview, sameReview } from '../src/merge'
 import { diffSource } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { applyTheme, button, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
-import { addLive, askLive, checksPill, delta, dropFailedChecks, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { addLive, askLive, checksPill, delta, dropFailedChecks, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter } from '../src/cursor/geometry'
 import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill } from './cards'
 
@@ -313,6 +313,25 @@ export function undo() {
   setReview(next)
   flash(t('toast.undone'), 2000)
 }
+/** Whether a comment or ask box is drawn now: on the open card, or on the walkthrough's step it was opened at. */
+function boxShown(m: Mode) {
+  if (m.kind !== 'comment' && m.kind !== 'more') return true
+  const stepId = m.kind === 'more' ? m.stepId : undefined
+  return walk ? m.kind === 'more' && m.id === walk.id && stepId === stopNow()?.stepId : m.id === currentId && !stepId
+}
+/** Boxes the person left with text in them, by moving to another finding or step. */
+const asideBoxes: { mode: Mode; draft: string }[] = []
+/** Keys act on `mode`, so a box that is not on screen is not the mode: it is put aside with its text, and is back when the
+ *  person is. Every move ends in render(), which calls this first. */
+function settleBox() {
+  if (!boxShown(mode)) {
+    if (draft.trim()) asideBoxes.push({ mode, draft })
+    mode = { kind: 'none' }
+    draft = ''
+  }
+  const at = mode.kind === 'none' ? asideBoxes.findIndex((x) => boxShown(x.mode)) : -1
+  if (at >= 0) ({ mode, draft } = asideBoxes.splice(at, 1)[0])
+}
 export function openMode(next: Mode, text = '') {
   mode = next.kind === 'dismiss' ? { ...next, seen: decisionsOf(next.ids) } : next
   draft = text
@@ -541,6 +560,7 @@ export function keepPopupFocus(): () => void {
 }
 export function render() {
   if (!review || !drawn) return
+  settleBox()
   counts.renders++
   const refocus = keepPopupFocus()
   const r = review
@@ -599,6 +619,9 @@ export function render() {
   renderWalk()
   slots.bar.replaceChildren(renderBar())
   slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
+  // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
+  const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
+  for (const el of document.body.children) if (el !== slots.overlay) (el as HTMLElement).inert = modal
   refocus()
   pushStatus(r)
   cursor?.refresh()

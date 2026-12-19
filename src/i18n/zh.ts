@@ -641,7 +641,6 @@ export const zh: Catalog = {
   'skills.status.failed': "失败",
   'skills.status.cancelled': "已取消",
   'git.noPath': "{ref} 中没有 {path}",
-  'skills.noFile': "工作区中找不到此审查文件",
   'agent.ask': "提问",
   'agent.askTitle': "就此讨论询问智能体会话",
   'agent.askPlaceholder': "你的问题（讨论及其代码会一起发送）",

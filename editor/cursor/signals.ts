@@ -36,6 +36,8 @@ export type SignalHost = {
 }
 const TEXT_MAX = 2000
 const now = () => performance.now()
+/** Cards and notes are view zones inside .monaco-editor (unified view): only Monaco's own code counts. */
+const inCode = (el: Element | null | undefined) => !!el?.closest('.monaco-editor') && !el.closest('.zone')
 
 export class Signals {
   rested: string | undefined
@@ -86,7 +88,7 @@ export class Signals {
     // The click count: Chromium's pointerdown always says detail 0 (only synthetic events carried it), mousedown counts.
     document.addEventListener('mousedown', (e) => (this.clicks = e.detail || 1), true)
     document.addEventListener('selectionchange', () => this.onTextSelection())
-    document.addEventListener('copy', () => this.onCopy(), true)
+    document.addEventListener('copy', (e) => this.onCopy(e), true)
     document.addEventListener('scroll', (e) => this.onScroll(e), { capture: true, passive: true })
     document.addEventListener('mousemove', (e) => this.onMove(e), { passive: true })
     document.documentElement.addEventListener('mouseleave', () => {
@@ -174,14 +176,14 @@ export class Signals {
       const w = source === 'mouse' ? model.getWordAtPosition({ lineNumber: sel.startLineNumber, column: sel.startColumn }) : null
       const line = cv.fromModel(sel.startLineNumber)
       if (w) end.column = w.endColumn
-      if (w && line) next = { how: this.clicks >= 2 ? 'double' : 'click', text: w.word, where: 'code', path: cv.path, side: cv.side, line, endLine: line }
+      if (w && line) next = { how: this.clicks >= 2 ? 'double' : 'click', text: w.word, where: 'code', path: cv.path, side: cv.side, line, endLine: line, col: w.startColumn }
     } else {
       const text = model.getValueInRange(sel).slice(0, TEXT_MAX)
       // A drag that ends at column 1 does not take that line.
       const last = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
       const line = lineOf(sel.startLineNumber, 1)
       const endLine = lineOf(last, -1)
-      if (text.trim() && line) next = { how: this.clicks >= 2 && !/\s/.test(text.trim()) ? 'double' : 'drag', text, where: 'code', path: cv.path, side: cv.side, line, endLine: Math.max(line, endLine ?? line) }
+      if (text.trim() && line) next = { how: this.clicks >= 2 && !/\s/.test(text.trim()) ? 'double' : 'drag', text, where: 'code', path: cv.path, side: cv.side, line, endLine: Math.max(line, endLine ?? line), col: sel.startColumn }
     }
     this.changed(next)
   }
@@ -190,8 +192,6 @@ export class Signals {
   private onTextSelection() {
     const s = getSelection()
     const at = s?.anchorNode ? (s.anchorNode instanceof Element ? s.anchorNode : s.anchorNode.parentElement) : null
-    // Cards and notes are view zones inside .monaco-editor (unified view): only Monaco's own code is skipped.
-    const inCode = (el: Element | null | undefined) => !!el?.closest('.monaco-editor') && !el.closest('.zone')
     if (at?.closest('textarea, input') || inCode(at) || inCode(document.activeElement)) return
     const text = s && !s.isCollapsed ? s.toString().trim().slice(0, TEXT_MAX) : ''
     const card = at?.closest<HTMLElement>('article.card')
@@ -215,7 +215,10 @@ export class Signals {
     return this.seen ? (this.endAt?.() ?? null) : null
   }
 
-  private onCopy() {
+  private onCopy(e: ClipboardEvent) {
+    // What was copied is the last selection only where that one is: not text of a comment box or of the page around the code.
+    const el = e.target instanceof Element ? e.target : null
+    if (inCode(el) ? this.seen?.where !== 'code' : this.seen?.where === 'code' || el?.matches('textarea, input')) return
     if (this.seen && !this.typing) this.read({ kind: 'select', sel: { ...this.seen, how: 'copy' } })
   }
 
@@ -343,15 +346,11 @@ export class Signals {
   }
 
   private prefetched = new Set<string>()
-  /** The hunk in view now (the director just became available), unless it was already prefetched. */
-  prefetchNow() {
-    this.prefetch()
-  }
-  private prefetch() {
+  /** The hunk in view now, unless it was already prefetched. */
+  prefetch() {
     const h = this.typing ? undefined : this.host.codeInView?.()
-    const key = h && `${h.path}|${h.header}`
-    if (!h || !key || this.prefetched.has(key)) return
-    if (this.host.studying?.(h)) this.prefetched.add(key)
+    if (!h || this.prefetched.has(h.key)) return
+    if (this.host.studying?.(h)) this.prefetched.add(h.key)
   }
 
   private armIdle() {

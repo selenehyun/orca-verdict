@@ -56,7 +56,6 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .panel .row.compact .t { -webkit-line-clamp: 1; }
 .panel .row.compact .x { font: 11px var(--code-font); opacity: .8; }
 .panel .row.clean::before { background: var(--orca-muted-foreground); opacity: .4; }
-.panel .row.picked { background: color-mix(in srgb, var(--focus) 8%, transparent); }
 .panel .sub { margin: 0 6px 4px 36px; padding-left: 10px; border-left: 1px dashed var(--ctl-line); display: grid; }
 .panel .sub .loc { text-align: left; padding: 2px 0; font: 12px var(--code-font); color: var(--orca-muted-foreground); }
 .panel .sub .loc:hover, .sub .loc[aria-current="true"] { color: var(--orca-foreground); }
@@ -66,14 +65,12 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .fold.open .fold-toggle::before { content: '▾'; }
 .fold-toggle .n { font-weight: 600; white-space: nowrap; }
 .fold-toggle .d { flex: 1; min-width: 0; color: var(--orca-muted-foreground); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fold-toggle.solo { width: calc(100% - 12px); margin: 2px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--ctl); }
 .done-line { padding: 6px 16px; font-size: 12px; color: var(--add); }
 
 .pfoot { flex: none; }
 .cov { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 16px; box-shadow: 0 -1px 0 var(--orca-border); text-align: left; }
 .cov:hover { background: var(--ctl-hover); }
 .cov .tx { font-size: 12px; color: var(--orca-muted-foreground); white-space: nowrap; }
-.cov .tx b { color: var(--orca-foreground); }
 .cov .covbar { flex: 1; height: 4px; min-width: 24px; border-radius: 2px; background: var(--orca-muted); overflow: hidden; display: block; }
 .cov .covbar i { display: block; height: 100%; background: var(--add); }
 .resize { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 3; }
@@ -185,9 +182,9 @@ function labelFixed() {
   root.setAttribute('aria-label', t('panel.aria'))
   handle.setAttribute('aria-label', t('panel.widthAria'))
   handle.title = t('panel.widthTitle')
-  // The width shown, which the narrow-editor cap may hold under the saved one.
-  handle.setAttribute('aria-valuenow', String(Math.round(root.getBoundingClientRect().width)))
 }
+// The width shown (the narrow-editor cap may hold it under the saved one), also after the window alone changed. 0: hidden.
+new ResizeObserver(() => ((w) => w && handle.setAttribute('aria-valuenow', String(w)))(Math.round(root.getBoundingClientRect().width))).observe(root)
 
 void orca.storage.get(WIDTH_KEY).then(
   (w) => setWidth(typeof w === 'number' ? w : WIDTH.initial),
@@ -411,15 +408,14 @@ function bulkLine(s: SevSection) {
     btn([t('bulk.dismiss', { n: ids.length })], { class: 'btn sm', 'data-anchor': 'btn.bulkDismiss' }, () => (pick(), host!.dismiss()))
   )
 }
-function fold(key: string, label: string, n: number, desc: string, extra?: HTMLElement, cls = '', anchor?: string) {
+function fold(key: string, label: string, n: number, desc: string) {
   const open = isOpen(key)
-  const wrap = h('div', { class: `fold${open ? ' open' : ''}${cls}`, 'data-anchor': anchor ?? `fold.${key}` })
+  const wrap = h('div', { class: `fold${open ? ' open' : ''}`, 'data-anchor': `fold.${key}` })
   wrap.append(
     btn([h('span', { class: 'n' }, `${label} ${n}`), h('span', { class: 'd' }, desc)], { class: 'fold-toggle', 'aria-expanded': String(open) }, () => {
       openFolds[key] = !open
       host?.render()
-    }),
-    ...(extra ? [extra] : [])
+    })
   )
   return wrap
 }
@@ -493,11 +489,13 @@ handle.addEventListener('pointerdown', (e) => {
   const up = () => {
     handle.removeEventListener('pointermove', move)
     handle.removeEventListener('pointerup', up)
+    handle.removeEventListener('pointercancel', up)
     void orca.storage.set(WIDTH_KEY, root.getBoundingClientRect().width).catch((err: unknown) => console.warn('panel width not saved', err))
     host?.render()
   }
   handle.addEventListener('pointermove', move)
   handle.addEventListener('pointerup', up)
+  handle.addEventListener('pointercancel', up) // the drag is over: the width stays as it was last shown
 })
 function resetWidth() {
   document.body.classList.remove('list-sized')

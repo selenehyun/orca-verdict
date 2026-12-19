@@ -67,11 +67,11 @@
       {
         "key": "cursorLevel",
         "title": "Agent cursor: how often it steps in",
-        "description": "Off hides the purple agent cursor. Quiet (default) points only at off-screen evidence, long hesitations and the end. Normal and Active step in more. The tutorial plays once at Normal. Also the header control and L.",
+        "description": "Off hides the agent cursor. Minimal (default) points only at off-screen evidence, long hesitations and the end. Normal and Detailed step in more. The tutorial plays once at Normal. Also the header control and L.",
         "type": "string",
         "default": "quiet",
         "enum": ["off", "quiet", "normal", "active"],
-        "enumLabels": ["Off", "Quiet", "Normal", "Active"]
+        "enumLabels": ["Off", "Minimal", "Normal", "Detailed"]
       },
       {
         "key": "cursorColor",

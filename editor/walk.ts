@@ -116,7 +116,9 @@ export let walk: { id: string; at: number; track?: string } | undefined
 export let walkStop: Stop | undefined // the stop the walk editor shows (for the cursor)
 export let walkEditor: (monaco.editor.ICodeEditor & monaco.IDisposable) | undefined
 let walkDeco: monaco.editor.IEditorDecorationsCollection | undefined
-let walkZone: string | undefined
+let walkZone: { id: string; zone: monaco.editor.IViewZone } | undefined
+/** The step last brought into view and announced: a redraw of the same one moves nothing. */
+let walkPlace = ''
 let walkToken = 0
 const walkViews = new Map<string, unknown>() // view state per file, so returning to a file keeps its place
 export const walkHost = h('div', { class: 'walk-host' })
@@ -131,10 +133,17 @@ export function openWalk(id: string, at = 0, track?: string) {
 export function closeWalk(understood = false) {
   walk = undefined
   walkStop = undefined
+  walkPlace = ''
   cursor?.signal({ kind: 'walk-closed' })
   if (understood) flash(t('walk.done'), 2000, false)
   render()
   requestAnimationFrame(() => scrollToCurrent('auto'))
+}
+/** The step on screen now, by the walkthrough's state (walkStop follows once its file is read). */
+export const stopNow = (): Stop | undefined => {
+  const f = walk && review?.findings.find((x) => x.id === walk!.id)
+  const stops = f ? walkStops(f, walk!.track) : []
+  return stops[Math.min(walk?.at ?? 0, stops.length - 1)]
 }
 export function walkStep(delta: number) {
   const f = walk && review?.findings.find((x) => x.id === walk!.id)
@@ -208,11 +217,12 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   add('head', f.file, f.line, f.endLine)
   add('base', f.file, f.line, f.endLine)
   for (const s of walkStops(f)) if (s.kind !== 'claim') add(s.ref, s.path, s.line, s.endLine)
-  const files: ExplainFile[] = []
-  for (const p of places.values()) {
-    const ft = await fileText(p.ref, p.path)
-    if (ft.text !== undefined) for (const w of fileWindows(ft.text, p.focus)) files.push({ path: p.path, ref: p.ref, ...w })
-  }
+  // A check reads the workspace itself, and an attached session is told only the finding's own lines.
+  const session = !investigate && hub.sessionReady()
+  const read = [...places.values()].filter((p) => !investigate && (!session || (p.ref === 'head' && p.path === f.file)))
+  const files: ExplainFile[] = (
+    await Promise.all(read.map(async (p) => ((text) => (text === undefined ? [] : fileWindows(text, p.focus).map((w) => ({ path: p.path, ref: p.ref, ...w }))))((await fileText(p.ref, p.path)).text)))
+  ).flat()
   // Cancelled (or replaced) while the code was read: nothing was sent yet, so nothing starts.
   if (live?.requestId !== requestId) return void replaced.delete(requestId)
   if (live.cancelled) {
@@ -237,12 +247,12 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   if (investigate) return investigateLive(live, ask)
   // An agent session is attached: the question goes to it, with the finding and the code; it answers in
   // the finding's thread (review_answer). The on-the-spot CLI answer stays the fallback without one.
-  if (hub.sessionReady()) {
+  if (session) {
     live = undefined
     cursor?.thinking(false)
     act({ type: 'request', id: f.id, request })
     const where = `${promptPath(f.file)}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`
-    const context = [`Finding "${f.title}" (id ${f.id}) at ${where}: ${f.message}`, ...files.filter((x) => x.ref === 'head' && x.path === f.file).map((x) => `\`\`\` (from line ${x.from})\n${x.text}\n\`\`\``)].join('\n')
+    const context = [`Finding "${f.title}" (id ${f.id}) at ${where}: ${f.message}`, ...files.map((x) => `\`\`\` (from line ${x.from})\n${x.text}\n\`\`\``)].join('\n')
     void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, { id: f.id, request })
     return render()
   }
@@ -290,14 +300,13 @@ async function investigateLive(asked: Live, ask: ExplainAsk) {
   }
   const answer: Answer = { ...newAnswer(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
   const request = { ...l.request, answeredLive: now() }
+  if (shown) live = undefined // before setReview, which draws
   setReview({
     ...review,
     findings: review.findings.map((x) =>
       x.id === l.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
     )
   })
-  if (shown) live = undefined
-  render()
 }
 export function cancelLive() {
   const l = live
@@ -383,6 +392,7 @@ export function renderWalk() {
   const stops = f ? walkStops(f, walk!.track, review!.files.find((x) => x.path === f.file)) : []
   if (!f || !stops.length) {
     walk = undefined
+    walkPlace = ''
     walkEl.hidden = true
     diffEl.hidden = false
     return
@@ -393,6 +403,9 @@ export function renderWalk() {
   const at = Math.min(walk!.at, stops.length - 1)
   const stop = stops[at]
   const last = at === stops.length - 1
+  // A redraw makes new buttons: the one the keyboard is on keeps the focus (Space would step forward from the page).
+  const buttons = () => [...walkEl.querySelectorAll<HTMLElement>('.narration button')]
+  const held = buttons().findIndex((b) => b === document.activeElement && b.matches(':focus-visible'))
   walkEl.replaceChildren(
     h(
       'header',
@@ -415,6 +428,7 @@ export function renderWalk() {
     ),
     walkHost
   )
+  buttons()[held]?.focus()
   void showStop(f, stop, at, stops.length)
 }
 
@@ -434,7 +448,8 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const language = monaco.languages.getLanguages().find((l) => l.extensions?.includes(ext))?.id
   const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(text, language, uri)
   // The same file at another ref, or read again after a failure.
-  if (model.getValue() !== text) model.setValue(text)
+  const reread = model.getValue() !== text
+  if (reread) model.setValue(text)
   // Read again after a failed check: the strip drawn before this read shows the new verdict too.
   const check = stop.kind !== 'claim' && ft.text !== undefined ? verifyPlace(stop, ft.text) : undefined
   if (check && review && checkKey(f, stop) === key && JSON.stringify(check) !== JSON.stringify(checks.get(key))) (checks.set(key, check), renderSoon())
@@ -461,12 +476,17 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     c && c !== 'pending' && !c.ok ? h('div', { class: 'unverified-why' }, t('check.failed', { reason: textOf(c.reason) })) : null,
     stop.kind === 'claim' && claimOf(f)?.suggestion ? h('p', { class: 'suggestion' }, claimOf(f)!.suggestion!) : null
   )
+  const place = JSON.stringify([f.id, walk?.track, at, uri.toString(), from, to])
+  const same = place === walkPlace && !reread
   ed.changeViewZones((acc) => {
-    if (walkZone) acc.removeZone(walkZone)
-    walkZone = addZone(ed, acc, to, [note], 96).id
+    if (walkZone) acc.removeZone(walkZone.id)
+    walkZone = addZone(ed, acc, to, [note], (same && walkZone?.zone.heightInPx) || 96)
   })
-  ed.revealLinesInCenter(from, to)
   walkStop = stop
+  // Drawn again on the same step (the checks poll, a flash): the person may have scrolled, and the cursor has pointed already.
+  if (same) return
+  walkPlace = place
+  ed.revealLinesInCenter(from, to)
   cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total })
 }
 
@@ -633,6 +653,9 @@ export function checksPill(r: Review) {
 // (orca.document session onReplace), and the working tree is read again on focus, so both stay current.
 let seen: Seen | undefined
 let seenKey = ''
+/** The workspace the seen state is of: its snapshot is that working tree. */
+let seenAt: string | undefined
+const wsNow = (r: Review) => inWorkspace(r).workspacePath
 let changed: ReviewFile[] = []
 let outsideOpen: OutsideChange | undefined
 // One request generation for the seen snapshot and the changes list (load, the focus read, the last item, 지우기): only the
@@ -642,18 +665,26 @@ let renewing = 0
 const isSeen = (v: unknown): v is Seen => !!v && typeof v === 'object' && typeof (v as Seen).findings === 'object' && Array.isArray((v as Seen).hunks)
 export async function loadSeen(r: Review) {
   const g = ++gen
-  seenKey = `seen:${ledgerKey(r).slice('cost:'.length)}`
-  const v = await orca.storage.get(seenKey).catch(() => null)
-  // A new round starts from what the person last saw of the earlier one, so the bar shows what changed between rounds.
-  const was = !isSeen(v) && r.previous ? await orca.storage.get(`seen:${r.previous}`).catch(() => null) : null
-  if (g !== gen) return
-  seen = isSeen(v) ? v : isSeen(was) ? was : undefined
+  // Nothing read for the state before this one may land on it, nor start while it loads (refreshChanges needs `seen`).
+  seen = undefined
   changed = []
-  changesAt = 0 // a read that failed before (the tab had no file yet) holds nothing back
-  if (!seen) return renewSeen(r)
-  // Kept without a working tree (it could not be read then): changes count from now, what was seen of the findings stays.
-  const snap = r.repo && !seen.snap ? await tab('delta.snap', {}).then((x) => x.snap, () => undefined) : undefined
-  if (snap && g === gen) void orca.storage.set(seenKey, (seen = { ...seen, snap })).catch((e: unknown) => console.warn('seen not saved', e))
+  changesAt = 0
+  seenAt = wsNow(r)
+  const at = (id: string) => `seen:${id}${seenAt ? `@${seenAt}` : ''}`
+  const id = ledgerKey(r).slice('cost:'.length)
+  seenKey = at(id)
+  // A state kept without its workspace (an older version) may hold another checkout's snapshot: only its findings count.
+  const load = async (id: string): Promise<Seen | undefined> => {
+    const v = await orca.storage.get(at(id)).catch(() => null)
+    if (isSeen(v)) return v
+    const old = seenAt ? await orca.storage.get(`seen:${id}`).catch(() => null) : null
+    return isSeen(old) ? { at: old.at, findings: old.findings, hunks: [] } : undefined
+  }
+  // A new round starts from what the person last saw of the earlier one, so the bar shows what changed between rounds.
+  const got = (await load(id)) ?? (r.previous ? await load(r.previous) : undefined)
+  if (g !== gen) return
+  seen = got
+  if (!seen) await renewSeen(r)
 }
 /** Everything shown counts as looked at. The candidate snapshot is taken first, then what changed from the old one up to
  *  it: the same as shown, and the candidate is the new snapshot; else (a change came after the list was read, or git
@@ -685,11 +716,26 @@ let changesAt = 0
 export function dropFailedChecks() {
   for (const [k, c] of checks) if (c !== 'pending' && !c.ok) checks.delete(k)
 }
+let changesTimer = 0
+const CHANGES_GAP_MS = 1500
 export async function refreshChanges() {
   const r = review
-  if (!r?.repo || !seen?.snap || renewing || Date.now() - changesAt < 1500) return
+  if (!r?.repo || !seen) return
+  // Bound to another workspace since (the person picked the file): its own state, not this one's.
+  if (wsNow(r) !== seenAt) return void (await loadSeen(r), render(), void refreshChanges())
+  // Too soon, or 지우기 still settling: read once when that is over, so a write in between is not missed.
+  const wait = renewing ? CHANGES_GAP_MS : changesAt + CHANGES_GAP_MS - Date.now()
+  if (wait > 0) return void (changesTimer ||= window.setTimeout(() => ((changesTimer = 0), void refreshChanges()), wait))
   changesAt = Date.now()
   const g = ++gen
+  if (!seen.snap) {
+    // The snapshot failed when the state was made: changes count from the first one that works.
+    const snap = await tab('delta.snap', {}).then((x) => x.snap, () => undefined)
+    if (g !== gen || !seen) return
+    if (!snap) return void (changesAt = Date.now() + 60_000)
+    seen = { ...seen, snap }
+    return void orca.storage.set(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e))
+  }
   const got = await whole('delta.changes', { snap: seen.snap }).catch((e: Error) => void console.warn('changes not read', e))
   if (g !== gen) return
   // A failure (no repository, the budget spent) waits a minute instead of failing again on every focus.

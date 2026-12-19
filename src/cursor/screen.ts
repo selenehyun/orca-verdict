@@ -38,6 +38,8 @@ export type CursorEvent =
   | { kind: 'select'; sel: Selected; near?: { id: string; overlaps: boolean }; shown?: string }
 
 export type ScreenState = {
+  /** The commit the review shows: a plan is for its code only. */
+  head?: string
   event: CursorEvent
   level: Level
   finding?: { id: string; title: string; severity: string; claim: string; file: string; line: number; endLine?: number; state: string }
@@ -45,7 +47,7 @@ export type ScreenState = {
   visible: { path: string; side: 'old' | 'new'; from: number; to: number }[]
   /** PR mode: the hunk being studied (a selection's, else the one at the middle of the code view), with its
    *  lines (`+`/`-`/` ` markers, at most HUNK_LINES) so a remark's basis can be checked against it. */
-  hunk?: { path: string; header: string; index: number; diff?: string }
+  hunk?: { key: string; path: string; header: string; index: number; diff?: string }
   /** Where the pointer rests now (anchor id or `L42`), if it does. */
   rested?: string
   /** The last 5 things the person did, oldest first. */
@@ -62,8 +64,8 @@ export type ScreenState = {
 export function screenKey(s: ScreenState): string {
   const e = s.event
   const ev =
-    e.kind === 'rest' ? `rest:${e.target}${s.hunk ? `@${s.hunk.path}#${s.hunk.index}` : ''}` : e.kind === 'dwell' ? `dwell:${e.seconds}` : e.kind === 'hunk-dwell' ? `hunk-dwell:${e.path}#${e.hunk}:${e.seconds}` : e.kind === 'idle' ? `idle:${e.seconds}:${e.since}` : e.kind === 'evidence-offscreen' ? `off:${e.edge}` : e.kind === 'walk-step' ? `walk:${e.at}` : e.kind === 'decision' ? `decision:${e.remaining}` : e.kind === 'select' ? `select:${e.sel.how === 'copy' ? 'copy:' : ''}${selKey(e.sel)}` : e.kind
-  return [s.level, s.finding?.id ?? '-', s.finding?.state ?? '-', ev, s.walk ? `w${s.walk.at}` : '', s.tutorial ? `t${s.tutorial.step}` : ''].join('|')
+    e.kind === 'rest' ? `rest:${e.target}` : e.kind === 'dwell' ? `dwell:${e.seconds}` : e.kind === 'hunk-dwell' ? `hunk-dwell:${e.seconds}` : e.kind === 'idle' ? `idle:${e.seconds}:${e.since}` : e.kind === 'evidence-offscreen' ? `off:${e.edge}` : e.kind === 'walk-step' ? `walk:${e.at}` : e.kind === 'decision' ? `decision:${e.remaining}` : e.kind === 'select' ? `select:${e.sel.how === 'copy' ? 'copy:' : ''}${selKey(e.sel)}` : e.kind
+  return [s.level, s.finding?.id ?? '-', s.finding?.state ?? '-', ev, s.walk ? `w${s.walk.at}` : '', s.tutorial ? `t${s.tutorial.step}` : '', s.hunk?.key ?? '', s.head ?? ''].join('|')
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)

@@ -224,7 +224,7 @@ test('director: a PR-mode open answers the start order, stores it by head, and t
   assert.deepEqual(ready.prWarm, warm)
   assert.equal(ready.warming, undefined)
   await until(() => host.data().storage['director.prWarm'] !== undefined, 'the warm-up stored by head')
-  assert.deepEqual(host.data().storage['director.prWarm'], { [`${pr.url}@${pr.headSha}`]: warm })
+  assert.deepEqual(host.data().storage['director.prWarm'], { [`${pr.url}@${pr.headSha}#195wdox`]: warm })
   await worker.request('director.close', {})
   assert.deepEqual((await worker.request('director.open', { brief: { ...brief, findings: [], pr } })).prWarm, warm)
   const turns = (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as { user?: string }).filter((l) => l.user)

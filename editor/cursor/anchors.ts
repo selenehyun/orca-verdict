@@ -22,7 +22,7 @@ export type AnchorHost = {
 
 /** The highlighter's sweep (style.ts `ac-sweep`). */
 const SWEEP_MS = 420
-const toRect = (r: DOMRect): Rect => ({ x: r.left, y: r.top, w: r.width, h: r.height })
+export const toRect = (r: DOMRect): Rect => ({ x: r.left, y: r.top, w: r.width, h: r.height })
 
 export class Anchors {
   private watched = new WeakSet<object>()
@@ -40,6 +40,11 @@ export class Anchors {
     return null
   }
 
+  /** The code view showing a lines target. */
+  private viewOf(ref: Extract<AnchorRef, { kind: 'lines' }>): CodeView | undefined {
+    return this.host.codeViews().find((v) => v.path === ref.path && v.side === ref.side)
+  }
+
   view(): Rect {
     return toRect(this.host.viewport().getBoundingClientRect())
   }
@@ -51,7 +56,7 @@ export class Anchors {
       const el = this.element(ref.id)
       return el ? toRect(el.getBoundingClientRect()) : null
     }
-    const cv = this.host.codeViews().find((v) => v.path === ref.path && v.side === ref.side)
+    const cv = this.viewOf(ref)
     if (!cv) return null
     const from = cv.toModel(ref.line)
     const to = cv.toModel(ref.endLine) ?? from
@@ -69,7 +74,7 @@ export class Anchors {
    *  line's height, or null. A box about code sits beside it, not on it. */
   text(ref: AnchorRef): { text: Rect; line: number } | null {
     if (ref.kind !== 'lines') return null
-    const cv = this.host.codeViews().find((v) => v.path === ref.path && v.side === ref.side)
+    const cv = this.viewOf(ref)
     const from = cv?.toModel(ref.line)
     const to = cv?.toModel(ref.endLine) ?? from
     const model = cv?.editor.getModel()
@@ -155,7 +160,7 @@ export class Anchors {
    *  the line changes (a selection, the uses painted) and a CSS animation on it would replay. */
   paint(ref: AnchorRef, ms = 4000) {
     if (ref.kind !== 'lines') return
-    const cv = this.host.codeViews().find((v) => v.path === ref.path && v.side === ref.side)
+    const cv = this.viewOf(ref)
     const from = cv?.toModel(ref.line)
     const to = cv?.toModel(ref.endLine) ?? from
     if (!cv || !from || !to) return
@@ -190,7 +195,7 @@ export class Anchors {
   /** Whether these lines are painted now (a highlight on them would only replay its sweep). */
   isPainted(ref: AnchorRef): boolean {
     if (ref.kind !== 'lines') return false
-    const cv = this.host.codeViews().find((v) => v.path === ref.path && v.side === ref.side)
+    const cv = this.viewOf(ref)
     const p = cv && this.painted.get(cv.editor)
     return !!p && p.range === `${cv.toModel(ref.line)}-${cv.toModel(ref.endLine) ?? cv.toModel(ref.line)}`
   }

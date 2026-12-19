@@ -18,6 +18,8 @@ export type Selected = {
   side?: Side
   line?: number
   endLine?: number
+  /** Where the text starts in `line` (1-based): which of two equal values was picked. */
+  col?: number
   /** The card the text is in (card/step selections). */
   findingId?: string
 }
@@ -28,7 +30,7 @@ export const SETTLE_MS = 250
 /** A click on a word may be the first half of a double-click (macOS' default interval is ~500 ms):
  *  it waits this long, so one double-click yields one answer, not a click's and then a double's. */
 export const DOUBLE_MS = 450
-export const selKey = (s: Selected) => `${s.where}|${s.path ?? ''}|${s.side ?? ''}|${s.line ?? ''}-${s.endLine ?? ''}|${s.text}`
+export const selKey = (s: Selected) => `${s.where}|${s.path ?? ''}|${s.side ?? ''}|${s.line ?? ''}-${s.endLine ?? ''}${s.col ? `:${s.col}` : ''}|${s.text}`
 
 /** The debounce: a selection counts once it has not changed for SETTLE_MS (a click: DOUBLE_MS) with the
  *  pointer up, and only when it differs from the last one that counted. Clearing it lets the same one
@@ -122,12 +124,15 @@ export function pairedLine(file: ReviewFile, side: Side, line: number): { line: 
 }
 
 /** A value the change touched: the selected literal's counterpart on the other side, or for a config
- *  key (`retries: 3`, `MAX = 5`) its value on both sides. Undefined when nothing differs. */
-export function valueChange(sel: string, here: string, there: string): { key?: string; was: string; now: string } | undefined {
+ *  key (`retries: 3`, `MAX = 5`) its value on both sides. Undefined when nothing differs. `col`: where the
+ *  selection starts in `here`, so a value written twice means the one picked. */
+export function valueChange(sel: string, here: string, there: string, col?: number): { key?: string; was: string; now: string } | undefined {
   const s = sel.trim()
-  const a: string[] = here.match(TOKEN) ?? []
+  const toks = [...here.matchAll(TOKEN)]
+  const a = toks.map((m) => m[0])
   const b: string[] = there.match(TOKEN) ?? []
-  const i = a.indexOf(s)
+  const start = col === undefined ? undefined : col - 1 + sel.length - sel.trimStart().length
+  const i = toks.findIndex((m) => m[0] === s && (start === undefined || m.index === start))
   if (i < 0) return undefined
   const valueAfter = (line: string, key: string) => {
     const m = new RegExp(`(?:^|[^\\w$-])["']?${escape(key)}["']?\\s*[:=]\\s*(.+?)\\s*[,;]?\\s*$`).exec(line)
@@ -154,9 +159,11 @@ export function occurrences(files: ReviewFile[], word: string, side: Side): Plac
   return out
 }
 
+/** Words that open a block the way a method does: `if (x) {` defines nothing. */
+const CONTROL = new Set(['if', 'for', 'while', 'switch', 'catch', 'with'])
 /** Where the identifier is declared in the diff (new side first), if it is. */
 export function definition(files: ReviewFile[], word: string): Place | undefined {
-  if (!isIdent(word)) return undefined
+  if (!isIdent(word) || CONTROL.has(word)) return undefined
   const w = escape(word)
   const decl = [
     new RegExp(`\\b(?:function\\*?|const|let|var|class|interface|type|enum|def|fn|func|struct)\\s+${w}(?![\\w$])`),
@@ -175,12 +182,20 @@ export function definition(files: ReviewFile[], word: string): Place | undefined
 
 /** The first `file:line` (or `file:12-14`) in a text that names a file of this review. */
 export function refIn(text: string, files: ReviewFile[]): { path: string; line: number; endLine: number } | undefined {
-  for (const m of text.matchAll(/([\w./-]+\.\w+):(\d+)(?:-(\d+))?/g)) {
-    const name = m[1].replace(/^\.\//, '')
-    const f = files.find((x) => x.path === name || x.path.endsWith(`/${name}`))
-    if (!f) continue
-    const line = Number(m[2])
-    return { path: f.path, line, endLine: Math.max(line, Number(m[3] ?? line)) }
+  for (const m of text.matchAll(/:(\d+)(?:-(\d+))?/g)) {
+    // The review's own paths (whole, or from any folder on) are looked for before the colon: a path may hold any character.
+    const before = text.slice(0, m.index)
+    let best: { path: string; len: number } | undefined
+    for (const { path } of files)
+      for (let at = 0; at >= 0; at = path.indexOf('/', at) + 1 || -1) {
+        const len = path.length - at
+        if (len <= (best?.len ?? 0) || !before.endsWith(path.slice(at))) continue
+        // Not the end of another name or of a path this review does not have (`./` aside).
+        if (!/[\w./-]$/.test(before.slice(0, -len).replace(/(^|[^\w./-])\.\/$/, '$1'))) best = { path, len }
+      }
+    if (!best) continue
+    const line = Number(m[1])
+    return { path: best.path, line, endLine: Math.max(line, Number(m[2] ?? line)) }
   }
   return undefined
 }
@@ -248,7 +263,7 @@ export function instantFor(sel: Selected, ctx: InteractContext, again = false): 
   if (file && (sel.endLine ?? sel.line) === sel.line) {
     const pair = pairedLine(file, side, sel.line)
     const text = sideLines(file, side).get(sel.line)
-    const v = pair && text !== undefined ? valueChange(word, text, pair.text) : undefined
+    const v = pair && text !== undefined ? valueChange(sel.text, text, pair.text, sel.col) : undefined
     if (v) {
       const [was, now] = side === 'new' ? [v.was, v.now] : [v.now, v.was]
       return out('value', [cue({ form: 'label', target: here, text: v.key ? t('cue.keyValue', { key: shorten(v.key, 20), was, now }) : t('cue.value', { was, now }), durationMs: 4000 })])
