@@ -110,6 +110,10 @@ test('create pins the head as the shown diff only when the agent’s own files a
   const own = { headSha: undefined, readAt: sha, shows: undefined }
   assert.deepEqual(await pins('edited', [f, ...rest]), own)
   assert.deepEqual(await pins('more', [...real, { path: 'new.ts', status: 'untracked', hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }]), own)
+  // Only the whole text, no hunks: the commit's own only when that text is the file at the commit.
+  const atSha = await git('show', `${sha}:${real[0]!.path}`)
+  assert.deepEqual(await pins('text', real.map(({ path }, i) => ({ path, ...(i ? {} : { content: { head: atSha } }) }))), exact)
+  assert.deepEqual(await pins('textOwn', real.map(({ path }, i) => ({ path, ...(i ? {} : { content: { head: `${atSha}uncommitted\n` } }) }))), own)
 })
 
 test('create: file status and whole-file content go through; groupId is kept; old files stay valid', async () => {

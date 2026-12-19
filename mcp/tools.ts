@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { BASIS_KINDS, FILE_STATUSES, fileStatus, isRepoPath, parseReview, readHead, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, fixAnswers, handedOver, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
 import { branchOf, decidedBefore, emptyLedger, excludeReviews, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
-import { changedFiles } from '../src/gh-model'
+import { givenTexts, ownFiles, sideText } from '../src/gh-model'
 import { importReview } from '../src/import'
 import { gitDiff, gitHead, gitShow, gitPrefix, gitTop, gitWorkingDiff, isSafeRef, run as gitRun, topPaths } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
@@ -236,7 +236,9 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   if (repo?.headSha && args.files !== undefined && !into) {
     const real = await gitDiff(root, repo.mergeBase ?? repo.base, repo.headSha).catch(() => [])
     const { headSha, ...rest } = repo
-    if (changedFiles(reviewFiles.map((f) => (f.hunks ? f : (real.find((x) => x.path === f.path) ?? f))), real).length) kept = { ...rest, readAt: headSha }
+    const at = { base: `${repo.mergeBase ?? repo.base}...${headSha}`, head: headSha! }
+    const texts = new Map(await Promise.all(givenTexts(reviewFiles).map(async (g) => [g.key, await sideText(gitShow(top, at[g.side], g.path)).catch(() => undefined)] as const)))
+    if (ownFiles(reviewFiles, real, texts)) kept = { ...rest, readAt: headSha }
   }
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === 'deleted').map((f) => f.path))
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : undefined]))

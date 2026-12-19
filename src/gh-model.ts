@@ -3,6 +3,7 @@
  *  Anchors are GitHub's line/side (real blob line numbers), never the deprecated diff `position`. */
 import type { AgentChecks } from './checks'
 import { needsDecision } from './decisions'
+import { codeOf } from './i18n'
 import { type CodePlace, type DiffLine, fileStatus, type Finding, isRepoSlug, readHead, type Review, type ReviewFile, type Step } from './format'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
@@ -63,7 +64,7 @@ export type PrMeta = {
   viewer: string
   /** The viewer's unsubmitted review, if any (others' pending reviews are invisible to the API). `mark`
    *  changes with any draft added, deleted or edited: its newest comment's id and the latest edit. */
-  pending?: { id: string; count: number; mark?: string }
+  pending?: { id: string; count: number; mark?: string; /** The commit it was started on: its comments sit on that commit's lines. */ commit?: string }
 }
 /** A checkout review's pinned merge base as gh.load's `since` and in diffAt: its base
  *  tip on GitHub is unknown (''), so GitHub's merge base is read every time and compared with the local one. */
@@ -71,16 +72,42 @@ export const checkoutBase = (repo?: Review['repo']) => (repo?.mergeBase ? { base
 /** The commits the review's diff was built from: a PR review's own, or a checkout's pins. No `head`: a checkout
  *  review whose files are no commit's diff (repo.readAt), or from before heads were pinned; nothing says what it shows. */
 export type DiffAt = { head?: string; baseSha: string; baseRef?: string; mergeBase?: string }
+// No key holds undefined: Orca refuses a request with one ("input: Invalid input"), and this goes in gh.reload and gh.mutate.
 export const diffAt = (review?: Pick<Review, 'github' | 'repo'>): DiffAt => {
   const g = review?.github
-  return g ? { head: g.headSha, baseSha: g.baseSha, baseRef: g.baseRef, mergeBase: g.mergeBase } : { head: review?.repo?.headSha, baseSha: '', ...checkoutBase(review?.repo) }
+  if (g) return { head: g.headSha, baseSha: g.baseSha, ...(g.baseRef ? { baseRef: g.baseRef } : {}), ...(g.mergeBase ? { mergeBase: g.mergeBase } : {}) }
+  const head = review?.repo?.headSha
+  return { ...(head ? { head } : {}), baseSha: '', ...checkoutBase(review?.repo) }
 }
+/** The whole texts a review gives instead of git's (content.base, content.head; the walkthrough shows them), each with
+ *  the path and the commit side it must match: the base side under its old path at the merge base, the head at the head. */
+export const givenTexts = (files: Review['files']) =>
+  files.flatMap((f) =>
+    (['base', 'head'] as const).flatMap((side) => {
+      const text = f.content?.[side]
+      if (text === undefined) return []
+      const path = side === 'base' ? (f.previousPath ?? f.path) : f.path
+      return [{ key: `${side}:${path}`, side, path, text }]
+    })
+  )
+/** A side's text as ownFiles takes it from a read at that commit (gitShow): '' where git says the path is not there (an
+ *  added file's base, a deleted file's head: git.noPath); any other failure rejects. */
+export const sideText = (read: Promise<string>) => read.catch((e: unknown) => (codeOf(String(e)) === 'git.noPath' ? '' : Promise.reject(e)))
+/** Whether a review's own files are not exactly `real`, the diff of the commit it is pinned to (a file without hunks
+ *  is filled from that diff), or give a whole text (givenTexts, with or without hunks) that is not `texts`' (by its
+ *  key) at that commit side (none: unreadable, so not shown to be the commit's; sideText reads a path missing there as ''). The
+ *  MCP tool decides `headSha` or `readAt` by it; the editor checks every review it shows by it before a write that speaks about the diff. */
+export const ownFiles = (files: Review['files'], real: Review['files'], texts: ReadonlyMap<string, string | undefined>) =>
+  givenTexts(files).some((g) => g.text !== texts.get(g.key)) || changedFiles(files.map((f) => (f.hunks ? f : (real.find((x) => x.path === f.path) ?? f))), real).length > 0
 /** What keeps the review's diff from being the PR's, so its line numbers and its approval would mean other code: the
  *  head, or the base (a retarget, or a merge base that moved). One rule for the editor (what it offers) and the worker
- *  (what it sends). `pr.mergeBase` unread, or a review from before base names or merge bases were kept, skips that part. */
-export const diffDiffers = (at: DiffAt, pr: Pick<PrMeta, 'headSha' | 'baseRef' | 'mergeBase'>): 'head' | 'base' | undefined => {
+ *  (what it sends). A moved base tip (always, for a checkout review) needs the review's own merge base: without one
+ *  nothing says the diff held, so it counts as moved until 새로고침 reads it. `pr.mergeBase` unread skips that part
+ *  here (the editor); the worker reads it before every write that speaks about the diff (src/github.ts readNow). */
+export const diffDiffers = (at: DiffAt, pr: Pick<PrMeta, 'headSha' | 'baseSha' | 'baseRef' | 'mergeBase'>): 'head' | 'base' | undefined => {
   const moved = (a?: string, b?: string) => !!a && !!b && a !== b
-  return at.head !== pr.headSha ? 'head' : moved(at.baseRef, pr.baseRef) || moved(at.mergeBase, pr.mergeBase) ? 'base' : undefined
+  if (at.head !== pr.headSha) return 'head'
+  return moved(at.baseRef, pr.baseRef) || moved(at.mergeBase, pr.mergeBase) || (!at.mergeBase && at.baseSha !== pr.baseSha) ? 'base' : undefined
 }
 /** What `gh.load` answers: the PR now, plus (checkout mode) what GitHub does not have yet. */
 export type GhLoad = {
@@ -95,7 +122,7 @@ export type GhLoad = {
   /** The first page of each list, in the same answer (fewer frame messages); the rest via gh.page. */
   first?: { threads: { items: GhThread[]; next?: number }; viewed: { items: [string, ViewedState][]; next?: number } }
 }
-export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr'
+export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'account' | 'oldDraft' | 'draftCommit' | 'draftLarge'
 
 /** `https://github.com/o/r/pull/12` (any tail), `github.com/o/r/pull/12` or `o/r#12`. */
 export function parsePrUrl(input: string): { owner: string; repo: string; number: number } | undefined {
@@ -297,18 +324,50 @@ export type ThreadState = 'unresolved' | 'outdated' | 'resolved'
 /** The list's three groups: resolved wins (it is done), then outdated. */
 export const threadState = (t: GhThread): ThreadState => (t.isResolved ? 'resolved' : t.isOutdated ? 'outdated' : 'unresolved')
 
-/** Orca refuses a request answer over 1 MiB: big lists cross in pages of at most `budget` JSON bytes (UTF-8). */
-// shortcut: one item over the budget still goes alone (a thread passes 1 MiB only with about six 65k-char CJK comments); split threads by comment if that is ever hit.
+/** A JSON answer as Orca measures it: it refuses one over 1 MiB of UTF-8, or over 10,000 values (objects, arrays,
+ *  strings, numbers…), whichever comes first; many short items reach the second first. */
+export function jsonSize(value: unknown): { bytes: number; values: number } {
+  let values = 0
+  const text = JSON.stringify(value, (_k, v: unknown) => (values++, v))
+  return { bytes: new TextEncoder().encode(text).length, values }
+}
+
+/** A thread too big for a page (1,000 short comments are about 11,000 values) crosses as pieces with its id, each
+ *  with some of its comments, in order; the editor joins them (joinThreads). */
+export function splitThreads(threads: readonly GhThread[], most = 4_000, budget = 300_000): GhThread[] {
+  return threads.flatMap((t) => {
+    const all = jsonSize(t)
+    if (all.values <= most && all.bytes <= budget) return [t]
+    const out: GhThread[] = []
+    let comments: GhComment[] = []
+    let bytes = 0
+    let values = 0
+    for (const c of t.comments) {
+      const n = jsonSize(c)
+      if (comments.length && (bytes + n.bytes > budget || values + n.values > most)) (out.push({ ...t, comments }), (comments = []), (bytes = values = 0))
+      comments.push(c)
+      bytes += n.bytes
+      values += n.values
+    }
+    out.push({ ...t, comments })
+    return out
+  })
+}
+export const joinThreads = (threads: readonly GhThread[]) =>
+  threads.reduce<GhThread[]>((out, t) => (out.at(-1)?.id === t.id ? (out[out.length - 1] = { ...t, comments: [...out.at(-1)!.comments, ...t.comments] }) : out.push(t), out), [])
+
+/** Big lists cross in pages of at most `budget` JSON bytes and `most` values (jsonSize). */
 /** `alone: false` (a page that shares its answer): an item over the budget waits for a page of its own. */
-export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000, alone = true): { items: T[]; next?: number } {
+export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000, alone = true, most = 9_000): { items: T[]; next?: number } {
   const out: T[] = []
-  let size = 0
-  const utf8 = new TextEncoder()
+  let bytes = 0
+  let values = 0
   for (let i = offset; i < items.length; i++) {
-    const n = utf8.encode(JSON.stringify(items[i])).length
-    if ((out.length || !alone) && size + n > budget) return { items: out, next: i }
+    const n = jsonSize(items[i])
+    if ((out.length || !alone) && (bytes + n.bytes > budget || values + n.values > most)) return { items: out, next: i }
     out.push(items[i])
-    size += n
+    bytes += n.bytes
+    values += n.values
   }
   return { items: out }
 }
@@ -319,8 +378,10 @@ export type Parts = { parts: string }
 const kept = new Map<string, string>()
 let made = 0
 export function partsOf<T>(value: T): T | Parts {
+  // Orca's two limits (jsonSize): a diff of many short lines passes 10,000 values long before 1 MiB.
+  const size = jsonSize(value)
+  if (size.bytes <= 900_000 && size.values <= 9_000) return value
   const text = JSON.stringify(value)
-  if (new TextEncoder().encode(text).length <= 900_000) return value
   const token = `p${++made}-${Date.now()}`
   kept.set(token, text)
   if (kept.size > 32) kept.delete(kept.keys().next().value!)
@@ -601,10 +662,14 @@ export function inline(s: string): Inline[] {
     else if (m[5] !== undefined) {
       const href = safeHref(m[6])
       push(href ? { t: 'link', text: m[5], href } : { t: 'text', text: m[0] })
-    } else push({ t: 'link', text: m[7], href: safeHref(m[7]) ?? '' })
+    } else {
+      // A refused address (credentials, a bad port) stays as its text, as a refused [text](url) does.
+      const href = safeHref(m[7])
+      push(href ? { t: 'link', text: m[7], href } : { t: 'text', text: m[7] })
+    }
   }
   push({ t: 'text', text: s.slice(at) })
-  return out.filter((x) => x.t !== 'link' || x.href)
+  return out
 }
 
 export function parseMarkdown(src: string): Block[] {

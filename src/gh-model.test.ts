@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, dragLines, findingDraft, hunkLines, hunkView, oldAnchor, rangeEnds, pageOf, parsePrInput, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, diffAt, dragLines, findingDraft, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 
@@ -9,6 +9,13 @@ const [file] = parseUnifiedDiff(
 )
 const deleted = { path: 'd.ts', status: 'deleted' as const, hunks: [{ header: '@@ -1,2 +0,0 @@', lines: [{ type: 'del' as const, oldNo: 1, text: 'a' }, { type: 'del' as const, oldNo: 2, text: 'b' }] }] }
 const thread = (over: Partial<GhThread>): GhThread => ({ id: 'PRRT_1', path: 'a.ts', subjectType: 'LINE', line: 2, startLine: null, diffSide: 'RIGHT', startDiffSide: null, originalLine: 2, originalStartLine: null, isResolved: false, isOutdated: false, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: false, comments: [], ...over })
+
+// Orca refuses a request holding a key whose value is undefined; diffAt goes in gh.reload and gh.mutate.
+test('the commits a review shows carry no key without a value', () => {
+  const sha = 'a'.repeat(40)
+  assert.deepEqual(diffAt({ repo: { base: 'main', head: 'feature', readAt: sha } }), { baseSha: '' })
+  assert.deepEqual(diffAt({ github: { url: 'https://github.com/o/r/pull/1', owner: 'o', repo: 'r', number: 1, headSha: sha, baseSha: sha } }), { head: sha, baseSha: sha })
+})
 
 test('PR URLs: github.com links with any tail and owner/repo#n; nothing else', () => {
   assert.deepEqual(parsePrUrl('https://github.com/selenehyun/orca-verdict/pull/7/files'), { owner: 'selenehyun', repo: 'orca-verdict', number: 7 })
@@ -144,6 +151,53 @@ test('pages stay under the byte budget and always make progress', () => {
   assert.deepEqual(seen, items.map((x) => x.i))
   assert.equal(pages, 5)
   assert.equal(pageOf([{ big: 'y'.repeat(500) }], 0, 10).items.length, 1, 'one oversized item still goes')
+  // Orca's other limit: 10,000 values. 4,000 short Viewed rows are 12,000 values in 100 kB.
+  const rows = Array.from({ length: 4000 }, (_, i) => [`f${i}`, 'VIEWED'])
+  assert.deepEqual([pageOf(rows, 0, 450_000, true, 9_000).items.length, pageOf(rows, 0, 450_000, true, 9_000).next], [3000, 3000])
+})
+
+test('one thread too big for a page crosses in pieces under the limit and is joined whole', () => {
+  const comments = Array.from({ length: 1000 }, (_, i) => ({ id: `c${i}`, author: 'me', avatarUrl: 'a', body: 'ok', createdAt: '2026-12-19T00:00:00Z', url: 'u', state: 'SUBMITTED', viewerCanUpdate: false, viewerCanDelete: false }))
+  const big = thread({ comments })
+  assert.ok(jsonSize(big).values > 10_000, 'Orca refuses it whole')
+  const other = thread({ id: 'PRRT_2' })
+  const sent = splitThreads([big, other])
+  assert.deepEqual(sent.map((t) => [t.id, t.comments.length]), [['PRRT_1', 400], ['PRRT_1', 400], ['PRRT_1', 200], ['PRRT_2', 0]])
+  for (let offset: number | undefined = 0; offset !== undefined; ) {
+    const page: { items: GhThread[]; next?: number } = pageOf(sent, offset)
+    assert.ok(jsonSize(page).values < 10_000)
+    offset = page.next
+  }
+  assert.deepEqual(joinThreads(sent), [big, other])
+})
+
+test('a big diff of short lines crosses in parts under both of Orca\'s limits, and is still its commit\'s diff', () => {
+  // 2,600 added lines: about 100 kB, but over 10,000 JSON values (the own-files check before a write reads it).
+  const lines = Array.from({ length: 2600 }, (_, i) => `+l${i}`)
+  const files = parseUnifiedDiff(['--- a/big.ts', '+++ b/big.ts', '@@ -0,0 +1,2600 @@', ...lines].join('\n'))
+  const out = partsOf({ files }) as { parts?: string }
+  assert.equal(typeof out.parts, 'string')
+  let text = ''
+  for (let offset: number | undefined = 0; offset !== undefined; ) {
+    const p: { text: string; next?: number } = partOf(out.parts!, offset)
+    assert.ok(jsonSize(p).values < 10_000)
+    text += p.text
+    offset = p.next
+  }
+  const back = JSON.parse(text) as { files: Review['files'] }
+  assert.equal(ownFiles(files, back.files, new Map()), false, 'the write goes out')
+})
+
+test('a review\'s files are its commit\'s diff only when every whole text given is that commit\'s, hunks or not', () => {
+  const real = [file]
+  const withText = [{ ...file, content: { head: 'TEXT' } }]
+  assert.equal(ownFiles(withText, real, new Map([['head:a.ts', 'TEXT']])), false)
+  assert.equal(ownFiles(withText, real, new Map([['head:a.ts', 'uncommitted']])), true)
+  assert.equal(ownFiles(withText, real, new Map()), true, 'unreadable at the commit')
+  // The old side too (the walkthrough shows it), under its old path at the merge base.
+  const moved = [{ ...file, previousPath: 'old.ts', content: { base: 'OLD' } }]
+  assert.equal(ownFiles(moved, [{ ...file, previousPath: 'old.ts' }], new Map([['base:old.ts', 'OLD']])), false)
+  assert.equal(ownFiles(moved, [{ ...file, previousPath: 'old.ts' }], new Map([['base:old.ts', 'other']])), true)
 })
 
 test('a finding becomes editable draft text, nothing more', () => {

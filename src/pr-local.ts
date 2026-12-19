@@ -27,6 +27,8 @@ export type PrInfo = {
   headRef: string
   /** From a fork; `canPush`: pushes reach the PR (same repo, or the author lets maintainers push). */
   cross: boolean
+  /** Merged or closed: its branch may be gone, or another one made under its name. */
+  closed: boolean
   canPush: boolean
   projects: Project[]
   existing?: { id: string; name: string; path: string }
@@ -48,7 +50,7 @@ export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): 
   const repo = `${ref.owner}/${ref.repo}`
   // Goes into git and gh arguments below: only a well-formed owner/repo#n.
   if (!parsePrUrl(`${repo}#${ref.number}`)) throw new Error(coded('gh.badUrl'))
-  const meta = JSON.parse(await exec('gh', ['pr', 'view', String(ref.number), '--repo', repo, '--json', 'title,headRefName,isCrossRepository,maintainerCanModify'], process.cwd())) as { title: string; headRefName: string; isCrossRepository: boolean; maintainerCanModify: boolean }
+  const meta = JSON.parse(await exec('gh', ['pr', 'view', String(ref.number), '--repo', repo, '--json', 'title,headRefName,isCrossRepository,maintainerCanModify,state'], process.cwd())) as { title: string; headRefName: string; isCrossRepository: boolean; maintainerCanModify: boolean; state: string }
   const projects = await projectsFor(orca, repo, exec)
   const { workspaces } = await orca.host.call('workspace.list')
   const branchOf = (w: (typeof workspaces)[number]) => (projects.some((p) => p.id === w.projectId) ? w.branch?.replace(/^refs\/heads\//, '') : undefined)
@@ -67,6 +69,7 @@ export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): 
     title: meta.title,
     headRef: meta.headRefName,
     cross: meta.isCrossRepository,
+    closed: meta.state !== 'OPEN',
     canPush: !meta.isCrossRepository || meta.maintainerCanModify,
     projects,
     ...(existing ? { existing: { id: existing.id, name: existing.name, path: existing.path } } : {})
@@ -95,8 +98,11 @@ export async function openPrLocally(
   const p = projectId ? info.projects.find((x) => x.id === projectId) : info.projects.length === 1 ? info.projects[0] : undefined
   if (!p) throw new Error(coded(info.projects.length ? 'gh.local.pick' : 'gh.local.noProject', { repo: `${ref.owner}/${ref.repo}` }))
   step('fetch')
-  const into = info.cross ? `refs/remotes/${p.remote}/pr/${ref.number}` : `refs/remotes/${p.remote}/${info.headRef}`
-  await exec('git', ['fetch', '--no-tags', p.remote, `+${info.cross ? `refs/pull/${ref.number}/head` : `refs/heads/${info.headRef}`}:${into}`], p.path)
+  const pull = `refs/remotes/${p.remote}/pr/${ref.number}`
+  const fetch = (from: string, into: string) => exec('git', ['fetch', '--no-tags', p.remote, `+${from}:${into}`], p.path).then(() => into)
+  // A merged or closed PR's branch may be deleted, or another one made under its name: its head is refs/pull/<n>/head,
+  // and its worktree is a branch of ours that tracks that ref (gh pr view finds the PR by it, so it is reused next time).
+  const into = info.cross || info.closed ? await fetch(`refs/pull/${ref.number}/head`, pull) : await fetch(`refs/heads/${info.headRef}`, `refs/remotes/${p.remote}/${info.headRef}`)
   const head = (await exec('git', ['rev-parse', '--verify', `${into}^{commit}`], p.path)).trim()
   // The PR's branch here, chosen before anything is made. git refuses a branch another worktree has checked out, and gh pr
   // checkout takes over a local branch of that name (fast-forwards it, points its upstream at the PR): only a name nobody
@@ -107,7 +113,7 @@ export async function openPrLocally(
   const free = async (branch: string) =>
     !inUse.includes(`branch refs/heads/${branch}`) &&
     (await exec('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], p.path).then(
-      async () => (info.cross ? (await cfg(branch, 'merge')) === `refs/pull/${ref.number}/head` : (await cfg(branch, 'remote')) === p.remote && (await cfg(branch, 'merge')) === `refs/heads/${info.headRef}`),
+      async () => (info.closed ? false : info.cross ? (await cfg(branch, 'merge')) === `refs/pull/${ref.number}/head` : (await cfg(branch, 'remote')) === p.remote && (await cfg(branch, 'merge')) === `refs/heads/${info.headRef}`),
       () => true
     ))
   let local = info.headRef
@@ -121,6 +127,15 @@ export async function openPrLocally(
   if (!ws) throw new Error(coded('gh.local.lost'))
   step('checkout')
   const made = ws.branch?.replace(/^refs\/heads\//, '')
+  if (info.closed && made) {
+    if (made !== local) await exec('git', ['branch', '-m', made, local], ws.path)
+    await exec('git', ['config', `branch.${local}.remote`, p.remote], ws.path)
+    await exec('git', ['config', `branch.${local}.merge`, `refs/pull/${ref.number}/head`], ws.path)
+  }
+  if (info.closed) {
+    step('open')
+    return { file: await open(ws.path), workspaceId, created: true }
+  }
   await exec('gh', ['pr', 'checkout', String(ref.number), '--repo', `${ref.owner}/${ref.repo}`, ...(local !== info.headRef ? ['--branch', local] : [])], ws.path)
   if (!info.cross) await exec('git', ['branch', `--set-upstream-to=${p.remote}/${info.headRef}`], ws.path)
   // -d refuses a branch that holds anything not on the PR branch, so nothing is lost.

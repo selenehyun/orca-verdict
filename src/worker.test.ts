@@ -59,7 +59,7 @@ test('file.read gives a file at a ref, and refuses missing files, escapes and op
   worker = await mountWorker(main, { host: hostFor(root) })
   assert.deepEqual(await worker.request('file.read', { workspacePath: root, ref: 'main', path: 'src/a.ts' }), { text: 'one\ntwo\nthree\n' })
   assert.deepEqual(await worker.request('file.read', { workspacePath: root, ref: 'feature', path: 'src/a.ts' }), { text: 'one\nTWO\nthree\nfour\n' })
-  await assert.rejects(worker.request('file.read', { workspacePath: root, ref: 'main', path: 'src/nope.ts' }), /not in main/)
+  await assert.rejects(worker.request('file.read', { workspacePath: root, ref: 'main', path: 'src/nope.ts' }), /git\.noPath\{"path":"src\/nope.ts","ref":"main"\}/)
   await assert.rejects(worker.request('file.read', { workspacePath: root, ref: 'main', path: '../etc/passwd' }), /inside the repository/)
   await assert.rejects(worker.request('file.read', { workspacePath: root, ref: '--output=x', path: 'src/a.ts' }), /plain git ref/)
 })

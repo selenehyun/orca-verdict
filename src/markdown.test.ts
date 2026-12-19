@@ -9,6 +9,7 @@ test('raw HTML stays text and only https links become links', () => {
   assert.deepEqual(inline('go https://github.com/o/r.'), [{ t: 'text', text: 'go ' }, { t: 'link', text: 'https://github.com/o/r', href: 'https://github.com/o/r' }, { t: 'text', text: '.' }])
   assert.equal(safeHref('https://user:pw@evil.com'), undefined)
   assert.equal(safeHref('data:text/html,x'), undefined)
+  assert.deepEqual(inline('clone https://u:t@github.com/o/r.git first'), [{ t: 'text', text: 'clone https://u:t@github.com/o/r.git first' }], 'a refused address stays as text')
 })
 
 test('inline code, bold and italic', () => {

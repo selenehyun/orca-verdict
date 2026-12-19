@@ -446,6 +446,10 @@ var en = {
   "gh.err.changed": "This changed on GitHub since it was shown here, so nothing was sent. The latest is shown now: check it, then try again. Your text is kept.",
   "gh.err.busy": "Still sending the previous request.",
   "gh.err.noPr": "This branch has no pull request on GitHub.",
+  "gh.err.account": "gh now uses the account {detail}, not the one this PR was read with, so nothing was sent. The PR is shown again for {detail}: check it, then try again. Your text is kept.",
+  "gh.err.oldDraft": "Your pending review was started on an older commit ({detail}), so its comments sit on that commit's lines and nothing was sent. Discard it (Submit review \u2192 Discard) or submit it on GitHub, then try again. Your text is kept.",
+  "gh.err.draftCommit": "GitHub doesn't say which commit your pending review is on, so nothing was sent. Discard it (Submit review \u2192 Discard) or submit it on GitHub, then try again. Your text is kept.",
+  "gh.err.draftLarge": "Your pending review has {detail} comments, more than Verdict can check in one read, so nothing was sent. Submit or discard it on GitHub. Your text is kept.",
   "gh.badUrl": "That isn't a pull request: use a PR URL, owner/repo#123, owner/repo 123 or 123.",
   "gh.noRepo": "This workspace has no GitHub repo gh can find: type owner/repo#123.",
   "file.renamedFrom": "from {path}",
@@ -623,6 +627,7 @@ var en = {
   "skills.status.done": "Done",
   "skills.status.failed": "Failed",
   "skills.status.cancelled": "Cancelled",
+  "git.noPath": "{path} is not in {ref}",
   "skills.noFile": "This review's file is not in the workspace",
   "agent.ask": "Ask",
   "agent.askTitle": "Ask the agent session about this thread",
@@ -1071,6 +1076,10 @@ var es = {
   "gh.err.changed": "Esto cambi\xF3 en GitHub desde que se mostr\xF3 aqu\xED, as\xED que no se envi\xF3 nada. Ahora se muestra lo \xFAltimo: rev\xEDsalo y vuelve a intentarlo. Tu texto se conserva.",
   "gh.err.busy": "Todav\xEDa se est\xE1 enviando la petici\xF3n anterior.",
   "gh.err.noPr": "Esta rama no tiene pull request en GitHub.",
+  "gh.err.account": "gh usa ahora la cuenta {detail}, no la que ley\xF3 esta PR, as\xED que no se envi\xF3 nada. La PR se muestra de nuevo para {detail}: rev\xEDsala y vuelve a intentarlo. Tu texto se conserva.",
+  "gh.err.oldDraft": "Tu revisi\xF3n pendiente se empez\xF3 en un commit anterior ({detail}): sus comentarios est\xE1n en las l\xEDneas de ese commit y no se envi\xF3 nada. Desc\xE1rtala (Enviar revisi\xF3n \u2192 Descartar) o env\xEDala en GitHub y vuelve a intentarlo. Tu texto se conserva.",
+  "gh.err.draftCommit": "GitHub no indica en qu\xE9 commit est\xE1 tu revisi\xF3n pendiente, as\xED que no se envi\xF3 nada. Desc\xE1rtala (Enviar revisi\xF3n \u2192 Descartar) o env\xEDala en GitHub y vuelve a intentarlo. Tu texto se conserva.",
+  "gh.err.draftLarge": "Tu revisi\xF3n pendiente tiene {detail} comentarios, m\xE1s de los que Verdict puede comprobar en una lectura, as\xED que no se envi\xF3 nada. Env\xEDala o desc\xE1rtala en GitHub. Tu texto se conserva.",
   "gh.badUrl": "Eso no es un pull request: usa una URL de PR, owner/repo#123, owner/repo 123 o 123.",
   "gh.noRepo": "gh no encuentra un repo de GitHub en este espacio de trabajo: escribe owner/repo#123.",
   "file.renamedFrom": "desde {path}",
@@ -1248,6 +1257,7 @@ var es = {
   "skills.status.done": "Hecho",
   "skills.status.failed": "Fall\xF3",
   "skills.status.cancelled": "Cancelado",
+  "git.noPath": "{path} no est\xE1 en {ref}",
   "skills.noFile": "El archivo de esta revisi\xF3n no est\xE1 en el espacio de trabajo",
   "agent.ask": "Preguntar",
   "agent.askTitle": "Preguntar a la sesi\xF3n de agente sobre este hilo",
@@ -1696,6 +1706,10 @@ var fr = {
   "gh.err.changed": "Ceci a chang\xE9 sur GitHub depuis son affichage ici, rien n'a donc \xE9t\xE9 envoy\xE9. La derni\xE8re version est affich\xE9e : v\xE9rifiez-la, puis r\xE9essayez. Votre texte est conserv\xE9.",
   "gh.err.busy": "La requ\xEAte pr\xE9c\xE9dente est encore en cours d'envoi.",
   "gh.err.noPr": "Cette branche n'a pas de pull request sur GitHub.",
+  "gh.err.account": "gh utilise maintenant le compte {detail}, pas celui qui a lu cette PR : rien n'a \xE9t\xE9 envoy\xE9. La PR est affich\xE9e \xE0 nouveau pour {detail} : v\xE9rifiez-la, puis r\xE9essayez. Votre texte est conserv\xE9.",
+  "gh.err.oldDraft": "Votre revue en attente a commenc\xE9 sur un commit plus ancien ({detail}) : ses commentaires sont sur les lignes de ce commit et rien n'a \xE9t\xE9 envoy\xE9. Supprimez-la (Envoyer la revue \u2192 Abandonner) ou envoyez-la sur GitHub, puis r\xE9essayez. Votre texte est conserv\xE9.",
+  "gh.err.draftCommit": "GitHub n'indique pas sur quel commit se trouve votre revue en attente : rien n'a \xE9t\xE9 envoy\xE9. Supprimez-la (Envoyer la revue \u2192 Abandonner) ou envoyez-la sur GitHub, puis r\xE9essayez. Votre texte est conserv\xE9.",
+  "gh.err.draftLarge": "Votre revue en attente a {detail} commentaires, plus que Verdict ne peut v\xE9rifier en une lecture : rien n'a \xE9t\xE9 envoy\xE9. Envoyez-la ou supprimez-la sur GitHub. Votre texte est conserv\xE9.",
   "gh.badUrl": "Ce n'est pas une pull request : utilisez une URL de PR, owner/repo#123, owner/repo 123 ou 123.",
   "gh.noRepo": "gh ne trouve aucun d\xE9p\xF4t GitHub dans cet espace de travail : tapez owner/repo#123.",
   "file.renamedFrom": "depuis {path}",
@@ -1873,6 +1887,7 @@ var fr = {
   "skills.status.done": "Termin\xE9",
   "skills.status.failed": "\xC9chec",
   "skills.status.cancelled": "Annul\xE9",
+  "git.noPath": "{path} n'est pas dans {ref}",
   "skills.noFile": "Le fichier de cette revue n'est pas dans l'espace de travail",
   "agent.ask": "Demander",
   "agent.askTitle": "Interroger la session d'agent sur ce fil",
@@ -2321,6 +2336,10 @@ var ja = {
   "gh.err.changed": "\u3053\u3053\u306B\u8868\u793A\u3055\u308C\u305F\u5F8C\u306B GitHub \u5074\u3067\u5909\u66F4\u3055\u308C\u305F\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u6700\u65B0\u306E\u72B6\u614B\u3092\u8868\u793A\u3057\u3066\u3044\u307E\u3059\u3002\u78BA\u8A8D\u3057\u3066\u304B\u3089\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002\u5165\u529B\u3057\u305F\u6587\u7AE0\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002",
   "gh.err.busy": "\u524D\u306E\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u307E\u3060\u9001\u4FE1\u4E2D\u3067\u3059\u3002",
   "gh.err.noPr": "\u3053\u306E\u30D6\u30E9\u30F3\u30C1\u306B\u306F GitHub \u306E PR \u304C\u3042\u308A\u307E\u305B\u3093\u3002",
+  "gh.err.account": "gh \u306F\u3053\u306E PR \u3092\u8AAD\u3093\u3060\u30A2\u30AB\u30A6\u30F3\u30C8\u3067\u306F\u306A\u304F {detail} \u3092\u4F7F\u3063\u3066\u3044\u308B\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002{detail} \u3067 PR \u3092\u8868\u793A\u3057\u76F4\u3057\u305F\u306E\u3067\u3001\u78BA\u8A8D\u3057\u3066\u304B\u3089\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u66F8\u3044\u305F\u30C6\u30AD\u30B9\u30C8\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002",
+  "gh.err.oldDraft": "\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u306F\u53E4\u3044\u30B3\u30DF\u30C3\u30C8({detail})\u3067\u59CB\u307E\u3063\u3066\u304A\u308A\u3001\u305D\u306E\u30B3\u30E1\u30F3\u30C8\u306F\u305D\u306E\u30B3\u30DF\u30C3\u30C8\u306E\u884C\u306B\u4ED8\u3044\u3066\u3044\u308B\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30EC\u30D3\u30E5\u30FC\u3092\u9001\u4FE1 \u2192 \u7834\u68C4\u3067\u524A\u9664\u3059\u308B\u304B GitHub \u3067\u9001\u4FE1\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u66F8\u3044\u305F\u30C6\u30AD\u30B9\u30C8\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002",
+  "gh.err.draftCommit": "\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u304C\u3069\u306E\u30B3\u30DF\u30C3\u30C8\u306E\u3082\u306E\u304B GitHub \u304C\u793A\u3055\u306A\u3044\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30EC\u30D3\u30E5\u30FC\u3092\u9001\u4FE1 \u2192 \u7834\u68C4\u3067\u524A\u9664\u3059\u308B\u304B GitHub \u3067\u9001\u4FE1\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u66F8\u3044\u305F\u30C6\u30AD\u30B9\u30C8\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002",
+  "gh.err.draftLarge": "\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u306E\u30B3\u30E1\u30F3\u30C8\u304C {detail} \u4EF6\u3042\u308A\u3001Verdict \u304C\u4E00\u5EA6\u306B\u78BA\u8A8D\u3067\u304D\u308B\u6570\u3092\u8D85\u3048\u308B\u305F\u3081\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002GitHub \u3067\u9001\u4FE1\u307E\u305F\u306F\u7834\u68C4\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u66F8\u3044\u305F\u30C6\u30AD\u30B9\u30C8\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002",
   "gh.badUrl": "\u30D7\u30EB\u30EA\u30AF\u30A8\u30B9\u30C8\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002PR \u306E URL\u3001owner/repo#123\u3001owner/repo 123\u3001\u307E\u305F\u306F 123 \u3092\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "gh.noRepo": "\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3067 gh \u304C GitHub \u30EA\u30DD\u30B8\u30C8\u30EA\u3092\u898B\u3064\u3051\u3089\u308C\u307E\u305B\u3093\u3002owner/repo#123 \u3068\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "file.renamedFrom": "{path} \u304B\u3089\u79FB\u52D5",
@@ -2498,6 +2517,7 @@ var ja = {
   "skills.status.done": "\u5B8C\u4E86",
   "skills.status.failed": "\u5931\u6557",
   "skills.status.cancelled": "\u53D6\u308A\u6D88\u3057\u6E08\u307F",
+  "git.noPath": "{path} \u306F {ref} \u306B\u3042\u308A\u307E\u305B\u3093",
   "skills.noFile": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306E\u30D5\u30A1\u30A4\u30EB\u304C\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306B\u3042\u308A\u307E\u305B\u3093",
   "agent.ask": "\u8CEA\u554F",
   "agent.askTitle": "\u3053\u306E\u30B9\u30EC\u30C3\u30C9\u306B\u3064\u3044\u3066\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30BB\u30C3\u30B7\u30E7\u30F3\u306B\u8CEA\u554F",
@@ -2946,6 +2966,10 @@ var ko = {
   "gh.err.changed": "\uD654\uBA74\uC5D0 \uBCF4\uC778 \uB4A4 GitHub\uC5D0\uC11C \uBC14\uB00C\uC5B4 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC9C0\uAE08 \uCD5C\uC2E0 \uC0C1\uD0DC\uB97C \uBCF4\uC5EC \uB4DC\uB9AC\uB2C8 \uD655\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC2B5\uB2C8\uB2E4.",
   "gh.err.busy": "\uC774\uC804 \uC694\uCCAD\uC744 \uC544\uC9C1 \uBCF4\uB0B4\uB294 \uC911\uC785\uB2C8\uB2E4.",
   "gh.err.noPr": "\uC774 \uBE0C\uB79C\uCE58\uC5D0\uB294 GitHub PR\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.",
+  "gh.err.account": "gh\uAC00 \uC774 PR\uC744 \uC77D\uC740 \uACC4\uC815\uC774 \uC544\uB2CC {detail} \uACC4\uC815\uC744 \uC4F0\uACE0 \uC788\uC5B4 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. {detail} \uACC4\uC815\uC73C\uB85C PR\uC744 \uB2E4\uC2DC \uBCF4\uC5EC \uB4DC\uB9AC\uB2C8 \uD655\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC2B5\uB2C8\uB2E4.",
+  "gh.err.oldDraft": "\uBCF4\uB958 \uC911 \uB9AC\uBDF0\uAC00 \uC774\uC804 \uCEE4\uBC0B({detail})\uC5D0\uC11C \uC2DC\uC791\uB418\uC5B4 \uADF8 \uCF54\uBA58\uD2B8\uAC00 \uADF8 \uCEE4\uBC0B\uC758 \uC904\uC5D0 \uB2EC\uB824 \uC788\uC73C\uBBC0\uB85C \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uB9AC\uBDF0 \uC81C\uCD9C \u2192 \uC0AD\uC81C\uB85C \uC9C0\uC6B0\uAC70\uB098 GitHub\uC5D0\uC11C \uC81C\uCD9C\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC2B5\uB2C8\uB2E4.",
+  "gh.err.draftCommit": "GitHub\uAC00 \uBCF4\uB958 \uC911 \uB9AC\uBDF0\uC758 \uCEE4\uBC0B\uC744 \uC54C\uB824 \uC8FC\uC9C0 \uC54A\uC544 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uB9AC\uBDF0 \uC81C\uCD9C \u2192 \uC0AD\uC81C\uB85C \uC9C0\uC6B0\uAC70\uB098 GitHub\uC5D0\uC11C \uC81C\uCD9C\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC2B5\uB2C8\uB2E4.",
+  "gh.err.draftLarge": "\uBCF4\uB958 \uC911 \uB9AC\uBDF0\uC758 \uB313\uAE00\uC774 {detail}\uAC1C\uB85C Verdict\uAC00 \uD55C \uBC88\uC5D0 \uD655\uC778\uD560 \uC218 \uC788\uB294 \uC218\uBCF4\uB2E4 \uB9CE\uC544 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. GitHub\uC5D0\uC11C \uC81C\uCD9C\uD558\uAC70\uB098 \uC0AD\uC81C\uD558\uC138\uC694. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC2B5\uB2C8\uB2E4.",
   "gh.badUrl": "PR\uC774 \uC544\uB2D9\uB2C8\uB2E4. PR URL, owner/repo#123, owner/repo 123, \uB610\uB294 123\uC744 \uC785\uB825\uD558\uC138\uC694.",
   "gh.noRepo": "\uC774 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0\uC11C gh\uAC00 GitHub \uC800\uC7A5\uC18C\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. owner/repo#123\uC73C\uB85C \uC785\uB825\uD558\uC138\uC694.",
   "file.renamedFrom": "{path}\uC5D0\uC11C \uC774\uB3D9",
@@ -3123,6 +3147,7 @@ var ko = {
   "skills.status.done": "\uC644\uB8CC",
   "skills.status.failed": "\uC2E4\uD328",
   "skills.status.cancelled": "\uCDE8\uC18C\uB428",
+  "git.noPath": "{path}\uC774(\uAC00) {ref}\uC5D0 \uC5C6\uC2B5\uB2C8\uB2E4",
   "skills.noFile": "\uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0\uC11C \uC774 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694",
   "agent.ask": "\uC9C8\uBB38",
   "agent.askTitle": "\uC774 \uC2A4\uB808\uB4DC\uC5D0 \uB300\uD574 \uC5D0\uC774\uC804\uD2B8 \uC138\uC158\uC5D0 \uC9C8\uBB38",
@@ -3571,6 +3596,10 @@ var pt = {
   "gh.err.changed": "Isto mudou no GitHub desde que foi exibido aqui, ent\xE3o nada foi enviado. A vers\xE3o mais recente est\xE1 na tela: confira e tente de novo. Seu texto foi mantido.",
   "gh.err.busy": "A requisi\xE7\xE3o anterior ainda est\xE1 sendo enviada.",
   "gh.err.noPr": "Este branch n\xE3o tem pull request no GitHub.",
+  "gh.err.account": "O gh agora usa a conta {detail}, n\xE3o a que leu esta PR, ent\xE3o nada foi enviado. A PR \xE9 mostrada de novo para {detail}: confira e tente de novo. Seu texto foi mantido.",
+  "gh.err.oldDraft": "Sua revis\xE3o pendente come\xE7ou em um commit anterior ({detail}): os coment\xE1rios dela est\xE3o nas linhas desse commit e nada foi enviado. Descarte-a (Enviar revis\xE3o \u2192 Descartar) ou envie-a no GitHub e tente de novo. Seu texto foi mantido.",
+  "gh.err.draftCommit": "O GitHub n\xE3o diz em qual commit est\xE1 sua revis\xE3o pendente, ent\xE3o nada foi enviado. Descarte-a (Enviar revis\xE3o \u2192 Descartar) ou envie-a no GitHub e tente de novo. Seu texto foi mantido.",
+  "gh.err.draftLarge": "Sua revis\xE3o pendente tem {detail} coment\xE1rios, mais do que o Verdict consegue verificar numa leitura, ent\xE3o nada foi enviado. Envie-a ou descarte-a no GitHub. Seu texto foi mantido.",
   "gh.badUrl": "Isso n\xE3o \xE9 um pull request: use uma URL de PR, owner/repo#123, owner/repo 123 ou 123.",
   "gh.noRepo": "O gh n\xE3o encontra um reposit\xF3rio do GitHub neste workspace: digite owner/repo#123.",
   "file.renamedFrom": "de {path}",
@@ -3748,6 +3777,7 @@ var pt = {
   "skills.status.done": "Conclu\xEDdo",
   "skills.status.failed": "Falhou",
   "skills.status.cancelled": "Cancelado",
+  "git.noPath": "{path} n\xE3o est\xE1 em {ref}",
   "skills.noFile": "O arquivo desta revis\xE3o n\xE3o est\xE1 no espa\xE7o de trabalho",
   "agent.ask": "Perguntar",
   "agent.askTitle": "Perguntar \xE0 sess\xE3o de agente sobre esta thread",
@@ -4196,6 +4226,10 @@ var zh = {
   "gh.err.changed": "\u6B64\u5185\u5BB9\u5728\u6B64\u5904\u663E\u793A\u540E\u5DF2\u5728 GitHub \u4E0A\u53D1\u751F\u53D8\u5316\uFF0C\u56E0\u6B64\u672A\u53D1\u9001\u3002\u73B0\u5728\u663E\u793A\u7684\u662F\u6700\u65B0\u72B6\u6001\uFF1A\u8BF7\u786E\u8BA4\u540E\u91CD\u8BD5\u3002\u60A8\u7684\u6587\u5B57\u5DF2\u4FDD\u7559\u3002",
   "gh.err.busy": "\u4E0A\u4E00\u4E2A\u8BF7\u6C42\u4ECD\u5728\u53D1\u9001\u4E2D\u3002",
   "gh.err.noPr": "\u8BE5\u5206\u652F\u5728 GitHub \u4E0A\u6CA1\u6709\u62C9\u53D6\u8BF7\u6C42\u3002",
+  "gh.err.account": "gh \u73B0\u5728\u4F7F\u7528\u7684\u662F\u8D26\u6237 {detail}\uFF0C\u800C\u4E0D\u662F\u8BFB\u53D6\u6B64 PR \u65F6\u7684\u8D26\u6237\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u3002\u5DF2\u6309 {detail} \u91CD\u65B0\u663E\u793A\u8BE5 PR\uFF1A\u8BF7\u68C0\u67E5\u540E\u518D\u8BD5\u3002\u4F60\u5199\u7684\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002",
+  "gh.err.oldDraft": "\u4F60\u7684\u5F85\u63D0\u4EA4\u8BC4\u5BA1\u662F\u5728\u8F83\u65E7\u7684\u63D0\u4EA4\uFF08{detail}\uFF09\u4E0A\u5F00\u59CB\u7684\uFF0C\u5176\u8BC4\u8BBA\u4F4D\u4E8E\u8BE5\u63D0\u4EA4\u7684\u884C\u4E0A\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u3002\u8BF7\u901A\u8FC7\u201C\u63D0\u4EA4\u8BC4\u5BA1 \u2192 \u653E\u5F03\u201D\u5220\u9664\u5B83\u6216\u5728 GitHub \u4E0A\u63D0\u4EA4\uFF0C\u7136\u540E\u518D\u8BD5\u3002\u4F60\u5199\u7684\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002",
+  "gh.err.draftCommit": "GitHub \u6CA1\u6709\u8BF4\u660E\u4F60\u7684\u5F85\u63D0\u4EA4\u8BC4\u5BA1\u4F4D\u4E8E\u54EA\u4E2A\u63D0\u4EA4\u4E0A\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u3002\u8BF7\u901A\u8FC7\u201C\u63D0\u4EA4\u8BC4\u5BA1 \u2192 \u653E\u5F03\u201D\u5220\u9664\u5B83\u6216\u5728 GitHub \u4E0A\u63D0\u4EA4\uFF0C\u7136\u540E\u518D\u8BD5\u3002\u4F60\u5199\u7684\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002",
+  "gh.err.draftLarge": "\u4F60\u7684\u5F85\u63D0\u4EA4\u8BC4\u5BA1\u6709 {detail} \u6761\u8BC4\u8BBA\uFF0C\u8D85\u8FC7 Verdict \u4E00\u6B21\u8BFB\u53D6\u80FD\u6838\u5BF9\u7684\u6570\u91CF\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u3002\u8BF7\u5728 GitHub \u4E0A\u63D0\u4EA4\u6216\u653E\u5F03\u5B83\u3002\u4F60\u5199\u7684\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002",
   "gh.badUrl": "\u8FD9\u4E0D\u662F\u62C9\u53D6\u8BF7\u6C42\uFF1A\u8BF7\u8F93\u5165 PR URL\u3001owner/repo#123\u3001owner/repo 123 \u6216 123\u3002",
   "gh.noRepo": "gh \u5728\u6B64\u5DE5\u4F5C\u533A\u627E\u4E0D\u5230 GitHub \u4ED3\u5E93\uFF1A\u8BF7\u8F93\u5165 owner/repo#123\u3002",
   "file.renamedFrom": "\u7531 {path} \u91CD\u547D\u540D",
@@ -4373,6 +4407,7 @@ var zh = {
   "skills.status.done": "\u5B8C\u6210",
   "skills.status.failed": "\u5931\u8D25",
   "skills.status.cancelled": "\u5DF2\u53D6\u6D88",
+  "git.noPath": "{ref} \u4E2D\u6CA1\u6709 {path}",
   "skills.noFile": "\u5DE5\u4F5C\u533A\u4E2D\u627E\u4E0D\u5230\u6B64\u5BA1\u67E5\u6587\u4EF6",
   "agent.ask": "\u63D0\u95EE",
   "agent.askTitle": "\u5C31\u6B64\u8BA8\u8BBA\u8BE2\u95EE\u667A\u80FD\u4F53\u4F1A\u8BDD",
@@ -4395,6 +4430,14 @@ var zh = {
 // src/i18n.ts
 var CATALOGS = { en, ko, ja, zh, es, fr, pt };
 var current = "en";
+var MARK = "\u2063i18n:";
+var coded = (key, params) => `${MARK}${key}${params ? JSON.stringify(params) : ""}`;
+function codeOf(s) {
+  const at2 = typeof s === "string" ? s.indexOf(MARK) : -1;
+  if (at2 < 0) return void 0;
+  const key = s.slice(at2 + MARK.length).split("{")[0];
+  return key in en ? key : void 0;
+}
 function t(key, params = {}, loc = current) {
   return format(CATALOGS[loc][key] ?? en[key], params, loc);
 }
@@ -5404,14 +5447,10 @@ async function gitShow(cwd, ref, path) {
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error("ref must be a plain git ref");
   if (!isRepoPath(path)) throw new Error("path must be inside the repository");
   const at2 = refs.length === 2 ? (await run(cwd, ["merge-base", ...refs])).trim() : ref;
-  return new Promise(
-    (resolve3, reject) => execProgram(
-      "git",
-      ["-C", cwd, "show", `${at2}:${path}`],
-      { maxBuffer: 8 * 1024 * 1024 },
-      (error, stdout) => error ? reject(new Error(`${path} is not in ${ref}`)) : resolve3(stdout)
-    )
-  );
+  const text2 = await new Promise((resolve3) => execProgram("git", ["-C", cwd, "show", `${at2}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => resolve3(error ? void 0 : stdout)));
+  if (text2 !== void 0) return text2;
+  const listed = await run(cwd, ["ls-tree", "--name-only", at2, "--", literal(path)]).catch(() => void 0);
+  throw new Error(listed?.trim() === "" ? coded("git.noPath", { path, ref }) : `${path} is not in ${ref}`);
 }
 function gitDiff(cwd, base, head) {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error("base and head must be plain git refs"));
@@ -5744,6 +5783,16 @@ function sameSymptom(e, f) {
 }
 
 // src/gh-model.ts
+var givenTexts = (files) => files.flatMap(
+  (f) => ["base", "head"].flatMap((side) => {
+    const text2 = f.content?.[side];
+    if (text2 === void 0) return [];
+    const path = side === "base" ? f.previousPath ?? f.path : f.path;
+    return [{ key: `${side}:${path}`, side, path, text: text2 }];
+  })
+);
+var sideText = (read) => read.catch((e) => codeOf(String(e)) === "git.noPath" ? "" : Promise.reject(e));
+var ownFiles = (files, real, texts) => givenTexts(files).some((g) => g.text !== texts.get(g.key)) || changedFiles(files.map((f) => f.hunks ? f : real.find((x) => x.path === f.path) ?? f), real).length > 0;
 var diffKey = (files) => JSON.stringify(files.map((f) => [f.path, f.previousPath ?? "", (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]));
 function changedFiles(before, after) {
   const was = new Map(before.map((f) => [f.path, diffKey([f])]));
@@ -6045,7 +6094,9 @@ ${shaped.errors.join("\n")}`);
   if (repo?.headSha && args.files !== void 0 && !into) {
     const real = await gitDiff(root, repo.mergeBase ?? repo.base, repo.headSha).catch(() => []);
     const { headSha, ...rest } = repo;
-    if (changedFiles(reviewFiles.map((f) => f.hunks ? f : real.find((x) => x.path === f.path) ?? f), real).length) kept = { ...rest, readAt: headSha };
+    const at2 = { base: `${repo.mergeBase ?? repo.base}...${headSha}`, head: headSha };
+    const texts2 = new Map(await Promise.all(givenTexts(reviewFiles).map(async (g) => [g.key, await sideText(gitShow(top, at2[g.side], g.path)).catch(() => void 0)])));
+    if (ownFiles(reviewFiles, real, texts2)) kept = { ...rest, readAt: headSha };
   }
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === "deleted").map((f) => f.path));
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : void 0]));

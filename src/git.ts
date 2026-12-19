@@ -5,6 +5,7 @@ import { lstat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve as fullPath, sep } from 'node:path'
 import { bothSides, isRepoPath, type DiffLine, type Hunk, type ReviewFile } from './format'
+import { coded } from './i18n'
 
 const WIN = process.platform === 'win32'
 /** A folder named in full: `/x`; on Windows `C:\x` or `\\srv\x`, never `\x` or `C:x`, which depend on the current drive or folder. */
@@ -207,11 +208,11 @@ export async function gitShow(cwd: string, ref: string, path: string): Promise<s
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error('ref must be a plain git ref')
   if (!isRepoPath(path)) throw new Error('path must be inside the repository')
   const at = refs.length === 2 ? (await run(cwd, ['merge-base', ...refs])).trim() : ref
-  return new Promise((resolve, reject) =>
-    execProgram('git', ['-C', cwd, 'show', `${at}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) =>
-      error ? reject(new Error(`${path} is not in ${ref}`)) : resolve(stdout)
-    )
-  )
+  const text = await new Promise<string | undefined>((resolve) => execProgram('git', ['-C', cwd, 'show', `${at}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => resolve(error ? undefined : stdout)))
+  if (text !== undefined) return text
+  // Not at that commit (an added file's base, a deleted file's head) has its own code; anything else is git failing.
+  const listed = await run(cwd, ['ls-tree', '--name-only', at, '--', literal(path)]).catch(() => undefined)
+  throw new Error(listed?.trim() === '' ? coded('git.noPath', { path, ref }) : `${path} is not in ${ref}`)
 }
 
 /** The branch's own changes: from the merge base, so commits that landed on base since are not shown as reverted. */
