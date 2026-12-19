@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { assert, mockEditorHost, test } from 'orca/testing'
 import { reduce } from '../src/decisions'
 import { parseReview, serializeReview, type ParseResult, type Review } from '../src/format'
-import { mergeReview, revertToDisk, sameAsShown, start } from './sync'
+import { mergeReview } from '../src/merge'
+import { revertToDisk, sameAsShown, start } from './sync'
 
 const text = readFileSync(new URL('../examples/sample.orcareview', import.meta.url), 'utf8')
 const at = '2026-12-17T10:00:00Z'

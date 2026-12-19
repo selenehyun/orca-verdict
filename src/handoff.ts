@@ -42,8 +42,6 @@ export const AGAIN_PROMPT = (file: string, id: string, previous: string) =>
     'Do not change code, commit or post anything: Verdict opens the new round by itself once it exists.'
   ].join(' ')
 
-export { submissionKey } from './decisions'
-
 /** Folders a review file is not looked for in: dependencies, build output, VCS. */
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 'coverage', '.next'])
 /** Every .orcareview file under `root` (hidden folders but .orca, and SKIP, left out).
@@ -120,7 +118,7 @@ export type { HandoffResult }
 
 type Ws = { id: string; name: string; path: string }
 const RESUMABLE = new Set(['claude', 'codebuddy', 'codex', 'qoder', 'qoder-cn', 'qwen-code', 'gemini', 'antigravity', 'opencode', 'opencode2', 'pi', 'mimo-code', 'droid', 'grok', 'devin', 'omp', 'prime-agent', 'copilot', 'cursor', 'kimi', 'muse', 'zcode', 'dsh', 'jcode', 'kiro', 'hermes'])
-const IDLE = new Set(['done', 'waiting'])
+export const IDLE = new Set(['done', 'waiting'])
 
 /** Waits for the saved file to say `submitted`, then hands the fix over once for that submission. */
 export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: HandoffOptions): Promise<HandoffResult> {

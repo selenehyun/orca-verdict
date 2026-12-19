@@ -7,22 +7,20 @@ import { randomUUID } from 'node:crypto'
 import { basename, isAbsolute, join, relative } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { ghPrChecks, gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot } from './git'
+import { gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot } from './git'
 import { ghChecks } from './checks'
-import { AGAIN_PROMPT, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, newestReviewFile, writeSubmitted, type HandoffResult } from './handoff'
-import type { ReviewFile } from './format'
+import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, inWorkspace, newestReviewFile, tailOf, writeSubmitted, type HandoffResult } from './handoff'
+import { parseReview, type ReviewFile } from './format'
 import './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
-import { parseReview } from './format'
-import { resend, roundDone } from './decisions'
 import { excludeReviews, recordDecisions } from './ledger-io'
 import { importId } from './import'
 import { callTool } from '../mcp/tools'
+import { ghPrChecks } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPullRequest, resolvePrInput } from './gh-worker'
 import { closeRequests, directorRequests, sessionRequests } from './agent-session'
 export { LATENCY_KEY, PR_WARM_KEY } from './agent-session'
-import { agentWaiter, inWorkspace, tailOf } from './handoff'
-import { marksOf, newsSince, type Marks } from './decisions'
+import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
 
 const STATUS_ITEM = 'review'
 /** A review editor's status report counts this long; its editor re-sends every 30 s while visible. */
@@ -311,7 +309,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         // keyed as review_get_decisions keys them: by the file name when the review has no id.
         if (sub?.ok) await recordDecisions(ws.path, { ...sub.review, id: sub.review.id ?? basename(file).replace(/\.orcareview$/, '') }).catch((e: Error) => orca.log(`ledger not written: ${e.message}`))
       }
-      const fixAgent = await orca.settings.get('fixAgent').then((v) => (typeof v === 'string' && v.trim() ? v.trim() : 'claude'), () => 'claude')
+      const fixAgent = await fixAgentSetting()
       const to = { panel: panel.id }
       const inFocus = () => resolveWorkspace(orca).then((w) => w.id === ws.id, () => false)
       let waitingOn: string | undefined

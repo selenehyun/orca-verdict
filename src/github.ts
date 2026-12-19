@@ -7,7 +7,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { coded } from './i18n'
-import { parseUnifiedDiff } from './git'
+import { isSafeRef, parseUnifiedDiff } from './git'
 import type { ReviewFile, Review } from './format'
 import type { DiffSide, GhComment, GhErrorCode, GhThread, LineAnchor, PrMeta, ViewedState } from './gh-model'
 
@@ -23,11 +23,11 @@ export class GhError extends Error {
 
 const GH_PATHS = ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
 /** Runs `gh` (on PATH, then where Homebrew puts it: Orca started from the Dock has a short PATH). */
-export function ghExec(cwd?: string): Exec {
+export function ghExec(cwd?: string, timeout = 60_000): Exec {
   let found: string | undefined
   const once = (bin: string, args: string[], stdin?: string) =>
     new Promise<ExecResult>((resolve) => {
-      const child = execFile(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout: 60_000, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
+      const child = execFile(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
         const code = (error as { code?: unknown } | null)?.code
         resolve({ code: typeof code === 'number' ? code : error ? -1 : 0, stdout: String(stdout), stderr: String(stderr), ...(code === 'ENOENT' ? { missing: true } : {}) })
       })
@@ -42,6 +42,16 @@ export function ghExec(cwd?: string): Exec {
     }
     return { code: -1, stdout: '', stderr: '', missing: true }
   }
+}
+
+/** `gh pr checks <head>` in the workspace: GitHub's checks on the PR for that branch. */
+export async function ghPrChecks(cwd: string, head: string): Promise<{ available: boolean; reason?: 'noGh' | 'noPr'; json?: string }> {
+  if (!isSafeRef(head)) return { available: false, reason: 'noPr' }
+  // 20 s: under the editor's default request timeout, so a hung gh reads as no PR rather than a failed request.
+  const r = await ghExec(cwd, 20_000)(['pr', 'checks', head, '--json', 'name,bucket,link'])
+  if (r.missing) return { available: false, reason: 'noGh' }
+  // 8 = some checks are still running; 1 with JSON = some failed; 1 without = no PR for the branch.
+  return r.stdout.trim().startsWith('[') ? { available: true, json: r.stdout } : { available: false, reason: 'noPr' }
 }
 
 /** `gh api --include` output: status line, headers, blank line, body. */

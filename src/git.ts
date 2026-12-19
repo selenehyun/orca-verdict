@@ -131,21 +131,3 @@ export async function gitChangedSince(cwd: string, snap: string): Promise<Review
   if (!/^[0-9a-f]{7,64}$/.test(snap)) throw new Error('snap must be a commit sha')
   return parseUnifiedDiff(await run(cwd, ['diff', '--no-color', '--no-ext-diff', '-U0', snap, '--']))
 }
-
-/** `gh pr checks <head>` in the workspace: GitHub's checks on the PR for that branch. `gh` is looked for on
- *  PATH, then where Homebrew puts it (Orca started from the Dock has a short PATH). */
-export async function ghPrChecks(cwd: string, head: string): Promise<{ available: boolean; reason?: 'noGh' | 'noPr'; json?: string }> {
-  if (!isSafeRef(head)) return { available: false, reason: 'noPr' }
-  for (const gh of ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']) {
-    const r = await new Promise<{ missing?: boolean; out: string; code: number }>((resolve) =>
-      execFile(gh, ['pr', 'checks', head, '--json', 'name,bucket,link'], { cwd, maxBuffer: 4 * 1024 * 1024, timeout: 20_000 }, (error, stdout) => {
-        const code = (error as { code?: unknown } | null)?.code
-        resolve({ missing: code === 'ENOENT', out: stdout, code: typeof code === 'number' ? code : error ? -1 : 0 })
-      })
-    )
-    if (r.missing) continue
-    // 8 = some checks are still running; 1 with JSON = some failed; 1 without = no PR for the branch.
-    return r.out.trim().startsWith('[') ? { available: true, json: r.out } : { available: false, reason: 'noPr' }
-  }
-  return { available: false, reason: 'noGh' }
-}

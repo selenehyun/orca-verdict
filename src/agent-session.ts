@@ -8,7 +8,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies } from './ask-reply'
-import { agentWaiter, deliver, findReviewFile, inWorkspace, tailOf } from './handoff'
+import { agentWaiter, deliver, findReviewFile, IDLE, inWorkspace, tailOf } from './handoff'
 import { askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, importPrompt, listArgs, parseListOutput, runSkillPrompt, type Skill, startRun } from './skills'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -56,7 +56,6 @@ async function remoteFor(orca: OrcaWorkerApi, name: string): Promise<string | un
   return workspaces.find((w) => w.hostId !== 'local' && w.hostId !== null && (w.project?.toLowerCase() === n || w.path.toLowerCase().split(/[\\/]/).at(-1) === n))?.name
 }
 
-const IDLE = new Set(['done', 'waiting'])
 async function liveAgent(orca: OrcaWorkerApi, ws: Ws): Promise<SessionAgent | undefined> {
   const live = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => a.terminalId)
   const a = live.sort((x, y) => Number(IDLE.has(y.state)) - Number(IDLE.has(x.state)) || y.stateStartedAt - x.stateStartedAt)[0]

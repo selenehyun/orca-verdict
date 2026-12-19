@@ -5,7 +5,7 @@ import { checkSummary, checksOf, ghChecks } from './checks'
 import { reduce } from './decisions'
 import { deltaItems, deltaOf, isEmpty, markSeen, snapshot } from './decisions'
 import { parseReview, serializeReview, type Review, type ReviewFile } from './format'
-import { submissionKey } from './handoff'
+import { submissionKey } from './decisions'
 
 const load = (): Review => {
   const r = parseReview(readFileSync(new URL('../examples/sample-30.orcareview', import.meta.url), 'utf8'))
