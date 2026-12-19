@@ -57,9 +57,13 @@ export async function sent<K extends Grows>(name: K, input: Exclude<PluginReques
   return paced(() => orca.plugin.request(name as Grows, (token ? { upload: token } : input) as never, options)) as Promise<PluginRequestOutput<K>>
 }
 
+/** The tab's binding to its file (editor/main.ts sets `rebind`): the worker answered handoff.rebind (it restarted, the bind
+ *  failed, the file is gone), so the tab finds its file again; the press that got the answer is made once more by the person. */
+export const tab = { rebind: () => {} }
 /** A failed host call in plain words: Orca giving up waiting, or Verdict not approved, says what to do; the
  *  rest (the worker's coded messages, other host codes a handler may pass on) keeps its own message. */
 export function why(e: unknown): string {
+  if (codeOf(e instanceof Error ? e.message : String(e)) === 'handoff.rebind') tab.rebind()
   const code = (e as { code?: unknown } | null)?.code
   if (code === 'timeout') return coded('error.host.timeout')
   if (code === 'consent_required') return coded('error.host.consent')

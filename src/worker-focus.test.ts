@@ -219,13 +219,16 @@ async function twoCopies(ctx: Ctx, agents: () => { terminalId: string; state: st
   const host = hostWith()
   const where = { workspacePath: root, home: bot, review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file(bot)) } }
   const run = async () => JSON.parse(await readFile(file(bot), 'utf8')).skillRun as { items: { status: string; note?: string }[] } | undefined
-  return { root, bot, git, file, focus, host, hostWith, sent, where, run }
+  // The editor's tab binds to its file when it opens (no panel named: the requests below name none either).
+  const bind = async () => void (await worker!.request('review.bind', { ...where.review, tags: await tagsOf(file(bot)) }))
+  return { root, bot, git, file, focus, host, hostWith, sent, where, run, bind }
 }
 
 test('skills: the ask on open leaves the focus alone; a run goes to the chosen session only', async () => {
   let agents = [{ terminalId: 't-1', state: 'done' }, { terminalId: 't-2', state: 'done' }]
-  const { bot, file, host, sent, where, run } = await twoCopies(inBot, () => agents)
+  const { bot, file, host, sent, where, run, bind } = await twoCopies(inBot, () => agents)
   worker = await mountWorker(main, { host })
+  await bind()
   await assert.rejects(worker.request('skills.ask', { ...where, session: 't-1' }), /handoff\.retryInWorkspace/)
   agents = [{ terminalId: 't-1', state: 'blocked' }]
   await assert.rejects(worker.request('skills.ask', { ...where, session: 't-1' }))
@@ -246,8 +249,9 @@ test('skills: the ask on open leaves the focus alone; a run goes to the chosen s
 
 test('skills: a session just opened is waited for; the workspace shows only once its agent is there', async () => {
   let agents: { terminalId: string; state: string }[] = []
-  const { host, sent, where } = await twoCopies(inBot, () => agents, () => ['t-1'])
+  const { host, sent, where, bind } = await twoCopies(inBot, () => agents, () => ['t-1'])
   worker = await mountWorker(main, { host })
+  await bind()
   const asked = worker.request('skills.run', { ...where, session: 't-1', names: ['code-review'] })
   await until(() => host.callsOf('terminal.list').length > 0, 'it looks for the session')
   assert.deepEqual([sent, host.callsOf('workspace.open')], [[], []])
@@ -259,17 +263,19 @@ test('skills: a session just opened is waited for; the workspace shows only once
 })
 
 test('a question about a finding names the file its editor is bound to, not the copy beside the agent', async () => {
-  const { bot, git, file, host, sent } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
+  const { bot, git, file, host, sent, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
   await git('remote', 'add', 'origin', 'https://github.com/o/r.git')
   worker = await mountWorker(main, { host })
+  await bind()
   await worker.request('agent.ask', { workspacePath: bot, github: { owner: 'o', repo: 'r' }, prompt: 'why?', review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file(bot)) }, findingId: 'f1' })
   assert.ok(sent[0].text.includes(`review_answer { path: "${file(bot)}", findingId: "f1", workspace: "${bot}"`), sent[0].text)
 })
 
 test('a restarted worker goes on with a run once its workspace is in focus, and never moves the focus itself', async () => {
   let state = 'working'
-  const { focus, host, hostWith, where, run } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state }])
+  const { focus, host, hostWith, where, run, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state }])
   worker = await mountWorker(main, { host })
+  await bind()
   await worker.request('skills.run', { ...where, session: 't-1', names: ['self-review'], typed: ['self-review'] })
   await worker.deactivate() // the session still works on something else: /self-review was not typed yet
   state = 'done'
@@ -287,10 +293,11 @@ test('a restarted worker goes on with a run once its workspace is in focus, and 
 
 test('a restart between a failed skill and the next one’s prompt still sends that prompt, once', async () => {
   let state = 'done'
-  const { host, hostWith, where, run } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state }])
+  const { host, hostWith, where, run, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state }])
   // The terminal refuses /self-review and shows a question: code-review runs next, and its prompt waits for the answer.
   host.respond('terminal.sendText', () => ((state = 'waiting'), { accepted: false }))
   worker = await mountWorker(main, { host })
+  await bind()
   await worker.request('skills.run', { ...where, session: 't-1', names: ['self-review', 'code-review'], typed: ['self-review'] })
   await until(async () => (await run())!.items[1].status === 'running', 'the next skill runs', 5000)
   await worker.deactivate()
@@ -310,8 +317,9 @@ test('a restart between a failed skill and the next one’s prompt still sends t
 test('a closed session ends the whole run, whichever skill runs, and Orca’s focus stays', async () => {
   for (const [names, typed] of [[['self-review', 'code-review'], ['self-review']], [['code-review', 'self-review'], ['self-review']], [['code-review', 'simplify'], []]]) {
     let agents = [{ terminalId: 't-1', state: 'working' }]
-    const { focus, host, where, run } = await twoCopies(inRepo, () => agents)
+    const { focus, host, where, run, bind } = await twoCopies(inRepo, () => agents)
     worker = await mountWorker(main, { host })
+    await bind()
     await worker.request('skills.run', { ...where, session: 't-1', names, typed })
     focus.ctx = inBot
     agents = []
@@ -324,11 +332,12 @@ test('a closed session ends the whole run, whichever skill runs, and Orca’s fo
 })
 
 test('a run its file says is going, with no driver saved, is taken over when a tab asks for its skills', async () => {
-  const { bot, file, host, where } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
+  const { bot, file, host, where, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
   // A worker went away between writing the run and saving its driver: storage knows nothing of it.
   const review = JSON.parse(await readFile(file(bot), 'utf8'))
   await writeFile(file(bot), JSON.stringify({ ...review, skillRun: { session: 't-1', id: 'orphan01', items: [{ name: 'self-review', status: 'running', typed: true }] } }))
   worker = await mountWorker(main, { host })
+  await bind()
   await worker.request('skills.ask', { ...where, review: { ...where.review, tags: await tagsOf(file(bot)) }, session: 't-1' }).catch(() => null)
   await until(() => host.callsOf('terminal.sendText').some((c) => (c as { text: string }).text === '/self-review'), 'the run goes on', 5000)
 })
@@ -340,23 +349,27 @@ test('a run in a workspace Orca no longer lists is still cancelled, from the edi
   await writeFile(file, JSON.stringify({ version: 4, id: 'rev-1', title: 'PR', files: [{ path: 'a.ts', hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }], findings: [], skillRun: { session: 't-1', id: 'run00001', items: [{ name: 'code-review', status: 'running' }] } }))
   const host = hostOn(root, bot, { ctx: inBot }, { 'workspace.list': { workspaces: [{ id: 'ws-bot', kind: 'folder', name: '올치', path: bot, branch: null, hostId: 'local' }], truncated: false } })
   worker = await mountWorker(main, { host })
+  await worker.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file) })
   await worker.request('skills.cancel', { workspacePath: root, home: bot, bound: bot, review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file) }, run: 'run00001' })
   assert.equal(JSON.parse(await readFile(file, 'utf8')).skillRun.items[0].status, 'cancelled')
-  // A copy whose binding failed names the original's folder only as a hint: the original's run is left alone.
+  // A tab whose bind failed (its text is the original's, which no listed workspace holds) is asked to bind again: the
+  // original's run is left alone.
   const original = join(root, '.orca', 'reviews', 'pr.orcareview')
   await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
   await writeFile(original, (await readFile(file, 'utf8')).replace('"cancelled"', '"running"'))
-  await assert.rejects(worker.request('skills.cancel', { workspacePath: root, home: root, review: { title: 'PR', findingIds: [], id: 'rev-1' }, run: 'run00001' }), /skills\.noFile/)
+  await assert.rejects(worker.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(original) }), /handoff\.notThisFile/)
+  await assert.rejects(worker.request('skills.cancel', { workspacePath: root, home: root, review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(original) }, run: 'run00001' }), /handoff\.rebind/)
   assert.equal(JSON.parse(await readFile(original, 'utf8')).skillRun.items[0].status, 'running')
   // A run a build before run ids wrote has none: '' names it in the bound file.
   const old = JSON.parse(await readFile(file, 'utf8'))
   await writeFile(file, JSON.stringify({ ...old, skillRun: { session: 't-1', items: [{ name: 'code-review', status: 'running' }] } }))
+  await worker.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file) })
   await worker.request('skills.cancel', { workspacePath: root, home: bot, bound: bot, review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file) }, run: '' })
   assert.equal(JSON.parse(await readFile(file, 'utf8')).skillRun.items[0].status, 'cancelled')
 })
 
 test('a restarted worker takes over only the record of the run its file holds', async () => {
-  const { root, bot, file, hostWith } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
+  const { root, bot, file, hostWith, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
   const review = JSON.parse(await readFile(file(bot), 'utf8'))
   await writeFile(file(bot), JSON.stringify({ ...review, skillRun: { session: 't-1', id: 'runa0001', items: [{ name: 'self-review', status: 'running', typed: true }] } }))
   const ws = { id: 'ws-repo', name: 'feature', path: root }
@@ -364,6 +377,7 @@ test('a restarted worker takes over only the record of the run its file holds', 
   const storage = { 'skills.drives': { [`${file(bot)}\nrunb0002`]: { ws, run: 'runb0002' }, [`${file(bot)}\nruna0001`]: { ws, run: 'runa0001', sent: { name: 'self-review', run: 'runa0001', what: 'name', at: Date.now() } } } }
   const host = hostWith(storage)
   worker = await mountWorker(main, { host })
+  await bind()
   // runa0001's record is the one taken over (kept, with its sent skill); runb0002's state never drives anything.
   await until(() => Object.keys((host.data().storage['skills.drives'] ?? {}) as object).join() === `${file(bot)}\nruna0001`, 'only runa0001 is kept', 5000)
   await new Promise((ok) => setTimeout(ok, 2500))
@@ -372,10 +386,11 @@ test('a restarted worker takes over only the record of the run its file holds', 
 })
 
 test('a second run pressed while one runs is saved beside it: the first run’s sent skill is never overwritten', async () => {
-  const { bot, file, hostWith, where } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
+  const { bot, file, hostWith, where, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
   const writes: { key: string; value: Record<string, { sent?: unknown }> }[] = []
   const host = hostWith({}, { 'storage.set': (p: { key: string; value: Record<string, { sent?: unknown }> }) => (writes.push(JSON.parse(JSON.stringify(p))), null) })
   worker = await mountWorker(main, { host })
+  await bind()
   await worker.request('skills.run', { ...where, session: 't-1', names: ['self-review'], typed: ['self-review'] })
   await until(() => writes.some((w) => Object.values(w.value ?? {}).some((d) => d.sent)), 'the first run’s /self-review is recorded', 5000)
   // Another tab, not yet showing the run, presses 실행: its record is saved before the file refuses it.

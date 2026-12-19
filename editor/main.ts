@@ -13,7 +13,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
 import { mountGithub } from './github'
 import { mountSkills } from './skills'
-import { pendingActions, waits, whole, why } from './pending'
+import { pendingActions, tab, waits, whole, why } from './pending'
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
@@ -126,6 +126,15 @@ let checksSeenAt: string | undefined
 /** The workspace that holds this editor's file (review.bind, once when it opens). Never the focus at
  *  request time: the person may have moved it to a bot chat or another worktree since. */
 let home: string | undefined
+/** The worker generation that bound this tab: another one starting has no binding for it. */
+let boundGen: string | undefined
+// Bound again (the worker lost the binding): only in the workspace it was bound to, so it never lands on another copy.
+tab.rebind = () => {
+  if (!review) return
+  const was = home
+  home = boundGen = undefined
+  void bindHome(review, was)
+}
 /** The review's workspace for a worker request. Orca rejects an input with an undefined field
  *  ("input: Invalid input"), so with neither a bound workspace nor `repo.workspacePath` it sends none. */
 export const inWorkspace = (r: Review | undefined) => {
@@ -332,7 +341,8 @@ export function openInOrca(path = currentLine?.file ?? current()?.file) {
     .catch((e: Error) => flash(t('error.openFile', { error: textOf(why(e)) })))
 }
 listenHandoff()
-orca.plugin.on('worker.started', ({ gen }) => waits.started(gen))
+// A restarted worker has no binding for this tab: bound again at once, where it was bound before.
+orca.plugin.on('worker.started', ({ gen }) => (waits.started(gen), boundGen !== undefined && gen !== boundGen && tab.rebind()))
 
 // ---- rendering ----
 /** A finding's level in the open review's scale (its label and tone colour). */
@@ -637,12 +647,12 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promis
 
 /** The workspace that holds this file, once. A worker reload drops the call: asked again a few times
  *  before the requests go without a workspace. A remote workspace is final: it says so on a line of its own. */
-async function bindHome(r: Review) {
+async function bindHome(r: Review, rebound?: string) {
   for (let tries = 3; !home && tries > 0; tries--) {
     home = await orca.plugin
-      .request('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags() })
+      .request('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags(), ...(rebound ? { rebound } : {}) })
       .then(
-        (x) => (x.gen && waits.seen(x.gen), x.workspacePath),
+        (x) => (x.gen && waits.seen(x.gen), (boundGen = x.gen), x.workspacePath),
         async (e: unknown) => {
           const code = codeOf(String(e))
           if (code === 'workspace.remote') return ((tries = 0), (unreachable = textOf(String(e))), render(), undefined)

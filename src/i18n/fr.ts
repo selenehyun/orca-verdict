@@ -37,6 +37,7 @@ export const fr: Catalog = {
   'handoff.ambiguous': "Plusieurs fichiers contiennent cette revue et l'onglet ne peut pas savoir lequel il a ouvert ({files}). Enregistrez l'onglet ou supprimez les copies inutiles, puis réessayez",
   'handoff.olderTab': "Cet onglet vient d'une ancienne version de Verdict : sa demande ne se distingue pas d'une nouvelle transmission. Rechargez l'onglet, puis envoyez ou redemandez",
   'handoff.notThisFile': "Le fichier de revue sur le disque n'est pas le texte ouvert dans cet onglet : il a changé ou a été déplacé ({files}). Enregistrez l'onglet ou attendez un instant, puis réessayez",
+  'handoff.rebind': 'Cet onglet a perdu son fichier de revue (Verdict a redémarré, ou le fichier a été déplacé ou supprimé). Il le recherche : réessayez',
   'handoff.duplicate': "Ces décisions ont déjà été confiées à l'agent",
   'handoff.unsure': "Orca a cessé d'attendre, mais la transmission est peut-être encore en cours. Vérifiez avant de renvoyer ; rien n'est envoyé deux fois.",
   'handoff.check': "Vérifier",

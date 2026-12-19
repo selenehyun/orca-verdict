@@ -5,7 +5,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, sep } from 'node:path'
-import { type Handoff, type HandoffResult, parseReview, type Review, serializeReview, textTag } from './format'
+import { type Finding, type Handoff, type HandoffResult, parseReview, type Review, serializeReview, textTag } from './format'
 import { coded } from './i18n'
 import type { Uploaded } from './protocol'
 import { ASKS, IDLE, typable } from './skills'
@@ -58,36 +58,30 @@ async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, foun
   return found
 }
 
-/** The review file the editor has open: the one with this review id when the editor knows it, else this title and these
- *  finding ids, whose text is one the tab last had from disk or wrote (`tags`, editor/sync.ts diskTags). Orca gives the
- *  editor's frame no path, so this is the one rule for which file a tab is, and nothing is read or written by guess.
- *  `own`: the workspace the tab was bound to when it opened. When it holds the review it is the only place looked at: a
- *  file there whose text the tab does not have is the tab lagging behind a write (refused), never a copy elsewhere.
- *  Otherwise every workspace in `dirs`, where a tie of identical copies goes to the one in `focused`. Undefined when no
- *  file holds the review; a tab from a build that sends no tags is told to reload. */
-export async function findReviewFile(dirs: string[], title: string, ids: string[], id: string | undefined, tags: string[] | undefined, where: { own?: string; focused?: string } = {}): Promise<string | undefined> {
+/** The review file a tab opens (review.bind; later requests use the file it found): the one with this review id when the
+ *  editor knows it, else this title and these finding ids, whose text is one the tab last had from disk or wrote (`tags`,
+ *  editor/sync.ts diskTags). Orca gives the editor's frame no path, so this is the one rule for which file a tab is, and
+ *  nothing is read or written by guess. `dirs`: the workspaces; each file belongs to the deepest that holds it (a worktree
+ *  nested in another is its own). A tie of identical copies goes to the one in `focused`; `only` looks in that workspace
+ *  alone. Undefined when no file holds the review; a tab from a build that sends no tags is told to reload. */
+export async function findReviewFile(dirs: string[], title: string, ids: string[], id: string | undefined, tags: string[] | undefined, where: { focused?: string; only?: string } = {}): Promise<string | undefined> {
   const want = [...ids].sort().join('\n')
-  const holding = async (roots: string[]) => {
-    const hits = new Map<string, string>() // file → its text's tag
-    for (const dir of new Set(roots)) {
-      for (const file of await reviewFiles(dir)) {
-        if (hits.has(file)) continue // a workspace inside another
-        const text = await readFile(file, 'utf8').catch(() => '')
-        if (id !== undefined && !text.includes(id)) continue // most files are not it: skip their parse
-        const r = parseReview(text)
-        if (r.ok && (id !== undefined ? r.review.id === id : r.review.title === title && r.review.findings.map((f) => f.id).sort().join('\n') === want)) hits.set(file, textTag(text))
-      }
+  const owner = (file: string) => dirs.filter((d) => isInside(d, file)).sort((a, b) => b.length - a.length)[0]
+  const hits = new Map<string, string>() // file → its text's tag
+  for (const dir of new Set(where.only ? [where.only] : dirs)) {
+    for (const file of await reviewFiles(dir)) {
+      if (hits.has(file) || (where.only && owner(file) !== where.only)) continue // a workspace inside another
+      const text = await readFile(file, 'utf8').catch(() => '')
+      if (id !== undefined && !text.includes(id)) continue // most files are not it: skip their parse
+      const r = parseReview(text)
+      if (r.ok && (id !== undefined ? r.review.id === id : r.review.title === title && r.review.findings.map((f) => f.id).sort().join('\n') === want)) hits.set(file, textTag(text))
     }
-    return hits
   }
-  let hits = where.own ? await holding([where.own]) : new Map<string, string>()
-  const inOwn = hits.size > 0
-  if (!inOwn) hits = await holding(dirs)
   if (!hits.size) return undefined
   if (!tags) throw new Error(coded('handoff.olderTab'))
   let mine = [...hits].filter(([, tag]) => tags.includes(tag)).map(([file]) => file)
   const focused = where.focused
-  if (!inOwn && mine.length > 1 && focused && mine.filter((f) => isInside(focused, f)).length === 1) mine = mine.filter((f) => isInside(focused, f))
+  if (mine.length > 1 && focused && mine.filter((f) => owner(f) === focused).length === 1) mine = mine.filter((f) => owner(f) === focused)
   if (mine.length === 1) return mine[0]
   throw new Error(coded(mine.length ? 'handoff.ambiguous' : 'handoff.notThisFile', { files: [...(mine.length ? mine : hits.keys())].join(', ') }))
 }
@@ -140,6 +134,9 @@ export type HandoffOptions = {
   say?: (text: string, wait?: { terminalId: string; agent: string }) => void
   /** The person sends again a submission whose delivery is unknown (a worker went away mid-way), knowing the agent may have it. */
   resend?: boolean
+  /** The findings as the file held them before this request wrote its submission: what was submitted then reads an older
+   *  key (resend), not what the press just submitted. */
+  proof?: Finding[]
 }
 export type { HandoffResult }
 
@@ -155,7 +152,7 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
   // Asked again: the file holds nothing the agent did not get, so there is no save to wait for. Else it must hold a
   // submission the agent did not get: every decision submitted (a draft an older tab saved before its press is not one,
   // and its key would leave the draft out), and something new against the last hand-off.
-  const got = (r: Review) => !!r.handoff && !resend(r, r.handoff.key).changed
+  const got = (r: Review) => !!r.handoff && !resend(r, r.handoff.key, o.proof).changed
   const drafts = (r: Review) => r.findings.some((f) => !!f.decision && !f.decision.submitted && needsDecision(f) && !handedOver(r, f))
   const ready = (r: Review) => (o.again ? r.status === 'submitted' || got(r) : r.status !== 'open' && !drafts(r) && !got(r))
   if (o.older && review && got(review)) throw new Error(coded('handoff.olderTab'))

@@ -37,6 +37,7 @@ export const pt: Catalog = {
   'handoff.ambiguous': 'Vários arquivos contêm esta revisão e a aba não consegue saber qual deles está aberto ({files}). Salve a aba ou remova as cópias que não usa e tente de novo',
   'handoff.olderTab': 'Esta aba é de uma versão anterior do Verdict, então o pedido não se distingue de uma nova entrega. Recarregue a aba e envie ou peça de novo',
   'handoff.notThisFile': 'O arquivo de revisão no disco não é o texto aberto nesta aba: ele mudou ou foi movido ({files}). Salve a aba ou aguarde um momento e tente de novo',
+  'handoff.rebind': 'Esta aba perdeu o arquivo da revisão (o Verdict reiniciou, ou o arquivo foi movido ou apagado). Ela está procurando de novo: tente mais uma vez',
   'handoff.duplicate': "Essas decisões já foram entregues ao agente",
   'handoff.unsure': "O Orca parou de esperar, mas a entrega ainda pode estar em andamento. Verifique antes de enviar de novo; nada é enviado duas vezes.",
   'handoff.check': "Verificar",

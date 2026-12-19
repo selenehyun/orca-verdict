@@ -237,10 +237,10 @@ export const submissionKey = (r: Review) =>
 
 /** The entries of a hand-off's key `sent`, or undefined when an older key reads more than one way. A reopened fix that
  *  was sent and has since been replaced by a newer one is served: only its mark is gone, nothing to send. */
-const sentEntries = (findings: Finding[], sent: string): Entry[] | undefined => {
+const sentEntries = (findings: Finding[], sent: string, proof = findings): Entry[] | undefined => {
   const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at]))
   const body = sent.replace(/^v\d+;/, '')
-  const list = sent.startsWith(KEY_V) ? body.split(',').filter(Boolean).map((x) => split(x)).map(([id, rest]): Entry => [unesc(id), rest]) : olderEntries(findings, body)
+  const list = sent.startsWith(KEY_V) ? body.split(',').filter(Boolean).map((x) => split(x)).map(([id, rest]): Entry => [unesc(id), rest]) : olderEntries(findings, body, proof)
   return list?.map(([id, rest]) => [id, rest.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at: string) => ((fixAt.get(id) ?? at) === at ? mark : ''))])
 }
 const split = (x: string): Entry => (x.includes(':') ? [x.slice(0, x.indexOf(':')), x.slice(x.indexOf(':') + 1)] : [x, ''])
@@ -249,7 +249,7 @@ const ENTRY = /^(open|accepted|dismissed)(=[^:]*)?(:why@[^:]*)?(:reopened@.*?)?(
 /** A key before v5 holds ids raw, so an id may hold `,` and `:` and the body may read as other entries: every reading
  *  of known ids followed by a well-formed rest (values were encoded, so a rest ends at the next `,`). More than one:
  *  the one whose states are the findings' own; still more than one (or none of them), undefined. */
-function olderEntries(findings: Finding[], body: string): Entry[] | undefined {
+function olderEntries(findings: Finding[], body: string, proof: Finding[]): Entry[] | undefined {
   const state = new Set(findings.map((f) => f.id))
   const readings: Entry[][] = []
   const walk = (p: number, acc: Entry[]): void => {
@@ -272,7 +272,7 @@ function olderEntries(findings: Finding[], body: string): Entry[] | undefined {
   // Only what the file proves picks a reading: a decision still marked submitted was in the last key as it is. A draft
   // proves nothing (it may be new since), so a key still open to more than one reading counts as not sent: sending
   // twice is undone by the agent, a decision never sent is lost.
-  const sent = findings.filter((f) => f.decision?.submitted)
+  const sent = proof.filter((f) => f.decision?.submitted)
   const own = readings.filter((r) => sent.every((f) => r.some(([id, rest]) => id === f.id && rest.startsWith(f.decision!.state))))
   return own.length === 1 ? own[0] : undefined
 }
@@ -294,8 +294,10 @@ export function settled(r: Review, only?: string): Review {
 }
 
 /** What pressing send now would hand over, against the last hand-off's key (`sent`): `changed` counts the
- *  findings whose decision differs. The agent always gets the whole review file; the count is for the button. */
-export function resend(r: Review, sent: string | undefined): { key: string; changed: number } {
+ *  findings whose decision differs. The agent always gets the whole review file; the count is for the button. `proof`:
+ *  the findings as they were before this press (the worker passes the file it read before writing the submission), whose
+ *  submitted decisions pick the reading of an older key; never the decisions the press itself submitted. */
+export function resend(r: Review, sent: string | undefined, proof = r.findings): { key: string; changed: number } {
   const next = reduce(r, { type: 'submit', at: '' }).review
   const key = submissionKey(next)
   if (sent === undefined) return { key, changed: 0 }
@@ -313,7 +315,7 @@ export function resend(r: Review, sent: string | undefined): { key: string; chan
         .map((f) => entryOf(f, uri, v2 || v3 || sent.includes('=') || after(f.decision?.at ?? ''), v2 || v3 || later(f, false), v3 || later(f, true), after(f.decision?.at ?? '')))
   // An older build let a finding outside the change keep a decision; submit now drops it, so its old entry is not a change.
   const outside = new Set(v5 || v4 ? [] : next.findings.filter((f) => !needsDecision(f)).map((f) => f.id))
-  const entries = sentEntries(r.findings, sent) // what is submitted before this press proves an older key's reading, not the press
+  const entries = sentEntries(r.findings, sent, proof) // what was submitted before this press proves an older key's reading, not the press
   // An older key that reads more than one way: every finding counts as changed, so nothing goes out or ends on its own
   // (ask again, a finished round), and a press sends it all.
   if (!entries) return { key, changed: Math.max(1, new Set(ours.map((x) => x[0])).size) }

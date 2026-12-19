@@ -57,6 +57,7 @@ test('a finished round: the status item asks the same session for the next round
   assert.match(String(await worker.command('review.openLatest')), /다시 리뷰 요청/)
   assert.equal(sent.length, 0)
   // Its editor reports; the next click asks the session that wrote it (not the newer codex one).
+  await worker.request('review.bind', { title: 'X', findingIds: ['caps', 'four'], workspacePath: root, tags: await tagsOf(first.path) }, { panel: 'review-tour' })
   await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'X', findingIds: ['caps', 'four'], workspacePath: root, tags: await tagsOf(first.path) } }, { panel: 'review-tour' })
   assert.match(String(await worker.command('review.openLatest')), /에이전트가 다시 리뷰하는 중/)
   assert.match(String(await worker.command('review.openLatest')), /에이전트가 다시 리뷰하는 중/, 'a second click while it works sends nothing')
@@ -111,6 +112,7 @@ test('a re-review agent that waits for input, then exits without the review: the
   })
   worker = await mountWorker(main, { host })
   const review = { title: 'Y', findingIds: ['caps'], workspacePath: root, tags: await tagsOf(first.path) }
+  await worker.request('review.bind', review, { panel: 'review-tour' })
   await worker.request('review.again', review, { panel: 'review-tour' })
   type Item = { text: string; tone?: string; tooltip: string }
   const last = () => host.callsOf('statusBar.update').at(-1) as Item | undefined
@@ -174,7 +176,11 @@ test('two agents need the person: the item shows the blocked one first and how m
     }
   })
   worker = await mountWorker(main, { host })
-  for (const [i, m] of made.entries()) await worker.request('review.again', { title: m.title, findingIds: ['caps'], workspacePath: root, tags: await tagsOf(paths[i]!) }, { panel: m.title })
+  for (const [i, m] of made.entries()) {
+    const tab = { title: m.title, findingIds: ['caps'], workspacePath: root, tags: await tagsOf(paths[i]!) }
+    await worker.request('review.bind', tab, { panel: m.title })
+    await worker.request('review.again', tab, { panel: m.title })
+  }
   const status = () => worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-a', state: 'working', receivedAt: Date.now() })
   const tip = async (ok: (s: string) => boolean) => {
     await until(() => ok(String((host.callsOf('statusBar.update').at(-1) as { tooltip?: string } | undefined)?.tooltip)), 'the status item tooltip changes')

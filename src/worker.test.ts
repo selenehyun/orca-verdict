@@ -116,6 +116,7 @@ test('the status item: back to the open review and its next finding; a review ou
   // No editor open yet: the newest review anywhere in the focused workspace (examples/ here).
   assert.equal(await worker.command('review.openLatest'), `Opened ${join('examples', 'sample.orcareview')}`)
   // An open editor reported its review: the click goes back to its tab and the next finding.
+  await worker.request('review.bind', { title: r.title, findingIds: r.findings.map((f: { id: string }) => f.id), tags: [textTag(sample)] })
   await worker.request('review.status', { text: '리뷰 · 판단 0/7', tone: 'warning', locale: 'ko', review: { title: r.title, findingIds: r.findings.map((f: { id: string }) => f.id), tags: [textTag(sample)] } })
   assert.equal(await worker.command('review.openLatest'), `Showing ${join('examples', 'sample.orcareview')}`)
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: join('examples', 'sample.orcareview') })
