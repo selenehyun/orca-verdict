@@ -1,7 +1,7 @@
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
 import { fileStatus, type FileStatus, type Hunk, isOneSided, type Review, type ReviewFile } from '../src/format'
-import { orderFindings } from '../src/decisions'
+import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { failNote, type HubHost } from './github'
@@ -67,7 +67,9 @@ export const sections = new Map<string, Section>()
 export function renderDiff(r: Review) {
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
-  r.files.forEach((file, i) => {
+  // A finding seen outside the change may sit in a file the diff does not have: that file gets a section of its cards.
+  const outside = [...new Set(r.findings.filter((f) => !needsDecision(f)).map((f) => f.file))].filter((p) => !r.files.some((f) => f.path === p)).map((path): ReviewFile => ({ path }))
+  ;[...r.files, ...outside].forEach((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
       s = { section: h('section', { class: 'file', 'aria-label': file.path }), head: h('header'), track: h('div', { class: 'track' }), host: h('div', { class: 'host' }), loose: h('div', { class: 'loose' }), top: h('div', { class: 'gh-top' }), layer: h('div', { class: 'zone-layer' }), sides: buildSides(file), key: '', zones: [], twins: [], split: false }
@@ -80,17 +82,18 @@ export function renderDiff(r: Review) {
     const collapsed = autoOpen(r) ? folded.has(file.path) : findings.length === 0 && !expanded.has(file.path)
     const status = fileStatus(file)
     s.section.className = `file${collapsed ? ' collapsed' : ''}${cur?.file === file.path ? ' current' : ''}${status === 'modified' ? '' : ` one-sided ${status === 'deleted' ? 'deleted' : 'added'}`}`
-    const head = fileHead(file, collapsed)
+    const away = outside.includes(file)
+    const head = fileHead(file, collapsed, away)
     s.section.replaceChild(head, s.head)
     s.head = head
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
-    const noted = !!file.note && file.note !== 'rebuilt' && !file.hunks?.length
-    s.track.hidden = s.host.hidden = collapsed || !file.hunks || noted
+    const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
+    s.track.hidden = s.host.hidden = collapsed || !file.hunks || !!note
     s.top.replaceChildren(...(collapsed ? [] : [hub.fileThreads(file.path)].filter((x): x is HTMLElement => !!x)))
     s.loose.replaceChildren(
-      ...(collapsed ? [] : noted ? [h('div', { class: 'hunk-head file-note' }, t(`file.note.${file.note!}`)), ...findings.map(renderCard)] : !file.hunks ? [h('div', { class: 'hunk-head' }, linesNote() ?? t('diff.loading')), ...findings.map(renderCard)] : [])
+      ...(collapsed ? [] : note ? [h('div', { class: 'hunk-head file-note' }, note), ...findings.map(renderCard)] : !file.hunks ? [h('div', { class: 'hunk-head' }, linesNote() ?? t('diff.loading')), ...findings.map(renderCard)] : [])
     )
-    if (!collapsed && file.hunks && !noted) {
+    if (!collapsed && file.hunks && !note) {
       // A file's editor is only redone when something it shows changed (each redo relays its zones).
       const sig = sectionSig(file, r)
       if (s.sig !== sig || !s.editor || s.drawn !== file.hunks) updateEditor(s, file, r)
@@ -99,7 +102,7 @@ export function renderDiff(r: Review) {
     }
   })
   for (const [path, s] of sections)
-    if (!r.files.some((f) => f.path === path)) {
+    if (!r.files.some((f) => f.path === path) && !outside.some((f) => f.path === path)) {
       s.editor?.dispose()
       s.models?.original.dispose()
       s.models?.modified.dispose()
@@ -135,7 +138,7 @@ function sectionSig(file: ReviewFile, r: Review): string {
 }
 
 const statusLabel = (st: Exclude<FileStatus, 'modified'>) => t(`file.${st}`)
-function fileHead(file: ReviewFile, collapsed: boolean) {
+function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
   const status = fileStatus(file)
   const { plus, minus } = lineCounts(file)
   return h(
@@ -150,9 +153,8 @@ function fileHead(file: ReviewFile, collapsed: boolean) {
     file.previousPath ? h('span', { class: 'file-status renamed', title: file.previousPath }, t('file.renamedFrom', { path: file.previousPath })) : null,
     status === 'modified' ? null : h('span', { class: `file-status ${status}` }, statusLabel(status)),
     file.note === 'rebuilt' ? h('span', { class: 'file-status', title: t('file.note.rebuiltTitle') }, t('file.note.rebuilt')) : null,
-    h('span', { class: 'plus' }, `+${plus}`),
-    h('span', { class: 'minus' }, `−${minus}`),
-    ...hub.fileHeadExtras(file.path),
+    // Outside the change: no line counts, and nothing on GitHub to mark viewed.
+    ...(away ? [] : [h('span', { class: 'plus' }, `+${plus}`), h('span', { class: 'minus' }, `−${minus}`), ...hub.fileHeadExtras(file.path)]),
     button([t('file.open'), h('kbd', {}, 'O')], { class: 'btn', 'aria-label': t('file.openAria', { path: file.path }), 'aria-keyshortcuts': 'O' }, () => openInOrca(file.path))
   )
 }

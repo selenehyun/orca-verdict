@@ -18,7 +18,7 @@ import { prKey, type PrWarm, validateWarm } from './pr-prompt'
 import { Explainer } from './explainer'
 import { Investigator } from './investigator'
 import { addCall, asLedger, type CallUsage, type Source, usageOf } from './cost'
-import type { DirectorStatus, SkillsWhere } from './protocol'
+import type { DirectorStatus, PrWhere, SkillsWhere } from './protocol'
 import { parseReview } from './format'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
@@ -34,8 +34,9 @@ const remotesOf = (cwd: string) =>
 /** `git@github.com:o/r.git`, `https://github.com/o/r(.git)` → `o/r` (lower case). */
 export const repoOfRemote = (url: string) => /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url)?.[1].toLowerCase()
 
-/** The workspace a PR belongs to: same repo (any remote), the PR's head branch preferred. */
-export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?: string): Promise<Ws | undefined> {
+/** The workspace a PR belongs to: same repo (any remote), the PR's own checkout preferred: `pr-<n>` (src/pr-local.ts names
+ *  it so when another worktree has the head branch's name, as a fork's `main` does), then the head branch. */
+export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?: string, number?: number): Promise<Ws | undefined> {
   const { workspaces } = await orca.host.call('workspace.list')
   const local = workspaces.filter((w) => w.hostId === 'local' || w.hostId === null)
   // Every folder's remotes at once: one git call per workspace, in sequence, held up each 질문 and 실행.
@@ -46,7 +47,8 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
     const hits = remotes[i].filter(([, u]) => repoOfRemote(u) === repo.toLowerCase())
     if (hits.length) same.push({ ...w, origin: hits.some(([n]) => n === 'origin') })
   })
-  return same.find((w) => branch && w.branch?.replace(/^refs\/heads\//, '') === branch) ?? same.find((w) => w.origin) ?? same[0]
+  const on = (name: string | undefined) => same.find((w) => name && w.branch?.replace(/^refs\/heads\//, '') === name)
+  return on(number ? `pr-${number}` : undefined) ?? on(branch) ?? same.find((w) => w.origin) ?? same[0]
 }
 
 /** A remote (SSH, runtime) workspace that looks like the repo's (its project or its folder named after it): Verdict can't read its git from here, so the refusal names it instead of saying there is none. */
@@ -70,9 +72,9 @@ export const SESSION_PROMPT = (pr: string) =>
   ].join(' ')
 
 export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
-  const place = async (workspacePath?: string, github?: { owner: string; repo: string; headRef?: string }): Promise<Ws> => {
+  const place = async (workspacePath?: string, github?: PrWhere): Promise<Ws> => {
     if (!github) return deps.resolveWorkspace(workspacePath)
-    const ws = await workspaceForPr(orca, `${github.owner}/${github.repo}`, github.headRef)
+    const ws = await workspaceForPr(orca, `${github.owner}/${github.repo}`, github.headRef, github.number)
     if (!ws) throw new Error(coded('agent.noWorkspace', { repo: `${github.owner}/${github.repo}`, remote: (await remoteFor(orca, github.repo).catch(() => undefined)) ?? 'none' }))
     return ws
   }
@@ -217,22 +219,20 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   const startSkills = async (where: SkillsWhere & { session: string; names: string[]; typed?: string[] }, { ws, file, workspace }: Awaited<ReturnType<typeof reviewOf>>) => {
     const typed = where.typed ?? []
     const { skillRun } = await updateReview(file, (r) => startRun(r, where.session, where.names, typed))
+    // Not delivered (no session, a failed look, a refused prompt): the run is dropped again.
+    const drop = async (e: unknown): Promise<never> => {
+      await updateReview(file, cancelRun).catch(() => undefined)
+      throw e
+    }
     // A typed first skill is the driver's, in a session that must be there; else it goes as a prompt.
-    // Not delivered: the run is dropped again.
     if (typed.includes(where.names[0])) {
-      const live = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.find((a) => a.terminalId === where.session)
-      if (!live) {
-        await updateReview(file, cancelRun).catch(() => undefined)
-        throw new Error(coded('skills.noSession'))
-      }
+      const live = await orca.host.call('agents.list', { workspaceId: ws.id }).then((r) => r.agents.find((a) => a.terminalId === where.session), drop)
+      if (!live) return drop(new Error(coded('skills.noSession')))
       drive(ws, file, workspace)
       return { agent: live.agent ?? 'claude', terminalId: where.session }
     }
     if (typed.length) drive(ws, file, workspace)
-    return send(ws, runSkillPrompt(file, where.names[0], workspace, skillRun?.id), where.session).catch(async (e: unknown) => {
-      await updateReview(file, cancelRun).catch(() => undefined)
-      throw e
-    })
+    return send(ws, runSkillPrompt(file, where.names[0], workspace, skillRun?.id), where.session).catch(drop)
   }
   // The skill folders' review skills (user-only ones too), merged into the agent's report by the editor.
   orca.panels.handle('skills.scan', async ({ workspacePath, agent }) => ({ list: await scanSkills((await deps.resolveWorkspace(workspacePath)).path, agent) }))

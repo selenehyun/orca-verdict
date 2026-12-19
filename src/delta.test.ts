@@ -96,6 +96,8 @@ test('send again: a note on a handed-off finding, or a choice made after an olde
   assert.equal(resend(handed, handed.handoff.key).changed, 0)
   const noted = reduce(handed, { type: 'ask', id: 'b2', entryId: 'n1', text: 'also rename it', at: later, handoff: false }).review
   assert.equal(resend(noted, handed.handoff.key).changed, 1)
+  const asked = reduce(handed, { type: 'ask', id: 'b2', entryId: 'q1', text: 'why here?', at: later, handoff: true }).review
+  assert.equal(resend(asked, handed.handoff.key).changed, 1, 'a question handed over after the hand-off')
   // Keys from before notes and choices were in them: `b2:accepted`.
   assert.equal(resend(noted, 'b2:accepted').changed, 1)
   assert.equal(resend(handed, 'b2:accepted').changed, 0)

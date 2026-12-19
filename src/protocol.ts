@@ -14,7 +14,9 @@ import type { GhLoad, Parts } from './gh-model'
 import type { Applied, Mutation } from './github'
 
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
-export type SkillsWhere = { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; home?: string; review: { title: string; findingIds: string[]; id?: string } }
+/** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
+export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
+export type SkillsWhere = { workspacePath?: string; github?: PrWhere; home?: string; review: { title: string; findingIds: string[]; id?: string } }
 
 /** The director as the editor sees it: whether plans can come, and from what. */
 export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm; /** PR mode: the model's start order and summaries are still coming; `director.open` again answers once they are there. */ warming?: boolean }
@@ -38,7 +40,7 @@ declare module 'orca' {
     /** One file's whole text at a git ref, for the walkthrough (`git show ref:path` in the workspace). */
     'file.read': {
       input: { workspacePath?: string; ref: string; path: string }
-      output: { text: string }
+      output: { text: string } | Parts
     }
     /** Starts (or keeps) this editor's director process and warms it up. Answers once it is warm. */
     'director.open': { input: { brief: ReviewBrief; workspacePath?: string }; output: DirectorStatus }
@@ -74,7 +76,7 @@ declare module 'orca' {
     /** "마지막으로 본 이후": the working tree now, as a commit sha to diff against later. */
     'delta.snap': { input: { workspacePath?: string }; output: { snap: string } }
     /** What changed in the working tree since that sha (tracked files, no context lines). */
-    'delta.changes': { input: { workspacePath?: string; snap: string }; output: { files: ReviewFile[] } }
+    'delta.changes': { input: { workspacePath?: string; snap: string }; output: { files: ReviewFile[] } | Parts }
     /** GitHub's checks for the PR of `head` (`gh pr checks`); `available: false` without gh or a PR. */
     'checks.pr': { input: { workspacePath?: string; head: string }; output: { available: boolean; reason?: 'noGh' | 'noPr'; items: ProjectCheck[] } }
     /** GitHub PR sync (src/gh-worker.ts, through the person's gh). A review opened by URL names its PR
@@ -97,13 +99,13 @@ declare module 'orca' {
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
     'agent.attach': {
-      input: { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; start: boolean; pr?: string }
+      input: { workspacePath?: string; github?: PrWhere; start: boolean; pr?: string }
       output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean }
     }
     /** 질문 to that session, through deliver(): live first, then resume, then launch. With a finding, the agent
      *  is told to answer into its thread too (review_answer); with a question id, through review_reply. */
     'agent.ask': {
-      input: { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; prompt: string; review?: { title: string; findingIds: string[]; id?: string }; findingId?: string }
+      input: { workspacePath?: string; github?: PrWhere; prompt: string; review?: { title: string; findingIds: string[]; id?: string }; findingId?: string }
       output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } }
     }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */

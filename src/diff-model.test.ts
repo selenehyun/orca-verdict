@@ -114,6 +114,9 @@ test('split: a card under a deleted row gets a twin on the same row on the right
   // Three deleted rows against one added: the third one's twin goes under the change's last right line.
   assert.equal(splitRow(long, 5), 3)
   assert.equal(splitRow(long, 3), 3)
+  // A shared line after one deleted and two added rows: its own row on the right ("e" is right model 5).
+  const grown = buildSides({ path: 'c.ts', hunks: [{ header: '@@ -1,3 +1,4 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'a' }, { type: 'del', oldNo: 2, text: 'b' }, { type: 'add', newNo: 2, text: 'X' }, { type: 'add', newNo: 3, text: 'Y' }, { type: 'ctx', oldNo: 3, newNo: 4, text: 'e' }] }] })
+  assert.equal(splitRow(grown, 4), 5)
 })
 
 test('split: a box under an added row gets a twin on the same row on the left, or the change end when the left is shorter', () => {

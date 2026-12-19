@@ -179,8 +179,10 @@ export type DriverDeps = {
 }
 /** maxMs: per skill, from when it starts running. */
 export const DRIVE = { pollMs: 2000, startMs: 60_000, maxMs: 2 * 60 * 60_000 }
-export const IDLE = new Set(['done', 'waiting'])
-const DONE = new Set(['done'])
+/** Ready for a prompt. Orca's `waiting` is a permission, question or elicitation prompt on screen, like `blocked`
+ *  (which of the two shows depends on the agent): typing there would answer it. */
+export const IDLE = new Set(['done'])
+export const ASKS = new Set(['blocked', 'waiting'])
 
 export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
   const running = async () => {
@@ -223,16 +225,17 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
         return until(async () => {
           const s = await d.state(item.session)
           if (s === undefined) throw new Error(coded('skills.fail.gone'))
-          if (s === 'working') worked = true
+          // A prompt on screen (a permission for the skill) means it started too.
+          if (s === 'working' || ASKS.has(s)) worked = true
           else if (!worked && d.now() - sent > o.startMs) throw new Error(coded('skills.fail.notStarted'))
           return worked && end.has(s)
         })
       }
       if (!(await turn(IDLE))) continue
       await d.followUp(item.session, item.name, item.run)
-      // Only done ends the import turn: waiting may be a permission prompt for review_import itself.
+      // Only done ends the import turn (waiting may be a permission prompt for review_import itself).
       // Done without review_skill_done: the skill refused to run, say.
-      if (!(await turn(DONE))) continue
+      if (!(await turn(IDLE))) continue
       // A grace for review_skill_done, which lands after the turn ends: a status event says nothing about it.
       await (d.pause ?? d.sleep)(o.pollMs)
       if (same(await running(), item)) throw new Error(coded('skills.fail.noDone'))

@@ -896,7 +896,7 @@ let sessionLooked = ''
 /** The place the worker looks for the session: the review's workspace, or (a PR by URL) its repo and branch. */
 const sessionWhere = () => {
   const review = r()
-  return review?.github ? { github: { owner: review.github.owner, repo: review.github.repo, ...(load?.pr.headRef ? { headRef: load.pr.headRef } : {}) } } : host.where()
+  return review?.github ? { github: { owner: review.github.owner, repo: review.github.repo, number: review.github.number, ...(load?.pr.headRef ? { headRef: load.pr.headRef } : {}) } } : host.where()
 }
 const sessionReady = () => !!session.agent
 const pending = pendingActions(() => host.render())

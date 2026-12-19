@@ -1,6 +1,7 @@
 /** GitHub PR sync as the editor sees it: the shapes the worker sends, where a thread sits on the diff,
  *  and what a selection anchors to. Pure (no Node): the editor, the worker and the tests share it.
  *  Anchors are GitHub's line/side (real blob line numbers), never the deprecated diff `position`. */
+import { needsDecision } from './decisions'
 import { type DiffLine, fileStatus, type Finding, type Review, type ReviewFile } from './format'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
@@ -290,7 +291,7 @@ export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000,
 }
 
 /** An answer too big for one (a whole review, a diff) crosses as parts of its JSON text: the worker keeps the text
- *  under a token until its last part is read, or 8 newer ones came; the editor joins them (editor/pending.ts whole). */
+ *  under a token until its last part is read, or 32 newer ones came (a walkthrough reads many files at once); the editor joins them (editor/pending.ts whole). */
 export type Parts = { parts: string }
 const kept = new Map<string, string>()
 let made = 0
@@ -299,7 +300,7 @@ export function partsOf<T>(value: T): T | Parts {
   if (new TextEncoder().encode(text).length <= 900_000) return value
   const token = `p${++made}-${Date.now()}`
   kept.set(token, text)
-  if (kept.size > 8) kept.delete(kept.keys().next().value!)
+  if (kept.size > 32) kept.delete(kept.keys().next().value!)
   return { parts: token }
 }
 /** 300,000 UTF-16 units are at most 900 kB as UTF-8 (JSON text has no raw control characters to escape). */
@@ -354,6 +355,28 @@ function follow(old: Review, fresh: Review, path: string, line: number, end: num
   return at
 }
 
+/** How far a line past every hunk that ends above it has moved: those hunks' size changes (`@@ -a,b +c,d @@`), on the
+ *  old side (`old`, a base line) or the new one. */
+function offset(f: ReviewFile | undefined, line: number, side: 'old' | 'new'): number {
+  let by = 0
+  for (const h of f?.hunks ?? []) {
+    const m = /-(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?/.exec(h.header)
+    if (!m) continue
+    const [a, b, c, d] = [m[1], m[2] ?? '1', m[3], m[4] ?? '1'].map(Number) as [number, number, number, number]
+    // The first line after the hunk on each side (an empty side `-a,0` sits after line a).
+    const [oldEnd, newEnd] = [b ? a + b : a + 1, d ? c + d : c + 1]
+    if ((side === 'old' ? oldEnd : newEnd) > line) break
+    by = newEnd - oldEnd
+  }
+  return by
+}
+/** A line no hunk shows, from the old head to the fresh one through the base both diffs start from.
+ *  shortcut: assumes the PR's base did not move between the two builds; a moved base can shift it by those lines. */
+const carried = (old: Review, fresh: Review, path: string, line: number) => {
+  const base = line - offset(old.files.find((x) => x.path === path), line, 'new')
+  return base + offset(fresh.files.find((x) => x.path === path), base, 'old')
+}
+
 /** The review on the fresh build's diff and head, with its own findings, notes, status and id (a PR-URL review
  *  takes the PR's title and summary too, as opening it again does). `lost`: some finding's or note's line is not
  *  found again, so this review cannot be carried (the editor opens the new head as its own round). */
@@ -363,7 +386,10 @@ export function carryReview(old: Review, fresh: Review): { review: Review; chang
   const findings = old.findings.map((f) => {
     if (!moved.has(f.file)) return f
     const at = follow(old, fresh, f.file, f.line, f.endLine ?? f.line, f.quote)
-    return at == null ? undefined : { ...f, line: at, ...(f.endLine !== undefined ? { endLine: f.endLine + at - f.line } : {}) }
+    // Seen outside the change, on a line the old diff did not show (format.ts allows it): it moves with the hunks above it.
+    const shown = shownLines(old.files.find((x) => x.path === f.file)).some((l) => l.no === f.line)
+    const to = at ?? (needsDecision(f) || shown ? undefined : carried(old, fresh, f.file, f.line))
+    return to === undefined ? undefined : { ...f, line: to, ...(f.endLine !== undefined ? { endLine: f.endLine + to - f.line } : {}) }
   })
   const notes = old.notes.map((n) => {
     if (!moved.has(n.file)) return n
