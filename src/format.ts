@@ -144,6 +144,8 @@ export type Finding = {
   /** 새로고침 could not tell for certain where its lines are now (one seen outside the change); notes, edits and explanation places say the same. */
   unconfirmed?: true
   decision?: Decision
+  /** When undo last put its decision back, to an earlier one or to none (decisions.ts decidedAt). */
+  undoneAt?: string
   thread: ThreadEntry[]
   fix?: Fix
   explain?: Explain
@@ -253,6 +255,18 @@ export const textTag = (text: string) => {
 export const isPlace = (shown: ReadonlyMap<string, ReadonlySet<number> | undefined>, path: unknown, line: unknown, outside: boolean, endLine?: unknown): boolean => {
   const at = (n: unknown) => isLineNo(n) && typeof path === 'string' && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true))
   return at(line) && (endLine === undefined || (at(endLine) && (endLine as number) >= (line as number)))
+}
+/** A rule's place (`basis.ref`), path:line split at the last `:` (a path may hold spaces and `:`); undefined for any other text. The
+ *  one rule: review_create takes only such a ref, and the card opens its path; a file holding another still opens. */
+export const placeRef = (ref: unknown): { path: string; line: number } | undefined => {
+  const [, path, line] = (typeof ref === 'string' && /^(.+):(\d+)$/.exec(ref)) || []
+  return isRepoPath(path) && isLineNo(Number(line)) ? { path, line: Number(line) } : undefined
+}
+/** `want`, or with the first free suffix (-2, -3 …) when it is used. */
+export const freeId = (want: string, used: (id: string) => boolean): string => {
+  let id = want
+  for (let n = 2; used(id); n++) id = `${want}-${n}`
+  return id
 }
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v)
 
@@ -399,7 +413,7 @@ export function parseReview(text: string): ParseResult {
       const lines = file === undefined || outside ? undefined : newLines.get(file)
       const line = f.line
       // isPlace, said part by part.
-      if (file !== undefined && !isPlace(newLines, file, line, outside)) {
+      if (file !== undefined) {
         if (!outside && !newLines.has(file)) err(`${at}.file: "${file}" is not one of files[].path`)
         if (outside && !isRepoPath(file)) err(`${at}.file: expected a path inside the repository`)
       }
@@ -441,6 +455,7 @@ export function parseReview(text: string): ParseResult {
         }
       }
       const explain = f.explain === undefined ? undefined : parseExplain(f.explain, `${at}.explain`, err, (m) => repaired.push(m))
+      const undoneAt = str(f, 'undoneAt', at, true)
       const v4 = parseV4(f, at, err)
       if (id && file && isLineNo(line) && ftitle && message !== undefined)
         findings.push({
@@ -455,6 +470,7 @@ export function parseReview(text: string): ParseResult {
           message,
           ...(suggestion ? { suggestion } : {}),
           ...(decision ? { decision } : {}),
+          ...(undoneAt ? { undoneAt } : {}),
           thread,
           ...v4,
           ...(fix ? { fix } : {}),
@@ -699,8 +715,7 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
   const stepIds = new Set<string>()
   const idOf = (o: Obj, fallback: string, pat: string) => {
     const want = typeof o.id === 'string' && o.id ? o.id : fallback
-    let id = want
-    for (let n = 2; stepIds.has(id); n++) id = `${want}-${n}`
+    const id = freeId(want, (x) => stepIds.has(x))
     if (id !== want) fix(`${pat}.id: "${want}" was used twice; renamed to "${id}"`)
     stepIds.add(id)
     return id
@@ -778,7 +793,10 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
   return { steps, requests, ...(answers.length ? { answers } : {}) }
 }
 
-export const serializeReview = (review: Review): string => JSON.stringify(review, null, 2) + '\n'
+/** Indented, for the people and agents who read these files and their diffs, but each diff line on one line: spread over five, the
+ *  indents alone took almost half of the 8 MiB cap. JSON text holds no raw newline, so only whole diff lines match. */
+export const serializeReview = (review: Review): string =>
+  JSON.stringify(review, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line: string) => `{ ${line.trim().replace(/\n +/g, ' ')} }`) + '\n'
 
 // ---------- scale ----------
 /** The review's own severity scale: the levels its findings use, their order, colour and grouping.

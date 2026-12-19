@@ -134,8 +134,8 @@ declare module 'orca' {
     'skills.scan': { input: { agent: string }; output: { list: Skill[] } }
     /** Before a session reports: one claude -p in the review's workspace lists the review skills it can invoke. */
     'skills.list': { input: { locale: string }; output: { list: Skill[]; agent: string } }
-    /** Drops the queued skills of the run (the running one finishes). */
-    /** Cancels run `run` ('' for one written before runs had ids) in the editor's bound file (`bound`) only. */
+    /** Cancels run `run` ('' for one written before runs had ids) in the editor's bound file (`bound`) only: its queued skills are
+     *  dropped, the running one finishes. */
     'skills.cancel': { input: SkillsWhere & { run: string }; output: { ok: true } }
     /** Whether that terminal's session started before its Verdict tools had review_reply (needs a restart). */
     'ask.session': { input: { terminalId: string }; output: { stale?: boolean } }

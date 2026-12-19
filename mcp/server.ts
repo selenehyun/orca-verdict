@@ -11,10 +11,15 @@ import { recordSession } from '../src/ask-reply'
 
 const TOOLS_URL = new URL('./tools.mjs', import.meta.url)
 let loaded: { mtime: number; mod: Promise<typeof Tools> } | undefined
+let tries = 0
 async function tools(): Promise<typeof Tools> {
   const mtime = (await stat(fileURLToPath(TOOLS_URL))).mtimeMs
   // The query makes Node load the changed file as a new module (its cache is per URL).
-  if (loaded?.mtime !== mtime) loaded = { mtime, mod: import(`${TOOLS_URL.href}?v=${mtime}`) as Promise<typeof Tools> }
+  if (loaded?.mtime !== mtime) {
+    const now = (loaded = { mtime, mod: import(`${TOOLS_URL.href}?v=${mtime}-${tries++}`) as Promise<typeof Tools> })
+    // Read while it was being replaced: the next call reads it again, at a new URL (Node keeps a failed module too).
+    now.mod.catch(() => loaded === now && (loaded = undefined))
+  }
   return loaded.mod
 }
 

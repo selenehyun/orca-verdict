@@ -3,8 +3,8 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, isPlace, isRepoPath, parseReview, readHead, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
-import { findingState, fixAnswers, handedOver, newestSent, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
+import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, parseReview, placeRef, readHead, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
+import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
 import { decidedBefore, emptyLedger, excludeReviews, ledgerBranch, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { isOwn, sideText } from '../src/gh-model'
 import { importReview } from '../src/import'
@@ -278,7 +278,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     const bad = (m: string) => void errors.push(`${at}.${m}`)
     if (f.summary !== undefined || f.shortTitle !== undefined) f.shortTitle = f.summary ?? f.shortTitle
     if (f.shortTitle !== undefined && (typeof f.shortTitle !== 'string' || (f.shortTitle as string).length > SUMMARY_MAX)) bad(`summary: at most ${SUMMARY_MAX} characters (it is the list row and the cursor label); it has ${String(f.shortTitle).length}`)
-    if (typeof f.basis === 'object' && isObj(f.basis) && f.basis.kind === 'rule' && (typeof f.basis.ref !== 'string' || !/^[^:\s]+:\d+$/.test(f.basis.ref)))
+    if (typeof f.basis === 'object' && isObj(f.basis) && f.basis.kind === 'rule' && !placeRef(f.basis.ref))
       bad('basis.ref: a rule needs the guide\'s place as path:line, e.g. "AGENTS.md:42"')
     if (f.kind === 'decide' && (!Array.isArray(f.options) || f.options.length < 2)) bad('options: a decide finding needs at least 2 options for the person to pick from')
     if (opts.strict) {
@@ -292,25 +292,12 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     // An import lists every place an item names: the first one the diff shows (or, for one outside the change, any
     // inside the repository), by the parser's rule; none is a dropped finding, said why.
     if (!opts.strict && Array.isArray(f.locations)) {
-      const places = f.locations.filter(isObj)
+      const places = await Promise.all(f.locations.filter(isObj).map(async (l): Promise<Obj> => ({ ...l, path: typeof l.path === 'string' ? await pathOf(l.path) : undefined })))
       delete f.locations
-      let hit: Obj | undefined
-      for (const l of places) {
-        const path = typeof l.path === 'string' ? await pathOf(l.path) : undefined
-        if (isPlace(shown, path, l.line, f.kind === 'pre-existing', l.endLine)) {
-          hit = { ...l, path }
-          break
-        }
-      }
+      const fits = (l: Obj, endLine?: unknown) => isPlace(shown, l.path, l.line, f.kind === 'pre-existing', endLine)
+      const whole = places.find((l) => fits(l, l.endLine))
       // No place fits as given: the first whose line does, without its range end (a bad end loses the range, not the item).
-      for (const l of hit ? [] : places) {
-        const path = typeof l.path === 'string' ? await pathOf(l.path) : undefined
-        if (l.endLine !== undefined && isPlace(shown, path, l.line, f.kind === 'pre-existing')) {
-          const { endLine: _e, ...rest } = l
-          hit = { ...rest, path }
-          break
-        }
-      }
+      const hit: Obj | undefined = whole ?? places.map(({ endLine: _e, ...l }) => l).find((l) => fits(l))
       if (!hit) {
         dropped.push({ id: String(f.id), why: `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(', ')})` })
         continue
@@ -336,10 +323,10 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
       }
     }
     // A rule's quote, checked in the guide at ref (working tree); a small offset is corrected.
-    if (isObj(f.basis) && f.basis.kind === 'rule' && typeof f.basis.ref === 'string' && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === 'string') {
-      const gline = Number(/:(\d+)$/.exec(f.basis.ref)![1])
-      const ref = f.basis.ref.replace(/:\d+$/, '')
-      const gpath = await fromTop(ref, [{ line: gline, quote: f.basis.quote }])
+    const place = isObj(f.basis) && f.basis.kind === 'rule' ? placeRef(f.basis.ref) : undefined
+    if (place && isObj(f.basis) && typeof f.basis.quote === 'string') {
+      const gline = place.line
+      const gpath = await fromTop(place.path, [{ line: gline, quote: f.basis.quote }])
       const gtext = isRepoPath(gpath) ? await guideText(gpath) : undefined
       const gl = gtext === undefined ? undefined : linesIn(gtext, gpath)
       const found = gl && findQuote(gl, gline, f.basis.quote)
@@ -357,9 +344,10 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
           continue
         }
         const lines = await linesAt(e.path, 'head')
-        const want = e.before.split('\n')
-        const ok = !!lines && want.every((b, k) => (lines.at((e.line as number) + k) ?? '\u0000').trimEnd() === b.trimEnd())
-        if (ok) kept.push({ path: e.path, line: e.line, before: e.before, after: e.after })
+        // As given, else without the newline that ends its last line (before and after both, as they are shown line by line).
+        const held = (before: string) => !!lines && before.split('\n').every((b, k) => (lines.at((e.line as number) + k) ?? '\u0000').trimEnd() === b.trimEnd())
+        const trim = held(e.before) ? (s: string) => s : (s: string) => s.replace(/\r?\n$/, '')
+        if (held(trim(e.before))) kept.push({ path: e.path, line: e.line, before: trim(e.before), after: trim(e.after) })
         else warnings.push(`${at}.edits[${j}]: before does not match ${e.path}:${String(e.line)}${lines ? ` (that line is ${showLine(lines, e.line as number)})` : ''}; edit dropped`)
       }
       f.edits = kept.length ? kept : undefined
@@ -424,10 +412,9 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     if (e && decided[k]!.match === 'same')
       return void dropped.push({ id: String(f.id), why: `decided before (${e.state === 'chosen' ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ''}`}${e.text ? `: ${e.text}` : ''}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` })
     if (!linked.has(k) && typeof f.id === 'string' && used(f.id)) {
-      let n = 2
-      while (used(`${f.id}-${n}`)) n++
-      warnings.push(`${at}: id ${f.id} → ${f.id}-${n}, another finding (in this call or the previous review) has ${f.id}`)
-      f.id = `${f.id}-${n}`
+      const id = freeId(f.id, used)
+      warnings.push(`${at}: id ${f.id} → ${id}, another finding (in this call or the previous review) has ${f.id}`)
+      f.id = id
     }
     if (!linked.has(k) && typeof f.id === 'string') taken.add(f.id)
     findings.push({ ...pick(f, FINDING_KEYS), ...(skill ? { skill } : {}), thread: [], ...(isObj(f.revisit) ? { revisit: f.revisit } : {}), ...(isObj(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {}) })
@@ -476,8 +463,7 @@ async function appendFindings(file: string, batch: Obj[], extra: { warnings: str
   const ids = new Set(r.findings.map((f) => f.id))
   for (const f of findings) {
     const want = String(f.id)
-    let id = want
-    for (let n = 2; ids.has(id); n++) id = `${want}-${n}`
+    const id = freeId(want, (x) => ids.has(x))
     if (id !== want) renamed.push(`id ${want} → ${id}: the review already has ${want}`)
     ids.add(id)
     f.id = id
@@ -559,24 +545,25 @@ async function previousFindings(dir: string, id: string, head?: string, previous
   return []
 }
 
-async function reviewImport(args: Obj, ctx: Context) {
-  let data: unknown = args.data
-  if (data === undefined) {
-    const p = args.path
-    if (typeof p !== 'string' || !isAbsolute(p) || !p.endsWith('.json')) fail('path: expected the absolute path of a .json report (or pass data)')
-    const root = await workspaceRoot(args, ctx)
-    // Outside the workspace is refused before anything is read there (not even whether it exists), as locate() does.
-    if (![root, resolve(String(args.workspace ?? ctx.cwd))].some((r) => resolve(p as string).startsWith(r + sep))) fail(`path: must be inside the workspace ${root}`)
-    const real = await realpath(p as string).catch(() => fail(`path: ${p} does not exist`))
-    if (!real.startsWith(root + sep)) fail(`path: must be inside the workspace ${root}`)
-    if ((await stat(real)).size > MAX_FILE_BYTES) fail('report is too large')
-    const raw = await readFile(real, 'utf8')
-    try {
-      data = JSON.parse(raw)
-    } catch (e) {
-      fail(`path: not JSON: ${(e as Error).message}`)
-    }
+/** A .json report of the workspace, read once: its text, and the data parsed from it. Open latest names the review after the one and imports the other. */
+export async function readReport(args: Obj, ctx: Context): Promise<{ text: string; data: unknown }> {
+  const p = args.path
+  if (typeof p !== 'string' || !isAbsolute(p) || !p.endsWith('.json')) fail('path: expected the absolute path of a .json report (or pass data)')
+  const root = await workspaceRoot(args, ctx)
+  // Outside the workspace is refused before anything is read there (not even whether it exists), as locate() does.
+  if (![root, resolve(String(args.workspace ?? ctx.cwd))].some((r) => resolve(p as string).startsWith(r + sep))) fail(`path: must be inside the workspace ${root}`)
+  const real = await realpath(p as string).catch(() => fail(`path: ${p} does not exist`))
+  if (!real.startsWith(root + sep)) fail(`path: must be inside the workspace ${root}`)
+  if ((await stat(real)).size > MAX_FILE_BYTES) fail('report is too large')
+  const text = await readFile(real, 'utf8')
+  try {
+    return { text, data: JSON.parse(text) }
+  } catch (e) {
+    return fail(`path: not JSON: ${(e as Error).message}`)
   }
+}
+async function reviewImport(args: Obj, ctx: Context) {
+  const data = args.data === undefined ? (await readReport(args, ctx)).data : args.data
   let imported
   try {
     imported = importReview(data)
@@ -637,8 +624,10 @@ async function reviewGetDecisions(args: Obj, ctx: Context) {
       ...(f.fix ? { fixed: f.fix.noChange ? `no change needed: ${f.fix.noChange}` : (f.fix.commit ?? 'uncommitted'), ...(owed.has(f.id) ? { fixVerdict: 'reopened' } : f.fix.verdict === 'ok' && f.decision && fixAnswers(f.fix, f.decision) ? { fixVerdict: 'ok' } : {}) } : {})
     })),
     pendingQuestions: decided
-      .filter((f) => findingState(f) === 'question')
-      .map((f) => ({ findingId: f.id, question: f.thread.at(-1)!.text })),
+      .flatMap((f) => {
+        const q = openQuestion(f)
+        return q ? [{ findingId: f.id, question: q.text }] : []
+      }),
     // Every comment the person wrote that no agent entry follows yet. One box for questions and notes:
     // the agent decides which each one is.
     comments: r.findings.flatMap((f) =>
@@ -680,6 +669,14 @@ async function reviewReply(args: Obj, ctx: Context) {
   return { id, delivered: true }
 }
 
+/** A commit's own diff; the repository's first commit against an empty tree. */
+async function commitFiles(root: string, commit: string): Promise<ReviewFile[]> {
+  // The commit itself says whether it has a parent: in a shallow clone `~1` is missing too.
+  if (/^parent /m.test((await gitRun(root, ['cat-file', '-p', commit])).split('\n\n')[0]!)) return gitDiff(root, `${commit}~1`, commit)
+  return parseUnifiedDiff(await gitRun(root, [...DIFF, '-U3', await emptyTree(root), commit, '--']))
+}
+/** The id of a tree with no files: what the first commit, and work before it, is compared with. */
+const emptyTree = async (root: string) => (await gitRun(root, ['hash-object', '-t', 'tree', '/dev/null'])).trim()
 /** The file a fix of `path` changed: itself, else the one git says it was renamed to. One rule before and after commit. */
 const fixedFile = (files: ReviewFile[], path: string) => files.find((d) => d.path === path && fileStatus(d) !== 'deleted') ?? files.find((d) => d.previousPath === path) ?? files.find((d) => d.path === path)
 
@@ -699,6 +696,7 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
   // Empty only to finish a round with nothing to fix (every finding dismissed).
   if (!Array.isArray(args.fixes) || (args.fixes.length === 0 && status !== 'done')) fail('fixes: expected a non-empty array of { findingId, hunks? } (empty only with status "done", when every accepted finding has its answer)')
   const r = await load(file)
+  const asRead = r
   let commitDiff: Awaited<ReturnType<typeof gitDiff>> | undefined
   let wholeTree: Promise<ReviewFile[]> | undefined
   let base: string | undefined
@@ -710,6 +708,8 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
   for (const fx of args.fixes as unknown[]) {
     if (!isObj(fx) || typeof fx.findingId !== 'string') fail('fixes[]: expected { findingId, hunks?, changes } or { findingId, noChange }')
     const f = r.findings.find((x) => x.id === (fx as Obj).findingId) ?? fail(`fixes[]: no finding ${(fx as Obj).findingId}`)
+    // A fix is of one file: a second entry would replace the first, and the person would judge half of it.
+    if (byId.has(f.id)) fail(`fixes[]: ${f.id} is given twice; give one entry per finding, with the file that fixes it, and name the other files in its changes[].reason`)
     let hunks = (fx as Obj).hunks as Hunk[] | undefined
     // Nothing to change (already right, left for later, a wrong fix taken back): said out loud, so the person sees why.
     const why = (fx as Obj).noChange
@@ -729,18 +729,22 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
     if (where !== undefined && (typeof where !== 'string' || hunks === undefined || !isRepoPath(where))) fail('fixes[].path: with hunks only, the file they are in (the finding\'s file moved), from the repository\'s top')
     let moved = where as string | undefined
     let gone = false
-    if (commit === undefined) {
+    if (commit === undefined && hunks !== undefined) {
+      // Given: only the commit they are against is read, not the file's whole diff (it may be too large).
+      base = (await gitHead(root)) || (await emptyTree(root))
+    } else if (commit === undefined) {
       // Not committed (the owner reviews first): the working tree's diff, captured now, against HEAD.
+      if (!(await gitHead(root))) fail(`${root} has no commit yet to compare with: pass the fix's hunks, or commit it and pass commit`)
       const w = await gitWorkingDiff(root, path)
       base = w.base
       let got = fixedFile(w.files, path)
       // Gone from its path: a diff of that path alone cannot see where git moved it, the whole tree's can.
       // A move git does not know yet (plain mv, new file untracked) still reads as a deletion: refused below unless intended.
-      if (hunks === undefined && (!got || fileStatus(got) === 'deleted')) got = fixedFile(await (wholeTree ??= gitRun(root, [...DIFF, '-U3', 'HEAD', '--']).then(parseUnifiedDiff)), path) ?? got
-      if (hunks === undefined) [hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === 'deleted']
+      if (!got || fileStatus(got) === 'deleted') got = fixedFile(await (wholeTree ??= gitRun(root, [...DIFF, '-U3', 'HEAD', '--']).then(parseUnifiedDiff)), path) ?? got
+      ;[hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === 'deleted']
     } else if (hunks === undefined) {
       // No hunks given: take the commit's own diff of the finding's file.
-      commitDiff ??= await gitDiff(root, `${commit}~1`, commit)
+      commitDiff ??= await commitFiles(root, commit)
       const got = fixedFile(commitDiff, path)
       ;[hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === 'deleted']
     }
@@ -771,6 +775,13 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
     // Checked on the file as it is now: the person submits (and may reopen) while the agent works.
     if (r.status === 'open') return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"'
     const fixed = r.findings.filter((f) => byId.has(f.id))
+    // The findings it fixes and the ones its explanations name, each still the one the call read: an id can be another finding's by now.
+    const named = new Set([...byId].flatMap(([id, fix]) => [id, ...(fix.notes ?? []).flatMap((n) => n?.findingId ?? [])]))
+    const lost = [...named].filter((id) => {
+      const [was, is] = [asRead, r].map((x) => x.findings.find((f) => f.id === id))
+      return !is || is.file !== was?.file || is.title !== was.title
+    })
+    if (lost.length) return `fixes[]: no finding ${lost.join(', ')} any more as this call read it (gone, or another finding has its id): the review changed meanwhile; call review_get_decisions and send the rest`
     const ids = (l: Finding[]) => l.map((f) => f.id).join(', ')
     const notSent = fixed.filter((f) => f.decision?.state !== 'accepted' || !handedOver(r, f))
     if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${ids(notSent)}. Leave them out (nothing else left: fixes [] with status "done"); one the person hands over later comes back as accepted`
@@ -1139,7 +1150,7 @@ export const TOOLS = [
   {
     name: 'review_get_decisions',
     description:
-      'Read what the human decided: status (open = still reviewing, submitted = finished, act on it), each finding’s state and decision, and the human’s comments. The human has one comment box per finding, so you must classify each entry of comments[]: a question (asks something, wants an explanation) gets an answer with review_answer; an instruction or note (says what to change or remember) is applied when you fix that finding, no reply needed. handedOver: true means the human handed the finding to you and is waiting: reply with review_answer soon, even for an instruction (say what you will do). pendingQuestions lists those waiting findings (last comment). notes are older line notes outside any finding.',
+      'Read what the human decided: status (open = still reviewing, submitted = finished, act on it), each finding’s state and decision, and the human’s comments. The human has one comment box per finding, so you must classify each entry of comments[]: a question (asks something, wants an explanation) gets an answer with review_answer; an instruction or note (says what to change or remember) is applied when you fix that finding, no reply needed. handedOver: true means the human handed the finding to you and is waiting: reply with review_answer soon, even for an instruction (say what you will do). pendingQuestions lists the newest question of each finding that still waits for an answer, also when a note follows it. notes are older line notes outside any finding.',
     inputSchema: { type: 'object', properties: LOCATE }
   },
   {

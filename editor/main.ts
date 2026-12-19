@@ -2,7 +2,7 @@
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
 import { type Decision, DISMISS_REASONS, isOneSided, parseReview, readHead, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { walkStops } from '../src/explain'
-import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision } from '../src/decisions'
+import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
@@ -109,7 +109,7 @@ export let review: Review | undefined
 export let currentId: string | undefined
 export let currentLine: { file: string; line: number } | undefined
 export let selected = new Set<string>()
-let undoStack: Action[] = []
+let undoStack: Undo[] = []
 export let mode: Mode = { kind: 'none' }
 export let draft = ''
 export let expanded = new Set<string>()
@@ -298,7 +298,10 @@ export function dismiss(reasonIndex: number, text: string) {
 export function undo() {
   const last = undoStack.pop()
   if (!last || !review) return
-  setReview(reduce(review, last).review)
+  const { review: next } = reduce(review, { ...last, at: now() })
+  // Decided again in another tab, or answered by the agent since: that stays.
+  if (next === review) return flash(t('toast.undoStale'), 4000)
+  setReview(next)
   flash(t('toast.undone'), 2000)
 }
 export function openMode(next: Mode, text = '') {

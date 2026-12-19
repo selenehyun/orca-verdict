@@ -7,8 +7,6 @@ export type Action =
   | { type: 'dismiss'; ids: string[]; reason: DismissReason; text?: string; at: string }
   /** A `decide` finding: the person picks one of its options instead of accepting or dismissing. */
   | { type: 'choose'; ids: string[]; choice: string; at: string }
-  /** Undo: put each finding's decision back as it was (undefined = undecided). */
-  | { type: 'restore'; entries: { id: string; decision?: Decision }[] }
   | { type: 'ask'; id: string; entryId: string; text: string; at: string; handoff: boolean }
   /** "이해 안 됨" and friends: ask the agent to explain more. */
   | { type: 'request'; id: string; request: ExplainRequest }
@@ -17,10 +15,16 @@ export type Action =
   /** The person looked at an attached fix: 수정 확인 (`ok`) or 다시 열기 (`reopened`: the decision is no
    *  longer submitted, so the next hand-off gives the finding back to the agent). */
   | { type: 'fixVerdict'; id: string; verdict: FixVerdict; at: string }
-  /** Undo of a fix verdict: that fix's verdict and the decision as they were; nothing once another fix arrived. */
-  | { type: 'unjudge'; id: string; fixAt?: string; verdict?: FixVerdict; decision?: Decision }
+  | (Undo & { at: string })
+/** What undo puts back, only where the finding still is as that action left it (`made`, `judged`): another tab may have decided since. */
+export type Undo =
+  /** Each finding's decision as it was (undefined = undecided). */
+  | { type: 'restore'; entries: { id: string; made: Decision; decision?: Decision }[] }
+  /** A fix verdict: that fix's verdict and the decision as they were; nothing once another fix arrived. */
+  | { type: 'unjudge'; id: string; fixAt?: string; judged: FixVerdict; made?: Decision; verdict?: FixVerdict; decision?: Decision }
 
-export type Result = { review: Review; undo?: Action }
+/** `review` is the same object when nothing changed. */
+export type Result = { review: Review; undo?: Undo }
 
 const withFindings = (review: Review, ids: Set<string>, fn: (f: Finding) => Finding): Review => ({
   ...review,
@@ -29,6 +33,39 @@ const withFindings = (review: Review, ids: Set<string>, fn: (f: Finding) => Find
 
 /** The same decision, whenever made: reduce's put-back and the dismiss box's check that nothing changed since it opened. */
 export const sameDecision = (a: Decision | undefined, b: Decision | undefined) => a?.state === b?.state && a?.choice === b?.choice && a?.reason === b?.reason && a?.text === b?.text
+/** A time to compare: as text, `10:00:00Z` sorts after `10:00:00.100Z`. One not known comes before every other. */
+export const time = (at: string | undefined) => {
+  const t = Date.parse(at ?? '')
+  return Number.isNaN(t) ? -Infinity : t
+}
+const cmp = <T extends string | number>(a: T, b: T) => (a < b ? -1 : a > b ? 1 : 0)
+/** What a finding was said to be, and when; no `state`: no decision. A Decision, or the ledger's entry or take-back. */
+export type Said = { at?: string; state?: string; choice?: string; reason?: string; text?: string }
+/** Newest wins, the one comparison wherever two versions of a finding's decision meet (the tab merge, undo, the branch's ledger):
+ *  above 0 when `a` stays, 0 for the very same one. In the same millisecond what they say decides, whichever comes first: what
+ *  keeps the finding in sight stays (no decision, accepted, an option, dismissed), then the words. */
+export const compareSaid = (a: Said | undefined, b: Said | undefined) => {
+  const sight = (s?: Said) => (!s?.state ? 3 : s.choice ? 1 : s.state === 'dismissed' ? 0 : 2)
+  const words = (s?: Said) => JSON.stringify([s?.choice ?? '', s?.reason ?? '', s?.text ?? ''])
+  return cmp(time(a?.at), time(b?.at)) || cmp(sight(a), sight(b)) || cmp(words(a), words(b))
+}
+/** When a finding's decision became what it is, made or put back by undo. '' = not known: undecided from the start, or undone by an older build. */
+export const decidedAt = (f: Pick<Finding, 'decision' | 'undoneAt'>) => (time(f.undoneAt) > time(f.decision?.at) ? f.undoneAt! : (f.decision?.at ?? ''))
+/** Two decisions made apart from each other, in two tabs: whether `a` stays. The later sent one does of the same decision. Asked
+ *  with when each was made, not decidedAt: an undo took back another decision than `b`, so it never beats it, however late it was pressed. */
+export const outlasts = (a: Decision | undefined, b: Decision | undefined) => (compareSaid(a, b) || cmp(time(a?.sentAt), time(b?.sentAt))) >= 0
+export const unchanged = (now: Said | undefined, made: Said | undefined) => compareSaid(now, made) === 0
+/** `f` with decision `d` put back, and when. Where the one it replaces was sent since, the agent has that one: `d` is submitted
+ *  only if the agent has it too, and keeps when the newest was sent (fixAnswers). */
+export const putBack = (r: Review, f: Finding, d: Decision | undefined, at?: string): Finding => {
+  const { decision: now, undoneAt: _was, ...bare } = f
+  const rest = { ...bare, ...(at ? { undoneAt: at } : {}) }
+  if (!d) return rest
+  const { submitted, ...draft } = d
+  const sentAt = now?.sentAt ?? d.sentAt
+  return { ...rest, decision: { ...draft, ...(submitted && (!now?.submitted || agentHas(r, f, d)) ? { submitted } : {}), ...(sentAt ? { sentAt } : {}) } }
+}
+
 /** Whether a fix was made for decision `d` as last sent: for its option, and read from a file that had that send (a late
  *  reply to an earlier send of the same option is not; `read` is the newest send the file held, review_get_decisions).
  *  A decision an older build sent (no sentAt) is answered by any fix for its option, an older build's (no choice) too;
@@ -54,10 +91,8 @@ export function reduce(review: Review, action: Action): Result {
           : action.type === 'choose'
             ? { state: 'accepted', choice: action.choice, at: action.at }
             : { state: 'dismissed', reason: action.reason, ...(action.text ? { text: action.text } : {}), at: action.at }
-      const undo: Action = {
-        type: 'restore',
-        entries: review.findings.filter((f) => ids.has(f.id)).map((f) => ({ id: f.id, decision: f.decision }))
-      }
+      // One that has it already keeps its own: undoing this press leaves it as it is, and undoes nothing pressed before.
+      const undo: Undo = { type: 'restore', entries: review.findings.filter((f) => ids.has(f.id)).map((f) => ({ id: f.id, made: sameDecision(f.decision, decision) ? f.decision! : decision, decision: f.decision })) }
       // The decision it already has, pressed again, or the one last sent, put back: nothing to send, so it is as it was sent.
       // Not over a submitted one: that went out after the last recorded hand-off (it may still be on its way), so the
       // hand-off's key no longer says what the agent has.
@@ -66,14 +101,9 @@ export function reduce(review: Review, action: Action): Result {
       return { review: withFindings(review, ids, (f) => (sameDecision(f.decision, decision) ? f : !f.decision?.submitted && agentHas(review, f, decision) ? { ...f, decision: { ...mine(f), submitted: true } } : { ...f, decision: mine(f) })), undo }
     }
     case 'restore': {
-      const by = new Map(action.entries.map((e) => [e.id, e.decision]))
-      return {
-        review: withFindings(review, new Set(by.keys()), (f) => {
-          const { decision: _drop, ...rest } = f
-          const d = by.get(f.id)
-          return d ? { ...rest, decision: d } : rest
-        })
-      }
+      const by = new Map(action.entries.map((e) => [e.id, e]))
+      const ids = new Set(review.findings.filter((f) => by.has(f.id) && unchanged(f.decision, by.get(f.id)!.made)).map((f) => f.id))
+      return { review: ids.size ? withFindings(review, ids, (f) => (unchanged(by.get(f.id)!.decision, by.get(f.id)!.made) ? f : putBack(review, f, by.get(f.id)!.decision, action.at))) : review }
     }
     case 'ask': {
       const text = action.text.trim()
@@ -96,25 +126,22 @@ export function reduce(review: Review, action: Action): Result {
       const f = review.findings.find((x) => x.id === action.id)
       if (!f?.fix) return { review }
       const reopened = action.verdict === 'reopened'
-      return {
-        // Only this finding: another one put back while a newer hand-off is on its way stays a draft (see choose above).
-        review: settled(withFindings(review, new Set([f.id]), (x) => ({
+      // Only this finding: another one put back while a newer hand-off is on its way stays a draft (see choose above).
+      const next = settled(withFindings(review, new Set([f.id]), (x) => ({
           ...x,
           fix: { ...x.fix!, verdict: action.verdict },
           ...(reopened && x.decision ? { decision: { state: x.decision.state, ...(x.decision.reason ? { reason: x.decision.reason } : {}), ...(x.decision.text ? { text: x.decision.text } : {}), ...(x.decision.choice ? { choice: x.decision.choice } : {}), at: action.at, ...(x.decision.sentAt ? { sentAt: x.decision.sentAt } : {}) } } : {})
-        })), f.id),
-        undo: { type: 'unjudge', id: f.id, fixAt: f.fix.at, verdict: f.fix.verdict, decision: f.decision }
-      }
+      })), f.id)
+      return { review: next, undo: { type: 'unjudge', id: f.id, fixAt: f.fix.at, judged: action.verdict, made: next.findings.find((x) => x.id === f.id)?.decision, verdict: f.fix.verdict, decision: f.decision } }
     }
-    case 'unjudge':
-      return {
-        review: settled(withFindings(review, new Set([action.id]), (f) => {
-          if (!f.fix || f.fix.at !== action.fixAt) return f
-          const { verdict: _v, ...fix } = f.fix
-          const { decision: _d, ...rest } = f
-          return { ...rest, fix: action.verdict ? { ...fix, verdict: action.verdict } : fix, ...(action.decision ? { decision: action.decision } : {}) }
-        }), action.id)
-      }
+    case 'unjudge': {
+      const f = review.findings.find((x) => x.id === action.id)
+      if (!f?.fix || f.fix.at !== action.fixAt || f.fix.verdict !== action.judged || !unchanged(f.decision, action.made)) return { review }
+      const { verdict: _v, ...fix } = f.fix
+      const back = { ...f, fix: action.verdict ? { ...fix, verdict: action.verdict } : fix }
+      // An OK left the decision alone: only 다시 열기 made one to put back.
+      return { review: settled(withFindings(review, new Set([f.id]), () => (action.judged === 'reopened' ? putBack(review, back, action.decision, action.at) : back)), f.id) }
+    }
     case 'submit':
       return {
         review: {
@@ -137,10 +164,12 @@ export function reduce(review: Review, action: Action): Result {
 }
 
 export type FindingState = 'undecided' | 'accepted' | 'dismissed' | 'question' | 'answered'
+/** The newest question handed to the agent with no answer after it, on a decided finding too; a note written since does not hide it. */
+export const openQuestion = (f: Pick<Finding, 'thread'>) =>
+  f.thread.slice(f.thread.map((e) => e.from).lastIndexOf('agent') + 1).filter((e) => e.from === 'human' && e.handoff !== false).at(-1)
 export function findingState(f: Finding): FindingState {
   if (f.decision) return f.decision.state
-  const last = f.thread.at(-1)
-  if (last?.from === 'human' && last.handoff !== false) return 'question'
+  if (openQuestion(f)) return 'question'
   if (f.thread.some((e) => e.from === 'agent')) return 'answered'
   return 'undecided'
 }
@@ -184,7 +213,7 @@ export function finishSummary(review: Review, openedFiles: ReadonlySet<string>) 
     acceptedWithSuggestion: accepted.filter((f) => f.suggestion).length,
     dismissed: dismissed.length,
     byReason,
-    questions: review.findings.filter((f) => findingState(f) === 'question').length,
+    questions: review.findings.filter(openQuestion).length,
     comments: review.findings.reduce((n, f) => n + f.thread.filter((e) => e.from === 'human').length, 0) + review.notes.length,
     undecided: review.findings.filter((f) => !f.decision && needsDecision(f)).length,
     unopenedFiles: review.files.map((f) => f.path).filter((p) => !withFinding.has(p) && !openedFiles.has(p))
@@ -209,11 +238,10 @@ const KEY_V = 'v6;'
 // `%`, `,` and `:` escaped in the id and every value: the key splits on `,` and `:`, and this round-trips every string (a
 // lone surrogate too, where encodeURIComponent throws).
 const esc = (s: string) => s.replace(/[%,:]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
-/** How a key writes its values and a reopened fix's time: v6 escapes every one, v5 kept the time raw, v4 and older held
- *  values URI-encoded. Each key is read as its version wrote it. */
+/** How a key writes its values and a reopened fix's time: v6 escapes every one, v4 and older held values URI-encoded and the
+ *  time raw. Each key is read as its version wrote it (v5, the time raw too, is rewritten as v6: fromV5). */
 type Codec = { val: (s: string) => string; at: (s: string) => string }
 const V6: Codec = { val: esc, at: esc }
-const V5: Codec = { val: esc, at: (s) => s }
 const unesc = (s: string) => s.replace(/%(25|2c|3a)/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16)))
 // A key before v5 held the id raw and its values URI-encoded; it never held a string encodeURIComponent throws on.
 const uri = (s: string) => {
@@ -225,7 +253,12 @@ const uri = (s: string) => {
 }
 const OLD: Codec = { val: uri, at: (s) => s }
 const structured = (sent: string) => sent.startsWith(KEY_V) || sent.startsWith('v5;')
-const codecOf = (sent: string) => (sent.startsWith(KEY_V) ? V6 : sent.startsWith('v5;') ? V5 : OLD)
+const codecOf = (sent: string) => (structured(sent) ? V6 : OLD)
+const literal = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')
+/** A v5 key's body as v6 writes it. Its only raw value, a reopened fix's time, may hold `,` or `:note@`: where it ends is told by
+ *  the time that finding's fix has. One replaced since is read up to the next separator. */
+const fromV5 = (findings: Finding[], body: string) =>
+  findings.reduce((b, { id, fix }) => (fix?.at ? b.replace(new RegExp(`((?:^|,)${literal(esc(id))}:[^,]*?:reopened@)${literal(fix.at)}(?=:note@|:ask@|,|$)`), (_m, head: string) => head + esc(fix.at!)) : b), body)
 /** One finding in a key: its id and the rest, compared as a pair (the one compare rule: resend, handedOver). */
 type Entry = [id: string, rest: string]
 const newest = (f: Finding, handed: boolean) => f.thread.filter((e) => e.from === 'human' && (e.handoff !== false) === handed).at(-1)
@@ -251,7 +284,8 @@ export const submissionKey = (r: Review) =>
  *  was sent and has since been replaced by a newer one is served: only its mark is gone, nothing to send. */
 const sentEntries = (findings: Finding[], sent: string): Entry[] | undefined => {
   const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at === undefined ? undefined : codecOf(sent).at(f.fix.at)]))
-  const body = sent.replace(/^v\d+;/, '')
+  const bare = sent.replace(/^v\d+;/, '')
+  const body = sent.startsWith('v5;') ? fromV5(findings, bare) : bare
   const list = structured(sent) ? body.split(',').filter(Boolean).map((x) => split(x)).map(([id, rest]): Entry => [unesc(id), rest]) : olderEntries(findings, body)
   return list?.map(([id, rest]) => [id, rest.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at: string) => ((fixAt.get(id) ?? at) === at ? mark : ''))])
 }
@@ -284,10 +318,12 @@ function olderEntries(findings: Finding[], body: string): Entry[] | undefined {
   // as changed: a repeated hand-off is undone by the agent, a refused one loses the decision.
   return readings.length === 1 ? readings[0] : undefined
 }
-/** Whether the agent has this finding's decision as it is now: marked submitted, or changed and put back to what the last
- *  hand-off sent. The one meaning of "handed over": reduce, unfixed, and the MCP tools that read or answer decisions. */
+/** Whether the agent has this finding's decision as it is now: marked submitted (not while another submission is in flight: an
+ *  older build's tab marked one put back, whatever was on its way), or changed and put back to what the last hand-off sent. The
+ *  one meaning of "handed over": reduce, unfixed, and the MCP tools that read or answer decisions. */
 export function handedOver(r: Pick<Review, 'findings' | 'handoff' | 'delivering'>, f: Finding): boolean {
-  return !!f.decision && (!!f.decision.submitted || agentHas(r, f, f.decision))
+  const d = f.decision
+  return !!d && ((!!d.submitted && (!r.delivering || inKey(r.findings, r.delivering.key, { ...f, decision: d }))) || agentHas(r, f, d))
 }
 /** Whether the agent has decision `d` on `f` as far as the file can tell: the last hand-off's key holds it, and so does the key
  *  of a delivery in flight, which may reach the agent instead. The one rule: reduce's put-back, settled, and the MCP reads and fixes. */
@@ -301,11 +337,15 @@ function inKey(findings: Finding[], sent: string, f: Finding & { decision: Decis
   return !!sentEntries(findings, sent)?.some((x) => x[0] === id && x[1].replace(/:(?:note|ask)@[^:]*/g, '') === mine)
 }
 
-/** `r` with every decision the agent already has (handedOver: changed and put back, an older build's file) marked
+/** `r` with exactly the decisions the agent already has (handedOver: changed and put back, an older build's file) marked
  *  submitted, as reduce marks a put-back: the list, the card and the drafts count read `submitted`. */
 export function settled(r: Review, only?: string): Review {
-  const due = (f: Finding) => (only === undefined || f.id === only) && !!f.decision && !f.decision.submitted && handedOver(r, f)
-  return r.findings.some(due) ? { ...r, findings: r.findings.map((f) => (due(f) ? { ...f, decision: { ...f.decision!, submitted: true } } : f)) } : r
+  const due = (f: Finding) => (only === undefined || f.id === only) && !!f.decision && !!f.decision.submitted !== handedOver(r, f)
+  const mark = (f: Finding): Finding => {
+    const { submitted: was, ...d } = f.decision!
+    return { ...f, decision: was ? d : { ...d, submitted: true } }
+  }
+  return r.findings.some(due) ? { ...r, findings: r.findings.map((f) => (due(f) ? mark(f) : f)) } : r
 }
 
 /** What pressing send now would hand over, against the last hand-off's key (`sent`): `changed` counts the

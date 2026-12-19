@@ -1,12 +1,15 @@
 // review_create's v4 checks (basis, quote, summary, edits, soft warnings), the decision ledger, imports
 // and explained fix hunks, against real throwaway git repos.
-import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { writeFileSync } from 'node:fs'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, assert, test } from 'orca/testing'
 import { reduce, submissionKey } from '../src/decisions'
 import { parseReview, serializeReview, type Review } from '../src/format'
 import { makeRepo, strict } from '../src/test-repo'
 import { callTool } from './tools'
+import { importId, reportId } from '../src/import'
 
 const now = () => '2026-12-18T10:00:00Z'
 // Run inside a Claude Code session or not, reviews here record no session of their own.
@@ -476,10 +479,10 @@ test('import: Claude Code code-review findings map severity, verdict and the sce
 test('import: a place is taken by the parser\'s rule, the first one the diff shows; none is dropped with the reason', async () => {
   const { root } = await repo()
   const item = (n: number, locations: unknown[]) => ({ n, section: 'fix', severity: 'yellow', title: `item ${n}`, what: 'w', locations })
-  const report = { schema: 'self-review-report/1', target: 'pr-9', base: 'main', head: 'feature', items: [item(1, [{ path: 'README.md', line: 1 }, { path: 'src/a.ts', line: 2 }]), item(2, [{ path: 'src/a.ts', line: 0 }]), item(3, [{ path: 'src/a.ts', line: 2, endLine: 9 }, { path: 'src/a.ts', line: 2 }])] }
+  const report = { schema: 'self-review-report/1', target: 'pr-9', base: 'main', head: 'feature', items: [item(1, [{ path: 'README.md', line: 1 }, { path: 'src/a.ts', line: 2 }]), item(2, [{ path: 'src/a.ts', line: 0 }]), item(3, [{ path: 'src/a.ts', line: 2, endLine: 9 }, { path: 'src/a.ts', line: 4 }]), item(4, [{ path: 'src/a.ts', line: 2, endLine: null }, { path: 'src/a.ts', line: 4 }]), item(5, [{ path: 'src/a.ts', line: 2, endLine: null }])] }
   const out = await call(root, 'review_import', { data: report })
   // A range must end on a shown line too (line 9 is not): the next place is taken instead of the import failing.
-  assert.deepEqual((await read(out.path)).findings.map((f) => [f.id, f.file, f.line, f.endLine]), [['n1', 'src/a.ts', 2, undefined], ['n3', 'src/a.ts', 2, undefined]])
+  assert.deepEqual((await read(out.path)).findings.map((f) => [f.id, f.file, f.line, f.endLine]), [['n1', 'src/a.ts', 2, undefined], ['n3', 'src/a.ts', 4, undefined], ['n4', 'src/a.ts', 4, undefined], ['n5', 'src/a.ts', 2, undefined]])
   assert.deepEqual(out.dropped?.map((d) => d.id), ['n2'])
   // Claude Code findings: a line 0 is no place either.
   const cc = await call(root, 'review_import', { data: [{ file: 'src/a.ts', line: 0, summary: 'zero', failure_scenario: 'a → b', severity: 'important' }, { file: 'src/a.ts', line: 2, summary: 'two', failure_scenario: 'a → b', severity: 'important' }], repo: REPO })
@@ -512,4 +515,77 @@ test('an id of the previous review goes only to its own finding: a new finding t
   const four = caps({ id: 'n1', line: 4, title: 'An unrelated thing on four', shortTitle: 'four', quote: 'four' })
   const out = await call(root, 'review_create', { id: 'r2', previous: 'r1', title: 'X', repo: REPO, findings: [four] })
   assert.deepEqual((await read(out.path)).findings.map((f) => f.id), ['n1-2'])
+})
+
+test('import: a report header over review_create’s limits is cut, never half an emoji; another report or target is another review', async () => {
+  const { root } = await repo()
+  const report = (o: object) => ({ schema: 'self-review-report/1', target: '결제', base: 'main', head: 'feature', items: [{ n: 1, section: 'fix', severity: 'yellow', title: `${'a'.repeat(58)}😀b`, what: 'w', locations: [{ path: 'src/a.ts', line: 2 }] }], ...o })
+  const r = await read((await call(root, 'review_import', { data: report({ summary: `one\n${'s'.repeat(2500)}`, ildukm: { verdict: 'hold', reason: 'r'.repeat(310) } }) })).path)
+  assert.deepEqual([r.summary.length, r.summary.slice(0, 5), r.verdict?.length, r.findings[0].shortTitle], [2000, 'one\ns', 300, `${'a'.repeat(58)}…`])
+  const ids = [report({}), report({ target: '정산' }), report({ summary: 'again' })].map((x) => importId(x, JSON.stringify(x)))
+  assert.equal(new Set(ids).size, 3)
+  assert.equal(importId(report({}), JSON.stringify(report({}))), ids[0])
+  // `Bf` and `EA` had one fingerprint before SHA-256; a line moved into the next file is another report too.
+  assert.notEqual(reportId('t', [{ name: '01_a.md', text: 'Bf' }], ''), reportId('t', [{ name: '01_a.md', text: 'EA' }], ''))
+  assert.notEqual(reportId('t', [{ name: '01_a.md', text: 'x\ny' }, { name: '02_b.md', text: 'z' }], ''), reportId('t', [{ name: '01_a.md', text: 'x' }, { name: '02_b.md', text: 'y\nz' }], ''))
+})
+
+test('attach_fix: given hunks need no diff of the file; a finding named twice or gone by the save is refused; the first commit is a fix too', async () => {
+  const { root, git } = await repo()
+  const { path } = await call(root, 'review_create', { id: 'r1', title: 'X', repo: REPO, findings: [caps()] })
+  const sent = reduce(reduce(await read(path), { type: 'accept', ids: ['caps'], at: now() }).review, { type: 'submit', at: now() }).review
+  await writeFile(path, serializeReview(sent))
+  // Over git's 16 MiB read limit.
+  await writeFile(join(root, 'src/a.ts'), 'x'.repeat(17 * 1024 * 1024))
+  const caps1 = { findingId: 'caps', hunks: [{ header: '@@ -2 +2 @@', lines: [{ type: 'add', newNo: 2, text: 'two' }] }], changes: [{ line: 2, findingId: 'caps' }] }
+  await assert.rejects(call(root, 'review_attach_fix', { id: 'r1', read: now(), fixes: [caps1, { ...caps1, path: 'src/b.ts' }] }), /caps is given twice/)
+  assert.deepEqual((await call(root, 'review_attach_fix', { id: 'r1', read: now(), fixes: [caps1] })).fixed, ['caps'])
+  assert.equal((await read(path)).findings[0].fix?.base, (await git('rev-parse', 'HEAD')).trim())
+  // Deleted by another writer while this call reads git.
+  const racing = call(root, 'review_attach_fix', { id: 'r1', read: now(), fixes: [{ ...caps1, get changes() { return writeFileSync(path, serializeReview({ ...sent, findings: [{ ...sent.findings[0], id: 'other' }] })), caps1.changes } }] })
+  await assert.rejects(racing, /no finding caps any more/)
+  // Its id is another finding's by then, or the one its explanation names is gone.
+  const two = { ...sent, findings: [...sent.findings, { ...sent.findings[0], id: 'why', title: 'another one' }] }
+  const swap = async (findings: Review['findings']) => {
+    await writeFile(path, serializeReview(two))
+    return call(root, 'review_attach_fix', { id: 'r1', read: now(), fixes: [{ ...caps1, get changes() { return writeFileSync(path, serializeReview({ ...two, findings })), [{ line: 2, findingId: 'why' }] } }] })
+  }
+  await assert.rejects(swap([{ ...two.findings[0], title: 'a new problem' }, two.findings[1]]), /no finding caps any more/)
+  await assert.rejects(swap([two.findings[0]]), /no finding why any more/)
+  await writeFile(path, serializeReview(sent))
+  const first = (await git('rev-list', '--max-parents=0', 'HEAD')).trim()
+  await call(root, 'review_attach_fix', { id: 'r1', read: now(), commit: first, fixes: [{ findingId: 'caps', changes: [{ line: 1, findingId: 'caps' }] }] })
+  assert.deepEqual((await read(path)).findings[0].fix?.hunks[0].lines.map((l) => l.text), ['one', 'two', 'three'])
+})
+
+test('a guide path with spaces is a rule’s place; an edit whose before ends in a newline is kept; a question on a decided finding is pending', async () => {
+  const { root } = await repo()
+  await mkdir(join(root, ' docs'))
+  await writeFile(join(root, ' docs/Code Style.md'), '# S\nNo capitals.\n')
+  const { path } = await call(root, 'review_create', { id: 'r1', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: 'No capitals.', ref: ' docs/Code Style.md:2' }, edits: [{ path: 'src/a.ts', line: 2, before: 'TWO\n', after: 'two\n' }] })] })
+  const r = await read(path)
+  assert.deepEqual([r.findings[0].basis?.ref, r.findings[0].edits], [' docs/Code Style.md:2', [{ path: 'src/a.ts', line: 2, before: 'TWO', after: 'two' }]])
+  const asked = reduce(reduce(r, { type: 'accept', ids: ['caps'], at: now() }).review, { type: 'ask', id: 'caps', entryId: 'q1', text: 'why?', at: now(), handoff: true }).review
+  const noted = reduce(asked, { type: 'ask', id: 'caps', entryId: 'n1', text: 'by the way', at: now(), handoff: false }).review
+  await writeFile(path, serializeReview(noted))
+  assert.deepEqual((await call(root, 'review_get_decisions', { id: 'r1' })).pendingQuestions, [{ findingId: 'caps', question: 'why?' }])
+  await call(root, 'review_answer', { id: 'r1', findingId: 'caps', text: 'because' })
+  assert.deepEqual((await call(root, 'review_get_decisions', { id: 'r1' })).pendingQuestions, [])
+})
+
+test('outside git, and into a review with no id of its own: an answer that changes nothing and added findings are still taken', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'verdict-plain-'))
+  dirs.push(root)
+  const { path } = await call(root, 'review_create', { id: 'p1', title: 'P', files: [{ path: 'a.ts', hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'TWO' }] }] }], findings: [{ ...caps(), file: 'a.ts', line: 1 }] })
+  const { id: _id, ...noId } = await read(path)
+  await writeFile(path, serializeReview(noId))
+  const into = await call(root, 'review_create', { into: path, findings: [{ ...caps({ id: 'more', title: 'another thing here' }), file: 'a.ts', line: 1 }] })
+  assert.deepEqual(into.added, ['more'])
+  await writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'accept', ids: ['caps'], at: now() }).review, { type: 'submit', at: now() }).review))
+  await call(root, 'review_attach_fix', { id: 'p1', read: now(), fixes: [{ findingId: 'caps', noChange: 'fine as is' }] })
+  const fix = (await read(path)).findings[0].fix
+  assert.deepEqual([fix?.noChange, fix?.base, fix?.commit], ['fine as is', undefined, undefined])
+  // With no commit to be against, given hunks are against git's empty tree.
+  await call(root, 'review_attach_fix', { id: 'p1', read: now(), fixes: [{ findingId: 'caps', hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'two' }] }], changes: [{ line: 1, findingId: 'caps' }] }] })
+  assert.equal((await read(path)).findings[0].fix?.base, '4b825dc642cb6eb9a060e54bf8d69288fbee4904')
 })

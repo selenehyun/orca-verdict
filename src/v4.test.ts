@@ -82,7 +82,7 @@ test('a decide finding is decided by picking an option; the choice is handed ove
   assert.equal(finishSummary(chosen, new Set()).undecided, 0)
   const submitted = reduce(chosen, { type: 'submit', at }).review
   assert.equal(submitted.findings[0].decision?.submitted, true)
-  assert.equal(reduce(chosen, undo!).review.findings[0].decision, undefined)
+  assert.equal(reduce(chosen, { ...undo!, at }).review.findings[0].decision, undefined)
 })
 
 test('ledger: submitted dismissals and choices are entries; the same file and symptom match regardless of line', () => {

@@ -29,9 +29,13 @@ async function recordSession(home, sessionId, tools2) {
 // mcp/server.ts
 var TOOLS_URL = new URL("./tools.mjs", import.meta.url);
 var loaded;
+var tries = 0;
 async function tools() {
   const mtime = (await stat2(fileURLToPath(TOOLS_URL))).mtimeMs;
-  if (loaded?.mtime !== mtime) loaded = { mtime, mod: import(`${TOOLS_URL.href}?v=${mtime}`) };
+  if (loaded?.mtime !== mtime) {
+    const now = loaded = { mtime, mod: import(`${TOOLS_URL.href}?v=${mtime}-${tries++}`) };
+    now.mod.catch(() => loaded === now && (loaded = void 0));
+  }
   return loaded.mod;
 }
 var VERSION = "0.3.0";

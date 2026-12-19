@@ -11,6 +11,7 @@ var en = {
   "toast.accepted": "{n, plural, one {Accepted} other {Accepted #}} \xB7 U to undo",
   "toast.dismissed": "{n, plural, one {Dismissed} other {Dismissed #}} ({reason}) \xB7 U to undo",
   "toast.undone": "Undone",
+  "toast.undoStale": "Nothing undone: it was decided again or the agent answered since",
   "error.openFile": "Can't open the file: {error}",
   "error.outsideWorkspace": "{path} is outside the workspace {workspace}",
   "error.openTerminal": "Can't open the terminal: {error}",
@@ -188,6 +189,8 @@ var en = {
   "statusbar.converting": "Agent is moving the review into Verdict",
   "statusbar.convertingHow": "The {target} self-review went to an agent. The review opens here once it exists.",
   "statusbar.failed": "Couldn't open a review",
+  "statusbar.importFailed": "Couldn't import the self-review",
+  "statusbar.importFailedHow": "Click again to open the newest review instead. {error}",
   "statusbar.remote": "Remote workspace: not supported",
   "statusbar.noneFolder": "This is a folder, not a git worktree. A review an agent writes here still opens; the branch's pull request, 'Since you last looked' and diff refresh need a git workspace.",
   "workspace.remote": "{name} is on {host}. Verdict reads review files and runs git on this machine only, so it can't open or check reviews in a remote (SSH) workspace. Open a local worktree of the same branch instead.",
@@ -664,6 +667,7 @@ var es = {
   "toast.accepted": "{n, plural, one {Aceptado} other {# aceptados}} \xB7 U para deshacer",
   "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 U para deshacer",
   "toast.undone": "Deshecho",
+  "toast.undoStale": "No se deshizo nada: se volvi\xF3 a decidir o el agente respondi\xF3 despu\xE9s",
   "error.openFile": "No se puede abrir el archivo: {error}",
   "error.outsideWorkspace": "{path} est\xE1 fuera del espacio de trabajo {workspace}",
   "error.openTerminal": "No se puede abrir la terminal: {error}",
@@ -835,6 +839,8 @@ var es = {
   "statusbar.converting": "El agente est\xE1 pasando la revisi\xF3n a Verdict",
   "statusbar.convertingHow": "La autorrevisi\xF3n de {target} pas\xF3 a un agente. La revisi\xF3n se abrir\xE1 aqu\xED cuando exista.",
   "statusbar.failed": "No se pudo abrir una revisi\xF3n",
+  "statusbar.importFailed": "No se pudo importar la autorrevisi\xF3n",
+  "statusbar.importFailedHow": "Haz clic de nuevo para abrir la revisi\xF3n m\xE1s reciente. {error}",
   "statusbar.remote": "Espacio de trabajo remoto: no compatible",
   "statusbar.noneFolder": "Esto es una carpeta, no un worktree de git. Una revisi\xF3n que un agente escriba aqu\xED se abre igual; el PR de la rama, los cambios desde la \xFAltima vista y la actualizaci\xF3n del diff necesitan un espacio de trabajo git.",
   "workspace.remote": "{name} est\xE1 en {host}. Verdict lee los archivos de revisi\xF3n y ejecuta git solo en esta m\xE1quina, as\xED que no puede abrir revisiones de un espacio de trabajo remoto (SSH). \xC1brela desde un worktree local de la misma rama.",
@@ -1306,6 +1312,7 @@ var fr = {
   "toast.accepted": "{n, plural, one {Accept\xE9e} other {# accept\xE9es}} \xB7 U pour annuler",
   "toast.dismissed": "{n, plural, one {Rejet\xE9e} other {# rejet\xE9es}} ({reason}) \xB7 U pour annuler",
   "toast.undone": "Annul\xE9",
+  "toast.undoStale": "Rien d'annul\xE9 : une nouvelle d\xE9cision ou une r\xE9ponse de l'agent est arriv\xE9e depuis",
   "error.openFile": "Impossible d'ouvrir le fichier : {error}",
   "error.outsideWorkspace": "{path} est hors de l'espace de travail {workspace}",
   "error.openTerminal": "Impossible d'ouvrir le terminal : {error}",
@@ -1477,6 +1484,8 @@ var fr = {
   "statusbar.converting": "L'agent transf\xE8re la revue dans Verdict",
   "statusbar.convertingHow": "L'auto-revue {target} a \xE9t\xE9 confi\xE9e \xE0 un agent. La revue s'ouvrira ici d\xE8s qu'elle existera.",
   "statusbar.failed": "Impossible d'ouvrir une revue",
+  "statusbar.importFailed": "Impossible d'importer l'auto-revue",
+  "statusbar.importFailedHow": "Cliquez \xE0 nouveau pour ouvrir la revue la plus r\xE9cente. {error}",
   "statusbar.remote": "Espace de travail distant : non pris en charge",
   "statusbar.noneFolder": "Ceci est un dossier, pas un worktree git. Une revue \xE9crite ici par un agent s'ouvre quand m\xEAme ; la PR de la branche, les changements depuis la derni\xE8re vue et l'actualisation du diff demandent un espace de travail git.",
   "workspace.remote": "{name} est sur {host}. Verdict lit les fichiers de revue et lance git sur cette machine seulement : il ne peut pas ouvrir les revues d'un espace de travail distant (SSH). Ouvrez-la depuis un worktree local de la m\xEAme branche.",
@@ -1948,6 +1957,7 @@ var ja = {
   "toast.accepted": "{n, plural, =1 {\u627F\u8A8D\u3057\u307E\u3057\u305F} other {#\u4EF6\u627F\u8A8D\u3057\u307E\u3057\u305F}} \xB7 U \u3067\u5143\u306B\u623B\u3059",
   "toast.dismissed": "{n, plural, =1 {\u5374\u4E0B\u3057\u307E\u3057\u305F} other {#\u4EF6\u5374\u4E0B\u3057\u307E\u3057\u305F}}\uFF08{reason}\uFF09 \xB7 U \u3067\u5143\u306B\u623B\u3059",
   "toast.undone": "\u5143\u306B\u623B\u3057\u307E\u3057\u305F",
+  "toast.undoStale": "\u5143\u306B\u623B\u3057\u307E\u305B\u3093\u3067\u3057\u305F: \u305D\u306E\u5F8C\u306B\u518D\u5224\u65AD\u3055\u308C\u305F\u304B\u3001\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u56DE\u7B54\u3057\u307E\u3057\u305F",
   "error.openFile": "\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u3051\u307E\u305B\u3093: {error}",
   "error.outsideWorkspace": "{path} \u306F\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9 {workspace} \u306E\u5916\u306B\u3042\u308A\u307E\u3059",
   "error.openTerminal": "\u30BF\u30FC\u30DF\u30CA\u30EB\u3092\u958B\u3051\u307E\u305B\u3093: {error}",
@@ -2119,6 +2129,8 @@ var ja = {
   "statusbar.converting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u30EC\u30D3\u30E5\u30FC\u3092 Verdict \u306B\u79FB\u3057\u3066\u3044\u307E\u3059",
   "statusbar.convertingHow": "{target} \u306E\u30BB\u30EB\u30D5\u30EC\u30D3\u30E5\u30FC\u3092\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u6E21\u3057\u307E\u3057\u305F\u3002\u30EC\u30D3\u30E5\u30FC\u304C\u3067\u304D\u305F\u3089\u3053\u3053\u3067\u958B\u304D\u307E\u3059\u3002",
   "statusbar.failed": "\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u3051\u307E\u305B\u3093\u3067\u3057\u305F",
+  "statusbar.importFailed": "\u30BB\u30EB\u30D5\u30EC\u30D3\u30E5\u30FC\u3092\u53D6\u308A\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F",
+  "statusbar.importFailedHow": "\u3082\u3046\u4E00\u5EA6\u30AF\u30EA\u30C3\u30AF\u3059\u308B\u3068\u3001\u4EE3\u308F\u308A\u306B\u6700\u65B0\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u304D\u307E\u3059\u3002{error}",
   "statusbar.remote": "\u30EA\u30E2\u30FC\u30C8\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306F\u672A\u5BFE\u5FDC\u3067\u3059",
   "statusbar.noneFolder": "git \u30EF\u30FC\u30AF\u30C4\u30EA\u30FC\u3067\u306F\u306A\u304F\u30D5\u30A9\u30EB\u30C0\u3067\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u3053\u3053\u306B\u66F8\u3044\u305F\u30EC\u30D3\u30E5\u30FC\u306F\u958B\u3051\u307E\u3059\u304C\u3001\u30D6\u30E9\u30F3\u30C1\u306E PR\u30FB\u524D\u56DE\u4EE5\u964D\u306E\u5909\u66F4\u30FB\u5DEE\u5206\u306E\u66F4\u65B0\u306B\u306F git \u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u304C\u5FC5\u8981\u3067\u3059\u3002",
   "workspace.remote": "{name} \u306F {host} \u4E0A\u306B\u3042\u308A\u307E\u3059\u3002Verdict \u306F\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u306E\u8AAD\u307F\u8FBC\u307F\u3068 git \u3092\u3053\u306E\u30DE\u30B7\u30F3\u3067\u306E\u307F\u884C\u3046\u305F\u3081\u3001\u30EA\u30E2\u30FC\u30C8 (SSH) \u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u30EC\u30D3\u30E5\u30FC\u306F\u958B\u3051\u307E\u305B\u3093\u3002\u540C\u3058\u30D6\u30E9\u30F3\u30C1\u306E\u30ED\u30FC\u30AB\u30EB\u30EF\u30FC\u30AF\u30C4\u30EA\u30FC\u3067\u958B\u3044\u3066\u304F\u3060\u3055\u3044\u3002",
@@ -2590,6 +2602,7 @@ var ko = {
   "toast.accepted": "{n, plural, =1 {\uC218\uB77D\uD588\uC5B4\uC694} other {#\uAC1C \uC218\uB77D\uD588\uC5B4\uC694}} \xB7 U \uB418\uB3CC\uB9AC\uAE30",
   "toast.dismissed": "{n, plural, =1 {\uAE30\uAC01\uD588\uC5B4\uC694} other {#\uAC1C \uAE30\uAC01\uD588\uC5B4\uC694}} ({reason}) \xB7 U \uB418\uB3CC\uB9AC\uAE30",
   "toast.undone": "\uB418\uB3CC\uB838\uC5B4\uC694",
+  "toast.undoStale": "\uB418\uB3CC\uB9AC\uC9C0 \uC54A\uC558\uC5B4\uC694: \uADF8 \uC0AC\uC774 \uB2E4\uC2DC \uD310\uB2E8\uD588\uAC70\uB098 \uC5D0\uC774\uC804\uD2B8\uAC00 \uB2F5\uD588\uC5B4\uC694",
   "error.openFile": "\uD30C\uC77C\uC744 \uC5F4 \uC218 \uC5C6\uC5B4\uC694: {error}",
   "error.outsideWorkspace": "{path} \uD30C\uC77C\uC740 {workspace} \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 \uBC16\uC5D0 \uC788\uC5B4\uC694",
   "error.openTerminal": "\uD130\uBBF8\uB110\uC744 \uC5F4 \uC218 \uC5C6\uC5B4\uC694: {error}",
@@ -2761,6 +2774,8 @@ var ko = {
   "statusbar.converting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uB9AC\uBDF0\uB97C Verdict\uB85C \uC62E\uAE30\uB294 \uC911",
   "statusbar.convertingHow": "{target} \uC140\uD504 \uB9AC\uBDF0\uB97C \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uB118\uACBC\uC5B4\uC694. \uB9AC\uBDF0\uAC00 \uB9CC\uB4E4\uC5B4\uC9C0\uBA74 \uBC14\uB85C \uC5F4\uB824\uC694.",
   "statusbar.failed": "\uB9AC\uBDF0\uB97C \uC5F4\uC9C0 \uBABB\uD588\uC5B4\uC694",
+  "statusbar.importFailed": "\uC140\uD504 \uB9AC\uBDF0\uB97C \uAC00\uC838\uC624\uC9C0 \uBABB\uD588\uC5B4\uC694",
+  "statusbar.importFailedHow": "\uB2E4\uC2DC \uB204\uB974\uBA74 \uB300\uC2E0 \uAC00\uC7A5 \uCD5C\uADFC \uB9AC\uBDF0\uB97C \uC5F4\uC5B4\uC694. {error}",
   "statusbar.remote": "\uC6D0\uACA9 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB294 \uC544\uC9C1 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC544\uC694",
   "statusbar.noneFolder": "git \uC6CC\uD06C\uD2B8\uB9AC\uAC00 \uC544\uB2CC \uD3F4\uB354\uC608\uC694. \uC5D0\uC774\uC804\uD2B8\uAC00 \uC5EC\uAE30 \uC4F4 \uB9AC\uBDF0\uB294 \uADF8\uB300\uB85C \uC5F4\uB9AC\uC9C0\uB9CC, \uBE0C\uB79C\uCE58\uC758 PR\xB7\uB9C8\uC9C0\uB9C9\uC73C\uB85C \uBCF8 \uC774\uD6C4\xB7diff \uC0C8\uB85C\uACE0\uCE68\uC740 git \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uAC00 \uC788\uC5B4\uC57C \uD574\uC694.",
   "workspace.remote": "{name}\uC740(\uB294) {host}\uC5D0 \uC788\uC5B4\uC694. Verdict\uB294 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uC77D\uACE0 git\uC744 \uC774 \uCEF4\uD4E8\uD130\uC5D0\uC11C\uB9CC \uC2E4\uD589\uD574\uC11C, \uC6D0\uACA9(SSH) \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC758 \uB9AC\uBDF0\uB294 \uC5F4\uAC70\uB098 \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4\uC694. \uAC19\uC740 \uBE0C\uB79C\uCE58\uC758 \uB85C\uCEEC \uC6CC\uD06C\uD2B8\uB9AC\uC5D0\uC11C \uC5F4\uC5B4 \uC8FC\uC138\uC694.",
@@ -3232,6 +3247,7 @@ var pt = {
   "toast.accepted": "{n, plural, one {Aceito} other {# aceitos}} \xB7 U para desfazer",
   "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 U para desfazer",
   "toast.undone": "Desfeito",
+  "toast.undoStale": "Nada desfeito: foi decidido de novo ou o agente respondeu depois",
   "error.openFile": "N\xE3o foi poss\xEDvel abrir o arquivo: {error}",
   "error.outsideWorkspace": "{path} est\xE1 fora do espa\xE7o de trabalho {workspace}",
   "error.openTerminal": "N\xE3o foi poss\xEDvel abrir o terminal: {error}",
@@ -3403,6 +3419,8 @@ var pt = {
   "statusbar.converting": "O agente est\xE1 levando a revis\xE3o para o Verdict",
   "statusbar.convertingHow": "A autorrevis\xE3o de {target} foi para um agente. A revis\xE3o abre aqui assim que existir.",
   "statusbar.failed": "N\xE3o foi poss\xEDvel abrir uma revis\xE3o",
+  "statusbar.importFailed": "N\xE3o foi poss\xEDvel importar a autorrevis\xE3o",
+  "statusbar.importFailedHow": "Clique de novo para abrir a revis\xE3o mais recente. {error}",
   "statusbar.remote": "Espa\xE7o de trabalho remoto: sem suporte",
   "statusbar.noneFolder": "Isto \xE9 uma pasta, n\xE3o um worktree git. Uma revis\xE3o que um agente escrever aqui ainda abre; o PR do branch, mudan\xE7as desde a \xFAltima vista e atualizar o diff precisam de um espa\xE7o de trabalho git.",
   "workspace.remote": "{name} est\xE1 em {host}. O Verdict l\xEA os arquivos de revis\xE3o e executa o git s\xF3 nesta m\xE1quina, ent\xE3o n\xE3o abre revis\xF5es de um espa\xE7o de trabalho remoto (SSH). Abra-a num worktree local do mesmo branch.",
@@ -3874,6 +3892,7 @@ var zh = {
   "toast.accepted": "{n, plural, =1 {\u5DF2\u63A5\u53D7} other {\u5DF2\u63A5\u53D7 # \u6761}} \xB7 \u6309 U \u64A4\u9500",
   "toast.dismissed": "{n, plural, =1 {\u5DF2\u9A73\u56DE} other {\u5DF2\u9A73\u56DE # \u6761}}\uFF08{reason}\uFF09 \xB7 \u6309 U \u64A4\u9500",
   "toast.undone": "\u5DF2\u64A4\u9500",
+  "toast.undoStale": "\u672A\u64A4\u9500\uFF1A\u6B64\u540E\u5DF2\u91CD\u65B0\u51B3\u5B9A\uFF0C\u6216\u667A\u80FD\u4F53\u5DF2\u7B54\u590D",
   "error.openFile": "\u65E0\u6CD5\u6253\u5F00\u6587\u4EF6\uFF1A{error}",
   "error.outsideWorkspace": "{path} \u5728\u5DE5\u4F5C\u533A {workspace} \u4E4B\u5916",
   "error.openTerminal": "\u65E0\u6CD5\u6253\u5F00\u7EC8\u7AEF\uFF1A{error}",
@@ -4045,6 +4064,8 @@ var zh = {
   "statusbar.converting": "\u667A\u80FD\u4F53\u6B63\u5728\u628A\u8BC4\u5BA1\u79FB\u5230 Verdict",
   "statusbar.convertingHow": "\u5DF2\u628A {target} \u7684\u81EA\u6211\u8BC4\u5BA1\u4EA4\u7ED9\u667A\u80FD\u4F53\u3002\u8BC4\u5BA1\u751F\u6210\u540E\u4F1A\u5728\u8FD9\u91CC\u6253\u5F00\u3002",
   "statusbar.failed": "\u65E0\u6CD5\u6253\u5F00\u8BC4\u5BA1",
+  "statusbar.importFailed": "\u65E0\u6CD5\u5BFC\u5165\u81EA\u6211\u8BC4\u5BA1",
+  "statusbar.importFailedHow": "\u518D\u6B21\u70B9\u51FB\u5C06\u6539\u4E3A\u6253\u5F00\u6700\u65B0\u7684\u8BC4\u5BA1\u3002{error}",
   "statusbar.remote": "\u6682\u4E0D\u652F\u6301\u8FDC\u7A0B\u5DE5\u4F5C\u533A",
   "statusbar.noneFolder": "\u8FD9\u662F\u6587\u4EF6\u5939\uFF0C\u4E0D\u662F git \u5DE5\u4F5C\u6811\u3002\u667A\u80FD\u4F53\u5199\u5728\u8FD9\u91CC\u7684\u8BC4\u5BA1\u4ECD\u53EF\u6253\u5F00\uFF1B\u5206\u652F\u7684 PR\u3001\u4E0A\u6B21\u67E5\u770B\u540E\u7684\u53D8\u66F4\u548C\u5237\u65B0\u5DEE\u5F02\u9700\u8981 git \u5DE5\u4F5C\u533A\u3002",
   "workspace.remote": "{name} \u4F4D\u4E8E {host}\u3002Verdict \u53EA\u5728\u672C\u673A\u8BFB\u53D6\u8BC4\u5BA1\u6587\u4EF6\u548C\u8FD0\u884C git\uFF0C\u56E0\u6B64\u65E0\u6CD5\u6253\u5F00\u8FDC\u7A0B (SSH) \u5DE5\u4F5C\u533A\u4E2D\u7684\u8BC4\u5BA1\u3002\u8BF7\u5728\u540C\u4E00\u5206\u652F\u7684\u672C\u5730\u5DE5\u4F5C\u6811\u4E2D\u6253\u5F00\u3002",
@@ -4763,6 +4784,15 @@ var isPlace = (shown, path, line, outside, endLine) => {
   const at2 = (n) => isLineNo(n) && typeof path === "string" && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true));
   return at2(line) && (endLine === void 0 || at2(endLine) && endLine >= line);
 };
+var placeRef = (ref) => {
+  const [, path, line] = typeof ref === "string" && /^(.+):(\d+)$/.exec(ref) || [];
+  return isRepoPath(path) && isLineNo(Number(line)) ? { path, line: Number(line) } : void 0;
+};
+var freeId = (want, used) => {
+  let id = want;
+  for (let n = 2; used(id); n++) id = `${want}-${n}`;
+  return id;
+};
 var oneOf = (list, v) => typeof v === "string" && list.includes(v);
 function parseReview(text2) {
   let data;
@@ -4898,7 +4928,7 @@ function parseReview(text2) {
       const outside = f.kind === "pre-existing";
       const lines = file === void 0 || outside ? void 0 : newLines.get(file);
       const line = f.line;
-      if (file !== void 0 && !isPlace(newLines, file, line, outside)) {
+      if (file !== void 0) {
         if (!outside && !newLines.has(file)) err(`${at2}.file: "${file}" is not one of files[].path`);
         if (outside && !isRepoPath(file)) err(`${at2}.file: expected a path inside the repository`);
       }
@@ -4939,6 +4969,7 @@ function parseReview(text2) {
         }
       }
       const explain = f.explain === void 0 ? void 0 : parseExplain(f.explain, `${at2}.explain`, err, (m) => repaired.push(m));
+      const undoneAt = str2(f, "undoneAt", at2, true);
       const v4 = parseV4(f, at2, err);
       if (id && file && isLineNo(line) && ftitle && message !== void 0)
         findings.push({
@@ -4953,6 +4984,7 @@ function parseReview(text2) {
           message,
           ...suggestion ? { suggestion } : {},
           ...decision ? { decision } : {},
+          ...undoneAt ? { undoneAt } : {},
           thread,
           ...v4,
           ...fix ? { fix } : {},
@@ -5178,8 +5210,7 @@ function parseExplain(raw, at2, err, fix = () => {
   const stepIds = /* @__PURE__ */ new Set();
   const idOf = (o, fallback, pat) => {
     const want = typeof o.id === "string" && o.id ? o.id : fallback;
-    let id = want;
-    for (let n = 2; stepIds.has(id); n++) id = `${want}-${n}`;
+    const id = freeId(want, (x) => stepIds.has(x));
     if (id !== want) fix(`${pat}.id: "${want}" was used twice; renamed to "${id}"`);
     stepIds.add(id);
     return id;
@@ -5264,7 +5295,7 @@ function parseExplain(raw, at2, err, fix = () => {
   });
   return { steps, requests, ...answers.length ? { answers } : {} };
 }
-var serializeReview = (review) => JSON.stringify(review, null, 2) + "\n";
+var serializeReview = (review) => JSON.stringify(review, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line) => `{ ${line.trim().replace(/\n +/g, " ")} }`) + "\n";
 var TONES = ["critical", "caution", "minor", "info", "neutral"];
 var KNOWN = [
   [/^(blocking|blocker|critical|important|p0|must|error|severe|high)$/, { rank: 0, tone: "critical" }],
@@ -5288,12 +5319,24 @@ function scaleOf(r) {
 var mustLevels = (r) => scaleOf(r).filter((l) => l.tone === "critical");
 
 // src/decisions.ts
+var time = (at2) => {
+  const t2 = Date.parse(at2 ?? "");
+  return Number.isNaN(t2) ? -Infinity : t2;
+};
+var cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var compareSaid = (a, b) => {
+  const sight = (s) => !s?.state ? 3 : s.choice ? 1 : s.state === "dismissed" ? 0 : 2;
+  const words = (s) => JSON.stringify([s?.choice ?? "", s?.reason ?? "", s?.text ?? ""]);
+  return cmp(time(a?.at), time(b?.at)) || cmp(sight(a), sight(b)) || cmp(words(a), words(b));
+};
+var decidedAt = (f) => time(f.undoneAt) > time(f.decision?.at) ? f.undoneAt : f.decision?.at ?? "";
+var unchanged = (now, made) => compareSaid(now, made) === 0;
 var fixAnswers = (fix, d) => d.state === "accepted" && (fix.choice === void 0 || fix.choice === (d.choice ?? "")) && (d.sentAt === void 0 || fix.read !== void 0 && fix.read >= d.sentAt);
 var newestSent = (r) => r.findings.reduce((m, f) => f.decision?.sentAt && (m === void 0 || f.decision.sentAt > m) ? f.decision.sentAt : m, void 0);
+var openQuestion = (f) => f.thread.slice(f.thread.map((e) => e.from).lastIndexOf("agent") + 1).filter((e) => e.from === "human" && e.handoff !== false).at(-1);
 function findingState(f) {
   if (f.decision) return f.decision.state;
-  const last = f.thread.at(-1);
-  if (last?.from === "human" && last.handoff !== false) return "question";
+  if (openQuestion(f)) return "question";
   if (f.thread.some((e) => e.from === "agent")) return "answered";
   return "undecided";
 }
@@ -5310,7 +5353,6 @@ function progress(review) {
 var KEY_V = "v6;";
 var esc = (s) => s.replace(/[%,:]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
 var V6 = { val: esc, at: esc };
-var V5 = { val: esc, at: (s) => s };
 var unesc = (s) => s.replace(/%(25|2c|3a)/g, (_m, h) => String.fromCharCode(parseInt(h, 16)));
 var uri = (s) => {
   try {
@@ -5321,7 +5363,9 @@ var uri = (s) => {
 };
 var OLD = { val: uri, at: (s) => s };
 var structured = (sent) => sent.startsWith(KEY_V) || sent.startsWith("v5;");
-var codecOf = (sent) => sent.startsWith(KEY_V) ? V6 : sent.startsWith("v5;") ? V5 : OLD;
+var codecOf = (sent) => structured(sent) ? V6 : OLD;
+var literal = (s) => s.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+var fromV5 = (findings, body) => findings.reduce((b, { id, fix }) => fix?.at ? b.replace(new RegExp(`((?:^|,)${literal(esc(id))}:[^,]*?:reopened@)${literal(fix.at)}(?=:note@|:ask@|,|$)`), (_m, head) => head + esc(fix.at)) : b, body);
 var newest = (f, handed) => f.thread.filter((e) => e.from === "human" && e.handoff !== false === handed).at(-1);
 var entryOf = (f, { val: enc, at: encAt }, choice = true, note = true, ask = true, why = true) => {
   const d = f.decision?.submitted ? f.decision : void 0;
@@ -5331,7 +5375,8 @@ var entryOf = (f, { val: enc, at: encAt }, choice = true, note = true, ask = tru
 };
 var sentEntries = (findings, sent) => {
   const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at === void 0 ? void 0 : codecOf(sent).at(f.fix.at)]));
-  const body = sent.replace(/^v\d+;/, "");
+  const bare2 = sent.replace(/^v\d+;/, "");
+  const body = sent.startsWith("v5;") ? fromV5(findings, bare2) : bare2;
   const list = structured(sent) ? body.split(",").filter(Boolean).map((x) => split(x)).map(([id, rest]) => [unesc(id), rest]) : olderEntries(findings, body);
   return list?.map(([id, rest]) => [id, rest.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at2) => (fixAt.get(id) ?? at2) === at2 ? mark : "")]);
 };
@@ -5358,7 +5403,8 @@ function olderEntries(findings, body) {
   return readings.length === 1 ? readings[0] : void 0;
 }
 function handedOver(r, f) {
-  return !!f.decision && (!!f.decision.submitted || agentHas(r, f, f.decision));
+  const d = f.decision;
+  return !!d && (!!d.submitted && (!r.delivering || inKey(r.findings, r.delivering.key, { ...f, decision: d })) || agentHas(r, f, d));
 }
 function agentHas(r, f, d) {
   return !!r.handoff && inKey(r.findings, r.handoff.key, { ...f, decision: d }) && (!r.delivering || inKey(r.findings, r.delivering.key, { ...f, decision: d }));
@@ -5605,7 +5651,7 @@ async function gitShow(cwd, ref, path) {
   const at2 = refs.length === 2 ? (await run(cwd, ["merge-base", ...refs])).trim() : ref;
   const text2 = await new Promise((resolve3) => execProgram("git", ["-C", cwd, "show", `${at2}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => resolve3(error ? void 0 : stdout)));
   if (text2 !== void 0) return text2;
-  const listed = await run(cwd, ["ls-tree", "--name-only", at2, "--", literal(path)]).catch(() => void 0);
+  const listed = await run(cwd, ["ls-tree", "--name-only", at2, "--", literal2(path)]).catch(() => void 0);
   throw new Error(listed?.trim() === "" ? coded("git.noPath", { path, ref }) : `${path} is not in ${ref}`);
 }
 function gitDiff(cwd, base, head) {
@@ -5621,7 +5667,7 @@ var run = (cwd, args, ok = [0]) => new Promise(
     (error, stdout) => error && !ok.includes(Number(error.code)) ? reject(new Error(`git ${args[0]} failed: ${error.message}`)) : resolve3(stdout)
   )
 );
-var literal = (path) => `:(top,literal)${path}`;
+var literal2 = (path) => `:(top,literal)${path}`;
 var gitTop = (cwd) => run(cwd, ["rev-parse", "--show-toplevel"]).then((x) => x.replace(/\r?\n$/, ""), () => cwd);
 var gitPrefix = (cwd) => run(cwd, ["rev-parse", "--show-prefix"]).then((x) => x.replace(/\r?\n$/, ""), () => "");
 async function topPaths(cwd, refs = []) {
@@ -5638,8 +5684,8 @@ async function topPaths(cwd, refs = []) {
 async function gitWorkingDiff(cwd, path) {
   if (!isRepoPath(path)) throw new Error("path must be inside the repository");
   const base = (await run(cwd, ["rev-parse", "HEAD"])).trim();
-  let out = await run(cwd, [...DIFF, "-U3", "HEAD", "--", literal(path)]);
-  if (!out.trim() && (await run(cwd, ["ls-files", "--others", "--exclude-standard", "--", literal(path)])).trim())
+  let out = await run(cwd, [...DIFF, "-U3", "HEAD", "--", literal2(path)]);
+  if (!out.trim() && (await run(cwd, ["ls-files", "--others", "--exclude-standard", "--", literal2(path)])).trim())
     out = await run(await gitTop(cwd), [...DIFF, "-U3", "--no-index", "--", "/dev/null", `./${path}`], [0, 1]);
   return { base, files: parseUnifiedDiff(out).map((f) => f.path.startsWith("./") ? { ...f, path: f.path.slice(2) } : f) };
 }
@@ -5743,31 +5789,32 @@ function excludeReviews(root, log = (m) => console.warn(m)) {
   return p;
 }
 async function addExclude(root) {
-  const [out, prefix] = await Promise.all([run(root, ["rev-parse", "--git-path", "info/exclude"]), run(root, ["rev-parse", "--show-prefix"])].map((p) => p.then((s) => s.trim(), () => void 0)));
+  const [out, prefix] = await Promise.all([run(root, ["rev-parse", "--git-path", "info/exclude"]), run(root, ["rev-parse", "--show-prefix"])].map((p) => p.then((s) => s.replace(/\r?\n$/, ""), () => void 0)));
   if (!out || prefix === void 0) return;
   if (await run(root, ["check-ignore", "-q", "--no-index", ".orca/reviews/"]).then(() => true, () => false)) return;
   const file = resolve(root, out);
   const text2 = await readFile2(file, "utf8").catch(() => "");
   await mkdir2(dirname3(file), { recursive: true });
-  await appendFile(file, `${text2 && !text2.endsWith("\n") ? "\n" : ""}${prefix}.orca/reviews/
+  const own2 = prefix.replace(/[\\*?[\]]/g, "\\$&").replace(/^[#!]/, "\\$&");
+  await appendFile(file, `${text2 && !text2.endsWith("\n") ? "\n" : ""}${own2}.orca/reviews/
 `);
 }
 var isBranch = (root, b) => isSafeRef(b) && b !== "HEAD" && run(root, ["rev-parse", "--verify", "-q", `refs/heads/${b}`]).then(() => true, () => false);
 async function localBranch(root, ref) {
-  for (let b = ref; b; b = b.slice("refs/heads/".length)) {
-    if (await isBranch(root, b)) return b;
-    if (!b.startsWith("refs/heads/")) return void 0;
-  }
-  return void 0;
+  const short = ref.startsWith(HEADS) ? ref.slice(HEADS.length) : void 0;
+  for (const b of [short, ref]) if (b && await isBranch(root, b)) return b;
+  return short && localBranch(root, short);
 }
+var HEADS = "refs/heads/";
+var tipRef = async (root, branch) => await isBranch(root, branch) ? HEADS + branch : branch;
 var bare = (ref) => ref.replace(/^(refs\/heads\/)+/, "");
 async function ledgerBranch(root, o = {}) {
   const named = o.ref ?? o.head;
   const local = named && named !== "HEAD" && isSafeRef(named) ? await localBranch(root, named) : void 0;
   if (local) return local;
   if (o.ref !== void 0) return bare(o.ref);
-  const b = (await run(root, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "")).trim();
-  return b && b !== "HEAD" ? b : o.head && isSafeRef(o.head) ? bare(o.head) : "HEAD";
+  const b = (await run(root, ["symbolic-ref", "-q", "HEAD"]).catch(() => "")).trim();
+  return b.startsWith(HEADS) ? b.slice(HEADS.length) : o.head && isSafeRef(o.head) ? bare(o.head) : "HEAD";
 }
 var ledgerPath = (root, branch) => join3(reviewsDirOf(root), ledgerName(branch));
 async function readLedger(root, branch) {
@@ -5793,107 +5840,102 @@ async function ledgerFile(file) {
     throw unreadable(file, e.message);
   }
   if (!l || typeof l.branch !== "string" || !Array.isArray(l.entries)) throw unreadable(file, "it is not a decision ledger");
-  return { ...emptyLedger(l.branch), entries: l.entries.filter((e) => e && typeof e.file === "string" && typeof e.title === "string"), ...Array.isArray(l.migrated) ? { migrated: l.migrated.filter((m) => typeof m === "string") } : {} };
+  return { ...emptyLedger(l.branch), entries: l.entries.filter((e) => e && typeof e.file === "string" && typeof e.title === "string"), ...Array.isArray(l.migrated) ? { migrated: l.migrated.filter((m) => typeof m === "string") } : {}, ...l.dropped && typeof l.dropped === "object" ? { dropped: Object.fromEntries(Object.entries(l.dropped).filter(([, at2]) => typeof at2 === "string")) } : {} };
 }
 async function migrate(root, l) {
   let next = l;
+  let copies;
   for (const old of [`refs/heads/${l.branch}`, `refs/heads/refs/heads/${l.branch}`]) {
     if (next.migrated?.includes(old)) continue;
     const from = await ledgerFile(ledgerPath(root, old)).catch(() => void 0);
     if (from?.branch !== old || await isBranch(root, old)) continue;
-    const kept = [];
-    for (const e of from.entries) if (!await takenBack(root, e)) kept.push(e);
-    next = { ...addEntries(next, kept).ledger, migrated: [...next.migrated ?? [], old] };
+    copies ??= await reviewCopies(root);
+    const ids = new Set(from.entries.map((e) => e.id));
+    const settled = copies.flatMap(settledOf).filter((x) => ids.has(x.id) && dated(x.at));
+    next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies, e)), settled).ledger, migrated: [...next.migrated ?? [], old] };
   }
   if (next !== l) await writeAtomic(join3(await realReviewsDir(root), ledgerName(l.branch)), JSON.stringify(next, null, 2) + "\n");
   return next;
 }
-async function takenBack(root, e) {
-  const r = await reviewById(root, e.id.slice(0, e.id.length - e.findingId.length - 1));
-  const f = r?.findings.find((x) => x.id === e.findingId);
-  const d = f?.decision;
-  return !!f && (!d || !!d.submitted && d.state !== "dismissed" && !d.choice);
+function takenBack(copies, e) {
+  const same2 = copies.filter((r) => e.id === `${r.id}/${e.findingId}`);
+  const gone = same2.flatMap(settledOf).filter((x) => x.id === e.id);
+  return gone.some((x) => dated(x.at) && compareSaid(x, said(e)) > 0) || gone.some((x) => !dated(x.at)) && !same2.some((r) => entriesOf(r, "").some((x) => x.id === e.id));
 }
-async function reviewById(root, id) {
+async function reviewCopies(root) {
   const dir = reviewsDirOf(root);
-  const names = (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(".orcareview"));
-  for (const name of names.sort((a, b) => Number(b === `${id}.orcareview`) - Number(a === `${id}.orcareview`))) {
-    const parsed2 = parseReview(await readFile2(join3(dir, name), "utf8").catch(() => ""));
-    if (parsed2.ok && (parsed2.review.id ?? name.slice(0, -".orcareview".length)) === id) return parsed2.review;
-  }
-  return void 0;
+  const read = (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(".orcareview")).map(async (name) => {
+    const p = parseReview(await readFile2(join3(dir, name), "utf8").catch(() => ""));
+    return p.ok ? [{ ...p.review, id: p.review.id ?? name.slice(0, -".orcareview".length) }] : [];
+  });
+  return (await Promise.all(read)).flat();
 }
-async function saveEntries(root, branch, entries, settled) {
+async function fold(root, branch, entries, settled) {
+  const ledger = await readLedger(root, branch);
+  const next = addEntries(ledger, entries, settled);
+  if (!next.added) return { ledger, added: 0 };
+  const known2 = new Map(ledger.entries.map((e) => [e.id, e]));
+  const left = new Set(next.ledger.entries.map((e) => e.id));
+  const fresh = [];
+  for (const e of next.ledger.entries) if (!known2.has(e.id) || compareSaid(said(known2.get(e.id)), said(e))) fresh.push({ ...e, commit: e.commit || await decisionCommit(root, branch, e.at) });
+  const dropped = next.ledger.dropped ?? {};
+  const gone = [
+    ...Object.entries(dropped).filter(([id, at2]) => ledger.dropped?.[id] !== at2).map(([id, at2]) => ({ id, at: at2 })),
+    ...[...known2.keys()].filter((id) => !left.has(id) && !dropped[id]).map((id) => ({ id, at: "" }))
+  ];
   const dir = await realReviewsDir(root);
   await excludeReviews(root);
-  const next = addEntries(await readLedger(root, branch), entries, settled);
-  if (next.added) await writeAtomic(join3(dir, ledgerName(branch)), JSON.stringify(next.ledger, null, 2) + "\n");
-  return next;
+  const out = addEntries(await readLedger(root, branch), fresh, gone);
+  if (out.added) await writeAtomic(join3(dir, ledgerName(branch)), JSON.stringify(out.ledger, null, 2) + "\n");
+  return out;
 }
 async function decisionCommit(root, branch, at2) {
-  const then = (await run(root, ["log", "-g", "-1", "--format=%H", `--before=${at2}`, branch, "--"]).catch(() => "")).trim();
-  return then || (await run(root, ["rev-parse", "--verify", "-q", `${branch}^{commit}`]).catch(() => "")).trim() || await gitHead(root) || "HEAD";
+  const ref = await tipRef(root, branch);
+  const then = (await run(root, ["log", "-g", "-1", "--format=%H", `--before=${at2}`, ref, "--"]).catch(() => "")).trim();
+  return then || (await run(root, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]).catch(() => "")).trim() || await gitHead(root) || "HEAD";
 }
-async function stampedEntries(root, branch, l, r) {
-  const pinned = readHead(r.repo);
-  const have = new Map(l.entries.map((e) => [e.id, e.at]));
-  const entries = entriesOf(r, pinned ?? "");
-  if (!pinned) {
-    for (const e of entries) if (have.get(e.id) !== e.at) e.commit = await decisionCommit(root, branch, e.at);
-  }
-  return entries;
-}
+var pinned = (r) => readHead(r.repo) ?? "";
 var onBranch = (r) => !!r.repo || !r.github;
 async function recordDecisions(root, review) {
   const branch = await ledgerBranch(root, { head: review.repo?.head });
   if (!onBranch(review)) return { branch, added: 0 };
-  const entries = await stampedEntries(root, branch, await readLedger(root, branch), review);
-  const settled = settledIds(review);
-  if (!addEntries(await readLedger(root, branch), entries, settled).added) return { branch, added: 0 };
-  return { branch, added: (await saveEntries(root, branch, entries, settled)).added };
+  return { branch, added: (await fold(root, branch, entriesOf(review, pinned(review)), settledOf(review))).added };
 }
 var folded = /* @__PURE__ */ new Map();
 async function syncedLedger(root, branch) {
   const dir = reviewsDirOf(root);
-  let ledger = await readLedger(root, branch);
-  const have = new Set(ledger.entries.map((e) => e.id));
-  let added = 0;
   const head = await gitHead(root) || "HEAD";
-  const at2 = `${head}:${(await run(root, ["rev-parse", "--verify", "-q", branch]).catch(() => "")).trim()}`;
-  let cache = folded.get(ledgerPath(root, branch));
-  if (cache?.at !== at2) folded.set(ledgerPath(root, branch), cache = { at: at2, ids: /* @__PURE__ */ new Map() });
-  const read = /* @__PURE__ */ new Map();
-  const [all, settled] = [[], []];
+  const tip = await tipRef(root, branch);
+  const at2 = `${head}:${(await run(root, ["rev-parse", "--verify", "-q", tip]).catch(() => "")).trim()}`;
+  const was = folded.get(ledgerPath(root, branch));
+  const files = /* @__PURE__ */ new Map();
+  const known2 = [];
   for (const name of (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(".orcareview"))) {
     const st = await stat2(join3(dir, name)).catch(() => void 0);
     const tag = `${name}:${st?.mtimeMs}`;
-    if (!st || cache.ids.get(tag)?.every((id) => have.has(id))) continue;
-    const parsed2 = parseReview(await readFile2(join3(dir, name), "utf8").catch(() => ""));
-    if (!parsed2.ok) continue;
-    const r = parsed2.review;
-    const h = r.repo?.head;
-    const mine = r.status === "open" || !h || h === "HEAD" ? false : await ledgerBranch(root, { ref: h }) === branch || /^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", h, branch]).then((b) => b.startsWith(h), () => void 0);
-    if (mine === void 0) continue;
-    const named = { ...r, id: r.id ?? name.slice(0, -".orcareview".length) };
-    const entries = mine ? await stampedEntries(root, branch, ledger, named) : [];
-    const gone = mine ? settledIds(named) : [];
-    const next = addEntries(ledger, entries, gone);
-    const known2 = new Map(ledger.entries.map((e) => [e.id, e.at]));
-    all.push(...entries.filter((e) => known2.get(e.id) !== e.at));
-    settled.push(...gone.filter((id) => known2.has(id) && !entries.some((e) => e.id === id)));
-    read.set(tag, entries.map((e) => e.id));
-    ledger = next.ledger;
-    added += next.added;
+    if (!st) continue;
+    let say = was?.at === at2 ? was.files.get(tag) : void 0;
+    if (!say) {
+      const parsed2 = parseReview(await readFile2(join3(dir, name), "utf8").catch(() => ""));
+      if (!parsed2.ok) continue;
+      const r = { ...parsed2.review, id: parsed2.review.id ?? name.slice(0, -".orcareview".length) };
+      const h = r.repo?.head;
+      const mine = r.status === "open" || !h || h === "HEAD" ? false : await ledgerBranch(root, { ref: h }) === branch || /^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", h, tip]).then((b) => b.startsWith(h), () => void 0);
+      if (mine === void 0) continue;
+      say = mine ? { entries: entriesOf(r, pinned(r)), settled: settledOf(r) } : { entries: [], settled: [] };
+    }
+    files.set(tag, say);
+    known2.push(say);
   }
-  if (added) ledger = (await saveEntries(root, branch, all, settled)).ledger;
-  for (const [tag, ids] of read) cache.ids.set(tag, ids);
+  const { ledger } = await fold(root, branch, known2.flatMap((x) => x.entries), known2.flatMap((x) => x.settled));
+  folded.set(ledgerPath(root, branch), { at: at2, files });
   return ledger;
 }
 var NEAR = 3;
 var NEIGHBOUR = 10;
 async function placeOf(root, e, head, diffs) {
   if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return { changed: false, at: [[e.line, e.line]] };
-  const read = () => run(root, [...DIFF, "-U0", e.commit, ...isSafeRef(head) ? [head] : [], "--", literal(e.file)]).catch(() => void 0);
+  const read = () => run(root, [...DIFF, "-U0", e.commit, ...isSafeRef(head) ? [head] : [], "--", literal2(e.file)]).catch(() => void 0);
   const key = head && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(head) ? `${e.commit}\0${head}\0${e.file}` : void 0;
   const out = await (key === void 0 ? read() : diffs.get(key) ?? diffs.set(key, read()).get(key));
   if (out === void 0) return { changed: true, at: [[0, Infinity]] };
@@ -5915,7 +5957,7 @@ async function placeOf(root, e, head, diffs) {
 async function decidedBefore(root, l, f, heads, diffs = /* @__PURE__ */ new Map(), tree) {
   let here;
   let near;
-  for (const entry2 of l.entries.filter((e) => e.file === f.file).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0)) {
+  for (const entry2 of l.entries.filter((e) => e.file === f.file).sort((a, b) => compareSaid(said(b), said(a)) || (a.id < b.id ? -1 : 1))) {
     const equal = foldTitle(entry2.title) === foldTitle(f.title);
     const quoted = sameText(entry2.quote, f.quote);
     const alike = equal || sameSymptom({ file: entry2.file, title: entry2.title }, { file: f.file, title: f.title });
@@ -5934,12 +5976,14 @@ async function decidedBefore(root, l, f, heads, diffs = /* @__PURE__ */ new Map(
   const entry = here ?? near;
   return entry && { entry, match: "similar" };
 }
+var since = (e) => e.undoneAt ?? e.at;
+var said = (e) => ({ ...e, at: since(e) });
 var emptyLedger = (branch) => ({ schema: "orca-review-decisions/1", branch, entries: [] });
 var ledgerName = (branch) => `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_").slice(0, 80)}.${createHash("sha256").update(branch).digest("hex").slice(0, 12)}.decisions.json`;
 function entriesOf(r, commit) {
   return r.findings.flatMap((f) => {
     const d = f.decision;
-    if (!d?.submitted || d.state !== "dismissed" && !d.choice) return [];
+    if (!d || !handedOver(r, f) || d.state !== "dismissed" && !d.choice) return [];
     return [
       {
         id: entryId(r, f),
@@ -5954,25 +5998,37 @@ function entriesOf(r, commit) {
         ...d.text ? { text: d.text } : {},
         ...d.choice ? { choice: d.choice } : {},
         commit,
-        at: d.at
+        at: d.at,
+        ...time(f.undoneAt) > time(d.at) ? { undoneAt: f.undoneAt } : {}
       }
     ];
   });
 }
 var entryId = (r, f) => `${r.id ?? r.title}/${f.id}`;
-var settledIds = (r) => r.findings.filter((f) => !f.decision || f.decision.submitted).map((f) => entryId(r, f));
+var dated = (at2) => time(at2) > -Infinity;
+var settledOf = (r) => r.findings.filter((f) => !f.decision || f.decision.state !== "dismissed" && !f.decision.choice && handedOver(r, f)).map((f) => ({ id: entryId(r, f), at: decidedAt(f) }));
 function addEntries(l, entries, settled = []) {
   const have = new Map(l.entries.map((e) => [e.id, e]));
-  const keep = new Set(entries.map((e) => e.id));
+  const dropped = { ...l.dropped };
+  const latest = /* @__PURE__ */ new Map();
+  for (const x of settled) if (!latest.has(x.id) || time(x.at) > time(latest.get(x.id))) latest.set(x.id, x.at);
+  const given = new Set(entries.map((e) => e.id));
   let added = 0;
-  for (const id of settled) if (!keep.has(id) && have.delete(id)) added++;
-  for (const e of entries) {
-    const was = have.get(e.id);
-    if (was && was.at >= e.at) continue;
-    have.set(e.id, e);
+  for (const [id, at2] of latest) {
+    const was = have.get(id);
+    if (dated(at2) ? was ? compareSaid({ at: at2 }, said(was)) < 0 : time(at2) <= time(dropped[id]) : !was || given.has(id)) continue;
+    have.delete(id);
+    if (dated(at2)) dropped[id] = at2;
     added++;
   }
-  return { ledger: { ...l, entries: [...have.values()] }, added };
+  for (const e of entries) {
+    const was = have.get(e.id);
+    if (was ? compareSaid(said(was), said(e)) >= 0 : e.id in dropped && compareSaid({ at: dropped[e.id] }, said(e)) > 0) continue;
+    have.set(e.id, was && unchanged(was, e) ? { ...was, undoneAt: since(e) } : e);
+    delete dropped[e.id];
+    added++;
+  }
+  return { ledger: { ...l, entries: [...have.values()], ...l.dropped || Object.keys(dropped).length ? { dropped } : {} }, added };
 }
 var norm2 = (s) => s.replace(/\s+/g, " ").trim();
 var sameSpot = (a, b) => !!a.quote && !!b.quote && a.file === b.file && norm2(a.quote) === norm2(b.quote) && Math.abs(a.line - b.line) <= NEAR;
@@ -6017,10 +6073,8 @@ function changedFiles(before, after) {
 // src/import.ts
 var isObj4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var str = (v) => typeof v === "string" && v.trim() ? v : void 0;
-var clip = (s, n = SUMMARY_MAX) => {
-  const one = s.replace(/\s+/g, " ").trim();
-  return one.length > n ? one.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, "") + "\u2026" : one;
-};
+var cut = (s, n) => s.length > n ? s.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, "") + "\u2026" : s;
+var clip = (s, n = SUMMARY_MAX) => cut(s.replace(/\s+/g, " ").trim(), n);
 var SELF_REVIEW_SCALE = [
   { id: "red", label: "\u{1F534}", rank: 0, tone: "critical" },
   { id: "yellow", label: "\u{1F7E1}", rank: 1, tone: "caution" },
@@ -6032,8 +6086,9 @@ var CODE_REVIEW_SCALE = [
   { id: "nit", label: "nit", rank: 1, tone: "minor", batch: true },
   { id: "pre_existing", label: "pre-existing", rank: 2, tone: "info", batch: true }
 ];
+var SELF_REVIEW_SCHEMA = "self-review-report/1";
 function detectImport(data) {
-  if (isObj4(data) && data.schema === "self-review-report/1") return "self-review";
+  if (isObj4(data) && data.schema === SELF_REVIEW_SCHEMA) return "self-review";
   const list = Array.isArray(data) ? data : isObj4(data) ? data.findings : void 0;
   if (Array.isArray(list) && list.every((f) => isObj4(f) && typeof f.file === "string" && typeof f.summary === "string")) return "code-review";
   return void 0;
@@ -6070,8 +6125,8 @@ function fromSelfReview(r) {
       id: `n${String(n)}`,
       file: loc.path,
       line: loc.line,
-      // A range end as given: review_create tries the next place on a bad one, and drops the end only when none fits.
-      locations: locations.map((l) => ({ path: l.path, line: l.line, ...l.endLine != null ? { endLine: l.endLine } : {} })),
+      // A range end as given (null too): review_create tries the next place on a bad one, and drops the end only when none fits.
+      locations: locations.map((l) => ({ path: l.path, line: l.line, ...l.endLine !== void 0 ? { endLine: l.endLine } : {} })),
       severity: sev,
       kind,
       title,
@@ -6089,9 +6144,10 @@ function fromSelfReview(r) {
   const ild = isObj4(r.ildukm) ? r.ildukm : void 0;
   return {
     input: {
-      title: `self-review \u2014 ${str(r.target) ?? "report"}`,
-      ...str(r.summary) ? { summary: r.summary } : {},
-      ...ild && str(ild.verdict) ? { verdict: `${ild.verdict}${str(ild.reason) ? ` \u2014 ${ild.reason}` : ""}` } : {},
+      // Cut to review_create's limits (title 200, summary 2000, verdict 300): one long text must not lose the report.
+      title: cut(`self-review \u2014 ${str(r.target) ?? "report"}`, 200),
+      ...str(r.summary) ? { summary: cut(r.summary, 2e3) } : {},
+      ...ild && str(ild.verdict) ? { verdict: cut(`${ild.verdict}${str(ild.reason) ? ` \u2014 ${ild.reason}` : ""}`, 300) } : {},
       ...str(r.base) && str(r.head) ? { repo: { base: r.base, head: r.head } } : {},
       scale: SELF_REVIEW_SCALE,
       findings
@@ -6345,7 +6401,7 @@ ${shaped.errors.join("\n")}`);
     const bad = (m) => void errors.push(`${at2}.${m}`);
     if (f.summary !== void 0 || f.shortTitle !== void 0) f.shortTitle = f.summary ?? f.shortTitle;
     if (f.shortTitle !== void 0 && (typeof f.shortTitle !== "string" || f.shortTitle.length > SUMMARY_MAX)) bad(`summary: at most ${SUMMARY_MAX} characters (it is the list row and the cursor label); it has ${String(f.shortTitle).length}`);
-    if (typeof f.basis === "object" && isObj5(f.basis) && f.basis.kind === "rule" && (typeof f.basis.ref !== "string" || !/^[^:\s]+:\d+$/.test(f.basis.ref)))
+    if (typeof f.basis === "object" && isObj5(f.basis) && f.basis.kind === "rule" && !placeRef(f.basis.ref))
       bad(`basis.ref: a rule needs the guide's place as path:line, e.g. "AGENTS.md:42"`);
     if (f.kind === "decide" && (!Array.isArray(f.options) || f.options.length < 2)) bad("options: a decide finding needs at least 2 options for the person to pick from");
     if (opts.strict) {
@@ -6357,24 +6413,11 @@ ${shaped.errors.join("\n")}`);
       if (typeof f.quote !== "string" || !f.quote.trim()) bad("quote: required, the flagged line copied verbatim from the file");
     }
     if (!opts.strict && Array.isArray(f.locations)) {
-      const places = f.locations.filter(isObj5);
+      const places = await Promise.all(f.locations.filter(isObj5).map(async (l) => ({ ...l, path: typeof l.path === "string" ? await pathOf(l.path) : void 0 })));
       delete f.locations;
-      let hit;
-      for (const l of places) {
-        const path = typeof l.path === "string" ? await pathOf(l.path) : void 0;
-        if (isPlace(shown, path, l.line, f.kind === "pre-existing", l.endLine)) {
-          hit = { ...l, path };
-          break;
-        }
-      }
-      for (const l of hit ? [] : places) {
-        const path = typeof l.path === "string" ? await pathOf(l.path) : void 0;
-        if (l.endLine !== void 0 && isPlace(shown, path, l.line, f.kind === "pre-existing")) {
-          const { endLine: _e, ...rest } = l;
-          hit = { ...rest, path };
-          break;
-        }
-      }
+      const fits2 = (l, endLine) => isPlace(shown, l.path, l.line, f.kind === "pre-existing", endLine);
+      const whole = places.find((l) => fits2(l, l.endLine));
+      const hit = whole ?? places.map(({ endLine: _e, ...l }) => l).find((l) => fits2(l));
       if (!hit) {
         dropped.push({ id: String(f.id), why: `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(", ")})` });
         continue;
@@ -6398,10 +6441,10 @@ ${shaped.errors.join("\n")}`);
         warnings.push(`${at2}: line ${line} corrected to ${found}, where the quote is`);
       }
     }
-    if (isObj5(f.basis) && f.basis.kind === "rule" && typeof f.basis.ref === "string" && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === "string") {
-      const gline = Number(/:(\d+)$/.exec(f.basis.ref)[1]);
-      const ref = f.basis.ref.replace(/:\d+$/, "");
-      const gpath = await fromTop(ref, [{ line: gline, quote: f.basis.quote }]);
+    const place = isObj5(f.basis) && f.basis.kind === "rule" ? placeRef(f.basis.ref) : void 0;
+    if (place && isObj5(f.basis) && typeof f.basis.quote === "string") {
+      const gline = place.line;
+      const gpath = await fromTop(place.path, [{ line: gline, quote: f.basis.quote }]);
       const gtext = isRepoPath(gpath) ? await guideText(gpath) : void 0;
       const gl = gtext === void 0 ? void 0 : linesIn(gtext, gpath);
       const found = gl && findQuote(gl, gline, f.basis.quote);
@@ -6418,9 +6461,9 @@ ${shaped.errors.join("\n")}`);
           continue;
         }
         const lines2 = await linesAt(e.path, "head");
-        const want = e.before.split("\n");
-        const ok = !!lines2 && want.every((b, k) => (lines2.at(e.line + k) ?? "\0").trimEnd() === b.trimEnd());
-        if (ok) kept2.push({ path: e.path, line: e.line, before: e.before, after: e.after });
+        const held = (before) => !!lines2 && before.split("\n").every((b, k) => (lines2.at(e.line + k) ?? "\0").trimEnd() === b.trimEnd());
+        const trim2 = held(e.before) ? (s) => s : (s) => s.replace(/\r?\n$/, "");
+        if (held(trim2(e.before))) kept2.push({ path: e.path, line: e.line, before: trim2(e.before), after: trim2(e.after) });
         else warnings.push(`${at2}.edits[${j}]: before does not match ${e.path}:${String(e.line)}${lines2 ? ` (that line is ${showLine(lines2, e.line)})` : ""}; edit dropped`);
       }
       f.edits = kept2.length ? kept2 : void 0;
@@ -6478,10 +6521,9 @@ ${errors.join("\n")}`);
     if (e && decided[k].match === "same")
       return void dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` });
     if (!linked.has(k) && typeof f.id === "string" && used(f.id)) {
-      let n = 2;
-      while (used(`${f.id}-${n}`)) n++;
-      warnings.push(`${at2}: id ${f.id} \u2192 ${f.id}-${n}, another finding (in this call or the previous review) has ${f.id}`);
-      f.id = `${f.id}-${n}`;
+      const id2 = freeId(f.id, used);
+      warnings.push(`${at2}: id ${f.id} \u2192 ${id2}, another finding (in this call or the previous review) has ${f.id}`);
+      f.id = id2;
     }
     if (!linked.has(k) && typeof f.id === "string") taken.add(f.id);
     findings.push({ ...pick(f, FINDING_KEYS), ...skill ? { skill } : {}, thread: [], ...isObj5(f.revisit) ? { revisit: f.revisit } : {}, ...isObj5(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {} });
@@ -6523,8 +6565,7 @@ async function appendFindings(file, batch, extra, checked) {
     const ids = new Set(r.findings.map((f) => f.id));
     for (const f of findings) {
       const want = String(f.id);
-      let id = want;
-      for (let n = 2; ids.has(id); n++) id = `${want}-${n}`;
+      const id = freeId(want, (x) => ids.has(x));
       if (id !== want) renamed.push(`id ${want} \u2192 ${id}: the review already has ${want}`);
       ids.add(id);
       f.id = id;
@@ -6587,30 +6628,30 @@ async function previousFindings(dir, id, head, previous) {
   if (named?.ok) return named.review.findings;
   if (head === void 0) return [];
   const names = (await readdir3(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
-  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat3(join4(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
-  for (const { n } of dated.sort((a, b) => b.t - a.t)) {
+  const dated2 = await Promise.all(names.map(async (n) => ({ n, t: (await stat3(join4(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
+  for (const { n } of dated2.sort((a, b) => b.t - a.t)) {
     const p = parseReview(await readFile3(join4(dir, n), "utf8").catch(() => ""));
     if (p.ok && p.review.repo?.head === head) return p.review.findings;
   }
   return [];
 }
-async function reviewImport(args, ctx) {
-  let data = args.data;
-  if (data === void 0) {
-    const p = args.path;
-    if (typeof p !== "string" || !isAbsolute2(p) || !p.endsWith(".json")) fail("path: expected the absolute path of a .json report (or pass data)");
-    const root = await workspaceRoot(args, ctx);
-    if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be inside the workspace ${root}`);
-    const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));
-    if (!real.startsWith(root + sep2)) fail(`path: must be inside the workspace ${root}`);
-    if ((await stat3(real)).size > MAX_FILE_BYTES) fail("report is too large");
-    const raw = await readFile3(real, "utf8");
-    try {
-      data = JSON.parse(raw);
-    } catch (e) {
-      fail(`path: not JSON: ${e.message}`);
-    }
+async function readReport(args, ctx) {
+  const p = args.path;
+  if (typeof p !== "string" || !isAbsolute2(p) || !p.endsWith(".json")) fail("path: expected the absolute path of a .json report (or pass data)");
+  const root = await workspaceRoot(args, ctx);
+  if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be inside the workspace ${root}`);
+  const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));
+  if (!real.startsWith(root + sep2)) fail(`path: must be inside the workspace ${root}`);
+  if ((await stat3(real)).size > MAX_FILE_BYTES) fail("report is too large");
+  const text2 = await readFile3(real, "utf8");
+  try {
+    return { text: text2, data: JSON.parse(text2) };
+  } catch (e) {
+    return fail(`path: not JSON: ${e.message}`);
   }
+}
+async function reviewImport(args, ctx) {
+  const data = args.data === void 0 ? (await readReport(args, ctx)).data : args.data;
   let imported;
   try {
     imported = importReview(data);
@@ -6664,7 +6705,10 @@ async function reviewGetDecisions(args, ctx) {
       ...f.thread.length ? { thread: f.thread } : {},
       ...f.fix ? { fixed: f.fix.noChange ? `no change needed: ${f.fix.noChange}` : f.fix.commit ?? "uncommitted", ...owed.has(f.id) ? { fixVerdict: "reopened" } : f.fix.verdict === "ok" && f.decision && fixAnswers(f.fix, f.decision) ? { fixVerdict: "ok" } : {} } : {}
     })),
-    pendingQuestions: decided.filter((f) => findingState(f) === "question").map((f) => ({ findingId: f.id, question: f.thread.at(-1).text })),
+    pendingQuestions: decided.flatMap((f) => {
+      const q = openQuestion(f);
+      return q ? [{ findingId: f.id, question: q.text }] : [];
+    }),
     // Every comment the person wrote that no agent entry follows yet. One box for questions and notes:
     // the agent decides which each one is.
     comments: r.findings.flatMap(
@@ -6697,6 +6741,11 @@ async function reviewReply(args, ctx) {
   await writeReply(homedir2(), id, { text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString() });
   return { id, delivered: true };
 }
+async function commitFiles(root, commit) {
+  if (/^parent /m.test((await run(root, ["cat-file", "-p", commit])).split("\n\n")[0])) return gitDiff(root, `${commit}~1`, commit);
+  return parseUnifiedDiff(await run(root, [...DIFF, "-U3", await emptyTree(root), commit, "--"]));
+}
+var emptyTree = async (root) => (await run(root, ["hash-object", "-t", "tree", "/dev/null"])).trim();
 var fixedFile = (files, path) => files.find((d) => d.path === path && fileStatus(d) !== "deleted") ?? files.find((d) => d.previousPath === path) ?? files.find((d) => d.path === path);
 async function reviewAttachFix(args, ctx) {
   const { file, root } = await locate(args, ctx);
@@ -6710,6 +6759,7 @@ async function reviewAttachFix(args, ctx) {
   if (status !== "fixing" && status !== "done") fail('status: expected "fixing" or "done"');
   if (!Array.isArray(args.fixes) || args.fixes.length === 0 && status !== "done") fail('fixes: expected a non-empty array of { findingId, hunks? } (empty only with status "done", when every accepted finding has its answer)');
   const r = await load(file);
+  const asRead = r;
   let commitDiff;
   let wholeTree;
   let base;
@@ -6720,6 +6770,7 @@ async function reviewAttachFix(args, ctx) {
   for (const fx of args.fixes) {
     if (!isObj5(fx) || typeof fx.findingId !== "string") fail("fixes[]: expected { findingId, hunks?, changes } or { findingId, noChange }");
     const f = r.findings.find((x) => x.id === fx.findingId) ?? fail(`fixes[]: no finding ${fx.findingId}`);
+    if (byId.has(f.id)) fail(`fixes[]: ${f.id} is given twice; give one entry per finding, with the file that fixes it, and name the other files in its changes[].reason`);
     let hunks = fx.hunks;
     const why = fx.noChange;
     if (why !== void 0) {
@@ -6736,14 +6787,17 @@ async function reviewAttachFix(args, ctx) {
     if (where !== void 0 && (typeof where !== "string" || hunks === void 0 || !isRepoPath(where))) fail("fixes[].path: with hunks only, the file they are in (the finding's file moved), from the repository's top");
     let moved = where;
     let gone = false;
-    if (commit === void 0) {
+    if (commit === void 0 && hunks !== void 0) {
+      base = await gitHead(root) || await emptyTree(root);
+    } else if (commit === void 0) {
+      if (!await gitHead(root)) fail(`${root} has no commit yet to compare with: pass the fix's hunks, or commit it and pass commit`);
       const w = await gitWorkingDiff(root, path);
       base = w.base;
       let got = fixedFile(w.files, path);
-      if (hunks === void 0 && (!got || fileStatus(got) === "deleted")) got = fixedFile(await (wholeTree ??= run(root, [...DIFF, "-U3", "HEAD", "--"]).then(parseUnifiedDiff)), path) ?? got;
-      if (hunks === void 0) [hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === "deleted"];
+      if (!got || fileStatus(got) === "deleted") got = fixedFile(await (wholeTree ??= run(root, [...DIFF, "-U3", "HEAD", "--"]).then(parseUnifiedDiff)), path) ?? got;
+      [hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === "deleted"];
     } else if (hunks === void 0) {
-      commitDiff ??= await gitDiff(root, `${commit}~1`, commit);
+      commitDiff ??= await commitFiles(root, commit);
       const got = fixedFile(commitDiff, path);
       [hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === "deleted"];
     }
@@ -6770,6 +6824,12 @@ ${unexplained.join("\n")}`);
   await updateReview(file, (r2) => {
     if (r2.status === "open") return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"';
     const fixed = r2.findings.filter((f) => byId.has(f.id));
+    const named = new Set([...byId].flatMap(([id, fix]) => [id, ...(fix.notes ?? []).flatMap((n) => n?.findingId ?? [])]));
+    const lost = [...named].filter((id) => {
+      const [was, is] = [asRead, r2].map((x) => x.findings.find((f) => f.id === id));
+      return !is || is.file !== was?.file || is.title !== was.title;
+    });
+    if (lost.length) return `fixes[]: no finding ${lost.join(", ")} any more as this call read it (gone, or another finding has its id): the review changed meanwhile; call review_get_decisions and send the rest`;
     const ids = (l) => l.map((f) => f.id).join(", ");
     const notSent = fixed.filter((f) => f.decision?.state !== "accepted" || !handedOver(r2, f));
     if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${ids(notSent)}. Leave them out (nothing else left: fixes [] with status "done"); one the person hands over later comes back as accepted`;
@@ -7097,7 +7157,7 @@ var TOOLS = [
   },
   {
     name: "review_get_decisions",
-    description: "Read what the human decided: status (open = still reviewing, submitted = finished, act on it), each finding\u2019s state and decision, and the human\u2019s comments. The human has one comment box per finding, so you must classify each entry of comments[]: a question (asks something, wants an explanation) gets an answer with review_answer; an instruction or note (says what to change or remember) is applied when you fix that finding, no reply needed. handedOver: true means the human handed the finding to you and is waiting: reply with review_answer soon, even for an instruction (say what you will do). pendingQuestions lists those waiting findings (last comment). notes are older line notes outside any finding.",
+    description: "Read what the human decided: status (open = still reviewing, submitted = finished, act on it), each finding\u2019s state and decision, and the human\u2019s comments. The human has one comment box per finding, so you must classify each entry of comments[]: a question (asks something, wants an explanation) gets an answer with review_answer; an instruction or note (says what to change or remember) is applied when you fix that finding, no reply needed. handedOver: true means the human handed the finding to you and is waiting: reply with review_answer soon, even for an instruction (say what you will do). pendingQuestions lists the newest question of each finding that still waits for an answer, also when a note follows it. notes are older line notes outside any finding.",
     inputSchema: { type: "object", properties: LOCATE }
   },
   {
@@ -7220,6 +7280,7 @@ export {
   TOOLS,
   ToolError,
   callTool,
+  readReport,
   save,
   updateReview
 };

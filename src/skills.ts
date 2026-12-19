@@ -63,9 +63,9 @@ export const runningSkill = (r: WithRun) => r.skillRun?.items.find((x) => x.stat
 /** Still going: one running, or some queued. */
 export const runActive = (r: WithRun) => !!r.skillRun?.items.some((x) => x.status === 'running' || x.status === 'queued')
 
-/** A new run: the first skill runs now, the rest wait. Refused while one is still going. */
 /** A run's id: chosen before the run is written, so the driver's saved record and the file name the same run. */
 export const newRunId = () => Math.random().toString(36).slice(2).padEnd(8, '0').slice(0, 8)
+/** A new run: the first skill runs now, the rest wait. Refused while one is still going. */
 export function startRun<R extends WithRun>(r: R, session: string, names: string[], typed: string[] = [], id = newRunId()): R | string {
   if (runActive(r)) return 'a skill run is still going; cancel it first'
   if (!isSession(session)) return 'session: the terminal the skills run in'

@@ -10,7 +10,7 @@ import { coded } from './i18n'
 import type { Grows, Uploaded } from './protocol'
 import { ASKS, IDLE, typable } from './skills'
 import { mergeReview } from './merge'
-import { canAskAgain, handedOver, needsDecision, resend, submissionKey } from './decisions'
+import { canAskAgain, handedOver, needsDecision, reduce, resend, submissionKey } from './decisions'
 import { ToolError, updateReview } from '../mcp/tools'
 
 /** The one prompt every fixing agent gets. Short and stable: the review file says the rest. */
@@ -105,8 +105,9 @@ export async function writeSubmitted(file: string, mine: string, base: string): 
   if (!b.ok || !m.ok) throw new Error(coded('handoff.notSubmitted'))
   const baseText = serializeReview(b.review)
   // Through updateReview: an agent write landing while this one is made is merged too, not overwritten.
-  // Submitted, whatever the agent's status said meanwhile: its `done` answered the decisions before these.
-  return updateReview(file, (disk) => (serializeReview(disk) === baseText ? m.review : { ...mergeReview(b.review, disk, m.review), status: 'submitted' })).catch((e: unknown) => {
+  // Submitted, whatever the agent's status said meanwhile: its `done` answered the decisions before these. A decision another
+  // tab made meanwhile goes along (a draft left in the file would hold the hand-off: handOff's `ready`).
+  return updateReview(file, (disk) => (serializeReview(disk) === baseText ? m.review : reduce(mergeReview(b.review, disk, m.review), { type: 'submit', at: new Date().toISOString() }).review)).catch((e: unknown) => {
     throw e instanceof ToolError ? new Error(coded('handoff.notSubmitted')) : e // a file or merge that does not parse
   })
 }
@@ -160,8 +161,8 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
   }
   await o.record?.(review)
   const last = review.handoff
-  const key = last && got(review) ? last.key : submissionKey(review)
-  if (last?.key === key) {
+  const key = submissionKey(review) // also when it goes out again after an older build's hand-off: never that build's key
+  if (last && got(review)) {
     if (!canAskAgain(review, last, Date.now())) return { ...last, file, already: true }
     const { agents } = await orca.host.call('agents.list', { workspaceId: ws.id })
     const busy = agents.find((a) => (a.terminalId === last.terminalId || (!!last.sessionId && a.sessionId === last.sessionId)) && (a.state === 'working' || ASKS.has(a.state)))

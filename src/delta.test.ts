@@ -60,7 +60,7 @@ test('fix verdict: OK keeps the decision; Fix again un-submits it so the next ha
   assert.equal(b2.fix?.verdict, 'reopened')
   assert.equal(b2.decision?.submitted, undefined, 'goes with the next hand-off')
   assert.notEqual(submissionKey(reduce(again.review, { type: 'submit', at: later }).review), key, 'a new submission, so the handoff is made again')
-  assert.deepEqual(reduce(again.review, again.undo!).review.findings.find((f) => f.id === 'b2'), r.findings.find((f) => f.id === 'b2'))
+  assert.deepEqual(reduce(again.review, { ...again.undo!, at: '2026-12-17T13:00:00Z' }).review.findings.find((f) => f.id === 'b2'), { ...r.findings.find((f) => f.id === 'b2'), undoneAt: '2026-12-17T13:00:00Z' })
   // Written and read back.
   const back = parseReview(serializeReview(again.review))
   assert.ok(back.ok && back.review.findings.find((f) => f.id === 'b2')!.fix?.verdict === 'reopened')
@@ -192,6 +192,18 @@ test('an older key that reads more than one way counts as changed, whatever the 
   // `a` and `b` accepted and submitted fit one reading, `a:accepted,b` the other: the file cannot say which was sent.
   assert.ok(resend(sent(['a', 'b']), 'v4;a:accepted,b:accepted').changed > 0)
   // Sent as the one decision `a:accepted,b`, then cleared, and a and b accepted.
-  const cleared = reduce(reduce(sent(['a:accepted,b']), { type: 'restore', entries: [{ id: 'a:accepted,b' }] }).review, { type: 'accept', ids: ['a', 'b'], at: later }).review
+  const cleared = reduce(reduce(sent(['a:accepted,b']), { type: 'restore', entries: [{ id: 'a:accepted,b', made: { state: 'accepted', at } }], at: later }).review, { type: 'accept', ids: ['a', 'b'], at: later }).review
   assert.ok(resend(cleared, 'v4;a:accepted,b:accepted').changed > 0)
+})
+
+test('a hand-off key an older build wrote (v5) is read with its raw fix time; a new one is v6', () => {
+  const one = (fixAt: string): Review => {
+    const f = load().findings.find((x) => x.id === 'b1')!
+    return { ...load(), status: 'submitted', findings: [{ ...f, id: 'b:1', thread: [{ id: 'n1', from: 'human', text: 'x', at, handoff: false }], decision: { state: 'accepted', at, submitted: true }, fix: { base: 'abc1234', hunks: [], at: fixAt, verdict: 'reopened' } }] }
+  }
+  assert.equal(resend(one('2026-12-17T10:00:00Z'), 'v5;b%3a1:accepted:reopened@2026-12-17T10:00:00Z:note@n1').changed, 0)
+  assert.equal(resend(one('a,b'), 'v5;b%3a1:accepted:reopened@a,b:note@n1').changed, 0)
+  assert.equal(resend(one('x:note@y'), 'v5;b%3a1:accepted:reopened@x:note@y:note@n1').changed, 0)
+  assert.equal(resend(one('a,b'), 'v5;b%3a1:dismissed:reopened@a,b:note@n1').changed, 1)
+  assert.equal(submissionKey(one('a,b')), 'v6;b%3a1:accepted:reopened@a%2cb:note@n1')
 })

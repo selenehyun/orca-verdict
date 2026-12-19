@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { excludeReviews, ledgerBranch, ledgerPath, readLedger, syncedLedger } from './ledger-io'
+import { parseReview, type Review } from './format'
+import { addEntries, emptyLedger, excludeReviews, ledgerBranch, type LedgerEntry, ledgerPath, readLedger, recordDecisions, syncedLedger } from './ledger-io'
 
 const git = (cwd: string, ...args: string[]) =>
   new Promise<string>((resolve, reject) => execFile('git', ['-C', cwd, ...args], (e, out) => (e ? reject(e) : resolve(out))))
@@ -124,9 +125,130 @@ test('an older full-name and doubled-prefix ledger merge into the branch’s own
     const l = await readLedger(root, 'feature')
     assert.deepEqual(l.entries.map((e) => `${e.id} ${e.text}`), ['r1/f1 old newer', 'r5/f5 own', 'r2/f2 old', 'r4/f4 doubled'])
     assert.deepEqual(l.migrated, ['refs/heads/feature', 'refs/heads/refs/heads/feature'])
+    // Its take-back is kept with the merge: once only an older copy of r3 is left, the dismissal stays out.
+    const old = parseReview(JSON.stringify({ ...r3, findings: [{ ...r3.findings[0], decision: { state: 'dismissed', reason: 'intended', at: '2026-01-01T00:00:00Z', submitted: true } }] }))
+    await rm(join(dir, 'r3.orcareview'))
+    assert.ok(old.ok && (await recordDecisions(root, old.review)).added === 0)
     // Merged once: an entry dropped from the branch's ledger since does not come back from the old file.
     await writeFile(ledgerPath(root, 'feature'), JSON.stringify({ ...l, entries: l.entries.filter((e) => e.id !== 'r2/f2') }))
     assert.deepEqual((await readLedger(root, 'feature')).entries.map((e) => e.id), ['r1/f1', 'r5/f5', 'r4/f4'])
+  } finally {
+    await cleanup()
+  }
+})
+
+test('a stale copy of a review never brings back a dismissal the person took back, nor drops a newer one', async () => {
+  try {
+    const root = await repo()
+    await git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'a')
+    await git(root, 'branch', 'feature')
+    const dir = join(root, '.orca', 'reviews')
+    await mkdir(dir, { recursive: true })
+    const review = (o: object) => JSON.stringify({ version: 4, id: 'r1', title: 'R', status: 'submitted', repo: { base: 'main', head: 'feature' }, files: [{ path: 'a.ts' }], notes: [], findings: [{ id: 'f1', severity: 'major', file: 'a.ts', line: 1, title: 'T', message: 'M', thread: [], ...o }] })
+    const dismissed = (day: number) => ({ decision: { state: 'dismissed', reason: 'intended', at: `2026-01-0${day}T00:00:00Z`, submitted: true } })
+    const accepted = (day: number) => ({ decision: { state: 'accepted', at: `2026-01-0${day}T00:00:00Z`, submitted: true } })
+    const put = async (now: object, copy: object) => {
+      await writeFile(join(dir, 'r1.orcareview'), review(now))
+      await writeFile(join(dir, 'a-copy.orcareview'), review(copy))
+    }
+    const ids = async () => (await syncedLedger(root, 'feature')).entries.map((e) => `${e.id} ${e.at.slice(8, 10)}`)
+    await put(dismissed(1), dismissed(1))
+    assert.deepEqual(await ids(), ['r1/f1 01'])
+    await put(accepted(2), dismissed(1))
+    assert.deepEqual(await ids(), [])
+    assert.deepEqual(await ids(), [], 'nor on the next sync, with both files already read')
+    await rm(join(dir, 'r1.orcareview'))
+    assert.deepEqual(await ids(), [], 'nor once only the old copy is left')
+    // The first sync ever already keeps the take-back, with no entry of it to drop.
+    await put(accepted(2), dismissed(1))
+    await rm(ledgerPath(root, 'feature'))
+    assert.deepEqual(await ids(), [])
+    await rm(join(dir, 'r1.orcareview'))
+    assert.deepEqual(await ids(), [])
+    // Three copies: one never decided does not hide when the decision was taken back.
+    await rm(ledgerPath(root, 'feature'))
+    assert.deepEqual(await ids(), ['r1/f1 01'])
+    await put({}, accepted(2))
+    await writeFile(join(dir, 'z-old.orcareview'), review(dismissed(1)))
+    assert.deepEqual(await ids(), [])
+    await rm(join(dir, 'a-copy.orcareview'))
+    assert.deepEqual(await ids(), [])
+    await rm(join(dir, 'z-old.orcareview'))
+    // Put back to undecided by undo: the time of the undo counts.
+    await put({ undoneAt: '2026-01-04T00:00:00Z' }, dismissed(3))
+    assert.deepEqual(await ids(), [])
+    // The stale copy is the one that was accepted, or never decided.
+    await put(dismissed(6), accepted(5))
+    assert.deepEqual(await ids(), ['r1/f1 06'])
+    await put(dismissed(6), {})
+    assert.deepEqual(await ids(), ['r1/f1 06'])
+    const stale = parseReview(review(accepted(5)))
+    assert.ok(stale.ok && (await recordDecisions(root, stale.review)).added === 0)
+    assert.deepEqual(await ids(), ['r1/f1 06'])
+    // The same dismissal put back by undo is still of the commit it was made on.
+    const made = (await syncedLedger(root, 'feature')).entries[0].commit
+    await git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'b')
+    await git(root, 'branch', '-f', 'feature')
+    await put({ ...dismissed(6), undoneAt: '2026-01-08T00:00:00Z' }, accepted(7))
+    const [back] = (await syncedLedger(root, 'feature')).entries
+    assert.deepEqual([back.at, back.undoneAt, back.commit === made], ['2026-01-06T00:00:00Z', '2026-01-08T00:00:00Z', true])
+  } finally {
+    await cleanup()
+  }
+})
+
+test('two entries made in the same millisecond: the same one stays in either order, and a take-back beats both; times compare as times', () => {
+  const entry = (text: string, at: string): LedgerEntry => ({ id: 'r1/f1', findingId: 'f1', file: 'a.ts', line: 1, title: 'T', state: 'dismissed', text, commit: 'HEAD', at })
+  const fold = (...list: LedgerEntry[]) => addEntries(emptyLedger('b'), list).ledger.entries.map((e) => e.text)
+  const [a, b] = [entry('a', '2026-01-01T10:00:00Z'), entry('b', '2026-01-01T10:00:00.000Z')]
+  assert.deepEqual([fold(a, b), fold(b, a)], [['b'], ['b']])
+  assert.deepEqual([fold(b, entry('later', '2026-01-01T10:00:00.100Z')), fold(entry('later', '2026-01-01T10:00:00.100Z'), a)], [['later'], ['later']])
+  assert.deepEqual(addEntries(emptyLedger('b'), [a, b], [{ id: 'r1/f1', at: '2026-01-01T10:00:00Z' }]).ledger.entries, [])
+})
+
+test('the ledger takes only what was handed over: a decision an older tab marked submitted while another is on its way is neither an entry nor a take-back', async () => {
+  try {
+    const root = await repo()
+    await git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'a')
+    await git(root, 'branch', 'feature')
+    const decided = (state: string, day: number, o: object = {}) => {
+      const r = parseReview(JSON.stringify({ version: 4, id: 'r1', title: 'R', status: 'submitted', repo: { base: 'main', head: 'feature' }, files: [{ path: 'a.ts' }], notes: [], findings: [{ id: 'f1', severity: 'major', file: 'a.ts', line: 1, title: 'T', message: 'M', thread: [], decision: { state, ...(state === 'dismissed' ? { reason: 'intended' } : {}), at: `2026-01-0${day}T00:00:00Z`, submitted: true } }], ...o }))
+      if (!r.ok) throw new Error(r.errors.join())
+      return r.review
+    }
+    const ids = async (r: Review) => (await recordDecisions(root, r), (await readLedger(root, 'feature')).entries.map((e) => `${e.id} ${e.at.slice(8, 10)}`))
+    assert.deepEqual(await ids(decided('dismissed', 2, { delivering: { key: 'v6;f1:accepted', gen: 'g' } })), [])
+    assert.deepEqual(await ids(decided('dismissed', 2)), ['r1/f1 02'])
+    assert.deepEqual(await ids(decided('accepted', 3, { delivering: { key: 'v6;f1:dismissed:why@intended/', gen: 'g' } })), ['r1/f1 02'])
+    assert.deepEqual(await ids(decided('accepted', 3)), [])
+  } finally {
+    await cleanup()
+  }
+})
+
+test('refs/heads/x is the branch x for every reader and writer, also beside a branch called refs/heads/x', async () => {
+  try {
+    const root = await repo()
+    await git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'a')
+    await git(root, 'update-ref', 'refs/heads/x', 'HEAD')
+    await git(root, 'update-ref', 'refs/heads/refs/heads/x', 'HEAD')
+    assert.deepEqual([await ledgerBranch(root, { ref: 'refs/heads/x' }), await ledgerBranch(root, { head: 'refs/heads/x' }), await ledgerBranch(root, { ref: 'refs/heads/refs/heads/x' })], ['x', 'x', 'refs/heads/x'])
+    await git(root, 'symbolic-ref', 'HEAD', 'refs/heads/refs/heads/x')
+    assert.equal(await ledgerBranch(root), 'refs/heads/x')
+  } finally {
+    await cleanup()
+  }
+})
+
+test('excludeReviews: a workspace folder with glob characters or a leading # is hidden as itself', async () => {
+  try {
+    const root = await repo()
+    for (const name of ['[app]', '#x', '!y']) {
+      const ws = join(root, name)
+      await mkdir(ws)
+      await excludeReviews(ws)
+      assert.equal(await statusWithReview(ws), '', name)
+    }
   } finally {
     await cleanup()
   }
