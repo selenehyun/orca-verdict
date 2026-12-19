@@ -301,8 +301,9 @@ export async function gitWorkingDiff(cwd: string, path: string): Promise<{ base:
   const base = (await run(cwd, ['rev-parse', 'HEAD'])).trim()
   let out = await run(cwd, [...DIFF, '-U3', 'HEAD', '--', literal(path)])
   if (!out.trim() && (await run(cwd, ['ls-files', '--others', '--exclude-standard', '--', literal(path)])).trim())
-    out = await run(await gitTop(cwd), [...DIFF, '-U3', '--no-index', '--', '/dev/null', path], [0, 1]) // 1 = differs
-  return { base, files: parseUnifiedDiff(out) }
+    // `./`: --no-index reads a file named `-` as standard input, even after `--`; its header then names `./path`.
+    out = await run(await gitTop(cwd), [...DIFF, '-U3', '--no-index', '--', '/dev/null', `./${path}`], [0, 1]) // 1 = differs
+  return { base, files: parseUnifiedDiff(out).map((f) => (f.path.startsWith('./') ? { ...f, path: f.path.slice(2) } : f)) }
 }
 
 /** The working tree as a commit, for "마지막으로 본 이후": `git stash create` writes the commit object only

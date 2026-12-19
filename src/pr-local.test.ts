@@ -172,6 +172,6 @@ test('a closed PR: a branch that would nest with one here (fix beside fix/x) is 
   assert.ok(f.cmds.includes('/w/new$ git branch -m tim/fix-x pr-1'))
   const again = fake({ state: 'CLOSED', branches: { 'fix/x': 'refs/heads/fix/x', 'pr-1': 'refs/pull/1/head' }, atHead: 'pr-1' })
   await openPrLocally(again.orca, ref, undefined, () => {}, async (path) => path, new Set(), again.exec)
-  assert.ok(again.cmds.includes('/w/new$ git branch -d pr-1'))
-  assert.ok(again.cmds.includes('/w/new$ git branch -m tim/fix-x pr-1'))
+  assert.ok(again.cmds.includes('/w/new$ git switch pr-1'))
+  assert.ok(!again.cmds.some((c) => c.includes('branch -d pr-1') || c.includes('branch -m')), 'never deleted nor renamed over')
 })

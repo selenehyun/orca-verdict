@@ -34,9 +34,12 @@ type Deps = {
 }
 export type SessionAgent = { terminalId: string; agent: string; state: string }
 
-/** Every remote of the folder as [name, url] (a fork checkout has the PR's repo as upstream, not origin). */
+/** `git remote -v` as the remotes it fetches from, [name, url]: the one rule for which repo a folder reads (a remote may push
+ *  elsewhere, as a fork's origin pushing to upstream does; its PRs and agents are the fetch URL's). */
+export const fetchRemotes = (out: string) => out.split('\n').map((l) => l.split(/\s+/)).filter((r) => r[1] && r[2] === '(fetch)').map(([name, url]) => [name!, url!])
+/** Every remote of the folder as [name, url] by where it fetches from (a fork checkout has the PR's repo as upstream, not origin). */
 export const remotesOf = (cwd: string) =>
-  new Promise<string[][]>((resolve) => execProgram('git', ['-C', cwd, 'remote', '-v'], {}, (e, out) => resolve(e ? [] : String(out).split('\n').map((l) => l.split(/\s+/)).filter((r) => r[1]))))
+  new Promise<string[][]>((resolve) => execProgram('git', ['-C', cwd, 'remote', '-v'], {}, (e, out) => resolve(e ? [] : fetchRemotes(String(out)))))
 /** `git@github.com:o/r.git`, `https://github.com/o/r(.git)` → `o/r` (lower case). */
 export const repoOfRemote = (url: string) => /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url)?.[1].toLowerCase()
 

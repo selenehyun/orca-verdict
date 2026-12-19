@@ -4,7 +4,7 @@
 // branch of its own, so gh pr checkout then puts the worktree on the PR branch (tracking the PR, forks
 // included) and the branch Orca made, now unused, is deleted.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { repoOfRemote } from './agent-session'
+import { fetchRemotes, repoOfRemote } from './agent-session'
 import { execProgram } from './git'
 import { GhError, ghExec, type PrRef } from './github'
 import { isPrBranch, parsePrUrl, samePr } from './gh-model'
@@ -41,7 +41,7 @@ export async function projectsFor(orca: OrcaWorkerApi, repo: string, exec: Run):
   const out: Project[] = []
   for (const p of projects.filter((x) => x.kind === 'git' && (x.hostId === 'local' || x.hostId === null))) {
     const lines = await exec('git', ['remote', '-v'], p.path).catch(() => '')
-    const remote = lines.split('\n').map((l) => l.split(/\s+/)).find(([, url, kind]) => kind === '(fetch)' && repoOfRemote(url) === repo.toLowerCase())?.[0]
+    const remote = fetchRemotes(lines).find(([, url]) => repoOfRemote(url!) === repo.toLowerCase())?.[0]
     if (remote) out.push({ id: p.id, name: p.name, path: p.path, remote })
   }
   return out
@@ -136,9 +136,10 @@ export async function openPrLocally(
   step('checkout')
   const made = ws.branch?.replace(/^refs\/heads\//, '')
   if (info.closed && made) {
-    // Ours, at the same head (-d: it holds nothing more): the branch Orca made takes its name, so the workspace keeps its branch.
-    if (kept) await exec('git', ['branch', '-d', local], ws.path)
-    if (made !== local) await exec('git', ['branch', '-m', made, local], ws.path)
+    // Ours, at the same head: the worktree goes onto it as it is (its config and reflog kept), and the branch Orca made, at
+    // that same head, is dropped (-d: it holds nothing more).
+    if (kept) await exec('git', ['switch', local], ws.path).then(() => exec('git', ['branch', '-d', made], ws.path).catch(() => ''))
+    else if (made !== local) await exec('git', ['branch', '-m', made, local], ws.path)
     await exec('git', ['config', `branch.${local}.remote`, p.remote], ws.path)
     await exec('git', ['config', `branch.${local}.merge`, `refs/pull/${ref.number}/head`], ws.path)
   }

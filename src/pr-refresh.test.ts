@@ -395,3 +395,9 @@ test('a retarget under the same head: a note on a deleted file follows its old l
   const carried = carryReview(was, now, { [Object.keys(asks)[0]!]: map }).review.notes[0]!
   assert.deepEqual([carried.line, carried.unconfirmed], [3, undefined])
 })
+
+test("a tab's unsaved 새로고침 never undoes another tab's saved one: the saved diff stays and the tab's places follow onto it", () => {
+  const outside = carryReview(old, fresh).review
+  const mine = carryReview(old, { ...fresh, github: { ...fresh.github!, headSha: '3'.repeat(40) } }).review
+  assert.equal(mergeReview(old, outside, mine).github!.headSha, '2'.repeat(40))
+})

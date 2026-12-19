@@ -418,6 +418,9 @@ export function findingDraft(f: { title: string; message: string; suggestion?: s
 export const diffKey = (files: Review['files']) =>
   JSON.stringify(files.map((f) => [f.path, f.previousPath ?? '', (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]))
 
+/** What a review's lines and places are measured against: its files (status, content, lines) and the commits it names.
+ *  Any change of it is another diff (editor/main.ts show, 새로고침 before it applies). */
+export const diffSource = (r: Review) => JSON.stringify([r.files, r.github ?? null, r.repo ?? null])
 /** Files whose diff differs between the two reviews, added or dropped ones included. A status both name must agree (an added
  *  and a deleted file can have the same lines: none); one an older file left out says nothing. */
 export function changedFiles(before: Review['files'], after: Review['files']): string[] {

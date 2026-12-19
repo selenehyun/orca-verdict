@@ -34,9 +34,16 @@ type At = { pr?: PrMeta; then?: PrMeta; comment?: { body: string; state: string 
 async function write(m: Mutation, at: At = {}, seen: Partial<Seen> = {}, route: Parameters<typeof fake>[0] = () => http(422, { message: 'refused' })) {
   let now = at.pr ?? pr
   const [calls, reads]: Call[][] = [[], []]
+  // A read after the write answers with the account gh runs as then (`at.viewer`), as GitHub does when asked.
+  const asAccount = (out: ReturnType<Parameters<typeof fake>[0]>) => {
+    if (typeof out !== 'string') return out
+    const i = out.lastIndexOf('\n') + 1
+    const json = JSON.parse(out.slice(i)) as { data?: { viewer?: { login: string } } }
+    if (json?.data) json.data.viewer = { login: at.viewer ?? json.data.viewer?.login ?? pr.viewer }
+    return out.slice(0, i) + JSON.stringify(json)
+  }
   const { exec } = fake((c) => {
-    if (c.query === 'query { viewer { login } }') return http(200, { data: { viewer: { login: at.viewer ?? pr.viewer } } })
-    if (calls.length || c.query?.startsWith('mutation')) return calls.push(c), route(c)
+    if (calls.length || c.query?.startsWith('mutation')) return calls.push(c), c.query?.startsWith('query') ? asAccount(route(c)) : route(c)
     reads.push(c)
     // Edit and delete read their comment in the same query; a deleted one fails all of it.
     if (c.query?.includes('states: PENDING')) return c.vars?.cid && !at.comment ? http(200, { data: null, errors: [{ type: 'NOT_FOUND', message: 'Could not resolve' }] }) : prNow(now, c.vars?.cid ? at.comment : undefined)

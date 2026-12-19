@@ -5626,8 +5626,8 @@ async function gitWorkingDiff(cwd, path) {
   const base = (await run(cwd, ["rev-parse", "HEAD"])).trim();
   let out = await run(cwd, [...DIFF, "-U3", "HEAD", "--", literal(path)]);
   if (!out.trim() && (await run(cwd, ["ls-files", "--others", "--exclude-standard", "--", literal(path)])).trim())
-    out = await run(await gitTop(cwd), [...DIFF, "-U3", "--no-index", "--", "/dev/null", path], [0, 1]);
-  return { base, files: parseUnifiedDiff(out) };
+    out = await run(await gitTop(cwd), [...DIFF, "-U3", "--no-index", "--", "/dev/null", `./${path}`], [0, 1]);
+  return { base, files: parseUnifiedDiff(out).map((f) => f.path.startsWith("./") ? { ...f, path: f.path.slice(2) } : f) };
 }
 async function gitSnapshot(cwd) {
   const stash = (await run(cwd, ["stash", "create"])).trim();

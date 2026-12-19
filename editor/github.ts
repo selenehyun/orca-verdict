@@ -9,7 +9,7 @@ import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../src/i18n'
 import { answered, focusTerminal, pendingActions, type Pending, sent, whole, why } from './pending'
-import { carryReview, changedFiles, diffKey } from '../src/gh-model'
+import { carryReview, changedFiles, diffSource } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
 
@@ -20,6 +20,8 @@ export type HubHost = {
   flash(text: string): void
   /** 새로고침 swapped the review onto the PR head's diff in place; `changed`: files whose diff changed. */
   replace(next: Review, changed: string[]): void
+  /** Reads in the lines an outside write came without, so its places move onto them; rejects when they cannot be. */
+  linesIn(): Promise<void>
   /** Opens a file's section (once threads load, files with threads open). */
   openFiles(paths: string[]): void
   /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
@@ -307,11 +309,11 @@ const freshen = () =>
     // pasted over, the PR is read again from it.
     for (let tries = 0; !(await freshenOnce()); tries++) if (tries === 2) throw new Error(coded('gh.refreshRaced'))
   })
-/** A diff's identity, to tell whether another one took its place while GitHub was read. */
-const diffOf = (x: Review) => JSON.stringify([diffKey(x.files), x.github ?? null, x.repo ?? null])
 /** One 새로고침; false when another diff came in while it read, so it is to run again. */
 async function freshenOnce(): Promise<boolean> {
   await refresh(true)
+  // Lines an outside write came without are read in first: its places move onto them, so they are carried from where they are.
+  await host.linesIn()
   // A checkout review whose files were not compared to its head (a dropped call) is compared now, or says why not.
   const failed = await ownCheck()
   if (failed) throw failed
@@ -322,7 +324,8 @@ async function freshenOnce(): Promise<boolean> {
   const { pr } = load
   const of = { github: { owner: pr.owner, repo: pr.repo, number: pr.number }, ...(review.repo ? { checkout: host.where() } : {}) }
   const { review: fresh } = await whole('gh.fresh', of, LONG)
-  const same = () => !!r() && diffOf(r()!) === diffOf(review)
+  // Checked after every read, right before each use: the same test the tab's outside writes go by (show).
+  const same = () => !!r() && diffSource(r()!) === diffSource(review)
   if (!same()) return false
   const { asks } = carryReview(r()!, fresh)
   // Unread, those places are marked unconfirmed instead.
@@ -347,17 +350,33 @@ async function freshenOnce(): Promise<boolean> {
   return true
 }
 
-/** Another diff is on screen (an outside write, lines read in, 새로고침): the boxes and question cards follow it from `was`, the
- *  review whose lines they sit on (editor/main.ts holds that one while a file waits for its lines), at once and in the order
- *  the diffs come. A write on its way keeps its draft by the key it moves to (sendingKey). */
+/** Per file listed without its lines: the last review that showed them, which its boxes are carried from once they are in. */
+const heldBoxes = new Map<string, Review>()
+/** Another diff is on screen (an outside write, lines read in, 새로고침), `was` the one shown before it: at once and in the order
+ *  the diffs come, each file's boxes and question cards follow it from the diff they were made or last carried on. A file still
+ *  listed but without its lines keeps them on its last lines until they are in; one that left the list (renamed, dropped)
+ *  moves them now. A write on its way keeps its draft by the key and place it moves to (inflight). */
 function adopted(was: Review, next: Review) {
-  // A file that came without its lines (GitHub gave none) has no place for them: its boxes stay as they are.
-  const unread = (path: string) => !next.files.find((f) => f.path === path)?.hunks && !!was.files.find((f) => f.path === path)?.hunks
-  const changed = changedFiles(was.files, next.files).filter((p) => !unread(p))
-  if (changed.length) carryBoxes(was, next, changed)
+  const from = new Map<Review, string[]>()
+  for (const p of new Set([...was.files.map((f) => f.path), ...next.files.map((f) => f.path), ...heldBoxes.keys()])) {
+    const since = heldBoxes.get(p) ?? was
+    if (next.files.some((f) => f.path === p && !f.hunks)) {
+      if (since.files.some((f) => f.path === p && f.hunks)) heldBoxes.set(p, since)
+      continue
+    }
+    heldBoxes.delete(p)
+    if (changedFiles(since.files.filter((f) => f.path === p), next.files.filter((f) => f.path === p)).length) from.set(since, [...(from.get(since) ?? []), p])
+  }
+  for (const [since, paths] of from) carryBoxes(since, next, paths)
 }
-/** Adds text to a box's draft, after what is already there. */
-const keep = (key: string, text: string) => drafts.set(key, [...new Set([drafts.get(key), text])].filter((x) => x?.trim()).join('\n\n'))
+/** Adds text to a box's draft, after what is already there; returns where it starts. */
+function keep(key: string, text: string): number {
+  const was = drafts.get(key)
+  if (!text.trim()) return 0
+  if (!was?.trim() || was === text) return drafts.set(key, text), 0
+  drafts.set(key, `${was}\n\n${text}`)
+  return was.length + 2
+}
 /** A `new:` draft's box, from its key (composerKey). */
 function boxOf(key: string): Composer | undefined {
   const m = /^new:(.*):(?:file|(LEFT|RIGHT)(\d*)-(\d+))$/s.exec(key)
@@ -381,9 +400,11 @@ function carryBoxes(was: Review, next: Review, changed: string[]) {
   })
   // All out before any goes in: one box's new lines may be another's old ones.
   for (const x of moved) drafts.delete(x.key)
-  for (const x of moved) if (x.text.trim()) keep(x.into, x.text)
-  const sendingTo = moved.find((x) => x.key === sendingKey)?.into
-  if (sendingTo) sendingKey = sendingTo
+  const on = inflight?.key
+  for (const x of moved) {
+    const at = keep(x.into, x.text)
+    if (inflight && x.key === on && x.text.trim()) inflight = { ...inflight, key: x.into, start: inflight.start + at }
+  }
   if (composer) {
     const to = move(composer)
     const key = composerKey(composer)
@@ -400,12 +421,12 @@ function carryBoxes(was: Review, next: Review, changed: string[]) {
 }
 
 let sending: Promise<void> | undefined
-/** The draft the running write sends. */
-let sendingKey: string | undefined
+/** The draft the running write sends: its box's key and where its text starts there, both followed through moves (carryBoxes). */
+let inflight: { key: string; start: number } | undefined
 function write(label: string, m: Mutation, draftKey?: string, done?: () => void) {
   if (busy || !load) return
   busy = label
-  sendingKey = draftKey
+  inflight = draftKey ? { key: draftKey, start: 0 } : undefined
   return (sending = send(m, draftKey, done))
 }
 async function send(m: Mutation, draftKey?: string, done?: () => void) {
@@ -420,15 +441,15 @@ async function send(m: Mutation, draftKey?: string, done?: () => void) {
   try {
     const out = await answered((again) => orca.plugin.request('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
     // Where the draft is now: another diff may have moved its box meanwhile, next to text already there (carryBoxes).
-    const key = draftKey && sendingKey
-    const now = key ? drafts.get(key) : undefined
-    if (!key || now === sent) {
-      if (key) drafts.delete(key)
+    const at = draftKey ? inflight : undefined
+    const now = at ? drafts.get(at.key) : undefined
+    if (!at || now === sent) {
+      if (at) drafts.delete(at.key)
       done?.()
     } else if (m.op === 'edit') editFrom = m.body // an edit replaces the whole comment: the box keeps all of it
-    // What was sent is on GitHub: only the rest stays in the box, the text typed after it or a box's text it was carried next to (keep).
-    else if (now && sent && now.startsWith(sent)) drafts.set(key, now.slice(sent.length).trimStart())
-    else if (now && sent && now.split('\n\n').includes(sent)) drafts.set(key, now.split('\n\n').filter((x, i, all) => x !== sent || all.indexOf(sent) !== i).join('\n\n'))
+    // What was sent is on GitHub: exactly its range goes, the rest stays in the box (typed since, or a box it was carried next to).
+    else if (now && sent && now.slice(at.start, at.start + sent.length) === sent)
+      drafts.set(at.key, [now.slice(0, at.start), now.slice(at.start + sent.length)].map((x) => x.trim()).filter(Boolean).join('\n\n'))
     // else: changed mid-text while on its way: the box stays open with all of it
     // The review went out with its verdict: the next one starts at Comment, whatever was typed meanwhile.
     if (m.op === 'submit') submitEvent = 'COMMENT'
@@ -726,7 +747,7 @@ function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Compo
   }
   const was = composer && composerKey(composer)
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
-  const before = was && !(busy && was === sendingKey) ? drafts.get(was) : undefined
+  const before = was && !(busy && was === inflight?.key) ? drafts.get(was) : undefined
   composer = { path, ...(anchor ? { anchor } : {}), ...(quote ? { quote } : {}) }
   const key = composerKey(composer)
   // A new range for the open box (shift-press, another drag) keeps what was typed.
