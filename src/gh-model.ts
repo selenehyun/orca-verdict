@@ -407,20 +407,20 @@ const baseOf = (r: Review) => r.repo?.mergeBase ?? r.github?.mergeBase
  *  edits and explanations. The two PR diffs settle it when they show the lines, or when both start from the same base. Else
  *  the diff of the file itself between the two commits does, once it was read (`maps`); until then it is asked for (`asks`).
  *  'unsure': `line` is the best guess, and the place is to be marked unconfirmed. 'gone': the fresh head changed the lines. */
-function place(c: Carry, path: string, ref: 'base' | 'head', line: number, end: number, quote?: string): { line: number; state: 'sure' | 'unsure' | 'gone' } {
+function place(c: Carry, path: string, ref: 'base' | 'head', line: number, end: number): { line: number; state: 'sure' | 'unsure' | 'gone' } {
   const [was, now] = [c.old, c.fresh].map((r) => r.files.find((x) => x.path === path))
   const shown = new Set(ref === 'head' ? shownLines(was).map((l) => l.no) : [])
   const range = Array.from({ length: end - line + 1 }, (_, k) => line + k)
   const allShown = range.every((n) => shown.has(n))
   // A file GitHub gave no lines for, or left out of a capped list, may have changed unseen.
   const capped = !(was && now) && !!(c.old.github?.filesCapped || c.fresh.github?.filesCapped)
-  const known = !capped && ![was, now].some((f) => f?.note === 'missing' || f?.note === 'binary')
+  // Its name left the diff, or was given up in it: the path may no longer exist.
+  const renamed = !now && (!!was?.previousPath || c.fresh.files.some((f) => f.previousPath === path))
+  const known = !capped && !renamed && ![was, now].some((f) => f?.note === 'missing' || f?.note === 'binary')
   let gone = false
   if (ref === 'base' ? !c.rebased : !c.moved.has(path) && (allShown || (known && !c.rebased))) return { line, state: 'sure' }
-  if (ref === 'head' && was && !was.hunks) {
-    const at = follow(c.old, c.fresh, path, line, end, quote)
-    if (typeof at === 'number') return { line: at, state: 'sure' }
-  } else if (ref === 'head' && (allShown || (known && !c.rebased))) {
+  // A diff whose lines were never read says nothing of where they were: the file's own diff does.
+  if (ref === 'head' && !(was && !was.hunks) && (allShown || (known && !c.rebased))) {
     // Lines the old diff showed follow their text; the others move with the hunks above them. All by as much, or the range was cut.
     const by = new Set<number | undefined>()
     for (let n = line; n <= end; n++) {
@@ -457,11 +457,11 @@ function movePlace<T extends { line: number; endLine?: number; unconfirmed?: tru
 }
 /** Everything else of a finding that names a line: its explanation's places and its exact edits. */
 function moveDetails(f: Finding, c: Carry): Finding {
-  const code = <T extends CodePlace>(p: T) => movePlace(p, place(c, p.path, p.ref, p.line, p.endLine ?? p.line, p.snippet))
+  const code = <T extends CodePlace>(p: T) => movePlace(p, place(c, p.path, p.ref, p.line, p.endLine ?? p.line))
   const step = (s: Step): Step => (s.kind === 'code' ? code(s) : s.kind === 'trace' ? { ...s, hops: s.hops.map(code) } : s)
   return {
     ...f,
-    ...(f.edits ? { edits: f.edits.map((e) => movePlace(e, place(c, e.path, 'head', e.line, e.line + e.before.split('\n').length - 1, e.before))) } : {}),
+    ...(f.edits ? { edits: f.edits.map((e) => movePlace(e, place(c, e.path, 'head', e.line, e.line + e.before.split('\n').length - 1))) } : {}),
     ...(f.explain ? { explain: { ...f.explain, steps: f.explain.steps.map(step), ...(f.explain.answers ? { answers: f.explain.answers.map((a) => ({ ...a, steps: a.steps.map(step) })) } : {}) } } : {})
   }
 }
@@ -483,11 +483,15 @@ export function carryReview(old: Review, fresh: Review, maps: Maps = {}): { revi
   const findings = details.map((f) => {
     if (needsDecision(f)) {
       if (!moved.has(f.file)) return f
+      // With its old lines never read, a quote alone may be another function's: the file's own diff tells, else it is marked.
+      const unread = !old.files.find((x) => x.path === f.file)?.hunks
+      const at = unread ? place(c, f.file, 'head', f.line, f.endLine ?? f.line) : undefined
+      if (at && at.state !== 'unsure') return at.state === 'gone' ? undefined : movePlace(f, at)
       const to = follow(old, fresh, f.file, f.line, f.endLine ?? f.line, f.quote) ?? undefined
-      return to === undefined ? undefined : movePlace(f, { line: to, state: 'sure' })
+      return to === undefined ? undefined : movePlace(f, { line: to, state: unread ? 'unsure' : 'sure' })
     }
     // Seen outside the change: it may sit on a line the diff does not show (format.ts), and a moved base alone never splits the review.
-    const at = place(c, f.file, 'head', f.line, f.endLine ?? f.line, f.quote)
+    const at = place(c, f.file, 'head', f.line, f.endLine ?? f.line)
     return at.state === 'gone' && !rebased ? undefined : movePlace(f, at)
   })
   const notes = old.notes.map((n) => {

@@ -6015,6 +6015,7 @@ async function reviewGetDecisions(args, ctx) {
       severity: f.severity,
       file: f.file,
       line: f.line,
+      ...f.unconfirmed ? { unconfirmed: true } : {},
       title: f.title,
       ...f.kind ? { kind: f.kind } : {},
       state: findingState(f),

@@ -189,3 +189,29 @@ test("the fix agent's checks say they are of an earlier commit once the review m
   assert.deepEqual(agentItems(carryReview({ ...old, checks: checks('1'.repeat(40)) }, fresh).review.checks), [])
   assert.deepEqual(agentItems(carryReview({ ...old, checks: checks('2'.repeat(40)) }, fresh).review.checks).length, 1)
 })
+
+test('an agent write over an unsaved 새로고침 neither undoes it nor passes old checks for the new head', () => {
+  // The push took back the change near the note, so the fresh diff no longer shows its line: only the file's own diff places it.
+  const base = { ...based({ ...old, findings: [old.findings[1]!] }, 'c'), notes: [{ id: 'n2', file: 'a.ts', line: 2, text: 'here', at: 't' }] } as Review
+  const next = based({ ...fresh, files: [{ ...file('a.ts', ['far'], 90) }, file('b.ts', ['same'])] }, 'c')
+  assert.equal(carryReview(base, next).lost, true)
+  const own = { path: 'a.ts', hunks: [{ header: '@@ -0,0 +1,5 @@', lines: Array.from({ length: 5 }, (_, i) => ({ type: 'add' as const, newNo: i + 1, text: 'n' })) }] }
+  const mine = carryReview(base, next, { 'head:a.ts': own })
+  assert.equal(mine.lost, false)
+  const outside = { ...base, checks: { at: 't2', items: [{ name: 'test', status: 'pass' as const }] } }
+  const merged = mergeReview(base, outside, mine.review)
+  assert.deepEqual([merged.github!.headSha, merged.notes[0]!.line, merged.notes[0]!.unconfirmed], ['2'.repeat(40), 7, undefined])
+  assert.deepEqual(agentItems(merged.checks), [])
+  // Finishing on a file that never reached the tab merges on a base without its notes (editor/cards.ts).
+  const finished = mergeReview({ ...base, github: mine.review.github, notes: [] }, base, mine.review)
+  assert.deepEqual([finished.notes[0]!.line, finished.notes[0]!.unconfirmed], [7, undefined])
+})
+
+test('an edit in a file the push renamed, or whose old lines were never read, does not pass as confirmed at a guessed place', () => {
+  const edits = [{ path: 'util.ts', line: 40, before: 'return null', after: 'x' }, { path: 'a.ts', line: 80, before: 'return null', after: 'x' }]
+  const was = { ...old, files: [{ path: 'a.ts' }, old.files[1]!], findings: [finding({ file: 'b.ts', line: 1, quote: 'same', edits }), finding({ id: 'f3', line: 80, quote: 'return null' })], notes: [] } as Review
+  const now = { ...fresh, files: [file('a.ts', ['return null'], 85), file('b.ts', ['same']), { ...file('helpers.ts', ['q']), previousPath: 'util.ts' }] } as Review
+  const { review } = carryReview(was, now)
+  assert.deepEqual(review.findings[0]!.edits!.map((e) => [e.line, e.unconfirmed]), [[40, true], [80, true]])
+  assert.deepEqual([review.findings[1]!.line, review.findings[1]!.unconfirmed], [85, true])
+})
