@@ -8,7 +8,7 @@ import { guideFrame, isJumpKey } from '../../src/cursor/geometry'
 import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep } from '../../src/cursor/rules'
-import { firstChange, hunkAt, hunkDiff, hunkKey, type HunkInView } from '../../src/cursor/pr-signals'
+import { codeKey, firstChange, hunkAt, hunkDiff, hunkKey, type HunkInView } from '../../src/cursor/pr-signals'
 import { prDigest, type PrDigest } from '../../src/pr-digest'
 import { prBriefOf, type PrFacts } from '../../src/pr-prompt'
 import { asLevel, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
@@ -19,7 +19,7 @@ import { levelOf, readHead } from '../../src/format'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { Finding, Review, ReviewFile } from '../../src/format'
 import type { DirectorStatus } from '../../src/protocol'
-import { sent } from '../pending'
+import { sent, tab } from '../pending'
 import { Anchors, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer } from './renderer'
 import { DWELL_S, Signals } from './signals'
@@ -159,13 +159,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   function studied(e: CursorEvent) {
     if (e.kind === 'hunk-dwell') return prHunk(e.path, e.hunk)
     if (e.kind === 'rest') {
-      // The hunk under the rested line: the code view showing that line (its file is not in the target).
-      const m = /^(old:)?L(\d+)$/.exec(e.target)
-      const side = m?.[1] ? 'old' : 'new'
-      const v = m && anchors.visible().find((x) => x.side === side && x.from <= +m[2] && +m[2] <= x.to)
-      const hunks = v && host.review()?.files.find((f) => f.path === v.path)?.hunks
-      const index = hunks ? hunkAt(hunks, side, +m![2]) : -1
-      return v && index >= 0 ? prHunk(v.path, index) : undefined
+      const at = e.at
+      const hunks = at && host.review()?.files.find((f) => f.path === at.path)?.hunks
+      const index = hunks ? hunkAt(hunks, at.side, at.line) : -1
+      return at && index >= 0 ? prHunk(at.path, index) : undefined
     }
     const sel = e.kind === 'select' && e.sel.where === 'code' && e.sel.path && e.sel.side && e.sel.line ? e.sel : undefined
     const hunks = sel && host.review()?.files.find((f) => f.path === sel.path)?.hunks
@@ -716,13 +713,15 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (key === lastKey) return // the screen did not change: no call
     lastKey = key
     const version = engine.screen
+    const gen = opening
     const askedAt = performance.now()
     const r = await sent('director.plan', { screen: s, key }, { timeoutMs: 10_000 }).catch((err: Error) => {
       // A worker reload drops calls in flight; the next event asks again, so that is not worth a warning.
       if (!/worker disconnected/.test(err.message)) console.warn('director.plan failed', err)
       return null
     })
-    if (!r) return
+    // For a director dropped since: neither its cues nor its failure is about the one there now.
+    if (!r || gen !== opening) return
     // The worker closed it after 10 idle minutes: open it again (the next event asks).
     if (r.reason === 'director not open' && director?.available) {
       return void reopenDirector()
@@ -756,7 +755,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   function prWorthAsking(e: CursorEvent): boolean {
     if (holdBack()) return false
     if (e.kind === 'hunk-dwell') return atLeast(level, 'normal') && e.seconds === DWELL_S[0]
-    if (e.kind === 'rest') return atLeast(level, 'normal') && /^(old:)?L\d/.test(e.target) && !!studied(e)?.tagged
+    if (e.kind === 'rest') return atLeast(level, 'normal') && !!studied(e)?.tagged
     return e.kind === 'select'
   }
 
@@ -775,20 +774,28 @@ export function mountCursor(host: CursorHost): CursorApi {
   let opening = 0
   let opened = false // the review is on screen
   const atOff = () => level === 'off' // read after a wait: the person may have turned it off
-  /** The diff the director was told about: the head, and in PR mode the digest its answers are written against. */
+  /** The code the director was told about (codeKey), and what is on screen now (made once for these files and head). */
   let told = ''
-  const diffNow = () => ((r) => (r ? `${headOf(r)}\n${signals.prMode ? digestOf(r.files).text : ''}` : told))(host.review())
+  let code: { files: ReviewFile[]; head: string; key: string } | undefined
+  const codeOfReview = (r: Review) => {
+    const head = headOf(r)
+    return (code?.files === r.files && code.head === head ? code : (code = { files: r.files, head, key: codeKey(r, head) })).key
+  }
+  const codeNow = () => ((r) => (r ? codeOfReview(r) : told))(host.review())
   function reopenDirector() {
     opening++
     director = null
     summaries = new Map()
     lastKey = ''
-    clearTimeout(askTimer) // asked about the diff before
-    told = diffNow()
+    clearTimeout(askTimer) // asked about the code before
+    told = codeNow()
+    // Ended here and not by the next open: with the cursor off there is none.
+    void tab('director.close', {}).catch(() => null)
     void openDirector()
   }
   function setDirector(next: DirectorStatus, r: Review) {
     director = next
+    start?.ready(level)
     summaries = new Map(
       r.files.flatMap((f) => (f.hunks ?? []).flatMap((h, i) => ((text) => (text ? [[hunkKey(headOf(r), f.path, h), text] as const] : []))(next.prWarm?.summaries[`${f.path}#${i}`])))
     )
@@ -809,6 +816,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     const brief = {
       title: r.title,
+      code: codeOfReview(r),
       locale: locale(),
       ...(r.createdBy?.agent ? { agent: r.createdBy.agent } : {}),
       findings: r.findings.map((f) => ({ id: f.id, severity: levelOf(r, f.severity).label, title: f.title, claim: claimOf(f)?.text ?? f.message, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}) })),
@@ -1004,6 +1012,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     (e) => {
       if ((e.key !== 'Tab' && e.key !== 'Escape') || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || inPopup(e)) return
       const el = e.target as HTMLElement
+      if (e.repeat && e.key === 'Escape') return // each dismissal counts toward going quiet
       // Only from the page or the (read-only) code: Tab on a control moves focus as usual.
       if (el !== document.body && !el.closest?.('.monaco-editor, .ac-det')) return
       const c = engine.current()
@@ -1042,8 +1051,8 @@ export function mountCursor(host: CursorHost): CursorApi {
       return
     }
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || host.blocked() || (menu.hidden && inPopup(e))) return
-    if (e.key === 'h' || e.key === 'H') startTutorial(true)
-    else if (e.key === 'l' || e.key === 'L') setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length])
+    if (e.key === 'h' || e.key === 'H') e.repeat || startTutorial(true)
+    else if (e.key === 'l' || e.key === 'L') e.repeat || setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length])
     else return
     e.preventDefault()
   })
@@ -1099,7 +1108,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         if (opened) return
         opened = true
         if (e.pr) enterPr()
-        told = diffNow()
+        told = codeNow()
         void openDirector()
         // First open: the tutorial, once the page has settled. Skipped before: one pointer to where it lives.
         window.setTimeout(function first() {
@@ -1135,8 +1144,9 @@ export function mountCursor(host: CursorHost): CursorApi {
     refresh() {
       if (signals.prMode && host.review()?.findings.length) leavePr()
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
-      else if (opened && told !== diffNow()) {
+      else if (opened && told !== codeNow()) {
         engine.changeScreen()
+        start?.renew()
         reopenDirector()
       }
       anchors.refresh()

@@ -22,6 +22,8 @@ export type ReviewBrief = {
   findings: { id: string; severity: string; title: string; claim: string; file: string; line: number; endLine?: number }[]
   /** The agent that wrote the review (`createdBy.agent`): `auto` runs the plugin's calls on it when it can. */
   agent?: string
+  /** The code the review shows (codeKey, src/cursor/pr-signals.ts): another one is another session. */
+  code?: string
   /** PR mode (a GitHub PR with no findings): its own prompt, schema and warm-up. Absent: a normal review. */
   pr?: PrBrief
 }

@@ -65,13 +65,25 @@ type Section = {
 }
 export const sections = new Map<string, Section>()
 
+/** The files the review shows, the diff's and then the rest: a finding seen outside the change, or a note whose file left the
+ *  diff, gets a section of its cards. */
+export function filesShown(r: Review): ReviewFile[] {
+  const rest = [...r.findings.filter((f) => !needsDecision(f)), ...r.notes].map((x) => x.file)
+  return [...r.files, ...[...new Set(rest)].filter((p) => !r.files.some((f) => f.path === p)).map((path): ReviewFile => ({ path }))]
+}
+/** Open until the person folds it: every file in the files tab, and one outside the diff. Else a file with findings is open
+ *  and one without opens on a click. */
+const opensItself = (r: Review, path: string) => autoOpen(r) || !r.files.some((f) => f.path === path)
+/** Whether a file shows its head only. */
+export const fileFolded = (r: Review, path: string) =>
+  autoOpen(r) ? folded.has(path) : !r.findings.some((f) => f.file === path) && (opensItself(r, path) ? folded.has(path) : !expanded.has(path))
+
 export function renderDiff(r: Review) {
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
-  // A finding seen outside the change, or a note whose file left the diff, gets a section of its cards.
-  const outside = [...new Set([...r.findings.filter((f) => !needsDecision(f)), ...r.notes].map((x) => x.file))].filter((p) => !r.files.some((f) => f.path === p)).map((path): ReviewFile => ({ path }))
+  const files = filesShown(r)
   const fixed = new Set(delta().fixed)
-  ;[...r.files, ...outside].forEach((file, i) => {
+  files.forEach((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
       s = { section: h('section', { class: 'file', 'aria-label': file.path }), head: h('header'), track: h('div', { class: 'track' }), host: h('div', { class: 'host' }), loose: h('div', { class: 'loose' }), top: h('div', { class: 'gh-top' }), layer: h('div', { class: 'zone-layer' }), sides: buildSides(file), key: '', zones: [], twins: [], split: false }
@@ -81,8 +93,8 @@ export function renderDiff(r: Review) {
     }
     if (diffEl.children[i] !== s.section) diffEl.insertBefore(s.section, diffEl.children[i] ?? null)
     const findings = r.findings.filter((f) => f.file === file.path)
-    const away = outside.includes(file)
-    const collapsed = autoOpen(r) ? folded.has(file.path) : findings.length === 0 && !away && !expanded.has(file.path)
+    const away = i >= r.files.length
+    const collapsed = fileFolded(r, file.path)
     const status = fileStatus(file)
     s.section.className = `file${collapsed ? ' collapsed' : ''}${cur?.file === file.path ? ' current' : ''}${status === 'modified' ? '' : ` one-sided ${status === 'deleted' ? 'deleted' : 'added'}`}`
     const head = fileHead(file, collapsed, away)
@@ -105,7 +117,7 @@ export function renderDiff(r: Review) {
     }
   })
   for (const [path, s] of sections)
-    if (!r.files.some((f) => f.path === path) && !outside.some((f) => f.path === path)) {
+    if (!files.some((f) => f.path === path)) {
       s.editor?.dispose()
       s.models?.original.dispose()
       s.models?.modified.dispose()
@@ -150,7 +162,7 @@ function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
     'header',
     { class: 'file-head' },
     button(file.path, { class: 'name', 'aria-expanded': String(!collapsed), 'aria-label': collapsed ? t('file.expand', { path: file.path }) : t('file.collapse', { path: file.path }) }, () => {
-      if (review && autoOpen(review)) collapsed ? folded.delete(file.path) : folded.add(file.path)
+      if (review && opensItself(review, file.path)) collapsed ? folded.delete(file.path) : folded.add(file.path)
       if (collapsed) openFileSection(file.path)
       else expanded.delete(file.path)
       render()
@@ -361,6 +373,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   }
   // Not when the window comes back to the editor it left: the person may have moved on with J since.
   ed.onDidFocusEditorText(() => void (ed !== tookEd && take(ed.getSelection())))
+  ed.onDidBlurEditorText(() => void (document.hasFocus() && (tookEd = undefined))) // left for another place on the page, not with the window
   ed.onDidChangeCursorSelection((e) => {
     const sel = e.selection
     const at = e.source === 'api' ? undefined : take(sel)
@@ -390,8 +403,9 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
  *  person looks at: the finding it was made on (`at`) still current, its file the one in view, and no walkthrough open. */
 let tookEd: monaco.editor.ICodeEditor | undefined // the code editor the person was in last
 export let codeSel: { ed: monaco.editor.ICodeEditor; at: string | undefined; path: string; open: () => void } | undefined
+/** Whether ? is about that selection: its editor has the keyboard, and the person has not moved on to another finding or file. */
 export const selHere = () =>
-  !!codeSel && !walk && codeSel.at === currentId && codeSel.path === (currentLine?.file ?? current()?.file) && !!codeSel.ed.getModel() && !codeSel.ed.getSelection()?.isEmpty()
+  !!codeSel && !walk && codeSel.ed.hasTextFocus() && codeSel.at === currentId && codeSel.path === (currentLine?.file ?? current()?.file) && !!codeSel.ed.getModel() && !codeSel.ed.getSelection()?.isEmpty()
 const hub_canAsk = () => !!(walk ? review?.findings.some((x) => x.id === walk!.id) : current())
 /** The inline box under the last selected line: GitHub comment / review comment, or 질문 about these lines. */
 function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to: number, anchor: LineAnchor) {

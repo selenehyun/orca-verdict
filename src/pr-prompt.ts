@@ -5,7 +5,7 @@ import { PR_PLAN_SCHEMA, TEXT_MAX } from './cursor/cue'
 import type { ReviewBrief } from './director'
 import type { GithubSource, ReviewFile } from './format'
 import { LANGUAGE_NAME, resolveLocale } from './i18n'
-import { PATH_NOTE, promptPath, realPath, TEST, textId } from './pr-digest'
+import { PATH_NOTE, promptPath, realPath, TEST } from './pr-digest'
 
 /** What the director knows about the PR, stable per head (it sits in the system prompt: prompt cache). */
 export type PrBrief = {
@@ -26,9 +26,6 @@ export const PR_BODY_MAX = 2000
 export const START_MAX = 3
 export const START_REASON_MAX = 40
 export const SUMMARY_COUNT = 10
-/** The warm-up's storage key. Its summaries name hunks by the digest's `path#n`, so they hold for that digest only: a new head,
- *  or the same head on another base, is a new one. */
-export const prKey = (pr: Pick<PrBrief, 'url' | 'headSha' | 'digest'>) => `${pr.url}@${pr.headSha}#${textId(pr.digest)}`
 
 const FENCE_OPEN = '<<<PR_AUTHOR_TEXT'
 const FENCE_CLOSE = 'PR_AUTHOR_TEXT>>>'

@@ -24,6 +24,10 @@ export type StartCardApi = {
   event(e: CursorEvent, level: Level): void
   /** A file was marked viewed. */
   viewed(): void
+  /** The start order came: the card shows if its moment passed without one. */
+  ready(level: Level): void
+  /** The review shows other code: the rows were about the one before. A card on screen goes, and is back with the new order. */
+  renew(): void
   /** Removes the card and its listeners (the review closed). */
   dispose(): void
 }
@@ -53,6 +57,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
   el.setAttribute('aria-live', 'polite')
   document.body.append(el)
   let rows: StartRow[] = []
+  let turn = 0 // counts renew()
 
   /** Top-right under the sticky head, else just under a file head below it, else the bottom-right: never over
    *  a file head's Viewed box (the next file's head can sit right under the sticky one). `stay`: where it is,
@@ -72,13 +77,16 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
 
   async function show() {
     const r = host.review()
-    // The director has not answered yet (or is being asked about a new head): a later moment may show it.
-    if (!host.order()) return gate.wait()
+    const mine = turn
+    const order = host.order()
+    if (!order) return gate.wait()
     // Only files a row can jump to: a binary or rename-only file has no changed line.
-    rows = r?.github ? startRows(host.order(), r.files.filter((f) => fileStart(r, f.path)).map((f) => f.path)) : []
+    rows = r?.github ? startRows(order, r.files.filter((f) => fileStart(r, f.path)).map((f) => f.path)) : []
     if (!r?.github || !rows.length || host.blocked()) return gate.close()
     const key = startKey(r.github)
-    if (await orca.storage.get(key).catch(() => null)) return gate.close()
+    const was = await orca.storage.get(key).catch(() => null)
+    if (mine !== turn) return // other code since: renew() has it
+    if (was) return gate.close()
     void orca.storage.set(key, 'shown').catch(() => {})
     // A selection, a viewed file or a modal while storage answered: they started, so it stays away.
     if (!gate.shown || host.blocked()) return gate.close()
@@ -110,6 +118,9 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
 
   function hide() {
     gate.close()
+    takeDown()
+  }
+  function takeDown() {
     el.classList.remove('in')
     el.hidden = true
   }
@@ -149,6 +160,12 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     },
     viewed() {
       if (gate.viewed()) hide()
+    },
+    ready: (level) => void (gate.ready(level) && show()),
+    renew() {
+      turn++
+      gate.wait()
+      takeDown()
     },
     dispose() {
       window.removeEventListener('keydown', onKey, true)

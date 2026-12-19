@@ -10,14 +10,15 @@ export type Level = (typeof LEVELS)[number]
 export const levelLabel = (l: Level) => t(`level.${l}`)
 export const asLevel = (v: unknown): Level | undefined => (LEVELS.includes(v as Level) ? (v as Level) : undefined)
 
+export type CodeLine = { path: string; side: 'old' | 'new'; line: number }
 /** Discrete events. The mouse is never followed: only where it rests, and on what. */
 export type CursorEvent =
   /** `pr`: a GitHub PR with no findings (PR mode). */
   | { kind: 'review-opened'; returning: boolean; pr?: boolean }
   | { kind: 'finding-focused'; id: string }
   | { kind: 'decision'; id: string; state: 'accepted' | 'dismissed'; decided: number; remaining: number }
-  /** The pointer stood still ≥600 ms on an anchor (`btn.accept`) or a code line (`L42`). */
-  | { kind: 'rest'; target: string }
+  /** The pointer stood still ≥600 ms on an anchor (`btn.accept`) or a code line (`L42`, and `at`: which file's). */
+  | { kind: 'rest'; target: string; at?: CodeLine }
   /** The card is in view and nothing happened for `seconds`. */
   | { kind: 'dwell'; seconds: number }
   /** PR mode: hunk `hunk` (index in its file) stayed centered in view with no action for `seconds`. */
@@ -64,7 +65,7 @@ export type ScreenState = {
 export function screenKey(s: ScreenState): string {
   const e = s.event
   const ev =
-    e.kind === 'rest' ? `rest:${e.target}` : e.kind === 'dwell' ? `dwell:${e.seconds}` : e.kind === 'hunk-dwell' ? `hunk-dwell:${e.seconds}` : e.kind === 'idle' ? `idle:${e.seconds}:${e.since}` : e.kind === 'evidence-offscreen' ? `off:${e.edge}` : e.kind === 'walk-step' ? `walk:${e.at}` : e.kind === 'decision' ? `decision:${e.remaining}` : e.kind === 'select' ? `select:${e.sel.how === 'copy' ? 'copy:' : ''}${selKey(e.sel)}` : e.kind
+    e.kind === 'rest' ? `rest:${e.target}${e.at ? `@${e.at.path}` : ''}` : e.kind === 'dwell' ? `dwell:${e.seconds}` : e.kind === 'hunk-dwell' ? `hunk-dwell:${e.seconds}` : e.kind === 'idle' ? `idle:${e.seconds}:${e.since}` : e.kind === 'evidence-offscreen' ? `off:${e.edge}` : e.kind === 'walk-step' ? `walk:${e.at}` : e.kind === 'decision' ? `decision:${e.remaining}` : e.kind === 'select' ? `select:${e.sel.how === 'copy' ? 'copy:' : ''}${selKey(e.sel)}` : e.kind
   return [s.level, s.finding?.id ?? '-', s.finding?.state ?? '-', ev, s.walk ? `w${s.walk.at}` : '', s.tutorial ? `t${s.tutorial.step}` : '', s.hunk?.key ?? '', s.head ?? ''].join('|')
 }
 
@@ -77,7 +78,7 @@ export function describeEvent(e: CursorEvent): string {
     case 'review-opened': return e.returning ? 'reopened the review' : 'opened the review'
     case 'finding-focused': return `focused finding ${e.id}`
     case 'decision': return `${e.state} finding ${e.id} (${e.remaining} left)`
-    case 'rest': return `pointer rests on ${promptPath(e.target)}`
+    case 'rest': return `pointer rests on ${promptPath(e.target)}${e.at ? ` of ${promptPath(e.at.path)}` : ''}`
     case 'dwell': return `card in view, no action for ${e.seconds}s`
     case 'hunk-dwell': return `studied hunk ${e.hunk + 1} of ${promptPath(e.path)} for ${e.seconds}s`
     case 'idle': return e.since === 'open' ? `nothing read ${e.seconds}s after opening` : `no action for ${e.seconds}s`

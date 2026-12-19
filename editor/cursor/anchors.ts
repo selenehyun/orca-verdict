@@ -143,13 +143,13 @@ export class Anchors {
     return undefined
   }
 
-  /** The code line under a point, as `L42` (`old:L42` on the removed side), or undefined. */
-  lineAt(x: number, y: number, el: Element | null): string | undefined {
+  /** The code line under a point, or undefined. */
+  lineAt(x: number, y: number, el: Element | null): { path: string; side: Side; line: number } | undefined {
     for (const cv of this.host.codeViews()) {
       const node = cv.editor.getDomNode()
       if (!node || !el || !node.contains(el)) continue
       const no = this.fileLine(cv, cv.editor.getTargetAtClientPoint(x, y)?.position?.lineNumber, 0)
-      return no ? `${cv.side === 'old' ? 'old:' : ''}L${no}` : undefined
+      return no ? { path: cv.path, side: cv.side, line: no } : undefined
     }
     return undefined
   }

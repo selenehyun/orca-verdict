@@ -1,6 +1,6 @@
 // PR mode (a GitHub PR with no findings): when the person studies a hunk, sits idle, or only skims.
 // Pure, with the clock passed in: editor/cursor/signals.ts runs the timers, the tests run this.
-import type { GithubSource, Hunk } from '../format'
+import type { GithubSource, Hunk, Review } from '../format'
 import type { AnchorRef, Side } from './cue'
 import type { CursorEvent, Level } from './screen'
 import type { StartRow } from '../pr-prompt'
@@ -16,6 +16,11 @@ export const SKIM_WINDOW_MS = 20_000
 /** What a cursor answer about a hunk (a summary, a tag, a plan, a remark) belongs to: the head it was read at and the hunk
  *  itself. Never its index, which another commit shifts. */
 export const hunkKey = (head: string, path: string, h: Pick<Hunk, 'header' | 'lines'>) => `${path}|${h.header}|${textId(`${head}\n${hunkDiff(h, Infinity)}`)}`
+/** The code a review shows: what the director's session, its stored warm-up and every answer on screen belong to. A PR's is the
+ *  PR, the head and its hunks in order (the same head on another base is another diff); a checkout's is its head, since its
+ *  lines change with every fix and the director is not told them. */
+export const codeKey = (r: Pick<Review, 'github' | 'files'>, head: string) =>
+  r.github ? `${r.github.url}@${head}#${textId(r.files.map((f) => [f.path, ...(f.hunks ?? []).map((h) => hunkKey(head, f.path, h))].join('\n')).join('\n'))}` : head
 /** The hunk at the middle of the code view (`key`: hunkKey). */
 export type HunkInView = { path: string; index: number; key: string }
 
@@ -137,6 +142,8 @@ const reads = (e: CursorEvent) => e.kind === 'select' || e.kind === 'dwell' || (
 export class StartGate {
   private state: 'waiting' | 'shown' | 'done' = 'waiting'
   private read = false
+  /** Its moment came while there was no start order to show. */
+  private due = false
 
   get shown() {
     return this.state === 'shown'
@@ -147,7 +154,7 @@ export class StartGate {
     if (reads(e)) this.read = true
     if (this.state !== 'waiting' || level === 'off') return null
     // Quiet waits for the longer stretch. `open` only: idle after reading is someone thinking, not someone lost.
-    const idle = e.kind === 'idle' && e.since === 'open' && e.seconds >= (level === 'quiet' ? IDLE_S[1] : IDLE_S[0])
+    const idle = e.kind === 'idle' && e.since === 'open' && e.seconds === (level === 'quiet' ? IDLE_S[1] : IDLE_S[0])
     if (!idle && !(e.kind === 'skim' && !this.read)) return null
     this.state = 'shown'
     return 'show'
@@ -158,9 +165,17 @@ export class StartGate {
     return this.stop()
   }
 
-  /** Due, but there was no start order to show yet: a later moment may still show it. */
+  /** Due, but there is no start order for this head (not yet, or the head changed under the card): ready() shows it. */
   wait() {
-    if (this.state === 'shown') this.state = 'waiting'
+    if (this.state === 'shown') ((this.state = 'waiting'), (this.due = true))
+  }
+
+  /** The order came: show now? Not once the person began to read, or with the cursor off. */
+  ready(level: Level): boolean {
+    if (this.state !== 'waiting' || !this.due || this.read || level === 'off') return false
+    this.due = false
+    this.state = 'shown'
+    return true
   }
 
   /** Picked, dismissed, or already shown for this head (storage): never again this open. */

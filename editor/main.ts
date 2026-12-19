@@ -21,7 +21,7 @@ import { diskTags, giveBack, held, hideShown, mergedHere, replaced, sameAsShown,
 import { fillHunks, mergeReview, sameReview } from '../src/merge'
 import { diffSource } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
-import { applyTheme, button, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
+import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
 import { addLive, askLive, checksPill, delta, dropFailedChecks, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter } from '../src/cursor/geometry'
 import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill } from './cards'
@@ -244,7 +244,7 @@ export function stepFinding(by: 1 | -1) {
 }
 export function stepFile(delta: number) {
   if (!review) return
-  const files = review.files.map((f) => f.path)
+  const files = filesShown(review).map((f) => f.path)
   const cur = currentLine?.file ?? current()?.file ?? files[0]
   showFile(files[(files.indexOf(cur) + delta + files.length) % files.length])
 }
@@ -313,11 +313,13 @@ export function undo() {
   setReview(next)
   flash(t('toast.undone'), 2000)
 }
-/** Whether a comment or ask box is drawn now: on the open card, or on the walkthrough's step it was opened at. */
+/** Whether a comment or ask box is drawn now: on the open card (its file not folded), or on the walkthrough's step it was opened at. */
 function boxShown(m: Mode) {
   if (m.kind !== 'comment' && m.kind !== 'more') return true
   const stepId = m.kind === 'more' ? m.stepId : undefined
-  return walk ? m.kind === 'more' && m.id === walk.id && stepId === stopNow()?.stepId : m.id === currentId && !stepId
+  if (walk) return m.kind === 'more' && m.id === walk.id && stepId === stopNow()?.stepId
+  const f = current()
+  return m.id === currentId && !stepId && !(review && f && fileFolded(review, f.file))
 }
 /** Boxes the person left with text or quoted code in them, by moving to another finding or step. */
 const asideBoxes: { mode: Mode; draft: string }[] = []
@@ -333,6 +335,12 @@ function settleBox() {
   if (at >= 0) ({ mode, draft } = asideBoxes.splice(at, 1)[0])
 }
 export function openMode(next: Mode, text = '') {
+  const f = next.kind === 'comment' || next.kind === 'more' ? current() : undefined
+  // The box is in the card: its file opens, and a box put aside when it was folded is the one that comes.
+  if (f && !walk && folded.delete(f.file)) {
+    settleBox()
+    if (mode.kind === next.kind) ((next = { ...mode, ...next } as Mode), (text = draft))
+  }
   mode = next.kind === 'dismiss' ? { ...next, seen: decisionsOf(next.ids) } : next
   draft = text
   // Asking or noting counts as acting on the card (the tutorial's "press one now" step passes).

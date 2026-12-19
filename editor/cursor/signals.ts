@@ -40,7 +40,9 @@ const now = () => performance.now()
 const inCode = (el: Element | null | undefined) => !!el?.closest('.monaco-editor') && !el.closest('.zone')
 
 export class Signals {
+  /** Where the pointer rests: an anchor id, or `L42` (`old:L42` on the removed side). */
   rested: string | undefined
+  private restedIn: string | undefined // the file of that line
   private typing = false
   private typingTimer = 0
   private restTimer = 0
@@ -156,21 +158,29 @@ export class Signals {
 
   private onCode(ed: monaco.editor.ICodeEditor, sel: monaco.editor.ISelection, source: string) {
     if (this.typing) return
-    // Fresh mapping: the view objects are rebuilt each render. One editor shows two sides for a deleted file; take the first.
-    const cv = this.host.codeViews().find((v) => v.editor === ed)
-    const model = ed.getModel()
-    if (!cv || !model) return
-    const lineOf = (m: number, dir: 1 | -1) => {
-      for (let i = 0; i < 40 && m >= 1; i++, m += dir) if (cv.fromModel(m)) return cv.fromModel(m)
-      return undefined
-    }
-    let next: Selected | null = null
     const end = { lineNumber: sel.endLineNumber, column: sel.endColumn }
+    const next = this.codeIn(ed, sel, source, end)
+    if (next === undefined) return
     this.endAt = () => {
       const p = ed.getScrolledVisiblePosition(end)
       const b = ed.getDomNode()?.getBoundingClientRect()
       return p && b ? { x: b.left + p.left, y: b.top + p.top, h: p.height } : null
     }
+    this.changed(next)
+  }
+
+  /** A code editor's selection as the cursor reads it (null: nothing selected; undefined: not a code view). `end` follows a
+   *  clicked word to its end. */
+  private codeIn(ed: monaco.editor.ICodeEditor, sel: monaco.editor.ISelection, source: string, end = { lineNumber: 0, column: 0 }): Selected | null | undefined {
+    // Fresh mapping: the view objects are rebuilt each render. One editor shows two sides for a deleted file; take the first.
+    const cv = this.host.codeViews().find((v) => v.editor === ed)
+    const model = ed.getModel()
+    if (!cv || !model) return undefined
+    const lineOf = (m: number, dir: 1 | -1) => {
+      for (let i = 0; i < 40 && m >= 1; i++, m += dir) if (cv.fromModel(m)) return cv.fromModel(m)
+      return undefined
+    }
+    let next: Selected | null = null
     if (sel.isEmpty()) {
       // A click on a word (not a caret moved by keys): the word is what was pointed at.
       const w = source === 'mouse' ? model.getWordAtPosition({ lineNumber: sel.startLineNumber, column: sel.startColumn }) : null
@@ -185,7 +195,7 @@ export class Signals {
       const endLine = lineOf(last, -1)
       if (text.trim() && line) next = { how: this.clicks >= 2 && !/\s/.test(text.trim()) ? 'double' : 'drag', text, where: 'code', path: cv.path, side: cv.side, line, endLine: Math.max(line, endLine ?? line), col: sel.startColumn }
     }
-    this.changed(next)
+    return next
   }
 
   /** Text selected in a card or a walkthrough step (DOM text outside the editors and the inputs). */
@@ -216,10 +226,13 @@ export class Signals {
   }
 
   private onCopy(e: ClipboardEvent) {
-    // What was copied is the last selection only where that one is: not text of a comment box or of the page around the code.
+    // In code, the selection of the editor copied from, which may not be the last one made; elsewhere the last one where that
+    // is: not text of a comment box or of the page around the code.
     const el = e.target instanceof Element ? e.target : null
-    if (inCode(el) ? this.seen?.where !== 'code' : this.seen?.where === 'code' || el?.matches('textarea, input')) return
-    if (this.seen && !this.typing) this.read({ kind: 'select', sel: { ...this.seen, how: 'copy' } })
+    const ed = inCode(el) ? this.host.codeViews().find((v) => v.editor.getDomNode()?.contains(el))?.editor : undefined
+    const range = ed?.getSelection()
+    const sel = inCode(el) ? ed && range && this.codeIn(ed, range, 'keyboard') : this.seen?.where === 'code' || el?.matches('textarea, input') ? null : this.seen
+    if (sel && !this.typing) this.read({ kind: 'select', sel: { ...sel, how: 'copy' } })
   }
 
   private changed(sel: Selected | null) {
@@ -305,11 +318,13 @@ export class Signals {
       const el = target instanceof Element ? target : null
       const id = el?.closest<HTMLElement>('[data-anchor]')?.dataset.anchor
       // A button inside a bigger anchor (the card) is named by the innermost one.
-      const where = id ?? this.anchors.lineAt(x, y, el)
-      if (!where || where === this.rested) return
+      const at = id ? undefined : this.anchors.lineAt(x, y, el)
+      const where = id ?? (at && `${at.side === 'old' ? 'old:' : ''}L${at.line}`)
+      if (!where || (where === this.rested && at?.path === this.restedIn)) return
       this.rested = where
+      this.restedIn = at?.path
       // Resting on code is reading; on a button or a header it is not.
-      if (/^(old:)?L\d/.test(where)) this.read({ kind: 'rest', target: where })
+      if (at) this.read({ kind: 'rest', target: where, at })
       else this.emit({ kind: 'rest', target: where })
     }, REST_MS)
   }

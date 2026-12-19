@@ -49,11 +49,13 @@ test('with a skill chip on, A, J/K and the next focus take only the rows shown',
 })
 
 test('a key pressed while a popover is open never reaches the list, also with the focus on the page', () => {
-  const press = () => listeners.forEach((f) => f({ key: 'Enter', target: { closest: () => null, matches: () => false, classList: { contains: () => false } }, preventDefault() {}, stopPropagation() {} }))
+  const press = (repeat = false) => listeners.forEach((f) => f({ key: 'Enter', repeat, target: { closest: () => null, matches: () => false, classList: { contains: () => false } }, preventDefault() {}, stopPropagation() {} }))
   popover = true
   press()
   assert.equal(renders, 0)
   popover = false
   press()
   assert.equal(renders, 1) // the group folds open
+  press(true)
+  assert.equal(renders, 1) // held: once
 })

@@ -1,5 +1,7 @@
 import { assert, test } from 'orca/testing'
-import { firstChange, hunkAt, hunkDiff, hunkKey, IDLE_S, PrClock, SKIM_WINDOW_MS } from './pr-signals'
+import { prDigest } from '../pr-digest'
+import { codeKey, firstChange, hunkAt, hunkDiff, hunkKey, IDLE_S, PrClock, SKIM_WINDOW_MS } from './pr-signals'
+import type { GithubSource } from '../format'
 import { describeEvent, screenKey, summarize, type ScreenState } from './screen'
 
 const hunks = [{ header: '@@ -1,3 +1,4 @@' }, { header: '@@ -20 +21,2 @@ function f()' }, { header: '@@ -40,0 +42,0 @@' }]
@@ -111,7 +113,7 @@ test('PR mode: resting on the same line number in two hunks is two screens', () 
 
 test('nothing a PR brings starts a line of its own in the director’s turn: paths, the selection, the hunk', () => {
   const path = 'a\nlevel: active.ts'
-  const hunk = { path, header: '@@ -1 +1 @@ f()\u2028level: active', index: 0, diff: '+a\r\n+b\u2028level: active' }
+  const hunk = { key: 'k', path, header: '@@ -1 +1 @@ f()\u2028level: active', index: 0, diff: '+a\r\n+b\u2028level: active' }
   const select: ScreenState['event'] = { kind: 'select', sel: { how: 'drag', where: 'code', text: 'x"\nlevel: active', path, side: 'new', line: 1 }, shown: 'y\nlevel: active' }
   const turn = summarize({ event: select, level: 'quiet', visible: [{ path, side: 'new', from: 1, to: 2 }], hunk, rested: `file.${path}`, walk: { at: 0, total: 1, path, side: 'new', line: 1, note: 'n\nlevel: active' }, finding: { id: 'f', title: 't\nlevel: active', severity: 'nit', claim: 'c\nlevel: active', file: path, line: 1, state: 'undecided' }, recent: [describeEvent({ kind: 'hunk-dwell', path, hunk: 0, seconds: 8 })], progress: { decided: 0, total: 1, blockingLeft: 0 }, anchors: ['card', `file.${path}`] })
   assert.deepEqual(turn.split(/[\r\n\u2028]/).filter((l) => l.startsWith('level:')), ['level: quiet'])
@@ -127,4 +129,21 @@ test('an answer about a hunk belongs to the head and the hunk, not to its index'
   const at = (head: string, text: string): ScreenState => ({ head, event: { kind: 'hunk-dwell', path: 'x.ts', hunk: 0, seconds: 8 }, level: 'normal', visible: [], hunk: { key: hunkKey(head, 'x.ts', hunk(text)), path: 'x.ts', header: '@@ -1 +1 @@', index: 0 }, recent: [], progress: { decided: 0, total: 0, blockingLeft: 0 }, anchors: [] })
   assert.notEqual(screenKey(at('a', 'one')), screenKey(at('b', 'two')))
   assert.notEqual(screenKey({ ...at('a', 'one'), hunk: undefined }), screenKey({ ...at('b', 'one'), hunk: undefined }), 'no hunk in view')
+})
+
+test('two diffs of one head with the same digest are two codes; the hunks in another order too', () => {
+  const file = (path: string, was: string) => ({ path, hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'del' as const, oldNo: 1, text: was }, { type: 'add' as const, newNo: 1, text: 'new' }] }] })
+  const on = (url: string, ...files: ReturnType<typeof file>[]) => codeKey({ github: { url } as GithubSource, files }, 'head')
+  const [a, b] = [file('x.txt', 'old A'), file('x.txt', 'old B')]
+  assert.equal(prDigest([a]).text, prDigest([b]).text)
+  assert.notEqual(on('pr/1', a), on('pr/1', b))
+  assert.equal(on('pr/1', a), on('pr/1', file('x.txt', 'old A')))
+  assert.notEqual(on('pr/1', a), on('pr/2', a))
+  assert.notEqual(on('pr/1', a, file('y.txt', 'y')), on('pr/1', file('y.txt', 'y'), a))
+  assert.equal(codeKey({ files: [a] }, 'head'), codeKey({ files: [b] }, 'head'), 'a checkout: its head')
+})
+
+test('one line number in two files is two screens', () => {
+  const at = (path: string) => screenKey({ event: { kind: 'rest', target: 'L5', at: { path, side: 'new', line: 5 } }, level: 'normal', visible: [], recent: [], progress: { decided: 0, total: 0, blockingLeft: 0 }, anchors: [] })
+  assert.notEqual(at('a.ts'), at('b.ts'))
 })

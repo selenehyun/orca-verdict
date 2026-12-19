@@ -532,8 +532,7 @@ document.addEventListener(
       const m = cur ? drawn() : undefined
       const g = m && m.first.concat(m.batch).flatMap((s) => s.groups).find((x) => x.members.length > 1 && x.members.some((f) => f.id === cur))
       if (!g) return
-      toggleGroup(g.key)
-      host.render()
+      if (!e.repeat) (toggleGroup(g.key), host.render())
     } else if (e.key === 'Escape' && t.closest('.card')) t.blur()
     // Only from nowhere (the page) or the read-only code: Tab on any other control goes on to the next one.
     else if (e.key === 'Tab' && !e.shiftKey && (t === document.body || t.matches('.inputarea, .native-edit-context'))) {

@@ -100,6 +100,9 @@ test('occurrences and definition come from the hunks: whole words only, the decl
   assert.equal(definition(files, 'sleep')?.line, 7, 'a const holding an arrow function')
   const block: ReviewFile = { path: 'x.ts', hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text: '  if (ready) {' }] }] }
   assert.equal(definition([block], 'if'), undefined, 'a block is not a method')
+  const cs = (text: string): ReviewFile[] => [{ path: 'x.cs', hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text }] }] }]
+  for (const w of ['foreach', 'using', 'lock', 'fixed', 'elif']) assert.equal(definition(cs(`  ${w} (x) {`), w), undefined, w)
+  assert.equal(definition(cs('const lock = 1'), 'lock')?.line, 1, 'a name that is declared')
   assert.equal(definition(files, 'baseUrl'), undefined, 'a constructor parameter is not found: no guess')
 })
 
@@ -130,6 +133,12 @@ test('file:line in text resolves to a file of this review (by suffix), with a ra
   assert.equal(refIn('see my notes.md:3', odd)?.path, 'docs/my notes.md')
   assert.equal(refIn('(결제.ts:3)', odd)?.path, 'src/결제.ts')
   assert.equal(refIn('./src/결제.ts:3', odd)?.path, 'src/결제.ts')
+  const two = ['src/client.ts', 'other/client.ts', 'other/deep/x.ts'].map((path) => ({ ...config, path }))
+  assert.equal(refIn('other\\client.ts:4', two)?.path, 'other/client.ts', 'as Windows writes it')
+  assert.equal(refIn('.\\deep\\x.ts:4', two)?.path, 'other/deep/x.ts')
+  assert.equal(refIn('client.ts:4', two), undefined, 'two files: no guess')
+  assert.equal(refIn('lib\\client.ts:4', two), undefined)
+  assert.equal(refIn('client.ts:4', [...two, { ...config, path: 'client.ts' }])?.path, 'client.ts', 'the exact path first')
   assert.equal(refIn('재결제.ts:3', odd), undefined, 'the end of another name')
   assert.equal(refIn('lib/page.tsx:3', odd), undefined, 'another folder')
 })

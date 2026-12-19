@@ -527,7 +527,7 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
   ta.addEventListener('blur', () => focusKey === key && (focusKey = ''))
   ta.addEventListener('keydown', (e) => {
     e.stopPropagation()
-    if (modKey(e) && e.key === 'Enter') onSubmit()
+    if (modKey(e) && e.key === 'Enter' && !e.repeat) onSubmit()
     if (e.key === 'Escape') onEscape ? onEscape() : ta.blur()
   })
   if (focusKey === key)
@@ -1329,7 +1329,7 @@ function openForm(): HTMLElement {
   }
   input.addEventListener('keydown', (e) => {
     e.stopPropagation()
-    if (e.key === 'Enter') void go(enterDoes())
+    if (e.key === 'Enter' && !e.repeat) void go(enterDoes())
     // shortcut: the frame API cannot close its own tab, so Esc only clears; close the tab when Orca allows.
     if (e.key === 'Escape' && !formBusy) (input.value = ''), input.dispatchEvent(new Event('input'))
   })

@@ -159,16 +159,16 @@ export function occurrences(files: ReviewFile[], word: string, side: Side): Plac
   return out
 }
 
-/** Words that open a block the way a method does: `if (x) {` defines nothing. */
-const CONTROL = new Set(['if', 'for', 'while', 'switch', 'catch', 'with'])
+/** Words that open a block the way a method does: `if (x) {` defines nothing. Only that form: `const lock = …` is still found. */
+const CONTROL = new Set(['if', 'elif', 'for', 'foreach', 'while', 'until', 'unless', 'switch', 'catch', 'with', 'using', 'lock', 'fixed', 'synchronized'])
 /** Where the identifier is declared in the diff (new side first), if it is. */
 export function definition(files: ReviewFile[], word: string): Place | undefined {
-  if (!isIdent(word) || CONTROL.has(word)) return undefined
+  if (!isIdent(word)) return undefined
   const w = escape(word)
   const decl = [
     new RegExp(`\\b(?:function\\*?|const|let|var|class|interface|type|enum|def|fn|func|struct)\\s+${w}(?![\\w$])`),
     // a method or a property holding a function: `  async name(a) {`, `name = (a) =>`, `name: function`
-    new RegExp(`^\\s*(?:(?:export|public|private|protected|static|async|readonly|override)\\s+)*${w}\\s*(?:<[^>]*>)?\\([^)]*\\)\\s*(?::[^{]+)?\\{\\s*$`),
+    ...(CONTROL.has(word) ? [] : [new RegExp(`^\\s*(?:(?:export|public|private|protected|static|async|readonly|override)\\s+)*${w}\\s*(?:<[^>]*>)?\\([^)]*\\)\\s*(?::[^{]+)?\\{\\s*$`)]),
     new RegExp(`^\\s*(?:(?:export|public|private|protected|static|readonly)\\s+)*${w}\\s*[:=]\\s*(?:async\\s*)?(?:function\\b|\\([^)]*\\)\\s*=>)`)
   ]
   for (const side of ['new', 'old'] as const)
@@ -182,22 +182,24 @@ export function definition(files: ReviewFile[], word: string): Place | undefined
 
 /** The first `file:line` (or `file:12-14`) in a text that names a file of this review. */
 export function refIn(text: string, files: ReviewFile[]): { path: string; line: number; endLine: number } | undefined {
+  // Not the end of another name or of a path this review does not have (`./` aside). A letter of another script ends an ASCII
+  // path's sentence (`은src/a.ts`) but is part of a name in that script.
+  const ends = (before: string, name: string) =>
+    before.endsWith(name) && !(/^[\w.]/.test(name) ? /[\w.\\/-]$/ : /[\p{L}\p{N}_.\\/-]$/u).test(before.slice(0, -name.length).replace(/(^|[^\w.\\/-])\.[\\/]$/, '$1'))
+  const longest = (names: { path: string; name: string }[]) => names.filter((x) => names.every((y) => y.name.length <= x.name.length))
+  const whole = files.map(({ path }) => ({ path, name: path }))
+  const parts = whole.flatMap(({ path }) => [...path.matchAll(/\//g)].map((x) => ({ path, name: path.slice(x.index + 1) })))
   for (const m of text.matchAll(/:(\d+)(?:-(\d+))?/g)) {
-    // The review's own paths (whole, or from any folder on) are looked for before the colon: a path may hold any character.
+    // The review's own paths are looked for before the colon, since a path may hold any character: as they are, then as Windows
+    // writes them, then from any folder on, when that names one file only.
     const before = text.slice(0, m.index)
-    let best: { path: string; len: number } | undefined
-    for (const { path } of files)
-      for (let at = 0; at >= 0; at = path.indexOf('/', at) + 1 || -1) {
-        const len = path.length - at
-        if (len <= (best?.len ?? 0) || !before.endsWith(path.slice(at))) continue
-        // Not the end of another name or of a path this review does not have (`./` aside). A letter of another script ends
-        // an ASCII path's sentence (`은src/a.ts`) but is part of a name in that script.
-        const part = /^[\w.]/.test(path.slice(at)) ? /[\w./-]$/ : /[\p{L}\p{N}_./-]$/u
-        if (!part.test(before.slice(0, -len).replace(/(^|[^\w./-])\.\/$/, '$1'))) best = { path, len }
-      }
-    if (!best) continue
+    const slashed = before.replace(/\\/g, '/')
+    const exact = longest(whole.filter((x) => ends(before, x.name)))[0] ?? longest(whole.filter((x) => ends(slashed, x.name)))[0]
+    const short = exact ? [] : longest(parts.filter((x) => ends(slashed, x.name)))
+    const hit = exact ?? (short.length === 1 ? short[0] : undefined)
+    if (!hit) continue
     const line = Number(m[1])
-    return { path: best.path, line, endLine: Math.max(line, Number(m[2] ?? line)) }
+    return { path: hit.path, line, endLine: Math.max(line, Number(m[2] ?? line)) }
   }
   return undefined
 }

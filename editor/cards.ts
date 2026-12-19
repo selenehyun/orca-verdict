@@ -765,15 +765,14 @@ export function renderSummary(r: Review) {
 // (focused when the person clicks into code) is read-only and is not typing; its find box is.
 export function bindKeys() {
   document.addEventListener('keydown', (e) => {
-    if (!review || e.defaultPrevented) return
     const t = e.target as HTMLElement
+    // A held Enter presses a button once (the browser would press it again and again), in the Open PR form too.
+    if (e.repeat && e.key === 'Enter' && t.closest('button, a, summary')) return e.preventDefault()
+    if (!review || e.defaultPrevented) return
+    /** What a held key does once: decisions, sends and toggles. Moves (J/K, the walkthrough's steps) and text repeat. */
+    const once = (act: () => unknown) => void (e.repeat || act())
     const typing = t.matches('textarea, input') && !t.classList.contains('inputarea')
     const mod = e.metaKey || e.ctrlKey // any modifier: the single-letter keys below stay off
-    // A key held down repeats only moves (J/K, the walkthrough's steps) and text (Enter sends an empty box and a one-line one): each decision, send or button needs its own press.
-    if (e.repeat && (e.key === 'Enter' ? mod || !(t instanceof HTMLTextAreaElement && t.value.trim()) : !typing && !mod && /^[^jk ]$/i.test(e.key))) {
-      e.preventDefault()
-      return e.stopPropagation()
-    }
     if (mode.kind !== 'finish' && inPopup(e)) {
       // Esc closes an open popover or menu from anywhere (a modal dialog has its own Esc).
       const openers = () => [...document.querySelectorAll<HTMLElement>('[aria-haspopup]')]
@@ -788,24 +787,21 @@ export function bindKeys() {
     // Space on a button presses it, as everywhere.
     if (e.key === ' ' && t.closest('button, a, summary')) return
     if (walk && mode.kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
-      if (e.key === 'Escape') closeWalk()
+      if (e.key === 'Escape') once(closeWalk)
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
     } else if (e.key === 'Escape') {
       if (mode.kind === 'none' && !selected.size) return
-      cancel()
+      once(cancel)
     } else if (modKey(e) && e.key === 'Enter') {
-      if (mode.kind === 'comment') send(e.shiftKey)
-      else if (mode.kind === 'more') sendMore()
-      else if (mode.kind !== 'finish') openFinish()
-      else finish()
+      once(() => (mode.kind === 'comment' ? send(e.shiftKey) : mode.kind === 'more' ? sendMore() : mode.kind !== 'finish' ? openFinish() : finish()))
     } else if (typing) {
-      if (mode.kind === 'dismiss' && e.key === 'Enter' && !e.isComposing) dismiss(mode.reason, draft)
-      else if (mode.kind === 'more' && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim()) sendMore()
-      else if (mode.kind === 'more' && /^[123]$/.test(e.key) && !draft) sendMore(CHOICES[Number(e.key) - 1].choice)
+      if (mode.kind === 'dismiss' && e.key === 'Enter' && !e.isComposing) once(() => mode.kind === 'dismiss' && dismiss(mode.reason, draft))
+      else if (mode.kind === 'more' && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim()) once(sendMore)
+      else if (mode.kind === 'more' && /^[123]$/.test(e.key) && !draft) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
       else return
     } else if (mod || e.altKey) return
-    else if (mode.kind === 'dismiss' && /^[123]$/.test(e.key)) dismiss(Number(e.key) - 1, draft)
-    else if (mode.kind === 'more' && /^[123]$/.test(e.key)) sendMore(CHOICES[Number(e.key) - 1].choice)
+    else if (mode.kind === 'dismiss' && /^[123]$/.test(e.key)) once(() => dismiss(Number(e.key) - 1, draft))
+    else if (mode.kind === 'more' && /^[123]$/.test(e.key)) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
     else if (mode.kind === 'finish') return
     else {
       const key = e.key
@@ -813,30 +809,29 @@ export function bindKeys() {
       if (files && (key === 'j' || key === 'k')) stepFile(key === 'j' ? 1 : -1)
       else if (key === 'j') stepFinding(1)
       else if (key === 'k') stepFinding(-1)
-      else if ((key === 'v' || key === 'V') && hub.active()) hub.toggleViewed(currentLine?.file ?? current()?.file ?? review.files[0].path)
+      else if ((key === 'v' || key === 'V') && hub.active()) once(() => hub.toggleViewed(currentLine?.file ?? current()?.file ?? review!.files[0].path))
       else if (key === 'J') stepFile(1)
       else if (key === 'K') stepFile(-1)
-      else if ((key === 'a' || key === 'A') && current() && fixPending(current()!)) fixVerdict(currentId!, 'ok')
-      else if ((key === 'r' || key === 'R') && current() && fixPending(current()!)) fixVerdict(currentId!, 'reopened')
-      else if (key === 'n' || key === 'N') stepDelta()
+      else if ((key === 'a' || key === 'A') && current() && fixPending(current()!)) once(() => fixVerdict(currentId!, 'ok'))
+      else if ((key === 'r' || key === 'R') && current() && fixPending(current()!)) once(() => fixVerdict(currentId!, 'reopened'))
+      else if (key === 'n' || key === 'N') once(stepDelta)
       // A fix waiting for its verdict shows only the fix buttons: a number would change the choice behind it.
-      else if (/^[1-9]$/.test(key) && current()?.options?.[Number(key) - 1] && needsDecision(current()!) && !fixPending(current()!)) choose(currentId!, current()!.options![Number(key) - 1])
+      else if (/^[1-9]$/.test(key) && current()?.options?.[Number(key) - 1] && needsDecision(current()!) && !fixPending(current()!)) once(() => choose(currentId!, current()!.options![Number(key) - 1]))
       // A decide card is decided by picking an option, not by A or D.
       else if ('aAdD'.includes(key) && current()?.options?.length) return
-      else if (key === 'a' || key === 'A') accept()
-      else if (key === 'd' || key === 'D') targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 })
-      else if (key === 'c' || key === 'C') startComment()
-      else if (key === 'u' || key === 'U') undo()
+      else if (key === 'a' || key === 'A') once(accept)
+      else if (key === 'd' || key === 'D') once(() => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 }))
+      else if (key === 'c' || key === 'C') once(startComment)
+      else if (key === 'u' || key === 'U') once(undo)
       else if (key === 'x' || key === 'X') {
         if (!currentId) return
-        selected.has(currentId) ? selected.delete(currentId) : selected.add(currentId)
-        render()
-      } else if (key === 's') setView(toggleAll(viewState()))
-      else if (key === 'S') toggleFileSplit()
-      else if (key === 'o' || key === 'O') openInOrca()
-      else if (key === 'f' || key === 'F') toggleFocus()
-      else if (key === 'e' || key === 'E') (walk ? closeWalk() : currentId && openWalk(currentId))
-      else if (key === '?') codeSel && selHere() ? codeSel.open() : requestMore()
+        once(() => (selected.has(currentId!) ? selected.delete(currentId!) : selected.add(currentId!), render()))
+      } else if (key === 's') once(() => setView(toggleAll(viewState())))
+      else if (key === 'S') once(toggleFileSplit)
+      else if (key === 'o' || key === 'O') once(openInOrca)
+      else if (key === 'f' || key === 'F') once(toggleFocus)
+      else if (key === 'e' || key === 'E') once(() => (walk ? closeWalk() : currentId && openWalk(currentId)))
+      else if (key === '?') once(() => (codeSel && selHere() ? codeSel.open() : requestMore()))
       else return
     }
     e.preventDefault()
