@@ -609,8 +609,9 @@ const checksAfter = ({ earlier: _was, ...checks }: AgentChecks, head?: string): 
  *  whose diff would tell what is still unconfirmed; carry again with them as `maps`. */
 export function carryReview(old: Review, fresh: Review, maps: Maps = {}): { review: Review; changed: string[]; lost: boolean; asks: Record<string, Versions> } {
   const changed = changedFiles(old.files, fresh.files)
-  const moved = new Set(changed)
   const rebased = rebasedTo(old, fresh)
+  // A file listed without lines says nothing of them: at another head or base it may hold other code under the same list.
+  const moved = new Set([...changed, ...(headOf(old) !== headOf(fresh) || rebased ? old.files.filter((f) => !f.hunks).map((f) => f.path) : [])])
   const sides = new Map<string, Sides>()
   const shown = (path: string) => sides.get(path) ?? sides.set(path, sidesOf(old, fresh, path)).get(path)!
   const c: Carry = { old, fresh, shown, moved, rebased, maps, asks: {} }
@@ -621,7 +622,8 @@ export function carryReview(old: Review, fresh: Review, maps: Maps = {}): { revi
       // With its old lines never read, a quote alone may be another function's: the file's own diff tells, else it is marked.
       const unread = !old.files.find((x) => x.path === f.file)?.hunks
       const at = unread ? place(c, f.file, 'head', f.line, f.endLine ?? f.line) : undefined
-      if (at && at.state !== 'unsure') return at.state === 'gone' ? undefined : movePlace(f, at)
+      // No lines on either side to follow its text through: where the file's own diff left it, or kept and marked.
+      if (at && (at.state !== 'unsure' || !fresh.files.find((x) => x.path === f.file)?.hunks)) return at.state === 'gone' ? undefined : movePlace(f, at)
       const to = follow(shown(f.file), f.line, f.endLine ?? f.line, f.quote) ?? undefined
       return to === undefined ? undefined : movePlace(f, { line: to.at, state: unread || !to.sure ? 'unsure' : 'sure' })
     }
@@ -655,7 +657,9 @@ export function carryAnchor(old: Review, fresh: Review, path: string, a: LineAnc
   const sides = sidesOf(old, fresh, path, left)
   // The old side of an unmoved base under the same old path is the same file: the same lines, if still shown.
   const source = (r: Review) => r.files.find((f) => f.path === path)?.previousPath ?? path
-  if (left && !old.repo?.readAt && !rebasedTo(old, fresh) && source(old) === source(fresh)) {
+  // Another old file under the same name: its lines are other code, whatever text and neighbours they share.
+  if (left && source(old) !== source(fresh)) return undefined
+  if (left && !old.repo?.readAt && !rebasedTo(old, fresh)) {
     for (let n = from; n <= a.line; n++) if (!sides.now.byNo.has(n) || sides.now.byNo.get(n) !== sides.was.byNo.get(n)) return undefined
     return a
   }

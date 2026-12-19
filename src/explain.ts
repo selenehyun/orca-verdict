@@ -58,8 +58,8 @@ export function verifyPlace(p: Pick<CodePlace, 'path' | 'ref' | 'line' | 'endLin
   const matched: Check = p.unconfirmed ? { ok: false, reason: coded('check.unconfirmed') } : { ok: true }
   if (p.snippet === undefined) return matched
   const bare = (l: string) => l.replace(/\r$/, '')
-  // Blank lines around the snippet are not part of it.
-  const want = p.snippet.split('\n').map(bare).filter((l, i, a) => l.trim() || (i > 0 && i < a.length - 1))
+  // Every line of it counts, a blank or whitespace-only one too; only the line ending after its last line is not one.
+  const want = p.snippet.replace(/\r?\n$/, '').split('\n').map(bare)
   const got = lines.slice(p.line - 1, p.line - 1 + Math.max(want.length, end - p.line + 1)).map(bare)
   return want.join('\n') === got.join('\n') ? matched : { ok: false, reason: coded('check.mismatch', { line: p.line }) }
 }

@@ -24,8 +24,7 @@ type FileText = { text?: string; error?: string }
  *  read is not kept, so the next look asks again. Embedded content is read from the review each time. */
 const fileCache = new Map<string, Promise<FileText>>()
 /** Where `fileText` reads one side of `path` for the review shown: its embedded text, or git (workspace, commit, path). */
-function sourceOf(ref: CodeRef, path: string) {
-  const r = review!
+function sourceOf(ref: CodeRef, path: string, r = review!) {
   const file = r.files.find((f) => f.path === path)
   if (file?.content?.[ref] !== undefined) return { content: file.content, text: file.content[ref]! }
   if (!r.repo) return {}
@@ -145,7 +144,8 @@ export function walkStep(delta: number) {
 // ---- 묻기 (?): asked in the card or at a walkthrough step, answered on the spot (explained, or checked) ----
 // The answer is its own track (explain.answers): the finding's chain is never changed by it.
 /** The one answer being written (or that failed), for its card. */
-export type Live = { id: string; requestId: string; answerId: string; choice: ExplainChoice; text: string; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean }
+/** `asked`: the review as the question was sent: the code the model reads is that one's (sourceOf). */
+export type Live = { id: string; asked: Review; requestId: string; answerId: string; choice: ExplainChoice; text: string; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean }
 export let live: Live | undefined
 export function setLive(next: Live | undefined) {
   live = next
@@ -190,7 +190,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   // it; write it up front with a pending mark if that matters.
   const said = [choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ')
   const request: ExplainRequest = { id: requestId, kind: choice === 'path' ? 'trace' : text ? 'question' : 'more', ...(said ? { text: said } : {}), at: now() }
-  live = { id: f.id, requestId, answerId, choice, text, request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
+  live = { id: f.id, asked: review!, requestId, answerId, choice, text, request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
   render()
   cursor?.thinking(true, investigate ? t('ask.checking') : choice === 'more' ? undefined : choiceLabel(choice))
 
@@ -321,15 +321,19 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
       // Checked before it shows, like the agent's steps: an unverified one says so from the first frame.
       const probe: Finding = { ...f, explain: { steps: [], requests: [], answers: [{ id: to.answerId, choice: to.choice, at: now(), steps: [step] }] } }
       let moved = false
-      for (const s of walkStops(probe, to.answerId)) {
-        if (s.kind === 'claim') continue
+      const stops = walkStops(probe, to.answerId).filter((s) => s.kind !== 'claim')
+      for (const s of stops) {
         const key = checkKey(f, s)
         const { text } = await fileText(s.ref, s.path)
         if (!review) return
         if (checkKey(f, s) === key) checks.set(key, verifyPlace(s, text))
         else moved = true
       }
-      // Read where the review no longer reads (새로고침 or a new diff came meanwhile): its lines are the old code's, so it says so.
+      if (!review) return
+      // Right before it is stored, every hop against the code the question was asked about: a source that changed since (새로고침,
+      // a new diff, other embedded text) makes its lines the old code's, so it says so.
+      const sourceText = (s: Stop, r: Review) => ((x) => x.text ?? JSON.stringify(x.where ?? null))(sourceOf(s.ref, s.path, r))
+      if (stops.some((s) => sourceText(s, to.asked) !== sourceText(s, review!))) moved = true
       const unsure = <T extends object>(x: T) => ({ ...x, unconfirmed: true as const })
       if (moved) step = step.kind === 'code' ? unsure(step) : step.kind === 'trace' ? { ...step, hops: step.hops.map(unsure) } : step
     }

@@ -322,15 +322,34 @@ const freshen = () =>
     }
     host.replace(next, changed)
     snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
+    heldBoxes.clear() // carried from here on, files without lines included
     carryBoxes(now, next, changed)
     sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
     const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
     host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
   })
 
-/** Another diff came in (a document replaced from outside): the boxes and question cards follow it, as after 새로고침. A file
- *  that came without its lines (read in again next, editor/main.ts loadDiff) keeps its boxes where they are until then. */
-const adopted = (was: Review, next: Review) => carryBoxes(was, next, changedFiles(was.files, next.files).filter((p) => !next.files.some((f) => f.path === p && !f.hunks)))
+/** Per file that came without its lines: the last review that showed them, which its boxes are carried from once they are in. */
+const heldBoxes = new Map<string, Review>()
+let adopting = Promise.resolve()
+/** Another diff came in (a document replaced from outside, lines read in): the boxes and question cards follow it, as after
+ *  새로고침, and also after a write on its way is done (its box closes by its key). A file without its lines waits for them. */
+const adopted = (was: Review, next: Review) =>
+  void (adopting = adopting.then(async () => {
+    while (busy) await sending
+    const from = new Map<Review, string[]>()
+    for (const p of new Set([...was.files, ...next.files].map((f) => f.path))) {
+      const since = heldBoxes.get(p) ?? was
+      if (next.files.some((f) => f.path === p && !f.hunks)) {
+        if (since.files.some((f) => f.path === p && f.hunks)) heldBoxes.set(p, since)
+        continue
+      }
+      heldBoxes.delete(p)
+      if (changedFiles(since.files.filter((f) => f.path === p), next.files.filter((f) => f.path === p)).length) from.set(since, [...(from.get(since) ?? []), p])
+    }
+    for (const [since, paths] of from) carryBoxes(since, next, paths)
+    host.render()
+  }))
 /** Adds text to a box's draft, after what is already there. */
 const keep = (key: string, text: string) => drafts.set(key, [...new Set([drafts.get(key), text])].filter((x) => x?.trim()).join('\n\n'))
 /** A `new:` draft's box, from its key (composerKey). */
@@ -717,8 +736,9 @@ function findingButton(f: Finding): HTMLElement | null {
   if (!active() || !file) return null
   // A deleted file's findings sit on its old lines, as the gutter's comments there do.
   const side = fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
+  // A line not confirmed since the diff changed may be other code: the draft goes on the file, for the person to place.
   return btn(t('gh.toPr'), { class: 'btn', title: t('gh.toPrTitle'), 'data-anchor': 'btn.toPr' }, () =>
-    compose(f.file, { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }, findingDraft(f))
+    compose(f.file, f.unconfirmed ? undefined : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }, findingDraft(f))
   )
 }
 
