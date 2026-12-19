@@ -6,11 +6,12 @@ import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, pr
 import { toggleAll } from '../src/diff-model'
 import { isStructured, looseHunks } from '../src/decisions'
 import { listTitle } from '../src/panel-model'
+import { sameReview } from '../src/merge'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
-import { diskTags, revertToDisk } from './sync'
+import { dropSubmission, holdSubmission, revertToDisk, submissionAway, submitOnto } from './sync'
 import { focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { busyBtn, failNote, LONG } from './github'
-import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
@@ -93,6 +94,7 @@ function finish(resendUnknown = false) {
   if ((refused && !(refused === 'unknown' && resendUnknown)) || !review) return
   act({ type: 'submit', at: now() })
   const r = review
+  holdSubmission(r)
   sendHandoff(r)
   // The worker writes the file; the tab goes back to the file's text first so Orca shows no unsaved dot.
   // A failure puts the review back into the tab (a refused revert: the submitted one), so nothing is lost.
@@ -102,13 +104,17 @@ function finish(resendUnknown = false) {
   // answer the tab has not shown yet is waited for briefly, else refused), so what it holds is in the review sent.
   ofTab((tags) => whole('review.diskText', { tags }))
     .then(async ({ text: base }) => {
-      mine = review ?? r
-      await revertToDisk(docApi, base).catch(() => setReview(mine))
+      const disk = parseReview(base)
+      if (!disk.ok) throw new Error(coded('handoff.notSubmitted')) // the worker could not write onto it: the tab keeps its edits
+      mine = submitOnto(disk.review, review)
+      await revertToDisk(docApi, base).catch(() => submissionAway() || setReview(review ?? mine))
       sending = mine
-      return sent('review.handoff', { tags: diskTags(), submitted: { text: serializeReview(mine), base }, ...(resendUnknown ? { resend: true as const } : {}) }, LONG, () => (asked = true)).then(({ gen }) => watchHandoff(gen, true))
+      // An agent write that lands right here is waited for and asked again (ofTab), with the same submission on the same base:
+      // the worker merges the two.
+      return ofTab((tags) => ((asked = false), sent('review.handoff', { tags, submitted: { text: serializeReview(mine), base }, ...(resendUnknown ? { resend: true as const } : {}) }, LONG, () => (asked = true)))).then(({ gen }) => watchHandoff(gen, true))
     })
     .catch((e: Error) => {
-      if (review) docApi.change({ ok: true, review }) // a later worker write merges into it as usual
+      submissionBack() // a later worker write merges into it as usual
       // Orca stopped waiting on the hand-off, not the worker: it may still land, so sending stays off until
       // 확인 reads the file (or handoff.done comes).
       if (asked && (e as { code?: unknown }).code === 'timeout') return noAnswer(mine)
@@ -141,6 +147,7 @@ const checkHandoff = () =>
     const { text } = await ofTab((tags) => whole('review.diskText', { tags }))
     const disk = parseReview(text)
     if (unsure !== r) return // handoff.done came meanwhile
+    if (disk.ok && !sameReview(r, disk.review)) return handoffEnded({ error: coded('handoff.unknown') }) // the file no longer tells
     // Landed: the tab already has the worker's write (an outside write), whose hand-off the dialog shows.
     if (disk.ok && disk.review.handoff && disk.review.handoff.at !== askedAfter && !resend(r, disk.review.handoff.key).changed) return (unsure = handoff = undefined), mode.kind === 'finish' && setMode({ kind: 'none' }), render()
     // Written, not recorded as delivered: still going, unless the worker restarted since (it may have typed it before it went).
@@ -150,12 +157,18 @@ const checkHandoff = () =>
     handoffEnded({ error: coded('handoff.notLanded') })
   })
 function handoffEnded(done: { result?: HandoffResult; error?: string }) {
+  const of = unsure ?? sending
   unsure = sending = undefined
+  dropSubmission() // the file holds it, or the tab got it back
   unwatch?.()
   // The worker refused a duplicate: a short note, nothing else changes.
   if (codeOf(done.error) === 'handoff.duplicate') {
     handoff = undefined
     flash(t('handoff.duplicate'), 2500, false)
+  } else if (of && review && !sameReview(of, review) && codeOf(done.error) !== 'handoff.otherReview') {
+    // Another review took the tab meanwhile: neither this end nor its Retry is that one's.
+    handoff = undefined
+    if (done.error) flash(textOf(done.error), 6000)
   } else handoff = done
   // Sent: the dialog closes; the header says who has it.
   if (done.result && mode.kind === 'finish') setMode({ kind: 'none' })
@@ -231,7 +244,8 @@ function renderHandoff(r: Review) {
     )
   const code = codeOf(handoff?.error)
   // Only the focus was wrong, or nobody knows whether the agent got it: said as it is, not as a failed hand-off.
-  if (code && RETRY_IN_WORKSPACE.includes(code)) return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error))
+  // Another review took the file: telling the agent to read this file's decisions would not hand over the ones sent.
+  if (code && (code === 'handoff.otherReview' || RETRY_IN_WORKSPACE.includes(code))) return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error))
   // Decisions changed since: they can go, but what the agent may already have is still said.
   // (Or the tab has not merged the file's mark yet: Retry is offered here too, so 확인 never ends without a way on.)
   if (code === 'handoff.unknown') return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(handoff!.error)), ' ', button(t('action.retry'), { class: 'btn sm' }, () => ((handoff = undefined), finish(true))))

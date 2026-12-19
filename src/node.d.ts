@@ -31,6 +31,7 @@ declare module 'node:fs/promises' {
   export function readdir(path: string): Promise<string[]>
   export function readdir(path: string, options: { withFileTypes: true }): Promise<{ name: string; isFile(): boolean; isDirectory(): boolean }[]>
   export function stat(path: string): Promise<Stats>
+  export function access(path: string, mode?: number): Promise<void>
   export function lstat(path: string): Promise<Stats>
   export function realpath(path: string): Promise<string>
   export function rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>
@@ -44,7 +45,7 @@ declare module 'node:fs' {
   export function statSync(path: string): { isDirectory(): boolean; isFile(): boolean }
   export function accessSync(path: string, mode: number): void
   export const realpathSync: { (path: string): string; native(path: string): string }
-  export const constants: { X_OK: number }
+  export const constants: { R_OK: number; X_OK: number }
   export function mkdtempSync(prefix: string): string
   export function mkdirSync(path: string, options?: { recursive?: boolean }): void
   export function existsSync(path: string): boolean
@@ -81,7 +82,7 @@ declare module 'node:util' {
   export function promisify(fn: Function): (...args: any[]) => Promise<any>
 }
 declare module 'node:test' {
-  export const mock: { timers: { enable(o: { apis: 'setTimeout'[] }): void; tick(ms: number): void; reset(): void } }
+  export const mock: { timers: { enable(o: { apis: ('setTimeout' | 'Date')[] }): void; tick(ms: number): void; reset(): void } }
 }
 declare function setImmediate(fn: (value?: unknown) => void): unknown
 declare var process: {

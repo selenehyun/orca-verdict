@@ -7,17 +7,33 @@ import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import type { Grows, Uploaded } from '../src/protocol'
 import { caughtUp, diskTags } from './sync'
 
-let bindGate: Promise<unknown> = Promise.resolve()
-/** The tab's bind (editor/main.ts bindHome): every request about the tab waits until it settles. One the bind could not
- *  settle is then refused by the worker (its tab has no file): never served from the focused workspace meanwhile. */
-export const bindSettles = (bind: Promise<unknown>) => void (bindGate = bind.catch(() => undefined))
+let bindGate: Promise<string | undefined> = Promise.resolve(undefined)
+/** The tab's bind (editor/main.ts bindHome), settling to why it was refused, or nothing once bound: every request about the
+ *  tab waits for it. */
+export const bindSettles = (bind: Promise<string | undefined>) => void (bindGate = bind)
+/** What the worker answers without the tab's file: the bind and the status report, the running director's own requests, and
+ *  what names its PR itself (a read; or how a write already sent ended). */
+function needsFile(name: string, input: unknown): boolean {
+  const x = input as { github?: unknown; checkout?: unknown; again?: unknown }
+  if (['review.bind', 'review.status', 'director.plan', 'cursor.trace'].includes(name)) return false
+  return name === 'gh.load' ? !x.github : name === 'gh.fresh' || name === 'gh.lines' ? !!x.checkout : name === 'gh.mutate' ? !x.again : true
+}
+/** The code of a request that ended here, never sent (its message may be an uncoded host failure). */
+const UNSENT = 'verdict_unsent'
+/** Lets a request of the tab through once its bind settles. On a refused tab it ends here, with the tab's own reason: the
+ *  worker would only refuse it and ask for another bind, which draws and asks again. */
+async function bound(name: string, input: unknown) {
+  if (name === 'review.bind') return
+  const refused = await bindGate
+  if (refused && needsFile(name, input)) throw Object.assign(new Error(refused), { code: UNSENT })
+}
 /** A request that starts from the review tab, sent once its bind settles. */
-export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bindGate, orca.plugin.request(...a))) as typeof orca.plugin.request
+export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bound(a[0], a[1]), orca.plugin.request(...a))) as typeof orca.plugin.request
 
 type Big = 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
 /** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
 export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
-  await bindGate
+  await bound(name, input)
   // gh.lines' asks can grow past a message: its input crosses in pieces too.
   const got = (await (name === 'gh.lines' ? sent('gh.lines', input as never, options) : orca.plugin.request(name as Big, input as never, options))) as Partial<Parts>
   if (typeof got.parts !== 'string') return got as Exclude<PluginRequestOutput<K>, Parts>
@@ -33,8 +49,9 @@ export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>
 /** Orca refuses a frame message over 64 KiB (66,560 bytes with its envelope): an input past this crosses in pieces. */
 const PIECE = 48_000
 /** Orca allows 600 messages in 10 s: a call it refused before running (rate_limited) waits out the limit and goes again. */
-async function paced<T>(call: () => Promise<T>): Promise<T> {
+async function paced<T>(call: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   for (;;) {
+    signal?.throwIfAborted()
     try {
       return await call()
     } catch (e) {
@@ -46,9 +63,9 @@ async function paced<T>(call: () => Promise<T>): Promise<T> {
 }
 /** A request whose input grows with the review (a whole review, the code an answer reads): sent whole when it fits one
  *  message, else in pieces under a token the worker joins (src/handoff.ts unpack), as `whole` joins big answers.
- *  `asking` runs right before the request itself: a piece that failed before it never reached the request. */
+ *  `options.signal` stops what is not sent yet. `asking` runs right before the request itself: a piece that failed before it never reached the request. */
 export async function sent<K extends Grows>(name: K, input: Exclude<PluginRequestInput<K>, Uploaded>, options?: PluginRequestOptions, asking?: () => void): Promise<PluginRequestOutput<K>> {
-  if (name !== 'review.bind') await bindGate
+  await bound(name, input)
   const size = jsonSize(input)
   const { text } = size
   let token: string | undefined
@@ -60,11 +77,11 @@ export async function sent<K extends Grows>(name: K, input: Exclude<PluginReques
       while (jsonSize(text.slice(i, i + n)).bytes > PIECE) n = Math.floor(n / 2)
       if (/[\uD800-\uDBFF]/.test(text[i + n - 1] ?? '')) n-- // a surrogate pair stays whole
       const piece = text.slice(i, i + n)
-      token = (await paced(() => orca.plugin.request('upload.part', { ...(token ? { token } : {}), name, text: piece }))).token
+      token = (await paced(() => orca.plugin.request('upload.part', { ...(token ? { token } : {}), name, text: piece }), options?.signal)).token
       i += n
     }
   asking?.()
-  return paced(() => orca.plugin.request(name as Grows, (token ? { upload: token } : input) as never, options)) as Promise<PluginRequestOutput<K>>
+  return paced(() => orca.plugin.request(name as Grows, (token ? { upload: token } : input) as never, options), options?.signal) as Promise<PluginRequestOutput<K>>
 }
 
 /** A request about the tab's file, with the tab's tags (which file it is). Refused because the file holds a write the tab has
@@ -102,7 +119,7 @@ export async function answered<T>(ask: (again: boolean) => Promise<T>): Promise<
     } catch (e) {
       if ((e as { code?: unknown } | null)?.code === 'timeout') continue
       const msg = why(e)
-      if (codeOf(msg)) throw e
+      if (codeOf(msg) || (e as { code?: unknown } | null)?.code === UNSENT) throw e
       if (dropped) throw new Error(coded('gh.err.unknownOutcome', { detail: msg }))
       dropped = true
     }

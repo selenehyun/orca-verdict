@@ -20,7 +20,7 @@ export type Uploaded = { upload: string }
 export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
  *  the handler joins them (unpack), whatever the input's declared type says. */
-export type Grows = 'review.handoff' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.lines' | 'director.open' | 'director.plan' | 'cursor.trace'
+export type Grows = 'review.handoff' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.lines' | 'skills.run' | 'director.open' | 'director.plan' | 'cursor.trace'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
@@ -69,7 +69,7 @@ declare module 'orca' {
     /** Cancels the question or check being answered for this editor. */
     'explain.cancel': { input: { requestId: string }; output: { ok: boolean } }
     /** Binds the tab to its review file: the one local file that holds the review with the tab's text. Several: `choose`. */
-    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[]; /** The file the tab was bound to before it lost the binding (handoff.rebind): that file or nothing. */ rebound?: string; /** The file the person picked from `choose`. */ chosen?: string }; output: { workspacePath?: string; /** The worker generation answering (worker.started). */ gen?: string; /** The file it bound (kept by the editor for a rebind). */ file?: string; /** Nothing bound: these files all hold the review, and the person picks one (`rel` in workspace `ws`). */ choose?: Candidate[] } }
+    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[]; /** The file the tab was bound to before it lost the binding (handoff.rebind): that file or nothing. */ rebound?: string; /** The file the person picked from `choose`. */ chosen?: string; /** The tab's frame and the number of this bind in it. */ turn?: [string, number] }; output: { workspacePath?: string; /** The worker generation answering (worker.started). */ gen?: string; /** The file it bound (kept by the editor for a rebind). */ file?: string; /** Nothing bound: these files all hold the review, and the person picks one (`rel` in workspace `ws`). */ choose?: Candidate[] } }
     /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */
     'review.again': { input: { tags?: string[] }; output: { ok: true; gen: string } }
     /** The text of the tab's bound file on disk, once the tab has it (tags). */
@@ -129,7 +129,7 @@ declare module 'orca' {
      *  comes back into the review file through review_skills_report. `home`: the review's own workspace. */
     'skills.ask': { input: SkillsWhere & { session: string; force?: boolean; /** The person just opened this session. Without it or `force`, Orca's focus stays put and a session in an unfocused workspace is not asked. */ pressed?: boolean }; output: { agent?: string; terminalId?: string; skipped?: true } }
     /** Starts running `names` one at a time in that session: written to the review, the first one sent. */
-    'skills.run': { input: SkillsWhere & { session: string; names: string[]; typed?: string[] }; output: { agent: string; terminalId: string } }
+    'skills.run': { input: (SkillsWhere & { session: string; names: string[]; typed?: string[] }) | Uploaded; output: { agent: string; terminalId: string } }
     /** The review skills in the folders `agent` reads for the workspace (src/agent-session.ts), user-only ones marked. */
     'skills.scan': { input: { agent: string }; output: { list: Skill[] } }
     /** Before a session reports: one claude -p in the review's workspace lists the review skills it can invoke. */

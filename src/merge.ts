@@ -6,6 +6,10 @@ import { outlasts, putBack, time, unchanged } from './decisions'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
+/** Whether two texts of one file are the same review, by id. One written without an id can be retitled or get one: it is
+ *  another review only with another title and none of the findings. */
+export const sameReview = (a: Review, b: Review) => (a.id && b.id ? a.id === b.id : a.title === b.title || a.findings.some((f) => b.findings.some((g) => g.id === f.id)))
+
 /** Union of two id-keyed lists, keeping `outside`'s order, then what only `mine` added; drops ids
  *  `mine` removed since `base`. */
 function unionById<T extends { id: string }>(base: T[], outside: T[], mine: T[]): T[] {

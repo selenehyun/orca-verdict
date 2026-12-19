@@ -296,7 +296,7 @@ test('a review file whose name has control characters is not picked', async () =
   const { root, file } = await reviewFile({ submit: false })
   await writeFile(join(root, 'a\x1bb.orcareview'), await readFile(file, 'utf8'))
   await utimes(file, new Date(1), new Date(1)) // the other one is newer
-  assert.equal(await newestReviewFile(root), file)
+  assert.equal((await newestReviewFile(root))?.file, file)
 })
 
 test('which file a tab is: the one file across the workspaces that holds its review, with the tab\'s text; of several, none is picked', async () => {
@@ -443,7 +443,15 @@ test('a tab\'s file outlives the worker: after a restart and a frame reload it b
     worker = await mountWorker(main, { host: host(second.data().storage) })
     const own = serializeReview({ ...r, id: 'r2', title: 'Other' })
     await writeFile(join(other, '.orca', 'reviews', 'r2.orcareview'), own)
-    assert.equal((await worker.request('review.bind', { title: 'Other', findingIds: ['caps'], id: 'r2', tags: [textTag(own)] }, tab)).file, join(other, '.orca', 'reviews', 'r2.orcareview'))
+    const r2 = join(other, '.orca', 'reviews', 'r2.orcareview')
+    const asOther = (chosen?: string) => worker!.request('review.bind', { title: 'Other', findingIds: ['caps'], id: 'r2', tags: [textTag(own)], ...(chosen ? { chosen } : {}) }, tab)
+    assert.equal((await asOther()).file, r2)
+    // The old id's file is gone: the new tab is not refused for it, but what is found may be a copy of that file, so the person confirms it.
+    await worker.deactivate()
+    worker = await mountWorker(main, { host: host(second.data().storage) })
+    await rm(file)
+    assert.deepEqual((await asOther()).choose, [{ file: r2, rel: '.orca/reviews/r2.orcareview', ws: 'copy' }])
+    assert.equal((await asOther(r2)).file, r2)
   } finally {
     await rm(other, { recursive: true, force: true })
   }
@@ -466,7 +474,7 @@ test('after a full restart a tab has a new panel id: one copy binds by itself; o
     }) })
   }
   const tags = [textTag(text)]
-  const bind = (chosen?: string) => worker!.request('review.bind', { title: 'Caps', findingIds: ['caps'], id: 'r1', tags, ...(chosen ? { chosen } : {}) }, { panel: 'review-tour' })
+  const bind = (chosen?: string, turn?: [string, number]) => worker!.request('review.bind', { title: 'Caps', findingIds: ['caps'], id: 'r1', tags, ...(chosen ? { chosen } : {}), ...(turn ? { turn } : {}) }, { panel: 'review-tour' })
   const disk = () => worker!.request('review.diskText', { tags }, { panel: 'review-tour' })
   try {
     await restart()
@@ -489,8 +497,19 @@ test('after a full restart a tab has a new panel id: one copy binds by itself; o
     await restart()
     assert.equal((await bind()).choose?.length, 2)
     await assert.rejects(bind(file), /handoff\.notThisFile/)
-    await assert.rejects(bind(), /handoff\.notThisFile/)
-    assert.equal((await bind(copy)).file, copy) // a wrong pick can be put right
+    assert.equal((await bind()).choose?.length, 2) // a wrong pick binds nothing: the person picks again
+    assert.equal((await bind(copy)).file, copy)
+    // A pick the tab gave up on (its 1st) comes after the next one (its 2nd): it binds nothing. A reloaded frame counts from 1 again.
+    await writeFile(file, text)
+    assert.equal((await bind(copy, ['a', 2])).file, copy)
+    await assert.rejects(bind(file, ['a', 1]), /handoff\.rebind/)
+    assert.equal((await bind(undefined, ['a', 3])).file, copy)
+    assert.equal((await bind(file, ['b', 1])).file, file)
+    await assert.rejects(bind(copy, ['a', 4]), /handoff\.rebind/)
+    // A folder in the file's place is not the tab's file, for a request that does not read the text either.
+    await rm(file)
+    await mkdir(file)
+    await assert.rejects(worker!.request('delta.snap', undefined, { panel: 'review-tour' }), /handoff\.reopen/)
   } finally {
     await rm(other, { recursive: true, force: true })
   }
@@ -612,6 +631,42 @@ test('the hand-off writes the unsaved submission itself, and merges an agent ans
   const again = await read(file)
   await writeSubmitted(file, serializeReview({ ...again, summary: 'mine' }), await readFile(file, 'utf8'))
   assert.equal((await read(file)).summary, 'mine')
+})
+
+test('a submission of one review never goes into another that took its file: not written, not handed over', async () => {
+  const { root, file } = await reviewFile({ submit: false })
+  await writeFile(file, serializeReview({ ...(await read(file)), id: 'r1' }))
+  const base = await readFile(file, 'utf8')
+  const r1 = await read(file)
+  const mine = reduce(reduce(r1, { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review
+  // The next round has a finding of the same id, already submitted: only its identity tells it apart.
+  const r2 = serializeReview({ ...mine, id: 'r2', title: 'Round two' })
+  await writeFile(file, r2)
+  await assert.rejects(writeSubmitted(file, serializeReview(mine), base), /handoff\.otherReview/)
+  const sent: string[] = []
+  const orca = { host: { call: async (name: string) => (sent.push(name), {}) } } as unknown as Parameters<typeof handOff>[0]
+  await assert.rejects(handOff(orca, { id: 'w', path: root, name: 'w' } as Parameters<typeof handOff>[1], file, { of: mine, pollMs: 1 } as Parameters<typeof handOff>[3]), /handoff\.otherReview/)
+  assert.deepEqual([await readFile(file, 'utf8'), sent], [r2, []])
+})
+
+test('another review that takes the file while the hand-off waits for the agent is not handed over', async () => {
+  const { root, file } = await reviewFile()
+  const r1 = serializeReview({ ...(await read(file)), id: 'r1' })
+  const r2 = serializeReview({ ...(await read(file)), id: 'r2', title: 'Round two' })
+  await writeFile(file, r1)
+  const calls: string[] = []
+  const orca = {
+    log: () => undefined,
+    host: {
+      call: async (name: string) => {
+        calls.push(name)
+        if (name === 'agents.list' || name === 'agent.listSessions') await writeFile(file, r2) // while it looks for the agent
+        return name === 'agents.list' ? { agents: [{ terminalId: 't1', state: 'done', stateStartedAt: 1, agent: 'claude', sessionId: 's1' }] } : { sessions: [], truncated: false, accepted: true, terminalId: 't1' }
+      }
+    }
+  } as unknown as Parameters<typeof handOff>[0]
+  await assert.rejects(handOff(orca, { id: 'w', path: root, name: 'w' } as Parameters<typeof handOff>[1], file, { pollMs: 1, focused: async () => true, fixAgent: 'claude' } as Parameters<typeof handOff>[3]), /handoff\.otherReview/)
+  assert.deepEqual([calls.filter((c) => c === 'terminal.sendText' || c === 'agent.launch'), await readFile(file, 'utf8')], [[], r2])
 })
 
 test('the hand-off base is the exact text checked against the tab: an agent answer written right after the check is merged, not overwritten', async () => {

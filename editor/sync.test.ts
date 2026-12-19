@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import { assert, mockEditorHost, test } from 'orca/testing'
 import { reduce } from '../src/decisions'
 import { parseReview, serializeReview, type ParseResult, type Review } from '../src/format'
-import { mergeReview } from '../src/merge'
-import { revertToDisk, sameAsShown, start } from './sync'
+import { mergeReview, sameReview } from '../src/merge'
+import { dropSubmission, giveBack, hideShown, holdSubmission, revertToDisk, sameAsShown, start, submitOnto, submitting, withSubmission } from './sync'
 
 const text = readFileSync(new URL('../examples/sample.orcareview', import.meta.url), 'utf8')
 const at = '2026-12-17T10:00:00Z'
@@ -245,4 +245,133 @@ test('decided in two tabs at once: the newer decision stays, whichever side it c
   // The other side only sent the decision undone here: the undo stays.
   const sent = reduce(accepted.review, { type: 'submit', at: late }).review
   assert.equal(state(mergeReview(accepted.review, sent, undone)), undefined)
+})
+
+test('a submission that does not go keeps its decisions and what landed meanwhile: an answer during the put-back, or a text that does not parse', async () => {
+  for (const broken of [false, true]) {
+    const host = mockEditorHost({ text })
+    const doc = await start()
+    // What editor/main.ts shows: each outside text with the submission on its way.
+    let shown: Review | undefined = reduce(parse(text), { type: 'accept', ids: ['post-not-idempotent', 'lost-attempts'], at }).review
+    doc.onReplace((v) => {
+      if (!v.ok) return hideShown(shown), void (shown = undefined)
+      shown = withSubmission(v.review, shown)
+    })
+    doc.change({ ok: true, review: shown })
+    holdSubmission(shown)
+    await host.flush()
+    if (!broken) host.conflictNext(serializeReview(agentAnswers(parse(text)))) // lands before the put-back is over
+    await revertToDisk(doc, text)
+    if (broken) host.replace('{ "version": 4, ')
+    await host.flush()
+    assert.equal(shown === undefined, broken)
+    // Changed since it was sent: the newer decision stays.
+    if (shown) doc.change({ ok: true, review: (shown = reduce(shown, { type: 'dismiss', ids: ['lost-attempts'], reason: 'intended', at }).review) })
+    giveBack(doc, shown)
+    if (broken) host.replace(serializeReview(agentAnswers(parse(text)))) // the file is mended
+    await host.flush()
+    const saved = parse(host.text)
+    // Once a text holds all of it, the disk's own is shown.
+    holdSubmission(saved)
+    const written = { ...saved, status: 'fixing' as const }
+    assert.equal(withSubmission(written, saved), written)
+    const f = (id: string) => saved.findings.find((x) => x.id === id)!
+    assert.deepEqual([f('post-not-idempotent').decision?.state, f('lost-attempts').decision?.state, f('magic-retries').thread.at(-1)?.text], ['accepted', broken ? 'accepted' : 'dismissed', '상수로 뺄게요'])
+    doc.dispose()
+    host.dispose()
+  }
+})
+
+test('a decision undone while its submission is on the way stays undone, whether the hand-off fails or lands; a newer one wins over the undo', async () => {
+  const id = 'post-not-idempotent'
+  for (const then of ['fails, then lands', 'lands, then fails', 'lands', 'decided again'] as const) {
+    const host = mockEditorHost({ text })
+    const doc = await start()
+    const accepted = reduce(parse(text), { type: 'accept', ids: [id], at })
+    const sent = reduce(accepted.review, { type: 'submit', at }).review
+    let shown: Review | undefined = sent
+    doc.onReplace((v) => {
+      if (!v.ok) return
+      shown = withSubmission(v.review, shown)
+      if (shown !== v.review && !submitting()) doc.change({ ok: true, review: shown })
+    })
+    doc.change({ ok: true, review: sent })
+    holdSubmission(sent)
+    submitOnto(parse(text), sent)
+    await revertToDisk(doc, text)
+    // The person takes it back, then the worker's write lands.
+    shown = reduce(sent, { ...accepted.undo!, at: '2026-12-17T12:00:00Z' }).review
+    const landed = then === 'decided again' ? reduce(reduce(parse(text), { type: 'dismiss', ids: [id], reason: 'intended', at: '2026-12-17T13:00:00Z' }).review, { type: 'submit', at: '2026-12-17T13:00:00Z' }).review : sent
+    if (then === 'fails, then lands') giveBack(doc, shown)
+    host.replace(serializeReview(landed))
+    await new Promise((ok) => setTimeout(ok))
+    if (then === 'lands, then fails') giveBack(doc, shown)
+    await host.flush()
+    const state = (r: Review) => r.findings.find((f) => f.id === id)?.decision?.state
+    assert.deepEqual([state(shown), state(parse(host.text))], then === 'decided again' ? ['dismissed', 'dismissed'] : [undefined, undefined], then)
+    dropSubmission()
+    if (then === 'lands') {
+      // Over: another tab that puts the sent decision back after changing it is news, not what this tab took back.
+      const dismissed = reduce(sent, { type: 'dismiss', ids: [id], reason: 'intended', at: '2026-12-17T14:00:00Z' }).review
+      host.replace(serializeReview(dismissed))
+      await new Promise((ok) => setTimeout(ok))
+      doc.change({ ok: true, review: { ...dismissed, summary: 'mine' } })
+      host.replace(serializeReview(sent))
+      await host.flush()
+      assert.equal(state(shown), 'accepted')
+    }
+    doc.dispose()
+    host.dispose()
+  }
+})
+
+test('a fix verdict taken back while its submission is on the way stays taken back', async () => {
+  const id = 'post-not-idempotent'
+  const fixed = serializeReview({ ...parse(text), findings: parse(text).findings.map((f) => (f.id === id ? { ...f, decision: { state: 'accepted', at, submitted: true }, fix: { at, summary: 'x', hunks: [], commit: 'abc1234' } } : f)) } as Review)
+  const host = mockEditorHost({ text: fixed })
+  const doc = await start()
+  const reopened = reduce(parse(fixed), { type: 'fixVerdict', id, verdict: 'reopened', at: '2026-12-17T11:00:00Z' })
+  const sent = reduce(reopened.review, { type: 'submit', at: '2026-12-17T11:00:00Z' }).review
+  holdSubmission(sent)
+  const now = withSubmission(sent, reduce(sent, { ...reopened.undo!, at: '2026-12-17T12:00:00Z' }).review)
+  const f = now.findings.find((x) => x.id === id)!
+  assert.deepEqual([f.fix?.verdict, f.decision?.at], [undefined, at])
+  dropSubmission()
+  doc.dispose()
+  host.dispose()
+})
+
+test('a review without an id stays the same one when it is retitled or gets an id', () => {
+  const r = { ...parse(text), id: undefined }
+  assert.deepEqual([sameReview(r, { ...r, title: 'T' }), sameReview(r, { ...r, title: 'T', id: 'r1' }), sameReview(r, { ...r, title: 'T', findings: [] })], [true, true, false])
+})
+
+test('another review that takes the file while a submission is on its way gets nothing of it, before or after the tab gets the edits back', async () => {
+  const first = serializeReview({ ...parse(text), id: 'r1' })
+  const next = serializeReview({ ...parse(first), id: 'r2', title: 'Round two' })
+  for (const late of [false, true]) {
+    const host = mockEditorHost({ text: first })
+    const doc = await start()
+    const sent = reduce(reduce(parse(first), { type: 'accept', ids: ['post-not-idempotent'], at }).review, { type: 'submit', at }).review
+    let shown: Review | undefined = sent
+    doc.onReplace((v) => void (v.ok && (shown = withSubmission(v.review, shown))))
+    doc.change({ ok: true, review: sent })
+    holdSubmission(sent)
+    submitOnto(parse(first), sent)
+    await revertToDisk(doc, first)
+    if (late) giveBack(doc, shown) // the worker refused before the tab got the new file
+    host.replace(next)
+    await new Promise((ok) => setTimeout(ok))
+    if (!late) giveBack(doc, undefined) // a text that does not parse took the new one's place since
+    await host.flush()
+    assert.equal(host.text, next)
+    assert.equal(serializeReview(shown), next)
+    if (!late) {
+      holdSubmission(sent)
+      assert.throws(() => submitOnto({ ...parse(first), id: 'r3' }, sent), /handoff\.otherReview/)
+    }
+    dropSubmission()
+    doc.dispose()
+    host.dispose()
+  }
 })

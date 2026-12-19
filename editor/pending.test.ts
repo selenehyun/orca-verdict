@@ -1,3 +1,4 @@
+import { mock } from 'node:test'
 import { assert, test } from 'orca/testing'
 import { answered, pendingActions, workerWaits } from './pending'
 import type { Grows } from '../src/protocol'
@@ -77,6 +78,20 @@ test('a wait ends when its worker restarts, before or after the answer that name
   assert.deepEqual(ended, ['same', 'unanswered', 'late answer'])
 })
 
+test('pieces of a request that never came are dropped 5 minutes later by themselves, with no later call', async () => {
+  const { unpack, uploadPart } = await import('../src/handoff')
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  try {
+    const { token } = uploadPart('tab', { name: 'explain.ask', text: '{}' })
+    mock.timers.tick(5 * 60_000)
+    mock.timers.tick(1)
+    Date.now = () => 0 // back, so that asking for it does not drop it: only the timer did
+    assert.throws(() => unpack({ upload: token }, 'tab', 'explain.ask'), /is gone/)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
 test('a request input over Orca\'s 64 KiB message limit crosses in pieces, each under it, and the worker gets it whole', async () => {
   const { unpack, uploadPart } = await import('../src/handoff')
   const sizes: number[] = []
@@ -118,17 +133,48 @@ test('a request input over Orca\'s 64 KiB message limit crosses in pieces, each 
   assert.deepEqual(unpack({ upload: token }, 'tab', 'review.handoff'), {})
 })
 
-test('pieces of a request that never came are dropped after 5 minutes', async () => {
-  const { unpack, uploadPart } = await import('../src/handoff')
-  let now = 0
-  const real = Date.now
-  Date.now = () => now
+test('a tab whose bind was refused sends nothing that needs its file, so no request asks for another bind; bound again, it does', async () => {
+  const { bindSettles, sent, tab, whole } = await import('./pending')
+  const asked: string[] = []
+  ;(globalThis as { orca?: unknown }).orca = { plugin: { request: async (name: string) => (asked.push(name), {}) } }
+  const github = { owner: 'o', repo: 'r', number: 1 }
+  const all = () => Promise.allSettled([
+    whole('file.read', { ref: 'HEAD', path: 'a.ts' }),
+    tab('agent.attach', { start: false }),
+    sent('gh.mutate', {} as never),
+    whole('gh.fresh', { github, checkout: true }),
+    // Answered without the tab's file.
+    sent('review.status', { text: '', tone: 'neutral' }),
+    tab('gh.load', { github: github as never }),
+    sent('gh.mutate', { again: true } as never)
+  ])
   try {
-    const { token } = uploadPart('tab', { name: 'explain.ask', text: '{}' })
-    now = 5 * 60_000 + 1
-    uploadPart('tab', { name: 'explain.ask', text: '{}' })
-    assert.throws(() => unpack({ upload: token }, 'tab', 'explain.ask'), /is gone/)
+    bindSettles(Promise.resolve('why not'))
+    const got = await all()
+    assert.deepEqual(got.map((x) => (x.status === 'rejected' ? (x.reason as Error).message : 'sent')), ['why not', 'why not', 'why not', 'why not', 'sent', 'sent', 'sent'])
+    assert.deepEqual(asked.sort(), ['gh.load', 'gh.mutate', 'review.status'])
+    // A write that ended here is not asked about: the worker would say it may have been sent.
+    asked.length = 0
+    await assert.rejects(answered((again) => sent('gh.mutate', (again ? { again } : {}) as never)), /^Error: why not$/)
+    assert.deepEqual(asked, [])
   } finally {
-    Date.now = real
+    bindSettles(Promise.resolve(undefined))
   }
+  asked.length = 0
+  await all()
+  assert.equal(asked.length, 7)
+})
+
+test('a bind that gave up sends nothing more: not its other pieces, nor what waits out a rate limit', async () => {
+  const { sent } = await import('./pending')
+  const asked: string[] = []
+  const over = new AbortController()
+  ;(globalThis as { orca?: unknown }).orca = { plugin: { request: async (name: string) => {
+    asked.push(name)
+    if (asked.length === 2) over.abort()
+    if (asked.length === 2) throw Object.assign(new Error('slow down'), { code: 'rate_limited', retryAfterMs: 1 })
+    return { token: 'u1' }
+  } } }
+  await assert.rejects(sent('review.bind', { title: 'x'.repeat(200_000), findingIds: [] }, { signal: over.signal }), /aborted/)
+  assert.deepEqual(asked, ['upload.part', 'upload.part'])
 })

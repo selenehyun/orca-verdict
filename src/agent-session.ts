@@ -93,7 +93,9 @@ export const SESSION_PROMPT = (pr: string) =>
 export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   /** The agent's workspace: a PR review's own checkout of the PR, else the tab's file's (`home`, verified when given). */
   const place = async (panel: string, github?: PrWhere, home?: Ws): Promise<Ws> => {
-    if (!github) return home ?? deps.tabWs(panel)
+    // A tab whose file is lost acts on nothing, a PR opened by URL too.
+    const own = home ?? (await deps.tabWs(panel))
+    if (!github) return own
     const ws = await workspaceForPr(orca, `${github.owner}/${github.repo}`, github.headRef, github.number)
     if (!ws) throw new Error(coded('agent.noWorkspace', { repo: `${github.owner}/${github.repo}`, remote: (await remoteFor(orca, github.repo).catch(() => undefined)) ?? 'none' }))
     return ws
@@ -366,7 +368,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   // One run at a time per file: a second press (another tab) while this file's run starts is refused.
   const starting = new Set<string>()
-  orca.panels.handle('skills.run', async (where, { panel }) => {
+  orca.panels.handle('skills.run', async (input, { panel }) => {
+    const where = unpack(input, panel.id, 'skills.run')
     const at = await reviewOf(where, panel.id)
     if (starting.has(at.file)) throw new Error(coded('skills.running'))
     starting.add(at.file)

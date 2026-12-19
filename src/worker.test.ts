@@ -368,3 +368,11 @@ test('the open-PR form replaces a checked-in link at its path, never the file it
   assert.equal(await readFile(join(root, 'outside.txt'), 'utf8'), 'keep\n')
   assert.equal(await readFile(join(root, '.orca', 'reviews', 'open-pull-request.orcareview'), 'utf8'), '{"verdict":"open-pull-request"}\n')
 })
+
+test('every request that may cross in pieces is joined by its handler before anything else', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  worker = await mountWorker(main, { host: hostFor(root) })
+  for (const name of ['review.handoff', 'explain.ask', 'explain.investigate', 'agent.ask', 'review.bind', 'review.status', 'gh.mutate', 'gh.lines', 'skills.run', 'director.open', 'director.plan', 'cursor.trace'] as const)
+    await assert.rejects(Promise.resolve().then(() => worker!.request(name, { upload: 'none' } as never)), /upload none is gone/)
+})

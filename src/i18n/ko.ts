@@ -4,6 +4,7 @@ import type { Catalog } from '../i18n'
 export const ko: Catalog = {
   'toast.accepted': '{n, plural, =1 {수락했어요} other {#개 수락했어요}} · U 되돌리기',
   'toast.dismissed': '{n, plural, =1 {기각했어요} other {#개 기각했어요}} ({reason}) · U 되돌리기',
+  'toast.otherReview': '이 파일에 다른 리뷰가 들어왔어요. 이전 리뷰에서 저장하지 않은 변경은 옮기지 않았어요.',
   'toast.undone': '되돌렸어요',
   'toast.undoStale': '되돌리지 않았어요: 그 사이 다시 판단했거나 에이전트가 답했어요',
   'error.openFile': '파일을 열 수 없어요: {error}',
@@ -30,6 +31,7 @@ export const ko: Catalog = {
   'handoff.savedNote': '판단은 문서에 기록됐어요. ⌘S로 저장해야 에이전트가 읽을 수 있어요.',
   'handoff.retryInWorkspace': '리뷰 워크스페이스를 연 뒤 다시 눌러 주세요.',
   'handoff.notFocused': '리뷰 워크스페이스({workspace})가 열려 있지 않아 이전 세션에 전달할 수 없어요. 리뷰 워크스페이스를 연 뒤 다시 눌러 주세요.',
+  'handoff.otherReview': '파일에 이제 다른 리뷰가 들어 있어서 아무것도 전달하거나 쓰지 않았어요. 보낸 판단은 이전 리뷰의 것이에요.',
   'handoff.notSubmitted': '판단을 리뷰 파일에 기록하지 못했어요',
   'handoff.notTyped': 'Orca가 에이전트 터미널에 입력을 받지 않았어요',
   'handoff.agentBusy': "리뷰를 쓴 에이전트가 터미널에서 답을 기다리고 있어 전달하지 못했어요",
