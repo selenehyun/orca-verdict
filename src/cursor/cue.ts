@@ -217,8 +217,6 @@ export function validateCue(v: unknown): Cue | string {
   return cue
 }
 
-/** A cue as the director writes it (schema below): target in the compact syntax, no id. */
-export type DirectorCue = { form: string; target: string; text?: string; durationMs?: number; until?: string; arrive?: string; kind?: string; basis?: string; reason?: string }
 /** PR mode: the hunk the person is studying, so a remark's basis can be checked against it. */
 export type PlanHunk = { key: string; diff: string }
 

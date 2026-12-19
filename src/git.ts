@@ -101,8 +101,9 @@ export function gitDiff(cwd: string, base: string, head: string): Promise<Review
   return run(cwd, [...DIFF, '-U3', `${base}...${head}`, '--']).then(parseUnifiedDiff)
 }
 
-/** `git diff` as parseUnifiedDiff reads it, whatever the user's color, external tool or prefix settings. */
-export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/']
+/** `git diff` as parseUnifiedDiff reads it, whatever the user's color, external tool, prefix or rename settings
+ *  (`-M`: diff.renames=copies would print a copy as a header with no lines, so it shows as an added file). */
+export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', '-M']
 /** `git -C cwd …`; rejects on an exit code not in `ok`. */
 export const run = (cwd: string, args: string[], ok = [0]) =>
   new Promise<string>((resolve, reject) =>

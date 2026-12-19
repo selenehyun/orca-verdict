@@ -14,8 +14,6 @@ import type { CallUsage } from './cost'
 import { completeCues, type UsageListener } from './director'
 export const AGENTS = ['claude', 'codex'] as const
 export type Agent = (typeof AGENTS)[number]
-export const RUNNERS = ['auto', ...AGENTS] as const
-export type Runner = (typeof RUNNERS)[number]
 export type Role = 'director' | 'explain' | 'investigate'
 /** A model setting left at this (or empty) takes the agent's recommended model. */
 export const RECOMMENDED = 'recommended'

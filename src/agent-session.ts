@@ -8,12 +8,12 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies } from './ask-reply'
-import { agentWaiter, deliver, findReviewFile, inWorkspace, tailOf } from './handoff'
-import { askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, IDLE, importPrompt, listArgs, parseListOutput, runSkillPrompt, type Skill, startRun } from './skills'
+import { agentWaiter, deliver, findReviewFile, inWorkspace, readiest, tailOf } from './handoff'
+import { askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, importPrompt, listArgs, parseListOutput, runSkillPrompt, type Skill, startRun } from './skills'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { summarize } from './cursor/screen'
-import { DEFAULT_MODEL, Director, findCli, type PlanResult } from './director'
+import { DEFAULT_MODEL, Director, findCli } from './director'
 import { prKey, type PrWarm, validateWarm } from './pr-prompt'
 import { Explainer } from './explainer'
 import { Investigator } from './investigator'
@@ -23,6 +23,8 @@ import { parseReview } from './format'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf } from './i18n'
+import { ghExec } from './github'
+import { parsePrUrl } from './gh-model'
 
 type Ws = { id: string; name: string; path: string; branch?: string | null }
 type Deps = { resolveWorkspace: (path?: string) => Promise<Ws> }
@@ -48,7 +50,15 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
     if (hits.length) same.push({ ...w, origin: hits.some(([n]) => n === 'origin') })
   })
   const on = (name: string | undefined) => same.find((w) => name && w.branch?.replace(/^refs\/heads\//, '') === name)
-  return on(number ? `pr-${number}` : undefined) ?? on(branch) ?? same.find((w) => w.origin) ?? same[0]
+  const named = on(branch)
+  // The same branch name is not the same PR (a fork's `main`): kept only when gh resolves that checkout to this PR, as prInfo does.
+  const isThePr = async (path: string) => {
+    const r = await ghExec(path, 15_000)(['pr', 'view', '--json', 'url'])
+    const at = r.code === 0 ? parsePrUrl((JSON.parse(r.stdout) as { url: string }).url) : undefined
+    return !!at && `${at.owner}/${at.repo}`.toLowerCase() === repo.toLowerCase() && at.number === number
+  }
+  const prs = on(number ? `pr-${number}` : undefined) ?? (named && (!number || (await isThePr(named.path).catch(() => false))) ? named : undefined)
+  return prs ?? same.find((w) => w.origin) ?? same[0]
 }
 
 /** A remote (SSH, runtime) workspace that looks like the repo's (its project or its folder named after it): Verdict can't read its git from here, so the refusal names it instead of saying there is none. */
@@ -59,8 +69,8 @@ async function remoteFor(orca: OrcaWorkerApi, name: string): Promise<string | un
 }
 
 async function liveAgent(orca: OrcaWorkerApi, ws: Ws): Promise<SessionAgent | undefined> {
-  const live = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => a.terminalId)
-  const a = live.sort((x, y) => Number(IDLE.has(y.state)) - Number(IDLE.has(x.state)) || y.stateStartedAt - x.stateStartedAt)[0]
+  // The one deliver types into, so the chip and its focus show where a question goes.
+  const a = readiest((await orca.host.call('agents.list', { workspaceId: ws.id })).agents)
   return a ? { terminalId: a.terminalId!, agent: a.agent ?? 'agent', state: a.state } : undefined
 }
 
@@ -189,13 +199,14 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
         // A note is kept to 300 characters, and a cut coded note shows nothing: the reason alone then.
         const why = long && long.length <= 300 ? long : why0
         let next: { name: string; typed: boolean } | undefined
+        // Not written: it throws and the driver stops, else it finds the skill still running and types it again.
         const r = await updateReview(file, (r) => {
           const out = finishSkill(r, name, 'failed', why, run)
           if (typeof out === 'string') return out
           next = out.next ? { name: out.next, typed: !!out.nextTyped } : undefined // change may run again
           return out.review
-        }).catch(() => undefined)
-        if (r?.skillRun && next && !next.typed) await send(ws, runSkillPrompt(file, next.name, workspace, r.skillRun.id), r.skillRun.session).catch(() => undefined)
+        })
+        if (r.skillRun && next && !next.typed) await send(ws, runSkillPrompt(file, next.name, workspace, r.skillRun.id), r.skillRun.session).catch(() => undefined)
       },
       sleep: (ms) => waiter.next(ms),
       pause: (ms) => new Promise((ok) => setTimeout(ok, ms)),
@@ -244,9 +255,6 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
 }
 
 // ---- the agent cursor's director ----
-/** Per-call latency, newest last, for tuning: `orca.storage` key, last 200 calls. */
-export const LATENCY_KEY = 'director.latency'
-const LATENCY_KEEP = 200
 const IDLE_CLOSE_MS = 10 * 60_000
 /** The cursor's own trace (what it showed, how long, what replaced it) keeps this many recent entries. */
 const CURSOR_TRACE_KEEP = 2000
@@ -297,15 +305,6 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
         return orca.storage.set(PR_WARM_KEY, Object.fromEntries(next))
       })
       .catch((e: unknown) => orca.log(`pr warm-up not saved: ${String(e)}`)))
-  let logChain = Promise.resolve()
-  const logLatency = (r: PlanResult, prefetch: boolean, model: string) => {
-    const entry = { at: new Date().toISOString(), ms: r.ms, ...(r.firstCueMs !== undefined ? { firstCueMs: r.firstCueMs } : {}), source: r.source, cues: r.cues.length, prefetch, model }
-    logChain = logChain.then(async () => {
-      const prev = await orca.storage.get(LATENCY_KEY).catch(() => null)
-      const list = Array.isArray(prev) ? prev : []
-      await orca.storage.set(LATENCY_KEY, [...list, entry].slice(-LATENCY_KEEP))
-    }).catch((e: unknown) => orca.log(`director latency not saved: ${String(e)}`))
-  }
 
   orca.panels.handle('director.open', async ({ brief, workspacePath }, { panel }) => {
     authors.set(panel.id, brief.agent)
@@ -375,7 +374,6 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
     const r = await s.director.plan(screen, key, prefetch === true)
     if (r.dropped.length) orca.log(`director cues dropped (${key}): ${r.dropped.join('; ')}`)
     if (r.reason && r.source === 'fallback' && r.reason !== 'superseded') orca.log(`director fallback (${key}): ${r.reason}`)
-    logLatency(r, prefetch === true, s.status.model)
     if (s.trace) {
       s.trace.doc.calls.push({ at: new Date().toISOString(), key, prefetch: prefetch === true, event: screen.event, in: summarize(screen), out: r.raw ?? null, cues: r.cues, dropped: r.dropped, source: r.source, ms: r.ms, firstCueMs: r.firstCueMs ?? null, reason: r.reason ?? null })
       await writeTrace(s.trace)

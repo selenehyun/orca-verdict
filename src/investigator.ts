@@ -4,7 +4,7 @@
 import { CliProcess, type UsageListener } from './director'
 import { CodexProcess } from './agents'
 import type { Agent } from './agents'
-import { cliProblem } from './explainer'
+import { cliProblem, placeText, range } from './explainer'
 import { coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 import type { ExplainAsk } from './explain'
 import { VERDICTS, type Verdict } from './format'
@@ -84,9 +84,9 @@ export function investigatePrompt(a: ExplainAsk): string {
   const f = a.finding
   const at = a.stepId ? a.steps.findIndex((s) => s.id === a.stepId) : -1
   const step = at >= 0 ? a.steps[at] : undefined
-  const where = step?.kind === 'code' ? `${step.ref}:${step.path} L${step.line}: ${step.note}` : step?.kind === 'trace' ? step.hops.map((h) => `${h.path} L${h.line}`).join(' → ') : step?.kind === 'claim' ? step.text : ''
+  const where = step?.kind === 'code' ? placeText(step) : step?.kind === 'trace' ? step.hops.map(placeText).join(' → ') : step?.kind === 'claim' ? step.text : ''
   return [
-    `Finding ${f.id} [${f.severity}] ${f.file} L${f.line}: ${f.title}`,
+    `Finding ${f.id} [${f.severity}] head:${f.file} ${range(f.line, f.endLine)}: ${f.title}`,
     `Claim: ${f.claim}`,
     f.message && f.message !== f.claim ? `Message: ${f.message}` : '',
     f.suggestion ? `Suggested fix: ${f.suggestion}` : '',

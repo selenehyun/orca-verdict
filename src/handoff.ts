@@ -149,6 +149,11 @@ export type DeliverOptions = Pick<HandoffOptions, 'fixAgent' | 'focused' | 'poll
 }
 type Sent = Pick<Handoff, 'path' | 'agent' | 'sessionId' | 'terminalId' | 'queued'>
 
+/** The live agent a prompt goes to (and the chip shows): idle first, one waiting on the person last (a working one
+ *  queues the prompt), then the newest. */
+export const readiest = <A extends { terminalId?: string | null; state: string; stateStartedAt: number }>(agents: A[]) =>
+  agents.filter((a) => a.terminalId).sort((a, b) => Number(IDLE.has(b.state)) - Number(IDLE.has(a.state)) || Number(ASKS.has(a.state)) - Number(ASKS.has(b.state)) || b.stateStartedAt - a.stateStartedAt)[0]
+
 /** Gets `prompt` to an agent in `ws`: (1) the live session (queued if it works, waits while it is blocked);
  *  (2) else that session (or the workspace's newest one) resumed; (3) else a new agent. */
 export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: DeliverOptions): Promise<Sent> {
@@ -166,11 +171,7 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   // typed input until its turn ends, Codex takes it into the running turn (both measured). Only `blocked` or
   // `waiting` (a permission or question prompt on screen) waits: typing there would answer the prompt.
   if (o.sessionId || o.anyLive) {
-    const find = async () => {
-      const live = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => a.terminalId && (o.sessionId ? a.sessionId === o.sessionId : true))
-      // Idle first, one waiting on the person last (a working one queues the prompt), then the newest.
-      return live.sort((a, b) => Number(IDLE.has(b.state)) - Number(IDLE.has(a.state)) || Number(ASKS.has(a.state)) - Number(ASKS.has(b.state)) || b.stateStartedAt - a.stateStartedAt)[0]
-    }
+    const find = async () => readiest((await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => !o.sessionId || a.sessionId === o.sessionId))
     // Subscribed before the first look, so an answer given in between still wakes the wait.
     const waiter = agentWaiter(orca, inWorkspace(ws.id))
     let live = await find()
