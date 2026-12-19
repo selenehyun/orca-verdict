@@ -908,7 +908,7 @@ function sessionChip(): HTMLElement | null {
   return busyBtn(opening ? label : [h('span', { class: `agent-dot ${a ? a.state : 'none'}`, 'aria-hidden': 'true' }), label], { class: 'btn agent-chip', title, 'data-anchor': 'header.agent' }, opening, () => void openSession())
 }
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
-async function askAgent(question: string, context: string, finding?: { id: string; review: { title: string; findingIds: string[] } }, replyId?: string): Promise<{ terminalId: string } | undefined> {
+async function askAgent(question: string, context: string, finding?: { id: string; review: { title: string; findingIds: string[]; id?: string } }, replyId?: string): Promise<{ terminalId: string } | undefined> {
   const review = r()
   const pr = load ? `${load.pr.url} (head ${shortSha(load.pr.headSha)})` : review?.title ?? ''
   const how = finding

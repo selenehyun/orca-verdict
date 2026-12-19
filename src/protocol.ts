@@ -14,7 +14,7 @@ import type { GhLoad } from './gh-model'
 import type { Applied, Mutation } from './github'
 
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
-export type SkillsWhere = { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; home?: string; review: { title: string; findingIds: string[] } }
+export type SkillsWhere = { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; home?: string; review: { title: string; findingIds: string[]; id?: string } }
 
 /** The director as the editor sees it: whether plans can come, and from what. */
 export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm; /** PR mode: the model's start order and summaries are still coming; `director.open` again answers once they are there. */ warming?: boolean }
@@ -25,7 +25,7 @@ declare module 'orca' {
     'review.openFile': { input: { workspacePath?: string; path: string }; output: { opened: true } }
     /** Mirrors the review's progress on the status bar item. */
     'review.status': {
-      input: { text: string; tone: 'neutral' | 'warning' | 'success'; tooltip?: string; /** The editor's language (the worker has none of its own) and which review it shows: the status item's click goes back to it. */ locale?: string; review?: { title: string; findingIds: string[]; workspacePath?: string } }
+      input: { text: string; tone: 'neutral' | 'warning' | 'success'; tooltip?: string; /** The editor's language (the worker has none of its own) and which review it shows: the status item's click goes back to it. */ locale?: string; review?: { title: string; findingIds: string[]; workspacePath?: string; id?: string } }
       output: { ok: true }
     }
     /** Rebuilds the diff with `git diff base..head` in the review's workspace. */
@@ -59,7 +59,7 @@ declare module 'orca' {
     /** 에이전트에게 고치게 하기: finds this review's file and starts the handoff (it waits for the save, so
      *  it ends later as `handoff.done`): the session that wrote it, resumed, or a new agent. Once per submission. */
     /** The workspace that holds this review's file (found by title and finding ids), once per editor: every later request names it. */
-    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string }; output: { workspacePath: string } }
+    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string }; output: { workspacePath: string } }
     /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */
     'review.again': { input: { title: string; findingIds: string[]; workspacePath?: string; /** The review's own id: rounds of one branch share title and finding ids. */ id?: string }; output: { ok: true } }
     /** The review file's text on disk, found like review.handoff finds it. */
@@ -101,7 +101,7 @@ declare module 'orca' {
     /** 질문 to that session, through deliver(): live first, then resume, then launch. With a finding, the agent
      *  is told to answer into its thread too (review_answer); with a question id, through review_reply. */
     'agent.ask': {
-      input: { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; prompt: string; review?: { title: string; findingIds: string[] }; findingId?: string }
+      input: { workspacePath?: string; github?: { owner: string; repo: string; headRef?: string }; prompt: string; review?: { title: string; findingIds: string[]; id?: string }; findingId?: string }
       output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } }
     }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */
