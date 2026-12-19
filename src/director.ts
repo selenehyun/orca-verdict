@@ -492,11 +492,14 @@ export class Director {
     const pending = this.inflight.get(key)
     // A real request makes a prefetch it joins real: a later prefetch does not displace it, until the last one gave up.
     if (pending && !prefetch) pending.job.real++
+    let timer: ReturnType<typeof setTimeout> | undefined
     const outcome = pending
-      ? await Promise.race([pending.outcome, new Promise<TurnOutcome>((ok) => setTimeout(() => {
+      ? await Promise.race([pending.outcome, new Promise<TurnOutcome>((ok) => {
+          timer = setTimeout(() => ok({ resultMs: this.opts.turnTimeoutMs, partial: pending.job.partial() }), prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs)
+        })]).finally(() => {
+          clearTimeout(timer)
           if (!prefetch) pending.job.real--
-          ok({ resultMs: this.opts.turnTimeoutMs, partial: pending.job.partial() })
-        }, prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs))])
+        })
       : await this.enqueue(key, summarize(screen), prefetch)
     if (outcome.superseded) return { cues: [], dropped: [], source: 'fallback', ms: Math.round(performance.now() - t0), reason: 'superseded' }
     if (outcome.error) {
@@ -582,8 +585,8 @@ export class Director {
       const deadline = prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs
       const timer = warmUp ? undefined : setTimeout(() => job.settle({ resultMs: deadline, partial: job.partial() }), deadline)
       if (!this.proc?.busy) return job.run()
-      // Busy: the newest request waits in the one slot; a prefetch never displaces a real request.
-      if (prefetch && this.waiting?.real) return job.settle({ superseded: true, resultMs: 0, partial: [] })
+      // Busy: the newest request waits in the one slot; a prefetch never displaces a real request, unless that one already gave up.
+      if (prefetch && this.waiting?.real && !this.waiting.settled) return job.settle({ superseded: true, resultMs: 0, partial: [] })
       this.waiting?.settle({ superseded: true, resultMs: 0, partial: [] })
       this.waiting = job
     })

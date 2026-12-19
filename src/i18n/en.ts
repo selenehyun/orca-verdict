@@ -54,7 +54,7 @@ export const en = {
   'worker.noWorkspace': "Couldn't find the review's workspace in Orca",
   'worker.restarted': "Verdict's worker restarted and dropped this",
   'handoff.restarted': "Verdict's worker restarted while handing this over, so the agent may already have it. Check before sending again.",
-  'handoff.unknown': "Verdict's worker restarted before it recorded the hand-off, so the agent may already have your decisions. Look at its terminal before you send again.",
+  'handoff.unknown': "Verdict lost track of the hand-off before it was recorded, so the agent may already have your decisions. Look at its terminal before you send again.",
 
   // claude CLI problems (cursor, explanations, checks)
   'cli.notFound': '{agent, select, codex {codex} other {claude}} CLI not found ({where})',

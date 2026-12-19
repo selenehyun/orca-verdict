@@ -322,8 +322,8 @@ test('the ask box quotes a multi-line selection with its line breaks, the common
   const sel: Selected = { how: 'drag', text: 'fetch(this.baseUrl + path, {\n          method: \'POST\',\n          body: JSON.stringify(body)\n', where: 'code', path: 'src/api/client.ts', side: 'new', line: 22, endLine: 24 }
   const q = quoteOf(sel)
   assert.equal(q.text, "fetch(this.baseUrl + path, {\nmethod: 'POST',\nbody: JSON.stringify(body)")
-  assert.equal(q.where, 'client.ts:22-24')
-  assert.equal(withQuote('왜 POST만?', q), "왜 POST만?\n\nclient.ts:22-24\n```\nfetch(this.baseUrl + path, {\nmethod: 'POST',\nbody: JSON.stringify(body)\n```")
+  assert.equal(q.where, 'src/api/client.ts:22-24') // the whole path: another folder may hold a client.ts too
+  assert.equal(withQuote('왜 POST만?', q), "왜 POST만?\n\nsrc/api/client.ts:22-24\n```\nfetch(this.baseUrl + path, {\nmethod: 'POST',\nbody: JSON.stringify(body)\n```")
   assert.equal(withQuote('', { text: 'x' }), '```\nx\n```')
   assert.equal(quoteOf({ ...sel, text: 'a'.repeat(2000) }).text.length, 1200)
   assert.equal(quoteOf({ how: 'drag', text: '  card words ', where: 'card' }).where, undefined)

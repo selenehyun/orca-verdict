@@ -243,6 +243,16 @@ test('a prefetch two real requests joined stays real until the last one gave up'
   assert.equal((await d.plan(c, screenKey(c), true)).source, 'director')
 })
 
+test('a waiting request that gave up does not hold its place: the next prefetch takes it', async () => {
+  const { d } = await make('ok', 1500, { turnTimeoutMs: 400 })
+  const [a, b, c] = [screen({ kind: 'finding-focused', id: 'retry-on-4xx' }), screen({ kind: 'dwell', seconds: 8 }), screen({ kind: 'rest', target: 'btn.dismiss' })]
+  void d.plan(a, screenKey(a))
+  const waited = d.plan(b, screenKey(b))
+  const joined = d.plan(b, screenKey(b))
+  assert.deepEqual([(await waited).reason, (await joined).reason], ['timeout', 'timeout'])
+  assert.equal((await d.plan(c, screenKey(c), true)).source, 'director')
+})
+
 test('the CLI is found from the setting, then PATH', async () => {
   dir = await mkdtemp(join(tmpdir(), 'cli-'))
   const { writeFile, mkdir } = await import('node:fs/promises')

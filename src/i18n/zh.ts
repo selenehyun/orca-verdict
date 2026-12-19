@@ -53,7 +53,7 @@ export const zh: Catalog = {
   'worker.noWorkspace': '在 Orca 中找不到评审的工作区',
   'worker.restarted': "Verdict 的后台进程已重启，此操作已中断",
   'handoff.restarted': "交接时 Verdict 的后台进程重启了，代理可能已经收到。再次发送前请先检查。",
-  'handoff.unknown': "Verdict 的后台进程在记录交接前重启了，代理可能已经收到你的决定。再次发送前请先查看它的终端。",
+  'handoff.unknown': "Verdict 未能确认交接是否完成，代理可能已经收到你的决定。再次发送前请先查看它的终端。",
 
   'cli.notFound': '找不到 {agent, select, codex {codex} other {claude}} CLI（{where}）',
   'cli.inCheckout': '{cli} 位于此工作区内，因此不会运行：请设置工作区外的 CLI 路径',

@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
 import { callTool } from '../mcp/tools'
-import { recordSession, repliesDir, sessionHasReply, sessionsDir, sweep, takeReplies } from './ask-reply'
+import { recordSession, repliesDir, sessionHasReply, sessionsDir, sweep, takeReplies, tracesDir } from './ask-reply'
 
 test('review_reply routes each answer to its question id; taking one leaves the others', async () => {
   const home = await mkdtemp(join(tmpdir(), 'verdict-reply-'))
@@ -43,6 +43,27 @@ test('a session knows review_reply only if its server listed it; old replies are
     assert.equal(await sweep(home), 1)
     assert.deepEqual(await readdir(repliesDir(home)), ['fresh.json'])
     assert.deepEqual((await readdir(sessionsDir(home))).sort(), ['new.json', 'older.json'], 'session records last 30 days')
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('old traces are swept by their own name only, and not through a link', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'verdict-reply-'))
+  try {
+    const dir = tracesDir(home)
+    await mkdir(dir, { recursive: true })
+    const trace = 'director-my.repo-0a1b2c3d-2026-01-02T03-04-05-678Z.json'
+    const month = new Date(Date.now() - 31 * 24 * 3600_000)
+    for (const n of [trace, 'notes.md', 'director-plan.json']) await writeFile(join(dir, n), '{}'), await utimes(join(dir, n), month, month)
+    // The folder is a link: what it points at is not Verdict's.
+    await rename(dir, join(home, 'repo'))
+    await symlink(join(home, 'repo'), dir)
+    assert.equal(await sweep(home), 0)
+    await rm(dir)
+    await rename(join(home, 'repo'), dir)
+    assert.equal(await sweep(home), 1)
+    assert.deepEqual((await readdir(dir)).sort(), ['director-plan.json', 'notes.md'])
   } finally {
     await rm(home, { recursive: true, force: true })
   }

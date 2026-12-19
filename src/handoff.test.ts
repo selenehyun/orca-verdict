@@ -219,6 +219,13 @@ test('typing says when nothing was typed: a failed status read, a refusal, an un
   }
 })
 
+test('typing reads the agent’s state after it asked whether the text is still wanted: a prompt that came up meanwhile gets nothing', async () => {
+  let state = 'done'
+  const host = mockHost({ capabilities: CAPS, results: { 'agents.list': () => ({ agents: [{ terminalId: 't', title: null, agent: 'claude', state, stateStartedAt: 1 }] }), 'terminal.sendText': { accepted: true } } })
+  await assert.rejects(typeInto(await orcaOn(host), 'ws', 't', 'x', undefined, async () => ((state = 'waiting'), true)), /handoff\.agentBusy/)
+  assert.deepEqual(host.callsOf('terminal.sendText'), [])
+})
+
 test('a prompt Orca refuses to type is not recorded as handed over', async () => {
   const { file, ws } = await reviewFile({ createdBy: { agent: 'claude', sessionId: 's-author' } })
   const host = mockHost({
@@ -823,6 +830,33 @@ test('a delivery a dead worker left unknown: the same submission is refused from
   assert.equal(mark?.key, 'v6;caps:accepted:reopened@raw%25value')
   assert.ok(mark?.gen && mark.gen !== 'dead', JSON.stringify(mark))
   await until(async () => !(await read(file)).delivering && !!(await read(file)).handoff, 'marker cleared')
+})
+
+test('a hand-off whose answer was lost keeps its mark: typed or launched, it goes again only on resend', async () => {
+  for (const [method, live] of [['terminal.sendText', true], ['agent.launch', false]] as const) {
+    const { root, file } = await reviewFile()
+    const host = mockHost({
+      capabilities: CAPS,
+      results: {
+        'workspace.list': workspaces(root),
+        'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
+        'agents.list': { agents: live ? [{ terminalId: 't-1', title: null, agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-1' }] : [] },
+        'agent.listSessions': { sessions: [], truncated: false },
+        [method]: () => {
+          throw hostError('timeout', 'Orca gave up waiting')
+        }
+      }
+    })
+    const orca = await orcaOn(host)
+    const go = (resend = false) => handOff(orca, { id: 'ws-1', name: 'feature', path: root }, file, { fixAgent: 'claude', focused: async () => true, ...(resend ? { resend } : {}) })
+    if (live) await writeFile(file, serializeReview({ ...(await read(file)), createdBy: { agent: 'claude', sessionId: 's-1' } }))
+    await assert.rejects(go(), /handoff\.unknown/)
+    assert.equal((await read(file)).delivering?.key, 'v6;caps:accepted')
+    await assert.rejects(go(), /handoff\.unknown/)
+    assert.equal(host.callsOf(method).length, 1)
+    await assert.rejects(go(true), /handoff\.unknown/)
+    assert.equal(host.callsOf(method).length, 2)
+  }
 })
 
 test('a mark that cannot be saved sends nothing', async () => {

@@ -1,6 +1,6 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
 import { textTag, type ReviewFile } from './format'
-import { mkdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
@@ -335,6 +335,11 @@ test('director: with tracing on, every call is written for the owner only, outsi
     assert.match(trace.calls[0].in, /^event: card in view/)
     assert.equal((await stat(status.trace!)).mode & 0o777, 0o600)
     assert.ok(!(await git('status', '--porcelain', '-uall')).includes('director-'))
+    // The folder turned into a link to a checkout: nothing is written through it.
+    await rm(join(process.env.HOME, '.verdict', 'traces'), { recursive: true })
+    await symlink(root, join(process.env.HOME, '.verdict', 'traces'))
+    await worker.request('director.plan', { screen, key: 'k2' })
+    assert.ok(!(await readdir(root)).some((n) => n.includes('director-')))
   } finally {
     was === undefined ? delete process.env.HOME : (process.env.HOME = was)
   }

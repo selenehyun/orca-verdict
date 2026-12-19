@@ -253,6 +253,27 @@ test('skills: the ask on open leaves the focus alone; a run goes to the chosen s
   assert.deepEqual([await run(), host.callsOf('workspace.open').length], [undefined, opens])
 })
 
+test('skills: an ask whose answer was lost is not repeated when a tab opens, only on a press', async () => {
+  const { host, where, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
+  host.respond('terminal.sendText', () => {
+    throw new Error('request timed out')
+  })
+  worker = await mountWorker(main, { host })
+  await bind()
+  await assert.rejects(worker.request('skills.ask', { ...where, session: 't-1' }), /timed out/)
+  const { now } = Date
+  try {
+    Date.now = () => now() + 10 * 60_000
+    assert.deepEqual(await worker.request('skills.ask', { ...where, session: 't-1' }), { skipped: true })
+  } finally {
+    Date.now = now
+  }
+  assert.equal(host.callsOf('terminal.sendText').length, 1)
+  await assert.rejects(worker.request('skills.ask', { ...where, session: 't-1', pressed: true }), /timed out/)
+  await assert.rejects(worker.request('skills.ask', { ...where, session: 't-1', force: true }), /timed out/)
+  assert.equal(host.callsOf('terminal.sendText').length, 3)
+})
+
 test('skills: a session just opened is waited for; the workspace shows only once its agent is there', async () => {
   let agents: { terminalId: string; state: string }[] = []
   const { host, sent, where, bind } = await twoCopies(inBot, () => agents, () => ['t-1'])
@@ -521,8 +542,9 @@ test('a run cancelled while the agent’s state is read once more is not typed, 
     'agents.list': async () => {
       if (marked() && !cancelled) {
         cancelled = true
-        const now = JSON.parse(await readFile(file(bot), 'utf8'))
-        await writeFile(file(bot), JSON.stringify({ ...now, skillRun: { ...now.skillRun, items: [{ ...now.skillRun.items[0], status: 'cancelled' }] } }))
+        const { id } = JSON.parse(await readFile(file(bot), 'utf8')).skillRun
+        void worker!.request('skills.cancel', { ...where, review: { tags: await tagsOf(file(bot)) }, run: id })
+        await new Promise((ok) => setTimeout(ok, 50)) // the request is there, its write on the way or done
       }
       return { agents: [{ terminalId: 't-1', title: null, agent: 'claude', state: 'done', stateStartedAt: 1 }] }
     }
