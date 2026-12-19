@@ -162,7 +162,8 @@ const dot = (l: Level) => h('span', { class: 'dot', style: `--sev: var(--tone-${
 const levelFor = (f: Finding) => (host?.review() ? levelOf(host.review()!, f.severity) : { id: f.severity, label: f.severity, rank: 0, tone: 'neutral' as const })
 const short = (p: string) => p.split('/').pop() ?? p
 const WIDTH_KEY = 'panelWidth'
-const WIDTH = { min: 260, max: 640, initial: 340 }
+// min: the narrow-editor cap's floor (css above), so a width set by hand is never wider than the capped one it starts from.
+const WIDTH = { min: 240, max: 640, initial: 340 }
 
 const style = document.createElement('style')
 style.textContent = css
@@ -177,13 +178,15 @@ const root = h('aside', { class: 'panel', 'data-anchor': 'list' })
 const head = h('div', { class: 'ph' })
 const list = h('div', { class: 'plist' })
 const foot = h('div', { class: 'pfoot' })
-const handle = h('div', { class: 'resize', role: 'separator', 'aria-orientation': 'vertical', 'data-anchor': 'panel.resize' })
+const handle = h('div', { class: 'resize', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-keyshortcuts': 'ArrowLeft ArrowRight Home End Enter', 'data-anchor': 'panel.resize' })
 root.append(head, list, foot, handle)
 /** Labels on the panel's fixed elements, set on every paint so a language switch reaches them. */
 function labelFixed() {
   root.setAttribute('aria-label', t('panel.aria'))
   handle.setAttribute('aria-label', t('panel.widthAria'))
   handle.title = t('panel.widthTitle')
+  // The width shown, which the narrow-editor cap may hold under the saved one.
+  handle.setAttribute('aria-valuenow', String(Math.round(root.getBoundingClientRect().width)))
 }
 
 void orca.storage.get(WIDTH_KEY).then(
@@ -191,8 +194,12 @@ void orca.storage.get(WIDTH_KEY).then(
   () => setWidth(WIDTH.initial)
 )
 function setWidth(px: number) {
-  document.body.style.setProperty('--panel-w', `${Math.round(Math.min(WIDTH.max, Math.max(WIDTH.min, px)))}px`)
+  const w = Math.round(Math.min(WIDTH.max, Math.max(WIDTH.min, px)))
+  document.body.style.setProperty('--panel-w', `${w}px`)
+  return w
 }
+handle.setAttribute('aria-valuemin', String(WIDTH.min))
+handle.setAttribute('aria-valuemax', String(WIDTH.max))
 
 export function mountPanel(next: PanelHost) {
   host = next
@@ -492,12 +499,22 @@ handle.addEventListener('pointerdown', (e) => {
   handle.addEventListener('pointermove', move)
   handle.addEventListener('pointerup', up)
 })
-handle.addEventListener('dblclick', () => {
+function resetWidth() {
   document.body.classList.remove('list-sized')
   setWidth(WIDTH.initial)
   void orca.storage.set(WIDTH_KEY, WIDTH.initial).catch(() => {})
   host?.render()
-})
+}
+handle.addEventListener('dblclick', resetWidth)
+/** The focused handle: ←/→ by 20 px, Home/End to the ends, Enter back to the default (as a double-click); saved like a drag. */
+function sizeByKey(key: string) {
+  if (key === 'Enter') return resetWidth()
+  const w = root.getBoundingClientRect().width
+  document.body.classList.add('list-sized')
+  const set = setWidth(key === 'Home' ? WIDTH.min : key === 'End' ? WIDTH.max : w + (key === 'ArrowLeft' ? -20 : 20))
+  void orca.storage.set(WIDTH_KEY, set).catch((err: unknown) => console.warn('panel width not saved', err))
+  host?.render()
+}
 
 // ---- keys: registered before the editor's own listener, so these win; the rest pass through ----
 document.addEventListener(
@@ -510,6 +527,7 @@ document.addEventListener(
     const mod = e.metaKey || e.ctrlKey
     const idle = host.mode() === 'none'
     if (mod) return
+    else if (t === handle && ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(e.key)) sizeByKey(e.key)
     else if (!idle) return
     else if (e.key === 'Enter' && !t.closest('button, a, summary')) {
       const cur = host.currentId()

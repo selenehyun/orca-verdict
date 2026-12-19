@@ -5476,7 +5476,7 @@ function execProgram(name, args, options, done) {
   if (file && fits(file, tops)) return execFile(file, args, { ...options, env: programEnv(avoid, options.env) }, done);
   done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
 }
-var isSafeRef = (ref) => typeof ref === "string" && /^[A-Za-z0-9][A-Za-z0-9._/~^@{}-]{0,199}$/.test(ref) && !ref.includes("..");
+var isSafeRef = (ref) => typeof ref === "string" && /^(?:[A-Za-z0-9]|[^\0-\x7f\p{White_Space}\p{C}])(?:[A-Za-z0-9._/~^@{}-]|[^\0-\x7f\p{White_Space}\p{C}]){0,199}$/u.test(ref) && !ref.includes("..");
 var C_ESC = { a: "\x07", b: "\b", t: "	", n: "\n", v: "\v", f: "\f", r: "\r" };
 function gitPath(s, prefix = "") {
   const q = /^"((?:[^"\\]|\\.)*)"/.exec(s);
@@ -5542,7 +5542,19 @@ function parseUnifiedDiff(diff) {
     if (line.type !== "del") newLeft--;
     hunk.lines.push(line);
   }
-  return files.filter((f) => f.path).map(bothSides);
+  const one = [];
+  for (const f of files) {
+    const prev = one.at(-1);
+    if (!(f.path && prev?.path === f.path && prev.status === "deleted" && f.status === "added")) {
+      one.push(f);
+      continue;
+    }
+    const lines = [...prev.hunks, ...f.hunks].flatMap((h) => h.lines);
+    const dels = lines.filter((l) => l.type === "del").length;
+    const adds = lines.length - dels;
+    one[one.length - 1] = { path: f.path, hunks: lines.length ? [{ header: `@@ -${dels ? 1 : 0},${dels} +${adds ? 1 : 0},${adds} @@`, lines }] : [] };
+  }
+  return one.filter((f) => f.path).map(bothSides);
 }
 async function gitShow(cwd, ref, path) {
   const refs = ref.split("...");

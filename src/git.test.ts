@@ -82,8 +82,15 @@ test('a blank context line printed without its space (diff.suppressBlankEmpty) k
   ])
 })
 
+test('a file turned into a symlink is one file with both sides, not two with one path', () => {
+  const diff = ['diff --git a/f b/f', 'deleted file mode 100644', '--- a/f', '+++ /dev/null', '@@ -1,2 +0,0 @@', '-a', '-b', 'diff --git a/f b/f', 'new file mode 120000', '--- /dev/null', '+++ b/f', '@@ -0,0 +1 @@', '+target', '\\ No newline at end of file', ''].join('\n')
+  assert.deepEqual(parseUnifiedDiff(diff), [
+    { path: 'f', hunks: [{ header: '@@ -1,2 +1,1 @@', lines: [{ type: 'del', oldNo: 1, text: 'a' }, { type: 'del', oldNo: 2, text: 'b' }, { type: 'add', newNo: 1, text: 'target' }] }] }
+  ])
+})
+
 test('only plain refs reach git', () => {
-  for (const ok of ['main', 'HEAD~1', 'feature/x', 'a1b2c3d', 'v1.2.0']) assert.ok(isSafeRef(ok), ok)
+  for (const ok of ['main', 'HEAD~1', 'feature/x', 'a1b2c3d', 'v1.2.0', 'feature/한글']) assert.ok(isSafeRef(ok), ok)
   for (const bad of ['--output=/tmp/x', '-p', 'a..b', 'a b', '', 'x;rm', 42]) assert.ok(!isSafeRef(bad), String(bad))
 })
 

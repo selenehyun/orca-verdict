@@ -52,6 +52,8 @@ export async function revertToDisk(session: EditorSession<ParseResult>, diskText
 /** Documents Orca merged with the tab's unsaved edits (mergeResults): the places in them were carried already. */
 export const mergedHere = new WeakSet<ParseResult>()
 
+/** The base the tab's edits were last merged against while an outside version that did not parse was kept out (see merge). */
+let kept: ParseResult | undefined
 /** The only code that talks to Orca's document: decode, write back, merge outside writes. */
 export function start() {
   const document = orca.document
@@ -60,8 +62,13 @@ export function start() {
     decode: (content) => (content.kind === 'text' ? decodeText(content.text) : { ok: false, errors: ['Expected a text document.'], text: '' }),
     encode: (value) => ({ kind: 'text', text: (encoded = raw.get(value) ?? (value.ok ? serializeReview(value.review) : value.text)) }),
     merge: (base, outside, mine) => {
-      const value = mergeResults(base, outside, mine)
-      if (base.ok && outside.ok && mine.ok) mergedHere.add(value) // a side that did not parse merged nothing
+      // An outside version that does not parse leaves the tab's edits as they are (mergeResults) but becomes Orca's base:
+      // the next merge goes against the edits' real ancestor, kept here. A base that never parsed (the launcher's form)
+      // has none: the outside version stands in, so the tab's edits still win.
+      const from = base.ok ? base : (kept ?? (outside.ok ? outside : base))
+      kept = !outside.ok && mine.ok && from.ok ? from : undefined
+      const value = mergeResults(from, outside, mine)
+      if (from.ok && outside.ok && mine.ok) mergedHere.add(value) // a side that did not parse merged nothing
       return value
     }
   })
