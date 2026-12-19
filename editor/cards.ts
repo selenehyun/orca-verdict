@@ -12,6 +12,7 @@ import { pendingActions, why } from './pending'
 import { busyBtn, failNote, LONG } from './github'
 import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now } from './diff'
+import { modKey } from '../src/cursor/geometry'
 import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
 
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
@@ -26,11 +27,7 @@ export function openFinish() {
   if (blocked() === 'same') return flash(t('handoff.duplicate'), 2500, false)
   openMode({ kind: 'finish' })
 }
-function finish(handOff: boolean) {
-  if (!handOff) {
-    setMode({ kind: 'none' })
-    return render()
-  }
+function finish() {
   const refused = blocked()
   if (refused === 'same') flash(t('handoff.duplicate'), 2500, false)
   if (unsure) flash(t('handoff.unsure'), 4000, false)
@@ -652,7 +649,7 @@ export function renderSummary(r: Review) {
   const last = lastHandoff()
   const changed = last ? resend(r, last.key).changed : 0
   const label = !last ? t('summary.handOff') : changed ? t('handoff.resend', { n: changed }) : t('handoff.sent')
-  const handOff = button(label, { class: 'btn primary', 'data-autofocus': true, disabled: !!blocked() }, () => finish(true))
+  const handOff = button(label, { class: 'btn primary', 'data-autofocus': true, disabled: !!blocked() }, () => finish())
   return h(
     'div',
     { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sum-title' },
@@ -670,7 +667,7 @@ export function renderSummary(r: Review) {
       ),
       s.unopenedFiles.length ? h('div', { class: 'warn', role: 'note' }, t('summary.unseen', { n: s.unopenedFiles.length, list: s.unopenedFiles.join(', ') })) : null,
       renderHandoff(r),
-      h('div', { class: 'actions' }, button(t('action.cancel'), { class: 'btn' }, cancel), button(t('summary.save'), { class: 'btn' }, () => finish(false)), handOff)
+      h('div', { class: 'actions' }, button(t('action.cancel'), { class: 'btn' }, cancel), handOff)
     )
   )
 }
@@ -684,18 +681,18 @@ export function bindKeys() {
     const t = e.target as HTMLElement
     const typing = t.matches('textarea, input') && !t.classList.contains('inputarea')
     if (typing && t.closest('.gh')) return
-    const mod = e.metaKey || e.ctrlKey
+    const mod = e.metaKey || e.ctrlKey // any modifier: the single-letter keys below stay off
     if (walk && mode.kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
       if (e.key === 'Escape') closeWalk()
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
     } else if (e.key === 'Escape') {
       if (mode.kind === 'none' && !selected.size) return
       cancel()
-    } else if (mod && e.key === 'Enter') {
+    } else if (modKey(e) && e.key === 'Enter') {
       if (mode.kind === 'comment') send(e.shiftKey)
       else if (mode.kind === 'more') sendMore()
       else if (mode.kind !== 'finish') openFinish()
-      else finish(true)
+      else finish()
     } else if (typing) {
       if (mode.kind === 'dismiss' && e.key === 'Enter') dismiss(mode.reason, draft)
       else if (mode.kind === 'more' && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim()) sendMore()

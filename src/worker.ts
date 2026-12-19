@@ -9,12 +9,12 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { ghPrChecks, gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot } from './git'
 import { ghChecks } from './checks'
-import { AGAIN_PROMPT, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, newestReviewFile, submissionKey, writeSubmitted, type HandoffResult } from './handoff'
+import { AGAIN_PROMPT, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, newestReviewFile, writeSubmitted, type HandoffResult } from './handoff'
 import type { ReviewFile } from './format'
 import './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { parseReview } from './format'
-import { roundDone } from './decisions'
+import { resend, roundDone } from './decisions'
 import { excludeReviews, recordDecisions } from './ledger-io'
 import { importId } from './import'
 import { callTool } from '../mcp/tools'
@@ -303,12 +303,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     try {
       const sub = submitted ? parseReview(submitted.text) : undefined
       const disk = parseReview(await readFile(file, 'utf8').catch(() => ''))
-      if (sub?.ok && disk.ok && disk.review.handoff?.key === submissionKey(sub.review)) throw new Error(coded('handoff.duplicate'))
+      if (sub?.ok && disk.ok && disk.review.handoff && !resend(sub.review, disk.review.handoff.key).changed) throw new Error(coded('handoff.duplicate'))
       // Written here, so the agent reads the decisions without ⌘S; always, since the editor already put its tab back.
       if (submitted) {
         await writeSubmitted(file, submitted.text, submitted.base)
-        // The dismissals and choices go to the branch's decision ledger now, with HEAD as the decision commit.
-        if (sub?.ok) await recordDecisions(ws.path, sub.review).catch((e: Error) => orca.log(`ledger not written: ${e.message}`))
+        // The dismissals and choices go to the branch's decision ledger now, with HEAD as the decision commit,
+        // keyed as review_get_decisions keys them: by the file name when the review has no id.
+        if (sub?.ok) await recordDecisions(ws.path, { ...sub.review, id: sub.review.id ?? basename(file).replace(/\.orcareview$/, '') }).catch((e: Error) => orca.log(`ledger not written: ${e.message}`))
       }
       const fixAgent = await orca.settings.get('fixAgent').then((v) => (typeof v === 'string' && v.trim() ? v.trim() : 'claude'), () => 'claude')
       const to = { panel: panel.id }

@@ -179,8 +179,9 @@ export function act(action: Action) {
   setReview(next)
 }
 export const current = () => review?.findings.find((f) => f.id === currentId)
-/** A/D act on the X selection, else the current finding's whole same-cause group (the panel's ×N row). */
-export const targets = () => (selected.size ? [...selected] : currentId ? panel.targets(currentId) : [])
+/** A/D act on the X selection, else the current finding's whole same-cause group (the panel's ×N row).
+ *  A decide finding is left out: only picking one of its options decides it. */
+export const targets = () => (selected.size ? [...selected] : currentId ? panel.targets(currentId) : []).filter((id) => !review?.findings.find((f) => f.id === id)?.options?.length)
 
 // ---- actions ----
 export function focusFinding(id: string | undefined, scroll = true) {

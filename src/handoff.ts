@@ -162,6 +162,10 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   const canType = async () => {
     if (!(await o.focused())) throw new Error(coded('handoff.notFocused', { workspace: ws.name }))
   }
+  // Orca can refuse the text (the terminal closed, the focus moved): then the agent never got it.
+  const type = async (terminalId: string) => {
+    if (!(await orca.host.call('terminal.sendText', { terminalId, text: prompt, enter: true })).accepted) throw new Error(coded('handoff.notTyped'))
+  }
 
   // (1) The session still open in an Orca terminal. A working agent gets it at once: Claude Code queues
   // typed input until its turn ends, Codex takes it into the running turn (both measured). Only `blocked`
@@ -187,7 +191,7 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     }
     if (live) {
       await canType()
-      await orca.host.call('terminal.sendText', { terminalId: live.terminalId!, text: prompt, enter: true })
+      await type(live.terminalId!)
       return { path: 'live', agent: live.agent ?? o.agent ?? 'agent', ...(live.sessionId ? { sessionId: live.sessionId } : {}), terminalId: live.terminalId!, ...(IDLE.has(live.state) ? {} : { queued: true }) }
     }
   }
@@ -199,7 +203,7 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     const r = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: pick.agent as never, sessionId: pick.sessionId })
     // The resumed agent gets the prompt once it is ready, like a launch prompt.
     await waitIdle(orca, ws.id, r.terminalId, poll)
-    await orca.host.call('terminal.sendText', { terminalId: r.terminalId, text: prompt, enter: true })
+    await type(r.terminalId)
     return { path: 'resume', agent: pick.agent, sessionId: pick.sessionId, terminalId: r.terminalId }
   }
   // (3) A new agent.

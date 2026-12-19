@@ -10,6 +10,7 @@ import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
 import { pendingActions, type Pending, why } from './pending'
 import { carryReview } from '../src/gh-model'
+import { modKey } from '../src/cursor/geometry'
 import { parseReview, serializeReview } from '../src/format'
 
 export type HubHost = {
@@ -289,7 +290,7 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
   ta.addEventListener('blur', () => focusKey === key && (focusKey = ''))
   ta.addEventListener('keydown', (e) => {
     e.stopPropagation()
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') onSubmit()
+    if (modKey(e) && e.key === 'Enter') onSubmit()
     if (e.key === 'Escape') onEscape ? onEscape() : ta.blur()
   })
   if (focusKey === key)

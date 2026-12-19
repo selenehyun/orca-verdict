@@ -28,6 +28,7 @@ export const ja: Catalog = {
   'handoff.retryInWorkspace': 'レビューのワークスペースを開いてから、もう一度押してください。',
   'handoff.notFocused': 'レビューのワークスペース（{workspace}）が開いていないため、以前のセッションに渡せません。レビューのワークスペースを開いてから、もう一度押してください。',
   'handoff.notSubmitted': '判断をレビューファイルに書き込めませんでした',
+  'handoff.notTyped': 'Orca がエージェントのターミナルへの入力を受け付けませんでした',
   'handoff.agentBusy': "レビューを書いたエージェントがターミナルで回答を待っているため、渡せませんでした",
   'handoff.agentBusyWait': "レビューを書いたエージェントがターミナルで回答を待っています。回答したら渡します",
   'handoff.noFile': 'このレビューと同じタイトルと指摘を持つ .orcareview ファイルが、開いているワークスペースに見つかりません',
@@ -236,7 +237,6 @@ export const ja: Catalog = {
   'source.fix': '修正エージェント',
 
   'summary.handOff': 'エージェントに引き渡す',
-  'summary.save': '保存',
   'summary.accepted': '承認',
   'summary.acceptedN': '{n} 件（提案された変更つき {k}）',
   'summary.dismissed': '却下',

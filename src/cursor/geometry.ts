@@ -256,6 +256,8 @@ export function guideFrame(
   return { frame: { form: cue.arrive ?? 'pointer', rect: real }, arrived, px: null }
 }
 
+/** The platform's shortcut modifier is down: Cmd on macOS, Ctrl elsewhere. */
+export const modKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (/Mac|iPhone|iPad/.test(navigator.platform) ? e.metaKey : e.ctrlKey)
 /** The key that jumps to a guide's target: a bare Enter (not composing text). */
 export const isJumpKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; isComposing?: boolean }) =>
   e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.isComposing
