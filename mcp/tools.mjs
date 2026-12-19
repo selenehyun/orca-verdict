@@ -4405,10 +4405,11 @@ function parseSkillRun(raw) {
     if (!isObj2(x) || !isName(x.name) || !STATUSES.includes(x.status)) return `items[${i}]: expected { name, status: ${STATUSES.join("|")} }`;
     items.push({ name: x.name, status: x.status, ...x.typed === true ? { typed: true } : {}, ...typeof x.note === "string" && x.note.trim() ? { note: x.note.slice(0, 300) } : {} });
   }
-  return { session: raw.session, items };
+  return { session: raw.session, ...typeof raw.id === "string" && /^[a-z0-9]{1,20}$/.test(raw.id) ? { id: raw.id } : {}, items };
 }
 var runningSkill = (r) => r.skillRun?.items.find((x) => x.status === "running");
-function finishSkill(r, name, status, note) {
+function finishSkill(r, name, status, note, run2) {
+  if (run2 && run2 !== r.skillRun?.id) return { review: r };
   const items = r.skillRun?.items ?? [];
   const at2 = items.findIndex((x) => x.name === name && x.status === "running");
   if (at2 < 0 && items.some((x) => x.name === name && x.status === "cancelled")) return { review: r };
@@ -4418,11 +4419,12 @@ function finishSkill(r, name, status, note) {
   return { review: { ...r, skillRun: { ...r.skillRun, items: next } }, ...nextAt >= 0 ? { next: items[nextAt].name, ...items[nextAt].typed ? { nextTyped: true } : {} } : {} };
 }
 var at = (path, workspace) => `${workspace ? `workspace: "${workspace}", ` : ""}path: "${path}"`;
-var runSkillPrompt = (path, name, workspace) => [
+var doneCall = (path, name, workspace, run2) => `review_skill_done { ${at(path, workspace)}, name: "${name}"${run2 ? `, run: "${run2}"` : ""}, status: "done" }`;
+var runSkillPrompt = (path, name, workspace, run2) => [
   `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base..head, or its files), reviewing only, without changing code.`,
   `Put its findings into that review: review_import { ${workspace ? `workspace: "${workspace}", ` : ""}into: "${path}", skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${workspace ? `workspace: "${workspace}", ` : ""}into: "${path}", skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
-  `When it has finished, also with no findings, call review_skill_done { ${at(path, workspace)}, name: "${name}", status: "done" }.`,
-  `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
+  `When it has finished, also with no findings, call ${doneCall(path, name, workspace, run2)}.`,
+  `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with the same name and run, status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
   "Its result names the next skill to run, if any; run nothing else."
 ].join(" ");
 var DRIVE = { pollMs: 2e3, startMs: 6e4, maxMs: 2 * 60 * 6e4 };
@@ -5818,17 +5820,18 @@ async function reviewSkillDone(args, ctx) {
   const status = args.status ?? "done";
   if (status !== "done" && status !== "failed") fail('status: expected "done" or "failed"');
   const reason = text(args, "reason", { optional: true });
+  const run2 = text(args, "run", { optional: true, max: 20 });
   let next;
   let typed = false;
-  await updateReview(file, (r) => {
-    const out = finishSkill(r, name, status, reason);
+  const { skillRun } = await updateReview(file, (r) => {
+    const out = finishSkill(r, name, status, reason, run2);
     if (typeof out === "string") return out;
     next = out.next;
     typed = !!out.nextTyped;
     return out.review;
   });
   if (next && typed) return { next: { name: next, typed: true, instruction: `Verdict starts /${next} in this session itself. Stop here and do nothing more.` } };
-  return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === "string" ? args.workspace : void 0) } } : { next: null, message: "No skill left to run (the rest were cancelled or all finished). Stop here." };
+  return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === "string" ? args.workspace : void 0, skillRun?.id) } } : { next: null, message: "No skill left to run (the rest were cancelled or all finished). Stop here." };
 }
 async function previousFindings(dir, id, head) {
   const names = (await readdir3(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
@@ -6339,7 +6342,7 @@ var TOOLS = [
     description: "A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). The result names the next skill to run with its instruction, or says to stop.",
     inputSchema: {
       type: "object",
-      properties: { ...LOCATE, name: { type: "string" }, status: { enum: ["done", "failed"] }, reason: { type: "string", description: "With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person." } },
+      properties: { ...LOCATE, name: { type: "string" }, run: { type: "string", description: "The run id given with name, when one was." }, status: { enum: ["done", "failed"] }, reason: { type: "string", description: "With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person." } },
       required: ["name"]
     }
   }

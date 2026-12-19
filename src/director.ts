@@ -287,7 +287,10 @@ export class CliProcess {
   constructor(command: string[], args: string[], private onExit: () => void, o: { cwd?: string; onUsage?: UsageListener } = {}) {
     this.onUsage = o.onUsage
     this.child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], ...(o.cwd ? { cwd: o.cwd } : {}) })
+    // Decoded across chunks: a character split between two reads stays whole.
+    this.child.stderr.setEncoding('utf8')
     this.child.stderr.on('data', (d) => (this.stderr = (this.stderr + d.toString()).slice(-2000)))
+    this.child.stdout.setEncoding('utf8')
     this.child.stdout.on('data', (d) => {
       this.buf += d.toString()
       let nl: number
@@ -580,6 +583,8 @@ const isFile = (p: string) => stat(p).then((s) => s.isFile(), () => false)
 export async function findCli(setting: string | undefined, env: Record<string, string | undefined> = process.env, name: 'claude' | 'codex' = 'claude'): Promise<string | null> {
   if (setting && setting.trim()) return (await isFile(setting.trim())) ? setting.trim() : null
   const dirs = [...(env.PATH ?? '').split(':').filter(Boolean), join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local'), '/opt/homebrew/bin', '/usr/local/bin']
-  for (const d of dirs) if (await isFile(join(d, name))) return join(d, name)
-  return null
+  // All at once, the first in PATH order wins.
+  const hits = await Promise.all(dirs.map((d) => isFile(join(d, name))))
+  const at = hits.indexOf(true)
+  return at < 0 ? null : join(dirs[at], name)
 }

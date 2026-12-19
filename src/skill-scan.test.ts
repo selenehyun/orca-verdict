@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, assert, test } from 'orca/testing'
 import { frontmatter, isReviewSkill, scanSkills } from './agent-session'
 import { driveRun, type DriverDeps } from './skills'
-import { finishSkill, mergeSkills, startRun, type SkillRun } from './skills'
+import { cancelRun, finishSkill, mergeSkills, parseSkillRun, startRun, type SkillRun } from './skills'
 
 const dirs: string[] = []
 afterEach(async () => {
@@ -145,4 +145,16 @@ test('driver: a permission prompt (waiting) during the import does not end its t
   await driveRun(f.d, { pollMs: 1000, startMs: 10_000, maxMs: 60_000 })
   assert.deepEqual(f.did, ['type /self-review', 'follow self-review'])
   assert.equal(f.get().skillRun!.items[0].status, 'done')
+})
+
+test('a late review_skill_done from a cancelled run does not finish a new run of the same skill', () => {
+  const first = startRun({}, 'term-1', ['code-review']) as { skillRun: SkillRun }
+  const second = startRun(cancelRun(first), 'term-1', ['code-review']) as { skillRun: SkillRun }
+  const onDisk = { skillRun: parseSkillRun(JSON.parse(JSON.stringify(second.skillRun))) as SkillRun }
+  const out = finishSkill(onDisk, 'code-review', 'done', undefined, first.skillRun.id)
+  assert.ok(typeof out !== 'string')
+  assert.equal(out.review.skillRun!.items[0].status, 'running')
+  const own = finishSkill(onDisk, 'code-review', 'done', undefined, second.skillRun.id)
+  assert.ok(typeof own !== 'string')
+  assert.equal(own.review.skillRun!.items[0].status, 'done')
 })

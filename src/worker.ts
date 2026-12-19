@@ -158,6 +158,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const reports = new Map<string, Report>()
   const fresh = () => [...reports.values()].filter((r) => Date.now() - r.at < STATUS_TTL_MS).sort((a, b) => b.at - a.at)
   let expiry: ReturnType<typeof setTimeout> | undefined
+  life.signal.addEventListener('abort', () => clearTimeout(expiry), { once: true })
   const inside = (path: string | undefined, ws: Workspace) => !!path && trimSlash(path) === trimSlash(ws.path)
   const plain = () => orca.host.call('statusBar.update', { id: STATUS_ITEM, text: 'Review', icon: 'check', tone: 'neutral', tooltip: 'Verdict: open the latest review', visible: true }).catch(() => null)
   /** Agent terminals that need the person (waiting for input, or stopped without their review), by terminal.
@@ -191,7 +192,6 @@ export default function activate(orca: OrcaWorkerApi): void {
     // Its editor stops reporting (closed, hidden, worker reloaded): the item goes back to its plain self.
     if (expiry) clearTimeout(expiry)
     expiry = setTimeout(() => void (calls.size || plain()), STATUS_TTL_MS)
-    life.signal.addEventListener('abort', () => clearTimeout(expiry), { once: true })
     return { ok: true as const }
   })
 
@@ -354,8 +354,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** Gets `prompt` to the agent (deliver's rules), then opens `rel` once the agent has written it. Once per id. */
   async function agentJob(ws: Workspace, id: string, prompt: string, who: Pick<DeliverOptions, 'sessionId' | 'agent' | 'anyLive'>, what: string, o: { busy: () => Promise<string>; opened?: { head: string; review: string }; ended?: (error?: string) => void }) {
     const rel = join(REVIEWS, `${id}.orcareview`)
+    // Checked and set with no await between: a second click while the first is still starting adds no second job.
+    // The second asker is told when the one job ends, too.
+    const running = jobs.get(id)
+    if (running) return void running.then(() => o.ended?.(), (e: Error) => o.ended?.(e.message))
     const focused = () => resolveWorkspace(orca).then((w) => w.id === ws.id, () => false)
-    const fixAgent = await fixAgentSetting()
     let term: string | undefined
     /** Set once the person has been told why it ended (with the way to its terminal). */
     let told = false
@@ -370,7 +373,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       let waitedOn: string | undefined
       try {
         const say = (_: string, w?: { terminalId: string; agent: string }) => void (w && callFor(ws, (waitedOn = w.terminalId), t('agent.blocked', { agent: w.agent }), t('agent.blockedHow'), true))
-        const sent = await deliver(orca, ws, prompt, { fixAgent, focused, say, ...who })
+        const sent = await deliver(orca, ws, prompt, { fixAgent: await fixAgentSetting(), focused, say, ...who })
         release(waitedOn)
         term = sent.terminalId
         const agent = sent.agent
