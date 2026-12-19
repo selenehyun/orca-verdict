@@ -53,7 +53,9 @@ const lastHandoff = () => handoff?.result ?? review?.handoff
 /** Send is refused while one is in flight, while an unconfirmed one is unchecked, and for the same decisions again. */
 const blocked = () => (review && !unsure ? sendBlocked(review, lastHandoff()?.key, handoffBusy(), unknownKey()) : 'busy') // unsure: 확인 first, never twice
 /** The submission a gone worker was delivering (the file says so, for every tab): nobody knows whether the agent got it. */
-const unknownKey = () => (review?.delivering && review.delivering.gen !== waits.now() ? review.delivering.key : undefined)
+const unknownKey = () => (review?.delivering && waits.now() !== undefined && review.delivering.gen !== waits.now() ? review.delivering.key : undefined) // no gen yet: it may be running
+/** The decisions on screen are the ones nobody knows arrived: a send or an ask-again of them is refused until Retry. */
+const unknownNow = () => { const k = unknownKey(); return !!review && k !== undefined && !resend(review, k).changed }
 /** Nothing new to send, but the agent stopped with answers still owed: it can be asked again (the worker refuses while it works). */
 const again = () => {
   const last = lastHandoff()
@@ -81,7 +83,7 @@ export function openFinish() {
 }
 /** `resendUnknown`: the person sends again a submission whose delivery is unknown (the worker refuses it otherwise). */
 function finish(resendUnknown = false) {
-  if (again()) return askAgain(review!)
+  if (again()) return askAgain(review!, resendUnknown)
   const refused = blocked()
   if (refused === 'same') flash(t('handoff.duplicate'), 2500, false)
   if (unsure) flash(t('handoff.unsure'), 4000, false)
@@ -123,10 +125,10 @@ function finish(resendUnknown = false) {
     })
 }
 /** The same decisions to the agent once more. Nothing is written first: the file holds them since they were sent. */
-function askAgain(r: Review) {
+function askAgain(r: Review, resendUnknown = false) {
   sendHandoff(r)
   orca.plugin
-    .request('review.handoff', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) }, LONG)
+    .request('review.handoff', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), ...(resendUnknown ? { resend: true as const } : {}) }, LONG)
     .then(({ gen }) => watchHandoff(gen, true))
     .catch((e: Error) => handoffEnded({ error: why(e) }))
 }
@@ -215,7 +217,7 @@ export function listenHandoff() {
 function renderHandoff(r: Review) {
   // Nobody knows whether the agent got these decisions: said before any earlier hand-off's record. Send of them stays off
   // (the worker refuses them for every tab); sending them again is a choice made here.
-  if (blocked() === 'unknown')
+  if (unknownNow())
     return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(coded('handoff.unknown'))), ' ', button(t('action.retry'), { class: 'btn sm' }, () => ((handoff = undefined), finish(true))))
   const done = handoff?.result ?? (r.status === 'submitted' && !handoff ? r.handoff : undefined) // asked again: how that goes
   if (done)
