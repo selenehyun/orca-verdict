@@ -51,13 +51,15 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
   })
   const on = (name: string | undefined) => same.find((w) => name && w.branch?.replace(/^refs\/heads\//, '') === name)
   const named = on(branch)
-  // The same branch name is not the same PR (a fork's `main`): kept only when gh resolves that checkout to this PR, as prInfo does.
+  // The same branch name is not the same PR (a fork's `main`): dropped when gh resolves that checkout to another PR or none,
+  // as prInfo checks. gh missing, signed out or slow says nothing, so the branch name stands then.
   const isThePr = async (path: string) => {
     const r = await ghExec(path, 15_000)(['pr', 'view', '--json', 'url'])
-    const at = r.code === 0 ? parsePrUrl((JSON.parse(r.stdout) as { url: string }).url) : undefined
+    if (r.code !== 0) return !/no (open )?pull requests? found/i.test(r.stderr)
+    const at = parsePrUrl((JSON.parse(r.stdout) as { url: string }).url)
     return !!at && `${at.owner}/${at.repo}`.toLowerCase() === repo.toLowerCase() && at.number === number
   }
-  const prs = on(number ? `pr-${number}` : undefined) ?? (named && (!number || (await isThePr(named.path).catch(() => false))) ? named : undefined)
+  const prs = on(number ? `pr-${number}` : undefined) ?? (named && (!number || (await isThePr(named.path).catch(() => true))) ? named : undefined)
   return prs ?? same.find((w) => w.origin) ?? same[0]
 }
 
@@ -199,14 +201,20 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
         // A note is kept to 300 characters, and a cut coded note shows nothing: the reason alone then.
         const why = long && long.length <= 300 ? long : why0
         let next: { name: string; typed: boolean } | undefined
-        // Not written: it throws and the driver stops, else it finds the skill still running and types it again.
+        let ended = false
+        // A file that can't be read or written throws, so the driver stops instead of finding the skill still running and
+        // typing it again; one review_skill_done already ended is fine, the driver goes on with the next.
         const r = await updateReview(file, (r) => {
           const out = finishSkill(r, name, 'failed', why, run)
-          if (typeof out === 'string') return out
-          next = out.next ? { name: out.next, typed: !!out.nextTyped } : undefined // change may run again
+          if (typeof out === 'string') return ((ended = true), out)
+          ended = false // change may run again
+          next = out.next ? { name: out.next, typed: !!out.nextTyped } : undefined
           return out.review
+        }).catch((e: unknown) => {
+          if (ended) return undefined
+          throw e
         })
-        if (r.skillRun && next && !next.typed) await send(ws, runSkillPrompt(file, next.name, workspace, r.skillRun.id), r.skillRun.session).catch(() => undefined)
+        if (r?.skillRun && next && !next.typed) await send(ws, runSkillPrompt(file, next.name, workspace, r.skillRun.id), r.skillRun.session).catch(() => undefined)
       },
       sleep: (ms) => waiter.next(ms),
       pause: (ms) => new Promise((ok) => setTimeout(ok, ms)),
