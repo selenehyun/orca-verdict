@@ -171,18 +171,21 @@ test('a diff holds the committed text, not what the text converter of the user m
 
 test('a side a file does not have at that commit reads as empty, so a review giving it as \'\' keeps its commit\'s diff', async () => {
   const { root, git } = await makeRepo()
-  await writeFile(join(root, 'src/new.ts'), 'n\n')
-  await git('rm', '-q', 'src/a.ts')
-  await git('add', '.')
-  await git('commit', '-q', '-m', 'add one, delete one')
-  const head = (await git('rev-parse', 'HEAD')).trim()
-  const real = await gitDiff(root, 'main', head)
-  const read = async (side: 'base' | 'head', path: string) => [`${side}:${path}`, await sideText(gitShow(root, side === 'base' ? `main...${head}` : head, path))] as const
-  // A new file: no base side.
-  const added = real.filter((f) => f.path === 'src/new.ts').map((f) => ({ ...f, content: { base: '', head: 'n\n' } }))
-  assert.equal(ownFiles([...added, ...real.filter((f) => f.path !== 'src/new.ts')], real, new Map([await read('base', 'src/new.ts'), await read('head', 'src/new.ts')])), false)
-  // A deleted file: no head side.
-  const deleted = real.filter((f) => f.path === 'src/a.ts').map((f) => ({ ...f, content: { base: 'one\ntwo\nthree\n', head: '' } }))
-  assert.equal(ownFiles([...deleted, ...real.filter((f) => f.path !== 'src/a.ts')], real, new Map([await read('base', 'src/a.ts'), await read('head', 'src/a.ts')])), false)
-  await rm(root, { recursive: true, force: true })
+  try {
+    await writeFile(join(root, 'src/new.ts'), 'n\n')
+    await git('rm', '-q', 'src/a.ts')
+    await git('add', '.')
+    await git('commit', '-q', '-m', 'add one, delete one')
+    const head = (await git('rev-parse', 'HEAD')).trim()
+    const real = await gitDiff(root, 'main', head)
+    const read = async (side: 'base' | 'head', path: string) => [`${side}:${path}`, await sideText(gitShow(root, side === 'base' ? `main...${head}` : head, path))] as const
+    // A new file: no base side.
+    const added = real.filter((f) => f.path === 'src/new.ts').map((f) => ({ ...f, content: { base: '', head: 'n\n' } }))
+    assert.equal(ownFiles([...added, ...real.filter((f) => f.path !== 'src/new.ts')], real, new Map([await read('base', 'src/new.ts'), await read('head', 'src/new.ts')])), false)
+    // A deleted file: no head side.
+    const deleted = real.filter((f) => f.path === 'src/a.ts').map((f) => ({ ...f, content: { base: 'one\ntwo\nthree\n', head: '' } }))
+    assert.equal(ownFiles([...deleted, ...real.filter((f) => f.path !== 'src/a.ts')], real, new Map([await read('base', 'src/a.ts'), await read('head', 'src/a.ts')])), false)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })

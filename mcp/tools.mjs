@@ -5449,7 +5449,7 @@ async function gitShow(cwd, ref, path) {
   const at2 = refs.length === 2 ? (await run(cwd, ["merge-base", ...refs])).trim() : ref;
   const text2 = await new Promise((resolve3) => execProgram("git", ["-C", cwd, "show", `${at2}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => resolve3(error ? void 0 : stdout)));
   if (text2 !== void 0) return text2;
-  const listed = await run(cwd, ["ls-tree", "--name-only", at2, "--", path]).catch(() => void 0);
+  const listed = await run(cwd, ["ls-tree", "--name-only", at2, "--", literal(path)]).catch(() => void 0);
   throw new Error(listed?.trim() === "" ? coded("git.noPath", { path, ref }) : `${path} is not in ${ref}`);
 }
 function gitDiff(cwd, base, head) {

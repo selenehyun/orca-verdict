@@ -211,7 +211,7 @@ export async function gitShow(cwd: string, ref: string, path: string): Promise<s
   const text = await new Promise<string | undefined>((resolve) => execProgram('git', ['-C', cwd, 'show', `${at}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => resolve(error ? undefined : stdout)))
   if (text !== undefined) return text
   // Not at that commit (an added file's base, a deleted file's head) has its own code; anything else is git failing.
-  const listed = await run(cwd, ['ls-tree', '--name-only', at, '--', path]).catch(() => undefined)
+  const listed = await run(cwd, ['ls-tree', '--name-only', at, '--', literal(path)]).catch(() => undefined)
   throw new Error(listed?.trim() === '' ? coded('git.noPath', { path, ref }) : `${path} is not in ${ref}`)
 }
 
