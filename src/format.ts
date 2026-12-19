@@ -21,7 +21,7 @@ export type FileNote = 'binary' | 'missing' | 'rebuilt' | 'renamed'
 export const FILE_NOTES: readonly FileNote[] = ['binary', 'missing', 'rebuilt', 'renamed']
 export type ReviewFile = { path: string; status?: FileStatus; hunks?: Hunk[]; content?: Partial<Record<CodeRef, string>>; note?: FileNote; previousPath?: string }
 /** A review of a GitHub PR opened by URL (no checkout): the diff is GitHub's at `headSha`. */
-export type GithubSource = { url: string; owner: string; repo: string; number: number; headSha: string; baseSha: string; filesCapped?: number }
+export type GithubSource = { url: string; owner: string; repo: string; number: number; headSha: string; baseSha: string; baseRef?: string; filesCapped?: number }
 export type DismissReason = 'false-positive' | 'intended' | 'out-of-scope'
 export type Decision = {
   state: 'accepted' | 'dismissed'
@@ -474,8 +474,8 @@ export function parseReview(text: string): ParseResult {
   if (data.github !== undefined) {
     const g = data.github
     const ok = isObj(g) && typeof g.url === 'string' && /^https:\/\/github\.com\//.test(g.url) && typeof g.owner === 'string' && typeof g.repo === 'string' && Number.isInteger(g.number) && typeof g.headSha === 'string' && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === 'string' && /^[0-9a-f]{40}$/.test(g.baseSha)
-    if (!ok) err('$.github: expected { url: https://github.com/…, owner, repo, number, headSha, baseSha, filesCapped? }')
-    else github = { url: g.url as string, owner: g.owner as string, repo: g.repo as string, number: g.number as number, headSha: g.headSha as string, baseSha: g.baseSha as string, ...(Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped as number } : {}) }
+    if (!ok) err('$.github: expected { url: https://github.com/…, owner, repo, number, headSha, baseSha, baseRef?, filesCapped? }')
+    else github = { url: g.url as string, owner: g.owner as string, repo: g.repo as string, number: g.number as number, headSha: g.headSha as string, baseSha: g.baseSha as string, ...(typeof g.baseRef === 'string' ? { baseRef: g.baseRef } : {}), ...(Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped as number } : {}) }
   }
   const skills = data.skills === undefined ? undefined : parseSkillList(data.skills)
   if (typeof skills === 'string') err(`$.skills: ${skills}`)

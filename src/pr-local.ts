@@ -30,6 +30,8 @@ export type PrInfo = {
   canPush: boolean
   projects: Project[]
   existing?: { id: string; name: string; path: string }
+  /** A workspace of these projects holds a branch of the PR's head name that is not this PR's (a fork's `main`, say). */
+  taken?: boolean
 }
 
 /** Orca projects on this machine with a remote on `repo` (owner/repo), with that remote's name. */
@@ -51,14 +53,25 @@ export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): 
   const meta = JSON.parse(await exec('gh', ['pr', 'view', String(ref.number), '--repo', repo, '--json', 'title,headRefName,isCrossRepository,maintainerCanModify'], process.cwd())) as { title: string; headRefName: string; isCrossRepository: boolean; maintainerCanModify: boolean }
   const projects = await projectsFor(orca, repo, exec)
   const { workspaces } = await orca.host.call('workspace.list')
-  const existing = workspaces.find((w) => projects.some((p) => p.id === w.projectId) && w.branch?.replace(/^refs\/heads\//, '') === meta.headRefName)
+  const named = workspaces.filter((w) => projects.some((p) => p.id === w.projectId) && w.branch?.replace(/^refs\/heads\//, '') === meta.headRefName)
+  // The same branch name is not the same PR (forks): only a worktree whose branch gh resolves to this PR is reused.
+  const prOf = (path: string) => exec('gh', ['pr', 'view', '--json', 'url'], path).then((out) => parsePrUrl((JSON.parse(out) as { url: string }).url), () => undefined)
+  let existing: (typeof workspaces)[number] | undefined
+  for (const w of named) {
+    const at = await prOf(w.path)
+    if (at && at.owner.toLowerCase() === ref.owner.toLowerCase() && at.repo.toLowerCase() === ref.repo.toLowerCase() && at.number === ref.number) {
+      existing = w
+      break
+    }
+  }
   return {
     title: meta.title,
     headRef: meta.headRefName,
     cross: meta.isCrossRepository,
     canPush: !meta.isCrossRepository || meta.maintainerCanModify,
     projects,
-    ...(existing ? { existing: { id: existing.id, name: existing.name, path: existing.path } } : {})
+    ...(existing ? { existing: { id: existing.id, name: existing.name, path: existing.path } } : {}),
+    ...(named.length && !existing ? { taken: true } : {})
   }
 }
 
@@ -100,10 +113,12 @@ export async function openPrLocally(
   if (!ws) throw new Error(coded('gh.local.lost'))
   step('checkout')
   const made = ws.branch?.replace(/^refs\/heads\//, '')
-  await exec('gh', ['pr', 'checkout', String(ref.number), '--repo', `${ref.owner}/${ref.repo}`], ws.path)
+  // git refuses a branch another worktree has checked out: then the PR's branch gets its own local name.
+  const local = info.taken ? `pr-${ref.number}` : info.headRef
+  await exec('gh', ['pr', 'checkout', String(ref.number), '--repo', `${ref.owner}/${ref.repo}`, ...(info.taken ? ['--branch', local] : [])], ws.path)
   if (!info.cross) await exec('git', ['branch', `--set-upstream-to=${p.remote}/${info.headRef}`], ws.path)
   // -d refuses a branch that holds anything not on the PR branch, so nothing is lost.
-  if (made && made !== info.headRef) await exec('git', ['branch', '-d', made], ws.path).catch(() => '')
+  if (made && made !== local) await exec('git', ['branch', '-d', made], ws.path).catch(() => '')
   step('open')
   return { file: await open(ws.path), workspaceId, created: true }
 }

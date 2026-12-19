@@ -16,7 +16,7 @@ const remotes: Record<string, string> = {
   '/p/vg': 'origin\thttps://github.com/selenehyun/vg (fetch)\n',
   '/p/remote': 'origin\tgit@github.com:selenehyun/verdict-sandbox.git (fetch)\n'
 }
-function fake(opts: { cross?: boolean; canModify?: boolean; workspaces?: unknown[]; made?: string; extra?: typeof projects } = {}) {
+function fake(opts: { cross?: boolean; canModify?: boolean; workspaces?: unknown[]; made?: string; extra?: typeof projects; prAt?: Record<string, string> } = {}) {
   const calls: { method: string; params: unknown }[] = []
   const cmds: string[] = []
   let made = false
@@ -33,6 +33,7 @@ function fake(opts: { cross?: boolean; canModify?: boolean; workspaces?: unknown
   } as unknown as OrcaWorkerApi
   const exec: Run = async (bin, args, cwd) => {
     cmds.push(`${cwd}$ ${bin} ${args.join(' ')}`)
+    if (bin === 'gh' && args[1] === 'view' && args.at(-1) === 'url') return JSON.stringify({ url: opts.prAt?.[cwd] ?? 'https://github.com/Selenehyun/verdict-sandbox/pull/1' })
     if (bin === 'gh' && args[1] === 'view') return meta(opts.cross, opts.canModify)
     if (args[0] === 'remote') return remotes[cwd] ?? ''
     if (args[0] === 'rev-parse') return 'a'.repeat(40) + '\n'
@@ -80,6 +81,13 @@ test('a workspace already on the PR branch opens; nothing is created or fetched'
   assert.deepEqual(await openPrLocally(f.orca, ref, undefined, () => {}, async (p) => p, new Set(), f.exec), { file: '/w/1', workspaceId: 'ws-1', created: false })
   assert.ok(!f.calls.some((c) => c.method === 'workspace.create'))
   assert.ok(!f.cmds.some((c) => c.includes('fetch')))
+})
+
+test('a workspace on a same-named branch of another PR (a fork\'s) is not reused: a new one, on a branch of its own', async () => {
+  const f = fake({ cross: true, made: 'pr-1', prAt: { '/w/1': 'https://github.com/selenehyun/verdict-sandbox/pull/9' }, workspaces: [{ id: 'ws-1', name: 'fix-x', projectId: 'sandbox', path: '/w/1', branch: 'refs/heads/fix/x' }] })
+  const out = await openPrLocally(f.orca, ref, undefined, () => {}, async (p) => p, new Set(), f.exec)
+  assert.deepEqual(out, { file: '/w/new', workspaceId: 'ws-new', created: true })
+  assert.ok(f.cmds.includes('/w/new$ gh pr checkout 1 --repo selenehyun/verdict-sandbox --branch pr-1'))
 })
 
 test('no project, or several without a choice: a reason, nothing created', async () => {

@@ -57,13 +57,13 @@ test('live write: pending review lifecycle, threads, replies, resolve, Viewed, s
   const file = threads.find((t) => t.subjectType === 'FILE')!.comments[0]
   await run('delete pending file comment', { op: 'delete', commentId: file.id })
   // 2. Discard, then build a second review and submit it as COMMENT.
-  await run('discard', { op: 'discard' })
+  await run('discard', { op: 'discard', pending: (await ctx()).pr.pending?.id ?? null })
   log('pending after discard', (await ctx()).pr.pending ?? null, 'threads', (await listThreads(gh, target!)).length)
   await run('line again', { op: 'thread', path: 'src/cart.ts', body: `kept ${stamp}`, anchor: { line: 4, side: 'RIGHT' } })
   await run('range again', { op: 'thread', path: 'src/cart.ts', body: `kept range ${stamp}`, anchor: { line: 10, side: 'RIGHT', startLine: 9, startSide: 'RIGHT' } })
   await run('file again', { op: 'thread', path: 'src/checkout.ts', body: `kept file ${stamp}` })
   await run('reply into pending', { op: 'reply', threadId: (await listThreads(gh, target!))[0].id, body: `pending reply ${stamp}` })
-  await run('submit COMMENT', { op: 'submit', event: 'COMMENT', body: `Verdict live test ${stamp}` })
+  await run('submit COMMENT', { op: 'submit', event: 'COMMENT', body: `Verdict live test ${stamp}`, pending: (await ctx()).pr.pending?.id ?? null })
   pr = (await ctx()).pr
   log('after submit', { pending: pr.pending ?? null, decision: pr.reviewDecision })
   threads = await listThreads(gh, target!)
@@ -78,8 +78,8 @@ test('live write: pending review lifecycle, threads, replies, resolve, Viewed, s
   await run('unviewed text', { op: 'viewed', path: 'src/text.ts', viewed: false })
   log('viewed', await listViewed(gh, target!))
   // 4. GitHub forbids approving or requesting changes on your own PR: the error path.
-  await run('APPROVE own PR', { op: 'submit', event: 'APPROVE', body: 'should be refused' })
-  await run('REQUEST_CHANGES own PR', { op: 'submit', event: 'REQUEST_CHANGES', body: 'should be refused' })
+  await run('APPROVE own PR', { op: 'submit', event: 'APPROVE', body: 'should be refused', pending: null })
+  await run('REQUEST_CHANGES own PR', { op: 'submit', event: 'REQUEST_CHANGES', body: 'should be refused', pending: null })
   // 5. A stale snapshot is refused before anything is sent.
   try {
     await mutate(gh, target!, { pr: (await ctx()).pr, expectedHead: '0'.repeat(40) }, { op: 'reply', threadId: t0.id, body: 'stale' })
@@ -116,7 +116,7 @@ test('live write: a single comment, a pending review comment, then both removed'
   const refused = await run({ op: 'single', path: 'src/cart.ts', body: 'nope', anchor: { line: 4, side: 'RIGHT' } }).then(() => 'sent', (e: GhError) => e.code)
   assert.equal(refused, 'invalid')
   await run({ op: 'delete', commentId: posted.id })
-  await run({ op: 'discard' })
+  await run({ op: 'discard', pending: (await prMeta(gh, target)).pending?.id ?? null })
   assert.equal(await mineOf(single), undefined)
   assert.equal(await mineOf(pendingBody), undefined)
   assert.equal((await prMeta(gh, target)).pending ?? null, null)

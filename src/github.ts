@@ -211,15 +211,15 @@ const PR_AT = 'repository(owner: $owner, name: $repo) { pullRequest(number: $num
 
 /** The PR now. `body` (the description, up to 65k chars) only when asked: write checks call this often and need none of it. */
 export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean } = {}): Promise<PrMeta> {
-  type R = { viewer: { login: string }; repository: { pullRequest: { id: string; number: number; url: string; title: string; body?: string | null; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; comments: { totalCount: number } }[] } } | null } | null }
+  type R = { viewer: { login: string }; repository: { pullRequest: { id: string; number: number; url: string; title: string; body?: string | null; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; baseRefName: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; comments: { totalCount: number } }[] } } | null } | null }
   const d = await gh.graphql<R>(
-    `query(${PR_ARGS}) { viewer { login } ${PR_AT} id number url title ${o.body ? 'body ' : ''}state isDraft reviewDecision author { login } baseRefOid headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id comments { totalCount } } } } } }`,
+    `query(${PR_ARGS}) { viewer { login } ${PR_AT} id number url title ${o.body ? 'body ' : ''}state isDraft reviewDecision author { login } baseRefOid baseRefName headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id comments { totalCount } } } } } }`,
     { ...ref }
   )
   const p = d.repository?.pullRequest
   if (!p) throw new GhError('notFound', `${ref.owner}/${ref.repo}#${ref.number}`)
   const pend = p.reviews.nodes[0]
-  return { id: p.id, owner: ref.owner, repo: ref.repo, number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount } } : {}) }
+  return { id: p.id, owner: ref.owner, repo: ref.repo, number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, ...(p.baseRefName ? { baseRef: p.baseRefName } : {}), headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount } } : {}) }
 }
 
 /** Every review thread, with every comment (a thread's own comment pages fetched by its node id). */
@@ -270,8 +270,9 @@ export type Mutation =
   | { op: 'edit'; commentId: string; body: string }
   | { op: 'delete'; commentId: string }
   | { op: 'viewed'; path: string; viewed: boolean }
-  | { op: 'submit'; event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; body: string }
-  | { op: 'discard' }
+  /** `pending`: the pending review the person saw (null: none); another one on GitHub now refuses the write. */
+  | { op: 'submit'; event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; body: string; pending: string | null }
+  | { op: 'discard'; pending: string | null }
 
 /** What a mutation needs to know about the PR right before it runs. */
 export type WriteContext = { pr: PrMeta; expectedHead: string; localHead?: string }
@@ -309,6 +310,8 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
   const stale = staleness(ctx, m)
   if (stale) throw stale
   const { pr } = ctx
+  // Submit and discard act on the pending review the person saw, not one made since (on the web, say).
+  if ((m.op === 'submit' || (m.op === 'discard' && pr.pending)) && m.pending !== (pr.pending?.id ?? null)) throw new GhError('invalid', 'the pending review changed on GitHub: refresh, then try again')
   const started = new Date(Date.now() - 5_000).toISOString()
   // The pending review this call itself opened (not one read back after an unknown outcome, which may be the person's own).
   let created: string | undefined
@@ -324,6 +327,8 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
       throw again ? new GhError('notApplied', 'pending review') : e
     }
   }
+  // A lost answer's thread is found by its place too: the same text may be on another line of the file.
+  const placed = (t: GhThread, path: string, a?: LineAnchor) => t.path === path && (a ? t.line === a.line && t.diffSide === a.side && (t.startLine ?? t.line) === (a.startLine ?? a.line) : t.subjectType === 'FILE')
   let check: () => Promise<boolean>
   let run: () => Promise<unknown>
   let review: string | undefined
@@ -333,7 +338,7 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
       const a = m.anchor
       const input = { pullRequestReviewId: review, path: m.path, body: m.body, ...(a ? { subjectType: 'LINE', line: a.line, side: a.side, ...(a.startLine !== undefined ? { startLine: a.startLine, startSide: a.startSide } : {}) } : { subjectType: 'FILE' }) }
       run = () => gh.graphql(M.thread, { input }, { write: true })
-      check = async () => (await listThreads(gh, ref)).some((t) => t.path === m.path && t.comments.some((c) => c.author === pr.viewer && c.body === m.body && c.createdAt >= started))
+      check = async () => (await listThreads(gh, ref)).some((t) => placed(t, m.path, a) && t.comments.some((c) => c.author === pr.viewer && c.body === m.body && c.createdAt >= started))
       break
     }
     case 'single': {
@@ -342,7 +347,7 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
       const a = m.anchor
       const draft = { path: m.path, body: m.body, line: a.line, side: a.side, ...(a.startLine !== undefined ? { startLine: a.startLine, startSide: a.startSide } : {}) }
       run = () => gh.graphql(M.single, { pr: pr.id, commit: ctx.expectedHead, threads: [draft] }, { write: true })
-      check = async () => (await listThreads(gh, ref)).some((t) => t.path === m.path && t.comments.some((c) => c.author === pr.viewer && c.body === m.body && c.createdAt >= started))
+      check = async () => (await listThreads(gh, ref)).some((t) => placed(t, m.path, a) && t.comments.some((c) => c.author === pr.viewer && c.body === m.body && c.createdAt >= started))
       break
     }
     case 'reply':
@@ -442,9 +447,19 @@ async function diffTexts(base: string, head: string) {
 }
 
 export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review> {
-  type Pull = { title: string; body: string | null; html_url: string; changed_files: number; head: { sha: string }; base: { sha: string } }
-  const pull = await gh.rest<Pull>(`repos/${ref.owner}/${ref.repo}/pulls/${ref.number}`)
-  const { items, more } = await gh.restAll<RestFile>(`repos/${ref.owner}/${ref.repo}/pulls/${ref.number}/files?per_page=100`, FILES_CAP / 100)
+  type Pull = { title: string; body: string | null; html_url: string; changed_files: number; head: { sha: string }; base: { sha: string; ref?: string } }
+  const at = `repos/${ref.owner}/${ref.repo}/pulls/${ref.number}`
+  // The file list has no commit of its own: read the PR again after it, so a push in between is not labelled with the old head.
+  let pull = await gh.rest<Pull>(at)
+  let list = await gh.restAll<RestFile>(`${at}/files?per_page=100`, FILES_CAP / 100)
+  for (let tries = 1; ; tries++) {
+    const now = await gh.rest<Pull>(at)
+    if (now.head.sha === pull.head.sha && now.base.ref === pull.base.ref) break
+    if (tries >= 3) throw new GhError('stale', now.head.sha.slice(0, 7), { head: now.head.sha })
+    pull = now
+    list = await gh.restAll<RestFile>(`${at}/files?per_page=100`, FILES_CAP / 100)
+  }
+  const { items, more } = list
   if (!items.length) throw new GhError('invalid', 'the pull request changes no files')
   const contents = async (path: string, sha: string) => {
     const r = await gh.request(`repos/${ref.owner}/${ref.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`, { accept: 'application/vnd.github.raw' })
@@ -496,8 +511,9 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
     files,
     findings: [],
     notes: [],
-    id: `gh-${ref.owner}-${ref.repo}-${ref.number}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80),
-    github: { url: pull.html_url, owner: ref.owner, repo: ref.repo, number: ref.number, headSha: pull.head.sha, baseSha: pull.base.sha, ...(more || pull.changed_files > items.length ? { filesCapped: pull.changed_files } : {}) }
+    // The number survives the 80-char cap: a cut one would give two PRs one file.
+    id: `gh-${ref.owner}-${ref.repo}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 79 - String(ref.number).length) + `-${ref.number}`,
+    github: { url: pull.html_url, owner: ref.owner, repo: ref.repo, number: ref.number, headSha: pull.head.sha, baseSha: pull.base.sha, ...(pull.base.ref ? { baseRef: pull.base.ref } : {}), ...(more || pull.changed_files > items.length ? { filesCapped: pull.changed_files } : {}) }
   }
 }
 
