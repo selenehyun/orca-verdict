@@ -2,14 +2,14 @@
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
 import { type Answer, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, type Review, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, type Stop, verdictLabel, walkStops } from '../src/explain'
-import { ASK_AGAIN_MS, canAskAgain, finishSummary, needsDecision, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
+import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
 import { isStructured, looseHunks } from '../src/decisions'
 import { listTitle } from '../src/panel-model'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
-import { inTab, revertToDisk } from './sync'
+import { diskTags, inTab, revertToDisk } from './sync'
 import { mergeReview } from '../src/merge'
-import { focusTerminal, pendingActions, waits, whole, why } from './pending'
+import { focusTerminal, pendingActions, sent, waits, whole, why } from './pending'
 import { busyBtn, failNote, LONG } from './github'
 import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now } from './diff'
@@ -92,7 +92,7 @@ function finish(resendUnknown = false) {
   act({ type: 'submit', at: now() })
   const r = review
   sendHandoff(r)
-  const where = { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) }
+  const where = { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags() }
   // The worker writes the file; the tab goes back to the file's text first so Orca shows no unsaved dot.
   // A failure puts the review back into the tab (a refused revert: the submitted one), so nothing is lost.
   let asked = false
@@ -112,9 +112,8 @@ function finish(resendUnknown = false) {
         mine = mergeReview({ ...disk.review, github: mine.github, findings: bare, notes: [] }, disk.review, mine)
       }
       await revertToDisk(docApi, base).catch(() => setReview(mine))
-      asked = true
       sending = mine
-      return orca.plugin.request('review.handoff', { ...where, submitted: { text: serializeReview(mine), base }, ...(resendUnknown ? { resend: true as const } : {}) }, LONG).then(({ gen }) => watchHandoff(gen, true))
+      return sent('review.handoff', { ...where, submitted: { text: serializeReview(mine), base }, ...(resendUnknown ? { resend: true as const } : {}) }, LONG, () => (asked = true)).then(({ gen }) => watchHandoff(gen, true))
     })
     .catch((e: Error) => {
       if (review) docApi.change({ ok: true, review }) // a later worker write merges into it as usual
@@ -128,7 +127,7 @@ function finish(resendUnknown = false) {
 function askAgain(r: Review, resendUnknown = false) {
   sendHandoff(r)
   orca.plugin
-    .request('review.handoff', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), ...(resendUnknown ? { resend: true as const } : {}) }, LONG)
+    .request('review.handoff', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags(), again: true, ...(resendUnknown ? { resend: true as const } : {}) }, LONG)
     .then(({ gen }) => watchHandoff(gen, true))
     .catch((e: Error) => handoffEnded({ error: why(e) }))
 }
@@ -141,14 +140,13 @@ const checkHandoff = () =>
   presses.run('check', async () => {
     const r = unsure
     if (!r) return
-    const { text } = await whole('review.diskText', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) })
+    const { text } = await whole('review.diskText', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags() })
     const disk = parseReview(text)
     if (unsure !== r) return // handoff.done came meanwhile
-    const key = submissionKey(r)
     // Landed: the tab already has the worker's write (an outside write), whose hand-off the dialog shows.
-    if (disk.ok && disk.review.handoff?.key === key) return (unsure = handoff = undefined), mode.kind === 'finish' && setMode({ kind: 'none' }), render()
+    if (disk.ok && disk.review.handoff && !resend(r, disk.review.handoff.key).changed) return (unsure = handoff = undefined), mode.kind === 'finish' && setMode({ kind: 'none' }), render()
     // Written, not recorded as delivered: still going, unless the worker restarted since (it may have typed it before it went).
-    if (disk.ok && disk.review.status === 'submitted' && submissionKey(disk.review) === key) return restarted ? handoffEnded({ error: coded('handoff.unknown') }) : flash(t('handoff.stillGoing'), 6000)
+    if (disk.ok && disk.review.status === 'submitted' && !resend(r, submissionKey(disk.review)).changed) return restarted ? handoffEnded({ error: coded('handoff.unknown') }) : flash(t('handoff.stillGoing'), 6000)
     handoffEnded({ error: coded('handoff.notLanded') })
   })
 function handoffEnded(done: { result?: HandoffResult; error?: string }) {
@@ -188,7 +186,7 @@ export function againButton(r: Review) {
     againBusy = true
     render()
     orca.plugin
-      .request('review.again', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) }, LONG)
+      .request('review.again', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags() }, LONG)
       .then(({ gen }) => {
         // Its worker restarting ends it like review.againEnded would (unless that already came).
         unwatchAgain?.()
@@ -307,8 +305,8 @@ function fixBlock(f: Finding) {
       { class: 'label' },
       fixPending(f) && !fix.noChange ? h('b', { class: 'fixed-tag' }, t('fix.fixed')) : null,
       said,
-      // A fix of a finding dismissed since is marked too, but nothing more is asked for it.
-      fix.verdict && f.decision?.state !== 'dismissed' ? h('span', { class: 'verdict' }, t(fix.verdict === 'ok' ? 'fix.okDone' : 'fix.reopenedDone')) : null
+      // A fix of a finding dismissed since is marked too, but nothing more is asked for it. Its 확인 holds only while it answers the decision as it is now.
+      fix.verdict === 'reopened' ? (f.decision?.state !== 'dismissed' ? h('span', { class: 'verdict' }, t('fix.reopenedDone')) : null) : fix.verdict === 'ok' && f.decision && fixAnswers(fix, f.decision) ? h('span', { class: 'verdict' }, t(fix.verdict === 'ok' ? 'fix.okDone' : 'fix.reopenedDone')) : null
     ),
     fix.hunks.length ? fixHunks(f) : null
   )

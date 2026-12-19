@@ -28,8 +28,13 @@ const withFindings = (review: Review, ids: Set<string>, fn: (f: Finding) => Find
 })
 
 const sameDecision = (a: Decision | undefined, b: Decision) => a?.state === b.state && a.choice === b.choice && a.reason === b.reason && a.text === b.text
-/** Whether a fix was made for decision `d`; an older build's, which names no option, counts as made for it. */
-export const fixAnswers = (fix: Fix, d: Decision) => d.state === 'accepted' && (fix.choice === undefined || fix.choice === (d.choice ?? ''))
+/** Whether a fix was made for decision `d` as last sent: for its option, and read from a file that had that send (a late
+ *  reply to an earlier send of the same option is not; `read` is the newest send the file held, review_get_decisions).
+ *  A decision an older build sent (no sentAt) is answered by any fix for its option, an older build's (no choice) too;
+ *  one this build sent only by a fix that read it, so a fix from before it (an older build's included) does not.
+ *  The one rule: submit, review_attach_fix, the card, unfixed and roundDone ask it. */
+export const fixAnswers = (fix: Fix, d: Decision) =>
+  d.state === 'accepted' && (fix.choice === undefined || fix.choice === (d.choice ?? '')) && (d.sentAt === undefined || (fix.read !== undefined && fix.read >= d.sentAt))
 
 export function reduce(review: Review, action: Action): Result {
   switch (action.type) {
@@ -50,7 +55,11 @@ export function reduce(review: Review, action: Action): Result {
         entries: review.findings.filter((f) => ids.has(f.id)).map((f) => ({ id: f.id, decision: f.decision }))
       }
       // The decision it already has, pressed again, or the one last sent, put back: nothing to send, so it is as it was sent.
-      return { review: withFindings(review, ids, (f) => (sameDecision(f.decision, decision) ? f : handedOver(review, { ...f, decision }) ? { ...f, decision: { ...decision, submitted: true } } : { ...f, decision })), undo }
+      // Not over a submitted one: that went out after the last recorded hand-off (it may still be on its way), so the
+      // hand-off's key no longer says what the agent has.
+      // It keeps when it was last sent: put back, the fixes that read before that still do not answer it (fixAnswers).
+      const mine = (f: Finding): Decision => (f.decision?.sentAt ? { ...decision, sentAt: f.decision.sentAt } : decision)
+      return { review: withFindings(review, ids, (f) => (sameDecision(f.decision, decision) ? f : !f.decision?.submitted && handedOver(review, { ...f, decision }) ? { ...f, decision: { ...mine(f), submitted: true } } : { ...f, decision: mine(f) })), undo }
     }
     case 'restore': {
       const by = new Map(action.entries.map((e) => [e.id, e.decision]))
@@ -84,22 +93,23 @@ export function reduce(review: Review, action: Action): Result {
       if (!f?.fix) return { review }
       const reopened = action.verdict === 'reopened'
       return {
-        review: withFindings(review, new Set([f.id]), (x) => ({
+        // Only this finding: another one put back while a newer hand-off is on its way stays a draft (see choose above).
+        review: settled(withFindings(review, new Set([f.id]), (x) => ({
           ...x,
           fix: { ...x.fix!, verdict: action.verdict },
-          ...(reopened && x.decision ? { decision: { state: x.decision.state, ...(x.decision.reason ? { reason: x.decision.reason } : {}), ...(x.decision.text ? { text: x.decision.text } : {}), ...(x.decision.choice ? { choice: x.decision.choice } : {}), at: action.at } } : {})
-        })),
+          ...(reopened && x.decision ? { decision: { state: x.decision.state, ...(x.decision.reason ? { reason: x.decision.reason } : {}), ...(x.decision.text ? { text: x.decision.text } : {}), ...(x.decision.choice ? { choice: x.decision.choice } : {}), at: action.at, ...(x.decision.sentAt ? { sentAt: x.decision.sentAt } : {}) } } : {})
+        })), f.id),
         undo: { type: 'unjudge', id: f.id, fixAt: f.fix.at, verdict: f.fix.verdict, decision: f.decision }
       }
     }
     case 'unjudge':
       return {
-        review: withFindings(review, new Set([action.id]), (f) => {
+        review: settled(withFindings(review, new Set([action.id]), (f) => {
           if (!f.fix || f.fix.at !== action.fixAt) return f
           const { verdict: _v, ...fix } = f.fix
           const { decision: _d, ...rest } = f
           return { ...rest, fix: action.verdict ? { ...fix, verdict: action.verdict } : fix, ...(action.decision ? { decision: action.decision } : {}) }
-        })
+        }), action.id)
       }
     case 'submit':
       return {
@@ -110,8 +120,10 @@ export function reduce(review: Review, action: Action): Result {
           findings: review.findings.map((f) => {
             if (!f.decision) return f
             // A fix belongs to the decision it was made for: another one sent now leaves the finding without an answer.
-            // An older build's fix does not say its option, so a pick sent now is taken as another one.
-            if (needsDecision(f)) return { ...f, decision: { ...f.decision, submitted: true }, ...(f.fix && !handedOver(review, f) && (!fixAnswers(f.fix, f.decision) || (f.fix.choice === undefined && f.decision.choice)) ? { fix: { ...f.fix, verdict: 'reopened' as const } } : {}) }
+            // Sent now (a new decision, or one whose fix was sent back, which 다시 열기 left unsubmitted): a fix that read the decisions before this does not answer it.
+            const sentAt = !f.decision.submitted ? { sentAt: action.at } : {}
+            const decision = { ...f.decision, submitted: true as const, ...sentAt }
+            if (needsDecision(f)) return { ...f, decision, ...(f.fix && !handedOver(review, f) && !fixAnswers(f.fix, decision) ? { fix: { ...f.fix, verdict: 'reopened' as const } } : {}) }
             const { decision: _drop, ...rest } = f
             return rest
           })
@@ -189,31 +201,92 @@ export function statusLine(f: Finding): string[] {
 
 /** Which submission this is: the submitted decisions (with a dismissal's reason and text), the newest note and the
  *  newest handed-over question on each finding, decided or not. A handoff with the same key is not made again. */
-const KEY_V = 'v4;'
+const KEY_V = 'v5;'
+// `%`, `,` and `:` escaped in the id and every value: the key splits on `,` and `:`, and this round-trips every string (a
+// lone surrogate too, where encodeURIComponent throws).
+const esc = (s: string) => s.replace(/[%,:]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
+const unesc = (s: string) => s.replace(/%(25|2c|3a)/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16)))
+// A key before v5 held the id raw and its values URI-encoded; it never held a string encodeURIComponent throws on.
+const uri = (s: string) => {
+  try {
+    return encodeURIComponent(s)
+  } catch {
+    return esc(s)
+  }
+}
+/** One finding in a key: its id and the rest, compared as a pair (the one compare rule: resend, handedOver). */
+type Entry = [id: string, rest: string]
 const newest = (f: Finding, handed: boolean) => f.thread.filter((e) => e.from === 'human' && (e.handoff !== false) === handed).at(-1)
-// The choice and the reason are encoded: an option's or a reason's text may hold the `,` and `:` the key is split on.
-const keyEntry = (f: Finding, choice = true, note = true, ask = true, why = true) => {
+const entryOf = (f: Finding, enc: (s: string) => string, choice = true, note = true, ask = true, why = true): Entry => {
   const d = f.decision?.submitted ? f.decision : undefined
   const last = note ? newest(f, false) : undefined
   const q = ask ? newest(f, true) : undefined
   // A reopened fix makes it a new submission: the finding goes back to the agent. So does a note or a question written after the hand-off.
-  return `${f.id}:${d?.state ?? 'open'}${choice && d?.choice ? `=${encodeURIComponent(d.choice)}` : ''}${why && (d?.reason || d?.text) ? `:why@${encodeURIComponent(`${d.reason ?? ''}/${d.text ?? ''}`)}` : ''}${f.fix?.verdict === 'reopened' ? `:reopened@${f.fix.at ?? ''}` : ''}${last ? `:note@${encodeURIComponent(last.id)}` : ''}${q ? `:ask@${encodeURIComponent(q.id)}` : ''}`
+  return [f.id, `${d?.state ?? 'open'}${choice && d?.choice ? `=${enc(d.choice)}` : ''}${why && (d?.reason || d?.text) ? `:why@${enc(`${d.reason ?? ''}/${d.text ?? ''}`)}` : ''}${f.fix?.verdict === 'reopened' ? `:reopened@${f.fix.at ?? ''}` : ''}${last ? `:note@${enc(last.id)}` : ''}${q ? `:ask@${enc(q.id)}` : ''}`]
 }
 const submitted = (r: Review) => r.findings.filter((f) => f.decision?.submitted || newest(f, true) || newest(f, false))
-export const submissionKey = (r: Review) => KEY_V + submitted(r).map((f) => keyEntry(f)).sort().join(',')
+export const submissionKey = (r: Review) =>
+  KEY_V +
+  submitted(r)
+    .map((f) => {
+      const [id, rest] = entryOf(f, esc)
+      return `${esc(id)}:${rest}`
+    })
+    .sort()
+    .join(',')
 
-/** The entries of a hand-off's key `sent`. A reopened fix that was sent and has since been replaced by a newer one is
- *  served: only its mark is gone, nothing to send. */
-const sentEntries = (findings: Finding[], sent: string): string[] => {
+/** The entries of a hand-off's key `sent`, or undefined when an older key reads more than one way. A reopened fix that
+ *  was sent and has since been replaced by a newer one is served: only its mark is gone, nothing to send. */
+const sentEntries = (findings: Finding[], sent: string): Entry[] | undefined => {
   const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at]))
-  return sent.replace(/^v\d+;/, '').split(',').filter(Boolean).map((x) => x.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at: string) => ((fixAt.get(x.split(':')[0]) ?? at) === at ? mark : '')))
+  const body = sent.replace(/^v\d+;/, '')
+  const list = sent.startsWith(KEY_V) ? body.split(',').filter(Boolean).map((x) => split(x)).map(([id, rest]): Entry => [unesc(id), rest]) : olderEntries(findings, body)
+  return list?.map(([id, rest]) => [id, rest.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at: string) => ((fixAt.get(id) ?? at) === at ? mark : ''))])
+}
+const split = (x: string): Entry => (x.includes(':') ? [x.slice(0, x.indexOf(':')), x.slice(x.indexOf(':') + 1)] : [x, ''])
+/** What one entry's rest may be: a state, then the choice, reason, reopened fix (its time holds `:`), note and question. */
+const ENTRY = /^(open|accepted|dismissed)(=[^:]*)?(:why@[^:]*)?(:reopened@.*?)?(:note@[^:]*)?(:ask@[^:]*)?$/
+/** A key before v5 holds ids raw, so an id may hold `,` and `:` and the body may read as other entries: every reading
+ *  of known ids followed by a well-formed rest (values were encoded, so a rest ends at the next `,`). More than one:
+ *  undefined (resend counts it as changed). */
+function olderEntries(findings: Finding[], body: string): Entry[] | undefined {
+  const state = new Set(findings.map((f) => f.id))
+  const readings: Entry[][] = []
+  const walk = (p: number, acc: Entry[]): void => {
+    if (readings.length > 16) return // a crafted key: ambiguous anyway
+    if (p >= body.length) return void readings.push(acc)
+    const end = (from: number) => (body.indexOf(',', from) < 0 ? body.length : body.indexOf(',', from))
+    let known = false
+    for (const id of state) {
+      if (!body.startsWith(`${id}:`, p)) continue
+      const from = p + id.length + 1
+      const rest = body.slice(from, end(from))
+      if (ENTRY.test(rest)) (known = true), walk(end(from) + 1, [...acc, [id, rest]])
+    }
+    // A finding no longer in the review: up to the next `,`.
+    const x = body.slice(p, end(p))
+    if (!known) walk(end(p) + 1, x ? [...acc, split(x)] : acc)
+  }
+  walk(0, [])
+  // More than one reading: never inferred from the file (its decisions may be the ones this very press saved). It counts
+  // as changed: a repeated hand-off is undone by the agent, a refused one loses the decision.
+  return readings.length === 1 ? readings[0] : undefined
 }
 /** Whether the agent has this finding's decision as it is now: marked submitted, or changed and put back to what the last
  *  hand-off sent. The one meaning of "handed over": reduce, unfixed, and the MCP tools that read or answer decisions. */
 export function handedOver(r: Pick<Review, 'findings' | 'handoff'>, f: Finding): boolean {
   if (!f.decision || f.decision.submitted || !r.handoff) return !!f.decision?.submitted
-  const mine = keyEntry({ ...f, decision: { ...f.decision, submitted: true } }, true, false, false)
-  return sentEntries([f], r.handoff.key).some((x) => x.replace(/:(?:note|ask)@[^:]*/g, '') === mine)
+  const [id, mine] = entryOf({ ...f, decision: { ...f.decision, submitted: true } }, r.handoff.key.startsWith(KEY_V) ? esc : uri, true, false, false)
+  // An older key that reads more than one way: not taken as handed over (it goes out again when sent).
+  return !!sentEntries(r.findings, r.handoff.key)?.some((x) => x[0] === id && x[1].replace(/:(?:note|ask)@[^:]*/g, '') === mine)
+}
+
+/** `r` with every decision the agent already has (handedOver: changed and put back, an older build's file) marked
+ *  submitted, as reduce marks a put-back: the list, the card and the drafts count read `submitted`. A decision made
+ *  after the hand-off (a reconnected tab's older draft while a newer one is on its way) is not confirmed by it. */
+export function settled(r: Review, only?: string): Review {
+  const due = (f: Finding) => (only === undefined || f.id === only) && !!f.decision && !f.decision.submitted && !!r.handoff && f.decision.at <= r.handoff.at && handedOver(r, f)
+  return r.findings.some(due) ? { ...r, findings: r.findings.map((f) => (due(f) ? { ...f, decision: { ...f.decision!, submitted: true } } : f)) } : r
 }
 
 /** What pressing send now would hand over, against the last hand-off's key (`sent`): `changed` counts the
@@ -222,24 +295,29 @@ export function resend(r: Review, sent: string | undefined): { key: string; chan
   const next = reduce(r, { type: 'submit', at: '' }).review
   const key = submissionKey(next)
   if (sent === undefined) return { key, changed: 0 }
-  // An older key had no reasons nor notes on undecided findings (v3), no questions (v2), nor notes and, at first,
+  // An older key held ids raw and values URI-encoded (v4), had no reasons nor notes on undecided findings (v3), no questions (v2), nor notes and, at first,
   // choices (unversioned, no `=`): rebuild ours the same way, keeping what the person changed after that hand-off.
   // No hand-off time to go by: nothing counts as later, as before (a duplicate is worse than a held send).
   const after = (at: string) => !!r.handoff && at > r.handoff.at
   const later = (f: Finding, handed: boolean) => f.thread.some((e) => e.from === 'human' && (e.handoff !== false) === handed && after(e.at))
   const [v2, v3] = [sent.startsWith('v2;'), sent.startsWith('v3;')]
-  const ours = sent.startsWith(KEY_V)
-    ? key.slice(KEY_V.length)
+  const [v4, v5] = [sent.startsWith('v4;'), sent.startsWith(KEY_V)]
+  const ours = v5 || v4
+    ? submitted(next).map((f) => entryOf(f, v5 ? esc : uri))
     : next.findings
         .filter((f) => f.decision?.submitted || (v3 && needsDecision(f) && newest(f, true)) || later(f, true) || later(f, false))
-        .map((f) => keyEntry(f, v2 || v3 || sent.includes('=') || after(f.decision?.at ?? ''), v2 || v3 || later(f, false), v3 || later(f, true), after(f.decision?.at ?? '')))
-        .join(',')
+        .map((f) => entryOf(f, uri, v2 || v3 || sent.includes('=') || after(f.decision?.at ?? ''), v2 || v3 || later(f, false), v3 || later(f, true), after(f.decision?.at ?? '')))
   // An older build let a finding outside the change keep a decision; submit now drops it, so its old entry is not a change.
-  const outside = new Set(sent.startsWith(KEY_V) ? [] : next.findings.filter((f) => !needsDecision(f)).map((f) => f.id))
-  const now = new Set(ours.split(',').filter(Boolean))
-  const was = new Set(sentEntries(next.findings, sent).filter((x) => !outside.has(x.split(':')[0])))
-  const differ = [...now].filter((x) => !was.has(x)).concat([...was].filter((x) => !now.has(x)))
-  return { key, changed: new Set(differ.map((x) => x.split(':')[0])).size }
+  const outside = new Set(v5 || v4 ? [] : next.findings.filter((f) => !needsDecision(f)).map((f) => f.id))
+  const entries = sentEntries(r.findings, sent)
+  // An older key that reads more than one way: every finding counts as changed, so nothing goes out or ends on its own
+  // (ask again, a finished round), and a press sends it all.
+  if (!entries) return { key, changed: Math.max(1, new Set(ours.map((x) => x[0])).size) }
+  const was = entries.filter((x) => !outside.has(x[0]))
+  const pair = (x: Entry) => JSON.stringify(x)
+  const [nowSet, wasSet] = [new Set(ours.map(pair)), new Set(was.map(pair))]
+  const differ = ours.filter((x) => !wasSet.has(pair(x))).concat(was.filter((x) => !nowSet.has(pair(x))))
+  return { key, changed: new Set(differ.map((x) => x[0])).size }
 }
 
 /** Why a send is refused now: one is in flight, this same set of decisions was already handed over, or it may have been
@@ -321,8 +399,9 @@ function hunkId(path: string, at: string, lines: DiffLine[]) {
 const NEAR = 3
 function inFinding(r: Review, path: string, from: number, to: number) {
   return r.findings.some((f) => {
-    if (f.file !== path) return false
-    if (from <= (f.endLine ?? f.line) + NEAR && to >= f.line - NEAR) return true
+    if (f.file === path && from <= (f.endLine ?? f.line) + NEAR && to >= f.line - NEAR) return true
+    // Its fix's lines, in the file the fix is in (it may have renamed the finding's).
+    if ((f.fix?.path ?? f.file) !== path) return false
     const fixed = (f.fix?.hunks ?? []).flatMap((h) => h.lines).flatMap((l) => (l.newNo !== undefined && l.type !== 'ctx' ? [l.newNo] : []))
     return fixed.some((n) => n >= from && n <= to)
   })

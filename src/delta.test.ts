@@ -112,7 +112,7 @@ test('a round: over only when every accepted finding has its fix; the fix of a r
     const s = reduce(r, { type: 'submit', at }).review
     return { ...s, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(s) } }
   }
-  const fixed = (r: Review, id: string, fixAt: string): Review => ({ ...withFinding(r, id, (f) => ({ ...f, fix: { base: 'abc1234', at: fixAt, hunks: [] } })), status: 'fixing' })
+  const fixed = (r: Review, id: string, fixAt: string): Review => ({ ...withFinding(r, id, (f) => ({ ...f, fix: { base: 'abc1234', at: fixAt, read: fixAt, hunks: [] } })), status: 'fixing' })
   let r = send(reduce(load(), { type: 'accept', ids: ['b1', 'b2'], at }).review)
   r = fixed(r, 'b1', later)
   assert.equal(roundDone(r), false, 'b2 has none yet')
@@ -131,27 +131,67 @@ test('a round: over only when every accepted finding has its fix; the fix of a r
 })
 
 test('a fix belongs to the decision it was made for: another choice sent later, or dismissed and accepted again, owes a new answer', () => {
-  const send = (r: Review): Review => {
-    const s = reduce(r, { type: 'submit', at }).review
+  const send = (r: Review, when = at): Review => {
+    const s = reduce(r, { type: 'submit', at: when }).review
     return { ...s, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(s) } }
   }
-  const answer = (r: Review, choice: string, fixAt: string): Review => withFinding(r, 'b1', (f) => ({ ...f, fix: { base: 'abc1234', at: fixAt, hunks: [], noChange: 'as is', choice } }))
+  const answer = (r: Review, choice: string, fixAt: string): Review => withFinding(r, 'b1', (f) => ({ ...f, fix: { base: 'abc1234', at: fixAt, read: fixAt, hunks: [], noChange: 'as is', choice } }))
   const queued = reduce(answer(send(reduce(load(), { type: 'choose', ids: ['b1'], choice: 'Use a queue', at }).review), 'Use a queue', at), { type: 'fixVerdict', id: 'b1', verdict: 'ok', at }).review
   assert.equal(roundDone(queued), true)
-  let r = send(reduce(queued, { type: 'choose', ids: ['b1'], choice: 'Keep it', at: later }).review)
+  let r = send(reduce(queued, { type: 'choose', ids: ['b1'], choice: 'Keep it', at: later }).review, later)
   assert.deepEqual([roundDone(r), unfixed(r).map((f) => f.id)], [false, ['b1']])
   r = answer(r, 'Keep it', later)
   assert.deepEqual([roundDone(r), resend(r, r.handoff!.key).changed], [true, 0])
   // The same choice pressed again, or changed and put back before sending, owes nothing.
   assert.equal(roundDone(reduce(queued, { type: 'choose', ids: ['b1'], choice: 'Use a queue', at: later }).review), true)
   assert.deepEqual(unfixed(send(reduce(reduce(queued, { type: 'choose', ids: ['b1'], choice: 'Keep it', at: later }).review, { type: 'choose', ids: ['b1'], choice: 'Use a queue', at: later }).review)), [])
-  // An older build's fix does not name its option: another pick is owed an answer, the same one is not.
-  const old = withFinding(queued, 'b1', (f) => ({ ...f, fix: { ...f.fix!, choice: undefined } }))
-  assert.deepEqual([unfixed(old).length, unfixed(send(reduce(old, { type: 'choose', ids: ['b1'], choice: 'Keep it', at: later }).review)).map((f) => f.id)], [0, ['b1']])
+  // An older build's fix and send name no option and no read: the same pick is answered, another one sent now is owed.
+  const old = withFinding(queued, 'b1', (f) => ({ ...f, fix: { ...f.fix!, choice: undefined, read: undefined }, decision: { ...f.decision!, sentAt: undefined } }))
+  assert.deepEqual([unfixed(old).length, unfixed(send(reduce(old, { type: 'choose', ids: ['b1'], choice: 'Keep it', at: later }).review, later)).map((f) => f.id)], [0, ['b1']])
   // Changed and put back to what was sent: handed over still, nothing to send.
   const put = reduce(reduce(queued, { type: 'choose', ids: ['b1'], choice: 'Keep it', at: later }).review, { type: 'choose', ids: ['b1'], choice: 'Use a queue', at: later }).review
   assert.deepEqual([put.findings.find((f) => f.id === 'b1')!.decision!.submitted, resend(put, put.handoff!.key).changed], [true, 0])
   const accepted = answer(send(reduce(load(), { type: 'accept', ids: ['b1'], at }).review), '', at)
-  const dismissed = send(reduce(accepted, { type: 'dismiss', ids: ['b1'], reason: 'intended', at: later }).review)
-  assert.deepEqual(unfixed(send(reduce(dismissed, { type: 'accept', ids: ['b1'], at: later }).review)).map((f) => f.id), ['b1'])
+  const dismissed = send(reduce(accepted, { type: 'dismiss', ids: ['b1'], reason: 'intended', at: later }).review, later)
+  assert.deepEqual(unfixed(send(reduce(dismissed, { type: 'accept', ids: ['b1'], at: later }).review, later)).map((f) => f.id), ['b1'])
+})
+
+test('finding ids holding the key\'s own ":" and ",": the round ends, and a key written before ids were encoded still matches', () => {
+  const named = (r: Review): Review => ({ ...r, findings: r.findings.map((f) => (f.id === 'b1' ? { ...f, id: 'auth.ts:41' } : f.id === 'b2' ? { ...f, id: 'a,b' } : f)) })
+  const send = (r: Review): Review => {
+    const s = reduce(r, { type: 'submit', at }).review
+    return { ...s, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(s) } }
+  }
+  const fixed = (r: Review, id: string, fixAt: string): Review => ({ ...withFinding(r, id, (f) => ({ ...f, fix: { base: 'abc1234', at: fixAt, read: fixAt, hunks: [] } })), status: 'fixing' })
+  let r = fixed(fixed(send(reduce(named(load()), { type: 'accept', ids: ['auth.ts:41', 'a,b'], at }).review), 'auth.ts:41', later), 'a,b', later)
+  r = fixed(send(reduce(r, { type: 'fixVerdict', id: 'auth.ts:41', verdict: 'reopened', at: later }).review), 'auth.ts:41', '2026-12-17T12:00:00Z')
+  assert.deepEqual([resend(r, r.handoff!.key).changed, roundDone(r)], [0, true])
+  // A key from before v5 holds ids raw.
+  const raw = r.handoff!.key.replace('v5;', 'v4;').replace('auth.ts%3a41', 'auth.ts:41').replace('a%2cb', 'a,b')
+  assert.equal(raw.includes('auth.ts:41:accepted') && raw.includes('a,b:accepted'), true)
+  assert.equal(resend(r, raw).changed, 0)
+})
+
+test('ids that read as another id once encoded, or that encodeURIComponent cannot encode, compare as themselves', () => {
+  const ids = new Map([['b1', 'foo:7'], ['b2', 'foo%3A7'], ['w1', '\ud800'], ['w2', 'a:accepted,b']])
+  // `a:accepted,b` stays undecided, with a question handed over: an entry `…:open:ask@q`.
+  const named = (r: Review): Review => ({ ...r, findings: r.findings.map((f) => ({ ...f, id: ids.get(f.id) ?? f.id, ...(f.id === 'w2' ? { thread: [{ id: 'q', from: 'human' as const, text: 'Why?', at }] } : {}) })) })
+  const s = reduce(reduce(named(load()), { type: 'accept', ids: ['foo:7', 'foo%3A7', '\ud800'], at }).review, { type: 'submit', at }).review
+  const r: Review = { ...s, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(s) } }
+  assert.equal(resend(r, r.handoff!.key).changed, 0)
+  // The same hand-off in a key from before v5, which held ids raw: nothing changed either.
+  const raw = r.handoff!.key.replace('v5;', 'v4;').replace('foo%3a7', 'foo:7').replace('foo%253A7', 'foo%3A7').replace('a%3aaccepted%2cb', 'a:accepted,b')
+  assert.equal(raw.includes('a:accepted,b:open:ask@q'), true)
+  assert.equal(resend(r, raw).changed, 0)
+})
+
+test('an older key that reads more than one way counts as changed, whatever the file holds now', () => {
+  const ids = new Map([['b1', 'a'], ['b2', 'b'], ['w2', 'a:accepted,b']])
+  const named = (r: Review): Review => ({ ...r, findings: r.findings.map((f) => ({ ...f, id: ids.get(f.id) ?? f.id, thread: [] })) })
+  const sent = (accept: string[]): Review => ({ ...reduce(reduce(named(load()), { type: 'accept', ids: accept, at }).review, { type: 'submit', at }).review, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: 'v4;a:accepted,b:accepted' } })
+  // `a` and `b` accepted and submitted fit one reading, `a:accepted,b` the other: the file cannot say which was sent.
+  assert.ok(resend(sent(['a', 'b']), 'v4;a:accepted,b:accepted').changed > 0)
+  // Sent as the one decision `a:accepted,b`, then cleared, and a and b accepted.
+  const cleared = reduce(reduce(sent(['a:accepted,b']), { type: 'restore', entries: [{ id: 'a:accepted,b' }] }).review, { type: 'accept', ids: ['a', 'b'], at: later }).review
+  assert.ok(resend(cleared, 'v4;a:accepted,b:accepted').changed > 0)
 })

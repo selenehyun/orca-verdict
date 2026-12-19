@@ -40,6 +40,11 @@ var en = {
   "handoff.agentBusy": "The agent that wrote the review is waiting for an answer in its terminal, so it wasn't handed over",
   "handoff.agentBusyWait": "The agent that wrote the review is waiting for an answer in its terminal. It's handed over once that's answered",
   "handoff.noFile": "No .orcareview file with this review's title and findings was found in the open workspaces",
+  "handoff.ambiguous": "Several files hold this review and the tab cannot tell which one it has open ({files}). Save the tab, or remove the copies you do not use, then try again",
+  "handoff.olderTab": "This tab is from an older Verdict, so its request cannot be told apart from a new hand-off. Reload the tab, then send or ask again",
+  "handoff.notThisFile": "The review file on disk is not the text this tab has open: it changed or moved since ({files}). Save the tab, or wait a moment, then try again",
+  "handoff.rebind": "This tab lost track of its review file (Verdict restarted, or the file moved or was deleted). It is finding it again: try once more",
+  "handoff.reopen": "This tab can no longer find its review file as it had it ({files}). Reopen the review file",
   "handoff.duplicate": "These decisions were already handed to the agent",
   "handoff.unsure": "Orca stopped waiting, but the hand-off may still be running. Check before sending again; it isn't sent twice.",
   "handoff.check": "Check",
@@ -683,6 +688,11 @@ var es = {
   "handoff.agentBusy": "El agente que escribi\xF3 la revisi\xF3n espera una respuesta en su terminal, as\xED que no se entreg\xF3",
   "handoff.agentBusyWait": "El agente que escribi\xF3 la revisi\xF3n espera una respuesta en su terminal. Se entregar\xE1 cuando se responda",
   "handoff.noFile": "No se encontr\xF3 en los espacios de trabajo abiertos ning\xFAn archivo .orcareview con el t\xEDtulo y las observaciones de esta revisi\xF3n",
+  "handoff.ambiguous": "Varios archivos contienen esta revisi\xF3n y la pesta\xF1a no puede saber cu\xE1l tiene abierto ({files}). Guarda la pesta\xF1a o elimina las copias que no uses y vuelve a intentarlo",
+  "handoff.olderTab": "Esta pesta\xF1a es de una versi\xF3n anterior de Verdict y su solicitud no se distingue de una entrega nueva. Recarga la pesta\xF1a y vuelve a enviar o a pedir",
+  "handoff.notThisFile": "El archivo de revisi\xF3n en disco no es el texto que tiene abierto esta pesta\xF1a: cambi\xF3 o se movi\xF3 ({files}). Guarda la pesta\xF1a o espera un momento y vuelve a intentarlo",
+  "handoff.rebind": "Esta pesta\xF1a perdi\xF3 su archivo de revisi\xF3n (Verdict se reinici\xF3, o el archivo se movi\xF3 o se borr\xF3). Lo est\xE1 buscando de nuevo: int\xE9ntalo otra vez",
+  "handoff.reopen": "Esta pesta\xF1a ya no encuentra su archivo de revisi\xF3n tal como lo ten\xEDa ({files}). Vuelve a abrir el archivo de revisi\xF3n",
   "handoff.duplicate": "Estas decisiones ya se entregaron al agente",
   "handoff.unsure": "Orca dej\xF3 de esperar, pero la entrega puede seguir en curso. Compru\xE9balo antes de volver a enviar; no se env\xEDa dos veces.",
   "handoff.check": "Comprobar",
@@ -1316,6 +1326,11 @@ var fr = {
   "handoff.agentBusy": "L'agent qui a \xE9crit la revue attend une r\xE9ponse dans son terminal : rien n'a \xE9t\xE9 transmis",
   "handoff.agentBusyWait": "L'agent qui a \xE9crit la revue attend une r\xE9ponse dans son terminal. Ce sera transmis une fois la r\xE9ponse donn\xE9e",
   "handoff.noFile": "Aucun fichier .orcareview avec le titre et les remarques de cette revue dans les espaces de travail ouverts",
+  "handoff.ambiguous": "Plusieurs fichiers contiennent cette revue et l'onglet ne peut pas savoir lequel il a ouvert ({files}). Enregistrez l'onglet ou supprimez les copies inutiles, puis r\xE9essayez",
+  "handoff.olderTab": "Cet onglet vient d'une ancienne version de Verdict : sa demande ne se distingue pas d'une nouvelle transmission. Rechargez l'onglet, puis envoyez ou redemandez",
+  "handoff.notThisFile": "Le fichier de revue sur le disque n'est pas le texte ouvert dans cet onglet : il a chang\xE9 ou a \xE9t\xE9 d\xE9plac\xE9 ({files}). Enregistrez l'onglet ou attendez un instant, puis r\xE9essayez",
+  "handoff.rebind": "Cet onglet a perdu son fichier de revue (Verdict a red\xE9marr\xE9, ou le fichier a \xE9t\xE9 d\xE9plac\xE9 ou supprim\xE9). Il le recherche : r\xE9essayez",
+  "handoff.reopen": "Cet onglet ne retrouve plus son fichier de revue tel qu'il l'avait ({files}). Rouvrez le fichier de revue",
   "handoff.duplicate": "Ces d\xE9cisions ont d\xE9j\xE0 \xE9t\xE9 confi\xE9es \xE0 l'agent",
   "handoff.unsure": "Orca a cess\xE9 d'attendre, mais la transmission est peut-\xEAtre encore en cours. V\xE9rifiez avant de renvoyer ; rien n'est envoy\xE9 deux fois.",
   "handoff.check": "V\xE9rifier",
@@ -1949,6 +1964,11 @@ var ja = {
   "handoff.agentBusy": "\u30EC\u30D3\u30E5\u30FC\u3092\u66F8\u3044\u305F\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u30BF\u30FC\u30DF\u30CA\u30EB\u3067\u56DE\u7B54\u3092\u5F85\u3063\u3066\u3044\u308B\u305F\u3081\u3001\u6E21\u305B\u307E\u305B\u3093\u3067\u3057\u305F",
   "handoff.agentBusyWait": "\u30EC\u30D3\u30E5\u30FC\u3092\u66F8\u3044\u305F\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u30BF\u30FC\u30DF\u30CA\u30EB\u3067\u56DE\u7B54\u3092\u5F85\u3063\u3066\u3044\u307E\u3059\u3002\u56DE\u7B54\u3057\u305F\u3089\u6E21\u3057\u307E\u3059",
   "handoff.noFile": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u3068\u540C\u3058\u30BF\u30A4\u30C8\u30EB\u3068\u6307\u6458\u3092\u6301\u3064 .orcareview \u30D5\u30A1\u30A4\u30EB\u304C\u3001\u958B\u3044\u3066\u3044\u308B\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306B\u898B\u3064\u304B\u308A\u307E\u305B\u3093",
+  "handoff.ambiguous": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u542B\u3080\u30D5\u30A1\u30A4\u30EB\u304C\u8907\u6570\u3042\u308A\u3001\u30BF\u30D6\u304C\u3069\u308C\u3092\u958B\u3044\u3066\u3044\u308B\u304B\u5224\u5225\u3067\u304D\u307E\u305B\u3093\uFF08{files}\uFF09\u3002\u30BF\u30D6\u3092\u4FDD\u5B58\u3059\u308B\u304B\u3001\u4F7F\u308F\u306A\u3044\u30B3\u30D4\u30FC\u3092\u524A\u9664\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044",
+  "handoff.olderTab": "\u3053\u306E\u30BF\u30D6\u306F\u53E4\u3044 Verdict \u306E\u3082\u306E\u3067\u3001\u4F9D\u983C\u3092\u65B0\u3057\u3044\u5F15\u304D\u6E21\u3057\u3068\u533A\u5225\u3067\u304D\u307E\u305B\u3093\u3002\u30BF\u30D6\u3092\u518D\u8AAD\u307F\u8FBC\u307F\u3057\u3066\u304B\u3089\u3001\u9001\u4FE1\u307E\u305F\u306F\u518D\u4F9D\u983C\u3057\u3066\u304F\u3060\u3055\u3044",
+  "handoff.notThisFile": "\u30C7\u30A3\u30B9\u30AF\u4E0A\u306E\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u304C\u3053\u306E\u30BF\u30D6\u3067\u958B\u3044\u3066\u3044\u308B\u5185\u5BB9\u3068\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002\u5909\u66F4\u307E\u305F\u306F\u79FB\u52D5\u3055\u308C\u3066\u3044\u307E\u3059\uFF08{files}\uFF09\u3002\u30BF\u30D6\u3092\u4FDD\u5B58\u3059\u308B\u304B\u3001\u5C11\u3057\u5F85\u3063\u3066\u304B\u3089\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044",
+  "handoff.rebind": "\u3053\u306E\u30BF\u30D6\u306F\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u898B\u5931\u3044\u307E\u3057\u305F(Verdict \u306E\u518D\u8D77\u52D5\u3001\u307E\u305F\u306F\u30D5\u30A1\u30A4\u30EB\u306E\u79FB\u52D5\u30FB\u524A\u9664)\u3002\u63A2\u3057\u76F4\u3057\u3066\u3044\u308B\u306E\u3067\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044",
+  "handoff.reopen": "\u3053\u306E\u30BF\u30D6\u306F\u958B\u3044\u3066\u3044\u305F\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u898B\u3064\u3051\u3089\u308C\u306A\u304F\u306A\u308A\u307E\u3057\u305F({files})\u3002\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u304D\u76F4\u3057\u3066\u304F\u3060\u3055\u3044",
   "handoff.duplicate": "\u3053\u306E\u5224\u65AD\u306F\u3059\u3067\u306B\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u6E21\u3057\u307E\u3057\u305F",
   "handoff.unsure": "Orca \u306F\u5F85\u3064\u306E\u3092\u3084\u3081\u307E\u3057\u305F\u304C\u3001\u5F15\u304D\u6E21\u3057\u306F\u307E\u3060\u9032\u884C\u4E2D\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002\u518D\u9001\u3059\u308B\u524D\u306B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u4E8C\u91CD\u306B\u306F\u9001\u308A\u307E\u305B\u3093\u3002",
   "handoff.check": "\u78BA\u8A8D",
@@ -2582,6 +2602,11 @@ var ko = {
   "handoff.agentBusy": "\uB9AC\uBDF0\uB97C \uC4F4 \uC5D0\uC774\uC804\uD2B8\uAC00 \uD130\uBBF8\uB110\uC5D0\uC11C \uB2F5\uC744 \uAE30\uB2E4\uB9AC\uACE0 \uC788\uC5B4 \uC804\uB2EC\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694",
   "handoff.agentBusyWait": "\uB9AC\uBDF0\uB97C \uC4F4 \uC5D0\uC774\uC804\uD2B8\uAC00 \uD130\uBBF8\uB110\uC5D0\uC11C \uB2F5\uC744 \uAE30\uB2E4\uB9AC\uACE0 \uC788\uC5B4\uC694. \uB2F5\uD558\uBA74 \uC804\uB2EC\uD560\uAC8C\uC694",
   "handoff.noFile": "\uC5F4\uB9B0 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0\uC11C \uC774 \uB9AC\uBDF0\uC640 \uC81C\uBAA9\xB7\uC9C0\uC801\uC774 \uAC19\uC740 .orcareview \uD30C\uC77C\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694",
+  "handoff.ambiguous": "\uC774 \uB9AC\uBDF0\uAC00 \uB4E0 \uD30C\uC77C\uC774 \uC5EC\uB7EC \uAC1C\uB77C \uD0ED\uC774 \uC5B4\uB290 \uD30C\uC77C\uC744 \uC5F4\uC5C8\uB294\uC9C0 \uC54C \uC218 \uC5C6\uC5B4\uC694({files}). \uD0ED\uC744 \uC800\uC7A5\uD558\uAC70\uB098 \uC4F0\uC9C0 \uC54A\uB294 \uC0AC\uBCF8\uC744 \uC9C0\uC6B4 \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694",
+  "handoff.olderTab": "\uC774 \uD0ED\uC740 \uC774\uC804 \uBC84\uC804\uC758 Verdict\uB77C \uC694\uCCAD\uC744 \uC0C8 \uC778\uACC4\uC640 \uAD6C\uBCC4\uD560 \uC218 \uC5C6\uC5B4\uC694. \uD0ED\uC744 \uB2E4\uC2DC \uBD88\uB7EC\uC628 \uB4A4 \uBCF4\uB0B4\uAC70\uB098 \uB2E4\uC2DC \uC694\uCCAD\uD558\uC138\uC694",
+  "handoff.notThisFile": "\uB514\uC2A4\uD06C\uC758 \uB9AC\uBDF0 \uD30C\uC77C\uC774 \uC774 \uD0ED\uC5D0 \uC5F4\uB9B0 \uB0B4\uC6A9\uACFC \uB2EC\uB77C\uC694. \uADF8\uC0AC\uC774 \uBC14\uB00C\uC5C8\uAC70\uB098 \uC62E\uACA8\uC84C\uC5B4\uC694({files}). \uD0ED\uC744 \uC800\uC7A5\uD558\uAC70\uB098 \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694",
+  "handoff.rebind": "\uC774 \uD0ED\uC774 \uC790\uAE30 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uB193\uCCE4\uC5B4\uC694(Verdict\uAC00 \uB2E4\uC2DC \uC2DC\uC791\uB410\uAC70\uB098 \uD30C\uC77C\uC774 \uC62E\uACA8\uC9C0\uAC70\uB098 \uC9C0\uC6CC\uC84C\uC5B4\uC694). \uB2E4\uC2DC \uCC3E\uB294 \uC911\uC774\uB2C8 \uD55C \uBC88 \uB354 \uC2DC\uB3C4\uD558\uC138\uC694",
+  "handoff.reopen": "\uC774 \uD0ED\uC774 \uC5F4\uC5C8\uB358 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uB354 \uC774\uC0C1 \uCC3E\uC744 \uC218 \uC5C6\uC5B4\uC694({files}). \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uB2E4\uC2DC \uC5EC\uC138\uC694",
   "handoff.duplicate": "\uC774 \uD310\uB2E8\uC740 \uC774\uBBF8 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC804\uB2EC\uD588\uC5B4\uC694",
   "handoff.unsure": "Orca\uAC00 \uAE30\uB2E4\uB9AC\uAE30\uB97C \uBA48\uCDC4\uC9C0\uB9CC \uC804\uB2EC\uC740 \uC544\uC9C1 \uC9C4\uD589 \uC911\uC77C \uC218 \uC788\uC5B4\uC694. \uB2E4\uC2DC \uBCF4\uB0B4\uAE30 \uC804\uC5D0 \uD655\uC778\uD558\uC138\uC694. \uB450 \uBC88 \uBCF4\uB0B4\uC9C0 \uC54A\uC544\uC694.",
   "handoff.check": "\uD655\uC778",
@@ -3215,6 +3240,11 @@ var pt = {
   "handoff.agentBusy": "O agente que escreveu a revis\xE3o est\xE1 esperando uma resposta no terminal, ent\xE3o nada foi entregue",
   "handoff.agentBusyWait": "O agente que escreveu a revis\xE3o est\xE1 esperando uma resposta no terminal. A entrega acontece depois da resposta",
   "handoff.noFile": "Nenhum arquivo .orcareview com o t\xEDtulo e os apontamentos desta revis\xE3o foi encontrado nos espa\xE7os de trabalho abertos",
+  "handoff.ambiguous": "V\xE1rios arquivos cont\xEAm esta revis\xE3o e a aba n\xE3o consegue saber qual deles est\xE1 aberto ({files}). Salve a aba ou remova as c\xF3pias que n\xE3o usa e tente de novo",
+  "handoff.olderTab": "Esta aba \xE9 de uma vers\xE3o anterior do Verdict, ent\xE3o o pedido n\xE3o se distingue de uma nova entrega. Recarregue a aba e envie ou pe\xE7a de novo",
+  "handoff.notThisFile": "O arquivo de revis\xE3o no disco n\xE3o \xE9 o texto aberto nesta aba: ele mudou ou foi movido ({files}). Salve a aba ou aguarde um momento e tente de novo",
+  "handoff.rebind": "Esta aba perdeu o arquivo da revis\xE3o (o Verdict reiniciou, ou o arquivo foi movido ou apagado). Ela est\xE1 procurando de novo: tente mais uma vez",
+  "handoff.reopen": "Esta aba n\xE3o encontra mais o arquivo da revis\xE3o como o tinha ({files}). Abra o arquivo da revis\xE3o de novo",
   "handoff.duplicate": "Essas decis\xF5es j\xE1 foram entregues ao agente",
   "handoff.unsure": "O Orca parou de esperar, mas a entrega ainda pode estar em andamento. Verifique antes de enviar de novo; nada \xE9 enviado duas vezes.",
   "handoff.check": "Verificar",
@@ -3848,6 +3878,11 @@ var zh = {
   "handoff.agentBusy": "\u64B0\u5199\u8BC4\u5BA1\u7684\u667A\u80FD\u4F53\u6B63\u5728\u7EC8\u7AEF\u4E2D\u7B49\u5F85\u56DE\u7B54\uFF0C\u672A\u80FD\u4EA4\u4ED8",
   "handoff.agentBusyWait": "\u64B0\u5199\u8BC4\u5BA1\u7684\u667A\u80FD\u4F53\u6B63\u5728\u7EC8\u7AEF\u4E2D\u7B49\u5F85\u56DE\u7B54\u3002\u56DE\u7B54\u540E\u4F1A\u4EA4\u4ED8",
   "handoff.noFile": "\u5728\u6253\u5F00\u7684\u5DE5\u4F5C\u533A\u4E2D\u627E\u4E0D\u5230\u6807\u9898\u548C\u610F\u89C1\u4E0E\u6B64\u8BC4\u5BA1\u76F8\u540C\u7684 .orcareview \u6587\u4EF6",
+  "handoff.ambiguous": "\u6709\u591A\u4E2A\u6587\u4EF6\u5305\u542B\u6B64\u8BC4\u5BA1\uFF0C\u6807\u7B7E\u9875\u65E0\u6CD5\u786E\u5B9A\u6253\u5F00\u7684\u662F\u54EA\u4E00\u4E2A\uFF08{files}\uFF09\u3002\u8BF7\u4FDD\u5B58\u6807\u7B7E\u9875\u6216\u5220\u9664\u4E0D\u7528\u7684\u526F\u672C\uFF0C\u7136\u540E\u91CD\u8BD5",
+  "handoff.olderTab": "\u6B64\u6807\u7B7E\u9875\u6765\u81EA\u65E7\u7248 Verdict\uFF0C\u65E0\u6CD5\u533A\u5206\u5176\u8BF7\u6C42\u4E0E\u65B0\u7684\u79FB\u4EA4\u3002\u8BF7\u91CD\u65B0\u52A0\u8F7D\u6807\u7B7E\u9875\uFF0C\u7136\u540E\u518D\u53D1\u9001\u6216\u91CD\u65B0\u8BF7\u6C42",
+  "handoff.notThisFile": "\u78C1\u76D8\u4E0A\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E0E\u6B64\u6807\u7B7E\u9875\u6253\u5F00\u7684\u5185\u5BB9\u4E0D\u4E00\u81F4\uFF1A\u5B83\u5DF2\u66F4\u6539\u6216\u79FB\u52A8\uFF08{files}\uFF09\u3002\u8BF7\u4FDD\u5B58\u6807\u7B7E\u9875\u6216\u7A0D\u5019\uFF0C\u7136\u540E\u91CD\u8BD5",
+  "handoff.rebind": "\u6B64\u6807\u7B7E\u9875\u627E\u4E0D\u5230\u5B83\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E86(Verdict \u5DF2\u91CD\u542F,\u6216\u6587\u4EF6\u88AB\u79FB\u52A8\u6216\u5220\u9664)\u3002\u6B63\u5728\u91CD\u65B0\u67E5\u627E,\u8BF7\u518D\u8BD5\u4E00\u6B21",
+  "handoff.reopen": "\u6B64\u6807\u7B7E\u9875\u518D\u4E5F\u627E\u4E0D\u5230\u5B83\u6253\u5F00\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E86({files})\u3002\u8BF7\u91CD\u65B0\u6253\u5F00\u8BC4\u5BA1\u6587\u4EF6",
   "handoff.duplicate": "\u8FD9\u4E9B\u5224\u65AD\u5DF2\u7ECF\u4EA4\u7ED9\u667A\u80FD\u4F53\u4E86",
   "handoff.unsure": "Orca \u5DF2\u505C\u6B62\u7B49\u5F85\uFF0C\u4F46\u4EA4\u63A5\u53EF\u80FD\u4ECD\u5728\u8FDB\u884C\u3002\u518D\u6B21\u53D1\u9001\u524D\u8BF7\u5148\u68C0\u67E5\uFF1B\u4E0D\u4F1A\u91CD\u590D\u53D1\u9001\u3002",
   "handoff.check": "\u68C0\u67E5",
@@ -4696,6 +4731,10 @@ var unconfirmedOf = (o) => o.unconfirmed === true ? { unconfirmed: true } : {};
 var MAX_ERRORS = 20;
 var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isLineNo = (v) => Number.isSafeInteger(v) && v > 0;
+var isPlace = (shown, path, line, outside, endLine) => {
+  const at2 = (n) => isLineNo(n) && typeof path === "string" && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true));
+  return at2(line) && (endLine === void 0 || at2(endLine) && endLine >= line);
+};
 var oneOf = (list, v) => typeof v === "string" && list.includes(v);
 function parseReview(text2) {
   let data;
@@ -4830,9 +4869,11 @@ function parseReview(text2) {
       const file = str2(f, "file", at2);
       const outside = f.kind === "pre-existing";
       const lines = file === void 0 || outside ? void 0 : newLines.get(file);
-      if (file !== void 0 && !outside && !newLines.has(file)) err(`${at2}.file: "${file}" is not one of files[].path`);
-      if (file !== void 0 && outside && !isRepoPath(file)) err(`${at2}.file: expected a path inside the repository`);
       const line = f.line;
+      if (file !== void 0 && !isPlace(newLines, file, line, outside)) {
+        if (!outside && !newLines.has(file)) err(`${at2}.file: "${file}" is not one of files[].path`);
+        if (outside && !isRepoPath(file)) err(`${at2}.file: expected a path inside the repository`);
+      }
       if (!isLineNo(line)) err(`${at2}.line: expected a positive integer`);
       else if (lines && !lines.has(line)) err(`${at2}.line: ${line} is not a new-side line shown in ${file}`);
       const endLine = f.endLine;
@@ -4858,11 +4899,14 @@ function parseReview(text2) {
           const fat = str2(f.fix, "at", `${at2}.fix`, true);
           const verdict = f.fix.verdict;
           const noChange = str2(f.fix, "noChange", `${at2}.fix`, true);
+          const read = str2(f.fix, "read", `${at2}.fix`, true);
+          const fpath = str2(f.fix, "path", `${at2}.fix`, true);
+          if (fpath !== void 0 && !isRepoPath(fpath)) err(`${at2}.fix.path: expected a path inside the repository`);
           if (verdict !== void 0 && verdict !== "ok" && verdict !== "reopened") err(`${at2}.fix.verdict: expected "ok" or "reopened"`);
           if (!commit && !fbase) err(`${at2}.fix: expected a commit, or the base of an uncommitted fix`);
           else {
             const notes2 = f.fix.notes === void 0 ? void 0 : parseFixNotes(f.fix.notes, hunks.length, `${at2}.fix.notes`, err);
-            fix = { ...commit ? { commit } : { base: fbase }, hunks, ...fat ? { at: fat } : {}, ...verdict === "ok" || verdict === "reopened" ? { verdict } : {}, ...notes2 ? { notes: notes2 } : {}, ...noChange && !hunks.length ? { noChange } : {}, ...typeof f.fix.choice === "string" ? { choice: f.fix.choice } : {} };
+            fix = { ...commit ? { commit } : { base: fbase }, hunks, ...fat ? { at: fat } : {}, ...verdict === "ok" || verdict === "reopened" ? { verdict } : {}, ...notes2 ? { notes: notes2 } : {}, ...noChange && !hunks.length ? { noChange } : {}, ...typeof f.fix.choice === "string" ? { choice: f.fix.choice } : {}, ...read ? { read } : {}, ...fpath && isRepoPath(fpath) ? { path: fpath } : {} };
           }
         }
       }
@@ -5069,7 +5113,8 @@ function parseDecision(raw, at2, err) {
     ...typeof raw.text === "string" && raw.text ? { text: raw.text } : {},
     ...typeof raw.choice === "string" && raw.choice ? { choice: raw.choice } : {},
     at: raw.at,
-    ...raw.submitted === true ? { submitted: true } : {}
+    ...raw.submitted === true ? { submitted: true } : {},
+    ...typeof raw.sentAt === "string" ? { sentAt: raw.sentAt } : {}
   };
 }
 function parseThread(raw, at2, err) {
@@ -5215,7 +5260,7 @@ function scaleOf(r) {
 var mustLevels = (r) => scaleOf(r).filter((l) => l.tone === "critical");
 
 // src/decisions.ts
-var fixAnswers = (fix, d) => d.state === "accepted" && (fix.choice === void 0 || fix.choice === (d.choice ?? ""));
+var fixAnswers = (fix, d) => d.state === "accepted" && (fix.choice === void 0 || fix.choice === (d.choice ?? "")) && (d.sentAt === void 0 || fix.read !== void 0 && fix.read >= d.sentAt);
 function findingState(f) {
   if (f.decision) return f.decision.state;
   const last = f.thread.at(-1);
@@ -5233,21 +5278,55 @@ function progress(review) {
   const text2 = [t("progress.decided", { decided, total }), ...must.length ? [t("progress.left", { label: mustLabel, n: blockingLeft })] : []].join(" \xB7 ");
   return { decided, total, blockingLeft, mustLabel, text: text2 };
 }
+var KEY_V = "v5;";
+var esc = (s) => s.replace(/[%,:]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
+var unesc = (s) => s.replace(/%(25|2c|3a)/g, (_m, h) => String.fromCharCode(parseInt(h, 16)));
+var uri = (s) => {
+  try {
+    return encodeURIComponent(s);
+  } catch {
+    return esc(s);
+  }
+};
 var newest = (f, handed) => f.thread.filter((e) => e.from === "human" && e.handoff !== false === handed).at(-1);
-var keyEntry = (f, choice = true, note = true, ask = true, why = true) => {
+var entryOf = (f, enc, choice = true, note = true, ask = true, why = true) => {
   const d = f.decision?.submitted ? f.decision : void 0;
   const last = note ? newest(f, false) : void 0;
   const q = ask ? newest(f, true) : void 0;
-  return `${f.id}:${d?.state ?? "open"}${choice && d?.choice ? `=${encodeURIComponent(d.choice)}` : ""}${why && (d?.reason || d?.text) ? `:why@${encodeURIComponent(`${d.reason ?? ""}/${d.text ?? ""}`)}` : ""}${f.fix?.verdict === "reopened" ? `:reopened@${f.fix.at ?? ""}` : ""}${last ? `:note@${encodeURIComponent(last.id)}` : ""}${q ? `:ask@${encodeURIComponent(q.id)}` : ""}`;
+  return [f.id, `${d?.state ?? "open"}${choice && d?.choice ? `=${enc(d.choice)}` : ""}${why && (d?.reason || d?.text) ? `:why@${enc(`${d.reason ?? ""}/${d.text ?? ""}`)}` : ""}${f.fix?.verdict === "reopened" ? `:reopened@${f.fix.at ?? ""}` : ""}${last ? `:note@${enc(last.id)}` : ""}${q ? `:ask@${enc(q.id)}` : ""}`];
 };
 var sentEntries = (findings, sent) => {
   const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at]));
-  return sent.replace(/^v\d+;/, "").split(",").filter(Boolean).map((x) => x.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at2) => (fixAt.get(x.split(":")[0]) ?? at2) === at2 ? mark : ""));
+  const body = sent.replace(/^v\d+;/, "");
+  const list = sent.startsWith(KEY_V) ? body.split(",").filter(Boolean).map((x) => split(x)).map(([id, rest]) => [unesc(id), rest]) : olderEntries(findings, body);
+  return list?.map(([id, rest]) => [id, rest.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at2) => (fixAt.get(id) ?? at2) === at2 ? mark : "")]);
 };
+var split = (x) => x.includes(":") ? [x.slice(0, x.indexOf(":")), x.slice(x.indexOf(":") + 1)] : [x, ""];
+var ENTRY = /^(open|accepted|dismissed)(=[^:]*)?(:why@[^:]*)?(:reopened@.*?)?(:note@[^:]*)?(:ask@[^:]*)?$/;
+function olderEntries(findings, body) {
+  const state = new Set(findings.map((f) => f.id));
+  const readings = [];
+  const walk = (p, acc) => {
+    if (readings.length > 16) return;
+    if (p >= body.length) return void readings.push(acc);
+    const end = (from) => body.indexOf(",", from) < 0 ? body.length : body.indexOf(",", from);
+    let known2 = false;
+    for (const id of state) {
+      if (!body.startsWith(`${id}:`, p)) continue;
+      const from = p + id.length + 1;
+      const rest = body.slice(from, end(from));
+      if (ENTRY.test(rest)) known2 = true, walk(end(from) + 1, [...acc, [id, rest]]);
+    }
+    const x = body.slice(p, end(p));
+    if (!known2) walk(end(p) + 1, x ? [...acc, split(x)] : acc);
+  };
+  walk(0, []);
+  return readings.length === 1 ? readings[0] : void 0;
+}
 function handedOver(r, f) {
   if (!f.decision || f.decision.submitted || !r.handoff) return !!f.decision?.submitted;
-  const mine = keyEntry({ ...f, decision: { ...f.decision, submitted: true } }, true, false, false);
-  return sentEntries([f], r.handoff.key).some((x) => x.replace(/:(?:note|ask)@[^:]*/g, "") === mine);
+  const [id, mine] = entryOf({ ...f, decision: { ...f.decision, submitted: true } }, r.handoff.key.startsWith(KEY_V) ? esc : uri, true, false, false);
+  return !!sentEntries(r.findings, r.handoff.key)?.some((x) => x[0] === id && x[1].replace(/:(?:note|ask)@[^:]*/g, "") === mine);
 }
 var unfixed = (r) => r.findings.filter((f) => f.decision?.state === "accepted" && handedOver(r, f) && (f.fix ? f.fix.verdict === "reopened" || !fixAnswers(f.fix, f.decision) : !(r.status === "done" && f.decision.choice)));
 var SUMMARY_MAX = 60;
@@ -5510,6 +5589,10 @@ async function gitWorkingDiff(cwd, path) {
     out = await run(await gitTop(cwd), [...DIFF, "-U3", "--no-index", "--", "/dev/null", path], [0, 1]);
   return { base, files: parseUnifiedDiff(out) };
 }
+async function gitSnapshot(cwd) {
+  const stash = (await run(cwd, ["stash", "create"])).trim();
+  return stash || (await run(cwd, ["rev-parse", "HEAD"])).trim();
+}
 var gitHead = (cwd) => run(cwd, ["rev-parse", "HEAD"]).then((x) => x.trim(), () => "");
 
 // src/cursor/cue.ts
@@ -5710,9 +5793,11 @@ async function syncedLedger(root, branch) {
 }
 var NEAR = 3;
 var NEIGHBOUR = 10;
-async function placeOf(root, e, head) {
+async function placeOf(root, e, head, diffs) {
   if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return { changed: false, at: [[e.line, e.line]] };
-  const out = await run(root, [...DIFF, "-U0", e.commit, ...isSafeRef(head) ? [head] : [], "--", literal(e.file)]).catch(() => void 0);
+  const read = () => run(root, [...DIFF, "-U0", e.commit, ...isSafeRef(head) ? [head] : [], "--", literal(e.file)]).catch(() => void 0);
+  const key = head && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(head) ? `${e.commit}\0${head}\0${e.file}` : void 0;
+  const out = await (key === void 0 ? read() : diffs.get(key) ?? diffs.set(key, read()).get(key));
   if (out === void 0) return { changed: true, at: [[0, Infinity]] };
   const quotes = (e.quote ?? "").split("\n").map(norm2).filter((q) => q.length >= 8);
   let shift = 0;
@@ -5729,7 +5814,7 @@ async function placeOf(root, e, head) {
   }
   return { changed: changed || at2.length > 0, at: [...at2, [e.line + shift, e.line + shift]] };
 }
-async function decidedBefore(root, l, f, heads) {
+async function decidedBefore(root, l, f, heads, diffs = /* @__PURE__ */ new Map(), tree) {
   let here;
   let near;
   for (const entry2 of l.entries.filter((e) => e.file === f.file).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0)) {
@@ -5737,7 +5822,7 @@ async function decidedBefore(root, l, f, heads) {
     const quoted = sameText(entry2.quote, f.quote);
     const alike = equal || sameSymptom({ file: entry2.file, title: entry2.title }, { file: f.file, title: f.title });
     if (!quoted && !alike) continue;
-    const places = await Promise.all(heads.map((h) => placeOf(root, entry2, h)));
+    const places = await Promise.all(heads.map((h) => placeOf(root, entry2, h ?? tree, diffs)));
     const changed = places.some((p) => p.changed);
     const at2 = places.flatMap((p) => p.at);
     if (heads.includes(void 0)) at2.push([entry2.line, entry2.line]);
@@ -5862,9 +5947,10 @@ function fromSelfReview(r) {
   for (const it of Array.isArray(r.items) ? r.items : []) {
     if (!isObj4(it)) continue;
     const n = it.n;
-    const loc = Array.isArray(it.locations) ? it.locations.find(isObj4) : void 0;
+    const locations = (Array.isArray(it.locations) ? it.locations.filter(isObj4) : []).filter((l) => typeof l.path === "string" && Number.isInteger(l.line));
+    const loc = locations[0];
     const title = str(it.title);
-    if (!loc || typeof loc.path !== "string" || !Number.isInteger(loc.line) || !title) {
+    if (!loc || !title) {
       skipped.push(`item ${String(n)}: no location in the code${title ? ` ("${clip(title, 40)}")` : ""}`);
       continue;
     }
@@ -5880,7 +5966,7 @@ function fromSelfReview(r) {
       id: `n${String(n)}`,
       file: loc.path,
       line: loc.line,
-      ...Number.isInteger(loc.endLine) && loc.endLine >= loc.line ? { endLine: loc.endLine } : {},
+      locations: locations.map((l) => ({ path: l.path, line: l.line, ...Number.isInteger(l.endLine) && l.endLine >= l.line ? { endLine: l.endLine } : {} })),
       severity: sev,
       kind,
       title,
@@ -5921,6 +6007,7 @@ function fromCodeReview(data) {
       id: `cc${i + 1}`,
       file: f.file,
       line: f.line,
+      locations: [{ path: f.file, line: f.line }],
       severity: sev,
       kind: sev === "pre_existing" ? "pre-existing" : "defect",
       title: summary,
@@ -6024,8 +6111,8 @@ var linesIn = (text2, from) => {
 };
 async function linesOf(top, repo, files, path, side) {
   const whole = (text2, from) => {
-    const ls = text2.split("\n");
-    return { at: (n) => shown.get(n) ?? ls[n - 1], from };
+    const ls = linesIn(text2, from);
+    return { at: (n) => shown.get(n) ?? ls.at(n), from };
   };
   const f = files.find((x) => x.path === path);
   const shown = /* @__PURE__ */ new Map();
@@ -6134,9 +6221,12 @@ ${shaped.errors.join("\n")}`);
     return emptyLedger(branch);
   });
   const reviewed = repo && (repo.headSha ?? repo.head);
-  const heads = fromGit || reviewed && reviewed !== await gitHead(root) ? [reviewed] : [.../* @__PURE__ */ new Set([reviewed, void 0])];
+  const asked = fromGit || reviewed && reviewed !== await gitHead(root) ? [reviewed] : [.../* @__PURE__ */ new Set([reviewed, void 0])];
+  const heads = await Promise.all(asked.map(async (h) => h === void 0 || !isSafeRef(h) ? h : (await run(root, ["rev-parse", "--verify", "--quiet", `${h}^{commit}`]).catch(() => "")).trim() || h));
+  const tree = heads.includes(void 0) ? await gitSnapshot(root).catch(() => void 0) : void 0;
   const earlier = into ? [] : await previousFindings(dir, id, repo?.head, args.previous);
   const taken = /* @__PURE__ */ new Set();
+  const diffs = /* @__PURE__ */ new Map();
   const findings = [];
   const read = /* @__PURE__ */ new Map();
   const linesAt = (path, side) => read.get(`${side}:${path}`) ?? read.set(`${side}:${path}`, linesOf(top, repo, reviewFiles, path, side)).get(`${side}:${path}`);
@@ -6162,6 +6252,23 @@ ${shaped.errors.join("\n")}`);
         bad('basis: required, { kind: rule|requirement|scenario, quote, ref? }: a guide rule quoted verbatim with ref path:line, a requirement quoted with its id, or a scenario "this input or state \u2192 this wrong result"');
       if (!REACHES.includes(f.reach)) bad("reach: required, observed (it happened), reachable (a real path leads there) or hypothetical (it only could)");
       if (typeof f.quote !== "string" || !f.quote.trim()) bad("quote: required, the flagged line copied verbatim from the file");
+    }
+    if (!opts.strict && Array.isArray(f.locations)) {
+      const places = f.locations.filter(isObj5);
+      delete f.locations;
+      let hit;
+      for (const l of places) {
+        const path = typeof l.path === "string" ? given.get(l.path) ?? (shown.has(l.path) ? l.path : await fromTop(l.path, [])) : void 0;
+        if (isPlace(shown, path, l.line, f.kind === "pre-existing", l.endLine)) {
+          hit = { ...l, path };
+          break;
+        }
+      }
+      if (!hit) {
+        dropped.push({ id: String(f.id), why: `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(", ")})` });
+        continue;
+      }
+      Object.assign(f, { file: hit.path, line: hit.line }, hit.endLine !== void 0 ? { endLine: hit.endLine } : {});
     }
     const asGiven = f.file;
     if (typeof f.file === "string") f.file = given.get(f.file) ?? (shown.has(f.file) ? f.file : await fromTop(f.file, Number.isInteger(f.line) && typeof f.quote === "string" ? [{ line: f.line, quote: f.quote }] : []));
@@ -6216,7 +6323,8 @@ ${shaped.errors.join("\n")}`);
     }
     if (file2 && typeof f.title === "string") {
       const probe = { file: file2, line: f.line, title: f.title, ...typeof f.shortTitle === "string" ? { shortTitle: f.shortTitle } : {}, ...typeof f.quote === "string" ? { quote: f.quote } : {} };
-      const before = await decidedBefore(root, ledger, probe, heads);
+      const first = await decidedBefore(root, ledger, probe, heads, diffs, tree);
+      const before = tree && first?.match === "same" ? await decidedBefore(root, ledger, probe, heads) : first;
       const e = before?.entry;
       if (e && before.match === "same") {
         dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` });
@@ -6395,6 +6503,7 @@ async function reviewGetLedger(args, ctx) {
 async function reviewGetDecisions(args, ctx) {
   const { file, id, root } = await locate(args, ctx);
   const r = await load(file);
+  const read = r.findings.reduce((m, f) => f.decision?.sentAt && f.decision.sentAt > m ? f.decision.sentAt : m, "0");
   const unrecorded = r.status === "open" ? void 0 : await recordDecisions(root, { ...r, id: r.id ?? id }).then(() => void 0, (e) => e.message);
   const decided = r.findings.map((f) => {
     if (f.decision && handedOver(r, f)) return { ...f, decision: { ...f.decision, submitted: true } };
@@ -6406,6 +6515,7 @@ async function reviewGetDecisions(args, ctx) {
     id,
     path: file,
     status: r.status,
+    read,
     ...unrecorded ? { warnings: [`the decisions were not added to the branch's ledger: ${unrecorded}`] } : {},
     progress: progress({ ...r, findings: decided }).text,
     // Decisions count only once the human finished (status submitted or later, decision.submitted true).
@@ -6423,7 +6533,7 @@ async function reviewGetDecisions(args, ctx) {
       ...f.edits ? { edits: f.edits } : {},
       ...f.suggestion ? { suggestion: f.suggestion } : {},
       ...f.thread.length ? { thread: f.thread } : {},
-      ...f.fix ? { fixed: f.fix.noChange ? `no change needed: ${f.fix.noChange}` : f.fix.commit ?? "uncommitted", ...owed.has(f.id) ? { fixVerdict: "reopened" } : f.fix.verdict === "ok" && f.decision?.state === "accepted" ? { fixVerdict: "ok" } : {} } : {}
+      ...f.fix ? { fixed: f.fix.noChange ? `no change needed: ${f.fix.noChange}` : f.fix.commit ?? "uncommitted", ...owed.has(f.id) ? { fixVerdict: "reopened" } : f.fix.verdict === "ok" && f.decision && fixAnswers(f.fix, f.decision) ? { fixVerdict: "ok" } : {} } : {}
     })),
     pendingQuestions: decided.filter((f) => findingState(f) === "question").map((f) => ({ findingId: f.id, question: f.thread.at(-1).text })),
     // Every comment the person wrote that no agent entry follows yet. One box for questions and notes:
@@ -6440,12 +6550,17 @@ async function reviewAnswer(args, ctx) {
   const { file } = await locate(args, ctx);
   const findingId = text(args, "findingId");
   const answer = text(args, "text");
+  const requestId = text(args, "requestId", { optional: true, max: 80 });
+  let unknown = false;
   const entry = { id: randomUUID2(), from: "agent", text: answer, at: (/* @__PURE__ */ new Date()).toISOString() };
-  const next = await updateReview(
-    file,
-    (r) => r.findings.some((f) => f.id === findingId) ? { ...r, findings: r.findings.map((f) => f.id === findingId ? { ...f, thread: [...f.thread, entry] } : f) } : `findingId: no finding ${findingId}`
-  );
-  return { findingId, entryId: entry.id, thread: next.findings.find((f) => f.id === findingId).thread.length };
+  const next = await updateReview(file, (r) => {
+    const f = r.findings.find((x) => x.id === findingId);
+    if (!f) return `findingId: no finding ${findingId}`;
+    unknown = requestId !== void 0 && !f.explain?.requests.some((q) => q.id === requestId);
+    const explain = requestId === void 0 || !f.explain ? f.explain : { ...f.explain, requests: f.explain.requests.map((q) => q.id === requestId && !q.answeredAt ? { ...q, answeredAt: entry.at } : q) };
+    return { ...r, findings: r.findings.map((x) => x === f ? { ...f, thread: [...f.thread, entry], ...explain ? { explain } : {} } : x) };
+  });
+  return { findingId, entryId: entry.id, thread: next.findings.find((f) => f.id === findingId).thread.length, ...unknown ? { warnings: [`requestId: no request ${requestId} on ${findingId}; the answer is in its thread`] } : {} };
 }
 async function reviewReply(args, ctx) {
   const id = text(args, "id", { max: 80 });
@@ -6453,18 +6568,23 @@ async function reviewReply(args, ctx) {
   await writeReply(homedir2(), id, { text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString() });
   return { id, delivered: true };
 }
+var fixedFile = (files, path) => files.find((d) => d.path === path && fileStatus(d) !== "deleted") ?? files.find((d) => d.previousPath === path) ?? files.find((d) => d.path === path);
 async function reviewAttachFix(args, ctx) {
   const { file, root } = await locate(args, ctx);
-  const commit = args.commit;
-  if (commit !== void 0 && !isSafeRef(commit)) fail("commit: expected a git ref");
+  if (args.commit !== void 0 && !isSafeRef(args.commit)) fail("commit: expected a git ref");
+  const resolved = args.commit === void 0 ? void 0 : (await run(root, ["rev-parse", "--verify", "--quiet", `${args.commit}^{commit}`]).catch(() => "")).trim();
+  const complete = Array.isArray(args.fixes) && args.fixes.every((fx) => isObj5(fx) && (fx.hunks !== void 0 || fx.noChange !== void 0));
+  const commit = resolved || (args.commit !== void 0 && complete && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(String(args.commit)) ? String(args.commit) : args.commit === void 0 ? void 0 : fail(`commit: ${String(args.commit)} names no commit in ${root}`));
   const status = args.status ?? "fixing";
+  const read = args.read === void 0 ? void 0 : typeof args.read === "string" && /^(0|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)$/.test(args.read) ? args.read : fail("read: expected the read value review_get_decisions returned, unchanged");
   if (status !== "fixing" && status !== "done") fail('status: expected "fixing" or "done"');
   if (!Array.isArray(args.fixes) || args.fixes.length === 0 && status !== "done") fail('fixes: expected a non-empty array of { findingId, hunks? } (empty only with status "done", when every accepted finding has its answer)');
   const r = await load(file);
   let commitDiff;
+  let wholeTree;
   let base;
   const byId = /* @__PURE__ */ new Map();
-  const toTop = await topPaths(root, r.repo ? [readHead(r.repo) ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ["HEAD"]);
+  const toTop = await reviewPaths(root, r);
   const unexplained = [];
   const unlinked = [];
   for (const fx of args.fixes) {
@@ -6481,16 +6601,20 @@ async function reviewAttachFix(args, ctx) {
     if (hunks !== void 0 && !(Array.isArray(hunks) && hunks.every((h) => isObj5(h) && typeof h.header === "string" && Array.isArray(h.lines) && h.lines.every(isObj5))))
       fail("fixes[].hunks: expected [{ header, lines: [{ type, oldNo?, newNo?, text }] }]");
     const path = await toTop(f.file);
+    let moved;
     if (commit === void 0) {
       const w = await gitWorkingDiff(root, path);
       base = w.base;
-      hunks ??= w.files.find((d) => d.path === path)?.hunks ?? [];
+      let got = fixedFile(w.files, path);
+      if (hunks === void 0 && (!got || fileStatus(got) === "deleted")) got = fixedFile(await (wholeTree ??= run(root, [...DIFF, "-U3", "HEAD", "--"]).then(parseUnifiedDiff)), path) ?? got;
+      if (hunks === void 0) [hunks, moved] = [got?.hunks ?? [], got?.path];
     } else if (hunks === void 0) {
       commitDiff ??= await gitDiff(root, `${commit}~1`, commit);
-      hunks = commitDiff.find((d) => d.path === path)?.hunks ?? [];
+      const got = fixedFile(commitDiff, path);
+      [hunks, moved] = [got?.hunks ?? [], got?.path];
     }
     if (!hunks.length) fail(`fixes[]: no change to ${f.file} for ${f.id}${commit === void 0 ? " in the working tree" : ` in ${commit}`}; a fix made in another file passes its hunks; a finding that needs no change passes noChange with the reason`);
-    byId.set(f.id, { ...commit === void 0 ? { base } : { commit }, hunks, notes: explainHunks(f, hunks, fx.changes, r, unexplained, unlinked) });
+    byId.set(f.id, { ...commit === void 0 ? { base } : { commit }, hunks, ...moved && moved !== path ? { path: moved } : {}, notes: explainHunks(f, hunks, fx.changes, r, unexplained, unlinked) });
   }
   for (const fx of args.fixes) {
     if (fx.choice !== void 0 && typeof fx.choice !== "string") fail("fixes[].choice: expected the option you applied, as decision.choice gave it");
@@ -6503,15 +6627,21 @@ ${unexplained.join("\n")}`);
   const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
   if (typeof usage === "string") fail(usage);
   const checks = args.checks === void 0 ? void 0 : checksOf(args.checks);
-  const head = checks && commit !== void 0 ? (await run(root, ["rev-parse", "--verify", "--quiet", `${commit}^{commit}`]).catch(() => "")).trim() : "";
+  const head = checks && commit !== void 0 ? commit : "";
   if (typeof checks === "string") fail(`checks${checks.startsWith("[") ? "" : ": "}${checks}`);
   let changed = [];
+  let notRecorded = [];
+  let stored = status;
   await updateReview(file, (r2) => {
     if (r2.status === "open") return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"';
     const fixed = r2.findings.filter((f) => byId.has(f.id));
     const ids = (l) => l.map((f) => f.id).join(", ");
     const notSent = fixed.filter((f) => f.decision?.state !== "accepted" || !handedOver(r2, f));
     if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${ids(notSent)}. Leave them out (nothing else left: fixes [] with status "done"); one the person hands over later comes back as accepted`;
+    const unread = read === void 0 ? fixed.filter((f) => f.decision?.sentAt !== void 0) : [];
+    const newest2 = r2.findings.reduce((m, f) => f.decision?.sentAt && (m === void 0 || f.decision.sentAt > m) ? f.decision.sentAt : m, void 0);
+    const unreadChecks = read === void 0 && checks !== void 0 && newest2 !== void 0;
+    if (unread.length || unreadChecks) return `read: required for ${unread.length ? ids(unread) : "checks"}; pass the read value review_get_decisions returned (call it again if you do not have it)`;
     const choices = fixed.flatMap((f) => {
       const [got, now] = [byId.get(f.id).choice, f.decision?.choice];
       if (!now) return got === void 0 || f.options?.includes(got) ? [] : [`${f.id}: no option is picked, leave choice out`];
@@ -6521,22 +6651,32 @@ ${unexplained.join("\n")}`);
     });
     if (choices.length) return `fixes[].choice (with a fix and with noChange alike):
 ${choices.join("\n")}`;
+    const made = (f) => ({ ...byId.get(f.id), at: at2, choice: byId.get(f.id).choice ?? "", ...read ? { read } : {} });
+    const late = fixed.filter((f) => f.fix && f.decision && f.fix.verdict !== "reopened" && fixAnswers(f.fix, f.decision) && !fixAnswers(made(f), f.decision));
+    notRecorded = late.map((f) => f.id);
+    const onlyLate = late.length > 0 && late.length === fixed.length;
+    const checksHold = !late.length && (newest2 === void 0 || read !== void 0 && read >= newest2);
     const next = {
       ...r2,
       ...usage && typeof usage !== "string" ? { agentUsage: { ...r2.agentUsage, fix: addAgentUsage(r2.agentUsage?.fix, usage) } } : {},
-      ...checks && typeof checks !== "string" ? { checks: { at: at2, items: checks, ...head ? { commit: head } : {} } } : {},
-      status,
-      findings: r2.findings.map((f) => byId.has(f.id) ? { ...f, fix: { ...byId.get(f.id), at: at2, choice: byId.get(f.id).choice ?? "" } } : f)
+      ...checks && typeof checks !== "string" && checksHold ? { checks: { at: at2, items: checks, ...head ? { commit: head } : {} } } : {},
+      status: onlyLate ? r2.status : status,
+      findings: r2.findings.map((f) => byId.has(f.id) && !late.includes(f) ? { ...f, fix: made(f) } : f)
     };
     const owed = unfixed({ ...next, status: "fixing" });
     const picked = (f) => f.decision?.choice ? `picked now: ${JSON.stringify(f.decision.choice)}` : "accepted now with no option";
     const moved = owed.filter((f) => f.fix && f.decision && !fixAnswers(f.fix, f.decision));
-    changed = moved.filter((f) => byId.has(f.id)).map((f) => `${f.id}: ${picked(f)}, so this fix for ${JSON.stringify(f.fix.choice)} is kept but does not answer it; send another answer`);
-    if (status !== "done" || !owed.length) return next;
-    const why = owed.map((f) => moved.includes(f) ? `${f.id} (${picked(f)}; the fix was made for ${JSON.stringify(f.fix.choice)})` : f.fix ? `${f.id} (sent back, or decided again since its fix)` : f.id);
+    const stale = (f) => f.fix.choice === (f.decision.choice ?? "");
+    changed = [
+      ...late.map((f) => `${f.id}: ${picked(f)} and already answered for it, so this fix for ${JSON.stringify(made(f).choice)} was not recorded`),
+      ...checks && !checksHold ? ["checks: not recorded, they ran for decisions older than the ones sent now"] : [],
+      ...moved.filter((f) => byId.has(f.id)).map((f) => stale(f) ? `${f.id}: sent again after the decisions you read (read), so this fix is kept but does not answer it; call review_get_decisions and answer it again` : `${f.id}: ${picked(f)}, so this fix for ${JSON.stringify(f.fix.choice)} is kept but does not answer it; send another answer`)
+    ];
+    if (status !== "done" || !owed.length) return stored = next.status, next;
+    const why = owed.map((f) => moved.includes(f) ? stale(f) ? `${f.id} (sent again after the decisions its fix read)` : `${f.id} (${picked(f)}; the fix was made for ${JSON.stringify(f.fix.choice)})` : f.fix ? `${f.id} (sent back, or decided again since its fix)` : f.id);
     return `status: not done yet, accepted findings still need an answer: ${why.join(", ")}. Send for each { findingId, changes } with its fix, or { findingId, noChange: one line why } when it needs none, plus choice when it has decision.choice; or report only these fixes with status "fixing"`;
   });
-  return { status, fixed: [...byId.keys()], ...unlinked.length || changed.length ? { warnings: [...unlinked.map((u) => `${u}: serves no finding; the person sees it marked`), ...changed] } : {} };
+  return { status: stored, fixed: [...byId.keys()].filter((id) => !notRecorded.includes(id)), ...unlinked.length || changed.length ? { warnings: [...unlinked.map((u) => `${u}: serves no finding; the person sees it marked`), ...changed] } : {} };
 }
 function hunkRange(h) {
   const m = /\+(\d+)(?:,(\d+))?/.exec(h.header);
@@ -6575,6 +6715,7 @@ async function reviewGetExplainRequests(args, ctx) {
     )
   };
 }
+var reviewPaths = (root, r) => topPaths(root, r.repo ? [readHead(r.repo) ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ["HEAD"]);
 var stepsFromTop = (steps, toTop) => {
   const place = async (o) => isObj5(o) && typeof o.path === "string" ? { ...o, path: await toTop(o.path) } : o;
   return Promise.all(steps.map(async (s) => isObj5(s) && Array.isArray(s.hops) ? { ...s, hops: await Promise.all(s.hops.map(place)) } : place(s)));
@@ -6590,7 +6731,7 @@ async function reviewAddExplainSteps(args, ctx) {
   const f = r.findings.find((x) => x.id === findingId) ?? fail(`findingId: no finding ${findingId}`);
   const requests = f.explain?.requests ?? [];
   for (const a of answers) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`);
-  const toTop = await topPaths(root, r.repo ? [readHead(r.repo) ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ["HEAD"]);
+  const toTop = await reviewPaths(root, r);
   const steps = (await stepsFromTop(args.steps, toTop)).map((s) => isObj5(s) ? { ...s, id: typeof s.id === "string" && ASK_ID_RE.test(s.id) ? s.id : randomUUID2() } : s);
   const at2 = (/* @__PURE__ */ new Date()).toISOString();
   let total = 0;
@@ -6673,7 +6814,7 @@ Poll review_get_decisions and review_get_explain_requests.
 - Explain requests: answer each with review_add_explain_steps, with code steps and traces whose snippets are copied from the real files, and mark the requests they answer.
 
 ## 3. Fix
-Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones (an edit with unconfirmed: true may no longer fit at its line: find its before text in the file first), run the project's checks, and call review_attach_fix with the checks, explaining every changed hunk (the finding it serves, or a one-line reason). An accepted finding that needs no change gets { findingId, noChange: one line why } instead; the person reads it on the card. For a finding with decision.choice, pass choice (that option, verbatim) with the fix or the noChange. One that already has "fixed" is answered, unless its fixVerdict is "reopened": the person sent the fix back or changed the decision since, so answer it again. Pass status "fixing" while some are left and "done" with the last; "done" is refused while an accepted finding has neither. Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
+Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones (an edit with unconfirmed: true may no longer fit at its line: find its before text in the file first), run the project's checks, and call review_attach_fix with the checks and the read value review_get_decisions returned, explaining every changed hunk (the finding it serves, or a one-line reason). An accepted finding that needs no change gets { findingId, noChange: one line why } instead; the person reads it on the card. For a finding with decision.choice, pass choice (that option, verbatim) with the fix or the noChange. One that already has "fixed" is answered, unless its fixVerdict is "reopened": the person sent the fix back or changed the decision since, so answer it again. Pass status "fixing" while some are left and "done" with the last; "done" is refused while an accepted finding has neither. Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
 
 ## When Verdict asks
 - A question from Verdict's inline box names an id: answer it with review_reply.
@@ -6713,7 +6854,7 @@ var TOOLS = [
               id: { type: "string", description: "What findings put in severity." },
               label: { type: "string", description: "Shown to the person, in their language." },
               rank: { type: "number" },
-              tone: { enum: ["critical", "caution", "minor", "info", "neutral"] },
+              tone: { enum: TONES },
               batch: { type: "boolean", description: "Offer accept all / dismiss all for this level (for nits and notes)." }
             },
             required: ["id", "rank", "tone"]
@@ -6755,7 +6896,7 @@ var TOOLS = [
               endLine: { type: "integer" },
               quote: { type: "string", description: "The flagged line, copied verbatim from the file (several lines joined by \\n for a range). Checked." },
               severity: { type: "string", description: "A level id from scale (or, without one, your skill's own word such as blocking, important, nit). Orders within a group only." },
-              kind: { enum: ["defect", "improvement", "decide", "pre-existing"], description: "Default defect." },
+              kind: { enum: FINDING_KINDS, description: "Default defect." },
               title: { type: "string", description: `What happens if it stays, one sentence: the consequence, not the defect's name ("\uC7AC\uC2DC\uB3C4 \uB54C \uACB0\uC81C\uAC00 \uB450 \uBC88 \uB098\uAC11\uB2C8\uB2E4", not "\uBA71\uB4F1 \uD0A4 \uB204\uB77D").` },
               summary: { type: "string", description: "At most 60 characters, in the user's language: the list row and the cursor label. Must not repeat the title word for word." },
               background: { type: "string", description: "\uBC30\uACBD: what the changed code does and how this diff changed it, 1-3 sentences." },
@@ -6775,7 +6916,7 @@ var TOOLS = [
               },
               reach: { enum: REACHES, description: "observed: it happened; reachable: a real path leads there; hypothetical: it only could (listed with the findings the person may decide together)." },
               options: { type: "array", items: { type: "string" }, description: "kind decide: 2 or more choices, each one line with its trade-off. The person picks one." },
-              confidence: { enum: ["confirmed", "plausible"], description: "confirmed: verified (re-read, reproduced); plausible: not verified (shown as \uBBF8\uAC80\uC99D)." },
+              confidence: { enum: CONFIDENCES, description: "confirmed: verified (re-read, reproduced); plausible: not verified (shown as \uBBF8\uAC80\uC99D)." },
               agreedBy: { type: "array", items: { type: "string" }, description: "Other reviewers that raised it too: codex, claude-code, ..." },
               groupId: {
                 type: "string",
@@ -6829,7 +6970,7 @@ var TOOLS = [
     description: "Reply on a finding, in the user's language: answer a comment you classified as a question, or acknowledge a handed-over instruction. It appears in the finding\u2019s thread in Orca at once and hands the finding back to the human.",
     inputSchema: {
       type: "object",
-      properties: { ...LOCATE, findingId: { type: "string" }, text: { type: "string" } },
+      properties: { ...LOCATE, findingId: { type: "string" }, text: { type: "string" }, requestId: { type: "string", description: "Only when Verdict's prompt names one: the question from the card this answers." } },
       required: ["findingId", "text"]
     }
   },
@@ -6853,6 +6994,7 @@ var TOOLS = [
           items: { type: "object", properties: { name: { type: "string" }, status: { enum: ["pass", "fail", "pending", "skipped"] }, url: { type: "string" } }, required: ["name", "status"] }
         },
         status: { enum: ["fixing", "done"] },
+        read: { type: "string", description: "The read value of the review_get_decisions call whose decisions these fixes answer; required for decisions sent by this Verdict. A decision sent again since (the person sent a fix back) is not answered by them, and the checks of such a call are not shown." },
         fixes: {
           type: "array",
           items: {

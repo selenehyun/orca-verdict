@@ -7,6 +7,7 @@ import type { SkillsWhere } from '../src/protocol'
 import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import { btn, busyBtn, failNote, h } from './github'
 import { focusTerminal, pendingActions, why } from './pending'
+import { diskTags } from './sync'
 
 export type SkillsHost = {
   review(): Review | undefined
@@ -50,7 +51,7 @@ export function mountSkills(next: SkillsHost) {
   return { button, chips, filtered, sessionLooked }
 }
 
-const whereOf = (r: Review): SkillsWhere => ({ ...host.where(), review: { title: r.title, findingIds: r.findings.map((f) => f.id), ...(r.id ? { id: r.id } : {}) } })
+const whereOf = (r: Review): SkillsWhere => ({ ...host.where(), review: { title: r.title, findingIds: r.findings.map((f) => f.id), ...(r.id ? { id: r.id } : {}), tags: diskTags() } })
 /** The session's own list: one another session reported does not count. */
 const listOf = (r: Review) => {
   const s = host.session()
@@ -281,7 +282,8 @@ const cancel = () => {
   // A run written before runs had ids has none: '' names it, in the bound file only.
   if (r?.skillRun)
     void presses.run('cancel', async () => {
-      if (!host.where().bound) await host.rebind() // the bind failed on open: a press asks again
+      if (!host.where().bound) await host.rebind() // the bind failed on open: a press asks again (the kept file only)
+      if (!host.where().bound) return // refused: the tab says why; never a cancel on an unbound tab
       await orca.plugin.request('skills.cancel', { ...whereOf(r), run: r.skillRun?.id ?? '' })
     })
 }

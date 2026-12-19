@@ -3,12 +3,12 @@
 // threads in the file header, the comment composer, and the Viewed checkbox. State is this editor
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
-import type { Finding, Review, ReviewFile } from '../src/format'
+import type { ExplainRequest, Finding, Review, ReviewFile } from '../src/format'
 import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, givenTexts, joinThreads, ownFiles, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
-import { answered, focusTerminal, pendingActions, type Pending, whole, why } from './pending'
+import { answered, focusTerminal, pendingActions, type Pending, sent, whole, why } from './pending'
 import { carryReview, changedFiles } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
@@ -1143,7 +1143,7 @@ function sessionChip(): HTMLElement | null {
   return busyBtn(opening ? label : [h('span', { class: `agent-dot ${a ? a.state : 'none'}`, 'aria-hidden': 'true' }), label], { class: 'btn agent-chip', title, 'data-anchor': 'header.agent' }, opening, () => void openSession())
 }
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
-async function askAgent(question: string, context: string, finding?: { id: string; review: { title: string; findingIds: string[]; id?: string } }, replyId?: string): Promise<{ terminalId: string } | undefined> {
+async function askAgent(question: string, context: string, finding?: { id: string; review: { title: string; findingIds: string[]; id?: string; tags?: string[] }; request?: ExplainRequest }, replyId?: string): Promise<{ terminalId: string } | undefined> {
   const review = r()
   const pr = load ? `${load.pr.url} (head ${shortSha(load.pr.headSha)})` : review?.title ?? ''
   const how = finding
@@ -1154,7 +1154,7 @@ async function askAgent(question: string, context: string, finding?: { id: strin
   const prompt = [`[Verdict] The reviewer asks about ${pr}:`, question, context ? `Context:\n${context}` : '', how, 'Do not change code, commit, push or post to GitHub.'].filter(Boolean).join('\n\n')
   try {
     // The review's own workspace too: its file may live elsewhere than the PR's checkout (agent-session.ts).
-    const out = await orca.plugin.request('agent.ask', { ...host.where(), ...sessionWhere(), prompt, ...(finding ? { review: finding.review, findingId: finding.id } : {}) })
+    const out = await sent('agent.ask', { ...host.where(), ...sessionWhere(), prompt, ...(finding ? { review: finding.review, findingId: finding.id, ...(finding.request ? { request: finding.request } : {}) } : {}) })
     session = { ...session, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
     if (!replyId) host.flash(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
     host.render()

@@ -6,7 +6,7 @@ import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 
 import { callTool } from '../mcp/tools'
 import { reduce, roundDone, submissionKey } from './decisions'
 import { parseReview, serializeReview } from './format'
-import { makeRepo, strict, until } from './test-repo'
+import { makeRepo, strict, until, tagsOf } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
 
@@ -34,7 +34,7 @@ test('a finished round: the status item asks the same session for the next round
   let r = reduce(made.review, { type: 'dismiss', ids: ['caps'], reason: 'intended', at }).review
   r = reduce(reduce(r, { type: 'accept', ids: ['four'], at }).review, { type: 'submit', at }).review
   r = { ...r, status: 'done', handoff: { at, path: 'live', agent: 'claude', sessionId: 's-review', terminalId: 't-1', workspace: 'feature', key: submissionKey(r) } }
-  r = { ...r, findings: r.findings.map((f) => (f.id === 'four' ? { ...f, fix: { base: 'abc1234', at, hunks: [] } } : f)) }
+  r = { ...r, findings: r.findings.map((f) => (f.id === 'four' ? { ...f, fix: { base: 'abc1234', at, read: at, hunks: [] } } : f)) }
   await writeFile(first.path, serializeReview(r))
   await call(root, 'review_get_decisions', { id: 'self-review-pr-1-0118077b9695' }) // records the ledger, as the fix agent does
   assert.ok(roundDone(r))
@@ -57,7 +57,8 @@ test('a finished round: the status item asks the same session for the next round
   assert.match(String(await worker.command('review.openLatest')), /다시 리뷰 요청/)
   assert.equal(sent.length, 0)
   // Its editor reports; the next click asks the session that wrote it (not the newer codex one).
-  await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'X', findingIds: ['caps', 'four'], workspacePath: root } }, { panel: 'review-tour' })
+  await worker.request('review.bind', { title: 'X', findingIds: ['caps', 'four'], workspacePath: root, tags: await tagsOf(first.path) }, { panel: 'review-tour' })
+  await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'X', findingIds: ['caps', 'four'], workspacePath: root, tags: await tagsOf(first.path) } }, { panel: 'review-tour' })
   assert.match(String(await worker.command('review.openLatest')), /에이전트가 다시 리뷰하는 중/)
   assert.match(String(await worker.command('review.openLatest')), /에이전트가 다시 리뷰하는 중/, 'a second click while it works sends nothing')
   await until(() => sent.length > 0, 'the next-round prompt is sent')
@@ -110,7 +111,8 @@ test('a re-review agent that waits for input, then exits without the review: the
     }
   })
   worker = await mountWorker(main, { host })
-  const review = { title: 'Y', findingIds: ['caps'], workspacePath: root }
+  const review = { title: 'Y', findingIds: ['caps'], workspacePath: root, tags: await tagsOf(first.path) }
+  await worker.request('review.bind', review, { panel: 'review-tour' })
   await worker.request('review.again', review, { panel: 'review-tour' })
   type Item = { text: string; tone?: string; tooltip: string }
   const last = () => host.callsOf('statusBar.update').at(-1) as Item | undefined
@@ -148,11 +150,13 @@ test('two agents need the person: the item shows the blocked one first and how m
   const { root } = await makeRepo()
   cleanup = root
   const made: { title: string; session: string }[] = [{ title: 'A', session: 's-a' }, { title: 'B', session: 's-b' }]
+  const paths: string[] = []
   for (const [i, m] of made.entries()) {
     const out = await call(root, 'review_create', { id: `self-review-pr-${i + 3}-0118077b9695`, title: m.title, repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: m.session } })
     const p = parseReview(await readFile(out.path, 'utf8'))
     if (!p.ok) throw new Error(p.errors.join('\n'))
     await writeFile(out.path, serializeReview({ ...reduce(reduce(p.review, { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review, status: 'done' }))
+    paths.push(out.path)
   }
   type State = 'blocked' | 'done' | 'waiting' | 'working'
   const row = (id: string, state: State) => ({ terminalId: `t-${id}`, title: 'claude', agent: 'claude', state, stateStartedAt: 1, sessionId: `s-${id}` })
@@ -172,7 +176,11 @@ test('two agents need the person: the item shows the blocked one first and how m
     }
   })
   worker = await mountWorker(main, { host })
-  for (const m of made) await worker.request('review.again', { title: m.title, findingIds: ['caps'], workspacePath: root }, { panel: m.title })
+  for (const [i, m] of made.entries()) {
+    const tab = { title: m.title, findingIds: ['caps'], workspacePath: root, tags: await tagsOf(paths[i]!) }
+    await worker.request('review.bind', tab, { panel: m.title })
+    await worker.request('review.again', tab, { panel: m.title })
+  }
   const status = () => worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-a', state: 'working', receivedAt: Date.now() })
   const tip = async (ok: (s: string) => boolean) => {
     await until(() => ok(String((host.callsOf('statusBar.update').at(-1) as { tooltip?: string } | undefined)?.tooltip)), 'the status item tooltip changes')
@@ -194,4 +202,38 @@ test('two agents need the person: the item shows the blocked one first and how m
   await worker.command('review.openLatest')
   await worker.command('review.openLatest')
   assert.deepEqual(host.callsOf('terminal.focus'), [{ terminalId: 't-a' }, { terminalId: 't-b' }])
+})
+
+test('the status item on a tab whose file is gone: the click ends with that tab asked to bind again and told to reopen it, never another review', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  // B: a finished round in the same workspace, the one a click must not move on to.
+  const b = await call(root, 'review_create', { id: 'rev-b', title: 'B', repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: 's-review' } })
+  const made = parseReview(await readFile(b.path, 'utf8'))
+  if (!made.ok) throw new Error(made.errors.join('\n'))
+  const done = reduce(reduce(made.review, { type: 'dismiss', ids: ['caps'], reason: 'intended', at }).review, { type: 'submit', at }).review
+  await writeFile(b.path, serializeReview({ ...done, status: 'done', handoff: { at, path: 'live', agent: 'claude', sessionId: 's-review', terminalId: 't-1', workspace: 'feature', key: submissionKey(done) } }))
+  const a = await call(root, 'review_create', { id: 'rev-a', title: 'A', repo: { base: 'main', head: 'feature' }, findings: [caps()] })
+  const sent: unknown[] = []
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false },
+      'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
+      'notifications.show': { delivered: true },
+      'editor.open': { opened: true },
+      'statusBar.update': { ok: true },
+      'agents.list': { agents: [{ terminalId: 't-review', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-review' }] },
+      'terminal.sendText': (p: unknown) => (sent.push(p), { accepted: true })
+    }
+  })
+  worker = await mountWorker(main, { host })
+  const tab = { title: 'A', findingIds: ['caps'], id: 'rev-a', workspacePath: root, tags: await tagsOf(a.path) }
+  await worker.request('review.bind', tab, { panel: 'review-tour' })
+  await worker.request('review.status', { text: 'x', tone: 'neutral', review: tab }, { panel: 'review-tour' })
+  await rm(a.path)
+  await worker.command('review.openLatest')
+  assert.ok(worker.posts.some((p) => p.event === 'review.rebind'), 'the tab is asked to bind again')
+  assert.deepEqual([host.callsOf('editor.open'), sent], [[], []])
+  // The click ends naming the file the tab had (reopen it), not "try again": a bind would only answer the same.
+  assert.ok(String((host.callsOf('statusBar.update').at(-1) as { tooltip?: string }).tooltip).includes(a.path), JSON.stringify(host.callsOf('statusBar.update').at(-1)))
 })

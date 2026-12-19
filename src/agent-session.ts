@@ -8,7 +8,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies } from './ask-reply'
-import { agentWaiter, asksPerson, deliver, findReviewFile, inWorkspace, isInside, launch, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto, WORKER_GEN } from './handoff'
+import { agentWaiter, asksPerson, deliver, inWorkspace, launch, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
 import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, holdSkill, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun } from './skills'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -28,7 +28,11 @@ import { ghExec } from './github'
 import { isPrBranch, parsePrUrl, samePr } from './gh-model'
 
 type Ws = { id: string; name: string; path: string; branch?: string | null }
-type Deps = { resolveWorkspace: (path?: string) => Promise<Ws> }
+type Deps = {
+  resolveWorkspace: (path?: string) => Promise<Ws>
+  /** The file the panel's tab is bound to (review.bind), its tags checked, and the workspace it belongs to (worker.ts). */
+  tabFile: (panel: string, tags: string[] | undefined) => Promise<{ file: string; ws?: Ws }>
+}
 export type SessionAgent = { terminalId: string; agent: string; state: string }
 
 /** Every remote of the folder as [name, url] (a fork checkout has the PR's repo as upstream, not origin). */
@@ -90,13 +94,11 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     if (!ws) throw new Error(coded('agent.noWorkspace', { repo: `${github.owner}/${github.repo}`, remote: (await remoteFor(orca, github.repo).catch(() => undefined)) ?? 'none' }))
     return ws
   }
-  /** The review's file, for a prompt to the agent in `ws`: its own workspace (the one the editor is bound to) before the
-   *  agent's, which may hold a copy with the same id. `workspace` names it in the prompt when it is not the agent's own
-   *  (the MCP tools look there by default). */
-  const locate = async (ws: Ws, own: (string | undefined)[], review: SkillsWhere['review']) => {
-    const bound = own.filter((d): d is string => !!d)
-    const file = await findReviewFile([...bound, ws.path], review.title, review.findingIds, review.id)
-    return file && { file, workspace: bound.find((d) => d !== ws.path && isInside(d, file)) }
+  /** The review's file, for a prompt to the agent in `ws`: the one the tab is bound to, and only that one. `workspace` names
+   *  its workspace in the prompt when it is not the agent's own (the MCP tools look there by default). */
+  const locate = async (ws: Ws, panel: string, review: SkillsWhere['review']) => {
+    const at = await deps.tabFile(panel, review.tags)
+    return { file: at.file, workspace: at.ws && at.ws.path !== ws.path ? at.ws.path : undefined }
   }
   // The agent waits for an answer in its terminal (typing there would answer its prompt): the person is taken there.
   const unblock = async (e: unknown): Promise<never> => {
@@ -120,16 +122,21 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
 
   // A question with its context, to the session (never a second mechanism: deliver's live-first rules).
-  orca.panels.handle('agent.ask', async ({ workspacePath, github, prompt, review, findingId }) => {
+  orca.panels.handle('agent.ask', async (input, { panel }) => {
+    const { workspacePath, github, prompt, review, findingId, request } = unpack(input, panel.id, 'agent.ask')
     const ws = await place(workspacePath, github)
     // Orca types into terminals of the focused workspace only: show it first (the person pressed 질문).
     // The review file and the runner setting are looked up meanwhile; deliver still comes after all three.
     const [at, runner] = await Promise.all([
-      review && findingId ? locate(ws, [workspacePath], review).catch(() => undefined) : undefined,
+      // The tab's file or its refusal (rebind, a lagging tab, a tab too old to say which file it is): never asked without
+      // the way back to the card.
+      review && findingId ? locate(ws, panel.id, review) : undefined,
       orca.settings.get('agentRunner').catch(() => undefined),
       orca.host.call('workspace.open', { workspaceId: ws.id })
     ])
-    const text = at ? `${prompt} Then record your answer in Verdict with the verdict MCP tool review_answer { path: "${at.file}", findingId: "${findingId}"${at.workspace ? `, workspace: "${at.workspace}"` : ''}, text }.` : prompt
+    // The card's question goes into the file first, so review_answer finds it and closes it (the tab may not be saved).
+    const asked = at && request && /^[\w-]{1,80}$/.test(request.id) && (await updateReview(at.file, (r) => ({ ...r, findings: r.findings.map((f) => (f.id === findingId && !f.explain?.requests.some((q) => q.id === request.id) ? { ...f, explain: { ...f.explain, steps: f.explain?.steps ?? [], requests: [...(f.explain?.requests ?? []), request] } } : f)) })).then(() => true, () => false))
+    const text = at ? `${prompt} Then record your answer in Verdict with the verdict MCP tool review_answer { path: "${at.file}", findingId: "${findingId}"${asked ? `, requestId: "${request!.id}"` : ''}${at.workspace ? `, workspace: "${at.workspace}"` : ''}, text }.` : prompt
     const fixAgent = resolveAgent(runner, 'explain').agent
     const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0 }).catch(unblock)
     return { ...sent, workspace: { id: ws.id, name: ws.name } }
@@ -145,19 +152,17 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
   orca.panels.handle('ask.replies', async ({ ids }) => ({ replies: await takeReplies(homedir(), Array.isArray(ids) ? ids.slice(0, 50) : []) }))
   // 리뷰 스킬: the review file the session reports into.
-  const reviewOf = async ({ workspacePath, github, home, review }: SkillsWhere) => {
+  const reviewOf = async ({ workspacePath, github, review }: SkillsWhere, panel: string) => {
     const ws = await place(workspacePath, github)
-    const at = await locate(ws, [home, workspacePath], review)
-    if (!at) throw new Error(coded('skills.noFile'))
-    return { ws, ...at }
+    return { ws, ...(await locate(ws, panel, review)) }
   }
   /** Orca types into terminals of the focused workspace only. It comes forward right after a press and at no other time. */
   const isFocused = (ws: Ws) => deps.resolveWorkspace().then((w) => w.id === ws.id, () => false)
   // Each tab of a review asks on open: one ask per session and review a minute (a refresh forces one). Nobody pressed
   // anything then (no `force`, no `pressed`): Orca's focus stays where it is, and an unfocused workspace is refused.
   const askedAt = new Map<string, number>()
-  orca.panels.handle('skills.ask', async (where) => {
-    const { ws, file, workspace } = await reviewOf(where)
+  orca.panels.handle('skills.ask', async (where, { panel }) => {
+    const { ws, file, workspace } = await reviewOf(where, panel.id)
     void adopt(file, ws, workspace)
     const key = `${where.session}\n${file}`
     if (!where.force && Date.now() - (askedAt.get(key) ?? 0) < 60_000) return { skipped: true as const }
@@ -320,8 +325,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   // One run at a time per file: a second press (another tab) while this file's run starts is refused.
   const starting = new Set<string>()
-  orca.panels.handle('skills.run', async (where) => {
-    const at = await reviewOf(where)
+  orca.panels.handle('skills.run', async (where, { panel }) => {
+    const at = await reviewOf(where, panel.id)
     if (starting.has(at.file)) throw new Error(coded('skills.running'))
     starting.add(at.file)
     try {
@@ -357,11 +362,10 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   // The skill folders' review skills (user-only ones too), merged into the agent's report by the editor.
   orca.panels.handle('skills.scan', async ({ workspacePath, agent }) => ({ list: await scanSkills((await deps.resolveWorkspace(workspacePath)).path, agent) }))
-  orca.panels.handle('skills.cancel', async ({ bound, review, run }) => {
-    // Only the file the editor is bound to (review.bind found it; the PR's workspace may be gone) and only the run it shows:
-    // a path hint could name an older copy of the review, whose run is not this one.
-    const file = bound ? await findReviewFile([bound], review.title, review.findingIds, review.id) : undefined
-    if (!file) throw new Error(coded('skills.noFile'))
+  orca.panels.handle('skills.cancel', async ({ review, run }, { panel }) => {
+    // Only the file the tab is bound to (review.bind found it; the PR's workspace may be gone) and only the run it shows:
+    // another copy of the review holds another run.
+    const { file } = await deps.tabFile(panel.id, review.tags)
     // Another run took its place: said, not reported as cancelled.
     // '' is a run from a build before run ids.
     await updateReview(file, (r) => ((r.skillRun?.id ?? '') === run ? cancelRun(r) : runActive(r) ? coded('skills.running') : r))
@@ -389,7 +393,7 @@ const checks = new Map<string, Investigator>()
 let reaper: ReturnType<typeof setInterval> | undefined
 
 /** The agent cursor's director, the on-the-spot explainer and investigator, and the skills list, per review editor. */
-export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
+export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'resolveWorkspace'>) {
   const writeTrace = (t: NonNullable<Session['trace']>) =>
     mkdir(join(t.path, '..'), { recursive: true }).then(() => writeFile(t.path, JSON.stringify(t.doc, null, 2) + '\n')).catch((e: unknown) => orca.log(`trace not written: ${String(e)}`))
   const str = async (key: string, fallback: string) => {
@@ -560,7 +564,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
 
   /** Requests cancelled before they started (the cancel overtook the request getting ready). */
   const cancelled = new Set<string>()
-  orca.panels.handle('explain.investigate', async ({ ask, workspacePath }, { panel }) => {
+  orca.panels.handle('explain.investigate', async (input, { panel }) => {
+    const { ask, workspacePath } = unpack(input, panel.id, 'explain.investigate')
     const ws = await deps.resolveWorkspace(workspacePath).catch(() => undefined)
     if (!ws) return { started: false, error: coded('worker.noWorkspace') }
     const { agent, model, effort, cli, missing } = await runnerFor(panel.id, 'investigate', ws.path)
@@ -613,7 +618,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
     return { list: out.list, agent: 'claude' }
   })
 
-  orca.panels.handle('explain.ask', async ({ ask, workspacePath }, { panel }) => {
+  orca.panels.handle('explain.ask', async (input, { panel }) => {
+    const { ask, workspacePath } = unpack(input, panel.id, 'explain.ask')
     const e = await explainerFor(panel.id, workspacePath)
     if (typeof e === 'string') return { steps: [], dropped: [], ms: 0, error: e, model: '' }
     if (cancelled.delete(ask.requestId)) return { steps: [], dropped: [], ms: 0, error: coded('live.cancelled'), model: '' }
