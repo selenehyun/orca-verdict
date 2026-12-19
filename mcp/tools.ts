@@ -1,11 +1,11 @@
 /** MCP tool handlers for the reviewing agent. They create reviews in `<workspace>/.orca/reviews/<id>.orcareview`
  *  and read or update a review by id there, or by `path` anywhere in the workspace; every input is validated before touching disk. */
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { lstat, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileStatus, isRepoPath, parseReview, serializeReview, type Finding, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings } from '../src/decisions'
-import { branchOf, excludeReviews, ledgerPath, matchEntry, placeChanged, recordDecisions, sameSymptom, syncedLedger } from '../src/ledger-io'
+import { branchOf, excludeReviews, ledgerPath, matchEntry, placeChanged, realReviewsDir, recordDecisions, reviewsDirOf, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { importReview } from '../src/import'
 import { gitDiff, gitShow, gitWorkingDiff, isSafeRef, run as gitRun } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
@@ -49,8 +49,8 @@ async function workspaceRoot(args: Obj, ctx: Context): Promise<string> {
 /** The real workspace root and its reviews folder. `.orca` or `reviews` may not be symlinks out of it. */
 async function reviewsDir(args: Obj, ctx: Context, create: boolean): Promise<{ root: string; dir: string }> {
   const root = await workspaceRoot(args, ctx)
-  const dir = join(root, '.orca', 'reviews')
-  if (create) await mkdir(dir, { recursive: true })
+  // realReviewsDir refuses a link before it makes anything, so nothing is created outside the workspace.
+  const dir = create ? await realReviewsDir(root).catch((e: Error) => fail(e.message)) : reviewsDirOf(root)
   const real = await realpath(dir).catch(() => fail(`no reviews in ${root} (.orca/reviews is missing)`))
   if (real !== dir) fail('.orca/reviews must be a real folder inside the workspace, not a link')
   await excludeReviews(root)
@@ -213,6 +213,8 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   // One read per file and side for the whole batch (git show per finding otherwise).
   const read = new Map<string, Promise<Lines | undefined>>()
   const linesAt = (path: string, side: 'base' | 'head') => read.get(`${side}:${path}`) ?? read.set(`${side}:${path}`, linesOf(root, repo, reviewFiles, path, side)).get(`${side}:${path}`)!
+  const guides = new Map<string, Promise<string | undefined>>()
+  const guideText = (path: string) => guides.get(path) ?? guides.set(path, readFile(join(root, path), 'utf8').catch(() => undefined)).get(path)!
   for (const [i, raw] of (args.findings as unknown[]).entries()) {
     if (!isObj(raw)) {
       findings.push(raw as Obj)
@@ -252,7 +254,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     // A rule's quote, checked in the guide at ref (working tree); a small offset is corrected.
     if (isObj(f.basis) && f.basis.kind === 'rule' && typeof f.basis.ref === 'string' && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === 'string') {
       const [gpath, gline] = [f.basis.ref.replace(/:\d+$/, ''), Number(/:(\d+)$/.exec(f.basis.ref)![1])]
-      const gtext = isRepoPath(gpath) ? await readFile(join(root, gpath), 'utf8').catch(() => undefined) : undefined
+      const gtext = isRepoPath(gpath) ? await guideText(gpath) : undefined
       const gls = gtext?.split('\n')
       const gl: Lines | undefined = gls && { at: (n) => gls[n - 1], from: gpath }
       const found = gl && findQuote(gl, gline, f.basis.quote)
@@ -320,7 +322,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     })
   }
   if (errors.length) fail(`fix these findings and call again (nothing was written):\n${errors.join('\n')}`)
-  if (into) return appendFindings(target!.file, findings, { warnings, dropped })
+  if (into) return appendFindings(target!.file, findings, { warnings, dropped }, into)
   // Who wrote it, so 에이전트에게 고치게 하기 can hand the fix back to that session. Claude Code gives its
   // MCP servers its session id; other agents may pass createdBy themselves.
   const sid = process.env.CLAUDE_CODE_SESSION_ID
@@ -339,13 +341,15 @@ const reviewCreate = (args: Obj, ctx: Context) => createReview(args, ctx)
 
 /** Adds checked findings to a review on disk (read again just before, so nothing written meanwhile is lost);
  *  an id the review already has gets a suffix. */
-async function appendFindings(file: string, batch: Obj[], extra: { warnings: string[]; dropped: { id: string; why: string }[] }) {
+async function appendFindings(file: string, batch: Obj[], extra: { warnings: string[]; dropped: { id: string; why: string }[] }, checked: Review) {
   let findings: Obj[] = []
   let skipped: { id: string; same: string }[] = []
   let renamed: string[] = []
   const next = await updateReview(file, (r) => {
     // Submitted while the findings were being checked: they would land undecided in a finished review.
     if (r.status !== 'open') return `into: the review is ${r.status}, no longer open for findings`
+    // Refreshed meanwhile (e.g. a new PR head): the quotes and lines were checked against the old diff.
+    if (JSON.stringify([r.files, r.repo]) !== JSON.stringify([checked.files, checked.repo])) return 'into: the review\'s diff changed while these findings were checked; call again to check them against the new diff'
     findings = batch.map((f) => ({ ...f }))
     skipped = []
     renamed = []
@@ -488,13 +492,19 @@ async function reviewGetDecisions(args: Obj, ctx: Context) {
   const r = await load(file)
   // Finished: its dismissals and choices go to the branch's ledger (once; the worker may have done it at hand-off).
   if (r.status !== 'open') await recordDecisions(root, { ...r, id: r.id ?? id }).catch(() => undefined)
+  // A decision the person has not handed over yet (made or reopened since the last hand-off) is not one yet: review_attach_fix refuses it.
+  const decided = r.findings.map((f): Finding => {
+    if (!f.decision || f.decision.submitted) return f
+    const { decision: _d, ...rest } = f
+    return rest
+  })
   return {
     id,
     path: file,
     status: r.status,
-    progress: progress(r).text,
+    progress: progress({ ...r, findings: decided }).text,
     // Decisions count only once the human finished (status submitted or later, decision.submitted true).
-    findings: r.findings.map((f: Finding) => ({
+    findings: decided.map((f: Finding) => ({
       id: f.id,
       severity: f.severity,
       file: f.file,
@@ -509,7 +519,7 @@ async function reviewGetDecisions(args: Obj, ctx: Context) {
       ...(f.thread.length ? { thread: f.thread } : {}),
       ...(f.fix ? { fixed: f.fix.commit ?? 'uncommitted', ...(f.fix.verdict ? { fixVerdict: f.fix.verdict } : {}) } : {})
     })),
-    pendingQuestions: r.findings
+    pendingQuestions: decided
       .filter((f) => findingState(f) === 'question')
       .map((f) => ({ findingId: f.id, question: f.thread.at(-1)!.text })),
     // Every comment the person wrote that no agent entry follows yet. One box for questions and notes:
@@ -551,7 +561,8 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
   if (commit !== undefined && !isSafeRef(commit)) fail('commit: expected a git ref')
   const status = (args.status ?? 'fixing') as ReviewStatus
   if (status !== 'fixing' && status !== 'done') fail('status: expected "fixing" or "done"')
-  if (!Array.isArray(args.fixes) || args.fixes.length === 0) fail('fixes: expected a non-empty array of { findingId, hunks? }')
+  // Empty only to finish a round with nothing to fix (every finding dismissed).
+  if (!Array.isArray(args.fixes) || (args.fixes.length === 0 && status !== 'done')) fail('fixes: expected a non-empty array of { findingId, hunks? } (empty only with status "done", when nothing accepted is left to fix)')
   const r = await load(file)
   let commitDiff: Awaited<ReturnType<typeof gitDiff>> | undefined
   let base: string | undefined
@@ -593,6 +604,7 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
     if (r.status === 'open') return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"'
     const notSent = [...byId.keys()].filter((id) => !r.findings.some((f) => f.id === id && f.decision?.state === 'accepted' && f.decision.submitted))
     if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${notSent.join(', ')}`
+    if (!byId.size && r.findings.some((f) => f.decision?.state === 'accepted' && f.decision.submitted && (!f.fix || f.fix.verdict === 'reopened'))) return 'fixes: accepted findings still need their fix; empty fixes only finish a round with nothing accepted left'
     return {
       ...r,
       ...(usage && typeof usage !== 'string' ? { agentUsage: { ...r.agentUsage, fix: addAgentUsage(r.agentUsage?.fix, usage) } } : {}),
@@ -749,7 +761,7 @@ Poll review_get_decisions and review_get_explain_requests.
 - Explain requests: answer each with review_add_explain_steps, with code steps and traces whose snippets are copied from the real files, and mark the requests they answer.
 
 ## 3. Fix
-Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones, run the project's checks, and call review_attach_fix with the checks, explaining every changed hunk (the finding it serves, or a one-line reason). Do not commit unless asked.
+Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones, run the project's checks, and call review_attach_fix with the checks, explaining every changed hunk (the finding it serves, or a one-line reason). Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
 
 ## When Verdict asks
 - A question from Verdict's inline box names an id: answer it with review_reply.
@@ -932,7 +944,7 @@ export const TOOLS = [
   {
     name: 'review_attach_fix',
     description:
-      'Attach your fixes for accepted findings (for a decide finding, apply the option in decision.choice) and set status fixing or done. Run the project checks first and report them in checks. Without commit (the usual case: the owner reviews before anything is committed) it records each finding file’s uncommitted working-tree diff against HEAD, shown as an uncommitted change; with a commit it takes that commit’s diff. hunks override either. Explain every changed hunk in changes: the finding it serves, or a one-line reason; a hunk without either is refused, and a reason without a finding is marked for the person.',
+      'Attach your fixes for accepted findings (for a decide finding, apply the option in decision.choice) and set status fixing or done. Run the project checks first and report them in checks. Without commit (the usual case: the owner reviews before anything is committed) it records each finding file’s uncommitted working-tree diff against HEAD, shown as an uncommitted change; with a commit it takes that commit’s diff. hunks override either. Explain every changed hunk in changes: the finding it serves, or a one-line reason; a hunk without either is refused, and a reason without a finding is marked for the person. Nothing accepted to fix: status "done" with fixes [] finishes the round.',
     inputSchema: {
       type: 'object',
       properties: {

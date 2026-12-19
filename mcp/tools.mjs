@@ -2,7 +2,7 @@
 
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { lstat as lstat2, mkdir as mkdir3, readdir as readdir3, readFile as readFile3, realpath as realpath2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
+import { lstat as lstat2, readdir as readdir3, readFile as readFile3, realpath as realpath2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
 import { basename as basename2, dirname as dirname3, isAbsolute, join as join3, resolve as resolve2, sep } from "node:path";
 
 // src/i18n/en.ts
@@ -5546,8 +5546,7 @@ async function workspaceRoot(args, ctx) {
 }
 async function reviewsDir(args, ctx, create) {
   const root = await workspaceRoot(args, ctx);
-  const dir = join3(root, ".orca", "reviews");
-  if (create) await mkdir3(dir, { recursive: true });
+  const dir = create ? await realReviewsDir(root).catch((e) => fail(e.message)) : reviewsDirOf(root);
   const real = await realpath2(dir).catch(() => fail(`no reviews in ${root} (.orca/reviews is missing)`));
   if (real !== dir) fail(".orca/reviews must be a real folder inside the workspace, not a link");
   await excludeReviews(root);
@@ -5685,6 +5684,8 @@ ${shaped.errors.join("\n")}`);
   const findings = [];
   const read = /* @__PURE__ */ new Map();
   const linesAt = (path, side) => read.get(`${side}:${path}`) ?? read.set(`${side}:${path}`, linesOf(root, repo, reviewFiles, path, side)).get(`${side}:${path}`);
+  const guides = /* @__PURE__ */ new Map();
+  const guideText = (path) => guides.get(path) ?? guides.set(path, readFile3(join3(root, path), "utf8").catch(() => void 0)).get(path);
   for (const [i, raw] of args.findings.entries()) {
     if (!isObj5(raw)) {
       findings.push(raw);
@@ -5722,7 +5723,7 @@ ${shaped.errors.join("\n")}`);
     }
     if (isObj5(f.basis) && f.basis.kind === "rule" && typeof f.basis.ref === "string" && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === "string") {
       const [gpath, gline] = [f.basis.ref.replace(/:\d+$/, ""), Number(/:(\d+)$/.exec(f.basis.ref)[1])];
-      const gtext = isRepoPath(gpath) ? await readFile3(join3(root, gpath), "utf8").catch(() => void 0) : void 0;
+      const gtext = isRepoPath(gpath) ? await guideText(gpath) : void 0;
       const gls = gtext?.split("\n");
       const gl = gls && { at: (n) => gls[n - 1], from: gpath };
       const found = gl && findQuote(gl, gline, f.basis.quote);
@@ -5786,7 +5787,7 @@ ${shaped.errors.join("\n")}`);
   }
   if (errors.length) fail(`fix these findings and call again (nothing was written):
 ${errors.join("\n")}`);
-  if (into) return appendFindings(target.file, findings, { warnings, dropped });
+  if (into) return appendFindings(target.file, findings, { warnings, dropped }, into);
   const sid = process.env.CLAUDE_CODE_SESSION_ID;
   const createdBy = isObj5(args.createdBy) ? pick(args.createdBy, ["agent", "sessionId"]) : sid ? { agent: "claude", sessionId: sid } : void 0;
   const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
@@ -5801,12 +5802,13 @@ ${parsed2.errors.join("\n")}`);
   return { id, path: file, files: parsed2.review.files.length, findings: parsed2.review.findings.length, ...warnings.length ? { warnings } : {}, ...dropped.length ? { dropped } : {}, ...revisits.length ? { revisits } : {}, ledger: { branch, entries: ledger.entries.length } };
 }
 var reviewCreate = (args, ctx) => createReview(args, ctx);
-async function appendFindings(file, batch, extra) {
+async function appendFindings(file, batch, extra, checked) {
   let findings = [];
   let skipped = [];
   let renamed = [];
   const next = await updateReview(file, (r) => {
     if (r.status !== "open") return `into: the review is ${r.status}, no longer open for findings`;
+    if (JSON.stringify([r.files, r.repo]) !== JSON.stringify([checked.files, checked.repo])) return "into: the review's diff changed while these findings were checked; call again to check them against the new diff";
     findings = batch.map((f) => ({ ...f }));
     skipped = [];
     renamed = [];
@@ -5932,13 +5934,18 @@ async function reviewGetDecisions(args, ctx) {
   const { file, id, root } = await locate(args, ctx);
   const r = await load(file);
   if (r.status !== "open") await recordDecisions(root, { ...r, id: r.id ?? id }).catch(() => void 0);
+  const decided = r.findings.map((f) => {
+    if (!f.decision || f.decision.submitted) return f;
+    const { decision: _d, ...rest } = f;
+    return rest;
+  });
   return {
     id,
     path: file,
     status: r.status,
-    progress: progress(r).text,
+    progress: progress({ ...r, findings: decided }).text,
     // Decisions count only once the human finished (status submitted or later, decision.submitted true).
-    findings: r.findings.map((f) => ({
+    findings: decided.map((f) => ({
       id: f.id,
       severity: f.severity,
       file: f.file,
@@ -5953,7 +5960,7 @@ async function reviewGetDecisions(args, ctx) {
       ...f.thread.length ? { thread: f.thread } : {},
       ...f.fix ? { fixed: f.fix.commit ?? "uncommitted", ...f.fix.verdict ? { fixVerdict: f.fix.verdict } : {} } : {}
     })),
-    pendingQuestions: r.findings.filter((f) => findingState(f) === "question").map((f) => ({ findingId: f.id, question: f.thread.at(-1).text })),
+    pendingQuestions: decided.filter((f) => findingState(f) === "question").map((f) => ({ findingId: f.id, question: f.thread.at(-1).text })),
     // Every comment the person wrote that no agent entry follows yet. One box for questions and notes:
     // the agent decides which each one is.
     comments: r.findings.flatMap(
@@ -5987,7 +5994,7 @@ async function reviewAttachFix(args, ctx) {
   if (commit !== void 0 && !isSafeRef(commit)) fail("commit: expected a git ref");
   const status = args.status ?? "fixing";
   if (status !== "fixing" && status !== "done") fail('status: expected "fixing" or "done"');
-  if (!Array.isArray(args.fixes) || args.fixes.length === 0) fail("fixes: expected a non-empty array of { findingId, hunks? }");
+  if (!Array.isArray(args.fixes) || args.fixes.length === 0 && status !== "done") fail('fixes: expected a non-empty array of { findingId, hunks? } (empty only with status "done", when nothing accepted is left to fix)');
   const r = await load(file);
   let commitDiff;
   let base;
@@ -6025,6 +6032,7 @@ ${unexplained.join("\n")}`);
     if (r2.status === "open") return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"';
     const notSent = [...byId.keys()].filter((id) => !r2.findings.some((f) => f.id === id && f.decision?.state === "accepted" && f.decision.submitted));
     if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${notSent.join(", ")}`;
+    if (!byId.size && r2.findings.some((f) => f.decision?.state === "accepted" && f.decision.submitted && (!f.fix || f.fix.verdict === "reopened"))) return "fixes: accepted findings still need their fix; empty fixes only finish a round with nothing accepted left";
     return {
       ...r2,
       ...usage && typeof usage !== "string" ? { agentUsage: { ...r2.agentUsage, fix: addAgentUsage(r2.agentUsage?.fix, usage) } } : {},
@@ -6165,7 +6173,7 @@ Poll review_get_decisions and review_get_explain_requests.
 - Explain requests: answer each with review_add_explain_steps, with code steps and traces whose snippets are copied from the real files, and mark the requests they answer.
 
 ## 3. Fix
-Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones, run the project's checks, and call review_attach_fix with the checks, explaining every changed hunk (the finding it serves, or a one-line reason). Do not commit unless asked.
+Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones, run the project's checks, and call review_attach_fix with the checks, explaining every changed hunk (the finding it serves, or a one-line reason). Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
 
 ## When Verdict asks
 - A question from Verdict's inline box names an id: answer it with review_reply.
@@ -6332,7 +6340,7 @@ var TOOLS = [
   },
   {
     name: "review_attach_fix",
-    description: "Attach your fixes for accepted findings (for a decide finding, apply the option in decision.choice) and set status fixing or done. Run the project checks first and report them in checks. Without commit (the usual case: the owner reviews before anything is committed) it records each finding file\u2019s uncommitted working-tree diff against HEAD, shown as an uncommitted change; with a commit it takes that commit\u2019s diff. hunks override either. Explain every changed hunk in changes: the finding it serves, or a one-line reason; a hunk without either is refused, and a reason without a finding is marked for the person.",
+    description: 'Attach your fixes for accepted findings (for a decide finding, apply the option in decision.choice) and set status fixing or done. Run the project checks first and report them in checks. Without commit (the usual case: the owner reviews before anything is committed) it records each finding file\u2019s uncommitted working-tree diff against HEAD, shown as an uncommitted change; with a commit it takes that commit\u2019s diff. hunks override either. Explain every changed hunk in changes: the finding it serves, or a one-line reason; a hunk without either is refused, and a reason without a finding is marked for the person. Nothing accepted to fix: status "done" with fixes [] finishes the round.',
     inputSchema: {
       type: "object",
       properties: {
