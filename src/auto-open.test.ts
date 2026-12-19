@@ -139,6 +139,8 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(body))
     writeFileSync(join(dir, 'gh-o-r-1.orcareview'), 'not json')
     assert.equal(await open({ head: '5'.repeat(40) }), '.orca/reviews/gh-o-r-1-5555555.orcareview', 'a file that does not parse is kept')
     assert.equal(readFileSync(join(dir, 'gh-o-r-1.orcareview'), 'utf8'), 'not json')
+    writeFileSync(join(dir, 'gh-o-r-1.orcareview'), serializeReview({ ...read('.orca/reviews/gh-o-r-1-5555555.orcareview'), github: undefined }))
+    assert.equal(await open({ head: '6'.repeat(40) }), '.orca/reviews/gh-o-r-1-6666666.orcareview', 'a local review under this name is never replaced')
   } finally {
     process.env.PATH = path0
     for (const d of [bin, ws]) await rm(d, { recursive: true, force: true })

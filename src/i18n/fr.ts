@@ -481,6 +481,7 @@ export const fr: Catalog = {
   'gh.unpushed': "{n, plural, one {La branche locale a un commit} other {La branche locale a # commits}} que GitHub n'a pas : cette revue montre du code absent de la PR. Poussez, puis actualisez. D'ici là, les commentaires de ligne sont bloqués.",
   'gh.refreshed': "Sur le head de la PR. {n, plural, one {Un fichier a changé ; sa marque Vu a été retirée} other {# fichiers ont changé ; leurs marques Vu ont été retirées}} : {list}",
   'gh.refreshedSame': "Sur le head de la PR. Aucun diff de fichier n'a changé.",
+  'gh.refreshRaced': "Le diff de la revue a encore changé pendant l'actualisation (un agent ou un autre onglet l'écrit). Actualisez de nouveau une fois terminé.",
   'gh.refreshedApart': "Certains constats visent des lignes que le nouveau diff ne montre plus : le nouveau head s'est ouvert comme revue à part ; celle-ci reste telle quelle.",
   'gh.notReady': "GitHub n'est pas encore chargé.",
   'gh.listTitle': "Fils GitHub",

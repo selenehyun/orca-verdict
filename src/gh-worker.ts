@@ -37,11 +37,13 @@ async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[
   }
   let left = await missing()
   if (!left) return
-  // The remote that is the PR's repo first, then the others: one behind an SSH host alias does not show whose it is.
+  // The remote that fetches from the PR's repo; without one, every remote (one behind an SSH host alias does not show whose it
+  // is). Never another repo's PR of the same number while the PR's own repo is a remote here.
   const isPrs = ([, url]: string[]) => repoOfRemote(url!) === `${pr.owner}/${pr.repo}`.toLowerCase()
   const remotes = await remotesOf(cwd)
+  const own = remotes.filter(isPrs)
   let failed: Error | undefined
-  for (const remote of new Set([...remotes.filter(isPrs), ...remotes].map(([name]) => name!))) {
+  for (const remote of new Set((own.length ? own : remotes).map(([name]) => name!))) {
     await fetchPrHead(cwd, remote, pr).catch((e: Error) => (failed ??= e))
     if (!(left = await missing())) return
   }
@@ -58,17 +60,25 @@ async function unpushedOf(cwd: string, ref: string, prHead: string, pr: PrRef): 
   return Number(n) || 0
 }
 
+let opens = 0
+/** Per folder and PR: the latest-started open whose file was written, and that file. */
+const written = new Map<string, { no: number; rel: string }>()
 /** Builds the PR's review file from GitHub (no checkout) in the workspace's .orca/reviews and opens it. */
 export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string): Promise<string> {
   const ws = await deps.resolveWorkspace(workspacePath)
+  // Opens of one PR in one folder (a URL, a local worktree, the auto-open) overlap: a build started earlier that lands after a later
+  // one was written is older GitHub, so the later one's file is opened instead of being refreshed back.
+  const slot = `${ws.path}\0${ref.owner}/${ref.repo}#${ref.number}`.toLowerCase()
+  const no = ++opens
   const review = await buildRemoteReview(new GitHub(ghExec(ws.path)), ref)
+  const newer = () => ((written.get(slot)?.no ?? 0) > no ? written.get(slot) : undefined)
   const dir = await realReviewsDir(ws.path)
   await excludeReviews(ws.path, (m) => orca.log(m))
   // The PR's file holds the person's work on another head or diff (or does not parse): this round gets its own
   // file, the first free <id>-<head7>[-n]; no earlier file is ever rewritten.
   let rel = ''
   let wrote = false
-  for (let n = 0; n < 50 && !wrote; n++) {
+  for (let n = 0; n < 50 && !wrote && !newer(); n++) {
     const fresh = n ? { ...review, id: `${review.id!.slice(0, 69)}-${review.github!.headSha.slice(0, 7)}${n > 1 ? `-${n}` : ''}` } : review
     rel = join('.orca', 'reviews', `${fresh.id}.orcareview`)
     const file = join(dir, `${fresh.id}.orcareview`)
@@ -88,10 +98,14 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
     // That other open may still be writing it (an exclusive write is not atomic): a few reads before it counts as taken.
     for (let i = 0; !wrote && st?.isFile() && i < (raced ? 10 : 1); i++) {
       if (i) await new Promise((r) => setTimeout(r, 50))
-      wrote = await updateReview(file, (old) => nextRound(fresh, serializeReview(old)) ?? 'taken').then(() => true, (e: unknown) => (e instanceof ToolError ? false : Promise.reject(e)))
+      wrote = await updateReview(file, (old) => (newer() ? old : (nextRound(fresh, serializeReview(old)) ?? 'taken'))).then(() => true, (e: unknown) => (e instanceof ToolError ? false : Promise.reject(e)))
     }
   }
-  if (!wrote) throw new Error(`no free review file for ${ref.owner}/${ref.repo}#${ref.number} in .orca/reviews`)
+  const later = newer()
+  if (later) rel = later.rel
+  else if (!wrote) throw new Error(`no free review file for ${ref.owner}/${ref.repo}#${ref.number} in .orca/reviews`)
+  else written.set(slot, { no, rel })
+  if (written.size > 200) written.delete(written.keys().next().value!)
   await deps.openInEditor(ws, rel)
   orca.log(`opened ${ref.owner}/${ref.repo}#${ref.number} as ${rel}`)
   return rel
@@ -109,11 +123,11 @@ function nextRound(fresh: Review, oldText?: string): Review | undefined {
   const old = parseReview(oldText)
   if (!old.ok) return undefined
   const o = old.review
-  // Another PR's file under this name (ids are cut at 80 characters): never this PR's round.
-  if (o.github && !samePr(o.github, fresh.github)) return undefined
+  // Another PR's file under this name (ids are cut at 80 characters), or a local review named so: never this PR's round.
+  if (!o.github || !samePr(o.github, fresh.github)) return undefined
   // The very same diff, line for line: every anchor (either side) still holds. A retarget or a file the rebuild
   // could not read this time is another round; the earlier file stays as it is.
-  if (o.github?.headSha === fresh.github.headSha && !changedFiles(o.files, fresh.files).length)
+  if (o.github.headSha === fresh.github.headSha && !changedFiles(o.files, fresh.files).length)
     return { ...o, title: fresh.title, summary: fresh.summary, github: fresh.github, ...(o.id ?? fresh.id ? { id: o.id ?? fresh.id } : {}) }
   const written = o.findings.length || o.notes.length || o.status !== 'open' || WRITTEN.some((k) => o[k] !== undefined)
   return written ? undefined : fresh

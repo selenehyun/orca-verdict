@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { execProgram, outside, spawnCli, gitChangedSince, gitDiff, gitShow, isSafeRef, parseUnifiedDiff, run } from './git'
+import { execProgram, outside, spawnCli, gitChangedSince, gitDiff, gitShow, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run } from './git'
 import { ownFiles, sideText } from './gh-model'
 import { diffTexts, ghExec } from './github'
 import { makeRepo } from './test-repo'
@@ -212,6 +212,17 @@ test('a side a file does not have at that commit reads as empty, so a review giv
     // A deleted file: no head side.
     const deleted = real.filter((f) => f.path === 'src/a.ts').map((f) => ({ ...f, content: { base: 'one\ntwo\nthree\n', head: '' } }))
     assert.equal(ownFiles([...deleted, ...real.filter((f) => f.path !== 'src/a.ts')], real, new Map([await read('base', 'src/a.ts'), await read('head', 'src/a.ts')])), false)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('an untracked file named - is read from the disk, not from standard input', async () => {
+  const { root } = await makeRepo()
+  try {
+    await writeFile(join(root, '-'), 'dash\n')
+    const { files } = await gitWorkingDiff(root, '-')
+    assert.deepEqual(files.map((f) => [f.path, f.hunks?.[0]?.lines.map((l) => l.text)]), [['-', ['dash']]])
   } finally {
     await rm(root, { recursive: true, force: true })
   }

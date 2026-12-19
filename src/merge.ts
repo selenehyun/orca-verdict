@@ -104,7 +104,11 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
   let checks = outside.checks
   // What the tab's answers are compared with: `base`'s, carried as the tab's were onto a new diff from the disk.
   let answersAt = base
-  let moved = !read && (!same(base.files, mine.files) || !same(base.github, mine.github))
+  // Unless the disk brought a diff of its own too (another tab's 새로고침, saved): the saved one is never undone by an unsaved
+  // older one; the tab's places follow onto it below, and 새로고침 reads the PR again from there.
+  // A head the disk moved alone is the tab's base only at a hand-off, whose base takes the tab's head (editor/cards.ts).
+  const theirs = !same(base.files, outside.files) || !same(base.repo, outside.repo) || (!same(base.github, outside.github) && !same(base.github, mine.github))
+  let moved = !read && !theirs &&(!same(base.files, mine.files) || !same(base.github, mine.github))
   if (moved) {
     // The agent's findings and notes sit on the disk's diff: they follow their lines onto the tab's, as 새로고침 moved
     // the tab's own. One the new diff does not show keeps the disk's diff (새로고침 again carries or splits it).
@@ -122,7 +126,7 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
       checks = same(outside.checks, base.checks) ? mine.checks : carried.review.checks
       outside = withTabPlaces(base, outside, mine, { ...outside, findings: carried.review.findings, notes: carried.review.notes })
     }
-  } else if (!same(base.files, outside.files) || !same(base.github, outside.github) || !same(base.repo, outside.repo)) {
+  } else if (theirs || !same(base.github, outside.github)) {
     // The disk brought a new diff: every place still on the old one follows its lines onto it. The tab's own notes and answers,
     // and what the agent left as it was at `base` (a place it moved itself is on its new diff already).
     // shortcut: what the two diffs cannot tell stays unconfirmed (no gh.lines read here, a merge is pure); 새로고침 confirms it.
