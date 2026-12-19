@@ -3,7 +3,7 @@
 // beside the control with a retry until the next run. Nothing else on the screen waits for it.
 import type { PluginRequestInput, PluginRequestOptions, PluginRequestOutput } from 'orca'
 import type { Parts } from '../src/gh-model'
-import { coded, t, text as textOf } from '../src/i18n'
+import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import '../src/protocol'
 
 type Big = 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
@@ -32,6 +32,24 @@ export function why(e: unknown): string {
 /** Shows an agent's terminal, or says why it can't. */
 export const focusTerminal = (terminalId: string, flash: (text: string) => void) =>
   void orca.plugin.request('review.focusTerminal', { terminalId }).catch((e: unknown) => flash(t('error.openTerminal', { error: textOf(why(e)) })))
+
+/** A write's outcome, however long it takes: Orca gives up on a request after 2 minutes at most while the worker goes
+ *  on, so the same write is asked about again (`again`: the worker answers by its id, never sends it twice) until it
+ *  settles. No answer from the worker at all, twice: nobody knows whether it was sent. */
+export async function answered<T>(ask: (again: boolean) => Promise<T>): Promise<T> {
+  let dropped = false
+  for (let again = false; ; again = true) {
+    try {
+      return await ask(again)
+    } catch (e) {
+      if ((e as { code?: unknown } | null)?.code === 'timeout') continue
+      const msg = why(e)
+      if (codeOf(msg)) throw e
+      if (dropped) throw new Error(coded('gh.err.unknownOutcome', { detail: msg }))
+      dropped = true
+    }
+  }
+}
 
 export type Pending = ReturnType<typeof pendingActions>
 

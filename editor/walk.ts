@@ -1,6 +1,7 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
 import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step } from '../src/format'
+import { readHead } from '../src/format'
 import { answerOf, answersOf, type Check, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { orderFindings } from '../src/decisions'
 import { findingLines, zoneAnchors } from '../src/diff-model'
@@ -28,7 +29,7 @@ function fileText(ref: CodeRef, path: string): Promise<FileText> {
   if (embedded !== undefined) return Promise.resolve({ text: embedded })
   if (!r.repo) return Promise.resolve({ error: coded('error.noSource') })
   // The base side is read at the merge base (`base...head`), as the diff is; the head at the commit the diff was read at.
-  const head = r.repo.headSha ?? r.repo.head
+  const head = readHead(r.repo) ?? r.repo.head
   // A renamed file's base side is under its old path.
   const at = ref === 'base' ? (r.files.find((f) => f.path === path)?.previousPath ?? path) : path
   const where = { ...inWorkspace(r), ref: ref === 'base' ? `${r.repo.mergeBase ?? r.repo.base}...${head}` : head, path: at }
@@ -521,7 +522,7 @@ export let gh: { head: string; /** The commit they ran on. */ sha?: string; item
 let checksOpen = false
 let checksTimer = 0
 /** GitHub's checks while they are this code's: the PR may be past the commit the review is pinned to, and 새로고침 moves the pin. */
-const ghItems = (r?: Review): ProjectCheck[] => (gh && !(gh.sha && r?.repo?.headSha && gh.sha !== r.repo.headSha) ? gh.items : [])
+const ghItems = (r?: Review): ProjectCheck[] => (gh && !(gh.sha && readHead(r?.repo) && gh.sha !== readHead(r?.repo)) ? gh.items : [])
 export async function refreshChecks() {
   const r = review
   if (!r?.repo?.head) return

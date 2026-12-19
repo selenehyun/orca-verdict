@@ -1,6 +1,6 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
-import { DISMISS_REASONS, isOneSided, parseReview, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
+import { DISMISS_REASONS, isOneSided, parseReview, readHead, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
@@ -599,7 +599,7 @@ export function loadDiff(again = false) {
   void diffLoad.run('diff', () => refreshDiff(r, r.repo!)).then((ok) => ok || flash(textOf(diffLoad.error('diff'))))
 }
 async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>) {
-  const { files } = await whole('review.refreshDiff', { ...inWorkspace(r), base: repo.mergeBase ?? repo.base, head: repo.headSha ?? repo.head }).catch((e: unknown) => {
+  const { files } = await whole('review.refreshDiff', { ...inWorkspace(r), base: repo.mergeBase ?? repo.base, head: readHead(repo) ?? repo.head }).catch((e: unknown) => {
     throw new Error(coded('error.diff', { error: why(e) }))
   })
   if (!review) return

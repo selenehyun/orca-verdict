@@ -2,9 +2,12 @@
 // and VERDICT_LIVE_WRITE=1 to also write (use a sandbox PR only). Skipped otherwise.
 import { assert, test } from 'orca/testing'
 import { GhError, GitHub, buildRemoteReview, ghExec, listThreads, listViewed, mutate, prMeta, type Mutation } from './github'
-import { parsePrUrl } from './gh-model'
+import { parsePrUrl, type PrMeta } from './gh-model'
 import { serializeReview } from './format'
 import { writeFile } from 'node:fs/promises'
+
+/** What a write goes by when the screen shows GitHub as it is. */
+const seenNow = (pr: PrMeta) => ({ expectedHead: pr.headSha, diff: { head: pr.headSha, baseSha: pr.baseSha }, pending: pr.pending ?? null })
 
 const target = process.env.VERDICT_LIVE_PR ? parsePrUrl(process.env.VERDICT_LIVE_PR) : undefined
 test('live read: meta, threads, viewed and the PR as a review', async () => {
@@ -27,13 +30,10 @@ test('live write: pending review lifecycle, threads, replies, resolve, Viewed, s
   if (!writable) return
   const gh = new GitHub(ghExec())
   const log = (...a: unknown[]) => console.log('LIVE', ...a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))))
-  const ctx = async () => {
-    const pr = await prMeta(gh, target!)
-    return { pr, expectedHead: pr.headSha }
-  }
+  const ctx = async () => ({ pr: await prMeta(gh, target!) })
   const run = async (label: string, m: Mutation) => {
     try {
-      const out = await mutate(gh, target!, await ctx(), m)
+      const out = await mutate(gh, target!, seenNow((await ctx()).pr), m)
       log(label, 'ok', out)
       return out
     } catch (e) {
@@ -53,17 +53,17 @@ test('live write: pending review lifecycle, threads, replies, resolve, Viewed, s
   let threads = await listThreads(gh, target!)
   log('threads', threads.map((t) => [t.path, t.subjectType, t.line, t.startLine, t.diffSide, t.comments.map((c) => c.state)]))
   const mine = threads.flatMap((t) => t.comments).find((c) => c.body === `single line ${stamp}`)!
-  await run('edit pending comment', { op: 'edit', commentId: mine.id, body: `single line ${stamp} (edited)` })
+  await run('edit pending comment', { op: 'edit', commentId: mine.id, body: `single line ${stamp} (edited)`, was: mine })
   const file = threads.find((t) => t.subjectType === 'FILE')!.comments[0]
-  await run('delete pending file comment', { op: 'delete', commentId: file.id })
+  await run('delete pending file comment', { op: 'delete', commentId: file.id, was: file })
   // 2. Discard, then build a second review and submit it as COMMENT.
-  await run('discard', { op: 'discard', pending: (await ctx()).pr.pending?.id ?? null })
+  await run('discard', { op: 'discard' })
   log('pending after discard', (await ctx()).pr.pending ?? null, 'threads', (await listThreads(gh, target!)).length)
   await run('line again', { op: 'thread', path: 'src/cart.ts', body: `kept ${stamp}`, anchor: { line: 4, side: 'RIGHT' } })
   await run('range again', { op: 'thread', path: 'src/cart.ts', body: `kept range ${stamp}`, anchor: { line: 10, side: 'RIGHT', startLine: 9, startSide: 'RIGHT' } })
   await run('file again', { op: 'thread', path: 'src/checkout.ts', body: `kept file ${stamp}` })
   await run('reply into pending', { op: 'reply', threadId: (await listThreads(gh, target!))[0].id, body: `pending reply ${stamp}` })
-  await run('submit COMMENT', { op: 'submit', event: 'COMMENT', body: `Verdict live test ${stamp}`, pending: (await ctx()).pr.pending?.id ?? null })
+  await run('submit COMMENT', { op: 'submit', event: 'COMMENT', body: `Verdict live test ${stamp}` })
   pr = (await ctx()).pr
   log('after submit', { pending: pr.pending ?? null, decision: pr.reviewDecision })
   threads = await listThreads(gh, target!)
@@ -78,11 +78,12 @@ test('live write: pending review lifecycle, threads, replies, resolve, Viewed, s
   await run('unviewed text', { op: 'viewed', path: 'src/text.ts', viewed: false })
   log('viewed', await listViewed(gh, target!))
   // 4. GitHub forbids approving or requesting changes on your own PR: the error path.
-  await run('APPROVE own PR', { op: 'submit', event: 'APPROVE', body: 'should be refused', pending: null })
-  await run('REQUEST_CHANGES own PR', { op: 'submit', event: 'REQUEST_CHANGES', body: 'should be refused', pending: null })
+  await run('APPROVE own PR', { op: 'submit', event: 'APPROVE', body: 'should be refused' })
+  await run('REQUEST_CHANGES own PR', { op: 'submit', event: 'REQUEST_CHANGES', body: 'should be refused' })
   // 5. A stale snapshot is refused before anything is sent.
   try {
-    await mutate(gh, target!, { pr: (await ctx()).pr, expectedHead: '0'.repeat(40) }, { op: 'reply', threadId: t0.id, body: 'stale' })
+    const m: Mutation = { op: 'reply', threadId: t0.id, body: 'stale' }
+    await mutate(gh, target!, { ...seenNow((await ctx()).pr), expectedHead: '0'.repeat(40) }, m)
   } catch (e) {
     log('stale', (e as GhError).code)
   }
@@ -96,7 +97,7 @@ test('live write: a single comment, a pending review comment, then both removed'
   const log = (...a: unknown[]) => console.log('LIVE', ...a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))))
   const run = async (m: Mutation) => {
     const pr = await prMeta(gh, target)
-    return mutate(gh, target, { pr, expectedHead: pr.headSha }, m)
+    return mutate(gh, target, seenNow(pr), m)
   }
   const mineOf = async (body: string) => (await listThreads(gh, target)).flatMap((t) => t.comments.map((c) => ({ ...c, t }))).find((c) => c.body === body)
   assert.equal((await prMeta(gh, target)).pending ?? null, null, 'start with no pending review')
@@ -114,9 +115,9 @@ test('live write: a single comment, a pending review comment, then both removed'
   assert.equal(pending.state, 'PENDING')
   // With a pending review open, a single comment is refused (it must go into the review).
   const refused = await run({ op: 'single', path: 'src/cart.ts', body: 'nope', anchor: { line: 4, side: 'RIGHT' } }).then(() => 'sent', (e: GhError) => e.code)
-  assert.equal(refused, 'invalid')
-  await run({ op: 'delete', commentId: posted.id })
-  await run({ op: 'discard', pending: (await prMeta(gh, target)).pending?.id ?? null })
+  assert.equal(refused, 'changed')
+  await run({ op: 'delete', commentId: posted.id, was: posted })
+  await run({ op: 'discard' })
   assert.equal(await mineOf(single), undefined)
   assert.equal(await mineOf(pendingBody), undefined)
   assert.equal((await prMeta(gh, target)).pending ?? null, null)

@@ -68,7 +68,12 @@ const handlers = {
 // ?real=1 (REAL_DIRECTOR=1 node real.mjs …): the real director and claude CLI, run by real.mjs.
 if (q.get('real')) for (const name of ['open', 'plan']) handlers[`director.${name}`] = async (input) => (name === 'plan' && window.__log.push({ plan: input.screen.event.kind, at: performance.now() }), (await fetch(`/director/${name}`, { method: 'POST', body: JSON.stringify(input) })).json())
 window.__handlers = handlers
-if (q.get('gh')) await import('./gh-stub.js?' + Date.now())
+if (q.get('gh')) {
+  const { head } = await import('./gh-stub.js?' + Date.now())
+  // A checkout review whose diff is the PR's: pinned to its head.
+  const r = JSON.parse(text)
+  if (q.get('gh') === 'checkout' && r.repo) text = JSON.stringify({ ...r, repo: { headSha: head, ...r.repo } })
+}
 // ?live=<port>: gh.* go to scripts/shots/live.ts, the worker's real requests against GitHub (a sandbox PR).
 if (q.get('live'))
   for (const n of ['gh.load', 'gh.reload', 'gh.page', 'gh.mutate', 'gh.fresh', 'gh.avatar'])

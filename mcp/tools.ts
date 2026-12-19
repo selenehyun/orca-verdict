@@ -3,9 +3,10 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import { BASIS_KINDS, FILE_STATUSES, fileStatus, isRepoPath, parseReview, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
+import { BASIS_KINDS, FILE_STATUSES, fileStatus, isRepoPath, parseReview, readHead, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, fixAnswers, handedOver, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
 import { branchOf, decidedBefore, emptyLedger, excludeReviews, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
+import { changedFiles } from '../src/gh-model'
 import { importReview } from '../src/import'
 import { gitDiff, gitHead, gitShow, gitPrefix, gitTop, gitWorkingDiff, isSafeRef, run as gitRun, topPaths } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
@@ -184,7 +185,8 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   if (typeof id !== 'string' || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)')
   if (args.previous !== undefined && (typeof args.previous !== 'string' || !ID_RE.test(args.previous))) fail('previous: the earlier review\'s id')
   if (!Array.isArray(args.findings) || args.findings.length > 500) fail('findings: expected an array of at most 500')
-  let repo: Review['repo'] = into?.repo
+  // Here `headSha` is the commit to read code at; what the review says of it is `kept` below.
+  let repo: Review['repo'] = into?.repo && { ...into.repo, headSha: readHead(into.repo) }
   if (!into && args.repo !== undefined) {
     if (!isObj(args.repo) || !isSafeRef(args.repo.base) || !isSafeRef(args.repo.head)) fail('repo: expected { base, head } git refs')
     repo = { base: (args.repo as Obj).base as string, head: (args.repo as Obj).head as string }
@@ -228,6 +230,14 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const shaped = parseReview(JSON.stringify({ version: 4, title, files, findings: [], ...(repo ? { repo } : {}) }))
   if (!shaped.ok) return fail(`invalid review:\n${shaped.errors.join('\n')}`)
   const reviewFiles = shaped.review.files
+  // The agent's own files may hold uncommitted lines, or only some files: pinned as the head's diff only when they are it
+  // (a file without hunks is filled from that diff when the review opens).
+  let kept = repo
+  if (repo?.headSha && args.files !== undefined && !into) {
+    const real = await gitDiff(root, repo.mergeBase ?? repo.base, repo.headSha).catch(() => [])
+    const { headSha, ...rest } = repo
+    if (changedFiles(reviewFiles.map((f) => (f.hunks ? f : (real.find((x) => x.path === f.path) ?? f))), real).length) kept = { ...rest, readAt: headSha }
+  }
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === 'deleted').map((f) => f.path))
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : undefined]))
 
@@ -370,7 +380,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const createdBy = isObj(args.createdBy) ? pick(args.createdBy, ['agent', 'sessionId']) : sid ? { agent: 'claude', sessionId: sid } : undefined
   const usage = args.usage === undefined ? undefined : agentUsageOf(args.usage)
   if (typeof usage === 'string') fail(usage)
-  const doc = { version: 4, id, ...(args.previous ? { previous: args.previous } : {}), title, ...(summary ? { summary } : {}), ...head, status: 'open', ...(createdBy ? { createdBy } : {}), ...(usage ? { agentUsage: { review: usage } } : {}), ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(repo ? { repo } : {}), files, findings, notes: [] }
+  const doc = { version: 4, id, ...(args.previous ? { previous: args.previous } : {}), title, ...(summary ? { summary } : {}), ...head, status: 'open', ...(createdBy ? { createdBy } : {}), ...(usage ? { agentUsage: { review: usage } } : {}), ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(kept ? { repo: kept } : {}), files, findings, notes: [] }
   const parsed = parseReview(JSON.stringify(doc))
   if (!parsed.ok) return fail(`invalid review:\n${parsed.errors.join('\n')}`)
   const file = join(dir, `${id}${EXT}`)
@@ -613,7 +623,7 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
   let base: string | undefined
   const byId = new Map<string, Fix>()
   // A review from an older build may hold a path from the workspace's folder.
-  const toTop = await topPaths(root, r.repo ? [r.repo.headSha ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ['HEAD'])
+  const toTop = await topPaths(root, r.repo ? [readHead(r.repo) ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ['HEAD'])
   const unexplained: string[] = []
   const unlinked: string[] = []
   for (const fx of args.fixes as unknown[]) {
@@ -756,7 +766,7 @@ async function reviewAddExplainSteps(args: Obj, ctx: Context) {
   const requests = f.explain?.requests ?? []
   for (const a of answers as string[]) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`)
   // Ids are the merge key: give each new step a fresh one unless the agent chose its own.
-  const toTop = await topPaths(root, r.repo ? [r.repo.headSha ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ['HEAD'])
+  const toTop = await topPaths(root, r.repo ? [readHead(r.repo) ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ['HEAD'])
   const steps = (await stepsFromTop(args.steps as unknown[], toTop)).map((s) => (isObj(s) ? { ...s, id: typeof s.id === 'string' && ID_RE.test(s.id) ? s.id : randomUUID() } : s)) as Step[]
   const at = new Date().toISOString()
   let total = 0

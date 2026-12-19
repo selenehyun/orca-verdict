@@ -53,10 +53,12 @@ export function verifyPlace(p: Pick<CodePlace, 'path' | 'ref' | 'line' | 'endLin
   if (lines.at(-1) === '') lines.pop()
   const end = p.endLine ?? p.line
   if (end > lines.length) return { ok: false, reason: coded('check.noLines', { range: `${p.line}${end !== p.line ? `–${end}` : ''}`, n: lines.length }) }
-  if (p.snippet === undefined) return p.unconfirmed ? { ok: false, reason: coded('check.unconfirmed') } : { ok: true }
+  // Matching text at a guessed line may be another function's (src/gh-model.ts place).
+  const matched: Check = p.unconfirmed ? { ok: false, reason: coded('check.unconfirmed') } : { ok: true }
+  if (p.snippet === undefined) return matched
   const want = p.snippet.split('\n').map((l) => l.trim()).filter((l, i, a) => l || (i > 0 && i < a.length - 1))
   const got = lines.slice(p.line - 1, p.line - 1 + Math.max(want.length, end - p.line + 1)).map((l) => l.trim())
-  return want.join('\n') === got.join('\n') ? { ok: true } : { ok: false, reason: coded('check.mismatch', { line: p.line }) }
+  return want.join('\n') === got.join('\n') ? matched : { ok: false, reason: coded('check.mismatch', { line: p.line }) }
 }
 
 // ---- "이해 안 됨", answered on the spot (src/explainer.ts runs the model in the worker) ----

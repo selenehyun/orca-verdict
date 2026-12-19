@@ -11,7 +11,7 @@ import type { PlanSource, ReviewBrief } from './director'
 import type { PrWarm } from './pr-prompt'
 import type { GithubSource } from './format'
 import type { GhLoad, Maps, Parts, Versions } from './gh-model'
-import type { Applied, Mutation } from './github'
+import type { Applied, Mutation, Seen } from './github'
 
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
@@ -88,8 +88,9 @@ declare module 'orca' {
     'gh.reload': { input: { key: string; /** The review's base tip and merge base: a moved tip reads the merge base again (PrMeta.mergeBase). */ since?: { baseSha: string; mergeBase?: string } }; output: GhLoad }
     /** The loaded threads or Viewed states, in pages under Orca's 1 MiB answer limit. */
     'gh.page': { input: { snap: string; kind: 'threads' | 'viewed'; offset: number }; output: { items: unknown[]; next?: number } }
-    /** One write; refused when the PR head is not `expectedHead` (or, for line writes, its base branch not `expectedBaseRef` or its merge base not `expectedBase`'s), or while another write to it runs. */
-    'gh.mutate': { input: { key: string; expectedHead: string; expectedBaseRef?: string; expectedBase?: { sha: string; mergeBase: string }; mutation: Mutation }; output: Applied }
+    /** One write; refused when GitHub no longer matches what the person saw (src/github.ts changedSince), or while
+     *  another write to the PR runs. `id` names the write: `again` asks for its outcome after a lost answer, never sends it. */
+    'gh.mutate': { input: Seen & { key: string; id: string; again?: true; mutation: Mutation }; output: Applied }
     /** 새로고침: the PR's review built from GitHub at its current head; nothing written. `checkout` (a checkout review): its
      *  clone gets the head too, since the review then reads code there at that commit; refused when it cannot. */
     'gh.fresh': { input: { github: { owner: string; repo: string; number: number }; checkout?: { workspacePath?: string } }; output: { review: Review } | Parts }

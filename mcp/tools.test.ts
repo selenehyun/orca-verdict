@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { afterEach, assert, test } from 'orca/testing'
 import { reduce } from '../src/decisions'
 import { parseReview, serializeReview } from '../src/format'
+import { diffAt } from '../src/gh-model'
+import { gitDiff } from '../src/git'
 import { makeRepo, strict } from '../src/test-repo'
 import { callTool, TOOLS } from './tools'
 
@@ -83,6 +85,31 @@ test('create from explicit files, and refuses to overwrite', async () => {
   await assert.rejects(call(root, 'review_create', args), /already exists/)
   await assert.rejects(call(root, 'review_create', { ...args, id: 'r3', findings: [{ ...args.findings[0], line: 40 }] }), /quote: "x" is not at x.ts:40/)
   await assert.rejects(call(root, 'review_create', { ...args, id: 'r3', files: [{ ...files[0], content: { head: 'x\nkeep\n' } }], findings: [{ ...args.findings[0], quote: 'keep', line: 2 }] }), /not a new-side line/)
+})
+
+test('create pins the head as the shown diff only when the agent’s own files are exactly its diff', async () => {
+  const { root, git } = await repo()
+  const sha = (await git('rev-parse', 'feature')).trim()
+  const real = await gitDiff(root, 'main', 'feature')
+  const pins = async (id: string, files: unknown, ws = root) => {
+    const { path } = await call(ws, 'review_create', { id, title: 'X', repo: { base: 'main', head: 'feature' }, ...(files ? { files } : {}), findings: [] })
+    const r = parseReview(await readFile(path as string, 'utf8'))
+    if (!r.ok) throw new Error(r.errors.join('\n'))
+    const { headSha, readAt } = r.review.repo!
+    return { headSha, readAt, shows: diffAt(r.review).head }
+  }
+  const exact = { headSha: sha, readAt: undefined, shows: sha }
+  assert.deepEqual(await pins('git', undefined), exact)
+  assert.deepEqual(await pins('same', real), exact)
+  assert.deepEqual(await pins('paths', real.map(({ path }) => ({ path }))), exact)
+  // Paths given from a workspace below the repo's top are compared from the top, as git's are.
+  assert.deepEqual(await pins('below', real.map((f) => ({ ...f, path: f.path.replace(/^src\//, '') })), join(root, 'src')), exact)
+  // An uncommitted line: the code is still read at that commit, but no GitHub write may take the diff for its own.
+  const [f, ...rest] = structuredClone(real)
+  f!.hunks![0]!.lines.find((l) => l.type === 'add')!.text += ' // not committed'
+  const own = { headSha: undefined, readAt: sha, shows: undefined }
+  assert.deepEqual(await pins('edited', [f, ...rest]), own)
+  assert.deepEqual(await pins('more', [...real, { path: 'new.ts', status: 'untracked', hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }]), own)
 })
 
 test('create: file status and whole-file content go through; groupId is kept; old files stay valid', async () => {
