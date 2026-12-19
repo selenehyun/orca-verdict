@@ -81,7 +81,7 @@ function unsure(r: Review, files: string[]): Review {
   return {
     ...r,
     notes: r.notes.map(mark),
-    findings: r.findings.map((f) => ({ ...mark(f), ...(f.edits ? { edits: f.edits.map(mark) } : {}), ...(f.explain ? { explain: { ...f.explain, steps: f.explain.steps.map(step) } } : {}) }))
+    findings: r.findings.map((f) => ({ ...mark(f), ...(f.edits ? { edits: f.edits.map(mark) } : {}), ...(f.explain ? { explain: { ...f.explain, steps: f.explain.steps.map(step), ...(f.explain.answers ? { answers: f.explain.answers.map((a) => ({ ...a, steps: a.steps.map(step) })) } : {}) } } : {}) }))
   }
 }
 

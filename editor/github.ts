@@ -309,7 +309,12 @@ const freshen = () =>
     const { asks } = carryReview(before, fresh)
     // Unread, those places are marked unconfirmed instead.
     const { maps } = Object.keys(asks).length ? await whole('gh.lines', { ...of, asks }, LONG).catch((e: unknown) => (console.warn('places not read', e), { maps: {} })) : { maps: {} }
-    while (busy) await sending // a write on its way keeps its box and lines until it is done
+    // A write on its way keeps its box and lines until it is done; the diffs that came before this one move the boxes first.
+    for (let q: Promise<void> | undefined; busy || q !== adopting; ) {
+      q = adopting
+      while (busy) await sending
+      await q
+    }
     const now = r()
     if (!now) return
     const { review: next, changed, lost } = carryReview(now, fresh, maps)
@@ -322,7 +327,7 @@ const freshen = () =>
     }
     host.replace(next, changed)
     snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
-    adopted(now, next)
+    moveBoxes(next, boxesOn ?? now)
     sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
     const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
     host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
@@ -348,7 +353,7 @@ function moveBoxes(next: Review, was = boxesOn ?? next) {
   boxesOn = next
 }
 let adopting = Promise.resolve()
-/** Another diff came in (새로고침, a document replaced from outside, lines read in): once a write on its way is done (its box
+/** Another diff came in (a document replaced from outside, lines read in; 새로고침 waits for these): once a write on its way is done (its box
  *  closes by its key), the boxes follow each diff in the order they came, never skipping one (a block it copied is not theirs). */
 function adopted(was: Review, next: Review) {
   boxesOn ??= was
