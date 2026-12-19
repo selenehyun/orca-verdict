@@ -312,6 +312,12 @@ return [0, '[]']`, async () => {
     assert.equal((await workspaceForPr(orca, 'o/app', 'fix/timeout', 12))?.id, undefined)
     assert.equal((await workspaceForPr(orca, 'o/app', 'elsewhere', 12))?.id, 'real')
   })
+  // Another remote of it that could not be read may have the PR: not ruled out.
+  await repos[1]!.git('remote', 'add', 'locked', 'https://github.com/locked/app.git')
+  for (const [k, v] of [['remote', 'origin'], ['merge', 'refs/heads/fix/timeout']]) await repos[1]!.git('config', `branch.fix/timeout.${k}`, v!)
+  await withGh(`if (args.join(' ').includes('locked/app')) return [1, '', 'Resource protected by organization SAML enforcement']
+if (args[0] === 'api') return api({ full_name: 'o/app' })
+return [0, JSON.stringify(args[3] === 'fix/timeout' ? [{ url: 'https://github.com/o/app/pull/9', state: 'OPEN', isCrossRepository: false }] : [])]`, async () => assert.equal((await workspaceForPr(orca, 'o/app', 'fix/timeout', 12))?.id, 'real'))
   // gh that says nothing about it: the branch name stands.
   await withGh(`return [4, '', 'gh auth login']`, async () => assert.equal((await workspaceForPr(orca, 'o/app', 'fix/timeout', 12))?.id, 'hand'))
   for (const d of [byHand, real]) await rm(d, { recursive: true, force: true })
@@ -463,6 +469,19 @@ return [0, JSON.stringify(repo === 'o/app' ? [{ url: 'https://github.com/o/app/p
   await withGh(open(false), async () => {
     assert.deepEqual([await of({ pick }), await of()], ['? 4 OPEN,true', '? 4 OPEN,true'])
     assert.deepEqual([await of({ pick: { owner: 'me', repo: 'app', number: 4 } }), await of()], ['me/app#4', 'me/app#4'])
+  })
+  await rm(root, { recursive: true, force: true })
+})
+
+test('one picked of those a branch only may belong to is found again, though its own name has an old PR', async () => {
+  const { root, git } = await makeRepo()
+  await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
+  await git('branch', 'fix', 'main')
+  for (const [k, v] of [['branch.fix.remote', 'origin'], ['branch.fix.merge', 'refs/heads/feature']]) await git('config', k!, v!)
+  await withGh(`if (args[0] === 'api') return api({ full_name: 'o/app' })
+return [0, JSON.stringify([args[3] === 'feature' ? { url: 'https://github.com/o/app/pull/8', state: 'OPEN', isCrossRepository: false } : { url: 'https://github.com/o/app/pull/3', state: 'CLOSED', isCrossRepository: false }])]`, async () => {
+    const of = (o: object = {}) => prOfHead(root, 'fix', o).then((x) => x.number, (e: Error) => whichPrs(e.message).map((x) => x.number))
+    assert.deepEqual([await of(), await of({ ask: true }), await of({ pick: { owner: 'o', repo: 'app', number: 8 } }), await of()], [3, [3, 8], 8, 8])
   })
   await rm(root, { recursive: true, force: true })
 })

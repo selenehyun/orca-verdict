@@ -70,7 +70,10 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
   const isThePr = async (path: string) => {
     const [owner, name] = repo.split('/')
     const about = { owner: owner!, repo: name!, number: number! }
-    return prOfHead(path, undefined, { about, gh: ghExec(path, 15_000) }).then((pr) => samePr(pr, about), (e: unknown) => (e instanceof GhError && ['noPr', 'whichPr'].includes(e.code) ? false : Promise.reject(e)))
+    return prOfHead(path, undefined, { about, gh: ghExec(path, 15_000) }).then((pr) => samePr(pr, about), (e: unknown) =>
+      // Not all was read (a remote's sign-on, offline): it may be this one still.
+      e instanceof GhError && ['noPr', 'whichPr'].includes(e.code) && !e.extra.failed && !e.extra.full ? false : Promise.reject(e)
+    )
   }
   const not = new Set<Ws>()
   for (const w of [...(number ? on((b) => isPrBranch(b, number)) : []), ...on((b) => b === branch)]) {

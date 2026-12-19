@@ -295,6 +295,23 @@ test('an outside write that does not fit one file with the tab\'s review: the ta
   host.dispose()
 })
 
+test('an outside write kept out as too big while a submission is on its way: a smaller one later still brings what the agent added', async () => {
+  const host = mockEditorHost({ text })
+  const doc = await start()
+  mergesFor({ boxes: () => [], tooBig: () => {} })
+  const base = parse(text)
+  const note = (id: string, size: number) => ({ id, file: 'src/api/retry.ts', line: 1, text: 'x'.repeat(size), at })
+  const of = (...notes: Review['notes']): Review => ({ ...base, notes: [...base.notes, ...notes] })
+  const mine = of(note('mine', 4_500_000))
+  holdSubmission(mine)
+  const kept = withSubmission(of(note('agent', 10), note('log', 4_500_000)), mine)
+  assert.deepEqual(kept.notes.slice(base.notes.length).map((n) => n.id), ['mine'])
+  assert.deepEqual(withSubmission(of(note('agent', 10)), kept).notes.slice(base.notes.length).map((n) => n.id), ['agent', 'mine'])
+  dropSubmission()
+  doc.dispose()
+  host.dispose()
+})
+
 test('decided in two tabs at once: the newer decision stays, whichever side it comes from; an undo never takes back the other tab’s', () => {
   const base = parse(text)
   const id = 'magic-retries'

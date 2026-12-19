@@ -8,7 +8,7 @@ import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile } from '
 import { anchorLine, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
-import { codeOf, coded, locale, t, text as textOf } from '../src/i18n'
+import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { sameReview, type Named } from '../src/merge'
 import { held } from './sync'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
@@ -192,7 +192,7 @@ const nameOf = (x: Review): Named => ({ ...(x.id ? { id: x.id } : {}), title: x.
 /** The question cards of the review on screen; those of another round of its PR wait for that one. */
 const cards = () => desk.asked.filter((a) => r() && sameReview(a.review, r()!))
 /** The files the person's boxes and cards are on: their lines are the last to be left out of a review too big for its file. */
-const boxPaths = () => [...(desk.composer ? [desk.composer.path] : []), ...desk.asked.map((a) => a.path), ...[...desk.drafts].flatMap(([key, text]) => (text.trim() && boxOf(key)?.path) || [])]
+const boxPaths = () => [...(desk.composer ? [desk.composer.path] : []), ...cards().map((a) => a.path), ...[...desk.drafts].flatMap(([key, text]) => (text.trim() && boxOf(key)?.path) || [])]
 /** Where a desk's boxes are now, for what ends after a wait. */
 const live = (d: Desk): Desk => (d.into ? live(d.into) : d)
 let desk = newDesk('')
@@ -355,6 +355,8 @@ type PrName = Pick<PrChoice, 'owner' | 'repo' | 'number'>
 /** PR 변경: the PRs the branch fits (a `whichPr` message), for the review (prOf) it was pressed on. */
 let choosing: { of: string; which: string } | undefined
 const chooseKey = () => `gh.choose ${r() ? prOf(r()!) : ''}`
+/** A `whichPr` message for which every place was read, to the end. */
+const allRead = (which: string) => paramsOf(which).full === 'none' && !paramsOf(which).unread
 const changePr = () =>
   pending.run(chooseKey(), async () => {
     const review = r()!
@@ -363,7 +365,7 @@ const changePr = () =>
     const prs = whichPrs(which)
     if (!prs.length) throw new Error(which)
     if (!r() || prOf(r()!) !== of) return
-    if (prs.length === 1 && load && samePr(prs[0], load.pr)) return host.flash(t('gh.onlyPr'))
+    if (prs.length === 1 && load && samePr(prs[0], load.pr) && allRead(which)) return host.flash(t('gh.onlyPr'))
     choosing = { of, which }
   })
 async function takePr({ owner, repo, number }: PrName) {
@@ -1121,7 +1123,8 @@ function awayTexts(): Away[] {
   return [...new Set([desk, ...desks])].flatMap((d) => {
     // A verdict picked with nothing written is the person's too.
     const all = new Map([...(d.submitEvent === 'COMMENT' ? [] : [['submit', ''] as const]), ...d.drafts])
-    return [...all].filter(([key, text]) => (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT')) && !(d === desk && shown(key))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
+    // An edit box opened and left as it was holds nothing of the person's.
+    return [...all].filter(([key, text]) => !(key.startsWith('edit:') && text === d.editFrom) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT')) && !(d === desk && shown(key))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
   })
 }
 let awayOpen: boolean | undefined
@@ -1219,7 +1222,7 @@ function banners(): HTMLElement[] {
   const review = r()
   if (status === 'error') out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('b', {}, 'GitHub'), h('span', {}, textOf(error)), ...choiceBtns(error, (pr) => void takePr(pr)), btn(t('gh.retry'), { class: 'btn sm' }, () => void refresh(true))))
   if (review && choosing?.of === prOf(review))
-    out.push(h('div', { class: 'gh-banner', role: 'region', 'aria-label': t('gh.changePr') }, h('span', {}, t('gh.pickPr')), ...choiceBtns(choosing.which, (pr) => void takePr(pr)), btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((choosing = undefined), host.render()))))
+    out.push(h('div', { class: 'gh-banner', role: 'region', 'aria-label': t('gh.changePr') }, h('span', {}, allRead(choosing.which) ? t('gh.pickPr') : textOf(choosing.which)), ...choiceBtns(choosing.which, (pr) => void takePr(pr)), btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((choosing = undefined), host.render()))))
   const unasked = failNote(pending, chooseKey(), () => void changePr())
   if (unasked) out.push(h('div', { class: 'gh-banner err' }, unasked))
   const away = awayTexts()
@@ -1668,7 +1671,7 @@ function openForm(text: string): HTMLElement {
     status.textContent = which === 'local' ? t('gh.local.looking') : t('gh.opening')
     try {
       if (which === 'local') await frameRequest('gh.openLocal', { github: info!.github, ...(pickRow.hidden ? {} : { projectId: pick.value }) }, LONG)
-      else await frameRequest('gh.openPr', { url: v, focused: true }, LONG)
+      else await frameRequest('gh.openPr', { url: v, focused: true, ...(picked ? { picked: true as const } : {}) }, LONG)
       status.textContent = which === 'local' ? t('gh.local.done') : t('gh.opened')
     } catch (e) {
       status.setAttribute('role', 'alert')

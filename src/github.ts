@@ -17,7 +17,7 @@ export type Http = { status: number; headers: Record<string, string>; body: stri
 
 export class GhError extends Error {
   constructor(public code: GhErrorCode, public detail: string, public extra: { retryAt?: number; /** A GraphQL answer whose only errors say its `node` does not exist. */ data?: unknown; url?: string; head?: string; /** whichPr: those that fit. */ prs?: PrChoice[]; /** whichPr: why a place could not be read. */ failed?: unknown; /** whichPr: the one picked before, which does not fit any more. */ gone?: string; /** whichPr: a repo with more open PRs of this branch name than were read. */ full?: string } = {}) {
-    super(coded(`gh.err.${code}`, { ...(extra.prs ? { detail: extra.prs.map((p) => `${p.owner}/${p.repo}#${p.number}`).join(', ') + (detail && ` (${detail.slice(0, 200)})`), gone: extra.gone ?? 'none', full: extra.full ?? 'none', prs: JSON.stringify(extra.prs.slice(0, 30)) } : { detail: detail.slice(0, 300) }), ...(extra.url ? { url: extra.url } : {}), ...(extra.retryAt ? { at: new Date(extra.retryAt).toLocaleTimeString() } : {}) }))
+    super(coded(`gh.err.${code}`, { ...(extra.prs ? { detail: extra.prs.map((p) => `${p.owner}/${p.repo}#${p.number}`).join(', ') + (detail && ` (${detail.slice(0, 200)})`), gone: extra.gone ?? 'none', ...(extra.failed ? { unread: 1 } : {}), full: extra.full ?? 'none', prs: JSON.stringify(extra.prs.slice(0, 30)) } : { detail: detail.slice(0, 300) }), ...(extra.url ? { url: extra.url } : {}), ...(extra.retryAt ? { at: new Date(extra.retryAt).toLocaleTimeString() } : {}) }))
   }
 }
 
@@ -854,12 +854,13 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
     return { open: open.length > 0, prs: uniq(open.length || o.open ? open : last) }
   }
   const sure = await fits(places)
-  const may = sure.prs.length && !o.ask ? undefined : await fits(maybe)
+  const key = `${cwd}\0${full}`
+  const picked = o.pick ?? picks.get(key)
+  // One picked of those it only may be is looked for there again.
+  const may = sure.prs.length && !o.ask && (!picked || sure.prs.some((p) => samePr(picked, p))) ? undefined : await fits(maybe)
   const prs = uniq([...sure.prs, ...(may?.open ? may.prs : [])])
   if (!prs.length) throw failed ?? (crowded ? new GhError('network', `${crowded} has ${LIST_OPEN}+ open PRs from a branch of this name, and not all were read`) : none())
-  const key = `${cwd}\0${full}`
   const one = (x?: PrRef) => x && prs.find((p) => samePr(x, p))
-  const picked = o.pick ?? picks.get(key)
   // Another place could not be read, or not to the end: the one found is not known to be the only one.
   const only = sure.prs.length === 1 && !failed && !crowded ? sure.prs[0] : undefined
   // What the person picked is never swapped for the one that is left.

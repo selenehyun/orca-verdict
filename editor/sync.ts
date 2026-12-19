@@ -190,7 +190,10 @@ export function withSubmission(value: Review, shown: Review | undefined): Review
   hideShown(shown)
   const { base, sent, now: mine } = submission
   if (!sameReview(base, value)) return (submission.away = true), value
+  const before = refused
   const now = merged(sinceSent(base, value, mine, sent), value, mine)
+  // Kept out as too big: what it added is not in the tab, so the next text is still merged against the base before it.
+  if (refused !== before) return (submission = { base, sent, now }), now
   const disk = onDisk ?? value
   // Notes, verdicts and answers on the spot count too, not only the decisions. The status is the agent's to move on.
   const holds = (a: Review, b: Review) => sorted({ ...a, status: b.status }) === sorted(b)

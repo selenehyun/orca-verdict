@@ -912,12 +912,15 @@ let checksOpen = false
 let checksTimer = 0
 /** GitHub's checks while they are this code's: the PR may be past the commit the review is pinned to, and 새로고침 moves the pin. */
 const ghItems = (r?: Review): ProjectCheck[] => (gh && gh.head === r?.repo?.head && !(gh.sha && readHead(r?.repo) && gh.sha !== readHead(r?.repo)) ? gh.items : [])
+/** The last read begun: an older one that lands after it (of the PR before the person picked another) is dropped. */
+let checksRead = 0
 export async function refreshChecks() {
   const r = review
   if (!r?.repo?.head) return
   clearTimeout(checksTimer)
+  const no = ++checksRead
   const out = await tab('checks.pr', { head: r.repo.head, ...(r.github ? { github: r.github } : {}) }, LONG).catch((e: unknown) => (console.warn('checks not read', e), undefined))
-  if (!review || !sameReview(r, review) || review.repo?.head !== r.repo.head) return
+  if (no !== checksRead || !review || !sameReview(r, review) || review.repo?.head !== r.repo.head) return
   // A failed read (offline, a rate limit) keeps the last checks and reads again in 30 s, as while they still run.
   if (out) {
     gh = { head: r.repo.head, ...(out.sha ? { sha: out.sha } : {}), items: out.items, ...(out.reason ? { reason: out.reason } : {}), at: Date.now() }
