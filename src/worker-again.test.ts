@@ -133,3 +133,55 @@ test('a re-review agent that waits for input, then exits without the review: the
   await worker.command('review.openLatest')
   assert.deepEqual(host.callsOf('terminal.focus'), [{ terminalId: 't-review' }])
 })
+
+test('two agents need the person: the item shows the blocked one first and how many more, and each click reaches the next', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const made: { title: string; session: string }[] = [{ title: 'A', session: 's-a' }, { title: 'B', session: 's-b' }]
+  for (const [i, m] of made.entries()) {
+    const out = await call(root, 'review_create', { id: `self-review-pr-${i + 3}-0118077b9695`, title: m.title, repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: m.session } })
+    const p = parseReview(await readFile(out.path, 'utf8'))
+    if (!p.ok) throw new Error(p.errors.join('\n'))
+    await writeFile(out.path, serializeReview({ ...reduce(reduce(p.review, { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review, status: 'done' }))
+  }
+  type State = 'blocked' | 'done' | 'waiting' | 'working'
+  const row = (id: string, state: State) => ({ terminalId: `t-${id}`, title: 'claude', agent: 'claude', state, stateStartedAt: 1, sessionId: `s-${id}` })
+  let agents = [row('a', 'done'), row('b', 'done')]
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false },
+      'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
+      'notifications.show': { delivered: true },
+      'workspace.open': { opened: true },
+      'editor.open': { opened: true },
+      'statusBar.update': { ok: true },
+      'terminal.focus': { focused: true },
+      'terminal.read': { lines: ['done'], truncated: false },
+      'agents.list': () => ({ agents }),
+      'terminal.sendText': { accepted: true }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  for (const m of made) await worker.request('review.again', { title: m.title, findingIds: ['caps'], workspacePath: root }, { panel: m.title })
+  const status = () => worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-a', state: 'working', receivedAt: Date.now() })
+  const tip = async (ok: (s: string) => boolean) => {
+    for (let i = 0; i < 50 && !ok(String((host.callsOf('statusBar.update').at(-1) as { tooltip?: string } | undefined)?.tooltip)); i++) await new Promise((r) => setTimeout(r, 20))
+    return String((host.callsOf('statusBar.update').at(-1) as { tooltip?: string }).tooltip)
+  }
+  // Each job looks once per change (the next change waits for that), as Orca's status events are spaced.
+  const looked = async (n: number) => {
+    for (let i = 0; i < 50 && host.callsOf('agents.list').length < n; i++) await new Promise((r) => setTimeout(r, 20))
+  }
+  await looked(4) // two deliveries, then each job's first look
+  // a blocks, then b (newer) exits without its review.
+  agents = [row('a', 'blocked'), row('b', 'working')]
+  await status()
+  await looked(6)
+  agents = [row('a', 'blocked')]
+  await status()
+  const both = await tip((s) => s.split('\n').length === 2)
+  assert.equal(both.split('\n').length, 2, 'the second one is listed under the first')
+  await worker.command('review.openLatest')
+  await worker.command('review.openLatest')
+  assert.deepEqual(host.callsOf('terminal.focus'), [{ terminalId: 't-a' }, { terminalId: 't-b' }])
+})

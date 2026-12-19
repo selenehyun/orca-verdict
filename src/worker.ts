@@ -1,36 +1,27 @@
-// The plugin's worker: answers the review editor (open a file, status bar, git diff), runs the
-// palette commands, and hosts the agent cursor's director. Stateless except the director processes
-// (one per open review editor); everything else is in the request, Orca or the review file.
+// The plugin's worker: answers the review editor (open a file, status bar, git diff, hand-off), runs the
+// palette commands and waits on agent jobs. The director, explainer and agent sessions' requests are in
+// agent-session.ts; everything else is in the request, Orca or the review file.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { summarize } from './cursor/screen'
-import { DEFAULT_MODEL, Director, findCli, type PlanResult } from './director'
-import { prKey, validateWarm, type PrWarm } from './pr-prompt'
-import { Explainer } from './explainer'
-import { Investigator } from './investigator'
-import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { ghPrChecks, gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot } from './git'
 import { ghChecks } from './checks'
 import { AGAIN_PROMPT, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, newestReviewFile, submissionKey, writeSubmitted, type HandoffResult } from './handoff'
-import type { DirectorStatus } from './protocol'
 import type { ReviewFile } from './format'
 import './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
-import { addCall, asLedger, usageOf, type CallUsage, type Source } from './cost'
 import { parseReview } from './format'
 import { roundDone } from './decisions'
 import { excludeReviews, recordDecisions } from './ledger-io'
 import { importId } from './import'
 import { callTool } from '../mcp/tools'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPullRequest, resolvePrInput } from './gh-worker'
-import { sessionRequests } from './agent-session'
+import { closeRequests, directorRequests, sessionRequests } from './agent-session'
+export { LATENCY_KEY, PR_WARM_KEY } from './agent-session'
 import { agentWaiter, inWorkspace, tailOf } from './agent-wait'
 import { marksOf, newsSince, type Marks } from './notify'
-import { execFile } from 'node:child_process'
-import { listArgs, parseListOutput } from './skills'
 
 const STATUS_ITEM = 'review'
 /** A review editor's status report counts this long; its editor re-sends every 30 s while visible. */
@@ -90,282 +81,13 @@ async function openInEditor(orca: OrcaWorkerApi, ws: Workspace, rel: string) {
   await orca.host.call('editor.open', { workspaceId: ws.id, path: rel })
 }
 
-// ---- the agent cursor's director ----
-/** Per-call latency, newest last, for tuning: `orca.storage` key, last 200 calls. */
-export const LATENCY_KEY = 'director.latency'
-const LATENCY_KEEP = 200
-const IDLE_CLOSE_MS = 10 * 60_000
-/** The cursor's own trace (what it showed, how long, what replaced it) keeps this many recent entries. */
-const CURSOR_TRACE_KEEP = 2000
-/** PR mode: the warm-up's start order and summaries by `url@headSha` (`orca.storage`), the newest heads kept. */
-export const PR_WARM_KEY = 'director.prWarm'
-const PR_WARM_KEEP = 30
-type Session = { director: Director; status: DirectorStatus; used: number; /** PR mode: `url@headSha` of the brief it started with. */ head?: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { path: string; doc: { startedAt: string; model: string; effort: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
-const sessions = new Map<string, Session>()
-/** The on-the-spot explainer, per review editor (its own process and model). */
-const explainers = new Map<string, { explainer: Explainer; used: number }>()
-/** Investigations in flight, by request id. */
-const checks = new Map<string, Investigator>()
-let reaper: ReturnType<typeof setInterval> | undefined
 /** Ends the worker's background waits (a self-review hand-over, the status expiry) on deactivate. */
 let life = new AbortController()
 
-function directorRequests(orca: OrcaWorkerApi) {
-  const writeTrace = (t: NonNullable<Session['trace']>) =>
-    mkdir(join(t.path, '..'), { recursive: true }).then(() => writeFile(t.path, JSON.stringify(t.doc, null, 2) + '\n')).catch((e: unknown) => orca.log(`trace not written: ${String(e)}`))
-  const str = async (key: string, fallback: string) => {
-    const v = await orca.settings.get(key).catch(() => undefined)
-    return typeof v === 'string' && v.trim() ? v.trim() : fallback
-  }
-  /** Each editor's review author (its brief), for the runner setting's `auto`. */
-  const authors = new Map<string, string | undefined>()
-  /** The agent, model, effort and CLI that run one role for this editor (src/agents.ts). The claude CLI
-   *  path keeps its old key (directorCliPath); codex has its own. */
-  const runnerFor = async (panel: string, role: Role) => {
-    const { agent, note } = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), role, authors.get(panel))
-    if (note) orca.log(note)
-    const stored = await orca.settings.get(`${role}Model`).catch(() => undefined)
-    const { model = '', effort } = resolveModel(agent, role, migrateModel(role, stored), await orca.settings.get(`${role}Effort`).catch(() => undefined))
-    const cli = await findCli(await str(agent === 'codex' ? 'codexCliPath' : 'directorCliPath', ''), undefined, agent)
-    const missing = coded('cli.notFound', { agent, where: 'PATH, ~/.local/bin, /opt/homebrew/bin' })
-    return { agent, model, effort, cli, missing }
-  }
-  const prWarms = async (): Promise<Record<string, PrWarm>> => {
-    const v = await orca.storage.get(PR_WARM_KEY).catch(() => null)
-    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, PrWarm>) : {}
-  }
-  let prWarmChain = Promise.resolve()
-  // Serial: two editors warming at once must not each write the map over the other's entry.
-  const storePrWarm = (head: string, w: PrWarm) =>
-    (prWarmChain = prWarmChain
-      .then(() => prWarms())
-      .then((m) => {
-        delete m[head]
-        const next = Object.entries({ ...m, [head]: w }).slice(-PR_WARM_KEEP)
-        return orca.storage.set(PR_WARM_KEY, Object.fromEntries(next))
-      })
-      .catch((e: unknown) => orca.log(`pr warm-up not saved: ${String(e)}`)))
-  let logChain = Promise.resolve()
-  const logLatency = (r: PlanResult, prefetch: boolean, model: string) => {
-    const entry = { at: new Date().toISOString(), ms: r.ms, ...(r.firstCueMs !== undefined ? { firstCueMs: r.firstCueMs } : {}), source: r.source, cues: r.cues.length, prefetch, model }
-    logChain = logChain.then(async () => {
-      const prev = await orca.storage.get(LATENCY_KEY).catch(() => null)
-      const list = Array.isArray(prev) ? prev : []
-      await orca.storage.set(LATENCY_KEY, [...list, entry].slice(-LATENCY_KEEP))
-    }).catch((e: unknown) => orca.log(`director latency not saved: ${String(e)}`))
-  }
-
-  orca.panels.handle('director.open', async ({ brief, workspacePath }, { panel }) => {
-    authors.set(panel.id, brief.agent)
-    const run = await runnerFor(panel.id, 'director')
-    const model = run.model || DEFAULT_MODEL
-    const effort = run.effort
-    let s = sessions.get(panel.id)
-    const head = brief.pr ? prKey(brief.pr) : undefined
-    // A new head is a new prompt and a new warm-up: a fresh process, not setBrief.
-    if (s && s.status.model === model && s.status.effort === effort && s.head === head) {
-      s.director.setBrief(brief)
-      s.used = Date.now()
-      // The editor asks again for the PR warm-up's answer: it waits here, not on its first open.
-      await s.warming
-      return s.status
-    }
-    s?.director.close()
-    const cli = run.cli
-    const stored = head ? await prWarms().then((m) => m[head]) : undefined
-    if (!cli) {
-      const status = { available: false, model, effort, reason: run.missing, ...(brief.pr ? { prWarm: stored ?? validateWarm(undefined, brief.pr) } : {}) }
-      sessions.delete(panel.id)
-      return status
-    }
-    const director = new Director({ command: [cli], model, effort, brief, onUsage: costTo(orca, panel.id, brief.pr ? 'cursor·pr' : 'cursor'), ...(stored ? { prWarm: stored } : {}) })
-    s = { director, status: { available: true, cli, model, effort }, used: Date.now(), ...(head ? { head } : {}) }
-    sessions.set(panel.id, s)
-    if ((await orca.settings.get('directorTrace').catch(() => false)) === true) {
-      const ws = await resolveWorkspace(orca, workspacePath).catch(() => null)
-      if (ws) {
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-        s.trace = { path: join(ws.path, '.orca', 'traces', `director-${stamp}.json`), doc: { startedAt: new Date().toISOString(), model, effort, review: brief.title, calls: [] } }
-        s.status.trace = s.trace.path
-      }
-    }
-    startReaper()
-    const t0 = performance.now()
-    await director.start()
-    orca.log(`director warm in ${Math.round(performance.now() - t0)} ms (${model}, ${effort}, ${cli})`)
-    if (director.unavailable) s.status = { ...s.status, available: false, reason: director.unavailable }
-    if (head && brief.pr) {
-      const pr = brief.pr
-      const sess = s
-      // No answer (signed out, crashed): the static order now, not stored, so the next open asks again.
-      const settle = () => {
-        const { warming: _w, ...status } = sess.status
-        sess.status = { ...status, prWarm: director.prWarm ?? validateWarm(undefined, pr), ...(director.unavailable ? { available: false, reason: director.unavailable } : {}) }
-        if (!stored && director.prWarm) void storePrWarm(head, director.prWarm)
-      }
-      settle()
-      // Still answering: the cursor starts now with the static order and asks again for the model's.
-      if (director.prReady && !director.prWarm && !director.unavailable) {
-        sess.status = { ...sess.status, warming: true }
-        sess.warming = director.prReady.then(() => {
-          delete sess.warming
-          settle()
-        })
-      }
-    }
-    return s.status
-  })
-
-  orca.panels.handle('director.plan', async ({ screen, key, prefetch }, { panel }) => {
-    const s = sessions.get(panel.id)
-    if (!s) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'director not open' }
-    s.used = Date.now()
-    const r = await s.director.plan(screen, key, prefetch === true)
-    if (r.dropped.length) orca.log(`director cues dropped (${key}): ${r.dropped.join('; ')}`)
-    if (r.reason && r.source === 'fallback' && r.reason !== 'superseded') orca.log(`director fallback (${key}): ${r.reason}`)
-    logLatency(r, prefetch === true, s.status.model)
-    if (s.trace) {
-      s.trace.doc.calls.push({ at: new Date().toISOString(), key, prefetch: prefetch === true, event: screen.event, in: summarize(screen), out: r.raw ?? null, cues: r.cues, dropped: r.dropped, source: r.source, ms: r.ms, firstCueMs: r.firstCueMs ?? null, reason: r.reason ?? null })
-      await writeTrace(s.trace)
-    }
-    if (r.source === 'fallback' && s.director.unavailable) s.status = { ...s.status, available: false, reason: s.director.unavailable }
-    const { raw: _raw, ...out } = r
-    return s.director.unavailable ? { ...out, reason: s.director.unavailable } : out
-  })
-
-  orca.panels.handle('cursor.trace', async ({ entries }, { panel }) => {
-    const t = sessions.get(panel.id)?.trace
-    if (!t) return { ok: false }
-    t.doc.cursor = [...(t.doc.cursor ?? []), ...entries].slice(-CURSOR_TRACE_KEEP)
-    await writeTrace(t)
-    return { ok: true }
-  })
-
-  orca.panels.handle('director.close', (_input, { panel }) => {
-    sessions.get(panel.id)?.director.close()
-    sessions.delete(panel.id)
-    explainers.get(panel.id)?.explainer.close()
-    explainers.delete(panel.id)
-    authors.delete(panel.id)
-    return { ok: true as const }
-  })
-
-  /** This editor's explainer for the current settings, or why there is none. */
-  const explainerFor = async (panel: string): Promise<Explainer | string> => {
-    const { agent, model, effort, cli, missing } = await runnerFor(panel, 'explain')
-    const had = explainers.get(panel)
-    const o = had?.explainer.opts
-    if (had && o?.agent === agent && o.model === model && o.effort === effort && o.command[0] === cli) {
-      had.used = Date.now()
-      return had.explainer
-    }
-    had?.explainer.close()
-    if (!cli) return missing
-    const explainer = new Explainer({ command: [cli], agent, model, effort, onUsage: costTo(orca, panel, 'explain') })
-    explainers.set(panel, { explainer, used: Date.now() })
-    startReaper()
-    return explainer
-  }
-
-  orca.panels.handle('explain.warm', async (_input, { panel }) => {
-    const e = await explainerFor(panel.id)
-    if (typeof e === 'string') return { ok: false, reason: e }
-    e.warm()
-    return { ok: true }
-  })
-
-  orca.panels.handle('explain.investigate', async ({ ask, workspacePath }, { panel }) => {
-    const ws = await resolveWorkspace(orca, workspacePath).catch(() => undefined)
-    if (!ws) return { started: false, error: coded('worker.noWorkspace') }
-    const { agent, model, effort, cli, missing } = await runnerFor(panel.id, 'investigate')
-    if (!cli) return { started: false, error: missing }
-    const inv = new Investigator({ command: [cli], agent, model, effort, onUsage: costTo(orca, panel.id, 'investigate') })
-    checks.set(ask.requestId, inv)
-    const to = { panel: panel.id }
-    void inv.run(ask, ws.path, (progress) => orca.panels.post('explain.live', { requestId: ask.requestId, progress }, to)).then((result) => {
-      checks.delete(ask.requestId)
-      orca.log(`investigate ${ask.requestId} (${inv.opts.model}, ${ws.name}): ${result.verdict ?? '-'} in ${result.ms} ms${result.error ? `, ${result.error}` : ''}`)
-      orca.panels.post('explain.done', { requestId: ask.requestId, result }, to)
-    })
-    return { started: true }
-  })
-
-  orca.panels.handle('cost.bind', ({ key }, { panel }) => {
-    if (!/^cost:[A-Za-z0-9_-]{1,90}$/.test(key)) throw new Error('bad ledger key')
-    costKeys.set(panel.id, key)
-    for (const c of costEarly.get(panel.id) ?? []) addCost(orca, panel.id, c)
-    costEarly.delete(panel.id)
-    return { ok: true }
-  })
-
-  orca.panels.handle('explain.cancel', ({ requestId }, { panel }) => {
-    const hit = checks.get(requestId)?.cancel(requestId) ?? false
-    if (!hit) explainers.get(panel.id)?.explainer.cancel()
-    return { ok: true }
-  })
-
-  // 리뷰 스킬 before a session reports: one claude -p in the review's workspace lists what it can invoke.
-  orca.panels.handle('skills.list', async ({ workspacePath, locale }, { panel }) => {
-    const { model, effort, cli, missing } = await runnerFor(panel.id, 'director')
-    if (!cli) throw new Error(missing)
-    if (!isAbsolute(workspacePath)) throw new Error('workspacePath: expected an absolute path')
-    const stdout = await new Promise<string>((resolve, fail) => {
-      const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: workspacePath, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (!e || /^\s*\{[\s\S]*\}\s*$/.test(String(out)) ? resolve(String(out)) : fail(e)))
-      child.stdin?.end() // the CLI otherwise waits for stdin before it starts
-    })
-    const out = parseListOutput(stdout)
-    if (typeof out === 'string') throw new Error(out)
-    const usage = usageOf(out.result)
-    if (usage) costTo(orca, panel.id, 'skills')(usage, false)
-    orca.log(`skills list (${model}): ${out.list.length} skills, ${usage ? `$${usage.models.reduce((a, m) => a + m.costUsd, 0).toFixed(4)}, ${usage.ms} ms` : 'no usage'}`)
-    return { list: out.list, agent: 'claude' }
-  })
-
-  orca.panels.handle('explain.ask', async ({ ask }, { panel }) => {
-    const e = await explainerFor(panel.id)
-    if (typeof e === 'string') return { steps: [], dropped: [], ms: 0, error: e, model: '' }
-    const r = await e.ask(ask, (live) => orca.panels.post('explain.live', { requestId: ask.requestId, ...live }, { panel: panel.id }))
-    orca.log(`explain ${ask.requestId} (${e.opts.model}, ${ask.choice}): ${r.steps.length} steps, sent ${r.sentMs ?? '-'} ms, first text ${r.firstPieceMs ?? '-'} ms, first step ${r.firstStepMs ?? '-'} ms, all ${r.ms} ms${r.error ? `, ${r.error}` : ''}${r.dropped.length ? `; dropped ${r.dropped.join('; ')}` : ''}`)
-    return { ...r, model: e.opts.model || `${e.opts.agent ?? 'claude'} default` }
-  })
-}
-
-/** Each model call's usage goes to the editor that caused it, which keeps the review's running cost. */
-/** Each editor's review ledger key (`cost.bind`), and the calls that landed before it said. */
-const costKeys = new Map<string, string>()
-const costEarly = new Map<string, { source: Source; usage: CallUsage; warm: boolean }[]>()
-let costChain = Promise.resolve()
-/** Each model call is added to its editor's review ledger here, in one queue, so two editors on one
- *  review never lose a call and a call that ends after its editor closed still counts. The editors
- *  see it through storage's onDidChange. */
-function addCost(orca: OrcaWorkerApi, panel: string, c: { source: Source; usage: CallUsage; warm: boolean }) {
-  const key = costKeys.get(panel)
-  if (!key) return void costEarly.set(panel, [...(costEarly.get(panel) ?? []), c].slice(-50))
-  costChain = costChain
-    .then(async () => orca.storage.set(key, addCall(asLedger(await orca.storage.get(key)), c.source, c.usage, c.warm)))
-    .catch((e: unknown) => orca.log(`cost not saved: ${String(e)}`))
-}
-const costTo = (orca: OrcaWorkerApi, panel: string, source: Source) => (usage: CallUsage, warm: boolean) => addCost(orca, panel, { source, usage, warm })
-
-function startReaper() {
-  reaper ??= setInterval(() => {
-    const idle = (used: number) => Date.now() - used > IDLE_CLOSE_MS
-    for (const [id, x] of sessions) if (idle(x.used)) (x.director.close(), sessions.delete(id))
-    for (const [id, x] of explainers) if (idle(x.used)) (x.explainer.close(), explainers.delete(id))
-  }, 60_000)
-}
-
 export function deactivate(): void {
-  for (const s of sessions.values()) s.director.close()
-  sessions.clear()
-  for (const x of explainers.values()) x.explainer.close()
-  explainers.clear()
-  for (const c of checks.values()) c.close()
-  checks.clear()
-  if (reaper) clearInterval(reaper)
+  closeRequests()
   life.abort()
   life = new AbortController()
-  reaper = undefined
 }
 
 /** The newest `_workspace/code-review/<target>/10_report.json` (a self-review harness's report), skipping `<target>_prev`. */
@@ -417,8 +139,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   recordMcpServer().catch((e: Error) => console.warn(`verdict: could not write ${MCP_POINTER}: ${e.message}`))
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
-  directorRequests(orca)
   const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel) }
+  directorRequests(orca, ghDeps)
   githubRequests(orca, ghDeps)
   sessionRequests(orca, ghDeps)
 
@@ -437,11 +159,22 @@ export default function activate(orca: OrcaWorkerApi): void {
   let expiry: ReturnType<typeof setTimeout> | undefined
   const inside = (path: string | undefined, ws: Workspace) => !!path && trimSlash(path) === trimSlash(ws.path)
   const plain = () => orca.host.call('statusBar.update', { id: STATUS_ITEM, text: 'Review', icon: 'check', tone: 'neutral', tooltip: 'Verdict: open the latest review', visible: true }).catch(() => null)
-  /** An agent terminal that needs the person (waiting for input, or stopped without its review): the item
-   *  says so, editors' reports don't cover it, and its next click opens that terminal. */
-  let attention: string | undefined
+  /** Agent terminals that need the person (waiting for input, or stopped without their review), by terminal.
+   *  The item shows the most urgent (blocked first, then the newest) and how many more; editors' reports don't
+   *  cover it, and each click opens one of them, the most urgent first. */
+  type Call = { head: string; how: string; blocked: boolean; at: number }
+  const calls = new Map<string, Call>()
+  /** Each running agent job's own progress notice, by job: the item goes back to the newest once nothing needs the person. */
+  const busies = new Map<string, () => Promise<string>>()
+  const queue = () => [...calls.entries()].sort(([, a], [, b]) => Number(b.blocked) - Number(a.blocked) || b.at - a.at)
+  const paint = async () => {
+    const [top, ...rest] = queue()
+    if (!top) return void (await ([...busies.values()].at(-1)?.() ?? plain()))
+    const tip = [top[1].how, ...rest.map(([, c]) => `· ${c.head}`)].join('\n')
+    await notice(rest.length ? t('statusbar.more', { text: top[1].head, n: rest.length }) : top[1].head, tip, 'warning')
+  }
   const release = (terminalId?: string) => {
-    if (attention && attention === terminalId) (attention = undefined), void plain()
+    if (terminalId && calls.delete(terminalId)) void paint()
   }
   orca.panels.handle('review.status', async ({ text, tone, tooltip, locale, review }, { panel }) => {
     if (locale) setLocale(locale)
@@ -451,11 +184,11 @@ export default function activate(orca: OrcaWorkerApi): void {
       const ws = await resolveWorkspace(orca).catch(() => undefined)
       if (!ws || !inside(review.workspacePath, ws)) return { ok: true as const }
     }
-    if (attention) return { ok: true as const }
+    if (calls.size) return { ok: true as const }
     await orca.host.call('statusBar.update', { id: STATUS_ITEM, text, tone, tooltip: tooltip ?? text, visible: true })
     // Its editor stops reporting (closed, hidden, worker reloaded): the item goes back to its plain self.
     if (expiry) clearTimeout(expiry)
-    expiry = setTimeout(() => void (attention || plain()), STATUS_TTL_MS)
+    expiry = setTimeout(() => void (calls.size || plain()), STATUS_TTL_MS)
     life.signal.addEventListener('abort', () => clearTimeout(expiry), { once: true })
     return { ok: true as const }
   })
@@ -581,7 +314,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       let waitingOn: string | undefined
       const say = (text: string, wait?: { terminalId: string; agent: string }) => {
         orca.panels.post('handoff.progress', { text, ...(wait ? { terminalId: wait.terminalId } : {}) }, to)
-        if (wait) void callFor(ws, (waitingOn = wait.terminalId), t('agent.blocked', { agent: wait.agent }), t('agent.blockedHow'))
+        if (wait) void callFor(ws, (waitingOn = wait.terminalId), t('agent.blocked', { agent: wait.agent }), t('agent.blockedHow'), true)
       }
       const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say })
       handoffs.set(file, job)
@@ -606,9 +339,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   /** An agent needs the person: the item says so until its click opens the terminal, and a desktop
    *  notification when they are elsewhere (it can't carry a click action, so it says where to go). */
-  async function callFor(ws: Workspace, terminalId: string, head: string, how: string) {
-    attention = terminalId
-    await notice(head, how, 'warning')
+  async function callFor(ws: Workspace, terminalId: string, head: string, how: string, blocked: boolean) {
+    calls.set(terminalId, { head, how, blocked, at: Date.now() })
+    await paint()
     if (!(await looking(ws))) await orca.host.call('notifications.show', { title: head, body: `${how} (${ws.name})` }).catch((e: Error) => orca.log(`notification not shown: ${e.message}`))
   }
 
@@ -631,19 +364,19 @@ export default function activate(orca: OrcaWorkerApi): void {
       const waiter = agentWaiter(orca, (e) => inWorkspace(ws.id, term)(e))
       const signal = life.signal
       signal.addEventListener('abort', waiter.dispose)
+      // The session waits for an answer before it can take the prompt: said at once, not after 15 minutes.
+      let waitedOn: string | undefined
       try {
-        // The session waits for an answer before it can take the prompt: said at once, not after 15 minutes.
-        let waitedOn: string | undefined
-        const say = (_: string, w?: { terminalId: string; agent: string }) => void (w && callFor(ws, (waitedOn = w.terminalId), t('agent.blocked', { agent: w.agent }), t('agent.blockedHow')))
+        const say = (_: string, w?: { terminalId: string; agent: string }) => void (w && callFor(ws, (waitedOn = w.terminalId), t('agent.blocked', { agent: w.agent }), t('agent.blockedHow'), true))
         const sent = await deliver(orca, ws, prompt, { fixAgent, focused, say, ...who })
-        if (waitedOn) release(waitedOn), await o.busy()
+        release(waitedOn)
         term = sent.terminalId
         const agent = sent.agent
         orca.log(`${what} → ${agent} ${term} (${sent.path}), waiting for ${rel}`)
         /** Says why there is no review yet: the agent's last lines, and its terminal on the item's next click. */
         const tell = async (key: 'agent.stopped' | 'agent.exited' | 'agent.timeout') => {
           const tail = (await tailOf(orca, term!)) || 'none'
-          await callFor(ws, term!, t(key, { agent }), t('agent.stoppedHow', { tail }))
+          await callFor(ws, term!, t(key, { agent }), t('agent.stoppedHow', { tail }), false)
           return coded('agent.gaveUp', { what: coded(key, { agent }), how: coded('agent.stoppedHow', { tail }) })
         }
         const giveUp = async (key: 'agent.exited' | 'agent.timeout') => {
@@ -657,10 +390,10 @@ export default function activate(orca: OrcaWorkerApi): void {
         let worked = false
         let idleAt = 0
         let said: 'blocked' | 'stopped' | undefined
-        const unsay = async () => {
+        // Back to the job's progress, unless another agent still needs the person (paint shows that first).
+        const unsay = () => {
           said = undefined
           release(term)
-          await o.busy()
         }
         for (const end = Date.now() + 30 * 60_000; Date.now() < end && !signal.aborted; await waiter.next(idleAt && !said ? 5_000 : 15_000)) {
           if (await exists(join(ws.path, rel))) {
@@ -678,17 +411,17 @@ export default function activate(orca: OrcaWorkerApi): void {
           seen ||= !!a
           if (seen && !a) await giveUp('agent.exited')
           if (a?.state === 'blocked') {
-            if (said !== 'blocked') await callFor(ws, term, t('agent.blocked', { agent }), t('agent.blockedHow'))
+            if (said !== 'blocked') await callFor(ws, term, t('agent.blocked', { agent }), t('agent.blockedHow'), true)
             said = 'blocked'
             continue
           }
           if (a?.state === 'working') {
             worked = true
             idleAt = 0
-            if (said) await unsay()
+            if (said) unsay()
             continue
           }
-          if (said === 'blocked') await unsay()
+          if (said === 'blocked') unsay()
           // Its turn ended without the file: said once, and the wait goes on (the file may still come).
           if (a && worked && !said) {
             idleAt ||= Date.now()
@@ -697,11 +430,14 @@ export default function activate(orca: OrcaWorkerApi): void {
         }
         if (!signal.aborted) await giveUp('agent.timeout')
       } finally {
+        // A delivery that failed while the session was blocked leaves no call behind.
+        release(waitedOn)
         signal.removeEventListener('abort', waiter.dispose)
         waiter.dispose()
       }
     })()
     jobs.set(id, job)
+    busies.set(id, o.busy)
     job.then(
       () => o.ended?.(),
       async (e: Error) => {
@@ -709,7 +445,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         o.ended?.(e.message)
         if (!told) await notice(t('statusbar.failed'), textOf(e.message), 'warning')
       }
-    ).finally(() => jobs.delete(id))
+    ).finally(() => (jobs.delete(id), busies.delete(id)))
   }
 
   /** Hands a Markdown-only self-review to an agent in `ws` (once per target and head) and opens the review it creates. */
@@ -767,9 +503,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   // The status item: back to the open review (its tab, the next finding to decide), else the focused
   // workspace's newest review anywhere in it, else a visible notice. Every outcome shows on the item.
   async function openLatest(): Promise<string> {
-    // An agent that needs the person (it waits for input, or stopped without its review): its terminal first.
-    if (attention) {
-      const terminalId = attention
+    // An agent that needs the person (it waits for input, or stopped without its review): its terminal first,
+    // the most urgent one; the item then shows the next (a closed terminal is skipped).
+    for (const [terminalId] of queue()) {
       release(terminalId)
       if (await orca.host.call('terminal.focus', { terminalId }).then(() => true, () => false)) return 'Showing the agent terminal'
     }

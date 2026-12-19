@@ -581,6 +581,8 @@ export const en = {
   'agent.timeout': "No review from {agent} after 30 minutes",
   'agent.stoppedHow': "{tail, select, none {Click Verdict in the status bar to open its terminal and see why, then ask again.} other {Its last lines: “{tail}”. Click Verdict in the status bar to open its terminal, then ask again.}}",
   'agent.gaveUp': "{what}. {how}",
+  'statusbar.more': "{text} · {n} more",
+  'skills.fail.lastLines': "Its last lines: “{tail}”.",
   'skills.refreshing': "Refreshing…",
   'skills.opensAgent': "Runs in a new agent session",
   'skills.typed': "/ typed",

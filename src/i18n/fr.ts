@@ -569,6 +569,8 @@ export const fr: Catalog = {
   'agent.timeout': "Aucune revue de {agent} après 30 minutes",
   'agent.stoppedHow': "{tail, select, none {Cliquez sur Verdict dans la barre d'état pour ouvrir son terminal et voir pourquoi, puis relancez la demande.} other {Ses dernières lignes : « {tail} ». Cliquez sur Verdict dans la barre d'état pour ouvrir son terminal, puis relancez la demande.}}",
   'agent.gaveUp': "{what}. {how}",
+  'statusbar.more': "{text} · {n} de plus",
+  'skills.fail.lastLines': "Ses dernières lignes : « {tail} ».",
   'skills.refreshing': "Actualisation…",
   'skills.opensAgent': "S'exécute dans une nouvelle session d'agent",
   'skills.typed': "/ tapée",

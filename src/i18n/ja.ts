@@ -569,6 +569,8 @@ export const ja: Catalog = {
   'agent.timeout': "30 分経っても {agent} のレビューがありません",
   'agent.stoppedHow': "{tail, select, none {ステータスバーの Verdict をクリックしてターミナルで理由を確認し、もう一度依頼してください。} other {最後の出力:「{tail}」。ステータスバーの Verdict をクリックしてターミナルを開き、もう一度依頼してください。}}",
   'agent.gaveUp': "{what}。{how}",
+  'statusbar.more': "{text} · ほか {n} 件",
+  'skills.fail.lastLines': "最後の出力:「{tail}」。",
   'skills.refreshing': "更新中…",
   'skills.opensAgent': "実行するとエージェントを先に開きます",
   'skills.typed': "/ 入力で実行",

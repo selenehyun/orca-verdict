@@ -569,6 +569,8 @@ export const zh: Catalog = {
   'agent.timeout': "30 分钟后仍没有 {agent} 的评审",
   'agent.stoppedHow': "{tail, select, none {点击状态栏中的 Verdict 打开其终端查看原因，然后再请求一次。} other {最后几行：“{tail}”。点击状态栏中的 Verdict 打开其终端，然后再请求一次。}}",
   'agent.gaveUp': "{what}。{how}",
+  'statusbar.more': "{text} · 另有 {n} 个",
+  'skills.fail.lastLines': "最后几行：“{tail}”。",
   'skills.refreshing': "正在刷新…",
   'skills.opensAgent': "运行时会先打开智能体",
   'skills.typed': "/ 输入运行",

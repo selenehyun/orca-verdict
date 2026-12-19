@@ -551,7 +551,7 @@ if (process.argv[5] === 'gh') {
     await sleep(800); await shot('skills-chips')
     await press('.skill-chip.done'); await sleep(600); await shot('skills-filtered')
     // A typed run that ended with no review_skill_done: failed, the hint in the chip's title.
-    await ev(`window.__skillsWrite({ skillRun: { session: 't1', items: [{ name: 'code-review', status: 'done' }, { name: 'self-review', status: 'failed', typed: true, note: '\\u2063i18n:skills.fail.noDone' }] } })`)
+    await ev(`window.__skillsWrite({ skillRun: { session: 't1', items: [{ name: 'code-review', status: 'done' }, { name: 'self-review', status: 'failed', typed: true, note: '\\u2063i18n:agent.gaveUp{"what":"\\u2063i18n:skills.fail.noDone","how":"\\u2063i18n:skills.fail.lastLines{\\\\"tail\\\\":\\\\"Uncommitted changes: commit or stash them first / ? for shortcuts\\\\"}"}' }] } })`)
     await sleep(800); console.log('failed chip title:', await ev(`document.querySelector('.skill-chip.failed')?.title`)); await shot('skills-failed')
   }
   // Presses whose host call is slow (editor/pending.ts), each delayed 4 s: the control shows it at once and the

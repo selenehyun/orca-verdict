@@ -2,20 +2,30 @@
 // the review's own; a PR opened by URL: a local workspace of that repo, on the PR's branch when there is
 // one), its live agent focused, else a new one launched. Questions go through deliver() (src/handoff.ts):
 // the live session first (queued while it works, held while it is blocked), then resume, then launch.
+// Also the review editor's other agent-run requests: the agent cursor's director, the on-the-spot explainer
+// and investigator (one CLI process per editor, closed when idle), the skills list and the cost ledger.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies } from './ask-reply'
 import { deliver, findReviewFile } from './handoff'
-import { agentWaiter, inWorkspace } from './agent-wait'
-import { askSkillsPrompt, cancelRun, finishSkill, importPrompt, runSkillPrompt, startRun } from './skills'
+import { agentWaiter, inWorkspace, tailOf } from './agent-wait'
+import { askSkillsPrompt, cancelRun, finishSkill, importPrompt, listArgs, parseListOutput, runSkillPrompt, startRun } from './skills'
 import { driveRun, DRIVE } from './skill-driver'
 import { scanSkills } from './skill-scan'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
+import { summarize } from './cursor/screen'
+import { DEFAULT_MODEL, Director, findCli, type PlanResult } from './director'
+import { prKey, validateWarm, type PrWarm } from './pr-prompt'
+import { Explainer } from './explainer'
+import { Investigator } from './investigator'
+import { addCall, asLedger, usageOf, type CallUsage, type Source } from './cost'
+import type { DirectorStatus } from './protocol'
 import { parseReview } from './format'
 import { updateReview } from '../mcp/tools'
 import type { SkillsWhere } from './protocol'
-import { resolveAgent } from './agents'
+import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf } from './i18n'
 
 type Ws = { id: string; name: string; path: string; branch?: string | null }
@@ -169,8 +179,16 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
       },
       followUp: async (session, name) => void (await send(ws, importPrompt(file, name, workspace), session)),
       // As review_skill_done would: marked, and a next skill the agent runs itself gets its prompt.
-      fail: async (name, why) => {
-        orca.log(`skill ${name} failed: ${why}`)
+      fail: async (name, why0) => {
+        orca.log(`skill ${name} failed: ${why0}`)
+        // The session's terminal shows why (a skill that refused to run, an error): its last lines go on the
+        // chip with the reason, quotes left out so the coded note stays within the 300 characters a note keeps.
+        const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
+        const session = p.ok ? p.review.skillRun?.session : undefined
+        const tail = session && codeOf(why0) !== 'skills.fail.gone' ? (await tailOf(orca, session, 2, 120)).replace(/["\\]/g, "'") : ''
+        const long = tail && coded('agent.gaveUp', { what: why0, how: coded('skills.fail.lastLines', { tail }) })
+        // A note is kept to 300 characters, and a cut coded note shows nothing: the reason alone then.
+        const why = long && long.length <= 300 ? long : why0
         let next: { name: string; typed: boolean } | undefined
         const r = await updateReview(file, (r) => {
           const out = finishSkill(r, name, 'failed', why)
@@ -226,4 +244,281 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     await updateReview(file, cancelRun)
     return { ok: true as const }
   })
+}
+
+// ---- the agent cursor's director ----
+/** Per-call latency, newest last, for tuning: `orca.storage` key, last 200 calls. */
+export const LATENCY_KEY = 'director.latency'
+const LATENCY_KEEP = 200
+const IDLE_CLOSE_MS = 10 * 60_000
+/** The cursor's own trace (what it showed, how long, what replaced it) keeps this many recent entries. */
+const CURSOR_TRACE_KEEP = 2000
+/** PR mode: the warm-up's start order and summaries by `url@headSha` (`orca.storage`), the newest heads kept. */
+export const PR_WARM_KEY = 'director.prWarm'
+const PR_WARM_KEEP = 30
+type Session = { director: Director; status: DirectorStatus; used: number; /** PR mode: `url@headSha` of the brief it started with. */ head?: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { path: string; doc: { startedAt: string; model: string; effort: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
+const sessions = new Map<string, Session>()
+/** The on-the-spot explainer, per review editor (its own process and model). */
+const explainers = new Map<string, { explainer: Explainer; used: number }>()
+/** Investigations in flight, by request id. */
+const checks = new Map<string, Investigator>()
+let reaper: ReturnType<typeof setInterval> | undefined
+
+/** The agent cursor's director, the on-the-spot explainer and investigator, and the skills list, per review editor. */
+export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
+  const writeTrace = (t: NonNullable<Session['trace']>) =>
+    mkdir(join(t.path, '..'), { recursive: true }).then(() => writeFile(t.path, JSON.stringify(t.doc, null, 2) + '\n')).catch((e: unknown) => orca.log(`trace not written: ${String(e)}`))
+  const str = async (key: string, fallback: string) => {
+    const v = await orca.settings.get(key).catch(() => undefined)
+    return typeof v === 'string' && v.trim() ? v.trim() : fallback
+  }
+  /** Each editor's review author (its brief), for the runner setting's `auto`. */
+  const authors = new Map<string, string | undefined>()
+  /** The agent, model, effort and CLI that run one role for this editor (src/agents.ts). The claude CLI
+   *  path keeps its old key (directorCliPath); codex has its own. */
+  const runnerFor = async (panel: string, role: Role) => {
+    const { agent, note } = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), role, authors.get(panel))
+    if (note) orca.log(note)
+    const stored = await orca.settings.get(`${role}Model`).catch(() => undefined)
+    const { model = '', effort } = resolveModel(agent, role, migrateModel(role, stored), await orca.settings.get(`${role}Effort`).catch(() => undefined))
+    const cli = await findCli(await str(agent === 'codex' ? 'codexCliPath' : 'directorCliPath', ''), undefined, agent)
+    const missing = coded('cli.notFound', { agent, where: 'PATH, ~/.local/bin, /opt/homebrew/bin' })
+    return { agent, model, effort, cli, missing }
+  }
+  const prWarms = async (): Promise<Record<string, PrWarm>> => {
+    const v = await orca.storage.get(PR_WARM_KEY).catch(() => null)
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, PrWarm>) : {}
+  }
+  let prWarmChain = Promise.resolve()
+  // Serial: two editors warming at once must not each write the map over the other's entry.
+  const storePrWarm = (head: string, w: PrWarm) =>
+    (prWarmChain = prWarmChain
+      .then(() => prWarms())
+      .then((m) => {
+        delete m[head]
+        const next = Object.entries({ ...m, [head]: w }).slice(-PR_WARM_KEEP)
+        return orca.storage.set(PR_WARM_KEY, Object.fromEntries(next))
+      })
+      .catch((e: unknown) => orca.log(`pr warm-up not saved: ${String(e)}`)))
+  let logChain = Promise.resolve()
+  const logLatency = (r: PlanResult, prefetch: boolean, model: string) => {
+    const entry = { at: new Date().toISOString(), ms: r.ms, ...(r.firstCueMs !== undefined ? { firstCueMs: r.firstCueMs } : {}), source: r.source, cues: r.cues.length, prefetch, model }
+    logChain = logChain.then(async () => {
+      const prev = await orca.storage.get(LATENCY_KEY).catch(() => null)
+      const list = Array.isArray(prev) ? prev : []
+      await orca.storage.set(LATENCY_KEY, [...list, entry].slice(-LATENCY_KEEP))
+    }).catch((e: unknown) => orca.log(`director latency not saved: ${String(e)}`))
+  }
+
+  orca.panels.handle('director.open', async ({ brief, workspacePath }, { panel }) => {
+    authors.set(panel.id, brief.agent)
+    const run = await runnerFor(panel.id, 'director')
+    const model = run.model || DEFAULT_MODEL
+    const effort = run.effort
+    let s = sessions.get(panel.id)
+    const head = brief.pr ? prKey(brief.pr) : undefined
+    // A new head is a new prompt and a new warm-up: a fresh process, not setBrief.
+    if (s && s.status.model === model && s.status.effort === effort && s.head === head) {
+      s.director.setBrief(brief)
+      s.used = Date.now()
+      // The editor asks again for the PR warm-up's answer: it waits here, not on its first open.
+      await s.warming
+      return s.status
+    }
+    s?.director.close()
+    const cli = run.cli
+    const stored = head ? await prWarms().then((m) => m[head]) : undefined
+    if (!cli) {
+      const status = { available: false, model, effort, reason: run.missing, ...(brief.pr ? { prWarm: stored ?? validateWarm(undefined, brief.pr) } : {}) }
+      sessions.delete(panel.id)
+      return status
+    }
+    const director = new Director({ command: [cli], model, effort, brief, onUsage: costTo(orca, panel.id, brief.pr ? 'cursor·pr' : 'cursor'), ...(stored ? { prWarm: stored } : {}) })
+    s = { director, status: { available: true, cli, model, effort }, used: Date.now(), ...(head ? { head } : {}) }
+    sessions.set(panel.id, s)
+    if ((await orca.settings.get('directorTrace').catch(() => false)) === true) {
+      const ws = await deps.resolveWorkspace(workspacePath).catch(() => null)
+      if (ws) {
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+        s.trace = { path: join(ws.path, '.orca', 'traces', `director-${stamp}.json`), doc: { startedAt: new Date().toISOString(), model, effort, review: brief.title, calls: [] } }
+        s.status.trace = s.trace.path
+      }
+    }
+    startReaper()
+    const t0 = performance.now()
+    await director.start()
+    orca.log(`director warm in ${Math.round(performance.now() - t0)} ms (${model}, ${effort}, ${cli})`)
+    if (director.unavailable) s.status = { ...s.status, available: false, reason: director.unavailable }
+    if (head && brief.pr) {
+      const pr = brief.pr
+      const sess = s
+      // No answer (signed out, crashed): the static order now, not stored, so the next open asks again.
+      const settle = () => {
+        const { warming: _w, ...status } = sess.status
+        sess.status = { ...status, prWarm: director.prWarm ?? validateWarm(undefined, pr), ...(director.unavailable ? { available: false, reason: director.unavailable } : {}) }
+        if (!stored && director.prWarm) void storePrWarm(head, director.prWarm)
+      }
+      settle()
+      // Still answering: the cursor starts now with the static order and asks again for the model's.
+      if (director.prReady && !director.prWarm && !director.unavailable) {
+        sess.status = { ...sess.status, warming: true }
+        sess.warming = director.prReady.then(() => {
+          delete sess.warming
+          settle()
+        })
+      }
+    }
+    return s.status
+  })
+
+  orca.panels.handle('director.plan', async ({ screen, key, prefetch }, { panel }) => {
+    const s = sessions.get(panel.id)
+    if (!s) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'director not open' }
+    s.used = Date.now()
+    const r = await s.director.plan(screen, key, prefetch === true)
+    if (r.dropped.length) orca.log(`director cues dropped (${key}): ${r.dropped.join('; ')}`)
+    if (r.reason && r.source === 'fallback' && r.reason !== 'superseded') orca.log(`director fallback (${key}): ${r.reason}`)
+    logLatency(r, prefetch === true, s.status.model)
+    if (s.trace) {
+      s.trace.doc.calls.push({ at: new Date().toISOString(), key, prefetch: prefetch === true, event: screen.event, in: summarize(screen), out: r.raw ?? null, cues: r.cues, dropped: r.dropped, source: r.source, ms: r.ms, firstCueMs: r.firstCueMs ?? null, reason: r.reason ?? null })
+      await writeTrace(s.trace)
+    }
+    if (r.source === 'fallback' && s.director.unavailable) s.status = { ...s.status, available: false, reason: s.director.unavailable }
+    const { raw: _raw, ...out } = r
+    return s.director.unavailable ? { ...out, reason: s.director.unavailable } : out
+  })
+
+  orca.panels.handle('cursor.trace', async ({ entries }, { panel }) => {
+    const t = sessions.get(panel.id)?.trace
+    if (!t) return { ok: false }
+    t.doc.cursor = [...(t.doc.cursor ?? []), ...entries].slice(-CURSOR_TRACE_KEEP)
+    await writeTrace(t)
+    return { ok: true }
+  })
+
+  orca.panels.handle('director.close', (_input, { panel }) => {
+    sessions.get(panel.id)?.director.close()
+    sessions.delete(panel.id)
+    explainers.get(panel.id)?.explainer.close()
+    explainers.delete(panel.id)
+    authors.delete(panel.id)
+    return { ok: true as const }
+  })
+
+  /** This editor's explainer for the current settings, or why there is none. */
+  const explainerFor = async (panel: string): Promise<Explainer | string> => {
+    const { agent, model, effort, cli, missing } = await runnerFor(panel, 'explain')
+    const had = explainers.get(panel)
+    const o = had?.explainer.opts
+    if (had && o?.agent === agent && o.model === model && o.effort === effort && o.command[0] === cli) {
+      had.used = Date.now()
+      return had.explainer
+    }
+    had?.explainer.close()
+    if (!cli) return missing
+    const explainer = new Explainer({ command: [cli], agent, model, effort, onUsage: costTo(orca, panel, 'explain') })
+    explainers.set(panel, { explainer, used: Date.now() })
+    startReaper()
+    return explainer
+  }
+
+  orca.panels.handle('explain.warm', async (_input, { panel }) => {
+    const e = await explainerFor(panel.id)
+    if (typeof e === 'string') return { ok: false, reason: e }
+    e.warm()
+    return { ok: true }
+  })
+
+  orca.panels.handle('explain.investigate', async ({ ask, workspacePath }, { panel }) => {
+    const ws = await deps.resolveWorkspace(workspacePath).catch(() => undefined)
+    if (!ws) return { started: false, error: coded('worker.noWorkspace') }
+    const { agent, model, effort, cli, missing } = await runnerFor(panel.id, 'investigate')
+    if (!cli) return { started: false, error: missing }
+    const inv = new Investigator({ command: [cli], agent, model, effort, onUsage: costTo(orca, panel.id, 'investigate') })
+    checks.set(ask.requestId, inv)
+    const to = { panel: panel.id }
+    void inv.run(ask, ws.path, (progress) => orca.panels.post('explain.live', { requestId: ask.requestId, progress }, to)).then((result) => {
+      checks.delete(ask.requestId)
+      orca.log(`investigate ${ask.requestId} (${inv.opts.model}, ${ws.name}): ${result.verdict ?? '-'} in ${result.ms} ms${result.error ? `, ${result.error}` : ''}`)
+      orca.panels.post('explain.done', { requestId: ask.requestId, result }, to)
+    })
+    return { started: true }
+  })
+
+  orca.panels.handle('cost.bind', ({ key }, { panel }) => {
+    if (!/^cost:[A-Za-z0-9_-]{1,90}$/.test(key)) throw new Error('bad ledger key')
+    costKeys.set(panel.id, key)
+    for (const c of costEarly.get(panel.id) ?? []) addCost(orca, panel.id, c)
+    costEarly.delete(panel.id)
+    return { ok: true }
+  })
+
+  orca.panels.handle('explain.cancel', ({ requestId }, { panel }) => {
+    const hit = checks.get(requestId)?.cancel(requestId) ?? false
+    if (!hit) explainers.get(panel.id)?.explainer.cancel()
+    return { ok: true }
+  })
+
+  // 리뷰 스킬 before a session reports: one claude -p in the review's workspace lists what it can invoke.
+  orca.panels.handle('skills.list', async ({ workspacePath, locale }, { panel }) => {
+    const { model, effort, cli, missing } = await runnerFor(panel.id, 'director')
+    if (!cli) throw new Error(missing)
+    if (!isAbsolute(workspacePath)) throw new Error('workspacePath: expected an absolute path')
+    const stdout = await new Promise<string>((resolve, fail) => {
+      const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: workspacePath, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (!e || /^\s*\{[\s\S]*\}\s*$/.test(String(out)) ? resolve(String(out)) : fail(e)))
+      child.stdin?.end() // the CLI otherwise waits for stdin before it starts
+    })
+    const out = parseListOutput(stdout)
+    if (typeof out === 'string') throw new Error(out)
+    const usage = usageOf(out.result)
+    if (usage) costTo(orca, panel.id, 'skills')(usage, false)
+    orca.log(`skills list (${model}): ${out.list.length} skills, ${usage ? `$${usage.models.reduce((a, m) => a + m.costUsd, 0).toFixed(4)}, ${usage.ms} ms` : 'no usage'}`)
+    return { list: out.list, agent: 'claude' }
+  })
+
+  orca.panels.handle('explain.ask', async ({ ask }, { panel }) => {
+    const e = await explainerFor(panel.id)
+    if (typeof e === 'string') return { steps: [], dropped: [], ms: 0, error: e, model: '' }
+    const r = await e.ask(ask, (live) => orca.panels.post('explain.live', { requestId: ask.requestId, ...live }, { panel: panel.id }))
+    orca.log(`explain ${ask.requestId} (${e.opts.model}, ${ask.choice}): ${r.steps.length} steps, sent ${r.sentMs ?? '-'} ms, first text ${r.firstPieceMs ?? '-'} ms, first step ${r.firstStepMs ?? '-'} ms, all ${r.ms} ms${r.error ? `, ${r.error}` : ''}${r.dropped.length ? `; dropped ${r.dropped.join('; ')}` : ''}`)
+    return { ...r, model: e.opts.model || `${e.opts.agent ?? 'claude'} default` }
+  })
+}
+
+/** Each model call's usage goes to the editor that caused it, which keeps the review's running cost. */
+/** Each editor's review ledger key (`cost.bind`), and the calls that landed before it said. */
+const costKeys = new Map<string, string>()
+const costEarly = new Map<string, { source: Source; usage: CallUsage; warm: boolean }[]>()
+let costChain = Promise.resolve()
+/** Each model call is added to its editor's review ledger here, in one queue, so two editors on one
+ *  review never lose a call and a call that ends after its editor closed still counts. The editors
+ *  see it through storage's onDidChange. */
+function addCost(orca: OrcaWorkerApi, panel: string, c: { source: Source; usage: CallUsage; warm: boolean }) {
+  const key = costKeys.get(panel)
+  if (!key) return void costEarly.set(panel, [...(costEarly.get(panel) ?? []), c].slice(-50))
+  costChain = costChain
+    .then(async () => orca.storage.set(key, addCall(asLedger(await orca.storage.get(key)), c.source, c.usage, c.warm)))
+    .catch((e: unknown) => orca.log(`cost not saved: ${String(e)}`))
+}
+const costTo = (orca: OrcaWorkerApi, panel: string, source: Source) => (usage: CallUsage, warm: boolean) => addCost(orca, panel, { source, usage, warm })
+
+function startReaper() {
+  reaper ??= setInterval(() => {
+    const idle = (used: number) => Date.now() - used > IDLE_CLOSE_MS
+    for (const [id, x] of sessions) if (idle(x.used)) (x.director.close(), sessions.delete(id))
+    for (const [id, x] of explainers) if (idle(x.used)) (x.explainer.close(), explainers.delete(id))
+  }, 60_000)
+}
+
+
+/** Closes every director, explainer and investigation (the worker deactivates). */
+export function closeRequests(): void {
+  for (const s of sessions.values()) s.director.close()
+  sessions.clear()
+  for (const x of explainers.values()) x.explainer.close()
+  explainers.clear()
+  for (const c of checks.values()) c.close()
+  checks.clear()
+  if (reaper) clearInterval(reaper)
+  reaper = undefined
 }

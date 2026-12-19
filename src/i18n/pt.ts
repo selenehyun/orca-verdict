@@ -569,6 +569,8 @@ export const pt: Catalog = {
   'agent.timeout': "Nenhuma revisão de {agent} após 30 minutos",
   'agent.stoppedHow': "{tail, select, none {Clique em Verdict na barra de status para abrir o terminal dele e ver o motivo; depois peça de novo.} other {Últimas linhas: “{tail}”. Clique em Verdict na barra de status para abrir o terminal dele; depois peça de novo.}}",
   'agent.gaveUp': "{what}. {how}",
+  'statusbar.more': "{text} · mais {n}",
+  'skills.fail.lastLines': "Últimas linhas: “{tail}”.",
   'skills.refreshing': "Atualizando…",
   'skills.opensAgent': "Executa em uma nova sessão de agente",
   'skills.typed': "/ digitada",
