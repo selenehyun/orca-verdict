@@ -48,7 +48,7 @@ Start it with a prompt like this:
 3. Press `⌘↵` and hand it to the agent. There is nothing to save first: Verdict writes your decisions to the file and passes them to the session that wrote the review, reopens it, or starts a new agent.
 4. The agent fixes the accepted findings and calls `review_attach_fix`, explaining every changed hunk, or saying in one line why a finding needs no change. Its answer shows up in the same review for you to confirm or send back. If the agent stops part way, the send button asks it again.
 
-Save with `⌘S` while you review and the agent can answer your comments, in the card, before you finish. If you are elsewhere in Orca when it answers, attaches a fix or finishes a new review round, you get a desktop notification.
+Save with `⌘S` while you review and the agent can answer your comments, in the card, before you finish. If you are elsewhere in Orca when it answers, attaches a fix or finishes a new review round, you get a desktop notification, as you do when a skill run waits for you to open its workspace.
 
 **Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. If a run stops, it says why.
 
