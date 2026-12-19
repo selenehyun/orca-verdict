@@ -8,6 +8,8 @@ export const en = {
   'error.openFile': "Can't open the file: {error}",
   'error.openTerminal': "Can't open the terminal: {error}",
   'error.diff': "Couldn't load the changes: {error}",
+  'error.host.timeout': "Verdict's worker didn't answer in time. It may still finish; if nothing changes, try again.",
+  'error.host.consent': "Verdict is off or this version isn't approved yet. Approve it under Settings → Plugins, then try again.",
   'error.noSource': 'The review has neither repository info nor file contents',
   'error.cantShow': "Can't show this review file",
   'error.fixInSource': 'Fix it in the source view and it shows again right away.',

@@ -8,6 +8,7 @@ import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { withQuote } from '../src/cursor/interact'
 import { coded, locale, t, text as textOf } from '../src/i18n'
+import { why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/delta'
@@ -31,7 +32,7 @@ function fileText(ref: CodeRef, path: string): Promise<FileText> {
         : r.repo
           ? orca.plugin.request('file.read', { ...inWorkspace(r), ref: r.repo[ref], path }).then(
               ({ text }) => ({ text }),
-              (e: Error) => ({ error: e.message })
+              (e: Error) => ({ error: why(e) })
             )
           : Promise.resolve({ error: coded('error.noSource') })
     fileCache.set(key, got)
@@ -223,7 +224,7 @@ async function investigateLive(f: Finding, ask: ExplainAsk) {
   const done = new Promise<InvestigateResult>((resolve) => investigations.set(requestId, resolve))
   const started = await orca.plugin
     .request('explain.investigate', { ask, ...inWorkspace(review) })
-    .catch((e: Error) => ({ started: false, error: e.message }))
+    .catch((e: Error) => ({ started: false, error: why(e) }))
   const r = started.started ? await done : { evidence: [], ms: 0, error: started.error ?? coded('live.notStarted') }
   investigations.delete(requestId)
   const l = live

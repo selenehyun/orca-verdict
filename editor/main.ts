@@ -13,9 +13,10 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
 import { mountGithub } from './github'
 import { mountSkills } from './skills'
+import { pendingActions, why } from './pending'
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/scale'
-import { codeOf, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
+import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
 import { sameAsShown, start } from './sync'
 import { applyTheme, button, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
 import { addLive, askLive, checksPill, delta, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
@@ -312,7 +313,7 @@ export function openInOrca(path = currentLine?.file ?? current()?.file) {
   if (!path || !review) return
   orca.plugin
     .request('review.openFile', { ...inWorkspace(review), path })
-    .catch((e: Error) => flash(t('error.openFile', { error: textOf(e.message) })))
+    .catch((e: Error) => flash(t('error.openFile', { error: textOf(why(e)) })))
 }
 listenHandoff()
 
@@ -565,10 +566,19 @@ function renderError(errors: string[]) {
   )
 }
 
-async function refreshDiff(r: Review) {
-  if (refreshed || !r.repo || r.files.every((f) => f.hunks)) return
+/** The files' lines when the review has none (an agent wrote it without hunks): each file head says
+ *  why a failed read failed, with 다시 시도 (editor/diff.ts). */
+export const diffLoad = pendingActions(() => render())
+export function loadDiff(again = false) {
+  const r = review
+  if (!r?.repo || r.files.every((f) => f.hunks) || (refreshed && !again)) return
   refreshed = true
-  const { files } = await orca.plugin.request('review.refreshDiff', { ...inWorkspace(r), base: r.repo.base, head: r.repo.head })
+  void diffLoad.run('diff', () => refreshDiff(r, r.repo!)).then((ok) => ok || flash(textOf(diffLoad.error('diff'))))
+}
+async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>) {
+  const { files } = await orca.plugin.request('review.refreshDiff', { ...inWorkspace(r), base: repo.base, head: repo.head }).catch((e: unknown) => {
+    throw new Error(coded('error.diff', { error: why(e) }))
+  })
   const byPath = new Map(files.map((f: ReviewFile) => [f.path, f]))
   if (review) setReview({ ...review, files: review.files.map((f) => (f.hunks ? f : { ...byPath.get(f.path), ...f, hunks: byPath.get(f.path)?.hunks ?? [] })) })
 }
@@ -629,7 +639,7 @@ async function show(result: ParseResult, first = false, same = false) {
   if (firstLoad && review) (await loadSeen(review), render())
   if (!review) return
   hub.sync(review)
-  refreshDiff(review).catch((e: Error) => flash(t('error.diff', { error: textOf(e.message) })))
+  loadDiff()
   void refreshChanges()
   // The agent reported checks, or the review just opened: GitHub's are read again (at most every 30 s).
   if (first || review.checks?.at !== checksSeenAt) {

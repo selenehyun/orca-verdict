@@ -2,7 +2,11 @@
 // browser tab, away from the owner's Orca window. The director is stubbed (see ?director=).
 const q = new URLSearchParams(location.search)
 const file = q.get('file') ?? 'interact-demo.orcareview'
-const text = await (await fetch('./' + file)).text()
+let text = await (await fetch('./' + file)).text()
+// ?nohunks=1: the diff is read from the workspace after open (review.refreshDiff), as for a review the agent wrote
+// without hunks; =fail: that read fails the first time.
+if (q.get('nohunks')) text = JSON.stringify({ ...JSON.parse(text), files: JSON.parse(text).files.map(({ hunks, ...f }) => f) })
+let diffReads = 0
 // ?persist=1: storage outlives a reload, as orca.storage outlives an editor tab Orca tore down (scene tabswitch).
 const mem = (q.get('persist') && JSON.parse(sessionStorage.getItem('mem') ?? 'null')) || { 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, focusMode: false }
 // ?skillsCache=1: the list the last open reported for this workspace (shown at once, then refreshed).
@@ -49,7 +53,12 @@ const handlers = {
   'delta.snap': async () => ({ snap: undefined }),
   'delta.changes': async () => ({ files: [] }),
   'explain.warm': async () => null,
-  'review.refreshDiff': async () => ({ files: [] }),
+  'review.refreshDiff': async () => {
+    if (!q.get('nohunks')) return { files: [] }
+    await new Promise((r) => setTimeout(r, 1500))
+    if (q.get('nohunks') === 'fail' && !diffReads++) throw new Error('git diff exited with code 128')
+    return { files: JSON.parse(await (await fetch('./' + file)).text()).files }
+  },
   'file.read': async () => ({ text: '' }),
   // A checkout review whose branch has no PR (gh-stub.js replaces this with the recorded sandbox PR).
   'gh.load': async () => { throw new Error('\u2063i18n:gh.err.noPr') },

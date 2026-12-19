@@ -8,7 +8,7 @@ import { anchorLine, findingDraft, hunkView, oldAnchor, parsePrInput, placeThrea
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/markdown'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
-import { pendingActions, type Pending } from './pending'
+import { pendingActions, type Pending, why } from './pending'
 import { carryReview } from '../src/pr-refresh'
 import { parseReview, serializeReview } from '../src/format'
 
@@ -65,6 +65,9 @@ export function btn(label: Child | Child[], attrs: Record<string, string | boole
 }
 /** A control whose press waits on the host (editor/pending.ts): while it runs, a spinner before its label,
  *  disabled against a second press, aria-busy. */
+/** Worker jobs that read a whole PR, make a worktree or launch an agent: the host's longest wait (120 s), not
+ *  its 30 s default, so a slow but working job is not reported as failed. */
+export const LONG = { timeoutMs: 120_000 }
 export function busyBtn(label: Child | Child[], attrs: Record<string, string | boolean | undefined>, busy: boolean, onClick: () => void) {
   const parts = Array.isArray(label) ? label : [label]
   return btn(busy ? [h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', ...parts] : parts, { ...attrs, disabled: busy || attrs.disabled, 'aria-busy': busy ? 'true' : undefined }, onClick)
@@ -195,7 +198,7 @@ async function refresh(full: boolean) {
   try {
     const next: GhLoad =
       full || !load
-        ? await orca.plugin.request('gh.load', review.github ? { github: review.github } : { ...host.where(), ...(review.repo?.head ? { repoHead: review.repo.head } : {}) })
+        ? await orca.plugin.request('gh.load', review.github ? { github: review.github } : { ...host.where(), ...(review.repo?.head ? { repoHead: review.repo.head } : {}) }, LONG)
         : { ...(await orca.plugin.request('gh.reload', { key: load.key })), ...(load.localHead ? { localHead: load.localHead } : {}), ...(load.workspaceHead ? { workspaceHead: load.workspaceHead } : {}) }
     const got = await pages(next)
     delete next.first
@@ -208,7 +211,7 @@ async function refresh(full: boolean) {
     if (!openedOnce) (openedOnce = true), host.openFiles([...new Set(threads.filter((x) => !x.isResolved).map((x) => x.path))])
     toCache()
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
+    const msg = why(e)
     // No PR for the branch is not a failure: the review is simply not linked.
     status = codeOf(msg) === 'gh.err.noPr' ? 'off' : 'error'
     error = msg
@@ -228,14 +231,14 @@ const freshen = () =>
     if (load.unpushed) return host.flash(t('gh.unpushed', { n: load.unpushed }))
     // The PR the load found (a checkout review's own branch PR), not whatever the workspace has checked out now.
     const { pr } = load
-    const { review: fresh } = await orca.plugin.request('gh.fresh', { github: { owner: pr.owner, repo: pr.repo, number: pr.number } })
+    const { review: fresh } = await orca.plugin.request('gh.fresh', { github: { owner: pr.owner, repo: pr.repo, number: pr.number } }, LONG)
     const now = r()
     if (!now) return
     const { review: next, changed } = carryReview(now, fresh)
     // A finding the new diff no longer shows (its file or line gone) would make the file unreadable: that round
     // opens as its own file instead, as opening the PR again does, and this one stays as it is.
     if (!parseReview(serializeReview(next)).ok) {
-      await orca.plugin.request('gh.openPr', { url: fresh.github!.url, ...host.where() })
+      await orca.plugin.request('gh.openPr', { url: fresh.github!.url, ...host.where() }, LONG)
       return host.flash(t('gh.refreshedApart'))
     }
     host.replace(next, changed)
@@ -259,7 +262,7 @@ async function write(label: string, m: Mutation, draftKey?: string, done?: () =>
     busy = ''
     await refresh(false)
   } catch (e) {
-    notice = (e as Error).message
+    notice = why(e)
     busy = ''
     host.render()
   }
@@ -613,7 +616,8 @@ function header(): HTMLElement | null {
   if (status === 'off') return null
   if (status !== 'ready' || !load) return h('span', { class: 'gh-pr muted', role: 'status' }, status === 'loading' ? t('gh.loading') : t('gh.failed'))
   const pr = load.pr
-  const pending = pr.pending?.count ?? 0
+  const refreshing = pending.busy('gh.fresh')
+  const count = pr.pending?.count ?? 0
   return h(
     'div',
     { class: 'gh-pr', 'data-anchor': 'header.github' },
@@ -621,8 +625,8 @@ function header(): HTMLElement | null {
     btn(extIcon(), { class: 'icon-btn', 'aria-label': t('gh.openInBrowser'), title: `${t('gh.openInBrowser')} · ${pr.url}` }, () => void orca.shell?.openExternal(pr.url).catch(() => null)),
     h('span', { class: `gh-state ${pr.state.toLowerCase()}` }, pr.isDraft && pr.state === 'OPEN' ? t('gh.pr.draft') : t(`gh.pr.${pr.state.toLowerCase() as 'open' | 'closed' | 'merged'}`)),
     pr.reviewDecision ? h('span', { class: 'gh-decision' }, t(`gh.decision.${pr.reviewDecision as 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED'}`)) : null,
-    btn(t('gh.pendingSubmit', { n: pending }), { class: 'btn primary cta', 'data-anchor': 'btn.ghSubmit', disabled: !!busy }, () => ((submitOpen = true), (discardArmed = false), (focusKey = 'submit'), host.render())),
-    btn('↻', { class: 'icon-btn', 'aria-label': t('gh.refresh'), title: t('gh.refresh'), disabled: !!busy }, () => void freshen())
+    btn(t('gh.pendingSubmit', { n: count }), { class: 'btn primary cta', 'data-anchor': 'btn.ghSubmit', disabled: !!busy }, () => ((submitOpen = true), (discardArmed = false), (focusKey = 'submit'), host.render())),
+    busyBtn(refreshing ? [] : '↻', { class: 'icon-btn', 'aria-label': t('gh.refresh'), title: t('gh.refresh'), disabled: !!busy }, refreshing, () => void freshen())
   )
 }
 
@@ -818,7 +822,7 @@ async function lookStale(a: Asked) {
 function askedEl(a: Asked): HTMLElement {
   const key = `ask-more:${a.turns[0]?.id}`
   const last = a.turns[a.turns.length - 1]
-  const focus = () => a.terminalId && void orca.plugin.request('review.focusTerminal', { terminalId: a.terminalId }).catch((e: Error) => host.flash(t('error.openTerminal', { error: textOf(e.message) })))
+  const focus = () => a.terminalId && void orca.plugin.request('review.focusTerminal', { terminalId: a.terminalId }).catch((e: Error) => host.flash(t('error.openTerminal', { error: textOf(why(e)) })))
   const more = async () => {
     const text = draftOf(key)
     if (!text || asking.has(key)) return
@@ -873,7 +877,7 @@ async function lookSession(start: boolean) {
     const out = await orca.plugin.request('agent.attach', { ...sessionWhere(), start, ...(load ? { pr: load.pr.url } : {}) })
     session = { workspace: out.workspace, ...(out.agent ? { agent: out.agent } : {}) }
   } catch (e) {
-    session = { error: (e as Error).message }
+    session = { error: why(e) }
     if (start) host.flash(textOf(session.error!))
   }
   host.sessionLooked?.()
@@ -915,7 +919,7 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     host.render()
     return out
   } catch (e) {
-    host.flash(textOf((e as Error).message))
+    host.flash(textOf(why(e)))
     return undefined
   }
 }
@@ -988,7 +992,7 @@ function openForm(): HTMLElement {
         pick.replaceChildren(...r.projects.map((p) => h('option', { value: p.id }, p.name)))
         pickRow.hidden = r.existing !== undefined || r.projects.length < 2
       } catch (e) {
-        if (n === asked) preview.textContent = textOf((e as Error).message)
+        if (n === asked) preview.textContent = textOf(why(e))
       }
       paint()
     }, 300)
@@ -1003,12 +1007,12 @@ function openForm(): HTMLElement {
     status.setAttribute('role', 'status')
     status.textContent = which === 'local' ? t('gh.local.looking') : t('gh.opening')
     try {
-      if (which === 'local') await orca.plugin.request('gh.openLocal', { github: info!.github, ...(pickRow.hidden ? {} : { projectId: pick.value }) })
-      else await orca.plugin.request('gh.openPr', { url: v, ...host.where() })
+      if (which === 'local') await orca.plugin.request('gh.openLocal', { github: info!.github, ...(pickRow.hidden ? {} : { projectId: pick.value }) }, LONG)
+      else await orca.plugin.request('gh.openPr', { url: v, ...host.where() }, LONG)
       status.textContent = which === 'local' ? t('gh.local.done') : t('gh.opened')
     } catch (e) {
       status.setAttribute('role', 'alert')
-      status.textContent = textOf((e as Error).message)
+      status.textContent = textOf(why(e))
     }
     formBusy = false
     paint()

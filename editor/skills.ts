@@ -6,7 +6,7 @@ import { mergeSkills, runActive, type Skill, type SkillStatus } from '../src/ski
 import type { SkillsWhere } from '../src/protocol'
 import { t, text as textOf } from '../src/i18n'
 import { btn, busyBtn, failNote, h } from './github'
-import { pendingActions } from './pending'
+import { pendingActions, why } from './pending'
 
 export type SkillsHost = {
   review(): Review | undefined
@@ -63,7 +63,7 @@ async function ask(force = false) {
   }, ASK_WAIT_MS))
   await orca.plugin.request('skills.ask', { ...whereOf(r), session: s.terminalId, ...(force ? { force } : {}) }).catch((e: Error) => {
     asked.delete(s.terminalId) // the next open asks again
-    failed = textOf(e.message)
+    failed = textOf(why(e))
     host.flash(failed)
   })
 }
@@ -105,7 +105,7 @@ async function background(force = false) {
   await orca.plugin
     .request('skills.list', { workspacePath: at, locale: orca.locale })
     .then(({ list, agent }) => remember(agent, list))
-    .catch((e: Error) => (failed = textOf(e.message)))
+    .catch((e: Error) => (failed = textOf(why(e))))
   bg = 'done'
   host.render()
 }

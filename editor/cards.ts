@@ -8,6 +8,8 @@ import { isStructured, looseHunks } from '../src/finding-rules'
 import { listTitle } from '../src/panel-model'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { revertToDisk } from './sync'
+import { why } from './pending'
+import { LONG } from './github'
 import { accept, act, cancel, choose, current, currentId, currentLine, dismiss, docApi, draft, flash, focusFinding, hub, inWorkspace, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now } from './diff'
 import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
@@ -29,9 +31,9 @@ function finish(handOff: boolean) {
     setMode({ kind: 'none' })
     return render()
   }
-  const why = blocked()
-  if (why === 'same') flash(t('handoff.duplicate'), 2500, false)
-  if (why || !review) return
+  const refused = blocked()
+  if (refused === 'same') flash(t('handoff.duplicate'), 2500, false)
+  if (refused || !review) return
   act({ type: 'submit', at: now() })
   const r = review
   handoff = { text: coded('handoff.sending') }
@@ -43,11 +45,11 @@ function finish(handOff: boolean) {
     .request('review.diskText', where)
     .then(async ({ text: base }) => {
       await revertToDisk(docApi, base).catch(() => setReview(r))
-      return orca.plugin.request('review.handoff', { ...where, submitted: { text: serializeReview(r), base } })
+      return orca.plugin.request('review.handoff', { ...where, submitted: { text: serializeReview(r), base } }, LONG)
     })
     .catch((e: Error) => {
       if (review) docApi.change({ ok: true, review })
-      handoffEnded({ error: e.message })
+      handoffEnded({ error: why(e) })
     })
 }
 function handoffEnded(done: { result?: HandoffResult; error?: string }) {
@@ -77,9 +79,9 @@ export function againButton(r: Review) {
     againBusy = true
     render()
     orca.plugin
-      .request('review.again', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r) })
+      .request('review.again', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r) }, LONG)
       .then(() => flash(t('again.busyHow'), 4000, false))
-      .catch((e: Error) => ((againBusy = false), flash(textOf(e.message)), render()))
+      .catch((e: Error) => ((againBusy = false), flash(textOf(why(e))), render()))
   })
 }
 /** The header's hand-off state: sent and unchanged (who has it, since when), or how many decisions changed since. */
@@ -105,7 +107,7 @@ function renderHandoff(r: Review) {
       h('span', {}, t('handoff.where', { path: t(done.queued ? 'handoff.queued' : `handoff.path.${done.path}`), workspace: done.workspace })),
       h('span', { class: 'who' }, `${done.agent}${done.sessionId ? ` · ${t('handoff.session', { id: done.sessionId.slice(0, 8) })}` : ''} · ${new Date(done.at).toLocaleTimeString(locale())}`),
       button(t('handoff.showTerminal'), { class: 'btn' }, () => {
-        orca.plugin.request('review.focusTerminal', { terminalId: done.terminalId }).catch((e: Error) => flash(t('error.openTerminal', { error: textOf(e.message) })))
+        orca.plugin.request('review.focusTerminal', { terminalId: done.terminalId }).catch((e: Error) => flash(t('error.openTerminal', { error: textOf(why(e)) })))
       }),
       // The worker wrote the file and the tab reloaded it: nothing to save.
       h('span', { class: 'who' }, t('handoff.noSave'))
