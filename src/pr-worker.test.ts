@@ -24,7 +24,7 @@ const [code, out, err] = (() => { ${reply} })()
 process.stdout.write(out ?? ''); process.stderr.write(err ?? ''); process.exitCode = code
 `)
   await chmod(join(bin, 'gh'), 0o755)
-  await writeFile(join(bin, 'ssh'), '#!/bin/sh\ncase "$2" in gh-work) h=github.com;; corp) h=git.corp.example;; *) h="$2";; esac\necho "hostname $h"\n', { mode: 0o755 })
+  await writeFile(join(bin, 'ssh'), '#!/bin/sh\ncase "$2" in gh-work|WorkGit) h=github.com;; corp) h=git.corp.example;; *) h="$2";; esac\necho "hostname $h"\n', { mode: 0o755 })
   const path = process.env.PATH
   process.env.PATH = `${bin}:${path}`
   try {
@@ -166,7 +166,7 @@ return [0, JSON.stringify(args.join(' ').includes('--repo o/app') && args[3] ===
 test("a branch's PR is the one its own remote's repo has, never one of another repo with the same name, number or commit", async () => {
   const { root, git } = await makeRepo()
   // origin, gh's default here, is the person's fork; every branch name below is in both repos, at the same commit.
-  const urls = { origin: 'git@github.com:me/app.git', upstream: 'https://github.com/o/app.git', 'team/fork': 'git@gh-work:team/app.git', corp: 'https://git.corp.example/o/app.git', alias: 'git@corp:o/app.git' }
+  const urls = { origin: 'git@github.com:me/app.git', upstream: 'https://github.com/o/app.git', 'team/fork': 'git@WorkGit:team/app.git', corp: 'https://git.corp.example/o/app.git', alias: 'git@corp:o/app.git' }
   for (const [name, url] of Object.entries(urls)) await git('remote', 'add', name, url)
   for (const r of ['origin/fix', 'upstream/fix', 'team/fork/fix', 'corp/fix', 'alias/fix', 'upstream/mine', 'origin/fix\u00a0']) await git('update-ref', `refs/remotes/${r}`, 'main')
   await git('symbolic-ref', 'refs/remotes/upstream/HEAD', 'refs/remotes/upstream/main')
@@ -179,10 +179,12 @@ test("a branch's PR is the one its own remote's repo has, never one of another r
   await on('pr-1', { remote: 'corp', merge: 'refs/pull/12/head' })
   await on('fix', { remote: 'origin', merge: 'refs/heads/fix' })
   await on('fix\u00a0', { remote: 'origin', merge: 'refs/heads/fix\u00a0' })
+  await git('update-ref', 'refs/remotes/upstream/develop', 'main')
+  await on('started', { remote: 'upstream', merge: 'refs/heads/develop' }) // a branch that heads a PR itself
   await on('inside', { remote: 'corp', merge: 'refs/heads/fix' })
   await on('topic', { remote: 'upstream', merge: 'refs/heads/main' }) // started from main, not pushed
   const pr = (repo: string, n: number, head: string, cross = false) => ({ url: `https://github.com/${repo}/pull/${n}`, state: 'OPEN', isCrossRepository: cross, headRepositoryOwner: { login: head.split('/')[0] }, headRepository: { name: 'app' } })
-  const lists = { 'o/app fix': [pr('o/app', 30, 'stranger/app', true), pr('o/app', 16, 'team/app', true), pr('o/app', 9, 'o/app')], 'me/app fix': [pr('me/app', 4, 'me/app')], 'o/app main': [pr('o/app', 2, 'o/app')] }
+  const lists = { 'o/app fix': [pr('o/app', 30, 'stranger/app', true), pr('o/app', 16, 'team/app', true), pr('o/app', 9, 'o/app')], 'me/app fix': [pr('me/app', 4, 'me/app')], 'o/app main': [pr('o/app', 2, 'o/app')], 'o/app develop': [pr('o/app', 8, 'o/app')] }
   const views = { 'o/app 12': pr('o/app', 12, 'o/app'), 'me/app 12': pr('me/app', 12, 'me/app') }
   await withGh(`const repo = args[args.indexOf('--repo') + 1]
 if (args[0] === 'api') return api({ full_name: args.at(-1).replace('repos/', '') })
@@ -195,13 +197,28 @@ return [0, JSON.stringify(${JSON.stringify(lists)}[repo + ' ' + args[3]] ?? [])]
     assert.deepEqual([await of('corp/fix'), await of('alias/fix'), await of('inside'), await of('pr-1')], ['noPr', 'noPr', 'noPr', 'noPr'], "another host's repo is none of GitHub's")
     assert.deepEqual([await of('fix\u00a0'), await of('origin/fix\u00a0'), await of('@'), await of('@{-1}')], ['noPr', 'noPr', 'noPr', 'noPr'])
     // The checked-out branch is asked the same way, also by the open after a worktree is made.
-    for (const [branch, expected] of [['pr-12', 'o/app#12'], ['fix', 'me/app#4'], ['inside', undefined], ['theirs', 'o/app#16']] as const) {
+    for (const [branch, expected, now] of [['pr-12', 'o/app#12'], ['fix', 'me/app#4'], ['inside', undefined], ['theirs', 'o/app#16'], ['started', undefined, 'o/app#8']] as const) {
       await git('switch', '-q', branch)
-      assert.equal(await of(), expected ?? 'noPr', branch)
+      assert.equal(await of(), now ?? expected ?? 'noPr', branch)
       const opened: string[] = []
       await openCreatedPr({ settings: { get: async () => true } } as unknown as OrcaWorkerApi, {} as never, { workspaceId: branch, kind: 'worktree', path: root, branch }, new Set(), undefined, async (r) => (opened.push(is(r)), 'rel'))
       assert.deepEqual(opened, expected ? [expected] : [], branch)
     }
   })
+  await rm(root, { recursive: true, force: true })
+})
+
+test("a repo that cannot be read does not hide the PR another remote answered with; with none found it is a failure, not no PR", async () => {
+  const { root, git } = await makeRepo()
+  for (const [name, url] of [['origin', 'https://github.com/o/app.git'], ['old', 'https://github.com/locked/app.git']]) await git('remote', 'add', name!, url!)
+  for (const b of ['fix', 'none']) await git('update-ref', `refs/remotes/origin/${b}`, 'main')
+  for (const [error, code] of [['HTTP 403: Forbidden', 'network'], ['Resource protected by organization SAML enforcement', 'sso']]) {
+    await withGh(`if (args[0] === 'api') return api({ full_name: 'o/app' })
+if (args.includes('locked/app')) return [1, '', ${JSON.stringify(error)}]
+return [0, JSON.stringify(args[3] === 'fix' ? [{ url: 'https://github.com/o/app/pull/7', state: 'OPEN', isCrossRepository: false }] : [])]`, async () => {
+      assert.equal((await prOfHead(root, 'origin/fix')).number, 7)
+      assert.equal(await prOfHead(root, 'origin/none').then(() => 'found', (e: { code: string }) => e.code), code)
+    })
+  }
   await rm(root, { recursive: true, force: true })
 })

@@ -1,7 +1,7 @@
 // Three-way merge of a review by id: the editor's outside-write merge (editor/sync.ts) and the worker's
 // direct write at hand-off (src/handoff.ts) use the same rules.
 import { type Answer, type Finding, parseReview, type ParseResult, type Review, type ReviewFile, serializeReview, type Step } from './format'
-import { carryReview, type Held, spotsOf } from './gh-model'
+import { carryReview, type Held } from './gh-model'
 import { outlasts, putBack, time, unchanged } from './decisions'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -143,7 +143,7 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean, 
       outside = withTabPlaces(base, outside, carry ? (read ? onto : from) : unsure(base, changed), outside)
       carried = true
     }
-  } else if (read && !same(base.findings.map(spotsOf), mine.findings.map(spotsOf))) outside = withTabPlaces(base, outside, mine, outside)
+  } else if (read) outside = withTabPlaces(base, outside, mine, outside)
   const baseById = new Map(base.findings.map((f) => [f.id, f]))
   const mineById = new Map(mine.findings.map((f) => [f.id, f]))
   const findings = outside.findings.map((o): Finding => {

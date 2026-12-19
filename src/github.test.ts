@@ -369,15 +369,16 @@ test('prMeta asks for the PR body only when told to, and keeps it only when ther
 
 test('unknown submit: done only when that review now holds the event, not when it is merely gone', async () => {
   const pending = { ...pr, pending: { id: 'PRR_5', count: 2, commit: pr.headSha } }
-  const submit = async (node: unknown) => {
-    return (await write({ op: 'submit', event: 'COMMENT', body: '' }, { pr: pending }, {}, (c) => (c.query!.startsWith('mutation') ? http(502, { message: 'Bad gateway' }) : http(200, { data: { node } })))).out
+  const submit = async (data: object) => {
+    return (await write({ op: 'submit', event: 'COMMENT', body: '' }, { pr: pending }, {}, (c) => (c.query!.startsWith('mutation') ? http(502, { message: 'Bad gateway' }) : http(200, { data })))).out
   }
-  assert.deepEqual(await submit({ state: 'COMMENTED' }), { reconciled: true })
-  assert.equal(await submit(null), 'notApplied', 'deleted on the web meanwhile')
+  assert.deepEqual(await submit({ repository: { pullRequest: { id: 'PR_1' } }, node: { state: 'COMMENTED' } }), { reconciled: true })
+  assert.equal(await submit({ repository: { pullRequest: { id: 'PR_1' } }, node: null }), 'notApplied', 'deleted on the web meanwhile')
+  assert.equal(await submit({ repository: { pullRequest: null }, node: null }), 'unknownOutcome', 'neither it nor the PR is seen')
 })
 
 test('a lost discard is done only when one answer shows the same account, the PR and no such review', async () => {
-  const gone = { type: 'NOT_FOUND', message: 'Could not resolve to a node' }
+  const gone = { type: 'NOT_FOUND', path: ['node'], message: 'Could not resolve to a node' }
   const discard = async (data: object | null, errors?: unknown[], viewer?: string) => {
     let reads = 0
     const { out } = await write({ op: 'discard' }, { pr: { ...pr, pending: { id: 'PRR_5', count: 1, commit: pr.headSha } }, viewer }, {}, (c) => (c.query!.startsWith('mutation') ? http(502, { message: 'Bad gateway' }) : (reads++, http(200, { data, ...(errors ? { errors } : {}) }))))
@@ -393,6 +394,9 @@ test('a lost discard is done only when one answer shows the same account, the PR
   assert.equal(await discard({ repository: { pullRequest: null }, node: null }, [gone]), 'unknownOutcome')
   assert.equal(await discard({ repository: null, node: null }, [gone]), 'unknownOutcome')
   assert.equal(await discard(null, [gone]), 'unknownOutcome')
+  // The review itself must be told gone: not missing from the answer, nor beside another error, nor an error about something else.
+  for (const [data, errors] of [[here, [gone]], [here, undefined], [{ ...here, node: null }, [gone, { type: 'FORBIDDEN', path: ['node'], message: 'no' }]], [{ ...here, node: null }, [gone, { type: 'NOT_FOUND', path: ['repository'], message: 'no' }]], [{ ...here, node: null }, [{ type: 'NOT_FOUND', message: 'no' }]]] as const)
+    assert.equal(await discard(data, errors as unknown[] | undefined), 'unknownOutcome', JSON.stringify([data, errors]))
   // Published on the web: not a discard. Still a draft: not done.
   assert.equal(await discard({ ...here, node: { state: 'COMMENTED' } }), 'changed')
   assert.equal(await discard({ ...here, node: { state: 'PENDING' } }), 'notApplied')

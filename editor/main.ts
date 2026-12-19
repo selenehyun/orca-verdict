@@ -478,7 +478,7 @@ export const hub = mountGithub({
   },
   linesIn: async () => {
     // Unread, they stay without lines, which each file says.
-    if (held.size && review?.repo) await diffLoad.run('diff', () => refreshDiff(review!, review!.repo!))
+    if (review?.repo && !review.files.every((f) => f.hunks)) await diffLoad.run('diff', () => refreshDiff(review!, review!.repo!))
   },
   openFiles: (paths) => {
     for (const p of paths) if (review?.files.some((f) => f.path === p)) expanded.add(p)

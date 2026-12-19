@@ -10,7 +10,7 @@ import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../src/i18n'
 import { held } from './sync'
 import { answered, focusTerminal, ofTab, pendingActions, type Pending, sent, sent as sendGrown, tab, whole, why } from './pending'
-import { carryReview, changedFiles, diffSource, followPiece, samePr } from '../src/gh-model'
+import { carryReview, changedFiles, diffSource, followPiece, samePr, unread } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
 
@@ -316,16 +316,18 @@ async function refresh(full: boolean) {
 const freshen = () =>
   pending.run('gh.fresh', async () => {
     notice = ''
+    const about = r() && prOf(r()!)
     // Another diff that lands meanwhile (an outside write, a second tab's 새로고침) may be newer than this build: never
     // pasted over, the PR is read again from it.
-    for (let tries = 0; !(await freshenOnce()); tries++) if (tries === 2) throw new Error(coded('gh.refreshRaced'))
+    for (let tries = 0; !(await freshenOnce(about)); tries++) if (tries === 2) throw new Error(coded('gh.refreshRaced'))
   })
 /** The diff this tab's own 새로고침 put in, and whether another one took its place since (a file saved with an older one, by
  *  another tab): the PR is then read again from that one (sync), as its 새로고침 was the person's. */
 let freshened = ''
 let undone = false
-/** One 새로고침; false when another diff came in while it read, so it is to run again. */
-async function freshenOnce(): Promise<boolean> {
+/** One 새로고침 of PR `about` (prOf); false when another diff of it came in while it read, so it is to run again. Another PR's
+ *  review on screen ends it: that one is read by itself (sync). */
+async function freshenOnce(about?: string): Promise<boolean> {
   await refresh(true)
   // Lines an outside write came without are read in first; unread here, the PR's own diff brings them, and each place still
   // moves from the diff it is on (held).
@@ -333,8 +335,8 @@ async function freshenOnce(): Promise<boolean> {
   // A checkout review whose files were not compared to its head (a dropped call) is compared now.
   const failed = await ownCheck()
   const review = r()
-  if (status !== 'ready' || !review || !load) return true
-  if (headMatches() && review.files.every((f) => f.hunks)) {
+  if (status !== 'ready' || !review || !load || prOf(review) !== about || !loadedHere(review)) return true
+  if (headMatches() && !review.files.some(unread)) {
     if (failed) throw failed // not known to be that head's: "nothing new" cannot be said
     // "Nothing new" only once the commit the PR's diff starts at was read too.
     if (load.pr.mergeBaseError) throw new Error(load.pr.mergeBaseError)
@@ -346,7 +348,7 @@ async function freshenOnce(): Promise<boolean> {
   const of = { github: { owner: pr.owner, repo: pr.repo, number: pr.number }, ...(review.repo ? { checkout: true as const } : {}) }
   const { review: fresh } = await whole('gh.fresh', of, LONG)
   // Checked after every read, right before each use: the same test the tab's outside writes go by (show).
-  const same = () => !!r() && diffSource(r()!) === diffSource(review)
+  const same = () => !!r() && prOf(r()!) === about && diffSource(r()!) === diffSource(review)
   if (!same()) return false
   const { asks } = carryReview(r()!, fresh, {}, held)
   // Unread, those places are marked unconfirmed instead.
@@ -383,8 +385,8 @@ function adopted(was: Review, next: Review) {
   const moved = commits(was) !== commits(next)
   for (const p of new Set([...was.files.map((f) => f.path), ...next.files.map((f) => f.path), ...held.keys()])) {
     const since = held.get(p) ?? was
-    if (next.files.some((f) => f.path === p && !f.hunks)) {
-      if (moved || since.files.some((f) => f.path === p && f.hunks)) held.set(p, since)
+    if (unread(next.files.find((f) => f.path === p))) {
+      if (moved || since.files.some((f) => f.path === p && !unread(f))) held.set(p, since)
       continue
     }
     held.delete(p)
@@ -451,6 +453,8 @@ function write(label: string, m: Mutation, draftKey?: string, done?: () => void)
   const review = r()
   if (busy || !load || !review) return
   if (!loadedHere(review)) return (notice = coded('gh.prLoading')), host.render()
+  // Its line is of the diff before: on this one it may be other code.
+  if ((m.op === 'thread' || m.op === 'single') && m.anchor && unreadHere(m.path)) return (notice = coded('gh.linesUnread')), host.render()
   busy = label
   inflight = draftKey ? { key: draftKey, start: 0, length: drafts.get(draftKey)?.length ?? 0 } : undefined
   return (sending = send(m, draftKey, done))
@@ -831,6 +835,7 @@ function zones(file: ReviewFile): { afterLine: number; fromLine: number; oldLine
   return out
 }
 
+const unreadHere = (path: string) => unread(r()?.files.find((f) => f.path === path))
 /** Question cards with no place on the diff: their lines are not in it, or their thread was deleted on GitHub. */
 const looseAsks = (path: string) => {
   const file = r()?.files.find((f) => f.path === path)
@@ -840,7 +845,8 @@ const looseAsks = (path: string) => {
 function fileThreads(path: string): HTMLElement | null {
   const list = active() ? threads.filter((x) => x.path === path && placementOf(x).kind === 'file') : []
   const loose = gone(path) ? [] : looseAsks(path) // above the diff then (banners)
-  const writing = composer?.path === path && !composer.anchor
+  // A box on lines not here yet waits here, its place kept (adopted).
+  const writing = composer?.path === path && (!composer.anchor || unreadHere(path))
   if (!list.length && !loose.length && !writing) return null
   return h('div', { class: 'gh-file-threads' }, ...list.map((x) => threadEl(x)), ...loose.map(askedEl), writing ? composerEl(composer!) : null)
 }

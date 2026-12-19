@@ -488,6 +488,7 @@ export const zh: Catalog = {
   'gh.refreshRaced': "刷新期间评审的 diff 一直在变(有智能体或其他标签页正在写入)。完成后请再刷新一次。",
   'gh.diffMoved': "检查期间评审的 diff 发生了变化，因此未发送。您的文字已保留：请确认它现在的位置，然后重新发送。",
   'gh.prLoading': "此评审的拉取请求仍在加载，因此未发送。您的文字已保留：加载完成后请重新发送。",
+  'gh.linesUnread': "此文件的行尚未读入，因此未发送。您的文字和位置已保留：请刷新，或将其复制到文件评论中。",
   'gh.refreshedApart': "部分发现指向新 diff 中已不存在的行,因此新的 head 已作为单独的评审打开;此评审保持不变。",
   'gh.notReady': "GitHub 尚未加载。",
   'gh.listTitle': "GitHub 讨论",
