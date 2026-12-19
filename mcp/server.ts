@@ -69,5 +69,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   } catch {
     return error(null, -32700, 'parse error')
   }
+  // `null`, a number or a batch array is valid JSON but no request: answered, never crashing the server.
+  if (typeof msg !== 'object' || msg === null || Array.isArray(msg)) return error(null, -32600, 'invalid request')
   void handle(msg).catch((e: Error) => error(msg.id ?? null, -32603, e.message))
 })

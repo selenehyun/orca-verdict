@@ -271,14 +271,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   const handoffs = new Map<string, Promise<HandoffResult>>()
   const claimed = new Set<string>()
   /** The review file (found by its title and finding ids) and the workspace that holds it. */
-  async function reviewFile(title: string, findingIds: string[], workspacePath?: string) {
+  async function reviewFile(title: string, findingIds: string[], workspacePath?: string, id?: string) {
     const { workspaces } = await orca.host.call('workspace.list')
     const local = workspaces.filter(isLocal)
     const named = workspacePath ? local.filter((w) => trimSlash(w.path) === trimSlash(workspacePath)) : []
     const focused = await resolveWorkspace(orca).then((w) => [w], () => [])
     // The review's own workspace first, then the focused one, then any: the file is found by its title and finding ids.
     const order = [...named, ...focused, ...local]
-    const file = await findReviewFile(order.map((w) => w.path), title, findingIds)
+    const file = await findReviewFile(order.map((w) => w.path), title, findingIds, id)
     // Not found on this machine: a remote workspace says so instead of "no file".
     if (!file) throw await resolveWorkspace(orca, workspacePath).then(() => new Error(coded('handoff.noFile')), (e: Error) => (codeOf(e.message) === 'workspace.remote' ? e : new Error(coded('handoff.noFile'))))
     const ws = order.filter((w) => file.startsWith(trimSlash(w.path) + '/')).sort((a, b) => b.path.length - a.path.length)[0]
@@ -293,9 +293,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { workspacePath: ws.path }
   })
   // The file's text as it is on disk: the editor puts its tab back to it before the hand-off writes.
-  orca.panels.handle('review.diskText', async ({ title, findingIds, workspacePath }) => ({ text: await readFile((await reviewFile(title, findingIds, workspacePath)).file, 'utf8') }))
-  orca.panels.handle('review.handoff', async ({ title, findingIds, workspacePath, submitted }, { panel }) => {
-    const { file, ws } = await reviewFile(title, findingIds, workspacePath)
+  orca.panels.handle('review.diskText', async ({ title, findingIds, workspacePath, id }) => ({ text: await readFile((await reviewFile(title, findingIds, workspacePath, id)).file, 'utf8') }))
+  orca.panels.handle('review.handoff', async ({ title, findingIds, workspacePath, id, submitted }, { panel }) => {
+    const { file, ws } = await reviewFile(title, findingIds, workspacePath, id)
     // Idempotent: a double click, a key repeat or a second window never sends twice. Checked and claimed in
     // one tick (no await between), then the same decisions as the recorded hand-off are refused too.
     if (handoffs.has(file) || claimed.has(file)) throw new Error(coded('handoff.duplicate'))
@@ -491,8 +491,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     again.set(file, id)
     return reviewingNotice()
   }
-  orca.panels.handle('review.again', async ({ title, findingIds, workspacePath }, { panel }) => {
-    const { file, ws } = await reviewFile(title, findingIds, workspacePath)
+  orca.panels.handle('review.again', async ({ title, findingIds, workspacePath, id }, { panel }) => {
+    const { file, ws } = await reviewFile(title, findingIds, workspacePath, id)
     await reviewAgain(ws, file, panel.id)
     return { ok: true as const }
   })

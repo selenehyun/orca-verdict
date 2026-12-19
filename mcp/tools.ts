@@ -87,24 +87,30 @@ async function locate(args: Obj, ctx: Context): Promise<{ root: string; file: st
   return { root, file, id: id as string }
 }
 
-async function load(file: string): Promise<Review> {
+const bytes = (text: string) => new TextEncoder().encode(text).length
+const readRaw = async (file: string) => {
   const raw = await readFile(file, 'utf8')
-  if (raw.length > MAX_FILE_BYTES) fail('review file is too large')
-  const parsed = parseReview(raw)
-  if (!parsed.ok) return fail(`review file is invalid:\n${parsed.errors.join('\n')}`)
-  return parsed.review
+  return bytes(raw) > MAX_FILE_BYTES ? fail('review file is too large') : raw
 }
+const parsed = (raw: string): Review => {
+  const p = parseReview(raw)
+  return p.ok ? p.review : fail(`review file is invalid:\n${p.errors.join('\n')}`)
+}
+const load = async (file: string): Promise<Review> => parsed(await readRaw(file))
 
 /** Write next to the target, then rename: a reader never sees half a file. */
 async function save(file: string, review: Review, exclusive = false): Promise<void> {
-  const check = parseReview(serializeReview(review))
+  const text = serializeReview(review)
+  const check = parseReview(text)
   if (!check.ok) fail(`refusing to write an invalid review:\n${check.errors.join('\n')}`)
+  // The same cap load() reads with, so a review that is written can be read again.
+  if (bytes(text) > MAX_FILE_BYTES) fail('review is too large to write (8 MiB at most)')
   if (exclusive) {
-    await writeFile(file, serializeReview(review), { flag: 'wx' }).catch(() => fail(`${basename(file)} already exists`))
+    await writeFile(file, text, { flag: 'wx' }).catch(() => fail(`${basename(file)} already exists`))
     return
   }
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`)
-  await writeFile(tmp, serializeReview(review), { flag: 'wx' })
+  await writeFile(tmp, text, { flag: 'wx' })
   await rename(tmp, file)
 }
 
@@ -202,6 +208,9 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const earlier = into ? [] : await previousFindings(dir, id as string, repo?.head)
   const taken = new Set<string>()
   const findings: Obj[] = []
+  // One read per file and side for the whole batch (git show per finding otherwise).
+  const read = new Map<string, Promise<Lines | undefined>>()
+  const linesAt = (path: string, side: 'base' | 'head') => read.get(`${side}:${path}`) ?? read.set(`${side}:${path}`, linesOf(root, repo, reviewFiles, path, side)).get(`${side}:${path}`)!
   for (const [i, raw] of (args.findings as unknown[]).entries()) {
     if (!isObj(raw)) {
       findings.push(raw as Obj)
@@ -228,7 +237,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     // The flagged line, checked against the file; a small offset is corrected.
     if (file && line && typeof f.quote === 'string' && f.quote.trim()) {
       const side = reviewFiles.find((x) => x.path === file) && fileStatus(reviewFiles.find((x) => x.path === file)!) === 'deleted' ? 'base' : 'head'
-      const lines = await linesOf(root, repo, reviewFiles, file, side)
+      const lines = await linesAt(file, side)
       const found = lines && findQuote(lines, line, f.quote)
       if (!lines) bad(`quote: cannot read ${file} to check it; give files[].content.${side} or repo`)
       else if (found === undefined) bad(`quote: ${JSON.stringify(f.quote.trim().slice(0, 120))} is not at ${file}:${line} (that line is ${showLine(lines, line)}) nor within ${QUOTE_SEARCH} lines (${lines.from}). Copy the flagged line verbatim and give its line number.`)
@@ -242,7 +251,8 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     if (isObj(f.basis) && f.basis.kind === 'rule' && typeof f.basis.ref === 'string' && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === 'string') {
       const [gpath, gline] = [f.basis.ref.replace(/:\d+$/, ''), Number(/:(\d+)$/.exec(f.basis.ref)![1])]
       const gtext = isRepoPath(gpath) ? await readFile(join(root, gpath), 'utf8').catch(() => undefined) : undefined
-      const gl: Lines | undefined = gtext === undefined ? undefined : { at: (n) => gtext.split('\n')[n - 1], from: gpath }
+      const gls = gtext?.split('\n')
+      const gl: Lines | undefined = gls && { at: (n) => gls[n - 1], from: gpath }
       const found = gl && findQuote(gl, gline, f.basis.quote)
       if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace`)
       else if (found === undefined) bad(`basis.quote: not found at ${f.basis.ref} (that line is ${showLine(gl, gline)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`)
@@ -256,7 +266,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
           warnings.push(`${at}.edits[${j}]: expected { path, line, before, after }; dropped`)
           continue
         }
-        const lines = await linesOf(root, repo, reviewFiles, e.path, 'head')
+        const lines = await linesAt(e.path, 'head')
         const want = e.before.split('\n')
         const ok = !!lines && want.every((b, k) => (lines.at((e.line as number) + k) ?? '\u0000').trimEnd() === b.trimEnd())
         if (ok) kept.push({ path: e.path, line: e.line, before: e.before, after: e.after })
@@ -291,6 +301,13 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
         f.id = same.id
       }
     }
+    // A rename above may have taken an id a later finding brings itself: that one gets a suffix.
+    if (typeof f.id === 'string' && taken.has(f.id)) {
+      let n = 2
+      while (taken.has(`${f.id}-${n}`)) n++
+      warnings.push(`${at}: id ${f.id} → ${f.id}-${n}, another finding already has ${f.id}`)
+      f.id = `${f.id}-${n}`
+    }
     if (typeof f.id === 'string') taken.add(f.id)
     findings.push({
       ...pick(f, FINDING_KEYS),
@@ -320,12 +337,19 @@ const reviewCreate = (args: Obj, ctx: Context) => createReview(args, ctx)
 
 /** Adds checked findings to a review on disk (read again just before, so nothing written meanwhile is lost);
  *  an id the review already has gets a suffix. */
-async function appendFindings(file: string, findings: Obj[], extra: { warnings: string[]; dropped: { id: string; why: string }[] }) {
-  const r = await load(file)
-  // The same finding again (same place, title and message, e.g. an old report imported twice, or twice in one batch) adds nothing.
+async function appendFindings(file: string, batch: Obj[], extra: { warnings: string[]; dropped: { id: string; why: string }[] }) {
+  let findings: Obj[] = []
+  let skipped: { id: string; same: string }[] = []
+  let renamed: string[] = []
+  const next = await updateReview(file, (r) => {
+    // Submitted while the findings were being checked: they would land undecided in a finished review.
+    if (r.status !== 'open') return `into: the review is ${r.status}, no longer open for findings`
+    findings = batch.map((f) => ({ ...f }))
+    skipped = []
+    renamed = []
+    // The same finding again (same place, title and message, e.g. an old report imported twice, or twice in one batch) adds nothing.
   const norm = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
   const same = (a: Obj, b: Obj) => a.file === b.file && a.line === b.line && (a.endLine ?? a.line) === (b.endLine ?? b.line) && norm(a.title) === norm(b.title) && norm(a.message) === norm(b.message)
-  const skipped: { id: string; same: string }[] = []
   const seen: Obj[] = [...r.findings]
   findings = findings.filter((f) => {
     const hit = seen.find((x) => same(f, x))
@@ -338,22 +362,39 @@ async function appendFindings(file: string, findings: Obj[], extra: { warnings: 
     const want = String(f.id)
     let id = want
     for (let n = 2; ids.has(id); n++) id = `${want}-${n}`
-    if (id !== want) extra.warnings.push(`id ${want} → ${id}: the review already has ${want}`)
+    if (id !== want) renamed.push(`id ${want} → ${id}: the review already has ${want}`)
     ids.add(id)
     f.id = id
   }
   const parsed = parseReview(JSON.stringify({ ...r, findings: [...r.findings, ...findings] }))
-  if (!parsed.ok) return fail(`invalid review:\n${parsed.errors.join('\n')}`)
-  await save(file, parsed.review)
-  return { id: r.id, path: file, added: findings.map((f) => f.id), ...(skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}), findings: parsed.review.findings.length, ...(extra.warnings.length ? { warnings: extra.warnings } : {}), ...(extra.dropped.length ? { dropped: extra.dropped } : {}) }
+  return parsed.ok ? parsed.review : `invalid review:\n${parsed.errors.join('\n')}`
+  })
+  const warnings = [...extra.warnings, ...renamed]
+  return { id: next.id, path: file, added: findings.map((f) => f.id), ...(skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}), findings: next.findings.length, ...(warnings.length ? { warnings } : {}), ...(extra.dropped.length ? { dropped: extra.dropped } : {}) }
 }
 
-/** Reads a review, changes it and writes it back; the worker's 리뷰 스킬 start and cancel use it too. */
-export async function updateReview(file: string, change: (r: Review) => Review | string): Promise<Review> {
-  const next = change(await load(file))
-  if (typeof next === 'string') return fail(next)
-  await save(file, next)
-  return next
+const writing = new Map<string, Promise<unknown>>()
+/** Reads a review, changes it and writes it back: every write to an existing review goes through here (the
+ *  worker's 리뷰 스킬 start and cancel and its hand-off record too). Writes to one file run one at a time in this
+ *  process (an agent's parallel tool calls), and the file is read again just before the rename: when another
+ *  process wrote it meanwhile, `change` runs again on that text, so neither write is lost. `change` may run more than once.
+ *  shortcut: a write from another process inside the last few ms (re-read to rename) can still be lost; take a lock file if that is ever seen. */
+export function updateReview(file: string, change: (r: Review) => Review | string): Promise<Review> {
+  const run = async () => {
+    for (let tries = 0; ; tries++) {
+      const raw = await readRaw(file)
+      const next = change(parsed(raw))
+      if (typeof next === 'string') return fail(next)
+      if (tries < 5 && (await readRaw(file)) !== raw) continue
+      await save(file, next)
+      return next
+    }
+  }
+  const done = (writing.get(file) ?? Promise.resolve()).then(run, run)
+  const tail = done.catch(() => undefined)
+  writing.set(file, tail)
+  void tail.then(() => writing.get(file) === tail && writing.delete(file))
+  return done
 }
 
 async function reviewSkillsReport(args: Obj, ctx: Context) {
@@ -479,11 +520,10 @@ async function reviewAnswer(args: Obj, ctx: Context) {
   const { file } = await locate(args, ctx)
   const findingId = text(args, 'findingId', { max: 80 })
   const answer = text(args, 'text')!
-  const r = await load(file)
-  if (!r.findings.some((f) => f.id === findingId)) fail(`findingId: no finding ${findingId}`)
   const entry = { id: randomUUID(), from: 'agent' as const, text: answer, at: ctx.now?.() ?? new Date().toISOString() }
-  const next = { ...r, findings: r.findings.map((f) => (f.id === findingId ? { ...f, thread: [...f.thread, entry] } : f)) }
-  await save(file, next)
+  const next = await updateReview(file, (r) =>
+    r.findings.some((f) => f.id === findingId) ? { ...r, findings: r.findings.map((f) => (f.id === findingId ? { ...f, thread: [...f.thread, entry] } : f)) } : `findingId: no finding ${findingId}`
+  )
   return { findingId, entryId: entry.id, thread: next.findings.find((f) => f.id === findingId)!.thread.length }
 }
 
@@ -534,14 +574,14 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
   if (typeof usage === 'string') fail(usage)
   const checks = args.checks === undefined ? undefined : checksOf(args.checks)
   if (typeof checks === 'string') fail(`checks${checks.startsWith('[') ? '' : ': '}${checks}`)
-  const next: Review = {
+  // Applied to the file as it is now (the git reads above take a while): only the fixes and status are this call's.
+  await updateReview(file, (r) => ({
     ...r,
     ...(usage && typeof usage !== 'string' ? { agentUsage: { ...r.agentUsage, fix: addAgentUsage(r.agentUsage?.fix, usage) } } : {}),
     ...(checks && typeof checks !== 'string' ? { checks: { at, items: checks } } : {}),
     status,
     findings: r.findings.map((f) => (byId.has(f.id) ? { ...f, fix: { ...(commit === undefined ? { base } : { commit: commit as string }), hunks: byId.get(f.id)!, at, notes: notesById.get(f.id)! } } : f))
-  }
-  await save(file, next) // save() re-validates the hunks the agent sent
+  })) // save() re-validates the hunks the agent sent
   return { status, fixed: [...byId.keys()], ...(unlinked.length ? { warnings: unlinked.map((u) => `${u}: serves no finding; the person sees it marked`) } : {}) }
 }
 
@@ -603,13 +643,17 @@ async function reviewAddExplainSteps(args: Obj, ctx: Context) {
   // Ids are the merge key: give each new step a fresh one unless the agent chose its own.
   const steps = (args.steps as unknown[]).map((s) => (isObj(s) ? { ...s, id: typeof s.id === 'string' && ID_RE.test(s.id) ? s.id : randomUUID() } : s)) as Step[]
   const at = ctx.now?.() ?? new Date().toISOString()
-  const explain = {
-    ...f.explain,
-    steps: [...(f.explain?.steps ?? []), ...steps],
-    requests: requests.map((q) => ((answers as string[]).includes(q.id) ? { ...q, answeredAt: at } : q))
-  }
-  await save(file, { ...r, findings: r.findings.map((x) => (x.id === f.id ? { ...x, explain } : x)) }) // save() validates every step
-  return { findingId, steps: explain.steps.length, answered: answers }
+  let total = 0
+  await updateReview(file, (now) => ({
+    ...now,
+    findings: now.findings.map((x) => {
+      if (x.id !== f.id) return x
+      const explain = { ...x.explain, steps: [...(x.explain?.steps ?? []), ...steps], requests: (x.explain?.requests ?? []).map((q) => ((answers as string[]).includes(q.id) ? { ...q, answeredAt: at } : q)) }
+      total = explain.steps.length
+      return { ...x, explain }
+    })
+  })) // save() validates every step
+  return { findingId, steps: total, answered: answers }
 }
 
 const STEP = {
@@ -965,7 +1009,7 @@ const HANDLERS: Record<string, (args: Obj, ctx: Context) => Promise<unknown>> = 
 }
 
 export async function callTool(name: string, args: unknown, ctx: Context): Promise<unknown> {
-  const handler = HANDLERS[name] ?? fail(`unknown tool ${name}`)
+  const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : fail(`unknown tool ${name}`)
   if (args !== undefined && !isObj(args)) fail('arguments: expected an object')
   return handler((args ?? {}) as Obj, ctx)
 }

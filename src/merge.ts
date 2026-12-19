@@ -48,7 +48,9 @@ export function mergeReview(base: Review, outside: Review, mine: Review): Review
             ...answersOf(unionById(b?.explain?.answers ?? [], o.explain?.answers ?? [], m.explain?.answers ?? []), m.explain?.answers ?? [])
           }
         : undefined
-    return { ...rest, ...(decision ? { decision } : {}), thread: unionById(b?.thread ?? [], o.thread, m.thread), ...(explain ? { explain } : {}) }
+    // 수정 확인 / 다시 열기 is the human's, on the fix both sides hold (same `at`); a fix the agent attached since starts unjudged.
+    const fix = o.fix && m.fix && o.fix.at === m.fix.at && !same(b?.fix?.verdict, m.fix.verdict) ? { ...o.fix, verdict: m.fix.verdict } : o.fix
+    return { ...rest, ...(fix ? { fix } : {}), ...(decision ? { decision } : {}), thread: unionById(b?.thread ?? [], o.thread, m.thread), ...(explain ? { explain } : {}) }
   })
   return {
     ...outside,

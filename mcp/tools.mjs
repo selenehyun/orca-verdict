@@ -5240,9 +5240,9 @@ async function syncedLedger(root, branch) {
   let added = 0;
   const head = await headOf(root) || "HEAD";
   for (const name of (await readdir(dir).catch(() => [])).filter((n) => n.endsWith(".orcareview"))) {
-    const parsed = parseReview(await readFile(join(dir, name), "utf8").catch(() => ""));
-    if (!parsed.ok || parsed.review.status === "open") continue;
-    const r = parsed.review;
+    const parsed2 = parseReview(await readFile(join(dir, name), "utf8").catch(() => ""));
+    if (!parsed2.ok || parsed2.review.status === "open") continue;
+    const r = parsed2.review;
     const h = r.repo?.head;
     if (h && h !== branch && h !== "HEAD" && !/^[0-9a-f]{7,64}$/.test(h)) continue;
     const next = addEntries(ledger, entriesOf({ ...r, id: r.id ?? name.slice(0, -".orcareview".length) }, head));
@@ -5494,24 +5494,29 @@ async function locate(args, ctx) {
   if (st.isSymbolicLink() || !st.isFile()) fail("the review must be a regular file, not a link");
   return { root, file, id };
 }
-async function load(file) {
+var bytes = (text2) => new TextEncoder().encode(text2).length;
+var readRaw = async (file) => {
   const raw = await readFile3(file, "utf8");
-  if (raw.length > MAX_FILE_BYTES) fail("review file is too large");
-  const parsed = parseReview(raw);
-  if (!parsed.ok) return fail(`review file is invalid:
-${parsed.errors.join("\n")}`);
-  return parsed.review;
-}
+  return bytes(raw) > MAX_FILE_BYTES ? fail("review file is too large") : raw;
+};
+var parsed = (raw) => {
+  const p = parseReview(raw);
+  return p.ok ? p.review : fail(`review file is invalid:
+${p.errors.join("\n")}`);
+};
+var load = async (file) => parsed(await readRaw(file));
 async function save(file, review, exclusive = false) {
-  const check = parseReview(serializeReview(review));
+  const text2 = serializeReview(review);
+  const check = parseReview(text2);
   if (!check.ok) fail(`refusing to write an invalid review:
 ${check.errors.join("\n")}`);
+  if (bytes(text2) > MAX_FILE_BYTES) fail("review is too large to write (8 MiB at most)");
   if (exclusive) {
-    await writeFile3(file, serializeReview(review), { flag: "wx" }).catch(() => fail(`${basename(file)} already exists`));
+    await writeFile3(file, text2, { flag: "wx" }).catch(() => fail(`${basename(file)} already exists`));
     return;
   }
   const tmp = join3(dirname2(file), `.${basename(file)}.${randomUUID2()}.tmp`);
-  await writeFile3(tmp, serializeReview(review), { flag: "wx" });
+  await writeFile3(tmp, text2, { flag: "wx" });
   await rename3(tmp, file);
 }
 var pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== void 0).map((k) => [k, o[k]]));
@@ -5596,6 +5601,8 @@ ${shaped.errors.join("\n")}`);
   const earlier = into ? [] : await previousFindings(dir, id, repo?.head);
   const taken = /* @__PURE__ */ new Set();
   const findings = [];
+  const read = /* @__PURE__ */ new Map();
+  const linesAt = (path, side) => read.get(`${side}:${path}`) ?? read.set(`${side}:${path}`, linesOf(root, repo, reviewFiles, path, side)).get(`${side}:${path}`);
   for (const [i, raw] of args.findings.entries()) {
     if (!isObj5(raw)) {
       findings.push(raw);
@@ -5621,7 +5628,7 @@ ${shaped.errors.join("\n")}`);
     const line = Number.isInteger(f.line) ? f.line : void 0;
     if (file2 && line && typeof f.quote === "string" && f.quote.trim()) {
       const side = reviewFiles.find((x) => x.path === file2) && fileStatus(reviewFiles.find((x) => x.path === file2)) === "deleted" ? "base" : "head";
-      const lines2 = await linesOf(root, repo, reviewFiles, file2, side);
+      const lines2 = await linesAt(file2, side);
       const found = lines2 && findQuote(lines2, line, f.quote);
       if (!lines2) bad(`quote: cannot read ${file2} to check it; give files[].content.${side} or repo`);
       else if (found === void 0) bad(`quote: ${JSON.stringify(f.quote.trim().slice(0, 120))} is not at ${file2}:${line} (that line is ${showLine(lines2, line)}) nor within ${QUOTE_SEARCH} lines (${lines2.from}). Copy the flagged line verbatim and give its line number.`);
@@ -5634,7 +5641,8 @@ ${shaped.errors.join("\n")}`);
     if (isObj5(f.basis) && f.basis.kind === "rule" && typeof f.basis.ref === "string" && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === "string") {
       const [gpath, gline] = [f.basis.ref.replace(/:\d+$/, ""), Number(/:(\d+)$/.exec(f.basis.ref)[1])];
       const gtext = isRepoPath(gpath) ? await readFile3(join3(root, gpath), "utf8").catch(() => void 0) : void 0;
-      const gl = gtext === void 0 ? void 0 : { at: (n) => gtext.split("\n")[n - 1], from: gpath };
+      const gls = gtext?.split("\n");
+      const gl = gls && { at: (n) => gls[n - 1], from: gpath };
       const found = gl && findQuote(gl, gline, f.basis.quote);
       if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace`);
       else if (found === void 0) bad(`basis.quote: not found at ${f.basis.ref} (that line is ${showLine(gl, gline)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`);
@@ -5647,7 +5655,7 @@ ${shaped.errors.join("\n")}`);
           warnings.push(`${at2}.edits[${j}]: expected { path, line, before, after }; dropped`);
           continue;
         }
-        const lines2 = await linesOf(root, repo, reviewFiles, e.path, "head");
+        const lines2 = await linesAt(e.path, "head");
         const want = e.before.split("\n");
         const ok = !!lines2 && want.every((b, k) => (lines2.at(e.line + k) ?? "\0").trimEnd() === b.trimEnd());
         if (ok) kept.push({ path: e.path, line: e.line, before: e.before, after: e.after });
@@ -5679,6 +5687,12 @@ ${shaped.errors.join("\n")}`);
         f.id = same.id;
       }
     }
+    if (typeof f.id === "string" && taken.has(f.id)) {
+      let n = 2;
+      while (taken.has(`${f.id}-${n}`)) n++;
+      warnings.push(`${at2}: id ${f.id} \u2192 ${f.id}-${n}, another finding already has ${f.id}`);
+      f.id = `${f.id}-${n}`;
+    }
     if (typeof f.id === "string") taken.add(f.id);
     findings.push({
       ...pick(f, FINDING_KEYS),
@@ -5696,47 +5710,66 @@ ${errors.join("\n")}`);
   const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
   if (typeof usage === "string") fail(usage);
   const doc = { version: 4, id, ...args.previous ? { previous: args.previous } : {}, title, ...summary ? { summary } : {}, ...head, status: "open", ...createdBy ? { createdBy } : {}, ...usage ? { agentUsage: { review: usage } } : {}, ...args.scale !== void 0 ? { scale: args.scale } : {}, ...repo ? { repo } : {}, files, findings, notes: [] };
-  const parsed = parseReview(JSON.stringify(doc));
-  if (!parsed.ok) return fail(`invalid review:
-${parsed.errors.join("\n")}`);
+  const parsed2 = parseReview(JSON.stringify(doc));
+  if (!parsed2.ok) return fail(`invalid review:
+${parsed2.errors.join("\n")}`);
   const file = join3(dir, `${id}${EXT}`);
-  await save(file, parsed.review, true);
-  const revisits = parsed.review.findings.filter((f) => f.revisit).map((f) => f.id);
-  return { id, path: file, files: parsed.review.files.length, findings: parsed.review.findings.length, ...warnings.length ? { warnings } : {}, ...dropped.length ? { dropped } : {}, ...revisits.length ? { revisits } : {}, ledger: { branch, entries: ledger.entries.length } };
+  await save(file, parsed2.review, true);
+  const revisits = parsed2.review.findings.filter((f) => f.revisit).map((f) => f.id);
+  return { id, path: file, files: parsed2.review.files.length, findings: parsed2.review.findings.length, ...warnings.length ? { warnings } : {}, ...dropped.length ? { dropped } : {}, ...revisits.length ? { revisits } : {}, ledger: { branch, entries: ledger.entries.length } };
 }
 var reviewCreate = (args, ctx) => createReview(args, ctx);
-async function appendFindings(file, findings, extra) {
-  const r = await load(file);
-  const norm3 = (v) => String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-  const same = (a, b) => a.file === b.file && a.line === b.line && (a.endLine ?? a.line) === (b.endLine ?? b.line) && norm3(a.title) === norm3(b.title) && norm3(a.message) === norm3(b.message);
-  const skipped = [];
-  const seen = [...r.findings];
-  findings = findings.filter((f) => {
-    const hit = seen.find((x) => same(f, x));
-    if (hit) skipped.push({ id: String(f.id), same: String(hit.id) });
-    else seen.push(f);
-    return !hit;
+async function appendFindings(file, batch, extra) {
+  let findings = [];
+  let skipped = [];
+  let renamed = [];
+  const next = await updateReview(file, (r) => {
+    if (r.status !== "open") return `into: the review is ${r.status}, no longer open for findings`;
+    findings = batch.map((f) => ({ ...f }));
+    skipped = [];
+    renamed = [];
+    const norm3 = (v) => String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+    const same = (a, b) => a.file === b.file && a.line === b.line && (a.endLine ?? a.line) === (b.endLine ?? b.line) && norm3(a.title) === norm3(b.title) && norm3(a.message) === norm3(b.message);
+    const seen = [...r.findings];
+    findings = findings.filter((f) => {
+      const hit = seen.find((x) => same(f, x));
+      if (hit) skipped.push({ id: String(f.id), same: String(hit.id) });
+      else seen.push(f);
+      return !hit;
+    });
+    const ids = new Set(r.findings.map((f) => f.id));
+    for (const f of findings) {
+      const want = String(f.id);
+      let id = want;
+      for (let n = 2; ids.has(id); n++) id = `${want}-${n}`;
+      if (id !== want) renamed.push(`id ${want} \u2192 ${id}: the review already has ${want}`);
+      ids.add(id);
+      f.id = id;
+    }
+    const parsed2 = parseReview(JSON.stringify({ ...r, findings: [...r.findings, ...findings] }));
+    return parsed2.ok ? parsed2.review : `invalid review:
+${parsed2.errors.join("\n")}`;
   });
-  const ids = new Set(r.findings.map((f) => f.id));
-  for (const f of findings) {
-    const want = String(f.id);
-    let id = want;
-    for (let n = 2; ids.has(id); n++) id = `${want}-${n}`;
-    if (id !== want) extra.warnings.push(`id ${want} \u2192 ${id}: the review already has ${want}`);
-    ids.add(id);
-    f.id = id;
-  }
-  const parsed = parseReview(JSON.stringify({ ...r, findings: [...r.findings, ...findings] }));
-  if (!parsed.ok) return fail(`invalid review:
-${parsed.errors.join("\n")}`);
-  await save(file, parsed.review);
-  return { id: r.id, path: file, added: findings.map((f) => f.id), ...skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}, findings: parsed.review.findings.length, ...extra.warnings.length ? { warnings: extra.warnings } : {}, ...extra.dropped.length ? { dropped: extra.dropped } : {} };
+  const warnings = [...extra.warnings, ...renamed];
+  return { id: next.id, path: file, added: findings.map((f) => f.id), ...skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}, findings: next.findings.length, ...warnings.length ? { warnings } : {}, ...extra.dropped.length ? { dropped: extra.dropped } : {} };
 }
-async function updateReview(file, change) {
-  const next = change(await load(file));
-  if (typeof next === "string") return fail(next);
-  await save(file, next);
-  return next;
+var writing = /* @__PURE__ */ new Map();
+function updateReview(file, change) {
+  const run2 = async () => {
+    for (let tries = 0; ; tries++) {
+      const raw = await readRaw(file);
+      const next = change(parsed(raw));
+      if (typeof next === "string") return fail(next);
+      if (tries < 5 && await readRaw(file) !== raw) continue;
+      await save(file, next);
+      return next;
+    }
+  };
+  const done = (writing.get(file) ?? Promise.resolve()).then(run2, run2);
+  const tail = done.catch(() => void 0);
+  writing.set(file, tail);
+  void tail.then(() => writing.get(file) === tail && writing.delete(file));
+  return done;
 }
 async function reviewSkillsReport(args, ctx) {
   const { file } = await locate(args, ctx);
@@ -5848,11 +5881,11 @@ async function reviewAnswer(args, ctx) {
   const { file } = await locate(args, ctx);
   const findingId = text(args, "findingId", { max: 80 });
   const answer = text(args, "text");
-  const r = await load(file);
-  if (!r.findings.some((f) => f.id === findingId)) fail(`findingId: no finding ${findingId}`);
   const entry = { id: randomUUID2(), from: "agent", text: answer, at: ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString() };
-  const next = { ...r, findings: r.findings.map((f) => f.id === findingId ? { ...f, thread: [...f.thread, entry] } : f) };
-  await save(file, next);
+  const next = await updateReview(
+    file,
+    (r) => r.findings.some((f) => f.id === findingId) ? { ...r, findings: r.findings.map((f) => f.id === findingId ? { ...f, thread: [...f.thread, entry] } : f) } : `findingId: no finding ${findingId}`
+  );
   return { findingId, entryId: entry.id, thread: next.findings.find((f) => f.id === findingId).thread.length };
 }
 async function reviewReply(args, ctx) {
@@ -5898,14 +5931,13 @@ ${unexplained.join("\n")}`);
   if (typeof usage === "string") fail(usage);
   const checks = args.checks === void 0 ? void 0 : checksOf(args.checks);
   if (typeof checks === "string") fail(`checks${checks.startsWith("[") ? "" : ": "}${checks}`);
-  const next = {
-    ...r,
-    ...usage && typeof usage !== "string" ? { agentUsage: { ...r.agentUsage, fix: addAgentUsage(r.agentUsage?.fix, usage) } } : {},
+  await updateReview(file, (r2) => ({
+    ...r2,
+    ...usage && typeof usage !== "string" ? { agentUsage: { ...r2.agentUsage, fix: addAgentUsage(r2.agentUsage?.fix, usage) } } : {},
     ...checks && typeof checks !== "string" ? { checks: { at: at2, items: checks } } : {},
     status,
-    findings: r.findings.map((f) => byId.has(f.id) ? { ...f, fix: { ...commit === void 0 ? { base } : { commit }, hunks: byId.get(f.id), at: at2, notes: notesById.get(f.id) } } : f)
-  };
-  await save(file, next);
+    findings: r2.findings.map((f) => byId.has(f.id) ? { ...f, fix: { ...commit === void 0 ? { base } : { commit }, hunks: byId.get(f.id), at: at2, notes: notesById.get(f.id) } } : f)
+  }));
   return { status, fixed: [...byId.keys()], ...unlinked.length ? { warnings: unlinked.map((u) => `${u}: serves no finding; the person sees it marked`) } : {} };
 }
 function hunkRange(h) {
@@ -5958,13 +5990,17 @@ async function reviewAddExplainSteps(args, ctx) {
   for (const a of answers) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`);
   const steps = args.steps.map((s) => isObj5(s) ? { ...s, id: typeof s.id === "string" && ID_RE.test(s.id) ? s.id : randomUUID2() } : s);
   const at2 = ctx.now?.() ?? (/* @__PURE__ */ new Date()).toISOString();
-  const explain = {
-    ...f.explain,
-    steps: [...f.explain?.steps ?? [], ...steps],
-    requests: requests.map((q) => answers.includes(q.id) ? { ...q, answeredAt: at2 } : q)
-  };
-  await save(file, { ...r, findings: r.findings.map((x) => x.id === f.id ? { ...x, explain } : x) });
-  return { findingId, steps: explain.steps.length, answered: answers };
+  let total = 0;
+  await updateReview(file, (now) => ({
+    ...now,
+    findings: now.findings.map((x) => {
+      if (x.id !== f.id) return x;
+      const explain = { ...x.explain, steps: [...x.explain?.steps ?? [], ...steps], requests: (x.explain?.requests ?? []).map((q) => answers.includes(q.id) ? { ...q, answeredAt: at2 } : q) };
+      total = explain.steps.length;
+      return { ...x, explain };
+    })
+  }));
+  return { findingId, steps: total, answered: answers };
 }
 var STEP = {
   type: "object",
@@ -6291,7 +6327,7 @@ var HANDLERS = {
   review_skill_done: reviewSkillDone
 };
 async function callTool(name, args, ctx) {
-  const handler = HANDLERS[name] ?? fail(`unknown tool ${name}`);
+  const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : fail(`unknown tool ${name}`);
   if (args !== void 0 && !isObj5(args)) fail("arguments: expected an object");
   return handler(args ?? {}, ctx);
 }

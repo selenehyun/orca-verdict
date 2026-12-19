@@ -109,6 +109,14 @@ test('explain merges by id: the human’s new request and the agent’s new step
   assert.equal(f('sleep-already-aborted').explain!.requests[0].answeredAt, at)
 })
 
+test('the human’s 다시 열기 on a fix survives an agent answer merged in; a fix the agent replaced starts unjudged', () => {
+  const base = parse(text)
+  const mine = reduce(base, { type: 'fixVerdict', id: 'retry-on-4xx', verdict: 'reopened', at }).review
+  assert.equal(mergeReview(base, agentAnswers(base), mine).findings.find((f) => f.id === 'retry-on-4xx')?.fix?.verdict, 'reopened')
+  const refixed = { ...base, findings: base.findings.map((f) => (f.id === 'retry-on-4xx' ? { ...f, fix: { ...f.fix!, at: '2026-12-17T11:00:00Z' } } : f)) }
+  assert.equal(mergeReview(base, refixed, mine).findings.find((f) => f.id === 'retry-on-4xx')?.fix?.verdict, undefined)
+})
+
 test('the worker’s handoff record survives a merge with the human’s unsaved edits', () => {
   const base = parse(text)
   const handoff = { at, path: 'launch' as const, agent: 'claude', terminalId: 't-1', workspace: 'feature', key: 'k' }
