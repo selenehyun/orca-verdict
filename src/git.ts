@@ -1,4 +1,4 @@
-/** `git diff base..head` → review files. Node only: used by the worker and the MCP server, never the editor. */
+/** `git diff base...head` → review files. Node only: used by the worker and the MCP server, never the editor. */
 import { execFile } from 'node:child_process'
 import { isRepoPath, type DiffLine, type Hunk, type ReviewFile } from './format'
 
@@ -85,18 +85,14 @@ export function gitShow(cwd: string, ref: string, path: string): Promise<string>
   )
 }
 
+/** The branch's own changes: from the merge base, so commits that landed on base since are not shown as reverted. */
 export function gitDiff(cwd: string, base: string, head: string): Promise<ReviewFile[]> {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error('base and head must be plain git refs'))
-  return new Promise((resolve, reject) =>
-    execFile(
-      'git',
-      ['-C', cwd, 'diff', '--no-color', '--no-ext-diff', '-U3', `${base}..${head}`, '--'],
-      { maxBuffer: 16 * 1024 * 1024 },
-      (error, stdout) => (error ? reject(new Error(`git diff failed: ${error.message}`)) : resolve(parseUnifiedDiff(stdout)))
-    )
-  )
+  return run(cwd, [...DIFF, '-U3', `${base}...${head}`, '--']).then(parseUnifiedDiff)
 }
 
+/** `git diff` as parseUnifiedDiff reads it, whatever the user's color, external tool or prefix settings. */
+export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/']
 /** `git -C cwd …`; rejects on an exit code not in `ok`. */
 export const run = (cwd: string, args: string[], ok = [0]) =>
   new Promise<string>((resolve, reject) =>
@@ -105,13 +101,16 @@ export const run = (cwd: string, args: string[], ok = [0]) =>
     )
   )
 
+/** A pathspec naming exactly this file: `src/[id]/page.ts` is not a glob. */
+export const literal = (path: string) => `:(literal)${path}`
+
 /** An uncommitted fix: HEAD's sha and the working tree's diff of `path` against it (an untracked file as all new). */
 export async function gitWorkingDiff(cwd: string, path: string): Promise<{ base: string; files: ReviewFile[] }> {
   if (!isRepoPath(path)) throw new Error('path must be inside the repository')
   const base = (await run(cwd, ['rev-parse', 'HEAD'])).trim()
-  let out = await run(cwd, ['diff', '--no-color', '--no-ext-diff', '-U3', 'HEAD', '--', path])
-  if (!out.trim() && (await run(cwd, ['ls-files', '--others', '--exclude-standard', '--', path])).trim())
-    out = await run(cwd, ['diff', '--no-color', '--no-ext-diff', '-U3', '--no-index', '--', '/dev/null', path], [0, 1]) // 1 = differs
+  let out = await run(cwd, [...DIFF, '-U3', 'HEAD', '--', literal(path)])
+  if (!out.trim() && (await run(cwd, ['ls-files', '--others', '--exclude-standard', '--', literal(path)])).trim())
+    out = await run(cwd, [...DIFF, '-U3', '--no-index', '--', '/dev/null', path], [0, 1]) // 1 = differs
   return { base, files: parseUnifiedDiff(out) }
 }
 
@@ -129,5 +128,5 @@ export const gitHead = (cwd: string) => run(cwd, ['rev-parse', 'HEAD']).then((x)
 /** What changed in the working tree since `snap` (tracked files), as hunks without context. */
 export async function gitChangedSince(cwd: string, snap: string): Promise<ReviewFile[]> {
   if (!/^[0-9a-f]{7,64}$/.test(snap)) throw new Error('snap must be a commit sha')
-  return parseUnifiedDiff(await run(cwd, ['diff', '--no-color', '--no-ext-diff', '-U0', snap, '--']))
+  return parseUnifiedDiff(await run(cwd, [...DIFF, '-U0', snap, '--']))
 }

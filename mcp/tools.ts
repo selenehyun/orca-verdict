@@ -189,7 +189,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   if (files === undefined) {
     if (!repo) fail('files: give the diff, or repo { base, head } to read it from git')
     files = await gitDiff(root, repo!.base, repo!.head)
-    if ((files as unknown[]).length === 0) fail(`git diff ${repo!.base}..${repo!.head} is empty`)
+    if ((files as unknown[]).length === 0) fail(`git diff ${repo!.base}...${repo!.head} is empty`)
   }
   // The files as the review will hold them (validated), to read lines from.
   const shaped = parseReview(JSON.stringify({ version: 4, title, files, findings: [], ...(repo ? { repo } : {}) }))
@@ -281,7 +281,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     }
     // Decided before on this branch: dropped, unless its place changed since (then decided again).
     if (file && typeof f.title === 'string') {
-      const probe = { file, title: f.title, ...(typeof f.shortTitle === 'string' ? { shortTitle: f.shortTitle } : {}), ...(typeof f.quote === 'string' ? { quote: f.quote } : {}) }
+      const probe = { file, line: f.line as number, title: f.title, ...(typeof f.shortTitle === 'string' ? { shortTitle: f.shortTitle } : {}), ...(typeof f.quote === 'string' ? { quote: f.quote } : {}) }
       const e = matchEntry(ledger, probe)
       if (e && !(await placeChanged(root, e))) {
         dropped.push({ id: String(f.id), why: `decided before (${e.state === 'chosen' ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ''}`}${e.text ? `: ${e.text}` : ''}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` })
@@ -292,7 +292,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
         if (!taken.has(e.findingId)) f.id = e.findingId
       }
       // Re-reviews keep ids: the same symptom in the branch's previous review keeps that finding's id.
-      const same = !f.revisit && earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle, quote: x.quote }, probe))
+      const same = !f.revisit && earlier.find((x) => sameSymptom({ file: x.file, line: x.line, title: x.title, summary: x.shortTitle, quote: x.quote }, probe))
       if (same && !taken.has(same.id) && same.id !== f.id) {
         warnings.push(`${at}: id ${String(f.id)} → ${same.id}, the same finding in the previous review`)
         f.id = same.id

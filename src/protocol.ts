@@ -28,7 +28,7 @@ declare module 'orca' {
       input: { text: string; tone: 'neutral' | 'warning' | 'success'; tooltip?: string; /** The editor's language (the worker has none of its own) and which review it shows: the status item's click goes back to it. */ locale?: string; review?: { title: string; findingIds: string[]; workspacePath?: string; id?: string } }
       output: { ok: true }
     }
-    /** Rebuilds the diff with `git diff base..head` in the review's workspace. */
+    /** Rebuilds the diff with `git diff base...head` in the review's workspace. */
     'review.refreshDiff': {
       input: { workspacePath?: string; base: string; head: string }
       output: { files: ReviewFile[] }

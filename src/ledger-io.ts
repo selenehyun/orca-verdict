@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { appendFile, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { gitHead, isSafeRef, parseUnifiedDiff, run as git } from './git'
+import { DIFF, gitHead, isSafeRef, literal, parseUnifiedDiff, run as git } from './git'
 import { type DismissReason, type Finding, isRepoPath, parseReview, type Review } from './format'
 import { repeatsCard } from './cursor/interact'
 
@@ -35,8 +35,10 @@ async function addExclude(root: string): Promise<void> {
   // Appended, never rewritten: a concurrent writer can at worst add the line twice. A workspace below the repo's top gets its own path.
   await appendFile(file, `${text && !text.endsWith('\n') ? '\n' : ''}${prefix}.orca/reviews/\n`)
 }
-/** The workspace's branch; a detached HEAD falls back to the review's head ref. */
+/** The review's head when it names a local branch (the checkout may have moved on), else the workspace's
+ *  branch; a detached HEAD falls back to the head ref. */
 export async function branchOf(root: string, fallback?: string): Promise<string> {
+  if (fallback && fallback !== 'HEAD' && isSafeRef(fallback) && (await git(root, ['rev-parse', '--verify', '-q', `refs/heads/${fallback}`]).then(() => true, () => false))) return fallback
   const b = (await git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim()
   return b && b !== 'HEAD' ? b : fallback && isSafeRef(fallback) ? fallback : 'HEAD'
 }
@@ -64,10 +66,18 @@ async function writeLedger(root: string, l: Ledger): Promise<void> {
   await rename(tmp, file)
 }
 
-/** Adds a submitted review's dismissals and choices to its branch's ledger, with HEAD as the decision commit. */
+/** The branch's commit when the review's first decision was made: a late record must not stamp a later HEAD,
+ *  or placeChanged would miss the edits made in between. HEAD when git cannot say. */
+async function decisionCommit(root: string, branch: string, r: Pick<Review, 'findings'>): Promise<string> {
+  const first = r.findings.flatMap((f) => (f.decision?.submitted ? [f.decision.at] : [])).sort()[0]
+  const at = first ? (await git(root, ['rev-list', '-1', `--before=${first}`, branch, '--']).catch(() => '')).trim() : ''
+  return at || (await gitHead(root)) || 'HEAD'
+}
+
+/** Adds a submitted review's dismissals and choices to its branch's ledger, stamped with decisionCommit. */
 export async function recordDecisions(root: string, review: Review): Promise<{ branch: string; added: number }> {
   const branch = await branchOf(root, review.repo?.head)
-  const entries = entriesOf(review, (await gitHead(root)) || 'HEAD')
+  const entries = entriesOf(review, await decisionCommit(root, branch, review))
   if (!entries.length) return { branch, added: 0 }
   const { ledger, added } = addEntries(await readLedger(root, branch), entries)
   if (added) await writeLedger(root, ledger)
@@ -102,7 +112,7 @@ export async function syncedLedger(root: string, branch: string): Promise<Ledger
     // undefined: git could not say (not kept, so the next sync asks again).
     const mine = r.status === 'open' || !h || h === 'HEAD' ? false : h === branch || (/^[0-9a-f]{7,64}$/.test(h) && (await git(root, ['merge-base', h, branch]).then((b) => b.startsWith(h), () => undefined)))
     if (mine === undefined) continue
-    const entries = mine ? entriesOf({ ...r, id: r.id ?? name.slice(0, -'.orcareview'.length) }, head) : []
+    const entries = mine ? entriesOf({ ...r, id: r.id ?? name.slice(0, -'.orcareview'.length) }, await decisionCommit(root, branch, r)) : []
     const next = addEntries(ledger, entries)
     read.set(tag, entries.map((e) => e.id))
     ledger = next.ledger
@@ -117,7 +127,7 @@ export async function syncedLedger(root: string, branch: string): Promise<Ledger
  *  decision commit touches the lines around it, or a changed line holds the flagged text. */
 export async function placeChanged(root: string, e: Pick<LedgerEntry, 'commit' | 'file' | 'line' | 'quote'>): Promise<boolean> {
   if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return false
-  const out = await git(root, ['diff', '--no-color', '--no-ext-diff', '-U0', e.commit, '--', e.file]).catch(() => '')
+  const out = await git(root, [...DIFF, '-U0', e.commit, '--', literal(e.file)]).catch(() => '')
   const hunks = parseUnifiedDiff(out).flatMap((f) => f.hunks ?? [])
   const near = (n?: number) => n !== undefined && Math.abs(n - e.line) <= 3
   const quote = e.quote?.trim()
@@ -198,17 +208,18 @@ export function addEntries(l: Ledger, entries: LedgerEntry[]): { ledger: Ledger;
 }
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim()
-/** The same defect: the same file and the same symptom; line numbers do not matter. The symptom is the
- *  same when the flagged line's text is, or when either title/summary repeats the other. */
-export function sameSymptom(e: Pick<LedgerEntry, 'file' | 'title' | 'summary' | 'quote'>, f: Pick<Finding, 'file' | 'title' | 'shortTitle' | 'quote'>): boolean {
+/** The same defect: the same file and the same symptom. The symptom is the same when either title/summary
+ *  repeats the other, wherever it now is, or when the same flagged text is within 3 lines (a common line such
+ *  as `return null` elsewhere in the file is another place). */
+export function sameSymptom(e: Pick<LedgerEntry, 'file' | 'line' | 'title' | 'summary' | 'quote'>, f: Pick<Finding, 'file' | 'line' | 'title' | 'shortTitle' | 'quote'>): boolean {
   if (e.file !== f.file) return false
-  if (e.quote && f.quote && norm(e.quote) === norm(f.quote)) return true
+  if (e.quote && f.quote && norm(e.quote) === norm(f.quote) && Math.abs(e.line - f.line) <= 3) return true
   const mine = [e.title, e.summary ?? ''].filter(Boolean)
   const theirs = [f.title, f.shortTitle ?? ''].filter(Boolean)
   return theirs.some((x) => repeatsCard(x, mine)) || mine.some((x) => repeatsCard(x, theirs))
 }
 
 /** The newest entry for this finding's symptom, if any. */
-export function matchEntry(l: Ledger, f: Pick<Finding, 'file' | 'title' | 'shortTitle' | 'quote'>): LedgerEntry | undefined {
+export function matchEntry(l: Ledger, f: Pick<Finding, 'file' | 'line' | 'title' | 'shortTitle' | 'quote'>): LedgerEntry | undefined {
   return l.entries.filter((e) => sameSymptom(e, f)).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))[0]
 }
