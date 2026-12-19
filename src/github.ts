@@ -9,15 +9,15 @@ import { join } from 'node:path'
 import { coded } from './i18n'
 import { DIFF, execProgram, isSafeRef, lineOf as printed, parseUnifiedDiff, run } from './git'
 import { bothSides, type Review, type ReviewFile } from './format'
-import { diffDiffers, fitted, parsePrUrl, samePr, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrMeta, type ViewedState } from './gh-model'
+import { diffDiffers, fitted, parsePrUrl, samePr, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrChoice, type PrMeta, type ViewedState } from './gh-model'
 
 export type ExecResult = { code: number; stdout: string; stderr: string; missing?: boolean }
 export type Exec = (args: string[], stdin?: string) => Promise<ExecResult>
 export type Http = { status: number; headers: Record<string, string>; body: string }
 
 export class GhError extends Error {
-  constructor(public code: GhErrorCode, public detail: string, public extra: { retryAt?: number; /** A GraphQL answer whose only errors say its `node` does not exist. */ data?: unknown; url?: string; head?: string; /** whichPr: those that fit. */ prs?: PrRef[]; /** whichPr: why a place could not be read. */ failed?: unknown } = {}) {
-    super(coded(`gh.err.${code}`, { detail: extra.prs ? extra.prs.map((p) => `${p.owner}/${p.repo}#${p.number}`).join(', ') + (detail && ` (${detail.slice(0, 200)})`) : detail.slice(0, 300), ...(extra.url ? { url: extra.url } : {}), ...(extra.retryAt ? { at: new Date(extra.retryAt).toLocaleTimeString() } : {}) }))
+  constructor(public code: GhErrorCode, public detail: string, public extra: { retryAt?: number; /** A GraphQL answer whose only errors say its `node` does not exist. */ data?: unknown; url?: string; head?: string; /** whichPr: those that fit. */ prs?: PrChoice[]; /** whichPr: why a place could not be read. */ failed?: unknown; /** whichPr: the one picked before, which does not fit any more. */ gone?: string; /** whichPr: a repo with more open PRs of this branch name than were read. */ full?: string } = {}) {
+    super(coded(`gh.err.${code}`, { ...(extra.prs ? { detail: extra.prs.map((p) => `${p.owner}/${p.repo}#${p.number}`).join(', ') + (detail && ` (${detail.slice(0, 200)})`), gone: extra.gone ?? 'none', full: extra.full ?? 'none', prs: JSON.stringify(extra.prs.slice(0, 30)) } : { detail: detail.slice(0, 300) }), ...(extra.url ? { url: extra.url } : {}), ...(extra.retryAt ? { at: new Date(extra.retryAt).toLocaleTimeString() } : {}) }))
   }
 }
 
@@ -328,6 +328,9 @@ async function submittedReviews(gh: GitHub, ref: PrRef): Promise<Submitted[]> {
   return out
 }
 
+/** The account gh uses now. */
+export const viewerNow = (gh: GitHub) => gh.graphql<{ viewer: { login: string } }>('query { viewer { login } }', {}).then((d) => d.viewer.login)
+
 // ---- writes ----
 export type Mutation =
   | { op: 'thread'; path: string; body: string; anchor?: LineAnchor }
@@ -632,7 +635,8 @@ export const fileAt = (gh: GitHub, ref: PrRef, path: string, sha: string) =>
 /** A failure about the whole account, not one read: the build stops. */
 const stopsAll = (e: unknown) => e instanceof GhError && ['auth', 'sso', 'rateLimited'].includes(e.code)
 
-export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review> {
+/** `keep`: files whose lines are kept before others' when not all fit (fitted); those a review that takes this diff has something on. */
+export async function buildRemoteReview(gh: GitHub, ref: PrRef, keep: string[] = []): Promise<Review> {
   type Pull = { title: string; body: string | null; html_url: string; changed_files: number; head: { sha: string }; base: { sha: string; ref?: string } }
   const at = `repos/${ref.owner}/${ref.repo}/pulls/${ref.number}`
   // The file list has no commit of its own: read the PR again after it, so a push in between is not labelled with the old head.
@@ -706,7 +710,7 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
     id: `gh-${named.owner}-${named.repo}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 79 - String(ref.number).length) + `-${ref.number}`,
     github: { url: pull.html_url, owner: named.owner, repo: named.repo, number: ref.number, headSha: pull.head.sha, baseSha: pull.base.sha, ...(mergeBase ? { mergeBase } : {}), ...(pull.base.ref ? { baseRef: pull.base.ref } : {}), ...(more || pull.changed_files > items.length ? { filesCapped: pull.changed_files } : {}) }
   }
-  return fitted(review) ?? review
+  return fitted(review, keep) ?? review
 }
 
 /** The GitHub repo gh resolves for this folder (its remote), for a bare PR number. */
@@ -730,8 +734,11 @@ export async function githubRepoAt(cwd: string, url: string): Promise<{ repo?: s
   return host.includes('.') ? {} : { unknown: true }
 }
 
-type Listed = { url?: string; state?: string; isCrossRepository?: boolean; headRepository?: { name?: string } | null; headRepositoryOwner?: { login?: string } | null }
-const LISTED = 'url,state,isCrossRepository,headRepository,headRepositoryOwner'
+type Listed = { url?: string; title?: string; isDraft?: boolean; state?: string; isCrossRepository?: boolean; headRepository?: { name?: string } | null; headRepositoryOwner?: { login?: string } | null }
+const LISTED = 'url,title,isDraft,state,isCrossRepository,headRepository,headRepositoryOwner'
+/** How many PRs of a branch name are read in one repo, and how many open ones once those are not all. */
+const LIST = 30
+const LIST_OPEN = 100
 /** `gh pr …` in a repo named by its own name; a repo or PR that is not there is an empty list. */
 async function prsIn(exec: Exec, repo: string, args: string[]): Promise<Listed[]> {
   const r = await exec(['pr', ...args, '--repo', repo, '--json', LISTED])
@@ -751,17 +758,20 @@ const picks = new Map<string, PrRef>()
  *  repo named in every question: an equal name, number or commit in another repo is another PR.
  *
  *  Where git itself says a branch lives, in its order:
- *    it follows  branch.<name>.remote and .merge (`@{upstream}`)
- *    it goes to  branch.<name>.pushRemote, else remote.pushDefault, else branch.<name>.remote, under its own name (push.default
- *                `upstream`: the followed one's)
+ *    it follows  branch.<name>.remote and .merge (`@{upstream}`), read from the remote's fetch URL
+ *    it goes to  what `git push` takes (`%(push:remotename)`: branch.<name>.pushRemote, remote.pushDefault, branch.<name>.remote),
+ *                at each of that remote's push URLs (pushurl, pushInsteadOf), as the branch its push refspec names; without
+ *                one under its own name (push.default `upstream`: the followed one's)
  *  Both are asked, neither before the other. A followed branch of another name is this one when git says so: a renamed branch
  *  (its reflog), `pr-<n>` and a fork's URL (as gh pr checkout and src/pr-local.ts write them), push.default `upstream`. Else
  *  it may only be where this one was started: the remote's default branch is never it, another is for the person to tell.
  *
  *  One open PR is the answer; with none open, the newest closed one. More than one, one that only may be, or one while another
- *  place could not be read: `whichPr` names them and the person picks (`pick`, kept for later lookups). `open`: only an open
- *  one. `about`: the PR the caller has in mind, taken when it fits. */
-export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; pick?: PrRef; about?: PrRef; git?: (args: string[]) => Promise<string>; gh?: Exec } = {}): Promise<PrRef> {
+ *  place could not be read: `whichPr` names them and the person picks (`pick`, kept for later lookups). What was picked is
+ *  looked for among those that fit at every lookup: gone from them, the person is asked again, though only one is left.
+ *  `open`: only an open one. `about`: the PR the caller has in mind, taken when it fits. `ask`: the person wants to pick
+ *  again, so `whichPr` whatever fits. */
+export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; pick?: PrRef; about?: PrRef; ask?: boolean; git?: (args: string[]) => Promise<string>; gh?: Exec } = {}): Promise<PrRef> {
   const none = () => new GhError('noPr', '')
   const git = (...args: string[]) => (o.git ?? ((a: string[]) => run(cwd, a)))(args).then(printed, () => '')
   // A head that names no branch (a SHA, a tag, a detached HEAD) has no PR to find: never the checked-out branch's.
@@ -769,7 +779,9 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
   const [, kind, rest] = /^refs\/(heads|remotes)\/(.+)$/.exec(full) ?? []
   if (!rest) throw none()
   const remotes = (await git('remote')).split('\n').filter(Boolean)
-  type Place = [remote: string, name: string]
+  type Place = [url: string, name: string]
+  const fetches = (r: string) => git('ls-remote', '--get-url', '--', r)
+  const pushes = async (r: string) => (remotes.includes(r) ? (await git('remote', 'get-url', '--push', '--all', r)).split('\n') : [await fetches(r)])
   /** Where the branch lives, and where it only may. */
   const places: Place[] = []
   const maybe: Place[] = []
@@ -777,81 +789,112 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
   if (kind === 'remotes') {
     // A remote's name may hold a `/`: the longest one it starts with.
     const remote = remotes.filter((x) => rest.startsWith(`${x}/`)).sort((a, b) => b.length - a.length)[0]
-    if (remote) places.push([remote, rest.slice(remote.length + 1)])
+    if (remote) places.push([await fetches(remote), rest.slice(remote.length + 1)])
   } else {
-    const has = async (r: string) => !!(await git('rev-parse', '--verify', '-q', `refs/remotes/${r}/${rest}`))
+    const has = async (r: string, name = rest) => !!(await git('rev-parse', '--verify', '-q', `refs/remotes/${r}/${name}`))
     const cfg = (key: string) => git('config', `branch.${rest}.${key}`)
     const merge = await cfg('merge')
     pull = /^refs\/pull\/(\d+)\/head$/.exec(merge)?.[1]
     const tracked = /^refs\/heads\/(.+)$/.exec(merge)?.[1]
     const from = (await cfg('remote')).replace(/^\.$/, '') // a name, or a fork's URL as gh pr checkout writes it
-    const to = (await cfg('pushRemote')) || (await git('config', 'remote.pushDefault')) || from
-    if (pull) from && places.push([from, rest])
+    if (pull) from && places.push([await fetches(from), rest])
     else {
+      const [goes = '', ref = ''] = (await git('for-each-ref', '--format=%(push:remotename)%00%(push:remoteref)', full)).split('\0')
+      const unsaid = remotes.length === 1 ? remotes[0]! : 'origin' // git's own, when no config names one
+      // git tells where a refspec with full names sends it; `fix:review/fix` it leaves out, though it pushes by it.
+      const short = async () => (await git('config', '--get-all', `remote.${goes || unsaid}.push`)).split('\n').map((l) => l.replace(/^\+/, '').split(':')).find(([src]) => src === rest)
+      const dst = ref || (await short().then((x) => x && (x[1] || rest)))
+      const to = (goes || (dst ? unsaid : '')).replace(/^\.$/, '')
+      /** Its name there; none when it is sent to a ref that is no branch. */
+      const as = dst ? /^(?:refs\/heads\/|(?!refs\/))(.+)$/.exec(dst)?.[1] : rest
       const follows = from && tracked && tracked !== rest ? tracked : undefined
       const isIt =
         !!follows &&
         (!remotes.includes(from) ||
           /^pr-\d+(-\d+)?$/.test(rest) ||
-          (to === from && /^(upstream|tracking)$/.test(await git('config', 'push.default'))) ||
+          (!dst && to === from && /^(upstream|tracking)$/.test(await git('config', 'push.default'))) ||
           (await git('reflog', 'show', '--format=%gs', full)).includes(`renamed refs/heads/${follows} to refs/heads/`))
-      if (from && tracked === rest) places.push([from, rest])
-      if (follows && isIt) places.push([from, follows])
+      if (from && tracked === rest) places.push([await fetches(from), rest])
+      if (follows && isIt) places.push([await fetches(from), follows])
       // Its own name on the remote it goes to; beside a followed branch that is it, only where that remote has one.
-      const own = !!to && (!isIt || to !== from || (await has(to)))
-      if (own && !places.some(([r, n]) => r === to && n === rest)) places.push([to, rest])
-      if (follows && !isIt && !(await has(to)) && (await git('symbolic-ref', '-q', `refs/remotes/${from}/HEAD`)) !== `refs/remotes/${from}/${follows}`) maybe.push([from, follows])
+      const own = !!to && !!as && (!!dst || !isIt || to !== from || (await has(to, as)))
+      if (own) places.push(...(await pushes(to)).map((url): Place => [url, as]))
+      if (follows && !isIt && !(to && as && (await has(to, as))) && (await git('symbolic-ref', '-q', `refs/remotes/${from}/HEAD`)) !== `refs/remotes/${from}/${follows}`) maybe.push([await fetches(from), follows])
       // Nothing says whose it is: the only remote, or the one that has the branch.
       if (!to) {
-        const yes = await Promise.all(remotes.map(has))
+        const yes = await Promise.all(remotes.map((r) => has(r)))
         const having = remotes.length > 1 ? remotes.filter((_, i) => yes[i]) : remotes
-        ;(having.length === 1 ? places : maybe).push(...having.map((r): Place => [r, rest]))
+        for (const r of having) (having.length === 1 ? places : maybe).push(...[await fetches(r), ...(await pushes(r))].map((url): Place => [url, rest]))
       }
     }
   }
-  const repoAt = async (r: string) => (await githubRepoAt(cwd, await git('ls-remote', '--get-url', '--', r))).repo
+  const repoAt = async (url: string) => (await githubRepoAt(cwd, url)).repo
   const exec = o.gh ?? ghExec(cwd)
   let failed: unknown
+  let crowded: string | undefined
+  const uniq = (prs: PrChoice[]) => prs.filter((p, i) => prs.findIndex((q) => samePr(q, p)) === i)
   /** The PRs that fit these places: the open ones, else the newest of each repo. */
   const fits = async (at: Place[]) => {
+    const repos = await Promise.all(at.map(async ([url, name]) => ({ from: await repoAt(url), name })))
+    const others = async () => Promise.all(remotes.map(async (r) => repoAt(await fetches(r))))
     const found = await Promise.all(
-      at.map(async ([remote, name]) => {
-        const from = await repoAt(remote)
-        if (!from) return []
-        const prs = await (pull ? prsIn(exec, from, ['view', pull]) : branchPrs(exec, from, name, remotes.map(repoAt))).catch((e: unknown) => ((failed ??= e), []))
-        return prs.flatMap((p) => ({ open: p.state === 'OPEN', pr: parsePrUrl(p.url ?? '')! })).filter((p) => p.pr)
+      repos.map(async ({ from, name }, i) => {
+        if (!from || repos.findIndex((x) => x.from === from && x.name === name) !== i) return []
+        const { prs, ...left } = await (pull ? prsIn(exec, from, ['view', pull]).then((prs) => ({ prs }) as BranchPrs) : branchPrs(exec, from, name, await others())).catch((e: unknown): BranchPrs => ({ prs: [], failed: e }))
+        failed ??= left.failed
+        crowded ??= left.full
+        return prs.flatMap((p) => {
+          const pr = parsePrUrl(p.url ?? '')
+          return pr ? [{ ...pr, title: (p.title ?? '').slice(0, 120), state: p.state ?? '', ...(p.isDraft ? { isDraft: true as const } : {}) }] : []
+        })
       })
     )
-    const open = found.flat().filter((p) => p.open)
-    const last = found.flatMap((l) => l.filter((p, i) => l.findIndex((q) => q.pr.owner === p.pr.owner && q.pr.repo === p.pr.repo) === i))
-    const all = (open.length || o.open ? open : last).map((p) => p.pr)
-    return { open: open.length > 0, prs: all.filter((p, i) => all.findIndex((q) => samePr(q, p)) === i) }
+    const open = found.flat().filter((p) => p.state === 'OPEN')
+    const last = found.flatMap((l) => l.filter((p, i) => l.findIndex((q) => q.owner === p.owner && q.repo === p.repo) === i))
+    return { open: open.length > 0, prs: uniq(open.length || o.open ? open : last) }
   }
   const sure = await fits(places)
-  // The other place could not be read: the one found is not known to be the only one.
-  if (sure.prs.length === 1 && !failed) return sure.prs[0]!
-  const may = sure.prs.length ? undefined : await fits(maybe)
-  const prs = may ? (may.open ? may.prs : []) : sure.prs
-  if (!prs.length) throw failed ?? none()
+  const may = sure.prs.length && !o.ask ? undefined : await fits(maybe)
+  const prs = uniq([...sure.prs, ...(may?.open ? may.prs : [])])
+  if (!prs.length) throw failed ?? (crowded ? new GhError('network', `${crowded} has ${LIST_OPEN}+ open PRs from a branch of this name, and not all were read`) : none())
   const key = `${cwd}\0${full}`
-  const told = [o.about, o.pick, picks.get(key)].map((x) => x && prs.find((p) => samePr(x, p))).find(Boolean)
-  if (!told) throw new GhError('whichPr', failed instanceof Error ? (failed instanceof GhError ? failed.detail : failed.message) : '', { prs, ...(failed ? { failed } : {}) })
-  if (o.pick && samePr(o.pick, told)) picks.set(key, told)
-  return told
+  const one = (x?: PrRef) => x && prs.find((p) => samePr(x, p))
+  const picked = o.pick ?? picks.get(key)
+  // Another place could not be read, or not to the end: the one found is not known to be the only one.
+  const only = sure.prs.length === 1 && !failed && !crowded ? sure.prs[0] : undefined
+  // What the person picked is never swapped for the one that is left.
+  const told = o.ask ? undefined : (one(o.about) ?? (picked ? one(picked) : only))
+  if (!told) {
+    const gone = !o.ask && picked && !one(picked) && !failed && !crowded ? `${picked.owner}/${picked.repo}#${picked.number}` : undefined
+    throw new GhError('whichPr', failed instanceof Error ? (failed instanceof GhError ? failed.detail : failed.message) : '', { prs, ...(failed ? { failed } : {}), ...(gone ? { gone } : {}), ...(crowded ? { full: crowded } : {}) })
+  }
+  const { owner, repo, number } = told
+  if (o.pick && samePr(o.pick, told)) picks.set(key, { owner, repo, number })
+  return { owner, repo, number }
 }
 
+/** Those found, with what could not be read: a repo that failed, or one that lists more open ones than were read. */
+type BranchPrs = { prs: Listed[]; failed?: unknown; full?: string }
 /** The PRs whose head is branch `name` of repo `from`: in that repo, or (a fork's) in another remote's repo or its parent. */
-async function branchPrs(exec: Exec, from: string, name: string, remotes: Promise<string | undefined>[]): Promise<Listed[]> {
+async function branchPrs(exec: Exec, from: string, name: string, remotes: (string | undefined)[]): Promise<BranchPrs> {
+  let full: string | undefined
   // Through pr list: gh pr view reads an all-digit branch name as a PR number.
-  const list = (repo: string) => prsIn(exec, repo, ['list', '--head', name, '--state', 'all', '--limit', '30'])
+  const read = (repo: string, state: string, limit: number) => prsIn(exec, repo, ['list', '--head', name, '--state', state, '--limit', String(limit)])
+  const list = async (repo: string) => {
+    const all = await read(repo, 'all', LIST)
+    if (all.length < LIST) return all
+    // The newest 30, strangers' forks with a branch of this name among them: an older one may still be open, so those are read too.
+    const open = await read(repo, 'open', LIST_OPEN)
+    if (open.length >= LIST_OPEN) full = repo
+    return [...open, ...all.filter((p) => p.state !== 'OPEN')]
+  }
   // A renamed repo is listed under its new name, so that is read first.
   const repo = await new GitHub(exec).rest<{ full_name?: string; parent?: { full_name: string } }>(`repos/${from}`).catch((e: unknown) => (e instanceof GhError && ['notFound', 'forbidden'].includes(e.code) ? undefined : Promise.reject(e)))
   const [now, parent] = [repo?.full_name?.toLowerCase() ?? from, repo?.parent?.full_name.toLowerCase()]
-  const others = [...new Set([...(await Promise.all(remotes)), parent])].filter((x): x is string => !!x && x !== from && x !== now)
+  const others = [...new Set([...remotes, parent])].filter((x): x is string => !!x && x !== from && x !== now)
   let failed: unknown
   const [own, ...theirs] = await Promise.all([now, ...others].map((r) => list(r).catch((e: unknown) => ((failed ??= e), []))))
-  const found = [...theirs.flat().filter((p) => `${p.headRepositoryOwner?.login}/${p.headRepository?.name}`.toLowerCase() === now), ...own!.filter((p) => !p.isCrossRepository)]
-  // A repo that could not be read (another sign-on, offline) may have it: not known, rather than no PR.
-  if (!found.length && failed) throw failed
-  return found
+  const prs = [...theirs.flat().filter((p) => `${p.headRepositoryOwner?.login}/${p.headRepository?.name}`.toLowerCase() === now), ...own!.filter((p) => !p.isCrossRepository)]
+  // A repo that could not be read (another sign-on, offline) may have one too: said with those found.
+  return { prs, ...(failed ? { failed } : {}), ...(full ? { full } : {}) }
 }

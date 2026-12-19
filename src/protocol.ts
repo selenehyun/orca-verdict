@@ -23,7 +23,7 @@ export type Uploaded = { upload: string }
 export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
  *  the handler joins them (unpack), whatever the input's declared type says. */
-export type Grows = 'review.reload' | 'review.handoff' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.lines' | 'skills.run' | 'director.open' | 'director.plan' | 'cursor.trace'
+export type Grows = 'review.reload' | 'review.handoff' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'director.open' | 'director.plan' | 'cursor.trace'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
@@ -106,7 +106,7 @@ declare module 'orca' {
      *  (`github`); else `repo` (a checkout review's): the PR of its head branch in the review's workspace
      *  (`gh pr view`), its pinned head resolved there and its pinned merge base compared with GitHub's, to tell
      *  whether the review's diff is the PR's. */
-    'gh.load': { input: { github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number } }; output: GhLoad }
+    'gh.load': { input: { github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoad }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
     'gh.reload': { input: { key: string; /** The review's base tip and merge base: a moved tip reads the merge base again (PrMeta.mergeBase). */ since?: { baseSha: string; mergeBase?: string } }; output: GhLoad }
     /** The loaded threads or Viewed states, in pages under Orca's 1 MiB answer limit. */
@@ -116,7 +116,7 @@ declare module 'orca' {
     'gh.mutate': { input: Seen & { key: string; id: string; again?: true; mutation: Mutation }; output: Applied }
     /** 새로고침: the PR's review built from GitHub at its current head; nothing written. `checkout` (a checkout review): its
      *  clone gets the head too, since the review then reads code there at that commit; refused when it cannot. */
-    'gh.fresh': { input: { github: { owner: string; repo: string; number: number }; /** Read the commits in the tab's checkout. */ checkout?: true }; output: { review: Review } | Parts }
+    'gh.fresh': { input: { github: { owner: string; repo: string; number: number }; /** Read the commits in the tab's checkout. */ checkout?: true; /** The files something of the person's or the agent's is on: their lines are the last to be left out. */ keep?: string[] }; output: { review: Review } | Parts }
     /** 새로고침: the diffs of single files between the two commits, where the PR's two diffs cannot tell a place; one that cannot be read is missing. */
     'gh.lines': { input: { github: { owner: string; repo: string; number: number }; checkout?: true; asks: Record<string, Versions> }; output: { maps: Maps } | Parts }
     /** Builds the PR's review from GitHub (no checkout) in the workspace and opens it. */

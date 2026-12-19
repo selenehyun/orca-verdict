@@ -4,7 +4,7 @@ import { assert, mockEditorHost, test } from 'orca/testing'
 import { reduce } from '../src/decisions'
 import { parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
 import { mergeReview, sameReview } from '../src/merge'
-import { acceptDiskUpdate, diskTags, dropSubmission, giveBack, hideShown, holdSubmission, revertToDisk, sameAsShown, start, submitOnto, submitting, withSubmission } from './sync'
+import { acceptDiskUpdate, diskTags, dropSubmission, giveBack, hideShown, holdSubmission, mergesFor, revertToDisk, sameAsShown, start, submitOnto, submitting, withSubmission } from './sync'
 
 const text = readFileSync(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8')
 const at = '2026-12-17T10:00:00Z'
@@ -266,6 +266,30 @@ test('an outside write that does not parse, then one that does: the tab\'s unsav
   if (!next.ok) return
   assert.equal(next.review.findings.find((x) => x.id === 'post-not-idempotent')?.decision?.state, 'accepted')
   assert.equal(next.review.findings.find((x) => x.id === 'magic-retries')?.thread.at(-1)?.text, '상수로 뺄게요')
+  doc.dispose()
+  Object.defineProperty(globalThis, 'orca', { value: real, configurable: true, writable: true })
+  host.dispose()
+})
+
+test('an outside write that does not fit one file with the tab\'s review: the tab\'s stays and says so, and a smaller one later brings in what both added', async () => {
+  const host = mockEditorHost({ text })
+  let merge: ((base: ParseResult, outside: ParseResult, mine: ParseResult) => ParseResult) | undefined
+  const real = orca
+  const document = { ...real.document!, session: ((o: { merge: typeof merge }) => ((merge = o.merge), real.document!.session(o as never))) as never }
+  Object.defineProperty(globalThis, 'orca', { value: { ...real, document }, configurable: true, writable: true })
+  const doc = await start()
+  let told = 0
+  mergesFor({ boxes: () => [], tooBig: () => void told++ })
+  const base = parse(text)
+  const note = (id: string, size: number) => ({ id, file: 'src/api/retry.ts', line: 1, text: 'x'.repeat(size), at })
+  const of = (...notes: Review['notes']): ParseResult => ({ ok: true, review: { ...base, notes: [...base.notes, ...notes] } })
+  const mine = of(note('mine', 4_500_000))
+  const big = of(note('agent', 10), note('log', 4_500_000))
+  assert.equal(merge!(of(), big, mine), mine)
+  assert.equal(told, 1)
+  // Orca's base is the one kept out now.
+  const next = merge!(big, of(note('agent', 10)), mine)
+  assert.deepEqual([next.ok && next.review.notes.slice(base.notes.length).map((n) => n.id), told], [['agent', 'mine'], 1])
   doc.dispose()
   Object.defineProperty(globalThis, 'orca', { value: real, configurable: true, writable: true })
   host.dispose()

@@ -1,7 +1,7 @@
 import { type Finding, parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
-import { mergeResults, mergeReview, sameReview } from '../src/merge'
+import { mergeReview, sameReview } from '../src/merge'
 import { settled, unchanged } from '../src/decisions'
-import { coded } from '../src/i18n'
+import { coded, codeOf } from '../src/i18n'
 import type { EditorSession } from 'orca/frame'
 
 // A decoded document encodes back to its exact text, so sending it makes Orca's buffer byte-identical to
@@ -79,7 +79,33 @@ export async function revertToDisk(session: EditorSession<ParseResult>, diskText
  *  in one place (editor/github.ts adopted), read by every carry (src/gh-model.ts carryReview). */
 export const held = new Map<string, Review>()
 
+/** What every merge of this tab asks it for: the files its comment boxes are on, whose lines stay, and where to say that the
+ *  two reviews together are more than a file takes. */
+let tab = { boxes: (): string[] => [], tooBig: () => {} }
+export const mergesFor = (x: typeof tab) => void (tab = x)
+/** The last outside review kept out as too big, which Orca takes for its base all the same, and what the tab's edits were merged
+ *  against then: the next merge goes by that one, or what the kept out one added would look removed here. */
+let refused: { outside: string; from: Review } | undefined
+/** mergeReview for this tab: too big for one file, the tab's review stays and the person is told. */
+export function merged(base: Review, outside: Review, mine: Review): Review {
+  try {
+    return mergeReview(base, outside, mine, held, tab.boxes())
+  } catch (e) {
+    if (codeOf((e as Error).message) !== 'error.tooBig') throw e
+    refused = { outside: serializeReview(outside), from: base }
+    tab.tooBig()
+    return mine
+  }
+}
+
 /** A review's JSON whatever the order of its keys (a merge writes them in another order). */
+function mergeTab(base: ParseResult, outside: ParseResult, mine: ParseResult): ParseResult {
+  if (!outside.ok && mine.ok) return mine
+  if (!base.ok || !outside.ok || !mine.ok) return outside
+  const review = merged(base.review, outside.review, mine.review)
+  return review === outside.review ? outside : review === mine.review ? mine : { ok: true, review }
+}
+
 const sorted = (r: Review) => JSON.stringify(r, (_, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v))
 /** A missed watcher event may be recovered without replacing the person's draft. Verify that the
  *  snapshot only adds attached questions already shown in this tab and their agent's answers. */
@@ -109,7 +135,8 @@ export async function acceptDiskUpdate(session: EditorSession<ParseResult>, text
   })
   if (!clean && sorted({ ...outside, findings }) !== sorted(base)) return
   const disk = decodeText(text)
-  const value = clean ? disk : mergeResults({ ok: true, review: base }, disk, { ok: true, review: mine }, held)
+  const value = clean ? disk : mergeTab({ ok: true, review: base }, disk, { ok: true, review: mine })
+  if (value.ok && value.review === mine) return
   mergedDisk.set(value, disk)
   mergedHere.add(value)
   session.change(value)
@@ -163,11 +190,11 @@ export function withSubmission(value: Review, shown: Review | undefined): Review
   hideShown(shown)
   const { base, sent, now: mine } = submission
   if (!sameReview(base, value)) return (submission.away = true), value
-  const now = mergeReview(sinceSent(base, value, mine, sent), value, mine, held)
+  const now = merged(sinceSent(base, value, mine, sent), value, mine)
   const disk = onDisk ?? value
   // Notes, verdicts and answers on the spot count too, not only the decisions. The status is the agent's to move on.
   const holds = (a: Review, b: Review) => sorted({ ...a, status: b.status }) === sorted(b)
-  if (!holds(mergeReview(base, disk, sent, held), disk)) return (submission = { base: disk, sent, now }), now
+  if (!holds(merged(base, disk, sent), disk)) return (submission = { base: disk, sent, now }), now
   dropSubmission()
   return holds(now, value) ? value : { ...now, status: value.status } // what the person did since is an unsaved edit again
 }
@@ -183,7 +210,7 @@ export function giveBack(session: EditorSession<ParseResult>, shown: Review | un
   return review
 }
 
-/** Documents Orca merged with the tab's unsaved edits (mergeResults): the places in them were carried already. */
+/** Documents Orca merged with the tab's unsaved edits: the places in them were carried already. */
 export const mergedHere = new WeakSet<ParseResult>()
 
 /** The only code that talks to Orca's document: decode, write back, merge outside writes. */
@@ -194,6 +221,7 @@ export async function start(conflict: () => void = () => {}) {
   decoded = pendingTag = undefined
   acknowledged.clear()
   onDisk = observedDisk = kept = undefined
+  refused = undefined
   const session = await document.session<ParseResult>({
     decode: (content) => {
       if (content.kind !== 'text') return { ok: false, errors: ['Expected a text document.'], text: '' }
@@ -215,9 +243,10 @@ export async function start(conflict: () => void = () => {}) {
         conflict()
         throw new Error(coded('handoff.otherReview'))
       }
-      const from = base.ok ? base : (kept ?? (outside.ok ? outside : base))
+      const from = base.ok ? (refused && refused.outside === serializeReview(base.review) ? { ok: true as const, review: refused.from } : base) : (kept ?? (outside.ok ? outside : base))
+      refused = undefined
       kept = undefined
-      const value = mergeResults(from.ok && outside.ok && mine.ok ? { ...from, review: sinceSent(from.review, outside.review, mine.review) } : from, outside, mine, held)
+      const value = mergeTab(from.ok && outside.ok && mine.ok ? { ...from, review: sinceSent(from.review, outside.review, mine.review) } : from, outside, mine)
       if (from.ok && mine.ok && value.ok) {
         const losingDecision = !submission && mine.review.findings.some((f) => !asSaid(f, find(from.review, f.id)) && !asSaid(f, find(value.review, f.id)))
         if (losingDecision) {

@@ -242,6 +242,31 @@ test('one decision in two copies at two places keeps the one it was made on, in 
   }
 })
 
+test('a decision in two copies on commits of one second keeps the place of the earlier commit in history', async () => {
+  try {
+    const root = await repo()
+    const date = '2026-01-01T00:00:00Z'
+    const commit = async (message: string) => {
+      await new Promise<void>((ok, no) => execFile('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', message], { env: { ...process.env, GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date } }, (e) => (e ? no(e) : ok())))
+      return (await git(root, 'rev-parse', 'HEAD')).trim()
+    }
+    // A line of commits: whichever hash sorts first, some child of it or parent is the wrong one by hash alone.
+    const line: string[] = []
+    for (const m of ['a', 'b', 'c', 'd', 'e', 'f']) line.push(await commit(m))
+    await git(root, 'branch', 'feature')
+    const dir = join(root, '.orca', 'reviews')
+    await mkdir(dir, { recursive: true })
+    const review = (headSha: string, at: number) => JSON.stringify({ version: 4, id: 'r1', title: 'R', status: 'submitted', repo: { base: 'main', head: 'feature', headSha }, files: [{ path: 'a.ts' }], notes: [], findings: [{ id: 'f1', severity: 'major', file: 'a.ts', line: at, title: 'T', message: 'M', thread: [], decision: { state: 'dismissed', reason: 'intended', at: '2026-01-02T00:00:00Z', submitted: true } }] })
+    const child = line.findIndex((c, i) => i > 0 && c < line[i - 1]!)
+    assert.ok(child > 0, 'a child whose hash sorts before its parent')
+    await writeFile(join(dir, 'a.orcareview'), review(line[child]!, 5))
+    await writeFile(join(dir, 'z.orcareview'), review(line[child - 1]!, 1))
+    assert.deepEqual((await syncedLedger(root, 'feature')).entries.map((e) => [e.line, e.commit]), [[1, line[child - 1]]])
+  } finally {
+    await cleanup()
+  }
+})
+
 test('the ledger takes only what was handed over: a decision an older tab marked submitted while another is on its way is neither an entry nor a take-back', async () => {
   try {
     const root = await repo()

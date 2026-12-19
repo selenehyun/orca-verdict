@@ -3,6 +3,7 @@ import { assert, test } from 'orca/testing'
 import { agentItems } from './checks'
 import { type DiffLine, type Finding, parseReview, type Review, type ReviewFile, serializeReview } from './format'
 import { carryAnchor, carryReview, changedFiles, fitted, partsOf } from './gh-model'
+import { codeOf } from './i18n'
 import { mergeReview } from './merge'
 import { verifyPlace } from './explain'
 
@@ -479,9 +480,21 @@ test('a refreshed review that no longer fits its file leaves out the lines of fi
   // Nor those an edit of a finding elsewhere, or a box in the editor, is on.
   const edit = { ...on('a.ts'), notes: on('c.ts').notes, findings: [finding({ kind: 'pre-existing', severity: 'minor', file: 'c.ts', line: 1, edits: [{ path: 'b.ts', line: 1, before: 'x', after: 'y' }] })] } as Review
   assert.deepEqual([fitted(edit)!.files.map((f) => f.note), fitted(on('c.ts'), ['b.ts'])!.files.map((f) => f.note)], [['missing', undefined, undefined], ['missing', undefined, undefined]])
-  // The lines a note is on are never left out: the caller opens the new head as its own review.
+  // The lines a note is on are never left out: the caller keeps the review it has.
   const full = { ...on('b.ts'), notes: [...on('a.ts').notes, ...on('b.ts').notes.map((n) => ({ ...n, id: 'm' }))] } as Review
   assert.equal(fitted(carryReview(full, build).review), undefined)
+})
+
+test('a merge of an outside write is measured as 새로고침 is: lines nothing is on go, and what still does not fit is refused', () => {
+  const big = (path: string, n: number) => file(path, Array.from({ length: n }, () => 'x'.repeat(1000)))
+  const note = (id: string, path: string) => ({ id, file: path, line: 1, text: 'n'.repeat(1_200_000), at: 't' })
+  const base = { ...old, files: [big('a.ts', 2500), big('b.ts', 4300)], findings: [], notes: [] } as Review
+  // The tab's note on b.ts and the disk's on a.ts: each alone fits, with the lines of both files.
+  const [disk, tab] = [{ ...base, notes: [note('d', 'a.ts')] }, { ...base, notes: [note('t', 'b.ts')] }] as Review[]
+  const codeIs = (f: () => Review) => { try { return f().files.map((x) => x.note) } catch (e) { return codeOf((e as Error).message) } }
+  assert.equal(codeIs(() => mergeReview(base, disk!, tab!)), 'error.tooBig')
+  const apart = { ...base, notes: [note('d', 'b.ts')] } as Review
+  assert.deepEqual([codeIs(() => mergeReview(base, apart, tab!)), codeIs(() => mergeReview(base, apart, tab!, undefined, ['a.ts']))], [['missing', undefined], 'error.tooBig'])
 })
 
 test("a note the tab moved onto lines it read in keeps that line when the agent writes again before it is saved", () => {

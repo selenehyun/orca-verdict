@@ -17,9 +17,9 @@ import { onFrame, bindSettles, ofTab, pendingActions, sent, tab, waits, whole, w
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
-import { acceptDiskUpdate, diskTags, giveBack, held, mergedHere, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
+import { acceptDiskUpdate, diskTags, giveBack, held, merged as mergedWith, mergedHere, mergesFor, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, sameReview } from '../src/merge'
-import { diffSource } from '../src/gh-model'
+import { diffSource, fitted } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
 import { latestAgentAnswer } from '../src/panel-model'
@@ -736,10 +736,12 @@ export const hub = mountGithub({
     if (was) hub.adopted(was, next)
     void refreshChecks() // the ones shown are the old head's
   },
-  linesIn: async () => {
+  linesIn: async (still) => {
     // Unread, they stay without lines, which each file says.
-    if (review?.repo && !review.files.every((f) => f.hunks)) await diffLoad.run('diff', () => refreshDiff(review!, review!.repo!))
+    if (review?.repo && !review.files.every((f) => f.hunks)) await diffLoad.run('diff', () => refreshDiff(review!, review!.repo!, still))
+    if (!still()) loadDiff(true) // a read of its own for the review shown now, which had to wait for this one
   },
+  picked: () => void refreshChecks(), // of the PR before
   openFiles: (paths) => {
     for (const p of paths) if (review?.files.some((f) => f.path === p)) expanded.add(p)
     render()
@@ -755,6 +757,7 @@ export const hub = mountGithub({
   },
   snippet
 })
+mergesFor({ boxes: () => hub.boxPaths(), tooBig: () => flash(t('error.mergeTooBig'), 12_000, false) })
 // 리뷰 스킬 ▾ (editor/skills.ts): the attached session's review skills, run one after another.
 const skills = mountSkills({
   review: () => review,
@@ -1082,11 +1085,13 @@ export function loadDiff(again = false) {
   diffAsked = true
   void diffLoad.run('diff', () => refreshDiff(r, r.repo!)).then((ok) => ok || !bound || flash(textOf(diffLoad.error('diff')))) // a refused tab's banner says it
 }
-async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promise<void> {
+/** `still`: the read is one press's, and is dropped once the tab shows another review than the one pressed on. */
+async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>, still = () => true): Promise<void> {
   const read = await whole('review.refreshDiff', { base: repo.mergeBase ?? repo.base, head: readHead(repo) ?? repo.head }).catch((e: unknown) => new Error(coded('error.diff', { error: why(e) })))
   // Read, or failed, for another review (its diff or workspace changed meanwhile): read again for the one shown, never told of it.
   const at = (x: Review) => JSON.stringify([inWorkspace(x), diffSource(x)])
-  if (!review || at(review) !== at(r)) return review?.repo && !review.files.every((f) => f.hunks) ? refreshDiff(review, review.repo) : undefined
+  if (!still()) return
+  if (!review || at(review) !== at(r)) return review?.repo && !review.files.every((f) => f.hunks) ? refreshDiff(review, review.repo, still) : undefined
   if (read instanceof Error) throw read
   // A file git did not list stays without hunks: it is reported below, with 다시 시도, not shown empty.
   const was = review
@@ -1094,13 +1099,24 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promis
   // A file whose places are on an earlier diff (held) comes with them moved onto these lines: all at once, else each one the
   // review still opens with; the rest wait for 다시 시도.
   const filled = (files: ReviewFile[]) => {
-    const to = mergeReview(next, { ...next, files: fillHunks(next, files, false) }, next, held)
-    return parseReview(serializeReview(to)).ok && (next = to)
+    try {
+      const to = mergeReview(next, { ...next, files: fillHunks(next, files, false) }, next, held, hub.boxPaths())
+      return parseReview(serializeReview(to)).ok && (next = to)
+    } catch (e) {
+      if (codeOf((e as Error).message) !== 'error.tooBig') throw e
+      return undefined
+    }
   }
   const late = read.files.filter((f) => held.has(f.path))
   if (late.length && !filled(late)) for (const f of late) filled([f])
+  // Lines read in now never push out those the review has: they come while there is room (fitted), the rest of the files stay listed.
+  const room = fitted(next, [...hub.boxPaths(), ...was.files.filter((f) => f.hunks).map((f) => f.path)])
+  if (!room) throw new Error(coded('error.tooBig'))
+  const big = next.files.filter((f, i) => room.files[i] !== f).map((f) => f.path)
+  if (big.length) next = { ...next, files: next.files.map((f) => (big.includes(f.path) ? was.files.find((x) => x.path === f.path)! : f)) }
   setReview(next)
   hub.adopted(was, next)
+  if (big.length) throw new Error(coded('error.linesTooBig', { files: big.join(', ') }))
   const left = next.files.filter((f) => !f.hunks).map((f) => f.path)
   if (left.length) throw new Error(coded('error.diffMoved', { files: left.join(', ') }))
 }
@@ -1282,7 +1298,7 @@ function show(result: ParseResult, same = false) {
       if (!hub.isLauncher(text)) return renderError(errors)
       slots.top.replaceChildren()
       slots.bar.replaceChildren()
-      slots.overlay.replaceChildren(hub.openForm())
+      return slots.overlay.replaceChildren(hub.openForm(result.text))
     }
     return void (waitsForText(error) || error())
   }
@@ -1304,7 +1320,7 @@ function show(result: ParseResult, same = false) {
   const merged = next !== result.review
   // A clean tab takes the disk's review without Orca's merge: its places follow the new diff by the same merge (src/merge.ts),
   // a file listed without its lines once loadDiff read them (held). A dirty tab's was merged already (editor/sync.ts).
-  if (was && !same && !merged && sameReview(was, next) && !mergedHere.has(result) && diffSource(was) !== diffSource(next)) next = mergeReview(was, next, was, held)
+  if (was && !same && !merged && sameReview(was, next) && !mergedHere.has(result) && diffSource(was) !== diffSource(next)) next = mergedWith(was, next, was)
   // Only a carry that moved something makes the tab differ from the file.
   if (next !== result.review && serializeReview(next) === serializeReview(result.review)) next = result.review
   review = next

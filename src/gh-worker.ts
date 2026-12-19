@@ -5,9 +5,10 @@ import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { lstat, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, type Applied, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, viewerNow, type Applied, type PrRef } from './github'
 import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
+import { writeAtomic } from './ask-reply'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { parseReview, readHead, serializeReview, type Review } from './format'
@@ -162,15 +163,17 @@ export async function resolvePrInput(input: string, cwd: () => Promise<string>):
 
 /** A workspace Orca just created (its worktree palette's smart create from a PR, or any other create): when
  *  its branch heads an open PR, that PR's review opens in it. In the background: editor.open alone does not
- *  switch workspaces, so whoever moved on stays where they are. No PR, a folder, the setting off: nothing.
+ *  switch workspaces, so whoever moved on stays where they are. More than one PR it may be: the form to pick it opens the same
+ *  way. No PR, a folder, the setting off: nothing.
  *  `seen` keeps one open per workspace. */
 export async function openCreatedPr(
   orca: OrcaWorkerApi,
   deps: Deps,
   e: { workspaceId: string; kind: string; path: string; branch: string },
   seen: Set<string>,
-  prOf = (cwd: string, branch: string): Promise<PrRef | undefined> => prOfHead(cwd, `refs/heads/${branch.replace(/^refs\/heads\//, '')}`, { open: true }).catch(() => undefined),
-  open = (ref: PrRef, path: string) => openPullRequest(orca, { ...deps, openInEditor: openQuietly(orca) }, ref, path)
+  prOf = (cwd: string, branch: string): Promise<PrRef | undefined> => prOfHead(cwd, `refs/heads/${branch.replace(/^refs\/heads\//, '')}`, { open: true }).catch(unlessWhich),
+  open = (ref: PrRef, path: string) => openPullRequest(orca, { ...deps, openInEditor: openQuietly(orca) }, ref, path),
+  choose = async (which: string, path: string) => openPrForm(orca, openQuietly(orca), await deps.resolveWorkspace(path), which)
 ): Promise<string | undefined> {
   if (e.kind !== 'worktree' || !isSafeRef(e.branch) || seen.has(e.workspaceId)) return undefined
   // A create of "로컬 워크트리로 열기" may be in flight: once it settles, its workspace is in `seen` (it opens its own).
@@ -178,8 +181,19 @@ export async function openCreatedPr(
   if (seen.has(e.workspaceId)) return undefined
   if (!(await orca.settings.get('autoOpenPr').catch(() => undefined) ?? AUTO_OPEN_PR)) return undefined
   seen.add(e.workspaceId)
-  const ref = await prOf(e.path, e.branch)
-  return ref ? open(ref, e.path) : undefined
+  const ref = await prOf(e.path, e.branch).catch((x: GhError) => x)
+  return ref instanceof GhError ? choose(ref.message, e.path) : ref && open(ref, e.path)
+}
+/** A failed lookup is no PR, but for one that names those it may be: the person picks. */
+const unlessWhich = (e: unknown) => (e instanceof GhError && e.code === 'whichPr' ? Promise.reject(e) : undefined)
+/** Opens the form where a PR is named or picked (editor/github.ts openForm). `which`: a `whichPr` message, whose PRs it offers. */
+export async function openPrForm(orca: OrcaWorkerApi, openInEditor: Deps['openInEditor'], ws: Workspace, which?: string): Promise<string> {
+  await excludeReviews(ws.path, (m) => orca.log(m))
+  // A checkout may link .orca, reviews or the form itself elsewhere: write in the real folder only, and replace a link, never follow it.
+  await writeAtomic(join(await realReviewsDir(ws.path), `open-pull-request${REVIEW_EXT}`), JSON.stringify({ verdict: 'open-pull-request', ...(which ? { which } : {}) }) + '\n')
+  const rel = join('.orca', 'reviews', `open-pull-request${REVIEW_EXT}`)
+  await openInEditor(ws, rel)
+  return rel
 }
 /** Workspaces whose review was opened already (by the auto-open hook or "로컬 워크트리로 열기"). */
 export const autoOpened = new Set<string>()
@@ -187,19 +201,24 @@ export const autoOpened = new Set<string>()
 export const openQuietly = (orca: OrcaWorkerApi) => async (ws: Workspace, rel: string) => void (await orca.host.call('editor.open', { workspaceId: ws.id, path: rel }))
 
 /** The focused workspace's branch PR, if it has one (for "open latest review" with no review of its own). More than one that fits is
- *  an error that names them: the person opens the one they mean. */
+ *  an error that names them: the person picks (openPrForm). */
 export async function branchPrOf(cwd: string): Promise<PrRef | undefined> {
-  return prOfHead(cwd).catch((e: unknown) => (e instanceof GhError && e.code === 'whichPr' ? Promise.reject(e) : undefined))
+  return prOfHead(cwd).catch(unlessWhich)
 }
 
 // One answer with the PR (its body up to ~200 kB of UTF-8) under Orca's 1 MiB and 10,000 values: an item too big for its share waits for gh.page.
 const firstPages = (e: Lists) => ({ threads: pageOf(e.threads, 0, 450_000, false, 6_000), viewed: pageOf(e.viewed, 0, 150_000, false, 2_500) })
 /** The PR, then its threads and Viewed states: what a draft's `mark` says is never newer than the comments shown with it
- *  (a draft edited meanwhile shows its new text with that mark, or makes the next submit refuse once). */
+ *  (a draft edited meanwhile shows its new text with that mark, or makes the next submit refuse once). All of it as one account:
+ *  gh switched to another while the pages came, they are its Viewed marks and drafts, so all is read again. */
 async function readPr(gh: GitHub, ref: PrRef) {
-  const meta = await prMeta(gh, ref, { body: true })
-  const [threads, viewed] = await Promise.all([listThreads(gh, ref), listViewed(gh, ref)])
-  return { meta, threads, viewed }
+  for (let tries = 1; ; tries++) {
+    const meta = await prMeta(gh, ref, { body: true })
+    const [threads, viewed] = await Promise.all([listThreads(gh, ref), listViewed(gh, ref)])
+    const now = await viewerNow(gh)
+    if (now === meta.viewer) return { meta, threads, viewed }
+    if (tries === 3) throw new GhError('network', `gh changed from ${meta.viewer} to ${now} while the PR was read`)
+  }
 }
 /** The merge base now, when the base tip moved since the review's build (`since`); else nothing to read. */
 const movedBase = async (gh: GitHub, ref: PrRef, pr: PrMeta, since?: { baseSha: string; mergeBase?: string }): Promise<PrMeta> =>
@@ -228,14 +247,14 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   const toError = (e: unknown) => (e instanceof GhError ? new Error(e.message) : e)
 
-  orca.panels.handle('gh.load', async ({ github, repo, pick }, { panel }) => {
+  orca.panels.handle('gh.load', async ({ github, repo, pick, ask }, { panel }) => {
     const t0 = Date.now()
     try {
       let ref: PrRef | undefined = github ? { owner: github.owner, repo: github.repo, number: github.number } : undefined
       let cwd: string | undefined
       if (!ref) {
         cwd = (await deps.tabWs(panel.id)).path
-        ref = await prOfHead(cwd, repo?.head, { ...(pick ? { pick } : {}) })
+        ref = await prOfHead(cwd, repo?.head, { ...(pick ? { pick } : {}), ...(ask ? { ask } : {}) })
       }
       const gh = new GitHub(ghExec(cwd))
       const { meta, threads, viewed } = await readPr(gh, ref)
@@ -303,10 +322,11 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
 
   // 새로고침: the PR's review built from GitHub at its current head, for the editor to carry its state into.
-  orca.panels.handle('gh.fresh', async ({ github, checkout }, { panel }) => {
+  orca.panels.handle('gh.fresh', async (input, { panel }) => {
     try {
+      const { github, checkout, keep } = unpack(input, panel.id, 'gh.fresh')
       const ref = { owner: github.owner, repo: github.repo, number: github.number }
-      const review = await buildRemoteReview(new GitHub(ghExec()), ref)
+      const review = await buildRemoteReview(new GitHub(ghExec()), ref, keep)
       if (checkout) await ensureCommits((await deps.tabWs(panel.id)).path, ref, [review.github!.headSha, review.github!.mergeBase])
       return partsOf({ review })
     } catch (e) {

@@ -408,6 +408,8 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .gh-banner.err { border-color: color-mix(in srgb, var(--orca-destructive) 50%, transparent); }
 .gh-banner.warn { border-color: color-mix(in srgb, var(--tone-caution) 55%, transparent); }
 .gh-banner > span { flex: 1; }
+.gh-choice { gap: 8px; max-width: 100%; } .gh-choice-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 32ch; color: var(--orca-muted-foreground); }
+.gh-choices { display: grid; gap: 8px; justify-items: start; } .gh-choices p { margin: 0; }
 .gh-apart { margin: 0 16px 8px; }
 .gh-apart > .fold-toggle { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; padding: 6px 0; font-size: 12px; color: var(--orca-muted-foreground); }
 .gh-apart > .fold-toggle b { color: var(--orca-foreground); }

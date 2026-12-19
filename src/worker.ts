@@ -22,8 +22,8 @@ import { excludeReviews, realReviewsDir, recordDecisions } from './ledger-io'
 import { ASK_ID_RE, writeAtomic } from './ask-reply'
 import { importId, reportId } from './import'
 import { callTool, readReport, updateReview } from '../mcp/tools'
-import { ghPrChecks } from './github'
-import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPullRequest, resolvePrInput } from './gh-worker'
+import { GhError, ghPrChecks } from './github'
+import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, resolvePrInput } from './gh-worker'
 import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
@@ -836,7 +836,8 @@ export default function activate(host: OrcaWorkerApi): void {
       return `Opened ${relative(ws.path, newest)}`
     }
     // No review of its own: the branch's GitHub PR opens as a GitHub-only review.
-    const pr = await branchPrOf(ws.path)
+    const pr = await branchPrOf(ws.path).catch((e: GhError) => e)
+    if (pr instanceof GhError) return `Opened ${await openPrForm(orca, ghDeps.openInEditor, ws, pr.message)}`
     if (pr) return `Opened ${await openPullRequest(orca, ghDeps, pr, ws.path)}`
     return notice(t('statusbar.none'), t(ws.kind === 'folder' ? 'statusbar.noneFolder' : 'statusbar.noneHow'), 'info')
   }
@@ -861,11 +862,7 @@ export default function activate(host: OrcaWorkerApi): void {
       const ref = url ? await resolvePrInput(url, async () => ws.path).catch((e: Error) => e) : undefined
       if (ref instanceof Error) return notice(textOf(ref.message), url, 'warning')
       if (ref) return `Opened ${await openPullRequest(orca, ghDeps, ref, ws.path)}`
-      const rel = join(REVIEWS, `open-pull-request${REVIEW_EXT}`)
-      // A checkout may link .orca, reviews or the form itself elsewhere: write in the real folder only, and replace a link, never follow it.
-      await writeAtomic(join(await realReviewsDir(ws.path), `open-pull-request${REVIEW_EXT}`), JSON.stringify({ verdict: 'open-pull-request' }) + '\n')
-      await openInEditor(orca, ws, rel)
-      return `Opened ${rel}`
+      return `Opened ${await openPrForm(orca, ghDeps.openInEditor, ws)}`
     } catch (e) {
       orca.log(`open pull request failed: ${(e as Error).message}`)
       return notice(t('statusbar.failed'), textOf((e as Error).message), 'warning')

@@ -3,7 +3,7 @@
  *  Anchors are GitHub's line/side (real blob line numbers), never the deprecated diff `position`. */
 import type { AgentChecks } from './checks'
 import { needsDecision } from './decisions'
-import { codeOf } from './i18n'
+import { coded, codeOf, paramsOf } from './i18n'
 import { bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
@@ -143,8 +143,10 @@ export function parsePrUrl(input: string): { owner: string; repo: string; number
   return Number.isSafeInteger(number) && number > 0 ? { owner: m[1], repo: m[2], number } : undefined
 }
 
-/** The PRs a `whichPr` error names, for the person to pick from; none for any other text. */
-export const whichPrs = (error: string) => (codeOf(error) === 'gh.err.whichPr' ? (error.match(/[\w.-]+\/[\w.-]+#\d+/g) ?? []).flatMap((x) => parsePrUrl(x) ?? []) : [])
+/** One of the PRs a branch fits, for the person to pick from (src/github.ts prOfHead). */
+export type PrChoice = { owner: string; repo: string; number: number; title: string; state: string; isDraft?: true }
+/** Those a `whichPr` error names; none for any other text. */
+export const whichPrs = (error: string) => (codeOf(error) === 'gh.err.whichPr' ? (JSON.parse(String(paramsOf(error).prs ?? '[]')) as PrChoice[]) : [])
 
 /** The same PR, however its owner and repo are cased (gh answers GitHub's casing). */
 export const samePr = (a: { owner: string; repo: string; number: number } | undefined, b: { owner: string; repo: string; number: number }) =>
@@ -840,6 +842,8 @@ export function carryReview(now: Review, fresh: Review, maps: Maps = {}, held?: 
   }
 }
 
+/** The files a review's findings (their edits and steps too) and notes are on. */
+export const usedPaths = (r: Review) => [...r.notes.map((n) => n.file), ...r.findings.flatMap((f) => [f.file, ...(f.edits ?? []).map((e) => e.path), ...codesOf(f).map((p) => p.path)])]
 /** How far lines nothing is on may fill a review file: the last 1 MiB of the size it is written and read with is for what
  *  findings, notes and answers add later. */
 const FIT_BYTES = MAX_REVIEW_BYTES - 1024 * 1024
@@ -852,12 +856,22 @@ export function fitted(review: Review, boxes: string[] = []): Review | undefined
   // Each file's lines measured alone, against the same file without them: the whole past the limit is never built as one text.
   const lines = review.files.map((f, i) => (f === bare[i] ? 0 : bytes({ files: [f] }) - bytes({ files: [bare[i]!] })))
   const least = bytes({ ...review, files: bare })
-  const used = new Set([...boxes, ...review.notes.map((n) => n.file), ...review.findings.flatMap((f) => [f.file, ...(f.edits ?? []).map((e) => e.path), ...codesOf(f).map((p) => p.path)])])
-  const isUsed = (i: number) => used.has(review.files[i]!.path)
+  const used = new Set([...boxes, ...usedPaths(review)])
+  // A box is moved to the file's new name only once this diff is in: its old one counts for it.
+  const isUsed = (i: number) => used.has(review.files[i]!.path) || used.has(review.files[i]!.previousPath ?? '')
   let size = least
   const kept = new Set([...lines.keys()].sort((a, b) => Number(isUsed(b)) - Number(isUsed(a)) || lines[a]! - lines[b]!).filter((i) => size + lines[i]! <= (isUsed(i) ? MAX_REVIEW_BYTES : FIT_BYTES) && ((size += lines[i]!), true)))
   if (least > MAX_REVIEW_BYTES || [...lines.keys()].some((i) => lines[i]! > 0 && isUsed(i) && !kept.has(i))) return undefined
   return { ...review, files: review.files.map((f, i) => (kept.has(i) ? f : bare[i]!)) }
+}
+
+/** A review that lines or findings were added to, as a file may hold it: itself while it is within the size, else `fitted`; an
+ *  error when lines something is on would not fit, and the review before stays. */
+export function sized(review: Review, boxes?: string[]): Review {
+  if (new TextEncoder().encode(serializeReview(review)).length <= MAX_REVIEW_BYTES) return review
+  const next = fitted(review, boxes)
+  if (!next) throw new Error(coded('error.tooBig'))
+  return next
 }
 
 /** Where a comment box's or question card's lines sit on the fresh diff: they follow their text as findings do (`follow`),
