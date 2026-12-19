@@ -1,7 +1,7 @@
 // review_create's v4 checks (basis, quote, summary, edits, soft warnings), the decision ledger, imports
 // and explained fix hunks, against real throwaway git repos.
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { afterEach, assert, test } from 'orca/testing'
 import { reduce } from '../src/decisions'
 import { parseReview, serializeReview, type Review } from '../src/format'
@@ -121,6 +121,83 @@ test('ledger: a dismissal is recorded per branch; the same symptom is dropped on
   assert.deepEqual((await call(root, 'review_get_ledger', {})).entries, [])
 })
 
+/** Creates review `id` with `finding`, dismissed and sent as the editor writes it, and its ledger entry recorded. */
+async function dismissed(root: string, id: string, finding: ReturnType<typeof caps>) {
+  const { path } = await call(root, 'review_create', { id, title: 'X', repo: REPO, findings: [finding] })
+  await writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'dismiss', ids: [finding.id], reason: 'intended', at: now() }).review, { type: 'submit', at: now() }).review))
+  await call(root, 'review_get_decisions', { id })
+}
+const PAY = 'await charge(order.id)'
+const pay = (o: Record<string, unknown> = {}) => strict({ id: 'pay', file: 'src/pay.ts', line: 7, severity: 'warning', title: 'Timeout cancels the payment', shortTitle: 'Timeout cancels the payment', message: 'm', ...o }, (o.quote as string) ?? PAY)
+const body = (pad: number, first = PAY) => [...Array.from({ length: pad }, (_, i) => `// ${i}`), 'l1', 'l2', 'l3', 'l4', 'l5', 'l6', first, ...Array.from({ length: 40 }, (_, i) => `const v${i} = ${i}`), 'await refund(order.id)', PAY, ''].join('\n')
+
+test('ledger: only the same problem at the same place, unchanged in the reviewed head, is left out', async () => {
+  const { root, git } = await repo()
+  const commit = async (text: string) => {
+    await writeFile(join(root, 'src/pay.ts'), text)
+    await git('add', '.')
+    await git('commit', '-q', '-m', 'pay')
+  }
+  await commit(body(0))
+  await dismissed(root, 'r1', pay())
+  const create = (id: string, findings: unknown[]) => call(root, 'review_create', { id, title: 'X', repo: REPO, findings })
+  const two = await create('r2', [pay({ id: 'other', title: 'A declined card is reported as paid', shortTitle: 'Declined card shown as paid' }), pay({ id: 'refund', title: 'Timeout cancels the refund', shortTitle: 'Timeout cancels the refund', line: 48, quote: 'await refund(order.id)' }), pay({ id: 'twin', line: 49 })])
+  assert.deepEqual([two.findings, two.dropped, two.revisits], [3, undefined, undefined], 'another problem on the line, a like title elsewhere, the same text elsewhere')
+  // 30 lines go in above: the same finding, moved, stays hidden.
+  await commit(body(30))
+  assert.deepEqual((await create('r3', [pay({ line: 37 })])).dropped?.map((d) => d.id), ['pay'])
+  // Moved further down: shown again with the earlier decision.
+  await commit(body(30, 'moved').replace('await refund', `${PAY}\nawait refund`))
+  assert.deepEqual((await create('moved', [pay({ line: 78 })])).revisits, ['pay'])
+  await commit(body(30))
+  // The reviewed branch changes the line while another one, with the old text, is checked out.
+  await git('checkout', '-q', '-b', 'old')
+  await git('checkout', '-q', 'feature')
+  await commit(body(30, 'await charge(order.id, { timeout: 0 })'))
+  await git('checkout', '-q', 'old')
+  assert.deepEqual((await create('r4', [pay({ line: 37, quote: 'await charge(order.id, { timeout: 0 })' })])).revisits, ['pay'])
+})
+
+test('a workspace below the repo’s top: a changed place is decided again, uncommitted fixes and new files are read', async () => {
+  const { root, git } = await repo()
+  const ws = join(root, 'src')
+  await dismissed(ws, 'r1', caps())
+  await writeFile(join(root, 'src/a.ts'), 'one\nTWO // 2\nthree\nfour\n')
+  await git('commit', '-q', '-am', 'change')
+  assert.deepEqual((await call(ws, 'review_create', { id: 'r2', title: 'X', repo: REPO, findings: [caps({ quote: 'TWO // 2' })] })).revisits, ['caps'])
+  await writeFile(join(root, 'src/new.ts'), 'fresh line\n')
+  const files = [{ path: 'src/a.ts', hunks: [{ header: '@@ -3,0 +4 @@', lines: [{ type: 'add', newNo: 4, text: 'four' }] }] }, { path: 'src/new.ts' }]
+  const { path } = await call(ws, 'review_create', { id: 'r3', title: 'X', files, repo: REPO, findings: [caps({ id: 'a', line: 4, title: 'x y z', shortTitle: 'x y z', quote: 'four' }), caps({ id: 'n', file: 'src/new.ts', line: 1, quote: 'fresh line' })] })
+  await writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'accept', ids: ['a', 'n'], at: now() }).review, { type: 'submit', at: now() }).review))
+  await writeFile(join(root, 'src/a.ts'), 'one\nTWO // 2\nthree\nFOUR\n')
+  // Part of the accepted findings is not the round.
+  const a = { findingId: 'a', changes: [{ line: 4, findingId: 'a' }] }
+  await assert.rejects(call(ws, 'review_attach_fix', { id: 'r3', fixes: [a], status: 'done' }), /accepted findings still need their fix: n\./)
+  await call(ws, 'review_attach_fix', { id: 'r3', fixes: [a, { findingId: 'n', changes: [{ line: 1, findingId: 'n' }] }], status: 'done' })
+  assert.deepEqual((await read(path)).findings.map((f) => f.fix?.hunks[0].lines.map((l) => l.text)), [['one', 'TWO // 2', 'three', 'four', 'FOUR'], ['fresh line']])
+  // The person rejects a fix and the agent takes it back: no diff is left, and the round can still end.
+  await writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'fixVerdict', id: 'a', verdict: 'reopened', at: now() }).review, { type: 'submit', at: now() }).review))
+  await git('checkout', '-q', '--', 'src/a.ts')
+  await assert.rejects(call(ws, 'review_attach_fix', { id: 'r3', fixes: [], status: 'done' }), /accepted findings still need their fix: a\./)
+  assert.match((await call(ws, 'review_attach_fix', { id: 'r3', fixes: [{ findingId: 'a', changes: [] }], status: 'done' })).warnings![0], /taken back/)
+})
+
+test('a ledger that cannot be read is never replaced; a review that cannot be written says why', async () => {
+  const { root } = await repo()
+  await dismissed(root, 'r1', caps())
+  const file = (await call(root, 'review_get_ledger', {})).path
+  await writeFile(file, '{"schema": "orca-review-dec')
+  assert.match((await call(root, 'review_get_decisions', { id: 'r1' })).warnings![0], /not added to the branch's ledger/)
+  await assert.rejects(call(root, 'review_get_ledger', {}), /decision ledger .* cannot be read/)
+  const out = await call(root, 'review_create', { id: 'r2', title: 'X', repo: REPO, findings: [caps()] })
+  assert.match(out.warnings![0], /decided before could not be left out: the decision ledger/)
+  assert.equal(await readFile(file, 'utf8'), '{"schema": "orca-review-dec')
+  await chmod(dirname(file), 0o500)
+  const err = await call(root, 'review_create', { id: 'r3', title: 'X', repo: REPO, findings: [caps()] }).then(() => '', (e: Error) => e.message)
+  await chmod(dirname(file), 0o700)
+  assert.match(err, /r3\.orcareview could not be written: EACCES/)
+})
+
 test('a re-review keeps the previous review’s id for the same finding', async () => {
   const { root } = await repo()
   await call(root, 'review_create', { id: 'r1', title: 'X', repo: REPO, findings: [caps({ id: 'n1' })] })
@@ -146,6 +223,7 @@ test('import: a self-review 10_report.json maps into the fields, outside-the-dif
         fix: { text: '소문자로', edits: [{ path: 'src/a.ts', line: 2, before: 'TWO', after: 'two' }] }, ids: ['VF-1']
       },
       { n: 8, section: 'decide', severity: null, title: '상수 이름 규칙을 정할지', isVerified: true, agreement: { codex: false, claudeCode: false, isFocusArea: false }, locations: [{ path: 'src/a.ts', line: 4 }], what: '', fix: { text: '', edits: [] }, options: ['대문자 유지', '소문자로 통일'], ids: [] },
+      { n: 11, section: 'decide', severity: 'red', title: '선택지가 하나뿐', isVerified: true, locations: [{ path: 'src/a.ts', line: 2 }], what: '', options: ['하나'] },
       { n: 9, section: 'note', severity: 'green', title: '범위 밖', isVerified: false, agreement: { codex: false, claudeCode: true, isFocusArea: false }, locations: [{ path: 'src/b.ts', line: 1 }], what: 'x', fix: { text: 'y', edits: [] }, ids: [] },
       { n: 10, section: 'note', severity: 'green', title: 'PR 코멘트', isVerified: true, agreement: { codex: false, claudeCode: false, isFocusArea: false }, locations: [], what: 'x', fix: { text: 'y', edits: [] }, ids: [] }
     ]
@@ -157,7 +235,7 @@ test('import: a self-review 10_report.json maps into the fields, outside-the-dif
   assert.equal(out.source, 'self-review')
   const r = await read(out.path)
   assert.deepEqual([r.title, r.repo?.head, r.summary], ['self-review — feature', head, report.summary])
-  assert.deepEqual(r.findings.map((f) => [f.id, f.kind, f.severity]), [['n7', 'defect', 'yellow'], ['n8', 'decide', 'none']])
+  assert.deepEqual(r.findings.map((f) => [f.id, f.kind, f.severity]), [['n7', 'defect', 'yellow'], ['n8', 'decide', 'none'], ['n11', 'defect', 'red']])
   const [a, b] = r.findings
   assert.deepEqual([a.background, a.message, a.consequence, a.suggestion, a.confidence, a.agreedBy], ['배경', '무슨 일', '결과', '소문자로', 'confirmed', ['codex']])
   assert.deepEqual(a.edits, [{ path: 'src/a.ts', line: 2, before: 'TWO', after: 'two' }])

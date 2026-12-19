@@ -18,8 +18,8 @@ export type CodeRef = 'base' | 'head'
 export type FileStatus = 'modified' | 'added' | 'untracked' | 'deleted'
 /** `note` (a PR opened by URL): why a file shows no lines (binary, no patch from GitHub, a pure rename) or that its
  *  diff was rebuilt from the base and head blobs. `previousPath`: a renamed file's old path. */
-export type FileNote = 'binary' | 'missing' | 'rebuilt' | 'renamed'
-export const FILE_NOTES: readonly FileNote[] = ['binary', 'missing', 'rebuilt', 'renamed']
+export type FileNote = 'binary' | 'missing' | 'rebuilt' | 'renamed' | 'emptied'
+export const FILE_NOTES: readonly FileNote[] = ['binary', 'missing', 'rebuilt', 'renamed', 'emptied']
 export type ReviewFile = { path: string; status?: FileStatus; hunks?: Hunk[]; content?: Partial<Record<CodeRef, string>>; note?: FileNote; previousPath?: string }
 /** A review of a GitHub PR opened by URL (no checkout): the diff is GitHub's at `headSha`. */
 export type GithubSource = { url: string; owner: string; repo: string; number: number; headSha: string; baseSha: string; /** The merge base the diff was built on (GitHub's old side). */ mergeBase?: string; baseRef?: string; filesCapped?: number }
@@ -200,6 +200,13 @@ export function fileStatus(f: Pick<ReviewFile, 'status' | 'hunks'>): FileStatus 
   if (lines.every((l) => l.type === 'add') && hunks.every((x) => /^@@ -0(,0)? /.test(x.header))) return 'added'
   if (lines.every((l) => l.type === 'del') && hunks.every((x) => / \+0(,0)? @@/.test(x.header))) return 'deleted'
   return 'modified'
+}
+/** A file its source (git, GitHub) gave no added or deleted status: it is on both sides, whatever its hunks alone
+ *  read as. An empty file that got its first lines is `modified`. A kept file with every line gone still reads as
+ *  deleted (only its old lines can be shown and flagged), marked `emptied` so nothing calls it a deleted file. */
+export const bothSides = (f: ReviewFile): ReviewFile => {
+  const read = fileStatus(f)
+  return read === (f.status ?? 'modified') ? f : read === 'deleted' ? { ...f, note: 'emptied' } : { ...f, status: 'modified' }
 }
 /** One side only: shown as one full-width editor, never split. */
 export const isOneSided = (f: Pick<ReviewFile, 'status' | 'hunks'>) => fileStatus(f) !== 'modified'

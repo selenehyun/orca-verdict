@@ -19,7 +19,7 @@ export const FIX_PROMPT = (file: string) =>
     'Call the verdict MCP tool review_get_decisions with { path } for that file.',
     'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones. A finding with fixVerdict "reopened" was fixed before and the owner rejected that fix: fix it again.',
     'Read every comment: answer questions with review_answer; apply instructions and notes when you fix that finding.',
-    'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran.',
+    'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. Pass status "done" with the last fix, or with fixes [] when nothing is left to fix.',
     'Do not commit, push or post to GitHub: the owner reviews the changes first.'
   ].join(' ')
 

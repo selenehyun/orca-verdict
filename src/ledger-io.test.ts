@@ -56,6 +56,17 @@ test('excludeReviews: keeps other content, adds a trailing newline, and adds not
   }
 })
 
+test('excludeReviews: a rule for review files only does not cover the ledger beside them', async () => {
+  try {
+    const root = await repo()
+    await writeFile(join(root, '.git', 'info', 'exclude'), '*.orcareview\n')
+    await excludeReviews(root)
+    assert.equal(await exclude(root), '*.orcareview\n.orca/reviews/\n')
+  } finally {
+    await cleanup()
+  }
+})
+
 test('excludeReviews: a linked worktree writes the shared exclude; a subfolder gets its path; a plain folder is skipped', async () => {
   try {
     const root = await repo()

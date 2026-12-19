@@ -216,7 +216,10 @@ export function resend(r: Review, sent: string | undefined): { key: string; chan
   // An older build let a finding outside the change keep a decision; submit now drops it, so its old entry is not a change.
   const outside = new Set(sent.startsWith(KEY_V) ? [] : next.findings.filter((f) => !needsDecision(f)).map((f) => f.id))
   const now = new Set(ours.split(',').filter(Boolean))
-  const was = new Set(sent.replace(/^v\d+;/, '').split(',').filter((x) => x && !outside.has(x.split(':')[0])))
+  // A reopened fix that was sent and has since been replaced by a newer one is served: only its mark is gone, nothing to send.
+  const fixAt = new Map(next.findings.map((f) => [f.id, f.fix?.at]))
+  const served = (x: string) => x.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at: string) => ((fixAt.get(x.split(':')[0]) ?? at) === at ? mark : ''))
+  const was = new Set(sent.replace(/^v\d+;/, '').split(',').filter((x) => x && !outside.has(x.split(':')[0])).map(served))
   const differ = [...now].filter((x) => !was.has(x)).concat([...was].filter((x) => !now.has(x)))
   return { key, changed: new Set(differ.map((x) => x.split(':')[0])).size }
 }
@@ -225,10 +228,16 @@ export function resend(r: Review, sent: string | undefined): { key: string; chan
 export const sendBlocked = (r: Review, sent: string | undefined, busy: boolean): 'busy' | 'same' | undefined =>
   busy ? 'busy' : sent !== undefined && !resend(r, sent).changed ? 'same' : undefined
 
-/** A round is over: handed to the agent, nothing new to send, and the agent reported fixes (or the review is
- *  done). Verdict then offers 다시 리뷰 요청 (a new round in the same agent session). */
+/** Handed-over findings the agent still owes a fix: accepted with none, or with the one the person reopened. A picked
+ *  option may need no change ("keep it"), so one without a fix is only owed until the agent says the round is done.
+ *  The one rule for a finished round: review_attach_fix and roundDone both ask it. */
+export const unfixed = (r: Review, status = r.status): Finding[] =>
+  r.findings.filter((f) => f.decision?.state === 'accepted' && f.decision.submitted && (f.fix ? f.fix.verdict === 'reopened' : !(f.decision.choice && status === 'done')))
+
+/** A round is over: handed to the agent, nothing new to send, no fix still owed, and the agent reported fixes (or the
+ *  review is done). Verdict then offers 다시 리뷰 요청 (a new round in the same agent session). */
 export const roundDone = (r: Review): boolean =>
-  !!r.handoff && r.status !== 'open' && resend(r, r.handoff.key).changed === 0 && (r.status === 'done' || r.findings.some((f) => !!f.fix))
+  !!r.handoff && r.status !== 'open' && resend(r, r.handoff.key).changed === 0 && !unfixed(r).length && (r.status === 'done' || r.findings.some((f) => !!f.fix))
 
 // ---------- notify ----------
 // What the person hears about when they are not looking at a review: agent answers and attached

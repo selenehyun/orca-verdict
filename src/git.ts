@@ -1,6 +1,6 @@
 /** `git diff base...head` → review files. Node only: used by the worker and the MCP server, never the editor. */
 import { execFile } from 'node:child_process'
-import { isRepoPath, type DiffLine, type Hunk, type ReviewFile } from './format'
+import { bothSides, isRepoPath, type DiffLine, type Hunk, type ReviewFile } from './format'
 
 /** A branch, tag or commit: starts alnum (so never an option), no `..` ranges, no spaces. */
 export const isSafeRef = (ref: unknown): ref is string =>
@@ -78,7 +78,8 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
     if (line.type !== 'del') newLeft--
     hunk.lines.push(line)
   }
-  return files.filter((f) => f.path)
+  // git names an added or deleted file as such, so one without a status is on both sides.
+  return files.filter((f) => f.path).map(bothSides)
 }
 
 /** One file's text at a ref (`git show ref:path`), or at the merge base for `base...head` (the old side
@@ -102,8 +103,9 @@ export function gitDiff(cwd: string, base: string, head: string): Promise<Review
 }
 
 /** `git diff` as parseUnifiedDiff reads it, whatever the user's color, external tool, prefix or rename settings
- *  (`-M`: diff.renames=copies would print a copy as a header with no lines, so it shows as an added file). */
-export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', '-M']
+ *  (`-M`: diff.renames=copies would print a copy as a header with no lines, so it shows as an added file), and with
+ *  every path from the repo's top, from a subfolder too. */
+export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-relative', '--src-prefix=a/', '--dst-prefix=b/', '-M']
 /** `git -C cwd …`; rejects on an exit code not in `ok`. */
 export const run = (cwd: string, args: string[], ok = [0]) =>
   new Promise<string>((resolve, reject) =>
@@ -112,8 +114,11 @@ export const run = (cwd: string, args: string[], ok = [0]) =>
     )
   )
 
-/** A pathspec naming exactly this file: `src/[id]/page.ts` is not a glob. */
-export const literal = (path: string) => `:(literal)${path}`
+/** A pathspec naming exactly this file: `src/[id]/page.ts` is not a glob. From the repo's top, as review paths are. */
+export const literal = (path: string) => `:(top,literal)${path}`
+
+/** The repo's top folder, where review paths start (a workspace may be a folder below it); `cwd` outside a repository. */
+export const gitTop = (cwd: string) => run(cwd, ['rev-parse', '--show-toplevel']).then((x) => x.replace(/\r?\n$/, ''), () => cwd)
 
 /** An uncommitted fix: HEAD's sha and the working tree's diff of `path` against it (an untracked file as all new). */
 export async function gitWorkingDiff(cwd: string, path: string): Promise<{ base: string; files: ReviewFile[] }> {
@@ -121,7 +126,7 @@ export async function gitWorkingDiff(cwd: string, path: string): Promise<{ base:
   const base = (await run(cwd, ['rev-parse', 'HEAD'])).trim()
   let out = await run(cwd, [...DIFF, '-U3', 'HEAD', '--', literal(path)])
   if (!out.trim() && (await run(cwd, ['ls-files', '--others', '--exclude-standard', '--', literal(path)])).trim())
-    out = await run(cwd, [...DIFF, '-U3', '--no-index', '--', '/dev/null', path], [0, 1]) // 1 = differs
+    out = await run(await gitTop(cwd), [...DIFF, '-U3', '--no-index', '--', '/dev/null', path], [0, 1]) // 1 = differs
   return { base, files: parseUnifiedDiff(out) }
 }
 

@@ -5,7 +5,7 @@ import { checkSummary, checksOf, ghChecks } from './checks'
 import { reduce } from './decisions'
 import { deltaItems, deltaOf, isEmpty, markSeen, snapshot } from './decisions'
 import { parseReview, serializeReview, type Review, type ReviewFile } from './format'
-import { resend, submissionKey } from './decisions'
+import { resend, roundDone, submissionKey } from './decisions'
 
 const load = (): Review => {
   const r = parseReview(readFileSync(new URL('../examples/sample-30.orcareview', import.meta.url), 'utf8'))
@@ -105,4 +105,29 @@ test('send again: a note on a handed-off finding, or a choice made after an olde
   assert.equal(resend(chose, 'b2:accepted').changed, 1)
   const dismissed = reduce(reduce(load(), { type: 'dismiss', ids: ['b2'], reason: 'intended', at }).review, { type: 'submit', at }).review
   assert.equal(resend(reduce(dismissed, { type: 'dismiss', ids: ['b2'], reason: 'out-of-scope', at: later }).review, submissionKey(dismissed)).changed, 1, 'another dismiss reason')
+})
+
+test('a round: over only when every accepted finding has its fix; the fix of a reopened one is no change to send', () => {
+  const send = (r: Review): Review => {
+    const s = reduce(r, { type: 'submit', at }).review
+    return { ...s, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(s) } }
+  }
+  const fixed = (r: Review, id: string, fixAt: string): Review => ({ ...withFinding(r, id, (f) => ({ ...f, fix: { base: 'abc1234', at: fixAt, hunks: [] } })), status: 'fixing' })
+  let r = send(reduce(load(), { type: 'accept', ids: ['b1', 'b2'], at }).review)
+  r = fixed(r, 'b1', later)
+  assert.equal(roundDone(r), false, 'b2 has none yet')
+  assert.equal(roundDone({ ...r, status: 'done' }), false)
+  r = fixed(r, 'b2', later)
+  assert.equal(roundDone(r), true)
+  // Reopened, sent again, fixed again.
+  r = send(reduce(r, { type: 'fixVerdict', id: 'b2', verdict: 'reopened', at: later }).review)
+  assert.equal(roundDone({ ...r, status: 'fixing' }), false)
+  r = fixed(r, 'b2', '2026-12-17T12:00:00Z')
+  assert.deepEqual([resend(r, r.handoff!.key).changed, roundDone(r)], [0, true])
+  r = reduce(r, { type: 'fixVerdict', id: 'b2', verdict: 'reopened', at: later }).review
+  assert.equal(resend(r, r.handoff!.key).changed, 1, 'reopened once more')
+  // "Keep it" needs no fix, once the agent says it is done; nothing accepted ends the round too.
+  const kept = send(reduce(load(), { type: 'choose', ids: ['b1'], choice: 'Keep it', at }).review)
+  assert.deepEqual([roundDone(kept), roundDone({ ...kept, status: 'done' })], [false, true])
+  assert.equal(roundDone({ ...send(reduce(load(), { type: 'dismiss', ids: ['b1'], reason: 'intended', at }).review), status: 'done' }), true)
 })
