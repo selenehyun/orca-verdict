@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, parseReview, readHead, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
+import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, parseReview, placeRef, readHead, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
 import { decidedBefore, emptyLedger, excludeReviews, ledgerBranch, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { isOwn, sideText } from '../src/gh-model'
@@ -148,8 +148,6 @@ async function linesOf(top: string, repo: Review['repo'], files: ReviewFile[], p
   }
   return f?.hunks ? { at: (n) => shown.get(n), from: `${path} (diff lines only)` } : undefined
 }
-/** A rule's place: path:line, split at the last `:` (a path may hold spaces). */
-const RULE_REF = /^\S.*:\d+$/
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 /** Where `quote` (one or more lines, each the whole line or a long enough part of it) starts, searching
  *  outward from `line`; undefined when it is not within QUOTE_SEARCH lines. */
@@ -280,7 +278,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     const bad = (m: string) => void errors.push(`${at}.${m}`)
     if (f.summary !== undefined || f.shortTitle !== undefined) f.shortTitle = f.summary ?? f.shortTitle
     if (f.shortTitle !== undefined && (typeof f.shortTitle !== 'string' || (f.shortTitle as string).length > SUMMARY_MAX)) bad(`summary: at most ${SUMMARY_MAX} characters (it is the list row and the cursor label); it has ${String(f.shortTitle).length}`)
-    if (typeof f.basis === 'object' && isObj(f.basis) && f.basis.kind === 'rule' && (typeof f.basis.ref !== 'string' || !RULE_REF.test(f.basis.ref)))
+    if (typeof f.basis === 'object' && isObj(f.basis) && f.basis.kind === 'rule' && !placeRef(f.basis.ref))
       bad('basis.ref: a rule needs the guide\'s place as path:line, e.g. "AGENTS.md:42"')
     if (f.kind === 'decide' && (!Array.isArray(f.options) || f.options.length < 2)) bad('options: a decide finding needs at least 2 options for the person to pick from')
     if (opts.strict) {
@@ -325,10 +323,10 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
       }
     }
     // A rule's quote, checked in the guide at ref (working tree); a small offset is corrected.
-    if (isObj(f.basis) && f.basis.kind === 'rule' && typeof f.basis.ref === 'string' && RULE_REF.test(f.basis.ref) && typeof f.basis.quote === 'string') {
-      const gline = Number(/:(\d+)$/.exec(f.basis.ref)![1])
-      const ref = f.basis.ref.replace(/:\d+$/, '')
-      const gpath = await fromTop(ref, [{ line: gline, quote: f.basis.quote }])
+    const place = isObj(f.basis) && f.basis.kind === 'rule' ? placeRef(f.basis.ref) : undefined
+    if (place && isObj(f.basis) && typeof f.basis.quote === 'string') {
+      const gline = place.line
+      const gpath = await fromTop(place.path, [{ line: gline, quote: f.basis.quote }])
       const gtext = isRepoPath(gpath) ? await guideText(gpath) : undefined
       const gl = gtext === undefined ? undefined : linesIn(gtext, gpath)
       const found = gl && findQuote(gl, gline, f.basis.quote)
@@ -547,24 +545,25 @@ async function previousFindings(dir: string, id: string, head?: string, previous
   return []
 }
 
-async function reviewImport(args: Obj, ctx: Context) {
-  let data: unknown = args.data
-  if (data === undefined) {
-    const p = args.path
-    if (typeof p !== 'string' || !isAbsolute(p) || !p.endsWith('.json')) fail('path: expected the absolute path of a .json report (or pass data)')
-    const root = await workspaceRoot(args, ctx)
-    // Outside the workspace is refused before anything is read there (not even whether it exists), as locate() does.
-    if (![root, resolve(String(args.workspace ?? ctx.cwd))].some((r) => resolve(p as string).startsWith(r + sep))) fail(`path: must be inside the workspace ${root}`)
-    const real = await realpath(p as string).catch(() => fail(`path: ${p} does not exist`))
-    if (!real.startsWith(root + sep)) fail(`path: must be inside the workspace ${root}`)
-    if ((await stat(real)).size > MAX_FILE_BYTES) fail('report is too large')
-    const raw = await readFile(real, 'utf8')
-    try {
-      data = JSON.parse(raw)
-    } catch (e) {
-      fail(`path: not JSON: ${(e as Error).message}`)
-    }
+/** A .json report of the workspace, read once: its text, and the data parsed from it. Open latest names the review after the one and imports the other. */
+export async function readReport(args: Obj, ctx: Context): Promise<{ text: string; data: unknown }> {
+  const p = args.path
+  if (typeof p !== 'string' || !isAbsolute(p) || !p.endsWith('.json')) fail('path: expected the absolute path of a .json report (or pass data)')
+  const root = await workspaceRoot(args, ctx)
+  // Outside the workspace is refused before anything is read there (not even whether it exists), as locate() does.
+  if (![root, resolve(String(args.workspace ?? ctx.cwd))].some((r) => resolve(p as string).startsWith(r + sep))) fail(`path: must be inside the workspace ${root}`)
+  const real = await realpath(p as string).catch(() => fail(`path: ${p} does not exist`))
+  if (!real.startsWith(root + sep)) fail(`path: must be inside the workspace ${root}`)
+  if ((await stat(real)).size > MAX_FILE_BYTES) fail('report is too large')
+  const text = await readFile(real, 'utf8')
+  try {
+    return { text, data: JSON.parse(text) }
+  } catch (e) {
+    return fail(`path: not JSON: ${(e as Error).message}`)
   }
+}
+async function reviewImport(args: Obj, ctx: Context) {
+  const data = args.data === undefined ? (await readReport(args, ctx)).data : args.data
   let imported
   try {
     imported = importReview(data)
@@ -674,9 +673,10 @@ async function reviewReply(args: Obj, ctx: Context) {
 async function commitFiles(root: string, commit: string): Promise<ReviewFile[]> {
   // The commit itself says whether it has a parent: in a shallow clone `~1` is missing too.
   if (/^parent /m.test((await gitRun(root, ['cat-file', '-p', commit])).split('\n\n')[0]!)) return gitDiff(root, `${commit}~1`, commit)
-  const empty = (await gitRun(root, ['hash-object', '-t', 'tree', '/dev/null'])).trim()
-  return parseUnifiedDiff(await gitRun(root, [...DIFF, '-U3', empty, commit, '--']))
+  return parseUnifiedDiff(await gitRun(root, [...DIFF, '-U3', await emptyTree(root), commit, '--']))
 }
+/** The id of a tree with no files: what the first commit, and work before it, is compared with. */
+const emptyTree = async (root: string) => (await gitRun(root, ['hash-object', '-t', 'tree', '/dev/null'])).trim()
 /** The file a fix of `path` changed: itself, else the one git says it was renamed to. One rule before and after commit. */
 const fixedFile = (files: ReviewFile[], path: string) => files.find((d) => d.path === path && fileStatus(d) !== 'deleted') ?? files.find((d) => d.previousPath === path) ?? files.find((d) => d.path === path)
 
@@ -696,6 +696,7 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
   // Empty only to finish a round with nothing to fix (every finding dismissed).
   if (!Array.isArray(args.fixes) || (args.fixes.length === 0 && status !== 'done')) fail('fixes: expected a non-empty array of { findingId, hunks? } (empty only with status "done", when every accepted finding has its answer)')
   const r = await load(file)
+  const asRead = r
   let commitDiff: Awaited<ReturnType<typeof gitDiff>> | undefined
   let wholeTree: Promise<ReviewFile[]> | undefined
   let base: string | undefined
@@ -730,10 +731,10 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
     let gone = false
     if (commit === undefined && hunks !== undefined) {
       // Given: only the commit they are against is read, not the file's whole diff (it may be too large).
-      base = (await gitHead(root)) || fail(`${root} has no commit yet to compare with: commit the fix and pass commit`)
+      base = (await gitHead(root)) || (await emptyTree(root))
     } else if (commit === undefined) {
       // Not committed (the owner reviews first): the working tree's diff, captured now, against HEAD.
-      if (!(await gitHead(root))) fail(`${root} has no commit yet to compare with: commit the fix and pass commit`)
+      if (!(await gitHead(root))) fail(`${root} has no commit yet to compare with: pass the fix's hunks, or commit it and pass commit`)
       const w = await gitWorkingDiff(root, path)
       base = w.base
       let got = fixedFile(w.files, path)
@@ -774,8 +775,13 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
     // Checked on the file as it is now: the person submits (and may reopen) while the agent works.
     if (r.status === 'open') return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"'
     const fixed = r.findings.filter((f) => byId.has(f.id))
-    const lost = [...byId.keys()].filter((id) => !fixed.some((f) => f.id === id))
-    if (lost.length) return `fixes[]: no finding ${lost.join(', ')} any more: the review changed while this call read the fix; call review_get_decisions and send the rest`
+    // The findings it fixes and the ones its explanations name, each still the one the call read: an id can be another finding's by now.
+    const named = new Set([...byId].flatMap(([id, fix]) => [id, ...(fix.notes ?? []).flatMap((n) => n?.findingId ?? [])]))
+    const lost = [...named].filter((id) => {
+      const [was, is] = [asRead, r].map((x) => x.findings.find((f) => f.id === id))
+      return !is || is.file !== was?.file || is.title !== was.title
+    })
+    if (lost.length) return `fixes[]: no finding ${lost.join(', ')} any more as this call read it (gone, or another finding has its id): the review changed meanwhile; call review_get_decisions and send the rest`
     const ids = (l: Finding[]) => l.map((f) => f.id).join(', ')
     const notSent = fixed.filter((f) => f.decision?.state !== 'accepted' || !handedOver(r, f))
     if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${ids(notSent)}. Leave them out (nothing else left: fixes [] with status "done"); one the person hands over later comes back as accepted`
@@ -1144,7 +1150,7 @@ export const TOOLS = [
   {
     name: 'review_get_decisions',
     description:
-      'Read what the human decided: status (open = still reviewing, submitted = finished, act on it), each finding’s state and decision, and the human’s comments. The human has one comment box per finding, so you must classify each entry of comments[]: a question (asks something, wants an explanation) gets an answer with review_answer; an instruction or note (says what to change or remember) is applied when you fix that finding, no reply needed. handedOver: true means the human handed the finding to you and is waiting: reply with review_answer soon, even for an instruction (say what you will do). pendingQuestions lists those waiting findings (last comment). notes are older line notes outside any finding.',
+      'Read what the human decided: status (open = still reviewing, submitted = finished, act on it), each finding’s state and decision, and the human’s comments. The human has one comment box per finding, so you must classify each entry of comments[]: a question (asks something, wants an explanation) gets an answer with review_answer; an instruction or note (says what to change or remember) is applied when you fix that finding, no reply needed. handedOver: true means the human handed the finding to you and is waiting: reply with review_answer soon, even for an instruction (say what you will do). pendingQuestions lists the newest question of each finding that still waits for an answer, also when a note follows it. notes are older line notes outside any finding.',
     inputSchema: { type: 'object', properties: LOCATE }
   },
   {

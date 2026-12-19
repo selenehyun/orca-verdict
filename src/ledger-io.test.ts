@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { parseReview } from './format'
-import { excludeReviews, ledgerBranch, ledgerPath, readLedger, recordDecisions, syncedLedger } from './ledger-io'
+import { parseReview, type Review } from './format'
+import { addEntries, emptyLedger, excludeReviews, ledgerBranch, type LedgerEntry, ledgerPath, readLedger, recordDecisions, syncedLedger } from './ledger-io'
 
 const git = (cwd: string, ...args: string[]) =>
   new Promise<string>((resolve, reject) => execFile('git', ['-C', cwd, ...args], (e, out) => (e ? reject(e) : resolve(out))))
@@ -155,6 +155,12 @@ test('a stale copy of a review never brings back a dismissal the person took bac
     assert.deepEqual(await ids(), [], 'nor on the next sync, with both files already read')
     await rm(join(dir, 'r1.orcareview'))
     assert.deepEqual(await ids(), [], 'nor once only the old copy is left')
+    // The first sync ever already keeps the take-back, with no entry of it to drop.
+    await put(accepted(2), dismissed(1))
+    await rm(ledgerPath(root, 'feature'))
+    assert.deepEqual(await ids(), [])
+    await rm(join(dir, 'r1.orcareview'))
+    assert.deepEqual(await ids(), [])
     // Three copies: one never decided does not hide when the decision was taken back.
     await rm(ledgerPath(root, 'feature'))
     assert.deepEqual(await ids(), ['r1/f1 01'])
@@ -182,6 +188,35 @@ test('a stale copy of a review never brings back a dismissal the person took bac
     await put({ ...dismissed(6), undoneAt: '2026-01-08T00:00:00Z' }, accepted(7))
     const [back] = (await syncedLedger(root, 'feature')).entries
     assert.deepEqual([back.at, back.undoneAt, back.commit === made], ['2026-01-06T00:00:00Z', '2026-01-08T00:00:00Z', true])
+  } finally {
+    await cleanup()
+  }
+})
+
+test('two entries made in the same millisecond: the same one stays in either order, and a take-back beats both; times compare as times', () => {
+  const entry = (text: string, at: string): LedgerEntry => ({ id: 'r1/f1', findingId: 'f1', file: 'a.ts', line: 1, title: 'T', state: 'dismissed', text, commit: 'HEAD', at })
+  const fold = (...list: LedgerEntry[]) => addEntries(emptyLedger('b'), list).ledger.entries.map((e) => e.text)
+  const [a, b] = [entry('a', '2026-01-01T10:00:00Z'), entry('b', '2026-01-01T10:00:00.000Z')]
+  assert.deepEqual([fold(a, b), fold(b, a)], [['b'], ['b']])
+  assert.deepEqual([fold(b, entry('later', '2026-01-01T10:00:00.100Z')), fold(entry('later', '2026-01-01T10:00:00.100Z'), a)], [['later'], ['later']])
+  assert.deepEqual(addEntries(emptyLedger('b'), [a, b], [{ id: 'r1/f1', at: '2026-01-01T10:00:00Z' }]).ledger.entries, [])
+})
+
+test('the ledger takes only what was handed over: a decision an older tab marked submitted while another is on its way is neither an entry nor a take-back', async () => {
+  try {
+    const root = await repo()
+    await git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'a')
+    await git(root, 'branch', 'feature')
+    const decided = (state: string, day: number, o: object = {}) => {
+      const r = parseReview(JSON.stringify({ version: 4, id: 'r1', title: 'R', status: 'submitted', repo: { base: 'main', head: 'feature' }, files: [{ path: 'a.ts' }], notes: [], findings: [{ id: 'f1', severity: 'major', file: 'a.ts', line: 1, title: 'T', message: 'M', thread: [], decision: { state, ...(state === 'dismissed' ? { reason: 'intended' } : {}), at: `2026-01-0${day}T00:00:00Z`, submitted: true } }], ...o }))
+      if (!r.ok) throw new Error(r.errors.join())
+      return r.review
+    }
+    const ids = async (r: Review) => (await recordDecisions(root, r), (await readLedger(root, 'feature')).entries.map((e) => `${e.id} ${e.at.slice(8, 10)}`))
+    assert.deepEqual(await ids(decided('dismissed', 2, { delivering: { key: 'v6;f1:accepted', gen: 'g' } })), [])
+    assert.deepEqual(await ids(decided('dismissed', 2)), ['r1/f1 02'])
+    assert.deepEqual(await ids(decided('accepted', 3, { delivering: { key: 'v6;f1:dismissed:why@intended/', gen: 'g' } })), ['r1/f1 02'])
+    assert.deepEqual(await ids(decided('accepted', 3)), [])
   } finally {
     await cleanup()
   }

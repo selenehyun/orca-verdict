@@ -1,6 +1,6 @@
 // The finding cards, the comment and dismiss boxes and the bottom bar; 마치기 and the hand-off to an agent
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
-import { type Answer, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, type Review, serializeReview } from '../src/format'
+import { type Answer, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, type Stop, verdictLabel, walkStops } from '../src/explain'
 import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
@@ -320,7 +320,7 @@ function basisLine(f: Finding) {
   if (!b) return null
   const ref = b.ref
     ? b.kind === 'rule'
-      ? button(b.ref, { class: 'link ref', title: t('basis.open') }, () => openInOrca(b.ref!.replace(/:\d+$/, '')))
+      ? button(b.ref, { class: 'link ref', title: t('basis.open') }, () => openInOrca(placeRef(b.ref)?.path ?? b.ref!))
       : h('span', { class: 'ref' }, b.ref)
     : null
   return h('div', { class: 'basis', 'data-anchor': 'card.basis' }, h('span', { class: 'k' }, t(`basis.${b.kind}`)), h('q', {}, b.quote.replace(/\s+/g, ' ').trim()), ref)

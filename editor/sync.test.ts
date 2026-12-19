@@ -229,6 +229,11 @@ test('decided in two tabs at once: the newer decision stays, whichever side it c
   const dismissed = reduce(base, { type: 'dismiss', ids: [id], reason: 'intended', at: late }).review
   const state = (r: Review) => r.findings.find((f) => f.id === id)?.decision?.state
   assert.deepEqual([state(mergeReview(base, dismissed, accepted.review)), state(mergeReview(base, accepted.review, dismissed))], ['dismissed', 'dismissed'])
+  // In the same millisecond, and written with and without its milliseconds: one winner, whichever side each is on.
+  const tie = reduce(base, { type: 'dismiss', ids: [id], reason: 'intended', at: '2026-12-17T10:00:00.000Z' }).review
+  assert.deepEqual([state(mergeReview(base, tie, accepted.review)), state(mergeReview(base, accepted.review, tie))], ['accepted', 'accepted'])
+  const soon = reduce(base, { type: 'dismiss', ids: [id], reason: 'intended', at: '2026-12-17T10:00:00.100Z' }).review
+  assert.deepEqual([state(mergeReview(base, soon, accepted.review)), state(mergeReview(base, accepted.review, soon))], ['dismissed', 'dismissed'])
   const over = reduce(accepted.review, { type: 'dismiss', ids: [id], reason: 'intended', at: late }).review
   const undone = reduce(accepted.review, { ...accepted.undo!, at: '2026-12-17T12:00:00Z' }).review
   assert.deepEqual([state(mergeReview(accepted.review, over, undone)), state(mergeReview(accepted.review, undone, over))], ['dismissed', 'dismissed'])

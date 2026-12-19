@@ -2,8 +2,9 @@
  *  - a self-review `10_report.json` (schema `self-review-report/1`),
  *  - Claude Code code-review findings ({ file, line, summary, failure_scenario, severity, verdict, category }).
  *  Pure: the MCP server and the worker's palette command read the file and create the review. */
+import { createHash } from 'node:crypto'
 import { SUMMARY_MAX } from './decisions'
-import { type Level, textTag } from './format'
+import type { Level } from './format'
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -34,8 +35,9 @@ export const CODE_REVIEW_SCALE: Level[] = [
   { id: 'pre_existing', label: 'pre-existing', rank: 2, tone: 'info', batch: true }
 ]
 
+const SELF_REVIEW_SCHEMA = 'self-review-report/1'
 export function detectImport(data: unknown): Imported['source'] | undefined {
-  if (isObj(data) && data.schema === 'self-review-report/1') return 'self-review'
+  if (isObj(data) && data.schema === SELF_REVIEW_SCHEMA) return 'self-review'
   const list = Array.isArray(data) ? data : isObj(data) ? data.findings : undefined
   if (Array.isArray(list) && list.every((f) => isObj(f) && typeof f.file === 'string' && typeof f.summary === 'string')) return 'code-review'
   return undefined
@@ -136,13 +138,13 @@ function fromCodeReview(data: unknown): { input: CreateInput; skipped: string[] 
   return { input: { title: 'Claude Code code-review', scale: CODE_REVIEW_SCALE, findings }, skipped }
 }
 
-/** The review id a self-review gets: of its target, its `content` and the head, so only the same report finds the review made from
- *  it, and a report written again (or of another target that reads the same here) becomes its own. The head stays last: 다시 리뷰
- *  요청 replaces it (worker.ts reviewAgain). */
-export const reportId = (target: string, content: string, head: string) =>
-  ['self-review', target.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 36), textTag(`${target}\n${content}`).replace('.', '-'), head.replace(/[^0-9a-f]/gi, '').slice(0, 12)].filter(Boolean).join('-')
-/** reportId of a `10_report.json`; undefined for anything else. */
-export function importId(report: unknown): string | undefined {
-  if (!isObj(report) || report.schema !== 'self-review-report/1') return undefined
-  return reportId(String(report.target ?? 'report'), JSON.stringify(report), String(report.head ?? ''))
+/** The review id a self-review gets: of its target, its files' names and texts as read, and the head, so only the same report finds
+ *  the review made from it, and a report written again (or of another target that reads the same here) becomes its own. 60
+ *  characters before the head, as 다시 리뷰 요청 keeps them, and the head last, which it replaces (worker.ts reviewAgain). */
+export const reportId = (target: string, files: { name: string; text: string }[], head: string) =>
+  ['self-review', target.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 31), createHash('sha256').update(JSON.stringify([target, ...files.map((f) => [f.name, f.text])])).digest('hex').slice(0, 16), head.replace(/[^0-9a-f]/gi, '').slice(0, 12)].filter(Boolean).join('-')
+/** reportId of a `10_report.json`: `report` as parsed from `text`. Anything else is an import that fails. */
+export function importId(report: unknown, text: string): string {
+  if (!isObj(report) || report.schema !== SELF_REVIEW_SCHEMA) throw new Error(`10_report.json: schema ${JSON.stringify(isObj(report) ? report.schema : undefined) ?? 'missing'}, expected "${SELF_REVIEW_SCHEMA}"`)
+  return reportId(String(report.target ?? 'report'), [{ name: '10_report.json', text }], String(report.head ?? ''))
 }

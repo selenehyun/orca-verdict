@@ -33,13 +33,28 @@ const withFindings = (review: Review, ids: Set<string>, fn: (f: Finding) => Find
 
 /** The same decision, whenever made: reduce's put-back and the dismiss box's check that nothing changed since it opened. */
 export const sameDecision = (a: Decision | undefined, b: Decision | undefined) => a?.state === b?.state && a?.choice === b?.choice && a?.reason === b?.reason && a?.text === b?.text
-/** Newest wins, the one rule wherever two versions of a finding's decision meet (the tab merge, undo, the branch's ledger): when it
- *  became what it is, made or put back by undo. '' = not known: undecided from the start, or undone by an older build. */
-export const decidedAt = (f: Pick<Finding, 'decision' | 'undoneAt'>) => [f.decision?.at ?? '', f.undoneAt ?? ''].sort()[1]!
-/** Two decisions made apart from each other, in two tabs: whether `a` stays. The later made one does, the later sent one of the
- *  same; an undo took back another decision than `b`, so it never beats it, however late it was pressed. */
-export const outlasts = (a: Decision | undefined, b: Decision | undefined) => (a?.at ?? '') > (b?.at ?? '') || (a?.at === b?.at && (a?.sentAt ?? '') >= (b?.sentAt ?? ''))
-export const unchanged = (now: Decision | undefined, made: Decision | undefined) => now?.at === made?.at && sameDecision(now, made)
+/** A time to compare: as text, `10:00:00Z` sorts after `10:00:00.100Z`. One not known comes before every other. */
+export const time = (at: string | undefined) => {
+  const t = Date.parse(at ?? '')
+  return Number.isNaN(t) ? -Infinity : t
+}
+const cmp = <T extends string | number>(a: T, b: T) => (a < b ? -1 : a > b ? 1 : 0)
+/** What a finding was said to be, and when; no `state`: no decision. A Decision, or the ledger's entry or take-back. */
+export type Said = { at?: string; state?: string; choice?: string; reason?: string; text?: string }
+/** Newest wins, the one comparison wherever two versions of a finding's decision meet (the tab merge, undo, the branch's ledger):
+ *  above 0 when `a` stays, 0 for the very same one. In the same millisecond what they say decides, whichever comes first: what
+ *  keeps the finding in sight stays (no decision, accepted, an option, dismissed), then the words. */
+export const compareSaid = (a: Said | undefined, b: Said | undefined) => {
+  const sight = (s?: Said) => (!s?.state ? 3 : s.choice ? 1 : s.state === 'dismissed' ? 0 : 2)
+  const words = (s?: Said) => JSON.stringify([s?.choice ?? '', s?.reason ?? '', s?.text ?? ''])
+  return cmp(time(a?.at), time(b?.at)) || cmp(sight(a), sight(b)) || cmp(words(a), words(b))
+}
+/** When a finding's decision became what it is, made or put back by undo. '' = not known: undecided from the start, or undone by an older build. */
+export const decidedAt = (f: Pick<Finding, 'decision' | 'undoneAt'>) => (time(f.undoneAt) > time(f.decision?.at) ? f.undoneAt! : (f.decision?.at ?? ''))
+/** Two decisions made apart from each other, in two tabs: whether `a` stays. The later sent one does of the same decision. Asked
+ *  with when each was made, not decidedAt: an undo took back another decision than `b`, so it never beats it, however late it was pressed. */
+export const outlasts = (a: Decision | undefined, b: Decision | undefined) => (compareSaid(a, b) || cmp(time(a?.sentAt), time(b?.sentAt))) >= 0
+export const unchanged = (now: Said | undefined, made: Said | undefined) => compareSaid(now, made) === 0
 /** `f` with decision `d` put back, and when. Where the one it replaces was sent since, the agent has that one: `d` is submitted
  *  only if the agent has it too, and keeps when the newest was sent (fixAnswers). */
 export const putBack = (r: Review, f: Finding, d: Decision | undefined, at?: string): Finding => {
@@ -149,11 +164,9 @@ export function reduce(review: Review, action: Action): Result {
 }
 
 export type FindingState = 'undecided' | 'accepted' | 'dismissed' | 'question' | 'answered'
-/** The question handed to the agent that it has not answered yet, on a decided finding too. */
-export const openQuestion = (f: Pick<Finding, 'thread'>) => {
-  const last = f.thread.at(-1)
-  return last?.from === 'human' && last.handoff !== false ? last : undefined
-}
+/** The newest question handed to the agent with no answer after it, on a decided finding too; a note written since does not hide it. */
+export const openQuestion = (f: Pick<Finding, 'thread'>) =>
+  f.thread.slice(f.thread.map((e) => e.from).lastIndexOf('agent') + 1).filter((e) => e.from === 'human' && e.handoff !== false).at(-1)
 export function findingState(f: Finding): FindingState {
   if (f.decision) return f.decision.state
   if (openQuestion(f)) return 'question'

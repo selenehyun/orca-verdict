@@ -4784,6 +4784,10 @@ var isPlace = (shown, path, line, outside, endLine) => {
   const at2 = (n) => isLineNo(n) && typeof path === "string" && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true));
   return at2(line) && (endLine === void 0 || at2(endLine) && endLine >= line);
 };
+var placeRef = (ref) => {
+  const [, path, line] = typeof ref === "string" && /^(.+):(\d+)$/.exec(ref) || [];
+  return isRepoPath(path) && isLineNo(Number(line)) ? { path, line: Number(line) } : void 0;
+};
 var freeId = (want, used) => {
   let id = want;
   for (let n = 2; used(id); n++) id = `${want}-${n}`;
@@ -5315,13 +5319,21 @@ function scaleOf(r) {
 var mustLevels = (r) => scaleOf(r).filter((l) => l.tone === "critical");
 
 // src/decisions.ts
-var decidedAt = (f) => [f.decision?.at ?? "", f.undoneAt ?? ""].sort()[1];
+var time = (at2) => {
+  const t2 = Date.parse(at2 ?? "");
+  return Number.isNaN(t2) ? -Infinity : t2;
+};
+var cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var compareSaid = (a, b) => {
+  const sight = (s) => !s?.state ? 3 : s.choice ? 1 : s.state === "dismissed" ? 0 : 2;
+  const words = (s) => JSON.stringify([s?.choice ?? "", s?.reason ?? "", s?.text ?? ""]);
+  return cmp(time(a?.at), time(b?.at)) || cmp(sight(a), sight(b)) || cmp(words(a), words(b));
+};
+var decidedAt = (f) => time(f.undoneAt) > time(f.decision?.at) ? f.undoneAt : f.decision?.at ?? "";
+var unchanged = (now, made) => compareSaid(now, made) === 0;
 var fixAnswers = (fix, d) => d.state === "accepted" && (fix.choice === void 0 || fix.choice === (d.choice ?? "")) && (d.sentAt === void 0 || fix.read !== void 0 && fix.read >= d.sentAt);
 var newestSent = (r) => r.findings.reduce((m, f) => f.decision?.sentAt && (m === void 0 || f.decision.sentAt > m) ? f.decision.sentAt : m, void 0);
-var openQuestion = (f) => {
-  const last = f.thread.at(-1);
-  return last?.from === "human" && last.handoff !== false ? last : void 0;
-};
+var openQuestion = (f) => f.thread.slice(f.thread.map((e) => e.from).lastIndexOf("agent") + 1).filter((e) => e.from === "human" && e.handoff !== false).at(-1);
 function findingState(f) {
   if (f.decision) return f.decision.state;
   if (openQuestion(f)) return "question";
@@ -5846,7 +5858,7 @@ async function migrate(root, l) {
 function takenBack(copies, e) {
   const same2 = copies.filter((r) => e.id === `${r.id}/${e.findingId}`);
   const gone = same2.flatMap(settledOf).filter((x) => x.id === e.id);
-  return gone.some((x) => x.at && x.at >= since(e)) || gone.some((x) => !x.at) && !same2.some((r) => entriesOf(r, "").some((x) => x.id === e.id));
+  return gone.some((x) => dated(x.at) && compareSaid(x, said(e)) > 0) || gone.some((x) => !dated(x.at)) && !same2.some((r) => entriesOf(r, "").some((x) => x.id === e.id));
 }
 async function reviewCopies(root) {
   const dir = reviewsDirOf(root);
@@ -5860,11 +5872,15 @@ async function fold(root, branch, entries, settled) {
   const ledger = await readLedger(root, branch);
   const next = addEntries(ledger, entries, settled);
   if (!next.added) return { ledger, added: 0 };
-  const known2 = new Map(ledger.entries.map((e) => [e.id, since(e)]));
+  const known2 = new Map(ledger.entries.map((e) => [e.id, e]));
   const left = new Set(next.ledger.entries.map((e) => e.id));
   const fresh = [];
-  for (const e of next.ledger.entries) if (known2.get(e.id) !== since(e)) fresh.push({ ...e, commit: e.commit || await decisionCommit(root, branch, e.at) });
-  const gone = [...known2.keys()].filter((id) => !left.has(id)).map((id) => ({ id, at: next.ledger.dropped?.[id] ?? "" }));
+  for (const e of next.ledger.entries) if (!known2.has(e.id) || compareSaid(said(known2.get(e.id)), said(e))) fresh.push({ ...e, commit: e.commit || await decisionCommit(root, branch, e.at) });
+  const dropped = next.ledger.dropped ?? {};
+  const gone = [
+    ...Object.entries(dropped).filter(([id, at2]) => ledger.dropped?.[id] !== at2).map(([id, at2]) => ({ id, at: at2 })),
+    ...[...known2.keys()].filter((id) => !left.has(id) && !dropped[id]).map((id) => ({ id, at: "" }))
+  ];
   const dir = await realReviewsDir(root);
   await excludeReviews(root);
   const out = addEntries(await readLedger(root, branch), fresh, gone);
@@ -5939,7 +5955,7 @@ async function placeOf(root, e, head, diffs) {
 async function decidedBefore(root, l, f, heads, diffs = /* @__PURE__ */ new Map(), tree) {
   let here;
   let near;
-  for (const entry2 of l.entries.filter((e) => e.file === f.file).sort((a, b) => since(a) < since(b) ? 1 : since(a) > since(b) ? -1 : 0)) {
+  for (const entry2 of l.entries.filter((e) => e.file === f.file).sort((a, b) => compareSaid(said(b), said(a)) || (a.id < b.id ? -1 : 1))) {
     const equal = foldTitle(entry2.title) === foldTitle(f.title);
     const quoted = sameText(entry2.quote, f.quote);
     const alike = equal || sameSymptom({ file: entry2.file, title: entry2.title }, { file: f.file, title: f.title });
@@ -5959,12 +5975,13 @@ async function decidedBefore(root, l, f, heads, diffs = /* @__PURE__ */ new Map(
   return entry && { entry, match: "similar" };
 }
 var since = (e) => e.undoneAt ?? e.at;
+var said = (e) => ({ ...e, at: since(e) });
 var emptyLedger = (branch) => ({ schema: "orca-review-decisions/1", branch, entries: [] });
 var ledgerName = (branch) => `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_").slice(0, 80)}.${createHash("sha256").update(branch).digest("hex").slice(0, 12)}.decisions.json`;
 function entriesOf(r, commit) {
   return r.findings.flatMap((f) => {
     const d = f.decision;
-    if (!d?.submitted || d.state !== "dismissed" && !d.choice) return [];
+    if (!d || !handedOver(r, f) || d.state !== "dismissed" && !d.choice) return [];
     return [
       {
         id: entryId(r, f),
@@ -5980,31 +5997,32 @@ function entriesOf(r, commit) {
         ...d.choice ? { choice: d.choice } : {},
         commit,
         at: d.at,
-        ...decidedAt(f) > d.at ? { undoneAt: decidedAt(f) } : {}
+        ...time(f.undoneAt) > time(d.at) ? { undoneAt: f.undoneAt } : {}
       }
     ];
   });
 }
 var entryId = (r, f) => `${r.id ?? r.title}/${f.id}`;
-var settledOf = (r) => r.findings.filter((f) => !f.decision || f.decision.submitted && f.decision.state !== "dismissed" && !f.decision.choice).map((f) => ({ id: entryId(r, f), at: decidedAt(f) }));
+var dated = (at2) => time(at2) > -Infinity;
+var settledOf = (r) => r.findings.filter((f) => !f.decision || f.decision.state !== "dismissed" && !f.decision.choice && handedOver(r, f)).map((f) => ({ id: entryId(r, f), at: decidedAt(f) }));
 function addEntries(l, entries, settled = []) {
   const have = new Map(l.entries.map((e) => [e.id, e]));
   const dropped = { ...l.dropped };
   const latest = /* @__PURE__ */ new Map();
-  for (const x of settled) if (x.at >= (latest.get(x.id) ?? "")) latest.set(x.id, x.at);
+  for (const x of settled) if (!latest.has(x.id) || time(x.at) > time(latest.get(x.id))) latest.set(x.id, x.at);
   const given = new Set(entries.map((e) => e.id));
   let added = 0;
   for (const [id, at2] of latest) {
     const was = have.get(id);
-    if (!was || (at2 ? at2 < since(was) : given.has(id))) continue;
+    if (dated(at2) ? was ? compareSaid({ at: at2 }, said(was)) < 0 : time(at2) <= time(dropped[id]) : !was || given.has(id)) continue;
     have.delete(id);
-    if (at2) dropped[id] = at2;
+    if (dated(at2)) dropped[id] = at2;
     added++;
   }
   for (const e of entries) {
     const was = have.get(e.id);
-    if ([was ? since(was) : "", dropped[e.id] ?? "", latest.get(e.id) ?? ""].some((at2) => at2 >= since(e))) continue;
-    have.set(e.id, was?.at === e.at ? { ...was, undoneAt: since(e) } : e);
+    if (was ? compareSaid(said(was), said(e)) >= 0 : e.id in dropped && compareSaid({ at: dropped[e.id] }, said(e)) > 0) continue;
+    have.set(e.id, was && unchanged(was, e) ? { ...was, undoneAt: since(e) } : e);
     delete dropped[e.id];
     added++;
   }
@@ -6066,8 +6084,9 @@ var CODE_REVIEW_SCALE = [
   { id: "nit", label: "nit", rank: 1, tone: "minor", batch: true },
   { id: "pre_existing", label: "pre-existing", rank: 2, tone: "info", batch: true }
 ];
+var SELF_REVIEW_SCHEMA = "self-review-report/1";
 function detectImport(data) {
-  if (isObj4(data) && data.schema === "self-review-report/1") return "self-review";
+  if (isObj4(data) && data.schema === SELF_REVIEW_SCHEMA) return "self-review";
   const list = Array.isArray(data) ? data : isObj4(data) ? data.findings : void 0;
   if (Array.isArray(list) && list.every((f) => isObj4(f) && typeof f.file === "string" && typeof f.summary === "string")) return "code-review";
   return void 0;
@@ -6274,7 +6293,6 @@ async function linesOf(top, repo, files, path, side) {
   }
   return f?.hunks ? { at: (n) => shown.get(n), from: `${path} (diff lines only)` } : void 0;
 }
-var RULE_REF = /^\S.*:\d+$/;
 var squash = (s) => s.replace(/\s+/g, " ").trim();
 function findQuote(lines, line, quote) {
   const want = quote.trim().split("\n").map(squash);
@@ -6381,7 +6399,7 @@ ${shaped.errors.join("\n")}`);
     const bad = (m) => void errors.push(`${at2}.${m}`);
     if (f.summary !== void 0 || f.shortTitle !== void 0) f.shortTitle = f.summary ?? f.shortTitle;
     if (f.shortTitle !== void 0 && (typeof f.shortTitle !== "string" || f.shortTitle.length > SUMMARY_MAX)) bad(`summary: at most ${SUMMARY_MAX} characters (it is the list row and the cursor label); it has ${String(f.shortTitle).length}`);
-    if (typeof f.basis === "object" && isObj5(f.basis) && f.basis.kind === "rule" && (typeof f.basis.ref !== "string" || !RULE_REF.test(f.basis.ref)))
+    if (typeof f.basis === "object" && isObj5(f.basis) && f.basis.kind === "rule" && !placeRef(f.basis.ref))
       bad(`basis.ref: a rule needs the guide's place as path:line, e.g. "AGENTS.md:42"`);
     if (f.kind === "decide" && (!Array.isArray(f.options) || f.options.length < 2)) bad("options: a decide finding needs at least 2 options for the person to pick from");
     if (opts.strict) {
@@ -6421,10 +6439,10 @@ ${shaped.errors.join("\n")}`);
         warnings.push(`${at2}: line ${line} corrected to ${found}, where the quote is`);
       }
     }
-    if (isObj5(f.basis) && f.basis.kind === "rule" && typeof f.basis.ref === "string" && RULE_REF.test(f.basis.ref) && typeof f.basis.quote === "string") {
-      const gline = Number(/:(\d+)$/.exec(f.basis.ref)[1]);
-      const ref = f.basis.ref.replace(/:\d+$/, "");
-      const gpath = await fromTop(ref, [{ line: gline, quote: f.basis.quote }]);
+    const place = isObj5(f.basis) && f.basis.kind === "rule" ? placeRef(f.basis.ref) : void 0;
+    if (place && isObj5(f.basis) && typeof f.basis.quote === "string") {
+      const gline = place.line;
+      const gpath = await fromTop(place.path, [{ line: gline, quote: f.basis.quote }]);
       const gtext = isRepoPath(gpath) ? await guideText(gpath) : void 0;
       const gl = gtext === void 0 ? void 0 : linesIn(gtext, gpath);
       const found = gl && findQuote(gl, gline, f.basis.quote);
@@ -6608,30 +6626,30 @@ async function previousFindings(dir, id, head, previous) {
   if (named?.ok) return named.review.findings;
   if (head === void 0) return [];
   const names = (await readdir3(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
-  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat3(join4(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
-  for (const { n } of dated.sort((a, b) => b.t - a.t)) {
+  const dated2 = await Promise.all(names.map(async (n) => ({ n, t: (await stat3(join4(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
+  for (const { n } of dated2.sort((a, b) => b.t - a.t)) {
     const p = parseReview(await readFile3(join4(dir, n), "utf8").catch(() => ""));
     if (p.ok && p.review.repo?.head === head) return p.review.findings;
   }
   return [];
 }
-async function reviewImport(args, ctx) {
-  let data = args.data;
-  if (data === void 0) {
-    const p = args.path;
-    if (typeof p !== "string" || !isAbsolute2(p) || !p.endsWith(".json")) fail("path: expected the absolute path of a .json report (or pass data)");
-    const root = await workspaceRoot(args, ctx);
-    if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be inside the workspace ${root}`);
-    const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));
-    if (!real.startsWith(root + sep2)) fail(`path: must be inside the workspace ${root}`);
-    if ((await stat3(real)).size > MAX_FILE_BYTES) fail("report is too large");
-    const raw = await readFile3(real, "utf8");
-    try {
-      data = JSON.parse(raw);
-    } catch (e) {
-      fail(`path: not JSON: ${e.message}`);
-    }
+async function readReport(args, ctx) {
+  const p = args.path;
+  if (typeof p !== "string" || !isAbsolute2(p) || !p.endsWith(".json")) fail("path: expected the absolute path of a .json report (or pass data)");
+  const root = await workspaceRoot(args, ctx);
+  if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be inside the workspace ${root}`);
+  const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));
+  if (!real.startsWith(root + sep2)) fail(`path: must be inside the workspace ${root}`);
+  if ((await stat3(real)).size > MAX_FILE_BYTES) fail("report is too large");
+  const text2 = await readFile3(real, "utf8");
+  try {
+    return { text: text2, data: JSON.parse(text2) };
+  } catch (e) {
+    return fail(`path: not JSON: ${e.message}`);
   }
+}
+async function reviewImport(args, ctx) {
+  const data = args.data === void 0 ? (await readReport(args, ctx)).data : args.data;
   let imported;
   try {
     imported = importReview(data);
@@ -6723,9 +6741,9 @@ async function reviewReply(args, ctx) {
 }
 async function commitFiles(root, commit) {
   if (/^parent /m.test((await run(root, ["cat-file", "-p", commit])).split("\n\n")[0])) return gitDiff(root, `${commit}~1`, commit);
-  const empty = (await run(root, ["hash-object", "-t", "tree", "/dev/null"])).trim();
-  return parseUnifiedDiff(await run(root, [...DIFF, "-U3", empty, commit, "--"]));
+  return parseUnifiedDiff(await run(root, [...DIFF, "-U3", await emptyTree(root), commit, "--"]));
 }
+var emptyTree = async (root) => (await run(root, ["hash-object", "-t", "tree", "/dev/null"])).trim();
 var fixedFile = (files, path) => files.find((d) => d.path === path && fileStatus(d) !== "deleted") ?? files.find((d) => d.previousPath === path) ?? files.find((d) => d.path === path);
 async function reviewAttachFix(args, ctx) {
   const { file, root } = await locate(args, ctx);
@@ -6739,6 +6757,7 @@ async function reviewAttachFix(args, ctx) {
   if (status !== "fixing" && status !== "done") fail('status: expected "fixing" or "done"');
   if (!Array.isArray(args.fixes) || args.fixes.length === 0 && status !== "done") fail('fixes: expected a non-empty array of { findingId, hunks? } (empty only with status "done", when every accepted finding has its answer)');
   const r = await load(file);
+  const asRead = r;
   let commitDiff;
   let wholeTree;
   let base;
@@ -6767,9 +6786,9 @@ async function reviewAttachFix(args, ctx) {
     let moved = where;
     let gone = false;
     if (commit === void 0 && hunks !== void 0) {
-      base = await gitHead(root) || fail(`${root} has no commit yet to compare with: commit the fix and pass commit`);
+      base = await gitHead(root) || await emptyTree(root);
     } else if (commit === void 0) {
-      if (!await gitHead(root)) fail(`${root} has no commit yet to compare with: commit the fix and pass commit`);
+      if (!await gitHead(root)) fail(`${root} has no commit yet to compare with: pass the fix's hunks, or commit it and pass commit`);
       const w = await gitWorkingDiff(root, path);
       base = w.base;
       let got = fixedFile(w.files, path);
@@ -6803,8 +6822,12 @@ ${unexplained.join("\n")}`);
   await updateReview(file, (r2) => {
     if (r2.status === "open") return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"';
     const fixed = r2.findings.filter((f) => byId.has(f.id));
-    const lost = [...byId.keys()].filter((id) => !fixed.some((f) => f.id === id));
-    if (lost.length) return `fixes[]: no finding ${lost.join(", ")} any more: the review changed while this call read the fix; call review_get_decisions and send the rest`;
+    const named = new Set([...byId].flatMap(([id, fix]) => [id, ...(fix.notes ?? []).flatMap((n) => n?.findingId ?? [])]));
+    const lost = [...named].filter((id) => {
+      const [was, is] = [asRead, r2].map((x) => x.findings.find((f) => f.id === id));
+      return !is || is.file !== was?.file || is.title !== was.title;
+    });
+    if (lost.length) return `fixes[]: no finding ${lost.join(", ")} any more as this call read it (gone, or another finding has its id): the review changed meanwhile; call review_get_decisions and send the rest`;
     const ids = (l) => l.map((f) => f.id).join(", ");
     const notSent = fixed.filter((f) => f.decision?.state !== "accepted" || !handedOver(r2, f));
     if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${ids(notSent)}. Leave them out (nothing else left: fixes [] with status "done"); one the person hands over later comes back as accepted`;
@@ -7132,7 +7155,7 @@ var TOOLS = [
   },
   {
     name: "review_get_decisions",
-    description: "Read what the human decided: status (open = still reviewing, submitted = finished, act on it), each finding\u2019s state and decision, and the human\u2019s comments. The human has one comment box per finding, so you must classify each entry of comments[]: a question (asks something, wants an explanation) gets an answer with review_answer; an instruction or note (says what to change or remember) is applied when you fix that finding, no reply needed. handedOver: true means the human handed the finding to you and is waiting: reply with review_answer soon, even for an instruction (say what you will do). pendingQuestions lists those waiting findings (last comment). notes are older line notes outside any finding.",
+    description: "Read what the human decided: status (open = still reviewing, submitted = finished, act on it), each finding\u2019s state and decision, and the human\u2019s comments. The human has one comment box per finding, so you must classify each entry of comments[]: a question (asks something, wants an explanation) gets an answer with review_answer; an instruction or note (says what to change or remember) is applied when you fix that finding, no reply needed. handedOver: true means the human handed the finding to you and is waiting: reply with review_answer soon, even for an instruction (say what you will do). pendingQuestions lists the newest question of each finding that still waits for an answer, also when a note follows it. notes are older line notes outside any finding.",
     inputSchema: { type: "object", properties: LOCATE }
   },
   {
@@ -7255,6 +7278,7 @@ export {
   TOOLS,
   ToolError,
   callTool,
+  readReport,
   save,
   updateReview
 };

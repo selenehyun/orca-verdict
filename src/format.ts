@@ -256,6 +256,12 @@ export const isPlace = (shown: ReadonlyMap<string, ReadonlySet<number> | undefin
   const at = (n: unknown) => isLineNo(n) && typeof path === 'string' && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true))
   return at(line) && (endLine === undefined || (at(endLine) && (endLine as number) >= (line as number)))
 }
+/** A rule's place (`basis.ref`), path:line split at the last `:` (a path may hold spaces and `:`); undefined for any other text. The
+ *  one rule: review_create takes only such a ref, and the card opens its path; a file holding another still opens. */
+export const placeRef = (ref: unknown): { path: string; line: number } | undefined => {
+  const [, path, line] = (typeof ref === 'string' && /^(.+):(\d+)$/.exec(ref)) || []
+  return isRepoPath(path) && isLineNo(Number(line)) ? { path, line: Number(line) } : undefined
+}
 /** `want`, or with the first free suffix (-2, -3 …) when it is used. */
 export const freeId = (want: string, used: (id: string) => boolean): string => {
   let id = want

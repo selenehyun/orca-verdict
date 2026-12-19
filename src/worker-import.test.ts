@@ -66,5 +66,17 @@ test('open latest imports a newer self-review report once and opens it; a change
   await worker.command('review.openLatest')
   assert.match((host.callsOf('statusBar.update').at(-1) as { text: string }).text, /셀프 리뷰를 가져오지 못했어요|Couldn't import the self-review/)
   assert.match(String(await worker.command('review.openLatest')), /^Opened /)
+  // So is a report of another schema, and Markdown that cannot be read.
+  const said = async () => {
+    await worker!.command('review.openLatest')
+    return (host.callsOf('statusBar.update').at(-1) as { text: string; tooltip: string })
+  }
+  await write({ schema: 'self-review-report/2' })
+  await touch(40)
+  assert.match((await said()).tooltip, /self-review-report\/2/)
+  await mkdir(join(root, '_workspace', 'code-review', 'other', '01_a.md'), { recursive: true })
+  await utimes(join(root, '_workspace', 'code-review', 'other', '01_a.md'), new Date(Date.now() + 50_000), new Date(Date.now() + 50_000))
+  assert.match((await said()).tooltip, /EISDIR/)
+  assert.match(String(await worker.command('review.openLatest')), /^Opened /, 'both were said')
   assert.deepEqual(worker.refusals, [])
 })
