@@ -28,7 +28,7 @@ sequenceDiagram
 | `src/decisions.ts` | Pure reducer (accept, dismiss, choose, undo, ask, note, submit) and progress counts; what counts as news for a notification; 마지막으로 본 이후 (what is new since the person's snapshot); and the rules for v4 findings: summary length, soft warnings (title too long or a defect name, message too long, Never Review categories), which action section a finding goes to, the fix hunks no finding claims (`looseHunks`) |
 | `src/ledger-io.ts` | The per-branch decision ledger: entries from submitted decisions, matching a new finding to an old decision (`sameSymptom`), and (Node) reading, writing and `git diff` since the decision's commit |
 | `src/import.ts` | Maps a self-review `10_report.json` or Claude Code code-review findings to `review_create` input |
-| `src/git.ts` | `git diff base..head` → files and hunks (worker and MCP only) |
+| `src/git.ts` | `git diff base...head` → files and hunks (worker and MCP only) |
 | `src/explain.ts` | Walkthrough stops (claim, code, each trace hop) and the check that a step's file, lines and snippet are real |
 | `src/diff-model.ts` | A file's hunks as Monaco's two texts, real line numbers per model line, where each card's view zone goes; the unified/split toggle state (review-wide mode, per-file overrides) |
 | `src/panel-model.ts` | The left panel as data: sections (one per scale level, `batch` levels last / 판단 완료), same-cause groups, the waiting and answered marks, answered groups first (`groupId`, else same title), counts, what a `batch` level's accept-all / dismiss-all acts on (`bulkIds`) and the finding-free files (seen = opened) |
@@ -276,7 +276,7 @@ The v3 shape below still holds for everything else.
   files: [{                            // required, non-empty; paths unique
     path: string,
     status?: 'modified' | 'added' | 'untracked' | 'deleted',  // default: from the hunks (-0,0 → added, +0,0 → deleted)
-    hunks?: [{                         // leave out to have the worker read `git diff base..head` (needs repo)
+    hunks?: [{                         // leave out to have the worker read `git diff base...head` (needs repo)
       header?: string,                 // e.g. "@@ -18,12 +19,15 @@"
       lines: [{ type: 'add' | 'del' | 'ctx', oldNo?: number, newNo?: number, text: string }]
     }],

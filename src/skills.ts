@@ -116,7 +116,7 @@ export const importPrompt = (path: string, name: string, workspace?: string, run
 /** Runs one skill and says how to report it; review_skill_done returns the next one's prompt. */
 export const runSkillPrompt = (path: string, name: string, workspace?: string, run?: string) =>
   [
-    `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base..head, or its files), reviewing only, without changing code.`,
+    `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base...head, or its files), reviewing only, without changing code.`,
     `Put its findings into that review: review_import { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
     `When it has finished, also with no findings, call ${doneCall(path, name, workspace, run)}.`,
     `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with the same name and run, status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,

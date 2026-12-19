@@ -4427,7 +4427,7 @@ function finishSkill(r, name, status, note, run2) {
 var at = (path, workspace) => `${workspace ? `workspace: "${workspace}", ` : ""}path: "${path}"`;
 var doneCall = (path, name, workspace, run2) => `review_skill_done { ${at(path, workspace)}, name: "${name}"${run2 ? `, run: "${run2}"` : ""}, status: "done" }`;
 var runSkillPrompt = (path, name, workspace, run2) => [
-  `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base..head, or its files), reviewing only, without changing code.`,
+  `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base...head, or its files), reviewing only, without changing code.`,
   `Put its findings into that review: review_import { ${workspace ? `workspace: "${workspace}", ` : ""}into: "${path}", skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${workspace ? `workspace: "${workspace}", ` : ""}into: "${path}", skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
   `When it has finished, also with no findings, call ${doneCall(path, name, workspace, run2)}.`,
   `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with the same name and run, status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
@@ -5090,13 +5090,15 @@ function parseUnifiedDiff(diff) {
   }
   return files.filter((f) => f.path);
 }
-function gitShow(cwd, ref, path) {
-  if (!isSafeRef(ref)) return Promise.reject(new Error("ref must be a plain git ref"));
-  if (!isRepoPath(path)) return Promise.reject(new Error("path must be inside the repository"));
+async function gitShow(cwd, ref, path) {
+  const refs = ref.split("...");
+  if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error("ref must be a plain git ref");
+  if (!isRepoPath(path)) throw new Error("path must be inside the repository");
+  const at2 = refs.length === 2 ? (await run(cwd, ["merge-base", ...refs])).trim() : ref;
   return new Promise(
     (resolve3, reject) => execFile(
       "git",
-      ["-C", cwd, "show", `${ref}:${path}`],
+      ["-C", cwd, "show", `${at2}:${path}`],
       { maxBuffer: 8 * 1024 * 1024 },
       (error, stdout) => error ? reject(new Error(`${path} is not in ${ref}`)) : resolve3(stdout)
     )
@@ -5104,15 +5106,9 @@ function gitShow(cwd, ref, path) {
 }
 function gitDiff(cwd, base, head) {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error("base and head must be plain git refs"));
-  return new Promise(
-    (resolve3, reject) => execFile(
-      "git",
-      ["-C", cwd, "diff", "--no-color", "--no-ext-diff", "-U3", `${base}..${head}`, "--"],
-      { maxBuffer: 16 * 1024 * 1024 },
-      (error, stdout) => error ? reject(new Error(`git diff failed: ${error.message}`)) : resolve3(parseUnifiedDiff(stdout))
-    )
-  );
+  return run(cwd, [...DIFF, "-U3", `${base}...${head}`, "--"]).then(parseUnifiedDiff);
 }
+var DIFF = ["diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"];
 var run = (cwd, args, ok = [0]) => new Promise(
   (resolve3, reject) => execFile(
     "git",
@@ -5121,12 +5117,13 @@ var run = (cwd, args, ok = [0]) => new Promise(
     (error, stdout) => error && !ok.includes(Number(error.code)) ? reject(new Error(`git ${args[0]} failed: ${error.message}`)) : resolve3(stdout)
   )
 );
+var literal = (path) => `:(literal)${path}`;
 async function gitWorkingDiff(cwd, path) {
   if (!isRepoPath(path)) throw new Error("path must be inside the repository");
   const base = (await run(cwd, ["rev-parse", "HEAD"])).trim();
-  let out = await run(cwd, ["diff", "--no-color", "--no-ext-diff", "-U3", "HEAD", "--", path]);
-  if (!out.trim() && (await run(cwd, ["ls-files", "--others", "--exclude-standard", "--", path])).trim())
-    out = await run(cwd, ["diff", "--no-color", "--no-ext-diff", "-U3", "--no-index", "--", "/dev/null", path], [0, 1]);
+  let out = await run(cwd, [...DIFF, "-U3", "HEAD", "--", literal(path)]);
+  if (!out.trim() && (await run(cwd, ["ls-files", "--others", "--exclude-standard", "--", literal(path)])).trim())
+    out = await run(cwd, [...DIFF, "-U3", "--no-index", "--", "/dev/null", path], [0, 1]);
   return { base, files: parseUnifiedDiff(out) };
 }
 var gitHead = (cwd) => run(cwd, ["rev-parse", "HEAD"]).then((x) => x.trim(), () => "");
@@ -5228,6 +5225,7 @@ async function addExclude(root) {
 `);
 }
 async function branchOf(root, fallback) {
+  if (fallback && fallback !== "HEAD" && isSafeRef(fallback) && await run(root, ["rev-parse", "--verify", "-q", `refs/heads/${fallback}`]).then(() => true, () => false)) return fallback;
   const b = (await run(root, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "")).trim();
   return b && b !== "HEAD" ? b : fallback && isSafeRef(fallback) ? fallback : "HEAD";
 }
@@ -5253,9 +5251,14 @@ async function writeLedger(root, l) {
   await writeFile(tmp, JSON.stringify(l, null, 2) + "\n", { flag: "wx" });
   await rename(tmp, file);
 }
+async function decisionCommit(root, branch, r) {
+  const first = r.findings.flatMap((f) => f.decision?.submitted ? [f.decision.at] : []).sort()[0];
+  const then = first ? (await run(root, ["log", "-g", "-1", "--format=%H", `--before=${first}`, branch, "--"]).catch(() => "")).trim() : "";
+  return then || (await run(root, ["rev-parse", "--verify", "-q", `${branch}^{commit}`]).catch(() => "")).trim() || await gitHead(root) || "HEAD";
+}
 async function recordDecisions(root, review) {
   const branch = await branchOf(root, review.repo?.head);
-  const entries = entriesOf(review, await gitHead(root) || "HEAD");
+  const entries = entriesOf(review, await decisionCommit(root, branch, review));
   if (!entries.length) return { branch, added: 0 };
   const { ledger, added } = addEntries(await readLedger(root, branch), entries);
   if (added) await writeLedger(root, ledger);
@@ -5282,7 +5285,7 @@ async function syncedLedger(root, branch) {
     const h = r.repo?.head;
     const mine = r.status === "open" || !h || h === "HEAD" ? false : h === branch || /^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", h, branch]).then((b) => b.startsWith(h), () => void 0);
     if (mine === void 0) continue;
-    const entries = mine ? entriesOf({ ...r, id: r.id ?? name.slice(0, -".orcareview".length) }, head) : [];
+    const entries = mine ? entriesOf({ ...r, id: r.id ?? name.slice(0, -".orcareview".length) }, await decisionCommit(root, branch, r)) : [];
     const next = addEntries(ledger, entries);
     read.set(tag, entries.map((e) => e.id));
     ledger = next.ledger;
@@ -5294,7 +5297,7 @@ async function syncedLedger(root, branch) {
 }
 async function placeChanged(root, e) {
   if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return false;
-  const out = await run(root, ["diff", "--no-color", "--no-ext-diff", "-U0", e.commit, "--", e.file]).catch(() => "");
+  const out = await run(root, [...DIFF, "-U0", e.commit, "--", literal(e.file)]).catch(() => "");
   const hunks = parseUnifiedDiff(out).flatMap((f) => f.hunks ?? []);
   const near = (n) => n !== void 0 && Math.abs(n - e.line) <= 3;
   const quote = e.quote?.trim();
@@ -5345,7 +5348,7 @@ function addEntries(l, entries) {
 var norm2 = (s) => s.replace(/\s+/g, " ").trim();
 function sameSymptom(e, f) {
   if (e.file !== f.file) return false;
-  if (e.quote && f.quote && norm2(e.quote) === norm2(f.quote)) return true;
+  if (e.quote && f.quote && norm2(e.quote) === norm2(f.quote) && Math.abs(e.line - f.line) <= 3) return true;
   const mine = [e.title, e.summary ?? ""].filter(Boolean);
   const theirs = [f.title, f.shortTitle ?? ""].filter(Boolean);
   return theirs.some((x) => repeatsCard(x, mine)) || mine.some((x) => repeatsCard(x, theirs));
@@ -5574,7 +5577,7 @@ async function linesOf(root, repo, files, path, side) {
   const f = files.find((x) => x.path === path);
   if (f?.content?.[side] !== void 0) return whole(f.content[side], `${path} (content.${side})`);
   if (repo) {
-    const ref = side === "head" ? repo.head : repo.base;
+    const ref = side === "head" ? repo.head : `${repo.base}...${repo.head}`;
     const text2 = await gitShow(root, ref, path).catch(() => void 0);
     if (text2 !== void 0) return whole(text2, `${path} at ${ref}`);
     if (side === "head" && isRepoPath(path)) {
@@ -5632,7 +5635,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
   if (files === void 0) {
     if (!repo) fail("files: give the diff, or repo { base, head } to read it from git");
     files = await gitDiff(root, repo.base, repo.head);
-    if (files.length === 0) fail(`git diff ${repo.base}..${repo.head} is empty`);
+    if (files.length === 0) fail(`git diff ${repo.base}...${repo.head} is empty`);
   }
   const shaped = parseReview(JSON.stringify({ version: 4, title, files, findings: [], ...repo ? { repo } : {} }));
   if (!shaped.ok) return fail(`invalid review:
@@ -5717,7 +5720,7 @@ ${shaped.errors.join("\n")}`);
       continue;
     }
     if (file2 && typeof f.title === "string") {
-      const probe = { file: file2, title: f.title, ...typeof f.shortTitle === "string" ? { shortTitle: f.shortTitle } : {}, ...typeof f.quote === "string" ? { quote: f.quote } : {} };
+      const probe = { file: file2, line: f.line, title: f.title, ...typeof f.shortTitle === "string" ? { shortTitle: f.shortTitle } : {}, ...typeof f.quote === "string" ? { quote: f.quote } : {} };
       const e = matchEntry(ledger, probe);
       if (e && !await placeChanged(root, e)) {
         dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` });
@@ -5727,7 +5730,7 @@ ${shaped.errors.join("\n")}`);
         f.revisit = { state: e.state, ...e.reason ? { reason: e.reason } : {}, ...e.text ? { text: e.text } : {}, ...e.choice ? { choice: e.choice } : {}, commit: e.commit, at: e.at };
         if (!taken.has(e.findingId)) f.id = e.findingId;
       }
-      const same = !f.revisit && earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle, quote: x.quote }, probe));
+      const same = !f.revisit && earlier.find((x) => sameSymptom({ file: x.file, line: x.line, title: x.title, summary: x.shortTitle, quote: x.quote }, probe));
       if (same && !taken.has(same.id) && same.id !== f.id) {
         warnings.push(`${at2}: id ${String(f.id)} \u2192 ${same.id}, the same finding in the previous review`);
         f.id = same.id;

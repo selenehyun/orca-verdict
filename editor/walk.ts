@@ -30,7 +30,7 @@ function fileText(ref: CodeRef, path: string): Promise<FileText> {
       embedded !== undefined
         ? Promise.resolve({ text: embedded })
         : r.repo
-          ? orca.plugin.request('file.read', { ...inWorkspace(r), ref: r.repo[ref], path }).then(
+          ? orca.plugin.request('file.read', { ...inWorkspace(r), ref: ref === 'base' ? `${r.repo.base}...${r.repo.head}` : r.repo.head, path }).then(
               ({ text }) => ({ text }),
               (e: Error) => ({ error: why(e) })
             )
