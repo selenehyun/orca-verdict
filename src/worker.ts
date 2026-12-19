@@ -532,8 +532,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         release(terminalId)
         continue
       }
-      // Not shown (a newer focus won): the call stays on the item for the next click.
-      if (!r.focused) return 'The agent terminal was not shown'
+      // Not shown (a newer focus won): the call stays on the item, and the click goes on to the next one.
+      if (!r.focused) continue
       release(terminalId)
       return 'Showing the agent terminal'
     }

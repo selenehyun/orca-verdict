@@ -394,7 +394,7 @@ function cardFoot(f: Finding) {
       kbtn(t('fix.reopen'), 'R', { 'aria-keyshortcuts': 'R', 'data-anchor': 'btn.reopen' }, () => fixVerdict(f.id, 'reopened')),
       kbtn(t('action.comment'), 'C', { 'aria-keyshortcuts': 'C', 'data-anchor': 'btn.ask' }, startComment)
     )
-  if (f.options?.length)
+  if (f.options?.length && needsDecision(f))
     return h(
       'div',
       { class: 'card-foot options', role: 'toolbar', 'aria-label': t('aria.decision'), 'data-anchor': 'card.actions' },
@@ -724,7 +724,7 @@ export function bindKeys() {
       else if ((key === 'a' || key === 'A') && current() && fixPending(current()!)) fixVerdict(currentId!, 'ok')
       else if ((key === 'r' || key === 'R') && current() && fixPending(current()!)) fixVerdict(currentId!, 'reopened')
       else if (key === 'n' || key === 'N') stepDelta()
-      else if (/^[1-9]$/.test(key) && current()?.options?.[Number(key) - 1]) choose(currentId!, current()!.options![Number(key) - 1])
+      else if (/^[1-9]$/.test(key) && current()?.options?.[Number(key) - 1] && needsDecision(current()!)) choose(currentId!, current()!.options![Number(key) - 1])
       // A decide card is decided by picking an option, not by A or D.
       else if ('aAdD'.includes(key) && current()?.options?.length) return
       else if (key === 'a' || key === 'A') accept()

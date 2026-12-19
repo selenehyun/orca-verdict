@@ -101,7 +101,13 @@ export function reduce(review: Review, action: Action): Result {
         review: {
           ...review,
           status: 'submitted',
-          findings: review.findings.map((f) => (f.decision ? { ...f, decision: { ...f.decision, submitted: true } } : f))
+          // A finding seen outside the change keeps no decision (one an older build let it take is dropped here).
+          findings: review.findings.map((f) => {
+            if (!f.decision) return f
+            if (needsDecision(f)) return { ...f, decision: { ...f.decision, submitted: true } }
+            const { decision: _drop, ...rest } = f
+            return rest
+          })
         }
       }
   }

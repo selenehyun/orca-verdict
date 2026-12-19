@@ -225,7 +225,8 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
         return until(async () => {
           const s = await d.state(item.session)
           if (s === undefined) throw new Error(coded('skills.fail.gone'))
-          if (s === 'working') worked = true
+          // A prompt on screen (a permission for the skill) means it started too.
+          if (s === 'working' || ASKS.has(s)) worked = true
           else if (!worked && d.now() - sent > o.startMs) throw new Error(coded('skills.fail.notStarted'))
           return worked && end.has(s)
         })

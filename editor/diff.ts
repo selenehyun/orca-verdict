@@ -1,7 +1,7 @@
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
 import { fileStatus, type FileStatus, type Hunk, isOneSided, type Review, type ReviewFile } from '../src/format'
-import { orderFindings } from '../src/decisions'
+import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { failNote, type HubHost } from './github'
@@ -68,7 +68,7 @@ export function renderDiff(r: Review) {
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
   // A finding seen outside the change may sit in a file the diff does not have: that file gets a section of its cards.
-  const outside = [...new Set(r.findings.map((f) => f.file))].filter((p) => !r.files.some((f) => f.path === p)).map((path): ReviewFile => ({ path }))
+  const outside = [...new Set(r.findings.filter((f) => !needsDecision(f)).map((f) => f.file))].filter((p) => !r.files.some((f) => f.path === p)).map((path): ReviewFile => ({ path }))
   ;[...r.files, ...outside].forEach((file, i) => {
     let s = sections.get(file.path)
     if (!s) {

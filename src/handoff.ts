@@ -168,7 +168,8 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   if (o.sessionId || o.anyLive) {
     const find = async () => {
       const live = (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => a.terminalId && (o.sessionId ? a.sessionId === o.sessionId : true))
-      return live.sort((a, b) => Number(IDLE.has(b.state)) - Number(IDLE.has(a.state)) || b.stateStartedAt - a.stateStartedAt)[0]
+      // Idle first, one waiting on the person last (a working one queues the prompt), then the newest.
+      return live.sort((a, b) => Number(IDLE.has(b.state)) - Number(IDLE.has(a.state)) || Number(ASKS.has(a.state)) - Number(ASKS.has(b.state)) || b.stateStartedAt - a.stateStartedAt)[0]
     }
     // Subscribed before the first look, so an answer given in between still wakes the wait.
     const waiter = agentWaiter(orca, inWorkspace(ws.id))
