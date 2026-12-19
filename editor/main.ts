@@ -637,7 +637,7 @@ async function bindHome(r: Review) {
     home = await orca.plugin
       .request('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) })
       .then(
-        (x) => x.workspacePath,
+        (x) => (x.gen && waits.seen(x.gen), x.workspacePath),
         async (e: unknown) => {
           const code = codeOf(String(e))
           if (code === 'workspace.remote') return ((tries = 0), (unreachable = textOf(String(e))), render(), undefined)

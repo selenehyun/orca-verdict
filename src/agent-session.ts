@@ -185,9 +185,11 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   const drives = new Map<string, Drive>()
   /** Runs saved before their file says they run: a worker gone in between leaves a record the next one takes over. */
   const pending = new Map<string, Drive>()
+  /** Runs this worker has driven (adopt leaves them alone). */
+  const driven = new Set<string>()
   const born = generation
   // Orca refuses a stored value that holds an undefined key (`owed` and `sent` are cleared that way): JSON drops those keys.
-  const save = () => (driveSaves = driveSaves.then(() => orca.storage.set(DRIVES_KEY, JSON.parse(JSON.stringify(Object.fromEntries([...pending, ...drives]))))).catch((e: unknown) => orca.log(`skill runs not saved: ${String(e)}`)))
+  const save = () => (driveSaves = driveSaves.then(() => orca.storage.set(DRIVES_KEY, JSON.parse(JSON.stringify(Object.fromEntries([...drives, ...pending]))))).catch((e: unknown) => orca.log(`skill runs not saved: ${String(e)}`)))
   let driveSaves: Promise<unknown> = orca.storage.get(DRIVES_KEY).then(
     (v) => {
       for (const [file, d] of Object.entries((v ?? {}) as Record<string, Drive>)) if (d?.ws?.id) drive(file, d, true)
@@ -195,6 +197,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     (e: unknown) => orca.log(`skill runs not read: ${String(e)}`)
   )
   const drive = (file: string, state: Drive, takenOver = false) => {
+    if (state.run) driven.add(state.run)
     const had = drives.get(file)
     // The last run's driver has not seen its run end yet: it goes on with this one.
     if (had) return void ((had.run = state.run), (had.owed = state.owed), save())
@@ -304,7 +307,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     if (drives.has(file) || pending.has(file) || starting.has(file)) return
     const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
     const id = p.ok && runActive(p.review) ? p.review.skillRun?.id : undefined
-    if (id && !drives.has(file)) drive(file, { ws, ...(workspace ? { workspace } : {}), run: id }, true)
+    // Not one this worker drove: its driver stopped on an error, and taking it over would type the skill again.
+    if (id && !driven.has(id) && !drives.has(file) && !pending.has(file) && !starting.has(file)) drive(file, { ws, ...(workspace ? { workspace } : {}), run: id }, true)
   }
   // One run at a time per file: a second press (another tab) while this file's run starts is refused.
   const starting = new Set<string>()
@@ -455,8 +459,9 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
         s.status.trace = s.trace.path
       }
     }
-    // A newer open replaced this one while the trace setting was read: that one closed it, and it never starts.
-    if (superseded()) return gone
+    // A newer open replaced this session while the trace setting was read: that one closed it, and it never starts. One that
+    // reused it (same model and head) counts on this start.
+    if (sessions.get(panel.id) !== s) return gone
     startReaper()
     const t0 = performance.now()
     await director.start()

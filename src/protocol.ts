@@ -61,7 +61,7 @@ declare module 'orca' {
     /** Cancels the question or check being answered for this editor. */
     'explain.cancel': { input: { requestId: string }; output: { ok: boolean } }
     /** The workspace that holds this review's file (found by title and finding ids), once per editor: every later request names it. */
-    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string }; output: { workspacePath: string } }
+    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string }; output: { workspacePath: string; /** The worker generation answering (worker.started). */ gen?: string } }
     /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */
     'review.again': { input: { title: string; findingIds: string[]; workspacePath?: string; /** The review's own id: rounds of one branch share title and finding ids. */ id?: string }; output: { ok: true; gen: string } }
     /** The review file's text on disk, found like review.handoff finds it. */

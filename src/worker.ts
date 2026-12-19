@@ -303,7 +303,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('review.bind', async ({ title, findingIds, workspacePath, id }) => {
     const { file, ws } = await reviewFile(title, findingIds, workspacePath, id)
     if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
-    return { workspacePath: ws.path }
+    return { workspacePath: ws.path, gen: WORKER_GEN }
   })
   // The file's text as it is on disk: the editor puts its tab back to it before the hand-off writes.
   orca.panels.handle('review.diskText', async ({ title, findingIds, workspacePath, id }) => partsOf({ text: await readFile((await reviewFile(title, findingIds, workspacePath, id)).file, 'utf8') }))

@@ -60,8 +60,14 @@ export function workerWaits() {
   return {
     started(gen: string) {
       current = gen
-      for (const [k, w] of waits) if (w.gen !== gen) waits.delete(k), w.end()
+      // A copy: an `end` may add a wait, which this start must not end.
+      for (const [k, w] of [...waits]) if (w.gen !== gen) waits.delete(k), w.end()
     },
+    /** The worker that answered a request while no start was seen yet (it was running before this editor opened). */
+    seen(gen: string) {
+      current ??= gen
+    },
+    now: () => current,
     /** `end` runs once, on a restart; the returned stop is called when the job ends any other way (done, cancel, timeout). */
     watch(gen: string | undefined, end: () => void): () => void {
       const k = {}

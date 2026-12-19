@@ -24,15 +24,18 @@ const handoffBusy = () => !!handoff && !handoff.result && !handoff.error
 let sending: Review | undefined
 let restarted = false
 let unwatch: (() => void) | undefined
-/** Sent: a worker start before the answer may be the one this request woke, so it is only noted. Taken (the answer's `gen`):
- *  that worker's restart ends the wait on the check path. Unsure (no answer): any later start is noted for 확인. */
-function watchHandoff(gen?: string, taken = false) {
+/** Sent or unsure (no answer): a start of another generation than the one running at the press is noted for 확인. Taken (the
+ *  answer's `gen`, which names the worker that has it): that worker's restart ends the wait on the check path. */
+let sentGen: string | undefined
+function watchHandoff(gen = sentGen, taken = false) {
   unwatch?.()
+  if (taken) restarted = false
   unwatch = waits.watch(gen, () => ((restarted = true), taken && toCheck()))
 }
 function sendHandoff(r: Review) {
   sending = r
   restarted = false
+  sentGen = waits.now()
   watchHandoff()
   handoff = { text: coded('handoff.sending') }
   render()
@@ -181,8 +184,9 @@ export function againButton(r: Review) {
     orca.plugin
       .request('review.again', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) }, LONG)
       .then(({ gen }) => {
-        // Its worker restarting ends it like review.againEnded would.
-        unwatchAgain = waits.watch(gen, () => againEnded(coded('worker.restarted')))
+        // Its worker restarting ends it like review.againEnded would (unless that already came).
+        unwatchAgain?.()
+        if (againBusy) unwatchAgain = waits.watch(gen, () => againEnded(coded('worker.restarted')))
         flash(t('again.busyHow'), 4000, false)
       })
       .catch((e: Error) => ((againBusy = false), flash(textOf(why(e))), render()))

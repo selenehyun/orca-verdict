@@ -63,5 +63,5 @@ export async function images({ write }) {
   const stale = results.filter((r) => r.stale)
   if (write) for (const r of stale) copyFileSync(r.shot, join(root, r.path))
   if (write || !stale.length) writeFileSync(seen, inputsKey())
-  return stale.map((r) => `${r.path} is out of date (${r.differ < 0 ? 'new or another size' : `${r.differ} pixels differ`}; now: .shots/${r.shot.split('/').at(-1)})`)
+  return stale.map((r) => `${r.path} is out of date (${r.differ < 0 ? 'new or another size' : `${r.differ} pixels differ`}; now: ${r.shot})`)
 }
