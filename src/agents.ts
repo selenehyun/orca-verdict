@@ -106,17 +106,26 @@ const schemaFile = (schema: object) => {
   return f
 }
 
+/** The spellings codex may look a folder's trust up by. On Windows it folds A-Z (from 0.122 on; as spelled before) and
+ *  tries the real path first, which keeps its \\?\ prefix for a share, a long path or a reserved name; Node drops it. */
+function trustKeys(folder: string): string[] {
+  if (process.platform !== 'win32') return [folder]
+  const full = folder.startsWith('\\\\') ? `\\\\?\\UNC${folder.slice(1)}` : `\\\\?\\${folder}`
+  return [...new Set([folder, full].flatMap((k) => [k, k.replace(/[A-Z]/g, (c) => c.toLowerCase())]))]
+}
 /** Keeps codex from loading the `.codex` folders (MCP servers, hooks, rules) of the checkout `cwd` is in: it starts those
  *  servers outside its sandbox, and a linked worktree inherits its main checkout's trust. Codex asks each folder from cwd up
  *  to the project's root for its own trust first, by real path, so each one up to the disk's root is named; the table is
  *  merged over the person's own. It asks approval for every command in an untrusted folder, which exec refuses: never ask,
- *  the read-only sandbox holds. */
+ *  the read-only sandbox holds. Trust does not cover skills, so their list is left out of the model's instructions; one the
+ *  prompt itself names as `$name` is still read (codex can only turn those off one by one, by name or path). */
 function distrust(cwd: string): string[] {
   const folders = [cwd]
   for (let d = dirname(cwd); d !== folders.at(-1); d = dirname(d)) folders.push(d)
   // A JSON string is a TOML one, but for DEL, which TOML wants escaped.
   const key = (d: string) => JSON.stringify(d).replaceAll('\x7f', '\\u007f')
-  return ['-c', `projects={${folders.map((d) => `${key(d)}={trust_level="untrusted"}`).join(',')}}`, '-c', 'approval_policy="never"']
+  const projects = folders.flatMap(trustKeys).map((d) => `${key(d)}={trust_level="untrusted"}`)
+  return ['-c', `projects={${projects.join(',')}}`, '-c', 'approval_policy="never"', '-c', 'skills.include_instructions=false']
 }
 
 /** The `codex exec` arguments for one turn (the prompt comes on stdin: `-`). Throws when its folder cannot be resolved. */
