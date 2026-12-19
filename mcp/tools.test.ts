@@ -142,6 +142,15 @@ test('rejects path traversal, links and bad input', async () => {
   await assert.rejects(callTool('rm_rf', {}, { cwd: root }), /unknown tool/)
 })
 
+test('parallel writes to one review (an agent’s parallel tool calls) keep every change', async () => {
+  const { root } = await repo()
+  await call(root, 'review_create', { id: 'p', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: FINDINGS })
+  await Promise.all([call(root, 'review_answer', { id: 'p', findingId: 'caps', text: 'one' }), call(root, 'review_answer', { id: 'p', findingId: 'four', text: 'two' })])
+  const r = parseReview(await readFile(join(root, '.orca/reviews/p.orcareview'), 'utf8'))
+  assert.ok(r.ok)
+  if (r.ok) assert.deepEqual(r.review.findings.map((f) => f.thread.map((e) => e.text)), [['one'], ['two']])
+})
+
 test('explain loop: claim at create, the human asks, the agent appends checked steps and answers', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'review-ws-')))
   dirs.push(root)

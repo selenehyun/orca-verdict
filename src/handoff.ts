@@ -9,6 +9,8 @@ import { type Handoff, type HandoffResult, parseReview, type Review, serializeRe
 import { coded } from './i18n'
 import { mergeReview } from './merge'
 import { submissionKey } from './decisions'
+import { updateReview } from '../mcp/tools'
+import { randomUUID } from 'node:crypto'
 
 /** The one prompt every fixing agent gets. Short and stable: the review file says the rest. */
 export const FIX_PROMPT = (file: string) =>
@@ -56,16 +58,17 @@ async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, foun
   return found
 }
 
-/** The review file anywhere in `dirs` (the workspaces, in order) with this title and these finding ids: the
+/** The review file anywhere in `dirs` (the workspaces, in order) with this title and these finding ids, and
+ *  this review id when the editor knows it (rounds of one branch share title and finding ids): the
  *  editor's frame is not told its file's path, so the worker finds it. `.orca/reviews` (where agents write)
  *  is not required: a review opened from elsewhere in the workspace (examples/…) is found too. The newest wins. */
-export async function findReviewFile(dirs: string[], title: string, ids: string[]): Promise<string | undefined> {
+export async function findReviewFile(dirs: string[], title: string, ids: string[], id?: string): Promise<string | undefined> {
   const want = [...ids].sort().join('\n')
   const hits: { file: string; t: number }[] = []
   for (const dir of new Set(dirs)) {
     for (const file of await reviewFiles(dir)) {
       const r = parseReview(await readFile(file, 'utf8').catch(() => ''))
-      if (r.ok && r.review.title === title && r.review.findings.map((f) => f.id).sort().join('\n') === want) hits.push({ file, t: (await stat(file)).mtimeMs })
+      if (r.ok && r.review.title === title && (id === undefined || r.review.id === id) && r.review.findings.map((f) => f.id).sort().join('\n') === want) hits.push({ file, t: (await stat(file)).mtimeMs })
     }
     // The first workspace that has it wins: the review's own comes first.
     if (hits.length) break
@@ -90,12 +93,10 @@ export async function writeSubmitted(file: string, mine: string, base: string): 
     if (!b.ok || !o.ok || !m.ok) throw new Error(coded('handoff.notSubmitted'))
     text = serializeReview(mergeReview(b.review, o.review, m.review))
   }
+  if (!parseReview(text).ok) throw new Error(coded('handoff.notSubmitted'))
   // shortcut: an agent write landing between the read and the rename is lost; the window is a few ms; re-read after the rename if that is ever seen.
-  await atomicWrite(file, text)
-}
-async function atomicWrite(file: string, text: string) {
-  const tmp = `${file}.${Date.now()}.tmp`
-  await writeFile(tmp, text)
+  const tmp = `${file}.${randomUUID()}.tmp`
+  await writeFile(tmp, text, { flag: 'wx' })
   await rename(tmp, file)
 }
 
@@ -137,9 +138,10 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
   const sent = await deliver(orca, ws, FIX_PROMPT(file), { ...o, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) })
   const handoff: Handoff = { ...base, ...sent }
 
-  // Recorded on disk (the editor merges it in like any outside write), so a reopen shows it.
-  const now = (await readReview(file)) ?? review
-  await atomicWrite(file, serializeReview({ ...now, handoff }))
+  // Recorded on disk (the editor merges it in like any outside write), so a reopen shows it; an agent write
+  // meanwhile (it may already be answering) is kept.
+  // The prompt is already delivered: a file that cannot be written now (invalid, too large) only loses the record.
+  await updateReview(file, (now) => ({ ...now, handoff })).catch(() => undefined)
   return { ...handoff, file }
 }
 

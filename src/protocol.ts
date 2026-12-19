@@ -61,10 +61,10 @@ declare module 'orca' {
     /** The workspace that holds this review's file (found by title and finding ids), once per editor: every later request names it. */
     'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string }; output: { workspacePath: string } }
     /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */
-    'review.again': { input: { title: string; findingIds: string[]; workspacePath?: string }; output: { ok: true } }
+    'review.again': { input: { title: string; findingIds: string[]; workspacePath?: string; /** The review's own id: rounds of one branch share title and finding ids. */ id?: string }; output: { ok: true } }
     /** The review file's text on disk, found like review.handoff finds it. */
-    'review.diskText': { input: { title: string; findingIds: string[]; workspacePath?: string }; output: { text: string } }
-    'review.handoff': { input: { title: string; findingIds: string[]; workspacePath?: string; submitted?: { text: string; base: string } }; output: { file: string } }
+    'review.diskText': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string }; output: { text: string } }
+    'review.handoff': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; submitted?: { text: string; base: string } }; output: { file: string } }
     /** Shows the handoff agent's terminal. */
     'review.focusTerminal': { input: { terminalId: string }; output: { focused: boolean } }
     /** With directorTrace on: appends what the cursor did (shown, ended and why, dropped) to this editor's trace file. */
