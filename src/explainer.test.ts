@@ -3,12 +3,14 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, test } from 'orca/testing'
 import { fileWindows, type ExplainAsk } from './explain'
 import { explainArgs, explainPrompt, Explainer, STEPS_SCHEMA, toStep } from './explainer'
 import type { Step } from './format'
 import { setLocale, text } from './i18n'
+import { until } from './test-repo'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
 setLocale('ko')
@@ -26,6 +28,7 @@ const ask: ExplainAsk = {
 let dir = ''
 const explainers: Explainer[] = []
 afterEach(async () => {
+  mock.timers.reset()
   for (const e of explainers.splice(0)) e.close()
   if (dir) await rm(dir, { recursive: true, force: true })
   dir = ''
@@ -68,21 +71,28 @@ test('steps are checked against the format and marked live', () => {
 test('the answer and its steps stream one by one; claims, bad kinds and repeats are dropped', async () => {
   const { e, lines } = await make('ok', 40)
   e.warm()
-  const got: { answer?: string; step?: Step; at: number }[] = []
-  const t0 = performance.now()
-  const r = await e.ask(ask, (live) => got.push({ ...live, at: performance.now() - t0 }))
+  const got: { answer?: string; step?: Step }[] = []
+  // Streamed, not buffered: the second step comes in a later turn of the event loop than the first.
+  let turned = false
+  let apart: boolean | undefined
+  const r = await e.ask(ask, (live) => {
+    got.push(live)
+    const n = got.filter((g) => g.step).length
+    if (n === 1) setImmediate(() => (turned = true))
+    if (n === 2) apart = turned
+  })
   assert.equal(r.error, undefined)
   assert.equal(r.answer, '5xx 응답도 fetch에서는 성공으로 끝나서 재시도 조건에 걸리지 않아요.')
   assert.equal(got[0].answer, r.answer, 'the answer comes first')
   assert.deepEqual(r.steps.map((s) => s.kind), ['code', 'trace'], 'no claim step in an answer')
   assert.deepEqual(got.filter((g) => g.step).map((g) => g.step!.id), ['live-req-1234-2', 'live-req-1234-5'])
   assert.ok(r.steps.every((s) => s.live))
-  assert.ok(got[1].at < got[2].at - 60, 'the first step arrived before the answer ended')
-  assert.ok(r.firstStepMs !== undefined && r.firstStepMs < r.ms)
+  assert.equal(apart, true, 'the steps arrived one by one')
   assert.equal(r.dropped.length, 3)
   assert.match(r.dropped[0], /claim/)
   assert.match(r.dropped[2], /^#4: same place as an existing step \(src\/api\/client.ts:8\)/)
-  await new Promise((res) => setTimeout(res, 300))
+  // The next process starts after the answer: wait for its warm-up turn, not for a fixed time.
+  await until(async () => (await lines()).filter((l) => l.user).length >= 3, 'the next process warms up')
   const log = await lines()
   assert.equal(log.filter((l) => l.spawn).length, 2, 'one process for the turn, a fresh one ready for the next')
   assert.ok(log[0].args!.includes('claude-sonnet-5-5'))
@@ -103,7 +113,14 @@ test('a step at a place the chain already shows is dropped (and logged); the ear
 
 test('the deadline keeps the steps that streamed and says it plainly', async () => {
   const { e } = await make('slow', 50, { totalMs: 300 })
-  const r = await e.ask(ask, () => {})
+  // A fake clock: the deadline passes once the answer streamed (the next pieces are 10 delays away).
+  mock.timers.enable({ apis: ['setTimeout'] })
+  let streamed!: () => void
+  const heard = new Promise<void>((done) => (streamed = done))
+  const asked = e.ask(ask, (live) => live.answer && streamed())
+  await heard
+  mock.timers.tick(300)
+  const r = await asked
   assert.ok(r.answer, 'the answer that streamed is kept')
   assert.equal(r.steps.length, 0)
   assert.match(text(r.error), /^응답이 끝나지 않음/)
@@ -111,7 +128,10 @@ test('the deadline keeps the steps that streamed and says it plainly', async () 
 
 test('no step in time is a timeout', async () => {
   const { e } = await make('ok', 500, { firstStepMs: 100 })
-  const r = await e.ask(ask, () => {})
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const asked = e.ask(ask, () => {})
+  mock.timers.tick(100)
+  const r = await asked
   assert.deepEqual(r.steps, [])
   assert.match(text(r.error), /^응답 시간 초과/)
 })
@@ -126,9 +146,10 @@ test('a missing CLI or a signed-out one is named', async () => {
 })
 
 test('a new question cancels the one still running', async () => {
-  const { e } = await make('slow', 80)
+  const { e, lines } = await make('slow', 80)
   const one = e.ask(ask, () => {})
-  await new Promise((res) => setTimeout(res, 20))
+  // Really in flight: the question reached the CLI (past the warm-up) before the next one comes.
+  await until(async () => (await lines()).some((l) => l.user?.startsWith('EXPLAIN REQUEST')), 'the first question is sent')
   const two = e.ask({ ...ask, requestId: 'req-second' }, () => {})
   assert.equal(text((await one).error), '새 질문으로 중단')
   assert.ok((await two).answer)

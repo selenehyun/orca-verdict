@@ -76,8 +76,10 @@ test('no verdict, the time limit and cancel each end with a reason', async () =>
   assert.match(text((await slow.inv.run(ask, dir, () => {})).error), /시간 초과/)
   await rm(dir, { recursive: true, force: true })
   const c = await make('slow', 5)
-  const p = c.inv.run(ask, dir, () => {})
-  await new Promise((r) => setTimeout(r, 100))
+  let progressed!: () => void
+  const running = new Promise<void>((done) => (progressed = done))
+  const p = c.inv.run(ask, dir, () => progressed())
+  await running // it is checking something: cancel it mid-run
   assert.equal(c.inv.cancel('req-inv-1'), true)
   assert.equal(text((await p).error), '취소')
   assert.equal(c.inv.cancel('req-inv-1'), false)

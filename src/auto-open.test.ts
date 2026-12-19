@@ -58,7 +58,7 @@ test('the worker handles workspace.create.after: a repo with no PR opens nothing
   try {
     const decision = await worker.hooks.fire('workspace.create.after', { workspaceId: 'ws-new', kind: 'worktree', path: root, branch: 'feature' })
     assert.equal(decision.kind, 'continue')
-    await new Promise((r) => setTimeout(r, 1500))
+    await new Promise((r) => setTimeout(r, 1500)) // before a "nothing" check: load can only make it pass wrongly
     assert.deepEqual(host.callsOf('editor.open'), [])
   } finally {
     await worker.deactivate()

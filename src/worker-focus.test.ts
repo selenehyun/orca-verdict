@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
-import { makeRepo } from './test-repo'
+import { makeRepo, until } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
 
@@ -135,7 +135,8 @@ test('a Markdown-only self-review goes to the agent once, shows progress, and op
   assert.match(String(await worker.command('review.openLatest')), busy)
   // A second click while the agent works: the same notice, no second prompt.
   assert.match(String(await worker.command('review.openLatest')), busy)
-  await new Promise((r) => setTimeout(r, 50))
+  await until(() => sent.length > 0, 'the prompt reaches the agent')
+  await new Promise((r) => setTimeout(r, 50)) // before a "nothing more" check: load can only make it pass wrongly
   assert.equal(sent.length, 1)
   assert.equal(sent[0].terminalId, 't-1')
   assert.match(sent[0].text, /06_verified_findings\.md/)
@@ -147,7 +148,8 @@ test('a Markdown-only self-review goes to the agent once, shows progress, and op
   await writeFile(join(root, rel), '{}')
   // Its turn ends: that status change opens the review at once (no 15 s fallback tick).
   await worker.emit('agent.status.changed', { workspaceId: 'ws-repo', workspaceListId: 'ws-repo', paneKey: 'p', terminalId: 't-1', state: 'done', receivedAt: Date.now() })
-  for (let i = 0; i < 10 && !host.callsOf('editor.open').length; i++) await new Promise((r) => setTimeout(r, 20))
+  // Well under the 15 s fallback tick: only the status event opens it this soon.
+  await until(() => host.callsOf('editor.open').length > 0, 'the review opens on the status event', 5_000)
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-repo', path: rel })
   // Later clicks open that import; the agent is not asked again.
   assert.equal(await worker.command('review.openLatest'), `Opened ${rel}`)
@@ -180,7 +182,8 @@ test('a review editor in another (hidden) workspace never wins over the focused 
   // B's status does not reach the item while A has the focus.
   assert.deepEqual(host.callsOf('statusBar.update'), [])
   assert.match(String(await worker.command('review.openLatest')), /에이전트가 리뷰를 Verdict로 옮기는 중/)
-  await new Promise((r) => setTimeout(r, 50))
+  await until(() => sent.length > 0, 'the prompt reaches the agent')
+  await new Promise((r) => setTimeout(r, 50)) // before a "nothing more" check: load can only make it pass wrongly
   assert.equal(sent.length, 1)
   assert.equal(sent[0].terminalId, 't-a')
   // Orca never went to B.

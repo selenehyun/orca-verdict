@@ -4,7 +4,7 @@ import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 
 import { callTool } from '../mcp/tools'
 import { parseReview, serializeReview } from './format'
 import { marksOf, newsSince } from './decisions'
-import { makeRepo, strict } from './test-repo'
+import { makeRepo, strict, until } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
 
@@ -43,13 +43,13 @@ test('an agent answer while the person is in another workspace: one notification
   })
   worker = await mountWorker(main, { host })
   await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'Caps', findingIds: ['caps'], workspacePath: root } }, { panel: 'review-tour' })
-  await new Promise((r) => setTimeout(r, 300))
   const event = { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-1', state: 'done' as const, receivedAt: Date.now() }
+  // Before a "nothing" check only: a slow machine can make it pass wrongly, never fail.
   const settle = () => new Promise((r) => setTimeout(r, 100))
 
   await callTool('review_answer', { id: 'r1', findingId: 'caps', text: 'Because.' }, { cwd: root, env: {} })
   await worker.emit('agent.status.changed', event)
-  await settle()
+  await until(() => host.callsOf('notifications.show').length > 0, 'the answer is told')
   assert.deepEqual(host.callsOf('notifications.show'), [{ title: 'The agent answered', body: 'Caps · feature' }])
   await worker.emit('agent.status.changed', { ...event, state: 'working' })
   await settle()
