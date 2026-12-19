@@ -265,7 +265,7 @@ function decide(action: Action) {
   const rows = panel.after(currentId)
   act(action)
   selected = new Set()
-  mode = { kind: 'none' }
+  putAside()
   const next = rows.find((x) => !review?.findings.find((f) => f.id === x.id)?.decision)
   if (next) focusFinding(next.id)
   else render()
@@ -321,28 +321,34 @@ function boxShown(m: Mode) {
   const f = current()
   return m.id === currentId && !stepId && !(review && f && fileFolded(review, f.file))
 }
-/** Boxes the person left with text or quoted code in them, by moving to another finding or step. */
+/** Boxes the person left with text or quoted code in them, the last first: moved on to another finding or step, opened another box, or decided. */
 const asideBoxes: { mode: Mode; draft: string }[] = []
-/** Keys act on `mode`, so a box that is not on screen is not the mode: it is put aside with its text, and is back when the
- *  person is. Every move ends in render(), which calls this first. */
-function settleBox() {
-  if (!boxShown(mode)) {
-    if (draft.trim() || (mode.kind === 'more' && mode.quote)) asideBoxes.push({ mode, draft })
-    mode = { kind: 'none' }
-    draft = ''
-  }
-  const at = mode.kind === 'none' ? asideBoxes.findIndex((x) => boxShown(x.mode)) : -1
-  if (at >= 0) ({ mode, draft } = asideBoxes.splice(at, 1)[0])
+/** Ends the mode; a question or comment neither sent nor cancelled (those clear `mode` themselves) is kept, its text with its quote. */
+function putAside() {
+  if ((mode.kind === 'comment' && draft.trim()) || (mode.kind === 'more' && (draft.trim() || mode.quote))) asideBoxes.unshift({ mode, draft })
+  mode = { kind: 'none' }
+  draft = ''
 }
-export function openMode(next: Mode, text = '') {
+/** The last box put aside that belongs on screen now, if `fits`. */
+function bringBack(fits: (m: Mode) => boolean = () => true) {
+  const at = asideBoxes.findIndex((x) => boxShown(x.mode) && fits(x.mode))
+  if (at >= 0) ({ mode, draft } = asideBoxes.splice(at, 1)[0])
+  return at >= 0
+}
+/** Keys act on `mode`, so a box that is not on screen is not the mode: it is put aside with its text, and is back when the
+ *  person is, or when the box opened over it closes. Every move ends in render(), which calls this first. */
+function settleBox() {
+  if (!boxShown(mode)) putAside()
+  if (mode.kind === 'none') bringBack()
+}
+export function openMode(next: Mode) {
   const f = next.kind === 'comment' || next.kind === 'more' ? current() : undefined
-  // The box is in the card: its file opens, and one of this kind put aside when it was folded is the one that comes.
-  if (f && !walk && folded.delete(f.file)) {
-    const at = asideBoxes.findIndex((x) => x.mode.kind === next.kind && boxShown(x.mode))
-    if (at >= 0) ((text = asideBoxes[at].draft), (next = { ...asideBoxes.splice(at, 1)[0].mode, ...next } as Mode))
-  }
-  mode = next.kind === 'dismiss' ? { ...next, seen: decisionsOf(next.ids) } : next
-  draft = text
+  if (f && !walk) folded.delete(f.file) // the box is in the card: its file opens
+  putAside()
+  // The same kind of box put aside here comes back as it was. A new quote is a new question: never under another one's text.
+  const quote = next.kind === 'more' && next.quote ? JSON.stringify(next.quote) : undefined
+  if (!f || !bringBack((m) => m.kind === next.kind && (!quote || (m.kind === 'more' && JSON.stringify(m.quote) === quote))))
+    mode = next.kind === 'dismiss' ? { ...next, seen: decisionsOf(next.ids) } : next
   // Asking or noting counts as acting on the card (the tutorial's "press one now" step passes).
   if (next.kind === 'comment') cursor?.user('decision')
   render()
@@ -357,7 +363,7 @@ export function send(handoff = false) {
   render()
 }
 export function cancel() {
-  if (mode.kind !== 'none') mode = { kind: 'none' }
+  if (mode.kind !== 'none') ((mode = { kind: 'none' }), (draft = ''))
   else selected = new Set()
   render()
 }

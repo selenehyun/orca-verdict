@@ -769,7 +769,7 @@ export function bindKeys() {
     // A held Enter presses a button once (the browser would press it again and again), in the Open PR form too.
     if (e.repeat && e.key === 'Enter' && t.closest('button, a, summary')) return e.preventDefault()
     if (!review || e.defaultPrevented) return
-    /** What a held key does once: decisions, sends and toggles. Moves (J/K, the walkthrough's steps) and text repeat. */
+    /** What a held key does once: decisions, sends and toggles. Moves (J/K, N, the walkthrough's steps) and text repeat. */
     const once = (act: () => unknown) => void (e.repeat || act())
     const typing = t.matches('textarea, input') && !t.classList.contains('inputarea')
     const mod = e.metaKey || e.ctrlKey // any modifier: the single-letter keys below stay off
@@ -814,7 +814,7 @@ export function bindKeys() {
       else if (key === 'K') stepFile(-1)
       else if ((key === 'a' || key === 'A') && current() && fixPending(current()!)) once(() => fixVerdict(currentId!, 'ok'))
       else if ((key === 'r' || key === 'R') && current() && fixPending(current()!)) once(() => fixVerdict(currentId!, 'reopened'))
-      else if (key === 'n' || key === 'N') once(stepDelta)
+      else if (key === 'n' || key === 'N') stepDelta()
       // A fix waiting for its verdict shows only the fix buttons: a number would change the choice behind it.
       else if (/^[1-9]$/.test(key) && current()?.options?.[Number(key) - 1] && needsDecision(current()!) && !fixPending(current()!)) once(() => choose(currentId!, current()!.options![Number(key) - 1]))
       // A decide card is decided by picking an option, not by A or D.
