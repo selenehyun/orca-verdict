@@ -11,7 +11,7 @@ import { sessionHasReply, sweep, takeReplies } from './ask-reply'
 import { agentWaiter, deliver, findReviewFile, inWorkspace, tailOf } from './handoff'
 import { askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, importPrompt, listArgs, parseListOutput, runSkillPrompt, type Skill, startRun } from './skills'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { join } from 'node:path'
 import { summarize } from './cursor/screen'
 import { DEFAULT_MODEL, Director, findCli, type PlanResult } from './director'
 import { prKey, type PrWarm, validateWarm } from './pr-prompt'
@@ -234,7 +234,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     })
   }
   // The skill folders' review skills (user-only ones too), merged into the agent's report by the editor.
-  orca.panels.handle('skills.scan', async ({ workspacePath, agent }) => ({ list: await scanSkills(workspacePath, agent) }))
+  orca.panels.handle('skills.scan', async ({ workspacePath, agent }) => ({ list: await scanSkills((await deps.resolveWorkspace(workspacePath)).path, agent) }))
   orca.panels.handle('skills.cancel', async (where) => {
     const { file } = await reviewOf(where)
     await updateReview(file, cancelRun)
@@ -459,9 +459,9 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
   orca.panels.handle('skills.list', async ({ workspacePath, locale }, { panel }) => {
     const { model, effort, cli, missing } = await runnerFor(panel.id, 'director')
     if (!cli) throw new Error(missing)
-    if (!isAbsolute(workspacePath)) throw new Error('workspacePath: expected an absolute path')
+    const ws = await deps.resolveWorkspace(workspacePath)
     const stdout = await new Promise<string>((resolve, fail) => {
-      const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: workspacePath, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (!e || /^\s*\{[\s\S]*\}\s*$/.test(String(out)) ? resolve(String(out)) : fail(e)))
+      const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (!e || /^\s*\{[\s\S]*\}\s*$/.test(String(out)) ? resolve(String(out)) : fail(e)))
       child.stdin?.end() // the CLI otherwise waits for stdin before it starts
     })
     const out = parseListOutput(stdout)

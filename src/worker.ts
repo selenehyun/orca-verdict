@@ -2,7 +2,8 @@
 // palette commands and waits on agent jobs. The director, explainer and agent sessions' requests are in
 // agent-session.ts; everything else is in the request, Orca or the review file.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { basename, isAbsolute, join, relative } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -566,8 +567,17 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (ref instanceof Error) return notice(textOf(ref.message), url, 'warning')
       if (ref) return `Opened ${await openPullRequest(orca, ghDeps, ref, ws.path)}`
       const rel = join(REVIEWS, 'open-pull-request.orcareview')
-      await mkdir(join(ws.path, REVIEWS), { recursive: true })
-      await writeFile(join(ws.path, rel), JSON.stringify({ verdict: 'open-pull-request' }) + '\n')
+      // A checkout may link .orca, reviews or the form itself elsewhere: write in the real folder only, and replace a link, never follow it.
+      const root = await realpath(ws.path)
+      const dir = join(root, REVIEWS)
+      for (const p of [join(root, '.orca'), dir]) if ((await lstat(p).catch(() => undefined))?.isSymbolicLink()) throw new Error(`${REVIEWS} must be a real folder inside the workspace, not a link`)
+      await mkdir(dir, { recursive: true })
+      const tmp = join(dir, `.open-pull-request.${randomUUID()}.tmp`)
+      await writeFile(tmp, JSON.stringify({ verdict: 'open-pull-request' }) + '\n', { flag: 'wx' })
+      await rename(tmp, join(dir, 'open-pull-request.orcareview')).catch(async (e: unknown) => {
+        await rm(tmp, { force: true })
+        throw e
+      })
       await openInEditor(orca, ws, rel)
       return `Opened ${rel}`
     } catch (e) {

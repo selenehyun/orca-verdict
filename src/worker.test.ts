@@ -1,5 +1,5 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
-import { mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
@@ -228,4 +228,16 @@ test('delta.changes stays under Orca’s 1 MiB answer limit: files kept, hunks p
   assert.ok(JSON.stringify(out).length < 1024 * 1024)
   assert.deepEqual(out.map((f) => f.path), ['a.lock', 'b.ts'])
   assert.equal(out[0].hunks!.length, 1)
+})
+
+test('the open-PR form replaces a checked-in link at its path, never the file it points to', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
+  await writeFile(join(root, 'outside.txt'), 'keep\n')
+  await symlink(join(root, 'outside.txt'), join(root, '.orca', 'reviews', 'open-pull-request.orcareview'))
+  worker = await mountWorker(main, { host: hostFor(root) })
+  assert.equal(await worker.command('review.openPr'), `Opened ${join('.orca', 'reviews', 'open-pull-request.orcareview')}`)
+  assert.equal(await readFile(join(root, 'outside.txt'), 'utf8'), 'keep\n')
+  assert.equal(await readFile(join(root, '.orca', 'reviews', 'open-pull-request.orcareview'), 'utf8'), '{"verdict":"open-pull-request"}\n')
 })
