@@ -336,10 +336,10 @@ function settleBox() {
 }
 export function openMode(next: Mode, text = '') {
   const f = next.kind === 'comment' || next.kind === 'more' ? current() : undefined
-  // The box is in the card: its file opens, and a box put aside when it was folded is the one that comes.
+  // The box is in the card: its file opens, and one of this kind put aside when it was folded is the one that comes.
   if (f && !walk && folded.delete(f.file)) {
-    settleBox()
-    if (mode.kind === next.kind) ((next = { ...mode, ...next } as Mode), (text = draft))
+    const at = asideBoxes.findIndex((x) => x.mode.kind === next.kind && boxShown(x.mode))
+    if (at >= 0) ((text = asideBoxes[at].draft), (next = { ...asideBoxes.splice(at, 1)[0].mode, ...next } as Mode))
   }
   mode = next.kind === 'dismiss' ? { ...next, seen: decisionsOf(next.ids) } : next
   draft = text
@@ -1001,6 +1001,7 @@ function revealTarget(ref: AnchorRef) {
   if (ref.kind === 'element') return void document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)?.scrollIntoView({ block: 'center', behavior })
   if (ref.kind !== 'lines') return
   if (walk && walkEditor) return walkEditor.revealLinesInCenter(ref.line, ref.endLine, behavior === 'smooth' ? 0 : 1)
+  if (folded.delete(ref.path)) render() // the person asked to go there
   ensureTarget(ref)
   // A frame later: a file just opened has its editor, unfolded lines have their height.
   requestAnimationFrame(() => requestAnimationFrame(() => {

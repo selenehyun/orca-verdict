@@ -58,6 +58,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
   document.body.append(el)
   let rows: StartRow[] = []
   let turn = 0 // counts renew()
+  let back = false // it was on screen when the code changed: not a second showing
 
   /** Top-right under the sticky head, else just under a file head below it, else the bottom-right: never over
    *  a file head's Viewed box (the next file's head can sit right under the sticky one). `stay`: where it is,
@@ -86,7 +87,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     const key = startKey(r.github)
     const was = await orca.storage.get(key).catch(() => null)
     if (mine !== turn) return // other code since: renew() has it
-    if (was) return gate.close()
+    if (was && !back) return gate.close()
     void orca.storage.set(key, 'shown').catch(() => {})
     // A selection, a viewed file or a modal while storage answered: they started, so it stays away.
     if (!gate.shown || host.blocked()) return gate.close()
@@ -164,6 +165,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     ready: (level) => void (gate.ready(level) && show()),
     renew() {
       turn++
+      back ||= gate.shown
       gate.wait()
       takeDown()
     },

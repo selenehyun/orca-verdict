@@ -159,7 +159,7 @@ export function occurrences(files: ReviewFile[], word: string, side: Side): Plac
   return out
 }
 
-/** Words that open a block the way a method does: `if (x) {` defines nothing. Only that form: `const lock = …` is still found. */
+/** Words that open a block the way a method does: `if (x) {` defines nothing. Only that form: `const lock = …` and `async lock(k) {` are still found. */
 const CONTROL = new Set(['if', 'elif', 'for', 'foreach', 'while', 'until', 'unless', 'switch', 'catch', 'with', 'using', 'lock', 'fixed', 'synchronized'])
 /** Where the identifier is declared in the diff (new side first), if it is. */
 export function definition(files: ReviewFile[], word: string): Place | undefined {
@@ -168,7 +168,7 @@ export function definition(files: ReviewFile[], word: string): Place | undefined
   const decl = [
     new RegExp(`\\b(?:function\\*?|const|let|var|class|interface|type|enum|def|fn|func|struct)\\s+${w}(?![\\w$])`),
     // a method or a property holding a function: `  async name(a) {`, `name = (a) =>`, `name: function`
-    ...(CONTROL.has(word) ? [] : [new RegExp(`^\\s*(?:(?:export|public|private|protected|static|async|readonly|override)\\s+)*${w}\\s*(?:<[^>]*>)?\\([^)]*\\)\\s*(?::[^{]+)?\\{\\s*$`)]),
+    new RegExp(`^\\s*(?:(?:export|public|private|protected|static|async|readonly|override)\\s+)${CONTROL.has(word) ? '+' : '*'}${w}\\s*(?:<[^>]*>)?\\([^)]*\\)\\s*(?::[^{]+)?\\{\\s*$`),
     new RegExp(`^\\s*(?:(?:export|public|private|protected|static|readonly)\\s+)*${w}\\s*[:=]\\s*(?:async\\s*)?(?:function\\b|\\([^)]*\\)\\s*=>)`)
   ]
   for (const side of ['new', 'old'] as const)

@@ -102,7 +102,7 @@ test('occurrences and definition come from the hunks: whole words only, the decl
   assert.equal(definition([block], 'if'), undefined, 'a block is not a method')
   const cs = (text: string): ReviewFile[] => [{ path: 'x.cs', hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text }] }] }]
   for (const w of ['foreach', 'using', 'lock', 'fixed', 'elif']) assert.equal(definition(cs(`  ${w} (x) {`), w), undefined, w)
-  assert.equal(definition(cs('const lock = 1'), 'lock')?.line, 1, 'a name that is declared')
+  for (const text of ['const lock = 1', '  async lock(key: string) {']) assert.equal(definition(cs(text), 'lock')?.line, 1, 'a name that is declared')
   assert.equal(definition(files, 'baseUrl'), undefined, 'a constructor parameter is not found: no guess')
 })
 

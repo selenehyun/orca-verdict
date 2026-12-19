@@ -154,7 +154,7 @@ export class StartGate {
     if (reads(e)) this.read = true
     if (this.state !== 'waiting' || level === 'off') return null
     // Quiet waits for the longer stretch. `open` only: idle after reading is someone thinking, not someone lost.
-    const idle = e.kind === 'idle' && e.since === 'open' && e.seconds === (level === 'quiet' ? IDLE_S[1] : IDLE_S[0])
+    const idle = e.kind === 'idle' && e.since === 'open' && e.seconds >= (level === 'quiet' ? IDLE_S[1] : IDLE_S[0])
     if (!idle && !(e.kind === 'skim' && !this.read)) return null
     this.state = 'shown'
     return 'show'

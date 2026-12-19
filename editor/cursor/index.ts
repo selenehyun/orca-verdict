@@ -1012,7 +1012,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     (e) => {
       if ((e.key !== 'Tab' && e.key !== 'Escape') || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || inPopup(e)) return
       const el = e.target as HTMLElement
-      if (e.repeat && e.key === 'Escape') return // each dismissal counts toward going quiet
       // Only from the page or the (read-only) code: Tab on a control moves focus as usual.
       if (el !== document.body && !el.closest?.('.monaco-editor, .ac-det')) return
       const c = engine.current()
@@ -1021,7 +1020,8 @@ export function mountCursor(host: CursorHost): CursorApi {
         if (c === expanded || !engine.expand()) return
         expanded = c
         if (shown?.cue === c && shown.rect) present(c, shown.form, shown.rect)
-      } else {
+      } else if (!e.repeat) {
+        // Once a press: each dismissal counts toward going quiet.
         if (engine.dismiss() === 'quiet') {
           setLevel('quiet', false)
           host.flash(t('cursor.quieter'))
@@ -1039,6 +1039,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const el = e.target as HTMLElement
     if (el.matches?.('textarea, input') && !el.classList.contains('inputarea')) return
     if (e.key === 'Escape') {
+      if (e.repeat) return
       clearSelection()
       if (!menu.hidden) openMenu(false)
       else if (engine.has('tutorial')) {
