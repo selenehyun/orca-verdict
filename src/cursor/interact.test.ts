@@ -139,6 +139,7 @@ test('file:line in text resolves to a file of this review (by suffix), with a ra
   assert.equal(refIn('./src/결제.ts:3', odd)?.path, 'src/결제.ts')
   assert.equal(refIn('`other notes.md:3`', [{ ...config, path: 'docs/notes.md' }]), undefined, 'a quoted path with a space is another file')
   assert.equal(refIn('`npx vitest src/api/client.ts:3`', files)?.path, 'src/api/client.ts', 'a command')
+  assert.equal(refIn('`docs/my src/api/client.ts:3`', files), undefined, 'a folder with a space')
   assert.equal(refIn('`docs/my notes.md:3`', odd)?.path, 'docs/my notes.md')
   assert.equal(refIn('`x` in src/결제.ts:3', odd)?.path, 'src/결제.ts', 'after a closed quote')
   const two = ['src/client.ts', 'other/client.ts', 'other/deep/x.ts'].map((path) => ({ ...config, path }))

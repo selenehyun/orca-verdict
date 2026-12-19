@@ -189,9 +189,9 @@ test('signed out: the director says so and stops asking', async () => {
   assert.deepEqual([r.source, text(r.reason)], ['fallback', 'claude CLI에 로그인되어 있지 않음'])
   assert.equal((await lines()).filter((l) => l.turn).length, 1)
   assert.ok(isSignedOut('Invalid API key · Please run /login') && !isSignedOut('timeout') && !isSignedOut('API Error: 500 authoring service overloaded'))
-  for (const t of ['authentication_error', 'OAuth token has expired', '401 Unauthorized', 'Not logged in', 'AuthenticationError: token expired', 'Unauthenticated', 'invalid authorization header', 'OAuth session expired, please log in again', 'Failed to authenticate. API Error: 500', 'Invalid authentication credentials', 'Not authenticated', 'invalid x-api-key']) assert.ok(isSignedOut(t), t)
+  for (const t of ['authentication_error', 'OAuth token has expired', '401 Unauthorized', 'Not logged in', 'AuthenticationError: token expired', 'Unauthenticated', 'invalid authorization header', 'OAuth session expired, please log in again', 'Failed to authenticate. API Error: 401', 'Invalid authentication token', 'API key not valid', 'Invalid authentication credentials', 'Not authenticated', 'invalid x-api-key']) assert.ok(isSignedOut(t), t)
   // Text about signing in that does not say nobody is signed in.
-  for (const t of ['503 authentication service unavailable', 'could not read the credentials helper', 'oauth endpoint timed out']) assert.ok(!isSignedOut(t), t)
+  for (const t of ['503 authentication service unavailable', 'could not read the credentials helper', 'oauth endpoint timed out', 'Failed to authenticate: connect ETIMEDOUT', 'Failed to authenticate with MCP server github']) assert.ok(!isSignedOut(t), t)
   assert.ok(isMissing('spawn /bin/claude ENOENT') && isMissing('claude exited 127: /bin/sh: claude: command not found') && isMissing('codex exited 127: zsh: command not found: codex'))
   // The CLI runs; a program it starts is what is not there.
   for (const t of ['claude exited 127: env: node: No such file or directory', '/bin/claude: line 2: rg: command not found', 'claude exited 127: /opt/claude: line 2: rg: command not found', 'codex exited 127']) assert.ok(!isMissing(t), t)
