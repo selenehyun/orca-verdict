@@ -1,8 +1,9 @@
 import { assert, test } from 'orca/testing'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { agentOf, migrateModel, RECOMMENDED, resolveAgent, resolveModel } from './agents'
 import { codexArgs, CodexProcess, dropNulls, strictSchema } from './agents'
 import { STEPS_SCHEMA } from './explainer'
@@ -46,7 +47,8 @@ test('migration: a model never changed (empty or the old default) becomes recomm
 
 test('codex runner: one `codex exec --json` per turn, prompt on stdin, the schema as a file, tokens to the cost meter', async () => {
   assert.deepEqual(codexArgs({ effort: 'low' }, '/s.json').filter((a) => a === '--model'), [], 'recommended: no --model, codex picks')
-  assert.ok(codexArgs({ model: 'gpt-x', effort: 'high', cwd: '/w' }, '/s.json').join(' ').includes('--model gpt-x -c model_reasoning_effort="high" --output-schema /s.json --cd /w -'))
+  assert.ok(codexArgs({ model: 'gpt-x', effort: 'high', cwd: '/' }, '/s.json').join(' ').endsWith('--output-schema /s.json --cd / -'))
+  assert.ok(codexArgs({ model: 'gpt-x', effort: 'high', cwd: '/' }, '/s.json').join(' ').includes('--model gpt-x -c model_reasoning_effort="high"'))
   const stub = fileURLToPath(new URL('./fixtures/fake-codex.mjs', import.meta.url))
   const usage: unknown[] = []
   const progress: unknown[] = []
@@ -71,6 +73,26 @@ test('codex runner: one `codex exec --json` per turn, prompt on stdin, the schem
   const gone = await new Promise<{ error?: string }>((done) => new CodexProcess([process.execPath, stub], { system: 'S', schema: { type: 'object' }, effort: 'low' }).send('GONE', done))
   assert.equal(gone.error, 'codex exited 1: Reconnecting... 1/5 (stream disconnected before completion)')
   assert.equal(p.exit, null, 'a turn ending is not the process failing')
+})
+
+test('codex runner: every folder of the checkout is untrusted, by its real path, and commands still run without asking', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'verdict-codex-')))
+  try {
+    await mkdir(join(root, 'r.e "p\\o 한', 'pkg'), { recursive: true })
+    await symlink(join(root, 'r.e "p\\o 한'), join(root, 'link'))
+    const stub = fileURLToPath(new URL('./fixtures/fake-codex.mjs', import.meta.url))
+    const run = (cwd: string) => new Promise<{ raw?: unknown; error?: string }>((done) => new CodexProcess([process.execPath, stub], { system: 'S', schema: { type: 'object' }, effort: 'low', cwd }).send('q', done))
+    const { args } = (await run(join(root, 'link', 'pkg'))).raw as { args: string[] }
+    const projects = args.find((a) => a.startsWith('projects=')) ?? ''
+    assert.ok(projects.startsWith(`projects={"${root}/r.e \\"p\\\\o 한/pkg"={trust_level="untrusted"},"${root}/r.e \\"p\\\\o 한"={trust_level="untrusted"},"${root}"={trust_level="untrusted"},`), projects)
+    assert.ok(projects.endsWith(',"/"={trust_level="untrusted"}}'), projects)
+    assert.ok(args.includes('approval_policy="never"') && args.includes('read-only'))
+    assert.equal(args[args.indexOf('--cd') + 1], `${root}/r.e "p\\o 한/pkg`)
+    // A folder that cannot be resolved cannot be named: refused, codex is not started.
+    assert.match((await run(join(root, 'gone'))).error!, /worker\.noWorkspace/)
+  } finally {
+    await rm(root, { recursive: true })
+  }
 })
 
 test('codex schemas are strict: every property required, the optional ones nullable, and the nulls dropped from the answer', () => {
