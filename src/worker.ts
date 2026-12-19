@@ -268,7 +268,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('delta.changes', async ({ workspacePath, snap }) => partsOf({ files: capFiles(await gitChangedSince((await resolveWorkspace(orca, workspacePath)).path, snap)) }))
   orca.panels.handle('checks.pr', async ({ workspacePath, head }) => {
     const r = await ghPrChecks((await resolveWorkspace(orca, workspacePath)).path, head)
-    return { available: r.available, ...(r.reason ? { reason: r.reason } : {}), items: r.json ? ghChecks(r.json) : [] }
+    return { available: r.available, ...(r.reason ? { reason: r.reason } : {}), ...(r.sha ? { sha: r.sha } : {}), items: r.json ? ghChecks(r.json) : [] }
   })
 
   orca.panels.handle('file.read', async ({ workspacePath, ref, path }) => {

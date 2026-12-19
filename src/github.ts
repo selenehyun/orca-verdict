@@ -45,14 +45,17 @@ export function ghExec(cwd?: string, timeout = 60_000): Exec {
   }
 }
 
-/** `gh pr checks <head>` in the workspace: GitHub's checks on the PR for that branch. */
-export async function ghPrChecks(cwd: string, head: string): Promise<{ available: boolean; reason?: 'noGh' | 'noPr'; json?: string }> {
+/** `gh pr checks <head>` in the workspace: GitHub's checks on the PR for that branch, with the commit they ran on
+ *  (the PR's head now, read alongside: the branch may have moved past the commit a review is pinned to). */
+export async function ghPrChecks(cwd: string, head: string): Promise<{ available: boolean; reason?: 'noGh' | 'noPr'; json?: string; sha?: string }> {
   if (!isSafeRef(head)) return { available: false, reason: 'noPr' }
   // 20 s: under the editor's default request timeout, so a hung gh reads as no PR rather than a failed request.
-  const r = await ghExec(cwd, 20_000)(['pr', 'checks', head, '--json', 'name,bucket,link'])
+  const gh = ghExec(cwd, 20_000)
+  const [r, v] = await Promise.all([gh(['pr', 'checks', head, '--json', 'name,bucket,link']), gh(['pr', 'view', head, '--json', 'headRefOid', '--jq', '.headRefOid'])])
   if (r.missing) return { available: false, reason: 'noGh' }
+  const sha = v.code === 0 ? v.stdout.trim() : ''
   // 8 = some checks are still running; 1 with JSON = some failed; 1 without = no PR for the branch.
-  return r.stdout.trim().startsWith('[') ? { available: true, json: r.stdout } : { available: false, reason: 'noPr' }
+  return r.stdout.trim().startsWith('[') ? { available: true, json: r.stdout, ...(sha ? { sha } : {}) } : { available: false, reason: 'noPr' }
 }
 
 /** `gh api --include` output: status line, headers, blank line, body. */
@@ -111,7 +114,12 @@ export class GitHub {
         // No HTTP answer at all: the request may or may not have reached GitHub.
         throw new GhError(o.write ? 'unknownOutcome' : 'network', res.stderr.trim() || `gh exited ${res.code}`)
       }
-      if (http.status >= 200 && http.status < 300) return http
+      // A 2xx header with gh failing after it (a cut connection, the timeout): the body may be cut short. Not for
+      // GraphQL: gh exits 1 on its `errors` too, graphql() reads those, and a cut GraphQL body fails its JSON parse.
+      if (http.status >= 200 && http.status < 300) {
+        if (res.code !== 0 && path !== 'graphql') throw new GhError(o.write ? 'unknownOutcome' : 'network', res.stderr.trim() || `gh exited ${res.code}`)
+        return http
+      }
       const until = rateLimitUntil(http, this.now())
       if (until !== undefined) {
         const wait = until - this.now()
@@ -415,12 +423,11 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
   }
   // A pending review this call opened for a thread GitHub then refused is deleted again, not left empty.
   // Only while it reads back empty: the person may have added drafts to it meanwhile (GitHub keeps one pending
-  // review per person). Unreadable, only after a plain HTTP refusal, where the thread surely is not there.
+  // review per person). Unreadable, it stays: an empty pending review costs nothing, lost web drafts do.
   const refused = async (e: unknown) => {
     if (!created) return e
     const now = await prMeta(gh, ref).catch(() => undefined)
-    const empty = now ? now.pending?.id === created && now.pending.count === 0 : e instanceof GhError && ['invalid', 'forbidden', 'notFound'].includes(e.code)
-    if (empty) await gh.graphql(M.discard, { review: created }, { write: true }).catch(() => undefined)
+    if (now?.pending?.id === created && now.pending.count === 0) await gh.graphql(M.discard, { review: created }, { write: true }).catch(() => undefined)
     return e
   }
   try {

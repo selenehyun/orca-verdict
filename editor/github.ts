@@ -496,7 +496,7 @@ function composerEl(c: Composer): HTMLElement {
     const text = draftOf(key)
     if (!text) return
     const m: Mutation = single && c.anchor ? { op: 'single', path: c.path, body: text, anchor: c.anchor } : { op: 'thread', path: c.path, body: text, ...(c.anchor ? { anchor: c.anchor } : {}) }
-    void write(single ? 'single' : 'thread', m, key, () => (composer = undefined))
+    void write(single ? 'single' : 'thread', m, key, () => composer === c && (composer = undefined))
   }
   const canAsk = !!c.quote && (host.canAsk() || active())
   const ask = async () => {

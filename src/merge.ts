@@ -29,7 +29,7 @@ const answersOf = (all: Answer[], mine: Answer[]) => {
 export function mergeReview(base: Review, outside: Review, mine: Review): Review {
   // The worker wrote this very review at hand-off: keep the disk's text so the tab matches the file.
   if (same(outside, mine)) return outside
-  // 새로고침 or the refs-only fill moved the tab's diff and is not saved yet: its diff, head, title and finding places win.
+  // 새로고침 or the refs-only fill moved the tab's diff and is not saved yet: its diff, head (and pinned commits), title and finding places win.
   let moved = !same(base.files, mine.files) || !same(base.github, mine.github)
   if (moved) {
     // The agent's findings and notes sit on the disk's diff: they follow their lines onto the tab's, as 새로고침 moved
@@ -65,7 +65,7 @@ export function mergeReview(base: Review, outside: Review, mine: Review): Review
   })
   return {
     ...outside,
-    ...(moved ? { files: mine.files, github: mine.github, ...(mine.title !== base.title ? { title: mine.title } : {}), ...(mine.summary !== base.summary ? { summary: mine.summary } : {}) } : {}),
+    ...(moved ? { files: mine.files, github: mine.github, ...(mine.repo && !same(mine.repo, base.repo) ? { repo: mine.repo } : {}), ...(mine.title !== base.title ? { title: mine.title } : {}), ...(mine.summary !== base.summary ? { summary: mine.summary } : {}) } : {}),
     status: mine.status !== base.status ? mine.status : outside.status,
     notes: unionById(base.notes, outside.notes, mine.notes),
     findings
