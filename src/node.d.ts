@@ -14,7 +14,7 @@ declare module 'node:child_process' {
   ): {
     stdin: { write(chunk: string): boolean; end(): void }
     stdout: { setEncoding(encoding: 'utf8'): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
-    stderr: { on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
+    stderr: { setEncoding(encoding: 'utf8'): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
     on(event: 'exit', fn: (code: number | null) => void): void
     on(event: 'error', fn: (error: Error) => void): void
     kill(): void

@@ -4424,7 +4424,7 @@ var runSkillPrompt = (path, name, workspace, run2) => [
   `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base..head, or its files), reviewing only, without changing code.`,
   `Put its findings into that review: review_import { ${workspace ? `workspace: "${workspace}", ` : ""}into: "${path}", skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${workspace ? `workspace: "${workspace}", ` : ""}into: "${path}", skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
   `When it has finished, also with no findings, call ${doneCall(path, name, workspace, run2)}.`,
-  `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
+  `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with the same name and run, status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
   "Its result names the next skill to run, if any; run nothing else."
 ].join(" ");
 var DRIVE = { pollMs: 2e3, startMs: 6e4, maxMs: 2 * 60 * 6e4 };

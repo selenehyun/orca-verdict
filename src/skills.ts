@@ -62,7 +62,7 @@ export function startRun<R extends WithRun>(r: R, session: string, names: string
   if (!isSession(session)) return 'session: the terminal the skills run in'
   const uniq = [...new Set(names)]
   if (!uniq.length || uniq.some((n) => !isName(n))) return 'names: one or more skill names'
-  return { ...r, skillRun: { session, id: Math.random().toString(36).slice(2, 10), items: uniq.map((name, i) => ({ name, status: i ? 'queued' : 'running', ...(typed.includes(name) ? { typed: true as const } : {}) })) } }
+  return { ...r, skillRun: { session, id: Math.random().toString(36).slice(2).padEnd(8, '0').slice(0, 8), items: uniq.map((name, i) => ({ name, status: i ? 'queued' : 'running', ...(typed.includes(name) ? { typed: true as const } : {}) })) } }
 }
 
 /** Everything not finished is dropped, the running one too (a stuck agent must not keep the run open);
@@ -110,7 +110,7 @@ export const importPrompt = (path: string, name: string, workspace?: string, run
   [
     `[Verdict] The /${name} skill you just ran has finished. Put the findings it reported into the review at ${path}:`,
     `review_import { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", data (its findings or report), repo } or review_create { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", findings }.`,
-    `Then call ${doneCall(path, name, workspace, run)}. If it produced no report (it refused or stopped early), call it with status "failed" and a reason; never import an earlier report instead. Do not change code.`
+    `Then call ${doneCall(path, name, workspace, run)}. If it produced no report (it refused or stopped early), call it with the same name and run, status "failed" and a reason; never import an earlier report instead. Do not change code.`
   ].join(' ')
 
 /** Runs one skill and says how to report it; review_skill_done returns the next one's prompt. */
@@ -119,7 +119,7 @@ export const runSkillPrompt = (path: string, name: string, workspace?: string, r
     `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base..head, or its files), reviewing only, without changing code.`,
     `Put its findings into that review: review_import { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${workspace ? `workspace: "${workspace}", ` : ''}into: "${path}", skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
     `When it has finished, also with no findings, call ${doneCall(path, name, workspace, run)}.`,
-    `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
+    `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with the same name and run, status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
     'Its result names the next skill to run, if any; run nothing else.'
   ].join(' ')
 

@@ -355,7 +355,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function agentJob(ws: Workspace, id: string, prompt: string, who: Pick<DeliverOptions, 'sessionId' | 'agent' | 'anyLive'>, what: string, o: { busy: () => Promise<string>; opened?: { head: string; review: string }; ended?: (error?: string) => void }) {
     const rel = join(REVIEWS, `${id}.orcareview`)
     // Checked and set with no await between: a second click while the first is still starting adds no second job.
-    if (jobs.has(id)) return
+    // The second asker is told when the one job ends, too.
+    const running = jobs.get(id)
+    if (running) return void running.then(() => o.ended?.(), (e: Error) => o.ended?.(e.message))
     const focused = () => resolveWorkspace(orca).then((w) => w.id === ws.id, () => false)
     let term: string | undefined
     /** Set once the person has been told why it ended (with the way to its terminal). */

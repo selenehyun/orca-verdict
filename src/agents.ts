@@ -154,8 +154,9 @@ export class CodexProcess {
     this.done = done
     const child = spawn(this.command[0], [...this.command.slice(1), ...codexArgs(this.o, schemaFile(this.o.schema))], { stdio: ['pipe', 'pipe', 'pipe'], ...(this.o.cwd ? { cwd: this.o.cwd } : {}) })
     this.child = child
-    child.stderr.on('data', (d) => (this.stderr = (this.stderr + d.toString()).slice(-2000)))
     // Decoded across chunks: a character split between two reads stays whole.
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (d) => (this.stderr = (this.stderr + d.toString()).slice(-2000)))
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (d) => {
       buf += d.toString()

@@ -287,8 +287,9 @@ export class CliProcess {
   constructor(command: string[], args: string[], private onExit: () => void, o: { cwd?: string; onUsage?: UsageListener } = {}) {
     this.onUsage = o.onUsage
     this.child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], ...(o.cwd ? { cwd: o.cwd } : {}) })
-    this.child.stderr.on('data', (d) => (this.stderr = (this.stderr + d.toString()).slice(-2000)))
     // Decoded across chunks: a character split between two reads stays whole.
+    this.child.stderr.setEncoding('utf8')
+    this.child.stderr.on('data', (d) => (this.stderr = (this.stderr + d.toString()).slice(-2000)))
     this.child.stdout.setEncoding('utf8')
     this.child.stdout.on('data', (d) => {
       this.buf += d.toString()
