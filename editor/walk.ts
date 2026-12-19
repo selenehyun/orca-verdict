@@ -28,7 +28,9 @@ function fileText(ref: CodeRef, path: string): Promise<FileText> {
   if (!r.repo) return Promise.resolve({ error: coded('error.noSource') })
   // The base side is read at the merge base (`base...head`), as the diff is; the head at the commit the diff was read at.
   const head = r.repo.headSha ?? r.repo.head
-  const where = { ...inWorkspace(r), ref: ref === 'base' ? `${r.repo.base}...${head}` : head, path }
+  // A renamed file's base side is under its old path.
+  const at = ref === 'base' ? (r.files.find((f) => f.path === path)?.previousPath ?? path) : path
+  const where = { ...inWorkspace(r), ref: ref === 'base' ? `${r.repo.base}...${head}` : head, path: at }
   const key = JSON.stringify(where)
   let got = fileCache.get(key)
   if (!got) {

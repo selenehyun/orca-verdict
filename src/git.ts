@@ -31,6 +31,9 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
   let hunk: Hunk | undefined
   let oldNo = 0
   let newNo = 0
+  // Lines the hunk header still promises per side: diff.suppressBlankEmpty prints a blank context line as ''.
+  let oldLeft = 0
+  let newLeft = 0
   let oldPath = ''
   for (const raw of diff.split('\n')) {
     if (raw.startsWith('diff --git ')) {
@@ -40,7 +43,7 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
       oldPath = ''
       continue
     }
-    if (!hunk || !/^[ +\-\\]/.test(raw)) {
+    if (!hunk || !(/^[ +\-\\]/.test(raw) || (raw === '' && oldLeft > 0 && newLeft > 0))) {
       if (raw.startsWith('--- ')) oldPath = gitPath(raw.slice(4), 'a/')
       else if (raw.startsWith('+++ ')) {
         const newPath = gitPath(raw.slice(4), 'b/')
@@ -53,10 +56,12 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
       else if (file && raw.startsWith('rename from ')) file.previousPath = gitPath(raw.slice(12))
       else if (file && raw.startsWith('rename to ')) file.path = gitPath(raw.slice(10))
       else {
-        const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw)
+        const m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw)
         if (m && file) {
           oldNo = Number(m[1])
-          newNo = Number(m[2])
+          newNo = Number(m[3])
+          oldLeft = Number(m[2] ?? 1)
+          newLeft = Number(m[4] ?? 1)
           hunk = { header: raw, lines: [] }
           file.hunks!.push(hunk)
         }
@@ -69,6 +74,8 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
     if (raw[0] === '+') line = { type: 'add', newNo: newNo++, text }
     else if (raw[0] === '-') line = { type: 'del', oldNo: oldNo++, text }
     else line = { type: 'ctx', oldNo: oldNo++, newNo: newNo++, text }
+    if (line.type !== 'add') oldLeft--
+    if (line.type !== 'del') newLeft--
     hunk.lines.push(line)
   }
   return files.filter((f) => f.path)
