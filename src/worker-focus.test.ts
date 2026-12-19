@@ -14,7 +14,9 @@ setLocale('ko')
 
 let worker: TestWorker | undefined
 const cleanup: string[] = []
+const { PATH } = process.env
 afterEach(async () => {
+  process.env.PATH = PATH
   await worker?.deactivate()
   worker = undefined
   for (const d of cleanup.splice(0)) await rm(d, { recursive: true, force: true })
@@ -433,6 +435,11 @@ test('a run started in another workspace while the cancelled one’s driver is s
   const pr = await makeRepo()
   cleanup.push(pr.root)
   await pr.git('remote', 'add', 'origin', 'https://github.com/o/r.git')
+  // gh says nothing of the PR (signed out), so the workspace's branch name stands; never the machine's own gh.
+  const bin = await mkdtemp(join(tmpdir(), 'fake-gh-'))
+  await writeFile(join(bin, 'gh'), '#!/bin/sh\necho "gh auth login" >&2\nexit 4\n', { mode: 0o755 })
+  cleanup.push(bin)
+  process.env.PATH = `${bin}:${PATH}`
   const inPr: Ctx = { workspaceId: 'ws-pr', branch: 'pr-7', displayName: 'pr-7', terminals: [] }
   const listed = [
     { id: 'ws-repo', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' },

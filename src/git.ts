@@ -140,9 +140,11 @@ export function spawnCli(command: string[], args: string[], o: { cwd?: string; c
   return refused as unknown as ReturnType<typeof spawn>
 }
 
-/** A branch, tag or commit: starts alnum or a non-ASCII letter (so never an option; git allows `feature/한글`), no `..` ranges, no spaces or controls. */
+/** A branch, tag or commit as git names them (`feature/#12`, `a+b`, `feature/한글`, an emoji), safe as one argument: never an
+ *  option or an exclusion (no leading `-` or `^`), no `@` or `@{-1}` (a place in history, not a name), no `..` range, no `ref:path`, spaces, globs or controls. Shell syntax
+ *  (`;|<>$`, quotes) and characters that reorder the text around them stay refused, though git takes them. */
 export const isSafeRef = (ref: unknown): ref is string =>
-  typeof ref === 'string' && /^(?:[A-Za-z0-9]|[^\0-\x7f\p{White_Space}\p{C}])(?:[A-Za-z0-9._/~^@{}-]|[^\0-\x7f\p{White_Space}\p{C}]){0,199}$/u.test(ref) && !ref.includes('..')
+  typeof ref === 'string' && /^(?![-^~./]|@(?:$|\{))(?:[\w./~^@{}#+,&!%=()-]|[^\0-\x9f\u2028\u2029\p{Cs}\p{Bidi_Control}]){1,200}$/u.test(ref) && !ref.includes('..')
 
 const C_ESC: Record<string, string> = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' }
 /** A path as git prints it: C-quoted with octal UTF-8 bytes when it has special characters
@@ -315,32 +317,41 @@ export async function gitSnapshot(cwd: string): Promise<string> {
 }
 
 /** The commit HEAD names, or '' outside a repository. */
+/** The one line git printed, only its end cut: a ref may end in a no-break space, which trim() takes. */
+export const lineOf = (out: string) => out.replace(/\r?\n$/, '')
 export const gitHead = (cwd: string) => run(cwd, ['rev-parse', 'HEAD']).then((x) => x.trim(), () => '')
 
 /** What changed since `snap` in the working tree, or up to the later snapshot `to` (tracked files), as hunks without
  *  context. Past run's 16 MiB the files are read one by one; a file too large alone, or one whose path cannot be asked
- *  for again (bytes that are not UTF-8), is listed cut: its sizes and its new content's id, no lines (as capFiles cuts). */
+ *  for again (bytes that are not UTF-8 read as U+FFFD), is listed cut: its sizes and its new content's id, no lines (as capFiles cuts). */
 export async function gitChangedSince(cwd: string, snap: string, to?: string): Promise<ReviewFile[]> {
   if (![snap, to ?? snap].every((c) => /^[0-9a-f]{7,64}$/.test(c))) throw new Error('snap must be a commit sha')
-  const span = [snap, ...(to ? [to] : [])]
   const tooBig = (e: Error) => (/maxBuffer/.test(e.message) ? undefined : Promise.reject(e))
-  const all = await run(cwd, [...DIFF, '-U0', ...span, '--']).catch(tooBig)
+  const all = await run(cwd, [...DIFF, '-U0', snap, ...(to ? [to] : []), '--']).catch(tooBig)
   if (all !== undefined) return parseUnifiedDiff(all)
+  // Between two commits git names each new blob itself, so no path has to be asked for again to tell one content from another.
+  // Without a snapshot (an unmerged index) it is the working tree's.
+  const end = to ?? (await gitSnapshot(cwd).catch(() => undefined))
+  const span = [snap, ...(end ? [end] : [])]
+  // --raw -z: `:mode mode old new M\0path\0` per file (a rename or copy: two paths); then, in the same order,
   // --numstat -z: `adds\tdels\tpath\0`, or `adds\tdels\t\0old\0new\0` for a rename; `-` counts for a binary file.
-  const stat = (await run(cwd, [...DIFF, '--numstat', '-z', ...span, '--'])).split('\0')
-  const top = to ? cwd : await gitTop(cwd)
+  const out = (await run(cwd, [...DIFF, '--raw', '--no-abbrev', '--numstat', '-z', ...span, '--'])).split('\0')
+  const blobs: string[] = []
+  let i = 0
+  for (let m; (m = /^:\d+ \d+ \w+ (\w+) (\w)/.exec(out[i]!)); i += /[RC]/.test(m[2]!) ? 3 : 2) blobs.push(m[1]!)
+  const top = end ? cwd : await gitTop(cwd)
   // The new side's blob: a rebuild with the same line counts is a new change, not the one seen.
-  const blob = (p: string) => run(top, to ? ['rev-parse', '--verify', '-q', `${to}:${p}`] : ['hash-object', '--', p]).then((x) => x.trim().slice(0, 12), () => '')
+  const blob = (n: number, p: string) => (end ? blobs[n]!.slice(0, 12) : run(top, ['hash-object', '--', p]).then((x) => x.trim().slice(0, 12), () => ''))
   const files: ReviewFile[] = []
-  for (let i = 0; i < stat.length - 1; i++) {
-    const [adds, dels, ...name] = stat[i].split('\t')
-    const paths = name.join('\t') ? [name.join('\t')] : [stat[++i], stat[++i]]
+  for (let n = 0; i < out.length - 1; i++, n++) {
+    const [adds, dels, ...name] = out[i]!.split('\t')
+    const paths = name.join('\t') ? [name.join('\t')] : [out[++i]!, out[++i]!]
     const path = paths.at(-1)!
-    const one = await run(cwd, [...DIFF, '-U0', ...span, '--', ...paths.map(literal)]).catch(tooBig)
+    const one = paths.some((p) => p.includes('\ufffd')) ? undefined : await run(cwd, [...DIFF, '-U0', ...span, '--', ...paths.map(literal)]).catch(tooBig)
     // A literal pathspec also matches what is below it (`config` turned into `config/default.json`): that is its own record.
     const mine = one === undefined ? [] : parseUnifiedDiff(one).filter((f) => f.path === path && (f.previousPath ?? path) === (paths[1] ? paths[0] : path))
     if (mine.length) files.push(...mine)
-    else files.push({ path, ...(paths[1] ? { previousPath: paths[0] } : {}), hunks: [{ header: `@@ -1,${Number(dels) || 0} +1,${Number(adds) || 0} @@ ${await blob(path)}`, lines: [] }] })
+    else files.push({ path, ...(paths[1] ? { previousPath: paths[0] } : {}), hunks: [{ header: `@@ -1,${Number(dels) || 0} +1,${Number(adds) || 0} @@ ${await blob(n, path)}`, lines: [] }] })
   }
   return files
 }

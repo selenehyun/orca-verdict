@@ -58,12 +58,14 @@ export type PrMeta = {
   baseRef?: string
   /** The merge base now (the diff's old side), read only when the base tip moved since the review's build (always for a checkout review's, see checkoutBase). */
   mergeBase?: string
+  /** Why that merge base could not be read: whether the diff on screen is still the PR's is not known then. */
+  mergeBaseError?: string
   headSha: string
   /** The head branch name (to find a local workspace on it). */
   headRef?: string
   viewer: string
   /** The viewer's unsubmitted review, if any (others' pending reviews are invisible to the API). `mark`
-   *  changes with any draft added, deleted or edited: its newest comment's id and the latest edit. */
+   *  changes with any draft added, deleted or edited: a digest of every comment's id, text and last edit. */
   pending?: { id: string; count: number; mark?: string; /** The commit it was started on: its comments sit on that commit's lines. */ commit?: string }
 }
 /** A checkout review's pinned merge base as gh.load's `since` and in diffAt: its base
@@ -144,6 +146,17 @@ export function parsePrUrl(input: string): { owner: string; repo: string; number
 /** The same PR, however its owner and repo are cased (gh answers GitHub's casing). */
 export const samePr = (a: { owner: string; repo: string; number: number } | undefined, b: { owner: string; repo: string; number: number }) =>
   !!a && a.number === b.number && `${a.owner}/${a.repo}`.toLowerCase() === `${b.owner}/${b.repo}`.toLowerCase()
+/** A remote's host and repo, from the URLs GitHub has: https, ssh and `git@host:owner/repo`. Anything else (file:, a path) is none.
+ *  The host as written: ssh tells the case of an alias apart. */
+export function remoteAt(url: string): { host: string; repo: string; ssh: boolean } | undefined {
+  const m = /^(https?):\/\/(?:[^/@]*@)?([\w.-]+)(?::\d+)?\/([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url) ?? /^(ssh):\/\/(?:[^/@]*@)?([\w.-]+)(?::\d+)?\/([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url) ?? /^()(?:[^/@:]*@)?(\w[\w.-]+):\/?([^/:][^/]*\/[^/]+?)(?:\.git)?\/?$/.exec(url)
+  return m ? { host: m[2]!, repo: m[3]!.toLowerCase(), ssh: !/^http/i.test(m[1]!) } : undefined
+}
+/** `owner/repo` (lower case) of a remote that is GitHub's by its host; an SSH alias of it is told apart in github.ts. */
+export const repoOfRemote = (url: string): string | undefined => {
+  const at = remoteAt(url)
+  return at && (at.ssh ? ['github.com', 'ssh.github.com'] : ['github.com', 'www.github.com']).includes(at.host.toLowerCase()) ? at.repo : undefined
+}
 /** A branch src/pr-local.ts made for PR `number` when the head's own name was in use: `pr-12`, or `pr-12-2`. The name alone is not proof. */
 export const isPrBranch = (branch: string | undefined, number: number) => new RegExp(`^pr-${number}(-\\d+)?$`).test(branch ?? '')
 
@@ -420,6 +433,7 @@ export const diffKey = (files: Review['files']) =>
 /** What a review's lines and places are measured against: its files (status, content, lines) and the commits it names.
  *  Any change of it is another diff (editor/main.ts show, 새로고침 before it applies). */
 export const diffSource = (r: Review) => JSON.stringify([r.files, r.github ?? null, r.repo ?? null])
+const commitsOf = (r: Review) => JSON.stringify([r.github, r.repo])
 
 /** Where a piece of a text starts once `was` became `now` by one edit: moved by an edit before it, kept by one after it,
  *  -1 once the edit reaches into it. */
@@ -449,9 +463,11 @@ const shownLines = (f: ReviewFile | undefined, left = !!f && fileStatus(f) === '
     const no = left ? l.oldNo : l.type !== 'del' ? l.newNo : undefined
     return no === undefined ? [] : [{ no, text: l.text.replace(/\r$/, '') }]
   })
-  return { list, byNo: new Map(list.map((l) => [l.no, l.text])) }
+  const byText = new Map<string, Shown['list']>()
+  list.forEach((l) => byText.get(l.text)?.push(l) ?? byText.set(l.text, [l]))
+  return { list, byNo: new Map(list.map((l) => [l.no, l.text])), byText }
 }
-type Shown = { list: { no: number; text: string }[]; byNo: Map<number, string> }
+type Shown = { list: { no: number; text: string }[]; byNo: Map<number, string>; byText: Map<string, { no: number; text: string }[]> }
 type Sides = { was: Shown; now: Shown }
 const sidesOf = (old: Review, fresh: Review, path: string, left?: boolean): Sides => {
   const of = (r: Review) => shownLines(r.files.find((x) => x.path === path), left)
@@ -463,7 +479,7 @@ const sidesOf = (old: Review, fresh: Review, path: string, left?: boolean): Side
  *  may be another function's). `sure` only for the diff's own text with a neighbour line kept and one such place; else
  *  `at` is the nearest, a guess to mark unconfirmed. Undefined when it is not there (the old number would point at other
  *  code), null when there is no text to follow. */
-function follow({ was: { byNo: was }, now: { list: now, byNo } }: Sides, line: number, end: number, quote?: string): { at: number; sure: boolean } | undefined | null {
+function follow({ was: { byNo: was }, now: { list: now, byNo, byText } }: Sides, line: number, end: number, quote?: string): { at: number; sure: boolean } | undefined | null {
   // A range longer than the lines shown is not all shown (and a huge one is never built).
   const text = end - line < was.size ? Array.from({ length: end - line + 1 }, (_, k) => was.get(line + k)) : [undefined]
   const shown = text.every((x) => x !== undefined)
@@ -472,8 +488,8 @@ function follow({ was: { byNo: was }, now: { list: now, byNo } }: Sides, line: n
   const want = shown ? (text as string[]) : quote?.split('\n').map(norm)
   if (!want?.some((w) => w.trim())) return null
   const [above, below] = [was.get(line - 1), was.get(line + want.length)]
-  const hits = now
-    .filter((l, i) => want.every((w, k) => now[i + k] !== undefined && norm(now[i + k]!.text) === w && now[i + k]!.no === l.no + k))
+  const hits = (shown ? (byText.get(want[0]!) ?? []) : now)
+    .filter((l) => want.every((w, k) => byNo.has(l.no + k) && norm(byNo.get(l.no + k)!) === w))
     .filter((l) => (above === undefined || byNo.get(l.no - 1) === above) && (below === undefined || byNo.get(l.no + want.length) === below))
     .sort((x, y) => Math.abs(x.no - line) - Math.abs(y.no - line))
   return hits[0] && { at: hits[0].no, sure: shown && (above !== undefined || below !== undefined) && hits.length === 1 }
@@ -531,28 +547,43 @@ function walkPoints(sides: Sides, was: ReviewFile | undefined, now: ReviewFile |
 /** Whether every line `line`..`end` is in `shown`, counted over the lines shown, never over the range (it may be as long as its file). */
 const allIn = (shown: ReadonlyMap<number, string>, line: number, end: number) => [...shown.keys()].filter((n) => n >= line && n <= end).length === end - line + 1
 
-/** How far a line past every hunk that ends above it has moved: those hunks' size changes (`@@ -a,b +c,d @@`), on the
- *  old side (`old`, a base line) or the new one. */
-function offset(f: ReviewFile | undefined, line: number, side: 'old' | 'new'): number {
-  let by = 0
-  for (const h of f?.hunks ?? []) {
+type Ends = { end: number; by: number }[]
+const indexes = new WeakMap<ReviewFile, { old: Ends; new: Ends; byOld: Map<number, DiffLine> }>()
+/** A file's diff read once for the line walks: per side, where each hunk ends (the furthest so far: lines past it are past all
+ *  before it too) and how far the lines after it have moved, in order; and its lines by their old number. */
+function indexOf(f: ReviewFile) {
+  const known = indexes.get(f)
+  if (known) return known
+  const index = { old: [] as Ends, new: [] as Ends, byOld: new Map<number, DiffLine>() }
+  for (const h of f.hunks ?? []) {
+    for (const l of h.lines) if (l.oldNo !== undefined && !index.byOld.has(l.oldNo)) index.byOld.set(l.oldNo, l)
     const m = /-(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?/.exec(h.header)
     if (!m) continue
     const [a, b, c, d] = [m[1], m[2] ?? '1', m[3], m[4] ?? '1'].map(Number) as [number, number, number, number]
     // The first line after the hunk on each side (an empty side `-a,0` sits after line a).
-    const [oldEnd, newEnd] = [b ? a + b : a + 1, d ? c + d : c + 1]
-    if ((side === 'old' ? oldEnd : newEnd) > line) break
-    by = newEnd - oldEnd
+    const ends = { old: b ? a + b : a + 1, new: d ? c + d : c + 1 }
+    for (const side of ['old', 'new'] as const) index[side].push({ end: Math.max(ends[side], index[side].at(-1)?.end ?? 0), by: ends.new - ends.old })
   }
-  return by
+  indexes.set(f, index)
+  return index
+}
+/** How far a line past every hunk that ends above it has moved: those hunks' size changes (`@@ -a,b +c,d @@`), on the
+ *  old side (`old`, a base line) or the new one. */
+function offset(f: ReviewFile | undefined, line: number, side: 'old' | 'new'): number {
+  if (!f) return 0
+  const ends = indexOf(f)[side]
+  let [lo, hi] = [0, ends.length]
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (ends[mid]!.end > line) hi = mid
+    else lo = mid + 1
+  }
+  return ends[lo - 1]?.by ?? 0
 }
 /** Where line `line` of a diff's old side is on its new side; undefined when the diff changed or removed it. */
 const across = (f: ReviewFile | undefined, line: number) => {
-  for (const h of f?.hunks ?? []) {
-    const l = h.lines.find((x) => x.oldNo === line)
-    if (l) return l.type === 'ctx' ? l.newNo : undefined
-  }
-  return line + offset(f, line, 'old')
+  const l = f && indexOf(f).byOld.get(line)
+  return l ? (l.type === 'ctx' ? l.newNo : undefined) : line + offset(f, line, 'old')
 }
 
 /** One file at two commits, to diff. */
@@ -561,6 +592,8 @@ export type Versions = { from: { sha: string; path: string }; to: { sha: string;
 export type Maps = Record<string, ReviewFile>
 /** `shown`: each file's lines in both diffs, read once per refresh (a big file's take long). */
 type Carry = { old: Review; fresh: Review; shown: (path: string) => Sides; moved: Set<string>; rebased: boolean; maps: Maps; asks: Record<string, Versions> }
+/** Its lines are not here: listed by ref only, or with none from GitHub (no patch, too big). */
+export const unread = (f: ReviewFile | undefined) => !!f && (!f.hunks || (f.note === 'missing' && !f.hunks.length))
 /** The commit a review's code is read at. */
 const headOf = (r: Review) => readHead(r.repo) ?? r.github?.headSha
 const baseOf = (r: Review) => r.repo?.mergeBase ?? r.github?.mergeBase
@@ -606,7 +639,7 @@ function place(c: Carry, path: string, ref: 'base' | 'head', line: number, end: 
   let gone = false
   let guess: number | undefined
   // A diff whose lines were never read says nothing of where they were: the file's own diff does.
-  if (ref === 'head' && !(was && !was.hunks) && (allShown || (known && !c.rebased))) {
+  if (ref === 'head' && !unread(was) && !unread(now) && (allShown || (known && !c.rebased))) {
     // Lines the old diff showed follow their text; the others move with the hunks above them. All by as much, or the range was cut.
     const by = new Set<number | undefined>()
     let sure = true
@@ -645,23 +678,41 @@ function place(c: Carry, path: string, ref: 'base' | 'head', line: number, end: 
   return { line: guess ?? line, state: gone ? 'gone' : 'unsure' }
 }
 /** `p` (an explanation's place, an edit, a note, a finding outside the change) at its new line; never dropped: one whose lines
- *  are gone or not told for certain says so, to the person and the agent. */
-function movePlace<T extends { line: number; endLine?: number; unconfirmed?: true }>(p: T, at: { line: number; state: 'sure' | 'unsure' | 'gone' }): T {
+ *  are gone or not told for certain says so, to the person and the agent. `waited`: its mark said only that its file's lines were not read yet. */
+function movePlace<T extends { line: number; endLine?: number; unconfirmed?: true }>(p: T, at: { line: number; state: 'sure' | 'unsure' | 'gone'; waited?: boolean }): T {
   const by = at.line - p.line
+  if (at.waited && at.state === 'sure' && p.unconfirmed) (({ unconfirmed: _was, ...rest }) => (p = rest as T))(p)
   if (!by && at.state === 'sure') return p
   return { ...p, line: at.line, ...(p.endLine !== undefined ? { endLine: p.endLine + by } : {}), ...(at.state === 'sure' ? {} : { unconfirmed: true as const }) }
 }
+/** Each file the screen lists without its lines yet, with the last review whose diff its places and comment boxes are on
+ *  (editor/github.ts adopted). */
+export type Held = ReadonlyMap<string, Review>
+/** A place by what names its line; `kind`: its side, or what it is of a finding. */
+const spot = (kind: string, path: string, line: number) => `${kind} ${line} ${path}`
+type Spot = [name: string, unconfirmed: boolean]
+/** Every place of a finding (its own, its edits, its steps), and whether it is marked. */
+function spotsOf(f: Finding): Spot[] {
+  const code = (p: CodePlace): Spot => [spot(p.ref, p.path, p.line), !!p.unconfirmed]
+  const steps = [...(f.explain?.steps ?? []), ...(f.explain?.answers ?? []).flatMap((a) => a.steps)]
+  return [[spot('at', f.file, f.line), !!f.unconfirmed], ...(f.edits ?? []).map((e): Spot => [spot('edit', e.path, e.line), !!e.unconfirmed]), ...steps.flatMap((s) => (s.kind === 'code' ? [code(s)] : s.kind === 'trace' ? s.hops.map(code) : []))]
+}
+/** What a place goes by: a carry, or (its file's lines not read yet) its own line for now, marked when they may be others. */
+type Way = { c?: Carry; waited: boolean; state: 'sure' | 'unsure' }
 /** Everything else of a finding that names a line: its explanation's places and its exact edits. */
-function moveDetails(f: Finding, c: Carry): Finding {
+function moveDetails(f: Finding, from: (kind: string, path: string, line: number) => Way): Finding {
   const status = (r: Review, path: string) => r.files.filter((x) => x.path === path).map(fileStatus)[0]
   // The push deleted the file: its old lines, still shown, take a finding or a note, but no edit or step about the new code.
-  const at = (path: string, ref: CodePlace['ref'], line: number, end: number) =>
-    ref === 'head' && status(c.fresh, path) === 'deleted' && status(c.old, path) !== 'deleted' ? { line, state: 'gone' as const } : place(c, path, ref, line, end)
+  const at = (path: string, ref: CodePlace['ref'], line: number, end: number, kind: string = ref) => {
+    const { c, waited, state } = from(kind, path, line)
+    if (!c) return { line, state }
+    return ref === 'head' && status(c.fresh, path) === 'deleted' && status(c.old, path) !== 'deleted' ? { line, state: 'gone' as const } : { ...place(c, path, ref, line, end), waited }
+  }
   const code = <T extends CodePlace>(p: T) => movePlace(p, at(p.path, p.ref, p.line, p.endLine ?? p.line))
   const step = (s: Step): Step => (s.kind === 'code' ? code(s) : s.kind === 'trace' ? { ...s, hops: s.hops.map(code) } : s)
   return {
     ...f,
-    ...(f.edits ? { edits: f.edits.map((e) => movePlace(e, at(e.path, 'head', e.line, e.line + e.before.split('\n').length - 1))) } : {}),
+    ...(f.edits ? { edits: f.edits.map((e) => movePlace(e, at(e.path, 'head', e.line, e.line + e.before.split('\n').length - 1, 'edit'))) } : {}),
     ...(f.explain ? { explain: { ...f.explain, steps: f.explain.steps.map(step), ...(f.explain.answers ? { answers: f.explain.answers.map((a) => ({ ...a, steps: a.steps.map(step) })) } : {}) } } : {})
   }
 }
@@ -669,50 +720,78 @@ function moveDetails(f: Finding, c: Carry): Finding {
 /** The fix agent's report after the head moved: of an earlier commit, unless it ran on the new one. */
 const checksAfter = ({ earlier: _was, ...checks }: AgentChecks, head?: string): AgentChecks => (checks.commit && checks.commit === head ? checks : { ...checks, earlier: true })
 
+/** What the places of `old` are carried onto `fresh` by. */
+function carryOf(old: Review, fresh: Review, maps: Maps, asks: Carry['asks']): Carry {
+  const rebased = rebasedTo(old, fresh)
+  // A file listed without lines says nothing of them: at another head or base it may hold other code under the same list.
+  const moved = new Set([...changedFiles(old.files, fresh.files), ...(headOf(old) !== headOf(fresh) || rebased ? old.files.filter(unread).map((f) => f.path) : [])])
+  const sides = new Map<string, Sides>()
+  const shown = (path: string) => sides.get(path) ?? sides.set(path, sidesOf(old, fresh, path)).get(path)!
+  return { old, fresh, shown, moved, rebased, maps, asks }
+}
+
 /** The review on the fresh build's diff and head, with its own findings, notes, status and id (a PR-URL review
  *  takes the PR's title and summary too, as opening it again does). `lost`: some finding's or note's line is not
  *  found again, so this review cannot be carried (the editor opens the new head as its own round). `asks`: the file versions
- *  whose diff would tell what is still unconfirmed; carry again with them as `maps`. */
-export function carryReview(old: Review, fresh: Review, maps: Maps = {}): { review: Review; changed: string[]; lost: boolean; asks: Record<string, Versions> } {
-  const changed = changedFiles(old.files, fresh.files)
-  const rebased = rebasedTo(old, fresh)
-  // A file listed without lines says nothing of them: at another head or base it may hold other code under the same list.
-  const moved = new Set([...changed, ...(headOf(old) !== headOf(fresh) || rebased ? old.files.filter((f) => !f.hunks).map((f) => f.path) : [])])
-  const sides = new Map<string, Sides>()
-  const shown = (path: string) => sides.get(path) ?? sides.set(path, sidesOf(old, fresh, path)).get(path)!
-  const c: Carry = { old, fresh, shown, moved, rebased, maps, asks: {} }
+ *  whose diff would tell what is still unconfirmed; carry again with them as `maps`.
+ *  `held` (the editor's): a place still where its file's held review has it moves from that one, every other from `old`; on a
+ *  file `fresh` lists without the lines it is to read in (`unread`: those GitHub sent none of go by the file's own diff), it stays until they are there, marked unconfirmed
+ *  when the commits moved (it may be saved so): the carry that places it takes that mark off. */
+export function carryReview(old: Review, fresh: Review, maps: Maps = {}, held?: Held): { review: Review; changed: string[]; lost: boolean; asks: Record<string, Versions> } {
+  const asks: Carry['asks'] = {}
+  const carries = new Map<Review, Carry>()
+  const by = (r: Review) => carries.get(r) ?? carries.set(r, carryOf(r, fresh, maps, asks)).get(r)!
+  const waits = new Set(held && fresh.repo ? fresh.files.filter((f) => !f.hunks).map((f) => f.path) : [])
+  const spots = new Map<Review, Map<string, Map<string, boolean>>>()
+  const spotsIn = (r: Review, id: string) =>
+    (spots.get(r) ?? spots.set(r, new Map([...r.findings.map((f) => [`f ${f.id}`, new Map(spotsOf(f))] as const), ...r.notes.map((n) => [`n ${n.id}`, new Map([[spot('at', n.file, n.line), !!n.unconfirmed]])] as const)])).get(r)!).get(id)
+  // shortcut: told by its line, so a step an agent moved onto a line another step of the finding had there goes by the held one.
+  const from = (id: string) => (kind: string, path: string, line: number): Way => {
+    const on = held?.get(path)
+    const was = on && spotsIn(on, id)?.get(spot(kind, path, line))
+    const of = on && was !== undefined ? on : old
+    if (!waits.has(path) || (on && was === undefined)) return { c: by(of), waited: was === false, state: 'sure' }
+    return { waited: false, state: commitsOf(of) === commitsOf(fresh) && (headOf(fresh) || !of.files.find((f) => f.path === path)?.hunks) ? 'sure' : 'unsure' }
+  }
   // A deleted file shows only its old lines, and a finding or note on it names one of those: it follows the base side, which
   // a retarget moves under the same head.
   const deleted = (r: Review, path: string) => r.files.some((x) => x.path === path && fileStatus(x) === 'deleted')
-  const sideOf = (path: string) => (deleted(old, path) ? 'base' : 'head')
+  const sideOf = (c: Carry, path: string) => (deleted(c.old, path) ? 'base' : 'head')
   // Brought back by the push, its new side is other lines: where the old one went is no proof.
-  const at = (path: string, line: number, end: number) => {
-    const p = place(c, path, sideOf(path), line, end)
-    return p.state === 'sure' && deleted(old, path) && !deleted(fresh, path) ? { ...p, state: 'unsure' as const } : p
+  const at = (c: Carry, path: string, line: number, end: number) => {
+    const p = place(c, path, sideOf(c, path), line, end)
+    return p.state === 'sure' && deleted(c.old, path) && !deleted(fresh, path) ? { ...p, state: 'unsure' as const } : p
   }
-  const own = !!(old.repo?.readAt || fresh.repo?.readAt)
-  const details = old.findings.map((f) => moveDetails(f, c))
+  const details = old.findings.map((f) => moveDetails(f, from(`f ${f.id}`)))
   const findings = details.map((f) => {
+    const { c, waited, state } = from(`f ${f.id}`)('at', f.file, f.line)
+    const stays = () => movePlace(f, { line: f.line, state, waited })
+    if (!c) return stays()
     if (needsDecision(f)) {
-      if (!moved.has(f.file)) return f
+      if (!c.moved.has(f.file)) return stays()
       // The same commit and file on its side, its lines still shown: they are in place, as place() takes them.
       const end = f.endLine ?? f.line
-      if (!own && deleted(old, f.file) === deleted(fresh, f.file) && sameCode(old, fresh, f.file, sideOf(f.file)) && allIn(shown(f.file).now.byNo, f.line, end)) return f
+      const own = !!(c.old.repo?.readAt || fresh.repo?.readAt)
+      if (!own && deleted(c.old, f.file) === deleted(fresh, f.file) && sameCode(c.old, fresh, f.file, sideOf(c, f.file)) && allIn(c.shown(f.file).now.byNo, f.line, end)) return stays()
       // With its old lines never read, a quote alone may be another function's: the file's own diff tells, else it is marked.
-      const unread = !old.files.find((x) => x.path === f.file)?.hunks
-      const to = unread ? at(f.file, f.line, end) : undefined
+      const now = fresh.files.find((x) => x.path === f.file)
+      const was = c.old.files.find((x) => x.path === f.file)
+      const told = !was || unread(was) || unread(now)
+      const to = told ? at(c, f.file, f.line, end) : undefined
       // No lines on either side to follow its text through: where the file's own diff left it, or kept and marked.
-      if (to && (to.state !== 'unsure' || !fresh.files.find((x) => x.path === f.file)?.hunks)) return to.state === 'gone' ? undefined : movePlace(f, to)
-      const hit = follow(shown(f.file), f.line, end, f.quote) ?? undefined
-      return hit === undefined ? undefined : movePlace(f, { line: hit.at, state: unread || !hit.sure ? 'unsure' : 'sure' })
+      if (to && (to.state !== 'unsure' || !now || unread(now))) return to.state === 'gone' ? undefined : movePlace(f, { ...to, waited })
+      const hit = follow(c.shown(f.file), f.line, end, f.quote) ?? undefined
+      return hit === undefined ? undefined : movePlace(f, { line: hit.at, state: told || !hit.sure ? 'unsure' : 'sure', waited })
     }
     // Seen outside the change: it may sit on a line the diff does not show (format.ts), and a moved base alone never splits the review.
-    const to = at(f.file, f.line, f.endLine ?? f.line)
-    return to.state === 'gone' && !rebased ? undefined : movePlace(f, to)
+    const to = at(c, f.file, f.line, f.endLine ?? f.line)
+    return to.state === 'gone' && !c.rebased ? undefined : movePlace(f, { ...to, waited })
   })
   const notes = old.notes.map((n) => {
-    const to = at(n.file, n.line, n.line)
-    return to.state === 'gone' ? undefined : movePlace(n, to)
+    const { c, waited, state } = from(`n ${n.id}`)('at', n.file, n.line)
+    if (!c) return movePlace(n, { line: n.line, state })
+    const to = at(c, n.file, n.line, n.line)
+    return to.state === 'gone' ? undefined : movePlace(n, { ...to, waited })
   })
   // A checkout review's pinned commits follow the diff, so the walkthrough and agents read the code it shows: the files are
   // now exactly that head's, so `headSha` again where `readAt` stood (format.ts Repo).
@@ -720,9 +799,9 @@ export function carryReview(old: Review, fresh: Review, maps: Maps = {}): { revi
   const repo = old.repo && pin && (({ mergeBase: _was, readAt: _own, ...r }) => ({ ...r, headSha: pin.headSha, ...(pin.mergeBase ? { mergeBase: pin.mergeBase } : {}) }))(old.repo)
   return {
     review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), ...(repo ? { repo } : {}), ...(old.checks && diffAt(old).head !== diffAt(fresh).head ? { checks: checksAfter(old.checks, headOf(fresh)) } : {}), files: fresh.files, github: fresh.github, findings: findings.map((f, i) => f ?? { ...details[i]!, unconfirmed: true }), notes: notes.map((n, i) => n ?? { ...old.notes[i]!, unconfirmed: true }) },
-    changed,
+    changed: changedFiles(old.files, fresh.files),
     lost: findings.includes(undefined) || notes.includes(undefined),
-    asks: c.asks
+    asks
   }
 }
 

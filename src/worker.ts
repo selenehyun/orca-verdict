@@ -2,6 +2,7 @@
 // palette commands and waits on agent jobs. The director, explainer and agent sessions' requests are in
 // agent-session.ts; everything else is in the request, Orca or the review file.
 import type { OrcaWorkerApi } from 'orca/worker'
+import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
@@ -72,7 +73,8 @@ export function capFiles(files: ReviewFile[], budget = DELTA_BUDGET): ReviewFile
   return files.map((f) => {
     const hunks = (f.hunks ?? []).map((hk) => {
       const n = bytes.encode(JSON.stringify(hk)).length
-      const cut = { header: hk.header, lines: [] }
+      // With its content's id: cut again later with the same sizes, other lines are another change.
+      const cut = { header: `${hk.header} ${createHash('sha256').update(JSON.stringify(hk.lines)).digest('hex').slice(0, 12)}`, lines: [] }
       // A cut hunk costs its header too; past that even the header is dropped.
       return n <= left ? ((left -= n), hk) : (left -= bytes.encode(JSON.stringify(cut)).length) >= 0 ? cut : undefined
     })

@@ -1,7 +1,7 @@
 // Three-way merge of a review by id: the editor's outside-write merge (editor/sync.ts) and the worker's
 // direct write at hand-off (src/handoff.ts) use the same rules.
 import { type Answer, type Finding, parseReview, type ParseResult, type Review, type ReviewFile, serializeReview, type Step } from './format'
-import { carryReview } from './gh-model'
+import { carryReview, type Held } from './gh-model'
 import { outlasts, putBack, time, unchanged } from './decisions'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -87,18 +87,18 @@ function unsure(r: Review, files: string[]): Review {
 
 /** Three-way merge by finding id. The agent (outside) owns the findings, diff, fixes and its answers;
  *  the human (mine) owns decisions, questions, notes and finishing. Both sides' new thread entries
- *  and notes are kept. */
-export function mergeReview(base: Review, outside: Review, mine: Review): Review {
-  const merged = mergeWith(base, outside, mine, true)
+ *  and notes are kept. `held`: the tab's files whose places are still on an earlier diff (gh-model.ts carryReview). */
+export function mergeReview(base: Review, outside: Review, mine: Review, held?: Held): Review {
+  const merged = mergeWith(base, outside, mine, true, held)
   // As 새로고침 checks before it swaps (editor/github.ts): a carry the file format refuses (a finding off the lines its diff
   // shows) is not kept. The disk's own places stay, each it inherited marked: nothing guessed, nothing refused.
-  return merged.carried && !parseReview(serializeReview(merged.review)).ok ? mergeWith(base, outside, mine, false).review : merged.review
+  return merged.carried && !parseReview(serializeReview(merged.review)).ok ? mergeWith(base, outside, mine, false, held).review : merged.review
 }
-function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean): { review: Review; carried?: true } {
+function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean, held?: Held): { review: Review; carried?: true } {
   // The worker wrote this very review at hand-off: keep the disk's text so the tab matches the file.
   if (same(outside, mine)) return { review: outside }
   let carried: true | undefined
-  // The tab read in the lines a refs-only file lacks: the same diff, now shown. No place moved, so nothing is followed.
+  // The tab read in the lines a refs-only file lacks: the same diff, now shown. Only a place that waited for them moved.
   const read = same(base.github, mine.github) && same(base.repo, mine.repo) && !same(base.files, mine.files) && mine.files.length === base.files.length && base.files.every((f, i) => f.path === mine.files[i]!.path && (!f.hunks || same(f, mine.files[i])))
   // 새로고침 moved the tab's diff and is not saved yet: its diff, head (and pinned commits), title and finding places win.
   let checks = outside.checks
@@ -118,7 +118,7 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
     if (carried.lost && carryReview({ ...outside, findings: unplaced((r) => r.findings), notes: unplaced((r) => r.notes) }, mine).lost) {
       // The tab's own notes and answers sit on its diff: back onto the disk's with it.
       moved = false
-      const back = carryReview(mine, outside).review
+      const back = carryReview(mine, outside, {}, held).review
       mine = { ...mine, findings: back.findings, notes: back.notes }
     }
     else {
@@ -130,20 +130,20 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
     // The disk brought a new diff: every place still on the old one follows its lines onto it. The tab's own notes and answers,
     // and what the agent left as it was at `base` (a place it moved itself is on its new diff already).
     // shortcut: what the two diffs cannot tell stays unconfirmed (no gh.lines read here, a merge is pure); 새로고침 confirms it.
-    const onto = carryReview(mine, outside).review
+    const onto = carryReview(mine, outside, {}, held).review
     mine = { ...mine, findings: onto.findings, notes: onto.notes }
     // Only with other lines or commits: a hand-off merges on the tab's head as the base's (editor/cards.ts), where the disk's same
     // diff holds its places.
-    const { review: from, changed } = carryReview(base, outside)
+    const { review: from, changed } = carryReview(base, outside, {}, held)
     // The agent has not reported since: its checks are of the head they ran on, as 새로고침 says (gh-model.ts checksAfter),
     // an empty commit (only the head moved) too.
     if (same(outside.checks, base.checks)) checks = from.checks
     answersAt = from
     if (!same(base.files, outside.files) || !same(base.repo, outside.repo)) {
-      outside = withTabPlaces(base, outside, carry ? from : unsure(base, changed), outside)
+      outside = withTabPlaces(base, outside, carry ? (read ? onto : from) : unsure(base, changed), outside)
       carried = true
     }
-  }
+  } else if (read) outside = withTabPlaces(base, outside, mine, outside)
   const baseById = new Map(base.findings.map((f) => [f.id, f]))
   const mineById = new Map(mine.findings.map((f) => [f.id, f]))
   const findings = outside.findings.map((o): Finding => {
@@ -188,11 +188,11 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
   return { review: read && same(base.repo, outside.repo) ? { ...merged, files: fillHunks(merged, mine.files) } : merged, ...(carried ? { carried } : {}) }
 }
 
-export function mergeResults(base: ParseResult, outside: ParseResult, mine: ParseResult): ParseResult {
+export function mergeResults(base: ParseResult, outside: ParseResult, mine: ParseResult, held?: Held): ParseResult {
   // An outside write that does not parse never takes the tab's unsaved edits: they stay, and saving writes them over it.
   if (!outside.ok && mine.ok) return mine
   if (!base.ok || !outside.ok || !mine.ok) return outside
-  const review = mergeReview(base.review, outside.review, mine.review)
+  const review = mergeReview(base.review, outside.review, mine.review, held)
   // The same object back, so the editor encodes the file's exact text (editor/sync.ts).
   return review === outside.review ? outside : { ok: true, review }
 }

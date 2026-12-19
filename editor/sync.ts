@@ -50,6 +50,10 @@ export async function revertToDisk(session: EditorSession<ParseResult>, diskText
   await session.flush()
 }
 
+/** The files the tab lists without their lines, with the review each one's places (saved ones and comment boxes) are on. Set
+ *  in one place (editor/github.ts adopted), read by every carry (src/gh-model.ts carryReview). */
+export const held = new Map<string, Review>()
+
 /** Documents Orca merged with the tab's unsaved edits (mergeResults): the places in them were carried already. */
 export const mergedHere = new WeakSet<ParseResult>()
 
@@ -68,7 +72,7 @@ export function start() {
       // has none: the outside version stands in, so the tab's edits still win.
       const from = base.ok ? base : (kept ?? (outside.ok ? outside : base))
       kept = !outside.ok && mine.ok && from.ok ? from : undefined
-      const value = mergeResults(from, outside, mine)
+      const value = mergeResults(from, outside, mine, held)
       if (from.ok && outside.ok && mine.ok) mergedHere.add(value) // a side that did not parse merged nothing
       return value
     }

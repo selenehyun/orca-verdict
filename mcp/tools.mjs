@@ -466,7 +466,7 @@ var en = {
   "gh.noRepo": "This workspace has no GitHub repo gh can find: type owner/repo#123.",
   "file.renamedFrom": "from {path}",
   "file.note.binary": "Binary file: no lines to show or comment on.",
-  "file.note.missing": "GitHub sent no patch for this file (too large, or too many files) and it wasn't rebuilt. Open it on GitHub.",
+  "file.note.missing": "This file's diff isn't here: GitHub sent no patch for it, or the PR is too big for one review file. Open it on GitHub.",
   "file.note.renamed": "Renamed without changes.",
   "file.note.rebuilt": "rebuilt diff",
   "file.note.rebuiltTitle": "GitHub sent no patch; this diff was rebuilt from the base and head files. GitHub may refuse comments on lines outside its own diff.",
@@ -493,6 +493,9 @@ var en = {
   "gh.refreshed": "Now on the PR head. {n, plural, one {One file changed; its Viewed mark was cleared} other {# files changed; their Viewed marks were cleared}}: {list}",
   "gh.refreshedSame": "Now on the PR head. No file's diff changed.",
   "gh.refreshRaced": "The review's diff kept changing while it refreshed (an agent or another tab is writing it). Refresh again once that is done.",
+  "gh.diffMoved": "The review's diff changed while this was being checked, so nothing was sent. Your text is kept: check where it sits now, then send it again.",
+  "gh.prLoading": "This review's pull request is still loading, so nothing was sent. Your text is kept: send it again once it is here.",
+  "gh.linesUnread": "This file's lines aren't here yet, so nothing was sent. Your text keeps its place: refresh, or copy it into a file comment.",
   "gh.refreshedApart": "Some findings point at lines the new diff no longer shows, so the new head opened as its own review; this one stays as it was.",
   "gh.notReady": "GitHub isn't loaded yet.",
   "gh.listTitle": "GitHub threads",
@@ -1111,7 +1114,7 @@ var es = {
   "gh.noRepo": "gh no encuentra un repo de GitHub en este espacio de trabajo: escribe owner/repo#123.",
   "file.renamedFrom": "desde {path}",
   "file.note.binary": "Archivo binario: no hay l\xEDneas que mostrar ni comentar.",
-  "file.note.missing": "GitHub no envi\xF3 el parche de este archivo (demasiado grande o demasiados archivos) y no se reconstruy\xF3. \xC1brelo en GitHub.",
+  "file.note.missing": "El diff de este archivo no est\xE1 aqu\xED: GitHub no envi\xF3 su parche, o el PR es demasiado grande para un solo archivo de revisi\xF3n. \xC1brelo en GitHub.",
   "file.note.renamed": "Renombrado sin cambios.",
   "file.note.rebuilt": "diff reconstruido",
   "file.note.rebuiltTitle": "GitHub no envi\xF3 parche; este diff se reconstruy\xF3 con los archivos base y head. GitHub puede rechazar comentarios en l\xEDneas fuera de su propio diff.",
@@ -1138,6 +1141,9 @@ var es = {
   "gh.refreshed": "Ahora en el head del PR. {n, plural, one {Cambi\xF3 un archivo; se quit\xF3 su marca de visto} other {Cambiaron # archivos; se quitaron sus marcas de visto}}: {list}",
   "gh.refreshedSame": "Ahora en el head del PR. El diff de ning\xFAn archivo cambi\xF3.",
   "gh.refreshRaced": "El diff de la revisi\xF3n sigui\xF3 cambiando mientras se actualizaba (un agente u otra pesta\xF1a la est\xE1 escribiendo). Actualiza de nuevo cuando termine.",
+  "gh.diffMoved": "El diff de la revisi\xF3n cambi\xF3 mientras se comprobaba, as\xED que no se envi\xF3 nada. Tu texto se conserva: mira d\xF3nde est\xE1 ahora y env\xEDalo de nuevo.",
+  "gh.prLoading": "La pull request de esta revisi\xF3n a\xFAn se est\xE1 cargando, as\xED que no se envi\xF3 nada. Tu texto se conserva: env\xEDalo de nuevo cuando est\xE9 lista.",
+  "gh.linesUnread": "Las l\xEDneas de este archivo a\xFAn no est\xE1n aqu\xED, as\xED que no se envi\xF3 nada. Tu texto conserva su lugar: actualiza, o c\xF3pialo en un comentario de archivo.",
   "gh.refreshedApart": "Algunos hallazgos apuntan a l\xEDneas que el diff nuevo ya no muestra, as\xED que el head nuevo se abri\xF3 como revisi\xF3n aparte; esta queda como estaba.",
   "gh.notReady": "GitHub a\xFAn no se ha cargado.",
   "gh.listTitle": "Hilos de GitHub",
@@ -1756,7 +1762,7 @@ var fr = {
   "gh.noRepo": "gh ne trouve aucun d\xE9p\xF4t GitHub dans cet espace de travail : tapez owner/repo#123.",
   "file.renamedFrom": "depuis {path}",
   "file.note.binary": "Fichier binaire : aucune ligne \xE0 afficher ni \xE0 commenter.",
-  "file.note.missing": "GitHub n'a pas envoy\xE9 de patch pour ce fichier (trop gros, ou trop de fichiers) et il n'a pas \xE9t\xE9 reconstruit. Ouvrez-le sur GitHub.",
+  "file.note.missing": "Le diff de ce fichier n'est pas ici : GitHub n'a pas envoy\xE9 de patch, ou la PR est trop grosse pour un seul fichier de revue. Ouvrez-le sur GitHub.",
   "file.note.renamed": "Renomm\xE9 sans modification.",
   "file.note.rebuilt": "diff reconstruit",
   "file.note.rebuiltTitle": "GitHub n'a pas envoy\xE9 de patch ; ce diff a \xE9t\xE9 reconstruit \xE0 partir des fichiers base et head. GitHub peut refuser les commentaires hors de son propre diff.",
@@ -1783,6 +1789,9 @@ var fr = {
   "gh.refreshed": "Sur le head de la PR. {n, plural, one {Un fichier a chang\xE9 ; sa marque Vu a \xE9t\xE9 retir\xE9e} other {# fichiers ont chang\xE9 ; leurs marques Vu ont \xE9t\xE9 retir\xE9es}} : {list}",
   "gh.refreshedSame": "Sur le head de la PR. Aucun diff de fichier n'a chang\xE9.",
   "gh.refreshRaced": "Le diff de la revue a encore chang\xE9 pendant l'actualisation (un agent ou un autre onglet l'\xE9crit). Actualisez de nouveau une fois termin\xE9.",
+  "gh.diffMoved": "Le diff de la revue a chang\xE9 pendant la v\xE9rification, rien n'a donc \xE9t\xE9 envoy\xE9. Votre texte est conserv\xE9 : v\xE9rifiez o\xF9 il se trouve, puis renvoyez-le.",
+  "gh.prLoading": "La pull request de cette revue est encore en cours de chargement, rien n'a donc \xE9t\xE9 envoy\xE9. Votre texte est conserv\xE9 : renvoyez-le une fois charg\xE9e.",
+  "gh.linesUnread": "Les lignes de ce fichier ne sont pas encore l\xE0, rien n'a donc \xE9t\xE9 envoy\xE9. Votre texte garde sa place : actualisez, ou copiez-le dans un commentaire de fichier.",
   "gh.refreshedApart": "Certains constats visent des lignes que le nouveau diff ne montre plus : le nouveau head s'est ouvert comme revue \xE0 part ; celle-ci reste telle quelle.",
   "gh.notReady": "GitHub n'est pas encore charg\xE9.",
   "gh.listTitle": "Fils GitHub",
@@ -2401,7 +2410,7 @@ var ja = {
   "gh.noRepo": "\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3067 gh \u304C GitHub \u30EA\u30DD\u30B8\u30C8\u30EA\u3092\u898B\u3064\u3051\u3089\u308C\u307E\u305B\u3093\u3002owner/repo#123 \u3068\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "file.renamedFrom": "{path} \u304B\u3089\u79FB\u52D5",
   "file.note.binary": "\u30D0\u30A4\u30CA\u30EA\u30D5\u30A1\u30A4\u30EB: \u8868\u793A\u3084\u30B3\u30E1\u30F3\u30C8\u3067\u304D\u308B\u884C\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
-  "file.note.missing": "GitHub \u304C\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u30D1\u30C3\u30C1\u3092\u8FD4\u3055\u305A (\u5927\u304D\u3059\u304E\u308B\u304B\u30D5\u30A1\u30A4\u30EB\u304C\u591A\u3059\u304E\u308B)\u3001\u518D\u69CB\u6210\u3082\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002GitHub \u3067\u958B\u3044\u3066\u304F\u3060\u3055\u3044\u3002",
+  "file.note.missing": "\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306E diff \u306F\u3053\u3053\u306B\u3042\u308A\u307E\u305B\u3093\u3002GitHub \u304C\u30D1\u30C3\u30C1\u3092\u8FD4\u3055\u306A\u304B\u3063\u305F\u304B\u3001PR \u304C 1 \u3064\u306E\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u306B\u53CE\u307E\u3089\u306A\u3044\u5927\u304D\u3055\u3067\u3059\u3002GitHub \u3067\u958B\u3044\u3066\u304F\u3060\u3055\u3044\u3002",
   "file.note.renamed": "\u5909\u66F4\u306A\u3057\u306E\u540D\u524D\u5909\u66F4\u3067\u3059\u3002",
   "file.note.rebuilt": "\u518D\u69CB\u6210\u3057\u305F diff",
   "file.note.rebuiltTitle": "GitHub \u304C\u30D1\u30C3\u30C1\u3092\u8FD4\u3055\u306A\u304B\u3063\u305F\u305F\u3081\u3001base \u3068 head \u306E\u30D5\u30A1\u30A4\u30EB\u304B\u3089 diff \u3092\u518D\u69CB\u6210\u3057\u307E\u3057\u305F\u3002GitHub \u306E diff \u5916\u306E\u884C\u3078\u306E\u30B3\u30E1\u30F3\u30C8\u306F\u62D2\u5426\u3055\u308C\u308B\u3053\u3068\u304C\u3042\u308A\u307E\u3059\u3002",
@@ -2428,6 +2437,9 @@ var ja = {
   "gh.refreshed": "PR head \u3067\u7D9A\u3051\u307E\u3059\u3002{n} \u4EF6\u306E\u30D5\u30A1\u30A4\u30EB\u304C\u5909\u308F\u3063\u305F\u305F\u3081\u3001\u78BA\u8A8D\u6E08\u307F\u306E\u5370\u3092\u5916\u3057\u307E\u3057\u305F: {list}",
   "gh.refreshedSame": "PR head \u3067\u7D9A\u3051\u307E\u3059\u3002diff \u304C\u5909\u308F\u3063\u305F\u30D5\u30A1\u30A4\u30EB\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
   "gh.refreshRaced": "\u66F4\u65B0\u4E2D\u306B\u30EC\u30D3\u30E5\u30FC\u306E diff \u304C\u5909\u308F\u308A\u7D9A\u3051\u307E\u3057\u305F(\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304B\u5225\u306E\u30BF\u30D6\u304C\u66F8\u304D\u8FBC\u307F\u4E2D\u3067\u3059)\u3002\u7D42\u308F\u3063\u3066\u304B\u3089\u3082\u3046\u4E00\u5EA6\u66F4\u65B0\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "gh.diffMoved": "\u78BA\u8A8D\u3057\u3066\u3044\u308B\u9593\u306B\u30EC\u30D3\u30E5\u30FC\u306E diff \u304C\u5909\u308F\u3063\u305F\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u5165\u529B\u3057\u305F\u6587\u7AE0\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002\u4ECA\u306E\u4F4D\u7F6E\u3092\u78BA\u8A8D\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u9001\u4FE1\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "gh.prLoading": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306E\u30D7\u30EB\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u307E\u3060\u8AAD\u307F\u8FBC\u307F\u4E2D\u306E\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u5165\u529B\u3057\u305F\u6587\u7AE0\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002\u8AAD\u307F\u8FBC\u307F\u304C\u7D42\u308F\u3063\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u9001\u4FE1\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "gh.linesUnread": "\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u884C\u304C\u307E\u3060\u8AAD\u307F\u8FBC\u307E\u308C\u3066\u3044\u306A\u3044\u305F\u3081\u3001\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u5165\u529B\u3057\u305F\u6587\u7AE0\u306E\u4F4D\u7F6E\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002\u66F4\u65B0\u3059\u308B\u304B\u3001\u30D5\u30A1\u30A4\u30EB\u30B3\u30E1\u30F3\u30C8\u306B\u30B3\u30D4\u30FC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "gh.refreshedApart": "\u65B0\u3057\u3044 diff \u306B\u306A\u3044\u884C\u3092\u6307\u3059\u6307\u6458\u304C\u3042\u308B\u305F\u3081\u3001\u65B0\u3057\u3044 head \u306F\u5225\u306E\u30EC\u30D3\u30E5\u30FC\u3068\u3057\u3066\u958B\u304D\u307E\u3057\u305F\u3002\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306F\u305D\u306E\u307E\u307E\u3067\u3059\u3002",
   "gh.notReady": "GitHub \u3092\u307E\u3060\u8AAD\u307F\u8FBC\u3093\u3067\u3044\u307E\u305B\u3093\u3002",
   "gh.listTitle": "GitHub \u30B9\u30EC\u30C3\u30C9",
@@ -3046,7 +3058,7 @@ var ko = {
   "gh.noRepo": "\uC774 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0\uC11C gh\uAC00 GitHub \uC800\uC7A5\uC18C\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. owner/repo#123\uC73C\uB85C \uC785\uB825\uD558\uC138\uC694.",
   "file.renamedFrom": "{path}\uC5D0\uC11C \uC774\uB3D9",
   "file.note.binary": "\uBC14\uC774\uB108\uB9AC \uD30C\uC77C: \uBCF4\uC5EC\uC8FC\uAC70\uB098 \uCF54\uBA58\uD2B8\uD560 \uC904\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.",
-  "file.note.missing": "GitHub\uAC00 \uC774 \uD30C\uC77C\uC758 \uD328\uCE58\uB97C \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uACE0(\uB108\uBB34 \uD06C\uAC70\uB098 \uD30C\uC77C\uC774 \uB108\uBB34 \uB9CE\uC74C) \uB2E4\uC2DC \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. GitHub\uC5D0\uC11C \uC5EC\uC138\uC694.",
+  "file.note.missing": "\uC774 \uD30C\uC77C\uC758 diff\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4. GitHub\uAC00 \uD328\uCE58\uB97C \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uAC70\uB098, PR\uC774 \uB108\uBB34 \uCEE4\uC11C \uB9AC\uBDF0 \uD30C\uC77C \uD558\uB098\uC5D0 \uB2E4 \uB2F4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. GitHub\uC5D0\uC11C \uC5EC\uC138\uC694.",
   "file.note.renamed": "\uB0B4\uC6A9 \uBCC0\uACBD \uC5C6\uC774 \uC774\uB984\uB9CC \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4.",
   "file.note.rebuilt": "\uC7AC\uAD6C\uC131\uD55C diff",
   "file.note.rebuiltTitle": "GitHub\uAC00 \uD328\uCE58\uB97C \uBCF4\uB0B4\uC9C0 \uC54A\uC544 base\uC640 head \uD30C\uC77C\uB85C diff\uB97C \uB2E4\uC2DC \uB9CC\uB4E4\uC5C8\uC2B5\uB2C8\uB2E4. GitHub\uC758 diff \uBC16 \uC904\uC5D0\uB294 \uCF54\uBA58\uD2B8\uAC00 \uAC70\uBD80\uB420 \uC218 \uC788\uC2B5\uB2C8\uB2E4.",
@@ -3073,6 +3085,9 @@ var ko = {
   "gh.refreshed": "PR head\uB85C \uC774\uC5B4\uAC11\uB2C8\uB2E4. \uD30C\uC77C {n}\uAC1C\uAC00 \uBC14\uB00C\uC5B4 \uD655\uC778 \uD45C\uC2DC\uB97C \uC9C0\uC6E0\uC2B5\uB2C8\uB2E4: {list}",
   "gh.refreshedSame": "PR head\uB85C \uC774\uC5B4\uAC11\uB2C8\uB2E4. diff\uAC00 \uBC14\uB010 \uD30C\uC77C\uC740 \uC5C6\uC2B5\uB2C8\uB2E4.",
   "gh.refreshRaced": "\uC0C8\uB85C\uACE0\uCE68\uD558\uB294 \uB3D9\uC548 \uB9AC\uBDF0\uC758 diff\uAC00 \uACC4\uC18D \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4(\uC5D0\uC774\uC804\uD2B8\uB098 \uB2E4\uB978 \uD0ED\uC774 \uC4F0\uB294 \uC911). \uB05D\uB09C \uB4A4 \uB2E4\uC2DC \uC0C8\uB85C\uACE0\uCE68\uD558\uC138\uC694.",
+  "gh.diffMoved": "\uD655\uC778\uD558\uB294 \uB3D9\uC548 \uB9AC\uBDF0\uC758 diff\uAC00 \uBC14\uB00C\uC5B4 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC73C\uB2C8 \uC9C0\uAE08 \uC704\uCE58\uB97C \uD655\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uBCF4\uB0B4\uC138\uC694.",
+  "gh.prLoading": "\uC774 \uB9AC\uBDF0\uC758 PR\uC744 \uC544\uC9C1 \uBD88\uB7EC\uC624\uB294 \uC911\uC774\uB77C \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC73C\uB2C8 \uB2E4 \uBD88\uB7EC\uC628 \uB4A4 \uB2E4\uC2DC \uBCF4\uB0B4\uC138\uC694.",
+  "gh.linesUnread": "\uC774 \uD30C\uC77C\uC758 \uC904\uC774 \uC544\uC9C1 \uC5C6\uC5B4 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC791\uC131\uD55C \uAE00\uACFC \uC704\uCE58\uB294 \uB0A8\uC544 \uC788\uC73C\uB2C8 \uC0C8\uB85C\uACE0\uCE68\uD558\uAC70\uB098 \uD30C\uC77C \uCF54\uBA58\uD2B8\uB85C \uC62E\uACA8 \uC801\uC73C\uC138\uC694.",
   "gh.refreshedApart": "\uC77C\uBD80 \uC9C0\uC801\uC774 \uC0C8 diff\uC5D0 \uC5C6\uB294 \uC904\uC744 \uAC00\uB9AC\uCF1C, \uC0C8 head\uB294 \uBCC4\uB3C4 \uB9AC\uBDF0\uB85C \uC5F4\uC5C8\uC2B5\uB2C8\uB2E4. \uC774 \uB9AC\uBDF0\uB294 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4.",
   "gh.notReady": "GitHub\uB97C \uC544\uC9C1 \uBD88\uB7EC\uC624\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.",
   "gh.listTitle": "GitHub \uC2A4\uB808\uB4DC",
@@ -3691,7 +3706,7 @@ var pt = {
   "gh.noRepo": "O gh n\xE3o encontra um reposit\xF3rio do GitHub neste workspace: digite owner/repo#123.",
   "file.renamedFrom": "de {path}",
   "file.note.binary": "Arquivo bin\xE1rio: n\xE3o h\xE1 linhas para mostrar nem comentar.",
-  "file.note.missing": "O GitHub n\xE3o enviou o patch deste arquivo (grande demais, ou arquivos demais) e ele n\xE3o foi reconstru\xEDdo. Abra-o no GitHub.",
+  "file.note.missing": "O diff deste arquivo n\xE3o est\xE1 aqui: o GitHub n\xE3o enviou o patch, ou o PR \xE9 grande demais para um \xFAnico arquivo de revis\xE3o. Abra-o no GitHub.",
   "file.note.renamed": "Renomeado sem altera\xE7\xF5es.",
   "file.note.rebuilt": "diff reconstru\xEDdo",
   "file.note.rebuiltTitle": "O GitHub n\xE3o enviou patch; este diff foi reconstru\xEDdo a partir dos arquivos base e head. O GitHub pode recusar coment\xE1rios em linhas fora do pr\xF3prio diff.",
@@ -3718,6 +3733,9 @@ var pt = {
   "gh.refreshed": "Agora no head do PR. {n, plural, one {Um arquivo mudou; sua marca de visto foi removida} other {# arquivos mudaram; suas marcas de visto foram removidas}}: {list}",
   "gh.refreshedSame": "Agora no head do PR. O diff de nenhum arquivo mudou.",
   "gh.refreshRaced": "O diff da revis\xE3o continuou mudando durante a atualiza\xE7\xE3o (um agente ou outra aba est\xE1 escrevendo). Atualize de novo quando terminar.",
+  "gh.diffMoved": "O diff da revis\xE3o mudou durante a verifica\xE7\xE3o, ent\xE3o nada foi enviado. Seu texto foi mantido: confira onde ele est\xE1 agora e envie de novo.",
+  "gh.prLoading": "O pull request desta revis\xE3o ainda est\xE1 carregando, ent\xE3o nada foi enviado. Seu texto foi mantido: envie de novo quando terminar.",
+  "gh.linesUnread": "As linhas deste arquivo ainda n\xE3o est\xE3o aqui, ent\xE3o nada foi enviado. Seu texto mant\xE9m o lugar: atualize ou copie-o para um coment\xE1rio de arquivo.",
   "gh.refreshedApart": "Alguns achados apontam para linhas que o diff novo n\xE3o mostra mais, ent\xE3o o head novo abriu como revis\xE3o \xE0 parte; esta fica como estava.",
   "gh.notReady": "O GitHub ainda n\xE3o carregou.",
   "gh.listTitle": "Threads do GitHub",
@@ -4336,7 +4354,7 @@ var zh = {
   "gh.noRepo": "gh \u5728\u6B64\u5DE5\u4F5C\u533A\u627E\u4E0D\u5230 GitHub \u4ED3\u5E93\uFF1A\u8BF7\u8F93\u5165 owner/repo#123\u3002",
   "file.renamedFrom": "\u7531 {path} \u91CD\u547D\u540D",
   "file.note.binary": "\u4E8C\u8FDB\u5236\u6587\u4EF6\uFF1A\u6CA1\u6709\u53EF\u663E\u793A\u6216\u8BC4\u8BBA\u7684\u884C\u3002",
-  "file.note.missing": "GitHub \u6CA1\u6709\u8FD4\u56DE\u6B64\u6587\u4EF6\u7684\u8865\u4E01\uFF08\u8FC7\u5927\u6216\u6587\u4EF6\u8FC7\u591A\uFF09\uFF0C\u4E5F\u672A\u80FD\u91CD\u5EFA\u3002\u8BF7\u5728 GitHub \u4E0A\u6253\u5F00\u3002",
+  "file.note.missing": "\u8FD9\u91CC\u6CA1\u6709\u6B64\u6587\u4EF6\u7684 diff\uFF1AGitHub \u6CA1\u6709\u8FD4\u56DE\u8865\u4E01\uFF0C\u6216 PR \u592A\u5927\uFF0C\u4E00\u4E2A\u8BC4\u5BA1\u6587\u4EF6\u653E\u4E0D\u4E0B\u3002\u8BF7\u5728 GitHub \u4E0A\u6253\u5F00\u3002",
   "file.note.renamed": "\u4EC5\u91CD\u547D\u540D\uFF0C\u65E0\u6539\u52A8\u3002",
   "file.note.rebuilt": "\u91CD\u5EFA\u7684 diff",
   "file.note.rebuiltTitle": "GitHub \u6CA1\u6709\u8FD4\u56DE\u8865\u4E01\uFF0C\u6B64 diff \u7531 base \u548C head \u6587\u4EF6\u91CD\u5EFA\u3002GitHub \u53EF\u80FD\u62D2\u7EDD\u5BF9\u5176\u81EA\u8EAB diff \u4E4B\u5916\u7684\u884C\u8BC4\u8BBA\u3002",
@@ -4363,6 +4381,9 @@ var zh = {
   "gh.refreshed": "\u5DF2\u5207\u6362\u5230 PR head\u3002{n} \u4E2A\u6587\u4EF6\u6709\u53D8\u5316,\u5DF2\u6E05\u9664\u5176\u5DF2\u67E5\u770B\u6807\u8BB0:{list}",
   "gh.refreshedSame": "\u5DF2\u5207\u6362\u5230 PR head\u3002\u6CA1\u6709\u6587\u4EF6\u7684 diff \u53D8\u5316\u3002",
   "gh.refreshRaced": "\u5237\u65B0\u671F\u95F4\u8BC4\u5BA1\u7684 diff \u4E00\u76F4\u5728\u53D8(\u6709\u667A\u80FD\u4F53\u6216\u5176\u4ED6\u6807\u7B7E\u9875\u6B63\u5728\u5199\u5165)\u3002\u5B8C\u6210\u540E\u8BF7\u518D\u5237\u65B0\u4E00\u6B21\u3002",
+  "gh.diffMoved": "\u68C0\u67E5\u671F\u95F4\u8BC4\u5BA1\u7684 diff \u53D1\u751F\u4E86\u53D8\u5316\uFF0C\u56E0\u6B64\u672A\u53D1\u9001\u3002\u60A8\u7684\u6587\u5B57\u5DF2\u4FDD\u7559\uFF1A\u8BF7\u786E\u8BA4\u5B83\u73B0\u5728\u7684\u4F4D\u7F6E\uFF0C\u7136\u540E\u91CD\u65B0\u53D1\u9001\u3002",
+  "gh.prLoading": "\u6B64\u8BC4\u5BA1\u7684\u62C9\u53D6\u8BF7\u6C42\u4ECD\u5728\u52A0\u8F7D\uFF0C\u56E0\u6B64\u672A\u53D1\u9001\u3002\u60A8\u7684\u6587\u5B57\u5DF2\u4FDD\u7559\uFF1A\u52A0\u8F7D\u5B8C\u6210\u540E\u8BF7\u91CD\u65B0\u53D1\u9001\u3002",
+  "gh.linesUnread": "\u6B64\u6587\u4EF6\u7684\u884C\u5C1A\u672A\u8BFB\u5165\uFF0C\u56E0\u6B64\u672A\u53D1\u9001\u3002\u60A8\u7684\u6587\u5B57\u548C\u4F4D\u7F6E\u5DF2\u4FDD\u7559\uFF1A\u8BF7\u5237\u65B0\uFF0C\u6216\u5C06\u5176\u590D\u5236\u5230\u6587\u4EF6\u8BC4\u8BBA\u4E2D\u3002",
   "gh.refreshedApart": "\u90E8\u5206\u53D1\u73B0\u6307\u5411\u65B0 diff \u4E2D\u5DF2\u4E0D\u5B58\u5728\u7684\u884C,\u56E0\u6B64\u65B0\u7684 head \u5DF2\u4F5C\u4E3A\u5355\u72EC\u7684\u8BC4\u5BA1\u6253\u5F00;\u6B64\u8BC4\u5BA1\u4FDD\u6301\u4E0D\u53D8\u3002",
   "gh.notReady": "GitHub \u5C1A\u672A\u52A0\u8F7D\u3002",
   "gh.listTitle": "GitHub \u8BA8\u8BBA",
@@ -5295,6 +5316,7 @@ function parseExplain(raw, at2, err, fix = () => {
   });
   return { steps, requests, ...answers.length ? { answers } : {} };
 }
+var MAX_REVIEW_BYTES = 8 * 1024 * 1024;
 var serializeReview = (review) => JSON.stringify(review, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line) => `{ ${line.trim().replace(/\n +/g, " ")} }`) + "\n";
 var TONES = ["critical", "caution", "minor", "info", "neutral"];
 var KNOWN = [
@@ -5564,7 +5586,7 @@ function execProgram(name, args, options, done, stdin) {
   };
   return start();
 }
-var isSafeRef = (ref) => typeof ref === "string" && /^(?:[A-Za-z0-9]|[^\0-\x7f\p{White_Space}\p{C}])(?:[A-Za-z0-9._/~^@{}-]|[^\0-\x7f\p{White_Space}\p{C}]){0,199}$/u.test(ref) && !ref.includes("..");
+var isSafeRef = (ref) => typeof ref === "string" && /^(?![-^~./]|@(?:$|\{))(?:[\w./~^@{}#+,&!%=()-]|[^\0-\x9f\u2028\u2029\p{Cs}\p{Bidi_Control}]){1,200}$/u.test(ref) && !ref.includes("..");
 var C_ESC = { a: "\x07", b: "\b", t: "	", n: "\n", v: "\v", f: "\f", r: "\r" };
 function gitPath(s, prefix = "") {
   const q = /^"((?:[^"\\]|\\.)*)"/.exec(s);
@@ -5693,6 +5715,7 @@ async function gitSnapshot(cwd) {
   const stash = (await run(cwd, ["stash", "create"])).trim();
   return stash || (await run(cwd, ["rev-parse", "HEAD"])).trim();
 }
+var lineOf = (out) => out.replace(/\r?\n$/, "");
 var gitHead = (cwd) => run(cwd, ["rev-parse", "HEAD"]).then((x) => x.trim(), () => "");
 
 // src/cursor/cue.ts
@@ -5813,7 +5836,7 @@ async function ledgerBranch(root, o = {}) {
   const local = named && named !== "HEAD" && isSafeRef(named) ? await localBranch(root, named) : void 0;
   if (local) return local;
   if (o.ref !== void 0) return bare(o.ref);
-  const b = (await run(root, ["symbolic-ref", "-q", "HEAD"]).catch(() => "")).trim();
+  const b = lineOf(await run(root, ["symbolic-ref", "-q", "HEAD"]).catch(() => ""));
   return b.startsWith(HEADS) ? b.slice(HEADS.length) : o.head && isSafeRef(o.head) ? bare(o.head) : "HEAD";
 }
 var ledgerPath = (root, branch) => join3(reviewsDirOf(root), ledgerName(branch));
@@ -6193,7 +6216,6 @@ var fail = (message) => {
 var isObj5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var EXT = ".orcareview";
 var MAX_TEXT = 1e4;
-var MAX_FILE_BYTES = 8 * 1024 * 1024;
 function text(args, key, { optional = false, max = MAX_TEXT } = {}) {
   const v = args[key];
   if (v === void 0 && optional) return void 0;
@@ -6241,7 +6263,7 @@ async function locate(args, ctx) {
 var bytes = (text2) => new TextEncoder().encode(text2).length;
 var readRaw = async (file) => {
   const raw = await readFile3(file, "utf8");
-  return bytes(raw) > MAX_FILE_BYTES ? fail("review file is too large") : raw;
+  return bytes(raw) > MAX_REVIEW_BYTES ? fail("review file is too large") : raw;
 };
 var parsed = (raw) => {
   const p = parseReview(raw);
@@ -6254,7 +6276,7 @@ async function save(file, review, exclusive = false) {
   const check = parseReview(text2);
   if (!check.ok) fail(`refusing to write an invalid review:
 ${check.errors.join("\n")}`);
-  if (bytes(text2) > MAX_FILE_BYTES) fail("review is too large to write (8 MiB at most)");
+  if (bytes(text2) > MAX_REVIEW_BYTES) fail("review is too large to write (8 MiB at most)");
   if (exclusive) {
     await writeFile2(file, text2, { flag: "wx" }).catch(async (e) => {
       if (e.code === "EEXIST") return fail(`${basename2(file)} already exists`);
@@ -6642,7 +6664,7 @@ async function readReport(args, ctx) {
   if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be inside the workspace ${root}`);
   const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));
   if (!real.startsWith(root + sep2)) fail(`path: must be inside the workspace ${root}`);
-  if ((await stat3(real)).size > MAX_FILE_BYTES) fail("report is too large");
+  if ((await stat3(real)).size > MAX_REVIEW_BYTES) fail("report is too large");
   const text2 = await readFile3(real, "utf8");
   try {
     return { text: text2, data: JSON.parse(text2) };
