@@ -6296,7 +6296,7 @@ async function reviewAttachFix(args, ctx) {
   let commitDiff;
   let base;
   const byId = /* @__PURE__ */ new Map();
-  const toTop = await topPaths(root, r.repo ? [r.repo.headSha ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ["HEAD"]);
+  const toTop = await topPaths(root, r.repo ? [readHead(r.repo) ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ["HEAD"]);
   const unexplained = [];
   const unlinked = [];
   for (const fx of args.fixes) {
@@ -6422,7 +6422,7 @@ async function reviewAddExplainSteps(args, ctx) {
   const f = r.findings.find((x) => x.id === findingId) ?? fail(`findingId: no finding ${findingId}`);
   const requests = f.explain?.requests ?? [];
   for (const a of answers) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`);
-  const toTop = await topPaths(root, r.repo ? [r.repo.headSha ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ["HEAD"]);
+  const toTop = await topPaths(root, r.repo ? [readHead(r.repo) ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ["HEAD"]);
   const steps = (await stepsFromTop(args.steps, toTop)).map((s) => isObj5(s) ? { ...s, id: typeof s.id === "string" && ASK_ID_RE.test(s.id) ? s.id : randomUUID2() } : s);
   const at2 = (/* @__PURE__ */ new Date()).toISOString();
   let total = 0;

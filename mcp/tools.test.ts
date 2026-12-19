@@ -91,8 +91,8 @@ test('create pins the head as the shown diff only when the agent’s own files a
   const { root, git } = await repo()
   const sha = (await git('rev-parse', 'feature')).trim()
   const real = await gitDiff(root, 'main', 'feature')
-  const pins = async (id: string, files: unknown) => {
-    const { path } = await call(root, 'review_create', { id, title: 'X', repo: { base: 'main', head: 'feature' }, ...(files ? { files } : {}), findings: [] })
+  const pins = async (id: string, files: unknown, ws = root) => {
+    const { path } = await call(ws, 'review_create', { id, title: 'X', repo: { base: 'main', head: 'feature' }, ...(files ? { files } : {}), findings: [] })
     const r = parseReview(await readFile(path as string, 'utf8'))
     if (!r.ok) throw new Error(r.errors.join('\n'))
     const { headSha, readAt } = r.review.repo!
@@ -102,6 +102,8 @@ test('create pins the head as the shown diff only when the agent’s own files a
   assert.deepEqual(await pins('git', undefined), exact)
   assert.deepEqual(await pins('same', real), exact)
   assert.deepEqual(await pins('paths', real.map(({ path }) => ({ path }))), exact)
+  // Paths given from a workspace below the repo's top are compared from the top, as git's are.
+  assert.deepEqual(await pins('below', real.map((f) => ({ ...f, path: f.path.replace(/^src\//, '') })), join(root, 'src')), exact)
   // An uncommitted line: the code is still read at that commit, but no GitHub write may take the diff for its own.
   const [f, ...rest] = structuredClone(real)
   f!.hunks![0]!.lines.find((l) => l.type === 'add')!.text += ' // not committed'

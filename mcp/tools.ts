@@ -623,7 +623,7 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
   let base: string | undefined
   const byId = new Map<string, Fix>()
   // A review from an older build may hold a path from the workspace's folder.
-  const toTop = await topPaths(root, r.repo ? [r.repo.headSha ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ['HEAD'])
+  const toTop = await topPaths(root, r.repo ? [readHead(r.repo) ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ['HEAD'])
   const unexplained: string[] = []
   const unlinked: string[] = []
   for (const fx of args.fixes as unknown[]) {
@@ -766,7 +766,7 @@ async function reviewAddExplainSteps(args: Obj, ctx: Context) {
   const requests = f.explain?.requests ?? []
   for (const a of answers as string[]) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`)
   // Ids are the merge key: give each new step a fresh one unless the agent chose its own.
-  const toTop = await topPaths(root, r.repo ? [r.repo.headSha ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ['HEAD'])
+  const toTop = await topPaths(root, r.repo ? [readHead(r.repo) ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ['HEAD'])
   const steps = (await stepsFromTop(args.steps as unknown[], toTop)).map((s) => (isObj(s) ? { ...s, id: typeof s.id === 'string' && ID_RE.test(s.id) ? s.id : randomUUID() } : s)) as Step[]
   const at = new Date().toISOString()
   let total = 0

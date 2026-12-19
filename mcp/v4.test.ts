@@ -131,6 +131,23 @@ const PAY = 'await charge(order.id)'
 const pay = (o: Record<string, unknown> = {}) => strict({ id: 'pay', file: 'src/pay.ts', line: 7, severity: 'warning', title: 'Timeout cancels the payment', shortTitle: 'Timeout cancels the payment', message: 'm', ...o }, (o.quote as string) ?? PAY)
 const body = (pad: number, first = PAY) => [...Array.from({ length: pad }, (_, i) => `// ${i}`), 'l1', 'l2', 'l3', 'l4', 'l5', 'l6', first, ...Array.from({ length: 40 }, (_, i) => `const v${i} = ${i}`), 'await refund(order.id)', PAY, ''].join('\n')
 
+test('ledger: a decision on the agent’s own files is of the commit they were read at, not of the branch when it is recorded', async () => {
+  const { root, git } = await repo()
+  const sha = (await git('rev-parse', 'feature')).trim()
+  // Only part of the commit's diff: the review has readAt, no headSha.
+  const files = [{ path: 'src/a.ts', hunks: [{ header: '@@ -2 +2 @@', lines: [{ type: 'add', newNo: 2, text: 'TWO' }] }] }]
+  const { path } = await call(root, 'review_create', { id: 'r1', title: 'X', repo: REPO, files, findings: [caps()] })
+  const r = await read(path)
+  assert.deepEqual([r.repo!.headSha, r.repo!.readAt], [undefined, sha])
+  // The branch changes the place before the decision is recorded: it was not made on that code.
+  await writeFile(join(root, 'src/a.ts'), 'one\nTWO // 2\nthree\nfour\n')
+  await git('commit', '-q', '-am', 'change')
+  await writeFile(path, serializeReview(reduce(reduce(r, { type: 'dismiss', ids: ['caps'], reason: 'intended', at: now() }).review, { type: 'submit', at: now() }).review))
+  const { entries } = await call(root, 'review_get_ledger', {})
+  assert.deepEqual((entries as { commit: string }[]).map((e) => e.commit), [sha])
+  assert.deepEqual((await call(root, 'review_create', { id: 'r2', title: 'X', repo: REPO, findings: [caps({ quote: 'TWO // 2' })] })).revisits, ['caps'])
+})
+
 test('ledger: only the same problem at the same place, unchanged in the reviewed head, is left out', async () => {
   const { root, git } = await repo()
   const commit = async (text: string) => {
