@@ -242,18 +242,32 @@ export type PrRef = { owner: string; repo: string; number: number }
 const PR_ARGS = '$owner: String!, $repo: String!, $number: Int!'
 const PR_AT = 'repository(owner: $owner, name: $repo) { pullRequest(number: $number) {'
 
-/** The PR now. `body` (the description, up to 65k chars) only when asked: write checks call this often and need none of it. */
+const DRAFTS = 'totalCount nodes { id updatedAt } pageInfo { hasPreviousPage startCursor }'
+/** The PR now. `body` (the description, up to 65k chars) only when asked: write checks call this often and need none of it.
+ *  `pending.mark` covers every draft: past 100 the older ones are paged first and the PR is read again, so its state is
+ *  always the last thing read. */
 export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean } = {}): Promise<PrMeta> {
-  type R = { viewer: { login: string }; repository: { pullRequest: { id: string; number: number; url: string; title: string; body?: string | null; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; baseRefName: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; comments: { totalCount: number; nodes?: { id: string; updatedAt: string }[] } }[] } } | null } | null }
-  const d = await gh.graphql<R>(
-    `query(${PR_ARGS}) { viewer { login } ${PR_AT} id number url title ${o.body ? 'body ' : ''}state isDraft reviewDecision author { login } baseRefOid baseRefName headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id comments(last: 100) { totalCount nodes { id updatedAt } } } } } } }`,
+  type Drafts = { totalCount: number; nodes?: { id: string; updatedAt: string }[]; pageInfo?: { hasPreviousPage: boolean; startCursor: string | null } }
+  type R = { viewer: { login: string }; repository: { pullRequest: { id: string; number: number; url: string; title: string; body?: string | null; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; baseRefName: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; comments: Drafts }[] } } | null } | null }
+  const now = () => gh.graphql<R>(
+    `query(${PR_ARGS}) { viewer { login } ${PR_AT} id number url title ${o.body ? 'body ' : ''}state isDraft reviewDecision author { login } baseRefOid baseRefName headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id comments(last: 100) { ${DRAFTS} } } } } } }`,
     { ...ref }
   )
+  let d = await now()
+  const older: { id: string; updatedAt: string }[] = []
+  const draft = d.repository?.pullRequest?.reviews.nodes[0]
+  let page = draft?.comments.pageInfo
+  while (page?.hasPreviousPage) {
+    const { node } = await gh.graphql<{ node: { comments: Drafts } | null }>(`query($id: ID!, $before: String) { node(id: $id) { ... on PullRequestReview { comments(last: 100, before: $before) { ${DRAFTS} } } } }`, { id: draft!.id, before: page.startCursor })
+    older.push(...(node?.comments.nodes ?? []))
+    page = node?.comments.pageInfo
+  }
+  if (older.length) d = await now()
   const p = d.repository?.pullRequest
   if (!p) throw new GhError('notFound', `${ref.owner}/${ref.repo}#${ref.number}`)
   const pend = p.reviews.nodes[0]
   const drafts = pend?.comments.nodes ?? []
-  return { id: p.id, owner: ref.owner, repo: ref.repo, number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, ...(p.baseRefName ? { baseRef: p.baseRefName } : {}), headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount, ...(drafts.length ? { mark: `${drafts.at(-1)!.id}@${drafts.map((c) => c.updatedAt).sort().at(-1)}` } : {}) } } : {}) }
+  return { id: p.id, owner: ref.owner, repo: ref.repo, number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, ...(p.baseRefName ? { baseRef: p.baseRefName } : {}), headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount, ...(drafts.length ? { mark: `${drafts.at(-1)!.id}@${[...older, ...drafts].map((c) => c.updatedAt).sort().at(-1)}` } : {}) } } : {}) }
 }
 
 /** Every review thread, with every comment (a thread's own comment pages fetched by its node id). */
@@ -312,15 +326,13 @@ type CommentNow = { body: string; state: string }
 
 /** What the person's screen showed when they pressed: every write carries it, and GitHub's state now must still match. */
 export type Seen = { expectedHead: string; diff: DiffAt; /** The pending review shown (null: none). */ pending: PrMeta['pending'] | null }
-/** What a mutation needs to know about the PR right before it runs. */
-export type WriteContext = Seen & { pr: PrMeta; before: Before }
-
 /** Read right before a write is sent: the comments or reviews already there (after a lost answer, only a new one can be
  *  this write's), and the comment an edit or delete is about (null: gone). */
-export type Before = { ids: Set<string>; comment?: CommentNow | null }
-export async function readBefore(gh: GitHub, ref: PrRef, m: Mutation): Promise<Before> {
+type Before = { ids: Set<string>; comment?: CommentNow | null }
+async function readBefore(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): Promise<Before> {
   if (m.op === 'thread' || m.op === 'single' || m.op === 'reply') return { ids: new Set((await listThreads(gh, ref)).flatMap((t) => t.comments.map((c) => c.id))) }
-  if (m.op === 'submit') return { ids: new Set((await submittedReviews(gh, ref)).map((r) => r.id)) }
+  // A shown draft review is read back by its id: no list to compare with.
+  if (m.op === 'submit' && !seen.pending) return { ids: new Set((await submittedReviews(gh, ref)).map((r) => r.id)) }
   if (m.op !== 'edit' && m.op !== 'delete') return { ids: new Set() }
   const gone = (e: unknown) => (e instanceof GhError && e.code === 'notFound' ? { node: null } : Promise.reject(e))
   return { ids: new Set(), comment: (await gh.graphql<{ node: CommentNow | null }>(M.commentNow, { id: m.commentId }).catch(gone)).node }
@@ -345,28 +357,41 @@ const M = {
 }
 const SUBMITTED = { COMMENT: 'COMMENTED', APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED' } as const
 
+/** GitHub right before the write: `pr` is read last. */
+type Now = { before: Before; pr: PrMeta }
+const onDiff = (m: Mutation) => m.op === 'thread' || m.op === 'single' || m.op === 'reply' || m.op === 'submit'
+/** Reads everything a write is checked against, the PR's state last: whatever else took long to read (a list of many
+ *  pages, the merge base), a push or a draft made meanwhile is seen. Only mutate calls it, for every write. */
+async function readNow(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): Promise<Now> {
+  const before = await readBefore(gh, ref, seen, m)
+  let pr = await prMeta(gh, ref)
+  // Moved base tip: the merge base (the diff's old side, LEFT line numbers) may have moved with it. Again when it moved during the read.
+  let base: { tip: string; mergeBase: string } | undefined
+  while (onDiff(m) && pr.headSha === seen.expectedHead && seen.diff.mergeBase && pr.baseSha !== seen.diff.baseSha && pr.baseSha !== base?.tip) {
+    base = { tip: pr.baseSha, mergeBase: await mergeBaseOf(gh, ref, pr.baseSha, pr.headSha) }
+    pr = await prMeta(gh, ref)
+  }
+  return { before, pr: base?.tip === pr.baseSha ? { ...pr, mergeBase: base.mergeBase } : pr }
+}
+
 /** The one check of what the person saw (`seen`) against GitHub now, for every write:
  *  - the PR head, for all of them;
  *  - the review's diff, for a write that speaks about it (line writes, submit, marking Viewed: that one by head alone);
  *  - the pending review, where it decides what is published or lost: whole for submit and discard, which one it is for
  *    a reply (it joins the draft, or is posted at once). A new thread only ever makes a draft;
  *  - the comment itself, for edit and delete. */
-async function changedSince(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutation): Promise<GhError | undefined> {
-  const { pr, diff, pending: saw } = ctx
-  if (pr.headSha !== ctx.expectedHead) return new GhError('stale', pr.headSha.slice(0, 7), { head: pr.headSha })
-  const onDiff = m.op === 'thread' || m.op === 'single' || m.op === 'reply' || m.op === 'submit'
-  if (onDiff || (m.op === 'viewed' && m.viewed)) {
+function changedSince({ expectedHead, diff, pending: saw }: Seen, { pr, before }: Now, m: Mutation): GhError | undefined {
+  if (pr.headSha !== expectedHead) return new GhError('stale', pr.headSha.slice(0, 7), { head: pr.headSha })
+  if (onDiff(m) || (m.op === 'viewed' && m.viewed)) {
     const off = diffDiffers(diff, pr)
     if (off === 'head') return new GhError('localAhead', `${diff.head?.slice(0, 7) ?? '?'} ≠ ${pr.headSha.slice(0, 7)}`)
-    // Same head, moved base tip: the merge base (the diff's old side, LEFT line numbers) may have moved with it.
-    const moved = onDiff && !off && diff.mergeBase && pr.baseSha !== diff.baseSha
-    if (onDiff && (off || (moved && diffDiffers(diff, { ...pr, mergeBase: await mergeBaseOf(gh, ref, pr.baseSha, pr.headSha) })))) return new GhError('invalid', `the PR's base moved (${pr.baseRef ?? pr.baseSha.slice(0, 7)}): refresh first`)
+    if (onDiff(m) && off) return new GhError('invalid', `the PR's base moved (${pr.baseRef ?? pr.baseSha.slice(0, 7)}): refresh first`)
   }
   const sameReview = pr.pending?.id === saw?.id
   const whole = sameReview && pr.pending?.count === saw?.count && pr.pending?.mark === saw?.mark
   if (m.op === 'reply' ? !sameReview : (m.op === 'submit' || m.op === 'discard') && !whole) return new GhError('changed', 'the pending review')
   if (m.op === 'edit' || m.op === 'delete') {
-    const now = ctx.before.comment
+    const now = before.comment
     if (now?.body !== m.was.body || now.state !== m.was.state) return new GhError('changed', 'the comment')
   }
   return undefined
@@ -374,19 +399,20 @@ async function changedSince(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutati
 
 export type Applied = { reconciled?: boolean; pendingId?: string }
 
-/** Runs one write against a PR whose state was read right before (`ctx`). On an unknown outcome it reads
+/** Runs one write from what the person saw, once GitHub reads the same (readNow, changedSince). On an unknown outcome it reads
  *  GitHub back once: done counts as done, not done says so (the draft stays with the person), and when even
  *  that read fails the outcome stays unknown. Never sends the write a second time. */
-export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutation): Promise<Applied> {
-  const changed = await changedSince(gh, ref, ctx, m)
+export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): Promise<Applied> {
+  const now = await readNow(gh, ref, seen, m)
+  const changed = changedSince(seen, now, m)
   if (changed) throw changed
-  const { pr, before } = ctx
+  const { pr, before } = now
   // The pending review this call itself opened (not one read back after an unknown outcome, which may be the person's own).
   let created: string | undefined
   const pendingId = async (): Promise<string> => {
     if (pr.pending) return pr.pending.id
     try {
-      const d = await gh.graphql<{ addPullRequestReview: { pullRequestReview: { id: string } } }>(M.addReview, { pr: pr.id, commit: ctx.expectedHead }, { write: true })
+      const d = await gh.graphql<{ addPullRequestReview: { pullRequestReview: { id: string } } }>(M.addReview, { pr: pr.id, commit: seen.expectedHead }, { write: true })
       return (created = d.addPullRequestReview.pullRequestReview.id)
     } catch (e) {
       if (!(e instanceof GhError) || e.code !== 'unknownOutcome') throw e
@@ -416,7 +442,7 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
       if (pr.pending) throw new GhError('changed', 'a pending review is open')
       const a = m.anchor
       const draft = { path: m.path, body: m.body, line: a.line, side: a.side, ...(a.startLine !== undefined ? { startLine: a.startLine, startSide: a.startSide } : {}) }
-      run = () => gh.graphql(M.single, { pr: pr.id, commit: ctx.expectedHead, threads: [draft] }, { write: true })
+      run = () => gh.graphql(M.single, { pr: pr.id, commit: seen.expectedHead, threads: [draft] }, { write: true })
       check = async () => (await listThreads(gh, ref)).some((t) => placed(t, m.path, a) && t.comments.some(sent))
       break
     }
@@ -450,8 +476,8 @@ export async function mutate(gh: GitHub, ref: PrRef, ctx: WriteContext, m: Mutat
         run = () => gh.graphql(M.submit, { review: id, event: m.event, body: m.body || null }, { write: true })
         check = async () => (await gh.graphql<{ node: { state: string } | null }>(M.reviewState, { id })).node?.state === state
       } else {
-        run = () => gh.graphql(M.submitNew, { pr: pr.id, commit: ctx.expectedHead, event: m.event, body: m.body || null }, { write: true })
-        check = async () => (await submittedReviews(gh, ref)).some((r) => r.user === pr.viewer && !before.ids.has(r.id) && r.body === m.body && r.state === state && r.commit === ctx.expectedHead)
+        run = () => gh.graphql(M.submitNew, { pr: pr.id, commit: seen.expectedHead, event: m.event, body: m.body || null }, { write: true })
+        check = async () => (await submittedReviews(gh, ref)).some((r) => r.user === pr.viewer && !before.ids.has(r.id) && r.body === m.body && r.state === state && r.commit === seen.expectedHead)
       }
       break
     }

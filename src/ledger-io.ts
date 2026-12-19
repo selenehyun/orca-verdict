@@ -4,7 +4,7 @@ import { appendFile, lstat, mkdir, readdir, readFile, realpath, stat } from 'nod
 import { dirname, join, resolve } from 'node:path'
 import { writeAtomic } from './ask-reply'
 import { DIFF, gitHead, isSafeRef, literal, parseUnifiedDiff, run as git } from './git'
-import { type DismissReason, type Finding, isRepoPath, parseReview, type Review } from './format'
+import { type DismissReason, type Finding, isRepoPath, parseReview, readHead, type Review } from './format'
 import { repeatsCard } from './cursor/interact'
 
 export const reviewsDirOf = (root: string) => join(root, '.orca', 'reviews')
@@ -102,7 +102,7 @@ type Decided = Pick<Review, 'id' | 'title' | 'findings' | 'repo'>
  *  read at (its findings' lines are there), else the branch's commit at the decision. Entries the ledger already has as
  *  they are (addEntries skips them) are not looked up. */
 async function stampedEntries(root: string, branch: string, l: Ledger, r: Decided): Promise<LedgerEntry[]> {
-  const pinned = r.repo?.headSha
+  const pinned = readHead(r.repo)
   const have = new Map(l.entries.map((e) => [e.id, e.at]))
   const entries = entriesOf(r, pinned ?? '')
   if (!pinned) for (const e of entries) if (have.get(e.id) !== e.at) e.commit = await decisionCommit(root, branch, e.at)

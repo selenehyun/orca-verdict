@@ -182,7 +182,7 @@ function toCache() {
   if (!load) return
   const key = `gh:${source}`
   const value = { load, head: snapshotHead, threads, viewed }
-  if (JSON.stringify(value).length <= CACHE_MAX) void prune(source).catch(() => {}).then(() => orca.storage.set(key, value)).catch(() => {})
+  if (new TextEncoder().encode(JSON.stringify(value)).length <= CACHE_MAX) void prune(source).catch(() => {}).then(() => orca.storage.set(key, value)).catch(() => {})
 }
 /** Keeps the newest CACHE_KEEP loads, making room before a new one goes in (the whole store holds 5 MiB, shared with
  *  every other setting): each PR head is its own entry, and an old head is rarely opened again. */
@@ -325,19 +325,22 @@ function carryBoxes(was: Review, next: Review, changed: string[]) {
     if (focusKey === key) focusKey = composerKey(to)
     if (asking.delete(key)) asking.add(composerKey(to))
     // The same box (a write or question on its way closes it by identity). Its quoted lines are the same code; their numbers may not be.
-    if (to !== composer) Object.assign(composer, to, to.quote ? { quote: { text: to.quote.text } } : {})
+    if (to !== composer) Object.assign(composer, to, to.quote ? { quote: { text: to.quote.text, where: placeOf(to) } } : {})
     if (gone(to.path)) composer = undefined
   }
   for (const a of asked) {
     const to = a.thread ? a : move(a)
-    if (to !== a) Object.assign(a, to, { title: askTitle(to), context: askContext(to.anchor ? `${to.path}:${rangeEnds(to.anchor).from}` : to.path, a.code ?? '') })
+    if (to !== a) Object.assign(a, to, { title: askTitle(to), context: askContext(placeOf(to), a.code ?? '') })
   }
 }
 
 let sending: Promise<void> | undefined
+/** The draft the running write sends. */
+let sendingKey: string | undefined
 function write(label: string, m: Mutation, draftKey?: string, done?: () => void) {
   if (busy || !load) return
   busy = label
+  sendingKey = draftKey
   return (sending = send(m, draftKey, done))
 }
 async function send(m: Mutation, draftKey?: string, done?: () => void) {
@@ -559,6 +562,8 @@ const askTitle = (x: { path: string; anchor?: LineAnchor }) => {
   const ends = x.anchor && rangeEnds(x.anchor)
   return ends ? t(ends.to ? 'gh.askOnLines' : 'gh.askOnLine', { from: ends.from, to: ends.to ?? '' }) : x.path
 }
+/** A place as the agent reads it: the file and its first line. */
+const placeOf = (x: { path: string; anchor?: LineAnchor }) => (x.anchor ? `${x.path}:${rangeEnds(x.anchor).from}` : x.path)
 const askContext = (where: string, code: string) => `${where}:\n\`\`\`\n${code}\n\`\`\``
 const composerKey = (c: Pick<Composer, 'path' | 'anchor'>) => `new:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
 function composerEl(c: Composer): HTMLElement {
@@ -604,7 +609,8 @@ function composerEl(c: Composer): HTMLElement {
       drop(card)
       // Where the card is now: 새로고침 may have moved its lines meanwhile.
       keep(composerKey(card), text)
-      if (!gone(card.path)) composer = { path: card.path, anchor: card.anchor, quote: c.quote }
+      // A box opened since stays: this text is back when its lines are picked again.
+      if (!composer && !gone(card.path)) composer = { path: card.path, anchor: card.anchor, quote: card.anchor === c.anchor ? c.quote : { text: c.quote.text, where: placeOf(card) } }
       return host.render()
     }
   }
@@ -645,7 +651,8 @@ function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Compo
     anchor = undefined
   }
   const was = composer && composerKey(composer)
-  const before = was && drafts.get(was)
+  // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
+  const before = was && !(busy && was === sendingKey) ? drafts.get(was) : undefined
   composer = { path, ...(anchor ? { anchor } : {}), ...(quote ? { quote } : {}) }
   const key = composerKey(composer)
   // A new range for the open box (shift-press, another drag) keeps what was typed.
@@ -662,10 +669,11 @@ function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Compo
 }
 
 function findingButton(f: Finding): HTMLElement | null {
-  if (!active()) return null
-  // A deleted file's findings sit on its old lines, as the gutter's comments there do.
   const file = r()?.files.find((x) => x.path === f.file)
-  const side = file && fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
+  // A finding outside the PR's files (a pre-existing one, or one at large): GitHub has no place there for a comment.
+  if (!active() || !file) return null
+  // A deleted file's findings sit on its old lines, as the gutter's comments there do.
+  const side = fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
   return btn(t('gh.toPr'), { class: 'btn', title: t('gh.toPrTitle'), 'data-anchor': 'btn.toPr' }, () =>
     compose(f.file, { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }, findingDraft(f))
   )

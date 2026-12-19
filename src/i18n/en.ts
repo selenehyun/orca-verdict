@@ -476,7 +476,7 @@ export const en = {
   'gh.capped': "GitHub lists at most 3,000 files: showing {shown} of {total}. The rest are not in this review.",
   'gh.headMoved': "The PR has new commits (head {head}; this review shows {mine}), so line comments are blocked. Refresh to continue on the new diff with your decisions and text kept.",
   'gh.rebuild': "Refresh",
-  'gh.headDiffers': "This review's diff isn't the PR head on GitHub (new commits on the PR, or the local branch is behind), so line comments are blocked. Refresh to continue on the PR head with your decisions and text kept.",
+  'gh.headDiffers': "This review's diff isn't the PR head on GitHub (new commits on the PR, the local branch is behind, or the agent wrote this diff itself), so line comments are blocked. Refresh to continue on the PR head with your decisions and text kept.",
   'gh.unpushed': "{n, plural, one {The local branch has a commit} other {The local branch has # commits}} GitHub doesn't have, so this review shows code the PR doesn't. Push, then refresh. Line comments are blocked until then.",
   'gh.refreshed': "Now on the PR head. {n, plural, one {One file changed; its Viewed mark was cleared} other {# files changed; their Viewed marks were cleared}}: {list}",
   'gh.refreshedSame': "Now on the PR head. No file's diff changed.",

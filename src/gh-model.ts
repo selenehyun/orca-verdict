@@ -3,7 +3,7 @@
  *  Anchors are GitHub's line/side (real blob line numbers), never the deprecated diff `position`. */
 import type { AgentChecks } from './checks'
 import { needsDecision } from './decisions'
-import { type CodePlace, type DiffLine, fileStatus, type Finding, isRepoSlug, type Review, type ReviewFile, type Step } from './format'
+import { type CodePlace, type DiffLine, fileStatus, type Finding, isRepoSlug, readHead, type Review, type ReviewFile, type Step } from './format'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
 export type DiffSide = 'LEFT' | 'RIGHT'
@@ -69,7 +69,7 @@ export type PrMeta = {
  *  tip on GitHub is unknown (''), so GitHub's merge base is read every time and compared with the local one. */
 export const checkoutBase = (repo?: Review['repo']) => (repo?.mergeBase ? { baseSha: '', mergeBase: repo.mergeBase } : undefined)
 /** The commits the review's diff was built from: a PR review's own, or a checkout's pins. No `head`: a checkout
- *  review from before heads were pinned; its branch has moved on since, so nothing says what it shows. */
+ *  review whose files are no commit's diff (repo.readAt), or from before heads were pinned; nothing says what it shows. */
 export type DiffAt = { head?: string; baseSha: string; baseRef?: string; mergeBase?: string }
 export const diffAt = (review?: Pick<Review, 'github' | 'repo'>): DiffAt => {
   const g = review?.github
@@ -350,7 +350,7 @@ export const diffKey = (files: Review['files']) =>
   JSON.stringify(files.map((f) => [f.path, f.previousPath ?? '', (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]))
 
 /** Files whose diff differs between the two reviews, added or dropped ones included. */
-function changedFiles(before: Review['files'], after: Review['files']): string[] {
+export function changedFiles(before: Review['files'], after: Review['files']): string[] {
   const was = new Map(before.map((f) => [f.path, diffKey([f])]))
   const now = new Map(after.map((f) => [f.path, diffKey([f])]))
   return [...new Set([...was.keys(), ...now.keys()])].filter((p) => was.get(p) !== now.get(p))
@@ -413,7 +413,8 @@ export type Versions = { from: { sha: string; path: string }; to: { sha: string;
 /** The diffs of `Versions`, by the key they were asked under (worker: gh.lines). */
 export type Maps = Record<string, ReviewFile>
 type Carry = { old: Review; fresh: Review; moved: Set<string>; rebased: boolean; maps: Maps; asks: Record<string, Versions> }
-const headOf = (r: Review) => r.repo?.headSha ?? r.github?.headSha
+/** The commit a review's code is read at. */
+const headOf = (r: Review) => readHead(r.repo) ?? r.github?.headSha
 const baseOf = (r: Review) => r.repo?.mergeBase ?? r.github?.mergeBase
 
 /** Where lines `line`..`end` of one side of `path` are after a refresh: the one answer for findings outside the change, notes,
@@ -513,7 +514,7 @@ export function carryReview(old: Review, fresh: Review, maps: Maps = {}): { revi
   })
   // A checkout review's pinned commits follow the diff, so the walkthrough and agents read the code it shows.
   const pin = fresh.github
-  const repo = old.repo && pin && (({ mergeBase: _was, ...r }) => ({ ...r, headSha: pin.headSha, ...(pin.mergeBase ? { mergeBase: pin.mergeBase } : {}) }))(old.repo)
+  const repo = old.repo && pin && (({ mergeBase: _was, readAt: _own, ...r }) => ({ ...r, headSha: pin.headSha, ...(pin.mergeBase ? { mergeBase: pin.mergeBase } : {}) }))(old.repo)
   return {
     review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), ...(repo ? { repo } : {}), ...(old.checks && headOf(old) !== headOf(fresh) ? { checks: checksAfter(old.checks, headOf(fresh)) } : {}), files: fresh.files, github: fresh.github, findings: findings.map((f, i) => f ?? details[i]!), notes: notes.map((n, i) => n ?? old.notes[i]!) },
     changed,

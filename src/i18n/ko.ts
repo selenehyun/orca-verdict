@@ -464,7 +464,7 @@ export const ko: Catalog = {
   'gh.capped': "GitHub는 파일을 최대 3,000개까지만 줍니다: {total}개 중 {shown}개 표시. 나머지는 이 리뷰에 없습니다.",
   'gh.headMoved': "PR에 새 커밋이 있어(head {head}, 이 리뷰는 {mine}) 줄 코멘트가 막혀 있습니다. 새로고침하면 결정과 작성한 글을 그대로 두고 새 diff로 이어갑니다.",
   'gh.rebuild': "새로고침",
-  'gh.headDiffers': "이 리뷰의 diff가 GitHub의 PR head와 다릅니다(PR에 새 커밋이 있거나 로컬 브랜치가 뒤처짐). 줄 코멘트가 막혀 있습니다. 새로고침하면 결정과 작성한 글을 그대로 두고 PR head로 이어갑니다.",
+  'gh.headDiffers': "이 리뷰의 diff가 GitHub의 PR head와 다릅니다(PR에 새 커밋이 있거나, 로컬 브랜치가 뒤처졌거나 에이전트가 diff를 직접 적음). 줄 코멘트가 막혀 있습니다. 새로고침하면 결정과 작성한 글을 그대로 두고 PR head로 이어갑니다.",
   'gh.unpushed': "로컬 브랜치에 푸시하지 않은 커밋 {n}개가 있어, 이 리뷰는 GitHub의 PR에 없는 코드를 봅니다. 푸시한 뒤 새로고침하세요. 그 전까지 줄 코멘트는 막힙니다.",
   'gh.refreshed': "PR head로 이어갑니다. 파일 {n}개가 바뀌어 확인 표시를 지웠습니다: {list}",
   'gh.refreshedSame': "PR head로 이어갑니다. diff가 바뀐 파일은 없습니다.",

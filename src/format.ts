@@ -144,7 +144,9 @@ export type Finding = {
 }
 export type Note = { id: string; file: string; line: number; text: string; at: string; exportToPr?: boolean; unconfirmed?: true }
 export type ReviewStatus = 'open' | 'submitted' | 'fixing' | 'done'
-export type Repo = { workspacePath?: string; base: string; head: string; /** The commit `head` named when the diff was read: the branch moves on, the diff does not. */ headSha?: string; /** The merge base of `base` and `head` then (the diff's old side): once base merges head, a merge base read now is head itself. */ mergeBase?: string }
+/** The commit to read the review's code at, when it was kept (an older review: only the branch name). */
+export const readHead = (r?: Repo) => r?.headSha ?? r?.readAt
+export type Repo = { workspacePath?: string; base: string; head: string; /** The commit whose diff the review shows, exactly: the branch moves on, the diff does not. */ headSha?: string; /** Instead of `headSha` when the agent's own files are not that diff (uncommitted lines, some files only): the commit `head` named then. Code is read there (readHead); GitHub writes do not go by it (gh-model.ts diffAt). */ readAt?: string; /** The merge base of `base` and `head` then (the diff's old side): once base merges head, a merge base read now is head itself. */ mergeBase?: string }
 /** The agent session that wrote the review (review_create fills it when it can tell), so the fix goes back to it. */
 export type CreatedBy = { agent?: string; sessionId?: string }
 /** How 에이전트에게 고치게 하기 reached an agent, written by the worker once per submission (`key`). */
@@ -305,8 +307,8 @@ export function parseReview(text: string): ParseResult {
       const head = str(data.repo, 'head', '$.repo')
       const workspacePath = str(data.repo, 'workspacePath', '$.repo', true)
       const o = data.repo
-      const sha = (k: 'headSha' | 'mergeBase') => (typeof o[k] === 'string' && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(o[k]) ? { [k]: o[k] } : {})
-      if (base && head) repo = { ...(workspacePath ? { workspacePath } : {}), base, head, ...sha('headSha'), ...sha('mergeBase') }
+      const sha = (k: 'headSha' | 'readAt' | 'mergeBase') => (typeof o[k] === 'string' && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(o[k]) ? { [k]: o[k] } : {})
+      if (base && head) repo = { ...(workspacePath ? { workspacePath } : {}), base, head, ...sha('headSha'), ...sha('readAt'), ...sha('mergeBase') }
     }
   }
 

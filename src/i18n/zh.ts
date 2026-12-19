@@ -464,7 +464,7 @@ export const zh: Catalog = {
   'gh.capped': "GitHub 最多列出 3,000 个文件：显示 {total} 个中的 {shown} 个。其余不在此评审中。",
   'gh.headMoved': "PR 有新提交(head {head},此评审为 {mine}),因此行评论已被阻止。刷新后会保留你的决定和文字,在新的 diff 上继续。",
   'gh.rebuild': "刷新",
-  'gh.headDiffers': "此评审的 diff 不是 GitHub 上的 PR head(PR 有新提交,或本地分支落后),因此行评论已被阻止。刷新后会保留你的决定和文字,在 PR head 上继续。",
+  'gh.headDiffers': "此评审的 diff 不是 GitHub 上的 PR head(PR 有新提交,本地分支落后,或此 diff 由智能体自行编写),因此行评论已被阻止。刷新后会保留你的决定和文字,在 PR head 上继续。",
   'gh.unpushed': "本地分支有 {n} 个 GitHub 上没有的提交,此评审显示的是 PR 中没有的代码。请推送后刷新。在此之前行评论被阻止。",
   'gh.refreshed': "已切换到 PR head。{n} 个文件有变化,已清除其已查看标记:{list}",
   'gh.refreshedSame': "已切换到 PR head。没有文件的 diff 变化。",

@@ -464,7 +464,7 @@ export const es: Catalog = {
   'gh.capped': "GitHub lista como máximo 3.000 archivos: se muestran {shown} de {total}. El resto no está en esta revisión.",
   'gh.headMoved': "El PR tiene commits nuevos (head {head}; esta revisión muestra {mine}), así que los comentarios de línea están bloqueados. Actualiza para seguir en el diff nuevo conservando tus decisiones y tu texto.",
   'gh.rebuild': "Actualizar",
-  'gh.headDiffers': "El diff de esta revisión no es el head del PR en GitHub (commits nuevos en el PR, o la rama local va atrás), así que los comentarios de línea están bloqueados. Actualiza para seguir en el head del PR conservando tus decisiones y tu texto.",
+  'gh.headDiffers': "El diff de esta revisión no es el head del PR en GitHub (commits nuevos en el PR, la rama local va atrás, o el agente escribió este diff), así que los comentarios de línea están bloqueados. Actualiza para seguir en el head del PR conservando tus decisiones y tu texto.",
   'gh.unpushed': "{n, plural, one {La rama local tiene un commit} other {La rama local tiene # commits}} que GitHub no tiene, así que esta revisión muestra código que el PR no tiene. Haz push y actualiza. Hasta entonces los comentarios de línea están bloqueados.",
   'gh.refreshed': "Ahora en el head del PR. {n, plural, one {Cambió un archivo; se quitó su marca de visto} other {Cambiaron # archivos; se quitaron sus marcas de visto}}: {list}",
   'gh.refreshedSame': "Ahora en el head del PR. El diff de ningún archivo cambió.",

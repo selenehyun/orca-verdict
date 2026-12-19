@@ -1,13 +1,13 @@
 // Opt-in live checks against a real PR through the person's gh: VERDICT_LIVE_PR=owner/repo#n (reads only)
 // and VERDICT_LIVE_WRITE=1 to also write (use a sandbox PR only). Skipped otherwise.
 import { assert, test } from 'orca/testing'
-import { GhError, GitHub, buildRemoteReview, ghExec, listThreads, listViewed, mutate, prMeta, readBefore, type Mutation } from './github'
+import { GhError, GitHub, buildRemoteReview, ghExec, listThreads, listViewed, mutate, prMeta, type Mutation } from './github'
 import { parsePrUrl, type PrMeta } from './gh-model'
 import { serializeReview } from './format'
 import { writeFile } from 'node:fs/promises'
 
-/** A write's context when the screen shows GitHub as it is. */
-const seenNow = async (gh: GitHub, pr: PrMeta, m: Mutation) => ({ pr, before: await readBefore(gh, target!, m), expectedHead: pr.headSha, diff: { head: pr.headSha, baseSha: pr.baseSha }, pending: pr.pending ?? null })
+/** What a write goes by when the screen shows GitHub as it is. */
+const seenNow = (pr: PrMeta) => ({ expectedHead: pr.headSha, diff: { head: pr.headSha, baseSha: pr.baseSha }, pending: pr.pending ?? null })
 
 const target = process.env.VERDICT_LIVE_PR ? parsePrUrl(process.env.VERDICT_LIVE_PR) : undefined
 test('live read: meta, threads, viewed and the PR as a review', async () => {
@@ -33,7 +33,7 @@ test('live write: pending review lifecycle, threads, replies, resolve, Viewed, s
   const ctx = async () => ({ pr: await prMeta(gh, target!) })
   const run = async (label: string, m: Mutation) => {
     try {
-      const out = await mutate(gh, target!, await seenNow(gh, (await ctx()).pr, m), m)
+      const out = await mutate(gh, target!, seenNow((await ctx()).pr), m)
       log(label, 'ok', out)
       return out
     } catch (e) {
@@ -83,7 +83,7 @@ test('live write: pending review lifecycle, threads, replies, resolve, Viewed, s
   // 5. A stale snapshot is refused before anything is sent.
   try {
     const m: Mutation = { op: 'reply', threadId: t0.id, body: 'stale' }
-    await mutate(gh, target!, { ...(await seenNow(gh, (await ctx()).pr, m)), expectedHead: '0'.repeat(40) }, m)
+    await mutate(gh, target!, { ...seenNow((await ctx()).pr), expectedHead: '0'.repeat(40) }, m)
   } catch (e) {
     log('stale', (e as GhError).code)
   }
@@ -97,7 +97,7 @@ test('live write: a single comment, a pending review comment, then both removed'
   const log = (...a: unknown[]) => console.log('LIVE', ...a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))))
   const run = async (m: Mutation) => {
     const pr = await prMeta(gh, target)
-    return mutate(gh, target, await seenNow(gh, pr, m), m)
+    return mutate(gh, target, seenNow(pr), m)
   }
   const mineOf = async (body: string) => (await listThreads(gh, target)).flatMap((t) => t.comments.map((c) => ({ ...c, t }))).find((c) => c.body === body)
   assert.equal((await prMeta(gh, target)).pending ?? null, null, 'start with no pending review')

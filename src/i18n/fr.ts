@@ -464,7 +464,7 @@ export const fr: Catalog = {
   'gh.capped': "GitHub liste au plus 3 000 fichiers : {shown} affichés sur {total}. Les autres ne sont pas dans cette revue.",
   'gh.headMoved': "La PR a de nouveaux commits (head {head} ; cette revue montre {mine}), les commentaires de ligne sont donc bloqués. Actualisez pour continuer sur le nouveau diff en gardant vos décisions et votre texte.",
   'gh.rebuild': "Actualiser",
-  'gh.headDiffers': "Le diff de cette revue n'est pas le head de la PR sur GitHub (nouveaux commits sur la PR, ou branche locale en retard), les commentaires de ligne sont donc bloqués. Actualisez pour continuer sur le head de la PR en gardant vos décisions et votre texte.",
+  'gh.headDiffers': "Le diff de cette revue n'est pas le head de la PR sur GitHub (nouveaux commits sur la PR, branche locale en retard, ou diff écrit par l'agent), les commentaires de ligne sont donc bloqués. Actualisez pour continuer sur le head de la PR en gardant vos décisions et votre texte.",
   'gh.unpushed': "{n, plural, one {La branche locale a un commit} other {La branche locale a # commits}} que GitHub n'a pas : cette revue montre du code absent de la PR. Poussez, puis actualisez. D'ici là, les commentaires de ligne sont bloqués.",
   'gh.refreshed': "Sur le head de la PR. {n, plural, one {Un fichier a changé ; sa marque Vu a été retirée} other {# fichiers ont changé ; leurs marques Vu ont été retirées}} : {list}",
   'gh.refreshedSame': "Sur le head de la PR. Aucun diff de fichier n'a changé.",

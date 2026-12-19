@@ -471,7 +471,7 @@ var en = {
   "gh.capped": "GitHub lists at most 3,000 files: showing {shown} of {total}. The rest are not in this review.",
   "gh.headMoved": "The PR has new commits (head {head}; this review shows {mine}), so line comments are blocked. Refresh to continue on the new diff with your decisions and text kept.",
   "gh.rebuild": "Refresh",
-  "gh.headDiffers": "This review's diff isn't the PR head on GitHub (new commits on the PR, or the local branch is behind), so line comments are blocked. Refresh to continue on the PR head with your decisions and text kept.",
+  "gh.headDiffers": "This review's diff isn't the PR head on GitHub (new commits on the PR, the local branch is behind, or the agent wrote this diff itself), so line comments are blocked. Refresh to continue on the PR head with your decisions and text kept.",
   "gh.unpushed": "{n, plural, one {The local branch has a commit} other {The local branch has # commits}} GitHub doesn't have, so this review shows code the PR doesn't. Push, then refresh. Line comments are blocked until then.",
   "gh.refreshed": "Now on the PR head. {n, plural, one {One file changed; its Viewed mark was cleared} other {# files changed; their Viewed marks were cleared}}: {list}",
   "gh.refreshedSame": "Now on the PR head. No file's diff changed.",
@@ -1095,7 +1095,7 @@ var es = {
   "gh.capped": "GitHub lista como m\xE1ximo 3.000 archivos: se muestran {shown} de {total}. El resto no est\xE1 en esta revisi\xF3n.",
   "gh.headMoved": "El PR tiene commits nuevos (head {head}; esta revisi\xF3n muestra {mine}), as\xED que los comentarios de l\xEDnea est\xE1n bloqueados. Actualiza para seguir en el diff nuevo conservando tus decisiones y tu texto.",
   "gh.rebuild": "Actualizar",
-  "gh.headDiffers": "El diff de esta revisi\xF3n no es el head del PR en GitHub (commits nuevos en el PR, o la rama local va atr\xE1s), as\xED que los comentarios de l\xEDnea est\xE1n bloqueados. Actualiza para seguir en el head del PR conservando tus decisiones y tu texto.",
+  "gh.headDiffers": "El diff de esta revisi\xF3n no es el head del PR en GitHub (commits nuevos en el PR, la rama local va atr\xE1s, o el agente escribi\xF3 este diff), as\xED que los comentarios de l\xEDnea est\xE1n bloqueados. Actualiza para seguir en el head del PR conservando tus decisiones y tu texto.",
   "gh.unpushed": "{n, plural, one {La rama local tiene un commit} other {La rama local tiene # commits}} que GitHub no tiene, as\xED que esta revisi\xF3n muestra c\xF3digo que el PR no tiene. Haz push y actualiza. Hasta entonces los comentarios de l\xEDnea est\xE1n bloqueados.",
   "gh.refreshed": "Ahora en el head del PR. {n, plural, one {Cambi\xF3 un archivo; se quit\xF3 su marca de visto} other {Cambiaron # archivos; se quitaron sus marcas de visto}}: {list}",
   "gh.refreshedSame": "Ahora en el head del PR. El diff de ning\xFAn archivo cambi\xF3.",
@@ -1719,7 +1719,7 @@ var fr = {
   "gh.capped": "GitHub liste au plus 3 000 fichiers : {shown} affich\xE9s sur {total}. Les autres ne sont pas dans cette revue.",
   "gh.headMoved": "La PR a de nouveaux commits (head {head} ; cette revue montre {mine}), les commentaires de ligne sont donc bloqu\xE9s. Actualisez pour continuer sur le nouveau diff en gardant vos d\xE9cisions et votre texte.",
   "gh.rebuild": "Actualiser",
-  "gh.headDiffers": "Le diff de cette revue n'est pas le head de la PR sur GitHub (nouveaux commits sur la PR, ou branche locale en retard), les commentaires de ligne sont donc bloqu\xE9s. Actualisez pour continuer sur le head de la PR en gardant vos d\xE9cisions et votre texte.",
+  "gh.headDiffers": "Le diff de cette revue n'est pas le head de la PR sur GitHub (nouveaux commits sur la PR, branche locale en retard, ou diff \xE9crit par l'agent), les commentaires de ligne sont donc bloqu\xE9s. Actualisez pour continuer sur le head de la PR en gardant vos d\xE9cisions et votre texte.",
   "gh.unpushed": "{n, plural, one {La branche locale a un commit} other {La branche locale a # commits}} que GitHub n'a pas : cette revue montre du code absent de la PR. Poussez, puis actualisez. D'ici l\xE0, les commentaires de ligne sont bloqu\xE9s.",
   "gh.refreshed": "Sur le head de la PR. {n, plural, one {Un fichier a chang\xE9 ; sa marque Vu a \xE9t\xE9 retir\xE9e} other {# fichiers ont chang\xE9 ; leurs marques Vu ont \xE9t\xE9 retir\xE9es}} : {list}",
   "gh.refreshedSame": "Sur le head de la PR. Aucun diff de fichier n'a chang\xE9.",
@@ -2343,7 +2343,7 @@ var ja = {
   "gh.capped": "GitHub \u306F\u30D5\u30A1\u30A4\u30EB\u3092\u6700\u5927 3,000 \u4EF6\u3057\u304B\u8FD4\u3057\u307E\u305B\u3093: {total} \u4EF6\u4E2D {shown} \u4EF6\u3092\u8868\u793A\u3002\u6B8B\u308A\u306F\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u3042\u308A\u307E\u305B\u3093\u3002",
   "gh.headMoved": "PR \u306B\u65B0\u3057\u3044\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B\u305F\u3081 (head {head}\u3001\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306F {mine})\u3001\u884C\u30B3\u30E1\u30F3\u30C8\u306F\u6B62\u3081\u3066\u3044\u307E\u3059\u3002\u66F4\u65B0\u3059\u308B\u3068\u3001\u6C7A\u5B9A\u3068\u66F8\u3044\u305F\u6587\u3092\u6B8B\u3057\u305F\u307E\u307E\u65B0\u3057\u3044 diff \u3067\u7D9A\u3051\u307E\u3059\u3002",
   "gh.rebuild": "\u66F4\u65B0",
-  "gh.headDiffers": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306E diff \u306F GitHub \u306E PR head \u3068\u7570\u306A\u308A\u307E\u3059 (PR \u306B\u65B0\u3057\u3044\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B\u304B\u3001\u30ED\u30FC\u30AB\u30EB\u30D6\u30E9\u30F3\u30C1\u304C\u9045\u308C\u3066\u3044\u307E\u3059)\u3002\u884C\u30B3\u30E1\u30F3\u30C8\u306F\u6B62\u3081\u3066\u3044\u307E\u3059\u3002\u66F4\u65B0\u3059\u308B\u3068\u3001\u6C7A\u5B9A\u3068\u66F8\u3044\u305F\u6587\u3092\u6B8B\u3057\u305F\u307E\u307E PR head \u3067\u7D9A\u3051\u307E\u3059\u3002",
+  "gh.headDiffers": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306E diff \u306F GitHub \u306E PR head \u3068\u7570\u306A\u308A\u307E\u3059 (PR \u306B\u65B0\u3057\u3044\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308B\u304B\u3001\u30ED\u30FC\u30AB\u30EB\u30D6\u30E9\u30F3\u30C1\u304C\u9045\u308C\u3066\u3044\u308B\u304B\u3001\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u3053\u306E diff \u3092\u81EA\u5206\u3067\u66F8\u3044\u3066\u3044\u307E\u3059)\u3002\u884C\u30B3\u30E1\u30F3\u30C8\u306F\u6B62\u3081\u3066\u3044\u307E\u3059\u3002\u66F4\u65B0\u3059\u308B\u3068\u3001\u6C7A\u5B9A\u3068\u66F8\u3044\u305F\u6587\u3092\u6B8B\u3057\u305F\u307E\u307E PR head \u3067\u7D9A\u3051\u307E\u3059\u3002",
   "gh.unpushed": "\u30ED\u30FC\u30AB\u30EB\u30D6\u30E9\u30F3\u30C1\u306B GitHub \u306B\u306A\u3044\u30B3\u30DF\u30C3\u30C8\u304C {n} \u4EF6\u3042\u308A\u3001\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306F PR \u306B\u306A\u3044\u30B3\u30FC\u30C9\u3092\u898B\u3066\u3044\u307E\u3059\u3002\u30D7\u30C3\u30B7\u30E5\u3057\u3066\u304B\u3089\u66F4\u65B0\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u305D\u308C\u307E\u3067\u884C\u30B3\u30E1\u30F3\u30C8\u306F\u6B62\u3081\u3066\u3044\u307E\u3059\u3002",
   "gh.refreshed": "PR head \u3067\u7D9A\u3051\u307E\u3059\u3002{n} \u4EF6\u306E\u30D5\u30A1\u30A4\u30EB\u304C\u5909\u308F\u3063\u305F\u305F\u3081\u3001\u78BA\u8A8D\u6E08\u307F\u306E\u5370\u3092\u5916\u3057\u307E\u3057\u305F: {list}",
   "gh.refreshedSame": "PR head \u3067\u7D9A\u3051\u307E\u3059\u3002diff \u304C\u5909\u308F\u3063\u305F\u30D5\u30A1\u30A4\u30EB\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
@@ -2967,7 +2967,7 @@ var ko = {
   "gh.capped": "GitHub\uB294 \uD30C\uC77C\uC744 \uCD5C\uB300 3,000\uAC1C\uAE4C\uC9C0\uB9CC \uC90D\uB2C8\uB2E4: {total}\uAC1C \uC911 {shown}\uAC1C \uD45C\uC2DC. \uB098\uBA38\uC9C0\uB294 \uC774 \uB9AC\uBDF0\uC5D0 \uC5C6\uC2B5\uB2C8\uB2E4.",
   "gh.headMoved": "PR\uC5D0 \uC0C8 \uCEE4\uBC0B\uC774 \uC788\uC5B4(head {head}, \uC774 \uB9AC\uBDF0\uB294 {mine}) \uC904 \uCF54\uBA58\uD2B8\uAC00 \uB9C9\uD600 \uC788\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68\uD558\uBA74 \uACB0\uC815\uACFC \uC791\uC131\uD55C \uAE00\uC744 \uADF8\uB300\uB85C \uB450\uACE0 \uC0C8 diff\uB85C \uC774\uC5B4\uAC11\uB2C8\uB2E4.",
   "gh.rebuild": "\uC0C8\uB85C\uACE0\uCE68",
-  "gh.headDiffers": "\uC774 \uB9AC\uBDF0\uC758 diff\uAC00 GitHub\uC758 PR head\uC640 \uB2E4\uB985\uB2C8\uB2E4(PR\uC5D0 \uC0C8 \uCEE4\uBC0B\uC774 \uC788\uAC70\uB098 \uB85C\uCEEC \uBE0C\uB79C\uCE58\uAC00 \uB4A4\uCC98\uC9D0). \uC904 \uCF54\uBA58\uD2B8\uAC00 \uB9C9\uD600 \uC788\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68\uD558\uBA74 \uACB0\uC815\uACFC \uC791\uC131\uD55C \uAE00\uC744 \uADF8\uB300\uB85C \uB450\uACE0 PR head\uB85C \uC774\uC5B4\uAC11\uB2C8\uB2E4.",
+  "gh.headDiffers": "\uC774 \uB9AC\uBDF0\uC758 diff\uAC00 GitHub\uC758 PR head\uC640 \uB2E4\uB985\uB2C8\uB2E4(PR\uC5D0 \uC0C8 \uCEE4\uBC0B\uC774 \uC788\uAC70\uB098, \uB85C\uCEEC \uBE0C\uB79C\uCE58\uAC00 \uB4A4\uCC98\uC84C\uAC70\uB098 \uC5D0\uC774\uC804\uD2B8\uAC00 diff\uB97C \uC9C1\uC811 \uC801\uC74C). \uC904 \uCF54\uBA58\uD2B8\uAC00 \uB9C9\uD600 \uC788\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68\uD558\uBA74 \uACB0\uC815\uACFC \uC791\uC131\uD55C \uAE00\uC744 \uADF8\uB300\uB85C \uB450\uACE0 PR head\uB85C \uC774\uC5B4\uAC11\uB2C8\uB2E4.",
   "gh.unpushed": "\uB85C\uCEEC \uBE0C\uB79C\uCE58\uC5D0 \uD478\uC2DC\uD558\uC9C0 \uC54A\uC740 \uCEE4\uBC0B {n}\uAC1C\uAC00 \uC788\uC5B4, \uC774 \uB9AC\uBDF0\uB294 GitHub\uC758 PR\uC5D0 \uC5C6\uB294 \uCF54\uB4DC\uB97C \uBD05\uB2C8\uB2E4. \uD478\uC2DC\uD55C \uB4A4 \uC0C8\uB85C\uACE0\uCE68\uD558\uC138\uC694. \uADF8 \uC804\uAE4C\uC9C0 \uC904 \uCF54\uBA58\uD2B8\uB294 \uB9C9\uD799\uB2C8\uB2E4.",
   "gh.refreshed": "PR head\uB85C \uC774\uC5B4\uAC11\uB2C8\uB2E4. \uD30C\uC77C {n}\uAC1C\uAC00 \uBC14\uB00C\uC5B4 \uD655\uC778 \uD45C\uC2DC\uB97C \uC9C0\uC6E0\uC2B5\uB2C8\uB2E4: {list}",
   "gh.refreshedSame": "PR head\uB85C \uC774\uC5B4\uAC11\uB2C8\uB2E4. diff\uAC00 \uBC14\uB010 \uD30C\uC77C\uC740 \uC5C6\uC2B5\uB2C8\uB2E4.",
@@ -3591,7 +3591,7 @@ var pt = {
   "gh.capped": "O GitHub lista no m\xE1ximo 3.000 arquivos: {shown} de {total} exibidos. O restante n\xE3o est\xE1 nesta revis\xE3o.",
   "gh.headMoved": "O PR tem commits novos (head {head}; esta revis\xE3o mostra {mine}), ent\xE3o os coment\xE1rios de linha est\xE3o bloqueados. Atualize para continuar no diff novo mantendo suas decis\xF5es e seu texto.",
   "gh.rebuild": "Atualizar",
-  "gh.headDiffers": "O diff desta revis\xE3o n\xE3o \xE9 o head do PR no GitHub (commits novos no PR, ou o branch local est\xE1 atr\xE1s), ent\xE3o os coment\xE1rios de linha est\xE3o bloqueados. Atualize para continuar no head do PR mantendo suas decis\xF5es e seu texto.",
+  "gh.headDiffers": "O diff desta revis\xE3o n\xE3o \xE9 o head do PR no GitHub (commits novos no PR, o branch local est\xE1 atr\xE1s, ou o agente escreveu este diff), ent\xE3o os coment\xE1rios de linha est\xE3o bloqueados. Atualize para continuar no head do PR mantendo suas decis\xF5es e seu texto.",
   "gh.unpushed": "{n, plural, one {O branch local tem um commit} other {O branch local tem # commits}} que o GitHub n\xE3o tem, ent\xE3o esta revis\xE3o mostra c\xF3digo que o PR n\xE3o tem. Fa\xE7a push e atualize. At\xE9 l\xE1 os coment\xE1rios de linha est\xE3o bloqueados.",
   "gh.refreshed": "Agora no head do PR. {n, plural, one {Um arquivo mudou; sua marca de visto foi removida} other {# arquivos mudaram; suas marcas de visto foram removidas}}: {list}",
   "gh.refreshedSame": "Agora no head do PR. O diff de nenhum arquivo mudou.",
@@ -4215,7 +4215,7 @@ var zh = {
   "gh.capped": "GitHub \u6700\u591A\u5217\u51FA 3,000 \u4E2A\u6587\u4EF6\uFF1A\u663E\u793A {total} \u4E2A\u4E2D\u7684 {shown} \u4E2A\u3002\u5176\u4F59\u4E0D\u5728\u6B64\u8BC4\u5BA1\u4E2D\u3002",
   "gh.headMoved": "PR \u6709\u65B0\u63D0\u4EA4(head {head},\u6B64\u8BC4\u5BA1\u4E3A {mine}),\u56E0\u6B64\u884C\u8BC4\u8BBA\u5DF2\u88AB\u963B\u6B62\u3002\u5237\u65B0\u540E\u4F1A\u4FDD\u7559\u4F60\u7684\u51B3\u5B9A\u548C\u6587\u5B57,\u5728\u65B0\u7684 diff \u4E0A\u7EE7\u7EED\u3002",
   "gh.rebuild": "\u5237\u65B0",
-  "gh.headDiffers": "\u6B64\u8BC4\u5BA1\u7684 diff \u4E0D\u662F GitHub \u4E0A\u7684 PR head(PR \u6709\u65B0\u63D0\u4EA4,\u6216\u672C\u5730\u5206\u652F\u843D\u540E),\u56E0\u6B64\u884C\u8BC4\u8BBA\u5DF2\u88AB\u963B\u6B62\u3002\u5237\u65B0\u540E\u4F1A\u4FDD\u7559\u4F60\u7684\u51B3\u5B9A\u548C\u6587\u5B57,\u5728 PR head \u4E0A\u7EE7\u7EED\u3002",
+  "gh.headDiffers": "\u6B64\u8BC4\u5BA1\u7684 diff \u4E0D\u662F GitHub \u4E0A\u7684 PR head(PR \u6709\u65B0\u63D0\u4EA4,\u672C\u5730\u5206\u652F\u843D\u540E,\u6216\u6B64 diff \u7531\u667A\u80FD\u4F53\u81EA\u884C\u7F16\u5199),\u56E0\u6B64\u884C\u8BC4\u8BBA\u5DF2\u88AB\u963B\u6B62\u3002\u5237\u65B0\u540E\u4F1A\u4FDD\u7559\u4F60\u7684\u51B3\u5B9A\u548C\u6587\u5B57,\u5728 PR head \u4E0A\u7EE7\u7EED\u3002",
   "gh.unpushed": "\u672C\u5730\u5206\u652F\u6709 {n} \u4E2A GitHub \u4E0A\u6CA1\u6709\u7684\u63D0\u4EA4,\u6B64\u8BC4\u5BA1\u663E\u793A\u7684\u662F PR \u4E2D\u6CA1\u6709\u7684\u4EE3\u7801\u3002\u8BF7\u63A8\u9001\u540E\u5237\u65B0\u3002\u5728\u6B64\u4E4B\u524D\u884C\u8BC4\u8BBA\u88AB\u963B\u6B62\u3002",
   "gh.refreshed": "\u5DF2\u5207\u6362\u5230 PR head\u3002{n} \u4E2A\u6587\u4EF6\u6709\u53D8\u5316,\u5DF2\u6E05\u9664\u5176\u5DF2\u67E5\u770B\u6807\u8BB0:{list}",
   "gh.refreshedSame": "\u5DF2\u5207\u6362\u5230 PR head\u3002\u6CA1\u6709\u6587\u4EF6\u7684 diff \u53D8\u5316\u3002",
@@ -4593,6 +4593,7 @@ var DRIVE = { pollMs: 2e3, startMs: 6e4, maxMs: 2 * 60 * 6e4 };
 // src/format.ts
 var FILE_NOTES = ["binary", "missing", "rebuilt", "renamed", "emptied"];
 var VERDICTS = ["confirmed", "refuted", "unknown"];
+var readHead = (r) => r?.headSha ?? r?.readAt;
 var FORMAT_VERSION = 4;
 var DISMISS_REASONS = ["false-positive", "intended", "out-of-scope"];
 var STATUSES2 = ["open", "submitted", "fixing", "done"];
@@ -4697,7 +4698,7 @@ function parseReview(text2) {
       const workspacePath = str2(data.repo, "workspacePath", "$.repo", true);
       const o = data.repo;
       const sha = (k) => typeof o[k] === "string" && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(o[k]) ? { [k]: o[k] } : {};
-      if (base && head2) repo = { ...workspacePath ? { workspacePath } : {}, base, head: head2, ...sha("headSha"), ...sha("mergeBase") };
+      if (base && head2) repo = { ...workspacePath ? { workspacePath } : {}, base, head: head2, ...sha("headSha"), ...sha("readAt"), ...sha("mergeBase") };
     }
   }
   const files = [];
@@ -5499,7 +5500,7 @@ async function decisionCommit(root, branch, at2) {
   return then || (await run(root, ["rev-parse", "--verify", "-q", `${branch}^{commit}`]).catch(() => "")).trim() || await gitHead(root) || "HEAD";
 }
 async function stampedEntries(root, branch, l, r) {
-  const pinned = r.repo?.headSha;
+  const pinned = readHead(r.repo);
   const have = new Map(l.entries.map((e) => [e.id, e.at]));
   const entries = entriesOf(r, pinned ?? "");
   if (!pinned) {
@@ -5648,6 +5649,14 @@ function sameSymptom(e, f) {
   const mine = [e.title, e.summary ?? ""].filter(Boolean);
   const theirs = [f.title, f.shortTitle ?? ""].filter(Boolean);
   return theirs.some((x) => repeatsCard(x, mine)) || mine.some((x) => repeatsCard(x, theirs));
+}
+
+// src/gh-model.ts
+var diffKey = (files) => JSON.stringify(files.map((f) => [f.path, f.previousPath ?? "", (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]));
+function changedFiles(before, after) {
+  const was = new Map(before.map((f) => [f.path, diffKey([f])]));
+  const now = new Map(after.map((f) => [f.path, diffKey([f])]));
+  return [.../* @__PURE__ */ new Set([...was.keys(), ...now.keys()])].filter((p) => was.get(p) !== now.get(p));
 }
 
 // src/import.ts
@@ -5901,7 +5910,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
   if (typeof id !== "string" || !ASK_ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
   if (args.previous !== void 0 && (typeof args.previous !== "string" || !ASK_ID_RE.test(args.previous))) fail("previous: the earlier review's id");
   if (!Array.isArray(args.findings) || args.findings.length > 500) fail("findings: expected an array of at most 500");
-  let repo = into?.repo;
+  let repo = into?.repo && { ...into.repo, headSha: readHead(into.repo) };
   if (!into && args.repo !== void 0) {
     if (!isObj5(args.repo) || !isSafeRef(args.repo.base) || !isSafeRef(args.repo.head)) fail("repo: expected { base, head } git refs");
     repo = { base: args.repo.base, head: args.repo.head };
@@ -5940,6 +5949,12 @@ async function createReview(args, ctx, opts = { strict: true }) {
   if (!shaped.ok) return fail(`invalid review:
 ${shaped.errors.join("\n")}`);
   const reviewFiles = shaped.review.files;
+  let kept = repo;
+  if (repo?.headSha && args.files !== void 0 && !into) {
+    const real = await gitDiff(root, repo.mergeBase ?? repo.base, repo.headSha).catch(() => []);
+    const { headSha, ...rest } = repo;
+    if (changedFiles(reviewFiles.map((f) => f.hunks ? f : real.find((x) => x.path === f.path) ?? f), real).length) kept = { ...rest, readAt: headSha };
+  }
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === "deleted").map((f) => f.path));
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : void 0]));
   const errors = [];
@@ -6009,7 +6024,7 @@ ${shaped.errors.join("\n")}`);
       else f.basis = { ...f.basis, ref: `${gpath}:${found}` };
     }
     if (Array.isArray(f.edits)) {
-      const kept = [];
+      const kept2 = [];
       for (const [j, raw2] of f.edits.entries()) {
         const e = isObj5(raw2) && typeof raw2.path === "string" ? { ...raw2, path: given.get(raw2.path) ?? (shown.has(raw2.path) ? raw2.path : await fromTop(raw2.path, Number.isInteger(raw2.line) && typeof raw2.before === "string" ? [{ line: raw2.line, quote: raw2.before }] : [])) } : raw2;
         if (!isObj5(e) || typeof e.path !== "string" || !Number.isInteger(e.line) || typeof e.before !== "string" || typeof e.after !== "string") {
@@ -6019,10 +6034,10 @@ ${shaped.errors.join("\n")}`);
         const lines2 = await linesAt(e.path, "head");
         const want = e.before.split("\n");
         const ok = !!lines2 && want.every((b, k) => (lines2.at(e.line + k) ?? "\0").trimEnd() === b.trimEnd());
-        if (ok) kept.push({ path: e.path, line: e.line, before: e.before, after: e.after });
+        if (ok) kept2.push({ path: e.path, line: e.line, before: e.before, after: e.after });
         else warnings.push(`${at2}.edits[${j}]: before does not match ${e.path}:${String(e.line)}${lines2 ? ` (that line is ${showLine(lines2, e.line)})` : ""}; edit dropped`);
       }
-      f.edits = kept.length ? kept : void 0;
+      f.edits = kept2.length ? kept2 : void 0;
     }
     if (typeof f.title === "string" && typeof f.message === "string" && typeof f.id === "string")
       warnings.push(...softWarnings({ id: f.id, title: f.title, message: f.message, ...typeof f.background === "string" ? { background: f.background } : {}, ...typeof f.consequence === "string" ? { consequence: f.consequence } : {}, ...typeof f.category === "string" ? { category: f.category } : {} }));
@@ -6071,7 +6086,7 @@ ${errors.join("\n")}`);
   const createdBy = isObj5(args.createdBy) ? pick(args.createdBy, ["agent", "sessionId"]) : sid ? { agent: "claude", sessionId: sid } : void 0;
   const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
   if (typeof usage === "string") fail(usage);
-  const doc = { version: 4, id, ...args.previous ? { previous: args.previous } : {}, title, ...summary ? { summary } : {}, ...head, status: "open", ...createdBy ? { createdBy } : {}, ...usage ? { agentUsage: { review: usage } } : {}, ...args.scale !== void 0 ? { scale: args.scale } : {}, ...repo ? { repo } : {}, files, findings, notes: [] };
+  const doc = { version: 4, id, ...args.previous ? { previous: args.previous } : {}, title, ...summary ? { summary } : {}, ...head, status: "open", ...createdBy ? { createdBy } : {}, ...usage ? { agentUsage: { review: usage } } : {}, ...args.scale !== void 0 ? { scale: args.scale } : {}, ...kept ? { repo: kept } : {}, files, findings, notes: [] };
   const parsed2 = parseReview(JSON.stringify(doc));
   if (!parsed2.ok) return fail(`invalid review:
 ${parsed2.errors.join("\n")}`);

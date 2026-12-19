@@ -5,12 +5,12 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { GhError, GitHub, branchPr, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, listThreads, listViewed, mergeBaseOf, mutate, openPrOfBranch, prMeta, prOfHead, readBefore, repoOf, type Applied, type PrRef } from './github'
+import { GhError, GitHub, branchPr, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, listThreads, listViewed, mergeBaseOf, mutate, openPrOfBranch, prMeta, prOfHead, repoOf, type Applied, type PrRef } from './github'
 import { checkoutBase, pageOf, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
-import { parseReview, serializeReview, type Review } from './format'
+import { parseReview, readHead, serializeReview, type Review } from './format'
 import { coded } from './i18n'
 import { diffKey } from './gh-model'
 import { remotesOf, repoOfRemote } from './agent-session'
@@ -204,7 +204,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       cache.set(key, { ref, cwd })
       if (cache.size > 200) cache.delete(cache.keys().next().value!)
       const lists = { threads, viewed: Object.entries(viewed) }
-      const localHead = cwd && repo ? await revParse(cwd, repo.headSha ?? repo.head) : undefined
+      const localHead = cwd && repo ? await revParse(cwd, readHead(repo) ?? repo.head) : undefined
       // Counted on the branch, not the pinned head: after a force-push the pinned commits are on no remote, yet nothing is unpushed.
       const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repo!.head, pr.headSha, ref) : 0
       orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
@@ -241,9 +241,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
     writing.add(lock)
     try {
-      const gh = new GitHub(ghExec(e.cwd))
-      const [pr, before] = await Promise.all([prMeta(gh, e.ref), readBefore(gh, e.ref, mutation)])
-      return await mutate(gh, e.ref, { pr, before, expectedHead, diff, pending }, mutation)
+      return await mutate(new GitHub(ghExec(e.cwd)), e.ref, { expectedHead, diff, pending }, mutation)
     } catch (err) {
       throw toError(err)
     } finally {

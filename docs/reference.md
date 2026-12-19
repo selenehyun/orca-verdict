@@ -280,7 +280,7 @@ The v3 shape below still holds for everything else.
   title: string,                       // required, non-empty
   summary?: string,
   status: 'open' | 'submitted' | 'fixing' | 'done',  // default 'open'
-  repo?: { workspacePath?: string, base: string, head: string },
+  repo?: { workspacePath?: string, base: string, head: string, headSha?: string, readAt?: string, mergeBase?: string },  // the commits are Verdict's: headSha when `files` is exactly that commit's diff, else readAt
   files: [{                            // required, non-empty; paths unique
     path: string,
     status?: 'modified' | 'added' | 'untracked' | 'deleted',  // default: from the hunks (-0,0 → added, +0,0 → deleted)

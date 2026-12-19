@@ -464,7 +464,7 @@ export const ja: Catalog = {
   'gh.capped': "GitHub はファイルを最大 3,000 件しか返しません: {total} 件中 {shown} 件を表示。残りはこのレビューにありません。",
   'gh.headMoved': "PR に新しいコミットがあるため (head {head}、このレビューは {mine})、行コメントは止めています。更新すると、決定と書いた文を残したまま新しい diff で続けます。",
   'gh.rebuild': "更新",
-  'gh.headDiffers': "このレビューの diff は GitHub の PR head と異なります (PR に新しいコミットがあるか、ローカルブランチが遅れています)。行コメントは止めています。更新すると、決定と書いた文を残したまま PR head で続けます。",
+  'gh.headDiffers': "このレビューの diff は GitHub の PR head と異なります (PR に新しいコミットがあるか、ローカルブランチが遅れているか、エージェントがこの diff を自分で書いています)。行コメントは止めています。更新すると、決定と書いた文を残したまま PR head で続けます。",
   'gh.unpushed': "ローカルブランチに GitHub にないコミットが {n} 件あり、このレビューは PR にないコードを見ています。プッシュしてから更新してください。それまで行コメントは止めています。",
   'gh.refreshed': "PR head で続けます。{n} 件のファイルが変わったため、確認済みの印を外しました: {list}",
   'gh.refreshedSame': "PR head で続けます。diff が変わったファイルはありません。",
