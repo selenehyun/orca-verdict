@@ -375,8 +375,8 @@ test('a place both sides added since the base, each in its own file, keeps the d
 
 test('a new diff from the disk keeps an answer another tab added a step to, where this tab holds it as it was', () => {
   const step = { id: 'l1', kind: 'code' as const, path: 'b.ts', ref: 'head' as const, line: 1, note: 'n' }
-  const answer = { id: 'q1', choice: 'path' as const, at: 't', steps: [] }
+  const answer = { id: 'q1', choice: 'path' as const, at: 't', steps: [{ ...step, id: 'l0', path: 'a.ts', line: 2 }] }
   const base = { ...old, findings: [finding({ quote: 'bad()', explain: { steps: [], requests: [], answers: [answer] } })], notes: [] } as Review
-  const outside = { ...base, files: fresh.files, github: fresh.github, findings: [finding({ quote: 'bad()', explain: { steps: [], requests: [], answers: [{ ...answer, steps: [step] }] } })] } as Review
-  assert.equal(mergeReview(base, outside, base).findings[0]!.explain!.answers![0]!.steps.length, 1)
+  const outside = { ...base, files: fresh.files, github: fresh.github, findings: [finding({ quote: 'bad()', explain: { steps: [], requests: [], answers: [{ ...answer, steps: [...answer.steps, step] }] } })] } as Review
+  assert.equal(mergeReview(base, outside, base).findings[0]!.explain!.answers![0]!.steps.length, 2)
 })

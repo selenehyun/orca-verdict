@@ -614,8 +614,8 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promis
   // only then must the review open (its places are still on the old lines).
   const all = heldPlaces && fillHunks(review, files, false)
   const moved = all?.every((f) => f.hunks) && mergeReview(heldPlaces!, { ...review, files: all }, heldPlaces!)
+  // Else the checked fill: what it cannot show is reported below, and the places wait for 다시 시도.
   if (moved && parseReview(serializeReview(moved)).ok) ((next = moved), (heldPlaces = undefined))
-  else if (heldPlaces && next.files.every((f) => f.hunks)) ((next = mergeReview(heldPlaces, next, heldPlaces)), (heldPlaces = undefined))
   setReview(next)
   hub.adopted(was)
   const left = next.files.filter((f) => !f.hunks).map((f) => f.path)
@@ -671,7 +671,8 @@ async function show(result: ParseResult, first = false, same = false) {
   review = next
   if (next !== result.review) docApi.change({ ok: true, review: next })
   // The places the tab alone holds (GitHub drafts, question cards) follow the new diff, as merge.ts moved the saved ones.
-  if (was) hub.adopted(was)
+  // A first load after a file that did not parse too: the boxes are still on the review shown before it.
+  hub.adopted(was ?? review)
   // Reading repaired the file (duplicate ids merged or renamed, live steps lifted): write the repaired review back, once.
   if (result.repaired?.length) console.warn(`review-tour: repaired the review file: ${result.repaired.join('; ')}`)
   if (result.repaired?.length) docApi.change({ ok: true, review })

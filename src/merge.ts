@@ -97,6 +97,8 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
   const read = same(base.github, mine.github) && same(base.repo, mine.repo) && !same(base.files, mine.files) && mine.files.length === base.files.length && base.files.every((f, i) => f.path === mine.files[i]!.path && (!f.hunks || same(f, mine.files[i])))
   // 새로고침 moved the tab's diff and is not saved yet: its diff, head (and pinned commits), title and finding places win.
   let checks = outside.checks
+  // What the tab's answers are compared with: `base`'s, carried as the tab's were onto a new diff from the disk.
+  let answersAt = base
   let moved = !read && (!same(base.files, mine.files) || !same(base.github, mine.github))
   if (moved) {
     // The agent's findings and notes sit on the disk's diff: they follow their lines onto the tab's, as 새로고침 moved
@@ -127,6 +129,7 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
     // The agent has not reported since: its checks are of the head they ran on, as 새로고침 says (gh-model.ts checksAfter),
     // an empty commit (only the head moved) too.
     if (same(outside.checks, base.checks)) checks = from.checks
+    answersAt = from
     if (!same(base.files, outside.files) || !same(base.repo, outside.repo)) {
       outside = withTabPlaces(base, outside, carry ? from : unsure(base, changed), outside)
       carried = true
@@ -150,7 +153,7 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
             // The tab's answeredLive stays on the agent's copy too (as format.ts merges a request written twice).
             requests: unionById(b?.explain?.requests ?? [], o.explain?.requests ?? [], m.explain?.requests ?? []).map((q) => ({ ...m.explain?.requests.find((x) => x.id === q.id), ...q })),
             // On-the-spot answers are the editor's (the human side): mine wins, the agent only keeps them.
-            ...answersOf(unionById(b?.explain?.answers ?? [], o.explain?.answers ?? [], m.explain?.answers ?? []), m.explain?.answers ?? [], b?.explain?.answers ?? [])
+            ...answersOf(unionById(b?.explain?.answers ?? [], o.explain?.answers ?? [], m.explain?.answers ?? []), m.explain?.answers ?? [], find(answersAt.findings, o.id)?.explain?.answers ?? [])
           }
         : undefined
     // 수정 확인 / 다시 열기 is the human's, on the fix both sides hold (same `at`); a fix the agent attached since starts unjudged.
