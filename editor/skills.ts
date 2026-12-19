@@ -87,6 +87,9 @@ async function ask(force = false, pressed = false) {
   await ofTab((tags) => {
     if (!still(at)) throw new Error(coded('skills.otherReview'))
     return tab('skills.ask', { ...whereOf(tags), session: s.terminalId, ...(force ? { force } : {}), ...(pressed ? { pressed } : {}) }, SEND)
+  }).then((out) => {
+    // Not sent (asked a moment ago): no answer of its own to wait for, so refresh shows.
+    if (out.skipped && asked.delete(id)) host.render()
   }).catch((e: Error) => {
     asked.delete(id) // the next open asks again
     if (!still(at)) return // about a review no longer on screen: the one there now asks for itself
@@ -190,6 +193,7 @@ function run() {
   if (!names.length) return
   const at = shownNow()
   const key = runKey()
+  if (presses.busy(key)) return // one result, said once
   const check = () => {
     if (!still(at)) throw new Error(coded('skills.otherReview'))
   }
@@ -206,10 +210,11 @@ function run() {
       check()
       return sent('skills.run', { ...whereOf(tags), session: s.terminalId, names, ...(typed.length ? { typed } : {}) }, SEND)
     })
+    mine.clear()
+    if (key !== runKey()) return // another review's popover and notices are left alone
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
-    mine.clear()
-  }).then((ok) => !ok && (!open || key !== runKey()) && presses.error(key) !== host.openFailed() && host.flash(textOf(presses.error(key) ?? ''))) // the popover with its note was closed, or is another review's
+  }).then((ok) => !ok && !open && key === runKey() && presses.error(key) !== host.openFailed() && host.flash(textOf(presses.error(key) ?? ''))) // the popover with its note was closed; another review's: it is there when this one is back
 }
 
 function popover(r: Review): HTMLElement {

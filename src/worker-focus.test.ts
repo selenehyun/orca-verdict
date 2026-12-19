@@ -254,8 +254,8 @@ test('skills: the ask on open leaves the focus alone; a run goes to the chosen s
   assert.deepEqual([await run(), host.callsOf('workspace.open').length], [undefined, opens])
 })
 
-test('skills: an ask whose answer was lost is not repeated when a tab opens, only on a press', async () => {
-  const { host, where, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
+test('skills: an ask whose answer was lost is not repeated when a tab opens, only on a press or for another review', async () => {
+  const { bot, file, host, where, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
   host.respond('terminal.sendText', () => {
     throw new Error('request timed out')
   })
@@ -273,6 +273,9 @@ test('skills: an ask whose answer was lost is not repeated when a tab opens, onl
   await assert.rejects(worker.request('skills.ask', { ...where, session: 't-1', pressed: true }), /timed out/)
   await assert.rejects(worker.request('skills.ask', { ...where, session: 't-1', force: true }), /timed out/)
   assert.equal(host.callsOf('terminal.sendText').length, 3)
+  // Another review in the same file: its first ask goes.
+  await writeFile(file(bot), JSON.stringify({ ...JSON.parse(await readFile(file(bot), 'utf8')), id: 'rev-2' }))
+  await assert.rejects(worker.request('skills.ask', { ...where, review: { tags: await tagsOf(file(bot)) }, session: 't-1' }), /timed out/)
 })
 
 test('skills: a session just opened is waited for; the workspace shows only once its agent is there', async () => {

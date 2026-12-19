@@ -33,7 +33,7 @@ type Ws = { id: string; name: string; path: string; branch?: string | null }
 type Deps = {
   resolveWorkspace: (path?: string) => Promise<Ws>
   /** The file the panel's tab is bound to (review.bind), its tags checked, and the workspace it belongs to (worker.ts). */
-  tabFile: (panel: string, tags: string[] | undefined) => Promise<{ file: string; ws: Ws }>
+  tabFile: (panel: string, tags: string[] | undefined) => Promise<{ file: string; ws: Ws; text: string }>
   /** The verified workspace of the file the panel's tab is bound to (worker.ts): every tab request runs there, never in the
    *  focused workspace nor one the editor names. */
   tabWs: (panel: string) => Promise<Ws>
@@ -109,7 +109,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   const locate = async (panel: string, review: SkillsWhere['review'], github?: PrWhere) => {
     const at = await deps.tabFile(panel, review.tags)
     const ws = await place(panel, github, at.ws)
-    return { ws, file: at.file, workspace: at.ws.path !== ws.path ? at.ws.path : undefined }
+    return { ws, file: at.file, text: at.text, workspace: at.ws.path !== ws.path ? at.ws.path : undefined }
   }
   // The agent waits for an answer in its terminal (typing there would answer its prompt): the person is taken there.
   const unblock = async (e: unknown): Promise<never> => {
@@ -192,9 +192,10 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   // nobody knows whether an ask went (Infinity), only a press asks again.
   const askedAt = new Map<string, number>()
   orca.panels.handle('skills.ask', async (where, { panel }) => {
-    const { ws, file, workspace } = await reviewOf(where, panel.id)
+    const { ws, file, text, workspace } = await reviewOf(where, panel.id)
     void adopt(file)
-    const key = `${where.session}\n${file}`
+    const p = parseReview(text)
+    const key = `${where.session}\n${file}\n${p.ok ? (p.review.id ?? p.review.title) : ''}`
     const quiet = !where.force && !where.pressed
     const was = askedAt.get(key) ?? 0
     if (!where.force && (was === Infinity ? quiet : Date.now() - was < 60_000)) return { skipped: true as const }
@@ -452,7 +453,7 @@ const PR_WARM_KEEP = 30
 const DRIVES_KEY = 'skills.drives'
 /** Raised when the worker deactivates: the drivers started before it stop. */
 let generation = 0
-type Session = { director: Director; status: DirectorStatus; used: number; /** The code its brief was about, and whether as a PR (its own prompt). */ code: string; source: Source; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { file: string; doc: { startedAt: string; model: string; effort: string; workspace: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
+type Session = { director: Director; status: DirectorStatus; used: number; /** The code its brief was about, and whether as a PR (its own prompt). */ code: string; source: Source; /** The open it belongs to: only plans of that one run on it. */ turn?: [string, number]; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { file: string; doc: { startedAt: string; model: string; effort: string; workspace: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
 const sessions = new Map<string, Session>()
 /** The on-the-spot explainer, per review editor (its own process and model). */
 const explainers = new Map<string, { explainer: Explainer; used: number }>()
@@ -531,10 +532,13 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     let s = sessions.get(panel.id)
     const head = brief.pr && brief.code
     const code = `${brief.pr ? 'pr ' : ''}${brief.code ?? ''}`
+    // The same tab with another turn ended this one, whose close is still on its way: what waits in it is not to be paid.
+    const ended = !!s?.turn && !!turn && s.turn[0] === turn[0] && s.turn[1] !== turn[1]
     // Other code is a new prompt and a new warm-up: a fresh process, not setBrief. Only the same approved CLI in the same checkout,
     // and not one that gave up (signed out): opening again is how the person tries once more.
-    if (s && run.cli && !s.director.unavailable && s.director.opts.command[0] === run.cli && s.director.opts.checkout === checkout && s.status.model === model && s.status.effort === effort && s.code === code) {
+    if (s && run.cli && !ended && !s.director.unavailable && s.director.opts.command[0] === run.cli && s.director.opts.checkout === checkout && s.status.model === model && s.status.effort === effort && s.code === code) {
       s.director.setBrief(brief)
+      s.turn = turn // a reloaded tab takes over the one it left
       s.used = Date.now()
       // The editor asks again for the PR warm-up's answer: it waits here, not on its first open.
       await s.warming
@@ -550,7 +554,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
       return status
     }
     const director = new Director({ command: [cli], model, effort, brief, checkout, ...(stored ? { prWarm: stored } : {}) })
-    s = { director, status: { available: true, cli, model, effort }, used: Date.now(), code, source }
+    s = { director, status: { available: true, cli, model, effort }, used: Date.now(), code, source, turn }
     // The one it replaces: closed, or its process is left running.
     sessions.get(panel.id)?.director.close()
     sessions.set(panel.id, s)
@@ -596,6 +600,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     if (turns.late(panel.id, turn)) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'superseded' }
     const s = sessions.get(panel.id)
     if (!s) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'director not open' }
+    if (s.turn?.[0] !== turn?.[0] || s.turn?.[1] !== turn?.[1]) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'superseded' }
     s.used = Date.now()
     const r = await s.director.plan(screen, key, prefetch === true, costTo(orca, cost, s.source))
     if (r.dropped.length) orca.log(`director cues dropped (${key}): ${r.dropped.join('; ')}`)
@@ -626,9 +631,11 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
 
   // The review shows other code: its session ends, also when no new one starts (the cursor is off), and so does an open on its way.
   orca.panels.handle('director.close', ({ turn }, { panel }) => {
-    if (!turns.take(panel.id, turn)) return { ok: true as const }
-    newestOpen.delete(panel.id)
-    sessions.get(panel.id)?.director.close()
+    const s = sessions.get(panel.id)
+    // Late (a newer open came first, and may have failed): it still ends the session it was sent for, never a newer one.
+    if (turns.take(panel.id, turn)) newestOpen.delete(panel.id)
+    else if (!s?.turn || s.turn[0] !== turn![0] || s.turn[1] > turn![1]) return { ok: true as const }
+    s?.director.close()
     sessions.delete(panel.id)
     return { ok: true as const }
   })

@@ -943,6 +943,7 @@ function show(result: ParseResult, same = false) {
     prefsKey = ''
     drawn = loaded = false
     selected = new Set()
+    cursor?.left()
   }
   // Found while the first frame draws (it can scan every workspace). A refused tab, or one whose bind is on its way with an
   // older text, is bound with this one: the write it had not shown, or the person's fix. After `drawn`: a refused tab draws

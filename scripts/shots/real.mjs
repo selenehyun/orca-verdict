@@ -1222,10 +1222,10 @@ if (process.argv[5] === 'popup') {
   await press('.skills-btn')
   const listed = () => ev(`[...document.querySelectorAll('.skills-name')].map((e) => e.textContent).join()`)
   check((await listed()) === '' && (await ev(`!!document.querySelector('.skills-pop .spin')`)), `the first one's answer is not the second's: ${await listed()}`)
-  await ev(`window.__lists[1]('only-b')`)
+  await ev(`window.__lists[1]('code-review')`)
   await sleep(300)
   const kept = await ev(`Promise.all(['a', 'b'].map((ws) => orca.storage.get('skills:/ws/' + ws))).then((v) => v.map((x) => x?.claude?.list.map((s) => s.name).join()).join(' / '))`)
-  check((await listed()) === 'only-b' && kept === 'only-a / only-b', `each workspace keeps its own list: ${await listed()}, ${kept}`)
+  check((await listed()) === 'code-review' && kept === 'only-a / code-review', `each workspace keeps its own list: ${await listed()}, ${kept}`)
   // What types into the session goes for the review it was pressed on, or not at all: another one comes while the session opens,
   // or between a refused try and the next.
   await ev(`(() => {
@@ -1243,15 +1243,28 @@ if (process.argv[5] === 'popup') {
   })()`)
   await press('.skills-list label')
   await press('.skills-pop button.primary')
-  await ev(`window.__other('other-review-1')`)
+  await ev(`window.__pressedOn = window.__text; window.__other('other-review-1')`)
   await sleep(300)
   await ev('window.__attach()')
   await sleep(800)
-  check((await ev('window.__typed.join()')) === '' && (await ev(`document.body.textContent.includes('스킬을 보내지 않았어요') && !document.querySelector('.skills-pop .fail-note, .skills-pop input:checked')`)), `the chosen skill is not sent for another review: ${await ev('window.__typed.join()')}`)
+  check((await ev('window.__typed.join()')) === '' && (await ev(`!document.body.textContent.includes('스킬을 보내지 않았어요') && !!document.querySelector('.skills-pop') && !document.querySelector('.skills-pop .fail-note, .skills-pop input:checked')`)), `the chosen skill is not sent for another review, whose popover and notices stay as they are: ${await ev('window.__typed.join()')}`)
   await sleep(2000)
   await press('.skills-head button') // refresh: refused as another review takes the file
   await sleep(1500)
   check((await ev('window.__typed.join()')) === 'ask', `an ask refused as another review came is not sent for that one: ${await ev('window.__typed.join()')}`)
+  // Back on the review the skill was pressed on: its tick and why it was not sent are there.
+  await ev(`window.__replace(window.__pressedOn)`)
+  await sleep(1000)
+  check(await ev(`!!document.querySelector('.skills-pop input:checked') && !!document.querySelector('.skills-pop .fail-note')?.textContent.includes('스킬을 보내지 않았어요')`), 'the tick and the refusal are kept with their review')
+  // Its run ends while another review is on screen: that one's popover stays open and nothing is said there.
+  await ev(`window.__handlers['skills.run'] = () => new Promise((ok) => (window.__ran = () => ok({ agent: 'claude', terminalId: 't1' })))`)
+  await press('.skills-pop .fail-note button')
+  await ev(`window.__handlers['skills.ask'] = async () => ({ skipped: true }); window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'other-review-2', title: 'Other 2', skills: undefined }))`)
+  await sleep(800)
+  check(await ev(`!!document.querySelector('.skills-pop') && !document.querySelector('.skills-pop .spin')`), 'a list ask that was skipped is not waited for')
+  await ev('window.__ran()')
+  await sleep(500)
+  check(await ev(`!!document.querySelector('.skills-pop') && !document.body.textContent.includes('code-review을(를) 보냈어요')`), 'a run that ends for another review leaves this popover and its notices alone')
   // Another review in a tab whose bind was refused: its director is opened for its own ledger.
   await ev(`(() => {
     const H = window.__handlers
@@ -1265,6 +1278,21 @@ if (process.argv[5] === 'popup') {
   await ev(`(() => { const r = JSON.parse(window.__text); window.__costs.length = 0; window.__handlers['review.bind'] = async () => ({ workspacePath: '/ws/b', file: '/ws/b/r.orcareview' }); window.__replace(JSON.stringify({ ...r, id: 'other-review-3', title: 'Other 3', repo: { ...r.repo, headSha: 'f'.repeat(40) } })) })()`)
   await sleep(5000) // its brief crosses in pieces
   check((await ev('window.__costs.join()')) === 'cost:other-review-3', `the new review's director is booked on it: ${await ev('window.__costs.join()')}`)
+  // Another review takes a PR's tab while its director waits for GitHub's facts, and storage is slow: the first one's never opens.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'orca', { configurable: true, set(v) {
+    Object.defineProperty(window, 'orca', { value: v, writable: true })
+    const H = window.__handlers, get = v.storage.get
+    window.__opened = []
+    H['gh.load'] = () => new Promise(() => {})
+    H['director.open'] = async ({ brief, cost }) => (window.__opened.push(brief.title + ' ' + cost), { available: true, model: 'stub', effort: 'low' })
+    v.storage.get = async (k) => (k === 'cost:swapped' && (await new Promise((ok) => setTimeout(ok, 5000))), get(k))
+  } })` })
+  await cdp('Page.navigate', { url: `${site}/index.html?file=sandbox-pr1.orcareview&level=normal&mode=unified&gh=remote` })
+  for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('[data-anchor="header.level"]')`).catch(() => false)); i++) await sleep(250)
+  await sleep(1000)
+  await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'swapped', title: 'Swapped' }))`)
+  await sleep(13_000)
+  check((await ev('window.__opened.join()')) === 'Swapped cost:swapped', `only the review there now gets a director, on its own ledger: ${await ev('window.__opened.join()')}`)
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's

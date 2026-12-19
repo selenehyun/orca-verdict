@@ -308,15 +308,33 @@ test('director: what an ended generation still sends opens, plans and closes not
   assert.equal((await open(['tab', 2])).available, true)
   await worker.request('director.close', { turn: ['tab', 1] }) // refused for a while, then sent after the open that followed it
   assert.deepEqual(await plan(['tab', 2], 'a'), ['director', undefined], 'a late close leaves the newer director')
-  assert.deepEqual(await plan(['tab', 1], 'b'), ['fallback', 'superseded'])
+  for (const other of [['tab', 1], ['tab', 3], ['elsewhere', 2]] as [string, number][]) assert.deepEqual(await plan(other, 'b'), ['fallback', 'superseded'], `a plan of ${other}`)
   const asked = (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').filter((l) => JSON.parse(l).user)
-  assert.equal(asked.length, 2, 'the warm-up and the one plan: the late one never reached the model')
+  assert.equal(asked.length, 2, 'the warm-up and the one plan: the others never reached the model')
   await worker.request('director.close', { turn: ['tab', 3] })
   assert.equal((await open(['tab', 2])).available, false)
   assert.deepEqual(await plan(['tab', 3], 'c'), ['fallback', 'director not open'], 'a late open starts none')
   // A reloaded tab counts from the start again.
   assert.equal((await open(['reloaded', 1])).available, true)
   assert.equal((await open(['tab', 9])).available, false)
+})
+
+test('director: a close that comes after a newer open failed still ends the session it was sent for', async () => {
+  const bin = await fakeCli('ok')
+  const { host, w } = await withTab({ directorCliPath: bin })
+  worker = w
+  const open = (turn: [string, number]) => w.request('director.open', { brief, turn })
+  const plan = async (turn: [string, number]) => (await w.request('director.plan', { screen, key: 'k', turn })).source
+  await open(['tab', 2])
+  assert.equal(await plan(['tab', 2]), 'director')
+  const list = { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: roots.at(-1)!, branch: 'feature', hostId: 'local' }], truncated: false }
+  host.respond('workspace.list', { workspaces: [], truncated: false })
+  await assert.rejects(open(['tab', 4]))
+  await w.request('director.close', { turn: ['tab', 3] })
+  host.respond('workspace.list', list)
+  // The same tab reloaded would take a session left open over, with its answers.
+  await open(['reloaded', 1])
+  assert.equal(await plan(['reloaded', 1]), 'director')
 })
 
 test('a CLI path set inside the review’s checkout starts for no role: the director and the explainer refuse it too', async () => {

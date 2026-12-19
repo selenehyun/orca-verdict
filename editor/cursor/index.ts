@@ -66,6 +66,8 @@ export type CursorApi = {
   viewed(): void
   /** The tab got its file after it had none: a director refused meanwhile is asked for again. */
   bound(): void
+  /** Another review takes the tab: the director of the one before ends now, not with the next draw (it waits for storage). */
+  left(): void
 }
 const THINKING = 'explain:thinking'
 let asks = 0
@@ -760,7 +762,8 @@ export function mountCursor(host: CursorHost): CursorApi {
       // The likely next state is hesitation on this card: ask for it now, answer from cache later.
       const next: ScreenState = { ...s, event: { kind: 'dwell', seconds: 8 }, recent: [...s.recent.slice(-4), describeEvent({ kind: 'dwell', seconds: 8 })] }
       window.setTimeout(() => {
-        if (lastKey !== key || !director?.available || atOff()) return
+        // `gen`: never a director opened since, also for the same card and screen.
+        if (gen !== opening || lastKey !== key || !director?.available || atOff()) return
         void plan(next, screenKey(next), true).catch(() => null)
       }, PREFETCH_AFTER_MS)
     }
@@ -829,7 +832,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     const r = host.review()
     // Off (or its setting not read yet): no paid call. setLevel opens it once the cursor is on.
     if (!r || director || !opened || tutorial === undefined || level === 'off') return
+    // Taken with the review, before any wait: what is paid for it is booked on it, and endDirector() ends it.
     const gen = ++opening
+    const cost = host.cost()
+    const { signal } = sending
     director = { available: false, model: '', effort: '', reason: coded('cursor.preparing') }
     let pr
     if (signals.prMode && r.github) {
@@ -846,8 +852,6 @@ export function mountCursor(host: CursorHost): CursorApi {
       findings: r.findings.map((f) => ({ id: f.id, severity: levelOf(r, f.severity).label, title: f.title, claim: claimOf(f)?.text ?? f.message, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}) })),
       ...(pr ? { pr } : {})
     }
-    const { signal } = sending
-    const cost = host.cost()
     const open = (timeoutMs: number) =>
       sent('director.open', { brief, turn: [frame, gen], cost }, { timeoutMs, signal }).catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }) as DirectorStatus)
     const got = await open(60_000)
@@ -1176,6 +1180,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     },
     viewed: () => start?.viewed(),
     bound: () => void (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' && reopenDirector()),
+    left: () => {
+      told = '' // the next draw opens one for the review there then, also when its code is the same
+      if (director) endDirector()
+    },
     refresh() {
       if (signals.prMode && host.review()?.findings.length) leavePr()
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
