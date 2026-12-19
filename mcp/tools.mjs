@@ -5014,7 +5014,7 @@ function softWarnings(f) {
 var needsDecision = (f) => f.kind !== "pre-existing";
 
 // src/ledger-io.ts
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { appendFile, mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
@@ -5257,30 +5257,31 @@ var folded = /* @__PURE__ */ new Map();
 async function syncedLedger(root, branch) {
   const dir = reviewsDirOf(root);
   let ledger = await readLedger(root, branch);
+  const have = new Set(ledger.entries.map((e) => e.id));
   let added = 0;
   const head = await gitHead(root) || "HEAD";
-  const key = ledgerPath(root, branch);
-  let cache = folded.get(key);
-  if (cache?.head !== head) folded.set(key, cache = { head, seen: /* @__PURE__ */ new Set() });
-  const seen = [];
+  const at2 = `${head}:${(await run(root, ["rev-parse", "--verify", "-q", branch]).catch(() => "")).trim()}`;
+  let cache = folded.get(ledgerPath(root, branch));
+  if (cache?.at !== at2) folded.set(ledgerPath(root, branch), cache = { at: at2, ids: /* @__PURE__ */ new Map() });
+  const read = /* @__PURE__ */ new Map();
   for (const name of (await readdir(dir).catch(() => [])).filter((n) => n.endsWith(".orcareview"))) {
     const st = await stat(join(dir, name)).catch(() => void 0);
     const tag = `${name}:${st?.mtimeMs}`;
-    if (!st || cache.seen.has(tag)) continue;
+    if (!st || cache.ids.get(tag)?.every((id) => have.has(id))) continue;
     const parsed2 = parseReview(await readFile(join(dir, name), "utf8").catch(() => ""));
     if (!parsed2.ok) continue;
-    seen.push(tag);
-    if (parsed2.review.status === "open") continue;
     const r = parsed2.review;
     const h = r.repo?.head;
-    if (!h || h === "HEAD" || h !== branch && !(/^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", "--is-ancestor", h, branch]).then(() => true, () => false)))
-      continue;
-    const next = addEntries(ledger, entriesOf({ ...r, id: r.id ?? name.slice(0, -".orcareview".length) }, head));
+    const mine = r.status === "open" || !h || h === "HEAD" ? false : h === branch || /^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", h, branch]).then((b) => b.startsWith(h), () => void 0);
+    if (mine === void 0) continue;
+    const entries = mine ? entriesOf({ ...r, id: r.id ?? name.slice(0, -".orcareview".length) }, head) : [];
+    const next = addEntries(ledger, entries);
+    read.set(tag, entries.map((e) => e.id));
     ledger = next.ledger;
     added += next.added;
   }
   if (added) await writeLedger(root, ledger);
-  for (const t2 of seen) cache.seen.add(t2);
+  for (const [tag, ids] of read) cache.ids.set(tag, ids);
   return ledger;
 }
 async function placeChanged(root, e) {
@@ -5298,7 +5299,7 @@ async function placeChanged(root, e) {
   });
 }
 var emptyLedger = (branch) => ({ schema: "orca-review-decisions/1", branch, entries: [] });
-var ledgerName = (branch) => `${branch.replace(/^\.|[^A-Za-z0-9./-]/gu, (c) => [...new TextEncoder().encode(c)].map((b) => `_${b.toString(16).padStart(2, "0")}`).join("")).replaceAll("/", "__")}.decisions.json`;
+var ledgerName = (branch) => `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_").slice(0, 80)}.${createHash("sha256").update(branch).digest("hex").slice(0, 12)}.decisions.json`;
 function entriesOf(r, commit) {
   return r.findings.flatMap((f) => {
     const d = f.decision;

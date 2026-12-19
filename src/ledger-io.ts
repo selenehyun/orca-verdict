@@ -1,5 +1,5 @@
 /** The decision ledger on disk and the git questions it asks. Node only: the worker and the MCP server. */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { appendFile, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { gitHead, isSafeRef, parseUnifiedDiff, run as git } from './git'
@@ -74,8 +74,9 @@ export async function recordDecisions(root: string, review: Review): Promise<{ b
   return { branch, added }
 }
 
-/** Review files a sync already folded or skipped, per ledger and HEAD: `<name>:<mtime>`. */
-const folded = new Map<string, { head: string; seen: Set<string> }>()
+/** Per ledger: the HEAD and branch tip of the last sync, and each review file read then (`<name>:<mtime>`)
+ *  with the entry ids it gives this branch. A file is read again only when one of its ids is missing. */
+const folded = new Map<string, { at: string; ids: Map<string, string[]> }>()
 /** The ledger after catching up with every submitted review in the reviews folder (the person may have
  *  finished one that no tool has read since). Only reviews of this branch: its head names the branch, or is
  *  a commit the branch contains; a review of `HEAD` or of plain files cannot say, and its decisions reach the
@@ -83,30 +84,32 @@ const folded = new Map<string, { head: string; seen: Set<string> }>()
 export async function syncedLedger(root: string, branch: string): Promise<Ledger> {
   const dir = reviewsDirOf(root)
   let ledger = await readLedger(root, branch)
+  const have = new Set(ledger.entries.map((e) => e.id))
   let added = 0
   const head = (await gitHead(root)) || 'HEAD'
-  const key = ledgerPath(root, branch)
-  let cache = folded.get(key)
-  if (cache?.head !== head) folded.set(key, (cache = { head, seen: new Set() }))
-  const seen: string[] = []
+  const at = `${head}:${(await git(root, ['rev-parse', '--verify', '-q', branch]).catch(() => '')).trim()}`
+  let cache = folded.get(ledgerPath(root, branch))
+  if (cache?.at !== at) folded.set(ledgerPath(root, branch), (cache = { at, ids: new Map() }))
+  const read = new Map<string, string[]>()
   for (const name of (await readdir(dir).catch(() => [])).filter((n) => n.endsWith('.orcareview'))) {
     const st = await stat(join(dir, name)).catch(() => undefined)
     const tag = `${name}:${st?.mtimeMs}`
-    if (!st || cache.seen.has(tag)) continue
+    if (!st || cache.ids.get(tag)?.every((id) => have.has(id))) continue
     const parsed = parseReview(await readFile(join(dir, name), 'utf8').catch(() => ''))
     if (!parsed.ok) continue
-    seen.push(tag)
-    if (parsed.review.status === 'open') continue
     const r = parsed.review
     const h = r.repo?.head
-    if (!h || h === 'HEAD' || (h !== branch && !(/^[0-9a-f]{7,64}$/.test(h) && (await git(root, ['merge-base', '--is-ancestor', h, branch]).then(() => true, () => false)))))
-      continue
-    const next = addEntries(ledger, entriesOf({ ...r, id: r.id ?? name.slice(0, -'.orcareview'.length) }, head))
+    // undefined: git could not say (not kept, so the next sync asks again).
+    const mine = r.status === 'open' || !h || h === 'HEAD' ? false : h === branch || (/^[0-9a-f]{7,64}$/.test(h) && (await git(root, ['merge-base', h, branch]).then((b) => b.startsWith(h), () => undefined)))
+    if (mine === undefined) continue
+    const entries = mine ? entriesOf({ ...r, id: r.id ?? name.slice(0, -'.orcareview'.length) }, head) : []
+    const next = addEntries(ledger, entries)
+    read.set(tag, entries.map((e) => e.id))
     ledger = next.ledger
     added += next.added
   }
   if (added) await writeLedger(root, ledger)
-  for (const t of seen) cache.seen.add(t)
+  for (const [tag, ids] of read) cache.ids.set(tag, ids)
   return ledger
 }
 
@@ -129,7 +132,7 @@ export async function placeChanged(root: string, e: Pick<LedgerEntry, 'commit' |
 
 // ---------- ledger ----------
 /** The decision ledger: what the person dismissed or chose on a branch, so the next review on it does not
- *  raise the same thing again. Kept per branch in `<workspace>/.orca/reviews/<branch>.decisions.json`
+ *  raise the same thing again. Kept per branch in `<workspace>/.orca/reviews/<branch>.<hash>.decisions.json`
  *  (beside the reviews: the MCP server reads it, and it cannot read plugin storage). Pure; the file and
  *  git work is above. */
 export type LedgerEntry = {
@@ -152,10 +155,9 @@ export type LedgerEntry = {
 export type Ledger = { schema: 'orca-review-decisions/1'; branch: string; entries: LedgerEntry[] }
 export const emptyLedger = (branch: string): Ledger => ({ schema: 'orca-review-decisions/1', branch, entries: [] })
 
-/** A file name for the branch, one per branch: `feature/x` → `feature__x.decisions.json`, `feature__x` →
- *  `feature_5f_5fx.decisions.json` (`/` is `__`, any other byte outside `A-Za-z0-9.-` is `_` and its hex). */
+/** A file name for the branch, one per branch (case and length safe): `feature/x` → `feature__x.<hash>.decisions.json`. */
 export const ledgerName = (branch: string) =>
-  `${branch.replace(/^\.|[^A-Za-z0-9./-]/gu, (c) => [...new TextEncoder().encode(c)].map((b) => `_${b.toString(16).padStart(2, '0')}`).join('')).replaceAll('/', '__')}.decisions.json`
+  `${branch.replace(/[^A-Za-z0-9._-]+/g, '__').replace(/^\.+/, '_').slice(0, 80)}.${createHash('sha256').update(branch).digest('hex').slice(0, 12)}.decisions.json`
 
 /** The submitted decisions a ledger keeps: dismissals and options picked (accepting is not a decision to remember). */
 export function entriesOf(r: Pick<Review, 'id' | 'title' | 'findings'>, commit: string): LedgerEntry[] {

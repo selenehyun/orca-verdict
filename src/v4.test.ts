@@ -99,8 +99,8 @@ test('ledger: submitted dismissals and choices are entries; the same file and sy
   assert.equal(matchEntry(l.ledger, { file: 'a.ts', title: 'TWO가 대문자로 화면에 나갑니다 (다른 줄)' })?.id, 'r1/a')
   assert.equal(matchEntry(l.ledger, { file: 'a.ts', title: '전혀 다른 문제', quote: 'l1' })?.id, 'r1/a', 'the same flagged line')
   assert.equal(matchEntry(l.ledger, { file: 'b.ts', title: 'TWO가 대문자로 화면에 나갑니다' }), undefined, 'another file')
-  assert.equal(ledgerName('feature/x'), 'feature__x.decisions.json')
-  assert.equal(ledgerName('feature__x'), 'feature_5f_5fx.decisions.json', 'not the same file as feature/x')
+  assert.match(ledgerName('feature/x'), /^feature__x\.[0-9a-f]{12}\.decisions\.json$/)
+  assert.ok(ledgerName('feature/x') !== ledgerName('feature__x') && ledgerName('feature/x').toLowerCase() !== ledgerName('Feature/X').toLowerCase(), 'one file per branch, on a case-blind disk too')
 })
 
 test('finding text rules and import detection', () => {
