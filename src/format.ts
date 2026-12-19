@@ -136,7 +136,7 @@ export type Finding = {
 }
 export type Note = { id: string; file: string; line: number; text: string; at: string; exportToPr?: boolean }
 export type ReviewStatus = 'open' | 'submitted' | 'fixing' | 'done'
-export type Repo = { workspacePath?: string; base: string; head: string; /** The commit `head` named when the diff was read: the branch moves on, the diff does not. */ headSha?: string }
+export type Repo = { workspacePath?: string; base: string; head: string; /** The commit `head` named when the diff was read: the branch moves on, the diff does not. */ headSha?: string; /** The merge base of `base` and `head` then (the diff's old side): once base merges head, a merge base read now is head itself. */ mergeBase?: string }
 /** The agent session that wrote the review (review_create fills it when it can tell), so the fix goes back to it. */
 export type CreatedBy = { agent?: string; sessionId?: string }
 /** How 에이전트에게 고치게 하기 reached an agent, written by the worker once per submission (`key`). */
@@ -285,8 +285,9 @@ export function parseReview(text: string): ParseResult {
       const base = str(data.repo, 'base', '$.repo')
       const head = str(data.repo, 'head', '$.repo')
       const workspacePath = str(data.repo, 'workspacePath', '$.repo', true)
-      const headSha = typeof data.repo.headSha === 'string' && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(data.repo.headSha) ? data.repo.headSha : undefined
-      if (base && head) repo = { ...(workspacePath ? { workspacePath } : {}), base, head, ...(headSha ? { headSha } : {}) }
+      const o = data.repo
+      const sha = (k: 'headSha' | 'mergeBase') => (typeof o[k] === 'string' && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(o[k]) ? { [k]: o[k] } : {})
+      if (base && head) repo = { ...(workspacePath ? { workspacePath } : {}), base, head, ...sha('headSha'), ...sha('mergeBase') }
     }
   }
 
@@ -474,7 +475,7 @@ export function parseReview(text: string): ParseResult {
   let github: GithubSource | undefined
   if (data.github !== undefined) {
     const g = data.github
-    const ok = isObj(g) && typeof g.url === 'string' && /^https:\/\/github\.com\//.test(g.url) && typeof g.owner === 'string' && typeof g.repo === 'string' && Number.isInteger(g.number) && typeof g.headSha === 'string' && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === 'string' && /^[0-9a-f]{40}$/.test(g.baseSha)
+    const ok = isObj(g) && typeof g.url === 'string' && /^https:\/\/github\.com\//.test(g.url) && typeof g.owner === 'string' && /^[A-Za-z0-9-]+$/.test(g.owner) && typeof g.repo === 'string' && /^[A-Za-z0-9._-]+$/.test(g.repo) && g.repo !== '.' && g.repo !== '..' && Number.isInteger(g.number) && (g.number as number) > 0 && typeof g.headSha === 'string' && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === 'string' && /^[0-9a-f]{40}$/.test(g.baseSha)
     if (!ok) err('$.github: expected { url: https://github.com/…, owner, repo, number, headSha, baseSha, mergeBase?, baseRef?, filesCapped? }')
     else github = { url: g.url as string, owner: g.owner as string, repo: g.repo as string, number: g.number as number, headSha: g.headSha as string, baseSha: g.baseSha as string, ...(typeof g.mergeBase === 'string' && /^[0-9a-f]{40}$/.test(g.mergeBase) ? { mergeBase: g.mergeBase } : {}), ...(typeof g.baseRef === 'string' ? { baseRef: g.baseRef } : {}), ...(Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped as number } : {}) }
   }

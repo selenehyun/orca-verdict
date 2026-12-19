@@ -5,8 +5,8 @@ import { execFile } from 'node:child_process'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, ghExec, listThreads, listViewed, mergeBaseOf, mutate, openPrOfBranch, prMeta, repoOf, type PrRef } from './github'
-import { pageOf, parsePrInput, partsOf, type GhThread, type PrMeta, type ViewedState } from './gh-model'
-import { isSafeRef } from './git'
+import { checkoutBase, pageOf, parsePrInput, partsOf, type GhThread, type PrMeta, type ViewedState } from './gh-model'
+import { isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { parseReview, serializeReview, type Review } from './format'
@@ -16,7 +16,8 @@ import { holdAutoOpen, openPrLocally, prInfo } from './pr-local'
 
 type Workspace = { id: string; name: string; path: string }
 type Deps = { resolveWorkspace: (path?: string) => Promise<Workspace>; openInEditor: (ws: Workspace, rel: string) => Promise<void> }
-type Entry = { ref: PrRef; cwd?: string }
+/** `head`: a checkout review's own head, for the local-head check (the workspace may have another branch out). */
+type Entry = { ref: PrRef; cwd?: string; head?: string }
 type Lists = { threads: GhThread[]; viewed: [string, ViewedState][] }
 
 const revParse = (cwd: string, ref: string) =>
@@ -68,7 +69,7 @@ const WRITTEN = ['handoff', 'whatItDoes', 'verdict', 'notChecked', 'agentUsage',
  *  place (GitHub-derived fields new, everything the person and agents wrote kept); `fresh` when there is no
  *  earlier file or it holds nothing of the person's; undefined when it holds their work on another head or diff, or
  *  does not parse (a newer format, a hand edit), which is never rewritten (its anchors are that head's lines, its id keys its cost, seen state and ledger). */
-export function nextRound(fresh: Review, oldText?: string): Review | undefined {
+function nextRound(fresh: Review, oldText?: string): Review | undefined {
   if (oldText === undefined || !fresh.github) return fresh
   const old = parseReview(oldText)
   if (!old.ok) return undefined
@@ -148,26 +149,33 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   const toError = (e: unknown) => (e instanceof GhError ? new Error(e.message) : e)
 
-  orca.panels.handle('gh.load', async ({ github, workspacePath, repoHead }) => {
+  orca.panels.handle('gh.load', async ({ github, workspacePath, repo }) => {
     const t0 = Date.now()
     try {
       let ref: PrRef | undefined = github ? { owner: github.owner, repo: github.repo, number: github.number } : undefined
       let cwd: string | undefined
       if (!ref) {
-        cwd = (await deps.resolveWorkspace(workspacePath)).path
-        ref = await branchPr(ghExec(cwd))
+        const at = (cwd = (await deps.resolveWorkspace(workspacePath)).path)
+        // The review's branch PR, not whatever is checked out now. The checked-out branch goes without a name (gh
+        // reads its config); another one by the PR its config pulls (a fork PR's pr-N branch), else by name.
+        const [mine, now] = await Promise.all([repo?.head, 'HEAD'].map(async (r) => (r && isSafeRef(r) ? (await run(at, ['rev-parse', '--symbolic-full-name', r]).catch(() => '')).trim().replace(/^refs\/remotes\/[^/]+\//, 'refs/heads/') : '')))
+        const branch = mine.startsWith('refs/heads/') && mine !== now ? mine.slice('refs/heads/'.length) : undefined
+        // shortcut: a branch named like another fork's PR head may find that PR; its head then differs, so writes stay refused (localAhead).
+        const pull = branch && /^refs\/pull\/(\d+)\/head$/.exec((await run(at, ['config', `branch.${branch}.merge`]).catch(() => '')).trim())?.[1]
+        ref = await branchPr(ghExec(cwd), pull || branch)
         if (!ref) throw new GhError('noPr', '')
       }
       const gh = new GitHub(ghExec(cwd))
       const [meta, threads, viewed] = await Promise.all([prMeta(gh, ref, { body: true }), listThreads(gh, ref), listViewed(gh, ref)])
-      const pr = await movedBase(gh, ref, meta, github)
+      const pr = await movedBase(gh, ref, meta, github ?? checkoutBase(repo))
       // Per checkout too: a URL review of the same PR must not drop this one's cwd (its local HEAD check).
       const key = `${pr.viewer}@${ref.owner}/${ref.repo}#${ref.number}${cwd ? `@${cwd}` : ''}`
-      cache.set(key, { ref, cwd })
+      cache.set(key, { ref, cwd, ...(repo ? { head: repo.headSha ?? repo.head } : {}) })
       const lists = { threads, viewed: Object.entries(viewed) }
-      const localHead = cwd && repoHead ? await revParse(cwd, repoHead) : undefined
+      const localHead = cwd && repo ? await revParse(cwd, repo.headSha ?? repo.head) : undefined
       const workspaceHead = cwd ? await revParse(cwd, 'HEAD') : undefined
-      const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repoHead!, pr.headSha, ref.number) : 0
+      // Counted on the branch, not the pinned head: after a force-push the pinned commits are on no remote, yet nothing is unpushed.
+      const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repo!.head, pr.headSha, ref.number) : 0
       orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
       return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists), ...(localHead ? { localHead } : {}), ...(workspaceHead ? { workspaceHead } : {}), ...(unpushed ? { unpushed } : {}) }
     } catch (e) {
@@ -191,7 +199,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     try {
       const gh = new GitHub(ghExec(e.cwd))
       const pr = await prMeta(gh, e.ref)
-      const localHead = e.cwd ? await revParse(e.cwd, 'HEAD') : undefined
+      const localHead = e.cwd ? await revParse(e.cwd, e.head ?? 'HEAD') : undefined
       return await mutate(gh, e.ref, { pr, expectedHead, ...(expectedBaseRef ? { expectedBaseRef } : {}), ...(expectedBase ? { expectedBase } : {}), ...(localHead ? { localHead } : {}) }, mutation)
     } catch (err) {
       throw toError(err)

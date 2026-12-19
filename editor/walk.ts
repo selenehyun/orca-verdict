@@ -30,7 +30,7 @@ function fileText(ref: CodeRef, path: string): Promise<FileText> {
   const head = r.repo.headSha ?? r.repo.head
   // A renamed file's base side is under its old path.
   const at = ref === 'base' ? (r.files.find((f) => f.path === path)?.previousPath ?? path) : path
-  const where = { ...inWorkspace(r), ref: ref === 'base' ? `${r.repo.base}...${head}` : head, path: at }
+  const where = { ...inWorkspace(r), ref: ref === 'base' ? `${r.repo.mergeBase ?? r.repo.base}...${head}` : head, path: at }
   const key = JSON.stringify(where)
   let got = fileCache.get(key)
   if (!got) {

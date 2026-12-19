@@ -1,6 +1,6 @@
 // The gh adapter against recorded-shape fixtures: a fake `gh` that answers like `gh api --include`.
 import { assert, test } from 'orca/testing'
-import { GhError, GitHub, branchPr, openPrOfBranch, repoOf, buildRemoteReview, fetchAvatar, listThreads, listViewed, mutate, nextLink, prMeta, parseIncluded, patchHunks, rateLimitUntil, staleness, type Exec, type Mutation, type WriteContext } from './github'
+import { GhError, GitHub, branchPr, openPrOfBranch, repoOf, buildRemoteReview, fetchAvatar, listThreads, listViewed, mutate, prMeta, type Exec, type Mutation, type WriteContext } from './github'
 import { codeOf } from './i18n'
 import { parseReview, serializeReview } from './format'
 import type { PrMeta } from './gh-model'
@@ -28,16 +28,6 @@ const threadNode = (id: string, comments: unknown[], hasNext = false, extra = {}
 const pr: PrMeta = { id: 'PR_1', owner: 'o', repo: 'r', number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: 'OPEN', isDraft: true, reviewDecision: null, baseSha: 'b'.repeat(40), headSha: 'a'.repeat(40), viewer: 'me' }
 const ctx = (over: Partial<WriteContext> = {}): WriteContext => ({ pr, expectedHead: pr.headSha, ...over })
 
-test('gh --include output: status, headers (case-insensitive), body; Link next page', () => {
-  const r = parseIncluded('HTTP/2.0 200 OK\r\nLink: <https://api.github.com/repositories/1/pulls/7/files?per_page=100&page=2>; rel="next", <https://api.github.com/x?page=3>; rel="last"\r\nX-Ratelimit-Remaining: 9\r\n\r\n[1]')!
-  assert.equal(r.status, 200)
-  assert.equal(r.headers['x-ratelimit-remaining'], '9')
-  assert.equal(r.body, '[1]')
-  assert.equal(nextLink(r.headers.link), 'repositories/1/pulls/7/files?per_page=100&page=2')
-  assert.equal(nextLink('<https://evil.com/x>; rel="next"'), undefined)
-  assert.equal(parseIncluded('gh: something broke'), undefined)
-})
-
 test('REST lists follow every Link page', async () => {
   const { exec, calls } = fake((c) =>
     c.path.endsWith('page=2') ? http(200, [{ n: 3 }]) : http(200, [{ n: 1 }, { n: 2 }], { Link: '<https://api.github.com/repos/o/r/pulls/7/files?per_page=100&page=2>; rel="next"' })
@@ -47,6 +37,10 @@ test('REST lists follow every Link page', async () => {
   assert.equal(got.more, false)
   assert.equal(calls.length, 2)
   assert.ok(calls[0].args.includes('X-GitHub-Api-Version: 2022-11-28'))
+  // CRLF headers in any case; a next page off api.github.com is never followed.
+  const off = fake(() => `HTTP/2.0 200 OK\r\nlink: <https://evil.com/x?page=2>; rel="next"\r\n\r\n[{"n":1}]`)
+  assert.deepEqual(await new GitHub(off.exec).restAll('x'), { items: [{ n: 1 }], more: false })
+  assert.equal(off.calls.length, 1)
 })
 
 test('threads: every thread page and every nested comment page (by the thread node id)', async () => {
@@ -88,9 +82,9 @@ test('comments carry the author avatar URL; the worker reads only GitHub avatar 
 test('viewed states across file pages', async () => {
   const { exec } = fake((c) => {
     const p2 = c.vars!.after === 'f1'
-    return http(200, { data: { repository: { pullRequest: { files: { nodes: p2 ? [{ path: 'b', viewerViewedState: 'DISMISSED' }] : [{ path: 'a', viewerViewedState: 'VIEWED' }], pageInfo: { hasNextPage: !p2, endCursor: p2 ? null : 'f1' } } } } } })
+    return http(200, { data: { repository: { pullRequest: { files: { nodes: p2 ? [{ path: '__proto__', viewerViewedState: 'DISMISSED' }] : [{ path: 'a', viewerViewedState: 'VIEWED' }], pageInfo: { hasNextPage: !p2, endCursor: p2 ? null : 'f1' } } } } } })
   })
-  assert.deepEqual(await listViewed(new GitHub(exec), ref), { a: 'VIEWED', b: 'DISMISSED' })
+  assert.deepEqual(Object.entries(await listViewed(new GitHub(exec), ref)), [['a', 'VIEWED'], ['__proto__', 'DISMISSED']])
 })
 
 test('GraphQL errors fail the call even on HTTP 200; SAML ones say SSO', async () => {
@@ -116,13 +110,17 @@ test('HTTP errors: 401 auth, 403 + X-GitHub-SSO with its URL, 404, 422; no gh; n
   assert.equal((missing as GhError).code, 'noGh')
 })
 
-test('rate limits: Retry-After, then the reset time, then a minute for a secondary limit', () => {
+test('rate limits: Retry-After, then the reset time, then a minute for a secondary limit', async () => {
   const now = 1_000_000
-  assert.equal(rateLimitUntil({ status: 403, headers: { 'retry-after': '30' }, body: '' }, now), now + 30_000)
-  assert.equal(rateLimitUntil({ status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '2000' }, body: '' }, now), 2_000_000)
-  assert.equal(rateLimitUntil({ status: 403, headers: {}, body: '{"message":"You have exceeded a secondary rate limit"}' }, now), now + 60_000)
-  assert.equal(rateLimitUntil({ status: 403, headers: { 'x-ratelimit-remaining': '10' }, body: '{"message":"Forbidden"}' }, now), undefined)
-  assert.equal(rateLimitUntil({ status: 429, headers: {}, body: '' }, now), now + 60_000)
+  const until = async (status: number, headers: Record<string, string>, body: unknown = '') => {
+    const e = (await new GitHub(fake(() => http(status, body, headers)).exec, noSleep, () => now).request('x', { write: true }).catch((x: GhError) => x)) as GhError
+    return e.code === 'rateLimited' ? e.extra.retryAt : e.code
+  }
+  assert.equal(await until(403, { 'Retry-After': '30' }), now + 30_000)
+  assert.equal(await until(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '2000' }), 2_000_000)
+  assert.equal(await until(403, {}, { message: 'You have exceeded a secondary rate limit' }), now + 60_000)
+  assert.equal(await until(403, { 'x-ratelimit-remaining': '10' }, { message: 'Forbidden' }), 'forbidden')
+  assert.equal(await until(429, {}), now + 60_000)
 })
 
 test('a read waits out a short limit and goes again; a long one and any write are reported', async () => {
@@ -142,11 +140,13 @@ test('a read waits out a short limit and goes again; a long one and any write ar
   assert.equal(writes, 1, 'a write is never sent again by itself')
 })
 
-test('stale head blocks every write; a local HEAD ahead of the PR blocks line comments and submit', () => {
-  assert.equal(staleness(ctx({ expectedHead: 'c'.repeat(40) }), { op: 'viewed', path: 'a', viewed: true })?.code, 'stale')
-  assert.equal(staleness(ctx({ localHead: 'd'.repeat(40) }), { op: 'thread', path: 'a', body: 'x' })?.code, 'localAhead')
-  assert.equal(staleness(ctx({ localHead: 'd'.repeat(40) }), { op: 'resolve', threadId: 'T' }), undefined)
-  assert.equal(staleness(ctx({ localHead: pr.headSha }), { op: 'thread', path: 'a', body: 'x' }), undefined)
+test('stale head blocks every write; a local HEAD ahead of the PR blocks line comments and submit', async () => {
+  // GitHub refuses whatever reaches it (invalid): any other code was refused before sending.
+  const code = (c: WriteContext, m: Mutation) => mutate(new GitHub(fake(() => http(422, { message: 'no' })).exec), ref, c, m).then(() => 'sent', (e: GhError) => e.code)
+  assert.equal(await code(ctx({ expectedHead: 'c'.repeat(40) }), { op: 'viewed', path: 'a', viewed: true }), 'stale')
+  assert.equal(await code(ctx({ localHead: 'd'.repeat(40) }), { op: 'thread', path: 'a', body: 'x' }), 'localAhead')
+  assert.equal(await code(ctx({ localHead: 'd'.repeat(40) }), { op: 'resolve', threadId: 'T' }), 'invalid')
+  assert.equal(await code(ctx({ localHead: pr.headSha }), { op: 'thread', path: 'a', body: 'x' }), 'invalid')
 })
 
 test('mutate refuses a stale snapshot before sending anything', async () => {
@@ -250,7 +250,7 @@ test('a PR by URL: REST patches, blobs rebuilt where the patch is missing, binar
       const page = Number(/[?&]page=(\d+)/.exec(c.path)?.[1] ?? 1)
       const next: Record<string, string> = page < 30 ? { Link: `<https://api.github.com/repos/o/r/pulls/7/files?per_page=100&page=${page + 1}>; rel="next"` } : {}
       const files = page === 1 ? [
-        { filename: 'a.ts', status: 'modified', additions: 1, deletions: 1, changes: 2, patch: '@@ -1,2 +1,2 @@\n keep\n-old\n+new' },
+        { filename: 'a.ts', status: 'modified', additions: 2, deletions: 1, changes: 3, patch: '@@ -10,2 +10,2 @@ fn\n a\n-b\n+c\n\\ No newline at end of file\n@@ -40 +40,2 @@\n z\n+w' },
         { filename: 'big.ts', status: 'modified', additions: 1, deletions: 1, changes: 2 },
         { filename: 'img.png', status: 'added', additions: 0, deletions: 0, changes: 1 },
         { filename: 'new/name.ts', previous_filename: 'old/name.ts', status: 'renamed', additions: 0, deletions: 0, changes: 0 }
@@ -264,7 +264,8 @@ test('a PR by URL: REST patches, blobs rebuilt where the patch is missing, binar
   })
   const r = await buildRemoteReview(new GitHub(exec), ref)
   const by = (p: string) => r.files.find((f) => f.path === p)!
-  assert.deepEqual(by('a.ts').hunks![0].lines.map((l) => [l.type, l.oldNo, l.newNo]), [['ctx', 1, 1], ['del', 2, undefined], ['add', undefined, 2]])
+  // Real line numbers across hunks, past the no-newline marker.
+  assert.deepEqual(by('a.ts').hunks!.map((x) => x.lines.map((l) => l.newNo ?? -l.oldNo!)), [[10, -11, 11], [40, 41]])
   assert.equal(by('big.ts').note, 'rebuilt')
   assert.deepEqual(by('big.ts').hunks![0].lines.filter((l) => l.type !== 'ctx').map((l) => l.text), ['y', 'Y'])
   assert.equal(by('img.png').note, 'binary')
@@ -276,11 +277,22 @@ test('a PR by URL: REST patches, blobs rebuilt where the patch is missing, binar
   const round = parseReview(serializeReview(r))
   assert.ok(round.ok, JSON.stringify(!round.ok && round.errors))
   assert.deepEqual(round.ok && round.review.github, r.github)
+  // owner and repo go into `gh api` paths: a review file naming another path is not read.
+  assert.equal(parseReview(serializeReview({ ...r, github: { ...r.github!, owner: '..', repo: 'x/../../user' } })).ok, false)
 })
 
-test('patch hunks keep real line numbers across hunks and the no-newline marker', () => {
-  const h = patchHunks('@@ -10,2 +10,2 @@ fn\n a\n-b\n+c\n\\ No newline at end of file\n@@ -40 +40,2 @@\n z\n+w')
-  assert.deepEqual(h.map((x) => x.lines.map((l) => l.newNo ?? -l.oldNo!)), [[10, -11, 11], [40, 41]])
+test('a base tip that moves the merge base while the file list is read reads the list again, at the new base', async () => {
+  let reads = 0
+  const { exec, calls } = fake((c) => {
+    if (c.path === 'repos/o/r/pulls/7') return http(200, { title: 'T', body: null, html_url: 'https://github.com/o/r/pull/7', changed_files: 1, head: { sha: 'a'.repeat(40) }, base: { sha: (reads++ ? 'd' : 'b').repeat(40), ref: 'main' } })
+    if (c.path.includes('/files')) return http(200, [{ filename: 'a.ts', status: 'modified', additions: 1, deletions: 0, changes: 1, patch: '@@ -1 +1,2 @@\n a\n+b' }])
+    // The new base tip merged some of the head: another merge base, so another diff.
+    return http(200, { merge_base_commit: { sha: (c.path.includes('b'.repeat(40)) ? 'c' : 'e').repeat(40) } })
+  })
+  const r = await buildRemoteReview(new GitHub(exec), ref)
+  assert.equal(r.github!.baseSha, 'd'.repeat(40))
+  assert.equal(r.github!.mergeBase, 'e'.repeat(40))
+  assert.equal(calls.filter((c) => c.path.includes('/files')).length, 2)
 })
 
 test('the branch PR via gh pr view; none found is not an error', async () => {
