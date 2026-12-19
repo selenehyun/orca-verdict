@@ -11,10 +11,10 @@ import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { parseReview, readHead, serializeReview, type Review } from './format'
 import { coded } from './i18n'
-import { changedFiles } from './gh-model'
-import { remotesOf, repoOfRemote } from './agent-session'
+import { changedFiles, repoOfRemote } from './gh-model'
+import { remotesOf } from './agent-session'
 import { unpack } from './handoff'
-import { holdAutoOpen, openPrLocally, prInfo } from './pr-local'
+import { holdAutoOpen, openPrLocally, prInfo, pullSpec } from './pr-local'
 
 type Workspace = { id: string; name: string; path: string }
 type Deps = {
@@ -30,10 +30,6 @@ const revParse = (cwd: string, ref: string) =>
   isSafeRef(ref)
     ? new Promise<string | undefined>((resolve) => execProgram('git', ['-C', cwd, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {}, (e, out) => resolve(e ? undefined : String(out).trim())))
     : Promise.resolve(undefined)
-/** Brings the PR's head (and all before it) into the clone from `remote`, on the ref a local worktree of it uses (pr-local.ts). */
-async function fetchPrHead(cwd: string, remote: string, pr: PrRef): Promise<void> {
-  await run(cwd, ['fetch', '--quiet', '--no-tags', remote, `+refs/pull/${pr.number}/head:refs/remotes/${remote}/pr/${pr.number}`])
-}
 /** The commits a checkout review is about to be pinned to are in its clone, fetched when missing; else it cannot be: its
  *  walkthrough, the agent's checks and the ledger all read the code there at them. */
 async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[]): Promise<void> {
@@ -43,14 +39,13 @@ async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[
   }
   let left = await missing()
   if (!left) return
-  // The remote that fetches from the PR's repo; without one, every remote (one behind an SSH host alias does not show whose it
-  // is). Never another repo's PR of the same number while the PR's own repo is a remote here.
-  const isPrs = ([, url]: string[]) => repoOfRemote(url!) === `${pr.owner}/${pr.repo}`.toLowerCase()
-  const remotes = await remotesOf(cwd)
-  const own = remotes.filter(isPrs)
+  // The remote that fetches from the PR's repo; without one, those that do not show whose they are (behind an SSH host alias).
+  // Never one that is another repo's: its PR of the same number is another PR.
+  const remotes = (await remotesOf(cwd)).map(([name, url]) => ({ name: name!, repo: repoOfRemote(url!) }))
+  const own = remotes.filter((r) => r.repo === `${pr.owner}/${pr.repo}`.toLowerCase())
   let failed: Error | undefined
-  for (const remote of new Set((own.length ? own : remotes).map(([name]) => name!))) {
-    await fetchPrHead(cwd, remote, pr).catch((e: Error) => (failed ??= e))
+  for (const remote of new Set((own.length ? own : remotes.filter((r) => !r.repo)).map((r) => r.name))) {
+    await run(cwd, ['fetch', '--quiet', '--no-tags', remote, pullSpec(remote, pr.number)]).catch((e: Error) => (failed ??= e))
     if (!(left = await missing())) return
   }
   if (failed) throw new GhError('network', failed.message)
@@ -74,7 +69,7 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   const ws = await deps.resolveWorkspace(workspacePath)
   // Opens of one PR in one folder (a URL, a local worktree, the auto-open) overlap: a build started earlier that lands after a later
   // one was written is older GitHub, so the later one's file is opened instead of being refreshed back.
-  const slot = `${ws.path}\0${ref.owner}/${ref.repo}#${ref.number}`.toLowerCase()
+  const slot = `${ws.path}\0${`${ref.owner}/${ref.repo}`.toLowerCase()}#${ref.number}`
   const no = ++opens
   const review = await buildRemoteReview(new GitHub(ghExec(ws.path)), ref)
   const newer = () => ((written.get(slot)?.no ?? 0) > no ? written.get(slot) : undefined)
@@ -94,6 +89,7 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
     // New: written only if still missing, and only if the MCP tools can read it back (8 MiB). An earlier file:
     // refreshed through updateReview, which merges an agent write landing meanwhile; a file it cannot read is taken.
     let raced = false
+    if (!st && newer()) break // written while this name was looked up
     if (!st) {
       const err = await saveReview(file, fresh, true).then(() => undefined, (e: unknown) => e ?? new Error('save failed'))
       if (!err) wrote = true
@@ -191,8 +187,8 @@ async function readPr(gh: GitHub, ref: PrRef) {
 }
 /** The merge base now, when the base tip moved since the review's build (`since`); else nothing to read. */
 const movedBase = async (gh: GitHub, ref: PrRef, pr: PrMeta, since?: { baseSha: string; mergeBase?: string }): Promise<PrMeta> =>
-  // Unreadable: the load goes on without it (a line write reads it again and refuses then).
-  since?.mergeBase && pr.baseSha !== since.baseSha ? { ...pr, ...(await mergeBaseOf(gh, ref, pr.baseSha, pr.headSha).then((mergeBase) => ({ mergeBase }), () => ({}))) } : pr
+  // Unreadable: the load goes on without it, and says so (새로고침 reports it; a line write reads it again and refuses then).
+  since?.mergeBase && pr.baseSha !== since.baseSha ? { ...pr, ...(await mergeBaseOf(gh, ref, pr.baseSha, pr.headSha).then((mergeBase) => ({ mergeBase }), (e: Error) => ({ mergeBaseError: e.message }))) } : pr
 
 export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   const cache = new Map<string, Entry>()
@@ -208,9 +204,16 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     return snap
   }
   const writing = new Set<string>()
+  /** The 200 last used: one in use goes to the newest end. */
+  const keep = (key: string, e: Entry) => {
+    cache.delete(key)
+    cache.set(key, e)
+    if (cache.size > 200) cache.delete(cache.keys().next().value!)
+  }
   const entry = (key: string) => {
     const e = cache.get(key)
     if (!e) throw new Error(coded('gh.err.notFound', { detail: 'refresh the PR first' }))
+    keep(key, e)
     return e
   }
   const toError = (e: unknown) => (e instanceof GhError ? new Error(e.message) : e)
@@ -229,8 +232,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       const pr = await movedBase(gh, ref, meta, github ?? checkoutBase(repo))
       // Per checkout too: a URL review of the same PR must not drop this one's cwd.
       const key = `${pr.viewer}@${ref.owner}/${ref.repo}#${ref.number}${cwd ? `@${cwd}` : ''}`
-      cache.set(key, { ref, cwd })
-      if (cache.size > 200) cache.delete(cache.keys().next().value!)
+      keep(key, { ref, cwd })
       const lists = { threads: splitThreads(threads), viewed: Object.entries(viewed) }
       const localHead = cwd && repo ? await revParse(cwd, readHead(repo) ?? repo.head) : undefined
       // Counted on the branch, not the pinned head: after a force-push the pinned commits are on no remote, yet nothing is unpushed.
@@ -345,12 +347,13 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     }
   })
 
-  // Avatars per URL, the 300 newest: one fetch each, failures too (the editor shows the initial).
+  // Avatars per URL, the 300 newest: one fetch each; a failed one is fetched again when next asked for.
   const avatars = new Map<string, Promise<string | undefined>>()
   orca.panels.handle('gh.avatar', async ({ url }) => {
     if (!avatars.has(url)) avatars.set(url, fetchAvatar(url))
     if (avatars.size > 300) avatars.delete(avatars.keys().next().value!)
     const data = await avatars.get(url)
+    if (!data) avatars.delete(url)
     return data ? { data } : {}
   })
 

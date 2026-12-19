@@ -207,6 +207,7 @@ const headMatches = () => !!load && !diffDiffers(diffShown(), load.pr)
 function sync(review: Review) {
   void ownCheck()
   const key = review.github ? `${review.github.url}@${review.github.headSha}` : `ws:${review.repo?.head ?? ''}@${readHead(review.repo) ?? ''}:${host.where().workspacePath ?? ''}`
+  if (undone) return (undone = false), (source = key), void freshen()
   if (key === source) return
   source = key
   void fromCache(key).then(() => refresh(true))
@@ -309,6 +310,10 @@ const freshen = () =>
     // pasted over, the PR is read again from it.
     for (let tries = 0; !(await freshenOnce()); tries++) if (tries === 2) throw new Error(coded('gh.refreshRaced'))
   })
+/** The diff this tab's own 새로고침 put in, and whether another one took its place since (a file saved with an older one, by
+ *  another tab): the PR is then read again from that one (sync), as its 새로고침 was the person's. */
+let freshened = ''
+let undone = false
 /** One 새로고침; false when another diff came in while it read, so it is to run again. */
 async function freshenOnce(): Promise<boolean> {
   await refresh(true)
@@ -318,7 +323,12 @@ async function freshenOnce(): Promise<boolean> {
   const failed = await ownCheck()
   if (failed) throw failed
   const review = r()
-  if (status !== 'ready' || !review || !load || headMatches()) return true
+  if (status !== 'ready' || !review || !load) return true
+  if (headMatches()) {
+    // "Nothing new" only once the commit the PR's diff starts at was read too.
+    if (load.pr.mergeBaseError) throw new Error(load.pr.mergeBaseError)
+    return true
+  }
   if (load.unpushed) return host.flash(t('gh.unpushed', { n: load.unpushed })), true
   // The PR the load found (a checkout review's own branch PR), not whatever the workspace has checked out now.
   const { pr } = load
@@ -343,6 +353,7 @@ async function freshenOnce(): Promise<boolean> {
     return host.flash(t('gh.refreshedApart')), true
   }
   host.replace(next, changed) // the boxes follow it too (adopted)
+  freshened = diffSource(next)
   snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
   sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
   const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
@@ -357,6 +368,7 @@ const heldBoxes = new Map<string, Review>()
  *  listed but without its lines keeps them on its last lines until they are in; one that left the list (renamed, dropped)
  *  moves them now. A write on its way keeps its draft by the key and place it moves to (inflight). */
 function adopted(was: Review, next: Review) {
+  if (freshened && diffSource(was) === freshened && diffSource(next) !== freshened) (freshened = ''), (undone = !!next.github)
   const from = new Map<Review, string[]>()
   for (const p of new Set([...was.files.map((f) => f.path), ...next.files.map((f) => f.path), ...heldBoxes.keys()])) {
     const since = heldBoxes.get(p) ?? was
@@ -433,10 +445,14 @@ function write(label: string, m: Mutation, draftKey?: string, done?: () => void)
 async function send(m: Mutation, draftKey?: string, done?: () => void) {
   notice = ''
   // All the person saw as they pressed: the worker refuses the write when GitHub no longer matches it.
+  const at = diffSource(r()!)
   const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
   const sent = draftKey && drafts.get(draftKey)
   // The diff's head only once the files are known to be that commit's.
   await ownCheck()
+  const now = r()
+  // The lines the person pressed on are not the ones a check of the diff on screen now would pass: their call again.
+  if (!now || diffSource(now) !== at) return (notice = coded('gh.diffMoved')), (busy = ''), host.render()
   const seen = { ...saw, diff: diffShown(true) }
   host.render()
   try {
@@ -462,7 +478,7 @@ async function send(m: Mutation, draftKey?: string, done?: () => void) {
   } catch (e) {
     notice = why(e)
     // Refused for what GitHub holds now: show that, so the next press is about it.
-    if (codeOf(notice) === 'gh.err.changed' || codeOf(notice) === 'gh.err.account') await refresh(false)
+    if (['gh.err.changed', 'gh.err.account', 'gh.err.notApplied'].includes(codeOf(notice) ?? '')) await refresh(false)
   }
   busy = ''
   host.render()
@@ -505,13 +521,17 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
 const draftOf = (key: string) => (drafts.get(key) ?? '').trim()
 
 /** The author's picture (the worker reads it: the frame loads no remote images), an initial until then or
- *  when there is none. One request per URL for the editor's life. */
+ *  when there is none. One request per URL for the editor's life, while it works. */
 const avatars = new Map<string, Promise<string | undefined>>()
 function avatarEl(login: string | undefined, url: string | undefined): HTMLElement {
   const name = login ?? t('gh.ghost')
   const el = h('span', { class: 'gh-avatar', role: 'img', 'aria-label': name }, name.slice(0, 1).toUpperCase())
   if (!url) return el
-  if (!avatars.has(url)) avatars.set(url, orca.plugin.request('gh.avatar', { url }).then((r) => r.data, () => undefined))
+  if (!avatars.has(url)) {
+    avatars.set(url, orca.plugin.request('gh.avatar', { url }).then((r) => r.data, () => undefined))
+    // One that failed is asked for again by a draw a minute later, not by every draw.
+    void avatars.get(url)!.then((data) => data || setTimeout(() => avatars.delete(url), 60_000))
+  }
   void avatars.get(url)!.then((data) => {
     if (!data) return
     el.removeAttribute('role')
@@ -895,6 +915,7 @@ function banners(): HTMLElement[] {
         failNote(pending, 'gh.fresh', () => void freshen())
       )
     )
+  else if (active() && pending.error('gh.fresh')) out.push(h('div', { class: 'gh-banner err' }, failNote(pending, 'gh.fresh', () => void freshen())))
   if (notice) {
     const stale = codeOf(notice) === 'gh.err.stale'
     out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('span', {}, textOf(notice)), stale ? btn(t('gh.refresh'), { class: 'btn sm' }, () => void freshen()) : null, btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((notice = ''), host.render()))))

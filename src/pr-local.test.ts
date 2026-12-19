@@ -80,7 +80,7 @@ test('fork PR: fetch pull/<n>/head; gh pr checkout sets up the fork; no upstream
   const f = fake({ cross: true, made: 'fix/x' })
   await openPrLocally(f.orca, ref, undefined, () => {}, async () => 'x', new Set(), f.exec)
   const cmds = f.cmds.filter((c) => !c.includes(' remote -v') && !c.includes('pr view') && !c.includes('--quiet') && !c.includes('worktree list') && !c.includes('for-each-ref'))
-  assert.equal(cmds[0], '/p/sandbox$ git fetch --no-tags upstream +refs/pull/1/head:refs/remotes/upstream/pr/1')
+  assert.equal(cmds[0], '/p/sandbox$ git fetch --no-tags upstream +refs/pull/1/head:refs/verdict/pull/upstream/1/head')
   assert.deepEqual(cmds.slice(2), ['/w/new$ gh pr checkout 1 --repo selenehyun/verdict-sandbox'])
 })
 
@@ -88,8 +88,8 @@ test('a merged PR opens at its pull ref, never a branch made since under its nam
   const f = fake({ state: 'MERGED', branches: { 'fix/x': 'refs/heads/fix/x' } })
   assert.deepEqual(await openPrLocally(f.orca, ref, undefined, () => {}, async (path) => path, new Set(), f.exec), { file: '/w/new', workspaceId: 'ws-new', created: true })
   assert.deepEqual(f.cmds.filter((c) => !c.includes(' remote -v') && !c.includes('pr view') && !c.includes('--quiet') && !c.includes('worktree list') && !c.includes('for-each-ref')), [
-    '/p/sandbox$ git fetch --no-tags upstream +refs/pull/1/head:refs/remotes/upstream/pr/1',
-    '/p/sandbox$ git rev-parse --verify refs/remotes/upstream/pr/1^{commit}',
+    '/p/sandbox$ git fetch --no-tags upstream +refs/pull/1/head:refs/verdict/pull/upstream/1/head',
+    '/p/sandbox$ git rev-parse --verify refs/verdict/pull/upstream/1/head^{commit}',
     '/w/new$ git branch -m tim/fix-x pr-1',
     '/w/new$ git config branch.pr-1.remote upstream',
     '/w/new$ git config branch.pr-1.merge refs/pull/1/head'
@@ -179,4 +179,15 @@ test('a closed PR: a branch that would nest with one here (fix beside fix/x) is 
   await openPrLocally(moved.orca, ref, undefined, () => {}, async (path) => path, new Set(), moved.exec)
   assert.ok(moved.cmds.includes('/w/new$ git branch -m tim/fix-x pr-1-2'))
   assert.ok(!moved.cmds.some((c) => c.includes('branch -d') || c.includes('branch -D') || c.includes('switch')))
+})
+
+test("a PR head an earlier version kept where the PR's own branch is fetched to makes way for it", async () => {
+  const f = fake()
+  const exec: Run = async (bin, args, cwd) => {
+    const out = await f.exec(bin, args, cwd)
+    if (bin === 'gh' && args[1] === 'view' && args.at(-1) !== 'url') return out.replace('fix/x', 'pr/3/x')
+    return args[0] === 'for-each-ref' && args.at(-1) === 'refs/remotes/upstream/pr' ? 'refs/remotes/upstream/pr/3\nrefs/remotes/upstream/pr/31\n' : out
+  }
+  await openPrLocally(f.orca, ref, undefined, () => {}, async () => 'x', new Set(), exec)
+  assert.deepEqual(f.cmds.filter((c) => c.includes('update-ref') || c.includes(' fetch ')), ['/p/sandbox$ git update-ref -d refs/remotes/upstream/pr/3', '/p/sandbox$ git fetch --no-tags upstream +refs/heads/pr/3/x:refs/remotes/upstream/pr/3/x'])
 })

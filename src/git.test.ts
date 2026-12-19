@@ -90,8 +90,8 @@ test('a file turned into a symlink is one file with both sides, not two with one
 })
 
 test('only plain refs reach git', () => {
-  for (const ok of ['main', 'HEAD~1', 'feature/x', 'a1b2c3d', 'v1.2.0', 'feature/한글']) assert.ok(isSafeRef(ok), ok)
-  for (const bad of ['--output=/tmp/x', '-p', 'a..b', 'a b', '', 'x;rm', 42]) assert.ok(!isSafeRef(bad), String(bad))
+  for (const ok of ['main', 'HEAD~1', 'feature/x', 'a1b2c3d', 'v1.2.0', 'feature/한글', 'feature/#123-login', 'dependabot/npm/x-1.0+y', '_tmp', 'a,b', 'a&b', 'a!b', 'a%b', 'v=1', '(wip)/x', 'feature/👩‍💻', 'a\u00a0b']) assert.ok(isSafeRef(ok), ok)
+  for (const bad of ['--output=/tmp/x', '-p', 'a..b', 'a b', '', 'x;rm', '^x', 'a:b', 'a*', 'a?', 'a[b', 'a\nb', 'a\u202eb', 42]) assert.ok(!isSafeRef(bad), String(bad))
 })
 
 test('a kept file emptied, or an empty one filled, is not a deleted nor an added one', () => {

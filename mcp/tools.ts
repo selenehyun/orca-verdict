@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, parseReview, placeRef, readHead, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
+import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseReview, placeRef, readHead, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
 import { decidedBefore, emptyLedger, excludeReviews, ledgerBranch, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { isOwn, sideText } from '../src/gh-model'
@@ -26,7 +26,6 @@ type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const EXT = '.orcareview'
 const MAX_TEXT = 10_000
-const MAX_FILE_BYTES = 8 * 1024 * 1024
 
 export type Context = { cwd: string }
 
@@ -87,7 +86,7 @@ async function locate(args: Obj, ctx: Context): Promise<{ root: string; file: st
 const bytes = (text: string) => new TextEncoder().encode(text).length
 const readRaw = async (file: string) => {
   const raw = await readFile(file, 'utf8')
-  return bytes(raw) > MAX_FILE_BYTES ? fail('review file is too large') : raw
+  return bytes(raw) > MAX_REVIEW_BYTES ? fail('review file is too large') : raw
 }
 const parsed = (raw: string): Review => {
   const p = parseReview(raw)
@@ -101,7 +100,7 @@ export async function save(file: string, review: Review, exclusive = false): Pro
   const check = parseReview(text)
   if (!check.ok) fail(`refusing to write an invalid review:\n${check.errors.join('\n')}`)
   // The same cap load() reads with, so a review that is written can be read again.
-  if (bytes(text) > MAX_FILE_BYTES) fail('review is too large to write (8 MiB at most)')
+  if (bytes(text) > MAX_REVIEW_BYTES) fail('review is too large to write (8 MiB at most)')
   if (exclusive) {
     await writeFile(file, text, { flag: 'wx' }).catch(async (e: Error & { code?: string; syscall?: string }) => {
       if (e.code === 'EEXIST') return fail(`${basename(file)} already exists`)
@@ -554,7 +553,7 @@ export async function readReport(args: Obj, ctx: Context): Promise<{ text: strin
   if (![root, resolve(String(args.workspace ?? ctx.cwd))].some((r) => resolve(p as string).startsWith(r + sep))) fail(`path: must be inside the workspace ${root}`)
   const real = await realpath(p as string).catch(() => fail(`path: ${p} does not exist`))
   if (!real.startsWith(root + sep)) fail(`path: must be inside the workspace ${root}`)
-  if ((await stat(real)).size > MAX_FILE_BYTES) fail('report is too large')
+  if ((await stat(real)).size > MAX_REVIEW_BYTES) fail('report is too large')
   const text = await readFile(real, 'utf8')
   try {
     return { text, data: JSON.parse(text) }

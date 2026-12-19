@@ -326,6 +326,11 @@ test('delta.changes stays under Orca’s 1 MiB answer limit in bytes: a hunk pas
   const out = main.capFiles([{ path: 'ko.md', hunks: [big(2000), big(2000)] }, { path: 'b.ts', hunks: [big(10)] }])
   assert.ok(new TextEncoder().encode(JSON.stringify(out)).length < 1024 * 1024)
   assert.deepEqual(out.map((f) => f.hunks!.map((h) => h.lines.length)), [[2000, 0], [10]])
+  // Two cuts of the same size but other lines are other changes: the cut hunk says which.
+  const other = big(2000)
+  other.lines[5]!.text = '나'.repeat(100)
+  const cut = (second: typeof other) => main.capFiles([{ path: 'ko.md', hunks: [big(2000), second] }])[0]!.hunks![1]!.header
+  assert.notEqual(cut(other), cut(big(2000)))
 })
 
 test('the open-PR form replaces a checked-in link at its path, never the file it points to', async () => {

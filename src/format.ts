@@ -793,6 +793,8 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
   return { steps, requests, ...(answers.length ? { answers } : {}) }
 }
 
+/** A review file bigger than this is neither written nor read (mcp/tools.ts). */
+export const MAX_REVIEW_BYTES = 8 * 1024 * 1024
 /** Indented, for the people and agents who read these files and their diffs, but each diff line on one line: spread over five, the
  *  indents alone took almost half of the 8 MiB cap. JSON text holds no raw newline, so only whole diff lines match. */
 export const serializeReview = (review: Review): string =>

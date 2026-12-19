@@ -73,17 +73,22 @@ test('새로고침 of a checkout review brings the PR head into its clone before
   })
   // The PR's repo is a remote whose URL does not say so (an SSH host alias); origin, the person's fork, has no such PR.
   const pushed = await sha(origin.root, 'feature')
-  await run(clone, ['update-ref', '-d', 'refs/remotes/origin/pr/3'])
+  await run(clone, ['update-ref', '-d', 'refs/verdict/pull/origin/3/head'])
   await run(clone, ['remote', 'rename', 'origin', 'upstream'])
   const fork = await makeRepo()
   await run(clone, ['remote', 'add', 'origin', fork.root])
   await origin.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'next')
   await origin.git('update-ref', 'refs/pull/3/head', 'feature')
   const next = await sha(origin.root, 'feature')
+  // A remote that is another repo's: never asked for this one's PR, even when it would answer.
+  await writeFile(join(clone, 'ssh.sh'), `#!/bin/sh\nexec git upload-pack '${origin.root}'\n`, { mode: 0o755 })
+  await run(clone, ['config', 'core.sshCommand', join(clone, 'ssh.sh')])
+  await run(clone, ['remote', 'add', 'another', 'git@github.com:x/app.git'])
   await withGh(prApi('o', next, await sha(origin.root, 'main')), async () => {
     assert.equal((await handlers['gh.fresh']!({ github, checkout: true }, { panel: { id: 'tab' } })).review.github.headSha, next)
     assert.equal(await has(next), true)
   })
+  assert.equal((await run(clone, ['for-each-ref', '--format=%(refname)', 'refs/verdict/pull/another'])).trim(), '')
   // gh.lines: a file's own diff between two commits, from the clone; what it cannot read is left out.
   await withGh(`return [1, 'HTTP/2.0 404 Not Found\\nX-Fake: 1\\n\\n{}']`, async () => {
     const at = (c: string, path: string) => ({ sha: c, path })
@@ -125,4 +130,23 @@ test('a question about a PR goes to its own worktree, not to a pr-12 branch of s
   // gh that says nothing about it: the branch name stands.
   await withGh(`return [4, '', 'gh auth login']`, async () => assert.equal((await workspaceForPr(orca, 'o/app', 'fix/timeout', 12))?.id, 'hand'))
   for (const d of [byHand, real]) await rm(d, { recursive: true, force: true })
+})
+
+test("a review's PR is the one of its branch in the repo it comes from, whatever is checked out", async () => {
+  const { root, git } = await makeRepo()
+  // `me/fork` (a remote's name may hold a slash) has its own fix; so have the PR's repo and, checked out, `feature`.
+  for (const [name, url] of [['origin', 'https://github.com/o/app.git'], ['me/fork', 'git@github.com:me/app.git'], ['mirror', 'https://internal-github.com/o/app.git']]) await git('remote', 'add', name!, url!)
+  for (const r of ['origin/fix', 'me/fork/fix', 'origin/feature', 'origin/mine']) await git('update-ref', `refs/remotes/${r}`, 'main')
+  await git('branch', 'theirs', 'main')
+  await git('config', 'branch.theirs.remote', 'git@github.com:me/app.git') // as gh pr checkout writes a fork's
+  await git('config', 'branch.theirs.merge', 'refs/heads/fix')
+  const { prOfHead } = await import('./github')
+  const pr = (n: number, owner: string, cross: boolean) => ({ url: `https://github.com/o/app/pull/${n}`, state: 'OPEN', isCrossRepository: cross, headRepositoryOwner: { login: owner }, headRepository: { name: 'app' } })
+  await withGh(`if (args[1] === 'view') return [0, '{"url":"https://github.com/o/app/pull/1"}']
+return [0, JSON.stringify(args[3] === 'fix' ? ${JSON.stringify([pr(16, 'me', true), pr(9, 'o', false)])} : [])]`, async () => {
+    const of = (head?: string) => prOfHead(root, head).then((x) => x.number, (e: { code: string }) => e.code)
+    assert.deepEqual([await of('origin/fix'), await of('me/fork/fix'), await of('theirs'), await of('origin/mine')], [9, 16, 16, 'noPr'])
+    assert.deepEqual([await of('feature'), await of()], [1, 1], 'the checked-out branch: gh reads its config')
+  })
+  await rm(root, { recursive: true, force: true })
 })

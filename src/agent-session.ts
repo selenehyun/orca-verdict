@@ -24,7 +24,7 @@ import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf, t } from './i18n'
 import { execProgram, outside, spawnCli } from './git'
 import { ghExec } from './github'
-import { isPrBranch, parsePrUrl, samePr } from './gh-model'
+import { isPrBranch, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 
 type Ws = { id: string; name: string; path: string; branch?: string | null }
 type Deps = {
@@ -43,8 +43,6 @@ export const fetchRemotes = (out: string) => out.split('\n').map((l) => l.split(
 /** Every remote of the folder as [name, url] by where it fetches from (a fork checkout has the PR's repo as upstream, not origin). */
 export const remotesOf = (cwd: string) =>
   new Promise<string[][]>((resolve) => execProgram('git', ['-C', cwd, 'remote', '-v'], {}, (e, out) => resolve(e ? [] : fetchRemotes(String(out)))))
-/** `git@github.com:o/r.git`, `https://github.com/o/r(.git)` → `o/r` (lower case). */
-export const repoOfRemote = (url: string) => /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url)?.[1].toLowerCase()
 
 /** The workspace a PR belongs to: same repo (any remote), the PR's own checkout preferred: `pr-<n>` (src/pr-local.ts names
  *  it so when another worktree has the head branch's name, as a fork's `main` does), then the head branch. */

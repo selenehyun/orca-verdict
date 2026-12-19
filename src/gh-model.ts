@@ -58,12 +58,14 @@ export type PrMeta = {
   baseRef?: string
   /** The merge base now (the diff's old side), read only when the base tip moved since the review's build (always for a checkout review's, see checkoutBase). */
   mergeBase?: string
+  /** Why that merge base could not be read: whether the diff on screen is still the PR's is not known then. */
+  mergeBaseError?: string
   headSha: string
   /** The head branch name (to find a local workspace on it). */
   headRef?: string
   viewer: string
   /** The viewer's unsubmitted review, if any (others' pending reviews are invisible to the API). `mark`
-   *  changes with any draft added, deleted or edited: its newest comment's id and the latest edit. */
+   *  changes with any draft added, deleted or edited: a digest of every comment's id, text and last edit. */
   pending?: { id: string; count: number; mark?: string; /** The commit it was started on: its comments sit on that commit's lines. */ commit?: string }
 }
 /** A checkout review's pinned merge base as gh.load's `since` and in diffAt: its base
@@ -144,6 +146,9 @@ export function parsePrUrl(input: string): { owner: string; repo: string; number
 /** The same PR, however its owner and repo are cased (gh answers GitHub's casing). */
 export const samePr = (a: { owner: string; repo: string; number: number } | undefined, b: { owner: string; repo: string; number: number }) =>
   !!a && a.number === b.number && `${a.owner}/${a.repo}`.toLowerCase() === `${b.owner}/${b.repo}`.toLowerCase()
+/** A GitHub remote's `owner/repo` (lower case): `git@github.com:o/r.git`, `https://github.com/o/r(.git)`, `ssh://git@github.com/o/r`.
+ *  Only that host, also by its SSH-over-HTTPS name; an SSH alias or any other host is undefined. */
+export const repoOfRemote = (url: string) => /^(?:[a-z+]+:\/\/)?(?:[^@/]*@)?(?:www\.|ssh\.)?github\.com(?::\d+(?=\/))?[:/]\/?([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url)?.[1]!.toLowerCase()
 /** A branch src/pr-local.ts made for PR `number` when the head's own name was in use: `pr-12`, or `pr-12-2`. The name alone is not proof. */
 export const isPrBranch = (branch: string | undefined, number: number) => new RegExp(`^pr-${number}(-\\d+)?$`).test(branch ?? '')
 
@@ -449,9 +454,11 @@ const shownLines = (f: ReviewFile | undefined, left = !!f && fileStatus(f) === '
     const no = left ? l.oldNo : l.type !== 'del' ? l.newNo : undefined
     return no === undefined ? [] : [{ no, text: l.text.replace(/\r$/, '') }]
   })
-  return { list, byNo: new Map(list.map((l) => [l.no, l.text])) }
+  const byText = new Map<string, Shown['list']>()
+  list.forEach((l) => byText.get(l.text)?.push(l) ?? byText.set(l.text, [l]))
+  return { list, byNo: new Map(list.map((l) => [l.no, l.text])), byText }
 }
-type Shown = { list: { no: number; text: string }[]; byNo: Map<number, string> }
+type Shown = { list: { no: number; text: string }[]; byNo: Map<number, string>; byText: Map<string, { no: number; text: string }[]> }
 type Sides = { was: Shown; now: Shown }
 const sidesOf = (old: Review, fresh: Review, path: string, left?: boolean): Sides => {
   const of = (r: Review) => shownLines(r.files.find((x) => x.path === path), left)
@@ -463,7 +470,7 @@ const sidesOf = (old: Review, fresh: Review, path: string, left?: boolean): Side
  *  may be another function's). `sure` only for the diff's own text with a neighbour line kept and one such place; else
  *  `at` is the nearest, a guess to mark unconfirmed. Undefined when it is not there (the old number would point at other
  *  code), null when there is no text to follow. */
-function follow({ was: { byNo: was }, now: { list: now, byNo } }: Sides, line: number, end: number, quote?: string): { at: number; sure: boolean } | undefined | null {
+function follow({ was: { byNo: was }, now: { list: now, byNo, byText } }: Sides, line: number, end: number, quote?: string): { at: number; sure: boolean } | undefined | null {
   // A range longer than the lines shown is not all shown (and a huge one is never built).
   const text = end - line < was.size ? Array.from({ length: end - line + 1 }, (_, k) => was.get(line + k)) : [undefined]
   const shown = text.every((x) => x !== undefined)
@@ -472,8 +479,8 @@ function follow({ was: { byNo: was }, now: { list: now, byNo } }: Sides, line: n
   const want = shown ? (text as string[]) : quote?.split('\n').map(norm)
   if (!want?.some((w) => w.trim())) return null
   const [above, below] = [was.get(line - 1), was.get(line + want.length)]
-  const hits = now
-    .filter((l, i) => want.every((w, k) => now[i + k] !== undefined && norm(now[i + k]!.text) === w && now[i + k]!.no === l.no + k))
+  const hits = (shown ? (byText.get(want[0]!) ?? []) : now)
+    .filter((l) => want.every((w, k) => byNo.has(l.no + k) && norm(byNo.get(l.no + k)!) === w))
     .filter((l) => (above === undefined || byNo.get(l.no - 1) === above) && (below === undefined || byNo.get(l.no + want.length) === below))
     .sort((x, y) => Math.abs(x.no - line) - Math.abs(y.no - line))
   return hits[0] && { at: hits[0].no, sure: shown && (above !== undefined || below !== undefined) && hits.length === 1 }
@@ -531,28 +538,43 @@ function walkPoints(sides: Sides, was: ReviewFile | undefined, now: ReviewFile |
 /** Whether every line `line`..`end` is in `shown`, counted over the lines shown, never over the range (it may be as long as its file). */
 const allIn = (shown: ReadonlyMap<number, string>, line: number, end: number) => [...shown.keys()].filter((n) => n >= line && n <= end).length === end - line + 1
 
-/** How far a line past every hunk that ends above it has moved: those hunks' size changes (`@@ -a,b +c,d @@`), on the
- *  old side (`old`, a base line) or the new one. */
-function offset(f: ReviewFile | undefined, line: number, side: 'old' | 'new'): number {
-  let by = 0
-  for (const h of f?.hunks ?? []) {
+type Ends = { end: number; by: number }[]
+const indexes = new WeakMap<ReviewFile, { old: Ends; new: Ends; byOld: Map<number, DiffLine> }>()
+/** A file's diff read once for the line walks: per side, where each hunk ends (the furthest so far: lines past it are past all
+ *  before it too) and how far the lines after it have moved, in order; and its lines by their old number. */
+function indexOf(f: ReviewFile) {
+  const known = indexes.get(f)
+  if (known) return known
+  const index = { old: [] as Ends, new: [] as Ends, byOld: new Map<number, DiffLine>() }
+  for (const h of f.hunks ?? []) {
+    for (const l of h.lines) if (l.oldNo !== undefined && !index.byOld.has(l.oldNo)) index.byOld.set(l.oldNo, l)
     const m = /-(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?/.exec(h.header)
     if (!m) continue
     const [a, b, c, d] = [m[1], m[2] ?? '1', m[3], m[4] ?? '1'].map(Number) as [number, number, number, number]
     // The first line after the hunk on each side (an empty side `-a,0` sits after line a).
-    const [oldEnd, newEnd] = [b ? a + b : a + 1, d ? c + d : c + 1]
-    if ((side === 'old' ? oldEnd : newEnd) > line) break
-    by = newEnd - oldEnd
+    const ends = { old: b ? a + b : a + 1, new: d ? c + d : c + 1 }
+    for (const side of ['old', 'new'] as const) index[side].push({ end: Math.max(ends[side], index[side].at(-1)?.end ?? 0), by: ends.new - ends.old })
   }
-  return by
+  indexes.set(f, index)
+  return index
+}
+/** How far a line past every hunk that ends above it has moved: those hunks' size changes (`@@ -a,b +c,d @@`), on the
+ *  old side (`old`, a base line) or the new one. */
+function offset(f: ReviewFile | undefined, line: number, side: 'old' | 'new'): number {
+  if (!f) return 0
+  const ends = indexOf(f)[side]
+  let [lo, hi] = [0, ends.length]
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (ends[mid]!.end > line) hi = mid
+    else lo = mid + 1
+  }
+  return ends[lo - 1]?.by ?? 0
 }
 /** Where line `line` of a diff's old side is on its new side; undefined when the diff changed or removed it. */
 const across = (f: ReviewFile | undefined, line: number) => {
-  for (const h of f?.hunks ?? []) {
-    const l = h.lines.find((x) => x.oldNo === line)
-    if (l) return l.type === 'ctx' ? l.newNo : undefined
-  }
-  return line + offset(f, line, 'old')
+  const l = f && indexOf(f).byOld.get(line)
+  return l ? (l.type === 'ctx' ? l.newNo : undefined) : line + offset(f, line, 'old')
 }
 
 /** One file at two commits, to diff. */

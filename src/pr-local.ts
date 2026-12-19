@@ -4,10 +4,10 @@
 // branch of its own, so gh pr checkout then puts the worktree on the PR branch (tracking the PR, forks
 // included) and the branch Orca made, now unused, is deleted.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { fetchRemotes, repoOfRemote } from './agent-session'
+import { fetchRemotes } from './agent-session'
 import { execProgram } from './git'
 import { GhError, ghExec, type PrRef } from './github'
-import { isPrBranch, parsePrUrl, samePr } from './gh-model'
+import { isPrBranch, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 import { coded } from './i18n'
 
 export type Run = (bin: 'git' | 'gh', args: string[], cwd: string) => Promise<string>
@@ -77,6 +77,10 @@ export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): 
   }
 }
 
+/** Where a PR's head is kept in a clone: a place of Verdict's own, which no fetch of branches writes or prunes, so the remote's
+ *  own branch `pr/<n>` stays what it is (refs/remotes/<remote>/pr/<n> held it before). */
+export const pullSpec = (remote: string, number: number) => `+refs/pull/${number}/head:refs/verdict/pull/${remote}/${number}/head`
+
 export type Step = 'fetch' | 'create' | 'checkout' | 'open'
 /** Creates of ours in flight: the workspace.create.after auto-open waits for them, then skips the workspace
  *  each one made (it is in `seen` by then; we open it ourselves). Other workspaces still auto-open. */
@@ -99,11 +103,16 @@ export async function openPrLocally(
   const p = projectId ? info.projects.find((x) => x.id === projectId) : info.projects.length === 1 ? info.projects[0] : undefined
   if (!p) throw new Error(coded(info.projects.length ? 'gh.local.pick' : 'gh.local.noProject', { repo: `${ref.owner}/${ref.repo}` }))
   step('fetch')
-  const pull = `refs/remotes/${p.remote}/pr/${ref.number}`
-  const fetch = (from: string, into: string) => exec('git', ['fetch', '--no-tags', p.remote, `+${from}:${into}`], p.path).then(() => into)
+  const tracking = `refs/remotes/${p.remote}/${info.headRef}`
+  const fetch = (spec: string) => exec('git', ['fetch', '--no-tags', p.remote, spec], p.path).then(() => spec.slice(spec.indexOf(':') + 1))
+  // A PR head an earlier version kept at refs/remotes/<remote>/pr/<n> blocks a branch named `pr` or `pr/<n>/…`. No branch of
+  // the remote can be there while this one exists, so it goes.
+  if (/^pr(\/|$)/.test(info.headRef))
+    for (const r of (await exec('git', ['for-each-ref', '--format=%(refname)', `refs/remotes/${p.remote}/pr`], p.path)).split('\n'))
+      if (r && (r.startsWith(`${tracking}/`) || tracking.startsWith(`${r}/`))) await exec('git', ['update-ref', '-d', r], p.path)
   // A merged or closed PR's branch may be deleted, or another one made under its name: its head is refs/pull/<n>/head,
   // and its worktree is a branch of ours that tracks that ref (gh pr view finds the PR by it, so it is reused next time).
-  const into = info.cross || info.closed ? await fetch(`refs/pull/${ref.number}/head`, pull) : await fetch(`refs/heads/${info.headRef}`, `refs/remotes/${p.remote}/${info.headRef}`)
+  const into = info.cross || info.closed ? await fetch(pullSpec(p.remote, ref.number)) : await fetch(`+refs/heads/${info.headRef}:${tracking}`)
   const head = (await exec('git', ['rev-parse', '--verify', `${into}^{commit}`], p.path)).trim()
   // The PR's branch here, chosen before anything is made. git refuses a branch another worktree has checked out, and gh pr
   // checkout takes over a local branch of that name (fast-forwards it, points its upstream at the PR): only a name nobody

@@ -648,8 +648,9 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promis
   const { files } = await whole('review.refreshDiff', { base: repo.mergeBase ?? repo.base, head: readHead(repo) ?? repo.head }).catch((e: unknown) => {
     throw new Error(coded('error.diff', { error: why(e) }))
   })
-  // Read for another review (its commits or workspace changed meanwhile): read again for the one shown, never pasted onto it.
-  if (!review || JSON.stringify([inWorkspace(review), review.repo]) !== JSON.stringify([inWorkspace(r), repo])) return review?.repo && !review.files.every((f) => f.hunks) ? refreshDiff(review, review.repo) : undefined
+  // Read for another review (its diff or workspace changed meanwhile): read again for the one shown, never pasted onto it.
+  const at = (x: Review) => JSON.stringify([inWorkspace(x), diffSource(x)])
+  if (!review || at(review) !== at(r)) return review?.repo && !review.files.every((f) => f.hunks) ? refreshDiff(review, review.repo) : undefined
   // A file git did not list stays without hunks: it is reported below, with 다시 시도, not shown empty.
   const was = review
   const held = heldPlaces
@@ -723,13 +724,17 @@ async function show(result: ParseResult, first = false, same = false) {
   const was = review
   let next = result.review
   // A clean tab takes the disk's review without Orca's merge: its places follow the new diff by the same merge (src/merge.ts),
-  // once there are lines to follow (a refs-only write waits for loadDiff). A dirty tab's was merged already (editor/sync.ts).
+  // each file once it has lines to follow (one without waits for loadDiff, which carries the rest from `heldPlaces`). A dirty
+  // tab's was merged already (editor/sync.ts), on a guess in such a file: loadDiff settles it the same way.
   const source = diffSource
   const from = heldPlaces ?? was
   if (!same) heldPlaces = undefined // held only until the next outside write, which carries from it or holds it again
-  if (was && from && !first && !same && !mergedHere.has(result) && source(from) !== source(next)) {
-    if (next.repo && next.files.some((f) => !f.hunks)) heldPlaces = from
-    else next = mergeReview(from, next, from)
+  if (was && from && !first && !same && source(from) !== source(next)) {
+    const { files } = next
+    const waits = !!next.repo && files.some((f) => !f.hunks)
+    if (waits) heldPlaces = from
+    // The files that wait count as unchanged meanwhile, so no place on them is moved or marked.
+    if (!mergedHere.has(result) && (!waits || files.some((f) => f.hunks))) next = { ...mergeReview(from, waits ? { ...next, files: files.map((f) => (f.hunks ? f : (from.files.find((x) => x.path === f.path) ?? f))) } : next, from), files }
   }
   // Only a carry that moved something makes the tab differ from the file.
   if (next !== result.review && serializeReview(next) === serializeReview(result.review)) next = result.review
