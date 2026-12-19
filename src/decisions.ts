@@ -27,7 +27,8 @@ const withFindings = (review: Review, ids: Set<string>, fn: (f: Finding) => Find
   findings: review.findings.map((f) => (ids.has(f.id) ? fn(f) : f))
 })
 
-const sameDecision = (a: Decision | undefined, b: Decision) => a?.state === b.state && a.choice === b.choice && a.reason === b.reason && a.text === b.text
+/** The same decision, whenever made: reduce's put-back and the dismiss box's check that nothing changed since it opened. */
+export const sameDecision = (a: Decision | undefined, b: Decision | undefined) => a?.state === b?.state && a?.choice === b?.choice && a?.reason === b?.reason && a?.text === b?.text
 /** Whether a fix was made for decision `d` as last sent: for its option, and read from a file that had that send (a late
  *  reply to an earlier send of the same option is not; `read` is the newest send the file held, review_get_decisions).
  *  A decision an older build sent (no sentAt) is answered by any fix for its option, an older build's (no choice) too;
@@ -35,6 +36,9 @@ const sameDecision = (a: Decision | undefined, b: Decision) => a?.state === b.st
  *  The one rule: submit, review_attach_fix, the card, unfixed and roundDone ask it. */
 export const fixAnswers = (fix: Fix, d: Decision) =>
   d.state === 'accepted' && (fix.choice === undefined || fix.choice === (d.choice ?? '')) && (d.sentAt === undefined || (fix.read !== undefined && fix.read >= d.sentAt))
+
+/** The newest send the file holds (review_get_decisions' `read`, which review_attach_fix compares against it). */
+export const newestSent = (r: Pick<Review, 'findings'>) => r.findings.reduce<string | undefined>((m, f) => (f.decision?.sentAt && (m === undefined || f.decision.sentAt > m) ? f.decision.sentAt : m), undefined)
 
 export function reduce(review: Review, action: Action): Result {
   switch (action.type) {
@@ -59,7 +63,7 @@ export function reduce(review: Review, action: Action): Result {
       // hand-off's key no longer says what the agent has.
       // It keeps when it was last sent: put back, the fixes that read before that still do not answer it (fixAnswers).
       const mine = (f: Finding): Decision => (f.decision?.sentAt ? { ...decision, sentAt: f.decision.sentAt } : decision)
-      return { review: withFindings(review, ids, (f) => (sameDecision(f.decision, decision) ? f : !f.decision?.submitted && handedOver(review, { ...f, decision }) ? { ...f, decision: { ...mine(f), submitted: true } } : { ...f, decision: mine(f) })), undo }
+      return { review: withFindings(review, ids, (f) => (sameDecision(f.decision, decision) ? f : !f.decision?.submitted && !!review.handoff && inKey(review.findings, review.handoff.key, { ...f, decision }) ? { ...f, decision: { ...mine(f), submitted: true } } : { ...f, decision: mine(f) })), undo }
     }
     case 'restore': {
       const by = new Map(action.entries.map((e) => [e.id, e.decision]))
@@ -205,6 +209,8 @@ const KEY_V = 'v5;'
 // `%`, `,` and `:` escaped in the id and every value: the key splits on `,` and `:`, and this round-trips every string (a
 // lone surrogate too, where encodeURIComponent throws).
 const esc = (s: string) => s.replace(/[%,:]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
+// A reopened fix's time keeps its `:` (the entry's grammar allows them, and keys on disk hold them raw); `%` and `,` are escaped.
+const escAt = (s: string) => s.replace(/[%,]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
 const unesc = (s: string) => s.replace(/%(25|2c|3a)/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16)))
 // A key before v5 held the id raw and its values URI-encoded; it never held a string encodeURIComponent throws on.
 const uri = (s: string) => {
@@ -222,7 +228,7 @@ const entryOf = (f: Finding, enc: (s: string) => string, choice = true, note = t
   const last = note ? newest(f, false) : undefined
   const q = ask ? newest(f, true) : undefined
   // A reopened fix makes it a new submission: the finding goes back to the agent. So does a note or a question written after the hand-off.
-  return [f.id, `${d?.state ?? 'open'}${choice && d?.choice ? `=${enc(d.choice)}` : ''}${why && (d?.reason || d?.text) ? `:why@${enc(`${d.reason ?? ''}/${d.text ?? ''}`)}` : ''}${f.fix?.verdict === 'reopened' ? `:reopened@${f.fix.at ?? ''}` : ''}${last ? `:note@${enc(last.id)}` : ''}${q ? `:ask@${enc(q.id)}` : ''}`]
+  return [f.id, `${d?.state ?? 'open'}${choice && d?.choice ? `=${enc(d.choice)}` : ''}${why && (d?.reason || d?.text) ? `:why@${enc(`${d.reason ?? ''}/${d.text ?? ''}`)}` : ''}${f.fix?.verdict === 'reopened' ? `:reopened@${enc === esc ? escAt(f.fix.at ?? '') : (f.fix.at ?? '')}` : ''}${last ? `:note@${enc(last.id)}` : ''}${q ? `:ask@${enc(q.id)}` : ''}`]
 }
 const submitted = (r: Review) => r.findings.filter((f) => f.decision?.submitted || newest(f, true) || newest(f, false))
 export const submissionKey = (r: Review) =>
@@ -238,7 +244,7 @@ export const submissionKey = (r: Review) =>
 /** The entries of a hand-off's key `sent`, or undefined when an older key reads more than one way. A reopened fix that
  *  was sent and has since been replaced by a newer one is served: only its mark is gone, nothing to send. */
 const sentEntries = (findings: Finding[], sent: string): Entry[] | undefined => {
-  const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at]))
+  const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at === undefined ? undefined : sent.startsWith(KEY_V) ? escAt(f.fix.at) : f.fix.at]))
   const body = sent.replace(/^v\d+;/, '')
   const list = sent.startsWith(KEY_V) ? body.split(',').filter(Boolean).map((x) => split(x)).map(([id, rest]): Entry => [unesc(id), rest]) : olderEntries(findings, body)
   return list?.map(([id, rest]) => [id, rest.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at: string) => ((fixAt.get(id) ?? at) === at ? mark : ''))])
@@ -274,18 +280,22 @@ function olderEntries(findings: Finding[], body: string): Entry[] | undefined {
 }
 /** Whether the agent has this finding's decision as it is now: marked submitted, or changed and put back to what the last
  *  hand-off sent. The one meaning of "handed over": reduce, unfixed, and the MCP tools that read or answer decisions. */
-export function handedOver(r: Pick<Review, 'findings' | 'handoff'>, f: Finding): boolean {
+export function handedOver(r: Pick<Review, 'findings' | 'handoff' | 'delivering'>, f: Finding): boolean {
   if (!f.decision || f.decision.submitted || !r.handoff) return !!f.decision?.submitted
-  const [id, mine] = entryOf({ ...f, decision: { ...f.decision, submitted: true } }, r.handoff.key.startsWith(KEY_V) ? esc : uri, true, false, false)
+  // Made after the hand-off while another submission is being delivered: that one may reach the agent instead.
+  return (f.decision.at <= r.handoff.at || !r.delivering) && inKey(r.findings, r.handoff.key, { ...f, decision: f.decision })
+}
+/** Whether the key `sent` holds `f`'s decision as it is. */
+function inKey(findings: Finding[], sent: string, f: Finding & { decision: Decision }): boolean {
+  const [id, mine] = entryOf({ ...f, decision: { ...f.decision, submitted: true } }, sent.startsWith(KEY_V) ? esc : uri, true, false, false)
   // An older key that reads more than one way: not taken as handed over (it goes out again when sent).
-  return !!sentEntries(r.findings, r.handoff.key)?.some((x) => x[0] === id && x[1].replace(/:(?:note|ask)@[^:]*/g, '') === mine)
+  return !!sentEntries(findings, sent)?.some((x) => x[0] === id && x[1].replace(/:(?:note|ask)@[^:]*/g, '') === mine)
 }
 
 /** `r` with every decision the agent already has (handedOver: changed and put back, an older build's file) marked
- *  submitted, as reduce marks a put-back: the list, the card and the drafts count read `submitted`. A decision made
- *  after the hand-off (a reconnected tab's older draft while a newer one is on its way) is not confirmed by it. */
+ *  submitted, as reduce marks a put-back: the list, the card and the drafts count read `submitted`. */
 export function settled(r: Review, only?: string): Review {
-  const due = (f: Finding) => (only === undefined || f.id === only) && !!f.decision && !f.decision.submitted && !!r.handoff && f.decision.at <= r.handoff.at && handedOver(r, f)
+  const due = (f: Finding) => (only === undefined || f.id === only) && !!f.decision && !f.decision.submitted && handedOver(r, f)
   return r.findings.some(due) ? { ...r, findings: r.findings.map((f) => (due(f) ? { ...f, decision: { ...f.decision!, submitted: true } } : f)) } : r
 }
 

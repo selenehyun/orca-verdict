@@ -47,9 +47,12 @@ async function addExclude(root: string): Promise<void> {
   // Appended, never rewritten: a concurrent writer can at worst add the line twice. A workspace below the repo's top gets its own path.
   await appendFile(file, `${text && !text.endsWith('\n') ? '\n' : ''}${prefix}.orca/reviews/\n`)
 }
+/** The one name a branch has in every ledger key and comparison: `refs/heads/feature` is `feature`. */
+export const branchName = (ref: string) => ref.replace(/^refs\/heads\//, '')
 /** The review's head when it names a local branch (the checkout may have moved on), else the workspace's
  *  branch; a detached HEAD falls back to the head ref. */
-export async function branchOf(root: string, fallback?: string): Promise<string> {
+export async function branchOf(root: string, head?: string): Promise<string> {
+  const fallback = head && branchName(head)
   if (fallback && fallback !== 'HEAD' && isSafeRef(fallback) && (await git(root, ['rev-parse', '--verify', '-q', `refs/heads/${fallback}`]).then(() => true, () => false))) return fallback
   const b = (await git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim()
   return b && b !== 'HEAD' ? b : fallback && isSafeRef(fallback) ? fallback : 'HEAD'
@@ -60,8 +63,10 @@ export const ledgerPath = (root: string, branch: string) => join(reviewsDirOf(ro
  *  next write would replace every decision in it. */
 export async function readLedger(root: string, branch: string): Promise<Ledger> {
   // Before names were one-to-one, `feature/x` and `feature__x` shared a file: the old name is read only when it holds this branch.
+  // Before branchName, a detached checkout kept a `refs/heads/feature` review's decisions under that full name.
   const own = ledgerPath(root, branch)
-  for (const file of [own, join(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, '__').replace(/^\.+/, '_')}.decisions.json`)]) {
+  const full = `refs/heads/${branch}`
+  for (const file of [own, join(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, '__').replace(/^\.+/, '_')}.decisions.json`), ledgerPath(root, full)]) {
     const unreadable = (why: string) => new Error(`the decision ledger ${file} cannot be read (${why}); repair it, or delete it to start over`)
     const raw = await readFile(file, 'utf8').catch((e: Error & { code?: string }) => {
       if (e.code === 'ENOENT' || e.code === 'ENAMETOOLONG') return '' // a long branch's old name never was a file
@@ -74,7 +79,7 @@ export async function readLedger(root: string, branch: string): Promise<Ledger> 
     } catch (e) {
       throw unreadable((e as Error).message)
     }
-    if (l?.branch === branch && Array.isArray(l.entries))
+    if ((l?.branch === branch || (file !== own && l?.branch === full)) && Array.isArray(l.entries))
       return { ...emptyLedger(branch), entries: l.entries.filter((e) => e && typeof e.file === 'string' && typeof e.title === 'string') }
     if (file === own) throw unreadable(`it is not the ledger of ${branch}`)
   }
@@ -151,7 +156,7 @@ export async function syncedLedger(root: string, branch: string): Promise<Ledger
     const r = parsed.review
     const h = r.repo?.head
     // undefined: git could not say (not kept, so the next sync asks again).
-    const mine = r.status === 'open' || !h || h === 'HEAD' ? false : h === branch || (/^[0-9a-f]{7,64}$/.test(h) && (await git(root, ['merge-base', h, branch]).then((b) => b.startsWith(h), () => undefined)))
+    const mine = r.status === 'open' || !h || h === 'HEAD' ? false : branchName(h) === branch || (/^[0-9a-f]{7,64}$/.test(h) && (await git(root, ['merge-base', h, branch]).then((b) => b.startsWith(h), () => undefined)))
     if (mine === undefined) continue
     const named = { ...r, id: r.id ?? name.slice(0, -'.orcareview'.length) }
     const entries = mine ? await stampedEntries(root, branch, ledger, named) : []

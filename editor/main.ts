@@ -1,8 +1,8 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
-import { DISMISS_REASONS, isOneSided, parseReview, readHead, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
+import { type Decision, DISMISS_REASONS, isOneSided, parseReview, readHead, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { walkStops } from '../src/explain'
-import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone } from '../src/decisions'
+import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
@@ -100,7 +100,7 @@ export function setView(next: ViewState) {
 // ---- session state ----
 type Mode =
   | { kind: 'none' }
-  | { kind: 'dismiss'; ids: string[]; reason: number; /** The targets' decisions when it opened. */ seen?: string }
+  | { kind: 'dismiss'; ids: string[]; reason: number; /** The targets' decisions when it opened. */ seen?: (Decision | undefined)[] }
   | { kind: 'comment'; id: string }
   | { kind: 'more'; id: string; stepId?: string; quote?: Quote }
   | { kind: 'finish' }
@@ -274,10 +274,11 @@ function decided(ids: string[], state: 'accepted' | 'dismissed') {
   cursor?.signal({ kind: 'decision', id: ids[0], state, decided: p.decided, remaining: p.total - p.decided })
 }
 /** The decisions of `ids` as they are now: a dismiss acts only if none changed since it opened (another tab may have saved one). */
-const decisionsOf = (ids: string[]) => JSON.stringify(ids.map((id) => { const d = review?.findings.find((x) => x.id === id)?.decision; return d ? [d.state, d.choice ?? '', d.reason ?? '', d.text ?? ''] : null }))
+const decisionsOf = (ids: string[]) => ids.map((id) => review?.findings.find((x) => x.id === id)?.decision)
 export function dismiss(reasonIndex: number, text: string) {
   if (mode.kind !== 'dismiss') return
-  if (mode.seen !== decisionsOf(mode.ids)) return cancel()
+  const seen = mode.seen
+  if (!seen || decisionsOf(mode.ids).some((d, i) => !sameDecision(d, seen[i]))) return cancel()
   // Only what is still on the screen it was opened on and still undecided: an outside update may have decided or removed some.
   const ids = mode.ids.filter((id) => { const f = review?.findings.find((x) => x.id === id); return !!f && !f.options?.length && needsDecision(f) })
   if (!ids.length) return cancel()

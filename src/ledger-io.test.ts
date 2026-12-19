@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { excludeReviews } from './ledger-io'
+import { branchOf, excludeReviews, syncedLedger } from './ledger-io'
 
 const git = (cwd: string, ...args: string[]) =>
   new Promise<string>((resolve, reject) => execFile('git', ['-C', cwd, ...args], (e, out) => (e ? reject(e) : resolve(out))))
@@ -85,6 +85,22 @@ test('excludeReviews: a linked worktree writes the shared exclude; a subfolder g
     await git(root, 'worktree', 'remove', '--force', wt)
     const plain = await temp('plain')
     await excludeReviews(plain, () => assert.fail('a plain folder logs nothing'))
+  } finally {
+    await cleanup()
+  }
+})
+
+test('a review of refs/heads/feature uses the feature ledger, also for a review submitted on it and synced later', async () => {
+  try {
+    const root = await repo()
+    await git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'a')
+    await git(root, 'branch', 'feature')
+    assert.equal(await branchOf(root, 'refs/heads/feature'), 'feature')
+    const dir = join(root, '.orca', 'reviews')
+    await mkdir(dir, { recursive: true })
+    const review = { version: 4, id: 'r1', title: 'R', status: 'submitted', repo: { base: 'main', head: 'refs/heads/feature' }, files: [{ path: 'a.ts' }], notes: [], findings: [{ id: 'f1', severity: 'major', file: 'a.ts', line: 1, title: 'T', message: 'M', thread: [], decision: { state: 'dismissed', reason: 'false-positive', at: '2026-01-01T00:00:00.000Z', submitted: true } }] }
+    await writeFile(join(dir, 'r1.orcareview'), JSON.stringify(review))
+    assert.deepEqual((await syncedLedger(root, 'feature')).entries.map((e) => e.id), ['r1/f1'])
   } finally {
     await cleanup()
   }

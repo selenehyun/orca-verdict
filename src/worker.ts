@@ -369,10 +369,10 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (sub?.ok && disk.ok && disk.review.handoff && !resend(sub.review, disk.review.handoff.key).changed) throw new Error(coded('handoff.duplicate'))
       // Written here, so the agent reads the decisions without ⌘S; always, since the editor already put its tab back.
       if (submitted) {
-        await writeSubmitted(file, submitted.text, submitted.base)
-        // The dismissals and choices go to the branch's decision ledger now, with the branch's commit as the decision commit,
-        // keyed as review_get_decisions keys them: by the file name when the review has no id.
-        if (sub?.ok) await recordDecisions(ws.path, { ...sub.review, id: sub.review.id ?? basename(file).replace(/\.orcareview$/, '') }).catch((e: Error) => orca.log(`ledger not written: ${e.message}`))
+        const saved = await writeSubmitted(file, submitted.text, submitted.base)
+        // The dismissals and choices as saved (merged with a write made meanwhile) go to the branch's decision ledger now, with the
+        // branch's commit as the decision commit, keyed as review_get_decisions keys them: by the file name when the review has no id.
+        await recordDecisions(ws.path, { ...saved, id: saved.id ?? basename(file).replace(/\.orcareview$/, '') }).catch((e: Error) => orca.log(`ledger not written: ${e.message}`))
       }
       const fixAgent = await fixAgentSetting()
       const to = { panel: panel.id }

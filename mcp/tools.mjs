@@ -4903,10 +4903,10 @@ function parseReview(text2) {
           const fpath = str2(f.fix, "path", `${at2}.fix`, true);
           if (fpath !== void 0 && !isRepoPath(fpath)) err(`${at2}.fix.path: expected a path inside the repository`);
           if (verdict !== void 0 && verdict !== "ok" && verdict !== "reopened") err(`${at2}.fix.verdict: expected "ok" or "reopened"`);
-          if (!commit && !fbase) err(`${at2}.fix: expected a commit, or the base of an uncommitted fix`);
+          if (!commit && !fbase && !(noChange && !hunks.length)) err(`${at2}.fix: expected a commit, or the base of an uncommitted fix`);
           else {
             const notes2 = f.fix.notes === void 0 ? void 0 : parseFixNotes(f.fix.notes, hunks.length, `${at2}.fix.notes`, err);
-            fix = { ...commit ? { commit } : { base: fbase }, hunks, ...fat ? { at: fat } : {}, ...verdict === "ok" || verdict === "reopened" ? { verdict } : {}, ...notes2 ? { notes: notes2 } : {}, ...noChange && !hunks.length ? { noChange } : {}, ...typeof f.fix.choice === "string" ? { choice: f.fix.choice } : {}, ...read ? { read } : {}, ...fpath && isRepoPath(fpath) ? { path: fpath } : {} };
+            fix = { ...commit ? { commit } : fbase ? { base: fbase } : {}, hunks, ...fat ? { at: fat } : {}, ...verdict === "ok" || verdict === "reopened" ? { verdict } : {}, ...notes2 ? { notes: notes2 } : {}, ...noChange && !hunks.length ? { noChange } : {}, ...typeof f.fix.choice === "string" ? { choice: f.fix.choice } : {}, ...read ? { read } : {}, ...fpath && isRepoPath(fpath) ? { path: fpath } : {} };
           }
         }
       }
@@ -5261,6 +5261,7 @@ var mustLevels = (r) => scaleOf(r).filter((l) => l.tone === "critical");
 
 // src/decisions.ts
 var fixAnswers = (fix, d) => d.state === "accepted" && (fix.choice === void 0 || fix.choice === (d.choice ?? "")) && (d.sentAt === void 0 || fix.read !== void 0 && fix.read >= d.sentAt);
+var newestSent = (r) => r.findings.reduce((m, f) => f.decision?.sentAt && (m === void 0 || f.decision.sentAt > m) ? f.decision.sentAt : m, void 0);
 function findingState(f) {
   if (f.decision) return f.decision.state;
   const last = f.thread.at(-1);
@@ -5280,6 +5281,7 @@ function progress(review) {
 }
 var KEY_V = "v5;";
 var esc = (s) => s.replace(/[%,:]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
+var escAt = (s) => s.replace(/[%,]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
 var unesc = (s) => s.replace(/%(25|2c|3a)/g, (_m, h) => String.fromCharCode(parseInt(h, 16)));
 var uri = (s) => {
   try {
@@ -5293,10 +5295,10 @@ var entryOf = (f, enc, choice = true, note = true, ask = true, why = true) => {
   const d = f.decision?.submitted ? f.decision : void 0;
   const last = note ? newest(f, false) : void 0;
   const q = ask ? newest(f, true) : void 0;
-  return [f.id, `${d?.state ?? "open"}${choice && d?.choice ? `=${enc(d.choice)}` : ""}${why && (d?.reason || d?.text) ? `:why@${enc(`${d.reason ?? ""}/${d.text ?? ""}`)}` : ""}${f.fix?.verdict === "reopened" ? `:reopened@${f.fix.at ?? ""}` : ""}${last ? `:note@${enc(last.id)}` : ""}${q ? `:ask@${enc(q.id)}` : ""}`];
+  return [f.id, `${d?.state ?? "open"}${choice && d?.choice ? `=${enc(d.choice)}` : ""}${why && (d?.reason || d?.text) ? `:why@${enc(`${d.reason ?? ""}/${d.text ?? ""}`)}` : ""}${f.fix?.verdict === "reopened" ? `:reopened@${enc === esc ? escAt(f.fix.at ?? "") : f.fix.at ?? ""}` : ""}${last ? `:note@${enc(last.id)}` : ""}${q ? `:ask@${enc(q.id)}` : ""}`];
 };
 var sentEntries = (findings, sent) => {
-  const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at]));
+  const fixAt = new Map(findings.map((f) => [f.id, f.fix?.at === void 0 ? void 0 : sent.startsWith(KEY_V) ? escAt(f.fix.at) : f.fix.at]));
   const body = sent.replace(/^v\d+;/, "");
   const list = sent.startsWith(KEY_V) ? body.split(",").filter(Boolean).map((x) => split(x)).map(([id, rest]) => [unesc(id), rest]) : olderEntries(findings, body);
   return list?.map(([id, rest]) => [id, rest.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at2) => (fixAt.get(id) ?? at2) === at2 ? mark : "")]);
@@ -5325,8 +5327,11 @@ function olderEntries(findings, body) {
 }
 function handedOver(r, f) {
   if (!f.decision || f.decision.submitted || !r.handoff) return !!f.decision?.submitted;
-  const [id, mine] = entryOf({ ...f, decision: { ...f.decision, submitted: true } }, r.handoff.key.startsWith(KEY_V) ? esc : uri, true, false, false);
-  return !!sentEntries(r.findings, r.handoff.key)?.some((x) => x[0] === id && x[1].replace(/:(?:note|ask)@[^:]*/g, "") === mine);
+  return (f.decision.at <= r.handoff.at || !r.delivering) && inKey(r.findings, r.handoff.key, { ...f, decision: f.decision });
+}
+function inKey(findings, sent, f) {
+  const [id, mine] = entryOf({ ...f, decision: { ...f.decision, submitted: true } }, sent.startsWith(KEY_V) ? esc : uri, true, false, false);
+  return !!sentEntries(findings, sent)?.some((x) => x[0] === id && x[1].replace(/:(?:note|ask)@[^:]*/g, "") === mine);
 }
 var unfixed = (r) => r.findings.filter((f) => f.decision?.state === "accepted" && handedOver(r, f) && (f.fix ? f.fix.verdict === "reopened" || !fixAnswers(f.fix, f.decision) : !(r.status === "done" && f.decision.choice)));
 var SUMMARY_MAX = 60;
@@ -5710,7 +5715,9 @@ async function addExclude(root) {
   await appendFile(file, `${text2 && !text2.endsWith("\n") ? "\n" : ""}${prefix}.orca/reviews/
 `);
 }
-async function branchOf(root, fallback) {
+var branchName = (ref) => ref.replace(/^refs\/heads\//, "");
+async function branchOf(root, head) {
+  const fallback = head && branchName(head);
   if (fallback && fallback !== "HEAD" && isSafeRef(fallback) && await run(root, ["rev-parse", "--verify", "-q", `refs/heads/${fallback}`]).then(() => true, () => false)) return fallback;
   const b = (await run(root, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "")).trim();
   return b && b !== "HEAD" ? b : fallback && isSafeRef(fallback) ? fallback : "HEAD";
@@ -5718,7 +5725,8 @@ async function branchOf(root, fallback) {
 var ledgerPath = (root, branch) => join3(reviewsDirOf(root), ledgerName(branch));
 async function readLedger(root, branch) {
   const own2 = ledgerPath(root, branch);
-  for (const file of [own2, join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)]) {
+  const full = `refs/heads/${branch}`;
+  for (const file of [own2, join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`), ledgerPath(root, full)]) {
     const unreadable = (why) => new Error(`the decision ledger ${file} cannot be read (${why}); repair it, or delete it to start over`);
     const raw = await readFile2(file, "utf8").catch((e) => {
       if (e.code === "ENOENT" || e.code === "ENAMETOOLONG") return "";
@@ -5731,7 +5739,7 @@ async function readLedger(root, branch) {
     } catch (e) {
       throw unreadable(e.message);
     }
-    if (l?.branch === branch && Array.isArray(l.entries))
+    if ((l?.branch === branch || file !== own2 && l?.branch === full) && Array.isArray(l.entries))
       return { ...emptyLedger(branch), entries: l.entries.filter((e) => e && typeof e.file === "string" && typeof e.title === "string") };
     if (file === own2) throw unreadable(`it is not the ledger of ${branch}`);
   }
@@ -5786,7 +5794,7 @@ async function syncedLedger(root, branch) {
     if (!parsed2.ok) continue;
     const r = parsed2.review;
     const h = r.repo?.head;
-    const mine = r.status === "open" || !h || h === "HEAD" ? false : h === branch || /^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", h, branch]).then((b) => b.startsWith(h), () => void 0);
+    const mine = r.status === "open" || !h || h === "HEAD" ? false : branchName(h) === branch || /^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", h, branch]).then((b) => b.startsWith(h), () => void 0);
     if (mine === void 0) continue;
     const named = { ...r, id: r.id ?? name.slice(0, -".orcareview".length) };
     const entries = mine ? await stampedEntries(root, branch, ledger, named) : [];
@@ -5927,7 +5935,7 @@ var isObj4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var str = (v) => typeof v === "string" && v.trim() ? v : void 0;
 var clip = (s, n = SUMMARY_MAX) => {
   const one = s.replace(/\s+/g, " ").trim();
-  return one.length > n ? one.slice(0, n - 1) + "\u2026" : one;
+  return one.length > n ? one.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, "") + "\u2026" : one;
 };
 var SELF_REVIEW_SCALE = [
   { id: "red", label: "\u{1F534}", rank: 0, tone: "critical" },
@@ -5978,7 +5986,8 @@ function fromSelfReview(r) {
       id: `n${String(n)}`,
       file: loc.path,
       line: loc.line,
-      locations: locations.map((l) => ({ path: l.path, line: l.line, ...Number.isInteger(l.endLine) && l.endLine >= l.line ? { endLine: l.endLine } : {} })),
+      // A range end as given: review_create's isPlace refuses a bad one and tries the next place.
+      locations: locations.map((l) => ({ path: l.path, line: l.line, ...l.endLine != null ? { endLine: l.endLine } : {} })),
       severity: sev,
       kind,
       title,
@@ -6172,7 +6181,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
     if (v) head[k] = v;
   }
   const id = into ? into.id ?? target.id : args.id ?? `review-${(/* @__PURE__ */ new Date()).toISOString().replace(/[^0-9]/g, "").slice(0, 14)}-${randomUUID2().slice(0, 6)}`;
-  if (typeof id !== "string" || !ASK_ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
+  if (!into && (typeof id !== "string" || !ASK_ID_RE.test(id))) fail('id: letters, digits, "-" and "_" only (max 80)');
   if (args.previous !== void 0 && (typeof args.previous !== "string" || !ASK_ID_RE.test(args.previous))) fail("previous: the earlier review's id");
   if (!Array.isArray(args.findings) || args.findings.length > 500) fail("findings: expected an array of at most 500");
   let repo = into?.repo && { ...into.repo, headSha: readHead(into.repo) };
@@ -6224,6 +6233,7 @@ ${shaped.errors.join("\n")}`);
   }
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === "deleted").map((f) => f.path));
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : void 0]));
+  const pathOf = async (p, quotes = []) => given.get(p) ?? (shown.has(p) ? p : fromTop(p, quotes));
   const errors = [];
   const warnings = [...(opts.skipped ?? []).map((s) => `skipped ${s}`)];
   const dropped = [];
@@ -6239,11 +6249,45 @@ ${shaped.errors.join("\n")}`);
   const earlier = into ? [] : await previousFindings(dir, id, repo?.head, args.previous);
   const taken = /* @__PURE__ */ new Set();
   const diffs = /* @__PURE__ */ new Map();
-  const findings = [];
+  let findings = [];
   const read = /* @__PURE__ */ new Map();
   const linesAt = (path, side) => read.get(`${side}:${path}`) ?? read.set(`${side}:${path}`, linesOf(top, repo, reviewFiles, path, side)).get(`${side}:${path}`);
   const guides = /* @__PURE__ */ new Map();
   const guideText = (path) => guides.get(path) ?? guides.set(path, readFile3(join4(top, path), "utf8").catch(() => void 0)).get(path);
+  const HOLE = {};
+  const hidden = [];
+  const keep = (f, at2, slot, probe, before) => {
+    const e = before?.entry;
+    if (e && before.match === "same") {
+      dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` });
+      return;
+    }
+    if (probe) {
+      if (e) {
+        f.revisit = { state: e.state, ...e.reason ? { reason: e.reason } : {}, ...e.text ? { text: e.text } : {}, ...e.choice ? { choice: e.choice } : {}, commit: e.commit, at: e.at, ...before.match === "similar" ? { similar: e.title } : {} };
+        if (before.match === "changed" && !taken.has(e.findingId)) f.id = e.findingId;
+      }
+      const same2 = before?.match !== "changed" && (earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle }, probe)) ?? earlier.find((x) => sameSpot(x, probe)));
+      if (same2 && !taken.has(same2.id) && same2.id !== f.id) {
+        warnings.push(`${at2}: id ${String(f.id)} \u2192 ${same2.id}, the same finding in the previous review`);
+        f.id = same2.id;
+      }
+    }
+    if (typeof f.id === "string" && taken.has(f.id)) {
+      let n = 2;
+      while (taken.has(`${f.id}-${n}`)) n++;
+      warnings.push(`${at2}: id ${f.id} \u2192 ${f.id}-${n}, another finding already has ${f.id}`);
+      f.id = `${f.id}-${n}`;
+    }
+    if (typeof f.id === "string") taken.add(f.id);
+    findings[slot] = {
+      ...pick(f, FINDING_KEYS),
+      ...skill ? { skill } : {},
+      thread: [],
+      ...isObj5(f.revisit) ? { revisit: f.revisit } : {},
+      ...isObj5(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {}
+    };
+  };
   for (const [i, raw] of args.findings.entries()) {
     if (!isObj5(raw)) {
       findings.push(raw);
@@ -6270,7 +6314,7 @@ ${shaped.errors.join("\n")}`);
       delete f.locations;
       let hit;
       for (const l of places) {
-        const path = typeof l.path === "string" ? given.get(l.path) ?? (shown.has(l.path) ? l.path : await fromTop(l.path, [])) : void 0;
+        const path = typeof l.path === "string" ? await pathOf(l.path) : void 0;
         if (isPlace(shown, path, l.line, f.kind === "pre-existing", l.endLine)) {
           hit = { ...l, path };
           break;
@@ -6283,7 +6327,7 @@ ${shaped.errors.join("\n")}`);
       Object.assign(f, { file: hit.path, line: hit.line }, hit.endLine !== void 0 ? { endLine: hit.endLine } : {});
     }
     const asGiven = f.file;
-    if (typeof f.file === "string") f.file = given.get(f.file) ?? (shown.has(f.file) ? f.file : await fromTop(f.file, Number.isInteger(f.line) && typeof f.quote === "string" ? [{ line: f.line, quote: f.quote }] : []));
+    if (typeof f.file === "string") f.file = await pathOf(f.file, Number.isInteger(f.line) && typeof f.quote === "string" ? [{ line: f.line, quote: f.quote }] : []);
     if (isObj5(f.explain) && Array.isArray(f.explain.steps)) f.explain = { ...f.explain, steps: await stepsFromTop(f.explain.steps, async (p) => p === asGiven ? f.file : toTop(p)) };
     const file2 = typeof f.file === "string" ? f.file : void 0;
     const line = Number.isInteger(f.line) ? f.line : void 0;
@@ -6313,7 +6357,7 @@ ${shaped.errors.join("\n")}`);
     if (Array.isArray(f.edits)) {
       const kept2 = [];
       for (const [j, raw2] of f.edits.entries()) {
-        const e = isObj5(raw2) && typeof raw2.path === "string" ? { ...raw2, path: given.get(raw2.path) ?? (shown.has(raw2.path) ? raw2.path : await fromTop(raw2.path, Number.isInteger(raw2.line) && typeof raw2.before === "string" ? [{ line: raw2.line, quote: raw2.before }] : [])) } : raw2;
+        const e = isObj5(raw2) && typeof raw2.path === "string" ? { ...raw2, path: await pathOf(raw2.path, Number.isInteger(raw2.line) && typeof raw2.before === "string" ? [{ line: raw2.line, quote: raw2.before }] : []) } : raw2;
         if (!isObj5(e) || typeof e.path !== "string" || !Number.isInteger(e.line) || typeof e.before !== "string" || typeof e.after !== "string") {
           warnings.push(`${at2}.edits[${j}]: expected { path, line, before, after }; dropped`);
           continue;
@@ -6333,40 +6377,13 @@ ${shaped.errors.join("\n")}`);
       dropped.push({ id: String(f.id), why: `${file2}:${String(f.line)} is not a line the diff shows` });
       continue;
     }
-    if (file2 && typeof f.title === "string") {
-      const probe = { file: file2, line: f.line, title: f.title, ...typeof f.shortTitle === "string" ? { shortTitle: f.shortTitle } : {}, ...typeof f.quote === "string" ? { quote: f.quote } : {} };
-      const first = await decidedBefore(root, ledger, probe, heads, diffs, tree);
-      const before = tree && first?.match === "same" ? await decidedBefore(root, ledger, probe, heads) : first;
-      const e = before?.entry;
-      if (e && before.match === "same") {
-        dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` });
-        continue;
-      }
-      if (e) {
-        f.revisit = { state: e.state, ...e.reason ? { reason: e.reason } : {}, ...e.text ? { text: e.text } : {}, ...e.choice ? { choice: e.choice } : {}, commit: e.commit, at: e.at, ...before.match === "similar" ? { similar: e.title } : {} };
-        if (before.match === "changed" && !taken.has(e.findingId)) f.id = e.findingId;
-      }
-      const same2 = before?.match !== "changed" && (earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle }, probe)) ?? earlier.find((x) => sameSpot(x, probe)));
-      if (same2 && !taken.has(same2.id) && same2.id !== f.id) {
-        warnings.push(`${at2}: id ${String(f.id)} \u2192 ${same2.id}, the same finding in the previous review`);
-        f.id = same2.id;
-      }
-    }
-    if (typeof f.id === "string" && taken.has(f.id)) {
-      let n = 2;
-      while (taken.has(`${f.id}-${n}`)) n++;
-      warnings.push(`${at2}: id ${f.id} \u2192 ${f.id}-${n}, another finding already has ${f.id}`);
-      f.id = `${f.id}-${n}`;
-    }
-    if (typeof f.id === "string") taken.add(f.id);
-    findings.push({
-      ...pick(f, FINDING_KEYS),
-      ...skill ? { skill } : {},
-      thread: [],
-      ...isObj5(f.revisit) ? { revisit: f.revisit } : {},
-      ...isObj5(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {}
-    });
+    const probe = file2 && typeof f.title === "string" ? { file: file2, line: f.line, title: f.title, ...typeof f.shortTitle === "string" ? { shortTitle: f.shortTitle } : {}, ...typeof f.quote === "string" ? { quote: f.quote } : {} } : void 0;
+    const first = probe && await decidedBefore(root, ledger, probe, heads, diffs, tree);
+    if (probe && tree && first?.match === "same") hidden.push({ f, at: at2, probe, slot: findings.push(HOLE) - 1 });
+    else keep(f, at2, findings.push(HOLE) - 1, probe, first);
   }
+  for (const h of hidden) keep(h.f, h.at, h.slot, h.probe, await decidedBefore(root, ledger, h.probe, heads));
+  findings = findings.filter((f) => f !== HOLE);
   if (errors.length) fail(`fix these findings and call again (nothing was written):
 ${errors.join("\n")}`);
   if (into) return appendFindings(target.file, findings, { warnings, dropped }, into);
@@ -6508,14 +6525,14 @@ async function reviewImport(args, ctx) {
 async function reviewGetLedger(args, ctx) {
   const root = await workspaceRoot(args, ctx);
   if (args.branch !== void 0 && !isSafeRef(args.branch)) fail("branch: expected a branch name");
-  const branch = args.branch ?? await branchOf(root);
+  const branch = args.branch === void 0 ? await branchOf(root) : branchName(args.branch);
   const l = await syncedLedger(root, branch).catch((e) => fail(e.message));
   return { branch, path: ledgerPath(root, branch), entries: l.entries };
 }
 async function reviewGetDecisions(args, ctx) {
   const { file, id, root } = await locate(args, ctx);
   const r = await load(file);
-  const read = r.findings.reduce((m, f) => f.decision?.sentAt && f.decision.sentAt > m ? f.decision.sentAt : m, "0");
+  const read = newestSent(r) ?? "0";
   const unrecorded = r.status === "open" ? void 0 : await recordDecisions(root, { ...r, id: r.id ?? id }).then(() => void 0, (e) => e.message);
   const decided = r.findings.map((f) => {
     if (f.decision && handedOver(r, f)) return { ...f, decision: { ...f.decision, submitted: true } };
@@ -6586,7 +6603,8 @@ async function reviewAttachFix(args, ctx) {
   if (args.commit !== void 0 && !isSafeRef(args.commit)) fail("commit: expected a git ref");
   const resolved = args.commit === void 0 ? void 0 : (await run(root, ["rev-parse", "--verify", "--quiet", `${args.commit}^{commit}`]).catch(() => "")).trim();
   const complete = Array.isArray(args.fixes) && args.fixes.every((fx) => isObj5(fx) && (fx.hunks !== void 0 || fx.noChange !== void 0));
-  const commit = resolved || (args.commit !== void 0 && complete && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(String(args.commit)) ? String(args.commit) : args.commit === void 0 ? void 0 : fail(`commit: ${String(args.commit)} names no commit in ${root}`));
+  const sha = String(args.commit).toLowerCase();
+  const commit = resolved || (args.commit !== void 0 && complete && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha) ? sha : args.commit === void 0 ? void 0 : fail(`commit: ${String(args.commit)} names no commit in ${root}`));
   const status = args.status ?? "fixing";
   const read = args.read === void 0 ? void 0 : typeof args.read === "string" && /^(0|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)$/.test(args.read) ? args.read : fail("read: expected the read value review_get_decisions returned, unchanged");
   if (status !== "fixing" && status !== "done") fail('status: expected "fixing" or "done"');
@@ -6599,6 +6617,7 @@ async function reviewAttachFix(args, ctx) {
   const toTop = await reviewPaths(root, r);
   const unexplained = [];
   const unlinked = [];
+  const gone = [];
   for (const fx of args.fixes) {
     if (!isObj5(fx) || typeof fx.findingId !== "string") fail("fixes[]: expected { findingId, hunks?, changes } or { findingId, noChange }");
     const f = r.findings.find((x) => x.id === fx.findingId) ?? fail(`fixes[]: no finding ${fx.findingId}`);
@@ -6607,19 +6626,23 @@ async function reviewAttachFix(args, ctx) {
     if (why !== void 0) {
       if (typeof why !== "string" || !why.trim() || why.includes("\n") || why.length > 160) fail("fixes[].noChange: one line of at most 160 characters, why this finding needs no change");
       if (hunks !== void 0 || fx.changes !== void 0) fail("fixes[]: give noChange, or the change (hunks, changes), not both");
-      byId.set(f.id, { base: (await run(root, ["rev-parse", "HEAD"])).trim(), hunks: [], noChange: why.trim() });
+      const now = commit ?? await gitHead(root);
+      byId.set(f.id, { ...commit !== void 0 ? { commit } : now ? { base: now } : {}, hunks: [], noChange: why.trim() });
       continue;
     }
     if (hunks !== void 0 && !(Array.isArray(hunks) && hunks.every((h) => isObj5(h) && typeof h.header === "string" && Array.isArray(h.lines) && h.lines.every(isObj5))))
       fail("fixes[].hunks: expected [{ header, lines: [{ type, oldNo?, newNo?, text }] }]");
     const path = await toTop(f.file);
-    let moved;
+    const where = fx.path;
+    if (where !== void 0 && (typeof where !== "string" || hunks === void 0 || !isRepoPath(where))) fail("fixes[].path: with hunks only, the file they are in (the finding's file moved), from the repository's top");
+    let moved = where === void 0 ? void 0 : await toTop(where);
     if (commit === void 0) {
       const w = await gitWorkingDiff(root, path);
       base = w.base;
       let got = fixedFile(w.files, path);
       if (hunks === void 0 && (!got || fileStatus(got) === "deleted")) got = fixedFile(await (wholeTree ??= run(root, [...DIFF, "-U3", "HEAD", "--"]).then(parseUnifiedDiff)), path) ?? got;
       if (hunks === void 0) [hunks, moved] = [got?.hunks ?? [], got?.path];
+      if (fx.hunks === void 0 && got && fileStatus(got) === "deleted") gone.push(`${f.id}: ${got.path} reads as deleted; if you moved it, pass hunks with path (the file it is in now)`);
     } else if (hunks === void 0) {
       commitDiff ??= await gitDiff(root, `${commit}~1`, commit);
       const got = fixedFile(commitDiff, path);
@@ -6651,7 +6674,7 @@ ${unexplained.join("\n")}`);
     const notSent = fixed.filter((f) => f.decision?.state !== "accepted" || !handedOver(r2, f));
     if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${ids(notSent)}. Leave them out (nothing else left: fixes [] with status "done"); one the person hands over later comes back as accepted`;
     const unread = read === void 0 ? fixed.filter((f) => f.decision?.sentAt !== void 0) : [];
-    const newest2 = r2.findings.reduce((m, f) => f.decision?.sentAt && (m === void 0 || f.decision.sentAt > m) ? f.decision.sentAt : m, void 0);
+    const newest2 = newestSent(r2);
     const unreadChecks = read === void 0 && checks !== void 0 && newest2 !== void 0;
     if (unread.length || unreadChecks) return `read: required for ${unread.length ? ids(unread) : "checks"}; pass the read value review_get_decisions returned (call it again if you do not have it)`;
     const choices = fixed.flatMap((f) => {
@@ -6688,7 +6711,7 @@ ${choices.join("\n")}`;
     const why = owed.map((f) => moved.includes(f) ? stale(f) ? `${f.id} (sent again after the decisions its fix read)` : `${f.id} (${picked(f)}; the fix was made for ${JSON.stringify(f.fix.choice)})` : f.fix ? `${f.id} (sent back, or decided again since its fix)` : f.id);
     return `status: not done yet, accepted findings still need an answer: ${why.join(", ")}. Send for each { findingId, changes } with its fix, or { findingId, noChange: one line why } when it needs none, plus choice when it has decision.choice; or report only these fixes with status "fixing"`;
   });
-  return { status: stored, fixed: [...byId.keys()].filter((id) => !notRecorded.includes(id)), ...unlinked.length || changed.length ? { warnings: [...unlinked.map((u) => `${u}: serves no finding; the person sees it marked`), ...changed] } : {} };
+  return { status: stored, fixed: [...byId.keys()].filter((id) => !notRecorded.includes(id)), ...unlinked.length || changed.length || gone.length ? { warnings: [...unlinked.map((u) => `${u}: serves no finding; the person sees it marked`), ...changed, ...gone] } : {} };
 }
 function hunkRange(h) {
   const m = /\+(\d+)(?:,(\d+))?/.exec(h.header);
@@ -7014,6 +7037,7 @@ var TOOLS = [
             properties: {
               findingId: { type: "string" },
               hunks: HUNKS,
+              path: { type: "string", description: "With hunks, when the finding's file moved: the file they are in now, from the repository's top." },
               noChange: { type: "string", description: "Instead of hunks and changes: this finding needs no change, and why in one line (at most 160 characters). Shown to the person." },
               choice: { type: "string", description: "Required for a finding with decision.choice, with a fix and with noChange alike: the option you applied, verbatim. Leave it out for any other finding." },
               changes: {
