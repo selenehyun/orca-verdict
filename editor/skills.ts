@@ -4,7 +4,7 @@
 import type { Finding, Review } from '../src/format'
 import { mergeSkills, runActive, type Skill, type SkillStatus } from '../src/skills'
 import type { SkillsWhere } from '../src/protocol'
-import { coded, t, text as textOf } from '../src/i18n'
+import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import { btn, busyBtn, failNote, h } from './github'
 import { pendingActions, why } from './pending'
 
@@ -249,6 +249,8 @@ function chips(): HTMLElement | null {
   if (!items.length) return null
   if (filter && !items.some((x) => x.name === filter)) filter = undefined
   const queued = runActive(r)
+  // Not for a session that is gone: its terminal can't be opened.
+  const failedIn = r.skillRun?.items.some((x) => x.status === 'failed' && codeOf('note' in x ? x.note : undefined) !== 'skills.fail.gone') ? r.skillRun.session : undefined
   return h(
     'span',
     { class: 'skill-chips', role: 'group', 'aria-label': t('skills.chipsAria') },
@@ -260,6 +262,8 @@ function chips(): HTMLElement | null {
       )
     ),
     queued ? busyBtn(t('skills.cancel'), { class: 'btn sm' }, presses.busy('cancel'), cancel) : null,
+    // A failed skill: its chip's tooltip says why (with the session's last lines); its terminal shows the rest.
+    failedIn ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, () => void orca.plugin.request('review.focusTerminal', { terminalId: failedIn }).catch((e: Error) => host.flash(t('error.openTerminal', { error: textOf(e.message) })))) : null,
     queued ? failNote(presses, 'cancel', cancel) : null
   )
 }

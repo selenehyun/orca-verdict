@@ -569,6 +569,8 @@ export const ko: Catalog = {
   'agent.timeout': "30분이 지나도 {agent}의 리뷰가 없습니다",
   'agent.stoppedHow': "{tail, select, none {상태 표시줄의 Verdict를 눌러 터미널에서 이유를 확인한 뒤 다시 요청하세요.} other {마지막 출력: “{tail}”. 상태 표시줄의 Verdict를 눌러 터미널을 연 뒤 다시 요청하세요.}}",
   'agent.gaveUp': "{what}. {how}",
+  'statusbar.more': "{text} · 외 {n}개",
+  'skills.fail.lastLines': "마지막 출력: “{tail}”.",
   'skills.refreshing': "새로 받는 중…",
   'skills.opensAgent': "실행하면 에이전트를 먼저 열어요",
   'skills.typed': "/ 입력 실행",

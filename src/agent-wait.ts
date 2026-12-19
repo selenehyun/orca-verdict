@@ -44,7 +44,7 @@ export function agentWaiter(orca: OrcaWorkerApi, match: (e: Status) => boolean) 
 
 /** An agent's last words: the newest lines of its terminal with letters in them (the TUI's rules, boxes and
  *  prompt left out), for a message that says why it stopped. Empty when the terminal is gone. */
-export async function tailOf(orca: OrcaWorkerApi, terminalId: string, n = 3): Promise<string> {
+export async function tailOf(orca: OrcaWorkerApi, terminalId: string, n = 3, max = 280): Promise<string> {
   const r = await orca.host.call('terminal.read', { terminalId, maxLines: 80 }).catch(() => undefined)
-  return (r?.lines ?? []).map((l) => l.replace(/[│┃║]/g, ' ').replace(/\s+/g, ' ').trim()).filter((l) => /\p{L}{3}/u.test(l)).slice(-n).join(' / ').slice(-280)
+  return (r?.lines ?? []).map((l) => l.replace(/[│┃║]/g, ' ').replace(/\s+/g, ' ').trim()).filter((l) => /\p{L}{3}/u.test(l)).slice(-n).join(' / ').slice(-max)
 }
