@@ -9,7 +9,7 @@ import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
 import { answered, focusTerminal, pendingActions, type Pending, whole, why } from './pending'
-import { carryReview } from '../src/gh-model'
+import { carryReview, changedFiles } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
 
@@ -148,7 +148,7 @@ let openedOnce = false
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, active, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy('agent.open'), openFailed: () => (pending.busy('agent.open') ? undefined : pending.error('agent.open')), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prBody: () => load?.pr.body, composing: () => !!composer || !!editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+  return { sync, adopted, active, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy('agent.open'), openFailed: () => (pending.busy('agent.open') ? undefined : pending.error('agent.open')), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prBody: () => load?.pr.body, composing: () => !!composer || !!editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
 }
 
 const r = () => host.review()
@@ -328,6 +328,8 @@ const freshen = () =>
     host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
   })
 
+/** Another diff came in (a document replaced from outside): the boxes and question cards follow it, as after 새로고침. */
+const adopted = (was: Review, next: Review) => carryBoxes(was, next, changedFiles(was.files, next.files))
 /** Adds text to a box's draft, after what is already there. */
 const keep = (key: string, text: string) => drafts.set(key, [...new Set([drafts.get(key), text])].filter((x) => x?.trim()).join('\n\n'))
 /** A `new:` draft's box, from its key (composerKey). */

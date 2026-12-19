@@ -36,8 +36,9 @@ export function fillHunks(r: Review, from: ReviewFile[]): ReviewFile[] {
   return opens(filled) ? filled : filled.map((f, i) => (f === r.files[i] || opens(r.files.map((g, j) => (j === i ? f : g))) ? f : r.files[i]!))
 }
 
-/** `carried` (the disk's review on the tab's diff), but where the agent left a place as it was at `base`, as the tab has it: its
- *  새로고침 may have read the files to tell, which a merge cannot. What `base` lacks and both have is the tab's too (editor/cards.ts). */
+/** `carried` (the disk's review on the adopted diff), but where the agent left a place as it was at `base`, as `mine` has it: the
+ *  tab's 새로고침 may have read the files to tell, which a merge cannot; or `base` carried onto the disk's own new diff. What `base`
+ *  lacks and both have is `mine`'s too (editor/cards.ts). */
 type At = { line: number; endLine?: number; unconfirmed?: true }
 const tabPlaced = (was?: At, disk?: At, tab?: At) => !!disk && !!tab && (!was || (was.line === disk.line && was.endLine === disk.endLine))
 const find = <T extends { id: string }>(list: T[] | undefined, id: string) => list?.find((x) => x.id === id)
@@ -88,10 +89,13 @@ export function mergeReview(base: Review, outside: Review, mine: Review): Review
       outside = withTabPlaces(base, outside, mine, { ...outside, findings: carried.review.findings, notes: carried.review.notes })
     }
   } else if (!same(base.files, outside.files) || !same(base.github, outside.github)) {
-    // The disk brought a new diff: the tab's own notes and answers follow their lines onto it.
+    // The disk brought a new diff: every place still on the old one follows its lines onto it. The tab's own notes and answers,
+    // and what the agent left as it was at `base` (a place it moved itself is on its new diff already).
     // shortcut: what the two diffs cannot tell stays unconfirmed (no gh.lines read here, a merge is pure); 새로고침 confirms it.
     const onto = carryReview(mine, outside).review
     mine = { ...mine, findings: onto.findings, notes: onto.notes }
+    // Only with other lines: a hand-off merges on the tab's head as the base's (editor/cards.ts), where the disk's same diff holds its places.
+    if (!same(base.files, outside.files)) outside = withTabPlaces(base, outside, carryReview(base, outside).review, outside)
   }
   const baseById = new Map(base.findings.map((f) => [f.id, f]))
   const mineById = new Map(mine.findings.map((f) => [f.id, f]))

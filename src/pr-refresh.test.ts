@@ -2,7 +2,7 @@
 import { assert, test } from 'orca/testing'
 import { agentItems } from './checks'
 import { type DiffLine, type Finding, parseReview, type Review, type ReviewFile, serializeReview } from './format'
-import { carryReview } from './gh-model'
+import { carryAnchor, carryReview, changedFiles, partsOf } from './gh-model'
 import { mergeReview } from './merge'
 import { verifyPlace } from './explain'
 
@@ -19,7 +19,7 @@ const old: Review = {
   github: gh('1'.repeat(40)),
   files: [file('a.ts', ['x', 'bad()']), file('b.ts', ['same'])],
   findings: [finding({ quote: 'bad()', decision: { state: 'accepted' } as Finding['decision'] }), finding({ id: 'f2', file: 'b.ts', line: 1, quote: 'same' })],
-  notes: [{ id: 'n1', text: 'my note' }]
+  notes: [{ id: 'n1', file: 'b.ts', line: 1, text: 'my note', at: 't' }]
 } as unknown as Review
 const fresh = { ...old, title: 'PR renamed', id: 'other', findings: [], notes: [], github: gh('2'.repeat(40)), files: [file('a.ts', ['new', 'x', 'bad()']), file('b.ts', ['same']), file('c.ts', ['added'])] } as Review
 
@@ -135,6 +135,8 @@ test("an agent write the refreshed tab's diff cannot hold keeps the disk's diff,
 
 /** The two files' own diff, as the worker reads it when the PR's diffs cannot tell (gh.lines). */
 const based = (r: Review, mergeBase: string) => ({ ...r, github: { ...r.github!, mergeBase: mergeBase.repeat(40) } })
+/** The key a file's own diff is asked under: its head lines between the two heads the tests move from and to. */
+const ask = (path: string) => `head ${'1'.repeat(40)} ${path} ${'2'.repeat(40)} ${path}`
 
 test('after a base update, a finding and an edit on lines no diff shows move by the file\'s own diff; without it they say they are not confirmed', () => {
   // "Update branch": main had put ten lines at the top of a.ts and changed line 70.
@@ -145,10 +147,10 @@ test('after a base update, a finding and an edit on lines no diff shows move by 
   const now = based({ ...old, github: fresh.github }, 'd')
   const guess = carryReview(was, now)
   assert.equal(guess.lost, false)
-  assert.deepEqual(guess.asks, { 'head:a.ts': { from: { sha: '1'.repeat(40), path: 'a.ts' }, to: { sha: '2'.repeat(40), path: 'a.ts' } } })
+  assert.deepEqual(guess.asks, { [ask('a.ts')]: { from: { sha: '1'.repeat(40), path: 'a.ts' }, to: { sha: '2'.repeat(40), path: 'a.ts' } } })
   const places = (r: Review) => [r.findings[0]!, ...r.findings[0]!.edits!].map((p) => [p.line, !!p.unconfirmed])
   assert.deepEqual(places(guess.review), [[50, true], [50, true], [70, true]])
-  const told = carryReview(was, now, { 'head:a.ts': { path: 'a.ts', hunks: [top, changed] } })
+  const told = carryReview(was, now, { [ask('a.ts')]: { path: 'a.ts', hunks: [top, changed] } })
   assert.equal(told.lost, false)
   assert.deepEqual(places(told.review), [[60, false], [60, false], [70, true]])
   // The marks are in the file the agent reads.
@@ -178,7 +180,7 @@ test('finishing over a file that never got the refreshed diff keeps the refreshe
 test('what the tab read the files to confirm stays confirmed when an agent write lands before it is saved', () => {
   const f = finding({ file: 'b.ts', line: 1, quote: 'same', edits: [{ path: 'other.ts', line: 50, before: 'bad()', after: 'good()' }] })
   const base = based({ ...old, findings: [f], notes: [] }, 'c')
-  const mine = carryReview(base, based(fresh, 'd'), { 'head:other.ts': { path: 'other.ts', hunks: [] } }).review
+  const mine = carryReview(base, based(fresh, 'd'), { [ask('other.ts')]: { path: 'other.ts', hunks: [] } }).review
   const outside = { ...base, findings: [{ ...f, thread: [{ id: 'e1', from: 'agent' as const, text: 'answer', at: 't' }] }] }
   const merged = mergeReview(base, outside, mine).findings[0]!
   assert.deepEqual([merged.thread.length, merged.edits![0]!.line, merged.edits![0]!.unconfirmed], [1, 50, undefined])
@@ -196,7 +198,7 @@ test('an agent write over an unsaved 새로고침 neither undoes it nor passes o
   const next = based({ ...fresh, files: [{ ...file('a.ts', ['far'], 90) }, file('b.ts', ['same'])] }, 'c')
   assert.equal(carryReview(base, next).lost, true)
   const own = { path: 'a.ts', hunks: [{ header: '@@ -0,0 +1,5 @@', lines: Array.from({ length: 5 }, (_, i) => ({ type: 'add' as const, newNo: i + 1, text: 'n' })) }] }
-  const mine = carryReview(base, next, { 'head:a.ts': own })
+  const mine = carryReview(base, next, { [ask('a.ts')]: own })
   assert.equal(mine.lost, false)
   const outside = { ...base, checks: { at: 't2', items: [{ name: 'test', status: 'pass' as const }] } }
   const merged = mergeReview(base, outside, mine.review)
@@ -224,17 +226,17 @@ test("a review of the agent's own files (readAt) is pinned to the PR's head by a
   assert.deepEqual(review.repo, { base: 'main', head: 'feature', headSha: '2'.repeat(40), mergeBase: 'c'.repeat(40) })
   assert.equal(review.findings[0]!.line, 3)
   assert.deepEqual(review.findings[0]!.edits!.map((e) => [e.line, e.unconfirmed]), [[40, true], [9, true]])
-  assert.deepEqual(asks['head:a.ts'], { from: { sha: '1'.repeat(40), path: 'a.ts' }, to: { sha: '2'.repeat(40), path: 'a.ts' } })
+  assert.deepEqual(asks[ask('a.ts')], { from: { sha: '1'.repeat(40), path: 'a.ts' }, to: { sha: '2'.repeat(40), path: 'a.ts' } })
   // Read from the commit the agent's places were checked at, they are sure.
   const added = { path: 'a.ts', hunks: [{ header: '@@ -0,0 +1,5 @@', lines: Array.from({ length: 5 }, (_, i) => ({ type: 'add' as const, newNo: i + 1, text: 'n' })) }] }
-  assert.deepEqual(carryReview(own, now, { 'head:a.ts': added, 'head:c.ts': { path: 'c.ts', hunks: [] } }).review.findings[0]!.edits!.map((e) => [e.line, e.unconfirmed]), [[45, undefined], [9, undefined]])
+  assert.deepEqual(carryReview(own, now, { [ask('a.ts')]: added, [ask('c.ts')]: { path: 'c.ts', hunks: [] } }).review.findings[0]!.edits!.map((e) => [e.line, e.unconfirmed]), [[45, undefined], [9, undefined]])
   // An uncommitted line is in neither commit, whatever stands at its number there; an unshown one is where it was at the same commit.
   const same = { ...now, github: { ...now.github!, headSha: '1'.repeat(40) }, files: [file('a.ts', ['x', 'other()'])] } as Review
   const there = carryReview({ ...own, findings: [finding({ line: 1, quote: 'x', edits: [edit('a.ts', 2), edit('a.ts', 40)] })] }, same)
   assert.deepEqual(there.review.findings[0]!.edits!.map((e) => [e.line, e.unconfirmed]), [[2, true], [40, undefined]])
   assert.equal(carryReview({ ...own, findings: [], notes: [{ id: 'n2', file: 'a.ts', line: 2, text: 'here', at: 't' }] } as Review, same).lost, true)
   // Checked against the agent's own whole file, not the commit.
-  const whole = carryReview({ ...own, files: [{ ...own.files[0]!, content: { head: 'x' } }] }, now, { 'head:a.ts': added }).review.findings[0]!.edits![0]!
+  const whole = carryReview({ ...own, files: [{ ...own.files[0]!, content: { head: 'x' } }] }, now, { [ask('a.ts')]: added }).review.findings[0]!.edits![0]!
   assert.deepEqual([whole.line, whole.unconfirmed], [40, true])
   // Its checks ran on the agent's working tree, even when the PR's head is the commit it named.
   assert.deepEqual(agentItems(carryReview(own, { ...now, github: { ...now.github!, headSha: '1'.repeat(40) } }).review.checks), [])
@@ -279,4 +281,44 @@ test('the disk brings a new diff: a note the tab added since follows its line on
 test('a line whose indentation moved is not the same code', () => {
   const a = (lines: string[]) => ({ ...old, findings: [finding({ quote: 'charge()' })], files: [file('a.ts', lines)] }) as Review
   assert.equal(carryReview(a(['if x:', '    charge()']), a(['if x:', 'charge()'])).lost, true)
+})
+
+test('a base place under another rename source is not kept by the same merge base: it waits on that file’s own diff, and a LEFT box goes to the file', () => {
+  const renamed = (from: string): ReviewFile => ({ path: 'c.ts', previousPath: from, hunks: [{ header: '@@ -1,1 +1,1 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'x' }] }] })
+  const step = { id: 's', kind: 'code' as const, path: 'c.ts', ref: 'base' as const, line: 2, note: 'n' }
+  const was = based({ ...old, files: [renamed('a.ts')], findings: [finding({ file: 'c.ts', line: 1, kind: 'pre-existing', explain: { steps: [step], requests: [] } })], notes: [] }, 'c')
+  const now = based({ ...was, github: fresh.github, files: [renamed('b.ts')] }, 'c')
+  const { review, asks } = carryReview(was, now)
+  assert.deepEqual(review.findings[0]!.explain!.steps[0], { ...step, unconfirmed: true })
+  assert.deepEqual(asks[`base ${'c'.repeat(40)} a.ts ${'c'.repeat(40)} b.ts`], { from: { sha: 'c'.repeat(40), path: 'a.ts' }, to: { sha: 'c'.repeat(40), path: 'b.ts' } })
+  assert.equal(carryAnchor(was, now, 'c.ts', { line: 1, side: 'LEFT' }), undefined)
+})
+
+test('a range is walked only as far as the diffs reach: a long one in an unchanged file stays confirmed, a huge one never throws, and the format takes only safe line numbers', () => {
+  const at = (line: number, endLine: number, file = 'z.ts') => [finding({ file, line, endLine, kind: 'pre-existing' })]
+  const long = carryReview(based({ ...old, findings: at(1, 10_003), notes: [] }, 'c'), based(fresh, 'c')).review.findings[0]!
+  assert.deepEqual([long.line, long.endLine, long.unconfirmed], [1, 10_003, undefined])
+  const huge = carryReview(based({ ...old, findings: at(1, 4294967297, 'a.ts'), notes: [] }, 'c'), based(fresh, 'd')).review.findings[0]!
+  assert.deepEqual([huge.line, huge.unconfirmed], [1, true])
+  const unsafe = { ...JSON.parse(serializeReview({ ...old, files: [file('a.ts', ['x'])], findings: [], notes: [] })), notes: [{ id: 'n', file: 'a.ts', line: 9007199254740992, text: 't', at: 't' }] }
+  assert.equal(parseReview(JSON.stringify(unsafe)).ok, false)
+})
+
+test('an added and a deleted file with the same (no) lines are different diffs; a status an older file left out matches either', () => {
+  const empty = (status?: ReviewFile['status']): ReviewFile => ({ path: 'e.ts', ...(status ? { status } : {}), hunks: [] })
+  assert.deepEqual(changedFiles([empty('deleted')], [empty('added')]), ['e.ts'])
+  assert.deepEqual(changedFiles([empty()], [empty('added')]), [])
+})
+
+test('an answer of many short values crosses in parts though its bytes are few', () => {
+  const lines = Array.from({ length: 3_000 }, (_, i) => ({ type: 'add', newNo: i + 1, text: 'a' }))
+  const out = partsOf({ files: [{ path: 'x', hunks: [{ header: 'h', lines }] }] }) as { parts?: unknown }
+  assert.equal(typeof out.parts, 'string')
+  assert.deepEqual(partsOf({ files: [] }), { files: [] })
+})
+
+test('the disk brings a new diff but left its own note on the old lines: the note follows them too', () => {
+  const base = { ...old, findings: [], notes: [{ id: 'n3', file: 'a.ts', line: 2, text: 'here', at: 't' }] } as Review
+  const outside = { ...base, files: fresh.files, github: fresh.github, summary: 'agent' }
+  assert.deepEqual(mergeReview(base, outside, base).notes.map((n) => [n.line, n.unconfirmed]), [[3, undefined]])
 })

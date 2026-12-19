@@ -598,11 +598,12 @@ export function loadDiff(again = false) {
   refreshed = true
   void diffLoad.run('diff', () => refreshDiff(r, r.repo!)).then((ok) => ok || flash(textOf(diffLoad.error('diff'))))
 }
-async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>) {
+async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promise<void> {
   const { files } = await whole('review.refreshDiff', { ...inWorkspace(r), base: repo.mergeBase ?? repo.base, head: readHead(repo) ?? repo.head }).catch((e: unknown) => {
     throw new Error(coded('error.diff', { error: why(e) }))
   })
-  if (!review) return
+  // Read for another review (its commits or workspace changed meanwhile): read again for the one shown, never pasted onto it.
+  if (!review || JSON.stringify([inWorkspace(review), review.repo]) !== JSON.stringify([inWorkspace(r), repo])) return review?.repo && !review.files.every((f) => f.hunks) ? refreshDiff(review, review.repo) : undefined
   // A file git did not list stays without hunks: it is reported below, with 다시 시도, not shown empty.
   const kept = fillHunks(review, files)
   setReview({ ...review, files: kept })
@@ -643,7 +644,10 @@ async function show(result: ParseResult, first = false, same = false) {
   // An outside write took the place of lines this tab had read in (merge.ts keeps the file's diff when the tab's cannot hold its findings): read again.
   const had = new Set(review?.files.flatMap((f) => (f.hunks ? [f.path] : [])))
   const dropped = result.review.files.some((f) => !f.hunks && had.has(f.path))
+  const was = review
   review = result.review
+  // The places the tab alone holds (GitHub drafts, question cards) follow the new diff, as merge.ts moved the saved ones.
+  if (was) hub.adopted(was, review)
   // Reading repaired the file (duplicate ids merged or renamed, live steps lifted): write the repaired review back, once.
   if (result.repaired?.length) console.warn(`review-tour: repaired the review file: ${result.repaired.join('; ')}`)
   if (result.repaired?.length) docApi.change({ ok: true, review })
