@@ -858,7 +858,7 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
   const picked = o.pick ?? picks.get(key)
   // One picked of those it only may be is looked for there again.
   const may = sure.prs.length && !o.ask && (!picked || sure.prs.some((p) => samePr(picked, p))) ? undefined : await fits(maybe)
-  const prs = uniq([...sure.prs, ...(may?.open ? may.prs : [])])
+  const prs = uniq([...sure.prs, ...(may?.prs.filter((p) => may.open || samePr(picked, p)) ?? [])])
   if (!prs.length) throw failed ?? (crowded ? new GhError('network', `${crowded} has ${LIST_OPEN}+ open PRs from a branch of this name, and not all were read`) : none())
   const one = (x?: PrRef) => x && prs.find((p) => samePr(x, p))
   // Another place could not be read, or not to the end: the one found is not known to be the only one.

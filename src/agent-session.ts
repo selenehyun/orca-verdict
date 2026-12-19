@@ -76,10 +76,14 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
     )
   }
   const not = new Set<Ws>()
+  let unsure: Ws | undefined
   for (const w of [...(number ? on((b) => isPrBranch(b, number)) : []), ...on((b) => b === branch)]) {
-    if (!number || (await isThePr(w.path).catch(() => true))) return w
-    not.add(w)
+    const is = !number || (await isThePr(w.path).catch(() => undefined))
+    if (is) return w
+    if (is === false) not.add(w)
+    else unsure ??= w // only where no other is surely it
   }
+  if (unsure) return unsure
   // Any other checkout of the repo has its code; one just found to be another PR's is not taken by this way either.
   const left = same.filter((w) => !not.has(w))
   return left.find((w) => w.origin) ?? left[0]

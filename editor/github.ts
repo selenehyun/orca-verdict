@@ -801,7 +801,7 @@ function commentEl(x: GhThread, c: GhComment): HTMLElement {
       h('time', { datetime: c.createdAt, title: c.createdAt }, when(c.createdAt)),
       c.state === 'PENDING' ? h('span', { class: 'gh-badge pending' }, t('gh.pendingBadge')) : null,
       h('span', { class: 'spacer' }),
-      own && !isEditing && c.viewerCanUpdate ? btn(t('gh.edit'), { class: 'link', disabled: !!busy }, () => ((desk.editing = c.id), (desk.editFrom = c.body), (focusKey = key), host.render())) : null,
+      own && !isEditing && c.viewerCanUpdate ? btn(t('gh.edit'), { class: 'link', disabled: !!busy }, () => (untouched(desk, `edit:${desk.editing}`) && desk.drafts.delete(`edit:${desk.editing}`), (desk.editing = c.id), (desk.editFrom = c.body), (focusKey = key), host.render())) : null,
       own && !isEditing && c.viewerCanDelete ? btn(t('gh.delete'), { class: 'link danger', disabled: !!busy }, () => void write(on, 'delete', { op: 'delete', commentId: c.id, was })) : null
     ),
     // Edited on GitHub while its box is open here: that text too, as saving replaces it.
@@ -1104,6 +1104,8 @@ function lostTexts(): HTMLElement[] {
   }))
 }
 
+/** An edit box opened and left as it was holds nothing of the person's. */
+const untouched = (d: Desk, key: string) => key === `edit:${d.editing}` && d.drafts.get(key) === d.editFrom
 type Away = { on: Desk; key: string; text: string; what: string }
 /** Every unsent text whose own box is not on screen: another PR's or account's, this one's while it cannot be loaded, and what
  *  was typed in a question card of another round. */
@@ -1123,8 +1125,7 @@ function awayTexts(): Away[] {
   return [...new Set([desk, ...desks])].flatMap((d) => {
     // A verdict picked with nothing written is the person's too.
     const all = new Map([...(d.submitEvent === 'COMMENT' ? [] : [['submit', ''] as const]), ...d.drafts])
-    // An edit box opened and left as it was holds nothing of the person's.
-    return [...all].filter(([key, text]) => !(key.startsWith('edit:') && text === d.editFrom) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT')) && !(d === desk && shown(key))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
+    return [...all].filter(([key, text]) => !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT')) && !(d === desk && shown(key))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
   })
 }
 let awayOpen: boolean | undefined

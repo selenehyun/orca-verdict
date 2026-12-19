@@ -314,8 +314,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   orca.panels.handle('gh.openPr', async ({ url, focused, picked }, { panel }) => {
     const ws = focused ? await deps.resolveWorkspace() : await deps.tabWs(panel.id)
     const ref = await resolvePrInput(url, async () => ws.path)
-    // Kept for the branch's other lookups. One that no longer fits still opens: the person pressed that very PR.
-    if (picked) await prOfHead(ws.path, undefined, { pick: ref }).catch(() => undefined)
+    // Kept for the branch's other lookups, which the opening does not wait for. One that no longer fits still opens: the person pressed that very PR.
+    if (picked) void prOfHead(ws.path, undefined, { pick: ref }).catch(() => undefined)
     try {
       return { file: await openPullRequest(orca, deps, ref, ws.path) }
     } catch (e) {

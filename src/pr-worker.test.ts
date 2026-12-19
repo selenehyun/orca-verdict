@@ -318,6 +318,13 @@ return [0, '[]']`, async () => {
   await withGh(`if (args.join(' ').includes('locked/app')) return [1, '', 'Resource protected by organization SAML enforcement']
 if (args[0] === 'api') return api({ full_name: 'o/app' })
 return [0, JSON.stringify(args[3] === 'fix/timeout' ? [{ url: 'https://github.com/o/app/pull/9', state: 'OPEN', isCrossRepository: false }] : [])]`, async () => assert.equal((await workspaceForPr(orca, 'o/app', 'fix/timeout', 12))?.id, 'real'))
+  // Nor taken before one that is surely its checkout.
+  await repos[0]!.git('remote', 'add', 'locked', 'https://github.com/locked/app.git')
+  for (const [k, v] of [['remote', 'origin'], ['merge', 'refs/heads/pr-12']]) await repos[0]!.git('config', `branch.pr-12.${k}`, v!)
+  await repos[1]!.git('remote', 'remove', 'locked')
+  await withGh(`if (args.join(' ').includes('locked/app')) return [1, '', 'Resource protected by organization SAML enforcement']
+if (args[0] === 'api') return api({ full_name: 'o/app' })
+return [0, JSON.stringify([{ url: 'https://github.com/o/app/pull/' + (args[3] === 'pr-12' ? 9 : 12), state: 'OPEN', isCrossRepository: false }])]`, async () => assert.equal((await workspaceForPr(orca, 'o/app', 'fix/timeout', 12))?.id, 'real'))
   // gh that says nothing about it: the branch name stands.
   await withGh(`return [4, '', 'gh auth login']`, async () => assert.equal((await workspaceForPr(orca, 'o/app', 'fix/timeout', 12))?.id, 'hand'))
   for (const d of [byHand, real]) await rm(d, { recursive: true, force: true })
@@ -478,11 +485,13 @@ test('one picked of those a branch only may belong to is found again, though its
   await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
   await git('branch', 'fix', 'main')
   for (const [k, v] of [['branch.fix.remote', 'origin'], ['branch.fix.merge', 'refs/heads/feature']]) await git('config', k!, v!)
-  await withGh(`if (args[0] === 'api') return api({ full_name: 'o/app' })
-return [0, JSON.stringify([args[3] === 'feature' ? { url: 'https://github.com/o/app/pull/8', state: 'OPEN', isCrossRepository: false } : { url: 'https://github.com/o/app/pull/3', state: 'CLOSED', isCrossRepository: false }])]`, async () => {
-    const of = (o: object = {}) => prOfHead(root, 'fix', o).then((x) => x.number, (e: Error) => whichPrs(e.message).map((x) => x.number))
+  const reply = (state: string) => `if (args[0] === 'api') return api({ full_name: 'o/app' })
+return [0, JSON.stringify([args[3] === 'feature' ? { url: 'https://github.com/o/app/pull/8', state: '${state}', isCrossRepository: false } : { url: 'https://github.com/o/app/pull/3', state: 'CLOSED', isCrossRepository: false }])]`
+  const of = (o: object = {}) => prOfHead(root, 'fix', o).then((x) => x.number, (e: Error) => whichPrs(e.message).map((x) => x.number))
+  await withGh(reply('OPEN'), async () => {
     assert.deepEqual([await of(), await of({ ask: true }), await of({ pick: { owner: 'o', repo: 'app', number: 8 } }), await of()], [3, [3, 8], 8, 8])
   })
+  await withGh(reply('MERGED'), async () => assert.equal(await of(), 8)) // merged since: still the one picked
   await rm(root, { recursive: true, force: true })
 })
 
