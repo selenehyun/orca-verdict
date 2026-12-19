@@ -608,14 +608,17 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promis
   // Read for another review (its commits or workspace changed meanwhile): read again for the one shown, never pasted onto it.
   if (!review || JSON.stringify([inWorkspace(review), review.repo]) !== JSON.stringify([inWorkspace(r), repo])) return review?.repo && !review.files.every((f) => f.hunks) ? refreshDiff(review, review.repo) : undefined
   // A file git did not list stays without hunks: it is reported below, with 다시 시도, not shown empty.
-  const kept = fillHunks(review, files)
   const was = review
-  let next: Review = { ...review, files: kept }
-  // The lines an outside write came without are here: its places follow them from the review shown before it (show).
-  if (heldPlaces && kept.every((f) => f.hunks)) ((next = mergeReview(heldPlaces, next, heldPlaces)), (heldPlaces = undefined))
+  let next: Review = { ...review, files: fillHunks(review, files) }
+  // The lines an outside write came without are here: its places follow them from the review shown before it (show), and
+  // only then must the review open (its places are still on the old lines).
+  const all = heldPlaces && fillHunks(review, files, false)
+  const moved = all?.every((f) => f.hunks) && mergeReview(heldPlaces!, { ...review, files: all }, heldPlaces!)
+  if (moved && parseReview(serializeReview(moved)).ok) ((next = moved), (heldPlaces = undefined))
+  else if (heldPlaces && next.files.every((f) => f.hunks)) ((next = mergeReview(heldPlaces, next, heldPlaces)), (heldPlaces = undefined))
   setReview(next)
-  hub.adopted(was, next)
-  const left = kept.filter((f) => !f.hunks).map((f) => f.path)
+  hub.adopted(was)
+  const left = next.files.filter((f) => !f.hunks).map((f) => f.path)
   if (left.length) throw new Error(coded('error.diffMoved', { files: left.join(', ') }))
 }
 
@@ -668,7 +671,7 @@ async function show(result: ParseResult, first = false, same = false) {
   review = next
   if (next !== result.review) docApi.change({ ok: true, review: next })
   // The places the tab alone holds (GitHub drafts, question cards) follow the new diff, as merge.ts moved the saved ones.
-  if (was) hub.adopted(was, review)
+  if (was) hub.adopted(was)
   // Reading repaired the file (duplicate ids merged or renamed, live steps lifted): write the repaired review back, once.
   if (result.repaired?.length) console.warn(`review-tour: repaired the review file: ${result.repaired.join('; ')}`)
   if (result.repaired?.length) docApi.change({ ok: true, review })

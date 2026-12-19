@@ -17,15 +17,16 @@ function unionById<T extends { id: string }>(base: T[], outside: T[], mine: T[])
   ]
 }
 
-const answersOf = (all: Answer[], mine: Answer[]) => {
-  const byId = new Map(mine.map((a) => [a.id, a]))
+const answersOf = (all: Answer[], mine: Answer[], base: Answer[]) => {
+  // The tab's copy only where it changed it: one it holds as `base` had it is the disk's (another tab's step added since).
+  const byId = new Map(mine.filter((a) => !same(a, base.find((x) => x.id === a.id))).map((a) => [a.id, a]))
   const list = all.map((a) => byId.get(a.id) ?? a)
   return list.length ? { answers: list } : {}
 }
 
 /** `r`'s files with the lines they lack (an agent wrote the review without hunks) taken from `from`, each file only while
  *  the review still opens: a finding whose line that diff does not show (the branch moved) would leave a file that does not. */
-export function fillHunks(r: Review, from: ReviewFile[]): ReviewFile[] {
+export function fillHunks(r: Review, from: ReviewFile[], check = true): ReviewFile[] {
   const byPath = new Map(from.map((f) => [f.path, f]))
   const opens = (files: ReviewFile[]) => parseReview(serializeReview({ ...r, files })).ok
   const filled = r.files.map((f) => {
@@ -33,7 +34,7 @@ export function fillHunks(r: Review, from: ReviewFile[]): ReviewFile[] {
     return got?.hunks ? { ...got, ...f, hunks: got.hunks } : f
   })
   // shortcut: one whole-review parse per file when the full one fails (rare: the branch moved); validate per file if big reviews stall here.
-  return opens(filled) ? filled : filled.map((f, i) => (f === r.files[i] || opens(r.files.map((g, j) => (j === i ? f : g))) ? f : r.files[i]!))
+  return !check || opens(filled) ? filled : filled.map((f, i) => (f === r.files[i] || opens(r.files.map((g, j) => (j === i ? f : g))) ? f : r.files[i]!))
 }
 
 /** `carried` (the disk's review on the adopted diff), but where the agent left a place as it was at `base`, as `mine` has it: the
@@ -122,10 +123,11 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
     mine = { ...mine, findings: onto.findings, notes: onto.notes }
     // Only with other lines or commits: a hand-off merges on the tab's head as the base's (editor/cards.ts), where the disk's same
     // diff holds its places.
+    const { review: from, changed } = carryReview(base, outside)
+    // The agent has not reported since: its checks are of the head they ran on, as 새로고침 says (gh-model.ts checksAfter),
+    // an empty commit (only the head moved) too.
+    if (same(outside.checks, base.checks)) checks = from.checks
     if (!same(base.files, outside.files) || !same(base.repo, outside.repo)) {
-      const { review: from, changed } = carryReview(base, outside)
-      // The agent has not reported since: its checks are of the head they ran on, as 새로고침 says (gh-model.ts checksAfter).
-      if (same(outside.checks, base.checks)) checks = from.checks
       outside = withTabPlaces(base, outside, carry ? from : unsure(base, changed), outside)
       carried = true
     }
@@ -148,7 +150,7 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
             // The tab's answeredLive stays on the agent's copy too (as format.ts merges a request written twice).
             requests: unionById(b?.explain?.requests ?? [], o.explain?.requests ?? [], m.explain?.requests ?? []).map((q) => ({ ...m.explain?.requests.find((x) => x.id === q.id), ...q })),
             // On-the-spot answers are the editor's (the human side): mine wins, the agent only keeps them.
-            ...answersOf(unionById(b?.explain?.answers ?? [], o.explain?.answers ?? [], m.explain?.answers ?? []), m.explain?.answers ?? [])
+            ...answersOf(unionById(b?.explain?.answers ?? [], o.explain?.answers ?? [], m.explain?.answers ?? []), m.explain?.answers ?? [], b?.explain?.answers ?? [])
           }
         : undefined
     // 수정 확인 / 다시 열기 is the human's, on the fix both sides hold (same `at`); a fix the agent attached since starts unjudged.

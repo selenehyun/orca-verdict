@@ -344,13 +344,15 @@ test('a carry from the disk that the format would refuse is not kept: the diskâ€
 test('a file listed without lines at another head is not the same code: its finding is kept, marked', () => {
   const repo = (sha: string) => ({ base: 'main', head: 'f', headSha: sha.repeat(40) })
   const base = { ...old, github: undefined, repo: repo('1'), files: [{ path: 'a.ts' }], findings: [finding({ quote: 'bad()' })], notes: [] } as unknown as Review
-  const f = carryReview(base, { ...base, repo: repo('2') }).review.findings[0]!
-  assert.deepEqual([f.line, f.unconfirmed], [2, true])
+  const { review, lost } = carryReview(base, { ...base, repo: repo('2') })
+  assert.deepEqual([review.findings[0]!.line, review.findings[0]!.unconfirmed, lost], [2, true, false])
 })
 
 test('the disk moved to a new head without running the checks again: they say they are of the earlier one', () => {
   const base = { ...old, checks: { at: 't', items: [{ name: 'test', status: 'pass' as const }], commit: '1'.repeat(40) } }
   assert.deepEqual(agentItems(mergeReview(base, { ...base, files: fresh.files, github: fresh.github }, base).checks), [])
+  // An empty commit: the same lines at another head.
+  assert.deepEqual(agentItems(mergeReview(base, { ...base, github: fresh.github }, base).checks), [])
 })
 
 test('a LEFT box under another rename source goes to the file, even where the same lines and neighbours are there', () => {
@@ -362,4 +364,19 @@ test('a LEFT box under another rename source goes to the file, even where the sa
 
 test('a snippet whose first line is only whitespace is checked as written', () => {
   assert.deepEqual(verifyPlace({ path: 'x.ts', ref: 'head', line: 1, endLine: 2, snippet: '\t\nfoo' }, '\t\nfoo\n'), { ok: true })
+})
+
+test('a place both sides added since the base, each in its own file, keeps the diskâ€™s file and line', () => {
+  const n9 = { id: 'n9', file: 'b.ts', line: 1, text: 'both', at: 't' }
+  const tab = carryReview(old, fresh).review
+  const merged = mergeReview(old, { ...old, notes: [...old.notes, n9] }, { ...tab, notes: [...tab.notes, { ...n9, file: 'a.ts', line: 3 }] })
+  assert.deepEqual(merged.notes.filter((n) => n.id === 'n9').map((n) => [n.file, n.line]), [['b.ts', 1]])
+})
+
+test('a new diff from the disk keeps an answer another tab added a step to, where this tab holds it as it was', () => {
+  const step = { id: 'l1', kind: 'code' as const, path: 'b.ts', ref: 'head' as const, line: 1, note: 'n' }
+  const answer = { id: 'q1', choice: 'path' as const, at: 't', steps: [] }
+  const base = { ...old, findings: [finding({ quote: 'bad()', explain: { steps: [], requests: [], answers: [answer] } })], notes: [] } as Review
+  const outside = { ...base, files: fresh.files, github: fresh.github, findings: [finding({ quote: 'bad()', explain: { steps: [], requests: [], answers: [{ ...answer, steps: [step] }] } })] } as Review
+  assert.equal(mergeReview(base, outside, base).findings[0]!.explain!.answers![0]!.steps.length, 1)
 })

@@ -322,41 +322,44 @@ const freshen = () =>
     }
     host.replace(next, changed)
     snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
-    boxMoves++ // an adopted() still waiting carries from lines the boxes are no longer on
-    // A box on a file waiting for its lines is on the lines of the review that last showed them.
-    const held = new Map(heldBoxes)
-    heldBoxes.clear()
-    carryBoxes(now, next, changed.filter((p) => !held.has(p)))
-    for (const [p, since] of held) if (changed.includes(p)) carryBoxes(since, next, [p])
+    moveBoxes(next, boxesOn ?? now)
     sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
     const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
     host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
   })
 
+/** The review the boxes sit on, which every carry starts from (새로고침 and outside writes alike, in the order they land). */
+let boxesOn: Review | undefined
 /** Per file that came without its lines: the last review that showed them, which its boxes are carried from once they are in. */
 const heldBoxes = new Map<string, Review>()
-let adopting = Promise.resolve()
-let boxMoves = 0
-/** Another diff came in (a document replaced from outside, lines read in): the boxes and question cards follow it, as after
- *  새로고침, and also after a write on its way is done (its box closes by its key). A file without its lines waits for them. */
-function adopted(was: Review, next: Review) {
-  const moves = boxMoves
-  adopting = adopting.then(async () => {
-    while (busy) await sending
-    if (moves !== boxMoves) return // 새로고침 carried them since, from the review shown then
-    const from = new Map<Review, string[]>()
-    for (const p of new Set([...was.files, ...next.files].map((f) => f.path))) {
-      const since = heldBoxes.get(p) ?? was
-      if (next.files.some((f) => f.path === p && !f.hunks)) {
-        if (since.files.some((f) => f.path === p && f.hunks)) heldBoxes.set(p, since)
-        continue
-      }
-      heldBoxes.delete(p)
-      if (changedFiles(since.files.filter((f) => f.path === p), next.files.filter((f) => f.path === p)).length) from.set(since, [...(from.get(since) ?? []), p])
+/** The boxes and question cards follow `next` from the diff each is on; a file without its lines waits for them. */
+function moveBoxes(next: Review, was = boxesOn ?? next) {
+  const from = new Map<Review, string[]>()
+  for (const p of new Set([...was.files.map((f) => f.path), ...next.files.map((f) => f.path), ...heldBoxes.keys()])) {
+    const since = heldBoxes.get(p) ?? was
+    if (next.files.some((f) => f.path === p && !f.hunks)) {
+      if (since.files.some((f) => f.path === p && f.hunks)) heldBoxes.set(p, since)
+      continue
     }
-    for (const [since, paths] of from) carryBoxes(since, next, paths)
-    host.render()
-  }).catch((e: unknown) => console.warn('boxes not carried', e))
+    heldBoxes.delete(p)
+    if (changedFiles(since.files.filter((f) => f.path === p), next.files.filter((f) => f.path === p)).length) from.set(since, [...(from.get(since) ?? []), p])
+  }
+  for (const [since, paths] of from) carryBoxes(since, next, paths)
+  boxesOn = next
+}
+let adopting = Promise.resolve()
+/** Another diff came in (a document replaced from outside, lines read in): once a write on its way is done (its box closes
+ *  by its key), the boxes follow the review shown then, as after 새로고침. */
+function adopted(was: Review) {
+  boxesOn ??= was
+  adopting = adopting
+    .then(async () => {
+      while (busy) await sending
+      const now = r()
+      if (now) moveBoxes(now)
+      host.render()
+    })
+    .catch((e: unknown) => console.warn('boxes not carried', e))
 }
 /** Adds text to a box's draft, after what is already there. */
 const keep = (key: string, text: string) => drafts.set(key, [...new Set([drafts.get(key), text])].filter((x) => x?.trim()).join('\n\n'))
