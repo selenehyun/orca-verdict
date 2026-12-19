@@ -361,13 +361,17 @@ export class CodexProcess {
       }
     })
     const read = (line: string) => {
-      if (this.done !== turn) return // cancelled or stopped: what it still says is not the next turn's
       let ev: { type?: string; item?: { type?: string; text?: string; command?: string }; usage?: Record<string, unknown>; error?: { message?: string }; message?: string }
       try {
-        ev = JSON.parse(line)
+        ev = JSON.parse(line) ?? {} // `null` is JSON too
       } catch {
         return
       }
+      if (ev.type === 'turn.completed') {
+        const u = codexUsage(ev, this.o.model ?? 'codex', since())
+        if (u) this.o.onUsage?.(u, false) // also when the turn was stopped meanwhile: the tokens are spent
+      }
+      if (this.done !== turn) return // cancelled or stopped: what it still says is not the next turn's
       if (ev.type === 'thread.started') look()
       else if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && typeof ev.item.text === 'string') {
         const text = (last = ev.item.text)
@@ -379,15 +383,14 @@ export class CodexProcess {
       } else if (ev.type === 'item.started' && ev.item?.type === 'command_execution' && ev.item.command) {
         const command = ev.item.command
         show(() => onAssistant?.([{ type: 'tool_use', name: 'Bash', input: { command } }]))
-      } else if (ev.type === 'turn.completed') {
-        const u = codexUsage(ev, this.o.model ?? 'codex', since())
-        if (u) this.o.onUsage?.(u, false)
-        end({ raw: parse(last), resultMs: since(), partial: completeCues(last) })
-      } else if (ev.type === 'error') problem = String(ev.message ?? '') // not the end: "Reconnecting... 1/5" is one, and the turn goes on
+      } else if (ev.type === 'turn.completed') end({ raw: parse(last), resultMs: since(), partial: completeCues(last) })
+      else if (ev.type === 'error') problem = String(ev.message ?? '') // not the end: "Reconnecting... 1/5" is one, and the turn goes on
       else if (ev.type === 'turn.failed') end({ error: String(ev.error?.message ?? (problem || 'codex failed')).slice(0, 300), resultMs: since(), partial: [] })
     }
     const ended = (code: number | null, error?: string) => {
-      read(buf) // a last line that came without its line break
+      const rest = buf
+      buf = '' // an `error` and a `close` may both come: read once
+      read(rest) // a last line that came without its line break
       // Each turn is its own process: its normal end after the answer is not a failure.
       if (over || this.done !== turn) return
       this.exit = { code, ...(error ? { error } : {}) }
