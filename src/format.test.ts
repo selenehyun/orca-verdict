@@ -219,3 +219,8 @@ test('an answer keeps the step it was asked at, and a check its verdict and evid
   f.explain.answers[0].verdict = 'maybe'
   assert.ok(!parseReview(JSON.stringify(doc)).ok)
 })
+
+test('a file renamed from a name that starts with "-" opens: that is a file name, not an option', () => {
+  const r = parseReview(JSON.stringify({ version: 4, title: 't', files: [{ path: 'legacy.ts', previousPath: '-legacy.ts', hunks: [] }], findings: [] }))
+  assert.equal(r.ok && r.review.files[0]!.previousPath, '-legacy.ts')
+})

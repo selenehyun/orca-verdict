@@ -4,12 +4,12 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { ExplainRequest, Finding, Review, ReviewFile } from '../src/format'
-import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, givenTexts, joinThreads, ownFiles, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
+import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
-import { codeOf, locale, t, text as textOf } from '../src/i18n'
+import { codeOf, coded, locale, t, text as textOf } from '../src/i18n'
 import { answered, focusTerminal, pendingActions, type Pending, sent, whole, why } from './pending'
-import { carryReview, changedFiles } from '../src/gh-model'
+import { carryReview, changedFiles, diffKey } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
 
@@ -156,26 +156,33 @@ const active = () => status === 'ready' && !!load
 const remote = () => !!r()?.github
 /** A URL review whose PR has a new head (not only a new base). */
 const headMoved = () => remote() && r()!.github!.headSha !== load!.pr.headSha
-/** Whether a checkout review's files are its pinned head's diff (ownFiles, the MCP tool's rule), checked again for
- *  every review file read in (the same commit can come with other files). `ok` unset: not known yet. */
-let own: { files: Review['files']; done: Promise<void>; ok?: boolean } | undefined
-function ownCheck(): Promise<void> {
+/** Whether a checkout review's files are its pinned head's diff (isOwn, the MCP tool's rule), checked again when other
+ *  files are read in (the same commit can come with other files). `ok` unset: not known yet. */
+let own: { files: Review['files']; key: string; done: Promise<unknown>; ok?: boolean } | undefined
+/** Resolves with why the files could not be compared (a dropped call), else with nothing. */
+function ownCheck(): Promise<unknown> {
   const review = r()
   const repo = review?.repo
   if (!review || review.github || !repo?.headSha) return Promise.resolve()
   if (own?.files === review.files) return own.done
+  // The same files parsed anew (every outside write, every save that comes back): the same answer.
+  const key = JSON.stringify([host.where().workspacePath ?? '', repo.headSha, repo.mergeBase ?? repo.base, review.files])
+  if (own?.key === key) return (own.files = review.files), own.done
   const head = repo.headSha
-  const at = { base: `${repo.mergeBase ?? repo.base}...${head}`, head }
-  const o: NonNullable<typeof own> = (own = { files: review.files, done: Promise.resolve() })
+  const o: NonNullable<typeof own> = (own = { files: review.files, key, done: Promise.resolve() })
   o.done = (async () => {
     const real = (await whole('review.refreshDiff', { ...host.where(), base: repo.mergeBase ?? repo.base, head })).files
-    const texts = new Map(await Promise.all(givenTexts(review.files).map((g) => sideText(whole('file.read', { ...host.where(), ref: at[g.side], path: g.path }).then((x) => x.text)).then((text) => [g.key, text] as const)))) // any other failure (a dropped call): the check runs again
-    o.ok = !ownFiles(review.files, real, texts)
-  })().catch((e: unknown) => {
-    // Not compared (a dropped call): asked again at the next read or write, and no write meanwhile speaks for the head.
-    console.warn('own files not compared', e)
-    if (own === o) own = undefined
-  })
+    // Any failure but a path missing at that commit (a dropped call): the check runs again.
+    o.ok = await isOwn(review.files, { ...repo, headSha: head }, real, (ref, path) => sideText(whole('file.read', { ...host.where(), ref, path }).then((x) => x.text)))
+  })().then(
+    () => undefined,
+    (e: unknown) => {
+      // Not compared: asked again at the next read, write or 새로고침, and no write meanwhile speaks for the head.
+      console.warn('own files not compared', e)
+      if (own === o) own = undefined
+      return e
+    }
+  )
   void o.done.then(() => own === o && host.render())
   return o.done
 }
@@ -296,74 +303,58 @@ async function refresh(full: boolean) {
 const freshen = () =>
   pending.run('gh.fresh', async () => {
     notice = ''
-    await refresh(true)
-    const review = r()
-    if (status !== 'ready' || !review || !load || headMatches()) return
-    if (load.unpushed) return host.flash(t('gh.unpushed', { n: load.unpushed }))
-    // The PR the load found (a checkout review's own branch PR), not whatever the workspace has checked out now.
-    const { pr } = load
-    const of = { github: { owner: pr.owner, repo: pr.repo, number: pr.number }, ...(review.repo ? { checkout: host.where() } : {}) }
-    const { review: fresh } = await whole('gh.fresh', of, LONG)
-    const before = r()
-    if (!before) return
-    const { asks } = carryReview(before, fresh)
-    // Unread, those places are marked unconfirmed instead.
-    const { maps } = Object.keys(asks).length ? await whole('gh.lines', { ...of, asks }, LONG).catch((e: unknown) => (console.warn('places not read', e), { maps: {} })) : { maps: {} }
-    // A write on its way keeps its box and lines until it is done; the diffs that came before this one move the boxes first.
-    for (let q: Promise<void> | undefined; busy || q !== adopting; ) {
-      q = adopting
-      while (busy) await sending
-      await q
-    }
-    const now = r()
-    if (!now) return
-    const { review: next, changed, lost } = carryReview(now, fresh, maps)
-    // A finding whose line the new diff no longer holds (its code gone, or its file) would sit on other code or
-    // make the file unreadable: that round opens as its own file instead, as opening the PR again does, and this
-    // one stays as it is.
-    if (lost || !parseReview(serializeReview(next)).ok) {
-      await orca.plugin.request('gh.openPr', { url: fresh.github!.url, ...host.where() }, LONG)
-      return host.flash(t('gh.refreshedApart'))
-    }
-    host.replace(next, changed)
-    snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
-    moveBoxes(next, boxesOn ?? now)
-    sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
-    const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
-    host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
+    // Another diff that lands meanwhile (an outside write, a second tab's 새로고침) may be newer than this build: never
+    // pasted over, the PR is read again from it.
+    for (let tries = 0; !(await freshenOnce()); tries++) if (tries === 2) throw new Error(coded('gh.refreshRaced'))
   })
-
-/** The review the boxes sit on, which every carry starts from (새로고침 and outside writes alike, in the order they land). */
-let boxesOn: Review | undefined
-/** Per file that came without its lines: the last review that showed them, which its boxes are carried from once they are in. */
-const heldBoxes = new Map<string, Review>()
-/** The boxes and question cards follow `next` from the diff each is on; a file without its lines waits for them. */
-function moveBoxes(next: Review, was = boxesOn ?? next) {
-  const from = new Map<Review, string[]>()
-  for (const p of new Set([...was.files.map((f) => f.path), ...next.files.map((f) => f.path), ...heldBoxes.keys()])) {
-    const since = heldBoxes.get(p) ?? was
-    if (next.files.some((f) => f.path === p && !f.hunks)) {
-      if (since.files.some((f) => f.path === p && f.hunks)) heldBoxes.set(p, since)
-      continue
-    }
-    heldBoxes.delete(p)
-    if (changedFiles(since.files.filter((f) => f.path === p), next.files.filter((f) => f.path === p)).length) from.set(since, [...(from.get(since) ?? []), p])
+/** A diff's identity, to tell whether another one took its place while GitHub was read. */
+const diffOf = (x: Review) => JSON.stringify([diffKey(x.files), x.github ?? null, x.repo ?? null])
+/** One 새로고침; false when another diff came in while it read, so it is to run again. */
+async function freshenOnce(): Promise<boolean> {
+  await refresh(true)
+  // A checkout review whose files were not compared to its head (a dropped call) is compared now, or says why not.
+  const failed = await ownCheck()
+  if (failed) throw failed
+  const review = r()
+  if (status !== 'ready' || !review || !load || headMatches()) return true
+  if (load.unpushed) return host.flash(t('gh.unpushed', { n: load.unpushed })), true
+  // The PR the load found (a checkout review's own branch PR), not whatever the workspace has checked out now.
+  const { pr } = load
+  const of = { github: { owner: pr.owner, repo: pr.repo, number: pr.number }, ...(review.repo ? { checkout: host.where() } : {}) }
+  const { review: fresh } = await whole('gh.fresh', of, LONG)
+  const same = () => !!r() && diffOf(r()!) === diffOf(review)
+  if (!same()) return false
+  const { asks } = carryReview(r()!, fresh)
+  // Unread, those places are marked unconfirmed instead.
+  const { maps } = Object.keys(asks).length ? await whole('gh.lines', { ...of, asks }, LONG).catch((e: unknown) => (console.warn('places not read', e), { maps: {} })) : { maps: {} }
+  // A write on its way was checked against the diff it was pressed on: the new one goes in once it is done.
+  while (busy) await sending
+  if (!same()) return false
+  const now = r()!
+  const { review: next, changed, lost } = carryReview(now, fresh, maps)
+  // A finding whose line the new diff no longer holds (its code gone, or its file) would sit on other code or
+  // make the file unreadable: that round opens as its own file instead, as opening the PR again does, and this
+  // one stays as it is.
+  if (lost || !parseReview(serializeReview(next)).ok) {
+    await orca.plugin.request('gh.openPr', { url: fresh.github!.url, ...host.where() }, LONG)
+    return host.flash(t('gh.refreshedApart')), true
   }
-  for (const [since, paths] of from) carryBoxes(since, next, paths)
-  boxesOn = next
+  host.replace(next, changed) // the boxes follow it too (adopted)
+  snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
+  sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
+  const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
+  host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
+  return true
 }
-let adopting = Promise.resolve()
-/** Another diff came in (a document replaced from outside, lines read in; 새로고침 waits for these): once a write on its way is done (its box
- *  closes by its key), the boxes follow each diff in the order they came, never skipping one (a block it copied is not theirs). */
+
+/** Another diff is on screen (an outside write, lines read in, 새로고침): the boxes and question cards follow it from `was`, the
+ *  review whose lines they sit on (editor/main.ts holds that one while a file waits for its lines), at once and in the order
+ *  the diffs come. A write on its way keeps its draft by the key it moves to (sendingKey). */
 function adopted(was: Review, next: Review) {
-  boxesOn ??= was
-  adopting = adopting
-    .then(async () => {
-      while (busy) await sending
-      moveBoxes(next)
-      host.render()
-    })
-    .catch((e: unknown) => console.warn('boxes not carried', e))
+  // A file that came without its lines (GitHub gave none) has no place for them: its boxes stay as they are.
+  const unread = (path: string) => !next.files.find((f) => f.path === path)?.hunks && !!was.files.find((f) => f.path === path)?.hunks
+  const changed = changedFiles(was.files, next.files).filter((p) => !unread(p))
+  if (changed.length) carryBoxes(was, next, changed)
 }
 /** Adds text to a box's draft, after what is already there. */
 const keep = (key: string, text: string) => drafts.set(key, [...new Set([drafts.get(key), text])].filter((x) => x?.trim()).join('\n\n'))
@@ -391,6 +382,8 @@ function carryBoxes(was: Review, next: Review, changed: string[]) {
   // All out before any goes in: one box's new lines may be another's old ones.
   for (const x of moved) drafts.delete(x.key)
   for (const x of moved) if (x.text.trim()) keep(x.into, x.text)
+  const sendingTo = moved.find((x) => x.key === sendingKey)?.into
+  if (sendingTo) sendingKey = sendingTo
   if (composer) {
     const to = move(composer)
     const key = composerKey(composer)
@@ -426,12 +419,16 @@ async function send(m: Mutation, draftKey?: string, done?: () => void) {
   host.render()
   try {
     const out = await answered((again) => orca.plugin.request('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
-    const now = draftKey ? drafts.get(draftKey) : undefined
-    if (!draftKey || now === sent) {
-      if (draftKey) drafts.delete(draftKey)
+    // Where the draft is now: another diff may have moved its box meanwhile, next to text already there (carryBoxes).
+    const key = draftKey && sendingKey
+    const now = key ? drafts.get(key) : undefined
+    if (!key || now === sent) {
+      if (key) drafts.delete(key)
       done?.()
     } else if (m.op === 'edit') editFrom = m.body // an edit replaces the whole comment: the box keeps all of it
-    else if (now && sent && now.startsWith(sent)) drafts.set(draftKey, now.slice(sent.length).trimStart()) // what was sent is on GitHub: only the text typed since stays in the box
+    // What was sent is on GitHub: only the rest stays in the box, the text typed after it or a box's text it was carried next to (keep).
+    else if (now && sent && now.startsWith(sent)) drafts.set(key, now.slice(sent.length).trimStart())
+    else if (now && sent && now.split('\n\n').includes(sent)) drafts.set(key, now.split('\n\n').filter((x, i, all) => x !== sent || all.indexOf(sent) !== i).join('\n\n'))
     // else: changed mid-text while on its way: the box stays open with all of it
     // The review went out with its verdict: the next one starts at Comment, whatever was typed meanwhile.
     if (m.op === 'submit') submitEvent = 'COMMENT'

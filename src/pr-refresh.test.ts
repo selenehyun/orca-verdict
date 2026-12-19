@@ -280,7 +280,7 @@ test('the disk brings a new diff: a note the tab added since follows its line on
 
 test('a line whose indentation moved is not the same code', () => {
   const a = (lines: string[]) => ({ ...old, findings: [finding({ quote: 'charge()' })], files: [file('a.ts', lines)] }) as Review
-  assert.equal(carryReview(a(['if x:', '    charge()']), a(['if x:', 'charge()'])).lost, true)
+  assert.equal(carryReview(a(['if x:', '    charge()']), { ...a(['if x:', 'charge()']), github: fresh.github }).lost, true)
 })
 
 test('a base place under another rename source is not kept by the same merge base: it waits on that file’s own diff, and a LEFT box goes to the file', () => {
@@ -379,4 +379,19 @@ test('a new diff from the disk keeps an answer another tab added a step to, wher
   const base = { ...old, findings: [finding({ quote: 'bad()', explain: { steps: [], requests: [], answers: [answer] } })], notes: [] } as Review
   const outside = { ...base, files: fresh.files, github: fresh.github, findings: [finding({ quote: 'bad()', explain: { steps: [], requests: [], answers: [{ ...answer, steps: [...answer.steps, step] }] } })] } as Review
   assert.deepEqual(mergeReview(base, outside, base).findings[0]!.explain!.answers![0]!.steps.map((x) => [x.id, (x as { line: number }).line]), [['l0', 3], ['l1', 1]])
+})
+
+test('a retarget under the same head: a note on a deleted file follows its old lines by the base, a finding whose lines are still shown stays put', () => {
+  const del = (lines: string[]): ReviewFile => ({ path: 'd.ts', status: 'deleted', hunks: [{ header: `@@ -1,${lines.length} +0,0 @@`, lines: lines.map((text, i) => ({ type: 'del' as const, oldNo: i + 1, text })) }] })
+  const was = based({ ...old, files: [del(['x', 'bad()']), file('a.ts', ['charge()'], 5)], findings: [finding({ line: 5, quote: 'charge()' })], notes: [{ id: 'n', file: 'd.ts', line: 2, text: 'here', at: 't' }] } as Review, 'c')
+  // The new merge base has a line more above it in d.ts, and a.ts shows one more change above the finding's.
+  const now = based({ ...was, files: [del(['new', 'x', 'bad()']), { path: 'a.ts', hunks: [...file('a.ts', ['y'], 1).hunks!, ...file('a.ts', ['charge()'], 5).hunks!] }] } as Review, 'e')
+  const { review, asks } = carryReview(was, now)
+  assert.deepEqual([review.notes[0]!.line, review.notes[0]!.unconfirmed], [2, true])
+  assert.deepEqual(Object.values(asks), [{ from: { sha: 'c'.repeat(40), path: 'd.ts' }, to: { sha: 'e'.repeat(40), path: 'd.ts' } }])
+  assert.deepEqual([review.findings[0]!.line, review.findings[0]!.unconfirmed], [5, undefined])
+  // Read, the base's own diff puts it one line down.
+  const map = { path: 'd.ts', hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ type: 'add' as const, newNo: 1, text: 'new' }] }] }
+  const carried = carryReview(was, now, { [Object.keys(asks)[0]!]: map }).review.notes[0]!
+  assert.deepEqual([carried.line, carried.unconfirmed], [3, undefined])
 })

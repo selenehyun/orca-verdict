@@ -109,11 +109,11 @@ function nextRound(fresh: Review, oldText?: string): Review | undefined {
   const old = parseReview(oldText)
   if (!old.ok) return undefined
   const o = old.review
-  // Another PR's file under this name (ids are cut at 80 characters): never this PR's round.
-  if (o.github && !samePr(o.github, fresh.github)) return undefined
+  // Another PR's file under this name (ids are cut at 80 characters), or a local review named so: never this PR's round.
+  if (!o.github || !samePr(o.github, fresh.github)) return undefined
   // The very same diff, line for line: every anchor (either side) still holds. A retarget or a file the rebuild
   // could not read this time is another round; the earlier file stays as it is.
-  if (o.github?.headSha === fresh.github.headSha && !changedFiles(o.files, fresh.files).length)
+  if (o.github.headSha === fresh.github.headSha && !changedFiles(o.files, fresh.files).length)
     return { ...o, title: fresh.title, summary: fresh.summary, github: fresh.github, ...(o.id ?? fresh.id ? { id: o.id ?? fresh.id } : {}) }
   const written = o.findings.length || o.notes.length || o.status !== 'open' || WRITTEN.some((k) => o[k] !== undefined)
   return written ? undefined : fresh
