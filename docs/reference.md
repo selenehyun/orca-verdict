@@ -54,6 +54,7 @@ sequenceDiagram
 | `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
+| `scripts/check.sh` | Every local check in order (tsc, plugin test/check/validate, smoke); run once before pushing |
 | `scripts/docs.mjs`, `src/docs.ts` | Write the generated parts of this file: the [settings table](#settings) from `orca-plugin.json` and the MCP tool table from `mcp/tools.ts` (via the bundle). `src/docs.test.ts` fails while they are out of date |
 | `assets/` | The plugin icon and the light and dark screenshots on its Orca page (taken with `scripts/shots/`) |
 | `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
@@ -363,6 +364,7 @@ A `decide` finding comes back `accepted` with `decision.choice`: fix it that way
 ## Develop
 
 ```sh
+sh scripts/check.sh                # tsc, test, check, validate and smoke below, once before pushing
 npx tsc -p .
 orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
 orca plugin check . --json
@@ -397,7 +399,7 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 ## Parallel development
 
-One worktree per task, each on its own branch with a PR into `main`. A new worktree gets `orca plugin types .` from `orca.yaml`, so `npx tsc -p .`, `orca plugin test`, `check` and `validate` work at once; use `scripts/shots/` for anything visual.
+The agent rules (checks, rebasing, PRs, shots) are in [AGENTS.md](../AGENTS.md). One worktree per task, each on its own branch with a PR into `main`. A new worktree runs `orca plugin types .` from `orca.yaml` and agents wait for it (`setupAgentStartupPolicy: wait-for-setup`), so `sh scripts/check.sh` works at once; use `scripts/shots/` for anything visual.
 
 Only the main checkout is loaded in Orca. The dev plugin key `local.verdict` is the same for every folder, so the last folder loaded wins, and `~/.verdict/mcp-server` (the path every agent's MCP entry reads) is one per machine. Never run `orca plugin dev load` (or `dev watch`) from a task worktree: it would swap the plugin and MCP server everyone is using to that branch. Live checks in Orca happen on `main` after the PR is merged.
 

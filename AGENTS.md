@@ -1,0 +1,34 @@
+# Checks
+
+- Run `sh scripts/check.sh` once, right before pushing. It runs tsc, `orca plugin test`, `check`, `validate` and `scripts/smoke.mjs`, and stops at the first failure.
+- While iterating, run only what you touched ([Develop](docs/reference.md#develop)).
+- If a check fails, fix the cause before re-running. If it fails twice, stop and report.
+
+# Repo rules
+
+- **Never load the plugin.** No `orca plugin dev load|reload|unload|watch`, no `--approve`. Only the owner's main checkout is loaded in Orca; it is reloaded after merges ([why](docs/reference.md#parallel-development)).
+- **Shots:** use the headless harness in `scripts/shots/` with the seeded sample reviews only, never real repos' data. Never show, focus or activate the owner's Orca window.
+- **UI PRs:** review your shots with [docs/ux-review.md](docs/ux-review.md) and put its "Top fixes" in your report, not the PR conversation.
+- **Host APIs:** read `orca skills get orca-plugin-authoring` (and `--reference testing|workflow|recipes|host-api`) instead of guessing. Follow the official template and recipe patterns.
+- **Parallel development:** one worktree and branch per task. Rebase on `origin/main` before opening the PR and again before merging. Keep diffs focused; never drop others' work when resolving conflicts.
+- **PRs:** fill in [the template](.github/pull_request_template.md). Self-review results are recorded only by ticking its box, never as PR comments.
+- **Progress:** mark your worktree when implementation is done, the PR is open, and it is merged:
+  `orca worktree set --worktree active --workspace-status in-progress|in-review|completed --comment '<what just happened; next step>' --json`
+- **Manifest:** a change to commands, keybindings, hooks or capabilities changes the approval fingerprint. Say so in the PR.
+
+# Tests
+
+Tests are the exception. Prove a change by running it (shot, smoke script, CLI), not by committing a test.
+
+- Keep a test only if it fails when your change is reverted, and its expected values are hardcoded.
+- Call real code with minimal mocks; size it to the change (a one-line fix gets about one case).
+- Never: tests that assert only mock calls, pin constants/defaults/copy/translations, use production logic as the oracle (`expect(out).toBe(buildX(input))`), or count work and wall time.
+- No exports, wrappers or code paths only for tests.
+
+More in Orca's [test anti-patterns](https://github.com/stablyai/orca/blob/main/docs/agents-md-refs/test-antipatterns.md).
+
+# Footguns
+
+- `orca plugin validate` checks host calls only in the first 64 files the entries load, and does not follow a folder import such as `./cursor`. The repo is at that limit (`src/validate.test.ts` fails on the warning): fold a small helper into its neighbour instead of adding a file.
+- `~/.verdict/mcp-server` and the dev key `local.verdict` are one per machine: loading from a worktree swaps them for every agent.
+- Shortcuts: never hard-code `metaKey`; use the platform modifier (Cmd on macOS, Ctrl elsewhere).
