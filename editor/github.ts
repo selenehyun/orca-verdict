@@ -247,10 +247,16 @@ const freshen = () =>
     if (load.unpushed) return host.flash(t('gh.unpushed', { n: load.unpushed }))
     // The PR the load found (a checkout review's own branch PR), not whatever the workspace has checked out now.
     const { pr } = load
-    const { review: fresh } = await whole('gh.fresh', { github: { owner: pr.owner, repo: pr.repo, number: pr.number }, ...(review.repo ? { checkout: host.where() } : {}) }, LONG)
+    const of = { github: { owner: pr.owner, repo: pr.repo, number: pr.number }, ...(review.repo ? { checkout: host.where() } : {}) }
+    const { review: fresh } = await whole('gh.fresh', of, LONG)
+    const before = r()
+    if (!before) return
+    const { asks } = carryReview(before, fresh)
+    // Unread, those places are marked unconfirmed instead.
+    const { maps } = Object.keys(asks).length ? await whole('gh.lines', { ...of, asks }, LONG).catch((e: unknown) => (console.warn('places not read', e), { maps: {} })) : { maps: {} }
     const now = r()
     if (!now) return
-    const { review: next, changed, lost } = carryReview(now, fresh)
+    const { review: next, changed, lost } = carryReview(now, fresh, maps)
     // A finding whose line the new diff no longer holds (its code gone, or its file) would sit on other code or
     // make the file unreadable: that round opens as its own file instead, as opening the PR again does, and this
     // one stays as it is.

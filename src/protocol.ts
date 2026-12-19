@@ -10,7 +10,7 @@ import type { ScreenState } from './cursor/screen'
 import type { PlanSource, ReviewBrief } from './director'
 import type { PrWarm } from './pr-prompt'
 import type { GithubSource } from './format'
-import type { GhLoad, Parts } from './gh-model'
+import type { GhLoad, Maps, Parts, Versions } from './gh-model'
 import type { Applied, Mutation } from './github'
 
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
@@ -93,6 +93,8 @@ declare module 'orca' {
     /** 새로고침: the PR's review built from GitHub at its current head; nothing written. `checkout` (a checkout review): its
      *  clone gets the head too, since the review then reads code there at that commit; refused when it cannot. */
     'gh.fresh': { input: { github: { owner: string; repo: string; number: number }; checkout?: { workspacePath?: string } }; output: { review: Review } | Parts }
+    /** 새로고침: the diffs of single files between the two commits, where the PR's two diffs cannot tell a place; one that cannot be read is missing. */
+    'gh.lines': { input: { github: { owner: string; repo: string; number: number }; checkout?: { workspacePath?: string }; asks: Record<string, Versions> }; output: { maps: Maps } | Parts }
     /** Builds the PR's review from GitHub (no checkout) in the workspace and opens it. */
     'gh.openPr': { input: { url: string; workspacePath?: string }; output: { file: string } }
     /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */

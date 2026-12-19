@@ -71,7 +71,28 @@ test('새로고침 of a checkout review brings the PR head into its clone before
     await assert.rejects(handlers['gh.fresh']!({ github, checkout: {} }))
     await handlers['gh.fresh']!({ github }) // a PR opened by URL reads no clone
   })
-  for (const d of [origin.root, clone]) await rm(d, { recursive: true, force: true })
+  // The PR's repo is a remote whose URL does not say so (an SSH host alias); origin, the person's fork, has no such PR.
+  const pushed = await sha(origin.root, 'feature')
+  await run(clone, ['update-ref', '-d', 'refs/remotes/origin/pr/3'])
+  await run(clone, ['remote', 'rename', 'origin', 'upstream'])
+  const fork = await makeRepo()
+  await run(clone, ['remote', 'add', 'origin', fork.root])
+  await origin.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'next')
+  await origin.git('update-ref', 'refs/pull/3/head', 'feature')
+  const next = await sha(origin.root, 'feature')
+  await withGh(prApi('o', next, await sha(origin.root, 'main')), async () => {
+    assert.equal((await handlers['gh.fresh']!({ github, checkout: {} })).review.github.headSha, next)
+    assert.equal(await has(next), true)
+  })
+  // gh.lines: a file's own diff between two commits, from the clone; what it cannot read is left out.
+  await withGh(`return [1, 'HTTP/2.0 404 Not Found\\nX-Fake: 1\\n\\n{}']`, async () => {
+    const at = (c: string, path: string) => ({ sha: c, path })
+    const main = await sha(origin.root, 'main')
+    const asks = { 'head:src/a.ts': { from: at(main, 'src/a.ts'), to: at(pushed, 'src/a.ts') }, 'head:gone.ts': { from: at(main, 'gone.ts'), to: at(pushed, 'gone.ts') } }
+    const { maps } = (await (handlers['gh.lines'] as unknown as (i: object) => Promise<{ maps: Record<string, { hunks: { header: string }[] }> }>)({ github, checkout: {}, asks }))
+    assert.deepEqual(Object.entries(maps).map(([k, f]) => [k, f.hunks.map((h) => h.header)]), [['head:src/a.ts', ['@@ -1,3 +1,4 @@']]])
+  })
+  for (const d of [origin.root, clone, fork.root]) await rm(d, { recursive: true, force: true })
 })
 
 test("a review's checks are its own branch's PR's, with the commit they ran on", async () => {

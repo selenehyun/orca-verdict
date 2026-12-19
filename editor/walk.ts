@@ -10,7 +10,7 @@ import { withQuote } from '../src/cursor/interact'
 import { coded, locale, t, text as textOf } from '../src/i18n'
 import { whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
-import { type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
+import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { act, current, currentId, cursor, diffEl, draft, flash, focusFinding, hub, inWorkspace, mode, openMode, render, review, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
 import { addZone, button, h, newId, now, sections } from './diff'
@@ -505,14 +505,15 @@ export async function refreshChecks() {
   if (!out || review?.repo?.head !== r.repo.head) return
   gh = { head: r.repo.head, ...(out.sha ? { sha: out.sha } : {}), items: out.items, ...(out.reason ? { reason: out.reason } : {}), at: Date.now() }
   render()
-  if ([...ghItems(review), ...(review?.checks?.items ?? [])].some((c) => c.status === 'pending')) checksTimer = window.setTimeout(() => void refreshChecks(), 30_000)
+  if ([...ghItems(review), ...agentItems(review?.checks)].some((c) => c.status === 'pending')) checksTimer = window.setTimeout(() => void refreshChecks(), 30_000)
 }
 const CHECK_GLYPH: Record<CheckStatus, string> = { pass: '✓', fail: '✕', pending: '◌', skipped: '–' }
 export function checksPill(r: Review) {
-  const own = r.checks?.items ?? []
+  const own = agentItems(r.checks)
+  const earlier = r.checks?.earlier ? r.checks.items : []
   const s = checkSummary([...own, ...ghItems(r)])
-  if (s.state === 'none') return null
-  const label = s.state === 'fail' ? t('checks.fail', { n: s.failed }) : s.state === 'pending' ? t('checks.pending') : s.state === 'skipped' ? t('checks.skipped') : t('checks.pass')
+  if (s.state === 'none' && !earlier.length) return null
+  const label = s.state === 'none' ? t('checks.earlier') : s.state === 'fail' ? t('checks.fail', { n: s.failed }) : s.state === 'pending' ? t('checks.pending') : s.state === 'skipped' ? t('checks.skipped') : t('checks.pass')
   const toggle = () => ((checksOpen = !checksOpen), render())
   const list = (title: string, items: ProjectCheck[]) =>
     items.length
@@ -545,6 +546,7 @@ export function checksPill(r: Review) {
           { class: 'checks-pop', role: 'dialog', 'aria-label': t('checks.aria') },
           h('div', { class: 'cost-head' }, h('b', {}, label), button(t('action.close'), { class: 'link' }, toggle)),
           list(t('checks.agent', { time: r.checks ? new Date(r.checks.at).toLocaleTimeString(locale()) : '' }), own),
+          list(t('checks.agentEarlier', { time: r.checks ? new Date(r.checks.at).toLocaleTimeString(locale()) : '' }), earlier),
           list(t('checks.github', { head: gh?.head ?? '' }), ghItems(r)),
           gh?.reason === 'noGh' ? h('p', { class: 'hint' }, t('checks.noGh')) : null
         )

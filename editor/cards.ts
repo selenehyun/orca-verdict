@@ -217,7 +217,7 @@ function cardParts(f: Finding) {
   const part = (k: Key, v?: string | HTMLElement | null) => (v ? [h('dt', {}, t(k)), h('dd', {}, v)] : [])
   const sugg = f.suggestion ? (f.suggestion.split('\n').some((l) => /^[+-]/.test(l)) ? miniDiff(f.suggestion) : f.suggestion) : null
   const edits = (f.edits ?? []).map((e) =>
-    h('div', { class: 'edit' }, h('div', { class: 'label' }, t('part.edit', { place: `${e.path.split('/').pop()}:${e.line}` })), miniDiff([...e.before.split('\n').map((l) => `-${l}`), ...e.after.split('\n').map((l) => `+${l}`)].join('\n')))
+    h('div', { class: 'edit' }, h('div', { class: 'label' }, t('part.edit', { place: `${e.path.split('/').pop()}:${e.line}` }), e.unconfirmed ? h('span', { class: 'unverified-why' }, t('check.unconfirmed')) : null), miniDiff([...e.before.split('\n').map((l) => `-${l}`), ...e.after.split('\n').map((l) => `+${l}`)].join('\n')))
   )
   return h(
     'dl',
@@ -580,7 +580,7 @@ function askMoreRow(atStep = false) {
 }
 
 export function renderNote(n: Note) {
-  return h('div', { class: 'note', role: 'note' }, h('b', {}, t('note.label')), n.text, n.exportToPr ? t('note.export') : '')
+  return h('div', { class: 'note', role: 'note' }, h('b', {}, t('note.label')), n.text, n.exportToPr ? t('note.export') : '', n.unconfirmed ? h('span', { class: 'unverified-why' }, t('check.unconfirmed')) : null)
 }
 
 // Typing (questions, notes, dismiss reasons) happens in the bar, outside Monaco, so the editor's own

@@ -91,6 +91,7 @@ var en = {
   "check.missingAt": "{what} ({ref}:{path})",
   "check.noLines": "Line {range} missing (the file has {n})",
   "check.mismatch": "Line {line} differs from the quote",
+  "check.unconfirmed": "Place not confirmed after the refresh",
   "walk.done": "You've seen the explanation. Now decide",
   "walk.where": "Step {at}/{n} \xB7 {place}",
   "walk.prev": "\u2190 Previous",
@@ -373,6 +374,8 @@ var en = {
   "checks.pending": "Checks running",
   "checks.aria": "Project checks",
   "checks.agent": "Run by the fix agent \xB7 {time}",
+  "checks.agentEarlier": "Run by the fix agent on an earlier commit \xB7 {time}",
+  "checks.earlier": "Checks from before",
   "checks.github": "GitHub \xB7 PR of {head}",
   "checks.noGh": "GitHub checks aren't shown: gh wasn't found.",
   "checks.st.pass": "passed",
@@ -705,6 +708,7 @@ var es = {
   "check.noFile": "Archivo no encontrado",
   "check.noLines": "Falta la l\xEDnea {range} (el archivo tiene {n})",
   "check.mismatch": "La l\xEDnea {line} no coincide con la cita",
+  "check.unconfirmed": "Posici\xF3n sin confirmar tras actualizar",
   "walk.done": "Ya viste la explicaci\xF3n. Ahora decide",
   "walk.where": "Paso {at}/{n} \xB7 {place}",
   "walk.prev": "\u2190 Anterior",
@@ -981,6 +985,8 @@ var es = {
   "checks.pending": "Comprobaciones en curso",
   "checks.aria": "Comprobaciones del proyecto",
   "checks.agent": "Ejecutadas por el agente de correcci\xF3n \xB7 {time}",
+  "checks.agentEarlier": "Ejecutadas por el agente de correcci\xF3n en un commit anterior \xB7 {time}",
+  "checks.earlier": "Comprobaciones anteriores",
   "checks.github": "GitHub \xB7 PR de {head}",
   "checks.noGh": "No se muestran las comprobaciones de GitHub: no se encontr\xF3 gh.",
   "checks.st.pass": "superada",
@@ -1312,6 +1318,7 @@ var fr = {
   "check.noFile": "Fichier introuvable",
   "check.noLines": "Ligne {range} absente (le fichier en compte {n})",
   "check.mismatch": "La ligne {line} diff\xE8re de la citation",
+  "check.unconfirmed": "Emplacement non confirm\xE9 apr\xE8s l\u2019actualisation",
   "walk.done": "Vous avez vu l'explication. \xC0 vous de d\xE9cider",
   "walk.where": "\xC9tape {at}/{n} \xB7 {place}",
   "walk.prev": "\u2190 Pr\xE9c\xE9dent",
@@ -1588,6 +1595,8 @@ var fr = {
   "checks.pending": "V\xE9rifications en cours",
   "checks.aria": "V\xE9rifications du projet",
   "checks.agent": "Lanc\xE9es par l'agent de correction \xB7 {time}",
+  "checks.agentEarlier": "Lanc\xE9es par l'agent de correction sur un commit ant\xE9rieur \xB7 {time}",
+  "checks.earlier": "V\xE9rifications ant\xE9rieures",
   "checks.github": "GitHub \xB7 PR de {head}",
   "checks.noGh": "Les v\xE9rifications GitHub ne s'affichent pas : gh est introuvable.",
   "checks.st.pass": "r\xE9ussie",
@@ -1919,6 +1928,7 @@ var ja = {
   "check.noFile": "\u30D5\u30A1\u30A4\u30EB\u306A\u3057",
   "check.noLines": "{range} \u884C\u76EE\u304C\u3042\u308A\u307E\u305B\u3093\uFF08\u30D5\u30A1\u30A4\u30EB\u306F {n} \u884C\uFF09",
   "check.mismatch": "{line} \u884C\u76EE\u306E\u30B3\u30FC\u30C9\u304C\u5F15\u7528\u3068\u4E00\u81F4\u3057\u307E\u305B\u3093",
+  "check.unconfirmed": "\u66F4\u65B0\u5F8C\u306E\u4F4D\u7F6E\u3092\u78BA\u8A8D\u3067\u304D\u307E\u305B\u3093",
   "walk.done": "\u8AAC\u660E\u3092\u6700\u5F8C\u307E\u3067\u898B\u307E\u3057\u305F\u3002\u5224\u65AD\u3057\u3066\u304F\u3060\u3055\u3044",
   "walk.where": "\u30B9\u30C6\u30C3\u30D7 {at}/{n} \xB7 {place}",
   "walk.prev": "\u2190 \u524D\u3078",
@@ -2195,6 +2205,8 @@ var ja = {
   "checks.pending": "\u30C1\u30A7\u30C3\u30AF\u5B9F\u884C\u4E2D",
   "checks.aria": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u30C1\u30A7\u30C3\u30AF",
   "checks.agent": "\u4FEE\u6B63\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u5B9F\u884C \xB7 {time}",
+  "checks.agentEarlier": "\u4FEE\u6B63\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u4EE5\u524D\u306E\u30B3\u30DF\u30C3\u30C8\u3067\u5B9F\u884C \xB7 {time}",
+  "checks.earlier": "\u4EE5\u524D\u306E\u30B3\u30DF\u30C3\u30C8\u306E\u30C1\u30A7\u30C3\u30AF",
   "checks.github": "GitHub \xB7 {head} \u306E PR",
   "checks.noGh": "gh \u304C\u898B\u3064\u304B\u3089\u306A\u3044\u305F\u3081 GitHub \u306E\u30C1\u30A7\u30C3\u30AF\u306F\u8868\u793A\u3067\u304D\u307E\u305B\u3093\u3002",
   "checks.st.pass": "\u6210\u529F",
@@ -2526,6 +2538,7 @@ var ko = {
   "check.missingAt": "{what} ({ref}:{path})",
   "check.noLines": "{range}\uD589 \uC5C6\uC74C (\uD30C\uC77C {n}\uD589)",
   "check.mismatch": "{line}\uD589 \uCF54\uB4DC\uAC00 \uC778\uC6A9\uACFC \uB2E4\uB984",
+  "check.unconfirmed": "\uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uC704\uCE58\uB97C \uD655\uC778\uD558\uC9C0 \uBABB\uD568",
   "walk.done": "\uC124\uBA85\uC744 \uB2E4 \uBD24\uC5B4\uC694. \uC774\uC81C \uD310\uB2E8\uD574 \uC8FC\uC138\uC694",
   "walk.where": "\uB2E8\uACC4 {at}/{n} \xB7 {place}",
   "walk.prev": "\u2190 \uC774\uC804",
@@ -2802,6 +2815,8 @@ var ko = {
   "checks.pending": "\uAC80\uC0AC \uC911",
   "checks.aria": "\uD504\uB85C\uC81D\uD2B8 \uAC80\uC0AC",
   "checks.agent": "\uC218\uC815 \uC5D0\uC774\uC804\uD2B8\uAC00 \uC2E4\uD589 \xB7 {time}",
+  "checks.agentEarlier": "\uC218\uC815 \uC5D0\uC774\uC804\uD2B8\uAC00 \uC774\uC804 \uCEE4\uBC0B\uC5D0\uC11C \uC2E4\uD589 \xB7 {time}",
+  "checks.earlier": "\uC774\uC804 \uCEE4\uBC0B\uC758 \uAC80\uC0AC",
   "checks.github": "GitHub \xB7 {head}\uC758 PR",
   "checks.noGh": "gh\uB97C \uCC3E\uC9C0 \uBABB\uD574 GitHub \uAC80\uC0AC\uB294 \uBCF4\uC774\uC9C0 \uC54A\uC544\uC694.",
   "checks.st.pass": "\uD1B5\uACFC",
@@ -3133,6 +3148,7 @@ var pt = {
   "check.noFile": "Arquivo n\xE3o encontrado",
   "check.noLines": "Linha {range} ausente (o arquivo tem {n})",
   "check.mismatch": "A linha {line} difere da cita\xE7\xE3o",
+  "check.unconfirmed": "Local n\xE3o confirmado ap\xF3s atualizar",
   "walk.done": "Voc\xEA viu a explica\xE7\xE3o. Agora decida",
   "walk.where": "Etapa {at}/{n} \xB7 {place}",
   "walk.prev": "\u2190 Anterior",
@@ -3409,6 +3425,8 @@ var pt = {
   "checks.pending": "Verifica\xE7\xF5es em andamento",
   "checks.aria": "Verifica\xE7\xF5es do projeto",
   "checks.agent": "Executadas pelo agente de corre\xE7\xE3o \xB7 {time}",
+  "checks.agentEarlier": "Executadas pelo agente de corre\xE7\xE3o em um commit anterior \xB7 {time}",
+  "checks.earlier": "Verifica\xE7\xF5es anteriores",
   "checks.github": "GitHub \xB7 PR de {head}",
   "checks.noGh": "As verifica\xE7\xF5es do GitHub n\xE3o aparecem: o gh n\xE3o foi encontrado.",
   "checks.st.pass": "aprovada",
@@ -3740,6 +3758,7 @@ var zh = {
   "check.noFile": "\u6587\u4EF6\u4E0D\u5B58\u5728",
   "check.noLines": "\u7B2C {range} \u884C\u4E0D\u5B58\u5728\uFF08\u6587\u4EF6\u5171 {n} \u884C\uFF09",
   "check.mismatch": "\u7B2C {line} \u884C\u4EE3\u7801\u4E0E\u5F15\u7528\u4E0D\u4E00\u81F4",
+  "check.unconfirmed": "\u5237\u65B0\u540E\u672A\u80FD\u786E\u8BA4\u4F4D\u7F6E",
   "walk.done": "\u8BB2\u89E3\u5DF2\u770B\u5B8C\u3002\u73B0\u5728\u8BF7\u5224\u65AD",
   "walk.where": "\u6B65\u9AA4 {at}/{n} \xB7 {place}",
   "walk.prev": "\u2190 \u4E0A\u4E00\u6B65",
@@ -4016,6 +4035,8 @@ var zh = {
   "checks.pending": "\u68C0\u67E5\u8FDB\u884C\u4E2D",
   "checks.aria": "\u9879\u76EE\u68C0\u67E5",
   "checks.agent": "\u7531\u4FEE\u590D\u667A\u80FD\u4F53\u8FD0\u884C \xB7 {time}",
+  "checks.agentEarlier": "\u7531\u4FEE\u590D\u667A\u80FD\u4F53\u5728\u8F83\u65E9\u7684\u63D0\u4EA4\u4E0A\u8FD0\u884C \xB7 {time}",
+  "checks.earlier": "\u8F83\u65E9\u63D0\u4EA4\u7684\u68C0\u67E5",
   "checks.github": "GitHub \xB7 {head} \u7684 PR",
   "checks.noGh": "\u672A\u627E\u5230 gh\uFF0C\u65E0\u6CD5\u663E\u793A GitHub \u68C0\u67E5\u3002",
   "checks.st.pass": "\u901A\u8FC7",
@@ -4496,6 +4517,7 @@ var REQUEST_KINDS = ["more", "trace", "question"];
 var ANSWER_CHOICES = ["why", "path", "fix", "more"];
 var isRepoPath = (v) => typeof v === "string" && v.trim() !== "" && !/^[\\/]|^[A-Za-z]:|^-/.test(v) && !v.split(/[\\/]/).includes("..") && !v.includes("\0");
 var isRepoSlug = (owner, repo) => typeof owner === "string" && /^[A-Za-z0-9_-]+$/.test(owner) && typeof repo === "string" && /^[A-Za-z0-9._-]+$/.test(repo) && repo !== "." && repo !== "..";
+var unconfirmedOf = (o) => o.unconfirmed === true ? { unconfirmed: true } : {};
 var MAX_ERRORS = 20;
 var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isLineNo = (v) => Number.isInteger(v) && v > 0;
@@ -4702,7 +4724,7 @@ function parseReview(text2) {
       if (!isLineNo(n.line)) err(`${at2}.line: expected a positive integer`);
       if (n.exportToPr !== void 0 && typeof n.exportToPr !== "boolean") err(`${at2}.exportToPr: expected a boolean`);
       if (id && file && ntext && nat && isLineNo(n.line))
-        notes.push({ id, file, line: n.line, text: ntext, at: nat, ...n.exportToPr === true ? { exportToPr: true } : {} });
+        notes.push({ id, file, line: n.line, text: ntext, at: nat, ...n.exportToPr === true ? { exportToPr: true } : {}, ...unconfirmedOf(n) });
     });
   const opt = (o, k) => typeof o[k] === "string" && o[k].trim() ? { [k]: o[k] } : {};
   let createdBy;
@@ -4748,7 +4770,7 @@ function parseReview(text2) {
     const c = data.checks;
     const items = isObj3(c) && typeof c.at === "string" ? checksOf(c.items) : "expected { at, items }";
     if (typeof items === "string") err(`$.checks: ${items}`);
-    else checks = { at: c.at, items };
+    else checks = { at: c.at, items, ...typeof c.commit === "string" ? { commit: c.commit } : {}, ...c.earlier === true ? { earlier: true } : {} };
   }
   let github;
   if (data.github !== void 0) {
@@ -4800,6 +4822,7 @@ function parseV4(f, at2, err) {
     if (typeof f[k] !== "string") return err(`${at2}.${k}: expected a string`);
     if (f[k].trim()) out[k] = f[k];
   };
+  Object.assign(out, unconfirmedOf(f));
   s("background");
   s("consequence");
   s("quote");
@@ -4827,7 +4850,7 @@ function parseV4(f, at2, err) {
       out.edits = f.edits.flatMap((e, i) => {
         if (!isObj3(e) || !isRepoPath(e.path) || !isLineNo(e.line) || typeof e.before !== "string" || typeof e.after !== "string")
           return err(`${at2}.edits[${i}]: expected { path, line, before, after }`), [];
-        return [{ path: e.path, line: e.line, before: e.before, after: e.after }];
+        return [{ path: e.path, line: e.line, before: e.before, after: e.after, ...unconfirmedOf(e) }];
       });
   }
   if (f.revisit !== void 0) {
@@ -4898,7 +4921,7 @@ function parseExplain(raw, at2, err, fix = () => {
     if (o.endLine !== void 0 && (!isLineNo(o.endLine) || o.endLine < o.line)) return bad(".endLine: expected an integer >= line");
     if (typeof o.note !== "string" || !o.note.trim()) return bad(".note: expected a non-empty string");
     if (o.snippet !== void 0 && typeof o.snippet !== "string") return bad(".snippet: expected a string");
-    return { path: o.path, ref: o.ref, line: o.line, ...isLineNo(o.endLine) ? { endLine: o.endLine } : {}, note: o.note, ...typeof o.snippet === "string" ? { snippet: o.snippet } : {} };
+    return { path: o.path, ref: o.ref, line: o.line, ...isLineNo(o.endLine) ? { endLine: o.endLine } : {}, note: o.note, ...typeof o.snippet === "string" ? { snippet: o.snippet } : {}, ...unconfirmedOf(o) };
   };
   const stepIds = /* @__PURE__ */ new Set();
   const idOf = (o, fallback, pat) => {
@@ -6069,6 +6092,7 @@ ${unexplained.join("\n")}`);
   const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
   if (typeof usage === "string") fail(usage);
   const checks = args.checks === void 0 ? void 0 : checksOf(args.checks);
+  const head = checks && commit !== void 0 ? (await run(root, ["rev-parse", "--verify", "--quiet", `${commit}^{commit}`]).catch(() => "")).trim() : "";
   if (typeof checks === "string") fail(`checks${checks.startsWith("[") ? "" : ": "}${checks}`);
   await updateReview(file, (r2) => {
     if (r2.status === "open") return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"';
@@ -6078,7 +6102,7 @@ ${unexplained.join("\n")}`);
     return {
       ...r2,
       ...usage && typeof usage !== "string" ? { agentUsage: { ...r2.agentUsage, fix: addAgentUsage(r2.agentUsage?.fix, usage) } } : {},
-      ...checks && typeof checks !== "string" ? { checks: { at: at2, items: checks } } : {},
+      ...checks && typeof checks !== "string" ? { checks: { at: at2, items: checks, ...head ? { commit: head } : {} } } : {},
       status,
       findings: r2.findings.map((f) => byId.has(f.id) ? { ...f, fix: { ...commit === void 0 ? { base } : { commit }, hunks: byId.get(f.id), at: at2, notes: notesById.get(f.id) } } : f)
     };
@@ -6215,7 +6239,7 @@ Poll review_get_decisions and review_get_explain_requests.
 - Explain requests: answer each with review_add_explain_steps, with code steps and traces whose snippets are copied from the real files, and mark the requests they answer.
 
 ## 3. Fix
-Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones, run the project's checks, and call review_attach_fix with the checks, explaining every changed hunk (the finding it serves, or a one-line reason). Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
+Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones (an edit with unconfirmed: true may no longer fit at its line: find its before text in the file first), run the project's checks, and call review_attach_fix with the checks, explaining every changed hunk (the finding it serves, or a one-line reason). Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
 
 ## When Verdict asks
 - A question from Verdict's inline box names an id: answer it with review_reply.

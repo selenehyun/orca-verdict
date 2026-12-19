@@ -153,7 +153,8 @@ When the review changed while you were away (or while it was open), a bar under 
 
 The header shows the project's checks when there are any: `검사 통과`, `검사 n개 실패`, `검사 중` or `검사 생략` (every check skipped); click for the list (name, status, link opened in the browser). Two sources:
 
-- What the fix agent ran: `review_attach_fix` takes `checks: [{ name, status: pass|fail|pending|skipped, url? }]` (stored as `checks`, replaced on each report). `FIX_PROMPT` and the tool description ask for it.
+- What the fix agent ran: `review_attach_fix` takes `checks: [{ name, status: pass|fail|pending|skipped, url? }]` (stored as `checks`, replaced on each report). `FIX_PROMPT` and the tool description ask for it. After a refresh to a commit they did not run on they stay, with `earlier: true`, and show as `이전 커밋의 검사`.
+- Where lines go on **새로고침** has one answer, `place()` in `src/gh-model.ts`: the PR's two diffs first, then the file's own diff between the old and the new commit (`gh.lines`: the clone's git, else GitHub's file contents). A suggested edit, note or explain place neither can tell keeps its old line and gets `unconfirmed: true`, shown as `새로고침 후 위치를 확인하지 못함`; nothing is dropped. A finding still to decide follows only lines whose neighbours did not change, else it stays with its old round.
 - For a review with `repo.head`, GitHub's checks on the PR of that branch: the worker runs `gh pr checks <head> --json name,bucket,link` in the workspace (`gh` on PATH, else `/opt/homebrew/bin` or `/usr/local/bin`). No new capability: the worker already runs git. Without gh the list says so; without a PR nothing shows. It is read when the review opens and when the agent reports, then every 30 s while a check still runs, and stops once all have ended.
 
 ### 에이전트에게 고치게 하기

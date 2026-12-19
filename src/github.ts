@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { coded } from './i18n'
 import { isSafeRef, parseUnifiedDiff, run } from './git'
 import type { ReviewFile, Review } from './format'
-import { parsePrUrl, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrMeta, type ViewedState } from './gh-model'
+import { parsePrUrl, samePr, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrMeta, type ViewedState } from './gh-model'
 
 export type ExecResult = { code: number; stdout: string; stderr: string; missing?: boolean }
 export type Exec = (args: string[], stdin?: string) => Promise<ExecResult>
@@ -483,7 +483,7 @@ function patchHunks(patch: string) {
 }
 
 /** Two texts → hunks, with git's own diff on temp files (no repository needed). */
-async function diffTexts(base: string, head: string) {
+export async function diffTexts(base: string, head: string) {
   const dir = await mkdtemp(join(tmpdir(), 'verdict-'))
   try {
     await writeFile(join(dir, 'a'), base)
@@ -494,6 +494,10 @@ async function diffTexts(base: string, head: string) {
     await rm(dir, { recursive: true, force: true })
   }
 }
+
+/** A file's text at a commit, from GitHub. */
+export const fileAt = (gh: GitHub, ref: PrRef, path: string, sha: string) =>
+  gh.request(`repos/${ref.owner}/${ref.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`, { accept: 'application/vnd.github.raw' }).then((r) => r.body)
 
 export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review> {
   type Pull = { title: string; body: string | null; html_url: string; changed_files: number; head: { sha: string }; base: { sha: string; ref?: string } }
@@ -518,10 +522,7 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
   }
   const { items, more } = list
   if (!items.length) throw new GhError('invalid', 'the pull request changes no files')
-  const contents = async (path: string, sha: string) => {
-    const r = await gh.request(`repos/${ref.owner}/${ref.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`, { accept: 'application/vnd.github.raw' })
-    return r.body
-  }
+  const contents = (path: string, sha: string) => fileAt(gh, ref, path, sha)
   // GitHub's PR diff is against the merge base, not base's tip: rebuilt files read their old side there (unknown:
   // they are `missing`, as base's tip would show base's own changes as the PR's), and line writes check it has not moved.
   const mergeBase = await mergeBaseOf(gh, ref, pull.base.sha, pull.head.sha).catch((e) => {
@@ -587,7 +588,12 @@ export async function openPrOfBranch(exec: Exec, branch: string, at?: string): P
   const r = await exec(['pr', 'list', '--head', branch, '--state', 'open', '--json', 'url,isCrossRepository,headRefOid', '--limit', '30'])
   if (r.missing || r.code !== 0) return undefined
   const prs = JSON.parse(r.stdout) as { url: string; isCrossRepository: boolean; headRefOid: string }[]
-  return parsePrUrl((prs.find((p) => at && p.headRefOid === at) ?? prs.find((p) => !p.isCrossRepository))?.url ?? '')
+  const found = prs.find((p) => at && p.headRefOid === at) ?? prs.find((p) => !p.isCrossRepository)
+  if (found || !prs.length) return parsePrUrl(found?.url ?? '')
+  // Only forks' PRs, none on this very commit: the person's own (from their fork, a commit ahead or behind) is the one gh
+  // resolves for the checked-out branch by its remote.
+  const own = await branchPr(exec).catch(() => undefined)
+  return prs.map((p) => parsePrUrl(p.url)).find((p) => p && own && samePr(p, own))
 }
 
 /** The PR of a checkout review's `head`: its own branch's, not whatever is checked out now; none is a `noPr` error. The

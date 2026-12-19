@@ -5,7 +5,16 @@ export const CHECK_STATUSES = ['pass', 'fail', 'pending', 'skipped'] as const
 export type CheckStatus = (typeof CHECK_STATUSES)[number]
 export type ProjectCheck = { name: string; status: CheckStatus; url?: string }
 /** As stored in the review: the fix agent's last report. */
-export type AgentChecks = { at: string; items: ProjectCheck[] }
+export type AgentChecks = {
+  at: string
+  items: ProjectCheck[]
+  /** The fix's commit they ran on; none for an uncommitted fix. */
+  commit?: string
+  /** 새로고침 moved the review past the commit they ran on: no word on the code shown. */
+  earlier?: true
+}
+/** The fix agent's checks that speak for the code shown. */
+export const agentItems = (c?: AgentChecks): ProjectCheck[] => (c && !c.earlier ? c.items : [])
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 

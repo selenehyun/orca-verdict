@@ -4,9 +4,9 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { GhError, GitHub, branchPr, buildRemoteReview, fetchAvatar, ghExec, listThreads, listViewed, mergeBaseOf, mutate, openPrOfBranch, prMeta, prOfHead, repoOf, type PrRef } from './github'
-import { checkoutBase, pageOf, parsePrInput, partsOf, samePr, type GhThread, type PrMeta, type ViewedState } from './gh-model'
-import { isSafeRef, run } from './git'
+import { GhError, GitHub, branchPr, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, listThreads, listViewed, mergeBaseOf, mutate, openPrOfBranch, prMeta, prOfHead, repoOf, type PrRef } from './github'
+import { checkoutBase, pageOf, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
+import { gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { parseReview, serializeReview, type Review } from './format'
@@ -25,9 +25,8 @@ const revParse = (cwd: string, ref: string) =>
   isSafeRef(ref)
     ? new Promise<string | undefined>((resolve) => execFile('git', ['-C', cwd, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], (e, out) => resolve(e ? undefined : String(out).trim())))
     : Promise.resolve(undefined)
-/** Brings the PR's head (and all before it) into the clone from the remote that is the PR's repo, on the ref a local worktree of it uses (pr-local.ts). */
-async function fetchPrHead(cwd: string, pr: PrRef): Promise<void> {
-  const remote = (await remotesOf(cwd)).find(([, url]) => repoOfRemote(url) === `${pr.owner}/${pr.repo}`.toLowerCase())?.[0] ?? 'origin'
+/** Brings the PR's head (and all before it) into the clone from `remote`, on the ref a local worktree of it uses (pr-local.ts). */
+async function fetchPrHead(cwd: string, remote: string, pr: PrRef): Promise<void> {
   await run(cwd, ['fetch', '--quiet', '--no-tags', remote, `+refs/pull/${pr.number}/head:refs/remotes/${remote}/pr/${pr.number}`])
 }
 /** The commits a checkout review is about to be pinned to are in its clone, fetched when missing; else it cannot be: its
@@ -37,10 +36,18 @@ async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[
     for (const sha of shas) if (sha && !(await revParse(cwd, sha))) return sha
     return undefined
   }
-  if (!(await missing())) return
-  await fetchPrHead(cwd, pr).catch((e: Error) => Promise.reject(new GhError('network', e.message)))
-  const left = await missing()
-  if (left) throw new GhError('network', `commit ${left.slice(0, 7)} is not in ${cwd} after git fetch`)
+  let left = await missing()
+  if (!left) return
+  // The remote that is the PR's repo first, then the others: one behind an SSH host alias does not show whose it is.
+  const isPrs = ([, url]: string[]) => repoOfRemote(url!) === `${pr.owner}/${pr.repo}`.toLowerCase()
+  const remotes = await remotesOf(cwd)
+  let failed: Error | undefined
+  for (const remote of new Set([...remotes.filter(isPrs), ...remotes].map(([name]) => name!))) {
+    await fetchPrHead(cwd, remote, pr).catch((e: Error) => (failed ??= e))
+    if (!(left = await missing())) return
+  }
+  if (failed) throw new GhError('network', failed.message)
+  throw new GhError('network', `commit ${left.slice(0, 7)} is not in ${cwd} after git fetch`)
 }
 /** Commits on `ref` that neither a remote-tracking branch nor the PR head has: the local work GitHub cannot show.
  *  The PR head counts too (a fork PR's checkout has no remote-tracking branch); when it is not here yet it is
@@ -48,7 +55,7 @@ async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[
 async function unpushedOf(cwd: string, ref: string, prHead: string, pr: PrRef): Promise<number> {
   if (!isSafeRef(ref)) return 0
   const count = () => run(cwd, ['rev-list', '--count', `${ref}^{commit}`, '--not', '--remotes', prHead]).catch(() => undefined)
-  const n = (await count()) ?? (await fetchPrHead(cwd, pr).then(count, () => undefined))
+  const n = (await count()) ?? (await ensureCommits(cwd, pr, [prHead]).then(count, () => undefined))
   return Number(n) || 0
 }
 
@@ -254,6 +261,29 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     } catch (e) {
       throw toError(e)
     }
+  })
+
+  // What the PR's two diffs cannot say of a place (src/gh-model.ts place): the file's own diff between the two commits, from the
+  // clone, else from GitHub (a review opened by URL; a pin the clone lost). One that cannot be read is left out: it stays unconfirmed.
+  orca.panels.handle('gh.lines', async ({ github, checkout, asks }) => {
+    const gh = new GitHub(ghExec())
+    const cwd = checkout && (await deps.resolveWorkspace(checkout.workspacePath)).path
+    const read = ({ sha, path }: Versions['from']) => {
+      const remote = () => fileAt(gh, github, path, sha)
+      return cwd ? gitShow(cwd, sha, path).catch(remote) : remote()
+    }
+    const maps: Maps = {}
+    for (const [key, { from, to }] of Object.entries(asks)) {
+      try {
+        const [a, b] = await Promise.all([read(from), read(to)])
+        const hunks = a === b ? [] : await diffTexts(a, b)
+        if (a !== b && !hunks.length) throw new Error('no text diff') // binary, or git failed
+        maps[key] = { path: to.path, hunks }
+      } catch (e) {
+        orca.log(`gh.lines ${key}: ${(e as Error).message}`)
+      }
+    }
+    return partsOf({ maps })
   })
 
   // The open dialog: what the input is (title, branch, matching projects), then the local worktree.

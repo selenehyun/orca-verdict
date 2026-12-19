@@ -1,6 +1,7 @@
 // 새로고침's carry-over (src/gh-model.ts): the new diff and head in, the person's work kept.
 import { assert, test } from 'orca/testing'
-import type { DiffLine, Finding, Review, ReviewFile } from './format'
+import { agentItems } from './checks'
+import { type DiffLine, type Finding, parseReview, type Review, type ReviewFile, serializeReview } from './format'
 import { carryReview } from './gh-model'
 import { mergeReview } from './merge'
 import { verifyPlace } from './explain'
@@ -78,7 +79,7 @@ test('a line the fresh diff now touches maps through it: kept as context, lost w
   assert.equal(carryReview(twice, { ...fresh, files: [other] } as Review).lost, true)
 })
 
-test('an explanation and an exact edit move with the code they name; where it changed, the step no longer verifies and the edit goes', () => {
+test('an explanation and an exact edit move with the code they name; where it changed, neither passes as confirmed', () => {
   const code = (id: string, line: number, over = {}) => ({ id, kind: 'code' as const, path: 'a.ts', ref: 'head' as const, line, note: 'n', ...over })
   const steps = [
     code('shown', 2),
@@ -94,7 +95,7 @@ test('an explanation and an exact edit move with the code they name; where it ch
   assert.equal((kept.explain!.answers![0]!.steps[0] as { line: number }).line, 3)
   assert.deepEqual(kept.edits!.map((e) => e.line), [3, 2])
   const gone = carryReview({ ...old, findings: [f] }, next).review.findings[0]!
-  assert.equal('edits' in gone, false)
+  assert.deepEqual(gone.edits!.map((e) => [e.line, e.unconfirmed]), [[2, true], [1, true]])
   assert.equal(verifyPlace(gone.explain!.steps[2] as never, 'new\nX\nbad()\n').ok, false)
 })
 
@@ -114,11 +115,10 @@ test('lines the tab read into a refs-only review are no moved diff: an agent wri
 test('a place no diff shows moves by the hunks above it, not to the same text elsewhere; once the merge base moved, what cannot be told no longer verifies', () => {
   const at = (path: string, ref: 'head' | 'base', line: number, snippet?: string) => ({ path, ref, line, note: 'n', ...(snippet ? { snippet } : {}) })
   const f = finding({ file: 'b.ts', line: 1, quote: 'same', edits: [{ path: 'a.ts', line: 200, before: 'bad()', after: 'good()' }], explain: { steps: [{ id: 's', kind: 'trace', hops: [at('a.ts', 'head', 200, 'bad()'), at('a.ts', 'head', 2), at('other.ts', 'head', 40), at('other.ts', 'base', 40, 'kept()')] }], requests: [] } })
-  const based = (r: Review, mergeBase: string) => ({ ...r, github: { ...r.github!, mergeBase: mergeBase.repeat(40) } })
-  const hops = (to: Review) => (carryReview(based({ ...old, findings: [f] }, 'c'), to).review.findings[0]!.explain!.steps[0] as { hops: { line: number; snippet?: string }[] }).hops.map((h) => [h.line, h.snippet])
-  assert.deepEqual(hops(based(fresh, 'c')), [[201, 'bad()'], [3, undefined], [40, undefined], [40, 'kept()']])
-  assert.deepEqual(hops(based(fresh, 'd')), [[201, 'bad()'], [3, undefined], [40, ''], [40, 'kept()']])
-  assert.equal(verifyPlace({ ...at('other.ts', 'head', 1), snippet: '' }, 'anything\n').ok, false)
+  const hops = (to: Review) => (carryReview(based({ ...old, findings: [f] }, 'c'), to).review.findings[0]!.explain!.steps[0] as { hops: { line: number; unconfirmed?: true }[] }).hops.map((h) => [h.line, h.unconfirmed])
+  assert.deepEqual(hops(based(fresh, 'c')), [[201, undefined], [3, undefined], [40, undefined], [40, undefined]])
+  assert.deepEqual(hops(based(fresh, 'd')), [[200, true], [3, undefined], [40, true], [40, true]])
+  assert.equal(verifyPlace({ ...at('other.ts', 'head', 1), unconfirmed: true }, 'anything\n').ok, false)
   assert.equal(carryReview({ ...old, findings: [f] }, fresh).review.findings[0]!.edits![0]!.line, 201)
 })
 
@@ -131,4 +131,61 @@ test("an agent write the refreshed tab's diff cannot hold keeps the disk's diff,
   assert.equal(merged.github!.headSha, '1'.repeat(40))
   assert.equal((merged.findings[0]!.explain!.answers![0]!.steps[0] as { line: number }).line, 2)
   assert.deepEqual(merged.notes.map((n) => n.line), [2])
+})
+
+/** The two files' own diff, as the worker reads it when the PR's diffs cannot tell (gh.lines). */
+const based = (r: Review, mergeBase: string) => ({ ...r, github: { ...r.github!, mergeBase: mergeBase.repeat(40) } })
+
+test('after a base update, a finding and an edit on lines no diff shows move by the file\'s own diff; without it they say they are not confirmed', () => {
+  // "Update branch": main had put ten lines at the top of a.ts and changed line 70.
+  const top = { header: '@@ -1,1 +1,11 @@', lines: [...Array.from({ length: 10 }, (_, i) => ({ type: 'add' as const, newNo: i + 1, text: `new ${i}` })), { type: 'ctx' as const, oldNo: 1, newNo: 11, text: 'x' }] }
+  const changed = { header: '@@ -70,1 +80,1 @@', lines: [{ type: 'del' as const, oldNo: 70, text: 'a' }, { type: 'add' as const, newNo: 80, text: 'b' }] }
+  const f = finding({ kind: 'pre-existing', line: 50, quote: 'bad()', edits: [{ path: 'a.ts', line: 50, before: 'bad()', after: 'good()' }, { path: 'a.ts', line: 70, before: 'a', after: 'c' }] })
+  const was = based({ ...old, findings: [f], notes: [] }, 'c')
+  const now = based({ ...old, github: fresh.github }, 'd')
+  const guess = carryReview(was, now)
+  assert.equal(guess.lost, false)
+  assert.deepEqual(guess.asks, { 'head:a.ts': { from: { sha: '1'.repeat(40), path: 'a.ts' }, to: { sha: '2'.repeat(40), path: 'a.ts' } } })
+  const places = (r: Review) => [r.findings[0]!, ...r.findings[0]!.edits!].map((p) => [p.line, !!p.unconfirmed])
+  assert.deepEqual(places(guess.review), [[50, true], [50, true], [70, true]])
+  const told = carryReview(was, now, { 'head:a.ts': { path: 'a.ts', hunks: [top, changed] } })
+  assert.equal(told.lost, false)
+  assert.deepEqual(places(told.review), [[60, false], [60, false], [70, true]])
+  // The marks are in the file the agent reads.
+  const read = parseReview(serializeReview(guess.review))
+  assert.deepEqual(read.ok && places(read.review), [[50, true], [50, true], [70, true]])
+})
+
+test('a range that runs past the lines shown keeps its edit and its step: the code did not change', () => {
+  const ctx = (n: number, text: string) => ({ type: 'ctx' as const, oldNo: n, newNo: n, text })
+  const first = { header: '@@ -1,3 +1,4 @@', lines: [ctx(1, 'one'), ctx(2, 'two'), ctx(3, 'three'), { type: 'add' as const, newNo: 4, text: 'four' }] }
+  const later = { header: '@@ -29,0 +31,1 @@', lines: [{ type: 'add' as const, newNo: 31, text: 'pushed' }] }
+  const f = finding({ line: 4, edits: [{ path: 'a.ts', line: 3, before: 'three\nfour\nfive', after: 'x' }], explain: { steps: [{ id: 's', kind: 'code', path: 'a.ts', ref: 'head', line: 3, endLine: 8, note: 'n' }], requests: [] } })
+  const { review } = carryReview({ ...old, files: [{ path: 'a.ts', hunks: [first] }], findings: [f] }, { ...fresh, files: [{ path: 'a.ts', hunks: [first, later] }] })
+  assert.deepEqual(review.findings[0]!.edits, [{ path: 'a.ts', line: 3, before: 'three\nfour\nfive', after: 'x' }])
+  assert.equal(verifyPlace(review.findings[0]!.explain!.steps[0] as never, 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n').ok, true)
+})
+
+test('finishing over a file that never got the refreshed diff keeps the refreshed head, lines and diff together', () => {
+  const repo = { base: 'main', head: 'feature', headSha: '1'.repeat(40) }
+  const disk = { ...old, github: undefined, repo, files: [{ path: 'a.ts' }, { path: 'b.ts' }], findings: [finding({ line: 2, quote: 'bad()' })], notes: [] } as unknown as Review
+  const mine = { ...disk, github: fresh.github, repo: { ...repo, headSha: '2'.repeat(40) }, files: fresh.files.slice(0, 2), findings: [finding({ line: 3, quote: 'bad()' })] } as Review
+  // As editor/cards.ts merges before the hand-off.
+  const merged = mergeReview({ ...disk, github: mine.github }, disk, mine)
+  assert.deepEqual([merged.repo!.headSha, merged.findings[0]!.line, merged.files[0]!.hunks![0]!.lines[2]!.text], ['2'.repeat(40), 3, 'bad()'])
+})
+
+test('what the tab read the files to confirm stays confirmed when an agent write lands before it is saved', () => {
+  const f = finding({ file: 'b.ts', line: 1, quote: 'same', edits: [{ path: 'other.ts', line: 50, before: 'bad()', after: 'good()' }] })
+  const base = based({ ...old, findings: [f], notes: [] }, 'c')
+  const mine = carryReview(base, based(fresh, 'd'), { 'head:other.ts': { path: 'other.ts', hunks: [] } }).review
+  const outside = { ...base, findings: [{ ...f, thread: [{ id: 'e1', from: 'agent' as const, text: 'answer', at: 't' }] }] }
+  const merged = mergeReview(base, outside, mine).findings[0]!
+  assert.deepEqual([merged.thread.length, merged.edits![0]!.line, merged.edits![0]!.unconfirmed], [1, 50, undefined])
+})
+
+test("the fix agent's checks say they are of an earlier commit once the review moved past it, not when they ran on the new one", () => {
+  const checks = (commit: string) => ({ at: 't', items: [{ name: 'test', status: 'pass' as const }], commit })
+  assert.deepEqual(agentItems(carryReview({ ...old, checks: checks('1'.repeat(40)) }, fresh).review.checks), [])
+  assert.deepEqual(agentItems(carryReview({ ...old, checks: checks('2'.repeat(40)) }, fresh).review.checks).length, 1)
 })

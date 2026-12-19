@@ -1,6 +1,6 @@
 // Three-way merge of a review by id: the editor's outside-write merge (editor/sync.ts) and the worker's
 // direct write at hand-off (src/handoff.ts) use the same rules.
-import { type Answer, type Finding, parseReview, type ParseResult, type Review, type ReviewFile, serializeReview } from './format'
+import { type Answer, type Finding, parseReview, type ParseResult, type Review, type ReviewFile, serializeReview, type Step } from './format'
 import { carryReview } from './gh-model'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -36,6 +36,27 @@ export function fillHunks(r: Review, from: ReviewFile[]): ReviewFile[] {
   return opens(filled) ? filled : filled.map((f, i) => (f === r.files[i] || opens(r.files.map((g, j) => (j === i ? f : g))) ? f : r.files[i]!))
 }
 
+/** `carried` (the disk's review on the tab's diff), but where the agent left a place as it was at `base`, as the tab has it: its
+ *  새로고침 may have read the files to tell, which a merge cannot. */
+function withTabPlaces(base: Review, outside: Review, mine: Review, carried: Review): Review {
+  type At = { line: number; endLine?: number; unconfirmed?: true }
+  const at = <T extends At>(to: T, was?: At, disk?: At, tab?: At): T => {
+    if (!was || !disk || !tab || was.line !== disk.line || was.endLine !== disk.endLine) return to
+    const { unconfirmed: _u, ...rest } = to
+    return { ...rest, line: tab.line, ...(tab.endLine !== undefined ? { endLine: tab.endLine } : {}), ...(tab.unconfirmed ? { unconfirmed: true } : {}) } as T
+  }
+  const find = <T extends { id: string }>(list: T[] | undefined, id: string) => list?.find((x) => x.id === id)
+  const findings = carried.findings.map((f): Finding => {
+    const [b, o, m] = [base, outside, mine].map((r) => find(r.findings, f.id))
+    const steps = f.explain?.steps.map((s): Step => {
+      const [sb, so, sm] = [b, o, m].map((x) => find(x?.explain?.steps, s.id))
+      return same(sb, so) && sm ? sm : s
+    })
+    return { ...at(f, b, o, m), ...(f.edits && m?.edits && same(b?.edits, o?.edits) ? { edits: m.edits } : {}), ...(steps ? { explain: { ...f.explain!, steps } } : {}) }
+  })
+  return { ...carried, findings, notes: carried.notes.map((n) => at(n, find(base.notes, n.id), find(outside.notes, n.id), find(mine.notes, n.id))) }
+}
+
 /** Three-way merge by finding id. The agent (outside) owns the findings, diff, fixes and its answers;
  *  the human (mine) owns decisions, questions, notes and finishing. Both sides' new thread entries
  *  and notes are kept. */
@@ -43,7 +64,7 @@ export function mergeReview(base: Review, outside: Review, mine: Review): Review
   // The worker wrote this very review at hand-off: keep the disk's text so the tab matches the file.
   if (same(outside, mine)) return outside
   // The tab read in the lines a refs-only file lacks: the same diff, now shown. No place moved, so nothing is followed.
-  const read = same(base.github, mine.github) && !same(base.files, mine.files) && mine.files.length === base.files.length && base.files.every((f, i) => f.path === mine.files[i]!.path && (!f.hunks || same(f, mine.files[i])))
+  const read = same(base.github, mine.github) && same(base.repo, mine.repo) && !same(base.files, mine.files) && mine.files.length === base.files.length && base.files.every((f, i) => f.path === mine.files[i]!.path && (!f.hunks || same(f, mine.files[i])))
   // 새로고침 moved the tab's diff and is not saved yet: its diff, head (and pinned commits), title and finding places win.
   let moved = !read && (!same(base.files, mine.files) || !same(base.github, mine.github))
   if (moved) {
@@ -56,7 +77,7 @@ export function mergeReview(base: Review, outside: Review, mine: Review): Review
       const back = carryReview(mine, outside).review
       mine = { ...mine, findings: back.findings, notes: back.notes }
     }
-    else outside = { ...outside, findings: carried.review.findings, notes: carried.review.notes }
+    else outside = withTabPlaces(base, outside, mine, { ...outside, findings: carried.review.findings, notes: carried.review.notes })
   }
   const baseById = new Map(base.findings.map((f) => [f.id, f]))
   const mineById = new Map(mine.findings.map((f) => [f.id, f]))
@@ -66,8 +87,7 @@ export function mergeReview(base: Review, outside: Review, mine: Review): Review
     const b = baseById.get(o.id)
     const mineChangedDecision = !same(b?.decision, m.decision)
     const decision = mineChangedDecision ? m.decision : o.decision
-    const placed = moved && b && (b.line !== m.line || b.endLine !== m.endLine)
-    const { decision: _drop, ...rest } = placed ? { ...o, line: m.line, endLine: m.endLine } : o
+    const { decision: _drop, ...rest } = o
     // Steps are the agent's, requests the human's; both merge by id, and the agent's copy of a request
     // (with answeredAt) wins.
     const explain =
@@ -83,8 +103,11 @@ export function mergeReview(base: Review, outside: Review, mine: Review): Review
     const fix = o.fix && m.fix && o.fix.at === m.fix.at && !same(b?.fix?.verdict, m.fix.verdict) ? { ...o.fix, verdict: m.fix.verdict } : o.fix
     return { ...rest, ...(fix ? { fix } : {}), ...(decision ? { decision } : {}), thread: unionById(b?.thread ?? [], o.thread, m.thread), ...(explain ? { explain } : {}) }
   })
+  // The agent has not reported since: what 새로고침 said of its checks stays.
+  const checks = moved && same(outside.checks, base.checks) ? mine.checks : outside.checks
   const merged: Review = {
     ...outside,
+    ...(checks ? { checks } : {}),
     ...(moved ? { files: mine.files, github: mine.github, ...(mine.repo && !same(mine.repo, base.repo) ? { repo: mine.repo } : {}), ...(mine.title !== base.title ? { title: mine.title } : {}), ...(mine.summary !== base.summary ? { summary: mine.summary } : {}) } : {}),
     status: mine.status !== base.status ? mine.status : outside.status,
     notes: unionById(base.notes, outside.notes, mine.notes),

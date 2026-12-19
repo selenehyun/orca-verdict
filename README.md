@@ -66,7 +66,7 @@ Run **Verdict: open pull request…** and paste a PR's URL or number. You can vi
 - Comment on lines or files, reply to and resolve threads, and mark files as viewed. These are the PR's own threads and marks on GitHub.
 - A comment stays pending until you submit the review, unless you choose to post it now. You submit as a comment, an approval or a request for changes.
 - Select lines to ask an agent about them; the answer shows under the lines.
-- When the PR gets new commits, **Refresh** moves the review to the new head and keeps your decisions and text.
+- When the PR gets new commits, **Refresh** moves the review to the new head, keeps your decisions and text, and marks any suggested edit or note whose place it could not confirm.
 
 The **agent cursor**, a second pointer that never moves yours, shows where to look. In a PR nobody has started on, it suggests which files to begin with. `L` changes how often it steps in, or turns it off.
 

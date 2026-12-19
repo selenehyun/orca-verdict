@@ -301,6 +301,9 @@ test('the branch PR via gh pr view; none found is not an error', async () => {
   const fork: Exec = async () => ({ code: 0, stdout: '[{"url":"https://github.com/o/r/pull/10","isCrossRepository":true,"headRefOid":"f0"}]', stderr: '' })
   assert.equal(await openPrOfBranch(fork, 'fix/x', 'a1'), undefined)
   assert.deepEqual(await openPrOfBranch(fork, 'fix/x', 'f0'), { owner: 'o', repo: 'r', number: 10 })
+  // The person's own PR, from their fork: gh resolves the checked-out branch by its remote, commits ahead or not.
+  const mine: Exec = async (args) => (args[1] === 'view' ? { code: 0, stdout: '{"url":"https://github.com/O/r/pull/10"}', stderr: '' } : fork(args))
+  assert.equal((await openPrOfBranch(mine, 'fix/x', 'a1'))?.number, 10)
   const both: Exec = async () => ({ code: 0, stdout: '[{"url":"https://github.com/o/r/pull/12","isCrossRepository":false,"headRefOid":"c2"},{"url":"https://github.com/o/r/pull/10","isCrossRepository":true,"headRefOid":"f0"}]', stderr: '' })
   assert.equal((await openPrOfBranch(both, 'fix/x', 'f0'))?.number, 10)
   assert.equal((await openPrOfBranch(both, 'fix/x', 'a1'))?.number, 12)
