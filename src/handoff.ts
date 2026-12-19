@@ -7,6 +7,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { type Handoff, type HandoffResult, parseReview, type Review, serializeReview } from './format'
 import { coded } from './i18n'
+import { IDLE } from './skills'
 import { mergeReview } from './merge'
 import { submissionKey } from './decisions'
 import { ToolError, updateReview } from '../mcp/tools'
@@ -112,7 +113,6 @@ export type { HandoffResult }
 
 type Ws = { id: string; name: string; path: string }
 const RESUMABLE = new Set(['claude', 'codebuddy', 'codex', 'qoder', 'qoder-cn', 'qwen-code', 'gemini', 'antigravity', 'opencode', 'opencode2', 'pi', 'mimo-code', 'droid', 'grok', 'devin', 'omp', 'prime-agent', 'copilot', 'cursor', 'kimi', 'muse', 'zcode', 'dsh', 'jcode', 'kiro', 'hermes'])
-export const IDLE = new Set(['done', 'waiting'])
 
 /** Waits for the saved file to say `submitted`, then hands the fix over once for that submission. */
 export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: HandoffOptions): Promise<HandoffResult> {

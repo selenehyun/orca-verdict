@@ -129,7 +129,7 @@ export function valueChange(sel: string, here: string, there: string): { key?: s
   const i = a.indexOf(s)
   if (i < 0) return undefined
   const valueAfter = (line: string, key: string) => {
-    const m = new RegExp(`(?:^|[^\\w$-])["']?${key.replace(/[$]/g, '\\$')}["']?\\s*[:=]\\s*(.+?)\\s*[,;]?\\s*$`).exec(line)
+    const m = new RegExp(`(?:^|[^\\w$-])["']?${escape(key)}["']?\\s*[:=]\\s*(.+?)\\s*[,;]?\\s*$`).exec(line)
     return m?.[1]
   }
   if (!isLiteral(s) && (a[i + 1] === ':' || a[i + 1] === '=') && a[i + 2] !== '=') {
@@ -142,7 +142,7 @@ export function valueChange(sel: string, here: string, there: string): { key?: s
   return b[i] !== s && a.every((x, j) => j === i || x === b[j] || isLiteral(x)) ? { was: b[i], now: s } : undefined
 }
 
-const escape = (s: string) => s.replace(/[$]/g, '\\$')
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** Every whole-word occurrence on one side of every file's hunks. */
 export function occurrences(files: ReviewFile[], word: string, side: Side): Place[] {
   if (!isIdent(word)) return []

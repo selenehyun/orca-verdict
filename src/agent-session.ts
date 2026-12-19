@@ -8,8 +8,8 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies } from './ask-reply'
-import { agentWaiter, deliver, findReviewFile, IDLE, inWorkspace, tailOf } from './handoff'
-import { askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, importPrompt, listArgs, parseListOutput, runSkillPrompt, type Skill, startRun } from './skills'
+import { agentWaiter, deliver, findReviewFile, inWorkspace, tailOf } from './handoff'
+import { askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, IDLE, importPrompt, listArgs, parseListOutput, runSkillPrompt, type Skill, startRun } from './skills'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { summarize } from './cursor/screen'
@@ -170,7 +170,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
       // Orca types into terminals of the focused workspace only.
       type: async (session, text) => {
         await orca.host.call('workspace.open', { workspaceId: ws.id })
-        await orca.host.call('terminal.sendText', { terminalId: session, text, enter: true })
+        if (!(await orca.host.call('terminal.sendText', { terminalId: session, text, enter: true })).accepted) throw new Error(coded('handoff.notTyped'))
       },
       followUp: async (session, name, run) => void (await send(ws, importPrompt(file, name, workspace, run), session)),
       // As review_skill_done would: marked, and a next skill the agent runs itself gets its prompt.
@@ -461,6 +461,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
     const ws = await deps.resolveWorkspace(workspacePath)
     const stdout = await new Promise<string>((resolve, fail) => {
       const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (!e || /^\s*\{[\s\S]*\}\s*$/.test(String(out)) ? resolve(String(out)) : fail(e)))
+      child.stdin?.on('error', () => {}) // EPIPE when the CLI exits first: the callback above reports it
       child.stdin?.end() // the CLI otherwise waits for stdin before it starts
     })
     const out = parseListOutput(stdout)

@@ -2,7 +2,7 @@
  *  Pure: no DOM, no `orca`. The editor's panel (editor/panel/) only draws this. */
 import { findingState, orderFindings } from './decisions'
 import { fileStatus, type Finding, type Review, type ReviewFile, type Severity } from './format'
-import { scaleOf, levelOf, type Level } from './format'
+import { scaleOf, type Level } from './format'
 import { byAction, needsDecision, sectionOf, type ActionSection } from './decisions'
 import { t } from './i18n'
 
@@ -123,9 +123,6 @@ function actionModel(r: Review): PanelModel {
     outside: order.filter((f) => !needsDecision(f))
   }
 }
-/** The severity label of a finding, for rows in action sections (severity orders, the row still says it). */
-export const severityLabel = (r: Review, f: Finding) => levelOf(r, f.severity).label
-
 /** What A/D act on for the focused finding: its whole same-cause group while it is undecided. */
 export function groupTargets(m: PanelModel, id: string): string[] {
   for (const s of [...m.first, ...m.batch])

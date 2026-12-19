@@ -127,8 +127,9 @@ export class Signals {
   check() {
     const ref = this.host.evidence()
     const edge = ref ? this.anchors.offscreen(ref) : null
-    if (edge === this.off) return
+    // Back where it settled before the wait ran out: the pending change is off too.
     clearTimeout(this.offTimer)
+    if (edge === this.off) return
     if (edge) {
       // Only after it stays off for a while: passing scrolls are not an event.
       this.offTimer = window.setTimeout(() => {

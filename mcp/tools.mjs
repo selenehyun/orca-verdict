@@ -4386,14 +4386,14 @@ var isObj2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var STATUSES = ["queued", "running", "done", "failed", "cancelled"];
 var NAME_MAX = 120;
 var DESC_MAX = 300;
-var isName = (v) => typeof v === "string" && !!v.trim() && v.length <= NAME_MAX && !/[\n`"]/.test(v);
+var isName = (v) => typeof v === "string" && !!v.trim() && v.length <= NAME_MAX && !/[\x00-\x1f\x7f`"]/.test(v);
 var isSession = (v) => typeof v === "string" && !!v.trim() && v.length <= 200 && !/[\n"]/.test(v);
 function skillsOf(raw) {
   if (!Array.isArray(raw) || raw.length > 100) return "expected an array of at most 100 { name, description }";
   const out = [];
   for (const [i, s] of raw.entries()) {
     const name = isObj2(s) && typeof s.name === "string" ? s.name.trim() : void 0;
-    if (!isName(name)) return `[${i}].name: a skill name (at most ${NAME_MAX} characters, no quotes or newlines)`;
+    if (!isName(name)) return `[${i}].name: a skill name (at most ${NAME_MAX} characters, no quotes or control characters)`;
     const description = typeof s.description === "string" ? s.description.trim().split("\n")[0].slice(0, DESC_MAX) : "";
     if (!out.some((x) => x.name === name)) out.push({ name, description });
   }
