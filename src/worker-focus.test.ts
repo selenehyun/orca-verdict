@@ -338,6 +338,25 @@ test('a run in a workspace Orca no longer lists is still cancelled, from the edi
   await writeFile(file, JSON.stringify({ version: 4, id: 'rev-1', title: 'PR', files: [{ path: 'a.ts', hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }], findings: [], skillRun: { session: 't-1', id: 'run00001', items: [{ name: 'code-review', status: 'running' }] } }))
   const host = hostOn(root, bot, { ctx: inBot }, { 'workspace.list': { workspaces: [{ id: 'ws-bot', kind: 'folder', name: '올치', path: bot, branch: null, hostId: 'local' }], truncated: false } })
   worker = await mountWorker(main, { host })
-  await worker.request('skills.cancel', { workspacePath: root, home: bot, review: { title: 'PR', findingIds: [], id: 'rev-1' } })
+  await worker.request('skills.cancel', { workspacePath: root, home: bot, review: { title: 'PR', findingIds: [], id: 'rev-1' }, run: 'run00001' })
   assert.equal(JSON.parse(await readFile(file, 'utf8')).skillRun.items[0].status, 'cancelled')
+  // A copy whose binding failed names the original's folder only as a hint: the original's run is left alone.
+  const original = join(root, '.orca', 'reviews', 'pr.orcareview')
+  await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
+  await writeFile(original, (await readFile(file, 'utf8')).replace('"cancelled"', '"running"'))
+  await assert.rejects(worker.request('skills.cancel', { workspacePath: root, review: { title: 'PR', findingIds: [], id: 'rev-1' }, run: 'run00001' }), /skills\.noFile/)
+  assert.equal(JSON.parse(await readFile(original, 'utf8')).skillRun.items[0].status, 'running')
+})
+
+test('a restarted worker takes over only the record of the run its file holds', async () => {
+  const { root, bot, file, hostWith } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
+  const review = JSON.parse(await readFile(file(bot), 'utf8'))
+  await writeFile(file(bot), JSON.stringify({ ...review, skillRun: { session: 't-1', id: 'run-a', items: [{ name: 'self-review', status: 'running', typed: true }] } }))
+  const ws = { id: 'ws-repo', name: 'feature', path: root }
+  // /self-review went out in run-a; a second tab's run-b was saved but never written (the file refused it, the worker went).
+  const storage = { 'skills.drives': { [`${file(bot)}\nrun-b`]: { ws, run: 'run-b' }, [`${file(bot)}\nrun-a`]: { ws, run: 'run-a', sent: { name: 'self-review', run: 'run-a', what: 'name', at: Date.now() } } } }
+  const host = hostWith(storage)
+  worker = await mountWorker(main, { host })
+  await new Promise((ok) => setTimeout(ok, 2500))
+  assert.deepEqual(host.callsOf('terminal.sendText').filter((c) => (c as { text: string }).text === '/self-review'), [])
 })

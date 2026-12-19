@@ -73,6 +73,9 @@ test('a sent choice changed to another option can be sent again', () => {
   const old = { ...sent, handoff: { at, path: 'live' as const, agent: 'claude', terminalId: 't', workspace: 'w', key: 'no-jitter:accepted' } }
   assert.equal(sendBlocked(old, old.handoff.key, false), 'same', 'a key recorded before choices were in it')
   assert.equal(sendBlocked(reduce(sent, { type: 'choose', ids: ['no-jitter'], choice: 'B', at }).review, key, false), undefined)
+  // Its delivery unknown (the worker restarted mid-hand-off): the same decisions are not sent again, changed ones are.
+  assert.equal(sendBlocked(sent, undefined, false, key), 'unknown')
+  assert.equal(sendBlocked(reduce(sent, { type: 'choose', ids: ['no-jitter'], choice: 'B', at }).review, undefined, false, key), undefined)
 })
 
 test('questions show as pending until the agent answers', () => {

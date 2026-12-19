@@ -919,6 +919,17 @@ if (process.argv[5] === 'popup') {
   // Keys: a dismiss ends when J moves to a file without findings (1 then dismisses nothing); a number while a fix waits for
   // its verdict changes no choice; Tab goes to the card only from the page, not from a control.
   const ids = () => ev(`(window.__doc?.review ?? window.__doc).findings.map((f) => f.id + ':' + (f.decision?.state ?? '') + (f.decision?.choice ?? '')).join()`)
+  // Another tab accepts the finding while this one has D open: 1 then leaves that decision alone.
+  await press('[data-anchor="row.post-not-idempotent"]')
+  await ev('document.activeElement.blur()')
+  await key('d', 'KeyD')
+  await sleep(300)
+  const other = JSON.parse(await ev('window.__text'))
+  await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...other, findings: other.findings.map((f) => (f.id === 'post-not-idempotent' ? { ...f, decision: { state: 'accepted', at: '2026-12-19T09:00:00Z' } } : f)) }))})`)
+  await sleep(500)
+  await key('1', 'Digit1')
+  await sleep(300)
+  check(!(await ids()).includes('post-not-idempotent:dismissed'), 'a decision another tab saved while D was open is not overwritten by 1')
   await press('[data-anchor="row.post-not-idempotent"]')
   await ev('document.activeElement.blur()')
   const before = await ids()

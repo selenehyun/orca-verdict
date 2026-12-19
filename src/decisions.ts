@@ -242,9 +242,10 @@ export function resend(r: Review, sent: string | undefined): { key: string; chan
   return { key, changed: new Set(differ.map((x) => x.split(':')[0])).size }
 }
 
-/** Why a send is refused now: one is in flight, or this same set of decisions was already handed over. */
-export const sendBlocked = (r: Review, sent: string | undefined, busy: boolean): 'busy' | 'same' | undefined =>
-  busy ? 'busy' : sent !== undefined && !resend(r, sent).changed ? 'same' : undefined
+/** Why a send is refused now: one is in flight, this same set of decisions was already handed over, or it may have been
+ *  (`unknown`: the submission whose delivery nobody can tell, after a worker restart mid-hand-off). */
+export const sendBlocked = (r: Review, sent: string | undefined, busy: boolean, unknown?: string): 'busy' | 'same' | 'unknown' | undefined =>
+  busy ? 'busy' : sent !== undefined && !resend(r, sent).changed ? 'same' : unknown !== undefined && !resend(r, unknown).changed ? 'unknown' : undefined
 
 /** Handed-over findings the agent still owes an answer: accepted with no fix (a `noChange` one counts), with the
  *  one the person sent back, or with one made for another option (it landed as they changed their mind). A picked option

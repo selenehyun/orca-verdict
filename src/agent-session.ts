@@ -189,10 +189,18 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   const driven = new Set<string>()
   const born = generation
   // Orca refuses a stored value that holds an undefined key (`owed` and `sent` are cleared that way): JSON drops those keys.
-  const save = () => (driveSaves = driveSaves.then(() => orca.storage.set(DRIVES_KEY, JSON.parse(JSON.stringify(Object.fromEntries([...drives, ...pending]))))).catch((e: unknown) => orca.log(`skill runs not saved: ${String(e)}`)))
+  // One record per file and run (`file\nrun`): a run about to start never replaces the record of the one already going.
+  const records = () => [...drives, ...pending].map(([file, d]) => [`${file}\n${d.run ?? ''}`, d] as const)
+  const save = () => (driveSaves = driveSaves.then(() => orca.storage.set(DRIVES_KEY, JSON.parse(JSON.stringify(Object.fromEntries(records()))))).catch((e: unknown) => orca.log(`skill runs not saved: ${String(e)}`)))
   let driveSaves: Promise<unknown> = orca.storage.get(DRIVES_KEY).then(
-    (v) => {
-      for (const [file, d] of Object.entries((v ?? {}) as Record<string, Drive>)) if (d?.ws?.id) drive(file, d, true)
+    async (v) => {
+      for (const [key, d] of Object.entries((v ?? {}) as Record<string, Drive>)) {
+        if (!d?.ws?.id) continue
+        const file = key.split('\n')[0]
+        const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
+        // Only the record of the run the file holds: one never written, or an earlier one, would send a skill again.
+        if (p.ok && d.run && p.review.skillRun?.id === d.run) drive(file, d, true)
+      }
     },
     (e: unknown) => orca.log(`skill runs not read: ${String(e)}`)
   )
@@ -349,11 +357,12 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   // The skill folders' review skills (user-only ones too), merged into the agent's report by the editor.
   orca.panels.handle('skills.scan', async ({ workspacePath, agent }) => ({ list: await scanSkills((await deps.resolveWorkspace(workspacePath)).path, agent) }))
-  orca.panels.handle('skills.cancel', async (where) => {
-    // The editor's own file first: the PR's workspace (reviewOf) may be gone, and a run must still be cancellable.
-    const own = [where.home, where.workspacePath].filter((d): d is string => !!d)
-    const file = (await findReviewFile(own, where.review.title, where.review.findingIds, where.review.id)) ?? (await reviewOf(where)).file
-    await updateReview(file, cancelRun)
+  orca.panels.handle('skills.cancel', async ({ home, review, run }) => {
+    // Only the file the editor is bound to (review.bind found it; the PR's workspace may be gone) and only the run it shows:
+    // a path hint could name an older copy of the review, whose run is not this one.
+    const file = home ? await findReviewFile([home], review.title, review.findingIds, review.id) : undefined
+    if (!file) throw new Error(coded('skills.noFile'))
+    await updateReview(file, (r) => (r.skillRun?.id === run ? cancelRun(r) : r))
     return { ok: true as const }
   })
 }

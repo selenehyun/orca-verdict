@@ -276,7 +276,8 @@ function chips(): HTMLElement | null {
 
 const cancel = () => {
   const r = host.review()
-  if (r) void presses.run('cancel', () => orca.plugin.request('skills.cancel', whereOf(r)))
+  const run = r?.skillRun?.id
+  if (r && run) void presses.run('cancel', () => orca.plugin.request('skills.cancel', { ...whereOf(r), run }))
 }
 
 /** The review the finding list shows: only the chosen skill's findings while a chip is pressed. */

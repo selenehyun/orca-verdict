@@ -49,7 +49,8 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; tab?: 'findings' | 'files'; scroll?: Scroll }
+/** `unknownHandoff`: the submission key whose hand-off a worker restart left unknown (Send of it stays off, across reloads). */
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; tab?: 'findings' | 'files'; scroll?: Scroll; unknownHandoff?: string }
 const DIFF_MODE_KEY = 'diffMode'
 const FOCUS_KEY = 'focusMode'
 export let focusMode = true // F: dim what is not under review and fold quiet context
@@ -70,7 +71,7 @@ const writePrefs = () => {
   prefsTimer = 0
   void orca.storage.set(prefsKey, prefs).catch((e: unknown) => console.warn('view state not saved', e))
 }
-const savePrefs = () => {
+export const savePrefs = () => {
   clearTimeout(prefsTimer)
   prefsTimer = window.setTimeout(writePrefs, 300)
 }
@@ -100,7 +101,7 @@ export function setView(next: ViewState) {
 // ---- session state ----
 type Mode =
   | { kind: 'none' }
-  | { kind: 'dismiss'; ids: string[]; reason: number }
+  | { kind: 'dismiss'; ids: string[]; reason: number; /** The targets' decisions when it opened. */ seen?: string }
   | { kind: 'comment'; id: string }
   | { kind: 'more'; id: string; stepId?: string; quote?: Quote }
   | { kind: 'finish' }
@@ -263,8 +264,11 @@ function decided(ids: string[], state: 'accepted' | 'dismissed') {
   const p = progress(review)
   cursor?.signal({ kind: 'decision', id: ids[0], state, decided: p.decided, remaining: p.total - p.decided })
 }
+/** The decisions of `ids` as they are now: a dismiss acts only if none changed since it opened (another tab may have saved one). */
+const decisionsOf = (ids: string[]) => JSON.stringify(ids.map((id) => review?.findings.find((x) => x.id === id)?.decision ?? null))
 export function dismiss(reasonIndex: number, text: string) {
   if (mode.kind !== 'dismiss') return
+  if (mode.seen !== decisionsOf(mode.ids)) return cancel()
   // Only what is still on the screen it was opened on and still undecided: an outside update may have decided or removed some.
   const ids = mode.ids.filter((id) => { const f = review?.findings.find((x) => x.id === id); return !!f && !f.options?.length && needsDecision(f) })
   if (!ids.length) return cancel()
@@ -280,7 +284,7 @@ export function undo() {
   flash(t('toast.undone'), 2000)
 }
 export function openMode(next: Mode, text = '') {
-  mode = next
+  mode = next.kind === 'dismiss' ? { ...next, seen: decisionsOf(next.ids) } : next
   draft = text
   // Asking or noting counts as acting on the card (the tutorial's "press one now" step passes).
   if (next.kind === 'comment') cursor?.user('decision')
@@ -474,7 +478,8 @@ const skills = mountSkills({
   openAgent: () => hub.openSession(),
   opening: () => hub.opening(),
   openFailed: () => hub.openFailed(),
-  where: () => ({ ...hub.sessionWhere(), ...(inWorkspace(review).workspacePath ? { home: inWorkspace(review).workspacePath } : {}) }),
+  // `home` only as review.bind found it: the file's own repo.workspacePath may name an older copy of the review.
+  where: () => ({ ...hub.sessionWhere(), ...(home ? { home } : {}) }),
   render: () => render(),
   // What X picked may not be in the list any more: A never decides a finding the person cannot see.
   filtered: () => ((selected = new Set()), render()),
