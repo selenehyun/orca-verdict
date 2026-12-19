@@ -47,6 +47,7 @@ export const ja: Catalog = {
   'worker.noWorkspace': 'レビューのワークスペースが Orca に見つかりません',
 
   'cli.notFound': '{agent, select, codex {codex} other {claude}} CLI が見つかりません（{where}）',
+  'cli.inCheckout': '{cli} はこのワークスペースの中にあるため実行しません。ワークスペースの外の CLI パスを設定してください',
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI にログインしていません',
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI のエラー: {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI のエラーが続いています: {error}',

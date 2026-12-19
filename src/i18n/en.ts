@@ -49,6 +49,7 @@ export const en = {
 
   // claude CLI problems (cursor, explanations, checks)
   'cli.notFound': '{agent, select, codex {codex} other {claude}} CLI not found ({where})',
+  'cli.inCheckout': '{cli} is inside this workspace, so it is not run: set a CLI path outside it',
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI is not signed in',
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI error: {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI keeps failing: {error}',

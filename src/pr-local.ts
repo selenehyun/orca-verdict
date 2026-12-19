@@ -4,8 +4,8 @@
 // branch of its own, so gh pr checkout then puts the worktree on the PR branch (tracking the PR, forks
 // included) and the branch Orca made, now unused, is deleted.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { execFile } from 'node:child_process'
 import { repoOfRemote } from './agent-session'
+import { execProgram } from './git'
 import { GhError, ghExec, type PrRef } from './github'
 import { isPrBranch, parsePrUrl, samePr } from './gh-model'
 import { coded } from './i18n'
@@ -18,7 +18,7 @@ export const run: Run = async (bin, args, cwd) => {
     if (r.code !== 0) throw new Error(r.stderr.trim() || `gh ${args.slice(0, 2).join(' ')} failed`)
     return r.stdout
   }
-  return new Promise((ok, no) => execFile('git', args, { cwd }, (e, out, err) => (e ? no(new Error(String(err).trim() || e.message)) : ok(String(out)))))
+  return new Promise((ok, no) => execProgram('git', args, { cwd }, (e, out, err) => (e ? no(new Error(String(err).trim() || e.message)) : ok(String(out)))))
 }
 
 type Project = { id: string; name: string; path: string; remote: string }

@@ -2,7 +2,7 @@
 // the deadline with streamed cues, the cache and prefetch, turn order, restarts and sign-in errors.
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, test } from 'orca/testing'
@@ -40,12 +40,12 @@ afterEach(async () => {
   if (dir) await rm(dir, { recursive: true, force: true })
   dir = ''
 })
-async function make(mode: string, delay: number, opts: { turnTimeoutMs?: number; maxTurns?: number } = {}) {
+async function make(mode: string, delay: number, opts: { turnTimeoutMs?: number; maxTurns?: number; checkout?: boolean } = {}) {
   dir = await mkdtemp(join(tmpdir(), 'director-'))
   const log = join(dir, 'log.jsonl')
-  const d = new Director({ command: [process.execPath, STUB, mode, String(delay), log], model: 'claude-haiku-5-5', effort: 'low', brief, turnTimeoutMs: opts.turnTimeoutMs ?? 2000, maxTurns: opts.maxTurns ?? 30 })
+  const d = new Director({ command: [process.execPath, STUB, mode, String(delay), log], model: 'claude-haiku-5-5', effort: 'low', brief, turnTimeoutMs: opts.turnTimeoutMs ?? 2000, maxTurns: opts.maxTurns ?? 30, ...(opts.checkout ? { checkout: dir } : {}) })
   directors.push(d)
-  const lines = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { spawn?: boolean; args?: string[]; turn?: number; user?: string; sent?: string })
+  const lines = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { spawn?: boolean; args?: string[]; turn?: number; user?: string; sent?: string; path?: string })
   return { d, lines, log }
 }
 
@@ -63,6 +63,18 @@ test('the system prompt is stable, carries the catalog and the review, and the C
   assert.deepEqual([at('--model'), at('--effort'), at('--input-format'), at('--output-format'), at('--tools'), at('--setting-sources')], ['claude-haiku-5-5', 'low', 'stream-json', 'stream-json', '', ''])
   assert.deepEqual(JSON.parse(at('--json-schema')), PLAN_SCHEMA)
   assert.ok(args.includes('--no-session-persistence') && args.includes('--strict-mcp-config'))
+})
+
+test("the CLI's PATH keeps no folder of the review's checkout, though it runs elsewhere", async () => {
+  const was = process.env.PATH
+  try {
+    const { d, lines } = await make('ok', 5, { checkout: true })
+    process.env.PATH = `${join(dir, 'bin')}:${was}`
+    await d.start()
+    assert.equal((await lines()).find((l) => l.spawn)!.path, was)
+  } finally {
+    was === undefined ? delete process.env.PATH : (process.env.PATH = was)
+  }
 })
 
 test('streamed text yields each cue as soon as it is complete', () => {
@@ -194,10 +206,18 @@ test('the CLI is found from the setting, then PATH', async () => {
   dir = await mkdtemp(join(tmpdir(), 'cli-'))
   const { writeFile, mkdir } = await import('node:fs/promises')
   await mkdir(join(dir, 'bin'))
-  await writeFile(join(dir, 'bin', 'claude'), '#!/bin/sh\n')
+  await writeFile(join(dir, 'bin', 'claude'), '#!/bin/sh\n', { mode: 0o755 })
   assert.equal(await findCli('', { PATH: `/nonexistent:${join(dir, 'bin')}` }), join(dir, 'bin', 'claude'))
   assert.equal(await findCli(join(dir, 'bin', 'claude')), join(dir, 'bin', 'claude'))
   assert.equal(await findCli(join(dir, 'nope')), null)
+  // A relative path would be read from the checkout the CLI is started in.
+  const rel = relative(process.cwd(), join(dir, 'bin'))
+  assert.equal(await findCli(join(rel, 'claude')), null)
+  assert.equal(await findCli('', { PATH: `:${rel}:${join(dir, 'bin')}` }), join(dir, 'bin', 'claude'))
+  // The automatic search goes past a CLI inside the checkout it will run in; a set path is the caller's to refuse.
+  await mkdir(join(dir, 'repo', 'bin'), { recursive: true })
+  await writeFile(join(dir, 'repo', 'bin', 'claude'), '#!/bin/sh\n', { mode: 0o755 })
+  assert.equal(await findCli('', { PATH: `${join(dir, 'repo', 'bin')}:${join(dir, 'bin')}` }, 'claude', join(dir, 'repo', 'bin')), join(dir, 'bin', 'claude'))
 })
 
 test('every plan the worker returns is plain JSON: an empty plan or a timeout has no undefined first cue', async () => {

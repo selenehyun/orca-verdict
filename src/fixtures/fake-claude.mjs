@@ -11,7 +11,7 @@ import { createInterface } from 'node:readline'
 const [mode, delayArg, log, ...args] = process.argv.slice(2)
 const delay = Number(delayArg)
 const note = (o) => appendFileSync(log, JSON.stringify(o) + '\n')
-note({ spawn: true, args, cwd: process.cwd() })
+note({ spawn: true, args, cwd: process.cwd(), path: process.env.PATH })
 if (mode === 'die') {
   process.stderr.write('boom: cannot start\n')
   process.exit(3)

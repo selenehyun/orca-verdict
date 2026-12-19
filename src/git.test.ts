@@ -1,5 +1,12 @@
 import { assert, test } from 'orca/testing'
-import { isSafeRef, parseUnifiedDiff } from './git'
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { execProgram, outside, gitChangedSince, gitDiff, isSafeRef, parseUnifiedDiff, run } from './git'
+import { diffTexts, ghExec } from './github'
+import { makeRepo } from './test-repo'
 
 test('parses a unified diff into files, hunks and line numbers', () => {
   const diff = [
@@ -82,4 +89,81 @@ test('only plain refs reach git', () => {
 test('a kept file emptied, or an empty one filled, is not a deleted nor an added one', () => {
   const diff = ['diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1 +0,0 @@', '-last', 'diff --git a/b.ts b/b.ts', '--- a/b.ts', '+++ b/b.ts', '@@ -0,0 +1 @@', '+first', ''].join('\n')
   assert.deepEqual(parseUnifiedDiff(diff).map((f) => [f.path, f.status, f.note]), [['a.ts', undefined, 'emptied'], ['b.ts', 'modified', undefined]])
+})
+
+test('git and gh run from a PATH folder named in full, outside the checkout, executable; children get that PATH', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'programs-')))
+  const checkout = join(dir, 'checkout')
+  const pkg = join(checkout, 'pkg') // a workspace below the repository's top
+  const rel = relative(process.cwd(), join(dir, 'rel'))
+  const program = async (folder: string, mode = 0o755) => {
+    await mkdir(folder, { recursive: true })
+    for (const name of ['git', 'gh']) await writeFile(join(folder, name), `#!/bin/sh\necho ${basename(folder)} $PATH\n`, { mode })
+  }
+  await program(join(dir, 'rel'))
+  await program(join(checkout, 'bin'))
+  await program(join(dir, 'plain'), 0o644)
+  await program(join(dir, 'good'))
+  await mkdir(join(checkout, '.git'))
+  await mkdir(join(checkout, 'links'))
+  await mkdir(pkg)
+  for (const name of ['git', 'gh']) await symlink(join(dir, 'rel', name), join(checkout, 'links', name)) // named inside, really outside
+  const was = process.env.PATH
+  const full = [join(checkout, 'bin'), join(checkout, 'links'), join(dir, 'plain'), join(dir, 'good')]
+  process.env.PATH = ['', rel, ...full].join(':')
+  const good = `good ${join(dir, 'plain')}:${join(dir, 'good')}\n`
+  try {
+    assert.equal(await run(pkg, ['--version']), good)
+    assert.equal((await ghExec(pkg)(['--version'])).stdout, good)
+    const given = await new Promise((ok) => execProgram(join(checkout, 'bin', 'gh'), [], { cwd: pkg }, (e) => ok((e as { code?: string } | null)?.code)))
+    assert.equal(given, 'ENOENT')
+    const tools = fileURLToPath(new URL('../mcp/tools.mjs', import.meta.url))
+    const env = await new Promise<string>((ok, no) =>
+      execFile(process.execPath, ['-e', `import(${JSON.stringify(tools)}).then(() => process.stdout.write(process.env.PATH))`], { env: { PATH: process.env.PATH } }, (e, out) => (e ? no(e) : ok(out)))
+    )
+    assert.equal(env, full.join(':'))
+  } finally {
+    process.env.PATH = was
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a dotfiles repository at home does not turn the checkout guard off', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'home-')))
+  const was = process.env.HOME
+  process.env.HOME = dir // os.homedir() reads it
+  try {
+    await mkdir(join(dir, '.git'))
+    await mkdir(join(dir, 'work'))
+    assert.deepEqual([outside(join(dir, 'work', 'bin', 'git'), join(dir, 'work')), outside(join(dir, '.local', 'bin', 'git'), join(dir, 'work'))], [false, true])
+  } finally {
+    was === undefined ? delete process.env.HOME : (process.env.HOME = was)
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a diff holds the committed text, not what the text converter of the user makes of it', async () => {
+  const { root, git } = await makeRepo()
+  try {
+    await writeFile(join(root, '.git', 'info', 'attributes'), '*.ts diff=mark\n')
+    await git('config', 'diff.mark.textconv', 'sed s/^/converted:/')
+    const [file] = await gitDiff(root, 'main', 'feature')
+    assert.deepEqual(file.hunks!.flatMap((h) => h.lines.map((l) => `${l.type} ${l.text}`)), ['ctx one', 'del two', 'add TWO', 'ctx three', 'add four'])
+    // diff.submodule=diff runs a diff inside the submodule, which --no-textconv does not reach.
+    await git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', root, 'sub')
+    await git('commit', '-qm', 'sub')
+    await git('-C', 'sub', 'config', 'diff.mark.textconv', 'sed s/^/converted:/')
+    await writeFile(join(root, 'sub', '.git', 'info', 'attributes').replace('sub/.git', '.git/modules/sub'), '*.ts diff=mark\n')
+    await git('-C', 'sub', 'checkout', '-q', 'main')
+    await git('config', 'diff.submodule', 'diff')
+    assert.deepEqual((await gitChangedSince(root, (await git('rev-parse', 'HEAD')).trim())).flatMap((f) => f.hunks!.flatMap((h) => h.lines.map((l) => l.text))).filter((t) => t.includes('converted')), [])
+    // A file GitHub sends without a patch is diffed outside any repository: only a global setting reaches it.
+    await writeFile(join(root, 'every'), '* diff=mark\n')
+    process.env.GIT_CONFIG_COUNT = '2'
+    Object.assign(process.env, { GIT_CONFIG_KEY_0: 'core.attributesFile', GIT_CONFIG_VALUE_0: join(root, 'every'), GIT_CONFIG_KEY_1: 'diff.mark.textconv', GIT_CONFIG_VALUE_1: 'sed s/^/converted:/' })
+    assert.deepEqual((await diffTexts('two\n', 'TWO\n')).flatMap((h) => h.lines.map((l) => l.text)), ['two', 'TWO'])
+  } finally {
+    for (const k of ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1']) delete process.env[k]
+    await rm(root, { recursive: true, force: true })
+  }
 })

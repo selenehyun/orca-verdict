@@ -1,12 +1,12 @@
 // Only the Node APIs this plugin's worker, MCP server and tests use: the plugin ships no @types/node.
 declare module 'node:child_process' {
+  export function execFile(file: string, args: string[], callback: (error: Error | null, stdout: string, stderr: string) => void): unknown
   export function execFile(
     file: string,
     args: string[],
     options: { maxBuffer?: number; cwd?: string; timeout?: number; env?: Record<string, string | undefined> },
     callback: (error: Error | null, stdout: string, stderr: string) => void
   ): { stdin: { end(chunk?: string): void; on(event: 'error', fn: (error: Error) => void): void } | null }
-  export function execFile(file: string, args: string[], callback: (error: Error | null, stdout: string, stderr: string) => void): unknown
   export function spawn(
     command: string,
     args: string[],
@@ -23,7 +23,7 @@ declare module 'node:child_process' {
 declare module 'node:fs/promises' {
   type Stats = { mtimeMs: number; size: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
-  export function writeFile(path: string, data: string, options?: { flag?: string }): Promise<void>
+  export function writeFile(path: string, data: string, options?: { flag?: string; mode?: number }): Promise<void>
   export function appendFile(path: string, data: string): Promise<void>
   export function rename(from: string, to: string): Promise<void>
   export function mkdir(path: string, options?: { recursive?: boolean }): Promise<unknown>
@@ -42,6 +42,9 @@ declare module 'node:fs' {
   export function readFileSync(path: URL | string, encoding: 'utf8'): string
   export function readdirSync(path: string): string[]
   export function statSync(path: string): { isDirectory(): boolean; isFile(): boolean }
+  export function accessSync(path: string, mode: number): void
+  export const realpathSync: { (path: string): string; native(path: string): string }
+  export const constants: { X_OK: number }
   export function mkdtempSync(prefix: string): string
   export function existsSync(path: string): boolean
   export function writeFileSync(path: string, data: string): void
@@ -84,6 +87,7 @@ declare var process: {
   cwd(): string
   argv: string[]
   execPath: string
+  platform: string
   env: Record<string, string | undefined>
   stdin: unknown
   stdout: { write(chunk: string): boolean }

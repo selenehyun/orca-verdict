@@ -178,7 +178,7 @@ export function cliProblem(error: string, cli: string): string {
 // ---------- the explainer of one review editor ----------
 
 /** `agent`: which CLI `command` is (src/agents.ts); an empty `model` lets codex use its own default. */
-export type ExplainerOptions = { command: string[]; agent?: Agent; model: string; effort: string; firstStepMs?: number; totalMs?: number; onUsage?: UsageListener }
+export type ExplainerOptions = { command: string[]; agent?: Agent; model: string; effort: string; firstStepMs?: number; totalMs?: number; onUsage?: UsageListener; checkout?: string }
 
 /** The first turn of a fresh CLI costs ~3 s more than the next (measured 4.1-4.9 s to the first step
  *  cold): a tiny turn spent ahead of the question takes it. */
@@ -199,8 +199,8 @@ export class Explainer {
     const o = this.opts
     const proc =
       o.agent === 'codex'
-        ? new CodexProcess(o.command, { system: EXPLAIN_SYSTEM, schema: STEPS_SCHEMA, model: o.model || undefined, effort: o.effort, onUsage: o.onUsage })
-        : new CliProcess(o.command, explainArgs(o.model || EXPLAIN_MODEL, o.effort), () => {}, { onUsage: o.onUsage })
+        ? new CodexProcess(o.command, { system: EXPLAIN_SYSTEM, schema: STEPS_SCHEMA, model: o.model || undefined, effort: o.effort, onUsage: o.onUsage, checkout: o.checkout })
+        : new CliProcess(o.command, explainArgs(o.model || EXPLAIN_MODEL, o.effort), () => {}, { onUsage: o.onUsage, checkout: o.checkout })
     this.proc = proc
     this.ready = new Promise((done) => proc.send(WARM_UP, () => done(), undefined, undefined, true))
   }

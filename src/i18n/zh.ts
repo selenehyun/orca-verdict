@@ -47,6 +47,7 @@ export const zh: Catalog = {
   'worker.noWorkspace': '在 Orca 中找不到评审的工作区',
 
   'cli.notFound': '找不到 {agent, select, codex {codex} other {claude}} CLI（{where}）',
+  'cli.inCheckout': '{cli} 位于此工作区内，因此不会运行：请设置工作区外的 CLI 路径',
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI 未登录',
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI 错误：{error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI 持续出错：{error}',

@@ -1,8 +1,124 @@
 /** `git diff base...head` → review files. Node only: used by the worker and the MCP server, never the editor. */
 import { execFile } from 'node:child_process'
+import { accessSync, constants, realpathSync, statSync } from 'node:fs'
 import { lstat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, join, resolve as fullPath, sep } from 'node:path'
 import { bothSides, isRepoPath, type DiffLine, type Hunk, type ReviewFile } from './format'
+
+const WIN = process.platform === 'win32'
+/** A folder named in full: `/x`; on Windows `C:\x` or `\\srv\x`, never `\x` or `C:x`, which depend on the current drive or folder. */
+export const isFullPath = (dir: string) => (WIN ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(dir) : dir.startsWith('/'))
+/** PATH's folders as the system splits them: on Windows `;` inside quotes is part of a folder. */
+const pathDirs = (path: string) => (WIN ? [...path.matchAll(/(?:"[^"]*"?|[^;"])+/g)].map((m) => m[0].replaceAll('"', '')) : path.split(':'))
+/** Paths compare without case where the file system ignores it (Windows, macOS). */
+const same = (a: string, b: string) => (WIN || process.platform === 'darwin' ? a.toLowerCase() === b.toLowerCase() : a === b)
+const realOr = (p: string) => {
+  try {
+    return realpathSync.native(p)
+  } catch {
+    return p
+  }
+}
+const exists = (p: string) => {
+  try {
+    statSync(p)
+    return true
+  } catch {
+    return false
+  }
+}
+/** The home folder and a root are the person's own or hold everything: never a checkout a PR author fills. */
+const own = (d: string) => /^([A-Za-z]:)?$/.test(d) || same(d, realOr(homedir()))
+/** The checkouts the folders in `avoid` are in, as given and as they really are: the nearest folder up holding `.git` (a
+ *  worktree's is a file), else the folder itself. Found by walking up, not `git rev-parse`: this decides which git runs. */
+function checkoutsOf(avoid: string[]): string[] {
+  const top = (from: string) => {
+    for (let d = from; ; d = dirname(d)) {
+      if (exists(join(d, '.git'))) return own(d.replace(/[\\/]+$/, '')) ? from : d // a dotfiles repository at ~ is not the checkout
+      if (dirname(d) === d) return from
+    }
+  }
+  const tops = avoid.flatMap((dir) => [fullPath(dir), realOr(dir)]).map(top).flatMap((t) => [t, realOr(t)])
+  return [...new Set(tops.map((t) => t.replace(/[\\/]+$/, '')))].filter((t) => !own(t))
+}
+/** `file` (a program or a folder) lies in one of the checkouts `tops`, where it is named or where it really is. */
+const within = (file: string, tops: string[]) => {
+  const at = [fullPath(file), realOr(file)]
+  return tops.some((t) => at.some((f) => same(f.slice(0, t.length + 1), t + sep) || same(f, t)))
+}
+/** `file` lies outside the checkout `dir` is in, both where it is named and where it really is: a checkout's own files
+ *  never run as a program of ours. */
+export const outside = (file: string, dir: string) => !within(file, checkoutsOf([dir]))
+const fits = (file: string, tops: string[]) => isFullPath(file) && isProgram(file) && !within(file, tops)
+/** One rule for every program we start, found or given: named in full, executable, outside each checkout in `avoid`. */
+export const usable = (file: string, avoid: string[] = []) => fits(file, checkoutsOf(avoid))
+/** `env` for a program started in the checkouts `avoid`: PATH keeps only folders named in full and outside them, so what
+ *  it starts in turn is not read from there either; none left: no PATH, the system's own folders. */
+export function programEnv(avoid: string[], env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
+  if (env.PATH === undefined) return env
+  const tops = checkoutsOf(avoid)
+  const keep = pathDirs(env.PATH).filter((d) => isFullPath(d) && !within(d, tops))
+  const { PATH: _, ...rest } = env
+  return keep.length ? { ...rest, PATH: keep.map((d) => (WIN && d.includes(';') ? `"${d}"` : d)).join(WIN ? ';' : ':') } : rest
+}
+/** A file this process may start: on Unix one it may execute, as execFile's own search takes. */
+export function isProgram(file: string): boolean {
+  try {
+    if (!statSync(file).isFile()) return false
+    if (!WIN) accessSync(file, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+// Programs started from here (git, gh, the agent CLIs) and what they start in turn look a bare name up on PATH: without
+// empty or relative entries, none of them is read from the folder it runs in, a checkout. The plugin worker and the MCP
+// server are processes of their own, so this reaches their children. On Windows the variable also keeps those children
+// from looking in their working folder first, where they know it (our own calls do not rely on it: Node 18 and 20 ignore it).
+if (process.env.PATH !== undefined) {
+  const env = programEnv([])
+  if (env.PATH === undefined) delete process.env.PATH
+  else process.env.PATH = env.PATH
+}
+if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = '1'
+
+/** The full path `name` has on PATH, then in `more`: only folders named in full, and never a file that really lies inside
+ *  one of `avoid` (the checkout it is about to run in, also through a link). On Windows only .com and .exe, as Node starts
+ *  without a shell. The folder is not normalised: `a/../b` goes through the link `a` as the system's own search does. */
+export function findProgram(name: string, path: string, more: string[] = [], avoid: string[] = []): string | undefined {
+  const tops = checkoutsOf(avoid)
+  for (const dir of [...pathDirs(path), ...more]) {
+    if (!isFullPath(dir)) continue
+    for (const ext of WIN ? ['.com', '.exe'] : ['']) {
+      const file = `${dir.replace(/[\\/]$/, '')}${WIN ? '\\' : '/'}${name}${ext}`
+      if (fits(file, tops)) return file
+    }
+  }
+  return undefined
+}
+
+/** Where a bare name is looked up with no PATH, as Node does. */
+export const pathOr = (path: string | undefined) => path ?? (WIN ? '' : '/usr/bin:/bin')
+const found = new Map<string, string>()
+/** execFile for git and gh; every call of them goes through here. A bare name is looked up as findProgram does, away from
+ *  the folders the call works in (its cwd, else this process's, and git's -C), and the full path is started; a program not
+ *  found is the ENOENT it always was. PATH unset searches /usr/bin:/bin, as Node does. A path found before is looked up
+ *  again once it is gone, and a full path given (gh's Homebrew ones) passes the same rule. */
+export function execProgram(name: string, args: string[], options: Parameters<typeof execFile>[2], done: Parameters<typeof execFile>[3]) {
+  const path = pathOr((options.env ?? process.env).PATH)
+  const avoid = [fullPath(options.cwd ?? '.'), ...(args[0] === '-C' && args[1] ? [fullPath(options.cwd ?? '.', args[1])] : [])]
+  const key = `${name}\0${path}`
+  const tops = checkoutsOf(avoid)
+  let file = isAbsolute(name) ? name : found.get(key)
+  if (!isAbsolute(name) && !(file && fits(file, tops))) {
+    file = findProgram(name, path, [], avoid)
+    if (file) found.set(key, file)
+  }
+  if (file && fits(file, tops)) return execFile(file, args, { ...options, env: programEnv(avoid, options.env) }, done)
+  done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
+}
 
 /** A branch, tag or commit: starts alnum (so never an option), no `..` ranges, no spaces. */
 export const isSafeRef = (ref: unknown): ref is string =>
@@ -92,7 +208,7 @@ export async function gitShow(cwd: string, ref: string, path: string): Promise<s
   if (!isRepoPath(path)) throw new Error('path must be inside the repository')
   const at = refs.length === 2 ? (await run(cwd, ['merge-base', ...refs])).trim() : ref
   return new Promise((resolve, reject) =>
-    execFile('git', ['-C', cwd, 'show', `${at}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) =>
+    execProgram('git', ['-C', cwd, 'show', `${at}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) =>
       error ? reject(new Error(`${path} is not in ${ref}`)) : resolve(stdout)
     )
   )
@@ -104,13 +220,15 @@ export function gitDiff(cwd: string, base: string, head: string): Promise<Review
   return run(cwd, [...DIFF, '-U3', `${base}...${head}`, '--']).then(parseUnifiedDiff)
 }
 
-/** `git diff` as parseUnifiedDiff reads it, whatever the user's color, external tool, prefix or rename settings
- *  (`-M`: diff.renames=copies would print a copy as a header with no lines, so it shows as an added file). */
-export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', '-M']
+/** `git diff` as parseUnifiedDiff reads it, whatever the user's color, external tool, text converter, prefix or rename
+ *  settings (`-M`: diff.renames=copies would print a copy as a header with no lines, so it shows as an added file).
+ *  A converter (textconv) may decrypt, and the review file and the agents would hold that text; diff.submodule=diff runs
+ *  a nested diff that does not pass --no-textconv on. */
+export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--submodule=short', '--src-prefix=a/', '--dst-prefix=b/', '-M']
 /** `git -C cwd …`, paths always from the repo's top (the config, not --no-relative: git before 2.28 refuses that); rejects on an exit code not in `ok`. */
 export const run = (cwd: string, args: string[], ok = [0]) =>
   new Promise<string>((resolve, reject) =>
-    execFile('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) =>
+    execProgram('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) =>
       error && !ok.includes(Number((error as { code?: unknown }).code)) ? reject(new Error(`git ${args[0]} failed: ${error.message}`)) : resolve(stdout)
     )
   )

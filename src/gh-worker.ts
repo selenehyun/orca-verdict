@@ -2,12 +2,11 @@
 // press is refused, not queued); every write re-reads the PR first so the head check uses GitHub's state now.
 import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { execFile } from 'node:child_process'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { GhError, GitHub, branchPr, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, listThreads, listViewed, mergeBaseOf, mutate, openPrOfBranch, prMeta, prOfHead, repoOf, type Applied, type PrRef } from './github'
 import { checkoutBase, pageOf, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
-import { gitShow, isSafeRef, run } from './git'
+import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { parseReview, readHead, serializeReview, type Review } from './format'
@@ -23,7 +22,7 @@ type Lists = { threads: GhThread[]; viewed: [string, ViewedState][] }
 
 const revParse = (cwd: string, ref: string) =>
   isSafeRef(ref)
-    ? new Promise<string | undefined>((resolve) => execFile('git', ['-C', cwd, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], (e, out) => resolve(e ? undefined : String(out).trim())))
+    ? new Promise<string | undefined>((resolve) => execProgram('git', ['-C', cwd, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {}, (e, out) => resolve(e ? undefined : String(out).trim())))
     : Promise.resolve(undefined)
 /** Brings the PR's head (and all before it) into the clone from `remote`, on the ref a local worktree of it uses (pr-local.ts). */
 async function fetchPrHead(cwd: string, remote: string, pr: PrRef): Promise<void> {

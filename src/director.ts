@@ -6,11 +6,11 @@
 // cache, so a prefetched or repeated screen is answered at once.
 import { spawn } from 'node:child_process'
 import { usageOf, type CallUsage } from './cost'
-import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, TEXT_MAX, validatePlan, type Cue } from './cursor/cue'
 import { summarize, type ScreenState } from './cursor/screen'
+import { findProgram, pathOr, programEnv, usable } from './git'
 import { coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 import { PR_SCHEMA, prWarmTurn, systemPromptPr, validateWarm, type PrBrief, type PrWarm } from './pr-prompt'
 
@@ -37,6 +37,8 @@ export type DirectorOptions = {
   onUsage?: UsageListener
   /** PR mode: the warm-up already stored for this head; the warm-up turn then only warms the cache. */
   prWarm?: PrWarm
+  /** The review's checkout: the CLI runs elsewhere, but its PATH keeps none of this folder's. */
+  checkout?: string
 }
 export type UsageListener = (u: CallUsage, warm: boolean) => void
 export type PlanSource = 'director' | 'cache' | 'partial' | 'fallback'
@@ -286,9 +288,9 @@ export class CliProcess {
   private spent = 0
   private onUsage?: UsageListener
 
-  constructor(command: string[], args: string[], private onExit: () => void, o: { cwd?: string; onUsage?: UsageListener } = {}) {
+  constructor(command: string[], args: string[], private onExit: () => void, o: { cwd?: string; checkout?: string; onUsage?: UsageListener } = {}) {
     this.onUsage = o.onUsage
-    this.child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], ...(o.cwd ? { cwd: o.cwd } : {}) })
+    this.child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: programEnv([o.cwd ?? '.', ...(o.checkout ? [o.checkout] : [])]), ...(o.cwd ? { cwd: o.cwd } : {}) })
     // Decoded across chunks: a character split between two reads stays whole.
     this.child.stderr.setEncoding('utf8')
     this.child.stderr.on('data', (d) => (this.stderr = (this.stderr + d.toString()).slice(-2000)))
@@ -400,7 +402,7 @@ export class Director {
   private proc: CliProcess | null = null
   private waiting: Job | null = null
   private cache = new Map<string, unknown>()
-  private opts: Required<Omit<DirectorOptions, 'prWarm'>>
+  private opts: Required<Omit<DirectorOptions, 'prWarm' | 'checkout'>> & Pick<DirectorOptions, 'checkout'>
   /** Set once the CLI cannot be used (missing, signed out): every plan is a fallback after it. */
   unavailable: string | null = null
   private failures = 0
@@ -435,7 +437,7 @@ export class Director {
    *  cache for the same system prompt). Resolves when it answered, failed or ran out of PR_WARM_TIMEOUT_MS. */
   private warmPr(pr: PrBrief): Promise<void> {
     return new Promise((resolve) => {
-      const side = new CliProcess(this.opts.command, cliArgs(this.opts.model, this.opts.effort, this.opts.brief), () => {}, { onUsage: this.opts.onUsage })
+      const side = new CliProcess(this.opts.command, cliArgs(this.opts.model, this.opts.effort, this.opts.brief), () => {}, { onUsage: this.opts.onUsage, checkout: this.opts.checkout })
       this.side = side
       const timer = setTimeout(() => side.kill(), PR_WARM_TIMEOUT_MS)
       side.send(prWarmTurn(false), (r) => {
@@ -523,7 +525,7 @@ export class Director {
       () => {
         if (this.proc === proc) this.proc = null
       },
-      { onUsage: this.opts.onUsage }
+      { onUsage: this.opts.onUsage, checkout: this.opts.checkout }
     )
     this.proc = proc
     return proc
@@ -586,14 +588,11 @@ export class Director {
 
 // ---------- finding the CLI ----------
 
-const isFile = (p: string) => stat(p).then((s) => s.isFile(), () => false)
-
-/** The `claude` binary: the setting when given, else PATH, else the installer's usual places. */
-export async function findCli(setting: string | undefined, env: Record<string, string | undefined> = process.env, name: 'claude' | 'codex' = 'claude'): Promise<string | null> {
-  if (setting && setting.trim()) return (await isFile(setting.trim())) ? setting.trim() : null
-  const dirs = [...(env.PATH ?? '').split(':').filter(Boolean), join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local'), '/opt/homebrew/bin', '/usr/local/bin']
-  // All at once, the first in PATH order wins.
-  const hits = await Promise.all(dirs.map((d) => isFile(join(d, name))))
-  const at = hits.indexOf(true)
-  return at < 0 ? null : join(dirs[at], name)
+/** The `claude` binary: the setting when given, else PATH, else the installer's usual places. Always a full path: it is
+ *  started in a checkout, which a relative one would be read from; the callers that know the checkout also refuse a CLI in it. */
+export async function findCli(setting: string | undefined, env: Record<string, string | undefined> = process.env, name: 'claude' | 'codex' = 'claude', checkout?: string): Promise<string | null> {
+  const set = setting?.trim()
+  if (set) return usable(set) ? set : null // one inside the checkout is refused by the caller, with its own message
+  const more = [join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local'), ...(process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])]
+  return findProgram(name, pathOr(env.PATH), more, checkout ? [checkout] : []) ?? null
 }

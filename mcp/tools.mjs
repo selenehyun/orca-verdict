@@ -3,7 +3,7 @@
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { lstat as lstat3, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname3, isAbsolute, join as join4, resolve as resolve2, sep } from "node:path";
+import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/i18n/en.ts
 var en = {
@@ -53,6 +53,7 @@ var en = {
   "worker.noWorkspace": "Couldn't find the review's workspace in Orca",
   // claude CLI problems (cursor, explanations, checks)
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI not found ({where})",
+  "cli.inCheckout": "{cli} is inside this workspace, so it is not run: set a CLI path outside it",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI is not signed in",
   "cli.error": "{agent, select, codex {codex} other {claude}} CLI error: {error}",
   "cli.failing": "{agent, select, codex {codex} other {claude}} CLI keeps failing: {error}",
@@ -686,6 +687,7 @@ var es = {
   "handoff.working": "{agent} sigue trabajando en esto. Vuelve a pedirlo cuando pare.",
   "worker.noWorkspace": "No se encontr\xF3 el espacio de trabajo de la revisi\xF3n en Orca",
   "cli.notFound": "No se encontr\xF3 {agent, select, codex {codex} other {claude}} CLI ({where})",
+  "cli.inCheckout": "{cli} est\xE1 dentro de este espacio de trabajo y no se ejecuta: indica una ruta de CLI fuera de \xE9l",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI no tiene la sesi\xF3n iniciada",
   "cli.error": "Error de {agent, select, codex {codex} other {claude}} CLI: {error}",
   "cli.failing": "{agent, select, codex {codex} other {claude}} CLI sigue fallando: {error}",
@@ -1310,6 +1312,7 @@ var fr = {
   "handoff.working": "{agent} y travaille encore. Redemandez quand il s'arr\xEAte.",
   "worker.noWorkspace": "Espace de travail de la revue introuvable dans Orca",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI introuvable ({where})",
+  "cli.inCheckout": "{cli} est dans cet espace de travail, il n\u2019est donc pas lanc\xE9 : indiquez un chemin de CLI en dehors",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI n'est pas connect\xE9",
   "cli.error": "Erreur de {agent, select, codex {codex} other {claude}} CLI : {error}",
   "cli.failing": "{agent, select, codex {codex} other {claude}} CLI \xE9choue encore : {error}",
@@ -1934,6 +1937,7 @@ var ja = {
   "handoff.working": "{agent} \u304C\u307E\u3060\u4F5C\u696D\u4E2D\u3067\u3059\u3002\u6B62\u307E\u3063\u3066\u304B\u3089\u518D\u4F9D\u983C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "worker.noWorkspace": "\u30EC\u30D3\u30E5\u30FC\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u304C Orca \u306B\u898B\u3064\u304B\u308A\u307E\u305B\u3093",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI \u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\uFF08{where}\uFF09",
+  "cli.inCheckout": "{cli} \u306F\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u4E2D\u306B\u3042\u308B\u305F\u3081\u5B9F\u884C\u3057\u307E\u305B\u3093\u3002\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u5916\u306E CLI \u30D1\u30B9\u3092\u8A2D\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u3066\u3044\u307E\u305B\u3093",
   "cli.error": "{agent, select, codex {codex} other {claude}} CLI \u306E\u30A8\u30E9\u30FC: {error}",
   "cli.failing": "{agent, select, codex {codex} other {claude}} CLI \u306E\u30A8\u30E9\u30FC\u304C\u7D9A\u3044\u3066\u3044\u307E\u3059: {error}",
@@ -2558,6 +2562,7 @@ var ko = {
   "handoff.working": "{agent} \uC5D0\uC774\uC804\uD2B8\uAC00 \uC544\uC9C1 \uC791\uC5C5 \uC911\uC774\uC5D0\uC694. \uBA48\uCD94\uBA74 \uB2E4\uC2DC \uC694\uCCAD\uD558\uC138\uC694.",
   "worker.noWorkspace": "\uB9AC\uBDF0\uC758 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C Orca\uC5D0\uC11C \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC74C ({where})",
+  "cli.inCheckout": "{cli}\uC774(\uAC00) \uC774 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 \uC548\uC5D0 \uC788\uC5B4 \uC2E4\uD589\uD558\uC9C0 \uC54A\uC74C: \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 \uBC16\uC758 CLI \uACBD\uB85C\uB97C \uC124\uC815\uD558\uC138\uC694",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI\uC5D0 \uB85C\uADF8\uC778\uB418\uC5B4 \uC788\uC9C0 \uC54A\uC74C",
   "cli.error": "{agent, select, codex {codex} other {claude}} CLI \uC624\uB958: {error}",
   "cli.failing": "{agent, select, codex {codex} other {claude}} CLI \uC624\uB958\uAC00 \uC774\uC5B4\uC9D0: {error}",
@@ -3182,6 +3187,7 @@ var pt = {
   "handoff.working": "{agent} ainda est\xE1 trabalhando nisso. Pe\xE7a de novo quando parar.",
   "worker.noWorkspace": "O espa\xE7o de trabalho da revis\xE3o n\xE3o foi encontrado no Orca",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI n\xE3o encontrado ({where})",
+  "cli.inCheckout": "{cli} est\xE1 dentro deste espa\xE7o de trabalho e n\xE3o \xE9 executado: defina um caminho de CLI fora dele",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI n\xE3o est\xE1 conectado",
   "cli.error": "Erro do {agent, select, codex {codex} other {claude}} CLI: {error}",
   "cli.failing": "{agent, select, codex {codex} other {claude}} CLI continua falhando: {error}",
@@ -3806,6 +3812,7 @@ var zh = {
   "handoff.working": "{agent} \u4ECD\u5728\u5904\u7406\u3002\u7B49\u5B83\u505C\u4E0B\u540E\u518D\u8BF7\u6C42\u3002",
   "worker.noWorkspace": "\u5728 Orca \u4E2D\u627E\u4E0D\u5230\u8BC4\u5BA1\u7684\u5DE5\u4F5C\u533A",
   "cli.notFound": "\u627E\u4E0D\u5230 {agent, select, codex {codex} other {claude}} CLI\uFF08{where}\uFF09",
+  "cli.inCheckout": "{cli} \u4F4D\u4E8E\u6B64\u5DE5\u4F5C\u533A\u5185\uFF0C\u56E0\u6B64\u4E0D\u4F1A\u8FD0\u884C\uFF1A\u8BF7\u8BBE\u7F6E\u5DE5\u4F5C\u533A\u5916\u7684 CLI \u8DEF\u5F84",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI \u672A\u767B\u5F55",
   "cli.error": "{agent, select, codex {codex} other {claude}} CLI \u9519\u8BEF\uFF1A{error}",
   "cli.failing": "{agent, select, codex {codex} other {claude}} CLI \u6301\u7EED\u51FA\u9519\uFF1A{error}",
@@ -5151,11 +5158,11 @@ function findingState(f) {
   return "undecided";
 }
 function progress(review) {
-  const own = review.findings.filter(needsDecision);
-  const decided = own.filter((f) => f.decision).length;
-  const total = own.length;
+  const own2 = review.findings.filter(needsDecision);
+  const decided = own2.filter((f) => f.decision).length;
+  const total = own2.length;
   const must = mustLevels(review);
-  const blockingLeft = own.filter((f) => must.some((l) => l.id === f.severity) && !f.decision).length;
+  const blockingLeft = own2.filter((f) => must.some((l) => l.id === f.severity) && !f.decision).length;
   const mustLabel = must.map((l) => l.label).join("\xB7");
   const text2 = [t("progress.decided", { decided, total }), ...must.length ? [t("progress.left", { label: mustLabel, n: blockingLeft })] : []].join(" \xB7 ");
   return { decided, total, blockingLeft, mustLabel, text: text2 };
@@ -5213,7 +5220,7 @@ var needsDecision = (f) => f.kind !== "pre-existing";
 // src/ledger-io.ts
 import { createHash } from "node:crypto";
 import { appendFile, lstat as lstat2, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath, stat as stat2 } from "node:fs/promises";
-import { dirname as dirname2, join as join3, resolve } from "node:path";
+import { dirname as dirname3, join as join3, resolve } from "node:path";
 
 // src/ask-reply.ts
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -5237,8 +5244,93 @@ async function writeReply(home, id, reply) {
 
 // src/git.ts
 import { execFile } from "node:child_process";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { lstat } from "node:fs/promises";
-import { join as join2 } from "node:path";
+import { homedir } from "node:os";
+import { dirname as dirname2, isAbsolute, join as join2, resolve as fullPath, sep } from "node:path";
+var WIN = process.platform === "win32";
+var isFullPath = (dir) => WIN ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(dir) : dir.startsWith("/");
+var pathDirs = (path) => WIN ? [...path.matchAll(/(?:"[^"]*"?|[^;"])+/g)].map((m) => m[0].replaceAll('"', "")) : path.split(":");
+var same = (a, b) => WIN || process.platform === "darwin" ? a.toLowerCase() === b.toLowerCase() : a === b;
+var realOr = (p) => {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return p;
+  }
+};
+var exists = (p) => {
+  try {
+    statSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+};
+var own = (d) => /^([A-Za-z]:)?$/.test(d) || same(d, realOr(homedir()));
+function checkoutsOf(avoid) {
+  const top = (from) => {
+    for (let d = from; ; d = dirname2(d)) {
+      if (exists(join2(d, ".git"))) return own(d.replace(/[\\/]+$/, "")) ? from : d;
+      if (dirname2(d) === d) return from;
+    }
+  };
+  const tops = avoid.flatMap((dir) => [fullPath(dir), realOr(dir)]).map(top).flatMap((t2) => [t2, realOr(t2)]);
+  return [...new Set(tops.map((t2) => t2.replace(/[\\/]+$/, "")))].filter((t2) => !own(t2));
+}
+var within = (file, tops) => {
+  const at2 = [fullPath(file), realOr(file)];
+  return tops.some((t2) => at2.some((f) => same(f.slice(0, t2.length + 1), t2 + sep) || same(f, t2)));
+};
+var fits = (file, tops) => isFullPath(file) && isProgram(file) && !within(file, tops);
+function programEnv(avoid, env = process.env) {
+  if (env.PATH === void 0) return env;
+  const tops = checkoutsOf(avoid);
+  const keep = pathDirs(env.PATH).filter((d) => isFullPath(d) && !within(d, tops));
+  const { PATH: _, ...rest } = env;
+  return keep.length ? { ...rest, PATH: keep.map((d) => WIN && d.includes(";") ? `"${d}"` : d).join(WIN ? ";" : ":") } : rest;
+}
+function isProgram(file) {
+  try {
+    if (!statSync(file).isFile()) return false;
+    if (!WIN) accessSync(file, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+if (process.env.PATH !== void 0) {
+  const env = programEnv([]);
+  if (env.PATH === void 0) delete process.env.PATH;
+  else process.env.PATH = env.PATH;
+}
+if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = "1";
+function findProgram(name, path, more = [], avoid = []) {
+  const tops = checkoutsOf(avoid);
+  for (const dir of [...pathDirs(path), ...more]) {
+    if (!isFullPath(dir)) continue;
+    for (const ext of WIN ? [".com", ".exe"] : [""]) {
+      const file = `${dir.replace(/[\\/]$/, "")}${WIN ? "\\" : "/"}${name}${ext}`;
+      if (fits(file, tops)) return file;
+    }
+  }
+  return void 0;
+}
+var pathOr = (path) => path ?? (WIN ? "" : "/usr/bin:/bin");
+var found = /* @__PURE__ */ new Map();
+function execProgram(name, args, options, done) {
+  const path = pathOr((options.env ?? process.env).PATH);
+  const avoid = [fullPath(options.cwd ?? "."), ...args[0] === "-C" && args[1] ? [fullPath(options.cwd ?? ".", args[1])] : []];
+  const key = `${name}\0${path}`;
+  const tops = checkoutsOf(avoid);
+  let file = isAbsolute(name) ? name : found.get(key);
+  if (!isAbsolute(name) && !(file && fits(file, tops))) {
+    file = findProgram(name, path, [], avoid);
+    if (file) found.set(key, file);
+  }
+  if (file && fits(file, tops)) return execFile(file, args, { ...options, env: programEnv(avoid, options.env) }, done);
+  done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
+}
 var isSafeRef = (ref) => typeof ref === "string" && /^[A-Za-z0-9][A-Za-z0-9._/~^@{}-]{0,199}$/.test(ref) && !ref.includes("..");
 var C_ESC = { a: "\x07", b: "\b", t: "	", n: "\n", v: "\v", f: "\f", r: "\r" };
 function gitPath(s, prefix = "") {
@@ -5313,7 +5405,7 @@ async function gitShow(cwd, ref, path) {
   if (!isRepoPath(path)) throw new Error("path must be inside the repository");
   const at2 = refs.length === 2 ? (await run(cwd, ["merge-base", ...refs])).trim() : ref;
   return new Promise(
-    (resolve3, reject) => execFile(
+    (resolve3, reject) => execProgram(
       "git",
       ["-C", cwd, "show", `${at2}:${path}`],
       { maxBuffer: 8 * 1024 * 1024 },
@@ -5325,9 +5417,9 @@ function gitDiff(cwd, base, head) {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error("base and head must be plain git refs"));
   return run(cwd, [...DIFF, "-U3", `${base}...${head}`, "--"]).then(parseUnifiedDiff);
 }
-var DIFF = ["diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M"];
+var DIFF = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", "-M"];
 var run = (cwd, args, ok = [0]) => new Promise(
-  (resolve3, reject) => execFile(
+  (resolve3, reject) => execProgram(
     "git",
     ["-C", cwd, "-c", "diff.relative=false", ...args],
     { maxBuffer: 16 * 1024 * 1024 },
@@ -5457,7 +5549,7 @@ async function addExclude(root) {
   if (await run(root, ["check-ignore", "-q", "--no-index", ".orca/reviews/"]).then(() => true, () => false)) return;
   const file = resolve(root, out);
   const text2 = await readFile2(file, "utf8").catch(() => "");
-  await mkdir2(dirname2(file), { recursive: true });
+  await mkdir2(dirname3(file), { recursive: true });
   await appendFile(file, `${text2 && !text2.endsWith("\n") ? "\n" : ""}${prefix}.orca/reviews/
 `);
 }
@@ -5468,8 +5560,8 @@ async function branchOf(root, fallback) {
 }
 var ledgerPath = (root, branch) => join3(reviewsDirOf(root), ledgerName(branch));
 async function readLedger(root, branch) {
-  const own = ledgerPath(root, branch);
-  for (const file of [own, join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)]) {
+  const own2 = ledgerPath(root, branch);
+  for (const file of [own2, join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)]) {
     const unreadable = (why) => new Error(`the decision ledger ${file} cannot be read (${why}); repair it, or delete it to start over`);
     const raw = await readFile2(file, "utf8").catch((e) => {
       if (e.code === "ENOENT" || e.code === "ENAMETOOLONG") return "";
@@ -5484,7 +5576,7 @@ async function readLedger(root, branch) {
     }
     if (l?.branch === branch && Array.isArray(l.entries))
       return { ...emptyLedger(branch), entries: l.entries.filter((e) => e && typeof e.file === "string" && typeof e.title === "string") };
-    if (file === own) throw unreadable(`it is not the ledger of ${branch}`);
+    if (file === own2) throw unreadable(`it is not the ledger of ${branch}`);
   }
   return emptyLedger(branch);
 }
@@ -5587,12 +5679,12 @@ async function decidedBefore(root, l, f, heads) {
     const changed = places.some((p) => p.changed);
     const at2 = places.flatMap((p) => p.at);
     if (heads.includes(void 0)) at2.push([entry2.line, entry2.line]);
-    const within = (n) => at2.some(([from, to]) => f.line >= from - n && f.line <= to + n);
-    if (equal && changed && within(NEIGHBOUR)) return { entry: entry2, match: "changed" };
-    if (equal && quoted && within(0)) return { entry: entry2, match: "same" };
+    const within2 = (n) => at2.some(([from, to]) => f.line >= from - n && f.line <= to + n);
+    if (equal && changed && within2(NEIGHBOUR)) return { entry: entry2, match: "changed" };
+    if (equal && quoted && within2(0)) return { entry: entry2, match: "same" };
     const known2 = at2.every(([, to]) => Number.isFinite(to)) && (!changed || !!(entry2.quote && f.quote));
-    if (quoted && known2 && within(0)) here ??= entry2;
-    else if (alike && within(NEIGHBOUR)) near ??= entry2;
+    if (quoted && known2 && within2(0)) here ??= entry2;
+    else if (alike && within2(NEIGHBOUR)) near ??= entry2;
   }
   const entry = here ?? near;
   return entry && { entry, match: "similar" };
@@ -5769,7 +5861,7 @@ function fromCodeReview(data) {
 }
 
 // mcp/tools.ts
-import { homedir } from "node:os";
+import { homedir as homedir2 } from "node:os";
 var ToolError = class extends Error {
   name = "ToolError";
 };
@@ -5789,7 +5881,7 @@ function text(args, key, { optional = false, max = MAX_TEXT } = {}) {
 }
 async function workspaceRoot(args, ctx) {
   const ws = args.workspace ?? ctx.cwd;
-  if (typeof ws !== "string" || !isAbsolute(ws)) fail("workspace: expected an absolute path");
+  if (typeof ws !== "string" || !isAbsolute2(ws)) fail("workspace: expected an absolute path");
   const root = await realpath2(ws).catch(() => fail(`workspace: ${ws} does not exist`));
   if (!(await stat3(root)).isDirectory()) fail("workspace: not a directory");
   return root;
@@ -5805,16 +5897,16 @@ async function reviewsDir(args, ctx, create) {
 async function locate(args, ctx) {
   let id = args.id;
   if (args.path !== void 0) {
-    if (typeof args.path !== "string" || !isAbsolute(args.path) || !args.path.endsWith(EXT)) fail(`path: expected an absolute ${EXT} path`);
+    if (typeof args.path !== "string" || !isAbsolute2(args.path) || !args.path.endsWith(EXT)) fail(`path: expected an absolute ${EXT} path`);
     const p = args.path;
     const fromPath = basename2(p).slice(0, -EXT.length);
     if (id !== void 0 && id !== fromPath) fail("id and path name different reviews");
     const root2 = await workspaceRoot(args, ctx);
-    if (![root2, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep))) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
+    if (![root2, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
     const st2 = await lstat3(p).catch(() => fail(`path: ${p} does not exist`));
     if (st2.isSymbolicLink() || !st2.isFile()) fail("the review must be a regular file, not a link");
     const real = await realpath2(p);
-    if (!real.startsWith(root2 + sep)) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
+    if (!real.startsWith(root2 + sep2)) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
     return { root: root2, file: real, id: fromPath };
   }
   if (typeof id !== "string" || !ASK_ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
@@ -5915,7 +6007,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
     if (!isObj5(args.repo) || !isSafeRef(args.repo.base) || !isSafeRef(args.repo.head)) fail("repo: expected { base, head } git refs");
     repo = { base: args.repo.base, head: args.repo.head };
   }
-  const { root, dir } = into ? { root: target.root, dir: dirname3(target.file) } : await reviewsDir(args, ctx, true);
+  const { root, dir } = into ? { root: target.root, dir: dirname4(target.file) } : await reviewsDir(args, ctx, true);
   if (repo && !into) {
     const headSha = (await run(root, ["rev-parse", "--verify", "--quiet", `${repo.head}^{commit}`]).catch(() => "")).trim();
     const mergeBase = (await run(root, ["merge-base", repo.base, headSha || repo.head]).catch(() => "")).trim();
@@ -6003,13 +6095,13 @@ ${shaped.errors.join("\n")}`);
     if (file2 && line && typeof f.quote === "string" && f.quote.trim()) {
       const side = deleted.has(file2) ? "base" : "head";
       const lines2 = await linesAt(file2, side);
-      const found = lines2 && findQuote(lines2, line, f.quote);
+      const found2 = lines2 && findQuote(lines2, line, f.quote);
       if (!lines2) bad(`quote: cannot read ${file2} to check it; give files[].content.${side} or repo`);
-      else if (found === void 0) bad(`quote: ${JSON.stringify(f.quote.trim().slice(0, 120))} is not at ${file2}:${line} (that line is ${showLine(lines2, line)}) nor within ${QUOTE_SEARCH} lines (${lines2.from}). Copy the flagged line verbatim and give its line number.`);
-      else if (found !== line) {
-        f.line = found;
-        if (Number.isInteger(f.endLine)) f.endLine = f.endLine + found - line;
-        warnings.push(`${at2}: line ${line} corrected to ${found}, where the quote is`);
+      else if (found2 === void 0) bad(`quote: ${JSON.stringify(f.quote.trim().slice(0, 120))} is not at ${file2}:${line} (that line is ${showLine(lines2, line)}) nor within ${QUOTE_SEARCH} lines (${lines2.from}). Copy the flagged line verbatim and give its line number.`);
+      else if (found2 !== line) {
+        f.line = found2;
+        if (Number.isInteger(f.endLine)) f.endLine = f.endLine + found2 - line;
+        warnings.push(`${at2}: line ${line} corrected to ${found2}, where the quote is`);
       }
     }
     if (isObj5(f.basis) && f.basis.kind === "rule" && typeof f.basis.ref === "string" && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === "string") {
@@ -6018,10 +6110,10 @@ ${shaped.errors.join("\n")}`);
       const gpath = await fromTop(ref, [{ line: gline, quote: f.basis.quote }]);
       const gtext = isRepoPath(gpath) ? await guideText(gpath) : void 0;
       const gl = gtext === void 0 ? void 0 : linesIn(gtext, gpath);
-      const found = gl && findQuote(gl, gline, f.basis.quote);
+      const found2 = gl && findQuote(gl, gline, f.basis.quote);
       if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace`);
-      else if (found === void 0) bad(`basis.quote: not found at ${f.basis.ref} (that line is ${showLine(gl, gline)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`);
-      else f.basis = { ...f.basis, ref: `${gpath}:${found}` };
+      else if (found2 === void 0) bad(`basis.quote: not found at ${f.basis.ref} (that line is ${showLine(gl, gline)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`);
+      else f.basis = { ...f.basis, ref: `${gpath}:${found2}` };
     }
     if (Array.isArray(f.edits)) {
       const kept2 = [];
@@ -6058,10 +6150,10 @@ ${shaped.errors.join("\n")}`);
         f.revisit = { state: e.state, ...e.reason ? { reason: e.reason } : {}, ...e.text ? { text: e.text } : {}, ...e.choice ? { choice: e.choice } : {}, commit: e.commit, at: e.at, ...before.match === "similar" ? { similar: e.title } : {} };
         if (before.match === "changed" && !taken.has(e.findingId)) f.id = e.findingId;
       }
-      const same = before?.match !== "changed" && (earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle }, probe)) ?? earlier.find((x) => sameSpot(x, probe)));
-      if (same && !taken.has(same.id) && same.id !== f.id) {
-        warnings.push(`${at2}: id ${String(f.id)} \u2192 ${same.id}, the same finding in the previous review`);
-        f.id = same.id;
+      const same2 = before?.match !== "changed" && (earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle }, probe)) ?? earlier.find((x) => sameSpot(x, probe)));
+      if (same2 && !taken.has(same2.id) && same2.id !== f.id) {
+        warnings.push(`${at2}: id ${String(f.id)} \u2192 ${same2.id}, the same finding in the previous review`);
+        f.id = same2.id;
       }
     }
     if (typeof f.id === "string" && taken.has(f.id)) {
@@ -6107,10 +6199,10 @@ async function appendFindings(file, batch, extra, checked) {
     skipped = [];
     renamed = [];
     const norm3 = (v) => String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-    const same = (a, b) => a.file === b.file && a.line === b.line && (a.endLine ?? a.line) === (b.endLine ?? b.line) && norm3(a.title) === norm3(b.title) && norm3(a.message) === norm3(b.message);
+    const same2 = (a, b) => a.file === b.file && a.line === b.line && (a.endLine ?? a.line) === (b.endLine ?? b.line) && norm3(a.title) === norm3(b.title) && norm3(a.message) === norm3(b.message);
     const seen = [...r.findings];
     findings = findings.filter((f) => {
-      const hit = seen.find((x) => same(f, x));
+      const hit = seen.find((x) => same2(f, x));
       if (hit) skipped.push({ id: String(f.id), same: String(hit.id) });
       else seen.push(f);
       return !hit;
@@ -6193,11 +6285,11 @@ async function reviewImport(args, ctx) {
   let data = args.data;
   if (data === void 0) {
     const p = args.path;
-    if (typeof p !== "string" || !isAbsolute(p) || !p.endsWith(".json")) fail("path: expected the absolute path of a .json report (or pass data)");
+    if (typeof p !== "string" || !isAbsolute2(p) || !p.endsWith(".json")) fail("path: expected the absolute path of a .json report (or pass data)");
     const root = await workspaceRoot(args, ctx);
-    if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep))) fail(`path: must be inside the workspace ${root}`);
+    if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be inside the workspace ${root}`);
     const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));
-    if (!real.startsWith(root + sep)) fail(`path: must be inside the workspace ${root}`);
+    if (!real.startsWith(root + sep2)) fail(`path: must be inside the workspace ${root}`);
     if ((await stat3(real)).size > MAX_FILE_BYTES) fail("report is too large");
     const raw = await readFile3(real, "utf8");
     try {
@@ -6282,7 +6374,7 @@ async function reviewAnswer(args, ctx) {
 async function reviewReply(args, ctx) {
   const id = text(args, "id", { max: 80 });
   if (!ASK_ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
-  await writeReply(homedir(), id, { text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString() });
+  await writeReply(homedir2(), id, { text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString() });
   return { id, delivered: true };
 }
 async function reviewAttachFix(args, ctx) {

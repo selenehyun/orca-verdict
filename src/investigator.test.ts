@@ -33,7 +33,7 @@ async function make(mode: string, delay: number, totalMs?: number) {
   dir = await realpath(await mkdtemp(join(tmpdir(), 'inv-')))
   const log = join(dir, 'log.jsonl')
   const inv = new Investigator({ command: [process.execPath, STUB, mode, String(delay), log], model: 'claude-sonnet-5-5', effort: 'medium', ...(totalMs ? { totalMs } : {}) })
-  const lines = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { spawn?: boolean; args?: string[]; cwd?: string; user?: string })
+  const lines = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { spawn?: boolean; args?: string[]; cwd?: string; path?: string; user?: string })
   return { inv, lines }
 }
 
@@ -148,13 +148,16 @@ test('the Bash hook allows one reading gh command on github.com and refuses othe
 test('runs in the workspace, streams what it checks, ends in a verdict with evidence', async () => {
   const { inv, lines } = await make('ok', 10)
   const progress: string[] = []
-  const r = await inv.run(ask, dir, (l) => progress.push(l))
+  const was = process.env.PATH
+  process.env.PATH = `${join(dir, 'bin')}:${was}` // a folder inside the workspace never reaches the CLI's own lookups
+  const r = await inv.run(ask, dir, (l) => progress.push(l)).finally(() => (was === undefined ? delete process.env.PATH : (process.env.PATH = was)))
   assert.equal(r.verdict, 'confirmed')
   assert.equal(r.answer, '배포된 번들에 그 값이 들어 있어요.')
   assert.deepEqual(r.evidence[0], { text: 'iframe.html에서 retries: 3', url: 'https://example.chromatic.com/iframe.html' })
   assert.deepEqual(progress.map(text), ['chromatic 빌드 목록 확인 중…', '웹 열기 https://example.chromatic.com/iframe.html'], 'its own line, else the tool; never the answer tool')
   const spawn = (await lines()).find((l) => l.spawn)!
   assert.equal(spawn.cwd, dir)
+  assert.equal(spawn.path, was)
   assert.ok(spawn.args!.includes('dontAsk'))
 })
 

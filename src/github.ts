@@ -2,12 +2,11 @@
  *  no token is read or stored here. Node only (the worker). Every page is fetched, rate limits are waited
  *  out (reads) or reported (writes), GraphQL errors count even on HTTP 200, and a write whose outcome is
  *  unknown is checked by re-reading GitHub, never retried blind. */
-import { execFile } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { coded } from './i18n'
-import { isSafeRef, parseUnifiedDiff, run } from './git'
+import { DIFF, execProgram, isSafeRef, parseUnifiedDiff, run } from './git'
 import { bothSides, type Review, type ReviewFile } from './format'
 import { diffDiffers, parsePrUrl, samePr, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrMeta, type ViewedState } from './gh-model'
 
@@ -21,21 +20,21 @@ export class GhError extends Error {
   }
 }
 
-const GH_PATHS = ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
+const GH_PATHS = process.platform === 'win32' ? ['gh'] : ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
 /** Runs `gh` (on PATH, then where Homebrew puts it: Orca started from the Dock has a short PATH). */
 export function ghExec(cwd?: string, timeout = 60_000): Exec {
   let found: string | undefined
   const once = (bin: string, args: string[], stdin?: string) =>
     new Promise<ExecResult>((resolve) => {
-      const child = execFile(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
+      const child = execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
         const code = (error as { code?: unknown } | null)?.code
         resolve({ code: typeof code === 'number' ? code : error ? -1 : 0, stdout: String(stdout), stderr: String(stderr), ...(code === 'ENOENT' ? { missing: true } : {}) })
       })
-      child.stdin?.on('error', () => {}) // EPIPE when gh exits first: the callback above reports the exit
-      child.stdin?.end(stdin ?? '')
+      child?.stdin?.on('error', () => {}) // EPIPE when gh exits first: the callback above reports the exit
+      child?.stdin?.end(stdin ?? '')
     })
   return async (args, stdin) => {
-    for (const bin of found ? [found] : GH_PATHS) {
+    for (const bin of found ? [found, ...GH_PATHS] : GH_PATHS) {
       const r = await once(bin, args, stdin)
       if (r.missing) continue
       found = bin
@@ -542,7 +541,7 @@ export async function diffTexts(base: string, head: string) {
   try {
     await writeFile(join(dir, 'a'), base)
     await writeFile(join(dir, 'b'), head)
-    const out = await new Promise<string>((resolve) => execFile('git', ['diff', '--no-index', '--no-color', '--no-ext-diff', '-U3', '--', join(dir, 'a'), join(dir, 'b')], { maxBuffer: 16 * 1024 * 1024 }, (_e, stdout) => resolve(String(stdout))))
+    const out = await new Promise<string>((resolve, fail) => execProgram('git', [...DIFF, '--no-index', '-U3', '--', join(dir, 'a'), join(dir, 'b')], { maxBuffer: 16 * 1024 * 1024 }, (e, stdout) => (e && (e as { code?: unknown }).code !== 1 ? fail(e) : resolve(String(stdout)))))
     return parseUnifiedDiff(out)[0]?.hunks ?? []
   } finally {
     await rm(dir, { recursive: true, force: true })

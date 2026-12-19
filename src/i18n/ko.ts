@@ -47,6 +47,7 @@ export const ko: Catalog = {
   'worker.noWorkspace': '리뷰의 워크스페이스를 Orca에서 찾지 못했어요',
 
   'cli.notFound': '{agent, select, codex {codex} other {claude}} CLI를 찾을 수 없음 ({where})',
+  'cli.inCheckout': '{cli}이(가) 이 워크스페이스 안에 있어 실행하지 않음: 워크스페이스 밖의 CLI 경로를 설정하세요',
   'cli.signedOut': '{agent, select, codex {codex} other {claude}} CLI에 로그인되어 있지 않음',
   'cli.error': '{agent, select, codex {codex} other {claude}} CLI 오류: {error}',
   'cli.failing': '{agent, select, codex {codex} other {claude}} CLI 오류가 이어짐: {error}',

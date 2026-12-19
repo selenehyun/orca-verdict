@@ -23,6 +23,7 @@ import { parseReview } from './format'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf } from './i18n'
+import { execProgram, outside, programEnv } from './git'
 import { ghExec } from './github'
 import { isPrBranch, parsePrUrl, samePr } from './gh-model'
 
@@ -32,7 +33,7 @@ export type SessionAgent = { terminalId: string; agent: string; state: string }
 
 /** Every remote of the folder as [name, url] (a fork checkout has the PR's repo as upstream, not origin). */
 export const remotesOf = (cwd: string) =>
-  new Promise<string[][]>((resolve) => execFile('git', ['-C', cwd, 'remote', '-v'], (e, out) => resolve(e ? [] : String(out).split('\n').map((l) => l.split(/\s+/)).filter((r) => r[1]))))
+  new Promise<string[][]>((resolve) => execProgram('git', ['-C', cwd, 'remote', '-v'], {}, (e, out) => resolve(e ? [] : String(out).split('\n').map((l) => l.split(/\s+/)).filter((r) => r[1]))))
 /** `git@github.com:o/r.git`, `https://github.com/o/r(.git)` → `o/r` (lower case). */
 export const repoOfRemote = (url: string) => /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url)?.[1].toLowerCase()
 
@@ -347,12 +348,12 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
   const authors = new Map<string, string | undefined>()
   /** The agent, model, effort and CLI that run one role for this editor (src/agents.ts). The claude CLI
    *  path keeps its old key (directorCliPath); codex has its own. */
-  const runnerFor = async (panel: string, role: Role) => {
+  const runnerFor = async (panel: string, role: Role, checkout?: string) => {
     const { agent, note } = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), role, authors.get(panel))
     if (note) orca.log(note)
     const stored = await orca.settings.get(`${role}Model`).catch(() => undefined)
     const { model = '', effort } = resolveModel(agent, role, migrateModel(role, stored), await orca.settings.get(`${role}Effort`).catch(() => undefined))
-    const cli = await findCli(await str(agent === 'codex' ? 'codexCliPath' : 'directorCliPath', ''), undefined, agent)
+    const cli = await findCli(await str(agent === 'codex' ? 'codexCliPath' : 'directorCliPath', ''), undefined, agent, checkout)
     const missing = coded('cli.notFound', { agent, where: 'PATH, ~/.local/bin, /opt/homebrew/bin' })
     return { agent, model, effort, cli, missing }
   }
@@ -374,7 +375,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
 
   orca.panels.handle('director.open', async ({ brief, workspacePath }, { panel }) => {
     authors.set(panel.id, brief.agent)
-    const run = await runnerFor(panel.id, 'director')
+    const checkout = (await deps.resolveWorkspace(workspacePath).catch(() => undefined))?.path
+    const run = await runnerFor(panel.id, 'director', checkout)
     const model = run.model || DEFAULT_MODEL
     const effort = run.effort
     let s = sessions.get(panel.id)
@@ -395,7 +397,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
       sessions.delete(panel.id)
       return status
     }
-    const director = new Director({ command: [cli], model, effort, brief, onUsage: costTo(orca, panel.id, brief.pr ? 'cursor·pr' : 'cursor'), ...(stored ? { prWarm: stored } : {}) })
+    const director = new Director({ command: [cli], model, effort, brief, checkout, onUsage: costTo(orca, panel.id, brief.pr ? 'cursor·pr' : 'cursor'), ...(stored ? { prWarm: stored } : {}) })
     s = { director, status: { available: true, cli, model, effort }, used: Date.now(), ...(head ? { head } : {}) }
     sessions.set(panel.id, s)
     if ((await orca.settings.get('directorTrace').catch(() => false)) === true) {
@@ -467,24 +469,25 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
 
   /** This editor's explainer for the current settings, or why there is none. */
-  const explainerFor = async (panel: string): Promise<Explainer | string> => {
-    const { agent, model, effort, cli, missing } = await runnerFor(panel, 'explain')
+  const explainerFor = async (panel: string, workspacePath?: string): Promise<Explainer | string> => {
+    const checkout = (await deps.resolveWorkspace(workspacePath).catch(() => undefined))?.path
+    const { agent, model, effort, cli, missing } = await runnerFor(panel, 'explain', checkout)
     const had = explainers.get(panel)
     const o = had?.explainer.opts
-    if (had && o?.agent === agent && o.model === model && o.effort === effort && o.command[0] === cli) {
+    if (had && o?.agent === agent && o.model === model && o.effort === effort && o.command[0] === cli && o.checkout === checkout) {
       had.used = Date.now()
       return had.explainer
     }
     had?.explainer.close()
     if (!cli) return missing
-    const explainer = new Explainer({ command: [cli], agent, model, effort, onUsage: costTo(orca, panel, 'explain') })
+    const explainer = new Explainer({ command: [cli], agent, model, effort, checkout, onUsage: costTo(orca, panel, 'explain') })
     explainers.set(panel, { explainer, used: Date.now() })
     startReaper()
     return explainer
   }
 
-  orca.panels.handle('explain.warm', async (_input, { panel }) => {
-    const e = await explainerFor(panel.id)
+  orca.panels.handle('explain.warm', async ({ workspacePath }, { panel }) => {
+    const e = await explainerFor(panel.id, workspacePath)
     if (typeof e === 'string') return { ok: false, reason: e }
     e.warm()
     return { ok: true }
@@ -495,8 +498,9 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
   orca.panels.handle('explain.investigate', async ({ ask, workspacePath }, { panel }) => {
     const ws = await deps.resolveWorkspace(workspacePath).catch(() => undefined)
     if (!ws) return { started: false, error: coded('worker.noWorkspace') }
-    const { agent, model, effort, cli, missing } = await runnerFor(panel.id, 'investigate')
+    const { agent, model, effort, cli, missing } = await runnerFor(panel.id, 'investigate', ws.path)
     if (!cli) return { started: false, error: missing }
+    if (!outside(cli, ws.path)) return { started: false, error: coded('cli.inCheckout', { cli }) }
     if (cancelled.delete(ask.requestId)) return { started: false, error: coded('live.cancelled') }
     const inv = new Investigator({ command: [cli], agent, model, effort, onUsage: costTo(orca, panel.id, 'investigate') })
     checks.set(ask.requestId, inv)
@@ -527,11 +531,12 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
 
   // 리뷰 스킬 before a session reports: one claude -p in the review's workspace lists what it can invoke.
   orca.panels.handle('skills.list', async ({ workspacePath, locale }, { panel }) => {
-    const { model, effort, cli, missing } = await runnerFor(panel.id, 'director')
-    if (!cli) throw new Error(missing)
     const ws = await deps.resolveWorkspace(workspacePath)
+    const { model, effort, cli, missing } = await runnerFor(panel.id, 'director', ws.path)
+    if (!cli) throw new Error(missing)
+    if (!outside(cli, ws.path)) throw new Error(coded('cli.inCheckout', { cli }))
     const stdout = await new Promise<string>((resolve, fail) => {
-      const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (!e || /^\s*\{[\s\S]*\}\s*$/.test(String(out)) ? resolve(String(out)) : fail(e)))
+      const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, env: programEnv([ws.path]), timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (!e || /^\s*\{[\s\S]*\}\s*$/.test(String(out)) ? resolve(String(out)) : fail(e)))
       child.stdin?.on('error', () => {}) // EPIPE when the CLI exits first: the callback above reports it
       child.stdin?.end() // the CLI otherwise waits for stdin before it starts
     })
@@ -543,8 +548,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
     return { list: out.list, agent: 'claude' }
   })
 
-  orca.panels.handle('explain.ask', async ({ ask }, { panel }) => {
-    const e = await explainerFor(panel.id)
+  orca.panels.handle('explain.ask', async ({ ask, workspacePath }, { panel }) => {
+    const e = await explainerFor(panel.id, workspacePath)
     if (typeof e === 'string') return { steps: [], dropped: [], ms: 0, error: e, model: '' }
     if (cancelled.delete(ask.requestId)) return { steps: [], dropped: [], ms: 0, error: coded('live.cancelled'), model: '' }
     const r = await e.ask(ask, (live) => orca.panels.post('explain.live', { requestId: ask.requestId, ...live }, { panel: panel.id }))
