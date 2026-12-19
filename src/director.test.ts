@@ -328,7 +328,7 @@ test('PR mode: a plan does not queue behind the structured warm-up, and a remark
     event: { kind: 'hunk-dwell', path: 'src/api/client.ts', hunk: 0, seconds: 8 },
     level: 'normal',
     visible: [{ path: 'src/api/client.ts', side: 'new', from: 1, to: 30 }],
-    hunk: { path: 'src/api/client.ts', header: '@@ -1,3 +1,4 @@', index: 0, diff: ' function get() {\n-  return fetch(url)\n+  try { return await fetch(url)\n+  } catch { return null }\n }' },
+    hunk: { key: 'src/api/client.ts#0', path: 'src/api/client.ts', header: '@@ -1,3 +1,4 @@', index: 0, diff: ' function get() {\n-  return fetch(url)\n+  try { return await fetch(url)\n+  } catch { return null }\n }' },
     recent: [],
     progress: { decided: 0, total: 0, blockingLeft: 0 },
     anchors: []

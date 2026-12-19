@@ -6,6 +6,7 @@ test('toggle: S switches the whole review and clears overrides; ⇧S flips one f
   s = toggleFile(s, 'a.ts')
   assert.ok(isSplit(s, 'a.ts'))
   assert.ok(!isSplit(s, 'b.ts'))
+  assert.ok(isSplit({ mode: 'split', overrides: {} }, 'constructor'), 'a file named like an Object member')
   s = toggleAll(s)
   assert.deepEqual(s, { mode: 'split', overrides: {} })
   s = toggleFile(s, 'b.ts')

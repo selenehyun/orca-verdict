@@ -71,3 +71,28 @@ test('gate: shown stays true only until it is closed', () => {
   g.viewed()
   assert.ok(!g.shown)
 })
+
+test('gate: due before there was an order, it shows when the order comes, unless the person began to read', () => {
+  const due = () => {
+    const g = new StartGate()
+    assert.equal(g.ready('quiet'), false, 'not its moment yet')
+    assert.equal(g.event({ kind: 'idle', seconds: 90, since: 'open' }, 'quiet'), 'show')
+    g.wait()
+    assert.ok(!g.shown)
+    return g
+  }
+  const g = due()
+  assert.equal(g.ready('off'), false)
+  assert.equal(g.ready('quiet'), true)
+  assert.ok(g.shown)
+  assert.equal(g.ready('quiet'), false, 'once')
+  const up = new StartGate()
+  assert.equal(up.event({ kind: 'idle', seconds: 45, since: 'open' }, 'quiet'), null)
+  assert.equal(up.event({ kind: 'idle', seconds: 90, since: 'open' }, 'normal'), 'show', 'turned up in between')
+  const r = due()
+  r.event({ kind: 'rest', target: 'L3' }, 'quiet')
+  assert.equal(r.ready('quiet'), false)
+  const v = due()
+  v.viewed()
+  assert.equal(v.ready('quiet'), false)
+})

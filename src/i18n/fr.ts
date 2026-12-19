@@ -641,7 +641,6 @@ export const fr: Catalog = {
   'skills.status.failed': "Échec",
   'skills.status.cancelled': "Annulé",
   'git.noPath': "{path} n'est pas dans {ref}",
-  'skills.noFile': "Le fichier de cette revue n'est pas dans l'espace de travail",
   'agent.ask': "Demander",
   'agent.askTitle': "Interroger la session d'agent sur ce fil",
   'agent.askPlaceholder': "Votre question (le fil et son code sont joints)",

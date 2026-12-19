@@ -214,23 +214,47 @@ test('director: a PR-mode open answers the start order, stores it by head, and t
   const { host, w } = await withTab({ directorCliPath: bin })
   worker = w
   const pr = { url: 'https://github.com/o/r/pull/7', headSha: 'a'.repeat(40), files: [{ path: 'src/api/client.ts', status: 'modified', add: 3, del: 1, viewed: false, threads: 0 }], digest: 'src/api/client.ts#0 @@ -1 +1 @@ +3 −1' }
+  const brief = { title: 'Retry', findings: [], pr, code: 'pr/7@a#1' }
   // The first open does not wait for the structured warm-up: the static order now, the model's on the second ask.
-  const status = await worker.request('director.open', { brief: { ...brief, findings: [], pr } })
+  const status = await worker.request('director.open', { brief })
   assert.equal(status.available, true)
   assert.equal(status.warming, true)
   assert.deepEqual(status.prWarm, { start: [{ path: 'src/api/client.ts', reason: '' }], summaries: {} })
   const warm = { start: [{ path: 'src/api/client.ts', reason: '핵심 변경' }], summaries: { 'src/api/client.ts#0': '재시도 횟수를 설정값으로 바꿔요' } }
-  const ready = await worker.request('director.open', { brief: { ...brief, findings: [], pr } })
+  const ready = await worker.request('director.open', { brief })
   assert.deepEqual(ready.prWarm, warm)
   assert.equal(ready.warming, undefined)
   await until(() => host.data().storage['director.prWarm'] !== undefined, 'the warm-up stored by head')
-  assert.deepEqual(host.data().storage['director.prWarm'], { [`${pr.url}@${pr.headSha}`]: warm })
+  assert.deepEqual(host.data().storage['director.prWarm'], { 'pr/7@a#1': warm })
   await worker.request('director.close', {})
-  assert.deepEqual((await worker.request('director.open', { brief: { ...brief, findings: [], pr } })).prWarm, warm)
+  assert.deepEqual((await worker.request('director.open', { brief })).prWarm, warm)
   const turns = (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as { user?: string }).filter((l) => l.user)
   // First open: the plan process's short warm-up and the side process's structured one; the stored head only the short one.
   assert.deepEqual(turns.map((t) => /fill "start"/.test(t.user!)).sort(), [false, false, true], 'the second open only warms the cache')
   assert.deepEqual(worker.refusals, [])
+})
+
+test('director: other code is another session, with findings too, and a late answer of the ended one changes nothing', async () => {
+  const bin = await fakeCli('slow') // holds each plan until the go file
+  const { w } = await withTab({ directorCliPath: bin })
+  worker = w
+  const spawns = async () => (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').filter((l) => JSON.parse(l).spawn).length
+  const at = (code: string) => w.request('director.open', { brief: { ...brief, code } })
+  await at('head-a')
+  await at('head-a')
+  assert.equal(await spawns(), 1, 'the same code keeps its session')
+  const late = worker.request('director.plan', { screen, key: 'a' })
+  const next = await at('head-b')
+  assert.equal(await spawns(), 2)
+  await late // answered or not: the editor drops it
+  assert.equal(next.available, true)
+  await writeFile(join(cleanup!, 'log.jsonl.go'), '')
+  assert.equal((await worker.request('director.plan', { screen, key: 'b' })).source, 'director', 'the new one answers')
+  // With the cursor off the editor only closes it: an open still on its way ends with it.
+  const opening = at('head-c')
+  await worker.request('director.close', {})
+  assert.equal((await opening).available, false)
+  assert.equal((await worker.request('director.plan', { screen, key: 'c' })).reason, 'director not open')
 })
 
 test('director: no CLI or signed out → the editor is told, plans fall back to the rules', async () => {

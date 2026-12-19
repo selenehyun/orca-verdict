@@ -98,6 +98,11 @@ test('occurrences and definition come from the hunks: whole words only, the decl
   assert.equal(occurrences(files, 'a b', 'new').length, 0, 'not an identifier: nothing')
   assert.deepEqual(definition(files, 'withRetry'), { path: 'src/api/retry.ts', side: 'new', line: 16, col: 23, len: 9 })
   assert.equal(definition(files, 'sleep')?.line, 7, 'a const holding an arrow function')
+  const block: ReviewFile = { path: 'x.ts', hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text: '  if (ready) {' }] }] }
+  assert.equal(definition([block], 'if'), undefined, 'a block is not a method')
+  const cs = (text: string): ReviewFile[] => [{ path: 'x.cs', hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text }] }] }]
+  for (const w of ['foreach', 'using', 'lock', 'fixed', 'elif']) assert.equal(definition(cs(`  ${w} (x) {`), w), undefined, w)
+  for (const text of ['const lock = 1', '  async lock(key: string) {']) assert.equal(definition(cs(text), 'lock')?.line, 1, 'a name that is declared')
   assert.equal(definition(files, 'baseUrl'), undefined, 'a constructor parameter is not found: no guess')
 })
 
@@ -113,6 +118,8 @@ test('old ↔ new value: a literal in place, a config key, nothing for an unchan
   assert.deepEqual(valueChange("'30s'", "  timeout: '30s',", "  timeout: '10s',"), { was: "'10s'", now: "'30s'" })
   assert.deepEqual(valueChange('MAX', 'export const MAX = 4', 'export const MAX = 3'), { key: 'MAX', was: '3', now: '4' })
   assert.deepEqual(valueChange('*', 'n *= 2', 'n *= 3'), { key: '*', was: '3', now: '2' }, 'a regex character as the key')
+  assert.deepEqual(valueChange('3', 'f(3, 3)', 'f(3, 9)', 6), { was: '9', now: '3' }, 'the second of two equal values, the one picked')
+  assert.equal(valueChange('3', 'f(3, 3)', 'f(3, 9)', 3), undefined, 'the first did not change')
   assert.equal(valueChange('5', '  retries: 5,', '  retries: 5,'), undefined, 'same value')
   assert.equal(valueChange('fetch', 'const res = await withRetry(() => fetch(x))', 'const res = await fetch(x)'), undefined, 'not a value')
 })
@@ -121,6 +128,19 @@ test('file:line in text resolves to a file of this review (by suffix), with a ra
   assert.deepEqual(refIn('see client.ts:20-28 and the rest', files), { path: 'src/api/client.ts', line: 20, endLine: 28 })
   assert.deepEqual(refIn('`src/api/retry.ts:10`', files), { path: 'src/api/retry.ts', line: 10, endLine: 10 })
   assert.equal(refIn('other.ts:3', files), undefined)
+  const odd = ['app/[id]/page.tsx', 'docs/my notes.md', 'src/결제.ts'].map((path) => ({ ...config, path }))
+  assert.equal(refIn('see app/[id]/page.tsx:3', odd)?.path, 'app/[id]/page.tsx')
+  assert.equal(refIn('see my notes.md:3', odd)?.path, 'docs/my notes.md')
+  assert.equal(refIn('(결제.ts:3)', odd)?.path, 'src/결제.ts')
+  assert.equal(refIn('./src/결제.ts:3', odd)?.path, 'src/결제.ts')
+  const two = ['src/client.ts', 'other/client.ts', 'other/deep/x.ts'].map((path) => ({ ...config, path }))
+  assert.equal(refIn('other\\client.ts:4', two)?.path, 'other/client.ts', 'as Windows writes it')
+  assert.equal(refIn('.\\deep\\x.ts:4', two)?.path, 'other/deep/x.ts')
+  assert.equal(refIn('client.ts:4', two), undefined, 'two files: no guess')
+  assert.equal(refIn('lib\\client.ts:4', two), undefined)
+  assert.equal(refIn('client.ts:4', [...two, { ...config, path: 'client.ts' }])?.path, 'client.ts', 'the exact path first')
+  assert.equal(refIn('재결제.ts:3', odd), undefined, 'the end of another name')
+  assert.equal(refIn('lib/page.tsx:3', odd), undefined, 'another folder')
 })
 
 test('nearest finding: the one whose lines the selection overlaps, else the closest in its file', () => {

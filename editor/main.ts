@@ -21,8 +21,8 @@ import { diskTags, giveBack, held, hideShown, mergedHere, replaced, sameAsShown,
 import { fillHunks, mergeReview, sameReview } from '../src/merge'
 import { diffSource } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
-import { applyTheme, button, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
-import { addLive, askLive, checksPill, delta, dropFailedChecks, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
+import { addLive, askLive, checksPill, delta, dropFailedChecks, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter } from '../src/cursor/geometry'
 import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill } from './cards'
 
@@ -104,8 +104,9 @@ export function setView(next: ViewState) {
 type Mode =
   | { kind: 'none' }
   | { kind: 'dismiss'; ids: string[]; reason: number; /** The targets' decisions when it opened. */ seen?: (Decision | undefined)[] }
-  | { kind: 'comment'; id: string }
-  | { kind: 'more'; id: string; stepId?: string; quote?: Quote }
+  /** `review`: the one a box was written in (reviewKey; openMode fills it in): another review can have the same finding ids. */
+  | { kind: 'comment'; id: string; review?: string }
+  | { kind: 'more'; id: string; review?: string; stepId?: string; quote?: Quote }
   | { kind: 'finish' }
 export let review: Review | undefined
 /** Its view state is read (open); until then nothing draws it. */
@@ -158,6 +159,7 @@ export function setMode(next: Mode) {
 }
 export function setDraft(next: string) {
   draft = next
+  cameBack = false // the person typed in it
 }
 export function setCurrentLine(next: { file: string; line: number }) {
   currentLine = next
@@ -194,6 +196,7 @@ export const docApi = await start()
 export let cursor: CursorApi | undefined
 
 export function setReview(next: Review) {
+  if (review) followReview(review, next)
   review = next
   docApi.change({ ok: true, review: next })
   render()
@@ -224,6 +227,7 @@ export function focusFinding(id: string | undefined, scroll = true) {
   if (!id || !review) return
   // The reason buttons are drawn on the open card: a dismiss begun on other findings ends when J/K or a click moves on.
   if (mode.kind === 'dismiss' && !mode.ids.includes(id)) mode = { kind: 'none' }
+  if (id !== currentId) justDecided = undefined
   currentId = id
   const f = current()
   if (f) currentLine = { file: f.file, line: f.endLine ?? f.line }
@@ -244,7 +248,7 @@ export function stepFinding(by: 1 | -1) {
 }
 export function stepFile(delta: number) {
   if (!review) return
-  const files = review.files.map((f) => f.path)
+  const files = filesShown(review).map((f) => f.path)
   const cur = currentLine?.file ?? current()?.file ?? files[0]
   showFile(files[(files.indexOf(cur) + delta + files.length) % files.length])
 }
@@ -265,7 +269,8 @@ function decide(action: Action) {
   const rows = panel.after(currentId)
   act(action)
   selected = new Set()
-  mode = { kind: 'none' }
+  putAside()
+  justDecided = currentId
   const next = rows.find((x) => !review?.findings.find((f) => f.id === x.id)?.decision)
   if (next) focusFinding(next.id)
   else render()
@@ -313,14 +318,85 @@ export function undo() {
   setReview(next)
   flash(t('toast.undone'), 2000)
 }
-export function openMode(next: Mode, text = '') {
-  mode = next.kind === 'dismiss' ? { ...next, seen: decisionsOf(next.ids) } : next
-  draft = text
+/** Which review: its id, else its title (as the ledger names one without an id). */
+const reviewKey = (r: Review) => r.id ?? r.title
+/** The tab goes from one text to another. The same review under another key (retitled without an id, or given one): its boxes go
+ *  along. Another review: what was begun on the one before (a dismiss, a finish, the X picks, undo) ends, and its boxes wait for it. */
+function followReview(was: Review, now: Review) {
+  const [from, to] = [reviewKey(was), reviewKey(now)]
+  if (sameReview(was, now)) {
+    const moved = (m: Mode): Mode => ((m.kind === 'comment' || m.kind === 'more') && m.review === from ? { ...m, review: to } : m)
+    mode = moved(mode)
+    for (const x of asideBoxes) x.mode = moved(x.mode)
+    return
+  }
+  if (mode.kind === 'dismiss' || mode.kind === 'finish') mode = { kind: 'none' }
+  selected = new Set()
+  undoStack = []
+  justDecided = undefined
+}
+/** Whether a comment or ask box is drawn now: on the open card (its file not folded), or on the walkthrough's step it was opened at. */
+function boxShown(m: Mode) {
+  if (m.kind !== 'comment' && m.kind !== 'more') return true
+  if (!review || m.review !== reviewKey(review)) return false
+  const stepId = m.kind === 'more' ? m.stepId : undefined
+  if (walk) return m.kind === 'more' && m.id === walk.id && stepId === stopNow()?.stepId
+  const f = current()
+  return m.id === currentId && !stepId && !(f && fileFolded(review, f.file))
+}
+/** Boxes the person left with text or quoted code in them, the last first: moved on to another finding or step, opened another box, or decided. */
+const asideBoxes: { mode: Mode; draft: string }[] = []
+/** The card just decided while it stays open: its box waits for its key or for the person's return, so ⌘↵ there finishes the review. */
+let justDecided: string | undefined
+/** The open box came back by itself and the person has not gone to it yet. */
+let cameBack = false
+export const inBox = (el: Element | null) => !!el?.closest('.ask-more, .compose.in-card') // its buttons too
+document.addEventListener('focusin', (e) => void (inBox(e.target as Element) && (cameBack = false)))
+/** The mode as keys see it: a box that came back by itself takes none until the person is in it, so Esc does not drop it and ⌘↵ does not send it. */
+export const keyMode = (): Mode['kind'] => (cameBack && !inBox(document.activeElement) ? 'none' : mode.kind)
+/** Ends the mode; a question or comment neither sent nor cancelled (those clear `mode` themselves) is kept, its text with its quote. */
+function putAside() {
+  if ((mode.kind === 'comment' && draft.trim()) || (mode.kind === 'more' && (draft.trim() || mode.quote))) asideBoxes.unshift({ mode, draft })
+  mode = { kind: 'none' }
+  draft = ''
+}
+/** The last box put aside that belongs on screen now, if `fits`. */
+function bringBack(fits: (m: Mode) => boolean = () => true) {
+  const at = asideBoxes.findIndex((x) => boxShown(x.mode) && fits(x.mode))
+  if (at >= 0) ({ mode, draft } = asideBoxes.splice(at, 1)[0])
+  return at >= 0
+}
+/** Keys act on `mode`, so a box that is not on screen is not the mode: it is put aside with its text, and is back when the
+ *  person is, or when the box opened over it closes. Every move ends in render(), which calls this first. */
+function settleBox() {
+  if (!boxShown(mode)) putAside()
+  if (mode.kind === 'none' && (!currentId || justDecided !== currentId) && bringBack()) cameBack = true
+}
+export function openMode(next: Mode) {
+  const box = review && (next.kind === 'comment' || next.kind === 'more') ? { ...next, review: reviewKey(review) } : undefined
+  const f = box && current()
+  if (f && !walk) folded.delete(f.file) // the box is in the card: its file opens
+  justDecided = undefined
+  const quote = next.kind === 'more' && next.quote ? JSON.stringify(next.quote) : undefined
+  if (quote && !draft.trim() && mode.kind === 'more') mode = { kind: 'none' } // only another quote was picked: nothing typed to keep
+  putAside()
+  // The same kind of box put aside here comes back as it was. A new quote is a new question: never under another one's text.
+  if (!f || !bringBack((m) => m.kind === next.kind && (!quote || (m.kind === 'more' && JSON.stringify(m.quote) === quote))))
+    mode = next.kind === 'dismiss' ? { ...next, seen: decisionsOf(next.ids) } : (box ?? next)
+  cameBack = false
   // Asking or noting counts as acting on the card (the tutorial's "press one now" step passes).
   if (next.kind === 'comment') cursor?.user('decision')
   render()
-  requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-autofocus]')?.focus())
+  focusBox()
 }
+/** The keyboard goes to the open box, also to one that is back because the box over it closed. */
+export const focusBox = () =>
+  void requestAnimationFrame(() => {
+    if (mode.kind === 'none') return
+    const was = cameBack // this is not the person going to it
+    ;[...document.querySelectorAll<HTMLElement>('[data-autofocus]')].find((x) => x.offsetParent)?.focus()
+    cameBack = was
+  })
 /** `handoff`: hand the finding to the agent (it waits on the agent's reply); else the comment is left for the agent to read. */
 export function send(handoff = false) {
   if (mode.kind === 'more') return sendMore()
@@ -328,10 +404,17 @@ export function send(handoff = false) {
   mode = { kind: 'none' }
   draft = ''
   render()
+  focusBox()
 }
 export function cancel() {
-  if (mode.kind !== 'none') mode = { kind: 'none' }
-  else selected = new Set()
+  if (mode.kind === 'none') return clearSelected()
+  mode = { kind: 'none' }
+  draft = ''
+  render()
+  focusBox()
+}
+export function clearSelected() {
+  selected = new Set()
   render()
 }
 export function toggleFileSplit(path = currentLine?.file ?? current()?.file) {
@@ -443,7 +526,7 @@ const panel = mountPanel({
   opened: () => prefs.opened,
   accept,
   dismiss: () => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 }),
-  mode: () => mode.kind,
+  mode: keyMode,
   render,
   github: () => hub.listSection(),
   viewed: () => (hub.active() ? hub.viewedPaths() : undefined),
@@ -541,6 +624,7 @@ export function keepPopupFocus(): () => void {
 }
 export function render() {
   if (!review || !drawn) return
+  settleBox()
   counts.renders++
   const refocus = keepPopupFocus()
   const r = review
@@ -599,6 +683,9 @@ export function render() {
   renderWalk()
   slots.bar.replaceChildren(renderBar())
   slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
+  // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
+  const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
+  for (const el of document.body.children) if (el !== slots.overlay) (el as HTMLElement).inert = modal
   refocus()
   pushStatus(r)
   cursor?.refresh()
@@ -832,10 +919,12 @@ function show(result: ParseResult, same = false) {
   // Only a carry that moved something makes the tab differ from the file.
   if (next !== result.review && serializeReview(next) === serializeReview(result.review)) next = result.review
   review = next
+  const before = was ?? lastShown
+  if (before) followReview(before, review)
+  settleBox()
   if (next !== result.review && !(merged && submitting())) docApi.change({ ok: true, review: next })
   // The places the tab alone holds (GitHub drafts, question cards) follow the new diff, as merge.ts moved the saved ones.
   // A first load after a file that did not parse too: the boxes are still on the review shown before it.
-  const before = was ?? lastShown
   hub.adopted(before ?? review, review)
   lastShown = undefined
   // Reading repaired the file (duplicate ids merged or renamed, live steps lifted): write the repaired review back, once.
@@ -970,6 +1059,7 @@ function revealTarget(ref: AnchorRef) {
   if (ref.kind === 'element') return void document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)?.scrollIntoView({ block: 'center', behavior })
   if (ref.kind !== 'lines') return
   if (walk && walkEditor) return walkEditor.revealLinesInCenter(ref.line, ref.endLine, behavior === 'smooth' ? 0 : 1)
+  if (folded.delete(ref.path)) render() // the person asked to go there
   ensureTarget(ref)
   // A frame later: a file just opened has its editor, unfolded lines have their height.
   requestAnimationFrame(() => requestAnimationFrame(() => {

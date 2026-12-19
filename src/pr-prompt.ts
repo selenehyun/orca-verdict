@@ -26,8 +26,6 @@ export const PR_BODY_MAX = 2000
 export const START_MAX = 3
 export const START_REASON_MAX = 40
 export const SUMMARY_COUNT = 10
-/** The warm-up's storage key: a new head is a new digest, so a new order and new summaries. */
-export const prKey = (pr: Pick<PrBrief, 'url' | 'headSha'>) => `${pr.url}@${pr.headSha}`
 
 const FENCE_OPEN = '<<<PR_AUTHOR_TEXT'
 const FENCE_CLOSE = 'PR_AUTHOR_TEXT>>>'

@@ -641,7 +641,6 @@ export const pt: Catalog = {
   'skills.status.failed': "Falhou",
   'skills.status.cancelled': "Cancelado",
   'git.noPath': "{path} não está em {ref}",
-  'skills.noFile': "O arquivo desta revisão não está no espaço de trabalho",
   'agent.ask': "Perguntar",
   'agent.askTitle': "Perguntar à sessão de agente sobre esta thread",
   'agent.askPlaceholder': "Sua pergunta (a thread e o código vão junto)",

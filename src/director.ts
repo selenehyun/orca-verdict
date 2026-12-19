@@ -22,6 +22,8 @@ export type ReviewBrief = {
   findings: { id: string; severity: string; title: string; claim: string; file: string; line: number; endLine?: number }[]
   /** The agent that wrote the review (`createdBy.agent`): `auto` runs the plugin's calls on it when it can. */
   agent?: string
+  /** The code the review shows (codeKey, src/cursor/pr-signals.ts): another one is another session. */
+  code?: string
   /** PR mode (a GitHub PR with no findings): its own prompt, schema and warm-up. Absent: a normal review. */
   pr?: PrBrief
 }
@@ -481,7 +483,7 @@ export class Director {
     const path = sel?.path ?? screen.walk?.path ?? screen.finding?.file ?? h?.path
     const side = sel?.side ?? screen.walk?.side ?? 'new'
     // PR mode: a remark's basis is checked against the hunk the person is studying, as the turn shows it.
-    const hunk = this.opts.brief.pr && h?.diff ? { key: `${h.path}#${h.index}`, diff: codeLines(h.diff) } : undefined
+    const hunk = this.opts.brief.pr && h?.diff ? { key: h.key, diff: codeLines(h.diff) } : undefined
     const validate = (raw: unknown, source: PlanSource, extra: Partial<PlanResult> = {}): PlanResult => {
       const v = validatePlan(raw, path, `director:${key}:`, side, hunk)
       return { cues: v.cues, dropped: v.dropped, source, ms: Math.round(performance.now() - t0), raw, ...extra }

@@ -14,7 +14,7 @@ import { sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/decisions'
-import { act, current, currentId, cursor, diffEl, draft, flash, focusFinding, hub, inWorkspace, keepPopupFocus, mode, openMode, render, review, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
+import { act, current, currentId, cursor, diffEl, draft, flash, focusBox, focusFinding, hub, inWorkspace, keepPopupFocus, mode, openMode, render, review, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
 import { addZone, button, h, newId, now, sections } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 import { LONG } from './github'
@@ -116,7 +116,13 @@ export let walk: { id: string; at: number; track?: string } | undefined
 export let walkStop: Stop | undefined // the stop the walk editor shows (for the cursor)
 export let walkEditor: (monaco.editor.ICodeEditor & monaco.IDisposable) | undefined
 let walkDeco: monaco.editor.IEditorDecorationsCollection | undefined
-let walkZone: string | undefined
+let walkZone: { id: string; zone: monaco.editor.IViewZone } | undefined
+/** Each step file's text as it was read: Monaco's own has one kind of line end. */
+const walkTexts = new WeakMap<monaco.editor.ITextModel, string>()
+/** What the ask box in the walkthrough was drawn for. */
+let askDrawn: { mode: unknown; locale: string } | undefined
+/** The step last brought into view and announced: a redraw of the same one moves nothing. */
+let walkPlace = ''
 let walkToken = 0
 const walkViews = new Map<string, unknown>() // view state per file, so returning to a file keeps its place
 export const walkHost = h('div', { class: 'walk-host' })
@@ -126,15 +132,23 @@ export function openWalk(id: string, at = 0, track?: string) {
   if (!f || !walkStops(f, track).length) return
   if (currentId !== id) focusFinding(id, false)
   walk = { id, at, ...(track ? { track } : {}) }
+  walkPlace = '' // asked for: brought into view also when it is the step already open
   render()
 }
 export function closeWalk(understood = false) {
   walk = undefined
   walkStop = undefined
+  walkPlace = ''
   cursor?.signal({ kind: 'walk-closed' })
   if (understood) flash(t('walk.done'), 2000, false)
   render()
   requestAnimationFrame(() => scrollToCurrent('auto'))
+}
+/** The step on screen now, by the walkthrough's state (walkStop follows once its file is read). */
+export const stopNow = (): Stop | undefined => {
+  const f = walk && review?.findings.find((x) => x.id === walk!.id)
+  const stops = f ? walkStops(f, walk!.track) : []
+  return stops[Math.min(walk?.at ?? 0, stops.length - 1)]
 }
 export function walkStep(delta: number) {
   const f = walk && review?.findings.find((x) => x.id === walk!.id)
@@ -163,7 +177,7 @@ let liveChain = Promise.resolve()
 export function requestMore(quote = cursor?.selectionQuote()) {
   const f = walk ? review?.findings.find((x) => x.id === walk!.id) : current()
   if (!f) return
-  const stepId = walk && walkStop ? walkStop.stepId : undefined
+  const stepId = stopNow()?.stepId
   openMode({ kind: 'more', id: f.id, ...(stepId ? { stepId } : {}), ...(quote ? { quote } : {}) })
   // The CLI starts while the person picks: the answer meets a process that is already up.
   void tab('explain.warm', {}).catch(() => null)
@@ -176,6 +190,7 @@ export function sendMore(choice: ExplainChoice = 'more') {
   setMode({ kind: 'none' })
   setDraft('')
   if (f) void askLive(f, choice, text, stepId)
+  focusBox()
 }
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
@@ -208,11 +223,12 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   add('head', f.file, f.line, f.endLine)
   add('base', f.file, f.line, f.endLine)
   for (const s of walkStops(f)) if (s.kind !== 'claim') add(s.ref, s.path, s.line, s.endLine)
-  const files: ExplainFile[] = []
-  for (const p of places.values()) {
-    const ft = await fileText(p.ref, p.path)
-    if (ft.text !== undefined) for (const w of fileWindows(ft.text, p.focus)) files.push({ path: p.path, ref: p.ref, ...w })
-  }
+  // A check reads the workspace itself, and an attached session is told only the finding's own lines.
+  const session = !investigate && hub.sessionReady()
+  const read = [...places.values()].filter((p) => !investigate && (!session || (p.ref === 'head' && p.path === f.file)))
+  const files: ExplainFile[] = (
+    await Promise.all(read.map(async (p) => ((text) => (text === undefined ? [] : fileWindows(text, p.focus).map((w) => ({ path: p.path, ref: p.ref, ...w }))))((await fileText(p.ref, p.path)).text)))
+  ).flat()
   // Cancelled (or replaced) while the code was read: nothing was sent yet, so nothing starts.
   if (live?.requestId !== requestId) return void replaced.delete(requestId)
   if (live.cancelled) {
@@ -237,12 +253,12 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   if (investigate) return investigateLive(live, ask)
   // An agent session is attached: the question goes to it, with the finding and the code; it answers in
   // the finding's thread (review_answer). The on-the-spot CLI answer stays the fallback without one.
-  if (hub.sessionReady()) {
+  if (session) {
     live = undefined
     cursor?.thinking(false)
     act({ type: 'request', id: f.id, request })
     const where = `${promptPath(f.file)}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`
-    const context = [`Finding "${f.title}" (id ${f.id}) at ${where}: ${f.message}`, ...files.filter((x) => x.ref === 'head' && x.path === f.file).map((x) => `\`\`\` (from line ${x.from})\n${x.text}\n\`\`\``)].join('\n')
+    const context = [`Finding "${f.title}" (id ${f.id}) at ${where}: ${f.message}`, ...files.map((x) => `\`\`\` (from line ${x.from})\n${x.text}\n\`\`\``)].join('\n')
     void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, { id: f.id, request })
     return render()
   }
@@ -290,14 +306,13 @@ async function investigateLive(asked: Live, ask: ExplainAsk) {
   }
   const answer: Answer = { ...newAnswer(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
   const request = { ...l.request, answeredLive: now() }
+  if (shown) live = undefined // before setReview, which draws
   setReview({
     ...review,
     findings: review.findings.map((x) =>
       x.id === l.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
     )
   })
-  if (shown) live = undefined
-  render()
 }
 export function cancelLive() {
   const l = live
@@ -383,6 +398,7 @@ export function renderWalk() {
   const stops = f ? walkStops(f, walk!.track, review!.files.find((x) => x.path === f.file)) : []
   if (!f || !stops.length) {
     walk = undefined
+    walkPlace = ''
     walkEl.hidden = true
     diffEl.hidden = false
     return
@@ -393,28 +409,41 @@ export function renderWalk() {
   const at = Math.min(walk!.at, stops.length - 1)
   const stop = stops[at]
   const last = at === stops.length - 1
-  walkEl.replaceChildren(
+  // A redraw makes new buttons: the one the keyboard is on keeps the focus (Space would step forward from the page).
+  const buttons = () => [...walkEl.querySelectorAll<HTMLElement>('.narration button')]
+  const nameOf = (b: HTMLElement) => b.getAttribute('aria-keyshortcuts')?.split(' ')[0] ?? b.textContent // not its place: a streamed step adds one
+  const held = buttons().find((b) => b === document.activeElement && b.matches(':focus-visible'))
+  const parts = [
+    walkHeadline(f, walk!.track),
+    stopStrip(f, stops, at, walk!.track),
     h(
-      'header',
-      { class: 'narration', style: sevVar(f) },
-      walkHeadline(f, walk!.track),
-      stopStrip(f, stops, at, walk!.track),
-      h(
-        'div',
-        { class: 'nav', 'data-anchor': 'walk.nav' },
-        h('span', { class: 'where', role: 'status', 'aria-live': 'polite' }, t('walk.where', { at: at + 1, n: stops.length, place: `${stop.path}:${stop.line}${stop.endLine && stop.endLine !== stop.line ? `–${stop.endLine}` : ''}` })),
-        h('span', { class: 'spacer' }),
-        button(t('walk.prev'), { class: 'btn', disabled: at === 0, 'aria-keyshortcuts': 'ArrowLeft' }, () => walkStep(-1)),
-        last
-          ? button(t('walk.close'), { class: 'btn primary', 'aria-keyshortcuts': 'Space' }, () => closeWalk(true))
-          : button(t('walk.next'), { class: 'btn primary', 'aria-keyshortcuts': 'Space ArrowRight', 'data-anchor': 'walk.next' }, () => walkStep(1)),
-        button([h('kbd', {}, '?'), ` ${t('ask.button')}`], { class: 'btn', 'aria-keyshortcuts': '?' }, () => requestMore()),
-        button([h('kbd', {}, 'Esc'), ` ${t('walk.back')}`], { class: 'btn', 'aria-keyshortcuts': 'Escape' }, () => closeWalk())
-      ),
-      ...stepAsk(f, stop)
+      'div',
+      { class: 'nav', 'data-anchor': 'walk.nav' },
+      h('span', { class: 'where', role: 'status', 'aria-live': 'polite' }, t('walk.where', { at: at + 1, n: stops.length, place: `${stop.path}:${stop.line}${stop.endLine && stop.endLine !== stop.line ? `–${stop.endLine}` : ''}` })),
+      h('span', { class: 'spacer' }),
+      button(t('walk.prev'), { class: 'btn', disabled: at === 0, 'aria-keyshortcuts': 'ArrowLeft' }, () => walkStep(-1)),
+      last
+        ? button(t('walk.close'), { class: 'btn primary', 'aria-keyshortcuts': 'Space' }, () => closeWalk(true))
+        : button(t('walk.next'), { class: 'btn primary', 'aria-keyshortcuts': 'Space ArrowRight', 'data-anchor': 'walk.next' }, () => walkStep(1)),
+      button([h('kbd', {}, '?'), ` ${t('ask.button')}`], { class: 'btn', 'aria-keyshortcuts': '?' }, () => requestMore()),
+      button([h('kbd', {}, 'Esc'), ` ${t('walk.back')}`], { class: 'btn', 'aria-keyshortcuts': 'Escape' }, () => closeWalk())
     ),
-    walkHost
-  )
+    ...stepAsk(f, stop)
+  ]
+  // The code and an open ask box stay where they are: taken out of the page, even to be put back, they lose the focus and
+  // what is being composed.
+  let head = walkEl.querySelector<HTMLElement>('.narration')
+  if (!head) walkEl.replaceChildren((head = h('header', { class: 'narration' })), walkHost)
+  head.setAttribute('style', sevVar(f))
+  const box = askDrawn?.mode === mode && askDrawn.locale === locale() ? head.querySelector('.ask-more') : null
+  const boxAt = box ? parts.findIndex((p) => p.matches('.ask-more')) : -1
+  if (box && boxAt >= 0) {
+    for (const c of [...head.children]) if (c !== box) c.remove()
+    box.before(...parts.slice(0, boxAt))
+    box.after(...parts.slice(boxAt + 1))
+  } else head.replaceChildren(...parts)
+  askDrawn = { mode, locale: locale() }
+  if (held) buttons().find((b) => nameOf(b) === nameOf(held))?.focus()
   void showStop(f, stop, at, stops.length)
 }
 
@@ -432,9 +461,12 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const text = ft.text ?? t('walk.unreadable', { ref: stop.ref, path: stop.path, error: textOf(ft.error) })
   const ext = stop.path.slice(stop.path.lastIndexOf('.'))
   const language = monaco.languages.getLanguages().find((l) => l.extensions?.includes(ext))?.id
-  const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(text, language, uri)
+  const had = monaco.editor.getModel(uri)
+  const model = had ?? monaco.editor.createModel(text, language, uri)
   // The same file at another ref, or read again after a failure.
-  if (model.getValue() !== text) model.setValue(text)
+  const reread = !!had && walkTexts.get(had) !== text
+  if (reread) model.setValue(text)
+  walkTexts.set(model, text)
   // Read again after a failed check: the strip drawn before this read shows the new verdict too.
   const check = stop.kind !== 'claim' && ft.text !== undefined ? verifyPlace(stop, ft.text) : undefined
   if (check && review && checkKey(f, stop) === key && JSON.stringify(check) !== JSON.stringify(checks.get(key))) (checks.set(key, check), renderSoon())
@@ -461,12 +493,17 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     c && c !== 'pending' && !c.ok ? h('div', { class: 'unverified-why' }, t('check.failed', { reason: textOf(c.reason) })) : null,
     stop.kind === 'claim' && claimOf(f)?.suggestion ? h('p', { class: 'suggestion' }, claimOf(f)!.suggestion!) : null
   )
+  const place = JSON.stringify([f.id, walk?.track, at, uri.toString(), from, to])
+  const same = place === walkPlace && !reread
   ed.changeViewZones((acc) => {
-    if (walkZone) acc.removeZone(walkZone)
-    walkZone = addZone(ed, acc, to, [note], 96).id
+    if (walkZone) acc.removeZone(walkZone.id)
+    walkZone = addZone(ed, acc, to, [note], (same && walkZone?.zone.heightInPx) || 96)
   })
-  ed.revealLinesInCenter(from, to)
   walkStop = stop
+  // Drawn again on the same step (the checks poll, a flash): the person may have scrolled, and the cursor has pointed already.
+  if (same) return
+  walkPlace = place
+  ed.revealLinesInCenter(from, to)
   cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total })
 }
 
@@ -633,6 +670,12 @@ export function checksPill(r: Review) {
 // (orca.document session onReplace), and the working tree is read again on focus, so both stay current.
 let seen: Seen | undefined
 let seenKey = ''
+/** The workspace the seen state is of: its snapshot is that working tree. */
+let seenAt: string | undefined
+const wsNow = (r: Review) => inWorkspace(r).workspacePath
+/** Whether the seen state is of the workspace the tab is bound to now. Not (bound to another since): nothing reads, marks or
+ *  clears it, and the one of that workspace is loaded. */
+const seenHere = () => !!review && wsNow(review) === seenAt
 let changed: ReviewFile[] = []
 let outsideOpen: OutsideChange | undefined
 // One request generation for the seen snapshot and the changes list (load, the focus read, the last item, 지우기): only the
@@ -641,33 +684,48 @@ let gen = 0
 let renewing = 0
 const isSeen = (v: unknown): v is Seen => !!v && typeof v === 'object' && typeof (v as Seen).findings === 'object' && Array.isArray((v as Seen).hunks)
 export async function loadSeen(r: Review) {
+  // A read that failed before (the tab had no file yet) holds nothing back.
+  clearTimeout(changesTimer)
+  changesTimer = changesAt = 0
+  const ws = wsNow(r)
+  const at = (id: string) => `seen:${id}${ws ? `@${ws}` : ''}`
+  const id = ledgerKey(r).slice('cost:'.length)
+  // Bound again to the same file: the state stays, with the outside change the person is reading.
+  if (seen && seenKey === at(id)) return
   const g = ++gen
-  seenKey = `seen:${ledgerKey(r).slice('cost:'.length)}`
-  const v = await orca.storage.get(seenKey).catch(() => null)
-  // A new round starts from what the person last saw of the earlier one, so the bar shows what changed between rounds.
-  const was = !isSeen(v) && r.previous ? await orca.storage.get(`seen:${r.previous}`).catch(() => null) : null
-  if (g !== gen) return
-  seen = isSeen(v) ? v : isSeen(was) ? was : undefined
+  // Nothing read for the state before this one may land on it, nor start while it loads (refreshChanges needs `seen`).
+  seen = undefined
   changed = []
-  changesAt = 0 // a read that failed before (the tab had no file yet) holds nothing back
-  if (!seen) return renewSeen(r)
-  // Kept without a working tree (it could not be read then): changes count from now, what was seen of the findings stays.
-  const snap = r.repo && !seen.snap ? await tab('delta.snap', {}).then((x) => x.snap, () => undefined) : undefined
-  if (snap && g === gen) void orca.storage.set(seenKey, (seen = { ...seen, snap })).catch((e: unknown) => console.warn('seen not saved', e))
+  outsideOpen = undefined
+  seenAt = ws
+  seenKey = at(id)
+  // A state kept without its workspace (an older version) may hold another checkout's snapshot: only its findings count.
+  const load = async (id: string): Promise<Seen | undefined> => {
+    const v = await orca.storage.get(at(id)).catch(() => null)
+    if (isSeen(v)) return v
+    const old = seenAt ? await orca.storage.get(`seen:${id}`).catch(() => null) : null
+    return isSeen(old) ? { at: old.at, findings: old.findings, hunks: [] } : undefined
+  }
+  // A new round starts from what the person last saw of the earlier one, so the bar shows what changed between rounds.
+  const got = (await load(id)) ?? (r.previous ? await load(r.previous) : undefined)
+  if (g !== gen || !seenHere()) return
+  seen = got
+  if (!seen) await renewSeen(r)
 }
 /** Everything shown counts as looked at. The candidate snapshot is taken first, then what changed from the old one up to
  *  it: the same as shown, and the candidate is the new snapshot; else (a change came after the list was read, or git
  *  failed) the old one stays, the shown changes count as seen and the new list shows. A change after the candidate shows
  *  on the next read. */
 async function renewSeen(r: Review) {
+  if (!seenHere()) return loadSeen(r)
   const g = (renewing = ++gen)
   try {
     const was = seen
     const shown = changed
     const snap = r.repo ? await tab('delta.snap', {}).then((x) => x.snap, () => undefined) : undefined
-    if (g !== gen) return
+    if (g !== gen || !seenHere()) return
     const read = !r.repo ? [] : !snap ? undefined : !was?.snap ? [] : await whole('delta.changes', { snap: was.snap, to: snap }).then((x) => x.files, () => undefined)
-    if (g !== gen) return
+    if (g !== gen || !seenHere()) return
     if (!was || (read && JSON.stringify(read) === JSON.stringify(shown))) {
       seen = snapshot(r, now(), snap)
       changed = []
@@ -685,20 +743,35 @@ let changesAt = 0
 export function dropFailedChecks() {
   for (const [k, c] of checks) if (c !== 'pending' && !c.ok) checks.delete(k)
 }
+let changesTimer = 0
+const CHANGES_GAP_MS = 1500
 export async function refreshChanges() {
   const r = review
-  if (!r?.repo || !seen?.snap || renewing || Date.now() - changesAt < 1500) return
+  if (!r || !seenKey) return
+  if (!seenHere()) return void (await loadSeen(r), render(), void refreshChanges())
+  if (!r.repo || !seen) return
+  // Too soon, or 지우기 still settling: read once when that is over, so a write in between is not missed.
+  const wait = renewing ? CHANGES_GAP_MS : changesAt + CHANGES_GAP_MS - Date.now()
+  if (wait > 0) return void (changesTimer ||= window.setTimeout(() => ((changesTimer = 0), void refreshChanges()), wait))
   changesAt = Date.now()
   const g = ++gen
+  if (!seen.snap) {
+    // The snapshot failed when the state was made: changes count from the first one that works.
+    const snap = await tab('delta.snap', {}).then((x) => x.snap, () => undefined)
+    if (g !== gen || !seen || !seenHere()) return
+    if (!snap) return void (changesAt = Date.now() + 60_000)
+    seen = { ...seen, snap }
+    return void orca.storage.set(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e))
+  }
   const got = await whole('delta.changes', { snap: seen.snap }).catch((e: Error) => void console.warn('changes not read', e))
-  if (g !== gen) return
+  if (g !== gen || !seenHere()) return
   // A failure (no repository, the budget spent) waits a minute instead of failing again on every focus.
   if (!got) return void (changesAt = Date.now() + 60_000)
   if (JSON.stringify(got.files) !== JSON.stringify(changed)) ((changed = got.files), render())
 }
-export const delta = (): Delta => (review ? deltaOf(review, seen, changed) : deltaOf({ findings: [] } as unknown as Review, undefined, []))
+export const delta = (): Delta => (review ? deltaOf(review, seenHere() ? seen : undefined, changed) : deltaOf({ findings: [] } as unknown as Review, undefined, []))
 export function lookAt(item: DeltaItem) {
-  if (!review || !seen) return
+  if (!review || !seen || !seenHere()) return
   seen = markSeen(seen, review, item)
   if (isEmpty(delta())) void renewSeen(review).then(render)
   else void orca.storage.set(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e))
@@ -717,6 +790,7 @@ export function stepDelta() {
   render()
 }
 export function renderDelta(): HTMLElement[] {
+  if (seenKey && !seenHere()) return void refreshChanges(), []
   const d = delta()
   if (isEmpty(d) && !outsideOpen) return []
   const left = review ? deltaItems(d, orderFindings(review).map((f) => f.id)).length : 0

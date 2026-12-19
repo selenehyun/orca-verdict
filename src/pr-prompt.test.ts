@@ -5,7 +5,7 @@ import { PLAN_SCHEMA } from './cursor/cue'
 import { startKey } from './cursor/pr-signals'
 import { cliArgs, systemPrompt, type ReviewBrief } from './director'
 import { prDigest } from './pr-digest'
-import { fenceUntrusted, PR_BODY_MAX, PR_SCHEMA, prBriefOf, prKey, systemPromptPr, validateWarm, type PrBrief } from './pr-prompt'
+import { fenceUntrusted, PR_BODY_MAX, PR_SCHEMA, prBriefOf, systemPromptPr, validateWarm, type PrBrief } from './pr-prompt'
 
 const pr: PrBrief = {
   url: 'https://github.com/o/r/pull/7',
@@ -106,8 +106,8 @@ test('no usable warm-up: the static order (threads, then code before tests, by s
   assert.deepEqual(validateWarm(undefined, py).start.map((s) => s.path), ['pkg/billing.py', 'pkg/test_billing.py'], 'a Python test file is a test here too')
 })
 
-test('the brief counts lines and carries GitHub\'s facts; a new head is a new warm-up and start card', () => {
-  for (const key of [prKey, startKey]) assert.notEqual(key({ url: pr.url, headSha: 'a' }), key({ url: pr.url, headSha: 'b' }))
+test('the brief counts lines and carries GitHub\'s facts; a new head is a new start card', () => {
+  assert.notEqual(startKey({ url: pr.url, headSha: 'a' }), startKey({ url: pr.url, headSha: 'b' }))
   const files = [
     { path: 'src/a.ts', hunks: [{ header: '@@ -1,2 +1,3 @@', lines: [{ type: 'ctx' as const, oldNo: 1, newNo: 1, text: 'x' }, { type: 'del' as const, oldNo: 2, text: 'y' }, { type: 'add' as const, newNo: 2, text: '} catch { return null }' }, { type: 'add' as const, newNo: 3, text: 'z' }] }] },
     { path: 'README.md', status: 'added' as const, hunks: [] }

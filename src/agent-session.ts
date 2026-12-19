@@ -14,7 +14,7 @@ import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { summarize } from './cursor/screen'
 import { DEFAULT_MODEL, Director, findCli } from './director'
-import { prKey, type PrWarm, validateWarm } from './pr-prompt'
+import { type PrWarm, validateWarm } from './pr-prompt'
 import { Explainer } from './explainer'
 import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, type CallUsage, type Source, usageOf } from './cost'
@@ -426,14 +426,14 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
 const IDLE_CLOSE_MS = 10 * 60_000
 /** The cursor's own trace (what it showed, how long, what replaced it) keeps this many recent entries. */
 const CURSOR_TRACE_KEEP = 2000
-/** PR mode: the warm-up's start order and summaries by `url@headSha` (`orca.storage`), the newest heads kept. */
+/** PR mode: the warm-up's start order and summaries by the code they are about (`brief.code`, `orca.storage`), the newest kept. */
 const PR_WARM_KEY = 'director.prWarm'
 const PR_WARM_KEEP = 30
 /** The skill runs a driver is at work on, by review file (`orca.storage`), for the next worker. */
 const DRIVES_KEY = 'skills.drives'
 /** Raised when the worker deactivates: the drivers started before it stop. */
 let generation = 0
-type Session = { director: Director; status: DirectorStatus; used: number; /** PR mode: `url@headSha` of the brief it started with. */ head?: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { file: string; doc: { startedAt: string; model: string; effort: string; workspace: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
+type Session = { director: Director; status: DirectorStatus; used: number; /** The code its brief was about, and whether as a PR (its own prompt). */ code: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { file: string; doc: { startedAt: string; model: string; effort: string; workspace: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
 const sessions = new Map<string, Session>()
 /** The on-the-spot explainer, per review editor (its own process and model). */
 const explainers = new Map<string, { explainer: Explainer; used: number }>()
@@ -505,9 +505,10 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs'>)
     const gone = { available: false, model, effort, reason: 'superseded' }
     if (superseded()) return gone
     let s = sessions.get(panel.id)
-    const head = brief.pr ? prKey(brief.pr) : undefined
-    // A new head is a new prompt and a new warm-up: a fresh process, not setBrief. Only the same approved CLI in the same checkout.
-    if (s && run.cli && s.director.opts.command[0] === run.cli && s.director.opts.checkout === checkout && s.status.model === model && s.status.effort === effort && s.head === head) {
+    const head = brief.pr && brief.code
+    const code = `${brief.pr ? 'pr ' : ''}${brief.code ?? ''}`
+    // Other code is a new prompt and a new warm-up: a fresh process, not setBrief. Only the same approved CLI in the same checkout.
+    if (s && run.cli && s.director.opts.command[0] === run.cli && s.director.opts.checkout === checkout && s.status.model === model && s.status.effort === effort && s.code === code) {
       s.director.setBrief(brief)
       s.used = Date.now()
       // The editor asks again for the PR warm-up's answer: it waits here, not on its first open.
@@ -524,7 +525,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs'>)
       return status
     }
     const director = new Director({ command: [cli], model, effort, brief, checkout, onUsage: costTo(orca, panel.id, brief.pr ? 'cursor·pr' : 'cursor'), ...(stored ? { prWarm: stored } : {}) })
-    s = { director, status: { available: true, cli, model, effort }, used: Date.now(), ...(head ? { head } : {}) }
+    s = { director, status: { available: true, cli, model, effort }, used: Date.now(), code }
     // The one it replaces: closed, or its process is left running.
     sessions.get(panel.id)?.director.close()
     sessions.set(panel.id, s)
@@ -543,14 +544,14 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs'>)
     await director.start()
     orca.log(`director warm in ${Math.round(performance.now() - t0)} ms (${model}, ${effort}, ${cli})`)
     if (director.unavailable) s.status = { ...s.status, available: false, reason: director.unavailable }
-    if (head && brief.pr) {
+    if (brief.pr) {
       const pr = brief.pr
       const sess = s
       // No answer (signed out, crashed): the static order now, not stored, so the next open asks again.
       const settle = () => {
         const { warming: _w, ...status } = sess.status
         sess.status = { ...status, prWarm: director.prWarm ?? validateWarm(undefined, pr), ...(director.unavailable ? { available: false, reason: director.unavailable } : {}) }
-        if (!stored && director.prWarm) void storePrWarm(head, director.prWarm)
+        if (head && !stored && director.prWarm) void storePrWarm(head, director.prWarm)
       }
       settle()
       // Still answering: the cursor starts now with the static order and asks again for the model's.
@@ -591,12 +592,11 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs'>)
     return { ok: true }
   })
 
+  // The review shows other code: its session ends, also when no new one starts (the cursor is off), and so does an open on its way.
   orca.panels.handle('director.close', (_input, { panel }) => {
+    newestOpen.delete(panel.id)
     sessions.get(panel.id)?.director.close()
     sessions.delete(panel.id)
-    explainers.get(panel.id)?.explainer.close()
-    explainers.delete(panel.id)
-    authors.delete(panel.id)
     return { ok: true as const }
   })
 

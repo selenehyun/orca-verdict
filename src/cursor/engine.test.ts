@@ -596,3 +596,17 @@ test('PR remarks: the warm-up summary playing as a rule cue takes the director\'
   s.e.offer([remark('again', 'a.ts#0', 'summary', 'other words')], 'director')
   assert.ok(s.drops.includes('again:repeat'))
 })
+
+test('a cue that will not show does not end the one playing', () => {
+  const s = setup('quiet')
+  s.e.offer([cue('label', 10, { id: 'l', durationMs: 2000 })], 'rule')
+  s.now()
+  assert.equal(s.at(10_000).cue, null)
+  s.e.offer([cue('pointer', 10, { id: 'p', durationMs: 60_000 })], 'rule')
+  assert.equal(s.at(5000).cue?.id, 'p')
+  s.e.offer([cue('label', 20, { id: 'x' })], 'rule') // over the speak budget
+  const r = s.at(8000)
+  assert.deepEqual(s.drops, ['x:rate'])
+  assert.equal(r.cue?.id, 'p')
+  assert.deepEqual(r.ended, [])
+})
