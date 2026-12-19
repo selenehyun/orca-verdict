@@ -155,7 +155,9 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean):
     const [mineNew, diskNew] = [!unchanged(b?.decision, m.decision), !unchanged(b?.decision, o.decision)]
     const mineDecides = mineNew !== diskNew ? mineNew : !same(b?.decision, m.decision) && (same(b?.decision, o.decision) || outlasts(m.decision, o.decision))
     // The disk's was sent after the tab's: the agent has that one (putBack).
-    const { decision, undoneAt, ...rest } = !mineDecides ? o : time(m.decision?.sentAt) < time(o.decision?.sentAt) ? putBack(outside, o, m.decision, m.undoneAt) : { ...o, decision: m.decision, undoneAt: m.undoneAt }
+    const { decision, undoneAt: undone, ...rest } = !mineDecides ? o : time(m.decision?.sentAt) < time(o.decision?.sentAt) ? putBack(outside, o, m.decision, m.undoneAt) : { ...o, decision: m.decision, undoneAt: m.undoneAt }
+    // The same decision, or none, on both sides: the newest undo says since when, whichever side it is on.
+    const undoneAt = !unchanged(m.decision, o.decision) ? undone : time(m.undoneAt) > time(o.undoneAt) ? m.undoneAt : o.undoneAt
     // Steps are the agent's, requests the human's; both merge by id, and the agent's copy of a request
     // (with answeredAt) wins.
     const explain =

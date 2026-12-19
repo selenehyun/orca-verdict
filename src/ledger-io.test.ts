@@ -125,6 +125,10 @@ test('an older full-name and doubled-prefix ledger merge into the branch’s own
     const l = await readLedger(root, 'feature')
     assert.deepEqual(l.entries.map((e) => `${e.id} ${e.text}`), ['r1/f1 old newer', 'r5/f5 own', 'r2/f2 old', 'r4/f4 doubled'])
     assert.deepEqual(l.migrated, ['refs/heads/feature', 'refs/heads/refs/heads/feature'])
+    // Its take-back is kept with the merge: once only an older copy of r3 is left, the dismissal stays out.
+    const old = parseReview(JSON.stringify({ ...r3, findings: [{ ...r3.findings[0], decision: { state: 'dismissed', reason: 'intended', at: '2026-01-01T00:00:00Z', submitted: true } }] }))
+    await rm(join(dir, 'r3.orcareview'))
+    assert.ok(old.ok && (await recordDecisions(root, old.review)).added === 0)
     // Merged once: an entry dropped from the branch's ledger since does not come back from the old file.
     await writeFile(ledgerPath(root, 'feature'), JSON.stringify({ ...l, entries: l.entries.filter((e) => e.id !== 'r2/f2') }))
     assert.deepEqual((await readLedger(root, 'feature')).entries.map((e) => e.id), ['r1/f1', 'r5/f5', 'r4/f4'])

@@ -628,7 +628,9 @@ test('the hand-off base is the exact text checked against the tab: an agent answ
   // The tab shows the answer by now; its submission, made on the checked text, goes with that text as its base.
   const mine = serializeReview(reduce(reduce(parseReview(checked).ok ? (parseReview(checked) as { review: Review }).review : assert.fail(), { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review)
   await worker.request('review.handoff', { tags: [textTag(checked), textTag(answer)], submitted: { text: mine, base } }, { panel: 'review-tour' })
-  await until(async () => (await read(file)).status === 'submitted', 'the submission is written')
+  // Its end, not the first write: the job still writes the git exclude, the ledger and its record into the repo, removed after the test.
+  await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
+  assert.equal((worker.posts.find((p) => p.event === 'handoff.done')?.payload as { error?: string }).error, undefined)
   const r = await read(file)
   assert.deepEqual([r.findings[0].decision?.state, r.findings[0].thread.at(-1)?.text], ['accepted', '대문자는 상수라서요'])
 })

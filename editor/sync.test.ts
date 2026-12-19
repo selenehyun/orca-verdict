@@ -237,6 +237,11 @@ test('decided in two tabs at once: the newer decision stays, whichever side it c
   const over = reduce(accepted.review, { type: 'dismiss', ids: [id], reason: 'intended', at: late }).review
   const undone = reduce(accepted.review, { ...accepted.undo!, at: '2026-12-17T12:00:00Z' }).review
   assert.deepEqual([state(mergeReview(accepted.review, over, undone)), state(mergeReview(accepted.review, undone, over))], ['dismissed', 'dismissed'])
+  // Undone in both: the later undo's time stays, whichever side it is on.
+  const undoneTwice = (at: string) => reduce(accepted.review, { ...accepted.undo!, at }).review
+  const [one, two] = [undoneTwice('2026-12-17T12:00:00Z'), undoneTwice('2026-12-17T12:00:00.100Z')]
+  const undoneAt = (r: Review) => r.findings.find((f) => f.id === id)?.undoneAt
+  assert.deepEqual([undoneAt(mergeReview(accepted.review, one, two)), undoneAt(mergeReview(accepted.review, two, one))], ['2026-12-17T12:00:00.100Z', '2026-12-17T12:00:00.100Z'])
   // The other side only sent the decision undone here: the undo stays.
   const sent = reduce(accepted.review, { type: 'submit', at: late }).review
   assert.equal(state(mergeReview(accepted.review, sent, undone)), undefined)

@@ -109,7 +109,7 @@ async function ledgerFile(file: string): Promise<Ledger | undefined> {
 /** Before ledgerBranch, a review of `refs/heads/feature` could be recorded under that full name (a detached checkout), or
  *  under `refs/heads/refs/heads/feature`. Such a ledger is merged into the branch's own once, and the merge is recorded in
  *  `migrated`: by id, the newer decision wins (addEntries), and one its review since took back (accepted, or undecided) is left
- *  out, so nothing dropped comes back. Not while git has a branch of that very name. */
+ *  out, with when it was in `dropped`, so nothing dropped comes back. Not while git has a branch of that very name. */
 async function migrate(root: string, l: Ledger): Promise<Ledger> {
   let next = l
   let copies: Review[] | undefined
@@ -118,7 +118,9 @@ async function migrate(root: string, l: Ledger): Promise<Ledger> {
     const from = await ledgerFile(ledgerPath(root, old)).catch(() => undefined)
     if (from?.branch !== old || (await isBranch(root, old))) continue
     copies ??= await reviewCopies(root)
-    next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies!, e))).ledger, migrated: [...(next.migrated ?? []), old] }
+    const ids = new Set(from.entries.map((e) => e.id))
+    const settled = copies.flatMap(settledOf).filter((x) => ids.has(x.id) && dated(x.at))
+    next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies!, e)), settled).ledger, migrated: [...(next.migrated ?? []), old] }
   }
   if (next !== l) await writeAtomic(join(await realReviewsDir(root), ledgerName(l.branch)), JSON.stringify(next, null, 2) + '\n')
   return next

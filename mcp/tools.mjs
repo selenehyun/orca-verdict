@@ -5850,7 +5850,9 @@ async function migrate(root, l) {
     const from = await ledgerFile(ledgerPath(root, old)).catch(() => void 0);
     if (from?.branch !== old || await isBranch(root, old)) continue;
     copies ??= await reviewCopies(root);
-    next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies, e))).ledger, migrated: [...next.migrated ?? [], old] };
+    const ids = new Set(from.entries.map((e) => e.id));
+    const settled = copies.flatMap(settledOf).filter((x) => ids.has(x.id) && dated(x.at));
+    next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies, e)), settled).ledger, migrated: [...next.migrated ?? [], old] };
   }
   if (next !== l) await writeAtomic(join3(await realReviewsDir(root), ledgerName(l.branch)), JSON.stringify(next, null, 2) + "\n");
   return next;
