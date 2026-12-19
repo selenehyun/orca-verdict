@@ -322,7 +322,7 @@ const freshen = () =>
     }
     host.replace(next, changed)
     snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
-    moveBoxes(next, boxesOn ?? now)
+    adopted(now, next)
     sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
     const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
     host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
@@ -348,15 +348,14 @@ function moveBoxes(next: Review, was = boxesOn ?? next) {
   boxesOn = next
 }
 let adopting = Promise.resolve()
-/** Another diff came in (a document replaced from outside, lines read in): once a write on its way is done (its box closes
- *  by its key), the boxes follow the review shown then, as after 새로고침. */
-function adopted(was: Review) {
+/** Another diff came in (새로고침, a document replaced from outside, lines read in): once a write on its way is done (its box
+ *  closes by its key), the boxes follow each diff in the order they came, never skipping one (a block it copied is not theirs). */
+function adopted(was: Review, next: Review) {
   boxesOn ??= was
   adopting = adopting
     .then(async () => {
       while (busy) await sending
-      const now = r()
-      if (now) moveBoxes(now)
+      moveBoxes(next)
       host.render()
     })
     .catch((e: unknown) => console.warn('boxes not carried', e))

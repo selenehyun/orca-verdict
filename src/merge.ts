@@ -64,8 +64,13 @@ function withTabPlaces(base: Review, outside: Review, mine: Review, carried: Rev
   const findings = carried.findings.map((f): Finding => {
     const [b, o, m] = [base, outside, mine].map((r) => find(r.findings, f.id))
     const steps = f.explain?.steps.map((s) => step(s, ...([b, o, m].map((x) => find(x?.explain?.steps, s.id)) as [Step?, Step?, Step?])))
+    // An on-the-spot answer's steps too: one another tab added or moved keeps its own place.
+    const answers = f.explain?.answers?.map((a) => {
+      const [ab, ao, am] = [b, o, m].map((x) => find(x?.explain?.answers, a.id))
+      return { ...a, steps: a.steps.map((s) => step(s, ...([ab, ao, am].map((x) => find(x?.steps, s.id)) as [Step?, Step?, Step?]))) }
+    })
     const edits = f.edits?.map((e, i) => at(e, b?.edits?.[i], o?.edits?.[i], m?.edits?.[i]))
-    return { ...at(f, b, o, m), ...(edits ? { edits } : {}), ...(steps ? { explain: { ...f.explain!, steps } } : {}) }
+    return { ...at(f, b, o, m), ...(edits ? { edits } : {}), ...(steps ? { explain: { ...f.explain!, steps, ...(answers ? { answers } : {}) } } : {}) }
   })
   return { ...carried, findings, notes: carried.notes.map((n) => at(n, find(base.notes, n.id), find(outside.notes, n.id), find(mine.notes, n.id))) }
 }

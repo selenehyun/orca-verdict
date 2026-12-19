@@ -378,5 +378,5 @@ test('a new diff from the disk keeps an answer another tab added a step to, wher
   const answer = { id: 'q1', choice: 'path' as const, at: 't', steps: [{ ...step, id: 'l0', path: 'a.ts', line: 2 }] }
   const base = { ...old, findings: [finding({ quote: 'bad()', explain: { steps: [], requests: [], answers: [answer] } })], notes: [] } as Review
   const outside = { ...base, files: fresh.files, github: fresh.github, findings: [finding({ quote: 'bad()', explain: { steps: [], requests: [], answers: [{ ...answer, steps: [...answer.steps, step] }] } })] } as Review
-  assert.equal(mergeReview(base, outside, base).findings[0]!.explain!.answers![0]!.steps.length, 2)
+  assert.deepEqual(mergeReview(base, outside, base).findings[0]!.explain!.answers![0]!.steps.map((x) => [x.id, (x as { line: number }).line]), [['l0', 3], ['l1', 1]])
 })
