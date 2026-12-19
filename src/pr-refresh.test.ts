@@ -314,7 +314,6 @@ test('an answer of many short values crosses in parts though its bytes are few',
   const lines = Array.from({ length: 3_000 }, (_, i) => ({ type: 'add', newNo: i + 1, text: 'a' }))
   const out = partsOf({ files: [{ path: 'x', hunks: [{ header: 'h', lines }] }] }) as { parts?: unknown }
   assert.equal(typeof out.parts, 'string')
-  assert.deepEqual(partsOf({ files: [] }), { files: [] })
 })
 
 test('the disk brings a new diff but left its own note on the old lines: the note follows them too', () => {

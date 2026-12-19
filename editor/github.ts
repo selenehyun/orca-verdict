@@ -328,8 +328,9 @@ const freshen = () =>
     host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
   })
 
-/** Another diff came in (a document replaced from outside): the boxes and question cards follow it, as after 새로고침. */
-const adopted = (was: Review, next: Review) => carryBoxes(was, next, changedFiles(was.files, next.files))
+/** Another diff came in (a document replaced from outside): the boxes and question cards follow it, as after 새로고침. A file
+ *  that came without its lines (read in again next, editor/main.ts loadDiff) keeps its boxes where they are until then. */
+const adopted = (was: Review, next: Review) => carryBoxes(was, next, changedFiles(was.files, next.files).filter((p) => !next.files.some((f) => f.path === p && !f.hunks)))
 /** Adds text to a box's draft, after what is already there. */
 const keep = (key: string, text: string) => drafts.set(key, [...new Set([drafts.get(key), text])].filter((x) => x?.trim()).join('\n\n'))
 /** A `new:` draft's box, from its key (composerKey). */

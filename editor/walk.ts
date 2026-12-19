@@ -325,7 +325,8 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
         if (s.kind === 'claim') continue
         const key = checkKey(f, s)
         const { text } = await fileText(s.ref, s.path)
-        if (review && checkKey(f, s) === key) checks.set(key, verifyPlace(s, text))
+        if (!review) return
+        if (checkKey(f, s) === key) checks.set(key, verifyPlace(s, text))
         else moved = true
       }
       // Read where the review no longer reads (새로고침 or a new diff came meanwhile): its lines are the old code's, so it says so.

@@ -11,7 +11,7 @@ import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { parseReview, readHead, serializeReview, type Review } from './format'
 import { coded } from './i18n'
-import { diffKey } from './gh-model'
+import { changedFiles } from './gh-model'
 import { remotesOf, repoOfRemote } from './agent-session'
 import { holdAutoOpen, openPrLocally, prInfo } from './pr-local'
 
@@ -113,7 +113,7 @@ function nextRound(fresh: Review, oldText?: string): Review | undefined {
   if (o.github && !samePr(o.github, fresh.github)) return undefined
   // The very same diff, line for line: every anchor (either side) still holds. A retarget or a file the rebuild
   // could not read this time is another round; the earlier file stays as it is.
-  if (o.github?.headSha === fresh.github.headSha && diffKey(o.files) === diffKey(fresh.files))
+  if (o.github?.headSha === fresh.github.headSha && !changedFiles(o.files, fresh.files).length)
     return { ...o, title: fresh.title, summary: fresh.summary, github: fresh.github, ...(o.id ?? fresh.id ? { id: o.id ?? fresh.id } : {}) }
   const written = o.findings.length || o.notes.length || o.status !== 'open' || WRITTEN.some((k) => o[k] !== undefined)
   return written ? undefined : fresh
