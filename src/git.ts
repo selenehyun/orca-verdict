@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { accessSync, constants, realpathSync, statSync } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join, resolve as fullPath, sep } from 'node:path'
+import { dirname, isAbsolute, join, resolve as fullPath, sep } from 'node:path'
 import { bothSides, isRepoPath, type DiffLine, type Hunk, type ReviewFile } from './format'
 
 const WIN = process.platform === 'win32'
@@ -20,12 +20,39 @@ const realOr = (p: string) => {
     return p
   }
 }
-/** `file` does not really lie inside `dir`, also through a link: a checkout's own files never run as a program of ours. */
-export function outside(file: string, dir: string): boolean {
-  const d = realOr(dir).replace(/[\\/]+$/, '')
+const exists = (p: string) => {
+  try {
+    statSync(p)
+    return true
+  } catch {
+    return false
+  }
+}
+/** The checkout `dir` is in, as given and as it really is: the nearest folder up holding `.git` (a worktree's is a file), else `dir`. */
+function checkoutsOf(dir: string): string[] {
+  const top = (from: string) => {
+    for (let d = from; ; d = dirname(d)) if (exists(join(d, '.git'))) return d
+    else if (dirname(d) === d) return from
+  }
+  const tops = [fullPath(dir), realOr(dir)].map(top).flatMap((t) => [t, realOr(t)])
   // A root holds everything, and the home folder is the person's own, not a checkout a PR author fills.
-  if (/^([A-Za-z]:)?$/.test(d) || same(d, realOr(homedir()))) return true
-  return !same(realOr(file).slice(0, d.length + 1), d + sep)
+  return [...new Set(tops.map((t) => t.replace(/[\\/]+$/, '')))].filter((t) => !/^([A-Za-z]:)?$/.test(t) && !same(t, realOr(homedir())))
+}
+/** `file` (a program or a folder) lies outside the checkout `dir` is in, both where it is named and where it really is:
+ *  a checkout's own files never run as a program of ours. */
+export function outside(file: string, dir: string): boolean {
+  const at = [fullPath(file), realOr(file)]
+  return checkoutsOf(dir).every((t) => at.every((f) => !same(f.slice(0, t.length + 1), t + sep) && !same(f, t)))
+}
+/** One rule for every program we start, found or given: named in full, executable, outside each checkout in `avoid`. */
+export const usable = (file: string, avoid: string[] = []) => isFullPath(file) && isProgram(file) && avoid.every((d) => outside(file, d))
+/** `env` for a program started in the checkouts `avoid`: PATH keeps only folders named in full and outside them, so what
+ *  it starts in turn is not read from there either; none left: no PATH, the system's own folders. */
+export function programEnv(avoid: string[], env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
+  if (env.PATH === undefined) return env
+  const keep = pathDirs(env.PATH).filter((d) => isFullPath(d) && avoid.every((a) => outside(d, a)))
+  const { PATH: _, ...rest } = env
+  return keep.length ? { ...rest, PATH: keep.map((d) => (WIN && d.includes(';') ? `"${d}"` : d)).join(WIN ? ';' : ':') } : rest
 }
 /** A file this process may start: on Unix one it may execute, as execFile's own search takes. */
 export function isProgram(file: string): boolean {
@@ -42,9 +69,11 @@ export function isProgram(file: string): boolean {
 // empty or relative entries, none of them is read from the folder it runs in, a checkout. The plugin worker and the MCP
 // server are processes of their own, so this reaches their children. On Windows the variable also keeps those children
 // from looking in their working folder first, where they know it (our own calls do not rely on it: Node 18 and 20 ignore it).
-const full = process.env.PATH === undefined ? undefined : pathDirs(process.env.PATH).filter(isFullPath)
-if (full?.length) process.env.PATH = full.map((d) => (WIN && d.includes(';') ? `"${d}"` : d)).join(WIN ? ';' : ':')
-else delete process.env.PATH // none left: the system's own folders, as with no PATH at all
+if (process.env.PATH !== undefined) {
+  const env = programEnv([])
+  if (env.PATH === undefined) delete process.env.PATH
+  else process.env.PATH = env.PATH
+}
 if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = '1'
 
 /** The full path `name` has on PATH, then in `more`: only folders named in full, and never a file that really lies inside
@@ -55,7 +84,7 @@ export function findProgram(name: string, path: string, more: string[] = [], avo
     if (!isFullPath(dir)) continue
     for (const ext of WIN ? ['.com', '.exe'] : ['']) {
       const file = `${dir.replace(/[\\/]$/, '')}${WIN ? '\\' : '/'}${name}${ext}`
-      if (isProgram(file) && avoid.every((d) => outside(file, d))) return file
+      if (usable(file, avoid)) return file
     }
   }
   return undefined
@@ -67,17 +96,17 @@ const found = new Map<string, string>()
 /** execFile for git and gh; every call of them goes through here. A bare name is looked up as findProgram does, away from
  *  the folders the call works in (its cwd, else this process's, and git's -C), and the full path is started; a program not
  *  found is the ENOENT it always was. PATH unset searches /usr/bin:/bin, as Node does. A path found before is looked up
- *  again once it is gone. */
+ *  again once it is gone, and a full path given (gh's Homebrew ones) passes the same rule. */
 export function execProgram(name: string, args: string[], options: Parameters<typeof execFile>[2], done: Parameters<typeof execFile>[3]) {
   const path = pathOr((options.env ?? process.env).PATH)
   const avoid = [fullPath(options.cwd ?? '.'), ...(args[0] === '-C' && args[1] ? [fullPath(options.cwd ?? '.', args[1])] : [])]
   const key = `${name}\0${path}`
   let file = isAbsolute(name) ? name : found.get(key)
-  if (!isAbsolute(name) && !(file && isProgram(file) && avoid.every((d) => outside(file!, d)))) {
+  if (!isAbsolute(name) && !(file && usable(file, avoid))) {
     file = findProgram(name, path, [], avoid)
     if (file) found.set(key, file)
   }
-  if (file) return execFile(file, args, options, done)
+  if (file && usable(file, avoid)) return execFile(file, args, { ...options, env: programEnv(avoid, options.env) }, done)
   done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
 }
 

@@ -202,6 +202,10 @@ test('the CLI is found from the setting, then PATH', async () => {
   const rel = relative(process.cwd(), join(dir, 'bin'))
   assert.equal(await findCli(join(rel, 'claude')), null)
   assert.equal(await findCli('', { PATH: `:${rel}:${join(dir, 'bin')}` }), join(dir, 'bin', 'claude'))
+  // The automatic search goes past a CLI inside the checkout it will run in; a set path is the caller's to refuse.
+  await mkdir(join(dir, 'repo', 'bin'), { recursive: true })
+  await writeFile(join(dir, 'repo', 'bin', 'claude'), '#!/bin/sh\n', { mode: 0o755 })
+  assert.equal(await findCli('', { PATH: `${join(dir, 'repo', 'bin')}:${join(dir, 'bin')}` }, 'claude', join(dir, 'repo', 'bin')), join(dir, 'bin', 'claude'))
 })
 
 test('every plan the worker returns is plain JSON: an empty plan or a timeout has no undefined first cue', async () => {

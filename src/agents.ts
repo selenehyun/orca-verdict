@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CallUsage } from './cost'
 import { completeCues, type UsageListener } from './director'
+import { programEnv } from './git'
 export const AGENTS = ['claude', 'codex'] as const
 export type Agent = (typeof AGENTS)[number]
 export type Role = 'director' | 'explain' | 'investigate'
@@ -151,7 +152,7 @@ export class CodexProcess {
     let buf = ''
     this.turns++
     this.done = done
-    const child = spawn(this.command[0], [...this.command.slice(1), ...codexArgs(this.o, schemaFile(this.o.schema))], { stdio: ['pipe', 'pipe', 'pipe'], ...(this.o.cwd ? { cwd: this.o.cwd } : {}) })
+    const child = spawn(this.command[0], [...this.command.slice(1), ...codexArgs(this.o, schemaFile(this.o.schema))], { stdio: ['pipe', 'pipe', 'pipe'], env: programEnv([this.o.cwd ?? '.']), ...(this.o.cwd ? { cwd: this.o.cwd } : {}) })
     this.child = child
     // Decoded across chunks: a character split between two reads stays whole.
     child.stderr.setEncoding('utf8')

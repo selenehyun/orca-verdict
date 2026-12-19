@@ -1,10 +1,10 @@
 import { assert, test } from 'orca/testing'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gitChangedSince, gitDiff, isSafeRef, parseUnifiedDiff, run } from './git'
+import { execProgram, gitChangedSince, gitDiff, isSafeRef, parseUnifiedDiff, run } from './git'
 import { diffTexts, ghExec } from './github'
 import { makeRepo } from './test-repo'
 
@@ -94,25 +94,34 @@ test('a kept file emptied, or an empty one filled, is not a deleted nor an added
 test('git and gh run from a PATH folder named in full, outside the checkout, executable; children get that PATH', async () => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'programs-')))
   const checkout = join(dir, 'checkout')
+  const pkg = join(checkout, 'pkg') // a workspace below the repository's top
   const rel = relative(process.cwd(), join(dir, 'rel'))
   const program = async (folder: string, mode = 0o755) => {
     await mkdir(folder, { recursive: true })
-    for (const name of ['git', 'gh']) await writeFile(join(folder, name), `#!/bin/sh\necho ${basename(folder)}\n`, { mode })
+    for (const name of ['git', 'gh']) await writeFile(join(folder, name), `#!/bin/sh\necho ${basename(folder)} $PATH\n`, { mode })
   }
   await program(join(dir, 'rel'))
   await program(join(checkout, 'bin'))
   await program(join(dir, 'plain'), 0o644)
   await program(join(dir, 'good'))
+  await mkdir(join(checkout, '.git'))
+  await mkdir(join(checkout, 'links'))
+  await mkdir(pkg)
+  for (const name of ['git', 'gh']) await symlink(join(dir, 'rel', name), join(checkout, 'links', name)) // named inside, really outside
   const was = process.env.PATH
-  process.env.PATH = ['', rel, join(checkout, 'bin'), join(dir, 'plain'), join(dir, 'good')].join(':')
+  const full = [join(checkout, 'bin'), join(checkout, 'links'), join(dir, 'plain'), join(dir, 'good')]
+  process.env.PATH = ['', rel, ...full].join(':')
+  const good = `good ${join(dir, 'plain')}:${join(dir, 'good')}\n`
   try {
-    assert.equal(await run(checkout, ['--version']), 'good\n')
-    assert.equal((await ghExec(checkout)(['--version'])).stdout, 'good\n')
+    assert.equal(await run(pkg, ['--version']), good)
+    assert.equal((await ghExec(pkg)(['--version'])).stdout, good)
+    const given = await new Promise((ok) => execProgram(join(checkout, 'bin', 'gh'), [], { cwd: pkg }, (e) => ok((e as { code?: string } | null)?.code)))
+    assert.equal(given, 'ENOENT')
     const tools = fileURLToPath(new URL('../mcp/tools.mjs', import.meta.url))
     const env = await new Promise<string>((ok, no) =>
       execFile(process.execPath, ['-e', `import(${JSON.stringify(tools)}).then(() => process.stdout.write(process.env.PATH))`], { env: { PATH: process.env.PATH } }, (e, out) => (e ? no(e) : ok(out)))
     )
-    assert.equal(env, [join(checkout, 'bin'), join(dir, 'plain'), join(dir, 'good')].join(':'))
+    assert.equal(env, full.join(':'))
   } finally {
     process.env.PATH = was
     await rm(dir, { recursive: true, force: true })

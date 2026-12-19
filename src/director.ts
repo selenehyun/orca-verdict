@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, TEXT_MAX, validatePlan, type Cue } from './cursor/cue'
 import { summarize, type ScreenState } from './cursor/screen'
-import { findProgram, isFullPath, isProgram, pathOr } from './git'
+import { findProgram, pathOr, programEnv, usable } from './git'
 import { coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 import { PR_SCHEMA, prWarmTurn, systemPromptPr, validateWarm, type PrBrief, type PrWarm } from './pr-prompt'
 
@@ -288,7 +288,7 @@ export class CliProcess {
 
   constructor(command: string[], args: string[], private onExit: () => void, o: { cwd?: string; onUsage?: UsageListener } = {}) {
     this.onUsage = o.onUsage
-    this.child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], ...(o.cwd ? { cwd: o.cwd } : {}) })
+    this.child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: programEnv([o.cwd ?? '.']), ...(o.cwd ? { cwd: o.cwd } : {}) })
     // Decoded across chunks: a character split between two reads stays whole.
     this.child.stderr.setEncoding('utf8')
     this.child.stderr.on('data', (d) => (this.stderr = (this.stderr + d.toString()).slice(-2000)))
@@ -588,9 +588,9 @@ export class Director {
 
 /** The `claude` binary: the setting when given, else PATH, else the installer's usual places. Always a full path: it is
  *  started in a checkout, which a relative one would be read from; the callers that know the checkout also refuse a CLI in it. */
-export async function findCli(setting: string | undefined, env: Record<string, string | undefined> = process.env, name: 'claude' | 'codex' = 'claude'): Promise<string | null> {
+export async function findCli(setting: string | undefined, env: Record<string, string | undefined> = process.env, name: 'claude' | 'codex' = 'claude', checkout?: string): Promise<string | null> {
   const set = setting?.trim()
-  if (set) return isFullPath(set) && isProgram(set) ? set : null
+  if (set) return usable(set) ? set : null // one inside the checkout is refused by the caller, with its own message
   const more = [join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local'), ...(process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])]
-  return findProgram(name, pathOr(env.PATH), more) ?? null
+  return findProgram(name, pathOr(env.PATH), more, checkout ? [checkout] : []) ?? null
 }

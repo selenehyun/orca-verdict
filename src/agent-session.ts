@@ -23,7 +23,7 @@ import { parseReview } from './format'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf } from './i18n'
-import { execProgram, outside } from './git'
+import { execProgram, outside, programEnv } from './git'
 import { ghExec } from './github'
 import { isPrBranch, parsePrUrl, samePr } from './gh-model'
 
@@ -348,12 +348,12 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
   const authors = new Map<string, string | undefined>()
   /** The agent, model, effort and CLI that run one role for this editor (src/agents.ts). The claude CLI
    *  path keeps its old key (directorCliPath); codex has its own. */
-  const runnerFor = async (panel: string, role: Role) => {
+  const runnerFor = async (panel: string, role: Role, checkout?: string) => {
     const { agent, note } = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), role, authors.get(panel))
     if (note) orca.log(note)
     const stored = await orca.settings.get(`${role}Model`).catch(() => undefined)
     const { model = '', effort } = resolveModel(agent, role, migrateModel(role, stored), await orca.settings.get(`${role}Effort`).catch(() => undefined))
-    const cli = await findCli(await str(agent === 'codex' ? 'codexCliPath' : 'directorCliPath', ''), undefined, agent)
+    const cli = await findCli(await str(agent === 'codex' ? 'codexCliPath' : 'directorCliPath', ''), undefined, agent, checkout)
     const missing = coded('cli.notFound', { agent, where: 'PATH, ~/.local/bin, /opt/homebrew/bin' })
     return { agent, model, effort, cli, missing }
   }
@@ -496,7 +496,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
   orca.panels.handle('explain.investigate', async ({ ask, workspacePath }, { panel }) => {
     const ws = await deps.resolveWorkspace(workspacePath).catch(() => undefined)
     if (!ws) return { started: false, error: coded('worker.noWorkspace') }
-    const { agent, model, effort, cli, missing } = await runnerFor(panel.id, 'investigate')
+    const { agent, model, effort, cli, missing } = await runnerFor(panel.id, 'investigate', ws.path)
     if (!cli) return { started: false, error: missing }
     if (!outside(cli, ws.path)) return { started: false, error: coded('cli.inCheckout', { cli }) }
     if (cancelled.delete(ask.requestId)) return { started: false, error: coded('live.cancelled') }
@@ -529,12 +529,12 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
 
   // 리뷰 스킬 before a session reports: one claude -p in the review's workspace lists what it can invoke.
   orca.panels.handle('skills.list', async ({ workspacePath, locale }, { panel }) => {
-    const { model, effort, cli, missing } = await runnerFor(panel.id, 'director')
     const ws = await deps.resolveWorkspace(workspacePath)
+    const { model, effort, cli, missing } = await runnerFor(panel.id, 'director', ws.path)
     if (!cli) throw new Error(missing)
     if (!outside(cli, ws.path)) throw new Error(coded('cli.inCheckout', { cli }))
     const stdout = await new Promise<string>((resolve, fail) => {
-      const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (!e || /^\s*\{[\s\S]*\}\s*$/.test(String(out)) ? resolve(String(out)) : fail(e)))
+      const child = execFile(cli, listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, env: programEnv([ws.path]), timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (!e || /^\s*\{[\s\S]*\}\s*$/.test(String(out)) ? resolve(String(out)) : fail(e)))
       child.stdin?.on('error', () => {}) // EPIPE when the CLI exits first: the callback above reports it
       child.stdin?.end() // the CLI otherwise waits for stdin before it starts
     })

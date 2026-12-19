@@ -3,7 +3,7 @@
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { lstat as lstat3, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
+import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/i18n/en.ts
 var en = {
@@ -5220,7 +5220,7 @@ var needsDecision = (f) => f.kind !== "pre-existing";
 // src/ledger-io.ts
 import { createHash } from "node:crypto";
 import { appendFile, lstat as lstat2, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath, stat as stat2 } from "node:fs/promises";
-import { dirname as dirname2, join as join3, resolve } from "node:path";
+import { dirname as dirname3, join as join3, resolve } from "node:path";
 
 // src/ask-reply.ts
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -5247,7 +5247,7 @@ import { execFile } from "node:child_process";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join as join2, resolve as fullPath, sep } from "node:path";
+import { dirname as dirname2, isAbsolute, join as join2, resolve as fullPath, sep } from "node:path";
 var WIN = process.platform === "win32";
 var isFullPath = (dir) => WIN ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(dir) : dir.startsWith("/");
 var pathDirs = (path) => WIN ? [...path.matchAll(/(?:"[^"]*"?|[^;"])+/g)].map((m) => m[0].replaceAll('"', "")) : path.split(":");
@@ -5259,10 +5259,32 @@ var realOr = (p) => {
     return p;
   }
 };
+var exists = (p) => {
+  try {
+    statSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+};
+function checkoutsOf(dir) {
+  const top = (from) => {
+    for (let d = from; ; d = dirname2(d)) if (exists(join2(d, ".git"))) return d;
+    else if (dirname2(d) === d) return from;
+  };
+  const tops = [fullPath(dir), realOr(dir)].map(top).flatMap((t2) => [t2, realOr(t2)]);
+  return [...new Set(tops.map((t2) => t2.replace(/[\\/]+$/, "")))].filter((t2) => !/^([A-Za-z]:)?$/.test(t2) && !same(t2, realOr(homedir())));
+}
 function outside(file, dir) {
-  const d = realOr(dir).replace(/[\\/]+$/, "");
-  if (/^([A-Za-z]:)?$/.test(d) || same(d, realOr(homedir()))) return true;
-  return !same(realOr(file).slice(0, d.length + 1), d + sep);
+  const at2 = [fullPath(file), realOr(file)];
+  return checkoutsOf(dir).every((t2) => at2.every((f) => !same(f.slice(0, t2.length + 1), t2 + sep) && !same(f, t2)));
+}
+var usable = (file, avoid = []) => isFullPath(file) && isProgram(file) && avoid.every((d) => outside(file, d));
+function programEnv(avoid, env = process.env) {
+  if (env.PATH === void 0) return env;
+  const keep = pathDirs(env.PATH).filter((d) => isFullPath(d) && avoid.every((a) => outside(d, a)));
+  const { PATH: _, ...rest } = env;
+  return keep.length ? { ...rest, PATH: keep.map((d) => WIN && d.includes(";") ? `"${d}"` : d).join(WIN ? ";" : ":") } : rest;
 }
 function isProgram(file) {
   try {
@@ -5273,16 +5295,18 @@ function isProgram(file) {
     return false;
   }
 }
-var full = process.env.PATH === void 0 ? void 0 : pathDirs(process.env.PATH).filter(isFullPath);
-if (full?.length) process.env.PATH = full.map((d) => WIN && d.includes(";") ? `"${d}"` : d).join(WIN ? ";" : ":");
-else delete process.env.PATH;
+if (process.env.PATH !== void 0) {
+  const env = programEnv([]);
+  if (env.PATH === void 0) delete process.env.PATH;
+  else process.env.PATH = env.PATH;
+}
 if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = "1";
 function findProgram(name, path, more = [], avoid = []) {
   for (const dir of [...pathDirs(path), ...more]) {
     if (!isFullPath(dir)) continue;
     for (const ext of WIN ? [".com", ".exe"] : [""]) {
       const file = `${dir.replace(/[\\/]$/, "")}${WIN ? "\\" : "/"}${name}${ext}`;
-      if (isProgram(file) && avoid.every((d) => outside(file, d))) return file;
+      if (usable(file, avoid)) return file;
     }
   }
   return void 0;
@@ -5294,11 +5318,11 @@ function execProgram(name, args, options, done) {
   const avoid = [fullPath(options.cwd ?? "."), ...args[0] === "-C" && args[1] ? [fullPath(options.cwd ?? ".", args[1])] : []];
   const key = `${name}\0${path}`;
   let file = isAbsolute(name) ? name : found.get(key);
-  if (!isAbsolute(name) && !(file && isProgram(file) && avoid.every((d) => outside(file, d)))) {
+  if (!isAbsolute(name) && !(file && usable(file, avoid))) {
     file = findProgram(name, path, [], avoid);
     if (file) found.set(key, file);
   }
-  if (file) return execFile(file, args, options, done);
+  if (file && usable(file, avoid)) return execFile(file, args, { ...options, env: programEnv(avoid, options.env) }, done);
   done(Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
 }
 var isSafeRef = (ref) => typeof ref === "string" && /^[A-Za-z0-9][A-Za-z0-9._/~^@{}-]{0,199}$/.test(ref) && !ref.includes("..");
@@ -5519,7 +5543,7 @@ async function addExclude(root) {
   if (await run(root, ["check-ignore", "-q", "--no-index", ".orca/reviews/"]).then(() => true, () => false)) return;
   const file = resolve(root, out);
   const text2 = await readFile2(file, "utf8").catch(() => "");
-  await mkdir2(dirname2(file), { recursive: true });
+  await mkdir2(dirname3(file), { recursive: true });
   await appendFile(file, `${text2 && !text2.endsWith("\n") ? "\n" : ""}${prefix}.orca/reviews/
 `);
 }
@@ -5977,7 +6001,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
     if (!isObj5(args.repo) || !isSafeRef(args.repo.base) || !isSafeRef(args.repo.head)) fail("repo: expected { base, head } git refs");
     repo = { base: args.repo.base, head: args.repo.head };
   }
-  const { root, dir } = into ? { root: target.root, dir: dirname3(target.file) } : await reviewsDir(args, ctx, true);
+  const { root, dir } = into ? { root: target.root, dir: dirname4(target.file) } : await reviewsDir(args, ctx, true);
   if (repo && !into) {
     const headSha = (await run(root, ["rev-parse", "--verify", "--quiet", `${repo.head}^{commit}`]).catch(() => "")).trim();
     const mergeBase = (await run(root, ["merge-base", repo.base, headSha || repo.head]).catch(() => "")).trim();
