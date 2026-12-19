@@ -236,6 +236,20 @@ test("a review of the agent's own files (readAt) is pinned to the PR's head by a
   assert.equal(carryReview(own, { ...now, files: [file('a.ts', ['new', 'x'])] } as Review).lost, true)
 })
 
+test('an edit or step in a file the push deleted says so, though the diff still shows its old lines; its finding stays on them', () => {
+  const gone: ReviewFile = { path: 'a.ts', status: 'deleted', hunks: [{ header: '@@ -1,2 +0,0 @@', lines: ['x', 'bad()'].map((text, i) => ({ type: 'del' as const, oldNo: i + 1, text })) }] }
+  const step = { id: 's', kind: 'code', path: 'a.ts', ref: 'head', line: 2, note: 'n', snippet: 'bad()' }
+  const was = { ...old, findings: [finding({ quote: 'bad()', edits: [{ path: 'a.ts', line: 2, before: 'bad()', after: 'good()' }], explain: { steps: [step], requests: [] } as unknown as Finding['explain'] })], notes: [{ id: 'n2', file: 'a.ts', line: 2, text: 'here', at: 't' }] } as Review
+  const { review, lost } = carryReview(was, { ...fresh, files: [gone, file('b.ts', ['same'])] } as Review)
+  const f = review.findings[0]!
+  const moved = f.explain!.steps[0] as typeof step & { ref: 'head'; unconfirmed?: true }
+  assert.deepEqual([lost, f.line, f.unconfirmed, review.notes[0]!.line, review.notes[0]!.unconfirmed], [false, 2, undefined, 2, undefined])
+  assert.deepEqual([f.edits![0]!.unconfirmed, moved.unconfirmed], [true, true])
+  // Text that matches at a place only guessed is no proof: it may be another function's.
+  assert.equal(verifyPlace(moved, 'x\nbad()\n').ok, false)
+  assert.equal(verifyPlace(step as typeof moved, 'x\nbad()\n').ok, true)
+})
+
 test('an edit in a file the push renamed, or whose old lines were never read, does not pass as confirmed at a guessed place', () => {
   const edits = [{ path: 'util.ts', line: 40, before: 'return null', after: 'x' }, { path: 'a.ts', line: 80, before: 'return null', after: 'x' }]
   const was = { ...old, files: [{ path: 'a.ts' }, old.files[1]!], findings: [finding({ file: 'b.ts', line: 1, quote: 'same', edits }), finding({ id: 'f3', line: 80, quote: 'return null' })], notes: [] } as Review
