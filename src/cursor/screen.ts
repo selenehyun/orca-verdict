@@ -67,6 +67,7 @@ export function screenKey(s: ScreenState): string {
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+const line = (s: string, n: number) => clip(s.replace(/\s+/g, ' '), n)
 const range = (a: number, b?: number) => (b && b !== a ? `L${a}-${b}` : `L${a}`)
 
 export function describeEvent(e: CursorEvent): string {
@@ -89,7 +90,7 @@ export function describeEvent(e: CursorEvent): string {
     case 'select': {
       const verb = { drag: 'selected', click: 'clicked', double: 'double-clicked', copy: 'copied' }[e.sel.how]
       const where = e.sel.where === 'code' ? `${promptPath(e.sel.path ?? '')}${e.sel.side === 'old' ? ' (old)' : ''} ${range(e.sel.line ?? 0, e.sel.endLine)}` : e.sel.where === 'card' ? `the card of ${e.sel.findingId ?? 'a finding'}` : 'the walkthrough step'
-      return `${verb} ${quoted(clip(e.sel.text.replace(/\s+/g, ' '), 60))} in ${where}`
+      return `${verb} ${quoted(line(e.sel.text, 60))} in ${where}`
     }
   }
 }
@@ -110,13 +111,13 @@ export function summarize(s: ScreenState): string {
     `event: ${describeEvent(s.event)}`,
     `level: ${s.level}`,
     `progress: ${s.progress.decided}/${s.progress.total} decided, most important level left ${s.progress.blockingLeft}`,
-    f ? `finding: ${f.id} [${f.severity}, ${f.state}] "${clip(f.title, 80)}" at ${promptPath(f.file)} ${range(f.line, f.endLine)}` : 'finding: none',
-    f ? `claim: ${clip(f.claim, 200)}` : '',
+    f ? `finding: ${f.id} [${f.severity}, ${f.state}] "${line(f.title, 80)}" at ${promptPath(f.file)} ${range(f.line, f.endLine)}` : 'finding: none',
+    f ? `claim: ${line(f.claim, 200)}` : '',
     `visible: ${s.visible.length ? s.visible.map((v) => `${promptPath(v.path)}${v.side === 'old' ? ' (old)' : ''} ${range(v.from, v.to)}`).join('; ') : 'no code lines'}`,
     s.hunk ? `hunk in view: ${promptPath(s.hunk.path)} ${codeLine(s.hunk.header)} (#${s.hunk.index + 1})` : '',
     s.hunk?.diff ? `hunk lines:\n${codeLines(s.hunk.diff)}` : '',
     s.rested ? `pointer rests on: ${promptPath(s.rested)}` : '',
-    s.walk ? `walkthrough: step ${s.walk.at + 1}/${s.walk.total} at ${promptPath(s.walk.path)}${s.walk.side === 'old' ? ' (old)' : ''} ${range(s.walk.line, s.walk.endLine)}: "${clip(s.walk.note, 160)}"` : '',
+    s.walk ? `walkthrough: step ${s.walk.at + 1}/${s.walk.total} at ${promptPath(s.walk.path)}${s.walk.side === 'old' ? ' (old)' : ''} ${range(s.walk.line, s.walk.endLine)}: "${line(s.walk.note, 160)}"` : '',
     s.tutorial ? `tutorial: step ${s.tutorial.step}/${s.tutorial.total}` : '',
     ...(s.event.kind === 'select' ? selectLines(s.event) : []),
     `recent: ${s.recent.length ? s.recent.join(' → ') : 'nothing yet'}`,

@@ -170,7 +170,7 @@
       {
         "key": "directorTrace",
         "title": "Agent cursor: record director traces",
-        "description": "Writes each director call (event in, plan out, latency) to ~/.verdict/traces/director-<workspace>-<time>.json, outside your checkouts, for tuning.",
+        "description": "Writes each director call (event in, plan out, latency) to ~/.verdict/traces/director-<workspace>-<time>.json, outside your checkouts, for tuning. Kept for 30 days.",
         "type": "boolean",
         "default": false
       }

@@ -52,10 +52,12 @@ export async function takeReplies(home: string, ids: string[]): Promise<Record<s
   return out
 }
 
-/** Replies (taken or not: takeReplies leaves them) and session records older than `maxAgeMs` go. */
+/** The director's traces (directorTrace), outside every checkout. */
+export const tracesDir = (home: string) => join(home, '.verdict', 'traces')
+/** Replies (taken or not: takeReplies leaves them) older than `maxAgeMs` go, session records and traces after 30 times that. */
 export async function sweep(home: string, now = Date.now(), maxAgeMs = 24 * 3600_000): Promise<number> {
   let n = 0
-  for (const [dir, age] of [[repliesDir(home), maxAgeMs], [sessionsDir(home), 30 * maxAgeMs]] as const)
+  for (const [dir, age] of [[repliesDir(home), maxAgeMs], [sessionsDir(home), 30 * maxAgeMs], [tracesDir(home), 30 * maxAgeMs]] as const)
     for (const name of await readdir(dir).catch(() => [] as string[])) {
       const file = join(dir, name)
       const st = await stat(file).catch(() => undefined)

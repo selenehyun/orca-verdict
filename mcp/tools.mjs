@@ -5480,9 +5480,9 @@ import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var repliesDir = (home) => join(home, ".verdict", "replies");
-async function writeAtomic(file, text2) {
+async function writeAtomic(file, text2, mode) {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
-  await writeFile(tmp, text2, { flag: "wx" }).then(() => rename(tmp, file)).catch(async (e) => {
+  await writeFile(tmp, text2, { flag: "wx", ...mode === void 0 ? {} : { mode } }).then(() => rename(tmp, file)).catch(async (e) => {
     await rm(tmp, { force: true });
     throw e;
   });
@@ -5988,18 +5988,18 @@ async function decidedBefore(root, l, f, heads, diffs = /* @__PURE__ */ new Map(
   let near;
   for (const entry2 of l.entries.filter((e) => e.file === f.file).sort((a, b) => compareSaid(said(b), said(a)) || (a.id < b.id ? -1 : 1))) {
     const equal = foldTitle(entry2.title) === foldTitle(f.title);
-    const quoted = sameText(entry2.quote, f.quote);
+    const quoted2 = sameText(entry2.quote, f.quote);
     const alike = equal || sameSymptom({ file: entry2.file, title: entry2.title }, { file: f.file, title: f.title });
-    if (!quoted && !alike) continue;
+    if (!quoted2 && !alike) continue;
     const places = await Promise.all(heads.map((h) => placeOf(root, entry2, h ?? tree, diffs)));
     const changed = places.some((p) => p.changed);
     const at2 = places.flatMap((p) => p.at);
     if (heads.includes(void 0)) at2.push([entry2.line, entry2.line]);
     const within2 = (n) => at2.some(([from, to]) => f.line >= from - n && f.line <= to + n);
     if (equal && changed && within2(NEIGHBOUR)) return { entry: entry2, match: "changed" };
-    if (equal && quoted && within2(0)) return { entry: entry2, match: "same" };
+    if (equal && quoted2 && within2(0)) return { entry: entry2, match: "same" };
     const known2 = at2.every(([, to]) => Number.isFinite(to)) && (!changed || !!(entry2.quote && f.quote));
-    if (quoted && known2 && within2(0)) here ??= entry2;
+    if (quoted2 && known2 && within2(0)) here ??= entry2;
     else if (alike && within2(NEIGHBOUR)) near ??= entry2;
   }
   const entry = here ?? near;
@@ -6383,8 +6383,8 @@ async function createReview(args, ctx, opts = { strict: true }) {
   const given = /* @__PURE__ */ new Map();
   const toTop = async (path) => given.get(path) ?? named(path);
   if (!fromGit && !into && Array.isArray(files)) {
-    const quoted = args.findings.filter(isObj5).filter((f) => Number.isInteger(f.line) && typeof f.quote === "string");
-    for (const f of files) if (isObj5(f) && typeof f.path === "string") given.set(f.path, await fromTop(f.path, quoted.filter((q) => q.file === f.path)));
+    const quoted2 = args.findings.filter(isObj5).filter((f) => Number.isInteger(f.line) && typeof f.quote === "string");
+    for (const f of files) if (isObj5(f) && typeof f.path === "string") given.set(f.path, await fromTop(f.path, quoted2.filter((q) => q.file === f.path)));
     files = await Promise.all(files.map(async (f) => isObj5(f) && typeof f.path === "string" ? { ...f, path: await toTop(f.path), ...typeof f.previousPath === "string" ? { previousPath: await toTop(f.previousPath) } : {} } : f));
   }
   const shaped = parseReview(JSON.stringify({ version: 4, title, files, findings: [], ...repo ? { repo } : {} }));

@@ -702,7 +702,7 @@ const askTitle = (x: { path: string; anchor?: LineAnchor }) => {
 /** A place as the agent reads it: the file and its lines. */
 const placeOf = (x: { path: string; anchor?: LineAnchor }) => {
   const ends = x.anchor && rangeEnds(x.anchor)
-  return `${promptPath(x.path)}${ends ? `:${ends.from}${ends.to ? ` to ${ends.to}` : ''}` : ''}`
+  return `${promptPath(x.path)}${ends ? `:${ends.from}${ends.to ? ` to ${ends.to}` : ''}${x.anchor!.side === 'LEFT' ? ' (base)' : ''}` : ''}`
 }
 const askContext = (where: string, code: string) => `${where}:\n\`\`\`\n${code}\n\`\`\``
 const composerKey = (c: Pick<Composer, 'path' | 'anchor'>) => `new:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`

@@ -12,7 +12,7 @@ import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, TEXT_MAX, validatePlan, type Cu
 import { summarize, type ScreenState } from './cursor/screen'
 import { findProgram, onEnd, pathOr, spawnCli, usable } from './git'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale } from './i18n'
-import { codeLine, promptPath } from './pr-digest'
+import { codeLine, codeLines, promptPath } from './pr-digest'
 import { PR_SCHEMA, prWarmTurn, systemPromptPr, validateWarm, type PrBrief, type PrWarm } from './pr-prompt'
 
 export type ReviewBrief = {
@@ -206,7 +206,7 @@ Title: ${codeLine(brief.title)}
 Findings (id, severity, file and lines, title, claim):
 ${brief.findings
   .slice(0, 40)
-  .map((f) => `- ${f.id} [${f.severity}] ${promptPath(f.file)} L${f.line}${f.endLine && f.endLine !== f.line ? `-${f.endLine}` : ''}: ${f.title}. Claim: ${f.claim.replace(/\s+/g, ' ').slice(0, 240)}`)
+  .map((f) => `- ${f.id} [${f.severity}] ${promptPath(f.file)} L${f.line}${f.endLine && f.endLine !== f.line ? `-${f.endLine}` : ''}: ${f.title.replace(/\s+/g, ' ')}. Claim: ${f.claim.replace(/\s+/g, ' ').slice(0, 240)}`)
   .join('\n')}`
 }
 
@@ -480,8 +480,8 @@ export class Director {
     const h = screen.hunk
     const path = sel?.path ?? screen.walk?.path ?? screen.finding?.file ?? h?.path
     const side = sel?.side ?? screen.walk?.side ?? 'new'
-    // PR mode: a remark's basis is checked against the hunk the person is studying.
-    const hunk = this.opts.brief.pr && h?.diff ? { key: `${h.path}#${h.index}`, diff: h.diff } : undefined
+    // PR mode: a remark's basis is checked against the hunk the person is studying, as the turn shows it.
+    const hunk = this.opts.brief.pr && h?.diff ? { key: `${h.path}#${h.index}`, diff: codeLines(h.diff) } : undefined
     const validate = (raw: unknown, source: PlanSource, extra: Partial<PlanResult> = {}): PlanResult => {
       const v = validatePlan(raw, path, `director:${key}:`, side, hunk)
       return { cues: v.cues, dropped: v.dropped, source, ms: Math.round(performance.now() - t0), raw, ...extra }

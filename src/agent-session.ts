@@ -6,7 +6,7 @@
 // and investigator (one CLI process per editor, closed when idle), the skills list and the cost ledger.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { homedir } from 'node:os'
-import { sessionHasReply, sweep, takeReplies, writeAtomic } from './ask-reply'
+import { sessionHasReply, sweep, takeReplies, tracesDir, writeAtomic } from './ask-reply'
 import { agentWaiter, asksPerson, deliver, inWorkspace, launch, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
 import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, IDLE, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun } from './skills'
 import { createHash } from 'node:crypto'
@@ -518,7 +518,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs'>)
       const stamp = new Date().toISOString().replace(/[:.]/g, '-')
       // The folder's name for the person, a hash of its path and the review for those that share it.
       const of = `${basename(home.path).replace(/[^\w.-]+/g, '_').slice(0, 60)}-${createHash('sha256').update(`${home.path}\n${brief.title}`).digest('hex').slice(0, 8)}`
-      s.status.trace = join(homedir(), '.verdict', 'traces', `director-${of}-${stamp}.json`)
+      s.status.trace = join(tracesDir(homedir()), `director-${of}-${stamp}.json`)
       s.trace = { file: s.status.trace, doc: { startedAt: new Date().toISOString(), model, effort, workspace: home.path, review: brief.title, calls: [] } }
     }
     // A newer open replaced this session while the trace setting was read: that one closed it, and it never starts. One that
