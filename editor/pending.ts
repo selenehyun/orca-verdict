@@ -2,9 +2,9 @@
 // at once as pending and ignores a second press, the call runs in the background, and its failure stays
 // beside the control with a retry until the next run. Nothing else on the screen waits for it.
 import type { PluginRequestInput, PluginRequestOptions, PluginRequestOutput } from 'orca'
-import type { Parts } from '../src/gh-model'
+import { jsonSize, type Parts } from '../src/gh-model'
 import { codeOf, coded, t, text as textOf } from '../src/i18n'
-import '../src/protocol'
+import type { Uploaded } from '../src/protocol'
 
 type Big = 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
 /** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
@@ -18,6 +18,43 @@ export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>
     offset = p.next
   }
   return JSON.parse(text)
+}
+
+type Grows = 'review.handoff' | 'explain.ask' | 'explain.investigate' | 'agent.ask'
+/** Orca refuses a frame message over 64 KiB (66,560 bytes with its envelope): an input past this crosses in pieces. */
+const PIECE = 48_000
+/** Orca allows 600 messages in 10 s: a call it refused before running (rate_limited) waits out the limit and goes again. */
+async function paced<T>(call: () => Promise<T>): Promise<T> {
+  for (;;) {
+    try {
+      return await call()
+    } catch (e) {
+      const wait = (e as { code?: unknown; retryAfterMs?: number }).code === 'rate_limited' ? ((e as { retryAfterMs?: number }).retryAfterMs ?? 1000) : -1
+      if (wait < 0) throw e
+      await new Promise((ok) => setTimeout(ok, wait))
+    }
+  }
+}
+/** A request whose input grows with the review (a whole review, the code an answer reads): sent whole when it fits one
+ *  message, else in pieces under a token the worker joins (src/handoff.ts unpack), as `whole` joins big answers.
+ *  `asking` runs right before the request itself: a piece that failed before it never reached the request. */
+export async function sent<K extends Grows>(name: K, input: Exclude<PluginRequestInput<K>, Uploaded>, options?: PluginRequestOptions, asking?: () => void): Promise<PluginRequestOutput<K>> {
+  const text = JSON.stringify(input)
+  const size = jsonSize(input)
+  let token: string | undefined
+  // Orca also refuses a message of over 10,000 values (a review with very many finding ids).
+  if (size.bytes > PIECE || size.values > 9_000)
+    for (let i = 0; i < text.length; ) {
+      let n = PIECE
+      // Measured as JSON (escapes counted): more than Orca counts, so a piece never passes the limit.
+      while (jsonSize(text.slice(i, i + n)).bytes > PIECE) n = Math.floor(n / 2)
+      if (/[\uD800-\uDBFF]/.test(text[i + n - 1] ?? '')) n-- // a surrogate pair stays whole
+      const piece = text.slice(i, i + n)
+      token = (await paced(() => orca.plugin.request('upload.part', { ...(token ? { token } : {}), name, text: piece }))).token
+      i += n
+    }
+  asking?.()
+  return paced(() => orca.plugin.request(name as Grows, (token ? { upload: token } : input) as never, options)) as Promise<PluginRequestOutput<K>>
 }
 
 /** A failed host call in plain words: Orca giving up waiting, or Verdict not approved, says what to do; the

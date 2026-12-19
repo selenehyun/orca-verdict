@@ -31,6 +31,8 @@ export type Decision = {
   /** A `decide` finding: the option the person picked (state `accepted`); it is handed over like a decision. */
   choice?: string
   at: string
+  /** When it was last sent (submit; again when its fix was sent back): a fix that read the decisions before it does not answer it (fixAnswers). Absent on older files. */
+  sentAt?: string
   submitted?: boolean
 }
 /** A human entry is a comment (question or note: the agent tells which). `handoff: false` = left for the
@@ -51,6 +53,10 @@ export type Fix = {
   noChange?: string
   /** The option it was made for ('' when plainly accepted): another decision sent later needs a new answer (decisions.ts submit). Absent on older fixes. */
   choice?: string
+  /** When the agent read the decisions it answers (review_get_decisions): a decision made since is not answered by it (fixAnswers). Absent on older fixes. */
+  read?: string
+  /** The file its hunks are in, when not the finding's (the fix renamed it). */
+  path?: string
 }
 export type FixNote = { findingId?: string; reason?: string }
 export type FixVerdict = 'ok' | 'reopened'
@@ -235,6 +241,17 @@ type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 // Safe integers only: past them n + 1 === n, and a walk over a range never ends.
 const isLineNo = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0
+/** A short fingerprint of a file's text: which of several copies of one review a tab has open (handoff.ts findReviewFile). */
+export const textTag = (text: string) => {
+  let h = 5381
+  for (let i = 0; i < text.length; i++) h = (h * 33) ^ text.charCodeAt(i)
+  return `${text.length.toString(36)}.${(h >>> 0).toString(36)}`
+}
+/** Where a finding may be: a positive line, on a line the diff shows in one of its files (`shown`: path → the lines
+ *  shown, undefined when they cannot be checked), or for one found outside the change (`outside`) anywhere inside
+ *  the repository. The one rule: the parser, review_create and the imports that pick a location by it. */
+export const isPlace = (shown: ReadonlyMap<string, ReadonlySet<number> | undefined>, path: unknown, line: unknown, outside: boolean): boolean =>
+  isLineNo(line) && typeof path === 'string' && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(line) ?? true))
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v)
 
 /** Parses v1 (no `version`), v2, v3 or v4 text into a v4 review. A v1 file loads as status `open` with no decisions. */
@@ -378,9 +395,12 @@ export function parseReview(text: string): ParseResult {
       // Found outside the change: its place need not be in the diff, only inside the repository.
       const outside = f.kind === 'pre-existing'
       const lines = file === undefined || outside ? undefined : newLines.get(file)
-      if (file !== undefined && !outside && !newLines.has(file)) err(`${at}.file: "${file}" is not one of files[].path`)
-      if (file !== undefined && outside && !isRepoPath(file)) err(`${at}.file: expected a path inside the repository`)
       const line = f.line
+      // isPlace, said part by part.
+      if (file !== undefined && !isPlace(newLines, file, line, outside)) {
+        if (!outside && !newLines.has(file)) err(`${at}.file: "${file}" is not one of files[].path`)
+        if (outside && !isRepoPath(file)) err(`${at}.file: expected a path inside the repository`)
+      }
       if (!isLineNo(line)) err(`${at}.line: expected a positive integer`)
       else if (lines && !lines.has(line)) err(`${at}.line: ${line} is not a new-side line shown in ${file}`)
       const endLine = f.endLine
@@ -406,11 +426,14 @@ export function parseReview(text: string): ParseResult {
           const fat = str(f.fix, 'at', `${at}.fix`, true)
           const verdict = f.fix.verdict
           const noChange = str(f.fix, 'noChange', `${at}.fix`, true)
+          const read = str(f.fix, 'read', `${at}.fix`, true)
+          const fpath = str(f.fix, 'path', `${at}.fix`, true)
+          if (fpath !== undefined && !isRepoPath(fpath)) err(`${at}.fix.path: expected a path inside the repository`)
           if (verdict !== undefined && verdict !== 'ok' && verdict !== 'reopened') err(`${at}.fix.verdict: expected "ok" or "reopened"`)
           if (!commit && !fbase) err(`${at}.fix: expected a commit, or the base of an uncommitted fix`)
           else {
             const notes = f.fix.notes === undefined ? undefined : parseFixNotes(f.fix.notes, hunks.length, `${at}.fix.notes`, err)
-            fix = { ...(commit ? { commit } : { base: fbase }), hunks, ...(fat ? { at: fat } : {}), ...(verdict === 'ok' || verdict === 'reopened' ? { verdict } : {}), ...(notes ? { notes } : {}), ...(noChange && !hunks.length ? { noChange } : {}), ...(typeof f.fix.choice === 'string' ? { choice: f.fix.choice } : {}) }
+            fix = { ...(commit ? { commit } : { base: fbase }), hunks, ...(fat ? { at: fat } : {}), ...(verdict === 'ok' || verdict === 'reopened' ? { verdict } : {}), ...(notes ? { notes } : {}), ...(noChange && !hunks.length ? { noChange } : {}), ...(typeof f.fix.choice === 'string' ? { choice: f.fix.choice } : {}), ...(read ? { read } : {}), ...(fpath && isRepoPath(fpath) ? { path: fpath } : {}) }
           }
         }
       }
@@ -629,7 +652,8 @@ function parseDecision(raw: unknown, at: string, err: (m: string) => void): Deci
     ...(typeof raw.text === 'string' && raw.text ? { text: raw.text } : {}),
     ...(typeof raw.choice === 'string' && raw.choice ? { choice: raw.choice } : {}),
     at: raw.at,
-    ...(raw.submitted === true ? { submitted: true } : {})
+    ...(raw.submitted === true ? { submitted: true } : {}),
+    ...(typeof raw.sentAt === 'string' ? { sentAt: raw.sentAt } : {})
   }
 }
 

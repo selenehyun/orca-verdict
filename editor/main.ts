@@ -17,7 +17,7 @@ import { pendingActions, waits, whole, why } from './pending'
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
-import { mergedHere, sameAsShown, start } from './sync'
+import { diskTags, mergedHere, sameAsShown, start } from './sync'
 import { fillHunks, mergeReview } from '../src/merge'
 import { applyTheme, button, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
 import { addLive, askLive, checksPill, delta, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
@@ -583,7 +583,7 @@ function pushStatus(r: Review) {
   clearTimeout(statusTimer)
   statusTimer = window.setTimeout(() => {
     const p = progress(r)
-    const status = { text: againBusy ? t('again.busy') : roundDone(r) ? t('again.offer') : t('statusbar.open', { progress: p.text }), tone: p.blockingLeft ? 'warning' : p.decided === p.total ? 'success' : 'neutral', tooltip: againBusy ? t('again.busyHow') : roundDone(r) ? t('again.offerHow') : t('statusbar.openTitle', { title: r.title }), locale: locale(), review: { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) } } as const
+    const status = { text: againBusy ? t('again.busy') : roundDone(r) ? t('again.offer') : t('statusbar.open', { progress: p.text }), tone: p.blockingLeft ? 'warning' : p.decided === p.total ? 'success' : 'neutral', tooltip: againBusy ? t('again.busyHow') : roundDone(r) ? t('again.offerHow') : t('statusbar.openTitle', { title: r.title }), locale: locale(), review: { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags() } } as const
     const key = JSON.stringify(status)
     if (key === statusSent) return
     statusSent = key
@@ -640,7 +640,7 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promis
 async function bindHome(r: Review) {
   for (let tries = 3; !home && tries > 0; tries--) {
     home = await orca.plugin
-      .request('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}) })
+      .request('review.bind', { title: r.title, findingIds: r.findings.map((f) => f.id), ...inWorkspace(r), ...(r.id ? { id: r.id } : {}), tags: diskTags() })
       .then(
         (x) => (x.gen && waits.seen(x.gen), x.workspacePath),
         async (e: unknown) => {

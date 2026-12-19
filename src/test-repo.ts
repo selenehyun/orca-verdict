@@ -1,8 +1,9 @@
 // Test helper (not loaded by Orca): a throwaway git repo with one change between `main` and `HEAD`.
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { textTag } from './format'
 
 const git = (cwd: string, ...args: string[]) =>
   new Promise<string>((resolve, reject) =>
@@ -46,3 +47,6 @@ export async function until(ok: () => boolean | Promise<boolean>, what: string, 
     await new Promise((r) => realTimeout(r, 10))
   }
 }
+
+/** What an editor showing `file` sends as `tags` (editor/sync.ts diskTags): the text it has. */
+export const tagsOf = async (file: string) => [textTag(await readFile(file, 'utf8'))]

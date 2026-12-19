@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot, workspacePath as pathInWorkspace } from './git'
 import { ghChecks } from './checks'
-import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, inWorkspace, isInside, newestReviewFile, tailOf, WORKER_GEN, writeSubmitted, type HandoffResult } from './handoff'
+import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, inWorkspace, isInside, newestReviewFile, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted, type HandoffResult } from './handoff'
 import { ASKS } from './skills'
 import { isRepoPath, parseReview, type ReviewFile } from './format'
 import './protocol'
@@ -163,7 +163,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   // Each review editor's last report, by panel. Orca sends no "editor closed" and keeps restored tabs of
   // hidden workspaces mounted, so a report counts only while its editor keeps sending (a heartbeat every
   // 30 s while visible) and only for the focused workspace: another workspace's review never shows or wins.
-  type Report = { panel: string; at: number; review: { title: string; findingIds: string[]; workspacePath?: string; id?: string } }
+  type Report = { panel: string; at: number; review: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[] } }
   const reports = new Map<string, Report>()
   const fresh = () => [...reports.values()].filter((r) => Date.now() - r.at < STATUS_TTL_MS).sort((a, b) => b.at - a.at)
   let expiry: ReturnType<typeof setTimeout> | undefined
@@ -218,7 +218,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (watching.has(key)) return
     watching.add(key)
     const ws = await resolveWorkspace(orca, review.workspacePath).catch(() => undefined)
-    const file = ws && (await findReviewFile([ws.path], review.title, review.findingIds, review.id).catch(() => undefined))
+    const file = ws && (await findReviewFile([ws.path], review.title, review.findingIds, review.id, review.tags).catch(() => undefined))
     const r = file && parseReview(await readFile(file, 'utf8').catch(() => ''))
     if (!ws || !file || !r || !r.ok) return void watching.delete(key)
     const had = watched.get(file)
@@ -284,14 +284,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   const handoffs = new Map<string, Promise<HandoffResult>>()
   const claimed = new Set<string>()
   /** The review file (found by its title and finding ids) and the workspace that holds it. */
-  async function reviewFile(title: string, findingIds: string[], workspacePath?: string, id?: string) {
+  async function reviewFile(title: string, findingIds: string[], workspacePath?: string, id?: string, tags?: string[]) {
     const { workspaces } = await orca.host.call('workspace.list')
     const local = workspaces.filter(isLocal)
     const named = workspacePath ? local.filter((w) => trimSlash(w.path) === trimSlash(workspacePath)) : []
     const focused = await resolveWorkspace(orca).then((w) => [w], () => [])
     // The review's own workspace first, then the focused one, then any: the file is found by its title and finding ids.
     const order = [...named, ...focused, ...local]
-    const file = await findReviewFile(order.map((w) => w.path), title, findingIds, id)
+    const file = await findReviewFile(order.map((w) => w.path), title, findingIds, id, tags)
     // Not found on this machine: a remote workspace says so instead of "no file".
     if (!file) throw await resolveWorkspace(orca, workspacePath).then(() => new Error(coded('handoff.noFile')), (e: Error) => (codeOf(e.message) === 'workspace.remote' ? e : new Error(coded('handoff.noFile'))))
     const ws = order.filter((w) => isInside(w.path, file)).sort((a, b) => b.path.length - a.path.length)[0]
@@ -300,15 +300,17 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   // Where the editor's file lives, found once when it opens: every later request names this workspace, so
   // moving the focus (to a bot chat, another worktree) never moves the review's git, checks or files.
-  orca.panels.handle('review.bind', async ({ title, findingIds, workspacePath, id }) => {
-    const { file, ws } = await reviewFile(title, findingIds, workspacePath, id)
+  orca.panels.handle('review.bind', async ({ title, findingIds, workspacePath, id, tags }) => {
+    const { file, ws } = await reviewFile(title, findingIds, workspacePath, id, tags)
     if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
     return { workspacePath: ws.path, gen: WORKER_GEN }
   })
   // The file's text as it is on disk: the editor puts its tab back to it before the hand-off writes.
-  orca.panels.handle('review.diskText', async ({ title, findingIds, workspacePath, id }) => partsOf({ text: await readFile((await reviewFile(title, findingIds, workspacePath, id)).file, 'utf8') }))
-  orca.panels.handle('review.handoff', async ({ title, findingIds, workspacePath, id, submitted, resend: resendUnknown }, { panel }) => {
-    const { file, ws } = await reviewFile(title, findingIds, workspacePath, id)
+  orca.panels.handle('review.diskText', async ({ title, findingIds, workspacePath, id, tags }) => partsOf({ text: await readFile((await reviewFile(title, findingIds, workspacePath, id, tags)).file, 'utf8') }))
+  orca.panels.handle('upload.part', (input, { panel }) => uploadPart(panel.id, input))
+  orca.panels.handle('review.handoff', async (input, { panel }) => {
+    const { title, findingIds, workspacePath, id, tags, submitted, again, resend: resendUnknown } = unpack(input, panel.id, 'review.handoff')
+    const { file, ws } = await reviewFile(title, findingIds, workspacePath, id, tags)
     // Idempotent: a double click, a key repeat or a second window never sends twice. Checked and claimed in
     // one tick (no await between), then the same decisions as the recorded hand-off are refused too.
     if (handoffs.has(file) || claimed.has(file)) throw new Error(coded('handoff.duplicate'))
@@ -332,7 +334,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         orca.panels.post('handoff.progress', { text, ...(wait ? { terminalId: wait.terminalId } : {}) }, to)
         if (wait) void callFor(ws, (waitingOn = wait.terminalId), t('agent.blocked', { agent: wait.agent }), t('agent.blockedHow'), true)
       }
-      const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say, ...(resendUnknown ? { resend: true } : {}) })
+      const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say, ...(again ? { again } : submitted ? {} : { older: true }), ...(resendUnknown ? { resend: true } : {}) })
       handoffs.set(file, job)
       void job.catch(() => null).finally(() => release(waitingOn))
       job.then(
@@ -512,8 +514,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     again.set(file, { out: join(ws.path, REVIEWS, `${id}.orcareview`), panels })
     return reviewingNotice()
   }
-  orca.panels.handle('review.again', async ({ title, findingIds, workspacePath, id }, { panel }) => {
-    const { file, ws } = await reviewFile(title, findingIds, workspacePath, id)
+  orca.panels.handle('review.again', async ({ title, findingIds, workspacePath, id, tags }, { panel }) => {
+    const { file, ws } = await reviewFile(title, findingIds, workspacePath, id, tags)
     await reviewAgain(ws, file, panel.id)
     return { ok: true as const, gen: WORKER_GEN }
   })
@@ -547,7 +549,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     // An open review editor whose file is in the focused workspace: back to it and its next finding.
     for (const r of fresh()) {
       if (r.review.workspacePath && !inside(r.review.workspacePath, ws)) continue
-      const file = await findReviewFile([ws.path], r.review.title, r.review.findingIds, r.review.id)
+      // The tab's own file or a refusal (another copy may be the finished one): never a new round on a guess.
+      const file = await findReviewFile([ws.path], r.review.title, r.review.findingIds, r.review.id, r.review.tags)
       if (!file) continue
       if (await doneRound(file)) return reviewAgain(ws, file)
       await openInEditor(orca, ws, relative(ws.path, file))

@@ -6,7 +6,7 @@ import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 
 import { callTool } from '../mcp/tools'
 import { reduce, roundDone, submissionKey } from './decisions'
 import { parseReview, serializeReview } from './format'
-import { makeRepo, strict, until } from './test-repo'
+import { makeRepo, strict, until, tagsOf } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
 
@@ -34,7 +34,7 @@ test('a finished round: the status item asks the same session for the next round
   let r = reduce(made.review, { type: 'dismiss', ids: ['caps'], reason: 'intended', at }).review
   r = reduce(reduce(r, { type: 'accept', ids: ['four'], at }).review, { type: 'submit', at }).review
   r = { ...r, status: 'done', handoff: { at, path: 'live', agent: 'claude', sessionId: 's-review', terminalId: 't-1', workspace: 'feature', key: submissionKey(r) } }
-  r = { ...r, findings: r.findings.map((f) => (f.id === 'four' ? { ...f, fix: { base: 'abc1234', at, hunks: [] } } : f)) }
+  r = { ...r, findings: r.findings.map((f) => (f.id === 'four' ? { ...f, fix: { base: 'abc1234', at, read: at, hunks: [] } } : f)) }
   await writeFile(first.path, serializeReview(r))
   await call(root, 'review_get_decisions', { id: 'self-review-pr-1-0118077b9695' }) // records the ledger, as the fix agent does
   assert.ok(roundDone(r))
@@ -57,7 +57,7 @@ test('a finished round: the status item asks the same session for the next round
   assert.match(String(await worker.command('review.openLatest')), /다시 리뷰 요청/)
   assert.equal(sent.length, 0)
   // Its editor reports; the next click asks the session that wrote it (not the newer codex one).
-  await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'X', findingIds: ['caps', 'four'], workspacePath: root } }, { panel: 'review-tour' })
+  await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'X', findingIds: ['caps', 'four'], workspacePath: root, tags: await tagsOf(first.path) } }, { panel: 'review-tour' })
   assert.match(String(await worker.command('review.openLatest')), /에이전트가 다시 리뷰하는 중/)
   assert.match(String(await worker.command('review.openLatest')), /에이전트가 다시 리뷰하는 중/, 'a second click while it works sends nothing')
   await until(() => sent.length > 0, 'the next-round prompt is sent')
@@ -110,7 +110,7 @@ test('a re-review agent that waits for input, then exits without the review: the
     }
   })
   worker = await mountWorker(main, { host })
-  const review = { title: 'Y', findingIds: ['caps'], workspacePath: root }
+  const review = { title: 'Y', findingIds: ['caps'], workspacePath: root, tags: await tagsOf(first.path) }
   await worker.request('review.again', review, { panel: 'review-tour' })
   type Item = { text: string; tone?: string; tooltip: string }
   const last = () => host.callsOf('statusBar.update').at(-1) as Item | undefined
@@ -148,11 +148,13 @@ test('two agents need the person: the item shows the blocked one first and how m
   const { root } = await makeRepo()
   cleanup = root
   const made: { title: string; session: string }[] = [{ title: 'A', session: 's-a' }, { title: 'B', session: 's-b' }]
+  const paths: string[] = []
   for (const [i, m] of made.entries()) {
     const out = await call(root, 'review_create', { id: `self-review-pr-${i + 3}-0118077b9695`, title: m.title, repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: m.session } })
     const p = parseReview(await readFile(out.path, 'utf8'))
     if (!p.ok) throw new Error(p.errors.join('\n'))
     await writeFile(out.path, serializeReview({ ...reduce(reduce(p.review, { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review, status: 'done' }))
+    paths.push(out.path)
   }
   type State = 'blocked' | 'done' | 'waiting' | 'working'
   const row = (id: string, state: State) => ({ terminalId: `t-${id}`, title: 'claude', agent: 'claude', state, stateStartedAt: 1, sessionId: `s-${id}` })
@@ -172,7 +174,7 @@ test('two agents need the person: the item shows the blocked one first and how m
     }
   })
   worker = await mountWorker(main, { host })
-  for (const m of made) await worker.request('review.again', { title: m.title, findingIds: ['caps'], workspacePath: root }, { panel: m.title })
+  for (const [i, m] of made.entries()) await worker.request('review.again', { title: m.title, findingIds: ['caps'], workspacePath: root, tags: await tagsOf(paths[i]!) }, { panel: m.title })
   const status = () => worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-a', state: 'working', receivedAt: Date.now() })
   const tip = async (ok: (s: string) => boolean) => {
     await until(() => ok(String((host.callsOf('statusBar.update').at(-1) as { tooltip?: string } | undefined)?.tooltip)), 'the status item tooltip changes')

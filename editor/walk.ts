@@ -3,13 +3,14 @@
 import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step } from '../src/format'
 import { readHead } from '../src/format'
 import { answerOf, answersOf, type Check, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
-import { orderFindings } from '../src/decisions'
+import { fixAnswers, orderFindings } from '../src/decisions'
 import { findingLines, zoneAnchors } from '../src/diff-model'
 import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { withQuote } from '../src/cursor/interact'
 import { coded, locale, t, text as textOf } from '../src/i18n'
-import { waits, whole, why } from './pending'
+import { sent, waits, whole, why } from './pending'
+import { diskTags } from './sync'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/decisions'
@@ -239,11 +240,10 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     act({ type: 'request', id: f.id, request })
     const where = `${f.file}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`
     const context = [`Finding "${f.title}" (id ${f.id}) at ${where}: ${f.message}`, ...files.filter((x) => x.ref === 'head' && x.path === f.file).map((x) => `\`\`\` (from line ${x.from})\n${x.text}\n\`\`\``)].join('\n')
-    void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, { id: f.id, review: { title: review!.title, findingIds: review!.findings.map((x) => x.id), ...(review!.id ? { id: review!.id } : {}) } })
+    void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, { id: f.id, request, review: { title: review!.title, findingIds: review!.findings.map((x) => x.id), ...(review!.id ? { id: review!.id } : {}), tags: diskTags() } })
     return render()
   }
-  const r: { answer?: string; steps: Step[]; error?: string } = await orca.plugin
-    .request('explain.ask', { ask, ...inWorkspace(review) }, { timeoutMs: 60_000 })
+  const r: { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask, ...inWorkspace(review) }, { timeoutMs: 60_000 })
     .catch((e: Error) => ({ steps: [] as Step[], error: /timeout/i.test(e.message) ? coded('live.timeout', { s: 60 }) : e.message }))
   // What a lost event did not bring still lands, once.
   if (r.answer) addLive(requestId, { answer: r.answer })
@@ -267,8 +267,7 @@ const newAnswer = (l: Live): Answer => ({ id: l.answerId, requestId: l.requestId
 async function investigateLive(asked: Live, ask: ExplainAsk) {
   const { requestId } = ask
   const done = new Promise<InvestigateResult>((resolve) => investigations.set(requestId, resolve))
-  const started = await orca.plugin
-    .request('explain.investigate', { ask, ...inWorkspace(review) })
+  const started = await sent('explain.investigate', { ask, ...inWorkspace(review) })
     .catch((e: Error): { started: boolean; error?: string; gen?: string } => ({ started: false, error: why(e) }))
   // Done, cancelled or its worker restarted: each resolves the one waiter, so the check ends once.
   const stop = started.started ? waits.watch(started.gen, () => investigations.get(requestId)?.({ evidence: [], ms: 0, error: coded('worker.restarted') })) : undefined
@@ -707,8 +706,8 @@ export function renderDelta(): HTMLElement[] {
     )
   ]
 }
-/** An accepted finding whose fix the person has not judged yet. */
-export const fixPending = (f: Finding) => !!f.fix && f.decision?.state === 'accepted' && !!f.decision.submitted && !f.fix.verdict
+/** An accepted finding whose fix, made for the decision as it is now, the person has not judged yet. */
+export const fixPending = (f: Finding) => !!f.fix && f.decision?.state === 'accepted' && !!f.decision.submitted && fixAnswers(f.fix, f.decision) && !f.fix.verdict
 export function fixVerdict(id: string, verdict: 'ok' | 'reopened') {
   flash(t(verdict === 'ok' ? 'fix.okToast' : 'fix.reopenToast'), 2500, false)
   act({ type: 'fixVerdict', id, verdict, at: now() })

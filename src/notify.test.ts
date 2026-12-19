@@ -4,7 +4,7 @@ import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 
 import { callTool } from '../mcp/tools'
 import { parseReview, serializeReview } from './format'
 import { marksOf, newsSince } from './decisions'
-import { makeRepo, strict, until } from './test-repo'
+import { makeRepo, strict, until, tagsOf } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
 // Run inside a Claude Code session or not, reviews here record no session of their own.
@@ -44,7 +44,7 @@ test('an agent answer while the person is in another workspace: one notification
     }
   })
   worker = await mountWorker(main, { host })
-  await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'Caps', findingIds: ['caps'], workspacePath: root } }, { panel: 'review-tour' })
+  await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'Caps', findingIds: ['caps'], workspacePath: root, tags: await tagsOf(made.path) } }, { panel: 'review-tour' })
   const event = { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-1', state: 'done' as const, receivedAt: Date.now() }
   // Before a "nothing" check only: a slow machine can make it pass wrongly, never fail.
   const settle = () => new Promise((r) => setTimeout(r, 100))
@@ -59,7 +59,7 @@ test('an agent answer while the person is in another workspace: one notification
 
   // A fix lands while the person is on the review (its workspace focused, its editor reporting): no notification.
   focused = 'ws-1'
-  await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'Caps', findingIds: ['caps'], workspacePath: root } }, { panel: 'review-tour' })
+  await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'Caps', findingIds: ['caps'], workspacePath: root, tags: await tagsOf(made.path) } }, { panel: 'review-tour' })
   const r = parseReview(await readFile(made.path, 'utf8'))
   if (!r.ok) throw new Error(r.errors.join('\n'))
   r.review.findings[0].fix = { hunks: [], at: '2026-12-19T00:00:00Z' }

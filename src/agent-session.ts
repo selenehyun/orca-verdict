@@ -8,7 +8,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies } from './ask-reply'
-import { agentWaiter, asksPerson, deliver, findReviewFile, inWorkspace, isInside, launch, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto, WORKER_GEN } from './handoff'
+import { agentWaiter, asksPerson, deliver, findReviewFile, inWorkspace, isInside, launch, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
 import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, finishSkill, holdSkill, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun } from './skills'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -95,7 +95,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
    *  (the MCP tools look there by default). */
   const locate = async (ws: Ws, own: (string | undefined)[], review: SkillsWhere['review']) => {
     const bound = own.filter((d): d is string => !!d)
-    const file = await findReviewFile([...bound, ws.path], review.title, review.findingIds, review.id)
+    const file = await findReviewFile([...bound, ws.path], review.title, review.findingIds, review.id, review.tags)
     return file && { file, workspace: bound.find((d) => d !== ws.path && isInside(d, file)) }
   }
   // The agent waits for an answer in its terminal (typing there would answer its prompt): the person is taken there.
@@ -120,16 +120,20 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
 
   // A question with its context, to the session (never a second mechanism: deliver's live-first rules).
-  orca.panels.handle('agent.ask', async ({ workspacePath, github, prompt, review, findingId }) => {
+  orca.panels.handle('agent.ask', async (input, { panel }) => {
+    const { workspacePath, github, prompt, review, findingId, request } = unpack(input, panel.id, 'agent.ask')
     const ws = await place(workspacePath, github)
     // Orca types into terminals of the focused workspace only: show it first (the person pressed 질문).
     // The review file and the runner setting are looked up meanwhile; deliver still comes after all three.
     const [at, runner] = await Promise.all([
-      review && findingId ? locate(ws, [workspacePath], review).catch(() => undefined) : undefined,
+      // Several copies and no telling which is the tab's: said, not asked without the way back to the card.
+      review && findingId ? locate(ws, [workspacePath], review).catch((e: Error) => (codeOf(e.message) === 'handoff.ambiguous' || codeOf(e.message) === 'handoff.notThisFile' ? Promise.reject(e) : undefined)) : undefined,
       orca.settings.get('agentRunner').catch(() => undefined),
       orca.host.call('workspace.open', { workspaceId: ws.id })
     ])
-    const text = at ? `${prompt} Then record your answer in Verdict with the verdict MCP tool review_answer { path: "${at.file}", findingId: "${findingId}"${at.workspace ? `, workspace: "${at.workspace}"` : ''}, text }.` : prompt
+    // The card's question goes into the file first, so review_answer finds it and closes it (the tab may not be saved).
+    const asked = at && request && /^[\w-]{1,80}$/.test(request.id) && (await updateReview(at.file, (r) => ({ ...r, findings: r.findings.map((f) => (f.id === findingId && !f.explain?.requests.some((q) => q.id === request.id) ? { ...f, explain: { ...f.explain, steps: f.explain?.steps ?? [], requests: [...(f.explain?.requests ?? []), request] } } : f)) })).then(() => true, () => false))
+    const text = at ? `${prompt} Then record your answer in Verdict with the verdict MCP tool review_answer { path: "${at.file}", findingId: "${findingId}"${asked ? `, requestId: "${request!.id}"` : ''}${at.workspace ? `, workspace: "${at.workspace}"` : ''}, text }.` : prompt
     const fixAgent = resolveAgent(runner, 'explain').agent
     const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0 }).catch(unblock)
     return { ...sent, workspace: { id: ws.id, name: ws.name } }
@@ -360,7 +364,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   orca.panels.handle('skills.cancel', async ({ bound, review, run }) => {
     // Only the file the editor is bound to (review.bind found it; the PR's workspace may be gone) and only the run it shows:
     // a path hint could name an older copy of the review, whose run is not this one.
-    const file = bound ? await findReviewFile([bound], review.title, review.findingIds, review.id) : undefined
+    const file = bound ? await findReviewFile([bound], review.title, review.findingIds, review.id, review.tags) : undefined
     if (!file) throw new Error(coded('skills.noFile'))
     // Another run took its place: said, not reported as cancelled.
     // '' is a run from a build before run ids.
@@ -560,7 +564,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
 
   /** Requests cancelled before they started (the cancel overtook the request getting ready). */
   const cancelled = new Set<string>()
-  orca.panels.handle('explain.investigate', async ({ ask, workspacePath }, { panel }) => {
+  orca.panels.handle('explain.investigate', async (input, { panel }) => {
+    const { ask, workspacePath } = unpack(input, panel.id, 'explain.investigate')
     const ws = await deps.resolveWorkspace(workspacePath).catch(() => undefined)
     if (!ws) return { started: false, error: coded('worker.noWorkspace') }
     const { agent, model, effort, cli, missing } = await runnerFor(panel.id, 'investigate', ws.path)
@@ -613,7 +618,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Deps) {
     return { list: out.list, agent: 'claude' }
   })
 
-  orca.panels.handle('explain.ask', async ({ ask, workspacePath }, { panel }) => {
+  orca.panels.handle('explain.ask', async (input, { panel }) => {
+    const { ask, workspacePath } = unpack(input, panel.id, 'explain.ask')
     const e = await explainerFor(panel.id, workspacePath)
     if (typeof e === 'string') return { steps: [], dropped: [], ms: 0, error: e, model: '' }
     if (cancelled.delete(ask.requestId)) return { steps: [], dropped: [], ms: 0, error: coded('live.cancelled'), model: '' }

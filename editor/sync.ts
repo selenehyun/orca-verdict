@@ -1,5 +1,6 @@
-import { parseReview, serializeReview, type ParseResult, type Review } from '../src/format'
+import { parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
 import { mergeResults } from '../src/merge'
+import { settled } from '../src/decisions'
 import type { EditorSession } from 'orca/frame'
 
 // A decoded document encodes back to its exact text, so sending it makes Orca's buffer byte-identical to
@@ -10,7 +11,9 @@ let decoded: string | undefined
 let encoded: string | undefined
 const waiting = new Set<{ text: string; done: () => void }>()
 const decodeText = (text: string): ParseResult => {
-  const value = parseReview(text)
+  const read = parseReview(text)
+  // A decision the agent already has shows as handed over, whichever build wrote the file.
+  const value = read.ok && settled(read.review) !== read.review ? { ...read, review: settled(read.review) } : read
   raw.set(value, text)
   decoded = text
   for (const w of waiting) if (w.text === text) w.done()
@@ -28,6 +31,10 @@ export function inTab(diskText: string, ms = 1000): Promise<boolean> {
     waiting.add(w)
   })
 }
+
+/** Which file the tab has open, for the worker to tell copies of one review apart (Orca gives the editor no path): the
+ *  texts it last had from disk and last wrote. A re-attached tab started from its unsaved buffer matches no copy until saved. */
+export const diskTags = () => [decoded, encoded].filter((x): x is string => x !== undefined).map(textTag)
 
 /** An outside document whose text is the review on screen, as it would be written: nothing to redraw. */
 export const sameAsShown = (value: ParseResult, shown: Review | undefined) => value.ok && !!shown && raw.get(value) === serializeReview(shown)

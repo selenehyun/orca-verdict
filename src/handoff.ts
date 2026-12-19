@@ -4,12 +4,13 @@
 // once per submission, so a second press or a reopen shows the same handoff.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { isAbsolute, join, relative, sep } from 'node:path'
-import { type Handoff, type HandoffResult, parseReview, type Review, serializeReview } from './format'
+import { basename, isAbsolute, join, relative, sep } from 'node:path'
+import { type Handoff, type HandoffResult, parseReview, type Review, serializeReview, textTag } from './format'
 import { coded } from './i18n'
+import type { Uploaded } from './protocol'
 import { ASKS, IDLE, typable } from './skills'
 import { mergeReview } from './merge'
-import { canAskAgain, resend, submissionKey } from './decisions'
+import { canAskAgain, handedOver, needsDecision, resend, submissionKey } from './decisions'
 import { ToolError, updateReview } from '../mcp/tools'
 
 /** The one prompt every fixing agent gets. Short and stable: the review file says the rest. */
@@ -19,7 +20,7 @@ export const FIX_PROMPT = (file: string) =>
     'Call the verdict MCP tool review_get_decisions with { path } for that file.',
     'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones. Leave one that already has "fixed" alone, unless its fixVerdict is "reopened": the owner sent that fix back or changed the decision since, so answer it again.',
     'Read every comment: answer questions with review_answer; apply instructions and notes when you fix that finding.',
-    'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). For a finding with decision.choice pass choice with the fix or the noChange: the option you applied, verbatim. Pass status "done" with the last one, or with fixes [] when nothing is accepted.',
+    'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). For a finding with decision.choice pass choice with the fix or the noChange: the option you applied, verbatim. Pass read: the read value review_get_decisions returned. Pass status "done" with the last one, or with fixes [] when nothing is accepted.',
     'Do not commit, push or post to GitHub: the owner reviews the changes first.'
   ].join(' ')
 
@@ -57,25 +58,28 @@ async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, foun
   return found
 }
 
-/** The review file anywhere in `dirs` (the workspaces, in order) with this review id when the editor knows it
- *  (the tab's title and findings may be ahead of the disk: an unsaved 새로고침, an agent's new finding), else with
- *  this title and these finding ids: the editor's frame is not told its file's path, so the worker finds it.
- *  `.orca/reviews` (where agents write) is not required: a review opened from elsewhere in the workspace
- *  (examples/…) is found too. The newest wins. */
-export async function findReviewFile(dirs: string[], title: string, ids: string[], id?: string): Promise<string | undefined> {
+/** The review file the editor has open, anywhere in `dirs` (the workspaces): the one with this review id when the editor
+ *  knows it, else this title and these finding ids, whose text is one the tab last had from disk or wrote (`tags`,
+ *  editor/sync.ts diskTags). Orca gives the editor's frame no path, so this is the one rule for which file a tab is:
+ *  exactly one file across every workspace must match, else nothing is read or written by guess (a copy with the
+ *  same text, a file that changed or moved since the tab saw it, a tab from a build that sends no tags). Undefined
+ *  when no file holds the review. */
+export async function findReviewFile(dirs: string[], title: string, ids: string[], id: string | undefined, tags: string[] | undefined): Promise<string | undefined> {
   const want = [...ids].sort().join('\n')
-  const hits: { file: string; t: number }[] = []
+  const hits = new Map<string, string>() // file → its text's tag
   for (const dir of new Set(dirs)) {
     for (const file of await reviewFiles(dir)) {
+      if (hits.has(file)) continue // a workspace inside another
       const text = await readFile(file, 'utf8').catch(() => '')
       if (id !== undefined && !text.includes(id)) continue // most files are not it: skip their parse
       const r = parseReview(text)
-      if (r.ok && (id !== undefined ? r.review.id === id : r.review.title === title && r.review.findings.map((f) => f.id).sort().join('\n') === want)) hits.push({ file, t: (await stat(file)).mtimeMs })
+      if (r.ok && (id !== undefined ? r.review.id === id : r.review.title === title && r.review.findings.map((f) => f.id).sort().join('\n') === want)) hits.set(file, textTag(text))
     }
-    // The first workspace that has it wins: the review's own comes first.
-    if (hits.length) break
   }
-  return hits.sort((a, b) => b.t - a.t)[0]?.file
+  if (!hits.size) return undefined
+  const mine = [...hits].filter(([, tag]) => tags?.includes(tag)).map(([file]) => file)
+  if (mine.length === 1) return mine[0]
+  throw new Error(coded(mine.length ? 'handoff.ambiguous' : 'handoff.notThisFile', { files: [...(mine.length ? mine : hits.keys())].join(', ') }))
 }
 
 /** `file` is in folder `dir`, with the platform's own separators. */
@@ -98,7 +102,8 @@ export async function writeSubmitted(file: string, mine: string, base: string): 
   if (!b.ok || !m.ok) throw new Error(coded('handoff.notSubmitted'))
   const baseText = serializeReview(b.review)
   // Through updateReview: an agent write landing while this one is made is merged too, not overwritten.
-  await updateReview(file, (disk) => (serializeReview(disk) === baseText ? m.review : mergeReview(b.review, disk, m.review))).catch((e: unknown) => {
+  // Submitted, whatever the agent's status said meanwhile: its `done` answered the decisions before these.
+  await updateReview(file, (disk) => (serializeReview(disk) === baseText ? m.review : { ...mergeReview(b.review, disk, m.review), status: 'submitted' })).catch((e: unknown) => {
     throw e instanceof ToolError ? new Error(coded('handoff.notSubmitted')) : e // a file or merge that does not parse
   })
 }
@@ -116,6 +121,11 @@ export type HandoffOptions = {
   pollMs?: number
   saveWaitMs?: number
   idleWaitMs?: number
+  /** Asked again (editor/cards.ts askAgain): the decisions the agent already has, nothing new to wait for. */
+  again?: boolean
+  /** Neither a submission nor `again` came with the request: a tab of an older build, whose ask-again and unsaved
+   *  hand-off look the same. With nothing new on disk it is refused at once (handoff.olderTab) instead of waiting. */
+  older?: boolean
   /** What it waits for; `terminalId` is the agent's terminal when it waits for the person there. */
   say?: (text: string, wait?: { terminalId: string; agent: string }) => void
   /** The person sends again a submission whose delivery is unknown (a worker went away mid-way), knowing the agent may have it. */
@@ -132,9 +142,14 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
   const poll = o.pollMs ?? 1000
   // The worker wrote the submitted review first (writeSubmitted); an older editor still waits for ⌘S here.
   let review = await readReview(file)
-  // Asked again: the file holds nothing the agent did not get, so there is no save to wait for.
+  // Asked again: the file holds nothing the agent did not get, so there is no save to wait for. Else it must hold a
+  // submission the agent did not get: every decision submitted (a draft an older tab saved before its press is not one,
+  // and its key would leave the draft out), and something new against the last hand-off.
   const got = (r: Review) => !!r.handoff && !resend(r, r.handoff.key).changed
-  for (const end = Date.now() + (o.saveWaitMs ?? 10 * 60_000); !review || (review.status !== 'submitted' && !got(review)); review = await readReview(file)) {
+  const drafts = (r: Review) => r.findings.some((f) => !!f.decision && !f.decision.submitted && needsDecision(f) && !handedOver(r, f))
+  const ready = (r: Review) => (o.again ? r.status === 'submitted' || got(r) : r.status !== 'open' && !drafts(r) && !got(r))
+  if (o.older && review && got(review)) throw new Error(coded('handoff.olderTab'))
+  for (const end = Date.now() + (o.saveWaitMs ?? 10 * 60_000); !review || !ready(review); review = await readReview(file)) {
     if (Date.now() > end) throw new Error(coded('handoff.notSubmitted'))
     await sleep(poll)
   }
@@ -337,4 +352,36 @@ export function agentWaiter(orca: OrcaWorkerApi, match: (e: Status) => boolean) 
 export async function tailOf(orca: OrcaWorkerApi, terminalId: string, n = 3, max = 280): Promise<string> {
   const r = await orca.host.call('terminal.read', { terminalId, maxLines: 80 }).catch(() => undefined)
   return (r?.lines ?? []).map((l) => l.replace(/[│┃║]/g, ' ').replace(/\s+/g, ' ').trim()).filter((l) => /\p{L}{3}/u.test(l)).slice(-n).join(' / ').slice(-max)
+}
+
+// ---------- uploads ----------
+/** A request input over Orca's frame message limit (64 KiB) crosses in pieces (editor/pending.ts sent) and is joined
+ *  here under a token, for the panel that sent it and the request it is for: a whole review at hand-off, the code an
+ *  explanation reads. Kept until read; one abandoned part way (the tab closed, a piece refused) goes after 5 minutes. */
+type Upload = { panel: string; name: string; parts: string[]; at: number }
+const uploads = new Map<string, Upload>()
+const UPLOAD_MS = 5 * 60_000
+let uploadsMade = 0
+const gone = (token: string) => new Error(`upload ${token} is gone: send again`)
+const mineOf = (token: string, panel: string, name: string) => {
+  const u = uploads.get(token)
+  if (!u || u.panel !== panel || u.name !== name) throw gone(token)
+  return u
+}
+export function uploadPart(panel: string, input: { token?: string; name: string; text: string }): { token: string } {
+  const now = Date.now()
+  for (const [k, u] of uploads) if (now - u.at > UPLOAD_MS) uploads.delete(k)
+  const token = input.token ?? `u${++uploadsMade}-${now}`
+  const u = input.token === undefined ? { panel, name: input.name, parts: [], at: now } : mineOf(input.token, panel, input.name)
+  uploads.set(token, { ...u, parts: [...u.parts, input.text], at: now })
+  if (uploads.size > 32) uploads.delete(uploads.keys().next().value!)
+  return { token }
+}
+/** The input as the editor meant it: sent whole, or joined from the pieces this panel sent for this request. */
+export function unpack<T extends object>(input: T | Uploaded, panel: string, name: string): T {
+  const token = (input as Partial<Uploaded>).upload
+  if (typeof token !== 'string') return input as T
+  const u = mineOf(token, panel, name)
+  uploads.delete(token)
+  return JSON.parse(u.parts.join('')) as T
 }

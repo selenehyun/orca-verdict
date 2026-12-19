@@ -177,9 +177,14 @@ const NEIGHBOUR = 10
 /** Where an entry's decided place is now (line ranges), and whether it changed since the decision: in `head`, else in
  *  the working tree. Changed: the file's diff from the decision commit touches the lines around it, or a changed line
  *  holds a line of the flagged text (one of 8 characters or more: `}` is everywhere). When git cannot say (the decision commit is gone), it counts as changed, anywhere in the file. */
-async function placeOf(root: string, e: LedgerEntry, head?: string): Promise<{ changed: boolean; at: [number, number][] }> {
+/** One `git diff` per decision commit, head and file, for every entry and finding that asks (`decidedBefore`'s `diffs`).
+ *  Only a diff between two commit ids is kept: a branch name or the working tree may move meanwhile. */
+export type Diffs = Map<string, Promise<string | undefined>>
+async function placeOf(root: string, e: LedgerEntry, head: string | undefined, diffs: Diffs): Promise<{ changed: boolean; at: [number, number][] }> {
   if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return { changed: false, at: [[e.line, e.line]] }
-  const out = await git(root, [...DIFF, '-U0', e.commit, ...(isSafeRef(head) ? [head] : []), '--', literal(e.file)]).catch(() => undefined)
+  const read = () => git(root, [...DIFF, '-U0', e.commit, ...(isSafeRef(head) ? [head] : []), '--', literal(e.file)]).catch(() => undefined)
+  const key = head && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(head) ? `${e.commit}\0${head}\0${e.file}` : undefined
+  const out = await (key === undefined ? read() : (diffs.get(key) ?? diffs.set(key, read()).get(key)!))
   if (out === undefined) return { changed: true, at: [[0, Infinity]] }
   const quotes = (e.quote ?? '').split('\n').map(norm).filter((q) => q.length >= 8)
   let shift = 0
@@ -209,8 +214,9 @@ async function placeOf(root: string, e: LedgerEntry, head?: string): Promise<{ c
  *
  *  The newest entry on this very finding wins, else the newest one at its place, else the newest near it.
  *  `heads`: what the review shows, a commit or (undefined) the working tree; both when it may hold uncommitted work,
- *  and then a change in either counts. */
-export async function decidedBefore(root: string, l: Ledger, f: Pick<Finding, 'file' | 'line' | 'title' | 'shortTitle' | 'quote'>, heads: (string | undefined)[]): Promise<{ entry: LedgerEntry; match: 'same' | 'changed' | 'similar' } | undefined> {
+ *  and then a change in either counts. `diffs`: shared by the calls of one review's findings; `tree`: the working tree
+ *  as one snapshot commit for all of them (git.ts gitSnapshot), so its diffs are kept too. */
+export async function decidedBefore(root: string, l: Ledger, f: Pick<Finding, 'file' | 'line' | 'title' | 'shortTitle' | 'quote'>, heads: (string | undefined)[], diffs: Diffs = new Map(), tree?: string): Promise<{ entry: LedgerEntry; match: 'same' | 'changed' | 'similar' } | undefined> {
   let here: LedgerEntry | undefined
   let near: LedgerEntry | undefined
   for (const entry of l.entries.filter((e) => e.file === f.file).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))) {
@@ -218,7 +224,7 @@ export async function decidedBefore(root: string, l: Ledger, f: Pick<Finding, 'f
     const quoted = sameText(entry.quote, f.quote) // an imported finding has no quote: then the line alone is the place
     const alike = equal || sameSymptom({ file: entry.file, title: entry.title }, { file: f.file, title: f.title })
     if (!quoted && !alike) continue // no row can match: no diff to read
-    const places = await Promise.all(heads.map((h) => placeOf(root, entry, h)))
+    const places = await Promise.all(heads.map((h) => placeOf(root, entry, h ?? tree, diffs)))
     const changed = places.some((p) => p.changed)
     const at = places.flatMap((p) => p.at)
     // A review of uncommitted work has its lines in the working tree, not in the commit its decisions are diffed from: there the old line counts too.

@@ -75,3 +75,59 @@ test('a wait ends when its worker restarts, before or after the answer that name
   w.watch('a', () => ended.push('late answer')) // worker a answered after b had started
   assert.deepEqual(ended, ['same', 'unanswered', 'late answer'])
 })
+
+test('a request input over Orca\'s 64 KiB message limit crosses in pieces, each under it, and the worker gets it whole', async () => {
+  const { unpack, uploadPart } = await import('../src/handoff')
+  const sizes: number[] = []
+  let got: unknown
+  let refuse: { name: string; code: string } | undefined // the next call Orca refuses
+  ;(globalThis as { orca?: unknown }).orca = {
+    plugin: {
+      request: async (name: string, input: { token?: string; name: string; text: string }) => {
+        if (refuse?.name === name) {
+          const code = refuse.code
+          refuse = undefined
+          throw Object.assign(new Error(code), { code, retryAfterMs: 1 })
+        }
+        sizes.push(new TextEncoder().encode(JSON.stringify(input)).length)
+        if (name === 'upload.part') return uploadPart('tab', input)
+        got = unpack(input as never, 'tab', name)
+        return { file: 'f' }
+      }
+    }
+  }
+  const { sent } = await import('./pending')
+  const text = '대문자는 상수라서요 "quoted" \n'.repeat(8000) // about 260 kB as UTF-8
+  const input = { title: 'Caps', findingIds: ['caps'], submitted: { text, base: text } }
+  // A piece refused: the request was never made, so it is not one whose outcome is unknown.
+  let asking = 0
+  refuse = { name: 'upload.part', code: 'unavailable' }
+  await assert.rejects(sent('review.handoff', input, undefined, () => asking++), /unavailable/)
+  assert.equal(asking, 0)
+  sizes.length = 0
+  // The request itself refused once for the rate: sent again, and nothing is lost.
+  refuse = { name: 'review.handoff', code: 'rate_limited' }
+  assert.deepEqual(await sent('review.handoff', input, undefined, () => asking++), { file: 'f' })
+  assert.deepEqual([got, asking], [input, 1])
+  assert.ok(sizes.length > 2 && sizes.every((n) => n < 64 * 1024), `pieces: ${sizes.join(', ')}`)
+  // Pieces are only for the panel that sent them and the request they are for.
+  const { token } = uploadPart('tab', { name: 'review.handoff', text: '{}' })
+  assert.throws(() => unpack({ upload: token }, 'other-tab', 'review.handoff'), /is gone/)
+  assert.throws(() => unpack({ upload: token }, 'tab', 'agent.ask'), /is gone/)
+  assert.deepEqual(unpack({ upload: token }, 'tab', 'review.handoff'), {})
+})
+
+test('pieces of a request that never came are dropped after 5 minutes', async () => {
+  const { unpack, uploadPart } = await import('../src/handoff')
+  let now = 0
+  const real = Date.now
+  Date.now = () => now
+  try {
+    const { token } = uploadPart('tab', { name: 'explain.ask', text: '{}' })
+    now = 5 * 60_000 + 1
+    uploadPart('tab', { name: 'explain.ask', text: '{}' })
+    assert.throws(() => unpack({ upload: token }, 'tab', 'explain.ask'), /is gone/)
+  } finally {
+    Date.now = real
+  }
+})

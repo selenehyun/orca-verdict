@@ -58,9 +58,12 @@ function fromSelfReview(r: Obj): { input: CreateInput; skipped: string[] } {
   for (const it of Array.isArray(r.items) ? r.items : []) {
     if (!isObj(it)) continue
     const n = it.n
-    const loc = Array.isArray(it.locations) ? it.locations.find(isObj) : undefined
+    // Every place it lists with a path and a line: review_create takes the first the diff shows (isPlace), and drops
+    // the item when none is.
+    const locations = (Array.isArray(it.locations) ? it.locations.filter(isObj) : []).filter((l) => typeof l.path === 'string' && Number.isInteger(l.line))
+    const loc = locations[0]
     const title = str(it.title)
-    if (!loc || typeof loc.path !== 'string' || !Number.isInteger(loc.line) || !title) {
+    if (!loc || !title) {
       skipped.push(`item ${String(n)}: no location in the code${title ? ` ("${clip(title, 40)}")` : ''}`)
       continue
     }
@@ -77,7 +80,7 @@ function fromSelfReview(r: Obj): { input: CreateInput; skipped: string[] } {
       id: `n${String(n)}`,
       file: loc.path,
       line: loc.line,
-      ...(Number.isInteger(loc.endLine) && (loc.endLine as number) >= (loc.line as number) ? { endLine: loc.endLine } : {}),
+      locations: locations.map((l) => ({ path: l.path, line: l.line, ...(Number.isInteger(l.endLine) && (l.endLine as number) >= (l.line as number) ? { endLine: l.endLine } : {}) })),
       severity: sev,
       kind,
       title,
@@ -119,6 +122,7 @@ function fromCodeReview(data: unknown): { input: CreateInput; skipped: string[] 
       id: `cc${i + 1}`,
       file: f.file,
       line: f.line,
+      locations: [{ path: f.file, line: f.line }],
       severity: sev,
       kind: sev === 'pre_existing' ? 'pre-existing' : 'defect',
       title: summary,

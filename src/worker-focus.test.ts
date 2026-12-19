@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
-import { makeRepo, until } from './test-repo'
+import { makeRepo, until, tagsOf } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
 
@@ -59,7 +59,7 @@ test('an open review keeps the workspace its file is in after the focus moves to
   const focus = { ctx: inRepo }
   const host = hostOn(root, bot, focus)
   worker = await mountWorker(main, { host })
-  const where = { title: sample.title, findingIds: sample.findings.map((f: { id: string }) => f.id) }
+  const where = { title: sample.title, findingIds: sample.findings.map((f: { id: string }) => f.id), tags: await tagsOf(join(root, 'examples', 'sample.orcareview')) }
   // The editor binds once, while the repo still has the focus...
   const { workspacePath } = await worker.request('review.bind', where, { panel: 'review-tour' })
   assert.equal(workspacePath, root)
@@ -199,9 +199,10 @@ async function twoCopies(ctx: Ctx, agents: () => { terminalId: string; state: st
   const { root, bot, git } = await setup()
   const review = { version: 4, id: 'rev-1', title: 'PR', files: [{ path: 'a.ts', hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }], findings: [] }
   const file = (dir: string) => join(dir, '.orca', 'reviews', 'pr.orcareview')
+  // Not the same text: the editor's tab is one of them (its tags), as a real copy has drifted.
   for (const dir of [root, bot]) {
     await mkdir(join(dir, '.orca', 'reviews'), { recursive: true })
-    await writeFile(file(dir), JSON.stringify(review))
+    await writeFile(file(dir), JSON.stringify({ ...review, summary: dir === bot ? 'the editor\'s' : 'a copy' }))
   }
   const sent: { terminalId: string; text: string }[] = []
   // Showing the repo's workspace puts it in focus, as in Orca.
@@ -216,7 +217,7 @@ async function twoCopies(ctx: Ctx, agents: () => { terminalId: string; state: st
     ...more
   }, storage)
   const host = hostWith()
-  const where = { workspacePath: root, home: bot, review: { title: 'PR', findingIds: [], id: 'rev-1' } }
+  const where = { workspacePath: root, home: bot, review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file(bot)) } }
   const run = async () => JSON.parse(await readFile(file(bot), 'utf8')).skillRun as { items: { status: string; note?: string }[] } | undefined
   return { root, bot, git, file, focus, host, hostWith, sent, where, run }
 }
@@ -261,7 +262,7 @@ test('a question about a finding names the file its editor is bound to, not the 
   const { bot, git, file, host, sent } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
   await git('remote', 'add', 'origin', 'https://github.com/o/r.git')
   worker = await mountWorker(main, { host })
-  await worker.request('agent.ask', { workspacePath: bot, github: { owner: 'o', repo: 'r' }, prompt: 'why?', review: { title: 'PR', findingIds: [], id: 'rev-1' }, findingId: 'f1' })
+  await worker.request('agent.ask', { workspacePath: bot, github: { owner: 'o', repo: 'r' }, prompt: 'why?', review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file(bot)) }, findingId: 'f1' })
   assert.ok(sent[0].text.includes(`review_answer { path: "${file(bot)}", findingId: "f1", workspace: "${bot}"`), sent[0].text)
 })
 
@@ -328,7 +329,7 @@ test('a run its file says is going, with no driver saved, is taken over when a t
   const review = JSON.parse(await readFile(file(bot), 'utf8'))
   await writeFile(file(bot), JSON.stringify({ ...review, skillRun: { session: 't-1', id: 'orphan01', items: [{ name: 'self-review', status: 'running', typed: true }] } }))
   worker = await mountWorker(main, { host })
-  await worker.request('skills.ask', { ...where, session: 't-1' }).catch(() => null)
+  await worker.request('skills.ask', { ...where, review: { ...where.review, tags: await tagsOf(file(bot)) }, session: 't-1' }).catch(() => null)
   await until(() => host.callsOf('terminal.sendText').some((c) => (c as { text: string }).text === '/self-review'), 'the run goes on', 5000)
 })
 
@@ -339,7 +340,7 @@ test('a run in a workspace Orca no longer lists is still cancelled, from the edi
   await writeFile(file, JSON.stringify({ version: 4, id: 'rev-1', title: 'PR', files: [{ path: 'a.ts', hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }], findings: [], skillRun: { session: 't-1', id: 'run00001', items: [{ name: 'code-review', status: 'running' }] } }))
   const host = hostOn(root, bot, { ctx: inBot }, { 'workspace.list': { workspaces: [{ id: 'ws-bot', kind: 'folder', name: '올치', path: bot, branch: null, hostId: 'local' }], truncated: false } })
   worker = await mountWorker(main, { host })
-  await worker.request('skills.cancel', { workspacePath: root, home: bot, bound: bot, review: { title: 'PR', findingIds: [], id: 'rev-1' }, run: 'run00001' })
+  await worker.request('skills.cancel', { workspacePath: root, home: bot, bound: bot, review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file) }, run: 'run00001' })
   assert.equal(JSON.parse(await readFile(file, 'utf8')).skillRun.items[0].status, 'cancelled')
   // A copy whose binding failed names the original's folder only as a hint: the original's run is left alone.
   const original = join(root, '.orca', 'reviews', 'pr.orcareview')
@@ -350,7 +351,7 @@ test('a run in a workspace Orca no longer lists is still cancelled, from the edi
   // A run a build before run ids wrote has none: '' names it in the bound file.
   const old = JSON.parse(await readFile(file, 'utf8'))
   await writeFile(file, JSON.stringify({ ...old, skillRun: { session: 't-1', items: [{ name: 'code-review', status: 'running' }] } }))
-  await worker.request('skills.cancel', { workspacePath: root, home: bot, bound: bot, review: { title: 'PR', findingIds: [], id: 'rev-1' }, run: '' })
+  await worker.request('skills.cancel', { workspacePath: root, home: bot, bound: bot, review: { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file) }, run: '' })
   assert.equal(JSON.parse(await readFile(file, 'utf8')).skillRun.items[0].status, 'cancelled')
 })
 
@@ -378,7 +379,7 @@ test('a second run pressed while one runs is saved beside it: the first run’s 
   await worker.request('skills.run', { ...where, session: 't-1', names: ['self-review'], typed: ['self-review'] })
   await until(() => writes.some((w) => Object.values(w.value ?? {}).some((d) => d.sent)), 'the first run’s /self-review is recorded', 5000)
   // Another tab, not yet showing the run, presses 실행: its record is saved before the file refuses it.
-  await assert.rejects(worker.request('skills.run', { ...where, session: 't-1', names: ['self-review'], typed: ['self-review'] }))
+  await assert.rejects(worker.request('skills.run', { ...where, review: { ...where.review, tags: await tagsOf(file(bot)) }, session: 't-1', names: ['self-review'], typed: ['self-review'] }))
   const both = writes.find((w) => Object.keys(w.value ?? {}).filter((k) => k.startsWith(file(bot))).length === 2)
   assert.ok(both && Object.values(both.value).some((d) => d.sent), JSON.stringify(writes.map((w) => Object.keys(w.value ?? {}))))
 })
