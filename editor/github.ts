@@ -169,7 +169,11 @@ function ownCheck(): Promise<void> {
   const o: NonNullable<typeof own> = (own = { files: review.files, done: Promise.resolve() })
   o.done = (async () => {
     const real = (await whole('review.refreshDiff', { ...host.where(), base: repo.mergeBase ?? repo.base, head })).files
-    const texts = new Map(await Promise.all(givenTexts(review.files).map((g) => whole('file.read', { ...host.where(), ref: at[g.side], path: g.path }).then((x) => [g.key, x.text] as const, () => [g.key, undefined] as const))))
+    const texts = new Map(await Promise.all(givenTexts(review.files).map((g) => whole('file.read', { ...host.where(), ref: at[g.side], path: g.path }).then(
+          (x) => [g.key, x.text] as const,
+          // Not at that commit: not the commit's text. Any other failure (a dropped call) leaves the check to run again.
+          (e: unknown) => (/does not exist|but not in/i.test(String(e)) ? ([g.key, undefined] as const) : Promise.reject(e))
+        ))))
     o.ok = !ownFiles(review.files, real, texts)
   })().catch((e: unknown) => {
     // Not compared (a dropped call): asked again at the next read or write, and no write meanwhile speaks for the head.

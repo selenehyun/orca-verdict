@@ -455,6 +455,7 @@ export const en = {
   'gh.err.oldDraft': "Your pending review was started on an older commit ({detail}), so its comments sit on that commit's lines and nothing was sent. Discard it (Submit review → Discard) or submit it on GitHub, then try again. Your text is kept.",
   'gh.err.draftCommit': "GitHub doesn't say which commit your pending review is on, so nothing was sent. Discard it (Submit review → Discard) or submit it on GitHub, then try again. Your text is kept.",
   'gh.err.draftLarge': "Your pending review has {detail} comments, more than Verdict can check in one read, so nothing was sent. Submit or discard it on GitHub. Your text is kept.",
+  'gh.err.oldGh': "This gh is too old to write from Verdict (it needs gh auth token, gh 2.17 or later). Update it (brew upgrade gh), then try again. Your text is kept.",
   'gh.badUrl': "That isn't a pull request: use a PR URL, owner/repo#123, owner/repo 123 or 123.",
   'gh.noRepo': "This workspace has no GitHub repo gh can find: type owner/repo#123.",
   'file.renamedFrom': "from {path}",

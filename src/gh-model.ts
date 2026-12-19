@@ -86,12 +86,12 @@ export const givenTexts = (files: Review['files']) =>
       const text = f.content?.[side]
       if (text === undefined) return []
       const path = side === 'base' ? (f.previousPath ?? f.path) : f.path
-      return [{ key: `${side}:${path}`, side, path, text, none: side === 'base' && fileStatus(f) === 'added' }]
+      return [{ key: `${side}:${path}`, side, path, text, none: fileStatus(f) === (side === 'base' ? 'added' : 'deleted') }]
     })
   )
 /** Whether a review's own files are not exactly `real`, the diff of the commit it is pinned to (a file without hunks
  *  is filled from that diff), or give a whole text (givenTexts, with or without hunks) that is not `texts`' (by its
- *  key) at that commit side (none: unreadable, so not shown to be the commit's; an added file has no base but ''). The
+ *  key) at that commit side (none: unreadable, so not shown to be the commit's; an added file's base and a deleted one's head are ''). The
  *  MCP tool decides `headSha` or `readAt` by it; the editor checks every review it shows by it before a write that speaks about the diff. */
 export const ownFiles = (files: Review['files'], real: Review['files'], texts: ReadonlyMap<string, string | undefined>) =>
   givenTexts(files).some((g) => g.text !== (texts.get(g.key) ?? (g.none ? '' : undefined))) || changedFiles(files.map((f) => (f.hunks ? f : (real.find((x) => x.path === f.path) ?? f))), real).length > 0
@@ -118,7 +118,7 @@ export type GhLoad = {
   /** The first page of each list, in the same answer (fewer frame messages); the rest via gh.page. */
   first?: { threads: { items: GhThread[]; next?: number }; viewed: { items: [string, ViewedState][]; next?: number } }
 }
-export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'account' | 'oldDraft' | 'draftCommit' | 'draftLarge'
+export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'account' | 'oldDraft' | 'draftCommit' | 'draftLarge' | 'oldGh'
 
 /** `https://github.com/o/r/pull/12` (any tail), `github.com/o/r/pull/12` or `o/r#12`. */
 export function parsePrUrl(input: string): { owner: string; repo: string; number: number } | undefined {

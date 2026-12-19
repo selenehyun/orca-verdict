@@ -443,6 +443,7 @@ export const ko: Catalog = {
   'gh.err.oldDraft': "보류 중 리뷰가 이전 커밋({detail})에서 시작되어 그 코멘트가 그 커밋의 줄에 달려 있으므로 보내지 않았습니다. 리뷰 제출 → 삭제로 지우거나 GitHub에서 제출한 뒤 다시 시도하세요. 작성한 글은 남아 있습니다.",
   'gh.err.draftCommit': "GitHub가 보류 중 리뷰의 커밋을 알려 주지 않아 보내지 않았습니다. 리뷰 제출 → 삭제로 지우거나 GitHub에서 제출한 뒤 다시 시도하세요. 작성한 글은 남아 있습니다.",
   'gh.err.draftLarge': "보류 중 리뷰의 댓글이 {detail}개로 Verdict가 한 번에 확인할 수 있는 수보다 많아 보내지 않았습니다. GitHub에서 제출하거나 삭제하세요. 작성한 글은 남아 있습니다.",
+  'gh.err.oldGh': "이 gh는 너무 오래되어 Verdict에서 쓸 수 없습니다(gh auth token이 필요하며 gh 2.17 이상). 업데이트(brew upgrade gh)한 뒤 다시 시도하세요. 작성한 글은 남아 있습니다.",
   'gh.badUrl': "PR이 아닙니다. PR URL, owner/repo#123, owner/repo 123, 또는 123을 입력하세요.",
   'gh.noRepo': "이 워크스페이스에서 gh가 GitHub 저장소를 찾지 못했습니다. owner/repo#123으로 입력하세요.",
   'file.renamedFrom': "{path}에서 이동",

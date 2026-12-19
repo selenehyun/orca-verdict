@@ -443,6 +443,7 @@ export const es: Catalog = {
   'gh.err.oldDraft': "Tu revisión pendiente se empezó en un commit anterior ({detail}): sus comentarios están en las líneas de ese commit y no se envió nada. Descártala (Enviar revisión → Descartar) o envíala en GitHub y vuelve a intentarlo. Tu texto se conserva.",
   'gh.err.draftCommit': "GitHub no indica en qué commit está tu revisión pendiente, así que no se envió nada. Descártala (Enviar revisión → Descartar) o envíala en GitHub y vuelve a intentarlo. Tu texto se conserva.",
   'gh.err.draftLarge': "Tu revisión pendiente tiene {detail} comentarios, más de los que Verdict puede comprobar en una lectura, así que no se envió nada. Envíala o descártala en GitHub. Tu texto se conserva.",
+  'gh.err.oldGh': "Este gh es demasiado antiguo para escribir desde Verdict (necesita gh auth token, gh 2.17 o posterior). Actualízalo (brew upgrade gh) y vuelve a intentarlo. Tu texto se conserva.",
   'gh.badUrl': "Eso no es un pull request: usa una URL de PR, owner/repo#123, owner/repo 123 o 123.",
   'gh.noRepo': "gh no encuentra un repo de GitHub en este espacio de trabajo: escribe owner/repo#123.",
   'file.renamedFrom': "desde {path}",

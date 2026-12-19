@@ -443,6 +443,7 @@ export const fr: Catalog = {
   'gh.err.oldDraft': "Votre revue en attente a commencé sur un commit plus ancien ({detail}) : ses commentaires sont sur les lignes de ce commit et rien n'a été envoyé. Supprimez-la (Envoyer la revue → Abandonner) ou envoyez-la sur GitHub, puis réessayez. Votre texte est conservé.",
   'gh.err.draftCommit': "GitHub n'indique pas sur quel commit se trouve votre revue en attente : rien n'a été envoyé. Supprimez-la (Envoyer la revue → Abandonner) ou envoyez-la sur GitHub, puis réessayez. Votre texte est conservé.",
   'gh.err.draftLarge': "Votre revue en attente a {detail} commentaires, plus que Verdict ne peut vérifier en une lecture : rien n'a été envoyé. Envoyez-la ou supprimez-la sur GitHub. Votre texte est conservé.",
+  'gh.err.oldGh': "Ce gh est trop ancien pour écrire depuis Verdict (il faut gh auth token, gh 2.17 ou plus récent). Mettez-le à jour (brew upgrade gh), puis réessayez. Votre texte est conservé.",
   'gh.badUrl': "Ce n'est pas une pull request : utilisez une URL de PR, owner/repo#123, owner/repo 123 ou 123.",
   'gh.noRepo': "gh ne trouve aucun dépôt GitHub dans cet espace de travail : tapez owner/repo#123.",
   'file.renamedFrom': "depuis {path}",

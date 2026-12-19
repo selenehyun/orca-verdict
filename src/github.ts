@@ -1,5 +1,5 @@
 /** GitHub PR review sync through the person's own `gh` CLI (`gh api`, `gh api graphql`, `gh pr view`):
- *  no token is read or stored here. Node only (the worker). Every page is fetched, rate limits are waited
+ *  no token is stored here (a write reads gh's for its own calls only: pinnedGh). Node only (the worker). Every page is fetched, rate limits are waited
  *  out (reads) or reported (writes), GraphQL errors count even on HTTP 200, and a write whose outcome is
  *  unknown is checked by re-reading GitHub, never retried blind. */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -109,17 +109,20 @@ function rateLimitUntil(r: Http, now: number): number | undefined {
   return r.status === 429 ? now + 60_000 : undefined
 }
 
-type Opts = { write?: boolean; accept?: string; method?: string; body?: unknown }
-/** Reads wait out a rate limit up to this long (each time, at most 3 times); longer ones are reported. */
 /** `gh` for one write: the account's token, read once, goes to every call (GH_TOKEN), so the check, the write and its
  *  read-back are one account's even when `gh auth switch` runs in between. No token read: nothing is sent. */
 export async function pinnedGh(cwd?: string): Promise<Exec> {
-  const r = await ghExec(cwd)(['auth', 'token', '--hostname', 'github.com'])
+  const r = await ghExec(cwd)(['auth', 'token'])
   if (r.missing) throw new GhError('noGh', 'gh')
   const token = r.stdout.trim()
+  // gh before 2.17 has no `auth token`.
+  if (/unknown command/i.test(r.stderr)) throw new GhError('oldGh', r.stderr.trim())
   if (r.code !== 0 || !token) throw new GhError('auth', r.stderr.trim() || 'gh auth token')
   return ghExec(cwd, 60_000, token)
 }
+
+type Opts = { write?: boolean; accept?: string; method?: string; body?: unknown }
+/** Reads wait out a rate limit up to this long (each time, at most 3 times); longer ones are reported. */
 const MAX_WAIT_MS = 65_000
 
 export class GitHub {
@@ -437,7 +440,7 @@ function changedSince({ expectedHead, diff, pending: saw, viewer }: Seen, { pr, 
   const sameReview = draft?.id === saw?.id && draft?.commit === saw?.commit
   const whole = sameReview && draft?.count === saw?.count && draft?.mark === saw?.mark
   if (m.op === 'reply' || m.op === 'thread' ? !sameReview : (m.op === 'submit' || m.op === 'discard') && !whole) return new GhError('changed', 'the pending review')
-  // Its mark covers the newest 100 comments only (one read): an older one edited on the web would go out unseen.
+  // Its last read holds the newest 100 comments only: an older page, read before it, may be edited meanwhile on the web.
   if ((m.op === 'submit' || m.op === 'discard') && draft && draft.count > 100) return new GhError('draftLarge', String(draft.count))
   // A draft on another commit, or on one GitHub does not name: a thread would take this diff's lines there, and submit would
   // approve that commit. Discarding it (as shown) stays the way out.
