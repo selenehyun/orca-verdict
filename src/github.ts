@@ -570,7 +570,7 @@ export async function openPrOfBranch(exec: Exec, branch: string): Promise<PrRef 
 /** PR number `of`, the newest PR of branch `of`, else the checked-out branch's; in any state. */
 export async function branchPr(exec: Exec, of?: string | number): Promise<PrRef | undefined> {
   // A branch through pr list: gh pr view reads an all-digit branch name as a PR number.
-  const r = await exec(typeof of === 'string' ? ['pr', 'list', '--head', of, '--state', 'all', '--json', 'url', '--limit', '1'] : ['pr', 'view', ...(of ? [String(of)] : []), '--json', 'url'])
+  const r = await exec(typeof of === 'string' ? ['pr', 'list', '--head', of, '--state', 'all', '--json', 'url,state,isCrossRepository', '--limit', '30'] : ['pr', 'view', ...(of ? [String(of)] : []), '--json', 'url'])
   if (r.missing) throw new GhError('noGh', 'gh')
   if (r.code !== 0) {
     if (/no pull requests? found/i.test(r.stderr)) return undefined
@@ -578,8 +578,9 @@ export async function branchPr(exec: Exec, of?: string | number): Promise<PrRef 
     if (/SAML|single sign-on/i.test(r.stderr)) throw new GhError('sso', r.stderr.trim())
     return undefined
   }
-  // pr view answers one PR, pr list a list of at most one.
-  return parsePrUrl(([JSON.parse(r.stdout)] as { url?: string }[][]).flat()[0]?.url ?? '')
+  // pr view answers one PR; of pr list's, as gh pr view <branch> picks: this repo's branch (no fork's), open first.
+  const prs = ([JSON.parse(r.stdout)] as { url?: string; state?: string; isCrossRepository?: boolean }[][]).flat().filter((p) => !p.isCrossRepository)
+  return parsePrUrl((prs.find((p) => p.state === 'OPEN') ?? prs[0])?.url ?? '')
 }
 
 export type { DiffSide }

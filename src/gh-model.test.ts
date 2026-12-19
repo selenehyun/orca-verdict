@@ -13,6 +13,7 @@ test('PR URLs: github.com links with any tail and owner/repo#n; nothing else', (
   assert.deepEqual(parsePrUrl('https://github.com/selenehyun/orca-verdict/pull/7/files'), { owner: 'selenehyun', repo: 'orca-verdict', number: 7 })
   assert.deepEqual(parsePrUrl(' github.com/o/r.js/pull/12?x=1 '), { owner: 'o', repo: 'r.js', number: 12 })
   assert.deepEqual(parsePrUrl('o/r#3'), { owner: 'o', repo: 'r', number: 3 })
+  assert.deepEqual(parsePrUrl('https://github.com/jdoe_acme/app/pull/3'), { owner: 'jdoe_acme', repo: 'app', number: 3 }) // an EMU login
   for (const bad of ['http://github.com/o/r/pull/1', 'https://evil.com/o/r/pull/1', 'https://github.com/o/r/issues/1', 'https://github.com/o/../pull/1', 'https://github.com/o/r/pull/0', '-o/r#1x'])
     assert.equal(parsePrUrl(bad), undefined, bad)
 })

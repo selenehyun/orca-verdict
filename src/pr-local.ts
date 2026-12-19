@@ -113,8 +113,10 @@ export async function openPrLocally(
   const made = ws.branch?.replace(/^refs\/heads\//, '')
   // git refuses a branch another worktree has checked out, and gh pr checkout takes over a local branch of that
   // name (fast-forwards it, points its upstream at the PR): unless Orca just made it or it tracks this PR, ours gets its own.
+  // shortcut: a fork PR checked out earlier with push access (upstream on the fork's URL) is not recognised and gets pr-N; safe, only a second branch.
+  const cfg = (k: string) => exec('git', ['config', `branch.${info.headRef}.${k}`], ws.path).then((s) => s.trim(), () => '')
   const tracks = made === info.headRef || await exec('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${info.headRef}`], ws.path).then(
-    async () => (await exec('git', ['config', `branch.${info.headRef}.merge`], ws.path).catch(() => '')).trim() === (info.cross ? `refs/pull/${ref.number}/head` : `refs/heads/${info.headRef}`),
+    async () => (info.cross ? (await cfg('merge')) === `refs/pull/${ref.number}/head` : (await cfg('remote')) === p.remote && (await cfg('merge')) === `refs/heads/${info.headRef}`),
     () => true
   )
   const local = info.taken || !tracks ? `pr-${ref.number}` : info.headRef

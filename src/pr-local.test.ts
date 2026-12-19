@@ -39,6 +39,7 @@ function fake(opts: { cross?: boolean; canModify?: boolean; workspaces?: unknown
     // `branches`: local branches with their upstream merge ref.
     if (args[0] === 'rev-parse' && args[2] === '--quiet') return opts.branches?.[args[3].slice('refs/heads/'.length)] !== undefined ? 'b'.repeat(40) : Promise.reject(new Error(''))
     if (args[0] === 'rev-parse') return 'a'.repeat(40) + '\n'
+    if (args[0] === 'config' && args[1].endsWith('.remote')) return 'upstream'
     if (args[0] === 'config') return opts.branches?.[/^branch\.(.*)\.merge$/.exec(args[1])![1]] ?? Promise.reject(new Error(''))
     return ''
   }

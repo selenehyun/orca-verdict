@@ -307,5 +307,8 @@ test('the branch PR via gh pr view; none found is not an error', async () => {
   const gh: Exec = async (args) => ({ code: 0, stdout: args[1] === 'view' ? '{"url":"https://github.com/o/r/pull/1234"}' : '[]', stderr: '' })
   assert.equal(await branchPr(gh, '1234'), undefined)
   assert.deepEqual(await branchPr(gh, 1234), { owner: 'o', repo: 'r', number: 1234 })
+  // A fork's PR from its own main is not this repo's main; an open one beats a newer closed one.
+  const list = '[{"url":"https://github.com/o/r/pull/9","state":"OPEN","isCrossRepository":true},{"url":"https://github.com/o/r/pull/8","state":"CLOSED"},{"url":"https://github.com/o/r/pull/5","state":"OPEN"}]'
+  assert.deepEqual(await branchPr(async () => ({ code: 0, stdout: list, stderr: '' }), 'main'), { owner: 'o', repo: 'r', number: 5 })
   assert.equal(((await branchPr(async () => ({ code: -1, stdout: '', stderr: '', missing: true })).catch((e: GhError) => e)) as GhError).code, 'noGh')
 })
