@@ -113,7 +113,8 @@ export let mode: Mode = { kind: 'none' }
 export let draft = ''
 export let expanded = new Set<string>()
 let refreshed = false
-/** The review shown before an outside write that came without its lines (refs-only): its places follow once they are read in. */
+/** The review whose lines the places and the GitHub boxes are on, while the one shown came without them (a refs-only outside
+ *  write, a file that did not parse): both follow from it once the lines are read in. */
 let heldPlaces: Review | undefined
 export let openTexts = new Set<string>() // cards whose long text the person expanded
 export let message = ''
@@ -462,10 +463,13 @@ export const hub = mountGithub({
   replace: (next, changed) => {
     // The view state follows the new file list (its key hashes the paths); a changed file is not seen any more.
     prefs.opened = prefs.opened.filter((p) => !changed.includes(p))
-    heldPlaces = undefined // 새로고침 carried the places onto lines it read
+    // 새로고침 carried the places onto lines it read; the boxes still sit on the lines last shown.
+    const from = heldPlaces ?? review
+    heldPlaces = undefined
     prefsKey = viewKey(next)
     savePrefs()
     setReview(next)
+    if (from) hub.adopted(from, next)
     void refreshChecks() // the ones shown are the old head's
   },
   openFiles: (paths) => {
@@ -634,15 +638,17 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>): Promis
   if (!review || JSON.stringify([inWorkspace(review), review.repo]) !== JSON.stringify([inWorkspace(r), repo])) return review?.repo && !review.files.every((f) => f.hunks) ? refreshDiff(review, review.repo) : undefined
   // A file git did not list stays without hunks: it is reported below, with 다시 시도, not shown empty.
   const was = review
+  const held = heldPlaces
   let next: Review = { ...review, files: fillHunks(review, files) }
   // The lines an outside write came without are here: its places follow them from the review shown before it (show), and
   // only then must the review open (its places are still on the old lines).
-  const all = heldPlaces && fillHunks(review, files, false)
-  const moved = all?.every((f) => f.hunks) && mergeReview(heldPlaces!, { ...review, files: all }, heldPlaces!)
+  const all = held && fillHunks(review, files, false)
+  const moved = all?.every((f) => f.hunks) && mergeReview(held!, { ...review, files: all }, held!)
   // Else the checked fill: what it cannot show is reported below, and the places wait for 다시 시도.
   if (moved && parseReview(serializeReview(moved)).ok) ((next = moved), (heldPlaces = undefined))
   setReview(next)
-  hub.adopted(was, next)
+  // The boxes go with the places: from the same review, once they go.
+  if (!heldPlaces) hub.adopted(held ?? was, next)
   const left = next.files.filter((f) => !f.hunks).map((f) => f.path)
   if (left.length) throw new Error(coded('error.diffMoved', { files: left.join(', ') }))
 }
@@ -669,6 +675,8 @@ async function bindHome(r: Review) {
 /** `same`: the text already on screen (a write that changed nothing): everything but the redraw. */
 async function show(result: ParseResult, first = false, same = false) {
   if (!result.ok) {
+    // The boxes and places stay on its lines: the next review that parses carries them from there.
+    heldPlaces ??= review
     review = undefined
     if (hub.isLauncher(result.text)) {
       slots.top.replaceChildren()
@@ -696,9 +704,9 @@ async function show(result: ParseResult, first = false, same = false) {
   if (next !== result.review && serializeReview(next) === serializeReview(result.review)) next = result.review
   review = next
   if (next !== result.review) docApi.change({ ok: true, review: next })
-  // The places the tab alone holds (GitHub drafts, question cards) follow the new diff, as merge.ts moved the saved ones.
-  // A first load after a file that did not parse too: the boxes are still on the review shown before it.
-  hub.adopted(was ?? review, review)
+  // The places the tab alone holds (GitHub drafts, question cards) follow the new diff from the same review merge.ts moved
+  // the saved ones from (after a file that did not parse too), or wait with them for the lines.
+  if (!heldPlaces) hub.adopted(from ?? review, review)
   // Reading repaired the file (duplicate ids merged or renamed, live steps lifted): write the repaired review back, once.
   if (result.repaired?.length) console.warn(`review-tour: repaired the review file: ${result.repaired.join('; ')}`)
   if (result.repaired?.length) docApi.change({ ok: true, review })

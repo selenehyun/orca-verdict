@@ -553,9 +553,16 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
     return review ? { pendingId: review } : {}
   } catch (e) {
     if (!(e instanceof GhError) || e.code !== 'unknownOutcome') throw await refused(e)
+    // Read under another account (a `gh auth switch` since the write), a draft, a comment or a Viewed mark of the first
+    // one is not there to see: the outcome stays unknown unless the account is the same before and after the check.
+    const same = async () => {
+      if ((await gh.graphql<{ viewer: { login: string } }>('query { viewer { login } }', {})).viewer.login !== pr.viewer) throw e
+    }
     let done: boolean
     try {
+      await same()
       done = await check()
+      await same()
     } catch {
       throw e
     }

@@ -34,13 +34,14 @@ export type PrInfo = {
   existing?: { id: string; name: string; path: string }
 }
 
-/** Orca projects on this machine with a remote on `repo` (owner/repo), with that remote's name. */
+/** Orca projects on this machine with a remote that fetches from `repo` (owner/repo), with that remote's name. A push
+ *  URL does not count: the PR is fetched through that remote. */
 export async function projectsFor(orca: OrcaWorkerApi, repo: string, exec: Run): Promise<Project[]> {
   const { projects } = await orca.host.call('project.list')
   const out: Project[] = []
   for (const p of projects.filter((x) => x.kind === 'git' && (x.hostId === 'local' || x.hostId === null))) {
     const lines = await exec('git', ['remote', '-v'], p.path).catch(() => '')
-    const remote = lines.split('\n').map((l) => l.split(/\s+/)).find(([, url]) => url && repoOfRemote(url) === repo.toLowerCase())?.[0]
+    const remote = lines.split('\n').map((l) => l.split(/\s+/)).find(([, url, kind]) => kind === '(fetch)' && repoOfRemote(url) === repo.toLowerCase())?.[0]
     if (remote) out.push({ id: p.id, name: p.name, path: p.path, remote })
   }
   return out
@@ -109,11 +110,18 @@ export async function openPrLocally(
   // has, or one that tracks this PR and is checked out nowhere; pr-<n>, pr-<n>-2, … when the head's own is neither.
   // shortcut: a fork PR checked out earlier with push access (upstream on the fork's URL) is not recognised and gets pr-N; safe, only a second branch.
   const inUse = (await exec('git', ['worktree', 'list', '--porcelain'], p.path)).split('\n')
+  // git keeps `feature` and `feature/x` apart as a file and a folder: a name either side of a branch here is refused.
+  const heads = (await exec('git', ['for-each-ref', '--format=%(refname)', 'refs/heads'], p.path)).split('\n')
+  const nested = (branch: string) => heads.some((r) => r && (r.startsWith(`refs/heads/${branch}/`) || `refs/heads/${branch}`.startsWith(`${r}/`)))
   const cfg = (branch: string, k: string) => exec('git', ['config', `branch.${branch}.${k}`], p.path).then((s) => s.trim(), () => '')
+  const tracks = async (branch: string, merge: string) => (await cfg(branch, 'remote')) === p.remote && (await cfg(branch, 'merge')) === merge
+  // A closed PR's branch of ours (opened before, its worktree since removed) is taken again while it is at the PR's head.
+  let kept = false
   const free = async (branch: string) =>
     !inUse.includes(`branch refs/heads/${branch}`) &&
+    !nested(branch) &&
     (await exec('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], p.path).then(
-      async () => (info.closed ? false : info.cross ? (await cfg(branch, 'merge')) === `refs/pull/${ref.number}/head` : (await cfg(branch, 'remote')) === p.remote && (await cfg(branch, 'merge')) === `refs/heads/${info.headRef}`),
+      async (at) => (info.closed ? (kept = at.trim() === head && (await tracks(branch, `refs/pull/${ref.number}/head`))) : info.cross ? (await cfg(branch, 'merge')) === `refs/pull/${ref.number}/head` : tracks(branch, `refs/heads/${info.headRef}`)),
       () => true
     ))
   let local = info.headRef
@@ -128,6 +136,8 @@ export async function openPrLocally(
   step('checkout')
   const made = ws.branch?.replace(/^refs\/heads\//, '')
   if (info.closed && made) {
+    // Ours, at the same head (-d: it holds nothing more): the branch Orca made takes its name, so the workspace keeps its branch.
+    if (kept) await exec('git', ['branch', '-d', local], ws.path)
     if (made !== local) await exec('git', ['branch', '-m', made, local], ws.path)
     await exec('git', ['config', `branch.${local}.remote`, p.remote], ws.path)
     await exec('git', ['config', `branch.${local}.merge`, `refs/pull/${ref.number}/head`], ws.path)

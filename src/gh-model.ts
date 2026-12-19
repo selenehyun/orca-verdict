@@ -99,6 +99,14 @@ export const sideText = (read: Promise<string>) => read.catch((e: unknown) => (c
  *  MCP tool decides `headSha` or `readAt` by it; the editor checks every review it shows by it before a write that speaks about the diff. */
 export const ownFiles = (files: Review['files'], real: Review['files'], texts: ReadonlyMap<string, string | undefined>) =>
   givenTexts(files).some((g) => g.text !== texts.get(g.key)) || changedFiles(files.map((f) => (f.hunks ? f : (real.find((x) => x.path === f.path) ?? f))), real).length > 0
+/** Whether a checkout review's `files` are exactly the diff `real` of the commits `repo` pins (ownFiles), each whole text it
+ *  gives read at its side with `read` (sideText; undefined: unreadable). One rule for the MCP tool (headSha or readAt) and the
+ *  editor (whether a write speaks for that head). */
+export async function isOwn(files: Review['files'], repo: { base: string; mergeBase?: string; headSha: string }, real: Review['files'], read: (ref: string, path: string) => Promise<string | undefined>): Promise<boolean> {
+  const at = { base: `${repo.mergeBase ?? repo.base}...${repo.headSha}`, head: repo.headSha }
+  const texts = new Map(await Promise.all(givenTexts(files).map(async (g) => [g.key, await read(at[g.side], g.path)] as const)))
+  return !ownFiles(files, real, texts)
+}
 /** What keeps the review's diff from being the PR's, so its line numbers and its approval would mean other code: the
  *  head, or the base (a retarget, or a merge base that moved). One rule for the editor (what it offers) and the worker
  *  (what it sends). A moved base tip (always, for a checkout review) needs the review's own merge base: without one
@@ -326,10 +334,10 @@ export const threadState = (t: GhThread): ThreadState => (t.isResolved ? 'resolv
 
 /** A JSON answer as Orca measures it: it refuses one over 1 MiB of UTF-8, or over 10,000 values (objects, arrays,
  *  strings, numbers…), whichever comes first; many short items reach the second first. */
-export function jsonSize(value: unknown): { bytes: number; values: number } {
+export function jsonSize(value: unknown): { bytes: number; values: number; text: string } {
   let values = 0
   const text = JSON.stringify(value, (_k, v: unknown) => (values++, v))
-  return { bytes: new TextEncoder().encode(text).length, values }
+  return { bytes: new TextEncoder().encode(text).length, values, text }
 }
 
 /** A thread too big for a page (1,000 short comments are about 11,000 values) crosses as pieces with its id, each
@@ -381,7 +389,7 @@ export function partsOf<T>(value: T): T | Parts {
   // Orca's two limits (jsonSize): a diff of many short lines passes 10,000 values long before 1 MiB.
   const size = jsonSize(value)
   if (size.bytes <= 900_000 && size.values <= 9_000) return value
-  const text = JSON.stringify(value)
+  const { text } = size
   const token = `p${++made}-${Date.now()}`
   kept.set(token, text)
   if (kept.size > 32) kept.delete(kept.keys().next().value!)
@@ -457,19 +465,57 @@ function follow({ was: { byNo: was }, now: { list: now, byNo } }: Sides, line: n
   return hits[0] && { at: hits[0].no, sure: shown && (above !== undefined || below !== undefined) && hits.length === 1 }
 }
 
-/** A line past every hunk of these diffs and past how far they move lines: from there on, every line moves by one amount. */
-function past(...fs: (ReviewFile | undefined)[]): number {
-  let top = 0
-  let moved = 0
-  for (const h of fs.flatMap((f) => f?.hunks ?? [])) {
+/** The lines of one side of `f` where a walk over the file may see something change: each hunk's edges and lines. Between two of them every line moves alike, so a walk leaps from one to the next (the header's numbers
+ *  can be a billion lines apart with a few lines between). */
+function stops(f: ReviewFile | undefined, side: 'old' | 'new'): number[] {
+  const at: number[] = []
+  for (const h of f?.hunks ?? []) {
     const m = /-(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?/.exec(h.header)
-    if (!m) continue
-    const [a, b, c, d] = [m[1], m[2] ?? '1', m[3], m[4] ?? '1'].map(Number) as [number, number, number, number]
-    top = Math.max(top, a + b, c + d)
-    moved += b + d
+    if (m) {
+      const [s, n] = (side === 'old' ? [m[1], m[2] ?? '1'] : [m[3], m[4] ?? '1']).map(Number) as [number, number]
+      at.push(s, s + 1, s + n, s + n + 1)
+    }
+    for (const l of h.lines) {
+      const no = side === 'old' ? l.oldNo : l.newNo
+      if (no !== undefined) at.push(no, no + 1)
+    }
   }
-  return top + moved + 1
+  return [...new Set(at)].sort((a, b) => a - b)
 }
+/** Where a walk at `n` goes on from: the line before the next of `points` (sorted) past `n`, at most `last`. */
+function leap(points: number[], n: number, last: number): number {
+  let [lo, hi] = [0, points.length]
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (points[mid]! > n) hi = mid
+    else lo = mid + 1
+  }
+  return Math.max(n, Math.min(last, (points[lo] ?? Infinity) - 1))
+}
+const walks = new WeakMap<Sides, number[]>()
+/** A head walk's stops over one file, once per carry: the old diff's new side, and the fresh diff's old side taken back by
+ *  the old diff's offset where each lands (outside its hunks a line's old number grows with its new one; its neighbours'
+ *  offsets too, as a spare stop costs one step and a missing one a wrong answer). */
+function walkPoints(sides: Sides, was: ReviewFile | undefined, now: ReviewFile | undefined): number[] {
+  const known = walks.get(sides)
+  if (known) return known
+  const own = stops(was, 'new')
+  const segs = [{ from: -Infinity, by: 0 }, ...own.map((n) => ({ from: n - offset(was, n, 'new'), by: offset(was, n, 'new') }))].sort((a, b) => a.from - b.from)
+  const back = stops(now, 'old').flatMap((p) => {
+    let [lo, hi] = [0, segs.length - 1]
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (segs[mid]!.from <= p) lo = mid
+      else hi = mid - 1
+    }
+    return [segs[lo - 1], segs[lo], segs[lo + 1]].flatMap((s) => (s ? [p + s.by] : []))
+  })
+  const points = [...new Set([...own, ...back])].sort((a, b) => a - b)
+  walks.set(sides, points)
+  return points
+}
+/** Whether every line `line`..`end` is in `shown`, counted over the lines shown, never over the range (it may be as long as its file). */
+const allIn = (shown: ReadonlyMap<number, string>, line: number, end: number) => [...shown.keys()].filter((n) => n >= line && n <= end).length === end - line + 1
 
 /** How far a line past every hunk that ends above it has moved: those hunks' size changes (`@@ -a,b +c,d @@`), on the
  *  old side (`old`, a base line) or the new one. */
@@ -504,6 +550,12 @@ type Carry = { old: Review; fresh: Review; shown: (path: string) => Sides; moved
 /** The commit a review's code is read at. */
 const headOf = (r: Review) => readHead(r.repo) ?? r.github?.headSha
 const baseOf = (r: Review) => r.repo?.mergeBase ?? r.github?.mergeBase
+/** The same commit and file on side `ref` of both reviews: the same lines, whatever either diff shows. */
+const sameCode = (old: Review, fresh: Review, path: string, ref: 'base' | 'head') => {
+  const side = ref === 'head' ? headOf : baseOf
+  const name = (r: Review) => (ref === 'base' ? r.files.find((x) => x.path === path)?.previousPath : undefined) ?? path
+  return !!side(old) && side(old) === side(fresh) && name(old) === name(fresh)
+}
 const rebasedTo = (old: Review, fresh: Review) => {
   const [was, now] = [baseOf(old), baseOf(fresh)]
   return was && now ? was !== now : old.github?.baseSha !== fresh.github?.baseSha
@@ -520,9 +572,7 @@ function place(c: Carry, path: string, ref: 'base' | 'head', line: number, end: 
   const name = (f: ReviewFile | undefined) => (ref === 'base' ? f?.previousPath : undefined) ?? path
   const sides = c.shown(path)
   const shown = ref === 'head' ? sides.was.byNo : new Map<number, string>()
-  // Counted over the lines shown, never over the range: a range may be as long as its file.
-  const inRange = [...shown.keys()].filter((n) => n >= line && n <= end).length
-  const allShown = inRange === end - line + 1
+  const allShown = allIn(shown, line, end)
   // A file GitHub gave no lines for, or left out of a capped list, may have changed unseen.
   const capped = !(was && now) && !!(c.old.github?.filesCapped || c.fresh.github?.filesCapped)
   // Its name left the diff, or was given up in it: the path may no longer exist.
@@ -534,20 +584,21 @@ function place(c: Carry, path: string, ref: 'base' | 'head', line: number, end: 
   // The same base, but another file under it (another rename source) is not the same lines.
   if (ref === 'base' ? !c.rebased && name(was) === name(now) : !c.moved.has(path) && (allShown || (known && !c.rebased))) return { line, state: 'sure' }
   // Lines of the agent's own files may be in no commit, so no diff between commits tells where they went.
-  const uncommitted = own && ref === 'head' && (inRange > 0 || was?.content?.head !== undefined)
+  const uncommitted = own && ref === 'head' && ([...shown.keys()].some((n) => n >= line && n <= end) || was?.content?.head !== undefined)
   const side = ref === 'head' ? headOf : baseOf
   const [from, to] = [{ sha: side(c.old), path: name(was) }, { sha: side(c.fresh), path: name(now) }]
   // The same commit and file on both sides: the same lines, whatever either diff shows, before any walk over the range.
-  if (!uncommitted && from.sha && from.sha === to.sha && from.path === to.path) return { line, state: 'sure' }
+  if (!uncommitted && sameCode(c.old, c.fresh, path, ref)) return { line, state: 'sure' }
   let gone = false
   let guess: number | undefined
   // A diff whose lines were never read says nothing of where they were: the file's own diff does.
   if (ref === 'head' && !(was && !was.hunks) && (allShown || (known && !c.rebased))) {
     // Lines the old diff showed follow their text; the others move with the hunks above them. All by as much, or the range was cut.
-    // Past both diffs' hunks every line moves alike: the walk stops one line after them.
     const by = new Set<number | undefined>()
     let sure = true
-    for (let n = line, last = Math.min(end, Math.max(line, past(was, now))); n <= last; n++) {
+    // A line the old diff does not show moves by its hunks above (offset), then by the fresh diff's around where that puts it.
+    const points = walkPoints(sides, was, now)
+    for (let n = line; n <= end; n = leap(points, n, end) + 1) {
       const start = n
       while (shown.has(n) && n < end && shown.has(n + 1)) n++
       const at = shown.has(start) ? follow(sides, start, n) : across(now, start - offset(was, start, 'new'))
@@ -570,7 +621,8 @@ function place(c: Carry, path: string, ref: 'base' | 'head', line: number, end: 
     const dest = across(map, line)
     const at = (n: number) => dest !== undefined && across(map, n) === n + dest - line
     let held = dest !== undefined
-    for (let n = line, last = Math.min(end, Math.max(line, past(map))); held && n <= last; n++) held = at(n)
+    const points = stops(map, 'old')
+    for (let n = line; held && n <= end; n = leap(points, n, end) + 1) held = at(n)
     if (!held) return { line, state: 'gone' }
     // As in follow: with a changed neighbour, the same text may be another function's.
     return { line: dest!, state: (line === 1 || at(line - 1)) && at(end + 1) ? 'sure' : 'unsure' }
@@ -615,25 +667,38 @@ export function carryReview(old: Review, fresh: Review, maps: Maps = {}): { revi
   const sides = new Map<string, Sides>()
   const shown = (path: string) => sides.get(path) ?? sides.set(path, sidesOf(old, fresh, path)).get(path)!
   const c: Carry = { old, fresh, shown, moved, rebased, maps, asks: {} }
+  // A deleted file shows only its old lines, and a finding or note on it names one of those: it follows the base side, which
+  // a retarget moves under the same head.
+  const deleted = (r: Review, path: string) => r.files.some((x) => x.path === path && fileStatus(x) === 'deleted')
+  const sideOf = (path: string) => (deleted(old, path) ? 'base' : 'head')
+  // Brought back by the push, its new side is other lines: where the old one went is no proof.
+  const at = (path: string, line: number, end: number) => {
+    const p = place(c, path, sideOf(path), line, end)
+    return p.state === 'sure' && deleted(old, path) && !deleted(fresh, path) ? { ...p, state: 'unsure' as const } : p
+  }
+  const own = !!(old.repo?.readAt || fresh.repo?.readAt)
   const details = old.findings.map((f) => moveDetails(f, c))
   const findings = details.map((f) => {
     if (needsDecision(f)) {
       if (!moved.has(f.file)) return f
+      // The same commit and file on its side, its lines still shown: they are in place, as place() takes them.
+      const end = f.endLine ?? f.line
+      if (!own && deleted(old, f.file) === deleted(fresh, f.file) && sameCode(old, fresh, f.file, sideOf(f.file)) && allIn(shown(f.file).now.byNo, f.line, end)) return f
       // With its old lines never read, a quote alone may be another function's: the file's own diff tells, else it is marked.
       const unread = !old.files.find((x) => x.path === f.file)?.hunks
-      const at = unread ? place(c, f.file, 'head', f.line, f.endLine ?? f.line) : undefined
+      const to = unread ? at(f.file, f.line, end) : undefined
       // No lines on either side to follow its text through: where the file's own diff left it, or kept and marked.
-      if (at && (at.state !== 'unsure' || !fresh.files.find((x) => x.path === f.file)?.hunks)) return at.state === 'gone' ? undefined : movePlace(f, at)
-      const to = follow(shown(f.file), f.line, f.endLine ?? f.line, f.quote) ?? undefined
-      return to === undefined ? undefined : movePlace(f, { line: to.at, state: unread || !to.sure ? 'unsure' : 'sure' })
+      if (to && (to.state !== 'unsure' || !fresh.files.find((x) => x.path === f.file)?.hunks)) return to.state === 'gone' ? undefined : movePlace(f, to)
+      const hit = follow(shown(f.file), f.line, end, f.quote) ?? undefined
+      return hit === undefined ? undefined : movePlace(f, { line: hit.at, state: unread || !hit.sure ? 'unsure' : 'sure' })
     }
     // Seen outside the change: it may sit on a line the diff does not show (format.ts), and a moved base alone never splits the review.
-    const at = place(c, f.file, 'head', f.line, f.endLine ?? f.line)
-    return at.state === 'gone' && !rebased ? undefined : movePlace(f, at)
+    const to = at(f.file, f.line, f.endLine ?? f.line)
+    return to.state === 'gone' && !rebased ? undefined : movePlace(f, to)
   })
   const notes = old.notes.map((n) => {
-    const at = place(c, n.file, 'head', n.line, n.line)
-    return at.state === 'gone' ? undefined : movePlace(n, at)
+    const to = at(n.file, n.line, n.line)
+    return to.state === 'gone' ? undefined : movePlace(n, to)
   })
   // A checkout review's pinned commits follow the diff, so the walkthrough and agents read the code it shows: the files are
   // now exactly that head's, so `headSha` again where `readAt` stood (format.ts Repo).
@@ -659,7 +724,9 @@ export function carryAnchor(old: Review, fresh: Review, path: string, a: LineAnc
   const source = (r: Review) => r.files.find((f) => f.path === path)?.previousPath ?? path
   // Another old file under the same name: its lines are other code, whatever text and neighbours they share.
   if (left && source(old) !== source(fresh)) return undefined
-  if (left && !old.repo?.readAt && !rebasedTo(old, fresh)) {
+  // So is the new side at the same head (a retarget): kept where the fresh diff still shows it, as place() takes it.
+  if (!old.repo?.readAt && (left ? !rebasedTo(old, fresh) : sameCode(old, fresh, path, 'head'))) {
+    if (a.line - from >= sides.now.list.length) return undefined
     for (let n = from; n <= a.line; n++) if (!sides.now.byNo.has(n) || sides.now.byNo.get(n) !== sides.was.byNo.get(n)) return undefined
     return a
   }
