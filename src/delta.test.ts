@@ -5,7 +5,7 @@ import { checkSummary, checksOf, ghChecks } from './checks'
 import { reduce } from './decisions'
 import { deltaItems, deltaOf, isEmpty, markSeen, snapshot } from './decisions'
 import { parseReview, serializeReview, type Review, type ReviewFile } from './format'
-import { resend, roundDone, submissionKey } from './decisions'
+import { resend, roundDone, submissionKey, unfixed } from './decisions'
 
 const load = (): Review => {
   const r = parseReview(readFileSync(new URL('../examples/sample-30.orcareview', import.meta.url), 'utf8'))
@@ -126,8 +126,26 @@ test('a round: over only when every accepted finding has its fix; the fix of a r
   assert.deepEqual([resend(r, r.handoff!.key).changed, roundDone(r)], [0, true])
   r = reduce(r, { type: 'fixVerdict', id: 'b2', verdict: 'reopened', at: later }).review
   assert.equal(resend(r, r.handoff!.key).changed, 1, 'reopened once more')
-  // "Keep it" needs no fix, once the agent says it is done; nothing accepted ends the round too.
-  const kept = send(reduce(load(), { type: 'choose', ids: ['b1'], choice: 'Keep it', at }).review)
-  assert.deepEqual([roundDone(kept), roundDone({ ...kept, status: 'done' })], [false, true])
+  // Nothing accepted ends the round too.
   assert.equal(roundDone({ ...send(reduce(load(), { type: 'dismiss', ids: ['b1'], reason: 'intended', at }).review), status: 'done' }), true)
+})
+
+test('a fix belongs to the decision it was made for: another choice sent later, or dismissed and accepted again, owes a new answer', () => {
+  const send = (r: Review): Review => {
+    const s = reduce(r, { type: 'submit', at }).review
+    return { ...s, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(s) } }
+  }
+  const answer = (r: Review, choice: string, fixAt: string): Review => withFinding(r, 'b1', (f) => ({ ...f, fix: { base: 'abc1234', at: fixAt, hunks: [], noChange: 'as is', choice } }))
+  const queued = reduce(answer(send(reduce(load(), { type: 'choose', ids: ['b1'], choice: 'Use a queue', at }).review), 'Use a queue', at), { type: 'fixVerdict', id: 'b1', verdict: 'ok', at }).review
+  assert.equal(roundDone(queued), true)
+  let r = send(reduce(queued, { type: 'choose', ids: ['b1'], choice: 'Keep it', at: later }).review)
+  assert.deepEqual([roundDone(r), unfixed(r).map((f) => f.id)], [false, ['b1']])
+  r = answer(r, 'Keep it', later)
+  assert.deepEqual([roundDone(r), resend(r, r.handoff!.key).changed], [true, 0])
+  // The same choice pressed again, or changed and put back before sending, owes nothing.
+  assert.equal(roundDone(reduce(queued, { type: 'choose', ids: ['b1'], choice: 'Use a queue', at: later }).review), true)
+  assert.deepEqual(unfixed(send(reduce(reduce(queued, { type: 'choose', ids: ['b1'], choice: 'Keep it', at: later }).review, { type: 'choose', ids: ['b1'], choice: 'Use a queue', at: later }).review)), [])
+  const accepted = answer(send(reduce(load(), { type: 'accept', ids: ['b1'], at }).review), '', at)
+  const dismissed = send(reduce(accepted, { type: 'dismiss', ids: ['b1'], reason: 'intended', at: later }).review)
+  assert.deepEqual(unfixed(send(reduce(dismissed, { type: 'accept', ids: ['b1'], at: later }).review)).map((f) => f.id), ['b1'])
 })

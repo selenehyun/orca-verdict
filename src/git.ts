@@ -1,5 +1,7 @@
 /** `git diff base...head` → review files. Node only: used by the worker and the MCP server, never the editor. */
 import { execFile } from 'node:child_process'
+import { lstat } from 'node:fs/promises'
+import { join } from 'node:path'
 import { bothSides, isRepoPath, type DiffLine, type Hunk, type ReviewFile } from './format'
 
 /** A branch, tag or commit: starts alnum (so never an option), no `..` ranges, no spaces. */
@@ -103,13 +105,12 @@ export function gitDiff(cwd: string, base: string, head: string): Promise<Review
 }
 
 /** `git diff` as parseUnifiedDiff reads it, whatever the user's color, external tool, prefix or rename settings
- *  (`-M`: diff.renames=copies would print a copy as a header with no lines, so it shows as an added file), and with
- *  every path from the repo's top, from a subfolder too. */
-export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-relative', '--src-prefix=a/', '--dst-prefix=b/', '-M']
-/** `git -C cwd …`; rejects on an exit code not in `ok`. */
+ *  (`-M`: diff.renames=copies would print a copy as a header with no lines, so it shows as an added file). */
+export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', '-M']
+/** `git -C cwd …`, paths always from the repo's top (the config, not --no-relative: git before 2.28 refuses that); rejects on an exit code not in `ok`. */
 export const run = (cwd: string, args: string[], ok = [0]) =>
   new Promise<string>((resolve, reject) =>
-    execFile('git', ['-C', cwd, ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) =>
+    execFile('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) =>
       error && !ok.includes(Number((error as { code?: unknown }).code)) ? reject(new Error(`git ${args[0]} failed: ${error.message}`)) : resolve(stdout)
     )
   )
@@ -119,6 +120,29 @@ export const literal = (path: string) => `:(top,literal)${path}`
 
 /** The repo's top folder, where review paths start (a workspace may be a folder below it); `cwd` outside a repository. */
 export const gitTop = (cwd: string) => run(cwd, ['rev-parse', '--show-toplevel']).then((x) => x.replace(/\r?\n$/, ''), () => cwd)
+
+/** The workspace's folder below the repo's top as git writes it (`packages/app/`), '' at the top or outside a repository. */
+export const gitPrefix = (cwd: string) => run(cwd, ['rev-parse', '--show-prefix']).then((x) => x.replace(/\r?\n$/, ''), () => '')
+/** A path an agent gave, from the repo's top, as reviews hold every path: one that names nothing there (on disk or in
+ *  `refs`) but does in the workspace below it was meant from the workspace. One lookup per path. */
+export async function topPaths(cwd: string, refs: string[] = []): Promise<(path: string) => Promise<string>> {
+  const [top, prefix] = await Promise.all([gitTop(cwd), gitPrefix(cwd)])
+  const there = async (path: string) => {
+    if (await lstat(join(top, path)).then(() => true, () => false)) return true
+    for (const ref of refs) if (await run(top, ['cat-file', '-e', `${ref}:${path}`]).then(() => true, () => false)) return true
+    return false
+  }
+  const find = async (path: string) => (prefix && isRepoPath(path) && !path.startsWith(prefix) && !(await there(path)) && (await there(prefix + path)) ? prefix + path : path)
+  const seen = new Map<string, Promise<string>>()
+  return (path) => seen.get(path) ?? seen.set(path, find(path)).get(path)!
+}
+/** The way back, for opening it: a review's path from the workspace's folder; undefined when the file is outside it. */
+export async function workspacePath(cwd: string, path: string): Promise<string | undefined> {
+  // toTop first: an older review may hold a path from the workspace (a guide's ref).
+  const [prefix, toTop] = await Promise.all([gitPrefix(cwd), topPaths(cwd)])
+  const at = await toTop(path)
+  return at.startsWith(prefix) ? at.slice(prefix.length) : undefined
+}
 
 /** An uncommitted fix: HEAD's sha and the working tree's diff of `path` against it (an untracked file as all new). */
 export async function gitWorkingDiff(cwd: string, path: string): Promise<{ base: string; files: ReviewFile[] }> {

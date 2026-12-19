@@ -122,9 +122,9 @@ test('ledger: a dismissal is recorded per branch; the same symptom is dropped on
 })
 
 /** Creates review `id` with `finding`, dismissed and sent as the editor writes it, and its ledger entry recorded. */
-async function dismissed(root: string, id: string, finding: ReturnType<typeof caps>) {
+async function dismissed(root: string, id: string, finding: ReturnType<typeof caps>, at = now()) {
   const { path } = await call(root, 'review_create', { id, title: 'X', repo: REPO, findings: [finding] })
-  await writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'dismiss', ids: [finding.id], reason: 'intended', at: now() }).review, { type: 'submit', at: now() }).review))
+  await writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'dismiss', ids: [finding.id], reason: 'intended', at }).review, { type: 'submit', at }).review))
   await call(root, 'review_get_decisions', { id })
 }
 const PAY = 'await charge(order.id)'
@@ -143,9 +143,20 @@ test('ledger: only the same problem at the same place, unchanged in the reviewed
   const create = (id: string, findings: unknown[]) => call(root, 'review_create', { id, title: 'X', repo: REPO, findings })
   const two = await create('r2', [pay({ id: 'other', title: 'A declined card is reported as paid', shortTitle: 'Declined card shown as paid' }), pay({ id: 'refund', title: 'Timeout cancels the refund', shortTitle: 'Timeout cancels the refund', line: 48, quote: 'await refund(order.id)' }), pay({ id: 'twin', line: 49 })])
   assert.deepEqual([two.findings, two.dropped, two.revisits], [3, undefined, undefined], 'another problem on the line, a like title elsewhere, the same text elsewhere')
+  // Merely alike on the same line, or the same one on a neighbouring line: shown with the earlier decision, as its own finding.
+  const like = await create('like', [pay({ id: 'refund', title: 'Timeout cancels the payment of another customer', shortTitle: 'Another customer is not paid' }), pay({ id: 'next', line: 8, quote: 'const v0 = 0' })])
+  assert.deepEqual([like.dropped, like.revisits], [undefined, ['refund', 'next']])
+  assert.deepEqual((await read(like.path)).findings.map((f) => f.revisit?.similar), ['Timeout cancels the payment', 'Timeout cancels the payment'])
   // 30 lines go in above: the same finding, moved, stays hidden.
   await commit(body(30))
   assert.deepEqual((await create('r3', [pay({ line: 37 })])).dropped?.map((d) => d.id), ['pay'])
+  // 42 lines go from the top: the other identical call now sits on the decided one's old line, and is not it.
+  await commit(body(42))
+  await dismissed(root, 'r1b', pay({ line: 49, title: 'Declined cards are charged twice', shortTitle: 'Declined cards are charged twice' }))
+  await commit(body(0))
+  const second = await create('second', [pay({ line: 49, title: 'Declined cards are charged twice', shortTitle: 'Declined cards are charged twice' })])
+  assert.deepEqual([second.findings, second.dropped], [1, undefined])
+  await commit(body(30))
   // Moved further down: shown again with the earlier decision.
   await commit(body(30, 'moved').replace('await refund', `${PAY}\nawait refund`))
   assert.deepEqual((await create('moved', [pay({ line: 78 })])).revisits, ['pay'])
@@ -156,6 +167,11 @@ test('ledger: only the same problem at the same place, unchanged in the reviewed
   await commit(body(30, 'await charge(order.id, { timeout: 0 })'))
   await git('checkout', '-q', 'old')
   assert.deepEqual((await create('r4', [pay({ line: 37, quote: 'await charge(order.id, { timeout: 0 })' })])).revisits, ['pay'])
+  // Decided again on the changed line, which then goes back: the first dismissal does not hide it.
+  await git('checkout', '-q', 'feature')
+  await dismissed(root, 'r5', pay({ line: 37, quote: 'await charge(order.id, { timeout: 0 })' }), '2026-12-18T11:00:00Z')
+  await commit(body(30))
+  assert.deepEqual(await create('back', [pay({ line: 37 })]).then((x) => [x.dropped, x.revisits]), [undefined, ['pay']])
 })
 
 test('a workspace below the repo’s top: a changed place is decided again, uncommitted fixes and new files are read', async () => {
@@ -179,7 +195,58 @@ test('a workspace below the repo’s top: a changed place is decided again, unco
   await writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'fixVerdict', id: 'a', verdict: 'reopened', at: now() }).review, { type: 'submit', at: now() }).review))
   await git('checkout', '-q', '--', 'src/a.ts')
   await assert.rejects(call(ws, 'review_attach_fix', { id: 'r3', fixes: [], status: 'done' }), /accepted findings still need their fix: a\./)
-  assert.match((await call(ws, 'review_attach_fix', { id: 'r3', fixes: [{ findingId: 'a', changes: [] }], status: 'done' })).warnings![0], /taken back/)
+  await call(ws, 'review_attach_fix', { id: 'r3', fixes: [{ findingId: 'a', noChange: 'The line was right; taken back.' }], status: 'done' })
+  const back = (await read(path)).findings[0].fix!
+  assert.deepEqual([back.hunks, back.noChange, back.verdict], [[], 'The line was right; taken back.', undefined])
+})
+
+test('paths given from a workspace below the repo’s top are kept from the top, so a fix finds them', async () => {
+  const { root } = await repo()
+  const ws = join(root, 'src')
+  await writeFile(join(root, 'src/rel.ts'), 'fresh line\n')
+  await writeFile(join(root, 'src/GUIDE.md'), 'Be brief.\n')
+  const files = [{ path: 'rel.ts', hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'fresh line' }] }] }]
+  const { path } = await call(ws, 'review_create', { id: 'r1', title: 'X', files, findings: [caps({ id: 'n', file: 'rel.ts', line: 1, quote: 'fresh line', basis: { kind: 'rule', quote: 'Be brief.', ref: 'GUIDE.md:1' } })] })
+  const r = await read(path)
+  assert.deepEqual([r.files[0].path, r.findings[0].file, r.findings[0].basis?.ref], ['src/rel.ts', 'src/rel.ts', 'src/GUIDE.md:1'])
+  await writeFile(path, serializeReview(reduce(reduce(r, { type: 'accept', ids: ['n'], at: now() }).review, { type: 'submit', at: now() }).review))
+  await call(ws, 'review_attach_fix', { id: 'r1', fixes: [{ findingId: 'n', changes: [{ line: 1, findingId: 'n' }] }], status: 'done' })
+  assert.equal((await read(path)).findings[0].fix?.hunks.length, 1)
+  // Both folders have a guide of that name: the one that holds the quote.
+  await writeFile(join(root, 'GUIDE.md'), 'Another rule.\n')
+  const both = await call(ws, 'review_create', { id: 'r2', title: 'X', files, findings: [caps({ id: 'n', file: 'rel.ts', line: 1, quote: 'fresh line', basis: { kind: 'rule', quote: 'Be brief.', ref: 'GUIDE.md:1' } })] })
+  assert.equal((await read(both.path)).findings[0].basis?.ref, 'src/GUIDE.md:1')
+})
+
+test('attach_fix: a finding that needs no change says why and the round ends; leaving it out, or no reason, is refused', async () => {
+  const { root } = await repo()
+  const { path } = await call(root, 'review_create', { id: 'r1', title: 'X', repo: REPO, findings: [caps(), caps({ id: 'four', line: 4, title: 'x y z', shortTitle: 'x y z', quote: 'four' })] })
+  await writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'accept', ids: ['caps', 'four'], at: now() }).review, { type: 'submit', at: now() }).review))
+  const hunks = [{ header: '@@ -2 +2 @@', lines: [{ type: 'del', oldNo: 2, text: 'TWO' }, { type: 'add', newNo: 2, text: 'two' }] }]
+  const caps1 = { findingId: 'caps', hunks, changes: [{ line: 2, findingId: 'caps' }] }
+  const attach = (fixes: unknown[]) => call(root, 'review_attach_fix', { id: 'r1', fixes, status: 'done' })
+  await assert.rejects(attach([caps1]), /accepted findings still need their fix: four\./)
+  await assert.rejects(attach([caps1, { findingId: 'four', hunks: [], changes: [] }]), /no change to src\/a.ts for four/)
+  await assert.rejects(attach([caps1, { findingId: 'four', noChange: ' ' }]), /noChange: one line/)
+  await attach([caps1, { findingId: 'four', noChange: 'Left for the next PR, as you wrote.' }])
+  const r = await read(path)
+  assert.deepEqual([r.status, r.findings[1].fix?.noChange, r.findings[1].fix?.hunks], ['done', 'Left for the next PR, as you wrote.', []])
+})
+
+test('attach_fix: a fix names the option it applied; one for an option changed meanwhile is still owed', async () => {
+  const { root } = await repo()
+  const { path } = await call(root, 'review_create', { id: 'r1', title: 'X', repo: REPO, findings: [caps({ kind: 'decide', options: ['Lower it', 'Keep it'] })] })
+  const pick = async (choice: string) => writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'choose', ids: ['caps'], choice, at: now() }).review, { type: 'submit', at: now() }).review))
+  const attach = (choice?: string, status = 'done') => call(root, 'review_attach_fix', { id: 'r1', fixes: [{ findingId: 'caps', noChange: 'As picked.', ...(choice ? { choice } : {}) }], status })
+  await pick('Lower it')
+  await assert.rejects(attach(), /fixes\[\]\.choice: pass the option you applied .* for caps/)
+  await pick('Keep it')
+  await assert.rejects(attach('Lower it'), /accepted findings still need their fix: caps\./)
+  await attach('Lower it', 'fixing')
+  const shown = (await call(root, 'review_get_decisions', { id: 'r1' })) as unknown as { findings: { fixVerdict?: string }[] }
+  assert.equal(shown.findings[0].fixVerdict, 'reopened')
+  await attach('Keep it')
+  assert.equal((await read(path)).status, 'done')
 })
 
 test('a ledger that cannot be read is never replaced; a review that cannot be written says why', async () => {
@@ -236,6 +303,7 @@ test('import: a self-review 10_report.json maps into the fields, outside-the-dif
   const r = await read(out.path)
   assert.deepEqual([r.title, r.repo?.head, r.summary], ['self-review — feature', head, report.summary])
   assert.deepEqual(r.findings.map((f) => [f.id, f.kind, f.severity]), [['n7', 'defect', 'yellow'], ['n8', 'decide', 'none'], ['n11', 'defect', 'red']])
+  assert.equal(r.findings[2].options, undefined, 'one option is no choice: accept and dismiss stay')
   const [a, b] = r.findings
   assert.deepEqual([a.background, a.message, a.consequence, a.suggestion, a.confidence, a.agreedBy], ['배경', '무슨 일', '결과', '소문자로', 'confirmed', ['codex']])
   assert.deepEqual(a.edits, [{ path: 'src/a.ts', line: 2, before: 'TWO', after: 'two' }])

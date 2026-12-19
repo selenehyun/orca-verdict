@@ -47,6 +47,10 @@ export type Fix = {
   verdict?: FixVerdict
   /** Per hunk (same index): the finding it serves, or a one-line reason. null = not explained. Absent on older fixes. */
   notes?: (FixNote | null)[]
+  /** Instead of hunks: the agent changed nothing for this finding, and why in one line. */
+  noChange?: string
+  /** The option it was made for ('' when plainly accepted): another decision sent later needs a new answer (decisions.ts submit). Absent on older fixes. */
+  choice?: string
 }
 export type FixNote = { findingId?: string; reason?: string }
 export type FixVerdict = 'ok' | 'reopened'
@@ -95,8 +99,9 @@ export type FindingKind = 'defect' | 'improvement' | 'pre-existing' | 'decide'
 export type Confidence = 'confirmed' | 'plausible'
 /** An exact replacement starting at `line`; `before` was checked against the file when the review was made. */
 export type SuggestedEdit = { path: string; line: number; before: string; after: string; unconfirmed?: true }
-/** An earlier decision on the same symptom whose place changed since: the person decides it again. */
-export type Revisit = { state: 'dismissed' | 'chosen'; reason?: DismissReason; text?: string; choice?: string; commit: string; at: string }
+/** An earlier decision the person sees with the finding. Without `similar`: on this very finding, whose place changed
+ *  since. With it: on a finding titled `similar` here or on a neighbouring line, which may be another problem. */
+export type Revisit = { state: 'dismissed' | 'chosen'; reason?: DismissReason; text?: string; choice?: string; commit: string; at: string; similar?: string }
 export type Finding = {
   id: string
   file: string
@@ -394,11 +399,12 @@ export function parseReview(text: string): ParseResult {
           const hunks = parseHunks(f.fix.hunks, `${at}.fix.hunks`)
           const fat = str(f.fix, 'at', `${at}.fix`, true)
           const verdict = f.fix.verdict
+          const noChange = str(f.fix, 'noChange', `${at}.fix`, true)
           if (verdict !== undefined && verdict !== 'ok' && verdict !== 'reopened') err(`${at}.fix.verdict: expected "ok" or "reopened"`)
           if (!commit && !fbase) err(`${at}.fix: expected a commit, or the base of an uncommitted fix`)
           else {
             const notes = f.fix.notes === undefined ? undefined : parseFixNotes(f.fix.notes, hunks.length, `${at}.fix.notes`, err)
-            fix = { ...(commit ? { commit } : { base: fbase }), hunks, ...(fat ? { at: fat } : {}), ...(verdict === 'ok' || verdict === 'reopened' ? { verdict } : {}), ...(notes ? { notes } : {}) }
+            fix = { ...(commit ? { commit } : { base: fbase }), hunks, ...(fat ? { at: fat } : {}), ...(verdict === 'ok' || verdict === 'reopened' ? { verdict } : {}), ...(notes ? { notes } : {}), ...(noChange && !hunks.length ? { noChange } : {}), ...(typeof f.fix.choice === 'string' ? { choice: f.fix.choice } : {}) }
           }
         }
       }
@@ -561,7 +567,8 @@ function parseV4(f: Obj, at: string, err: (m: string) => void): Partial<Finding>
     if (f[k] === undefined) return
     const v = f[k]
     if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !x.trim())) return err(`${at}.${k}: expected an array of non-empty strings`)
-    if (v.length) out[k] = v as string[]
+    // One option is no choice: the card would show it in place of accept and dismiss.
+    if (v.length >= (k === 'options' ? 2 : 1)) out[k] = v as string[]
   }
   strings('options')
   strings('agreedBy')
@@ -584,7 +591,8 @@ function parseV4(f: Obj, at: string, err: (m: string) => void): Partial<Finding>
         ...(typeof r.text === 'string' && r.text ? { text: r.text } : {}),
         ...(typeof r.choice === 'string' && r.choice ? { choice: r.choice } : {}),
         commit: r.commit,
-        at: r.at
+        at: r.at,
+        ...(typeof r.similar === 'string' && r.similar ? { similar: r.similar } : {})
       }
   }
   return out

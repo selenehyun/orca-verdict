@@ -27,6 +27,9 @@ const withFindings = (review: Review, ids: Set<string>, fn: (f: Finding) => Find
   findings: review.findings.map((f) => (ids.has(f.id) ? fn(f) : f))
 })
 
+const sameDecision = (a: Decision | undefined, b: Decision) => a?.state === b.state && a.choice === b.choice && a.reason === b.reason && a.text === b.text
+const fixAnswers = (fix: Fix, d: Decision) => d.state === 'accepted' && (fix.choice === undefined || fix.choice === (d.choice ?? ''))
+
 export function reduce(review: Review, action: Action): Result {
   switch (action.type) {
     case 'accept':
@@ -45,7 +48,8 @@ export function reduce(review: Review, action: Action): Result {
         type: 'restore',
         entries: review.findings.filter((f) => ids.has(f.id)).map((f) => ({ id: f.id, decision: f.decision }))
       }
-      return { review: withFindings(review, ids, (f) => ({ ...f, decision })), undo }
+      // The decision it already has, pressed again: nothing to send, so it stays as it was sent.
+      return { review: withFindings(review, ids, (f) => (sameDecision(f.decision, decision) ? f : { ...f, decision })), undo }
     }
     case 'restore': {
       const by = new Map(action.entries.map((e) => [e.id, e.decision]))
@@ -104,7 +108,8 @@ export function reduce(review: Review, action: Action): Result {
           // A finding seen outside the change keeps no decision (one an older build let it take is dropped here).
           findings: review.findings.map((f) => {
             if (!f.decision) return f
-            if (needsDecision(f)) return { ...f, decision: { ...f.decision, submitted: true } }
+            // A fix belongs to the decision it was made for: another one sent now leaves the finding without an answer.
+            if (needsDecision(f)) return { ...f, decision: { ...f.decision, submitted: true }, ...(f.fix && !f.decision.submitted && !fixAnswers(f.fix, f.decision) ? { fix: { ...f.fix, verdict: 'reopened' as const } } : {}) }
             const { decision: _drop, ...rest } = f
             return rest
           })
@@ -176,7 +181,7 @@ export function statusLine(f: Finding): string[] {
     f.unconfirmed ? t('check.unconfirmed') : '',
     d ? (d.choice ? t('status.chosen', { choice: d.choice }) : d.state === 'accepted' ? t('status.accepted') : t('status.dismissed', { reason: reasonLabel(d.reason ?? 'false-positive') })) + (d.text ? ` — ${d.text}` : '') + (d.submitted ? t('status.submitted') : '') : '',
     st === 'question' ? t('status.question') : st === 'answered' ? t('status.answered') : '',
-    f.fix ? (f.fix.commit ? t('status.fix', { hash: f.fix.commit.slice(0, 7) }) : t('status.fixUncommitted')) : ''
+    f.fix ? (f.fix.noChange ? t('status.noChange') : f.fix.commit ? t('status.fix', { hash: f.fix.commit.slice(0, 7) }) : t('status.fixUncommitted')) : ''
   ].filter(Boolean)
 }
 
@@ -228,11 +233,15 @@ export function resend(r: Review, sent: string | undefined): { key: string; chan
 export const sendBlocked = (r: Review, sent: string | undefined, busy: boolean): 'busy' | 'same' | undefined =>
   busy ? 'busy' : sent !== undefined && !resend(r, sent).changed ? 'same' : undefined
 
-/** Handed-over findings the agent still owes a fix: accepted with none, or with the one the person reopened. A picked
- *  option may need no change ("keep it"), so one without a fix is only owed until the agent says the round is done.
- *  The one rule for a finished round: review_attach_fix and roundDone both ask it. */
-export const unfixed = (r: Review, status = r.status): Finding[] =>
-  r.findings.filter((f) => f.decision?.state === 'accepted' && f.decision.submitted && (f.fix ? f.fix.verdict === 'reopened' : !(f.decision.choice && status === 'done')))
+/** Handed-over findings the agent still owes an answer: accepted with no fix (a `noChange` one counts), with the
+ *  one the person sent back, or with one made for another option (it landed as they changed their mind). A picked option
+ *  without a fix in a `done` review is an older build's finished round. The one rule for a finished round: review_attach_fix, roundDone and canAskAgain ask it. */
+export const unfixed = (r: Review): Finding[] =>
+  r.findings.filter((f) => f.decision?.state === 'accepted' && f.decision.submitted && (f.fix ? f.fix.verdict === 'reopened' || !fixAnswers(f.fix, f.decision) : !(r.status === 'done' && f.decision.choice)))
+/** The agent may have stopped part way: nothing new to send, answers still owed, and it had two minutes. Whether it is
+ *  working now only the worker can tell (review.handoff). */
+export const ASK_AGAIN_MS = 120_000
+export const canAskAgain = (r: Review, last: { key: string; at: string }, now: number): boolean => unfixed(r).length > 0 && !resend(r, last.key).changed && now - Date.parse(last.at) >= ASK_AGAIN_MS
 
 /** A round is over: handed to the agent, nothing new to send, no fix still owed, and the agent reported fixes (or the
  *  review is done). Verdict then offers 다시 리뷰 요청 (a new round in the same agent session). */

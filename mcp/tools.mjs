@@ -2,8 +2,8 @@
 
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { lstat as lstat2, readdir as readdir3, readFile as readFile3, realpath as realpath2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname3, isAbsolute, join as join3, resolve as resolve2, sep } from "node:path";
+import { lstat as lstat3, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
+import { basename as basename2, dirname as dirname3, isAbsolute, join as join4, resolve as resolve2, sep } from "node:path";
 
 // src/i18n/en.ts
 var en = {
@@ -12,6 +12,7 @@ var en = {
   "toast.dismissed": "{n, plural, one {Dismissed} other {Dismissed #}} ({reason}) \xB7 U to undo",
   "toast.undone": "Undone",
   "error.openFile": "Can't open the file: {error}",
+  "error.outsideWorkspace": "{path} is outside the workspace {workspace}",
   "error.openTerminal": "Can't open the terminal: {error}",
   "error.diff": "Couldn't load the changes: {error}",
   "error.diffMoved": "These files' findings sit on lines the diff no longer shows (the branch moved): {files}",
@@ -47,6 +48,8 @@ var en = {
   "handoff.sentChip": "Sent \xB7 {agent} working \xB7 {time}",
   "handoff.resend": "{n, plural, one {Resend # change} other {Resend # changes}}",
   "handoff.sent": "Sent",
+  "handoff.again": "{n, plural, one {Ask again for # fix} other {Ask again for # fixes}}",
+  "handoff.working": "{agent} is still working on these. Ask again once it stops.",
   "worker.noWorkspace": "Couldn't find the review's workspace in Orca",
   // claude CLI problems (cursor, explanations, checks)
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI not found ({where})",
@@ -157,6 +160,7 @@ var en = {
   "status.answered": "\u2022 New answer",
   "status.fix": "\u25D0 Fix commit {hash}",
   "status.fixUncommitted": "\u25D0 Fix (uncommitted)",
+  "status.noChange": "\u25D0 No change needed",
   "statusbar.open": "Review \xB7 {progress}",
   "statusbar.openTitle": "{title}. Click: the next finding to decide",
   "statusbar.none": "No review to open",
@@ -358,6 +362,8 @@ var en = {
   "fix.okDone": "Fix confirmed",
   "fix.reopenedDone": "Sent back for another fix",
   "fix.say": "Look at the agent's fix, then confirm it or ask for another fix.",
+  "fix.noChange": "No change needed: {reason}",
+  "fix.sayNoChange": "The agent changed nothing here. Confirm if you agree, or ask for a fix.",
   "fix.okToast": "Fix confirmed.",
   "fix.reopenToast": "It goes back to the agent with the next hand-off.",
   "delta.since": "Since you last looked",
@@ -407,6 +413,8 @@ var en = {
   "agreed.title": "Also raised by {who}",
   "row.revisit": "Decide again",
   "revisit.line": "Decided before: {decision} at {commit}. This place changed since.",
+  "revisit.similarHead": "Decided before",
+  "revisit.similar": "You decided a similar finding here: \u201C{title}\u201D \u2014 {decision}. This may be another problem.",
   "revisit.dismissed": "dismissed ({reason})",
   "revisit.chose": "chose \u201C{choice}\u201D",
   "decide.say": "Pick one",
@@ -634,6 +642,7 @@ var es = {
   "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 U para deshacer",
   "toast.undone": "Deshecho",
   "error.openFile": "No se puede abrir el archivo: {error}",
+  "error.outsideWorkspace": "{path} est\xE1 fuera del espacio de trabajo {workspace}",
   "error.openTerminal": "No se puede abrir la terminal: {error}",
   "error.diff": "No se pudieron cargar los cambios: {error}",
   "error.diffMoved": "Los hallazgos de estos archivos est\xE1n en l\xEDneas que el diff ya no muestra (la rama cambi\xF3): {files}",
@@ -668,6 +677,8 @@ var es = {
   "handoff.sentChip": "Enviado \xB7 {agent} trabajando \xB7 {time}",
   "handoff.resend": "{n, plural, one {Reenviar # cambio} other {Reenviar # cambios}}",
   "handoff.sent": "Enviado",
+  "handoff.again": "{n, plural, one {Volver a pedir # correcci\xF3n} other {Volver a pedir # correcciones}}",
+  "handoff.working": "{agent} sigue trabajando en esto. Vuelve a pedirlo cuando pare.",
   "worker.noWorkspace": "No se encontr\xF3 el espacio de trabajo de la revisi\xF3n en Orca",
   "cli.notFound": "No se encontr\xF3 {agent, select, codex {codex} other {claude}} CLI ({where})",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI no tiene la sesi\xF3n iniciada",
@@ -773,6 +784,7 @@ var es = {
   "status.answered": "\u2022 Respuesta nueva",
   "status.fix": "\u25D0 Commit de correcci\xF3n {hash}",
   "status.fixUncommitted": "\u25D0 Correcci\xF3n (sin commit)",
+  "status.noChange": "\u25D0 Sin cambios necesarios",
   "statusbar.open": "Revisi\xF3n \xB7 {progress}",
   "statusbar.openTitle": "{title}. Clic: la siguiente observaci\xF3n por decidir",
   "statusbar.none": "No hay ninguna revisi\xF3n para abrir",
@@ -970,6 +982,8 @@ var es = {
   "fix.okDone": "Correcci\xF3n confirmada",
   "fix.reopenedDone": "Devuelta para otra correcci\xF3n",
   "fix.say": "Mira la correcci\xF3n del agente y conf\xEDrmala o pide otra.",
+  "fix.noChange": "No hace falta cambiar nada: {reason}",
+  "fix.sayNoChange": "El agente no cambi\xF3 nada aqu\xED. Conf\xEDrmalo si est\xE1s de acuerdo o pide una correcci\xF3n.",
   "fix.okToast": "Correcci\xF3n confirmada.",
   "fix.reopenToast": "Vuelve al agente en la pr\xF3xima entrega.",
   "delta.since": "Desde la \xFAltima vez",
@@ -1019,6 +1033,8 @@ var es = {
   "agreed.title": "Tambi\xE9n lo se\xF1al\xF3 {who}",
   "row.revisit": "Decidir de nuevo",
   "revisit.line": "Decisi\xF3n anterior: {decision} en {commit}. Este lugar cambi\xF3 desde entonces.",
+  "revisit.similarHead": "Decisi\xF3n anterior",
+  "revisit.similar": "Ya decidiste una observaci\xF3n parecida aqu\xED: \u201C{title}\u201D \u2014 {decision}. Puede ser otro problema.",
   "revisit.dismissed": "descartada ({reason})",
   "revisit.chose": "elegiste \u201C{choice}\u201D",
   "decide.say": "Elige una",
@@ -1245,6 +1261,7 @@ var fr = {
   "toast.dismissed": "{n, plural, one {Rejet\xE9e} other {# rejet\xE9es}} ({reason}) \xB7 U pour annuler",
   "toast.undone": "Annul\xE9",
   "error.openFile": "Impossible d'ouvrir le fichier : {error}",
+  "error.outsideWorkspace": "{path} est hors de l'espace de travail {workspace}",
   "error.openTerminal": "Impossible d'ouvrir le terminal : {error}",
   "error.diff": "Impossible de charger les modifications : {error}",
   "error.diffMoved": "Les remarques de ces fichiers portent sur des lignes que le diff ne montre plus (la branche a boug\xE9) : {files}",
@@ -1279,6 +1296,8 @@ var fr = {
   "handoff.sentChip": "Envoy\xE9 \xB7 {agent} au travail \xB7 {time}",
   "handoff.resend": "{n, plural, one {Renvoyer # modification} other {Renvoyer # modifications}}",
   "handoff.sent": "Envoy\xE9",
+  "handoff.again": "{n, plural, one {Redemander # correction} other {Redemander # corrections}}",
+  "handoff.working": "{agent} y travaille encore. Redemandez quand il s'arr\xEAte.",
   "worker.noWorkspace": "Espace de travail de la revue introuvable dans Orca",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI introuvable ({where})",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI n'est pas connect\xE9",
@@ -1384,6 +1403,7 @@ var fr = {
   "status.answered": "\u2022 Nouvelle r\xE9ponse",
   "status.fix": "\u25D0 Commit de correction {hash}",
   "status.fixUncommitted": "\u25D0 Correction (non commit\xE9e)",
+  "status.noChange": "\u25D0 Aucun changement n\xE9cessaire",
   "statusbar.open": "Revue \xB7 {progress}",
   "statusbar.openTitle": "{title}. Clic : la prochaine remarque \xE0 d\xE9cider",
   "statusbar.none": "Aucune revue \xE0 ouvrir",
@@ -1581,6 +1601,8 @@ var fr = {
   "fix.okDone": "Correction confirm\xE9e",
   "fix.reopenedDone": "Renvoy\xE9e pour une nouvelle correction",
   "fix.say": "Regardez la correction de l'agent, puis validez-la ou demandez-en une autre.",
+  "fix.noChange": "Aucun changement n\xE9cessaire : {reason}",
+  "fix.sayNoChange": "L'agent n'a rien chang\xE9 ici. Validez si vous \xEAtes d'accord, ou demandez une correction.",
   "fix.okToast": "Correction valid\xE9e.",
   "fix.reopenToast": "Elle repart \xE0 l'agent \xE0 la prochaine transmission.",
   "delta.since": "Depuis votre dernier passage",
@@ -1630,6 +1652,8 @@ var fr = {
   "agreed.title": "Aussi signal\xE9e par {who}",
   "row.revisit": "D\xE9cider \xE0 nouveau",
   "revisit.line": "D\xE9cision pr\xE9c\xE9dente : {decision} \xE0 {commit}. Cet endroit a chang\xE9 depuis.",
+  "revisit.similarHead": "D\xE9cision pr\xE9c\xE9dente",
+  "revisit.similar": "Vous avez d\xE9j\xE0 tranch\xE9 une remarque semblable ici : \xAB {title} \xBB \u2014 {decision}. C'est peut-\xEAtre un autre probl\xE8me.",
   "revisit.dismissed": "rejet\xE9e ({reason})",
   "revisit.chose": "choix \xAB {choice} \xBB",
   "decide.say": "Choisissez-en une",
@@ -1856,6 +1880,7 @@ var ja = {
   "toast.dismissed": "{n, plural, =1 {\u5374\u4E0B\u3057\u307E\u3057\u305F} other {#\u4EF6\u5374\u4E0B\u3057\u307E\u3057\u305F}}\uFF08{reason}\uFF09 \xB7 U \u3067\u5143\u306B\u623B\u3059",
   "toast.undone": "\u5143\u306B\u623B\u3057\u307E\u3057\u305F",
   "error.openFile": "\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u3051\u307E\u305B\u3093: {error}",
+  "error.outsideWorkspace": "{path} \u306F\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9 {workspace} \u306E\u5916\u306B\u3042\u308A\u307E\u3059",
   "error.openTerminal": "\u30BF\u30FC\u30DF\u30CA\u30EB\u3092\u958B\u3051\u307E\u305B\u3093: {error}",
   "error.diff": "\u5909\u66F4\u5185\u5BB9\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F: {error}",
   "error.diffMoved": "\u3053\u308C\u3089\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u6307\u6458\u306F\u3001\u5DEE\u5206\u306B\u3082\u3046\u8868\u793A\u3055\u308C\u306A\u3044\u884C\u306B\u3042\u308A\u307E\u3059\uFF08\u30D6\u30E9\u30F3\u30C1\u304C\u52D5\u304D\u307E\u3057\u305F\uFF09: {files}",
@@ -1890,6 +1915,8 @@ var ja = {
   "handoff.sentChip": "\u9001\u4FE1\u6E08\u307F \xB7 {agent} \u4F5C\u696D\u4E2D \xB7 {time}",
   "handoff.resend": "\u5909\u66F4 {n} \u4EF6\u3092\u518D\u9001",
   "handoff.sent": "\u9001\u4FE1\u6E08\u307F",
+  "handoff.again": "\u4FEE\u6B63 {n} \u4EF6\u3092\u518D\u4F9D\u983C",
+  "handoff.working": "{agent} \u304C\u307E\u3060\u4F5C\u696D\u4E2D\u3067\u3059\u3002\u6B62\u307E\u3063\u3066\u304B\u3089\u518D\u4F9D\u983C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "worker.noWorkspace": "\u30EC\u30D3\u30E5\u30FC\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u304C Orca \u306B\u898B\u3064\u304B\u308A\u307E\u305B\u3093",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI \u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\uFF08{where}\uFF09",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI \u306B\u30ED\u30B0\u30A4\u30F3\u3057\u3066\u3044\u307E\u305B\u3093",
@@ -1995,6 +2022,7 @@ var ja = {
   "status.answered": "\u2022 \u65B0\u3057\u3044\u56DE\u7B54",
   "status.fix": "\u25D0 \u4FEE\u6B63\u30B3\u30DF\u30C3\u30C8 {hash}",
   "status.fixUncommitted": "\u25D0 \u4FEE\u6B63\uFF08\u30B3\u30DF\u30C3\u30C8\u524D\uFF09",
+  "status.noChange": "\u25D0 \u5909\u66F4\u4E0D\u8981",
   "statusbar.open": "\u30EC\u30D3\u30E5\u30FC \xB7 {progress}",
   "statusbar.openTitle": "{title}\u3002\u30AF\u30EA\u30C3\u30AF: \u6B21\u306B\u5224\u65AD\u3059\u308B\u6307\u6458\u3078",
   "statusbar.none": "\u958B\u3051\u308B\u30EC\u30D3\u30E5\u30FC\u304C\u3042\u308A\u307E\u305B\u3093",
@@ -2192,6 +2220,8 @@ var ja = {
   "fix.okDone": "\u4FEE\u6B63\u78BA\u8A8D\u6E08\u307F",
   "fix.reopenedDone": "\u518D\u4FEE\u6B63\u3092\u4F9D\u983C\u6E08\u307F",
   "fix.say": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u4FEE\u6B63\u3092\u898B\u3066\u3001\u78BA\u8A8D\u3059\u308B\u304B\u518D\u4FEE\u6B63\u3092\u4F9D\u983C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "fix.noChange": "\u5909\u66F4\u306A\u3057: {reason}",
+  "fix.sayNoChange": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306F\u4F55\u3082\u5909\u66F4\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u540C\u610F\u3059\u308B\u306A\u3089\u78BA\u8A8D\u3057\u3001\u9055\u3046\u306A\u3089\u4FEE\u6B63\u3092\u4F9D\u983C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "fix.okToast": "\u4FEE\u6B63\u3092\u78BA\u8A8D\u3057\u307E\u3057\u305F\u3002",
   "fix.reopenToast": "\u6B21\u306E\u5F15\u304D\u6E21\u3057\u3067\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u623B\u3057\u307E\u3059\u3002",
   "delta.since": "\u524D\u56DE\u898B\u305F\u5F8C\u306E\u5909\u66F4",
@@ -2241,6 +2271,8 @@ var ja = {
   "agreed.title": "{who}\u3082\u6307\u6458\u3057\u307E\u3057\u305F",
   "row.revisit": "\u5224\u65AD\u3057\u76F4\u3059",
   "revisit.line": "\u4EE5\u524D\u306E\u5224\u65AD: {decision}\uFF08{commit}\uFF09\u3002\u305D\u306E\u5F8C\u3053\u306E\u7B87\u6240\u304C\u5909\u308F\u308A\u307E\u3057\u305F\u3002",
+  "revisit.similarHead": "\u4EE5\u524D\u306E\u5224\u65AD",
+  "revisit.similar": "\u4F3C\u305F\u6307\u6458\u3092\u3053\u3053\u3067\u5224\u65AD\u6E08\u307F\u3067\u3059: \u300C{title}\u300D \u2014 {decision}\u3002\u5225\u306E\u554F\u984C\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002",
   "revisit.dismissed": "\u5374\u4E0B\uFF08{reason}\uFF09",
   "revisit.chose": "\u300C{choice}\u300D\u3092\u9078\u629E",
   "decide.say": "\u4E00\u3064\u9078\u3093\u3067\u304F\u3060\u3055\u3044",
@@ -2467,6 +2499,7 @@ var ko = {
   "toast.dismissed": "{n, plural, =1 {\uAE30\uAC01\uD588\uC5B4\uC694} other {#\uAC1C \uAE30\uAC01\uD588\uC5B4\uC694}} ({reason}) \xB7 U \uB418\uB3CC\uB9AC\uAE30",
   "toast.undone": "\uB418\uB3CC\uB838\uC5B4\uC694",
   "error.openFile": "\uD30C\uC77C\uC744 \uC5F4 \uC218 \uC5C6\uC5B4\uC694: {error}",
+  "error.outsideWorkspace": "{path} \uD30C\uC77C\uC740 {workspace} \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 \uBC16\uC5D0 \uC788\uC5B4\uC694",
   "error.openTerminal": "\uD130\uBBF8\uB110\uC744 \uC5F4 \uC218 \uC5C6\uC5B4\uC694: {error}",
   "error.diff": "\uBCC0\uACBD \uB0B4\uC6A9\uC744 \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC5B4\uC694: {error}",
   "error.diffMoved": "\uC774 \uD30C\uC77C\uB4E4\uC758 \uC9C0\uC801\uC774 diff\uC5D0 \uB354\uB294 \uC5C6\uB294 \uC904\uC5D0 \uC788\uC5B4\uC694(\uBE0C\uB79C\uCE58\uAC00 \uBC14\uB00C\uC5C8\uC5B4\uC694): {files}",
@@ -2501,6 +2534,8 @@ var ko = {
   "handoff.sentChip": "\uC804\uB2EC\uB428 \xB7 {agent} \uC791\uC5C5 \uC911 \xB7 {time}",
   "handoff.resend": "\uBCC0\uACBD {n}\uAC1C \uB2E4\uC2DC \uBCF4\uB0B4\uAE30",
   "handoff.sent": "\uC804\uB2EC\uB428",
+  "handoff.again": "\uC218\uC815 {n}\uAC74 \uB2E4\uC2DC \uC694\uCCAD",
+  "handoff.working": "{agent} \uC5D0\uC774\uC804\uD2B8\uAC00 \uC544\uC9C1 \uC791\uC5C5 \uC911\uC774\uC5D0\uC694. \uBA48\uCD94\uBA74 \uB2E4\uC2DC \uC694\uCCAD\uD558\uC138\uC694.",
   "worker.noWorkspace": "\uB9AC\uBDF0\uC758 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C Orca\uC5D0\uC11C \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC74C ({where})",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI\uC5D0 \uB85C\uADF8\uC778\uB418\uC5B4 \uC788\uC9C0 \uC54A\uC74C",
@@ -2606,6 +2641,7 @@ var ko = {
   "status.answered": "\u2022 \uC0C8 \uB2F5\uBCC0",
   "status.fix": "\u25D0 \uC218\uC815 \uCEE4\uBC0B {hash}",
   "status.fixUncommitted": "\u25D0 \uC218\uC815 (\uCEE4\uBC0B \uC804)",
+  "status.noChange": "\u25D0 \uBCC0\uACBD \uBD88\uD544\uC694",
   "statusbar.open": "\uB9AC\uBDF0 \xB7 {progress}",
   "statusbar.openTitle": "{title}. \uD074\uB9AD: \uD310\uB2E8\uD560 \uB2E4\uC74C \uC9C0\uC801\uC73C\uB85C",
   "statusbar.none": "\uC5F4 \uB9AC\uBDF0\uAC00 \uC5C6\uC5B4\uC694",
@@ -2803,6 +2839,8 @@ var ko = {
   "fix.okDone": "\uC218\uC815 \uD655\uC778 \uC644\uB8CC",
   "fix.reopenedDone": "\uB2E4\uC2DC \uC218\uC815 \uC694\uCCAD",
   "fix.say": "\uC5D0\uC774\uC804\uD2B8\uC758 \uC218\uC815\uC744 \uBCF4\uACE0 \uD655\uC778\uD558\uAC70\uB098 \uB2E4\uC2DC \uC218\uC815\uC744 \uC694\uCCAD\uD558\uC138\uC694.",
+  "fix.noChange": "\uBCC0\uACBD\uD558\uC9C0 \uC54A\uC74C: {reason}",
+  "fix.sayNoChange": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uC544\uBB34\uAC83\uB3C4 \uBC14\uAFB8\uC9C0 \uC54A\uC558\uC5B4\uC694. \uB3D9\uC758\uD558\uBA74 \uD655\uC778\uD558\uACE0, \uC544\uB2C8\uBA74 \uC218\uC815\uC744 \uC694\uCCAD\uD558\uC138\uC694.",
   "fix.okToast": "\uC218\uC815\uC744 \uD655\uC778\uD588\uC5B4\uC694.",
   "fix.reopenToast": "\uB2E4\uC74C \uC804\uB2EC \uB54C \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uB2E4\uC2DC \uBCF4\uB0B4\uC694.",
   "delta.since": "\uB9C8\uC9C0\uB9C9\uC73C\uB85C \uBCF8 \uC774\uD6C4",
@@ -2852,6 +2890,8 @@ var ko = {
   "agreed.title": "{who}\uB3C4 \uC9C0\uC801\uD588\uC5B4\uC694",
   "row.revisit": "\uB2E4\uC2DC \uC815\uD558\uAE30",
   "revisit.line": "\uC774\uC804 \uACB0\uC815: {decision} ({commit}). \uADF8 \uB4A4 \uC774 \uC790\uB9AC\uAC00 \uBC14\uB00C\uC5C8\uC5B4\uC694.",
+  "revisit.similarHead": "\uC774\uC804 \uACB0\uC815",
+  "revisit.similar": "\uBE44\uC2B7\uD55C \uC9C0\uC801\uC744 \uC5EC\uAE30\uC11C \uACB0\uC815\uD55C \uC801\uC774 \uC788\uC5B4\uC694: \u201C{title}\u201D \u2014 {decision}. \uB2E4\uB978 \uBB38\uC81C\uC77C \uC218 \uC788\uC5B4\uC694.",
   "revisit.dismissed": "\uAE30\uAC01 ({reason})",
   "revisit.chose": "\u201C{choice}\u201D \uC120\uD0DD",
   "decide.say": "\uD558\uB098\uB97C \uACE0\uB974\uC138\uC694",
@@ -3078,6 +3118,7 @@ var pt = {
   "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 U para desfazer",
   "toast.undone": "Desfeito",
   "error.openFile": "N\xE3o foi poss\xEDvel abrir o arquivo: {error}",
+  "error.outsideWorkspace": "{path} est\xE1 fora do espa\xE7o de trabalho {workspace}",
   "error.openTerminal": "N\xE3o foi poss\xEDvel abrir o terminal: {error}",
   "error.diff": "N\xE3o foi poss\xEDvel carregar as altera\xE7\xF5es: {error}",
   "error.diffMoved": "Os apontamentos destes arquivos est\xE3o em linhas que o diff n\xE3o mostra mais (o branch mudou): {files}",
@@ -3112,6 +3153,8 @@ var pt = {
   "handoff.sentChip": "Enviado \xB7 {agent} trabalhando \xB7 {time}",
   "handoff.resend": "{n, plural, one {Reenviar # altera\xE7\xE3o} other {Reenviar # altera\xE7\xF5es}}",
   "handoff.sent": "Enviado",
+  "handoff.again": "{n, plural, one {Pedir # corre\xE7\xE3o de novo} other {Pedir # corre\xE7\xF5es de novo}}",
+  "handoff.working": "{agent} ainda est\xE1 trabalhando nisso. Pe\xE7a de novo quando parar.",
   "worker.noWorkspace": "O espa\xE7o de trabalho da revis\xE3o n\xE3o foi encontrado no Orca",
   "cli.notFound": "{agent, select, codex {codex} other {claude}} CLI n\xE3o encontrado ({where})",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI n\xE3o est\xE1 conectado",
@@ -3217,6 +3260,7 @@ var pt = {
   "status.answered": "\u2022 Nova resposta",
   "status.fix": "\u25D0 Commit de corre\xE7\xE3o {hash}",
   "status.fixUncommitted": "\u25D0 Corre\xE7\xE3o (sem commit)",
+  "status.noChange": "\u25D0 Nenhuma mudan\xE7a necess\xE1ria",
   "statusbar.open": "Revis\xE3o \xB7 {progress}",
   "statusbar.openTitle": "{title}. Clique: o pr\xF3ximo apontamento a decidir",
   "statusbar.none": "Nenhuma revis\xE3o para abrir",
@@ -3414,6 +3458,8 @@ var pt = {
   "fix.okDone": "Corre\xE7\xE3o confirmada",
   "fix.reopenedDone": "Devolvida para nova corre\xE7\xE3o",
   "fix.say": "Veja a corre\xE7\xE3o do agente e confirme ou pe\xE7a outra.",
+  "fix.noChange": "Nenhuma mudan\xE7a necess\xE1ria: {reason}",
+  "fix.sayNoChange": "O agente n\xE3o mudou nada aqui. Confirme se concorda ou pe\xE7a uma corre\xE7\xE3o.",
   "fix.okToast": "Corre\xE7\xE3o confirmada.",
   "fix.reopenToast": "Volta ao agente na pr\xF3xima entrega.",
   "delta.since": "Desde a \xFAltima vez",
@@ -3463,6 +3509,8 @@ var pt = {
   "agreed.title": "Tamb\xE9m apontado por {who}",
   "row.revisit": "Decidir de novo",
   "revisit.line": "Decis\xE3o anterior: {decision} em {commit}. Este trecho mudou desde ent\xE3o.",
+  "revisit.similarHead": "Decis\xE3o anterior",
+  "revisit.similar": "Voc\xEA j\xE1 decidiu um apontamento parecido aqui: \u201C{title}\u201D \u2014 {decision}. Pode ser outro problema.",
   "revisit.dismissed": "descartado ({reason})",
   "revisit.chose": "escolheu \u201C{choice}\u201D",
   "decide.say": "Escolha uma",
@@ -3689,6 +3737,7 @@ var zh = {
   "toast.dismissed": "{n, plural, =1 {\u5DF2\u9A73\u56DE} other {\u5DF2\u9A73\u56DE # \u6761}}\uFF08{reason}\uFF09 \xB7 \u6309 U \u64A4\u9500",
   "toast.undone": "\u5DF2\u64A4\u9500",
   "error.openFile": "\u65E0\u6CD5\u6253\u5F00\u6587\u4EF6\uFF1A{error}",
+  "error.outsideWorkspace": "{path} \u5728\u5DE5\u4F5C\u533A {workspace} \u4E4B\u5916",
   "error.openTerminal": "\u65E0\u6CD5\u6253\u5F00\u7EC8\u7AEF\uFF1A{error}",
   "error.diff": "\u65E0\u6CD5\u52A0\u8F7D\u53D8\u66F4\uFF1A{error}",
   "error.diffMoved": "\u8FD9\u4E9B\u6587\u4EF6\u7684\u95EE\u9898\u6240\u5728\u7684\u884C\u5DF2\u4E0D\u5728\u5DEE\u5F02\u4E2D\uFF08\u5206\u652F\u5DF2\u53D8\u52A8\uFF09\uFF1A{files}",
@@ -3723,6 +3772,8 @@ var zh = {
   "handoff.sentChip": "\u5DF2\u53D1\u9001 \xB7 {agent} \u5904\u7406\u4E2D \xB7 {time}",
   "handoff.resend": "\u91CD\u65B0\u53D1\u9001 {n} \u5904\u66F4\u6539",
   "handoff.sent": "\u5DF2\u53D1\u9001",
+  "handoff.again": "\u518D\u6B21\u8BF7\u6C42 {n} \u5904\u4FEE\u590D",
+  "handoff.working": "{agent} \u4ECD\u5728\u5904\u7406\u3002\u7B49\u5B83\u505C\u4E0B\u540E\u518D\u8BF7\u6C42\u3002",
   "worker.noWorkspace": "\u5728 Orca \u4E2D\u627E\u4E0D\u5230\u8BC4\u5BA1\u7684\u5DE5\u4F5C\u533A",
   "cli.notFound": "\u627E\u4E0D\u5230 {agent, select, codex {codex} other {claude}} CLI\uFF08{where}\uFF09",
   "cli.signedOut": "{agent, select, codex {codex} other {claude}} CLI \u672A\u767B\u5F55",
@@ -3828,6 +3879,7 @@ var zh = {
   "status.answered": "\u2022 \u65B0\u56DE\u7B54",
   "status.fix": "\u25D0 \u4FEE\u590D\u63D0\u4EA4 {hash}",
   "status.fixUncommitted": "\u25D0 \u4FEE\u590D\uFF08\u672A\u63D0\u4EA4\uFF09",
+  "status.noChange": "\u25D0 \u65E0\u9700\u66F4\u6539",
   "statusbar.open": "\u8BC4\u5BA1 \xB7 {progress}",
   "statusbar.openTitle": "{title}\u3002\u70B9\u51FB\uFF1A\u8F6C\u5230\u4E0B\u4E00\u6761\u5F85\u5224\u65AD\u7684\u610F\u89C1",
   "statusbar.none": "\u6CA1\u6709\u53EF\u6253\u5F00\u7684\u8BC4\u5BA1",
@@ -4025,6 +4077,8 @@ var zh = {
   "fix.okDone": "\u5DF2\u786E\u8BA4\u4FEE\u590D",
   "fix.reopenedDone": "\u5DF2\u8981\u6C42\u91CD\u65B0\u4FEE\u590D",
   "fix.say": "\u67E5\u770B\u667A\u80FD\u4F53\u7684\u4FEE\u590D\uFF0C\u7136\u540E\u786E\u8BA4\u6216\u8981\u6C42\u91CD\u65B0\u4FEE\u590D\u3002",
+  "fix.noChange": "\u65E0\u9700\u66F4\u6539\uFF1A{reason}",
+  "fix.sayNoChange": "\u667A\u80FD\u4F53\u6CA1\u6709\u505A\u4EFB\u4F55\u6539\u52A8\u3002\u540C\u610F\u5C31\u786E\u8BA4\uFF0C\u5426\u5219\u8981\u6C42\u4FEE\u590D\u3002",
   "fix.okToast": "\u5DF2\u786E\u8BA4\u4FEE\u590D\u3002",
   "fix.reopenToast": "\u4E0B\u6B21\u4EA4\u4ED8\u65F6\u4F1A\u9000\u56DE\u7ED9\u667A\u80FD\u4F53\u3002",
   "delta.since": "\u4E0A\u6B21\u67E5\u770B\u4E4B\u540E",
@@ -4074,6 +4128,8 @@ var zh = {
   "agreed.title": "{who} \u4E5F\u6307\u51FA\u4E86\u8FD9\u4E00\u70B9",
   "row.revisit": "\u91CD\u65B0\u51B3\u5B9A",
   "revisit.line": "\u6B64\u524D\u7684\u51B3\u5B9A\uFF1A{decision}\uFF08{commit}\uFF09\u3002\u4E4B\u540E\u6B64\u5904\u6709\u6539\u52A8\u3002",
+  "revisit.similarHead": "\u6B64\u524D\u7684\u51B3\u5B9A",
+  "revisit.similar": "\u4F60\u5728\u6B64\u5904\u5BF9\u7C7B\u4F3C\u610F\u89C1\u505A\u8FC7\u51B3\u5B9A\uFF1A\u201C{title}\u201D \u2014 {decision}\u3002\u8FD9\u53EF\u80FD\u662F\u53E6\u4E00\u4E2A\u95EE\u9898\u3002",
   "revisit.dismissed": "\u5DF2\u9A73\u56DE\uFF08{reason}\uFF09",
   "revisit.chose": "\u9009\u62E9\u4E86\u201C{choice}\u201D",
   "decide.say": "\u8BF7\u9009\u62E9\u4E00\u9879",
@@ -4500,7 +4556,7 @@ var runSkillPrompt = (path, name, workspace, run2) => [
 var DRIVE = { pollMs: 2e3, startMs: 6e4, maxMs: 2 * 60 * 6e4 };
 
 // src/format.ts
-var FILE_NOTES = ["binary", "missing", "rebuilt", "renamed"];
+var FILE_NOTES = ["binary", "missing", "rebuilt", "renamed", "emptied"];
 var VERDICTS = ["confirmed", "refuted", "unknown"];
 var FORMAT_VERSION = 4;
 var DISMISS_REASONS = ["false-positive", "intended", "out-of-scope"];
@@ -4521,6 +4577,10 @@ function fileStatus(f) {
   if (lines.every((l) => l.type === "del") && hunks.every((x) => / \+0(,0)? @@/.test(x.header))) return "deleted";
   return "modified";
 }
+var bothSides = (f) => {
+  const read = fileStatus(f);
+  return read === (f.status ?? "modified") ? f : read === "deleted" ? { ...f, note: "emptied" } : { ...f, status: "modified" };
+};
 var REQUEST_KINDS = ["more", "trace", "question"];
 var ANSWER_CHOICES = ["why", "path", "fix", "more"];
 var isRepoPath = (v) => typeof v === "string" && v.trim() !== "" && !/^[\\/]|^[A-Za-z]:|^-/.test(v) && !v.split(/[\\/]/).includes("..") && !v.includes("\0");
@@ -4690,11 +4750,12 @@ function parseReview(text2) {
           const hunks = parseHunks(f.fix.hunks, `${at2}.fix.hunks`);
           const fat = str2(f.fix, "at", `${at2}.fix`, true);
           const verdict = f.fix.verdict;
+          const noChange = str2(f.fix, "noChange", `${at2}.fix`, true);
           if (verdict !== void 0 && verdict !== "ok" && verdict !== "reopened") err(`${at2}.fix.verdict: expected "ok" or "reopened"`);
           if (!commit && !fbase) err(`${at2}.fix: expected a commit, or the base of an uncommitted fix`);
           else {
             const notes2 = f.fix.notes === void 0 ? void 0 : parseFixNotes(f.fix.notes, hunks.length, `${at2}.fix.notes`, err);
-            fix = { ...commit ? { commit } : { base: fbase }, hunks, ...fat ? { at: fat } : {}, ...verdict === "ok" || verdict === "reopened" ? { verdict } : {}, ...notes2 ? { notes: notes2 } : {} };
+            fix = { ...commit ? { commit } : { base: fbase }, hunks, ...fat ? { at: fat } : {}, ...verdict === "ok" || verdict === "reopened" ? { verdict } : {}, ...notes2 ? { notes: notes2 } : {}, ...noChange && !hunks.length ? { noChange } : {}, ...typeof f.fix.choice === "string" ? { choice: f.fix.choice } : {} };
           }
         }
       }
@@ -4848,7 +4909,7 @@ function parseV4(f, at2, err) {
     if (f[k] === void 0) return;
     const v = f[k];
     if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !x.trim())) return err(`${at2}.${k}: expected an array of non-empty strings`);
-    if (v.length) out[k] = v;
+    if (v.length >= (k === "options" ? 2 : 1)) out[k] = v;
   };
   strings("options");
   strings("agreedBy");
@@ -4871,7 +4932,8 @@ function parseV4(f, at2, err) {
         ...typeof r.text === "string" && r.text ? { text: r.text } : {},
         ...typeof r.choice === "string" && r.choice ? { choice: r.choice } : {},
         commit: r.commit,
-        at: r.at
+        at: r.at,
+        ...typeof r.similar === "string" && r.similar ? { similar: r.similar } : {}
       };
   }
   return out;
@@ -5044,6 +5106,7 @@ function scaleOf(r) {
 var mustLevels = (r) => scaleOf(r).filter((l) => l.tone === "critical");
 
 // src/decisions.ts
+var fixAnswers = (fix, d) => d.state === "accepted" && (fix.choice === void 0 || fix.choice === (d.choice ?? ""));
 function findingState(f) {
   if (f.decision) return f.decision.state;
   const last = f.thread.at(-1);
@@ -5061,6 +5124,7 @@ function progress(review) {
   const text2 = [t("progress.decided", { decided, total }), ...must.length ? [t("progress.left", { label: mustLabel, n: blockingLeft })] : []].join(" \xB7 ");
   return { decided, total, blockingLeft, mustLabel, text: text2 };
 }
+var unfixed = (r) => r.findings.filter((f) => f.decision?.state === "accepted" && f.decision.submitted && (f.fix ? f.fix.verdict === "reopened" || !fixAnswers(f.fix, f.decision) : !(r.status === "done" && f.decision.choice)));
 var SUMMARY_MAX = 60;
 var TITLE_SOFT_MAX = 90;
 var MESSAGE_SOFT_MAX = 500;
@@ -5096,8 +5160,8 @@ var needsDecision = (f) => f.kind !== "pre-existing";
 
 // src/ledger-io.ts
 import { createHash } from "node:crypto";
-import { appendFile, lstat, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath, stat as stat2 } from "node:fs/promises";
-import { dirname as dirname2, join as join2, resolve } from "node:path";
+import { appendFile, lstat as lstat2, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath, stat as stat2 } from "node:fs/promises";
+import { dirname as dirname2, join as join3, resolve } from "node:path";
 
 // src/ask-reply.ts
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -5121,6 +5185,8 @@ async function writeReply(home, id, reply) {
 
 // src/git.ts
 import { execFile } from "node:child_process";
+import { lstat } from "node:fs/promises";
+import { join as join2 } from "node:path";
 var isSafeRef = (ref) => typeof ref === "string" && /^[A-Za-z0-9][A-Za-z0-9._/~^@{}-]{0,199}$/.test(ref) && !ref.includes("..");
 var C_ESC = { a: "\x07", b: "\b", t: "	", n: "\n", v: "\v", f: "\f", r: "\r" };
 function gitPath(s, prefix = "") {
@@ -5187,7 +5253,7 @@ function parseUnifiedDiff(diff) {
     if (line.type !== "del") newLeft--;
     hunk.lines.push(line);
   }
-  return files.filter((f) => f.path);
+  return files.filter((f) => f.path).map(bothSides);
 }
 async function gitShow(cwd, ref, path) {
   const refs = ref.split("...");
@@ -5211,18 +5277,31 @@ var DIFF = ["diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-pre
 var run = (cwd, args, ok = [0]) => new Promise(
   (resolve3, reject) => execFile(
     "git",
-    ["-C", cwd, ...args],
+    ["-C", cwd, "-c", "diff.relative=false", ...args],
     { maxBuffer: 16 * 1024 * 1024 },
     (error, stdout) => error && !ok.includes(Number(error.code)) ? reject(new Error(`git ${args[0]} failed: ${error.message}`)) : resolve3(stdout)
   )
 );
-var literal = (path) => `:(literal)${path}`;
+var literal = (path) => `:(top,literal)${path}`;
+var gitTop = (cwd) => run(cwd, ["rev-parse", "--show-toplevel"]).then((x) => x.replace(/\r?\n$/, ""), () => cwd);
+var gitPrefix = (cwd) => run(cwd, ["rev-parse", "--show-prefix"]).then((x) => x.replace(/\r?\n$/, ""), () => "");
+async function topPaths(cwd, refs = []) {
+  const [top, prefix] = await Promise.all([gitTop(cwd), gitPrefix(cwd)]);
+  const there = async (path) => {
+    if (await lstat(join2(top, path)).then(() => true, () => false)) return true;
+    for (const ref of refs) if (await run(top, ["cat-file", "-e", `${ref}:${path}`]).then(() => true, () => false)) return true;
+    return false;
+  };
+  const find = async (path) => prefix && isRepoPath(path) && !path.startsWith(prefix) && !await there(path) && await there(prefix + path) ? prefix + path : path;
+  const seen = /* @__PURE__ */ new Map();
+  return (path) => seen.get(path) ?? seen.set(path, find(path)).get(path);
+}
 async function gitWorkingDiff(cwd, path) {
   if (!isRepoPath(path)) throw new Error("path must be inside the repository");
   const base = (await run(cwd, ["rev-parse", "HEAD"])).trim();
   let out = await run(cwd, [...DIFF, "-U3", "HEAD", "--", literal(path)]);
   if (!out.trim() && (await run(cwd, ["ls-files", "--others", "--exclude-standard", "--", literal(path)])).trim())
-    out = await run(cwd, [...DIFF, "-U3", "--no-index", "--", "/dev/null", path], [0, 1]);
+    out = await run(await gitTop(cwd), [...DIFF, "-U3", "--no-index", "--", "/dev/null", path], [0, 1]);
   return { base, files: parseUnifiedDiff(out) };
 }
 var gitHead = (cwd) => run(cwd, ["rev-parse", "HEAD"]).then((x) => x.trim(), () => "");
@@ -5292,18 +5371,18 @@ function repeatsCard(label, card) {
   if (!a || !pool.length) return false;
   if (Math.max(...pool.map((b) => commonRun(a, b))) >= Math.max(8, a.length * 0.5)) return true;
   const known2 = new Set(pool.join(" ").split(" "));
-  const words = a.split(" ");
-  const last = words.length - 1;
-  const hits = words.filter((w, i) => known2.has(w) || i === last && /…$/.test(label.trim()) && [...known2].some((k) => k.startsWith(w))).length;
-  return hits / words.length >= 0.7;
+  const words2 = a.split(" ");
+  const last = words2.length - 1;
+  const hits = words2.filter((w, i) => known2.has(w) || i === last && /…$/.test(label.trim()) && [...known2].some((k) => k.startsWith(w))).length;
+  return hits / words2.length >= 0.7;
 }
 
 // src/ledger-io.ts
-var reviewsDirOf = (root) => join2(root, ".orca", "reviews");
+var reviewsDirOf = (root) => join3(root, ".orca", "reviews");
 async function realReviewsDir(root) {
   const real = await realpath(root);
   const dir = reviewsDirOf(real);
-  for (const p of [join2(real, ".orca"), dir]) if ((await lstat(p).catch(() => void 0))?.isSymbolicLink()) throw new Error(".orca/reviews must be a real folder inside the workspace, not a link");
+  for (const p of [join3(real, ".orca"), dir]) if ((await lstat2(p).catch(() => void 0))?.isSymbolicLink()) throw new Error(".orca/reviews must be a real folder inside the workspace, not a link");
   await mkdir2(dir, { recursive: true });
   return dir;
 }
@@ -5323,7 +5402,7 @@ function excludeReviews(root, log = (m) => console.warn(m)) {
 async function addExclude(root) {
   const [out, prefix] = await Promise.all([run(root, ["rev-parse", "--git-path", "info/exclude"]), run(root, ["rev-parse", "--show-prefix"])].map((p) => p.then((s) => s.trim(), () => void 0)));
   if (!out || prefix === void 0) return;
-  if (await run(root, ["check-ignore", "-q", "--no-index", ".orca/reviews/x.orcareview"]).then(() => true, () => false)) return;
+  if (await run(root, ["check-ignore", "-q", "--no-index", ".orca/reviews/"]).then(() => true, () => false)) return;
   const file = resolve(root, out);
   const text2 = await readFile2(file, "utf8").catch(() => "");
   await mkdir2(dirname2(file), { recursive: true });
@@ -5335,17 +5414,25 @@ async function branchOf(root, fallback) {
   const b = (await run(root, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "")).trim();
   return b && b !== "HEAD" ? b : fallback && isSafeRef(fallback) ? fallback : "HEAD";
 }
-var ledgerPath = (root, branch) => join2(reviewsDirOf(root), ledgerName(branch));
+var ledgerPath = (root, branch) => join3(reviewsDirOf(root), ledgerName(branch));
 async function readLedger(root, branch) {
-  for (const file of [ledgerPath(root, branch), join2(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)]) {
-    const raw = await readFile2(file, "utf8").catch(() => "");
+  const own = ledgerPath(root, branch);
+  for (const file of [own, join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)]) {
+    const unreadable = (why) => new Error(`the decision ledger ${file} cannot be read (${why}); repair it, or delete it to start over`);
+    const raw = await readFile2(file, "utf8").catch((e) => {
+      if (e.code === "ENOENT" || e.code === "ENAMETOOLONG") return "";
+      throw unreadable(e.message);
+    });
     if (!raw) continue;
+    let l;
     try {
-      const l = JSON.parse(raw);
-      if (l.branch === branch && Array.isArray(l.entries))
-        return { ...emptyLedger(branch), entries: l.entries.filter((e) => e && typeof e.file === "string" && typeof e.title === "string") };
-    } catch {
+      l = JSON.parse(raw);
+    } catch (e) {
+      throw unreadable(e.message);
     }
+    if (l?.branch === branch && Array.isArray(l.entries))
+      return { ...emptyLedger(branch), entries: l.entries.filter((e) => e && typeof e.file === "string" && typeof e.title === "string") };
+    if (file === own) throw unreadable(`it is not the ledger of ${branch}`);
   }
   return emptyLedger(branch);
 }
@@ -5353,7 +5440,7 @@ async function saveEntries(root, branch, entries, settled) {
   const dir = await realReviewsDir(root);
   await excludeReviews(root);
   const next = addEntries(await readLedger(root, branch), entries, settled);
-  if (next.added) await writeAtomic(join2(dir, ledgerName(branch)), JSON.stringify(next.ledger, null, 2) + "\n");
+  if (next.added) await writeAtomic(join3(dir, ledgerName(branch)), JSON.stringify(next.ledger, null, 2) + "\n");
   return next;
 }
 async function decisionCommit(root, branch, at2) {
@@ -5391,10 +5478,10 @@ async function syncedLedger(root, branch) {
   const read = /* @__PURE__ */ new Map();
   const [all, settled] = [[], []];
   for (const name of (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(".orcareview"))) {
-    const st = await stat2(join2(dir, name)).catch(() => void 0);
+    const st = await stat2(join3(dir, name)).catch(() => void 0);
     const tag = `${name}:${st?.mtimeMs}`;
     if (!st || cache.ids.get(tag)?.every((id) => have.has(id))) continue;
-    const parsed2 = parseReview(await readFile2(join2(dir, name), "utf8").catch(() => ""));
+    const parsed2 = parseReview(await readFile2(join3(dir, name), "utf8").catch(() => ""));
     if (!parsed2.ok) continue;
     const r = parsed2.review;
     const h = r.repo?.head;
@@ -5415,21 +5502,41 @@ async function syncedLedger(root, branch) {
   for (const [tag, ids] of read) cache.ids.set(tag, ids);
   return ledger;
 }
-async function placeChanged(root, e) {
-  if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return false;
-  const out = await run(root, [...DIFF, "-U0", e.commit, "--", literal(e.file)]).catch(() => void 0);
-  if (out === void 0) return run(root, ["cat-file", "-e", `${e.commit}^{commit}`]).then(() => false, () => true);
-  const hunks = parseUnifiedDiff(out).flatMap((f) => f.hunks ?? []);
-  const near = (n) => n !== void 0 && Math.abs(n - e.line) <= 3;
+var NEAR = 3;
+var NEIGHBOUR = 10;
+async function placeOf(root, e, head) {
+  if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return { changed: false, at: [[e.line, e.line]] };
+  const out = await run(root, [...DIFF, "-U0", e.commit, ...isSafeRef(head) ? [head] : [], "--", literal(e.file)]).catch(() => void 0);
+  if (out === void 0) return { changed: true, at: [[0, Infinity]] };
   const quotes = (e.quote ?? "").split("\n").map(norm2).filter((q) => q.length >= 8);
+  let shift = 0;
   const holds = (text2) => quotes.some((q) => norm2(text2).includes(q));
-  return hunks.some((h) => {
-    const m = /^@@ -(\d+)(?:,(\d+))?/.exec(h.header);
-    const start = Number(m?.[1] ?? 0);
-    const len = m?.[2] === void 0 ? 1 : Number(m[2]);
-    const overlaps = start - 3 <= e.line && e.line <= start + Math.max(len, 1) + 3;
-    return overlaps || h.lines.some((l) => near(l.oldNo) || holds(l.text));
-  });
+  let changed = false;
+  const at2 = [];
+  for (const h of parseUnifiedDiff(out).flatMap((f) => f.hunks ?? [])) {
+    const [start, len, newStart, newLen] = (/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?/.exec(h.header) ?? []).slice(1).map((n) => Number(n ?? 1));
+    const end = start + Math.max(len, 1) - 1;
+    if (start - NEAR <= e.line && e.line <= end + 1 + NEAR) at2.push([newStart, newStart + Math.max(newLen, 1) - 1]);
+    if (end < e.line) shift += newLen - len;
+    changed ||= h.lines.some((l) => holds(l.text));
+    for (const l of h.lines) if (l.newNo && l.type === "add" && holds(l.text)) at2.push([l.newNo, l.newNo]);
+  }
+  return { changed: changed || at2.length > 0, at: [...at2, [e.line + shift, e.line + shift]] };
+}
+async function decidedBefore(root, l, f, heads) {
+  let seen;
+  for (const entry of l.entries.filter((e) => sameSymptom(e, f)).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0)) {
+    const places = await Promise.all(heads.map((h) => placeOf(root, entry, h)));
+    const changed = places.some((p) => p.changed);
+    const at2 = places.flatMap((p) => p.at);
+    if (heads.includes(void 0)) at2.push([entry.line, entry.line]);
+    const within = (n) => at2.some(([from, to]) => f.line >= from - n && f.line <= to + n);
+    const named = sameWords(entry.title, f.title) || sameWords(entry.summary, f.shortTitle);
+    if (named && !changed && within(0) && sameText(entry.quote, f.quote)) return { entry, match: "same" };
+    if (named && changed && within(NEIGHBOUR)) return { entry, match: "changed" };
+    if (within(NEIGHBOUR)) seen ??= { entry, match: "similar" };
+  }
+  return seen;
 }
 var emptyLedger = (branch) => ({ schema: "orca-review-decisions/1", branch, entries: [] });
 var ledgerName = (branch) => `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_").slice(0, 80)}.${createHash("sha256").update(branch).digest("hex").slice(0, 12)}.decisions.json`;
@@ -5471,15 +5578,19 @@ function addEntries(l, entries, settled = []) {
   return { ledger: { ...l, entries: [...have.values()] }, added };
 }
 var norm2 = (s) => s.replace(/\s+/g, " ").trim();
+var sameSpot = (a, b) => !!a.quote && !!b.quote && a.file === b.file && norm2(a.quote) === norm2(b.quote) && Math.abs(a.line - b.line) <= NEAR;
+var words = (s = "") => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+var sameWords = (a, b) => !!words(a) && words(a) === words(b);
+function sameText(a, b) {
+  if (!a || !b) return true;
+  const [short, long] = [norm2(a), norm2(b)].sort((x, y) => x.length - y.length);
+  return short === long || short.length >= 8 && long.includes(short);
+}
 function sameSymptom(e, f) {
   if (e.file !== f.file) return false;
-  if (e.quote && f.quote && norm2(e.quote) === norm2(f.quote) && Math.abs(e.line - f.line) <= 3) return true;
   const mine = [e.title, e.summary ?? ""].filter(Boolean);
   const theirs = [f.title, f.shortTitle ?? ""].filter(Boolean);
   return theirs.some((x) => repeatsCard(x, mine)) || mine.some((x) => repeatsCard(x, theirs));
-}
-function matchEntry(l, f) {
-  return l.entries.filter((e) => sameSymptom(e, f)).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0)[0];
 }
 
 // src/import.ts
@@ -5527,7 +5638,8 @@ function fromSelfReview(r) {
     }
     const section = String(it.section);
     const sev = typeof it.severity === "string" ? it.severity : "none";
-    const kind = SECTION_KIND[section] ?? (sev === "red" || sev === "yellow" ? "defect" : "improvement");
+    const options = (Array.isArray(it.options) ? it.options : []).filter(str);
+    const kind = (section === "decide" && options.length < 2 ? void 0 : SECTION_KIND[section]) ?? (sev === "red" || sev === "yellow" ? "defect" : "improvement");
     const fix = isObj4(it.fix) ? it.fix : {};
     const ag = isObj4(it.agreement) ? it.agreement : {};
     const agreedBy = [ag.codex === true ? "codex" : "", ag.claudeCode === true ? "claude-code" : ""].filter(Boolean);
@@ -5546,7 +5658,7 @@ function fromSelfReview(r) {
       ...str(it.consequence) ? { consequence: it.consequence } : {},
       ...str(fix.text) ? { suggestion: fix.text } : {},
       ...Array.isArray(fix.edits) && fix.edits.length ? { edits: fix.edits } : {},
-      ...Array.isArray(it.options) && it.options.length ? { options: it.options } : {},
+      ...options.length ? { options } : {},
       confidence: it.isVerified === false ? "plausible" : "confirmed",
       ...agreedBy.length ? { agreedBy } : {}
     });
@@ -5599,7 +5711,6 @@ var fail = (message) => {
   throw new ToolError(message);
 };
 var isObj5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var EXT = ".orcareview";
 var MAX_TEXT = 1e4;
 var MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -5634,16 +5745,16 @@ async function locate(args, ctx) {
     if (id !== void 0 && id !== fromPath) fail("id and path name different reviews");
     const root2 = await workspaceRoot(args, ctx);
     if (![root2, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep))) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
-    const st2 = await lstat2(p).catch(() => fail(`path: ${p} does not exist`));
+    const st2 = await lstat3(p).catch(() => fail(`path: ${p} does not exist`));
     if (st2.isSymbolicLink() || !st2.isFile()) fail("the review must be a regular file, not a link");
     const real = await realpath2(p);
     if (!real.startsWith(root2 + sep)) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
     return { root: root2, file: real, id: fromPath };
   }
-  if (typeof id !== "string" || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
+  if (typeof id !== "string" || !ASK_ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
   const { root, dir } = await reviewsDir(args, ctx, false);
-  const file = join3(dir, `${id}${EXT}`);
-  const st = await lstat2(file).catch(() => fail(`review ${id} not found in ${dir}`));
+  const file = join4(dir, `${id}${EXT}`);
+  const st = await lstat3(file).catch(() => fail(`review ${id} not found in ${dir}`));
   if (st.isSymbolicLink() || !st.isFile()) fail("the review must be a regular file, not a link");
   return { root, file, id };
 }
@@ -5665,13 +5776,17 @@ async function save(file, review, exclusive = false) {
 ${check.errors.join("\n")}`);
   if (bytes(text2) > MAX_FILE_BYTES) fail("review is too large to write (8 MiB at most)");
   if (exclusive) {
-    await writeFile2(file, text2, { flag: "wx" }).catch(() => fail(`${basename2(file)} already exists`));
+    await writeFile2(file, text2, { flag: "wx" }).catch(async (e) => {
+      if (e.code === "EEXIST") return fail(`${basename2(file)} already exists`);
+      if (e.syscall !== "open") await rm2(file, { force: true }).catch(() => void 0);
+      fail(`${basename2(file)} could not be written: ${e.message}`);
+    });
     return;
   }
   await writeAtomic(file, text2);
 }
 var pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== void 0).map((k) => [k, o[k]]));
-async function linesOf(root, repo, files, path, side) {
+async function linesOf(top, repo, files, path, side) {
   const whole = (text2, from) => {
     const ls = text2.split("\n");
     return { at: (n) => shown.get(n) ?? ls[n - 1], from };
@@ -5687,10 +5802,10 @@ async function linesOf(root, repo, files, path, side) {
     const head = repo.headSha ?? repo.head;
     const ref = side === "head" ? head : `${repo.mergeBase ?? repo.base}...${head}`;
     const at2 = side === "base" ? f?.previousPath ?? path : path;
-    const text2 = await gitShow(root, ref, at2).catch(() => void 0);
+    const text2 = await gitShow(top, ref, at2).catch(() => void 0);
     if (text2 !== void 0) return whole(text2, `${at2} at ${side === "head" ? repo.head : `${repo.base}...${repo.head}`}`);
     if (side === "head" && isRepoPath(path)) {
-      const wt = await readFile3(join3(root, path), "utf8").catch(() => void 0);
+      const wt = await readFile3(join4(top, path), "utf8").catch(() => void 0);
       if (wt !== void 0) return whole(wt, `${path} (working tree)`);
     }
   }
@@ -5722,8 +5837,8 @@ async function createReview(args, ctx, opts = { strict: true }) {
     if (v) head[k] = v;
   }
   const id = into ? into.id ?? target.id : args.id ?? `review-${(/* @__PURE__ */ new Date()).toISOString().replace(/[^0-9]/g, "").slice(0, 14)}-${randomUUID2().slice(0, 6)}`;
-  if (typeof id !== "string" || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
-  if (args.previous !== void 0 && (typeof args.previous !== "string" || !ID_RE.test(args.previous))) fail("previous: the earlier review's id");
+  if (typeof id !== "string" || !ASK_ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
+  if (args.previous !== void 0 && (typeof args.previous !== "string" || !ASK_ID_RE.test(args.previous))) fail("previous: the earlier review's id");
   if (!Array.isArray(args.findings) || args.findings.length > 500) fail("findings: expected an array of at most 500");
   let repo = into?.repo;
   if (!into && args.repo !== void 0) {
@@ -5737,28 +5852,39 @@ async function createReview(args, ctx, opts = { strict: true }) {
     repo = { workspacePath: root, ...repo, ...headSha ? { headSha } : {}, ...mergeBase ? { mergeBase } : {} };
   }
   let files = into ? into.files : args.files;
+  const fromGit = files === void 0;
   if (files === void 0) {
     if (!repo) fail("files: give the diff, or repo { base, head } to read it from git");
     files = await gitDiff(root, repo.mergeBase ?? repo.base, repo.headSha ?? repo.head);
     if (files.length === 0) fail(`git diff ${repo.base}...${repo.head} is empty`);
   }
+  const toTop = await topPaths(root, repo ? [repo.headSha ?? repo.head, repo.mergeBase ?? repo.base] : ["HEAD"]);
+  if (!fromGit && !into && Array.isArray(files)) files = await Promise.all(files.map(async (f) => isObj5(f) && typeof f.path === "string" ? { ...f, path: await toTop(f.path), ...typeof f.previousPath === "string" ? { previousPath: await toTop(f.previousPath) } : {} } : f));
   const shaped = parseReview(JSON.stringify({ version: 4, title, files, findings: [], ...repo ? { repo } : {} }));
   if (!shaped.ok) return fail(`invalid review:
 ${shaped.errors.join("\n")}`);
   const reviewFiles = shaped.review.files;
-  const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (fileStatus(f) === "deleted" ? l.oldNo : l.newNo) ?? 0))) : void 0]));
+  const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === "deleted").map((f) => f.path));
+  const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : void 0]));
   const errors = [];
   const warnings = [...(opts.skipped ?? []).map((s) => `skipped ${s}`)];
   const dropped = [];
   const branch = await branchOf(root, repo?.head);
-  const ledger = into && !onBranch(into) ? emptyLedger(branch) : await syncedLedger(root, branch);
+  const ledger = into && !onBranch(into) ? emptyLedger(branch) : await syncedLedger(root, branch).catch((e) => {
+    warnings.push(`findings decided before could not be left out: ${e.message}`);
+    return emptyLedger(branch);
+  });
+  const top = await gitTop(root);
+  const reviewed = repo && (repo.headSha ?? repo.head);
+  const heads = fromGit || reviewed && reviewed !== await gitHead(root) ? [reviewed] : [.../* @__PURE__ */ new Set([reviewed, void 0])];
   const earlier = into ? [] : await previousFindings(dir, id, repo?.head, args.previous);
+  const prefix = await gitPrefix(root);
   const taken = /* @__PURE__ */ new Set();
   const findings = [];
   const read = /* @__PURE__ */ new Map();
-  const linesAt = (path, side) => read.get(`${side}:${path}`) ?? read.set(`${side}:${path}`, linesOf(root, repo, reviewFiles, path, side)).get(`${side}:${path}`);
+  const linesAt = (path, side) => read.get(`${side}:${path}`) ?? read.set(`${side}:${path}`, linesOf(top, repo, reviewFiles, path, side)).get(`${side}:${path}`);
   const guides = /* @__PURE__ */ new Map();
-  const guideText = (path) => guides.get(path) ?? guides.set(path, readFile3(join3(root, path), "utf8").catch(() => void 0)).get(path);
+  const guideText = (path) => guides.get(path) ?? guides.set(path, readFile3(join4(top, path), "utf8").catch(() => void 0)).get(path);
   for (const [i, raw] of args.findings.entries()) {
     if (!isObj5(raw)) {
       findings.push(raw);
@@ -5775,15 +5901,17 @@ ${shaped.errors.join("\n")}`);
     if (opts.strict) {
       if (typeof f.shortTitle !== "string" || !f.shortTitle.trim()) bad(`summary: required, at most ${SUMMARY_MAX} characters, in the user's language (the list row and the cursor label)`);
       if (typeof f.suggestion !== "string" || !f.suggestion.trim()) bad("suggestion: required (\uACE0\uCE58\uB824\uBA74): what to change and how");
-      if (!isObj5(f.basis) || !["rule", "requirement", "scenario"].includes(f.basis.kind) || typeof f.basis.quote !== "string" || !f.basis.quote.trim())
+      if (!isObj5(f.basis) || !BASIS_KINDS.includes(f.basis.kind) || typeof f.basis.quote !== "string" || !f.basis.quote.trim())
         bad('basis: required, { kind: rule|requirement|scenario, quote, ref? }: a guide rule quoted verbatim with ref path:line, a requirement quoted with its id, or a scenario "this input or state \u2192 this wrong result"');
-      if (!["observed", "reachable", "hypothetical"].includes(f.reach)) bad("reach: required, observed (it happened), reachable (a real path leads there) or hypothetical (it only could)");
+      if (!REACHES.includes(f.reach)) bad("reach: required, observed (it happened), reachable (a real path leads there) or hypothetical (it only could)");
       if (typeof f.quote !== "string" || !f.quote.trim()) bad("quote: required, the flagged line copied verbatim from the file");
     }
+    if (typeof f.file === "string" && !shown.has(f.file)) f.file = await toTop(f.file);
+    if (isObj5(f.explain) && Array.isArray(f.explain.steps)) f.explain = { ...f.explain, steps: await stepsFromTop(f.explain.steps, toTop) };
     const file2 = typeof f.file === "string" ? f.file : void 0;
     const line = Number.isInteger(f.line) ? f.line : void 0;
     if (file2 && line && typeof f.quote === "string" && f.quote.trim()) {
-      const side = reviewFiles.find((x) => x.path === file2) && fileStatus(reviewFiles.find((x) => x.path === file2)) === "deleted" ? "base" : "head";
+      const side = deleted.has(file2) ? "base" : "head";
       const lines2 = await linesAt(file2, side);
       const found = lines2 && findQuote(lines2, line, f.quote);
       if (!lines2) bad(`quote: cannot read ${file2} to check it; give files[].content.${side} or repo`);
@@ -5795,18 +5923,27 @@ ${shaped.errors.join("\n")}`);
       }
     }
     if (isObj5(f.basis) && f.basis.kind === "rule" && typeof f.basis.ref === "string" && /^[^:\s]+:\d+$/.test(f.basis.ref) && typeof f.basis.quote === "string") {
-      const [gpath, gline] = [f.basis.ref.replace(/:\d+$/, ""), Number(/:(\d+)$/.exec(f.basis.ref)[1])];
-      const gtext = isRepoPath(gpath) ? await guideText(gpath) : void 0;
-      const gls = gtext?.split("\n");
-      const gl = gls && { at: (n) => gls[n - 1], from: gpath };
-      const found = gl && findQuote(gl, gline, f.basis.quote);
+      const gline = Number(/:(\d+)$/.exec(f.basis.ref)[1]);
+      const given = f.basis.ref.replace(/:\d+$/, "");
+      let gpath = await toTop(given);
+      const guide = async (path) => {
+        const gls = isRepoPath(path) ? (await guideText(path))?.split("\n") : void 0;
+        const gl2 = gls && { at: (n) => gls[n - 1], from: path };
+        return { gl: gl2, found: gl2 && findQuote(gl2, gline, f.basis.quote) };
+      };
+      let { gl, found } = await guide(gpath);
+      if (found === void 0 && prefix && gpath === given) {
+        const own = await guide(prefix + given);
+        if (own.found !== void 0) ({ gl, found } = own), gpath = prefix + given;
+      }
       if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace`);
       else if (found === void 0) bad(`basis.quote: not found at ${f.basis.ref} (that line is ${showLine(gl, gline)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`);
-      else if (found !== gline) f.basis = { ...f.basis, ref: `${gpath}:${found}` };
+      else f.basis = { ...f.basis, ref: `${gpath}:${found}` };
     }
     if (Array.isArray(f.edits)) {
       const kept = [];
-      for (const [j, e] of f.edits.entries()) {
+      for (const [j, given] of f.edits.entries()) {
+        const e = isObj5(given) && typeof given.path === "string" && !shown.has(given.path) ? { ...given, path: await toTop(given.path) } : given;
         if (!isObj5(e) || typeof e.path !== "string" || !Number.isInteger(e.line) || typeof e.before !== "string" || typeof e.after !== "string") {
           warnings.push(`${at2}.edits[${j}]: expected { path, line, before, after }; dropped`);
           continue;
@@ -5828,16 +5965,17 @@ ${shaped.errors.join("\n")}`);
     }
     if (file2 && typeof f.title === "string") {
       const probe = { file: file2, line: f.line, title: f.title, ...typeof f.shortTitle === "string" ? { shortTitle: f.shortTitle } : {}, ...typeof f.quote === "string" ? { quote: f.quote } : {} };
-      const e = matchEntry(ledger, probe);
-      if (e && !await placeChanged(root, e)) {
+      const before = await decidedBefore(root, ledger, probe, heads);
+      const e = before?.entry;
+      if (e && before.match === "same") {
         dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` });
         continue;
       }
       if (e) {
-        f.revisit = { state: e.state, ...e.reason ? { reason: e.reason } : {}, ...e.text ? { text: e.text } : {}, ...e.choice ? { choice: e.choice } : {}, commit: e.commit, at: e.at };
-        if (!taken.has(e.findingId)) f.id = e.findingId;
+        f.revisit = { state: e.state, ...e.reason ? { reason: e.reason } : {}, ...e.text ? { text: e.text } : {}, ...e.choice ? { choice: e.choice } : {}, commit: e.commit, at: e.at, ...before.match === "similar" ? { similar: e.title } : {} };
+        if (before.match === "changed" && !taken.has(e.findingId)) f.id = e.findingId;
       }
-      const same = !f.revisit && earlier.find((x) => sameSymptom({ file: x.file, line: x.line, title: x.title, summary: x.shortTitle, quote: x.quote }, probe));
+      const same = before?.match !== "changed" && (earlier.find((x) => sameSymptom({ file: x.file, title: x.title, summary: x.shortTitle }, probe)) ?? earlier.find((x) => sameSpot(x, probe)));
       if (same && !taken.has(same.id) && same.id !== f.id) {
         warnings.push(`${at2}: id ${String(f.id)} \u2192 ${same.id}, the same finding in the previous review`);
         f.id = same.id;
@@ -5869,7 +6007,7 @@ ${errors.join("\n")}`);
   const parsed2 = parseReview(JSON.stringify(doc));
   if (!parsed2.ok) return fail(`invalid review:
 ${parsed2.errors.join("\n")}`);
-  const file = join3(dir, `${id}${EXT}`);
+  const file = join4(dir, `${id}${EXT}`);
   await save(file, parsed2.review, true);
   const revisits = parsed2.review.findings.filter((f) => f.revisit).map((f) => f.id);
   return { id, path: file, files: parsed2.review.files.length, findings: parsed2.review.findings.length, ...warnings.length ? { warnings } : {}, ...dropped.length ? { dropped } : {}, ...revisits.length ? { revisits } : {}, ledger: { branch, entries: ledger.entries.length } };
@@ -5957,13 +6095,13 @@ async function reviewSkillDone(args, ctx) {
   return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === "string" ? args.workspace : void 0, skillRun?.id) } } : { next: null, message: "No skill left to run (the rest were cancelled or all finished). Stop here." };
 }
 async function previousFindings(dir, id, head, previous) {
-  const named = previous ? parseReview(await readFile3(join3(dir, `${previous}${EXT}`), "utf8").catch(() => "")) : void 0;
+  const named = previous ? parseReview(await readFile3(join4(dir, `${previous}${EXT}`), "utf8").catch(() => "")) : void 0;
   if (named?.ok) return named.review.findings;
   if (head === void 0) return [];
   const names = (await readdir3(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
-  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat3(join3(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
+  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat3(join4(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
   for (const { n } of dated.sort((a, b) => b.t - a.t)) {
-    const p = parseReview(await readFile3(join3(dir, n), "utf8").catch(() => ""));
+    const p = parseReview(await readFile3(join4(dir, n), "utf8").catch(() => ""));
     if (p.ok && p.review.repo?.head === head) return p.review.findings;
   }
   return [];
@@ -6000,22 +6138,24 @@ async function reviewGetLedger(args, ctx) {
   const root = await workspaceRoot(args, ctx);
   if (args.branch !== void 0 && !isSafeRef(args.branch)) fail("branch: expected a branch name");
   const branch = args.branch ?? await branchOf(root);
-  const l = await syncedLedger(root, branch);
+  const l = await syncedLedger(root, branch).catch((e) => fail(e.message));
   return { branch, path: ledgerPath(root, branch), entries: l.entries };
 }
 async function reviewGetDecisions(args, ctx) {
   const { file, id, root } = await locate(args, ctx);
   const r = await load(file);
-  if (r.status !== "open") await recordDecisions(root, { ...r, id: r.id ?? id }).catch(() => void 0);
+  const unrecorded = r.status === "open" ? void 0 : await recordDecisions(root, { ...r, id: r.id ?? id }).then(() => void 0, (e) => e.message);
   const decided = r.findings.map((f) => {
     if (!f.decision || f.decision.submitted) return f;
     const { decision: _d, ...rest } = f;
     return rest;
   });
+  const owed = new Set(unfixed(r).map((f) => f.id));
   return {
     id,
     path: file,
     status: r.status,
+    ...unrecorded ? { warnings: [`the decisions were not added to the branch's ledger: ${unrecorded}`] } : {},
     progress: progress({ ...r, findings: decided }).text,
     // Decisions count only once the human finished (status submitted or later, decision.submitted true).
     findings: decided.map((f) => ({
@@ -6032,7 +6172,7 @@ async function reviewGetDecisions(args, ctx) {
       ...f.edits ? { edits: f.edits } : {},
       ...f.suggestion ? { suggestion: f.suggestion } : {},
       ...f.thread.length ? { thread: f.thread } : {},
-      ...f.fix ? { fixed: f.fix.commit ?? "uncommitted", ...f.fix.verdict ? { fixVerdict: f.fix.verdict } : {} } : {}
+      ...f.fix ? { fixed: f.fix.noChange ? `no change needed: ${f.fix.noChange}` : f.fix.commit ?? "uncommitted", ...owed.has(f.id) ? { fixVerdict: "reopened" } : f.fix.verdict ? { fixVerdict: f.fix.verdict } : {} } : {}
     })),
     pendingQuestions: decided.filter((f) => findingState(f) === "question").map((f) => ({ findingId: f.id, question: f.thread.at(-1).text })),
     // Every comment the person wrote that no agent entry follows yet. One box for questions and notes:
@@ -6058,7 +6198,7 @@ async function reviewAnswer(args, ctx) {
 }
 async function reviewReply(args, ctx) {
   const id = text(args, "id", { max: 80 });
-  if (!ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
+  if (!ASK_ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
   await writeReply(homedir(), id, { text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString() });
   return { id, delivered: true };
 }
@@ -6068,18 +6208,24 @@ async function reviewAttachFix(args, ctx) {
   if (commit !== void 0 && !isSafeRef(commit)) fail("commit: expected a git ref");
   const status = args.status ?? "fixing";
   if (status !== "fixing" && status !== "done") fail('status: expected "fixing" or "done"');
-  if (!Array.isArray(args.fixes) || args.fixes.length === 0 && status !== "done") fail('fixes: expected a non-empty array of { findingId, hunks? } (empty only with status "done", when nothing accepted is left to fix)');
+  if (!Array.isArray(args.fixes) || args.fixes.length === 0 && status !== "done") fail('fixes: expected a non-empty array of { findingId, hunks? } (empty only with status "done", when every accepted finding has its answer)');
   const r = await load(file);
   let commitDiff;
   let base;
   const byId = /* @__PURE__ */ new Map();
-  const notesById = /* @__PURE__ */ new Map();
   const unexplained = [];
   const unlinked = [];
   for (const fx of args.fixes) {
-    if (!isObj5(fx) || typeof fx.findingId !== "string") fail("fixes[]: expected { findingId, hunks?, changes }");
+    if (!isObj5(fx) || typeof fx.findingId !== "string") fail("fixes[]: expected { findingId, hunks?, changes } or { findingId, noChange }");
     const f = r.findings.find((x) => x.id === fx.findingId) ?? fail(`fixes[]: no finding ${fx.findingId}`);
     let hunks = fx.hunks;
+    const why = fx.noChange;
+    if (why !== void 0) {
+      if (typeof why !== "string" || !why.trim() || why.includes("\n") || why.length > 160) fail("fixes[].noChange: one line of at most 160 characters, why this finding needs no change");
+      if (hunks !== void 0 || fx.changes !== void 0) fail("fixes[]: give noChange, or the change (hunks, changes), not both");
+      byId.set(f.id, { base: (await run(root, ["rev-parse", "HEAD"])).trim(), hunks: [], noChange: why.trim() });
+      continue;
+    }
     if (hunks !== void 0 && !(Array.isArray(hunks) && hunks.every((h) => isObj5(h) && typeof h.header === "string" && Array.isArray(h.lines) && h.lines.every(isObj5))))
       fail("fixes[].hunks: expected [{ header, lines: [{ type, oldNo?, newNo?, text }] }]");
     if (commit === void 0) {
@@ -6090,9 +6236,12 @@ async function reviewAttachFix(args, ctx) {
       commitDiff ??= await gitDiff(root, `${commit}~1`, commit);
       hunks = commitDiff.find((d) => d.path === f.file)?.hunks ?? [];
     }
-    if (!hunks.length) fail(`fixes[]: no change to ${f.file} for ${f.id}${commit === void 0 ? " in the working tree" : ` in ${commit}`}; a fix made in another file passes its hunks`);
-    byId.set(f.id, hunks);
-    notesById.set(f.id, explainHunks(f, hunks, fx.changes, r, unexplained, unlinked));
+    if (!hunks.length) fail(`fixes[]: no change to ${f.file} for ${f.id}${commit === void 0 ? " in the working tree" : ` in ${commit}`}; a fix made in another file passes its hunks; a finding that needs no change passes noChange with the reason`);
+    byId.set(f.id, { ...commit === void 0 ? { base } : { commit }, hunks, notes: explainHunks(f, hunks, fx.changes, r, unexplained, unlinked) });
+  }
+  for (const fx of args.fixes) {
+    if (fx.choice !== void 0 && typeof fx.choice !== "string") fail("fixes[].choice: expected the option you applied");
+    if (fx.choice !== void 0 && r.findings.find((f) => f.id === fx.findingId)?.options) byId.get(fx.findingId).choice = fx.choice;
   }
   if (unexplained.length)
     fail(`explain every changed hunk: give fixes[].changes [{ line, findingId }] (the finding it serves) or [{ line, reason }] (one line why), with line a new-side line inside the hunk. Not explained:
@@ -6107,14 +6256,17 @@ ${unexplained.join("\n")}`);
     if (r2.status === "open") return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"';
     const notSent = [...byId.keys()].filter((id) => !r2.findings.some((f) => f.id === id && f.decision?.state === "accepted" && f.decision.submitted));
     if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${notSent.join(", ")}`;
-    if (!byId.size && r2.findings.some((f) => f.decision?.state === "accepted" && f.decision.submitted && (!f.fix || f.fix.verdict === "reopened"))) return "fixes: accepted findings still need their fix; empty fixes only finish a round with nothing accepted left";
-    return {
+    const unnamed = r2.findings.filter((f) => byId.has(f.id) && f.decision?.choice && byId.get(f.id).choice === void 0);
+    if (unnamed.length) return `fixes[].choice: pass the option you applied (decision.choice as review_get_decisions gave it) for ${unnamed.map((f) => f.id).join(", ")}`;
+    const next = {
       ...r2,
       ...usage && typeof usage !== "string" ? { agentUsage: { ...r2.agentUsage, fix: addAgentUsage(r2.agentUsage?.fix, usage) } } : {},
       ...checks && typeof checks !== "string" ? { checks: { at: at2, items: checks, ...head ? { commit: head } : {} } } : {},
       status,
-      findings: r2.findings.map((f) => byId.has(f.id) ? { ...f, fix: { ...commit === void 0 ? { base } : { commit }, hunks: byId.get(f.id), at: at2, notes: notesById.get(f.id) } } : f)
+      findings: r2.findings.map((f) => byId.has(f.id) ? { ...f, fix: { ...byId.get(f.id), at: at2, choice: byId.get(f.id).choice ?? "" } } : f)
     };
+    const owed = status === "done" ? unfixed({ ...next, status: "fixing" }) : [];
+    return owed.length ? `status: not done yet, accepted findings still need their fix: ${owed.map((f) => f.id).join(", ")}. Read review_get_decisions again (a decision may have changed) and fix them, report one that needs no change with noChange and the reason, or report these fixes with status "fixing"` : next;
   });
   return { status, fixed: [...byId.keys()], ...unlinked.length ? { warnings: unlinked.map((u) => `${u}: serves no finding; the person sees it marked`) } : {} };
 }
@@ -6155,8 +6307,12 @@ async function reviewGetExplainRequests(args, ctx) {
     )
   };
 }
+var stepsFromTop = (steps, toTop) => {
+  const place = async (o) => isObj5(o) && typeof o.path === "string" ? { ...o, path: await toTop(o.path) } : o;
+  return Promise.all(steps.map(async (s) => isObj5(s) && Array.isArray(s.hops) ? { ...s, hops: await Promise.all(s.hops.map(place)) } : place(s)));
+};
 async function reviewAddExplainSteps(args, ctx) {
-  const { file } = await locate(args, ctx);
+  const { file, root } = await locate(args, ctx);
   const findingId = text(args, "findingId");
   if (!Array.isArray(args.steps) || args.steps.length === 0 || args.steps.length > 50) fail("steps: expected an array of 1 to 50 steps");
   if (JSON.stringify(args.steps).length > 2e5) fail("steps: too large");
@@ -6166,7 +6322,8 @@ async function reviewAddExplainSteps(args, ctx) {
   const f = r.findings.find((x) => x.id === findingId) ?? fail(`findingId: no finding ${findingId}`);
   const requests = f.explain?.requests ?? [];
   for (const a of answers) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`);
-  const steps = args.steps.map((s) => isObj5(s) ? { ...s, id: typeof s.id === "string" && ID_RE.test(s.id) ? s.id : randomUUID2() } : s);
+  const toTop = await topPaths(root, r.repo ? [r.repo.headSha ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ["HEAD"]);
+  const steps = (await stepsFromTop(args.steps, toTop)).map((s) => isObj5(s) ? { ...s, id: typeof s.id === "string" && ASK_ID_RE.test(s.id) ? s.id : randomUUID2() } : s);
   const at2 = (/* @__PURE__ */ new Date()).toISOString();
   let total = 0;
   await updateReview(file, (now) => ({
@@ -6248,7 +6405,7 @@ Poll review_get_decisions and review_get_explain_requests.
 - Explain requests: answer each with review_add_explain_steps, with code steps and traces whose snippets are copied from the real files, and mark the requests they answer.
 
 ## 3. Fix
-Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones (an edit with unconfirmed: true may no longer fit at its line: find its before text in the file first), run the project's checks, and call review_attach_fix with the checks, explaining every changed hunk (the finding it serves, or a one-line reason). Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
+Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones (an edit with unconfirmed: true may no longer fit at its line: find its before text in the file first), run the project's checks, and call review_attach_fix with the checks, explaining every changed hunk (the finding it serves, or a one-line reason). An accepted finding that needs no change gets { findingId, noChange: one line why } instead; the person reads it on the card. Pass status "fixing" while some are left and "done" with the last; "done" is refused while an accepted finding has neither. Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
 
 ## When Verdict asks
 - A question from Verdict's inline box names an id: answer it with review_reply.
@@ -6306,7 +6463,7 @@ var TOOLS = [
             properties: {
               path: { type: "string" },
               status: {
-                enum: ["modified", "added", "untracked", "deleted"],
+                enum: FILE_STATUSES,
                 description: "Optional. added/untracked/deleted files show as one full-width editor with a new file / deleted file label. Without it, an all-added hunk from -0,0 reads as added and an all-removed hunk to +0,0 as deleted. Findings on a deleted file use old (base) line numbers."
               },
               hunks: HUNKS,
@@ -6345,10 +6502,10 @@ var TOOLS = [
               basis: {
                 type: "object",
                 description: 'Why it holds. rule: quote the guide verbatim (AGENTS.md, CLAUDE.md, docs) with ref "path:line" (checked). requirement: quote it, ref its id (R1, AC-2). scenario: "this input or state \u2192 this wrong result".',
-                properties: { kind: { enum: ["rule", "requirement", "scenario"] }, quote: { type: "string" }, ref: { type: "string" } },
+                properties: { kind: { enum: BASIS_KINDS }, quote: { type: "string" }, ref: { type: "string" } },
                 required: ["kind", "quote"]
               },
-              reach: { enum: ["observed", "reachable", "hypothetical"], description: "observed: it happened; reachable: a real path leads there; hypothetical: it only could (listed with the findings the person may decide together)." },
+              reach: { enum: REACHES, description: "observed: it happened; reachable: a real path leads there; hypothetical: it only could (listed with the findings the person may decide together)." },
               options: { type: "array", items: { type: "string" }, description: "kind decide: 2 or more choices, each one line with its trade-off. The person picks one." },
               confidence: { enum: ["confirmed", "plausible"], description: "confirmed: verified (re-read, reproduced); plausible: not verified (shown as \uBBF8\uAC80\uC99D)." },
               agreedBy: { type: "array", items: { type: "string" }, description: "Other reviewers that raised it too: codex, claude-code, ..." },
@@ -6415,7 +6572,7 @@ var TOOLS = [
   },
   {
     name: "review_attach_fix",
-    description: 'Attach your fixes for accepted findings (for a decide finding, apply the option in decision.choice) and set status fixing or done. Run the project checks first and report them in checks. Without commit (the usual case: the owner reviews before anything is committed) it records each finding file\u2019s uncommitted working-tree diff against HEAD, shown as an uncommitted change; with a commit it takes that commit\u2019s diff. hunks override either. Explain every changed hunk in changes: the finding it serves, or a one-line reason; a hunk without either is refused, and a reason without a finding is marked for the person. Nothing accepted to fix: status "done" with fixes [] finishes the round.',
+    description: 'Attach your fixes for accepted findings (for a decide finding, apply the option in decision.choice) and set status fixing or done. Run the project checks first and report them in checks. Without commit (the usual case: the owner reviews before anything is committed) it records each finding file\u2019s uncommitted working-tree diff against HEAD, shown as an uncommitted change; with a commit it takes that commit\u2019s diff. hunks override either. Explain every changed hunk in changes: the finding it serves, or a one-line reason; a hunk without either is refused, and a reason without a finding is marked for the person. An accepted finding that needs no change (already right, a picked option that keeps things as they are, left for later, a rejected fix you took back) is reported with noChange, one line why; the person reads it on the card. status "done" is refused while an accepted finding has neither (or a reopened fix): report part of them with "fixing". Nothing accepted: status "done" with fixes [] finishes the round.',
     inputSchema: {
       type: "object",
       properties: {
@@ -6435,13 +6592,15 @@ var TOOLS = [
             properties: {
               findingId: { type: "string" },
               hunks: HUNKS,
+              noChange: { type: "string", description: "Instead of hunks and changes: this finding needs no change, and why in one line (at most 160 characters). Shown to the person." },
+              choice: { type: "string", description: "For a finding with decision.choice (required there): the option you applied, as review_get_decisions gave it." },
               changes: {
                 type: "array",
                 description: "One per hunk of this file's diff: line (a new-side line inside the hunk) and findingId (the finding it serves) or reason (one line, why the change is needed).",
                 items: { type: "object", properties: { line: { type: "integer" }, findingId: { type: "string" }, reason: { type: "string" } }, required: ["line"] }
               }
             },
-            required: ["findingId", "changes"]
+            required: ["findingId"]
           }
         }
       },
