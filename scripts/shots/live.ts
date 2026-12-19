@@ -33,8 +33,9 @@ if (cmd === 'build') {
     if (req.method !== 'POST') return res.end()
     let body = ''
     for await (const c of req) body += c
-    const name = decodeURIComponent(req.url!.slice(1))
+    let name = req.url!
     try {
+      name = decodeURIComponent(name.slice(1)) // a bad escape answers an error, not a crash
       const f = reads.has(name) ? handlers[name] : undefined
       if (!f) throw new Error(`no handler ${name}`)
       res.end(JSON.stringify({ ok: await f(JSON.parse(body || '{}'), { panel: { id: 'p' } }) }))

@@ -97,8 +97,8 @@ export function explainArgs(model: string, effort: string): string[] {
 }
 
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
-const range = (line: number, end?: number) => (end && end !== line ? `L${line}-${end}` : `L${line}`)
-const placeText = (p: { path: string; ref: string; line: number; endLine?: number; note: string }) => `${p.ref}:${p.path} ${range(p.line, p.endLine)}: ${p.note}`
+export const range = (line: number, end?: number) => (end && end !== line ? `L${line}-${end}` : `L${line}`)
+export const placeText = (p: { path: string; ref: string; line: number; endLine?: number; note: string }) => `${p.ref}:${p.path} ${range(p.line, p.endLine)}: ${p.note}`
 
 /** The turn's text: the finding, its claim and steps, the question, and the code with line numbers. */
 export function explainPrompt(a: ExplainAsk): string {

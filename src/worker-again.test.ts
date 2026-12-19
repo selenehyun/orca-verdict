@@ -93,6 +93,7 @@ test('a re-review agent that waits for input, then exits without the review: the
   await writeFile(first.path, serializeReview(r))
   type State = 'blocked' | 'done' | 'waiting' | 'working'
   let agents = [{ terminalId: 't-review', title: 'claude', agent: 'claude', state: 'done' as State, stateStartedAt: 1, sessionId: 's-review' }]
+  let shown = false
   const host = mockHost({
     results: {
       'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false },
@@ -101,7 +102,7 @@ test('a re-review agent that waits for input, then exits without the review: the
       'workspace.open': { opened: true },
       'editor.open': { opened: true },
       'statusBar.update': { ok: true },
-      'terminal.focus': { focused: true },
+      'terminal.focus': () => ({ focused: shown }),
       'terminal.read': { lines: ['╭────╮', '│ > │', 'Error: review_create failed: quote mismatch', '? for shortcuts', ''], truncated: false },
       'agents.list': () => ({ agents }),
       'terminal.sendText': { accepted: true }
@@ -133,8 +134,13 @@ test('a re-review agent that waits for input, then exits without the review: the
   const said = await itemWhen((i) => !!i?.tooltip.includes('quote mismatch'))
   assert.ok(said.tooltip.includes('Error: review_create failed: quote mismatch / ? for shortcuts') && !said.tooltip.includes('╭'), said.tooltip)
   assert.ok((worker.posts.find((p) => p.event === 'review.againEnded')?.payload as { error?: string } | undefined)?.error, 'the editor that asked is told')
+  // A newer focus wins: the click stays on the call and asks for nothing else (no new round).
+  const typed = host.callsOf('terminal.sendText').length
+  assert.equal(await worker.command('review.openLatest'), 'The agent terminal was not shown')
+  assert.equal(host.callsOf('terminal.sendText').length, typed)
+  shown = true
   await worker.command('review.openLatest')
-  assert.deepEqual(host.callsOf('terminal.focus'), [{ terminalId: 't-review' }])
+  assert.deepEqual(host.callsOf('terminal.focus'), [{ terminalId: 't-review' }, { terminalId: 't-review' }])
 })
 
 test('two agents need the person: the item shows the blocked one first and how many more, and each click reaches the next', async () => {

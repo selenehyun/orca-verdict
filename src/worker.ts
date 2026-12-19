@@ -3,14 +3,14 @@
 // agent-session.ts; everything else is in the request, Orca or the review file.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { basename, isAbsolute, join, relative } from 'node:path'
+import { basename, join, relative } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot } from './git'
 import { ghChecks } from './checks'
 import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, inWorkspace, newestReviewFile, tailOf, writeSubmitted, type HandoffResult } from './handoff'
 import { ASKS } from './skills'
-import { parseReview, type ReviewFile } from './format'
+import { isRepoPath, parseReview, type ReviewFile } from './format'
 import './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { excludeReviews, realReviewsDir, recordDecisions } from './ledger-io'
@@ -21,7 +21,6 @@ import { ghPrChecks } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPullRequest, resolvePrInput } from './gh-worker'
 import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, sessionRequests } from './agent-session'
-export { LATENCY_KEY, PR_WARM_KEY } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
 
 const STATUS_ITEM = 'review'
@@ -78,8 +77,6 @@ export function capFiles(files: ReviewFile[], budget = DELTA_BUDGET): ReviewFile
     return { ...f, hunks: hunks.filter((hk) => hk !== undefined) }
   })
 }
-
-const isInside = (rel: string) => !isAbsolute(rel) && !rel.split(/[\\/]/).includes('..') && rel.trim() !== ''
 
 async function openInEditor(orca: OrcaWorkerApi, ws: Workspace, rel: string) {
   if (rel.startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
@@ -153,7 +150,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   sessionRequests(orca, ghDeps)
 
   orca.panels.handle('review.openFile', async ({ workspacePath, path }) => {
-    if (!isInside(path)) throw new Error('path must be relative to the workspace')
+    if (!isRepoPath(path)) throw new Error('path must be relative to the workspace')
     await openInEditor(orca, await resolveWorkspace(orca, workspacePath), path)
     return { opened: true as const }
   })
@@ -537,6 +534,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       release(terminalId)
       return 'Showing the agent terminal'
     }
+    // None was shown but some still need the person: the click was for them, so nothing below runs (no new round).
+    if (calls.size) return (await paint(), 'The agent terminal was not shown')
     // A bot chat or nothing has the focus: no workspace to look in. Nothing below leaves the focused one.
     const ws = await resolveWorkspace(orca).catch((e: Error) => e)
     if (ws instanceof Error) return codeOf(ws.message) === 'workspace.remote' ? notice(t('statusbar.remote'), textOf(ws.message), 'info') : notice(t('statusbar.noWorkspace'), t('statusbar.noWorkspaceHow'), 'info')
