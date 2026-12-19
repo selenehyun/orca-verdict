@@ -1,11 +1,11 @@
 // A stand-in for `claude -p --input-format stream-json --output-format stream-json`, for tests.
 // node fake-claude.mjs <mode> <delayMs> <logFile> [...the real CLI's args, logged]
 // A PR-mode warm-up (`fill "start"`) answers a start order and summaries.
-// mode: ok | empty (every plan has no cues) | slow (first cue at once, the result after 10 delays) | slowwarm | signedout | die
+// mode: ok | empty (every plan has no cues) | slow (the first cue, then the result once <logFile>.go exists) | slowwarm | signedout | die
 // An `EXPLAIN REQUEST` turn answers walkthrough steps, one per delay (slow: the rest after 10 delays).
 // A turn with `Their request:` is a check: a progress line, a tool call, then a verdict (slow: never ends;
 // noverdict: ends without one).
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
 const [mode, delayArg, log, ...args] = process.argv.slice(2)
@@ -28,7 +28,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let turn = 0
 // Turns are answered in order, one at a time, like the CLI.
 let chain = Promise.resolve()
-createInterface({ input: process.stdin }).on('line', (line) => {
+let closed = false
+createInterface({ input: process.stdin }).on('close', () => (closed = true)).on('line', (line) => {
   const msg = JSON.parse(line)
   const user = msg.message.content
   const n = ++turn
@@ -63,15 +64,18 @@ async function answer(n, user) {
   const cut = text.indexOf('},{') + 2 // the first cue complete, the second not yet
   out({ type: 'stream_event', event: { type: 'message_start', message: { usage: { cache_read_input_tokens: 3000 } } } })
   if (mode === 'slow' && !warm) {
+    // Notes once each piece is in the pipe, and holds the rest until the test says go: no race with its deadline.
     await sleep(delay)
-    out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: text.slice(0, cut) } } })
-    await sleep(delay * 10)
+    await new Promise((done) => process.stdout.write(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: text.slice(0, cut) } } }) + '\n', done))
+    note({ sent: 'cue', turn: n })
+    while (!existsSync(log + '.go') && !closed) await sleep(delay)
   } else {
     await sleep(delay)
     out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: text.slice(0, Math.max(cut, 1)) } } })
   }
   out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: text.slice(Math.max(cut, 1)) } } })
   out({ type: 'result', subtype: 'success', is_error: false, result: text, structured_output: plan, duration_api_ms: delay, ...usage(n, warm ? 0.0002 : 0.0005) })
+  if (mode === 'slow' && !warm) process.stdout.write('', () => note({ sent: 'result', turn: n }))
 }
 
 async function explain(user) {
