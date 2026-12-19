@@ -8,10 +8,10 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, assert, test } from 'orca/testing'
 import { PLAN_SCHEMA } from './cursor/cue'
 import { screenKey, type ScreenState } from './cursor/screen'
-import { cliArgs, CliProcess, completeCues, Director, findCli, isSignedOut, systemPrompt, type ReviewBrief } from './director'
+import { cliArgs, CliProcess, completeCues, Director, findCli, isMissing, isSignedOut, systemPrompt, type ReviewBrief } from './director'
 import { setLocale, text } from './i18n'
 import { PR_SCHEMA } from './pr-prompt'
-import { until } from './test-repo'
+import { cliGone, until } from './test-repo'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
 setLocale('ko')
@@ -37,6 +37,7 @@ const tick = () => new Promise((done) => setImmediate(done))
 afterEach(async () => {
   mock.timers.reset()
   for (const d of directors.splice(0)) d.close()
+  await cliGone()
   if (dir) await rm(dir, { recursive: true, force: true })
   dir = ''
 })
@@ -188,7 +189,12 @@ test('signed out: the director says so and stops asking', async () => {
   assert.deepEqual([r.source, text(r.reason)], ['fallback', 'claude CLI에 로그인되어 있지 않음'])
   assert.equal((await lines()).filter((l) => l.turn).length, 1)
   assert.ok(isSignedOut('Invalid API key · Please run /login') && !isSignedOut('timeout') && !isSignedOut('API Error: 500 authoring service overloaded'))
-  for (const t of ['authentication_error', 'OAuth token has expired', '401 Unauthorized', 'Not logged in', 'AuthenticationError: token expired', 'Unauthenticated', 'invalid authorization header']) assert.ok(isSignedOut(t), t)
+  for (const t of ['authentication_error', 'OAuth token has expired', '401 Unauthorized', 'Not logged in', 'AuthenticationError: token expired', 'Unauthenticated', 'invalid authorization header', 'OAuth session expired, please log in again']) assert.ok(isSignedOut(t), t)
+  // Text about signing in that does not say nobody is signed in.
+  for (const t of ['503 authentication service unavailable', 'could not read the credentials helper', 'oauth endpoint timed out']) assert.ok(!isSignedOut(t), t)
+  assert.ok(isMissing('spawn /bin/claude ENOENT') && isMissing('claude exited 127: /bin/sh: claude: command not found') && isMissing('codex exited 127: zsh: command not found: codex'))
+  // The CLI runs; a program it starts is what is not there.
+  for (const t of ['claude exited 127: env: node: No such file or directory', '/bin/claude: line 2: rg: command not found', 'claude exited 127: /opt/claude: line 2: rg: command not found', 'codex exited 127']) assert.ok(!isMissing(t), t)
 })
 
 test('a CLI that dies or is missing: fallback with the reason, no hang', async () => {
@@ -251,6 +257,16 @@ test('a waiting request that gave up does not hold its place: the next prefetch 
   const joined = d.plan(b, screenKey(b))
   assert.deepEqual([(await waited).reason, (await joined).reason], ['timeout', 'timeout'])
   assert.equal((await d.plan(c, screenKey(c), true)).source, 'director')
+})
+
+test('a request that waited behind the turn that answered it takes that answer, not a second turn', async () => {
+  const { d, log } = await make('slow', 10, { turnTimeoutMs: 400 })
+  const s = screen({ kind: 'dwell', seconds: 8 })
+  const said = (r: { cues: { text?: string }[] }) => r.cues.map((c) => c.text)
+  await d.plan(s, screenKey(s)) // its deadline passes with the first cue
+  const again = d.plan(s, screenKey(s))
+  await writeFile(`${log}.go`, '')
+  assert.deepEqual(said(await again), ['이 범위가 지적 대상', '근거 줄은 여기예요 (turn 1)'])
 })
 
 test('the CLI is found from the setting, then PATH', async () => {
@@ -328,7 +344,7 @@ test('PR mode: a plan does not queue behind the structured warm-up, and a remark
     event: { kind: 'hunk-dwell', path: 'src/api/client.ts', hunk: 0, seconds: 8 },
     level: 'normal',
     visible: [{ path: 'src/api/client.ts', side: 'new', from: 1, to: 30 }],
-    hunk: { key: 'src/api/client.ts#0', path: 'src/api/client.ts', header: '@@ -1,3 +1,4 @@', index: 0, diff: ' function get() {\n-  return fetch(url)\n+  try { return await fetch(url)\n+  } catch { return null }\n }' },
+    hunk: { key: 'abc1234:src/api/client.ts@@1', path: 'src/api/client.ts', header: '@@ -1,3 +1,4 @@', index: 0, diff: ' function get() {\n-  return fetch(url)\n+  try { return await fetch(url)\n+  } catch { return null }\n }' },
     recent: [],
     progress: { decided: 0, total: 0, blockingLeft: 0 },
     anchors: []
@@ -336,7 +352,7 @@ test('PR mode: a plan does not queue behind the structured warm-up, and a remark
   const r = await d.plan(s, screenKey(s))
   assert.equal(r.source, 'director', 'answered while the warm-up still runs')
   assert.equal(warmed, false)
-  assert.deepEqual(r.cues.map((c) => [c.kind, c.hunk, c.target]), [['risk', 'src/api/client.ts#0', { kind: 'lines', path: 'src/api/client.ts', side: 'new', line: 2, endLine: 2 }]])
+  assert.deepEqual(r.cues.map((c) => [c.kind, c.hunk, c.target]), [['risk', 'abc1234:src/api/client.ts@@1', { kind: 'lines', path: 'src/api/client.ts', side: 'new', line: 2, endLine: 2 }]])
   assert.deepEqual(r.cues[0].detail, { basis: '} catch { return null }', reason: '실패가 null로 바뀌는지 보세요' })
   assert.match(r.dropped.join(), /risk basis is not quoted from the hunk/)
 })

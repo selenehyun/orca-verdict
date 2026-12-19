@@ -10,7 +10,7 @@ import { fileWindows, type ExplainAsk } from './explain'
 import { cliProblem, explainArgs, explainPrompt, Explainer, STEPS_SCHEMA, toStep } from './explainer'
 import type { Step } from './format'
 import { setLocale, text } from './i18n'
-import { until } from './test-repo'
+import { cliGone, until } from './test-repo'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
 setLocale('ko')
@@ -30,6 +30,7 @@ const explainers: Explainer[] = []
 afterEach(async () => {
   mock.timers.reset()
   for (const e of explainers.splice(0)) e.close()
+  await cliGone()
   if (dir) await rm(dir, { recursive: true, force: true })
   dir = ''
 })
@@ -56,6 +57,10 @@ test('a path that needs quoting goes in as a JSON string, and the step the model
   const p = explainPrompt({ ...ask, finding: { ...ask.finding, file: 'a\nb.ts' }, files: [{ path: 'a\nb.ts', ref: 'head', from: 1, text: 'one\u2028two' }] })
   for (const s of ['head:"a\\nb.ts" L8', '=== head:"a\\nb.ts" (lines 1-1) ===', '1| one\\u2028two']) assert.ok(p.includes(s), s)
   assert.equal((toStep({ kind: 'code', path: '"a\\tb.ts"', ref: 'head', line: 1, note: 'n' }, 's') as { path: string }).path, 'a\tb.ts')
+  // A name that starts with a backslash: only one the question gave.
+  const odd = { kind: 'code', path: '\\odd.ts', ref: 'head', line: 1, note: 'n' }
+  assert.equal((toStep(odd, 's', (p) => p === '\\odd.ts') as { path: string }).path, '\\odd.ts')
+  assert.equal(typeof toStep(odd, 's', () => false), 'string')
 })
 
 test('big files are cut to merged windows around the places that matter', () => {

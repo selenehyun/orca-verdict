@@ -39,7 +39,7 @@ async function realDirector() {
       // Never one inside this checkout: the harness runs in it.
       const cli = await findCli(undefined, process.env, 'claude', root)
       if (!cli) throw new Error('REAL_DIRECTOR: no claude CLI outside this checkout')
-      d = new Director({ command: [cli], model: process.env.MODEL ?? 'claude-haiku-5-5', effort: 'low', brief, onUsage: (u, w) => console.log('USAGE', w ? 'warm' : 'turn', JSON.stringify(u)) })
+      d = new Director({ command: [cli], model: process.env.MODEL ?? 'claude-haiku-5-5', effort: 'low', brief, meter: () => (u, w) => console.log('USAGE', w ? 'warm' : 'turn', JSON.stringify(u)) })
       const t0 = performance.now()
       await d.start()
       console.log('DIRECTOR warm in', Math.round(performance.now() - t0), 'ms')
@@ -301,6 +301,8 @@ if (process.argv[5] === 'finding-ask') {
   assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
   process.exit(0)
 }
+// GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
+// verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
 if (process.argv[5] === 'gh') {
   const fs = await import('node:fs')
   const scene = process.argv[6]
@@ -1116,6 +1118,36 @@ if (process.argv[5] === 'popup') {
   await key('Escape', 'Escape')
   // The cursor off (check.sh runs this scene so): no paid director call, whatever happened above.
   if (level === 'off') check(!(await ev('window.__opens ?? 0')), 'with the cursor off no director opens')
+  // The code changes while a big brief still crosses in pieces: that opening ends, so nothing of it comes after the close.
+  await ev(`(() => {
+    const H = window.__handlers
+    const calls = (window.__calls = [])
+    const texts = {}
+    H['upload.part'] = async ({ token, text }) => (await new Promise((ok) => setTimeout(ok, 300)), (token ??= 'u' + Object.keys(texts).length), (texts[token] = (texts[token] ?? '') + text), { token })
+    H['director.open'] = async (x) => (calls.push('open ' + (x.upload ? JSON.parse(texts[x.upload]) : x).brief.code), { available: true, model: 'stub', effort: 'low' })
+    H['director.close'] = async () => (calls.push('close'), { ok: true })
+    H['director.plan'] = () => new Promise((ok) => (window.__answer = ok))
+    window.__head = (headSha, message) => { const r = JSON.parse(window.__text); window.__replace(JSON.stringify({ ...r, repo: { ...r.repo, headSha }, findings: r.findings.map((f) => (message ? { ...f, message, claim: undefined, explain: undefined } : f)) })) }
+    window.__head('a'.repeat(40), 'x'.repeat(30_000))
+  })()`)
+  await sleep(800)
+  await ev('window.__calls.length = 0')
+  await press('[data-anchor="header.level"]')
+  await press('.ac-menu button:nth-of-type(3)') // normal
+  await sleep(500)
+  await ev(`window.__head('b'.repeat(40))`)
+  await sleep(5000)
+  const calls = async () => (await ev('window.__calls')).map((c) => c.replace(/(\w)\1{39}/, '$1')).join(', ')
+  check((await calls()) === 'close, open b', `only the new code's director opens, after the close: ${await calls()}`)
+  // A plan asked of the director before the change answers late: it says nothing about the one there now.
+  await press('[data-anchor="row.post-not-idempotent"]')
+  for (let i = 0; i < 20 && !(await ev('!!window.__answer')); i++) await sleep(500)
+  check(await ev('!!window.__answer'), 'a plan is asked')
+  await ev(`window.__late = window.__answer; window.__head('c'.repeat(40))`)
+  await sleep(4000)
+  await ev(`window.__late({ cues: [], dropped: [], source: 'fallback', ms: 1, reason: 'director not open' })`)
+  await sleep(3000)
+  check((await calls()) === 'close, open b, close, open c', `a late answer of the ended director opens nothing: ${await calls()}`)
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's

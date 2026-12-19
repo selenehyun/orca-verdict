@@ -5,7 +5,7 @@ import { mkdir, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFil
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
-import { makeRepo, until } from './test-repo'
+import { cliGone, makeRepo, until } from './test-repo'
 import * as main from './worker'
 import { codeOf, setLocale, text } from './i18n'
 
@@ -17,6 +17,7 @@ let cleanup: string | undefined
 const roots: string[] = []
 afterEach(async () => {
   await worker?.deactivate()
+  await cliGone()
   if (cleanup) await rm(cleanup, { recursive: true, force: true })
   for (const r of roots.splice(0)) await rm(r, { recursive: true, force: true })
 })
@@ -239,18 +240,20 @@ test('director: other code is another session, with findings too, and a late ans
   const bin = await fakeCli('slow') // holds each plan until the go file
   const { w } = await withTab({ directorCliPath: bin })
   worker = w
-  const spawns = async () => (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').filter((l) => JSON.parse(l).spawn).length
   const at = (code: string) => w.request('director.open', { brief: { ...brief, code } })
+  const go = join(cleanup!, 'log.jsonl.go')
+  const plan = async (key: string) => (await w.request('director.plan', { screen, key })).source
   await at('head-a')
+  await writeFile(go, '')
+  assert.equal(await plan('a'), 'director')
   await at('head-a')
-  assert.equal(await spawns(), 1, 'the same code keeps its session')
-  const late = worker.request('director.plan', { screen, key: 'a' })
-  const next = await at('head-b')
-  assert.equal(await spawns(), 2)
+  assert.equal(await plan('a'), 'cache', 'the same code keeps its session')
+  await rm(go)
+  const late = plan('late')
+  assert.equal((await at('head-b')).available, true)
   await late // answered or not: the editor drops it
-  assert.equal(next.available, true)
-  await writeFile(join(cleanup!, 'log.jsonl.go'), '')
-  assert.equal((await worker.request('director.plan', { screen, key: 'b' })).source, 'director', 'the new one answers')
+  await writeFile(go, '')
+  assert.equal(await plan('a'), 'director', 'the new one answers, with nothing of the old')
   // With the cursor off the editor only closes it: an open still on its way ends with it.
   const opening = at('head-c')
   await worker.request('director.close', {})
@@ -270,6 +273,29 @@ test('director: no CLI or signed out → the editor is told, plans fall back to 
   assert.deepEqual([out.available, text(out.reason)], [false, 'claude CLI에 로그인되어 있지 않음'])
   const plan = await worker.request('director.plan', { screen, key: 'k' })
   assert.deepEqual([plan.source, plan.cues, text(plan.reason)], ['fallback', [], 'claude CLI에 로그인되어 있지 않음'])
+  // Signed in since, the same CLI: opening again starts a new one.
+  await writeFile(bin, (await readFile(bin, 'utf8')).replace(' signedout ', ' ok '), { mode: 0o755 })
+  assert.equal((await worker.request('director.open', { brief })).available, true)
+  assert.equal((await worker.request('director.plan', { screen, key: 'k' })).source, 'director')
+})
+
+test('a model call is booked on the review that asked, also when the tab shows another by the time it ends', async () => {
+  const bin = await fakeCli('slow') // holds the plan until the go file
+  const { host, w } = await withTab({ directorCliPath: bin })
+  worker = w
+  type Saved = { by: { cursor: Record<string, { calls: number }> } } | undefined
+  const calls = (key: string) => (host.data().storage[key] as Saved)?.by.cursor['claude-haiku-5-5'].calls
+  await worker.request('cost.bind', { key: 'cost:earlier' }) // takes what the tests before left unbooked
+  await worker.request('cost.bind', { key: 'cost:a' })
+  await worker.request('director.open', { brief })
+  await until(() => calls('cost:a') === 1, 'the warm-up is booked')
+  const plan = worker.request('director.plan', { screen, key: 'k' })
+  await until(async () => (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).includes('"sent":"cue"'), 'the plan is asked')
+  await worker.request('cost.bind', { key: 'cost:b' })
+  await writeFile(join(cleanup!, 'log.jsonl.go'), '')
+  await plan
+  await until(() => calls('cost:a') === 2 || calls('cost:b') !== undefined, 'the plan is booked')
+  assert.deepEqual([calls('cost:a'), calls('cost:b')], [2, undefined])
 })
 
 test('a CLI path set inside the review’s checkout starts for no role: the director and the explainer refuse it too', async () => {

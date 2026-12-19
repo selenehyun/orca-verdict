@@ -104,6 +104,8 @@ test('occurrences and definition come from the hunks: whole words only, the decl
   const cs = (text: string): ReviewFile[] => [{ path: 'x.cs', hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text }] }] }]
   for (const w of ['foreach', 'using', 'lock', 'fixed', 'elif']) assert.equal(definition(cs(`  ${w} (x) {`), w), undefined, w)
   for (const text of ['const lock = 1', '  async lock(key: string) {']) assert.equal(definition(cs(text), 'lock')?.line, 1, 'a name that is declared')
+  const ts = (text: string): ReviewFile[] => [{ ...cs(text)[0], path: 'x.ts' }]
+  for (const w of ['lock', 'using', 'fixed', 'synchronized', 'with', 'until', 'foreach']) assert.equal(definition(ts(`  ${w}(key: string) {`), w)?.line, 1, `a method named ${w}`)
   assert.equal(definition(files, 'baseUrl'), undefined, 'a constructor parameter is not found: no guess')
 })
 
@@ -134,6 +136,9 @@ test('file:line in text resolves to a file of this review (by suffix), with a ra
   assert.equal(refIn('see my notes.md:3', odd)?.path, 'docs/my notes.md')
   assert.equal(refIn('(결제.ts:3)', odd)?.path, 'src/결제.ts')
   assert.equal(refIn('./src/결제.ts:3', odd)?.path, 'src/결제.ts')
+  assert.equal(refIn('`other notes.md:3`', [{ ...config, path: 'docs/notes.md' }]), undefined, 'a quoted path with a space is another file')
+  assert.equal(refIn('`docs/my notes.md:3`', odd)?.path, 'docs/my notes.md')
+  assert.equal(refIn('`x` in src/결제.ts:3', odd)?.path, 'src/결제.ts', 'after a closed quote')
   const two = ['src/client.ts', 'other/client.ts', 'other/deep/x.ts'].map((path) => ({ ...config, path }))
   assert.equal(refIn('other\\client.ts:4', two)?.path, 'other/client.ts', 'as Windows writes it')
   assert.equal(refIn('.\\deep\\x.ts:4', two)?.path, 'other/deep/x.ts')

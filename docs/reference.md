@@ -376,7 +376,7 @@ A `decide` finding comes back `accepted` with `decision.choice`: fix it that way
 
 ```sh
 sh scripts/check.sh                # no symlinks, tsc, test, check, validate, release-entry, the stale bundle and README checks and smoke, once before pushing
-npx -p typescript tsc -p .
+npx -p typescript@7.1.2 tsc -p .
 orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
 orca plugin check . --json
 orca plugin validate . --json       # must show no warnings: src/validate.test.ts fails the tests otherwise

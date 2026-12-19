@@ -3,7 +3,7 @@
 // `refresh` after it renders; everything else about the cursor lives here.
 import { anchorKey, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
-import { inPopup, edgeOf, followStep, labelBox, overlaps, placeBeside, placeClear, shapeFor, type Beside, type Rect } from '../../src/cursor/geometry'
+import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, shapeFor, type Beside, type Rect } from '../../src/cursor/geometry'
 import { guideFrame, isJumpKey } from '../../src/cursor/geometry'
 import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, type Place, type Quote, type Selected } from '../../src/cursor/interact'
@@ -333,6 +333,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** A cue's words, unless they repeat the visible card (rules and the director alike). A walkthrough
    *  step's label keeps only its counter (`1/6`): the step card beside it already says the rest. */
   function fresh(cue: Planned): string | undefined {
+    const own = freshText(cue)
+    return own && keyLabel(own) // the rules, the tutorial and the director all write macOS's keys
+  }
+  function freshText(cue: Planned): string | undefined {
     if (!cue.text || cue.source === 'tutorial') return cue.text
     const step = cue.source === 'walk' ? /^(\d+\/\d+) · (.+)$/s.exec(cue.text) : null
     if (cue.source === 'walk' && !step) return cue.text
@@ -460,7 +464,7 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   function present(cue: Planned | null, form: Cue['form'], rect: Rect, edge?: 'top' | 'bottom', override?: Words) {
     const appearing = !renderer.visible
-    const own = cue && !cue.phase ? fresh(cue) : cue?.text
+    const own = cue && !cue.phase ? fresh(cue) : keyLabel(cue?.text ?? '')
     let words = override ?? (cue && own ? wordsOf(cue, own) : undefined)
     // A label that only repeats the card shows as the pointer alone.
     if (form === 'label' && !words) form = 'pointer'
@@ -787,8 +791,12 @@ export function mountCursor(host: CursorHost): CursorApi {
     return (code?.files === r.files && code.head === head ? code : (code = { files: r.files, head, key: codeKey(r, head) })).key
   }
   const codeNow = () => ((r) => (r ? codeOfReview(r) : told))(host.review())
+  /** Ends an opening that still sends its brief (pieces, rate limits): arriving after the close it would open the old code again. */
+  let sending = new AbortController()
   function reopenDirector() {
     opening++
+    sending.abort()
+    sending = new AbortController()
     director = null
     summaries = new Map()
     lastKey = ''
@@ -827,8 +835,9 @@ export function mountCursor(host: CursorHost): CursorApi {
       findings: r.findings.map((f) => ({ id: f.id, severity: levelOf(r, f.severity).label, title: f.title, claim: claimOf(f)?.text ?? f.message, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}) })),
       ...(pr ? { pr } : {})
     }
+    const { signal } = sending
     const open = (timeoutMs: number) =>
-      sent('director.open', { brief }, { timeoutMs }).catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }) as DirectorStatus)
+      sent('director.open', { brief }, { timeoutMs, signal }).catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }) as DirectorStatus)
     const got = await open(60_000)
     if (gen !== opening) return
     setDirector(got, r)

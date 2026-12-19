@@ -46,6 +46,14 @@ test('since last looked: a new fix, a new agent answer and changed lines outside
   assert.deepEqual(deltaOf(r, seen, changed).fixed, ['b1'])
 })
 
+test('an outside change that only swaps one emoji for another is new again', () => {
+  const r = load()
+  const light = (text: string): ReviewFile[] => [{ path: 'src/far.ts', hunks: [{ header: '@@ -40,0 +41 @@', lines: [{ type: 'add', newNo: 41, text }] }] }]
+  const seen = markSeen(snapshot(r, at, 'abc1234'), r, deltaItems(deltaOf(r, snapshot(r, at, 'abc1234'), light("'🔴'")), [])[0])
+  assert.deepEqual(deltaOf(r, seen, light("'🔴'")).outside.length, 0)
+  assert.deepEqual(deltaOf(r, seen, light("'🟢'")).outside.length, 1)
+})
+
 test('fix verdict: OK keeps the decision; Fix again un-submits it so the next hand-off is a new submission; undo puts it back', () => {
   let r = load()
   r = reduce(r, { type: 'accept', ids: ['b2'], at }).review

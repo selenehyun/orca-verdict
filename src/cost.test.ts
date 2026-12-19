@@ -66,7 +66,7 @@ test('agent usage from MCP: numbers checked, reports added up', () => {
 test('the CLI process reports each turn’s usage, the warm-up marked', async () => {
   const stub = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url))
   const seen: { cost: number; warm: boolean }[] = []
-  const e = new Explainer({ command: [process.execPath, stub, 'ok', '5', join(tmpdir(), `cost-${Date.now()}.jsonl`)], model: 'claude-sonnet-5-5', effort: 'low', onUsage: (u, warm) => seen.push({ cost: u.models[0].costUsd, warm }) })
+  const e = new Explainer({ command: [process.execPath, stub, 'ok', '5', join(tmpdir(), `cost-${Date.now()}.jsonl`)], model: 'claude-sonnet-5-5', effort: 'low', meter: () => (u, warm) => seen.push({ cost: u.models[0].costUsd, warm }) })
   const ask = { requestId: 'r-cost', choice: 'why' as const, finding: { id: 'f', title: 't', severity: 'nit', file: 'src/api/client.ts', line: 8, message: 'm', claim: 'c' }, steps: [], files: [] }
   await e.ask(ask, () => {})
   e.close()

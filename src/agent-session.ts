@@ -526,8 +526,9 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     let s = sessions.get(panel.id)
     const head = brief.pr && brief.code
     const code = `${brief.pr ? 'pr ' : ''}${brief.code ?? ''}`
-    // Other code is a new prompt and a new warm-up: a fresh process, not setBrief. Only the same approved CLI in the same checkout.
-    if (s && run.cli && s.director.opts.command[0] === run.cli && s.director.opts.checkout === checkout && s.status.model === model && s.status.effort === effort && s.code === code) {
+    // Other code is a new prompt and a new warm-up: a fresh process, not setBrief. Only the same approved CLI in the same checkout,
+    // and not one that gave up (signed out): opening again is how the person tries once more.
+    if (s && run.cli && !s.director.unavailable && s.director.opts.command[0] === run.cli && s.director.opts.checkout === checkout && s.status.model === model && s.status.effort === effort && s.code === code) {
       s.director.setBrief(brief)
       s.used = Date.now()
       // The editor asks again for the PR warm-up's answer: it waits here, not on its first open.
@@ -543,7 +544,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
       sessions.delete(panel.id)
       return status
     }
-    const director = new Director({ command: [cli], model, effort, brief, checkout, onUsage: costTo(orca, panel.id, brief.pr ? 'cursor·pr' : 'cursor'), ...(stored ? { prWarm: stored } : {}) })
+    const director = new Director({ command: [cli], model, effort, brief, checkout, meter: () => costTo(orca, panel.id, brief.pr ? 'cursor·pr' : 'cursor'), ...(stored ? { prWarm: stored } : {}) })
     s = { director, status: { available: true, cli, model, effort }, used: Date.now(), code }
     // The one it replaces: closed, or its process is left running.
     sessions.get(panel.id)?.director.close()
@@ -637,7 +638,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     }
     had?.explainer.close()
     if (!cli) return explainers.delete(panel), missing
-    const explainer = new Explainer({ command: [cli], agent, model, effort, checkout, onUsage: costTo(orca, panel, 'explain') })
+    const explainer = new Explainer({ command: [cli], agent, model, effort, checkout, meter: () => costTo(orca, panel, 'explain') })
     explainers.set(panel, { explainer, used: Date.now() })
     startReaper()
     return explainer
@@ -671,14 +672,17 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
 
   orca.panels.handle('cost.bind', ({ key }, { panel }) => {
     if (!/^cost:[A-Za-z0-9_-]{1,90}$/.test(key)) throw new Error('bad ledger key')
-    costKeys.set(panel.id, key)
-    for (const c of costEarly.get(panel.id) ?? []) addCost(orca, panel.id, c)
-    costEarly.delete(panel.id)
+    const book = bookOf(panel.id)
+    // Another review in the same editor: calls still running keep the book they were asked under.
+    if (book.key && book.key !== key) return books.set(panel.id, { key, early: [] }), { ok: true }
+    book.key = key
+    for (const c of book.early.splice(0)) addCost(orca, book, c)
     return { ok: true }
   })
 
   orca.panels.handle('explain.cancel', async ({ requestId, finding }, { panel }) => {
-    const hit = checks.get(requestId)?.cancel(requestId) ?? false
+    const hit = checks.get(requestId)
+    hit?.cancel()
     if (!hit) explainers.get(panel.id)?.explainer.cancel(requestId)
     // It may still be getting ready (settings, workspace): it stops before it starts.
     if (!hit) (cancelled.add(requestId), setTimeout(() => cancelled.delete(requestId), 60_000))
@@ -694,6 +698,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     const ws = await deps.tabWs(panel.id)
     const { model, effort, cli, missing } = await runnerFor(panel.id, 'director', ws.path)
     if (!cli) throw new Error(missing)
+    const book = costTo(orca, panel.id, 'skills')
     // Through spawnCli, as every role: the CLI is checked again as it starts.
     const stdout = await new Promise<string>((resolve, fail) => {
       const child = spawnCli([cli], listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, checkout: ws.path })
@@ -732,7 +737,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     const out = parseListOutput(stdout)
     if (typeof out === 'string') throw new Error(out)
     const usage = usageOf(out.result)
-    if (usage) costTo(orca, panel.id, 'skills')(usage, false)
+    if (usage) book(usage, false)
     orca.log(`skills list (${model}): ${out.list.length} skills, ${usage ? `$${usage.models.reduce((a, m) => a + m.costUsd, 0).toFixed(4)}, ${usage.ms} ms` : 'no usage'}`)
     return { list: out.list, agent: 'claude' }
   })
@@ -748,22 +753,27 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
   })
 }
 
-/** Each editor's review ledger key (`cost.bind`), and the calls that landed before it said. */
-const costKeys = new Map<string, string>()
-const costEarly = new Map<string, { source: Source; usage: CallUsage; warm: boolean }[]>()
+type Cost = { source: Source; usage: CallUsage; warm: boolean }
+/** The review each editor shows: its ledger key (`cost.bind`), and the calls that landed before it said. */
+type Book = { key?: string; early: Cost[] }
+const books = new Map<string, Book>()
+const bookOf = (panel: string): Book => books.get(panel) ?? books.set(panel, { early: [] }).get(panel)!
 let costChain = Promise.resolve()
 /** Each model call is added to its editor's review ledger here, in one queue, so two editors on one
  *  review never lose a call and a call that ends after its editor closed still counts. The editors
  *  see it through storage's onDidChange. */
-function addCost(orca: OrcaWorkerApi, panel: string, c: { source: Source; usage: CallUsage; warm: boolean }) {
-  const key = costKeys.get(panel)
-  if (!key) return void costEarly.set(panel, [...(costEarly.get(panel) ?? []), c].slice(-50))
+function addCost(orca: OrcaWorkerApi, book: Book, c: Cost) {
+  const { key } = book
+  if (!key) return void (book.early = [...book.early, c].slice(-50))
   costChain = costChain
     .then(async () => orca.storage.set(key, addCall(asLedger(await orca.storage.get(key)), c.source, c.usage, c.warm)))
     .catch((e: unknown) => orca.log(`cost not saved: ${String(e)}`))
 }
-/** Each model call's usage goes to the editor that caused it, which keeps the review's running cost. */
-const costTo = (orca: OrcaWorkerApi, panel: string, source: Source) => (usage: CallUsage, warm: boolean) => addCost(orca, panel, { source, usage, warm })
+/** Made as a call is asked: its usage goes to the review the editor shows now, not to the one it shows when the answer comes. */
+const costTo = (orca: OrcaWorkerApi, panel: string, source: Source) => {
+  const book = bookOf(panel)
+  return (usage: CallUsage, warm: boolean) => addCost(orca, book, { source, usage, warm })
+}
 
 function startReaper() {
   reaper ??= setInterval(() => {
@@ -781,7 +791,7 @@ export function closeRequests(): void {
   sessions.clear()
   for (const x of explainers.values()) x.explainer.close()
   explainers.clear()
-  for (const c of checks.values()) c.close()
+  for (const c of checks.values()) c.cancel()
   checks.clear()
   if (reaper) clearInterval(reaper)
   reaper = undefined

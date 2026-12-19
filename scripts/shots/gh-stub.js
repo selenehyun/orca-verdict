@@ -32,7 +32,6 @@ Object.assign(window.__handlers, {
     for (const step of ['fetch', 'create', 'checkout']) { say(step); await slow(900); if (step === 'checkout' && q.get('local') === 'fail') throw new Error("gh pr checkout: fatal: 'feat/verdict-sync' is already checked out at '/Users/me/verdict-sandbox'") }
     say('open'); await slow(500); return { file: 'x', workspaceId: 'ws-new', created: true }
   },
-  'gh.repo': async () => (q.get('norepo') ? {} : { owner: 'selenehyun', repo: 'verdict-sandbox' }),
   'gh.avatar': async () => (q.get('avatars') === 'fail' ? {} : { data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#6e40c9"/><circle cx="20" cy="16" r="8" fill="#f2cc60"/><rect x="8" y="27" width="24" height="13" rx="6" fill="#f2cc60"/></svg>') }),
   'gh.load': async () => (await slow(150), answer()),
   'gh.reload': async () => (await slow(100), answer()),

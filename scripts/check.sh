@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 # Orca refuses to load or install a plugin that holds a symlink or submodule; validate does not say so.
 files=$(git ls-files -s)
 if echo "$files" | grep -E '^1[26]0000 '; then echo 'a tracked symlink or submodule (above): Orca refuses the plugin, commit a real file' >&2; exit 1; fi
-npx -p typescript tsc -p .
+npx -y -p typescript@7.1.2 tsc -p .
 orca plugin test . --json
 orca plugin check . --json
 # A frame entry that is missing, or that a module imports (Orca answers that import with HTML: a blank editor); check does not say so.

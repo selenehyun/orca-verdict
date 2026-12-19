@@ -4,7 +4,8 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { execProgram, outside, spawnCli, gitChangedSince, gitDiff, gitShow, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run } from './git'
+import { findCli } from './director'
+import { execProgram, findPrograms, outside, spawnCli, starts, gitChangedSince, gitDiff, gitShow, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run } from './git'
 import { ownFiles, sideText } from './gh-model'
 import { diffTexts, ghExec } from './github'
 import { makeRepo } from './test-repo'
@@ -87,6 +88,47 @@ test('a file turned into a symlink is one file with both sides, not two with one
   assert.deepEqual(parseUnifiedDiff(diff), [
     { path: 'f', hunks: [{ header: '@@ -1,2 +1,1 @@', lines: [{ type: 'del', oldNo: 1, text: 'a' }, { type: 'del', oldNo: 2, text: 'b' }, { type: 'add', newNo: 1, text: 'target' }] }] }
   ])
+})
+
+test('a file name that starts with U+FEFF keeps it in a quoted path', () => {
+  const diff = ['diff --git "a/\\357\\273\\277a.ts" "b/\\357\\273\\277b.ts"', 'similarity index 100%', 'rename from "\\357\\273\\277a.ts"', 'rename to "\\357\\273\\277b.ts"', ''].join('\n')
+  assert.deepEqual(parseUnifiedDiff(diff).map((f) => [f.previousPath, f.path]), [['\ufeffa.ts', '\ufeffb.ts']])
+})
+
+test('git show tells a file that is not at the ref from one git could not read; a name may start with a backslash', async () => {
+  const { root, git } = await makeRepo()
+  try {
+    await writeFile(join(root, '\\odd.ts'), 'odd\n')
+    await writeFile(join(root, 'big.txt'), 'x'.repeat(9 * 1024 * 1024))
+    await git('add', '-A')
+    await git('commit', '-qm', 'odd names')
+    assert.equal(await gitShow(root, 'HEAD', '\\odd.ts'), 'odd\n')
+    await assert.rejects(gitShow(root, 'HEAD', 'nope.ts'), /git\.noPath/)
+    await assert.rejects(gitShow(root, 'HEAD', 'big.txt'), /git show failed: .*maxBuffer/)
+    await assert.rejects(gitShow(root, 'HEAD', '\\..\\x'), /inside the repository/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a git, gh or agent CLI that is there but may not run says so, and gives way to the next one', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'denied-')))
+  const was = process.env.PATH
+  try {
+    for (const folder of ['denied', 'good']) await mkdir(join(dir, folder))
+    await writeFile(join(dir, 'plain'), '', { mode: 0o644 })
+    for (const name of ['git', 'gh', 'claude']) await writeFile(join(dir, 'denied', name), `#!${join(dir, 'plain')}\n`, { mode: 0o755 })
+    await writeFile(join(dir, 'good', 'claude'), '#!/bin/sh\n', { mode: 0o755 })
+    const code = (PATH: string) => new Promise((ok) => execProgram('git', [], { env: { PATH } }, (e) => ok((e as { code?: unknown } | null)?.code)))
+    assert.equal(await code(join(dir, 'denied')), 'EACCES')
+    const both = findPrograms('claude', `${join(dir, 'denied')}:${join(dir, 'good')}:${join(dir, 'good')}`)
+    assert.deepEqual(both, [join(dir, 'denied', 'claude'), join(dir, 'good', 'claude')])
+    assert.deepEqual([await starts(both[0]), await starts(both[1])], [false, true])
+    assert.equal(await findCli('', { PATH: `${join(dir, 'denied')}:${join(dir, 'good')}` }), join(dir, 'good', 'claude'))
+  } finally {
+    process.env.PATH = was
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 test('only plain refs reach git', () => {

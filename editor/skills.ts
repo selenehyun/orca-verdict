@@ -34,7 +34,7 @@ const ASK_WAIT_MS = 120_000
 /** A session that was just opened is waited for (STARTING_MS in src/handoff.ts). */
 const SEND = { timeoutMs: 90_000 }
 const askTimers = new Map<string, ReturnType<typeof setTimeout>>()
-/** Sessions asked for their list by this editor (a refresh asks again). */
+/** Asked for their list by this editor, per session and review: each review file gets its own answer (a refresh asks again). */
 const asked = new Set<string>()
 let filter: string | undefined
 /** Why the last ask did not reach the session; shown instead of the endless 받는 중. */
@@ -51,6 +51,7 @@ export function mountSkills(next: SkillsHost) {
 }
 
 const whereOf = (tags: string[]): SkillsWhere => ({ ...host.where(), review: { tags } })
+const askOf = (s: { terminalId: string }, r: Review) => `${s.terminalId}\n${r.id ?? r.title}`
 /** The session's own list: one another session reported does not count. */
 const listOf = (r: Review) => {
   const s = host.session()
@@ -61,17 +62,17 @@ const listOf = (r: Review) => {
 async function ask(force = false, pressed = false) {
   const r = host.review()
   const s = host.session()
-  if (!r || !s || (!force && (asked.has(s.terminalId) || listOf(r)))) return
+  if (!r || !s || (!force && (asked.has(askOf(s, r)) || listOf(r)))) return
   failed = ''
-  asked.add(s.terminalId)
+  const id = askOf(s, r)
+  asked.add(id)
   // A session that never reports (busy, or it ignored the ask) stops counting as on its way: refresh shows again.
-  clearTimeout(askTimers.get(s.terminalId))
-  askTimers.set(s.terminalId, setTimeout(() => {
-    const now = host.review()
-    if (asked.has(s.terminalId) && !(now && now.skills?.session === s.terminalId)) (asked.delete(s.terminalId), host.render())
+  clearTimeout(askTimers.get(id))
+  askTimers.set(id, setTimeout(() => {
+    if (asked.delete(id)) host.render()
   }, ASK_WAIT_MS))
   await ofTab((tags) => tab('skills.ask', { ...whereOf(tags), session: s.terminalId, ...(force ? { force } : {}), ...(pressed ? { pressed } : {}) }, SEND)).catch((e: Error) => {
-    asked.delete(s.terminalId) // the next open asks again
+    asked.delete(id) // the next open asks again
     failed = textOf(why(e))
     if (force || pressed || codeOf(why(e)) !== 'handoff.retryInWorkspace') host.flash(failed) // unfocused: the popover says it
     host.render()
@@ -97,7 +98,11 @@ function loadCache(): Promise<void> {
       loading = undefined
       host.render()
     },
-    () => void (loading = undefined)
+    () => {
+      if (cacheKey !== key) return
+      cache = {} // not the workspace's before
+      loading = undefined
+    }
   ))
 }
 function remember(agent: string, list: Skill[]) {
@@ -152,7 +157,7 @@ function shown(r: Review): { list?: Skill[]; refreshing: boolean } {
     return { list: mergeSkills(fresh, scanned), refreshing: false }
   }
   const list = cache[s?.agent ?? 'claude']?.list
-  const pending = s ? asked.has(s.terminalId) : bg === 'running'
+  const pending = s ? asked.has(askOf(s, r)) : bg === 'running'
   return list || scanned.length ? { list: mergeSkills(list, scanned), refreshing: pending } : { refreshing: false }
 }
 
@@ -191,7 +196,7 @@ function popover(r: Review): HTMLElement {
     : btn(t('skills.refresh'), { class: 'link' }, () => void (s ? ask(true) : background(true)).then(() => host.render()))
   pop.append(h('div', { class: 'skills-head' }, h('b', {}, t('skills.button')), refresh))
   if (!list) {
-    const pending = s ? asked.has(s.terminalId) : bg === 'running'
+    const pending = s ? asked.has(askOf(s, r)) : bg === 'running'
     if (failed && !pending) pop.append(h('p', { class: 'hint', role: 'alert' }, failed))
     else if (pending) pop.append(h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.loading')))
     // Nothing to list and nothing on its way (no workspace for the background call): open the agent.

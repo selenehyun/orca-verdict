@@ -458,7 +458,8 @@ export function snapshot(r: Review, at: string, snap?: string): Seen {
  *  works on), and its lines. */
 function hunkId(path: string, at: string, lines: DiffLine[]) {
   let h = 5381
-  for (const c of `${path}\n${at}\n` + lines.map((l) => `${l.type[0]}${l.text}`).join('\n')) h = ((h << 5) + h + c.charCodeAt(0)) | 0
+  const text = `${path}\n${at}\n` + lines.map((l) => `${l.type[0]}${l.text}`).join('\n')
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0 // every unit: an emoji is two
   return `${path}:${(h >>> 0).toString(36)}`
 }
 

@@ -35,7 +35,7 @@ export type Planned = Cue & { source: Source; screen: number; batch: number; /**
 export type EndReason = 'done' | 'until' | 'input' | 'preempted' | 'replaced' | 'stale' | 'cancelled' | 'typing' | 'off' | 'dismissed'
 export type Ended = { cue: Planned; reason: EndReason }
 export type DropReason = 'stale' | 'off' | 'typing' | 'repeat' | 'rate' | 'replaced' | 'cancelled' | 'input'
-export type UserKind = 'click' | 'key' | 'scroll' | 'dwell' | 'decision'
+export type UserKind = 'click' | 'key' | 'scroll' | 'decision'
 
 type Policy = { speakGapMs: number; moveGapMs: number }
 /** Per level: two cues that speak (labels) at least `speakGapMs` apart (a label over budget is
@@ -199,7 +199,7 @@ export class CueEngine {
         if (sameCue(a.cue, first)) {
           if (first.text && first.text !== a.cue.text) {
             a.cue.text = first.text
-            if (a.cue.form === 'label' || a.cue.phase === 'say') {
+            if (speaks(a.cue) || a.cue.phase === 'say') {
               this.said.add(saidKey({ target: a.cue.target, text: first.text, kind: first.kind, hunk: first.hunk }))
               a.holdUntil = Math.max(a.holdUntil, t + readMs(first.text))
               if (a.end !== null) a.end = Math.max(a.end, a.holdUntil)
@@ -211,7 +211,8 @@ export class CueEngine {
           this.onDrop(first, 'replaced')
           planned = planned.slice(1)
           this.liveBatch = batch // the rest of the plan follows as this cue's own
-        } else {
+        } else if (!this.refuse(first, t)) {
+          // Only for a plan that can start: a refused one would leave the screen without either.
           a.end = Math.min(a.end ?? Infinity, Math.max(t, a.holdUntil))
           a.replaced = true
         }
@@ -229,7 +230,7 @@ export class CueEngine {
   }
 
   /** Something the person did: it ends cues waiting for it, and a click or key ends any hint. */
-  user(kind: UserKind, target?: string) {
+  user(kind: UserKind) {
     const a = this.active?.cue
     const acted = kind === 'click' || kind === 'key' || kind === 'decision'
     if (acted) this.lastAct = this.now()
@@ -244,8 +245,7 @@ export class CueEngine {
         (u === 'key' && kind === 'key') ||
         (u === 'input' && (kind === 'click' || kind === 'key')) ||
         (u === 'scroll' && kind === 'scroll') ||
-        (u === 'decision' && kind === 'decision') ||
-        (u === 'dwell' && kind === 'dwell' && target === anchorKey(a.target))
+        (u === 'decision' && kind === 'decision')
       if (match) this.finish('until')
       else if (!manual(a) && acted && a.form !== 'idle' && a.form !== 'scroll-hint' && !(kind === 'click' && a.priority >= PRIORITY.answer)) this.finish('input')
     }

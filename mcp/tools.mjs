@@ -4850,6 +4850,7 @@ var bothSides = (f) => {
 var REQUEST_KINDS = ["more", "trace", "question"];
 var ANSWER_CHOICES = ["why", "path", "fix", "more"];
 var isRepoPath = (v) => typeof v === "string" && v.trim() !== "" && !/^[\\/]|^[A-Za-z]:/.test(v) && !v.split(/[\\/]/).includes("..") && !v.includes("\0");
+var isTreePath = (v) => typeof v === "string" && isRepoPath(v.replace(/^\\+/, ""));
 var isRepoSlug = (owner, repo) => typeof owner === "string" && /^[A-Za-z0-9_-]+$/.test(owner) && typeof repo === "string" && /^[A-Za-z0-9._-]+$/.test(repo) && repo !== "." && repo !== "..";
 var unconfirmedOf = (o) => o.unconfirmed === true ? { unconfirmed: true } : {};
 var MAX_ERRORS = 20;
@@ -5043,7 +5044,7 @@ function parseReview(text2) {
           }
         }
       }
-      const explain = f.explain === void 0 ? void 0 : parseExplain(f.explain, `${at2}.explain`, err, (m) => repaired.push(m));
+      const explain = f.explain === void 0 ? void 0 : parseExplain(f.explain, `${at2}.explain`, err, (m) => repaired.push(m), (path) => newLines.has(path));
       const undoneAt = str2(f, "undoneAt", at2, true);
       const v4 = parseV4(f, at2, err);
       if (id && file && isLineNo(line) && ftitle && message !== void 0)
@@ -5270,12 +5271,12 @@ function parseThread(raw, at2, err) {
   return out;
 }
 function parseExplain(raw, at2, err, fix = () => {
-}) {
+}, shown = () => false) {
   if (!isObj3(raw)) return err(`${at2}: expected { steps, requests }`), void 0;
   const list = (key) => raw[key] === void 0 ? [] : Array.isArray(raw[key]) ? raw[key] : (err(`${at2}.${key}: expected an array`), []);
   const place = (o, pat) => {
     const bad = (m) => (err(`${pat}${m}`), void 0);
-    if (!isRepoPath(o.path)) return bad(".path: expected a path inside the repository");
+    if (!isRepoPath(o.path) && !(isTreePath(o.path) && shown(o.path))) return bad(".path: expected a path inside the repository");
     if (!oneOf(REFS, o.ref)) return bad('.ref: expected "base" or "head"');
     if (!isLineNo(o.line)) return bad(".line: expected a positive integer");
     if (o.endLine !== void 0 && (!isLineNo(o.endLine) || o.endLine < o.line)) return bad(".endLine: expected an integer >= line");
@@ -5626,21 +5627,21 @@ function* programs(name, path, more, tops) {
     }
   }
 }
+var unstartable = (e) => !!e && !!e.syscall?.startsWith("spawn") && !["EAGAIN", "EMFILE", "ENFILE", "ENOMEM", "E2BIG"].includes(String(e.code));
 var pathOr = (path) => path ?? (WIN ? "" : "/usr/bin:/bin");
 function execProgram(name, args, options, done, stdin) {
   const avoid = [fullPath(options.cwd ?? "."), ...args[0] === "-C" && args[1] ? [fullPath(options.cwd ?? ".", args[1])] : []];
   const tops = checkoutsOf(avoid);
   const files = isAbsolute(name) ? [name].filter((f) => fits(f, tops)).values() : programs(name, pathOr((options.env ?? process.env).PATH), [], tops);
   const env = envFor(tops, options.env);
-  const unstartable = (e) => !!e && !!e.syscall?.startsWith("spawn") && !["EAGAIN", "EMFILE", "ENFILE", "ENOMEM", "E2BIG"].includes(String(e.code));
   const start = (failed) => {
     const file = files.next().value;
-    if (!file) return void done(Object.assign(failed ?? new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
+    if (!file) return void done(failed ?? Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
     let child;
     try {
-      child = execFile(file, args, { ...options, env }, (e, out, err) => unstartable(e) ? start(e) : done(e, out, err));
+      child = execFile(file, args, { ...options, env }, (e, out, err) => unstartable(e) ? start(failed ?? e) : done(e, out, err));
     } catch (e) {
-      return unstartable(e) ? start(e) : void done(e, "", "");
+      return unstartable(e) ? start(failed ?? e) : void done(e, "", "");
     }
     if (stdin !== void 0) {
       child.stdin?.on("error", () => {
@@ -5657,7 +5658,7 @@ function gitPath(s, prefix = "") {
   const q = /^"((?:[^"\\]|\\.)*)"/.exec(s);
   const bytes2 = [];
   for (const [seg, e] of q?.[1].matchAll(/\\([0-7]{3}|.)|[^\\]+/g) ?? []) bytes2.push(...e === void 0 ? new TextEncoder().encode(seg) : [/^[0-7]/.test(e) ? parseInt(e, 8) : (C_ESC[e] ?? e).charCodeAt(0)]);
-  const path = q ? new TextDecoder().decode(new Uint8Array(bytes2)) : s.replace(/\t$/, "");
+  const path = q ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(new Uint8Array(bytes2)) : s.replace(/\t$/, "");
   return prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path;
 }
 function headerPath(rest) {
@@ -5734,12 +5735,12 @@ function parseUnifiedDiff(diff) {
 async function gitShow(cwd, ref, path) {
   const refs = ref.split("...");
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error("ref must be a plain git ref");
-  if (!isRepoPath(path)) throw new Error("path must be inside the repository");
+  if (!isTreePath(path)) throw new Error("path must be inside the repository");
   const at2 = refs.length === 2 ? (await run(cwd, ["merge-base", ...refs])).trim() : ref;
-  const text2 = await new Promise((resolve3) => execProgram("git", ["-C", cwd, "show", `${at2}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => resolve3(error ? void 0 : stdout)));
-  if (text2 !== void 0) return text2;
+  const { error, text: text2 } = await new Promise((resolve3) => execProgram("git", ["-C", cwd, "show", `${at2}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error2, text3) => resolve3({ error: error2, text: text3 })));
+  if (!error) return text2;
   const listed = await run(cwd, ["ls-tree", "--name-only", at2, "--", literal2(path)]).catch(() => void 0);
-  throw new Error(listed?.trim() === "" ? coded("git.noPath", { path, ref }) : `${path} is not in ${ref}`);
+  throw new Error(listed?.trim() === "" ? coded("git.noPath", { path, ref }) : `git show failed: ${error.message}`);
 }
 function gitDiff(cwd, base, head) {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error("base and head must be plain git refs"));
@@ -5801,7 +5802,7 @@ var PLAN_SCHEMA = {
           target: { type: "string" },
           text: { type: "string" },
           durationMs: { type: "integer" },
-          until: { type: "string", enum: ["time", "click", "key", "input", "scroll", "dwell"] },
+          until: { type: "string", enum: ["time", "click", "key", "input", "scroll"] },
           arrive: { type: "string", enum: ["", ...ARRIVES] }
         },
         required: ["form", "target", "text", "durationMs", "until", "arrive"],

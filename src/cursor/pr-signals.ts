@@ -142,8 +142,9 @@ const reads = (e: CursorEvent) => e.kind === 'select' || e.kind === 'dwell' || (
 export class StartGate {
   private state: 'waiting' | 'shown' | 'done' = 'waiting'
   private read = false
-  /** Its moment came while there was no start order to show. */
-  private due = false
+  /** What was seen so far, at any level: the longest idle since the open, and a skim. */
+  private idle = 0
+  private skimmed = false
 
   get shown() {
     return this.state === 'shown'
@@ -152,10 +153,11 @@ export class StartGate {
   event(e: CursorEvent, level: Level): 'show' | 'hide' | null {
     if (e.kind === 'select') return this.stop()
     if (reads(e)) this.read = true
-    if (this.state !== 'waiting' || level === 'off') return null
-    // Quiet waits for the longer stretch. `open` only: idle after reading is someone thinking, not someone lost.
-    const idle = e.kind === 'idle' && e.since === 'open' && e.seconds >= (level === 'quiet' ? IDLE_S[1] : IDLE_S[0])
-    if (!idle && !(e.kind === 'skim' && !this.read)) return null
+    // `open` only: idle after reading is someone thinking, not someone lost.
+    if (e.kind === 'idle' && e.since === 'open') this.idle = Math.max(this.idle, e.seconds)
+    else if (e.kind === 'skim') this.skimmed = true
+    else return null
+    if (this.state !== 'waiting' || !this.due(level)) return null
     this.state = 'shown'
     return 'show'
   }
@@ -167,13 +169,12 @@ export class StartGate {
 
   /** Due, but there is no start order for this head (not yet, or the head changed under the card): ready() shows it. */
   wait() {
-    if (this.state === 'shown') ((this.state = 'waiting'), (this.due = true))
+    if (this.state === 'shown') this.state = 'waiting'
   }
 
   /** The order came: show now? Not once the person began to read, or with the cursor off. */
   ready(level: Level): boolean {
-    if (this.state !== 'waiting' || !this.due || this.read || level === 'off') return false
-    this.due = false
+    if (this.state !== 'waiting' || this.read || !this.due(level)) return false
     this.state = 'shown'
     return true
   }
@@ -181,6 +182,11 @@ export class StartGate {
   /** Picked, dismissed, or already shown for this head (storage): never again this open. */
   close() {
     this.state = 'done'
+  }
+
+  /** By the level as it is now, not as it was at the moment itself: quiet waits for the longer stretch. */
+  private due(level: Level): boolean {
+    return level !== 'off' && (this.idle >= (level === 'quiet' ? IDLE_S[1] : IDLE_S[0]) || (this.skimmed && !this.read))
   }
 
   private stop(): 'hide' | null {

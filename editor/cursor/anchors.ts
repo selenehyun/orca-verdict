@@ -123,8 +123,8 @@ export class Anchors {
       const bottom = Math.min(box.bottom, view.y + view.h) - 2
       if (bottom <= top) continue
       const x = box.left + cv.editor.getLayoutInfo().contentLeft + 4
-      const a = this.fileLine(cv, cv.editor.getTargetAtClientPoint(x, top)?.position?.lineNumber, 1)
-      const b = this.fileLine(cv, cv.editor.getTargetAtClientPoint(x, bottom)?.position?.lineNumber, -1)
+      const a = fileLine(cv, cv.editor.getTargetAtClientPoint(x, top)?.position?.lineNumber, 1)
+      const b = fileLine(cv, cv.editor.getTargetAtClientPoint(x, bottom)?.position?.lineNumber, -1)
       if (a && b && b >= a) out.push({ path: cv.path, side: cv.side, from: a, to: b })
     }
     return out
@@ -137,7 +137,7 @@ export class Anchors {
     for (const cv of this.host.codeViews()) {
       const box = cv.editor.getDomNode()?.getBoundingClientRect()
       if (!box || !box.width || y < box.top || y > box.bottom) continue
-      const line = this.fileLine(cv, cv.editor.getTargetAtClientPoint(box.left + cv.editor.getLayoutInfo().contentLeft + 4, y)?.position?.lineNumber, 1)
+      const line = fileLine(cv, cv.editor.getTargetAtClientPoint(box.left + cv.editor.getLayoutInfo().contentLeft + 4, y)?.position?.lineNumber, 1)
       if (line) return { path: cv.path, side: cv.side, line }
     }
     return undefined
@@ -148,7 +148,7 @@ export class Anchors {
     for (const cv of this.host.codeViews()) {
       const node = cv.editor.getDomNode()
       if (!node || !el || !node.contains(el)) continue
-      const no = this.fileLine(cv, cv.editor.getTargetAtClientPoint(x, y)?.position?.lineNumber, 0)
+      const no = fileLine(cv, cv.editor.getTargetAtClientPoint(x, y)?.position?.lineNumber, 0)
       return no ? { path: cv.path, side: cv.side, line: no } : undefined
     }
     return undefined
@@ -226,15 +226,15 @@ export class Anchors {
       cv.editor.onDidLayoutChange(() => this.schedule())
     }
   }
+}
 
-  /** Nearest file line to a model line (hunk headers have none): `dir` 1 looks down, -1 up. */
-  private fileLine(cv: CodeView, model: number | undefined, dir: 1 | -1 | 0): number | undefined {
-    if (!model) return undefined
-    for (let m = model, i = 0; m >= 1 && i < 40; m += dir || 1, i++) {
-      const no = cv.fromModel(m)
-      if (no) return no
-      if (!dir) return undefined
-    }
-    return undefined
+/** Nearest file line to a model line (hunk headers have none): `dir` 1 looks down, -1 up. */
+export function fileLine(cv: CodeView, model: number | undefined, dir: 1 | -1 | 0): number | undefined {
+  if (!model) return undefined
+  for (let m = model, i = 0; m >= 1 && i < 40; m += dir || 1, i++) {
+    const no = cv.fromModel(m)
+    if (no) return no
+    if (!dir) return undefined
   }
+  return undefined
 }

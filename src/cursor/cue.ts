@@ -6,7 +6,7 @@ export const FORMS = ['pointer', 'label', 'ring', 'spotlight', 'highlight', 'scr
 export type Form = (typeof FORMS)[number]
 
 /** How a cue ends besides its duration. `input` = any click or key; `decision` = A/D (or Q/C). */
-export const UNTILS = ['time', 'click', 'key', 'input', 'scroll', 'dwell', 'decision'] as const
+export const UNTILS = ['time', 'click', 'key', 'input', 'scroll', 'decision'] as const
 export type Until = (typeof UNTILS)[number]
 
 /** Stable `data-anchor` ids on the review screen. Anything else is not a target. Names are the English
@@ -286,7 +286,7 @@ export const PLAN_SCHEMA = {
           target: { type: 'string' },
           text: { type: 'string' },
           durationMs: { type: 'integer' },
-          until: { type: 'string', enum: ['time', 'click', 'key', 'input', 'scroll', 'dwell'] },
+          until: { type: 'string', enum: ['time', 'click', 'key', 'input', 'scroll'] },
           arrive: { type: 'string', enum: ['', ...ARRIVES] }
         },
         required: ['form', 'target', 'text', 'durationMs', 'until', 'arrive'],

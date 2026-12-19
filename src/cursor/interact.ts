@@ -159,24 +159,33 @@ export function occurrences(files: ReviewFile[], word: string, side: Side): Plac
   return out
 }
 
-/** Words that open a block the way a method does: `if (x) {` defines nothing. Only that form: `const lock = …` and `async lock(k) {` are still found. */
-const CONTROL = new Set(['if', 'elif', 'for', 'foreach', 'while', 'until', 'unless', 'switch', 'catch', 'with', 'using', 'lock', 'fixed', 'synchronized'])
+/** Words that open a block the way a method does, in every language or in the files named: `if (x) {` defines nothing, but
+ *  `lock(key) {` does outside C#. Only that form: `const lock = …` and `async lock(k) {` are always found. */
+const CONTROL: [RegExp, string[]][] = [
+  [/(?:)/, ['if', 'elif', 'for', 'while', 'switch', 'catch']],
+  [/\.(cs|php|p[lm]|rb|sh)$/i, ['foreach', 'until', 'unless']],
+  [/\.cs$/i, ['using', 'lock', 'fixed']],
+  [/\.(java|kts?|scala|groovy)$/i, ['synchronized']],
+  [/\.(kts?|groovy|[cm]?js)$/i, ['with']]
+]
 /** Where the identifier is declared in the diff (new side first), if it is. */
 export function definition(files: ReviewFile[], word: string): Place | undefined {
   if (!isIdent(word)) return undefined
   const w = escape(word)
-  const decl = [
+  const declIn = (path: string) => [
     new RegExp(`\\b(?:function\\*?|const|let|var|class|interface|type|enum|def|fn|func|struct)\\s+${w}(?![\\w$])`),
     // a method or a property holding a function: `  async name(a) {`, `name = (a) =>`, `name: function`
-    new RegExp(`^\\s*(?:(?:export|public|private|protected|static|async|readonly|override)\\s+)${CONTROL.has(word) ? '+' : '*'}${w}\\s*(?:<[^>]*>)?\\([^)]*\\)\\s*(?::[^{]+)?\\{\\s*$`),
+    new RegExp(`^\\s*(?:(?:export|public|private|protected|static|async|readonly|override)\\s+)${CONTROL.some(([files, words]) => files.test(path) && words.includes(word)) ? '+' : '*'}${w}\\s*(?:<[^>]*>)?\\([^)]*\\)\\s*(?::[^{]+)?\\{\\s*$`),
     new RegExp(`^\\s*(?:(?:export|public|private|protected|static|readonly)\\s+)*${w}\\s*[:=]\\s*(?:async\\s*)?(?:function\\b|\\([^)]*\\)\\s*=>)`)
   ]
   for (const side of ['new', 'old'] as const)
-    for (const f of files)
+    for (const f of files) {
+      const decl = declIn(f.path)
       for (const [line, text] of sideLines(f, side)) {
         const m = decl.map((re) => re.exec(text)).find(Boolean)
         if (m) return { path: f.path, side, line, col: text.search(new RegExp(`(?<![\\w$])${w}(?![\\w$])`)) + 1, len: word.length }
       }
+    }
   return undefined
 }
 
@@ -184,8 +193,10 @@ export function definition(files: ReviewFile[], word: string): Place | undefined
 export function refIn(text: string, files: ReviewFile[]): { path: string; line: number; endLine: number } | undefined {
   // Not the end of another name or of a path this review does not have (`./` aside). A letter of another script ends an ASCII
   // path's sentence (`은src/a.ts`) but is part of a name in that script.
+  // In an open `…` a space before it is part of the path written there, so it is another file.
+  const quoted = (at: string) => /\s$/.test(at) && (at.slice(at.lastIndexOf('\n') + 1).match(/`/g)?.length ?? 0) % 2 === 1
   const ends = (before: string, name: string) =>
-    before.endsWith(name) && !(/^[\w.]/.test(name) ? /[\w.\\/-]$/ : /[\p{L}\p{N}_.\\/-]$/u).test(before.slice(0, -name.length).replace(/(^|[^\w.\\/-])\.[\\/]$/, '$1'))
+    before.endsWith(name) && !quoted(before.slice(0, -name.length)) && !(/^[\w.]/.test(name) ? /[\w.\\/-]$/ : /[\p{L}\p{N}_.\\/-]$/u).test(before.slice(0, -name.length).replace(/(^|[^\w.\\/-])\.[\\/]$/, '$1'))
   const longest = (names: { path: string; name: string }[]) => names.filter((x) => names.every((y) => y.name.length <= x.name.length))
   const whole = files.map(({ path }) => ({ path, name: path }))
   const parts = whole.flatMap(({ path }) => [...path.matchAll(/\//g)].map((x) => ({ path, name: path.slice(x.index + 1) })))

@@ -2,7 +2,7 @@ import { REVIEW_EXT } from '../../src/build.mjs'
 // Harness only (not shipped): a stand-in for Orca's frame API so the real editor bundle runs in a plain
 // browser tab, away from the owner's Orca window. The director is stubbed (see ?director=).
 const q = new URLSearchParams(location.search)
-const file = q.get('file') ?? `interact-demo${REVIEW_EXT}`
+const file = q.get('file') ?? `sample${REVIEW_EXT}`
 let text = await (await fetch('./' + file)).text()
 // ?nohunks=1: the diff is read from the workspace after open (review.refreshDiff), as for a review the agent wrote
 // without hunks; =fail: that read fails the first time.
@@ -115,6 +115,4 @@ if (q.get('theme') === 'light') {
   document.documentElement.classList.remove('dark')
   Object.entries({ '--orca-background': '#ffffff', '--orca-foreground': '#1f2328', '--orca-muted-foreground': '#59636e', '--orca-border': '#d1d9e0', '--orca-popover': '#ffffff', '--orca-popover-foreground': '#1f2328', '--orca-card': '#f6f8fa', '--orca-accent': '#eef1f4', '--orca-accent-foreground': '#1f2328', '--orca-card-foreground': '#1f2328', '--orca-input': '#d1d9e0', '--orca-muted': '#f6f8fa', '--orca-ring': '#6e5ad6', '--orca-primary': '#2563eb', '--orca-primary-foreground': '#ffffff', '--orca-destructive': '#cf222e' }).forEach(([k, v]) => document.documentElement.style.setProperty(k, v))
 } else document.documentElement.classList.add('dark')
-await import('./drive.js?' + Date.now())
-await import('./check.js?' + Date.now())
 await import('/.shots/main.js?' + Date.now()) // scripts/shots/build.sh; its ../vendor is the repo's

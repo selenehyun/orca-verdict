@@ -48,5 +48,8 @@ export async function until(ok: () => boolean | Promise<boolean>, what: string, 
   }
 }
 
+/** Every CLI a test started has ended: a closed one still writes its log, into the folder about to be removed. */
+export const cliGone = () => until(() => !process.getActiveResourcesInfo().includes('ProcessWrap'), 'every CLI started here has ended')
+
 /** What an editor showing `file` sends as `tags` (editor/sync.ts diskTags): the text it has. */
 export const tagsOf = async (file: string) => [textTag(await readFile(file, 'utf8'))]

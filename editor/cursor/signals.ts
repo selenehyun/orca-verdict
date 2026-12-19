@@ -6,7 +6,7 @@ import type { CursorEvent } from '../../src/cursor/screen'
 import { Settle, type Selected } from '../../src/cursor/interact'
 import { modKey } from '../../src/cursor/geometry'
 import { PrClock, type HunkInView } from '../../src/cursor/pr-signals'
-import type { Anchors, CodeView } from './anchors'
+import { fileLine, type Anchors, type CodeView } from './anchors'
 import type * as monaco from '../../vendor/monaco/monaco.js'
 
 export const REST_MS = 600
@@ -68,7 +68,7 @@ export class Signals {
     private anchors: Anchors,
     private host: SignalHost,
     private emit: (e: CursorEvent) => void,
-    private user: (kind: UserKind, target?: string) => void
+    private user: (kind: UserKind) => void
   ) {
     document.addEventListener('keydown', (e) => this.onKey(e), true)
     document.addEventListener(
@@ -176,10 +176,6 @@ export class Signals {
     const cv = this.host.codeViews().find((v) => v.editor === ed)
     const model = ed.getModel()
     if (!cv || !model) return undefined
-    const lineOf = (m: number, dir: 1 | -1) => {
-      for (let i = 0; i < 40 && m >= 1; i++, m += dir) if (cv.fromModel(m)) return cv.fromModel(m)
-      return undefined
-    }
     let next: Selected | null = null
     if (sel.isEmpty()) {
       // A click on a word (not a caret moved by keys): the word is what was pointed at.
@@ -191,8 +187,8 @@ export class Signals {
       const text = model.getValueInRange(sel).slice(0, TEXT_MAX)
       // A drag that ends at column 1 does not take that line.
       const last = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
-      const line = lineOf(sel.startLineNumber, 1)
-      const endLine = lineOf(last, -1)
+      const line = fileLine(cv, sel.startLineNumber, 1)
+      const endLine = fileLine(cv, last, -1)
       if (text.trim() && line) next = { how: this.clicks >= 2 && !/\s/.test(text.trim()) ? 'double' : 'drag', text, where: 'code', path: cv.path, side: cv.side, line, endLine: Math.max(line, endLine ?? line), col: sel.startColumn }
     }
     return next
@@ -320,9 +316,10 @@ export class Signals {
       // A button inside a bigger anchor (the card) is named by the innermost one.
       const at = id ? undefined : this.anchors.lineAt(x, y, el)
       const where = id ?? (at && `${at.side === 'old' ? 'old:' : ''}L${at.line}`)
-      if (!where || (where === this.rested && at?.path === this.restedIn)) return
+      if (where === this.rested && at?.path === this.restedIn) return
       this.rested = where
       this.restedIn = at?.path
+      if (!where) return // on nothing: the next snapshot names no target
       // Resting on code is reading; on a button or a header it is not.
       if (at) this.read({ kind: 'rest', target: where, at })
       else this.emit({ kind: 'rest', target: where })

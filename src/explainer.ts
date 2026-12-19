@@ -4,7 +4,7 @@
 // editor then checks every code place against the real file, like any agent step.
 import { CodexProcess } from './agents'
 import type { Agent } from './agents'
-import { CliProcess, completeCues, isMissing, isSignedOut, type UsageListener } from './director'
+import { CliProcess, completeCues, isMissing, isSignedOut, type Meter } from './director'
 import { repeatOf, type ExplainAsk, type ExplainChoice, type ExplainResult } from './explain'
 import { parseExplain, type Step } from './format'
 import { codeLine, PATH_NOTE, promptPath, realPath } from './pr-digest'
@@ -108,6 +108,13 @@ export const numbersOf = (steps: Step[], at: number): string[] => {
 export const range = (line: number, end?: number) => (end && end !== line ? `L${line}-${end}` : `L${line}`)
 export const placeText = (p: { path: string; ref: string; line: number; endLine?: number; note: string }) => `${p.ref}:${promptPath(p.path)} ${range(p.line, p.endLine)}: ${p.note}`
 
+/** The finding as a prompt states it (empty lines are the caller's to drop). */
+export const findingLines = (f: ExplainAsk['finding']) => [
+  `Finding ${f.id} [${f.severity}] head:${promptPath(f.file)} ${range(f.line, f.endLine)}: ${f.title}`,
+  `Claim: ${f.claim}`,
+  f.message && f.message !== f.claim ? `Message: ${f.message}` : '',
+  f.suggestion ? `Suggested fix: ${f.suggestion}` : ''
+]
 /** The turn's text: the finding, its claim and steps, the question, and the code with line numbers. */
 export function explainPrompt(a: ExplainAsk): string {
   const f = a.finding
@@ -123,10 +130,7 @@ export function explainPrompt(a: ExplainAsk): string {
   })
   return [
     `EXPLAIN REQUEST ${a.requestId}`,
-    `Finding ${f.id} [${f.severity}] head:${promptPath(f.file)} ${range(f.line, f.endLine)}: ${f.title}`,
-    `Claim: ${f.claim}`,
-    f.message && f.message !== f.claim ? `Message: ${f.message}` : '',
-    f.suggestion ? `Suggested fix: ${f.suggestion}` : '',
+    ...findingLines(f),
     had.length ? `The chain the person has seen:\n${had.join('\n')}` : 'It has no chain yet.',
     earlier.length ? `Earlier answers already showed (do not repeat):\n${earlier.join('\n')}` : '',
     `The person does not understand it. ${ASKS[a.choice]}`,
@@ -159,14 +163,14 @@ function place(o: Record<string, unknown>) {
   return { path: typeof o.path === 'string' ? realPath(o.path) : o.path, ref: o.ref, line: o.line, ...(end && line && end > line ? { endLine: end } : {}), note: o.note, ...(str(o.snippet) ? { snippet: o.snippet } : {}), ...(str(o.symbol) ? { symbol: o.symbol } : {}) }
 }
 
-/** One streamed step in the review format with the given id and `live`, or why it was dropped. */
-export function toStep(raw: unknown, id: string): Step | string {
+/** One streamed step in the review format with the given id and `live`, or why it was dropped. `shown`: the files the question gave. */
+export function toStep(raw: unknown, id: string, shown?: (path: string) => boolean): Step | string {
   if (typeof raw !== 'object' || raw === null) return 'not an object'
   const o = raw as Record<string, unknown>
   const shaped =
     o.kind === 'claim' ? { kind: 'claim', text: o.text } : o.kind === 'code' ? { kind: 'code', ...place(o) } : o.kind === 'trace' ? { kind: 'trace', hops: Array.isArray(o.hops) ? o.hops.map((h) => (typeof h === 'object' && h ? place(h as Record<string, unknown>) : h)) : o.hops } : { kind: o.kind }
   const errors: string[] = []
-  const parsed = parseExplain({ steps: [{ id, ...shaped, live: true }] }, 'step', (m) => errors.push(m))
+  const parsed = parseExplain({ steps: [{ id, ...shaped, live: true }] }, 'step', (m) => errors.push(m), undefined, shown)
   const step = parsed?.steps[0]
   return step && !errors.length ? step : errors.join('; ') || 'not a step'
 }
@@ -187,7 +191,7 @@ export function cliProblem(error: string, cli: string): string {
 // ---------- the explainer of one review editor ----------
 
 /** `agent`: which CLI `command` is (src/agents.ts); an empty `model` lets codex use its own default. */
-export type ExplainerOptions = { command: string[]; agent?: Agent; model: string; effort: string; firstStepMs?: number; totalMs?: number; onUsage?: UsageListener; checkout?: string }
+export type ExplainerOptions = { command: string[]; agent?: Agent; model: string; effort: string; firstStepMs?: number; totalMs?: number; meter?: Meter; checkout?: string }
 
 /** The first turn of a fresh CLI costs ~3 s more than the next (measured 4.1-4.9 s to the first step
  *  cold): a tiny turn spent ahead of the question takes it. */
@@ -200,6 +204,7 @@ export class Explainer {
   private ready: Promise<void> = Promise.resolve()
   private stop: ((why?: string) => void) | null = null
   private asking = ''
+  private closed = false
   constructor(readonly opts: ExplainerOptions) {}
 
   /** Starts the process and its warm-up turn now, while the person picks a question. */
@@ -208,16 +213,17 @@ export class Explainer {
     const o = this.opts
     const proc =
       o.agent === 'codex'
-        ? new CodexProcess(o.command, { system: EXPLAIN_SYSTEM, schema: STEPS_SCHEMA, model: o.model || undefined, effort: o.effort, onUsage: o.onUsage, checkout: o.checkout })
-        : new CliProcess(o.command, explainArgs(o.model || EXPLAIN_MODEL, o.effort), () => {}, { onUsage: o.onUsage, checkout: o.checkout })
+        ? new CodexProcess(o.command, { system: EXPLAIN_SYSTEM, schema: STEPS_SCHEMA, model: o.model || undefined, effort: o.effort, checkout: o.checkout })
+        : new CliProcess(o.command, explainArgs(o.model || EXPLAIN_MODEL, o.effort), () => {}, { checkout: o.checkout })
     this.proc = proc
-    this.ready = new Promise((done) => proc.send(WARM_UP, () => done(), undefined, undefined, true))
+    this.ready = new Promise((done) => proc.send(WARM_UP, () => done(), undefined, undefined, true, o.meter?.()))
   }
 
   /** `onLive` gets the answer sentence once it is complete, then each step that passes the checks. */
   ask(a: ExplainAsk, onLive: (e: { answer?: string; step?: Step }) => void): Promise<ExplainResult> {
     this.stop?.()
     this.asking = a.requestId
+    const onUsage = this.opts.meter?.()
     this.warm()
     const proc = this.proc!
     const ready = this.ready
@@ -235,7 +241,7 @@ export class Explainer {
     const take = (items: unknown[]) => {
       for (; seen < items.length; seen++) {
         if (steps.length >= MAX_STEPS) return
-        const s = toStep(items[seen], `live-${a.requestId.slice(0, 8)}-${seen + 1}`)
+        const s = toStep(items[seen], `live-${a.requestId.slice(0, 8)}-${seen + 1}`, (path) => a.files.some((f) => f.path === path))
         if (typeof s === 'string') {
           dropped.push(`#${seen + 1}: ${s}`)
           continue
@@ -267,7 +273,7 @@ export class Explainer {
         resolve({ ...(answer ? { answer } : {}), steps, dropped, ms: since(), ...(sentMs !== undefined ? { sentMs } : {}), ...(firstPieceMs !== undefined ? { firstPieceMs } : {}), ...(firstStepMs !== undefined ? { firstStepMs } : {}), ...(error ? { error } : {}) })
         // A fresh process for the next question, its start-up overlapping the person's reading.
         proc.kill()
-        if (!error || !CLI_GONE.includes(codeOf(error)!)) this.warm()
+        if (!this.closed && (!error || !CLI_GONE.includes(codeOf(error)!))) this.warm()
       }
       const timeout = (key: 'live.timeout' | 'live.unfinished') => () => end(coded(key, { s: Math.round((performance.now() - t0) / 1000) }))
       const first = setTimeout(() => !steps.length && answer === undefined && timeout('live.timeout')(), this.opts.firstStepMs ?? FIRST_STEP_MS)
@@ -292,7 +298,10 @@ export class Explainer {
           firstPieceMs ??= since()
           takeAnswer(completeAnswer(text))
           take(completeCues(text))
-        }
+        },
+        undefined,
+        false,
+        onUsage
       )
     })
   }
@@ -303,6 +312,7 @@ export class Explainer {
   }
 
   close() {
+    this.closed = true
     this.stop?.()
     this.proc?.close()
     this.proc = null
