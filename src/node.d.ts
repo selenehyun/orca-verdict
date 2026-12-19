@@ -13,11 +13,11 @@ declare module 'node:child_process' {
     options?: { cwd?: string; env?: Record<string, string | undefined>; stdio?: unknown }
   ): {
     stdin: { write(chunk: string): boolean; end(): void; on(event: 'error', fn: (error: Error) => void): void }
-    stdout: { setEncoding(encoding: 'utf8'): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
-    stderr: { setEncoding(encoding: 'utf8'): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
-    on(event: 'exit', fn: (code: number | null) => void): void
+    stdout: { setEncoding(encoding: 'utf8'): void; destroy(): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
+    stderr: { setEncoding(encoding: 'utf8'): void; destroy(): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
+    on(event: 'exit' | 'close', fn: (code: number | null) => void): void
     on(event: 'error', fn: (error: Error) => void): void
-    kill(): void
+    kill(signal?: 'SIGKILL'): void
   }
 }
 declare module 'node:fs/promises' {

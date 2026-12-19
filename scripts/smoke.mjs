@@ -47,6 +47,7 @@ const rpc = (method, params) =>
 const tool = async (name, args) => {
   const res = (await rpc('tools/call', { name, arguments: args })).result
   if (res.isError) throw new Error(`${name}: ${res.content[0].text}`)
+  assert.ok(!JSON.stringify(res).includes('\ufffd'), `${name}: a character was cut between two reads`)
   return res.structuredContent
 }
 
@@ -71,12 +72,14 @@ try {
   const doc = JSON.parse(readFileSync(created.path, 'utf8'))
   doc.status = 'submitted'
   doc.findings[0].decision = { state: 'accepted', at: new Date().toISOString(), submitted: true }
-  doc.findings[1].thread.push({ id: 'q1', from: 'human', text: '이 줄은 왜 추가했나요?', at: new Date().toISOString() })
+  // Long enough to cross many pipe reads, some of them inside a character.
+  const question = '이 줄은 왜 추가했나요? '.repeat(6000).trim()
+  doc.findings[1].thread.push({ id: 'q1', from: 'human', text: question, at: new Date().toISOString() })
   writeFileSync(created.path, JSON.stringify(doc, null, 2) + '\n')
 
   const before = await tool('review_get_decisions', { path: created.path })
   assert.equal(before.findings[0].decision.state, 'accepted')
-  assert.deepEqual(before.pendingQuestions, [{ findingId: 'three', question: '이 줄은 왜 추가했나요?' }])
+  assert.deepEqual(before.pendingQuestions, [{ findingId: 'three', question }])
   console.log('decisions:', before.progress, '| pending:', before.pendingQuestions.length)
 
   await tool('review_answer', { id: created.id, findingId: 'three', text: '목록 끝을 표시하려고요.' })

@@ -208,18 +208,15 @@ type Sent = Pick<Handoff, 'path' | 'agent' | 'sessionId' | 'terminalId' | 'queue
 export const readiest = <A extends { terminalId?: string | null; state: string; stateStartedAt: number }>(agents: A[]) =>
   agents.filter((a) => a.terminalId).sort((a, b) => Number(IDLE.has(b.state)) - Number(IDLE.has(a.state)) || Number(ASKS.has(a.state)) - Number(ASKS.has(b.state)) || b.stateStartedAt - a.stateStartedAt)[0]
 
-// The only two ways text reaches an agent's terminal, so both make it typable.
-/** Types `text` and Enter. Orca can refuse it (the terminal closed, the focus moved): then the agent never got it. */
-export async function typeInto(orca: OrcaWorkerApi, terminalId: string, text: string): Promise<void> {
-  if (!(await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true })).accepted) throw new Error(coded('handoff.notTyped'))
-}
-/** The one rule right before a prompt goes into an agent's terminal (deliver's live and resumed paths): that terminal's latest
- *  status, read now. One asking the person (a permission or question on screen) is left to them, as typing would answer it;
- *  one that never reported is typed into. */
-async function typeIfFree(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, text: string) {
+// The only two ways text reaches an agent's terminal (typeInto, launch), so both make it typable.
+/** Types `text` and Enter, right after reading that terminal's latest status: every text typed goes through here (deliver's live
+ *  and resumed paths, the skill driver). `takes` says whether an agent in that state (none: it never reported) gets it; by
+ *  default all but one asking the person (a permission or question on screen), as typing would answer it. Refused, nothing is
+ *  typed: handoff.agentBusy. Orca can refuse the text too (the terminal closed, the focus moved): handoff.notTyped. */
+export async function typeInto(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, text: string, takes = (state?: string) => !state || !ASKS.has(state)): Promise<void> {
   const now = (await orca.host.call('agents.list', { workspaceId })).agents.find((a) => a.terminalId === terminalId)
-  if (now && ASKS.has(now.state)) throw asksPerson(now)
-  await typeInto(orca, terminalId, text)
+  if (!takes(now?.state)) throw asksPerson({ terminalId, agent: now?.agent ?? null })
+  if (!(await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true })).accepted) throw new Error(coded('handoff.notTyped'))
 }
 /** A new agent in the workspace, started with `prompt`. */
 export const launch = (orca: OrcaWorkerApi, workspaceId: string, agent: string, prompt: string) =>
@@ -283,7 +280,7 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     }
     if (live) {
       await canType()
-      await typeIfFree(orca, ws.id, live.terminalId!, prompt)
+      await typeInto(orca, ws.id, live.terminalId!, prompt)
       return { path: 'live', agent: live.agent ?? o.agent ?? 'agent', ...(live.sessionId ? { sessionId: live.sessionId } : {}), terminalId: live.terminalId!, ...(IDLE.has(live.state) ? {} : { queued: true }) }
     }
   }
@@ -295,7 +292,7 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
     const r = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: pick.agent as never, sessionId: pick.sessionId })
     // The resumed agent gets the prompt once it is ready (or after 60 s), like a launch prompt, by the live path's rule.
     await waitIdle(orca, ws.id, r.terminalId, poll)
-    await typeIfFree(orca, ws.id, r.terminalId, prompt)
+    await typeInto(orca, ws.id, r.terminalId, prompt)
     return { path: 'resume', agent: pick.agent, sessionId: pick.sessionId, terminalId: r.terminalId }
   }
   // (3) A new agent.

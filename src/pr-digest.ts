@@ -19,6 +19,8 @@ const SKIP = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|C
 export const TEST = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[a-z]+$|_test\.\w+$|(^|\/)test_[^/]+\.py$/
 // Symbols and test gaps only for code; prose like "the type of change" would read as a declaration.
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|swift|rb|php|cs|c|cc|cpp|h|hpp|scala|vue|svelte)$/
+/** A path as it goes into the prompt: its author's line breaks (and other controls) would start a line of their own. */
+export const oneLine = (path: string) => path.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
 const SCHEMA_PATH = /(^|\/)(routes?|schemas?|migrations?)(\/|\.)|\.(proto|graphql|gql|sql|prisma)$|openapi|swagger/i
 
 const LINE_RISKS: [RiskTag, RegExp][] = [
@@ -109,10 +111,10 @@ export function prDigest(files: ReviewFile[], maxChars = DIGEST_MAX_CHARS): PrDi
   const lines = hunks.map((h) => {
     const syms = h.symbols.length ? ` · ${h.symbols.join(', ')}` : ''
     const tags = h.risks.length ? ` [${h.risks.map((r) => r.tag).join(', ')}]` : ''
-    return `${h.path}#${h.index} ${atHeader(h.header)} +${h.add} −${h.del}${syms}${tags}`
+    return `${oneLine(h.path)}#${h.index} ${atHeader(h.header)} +${h.add} −${h.del}${syms}${tags}`
   })
-  if (gaps.length) lines.push(...gaps.map((g) => `test gap: ${g.path}#${g.index} changed ${g.symbol}, no matching test change`))
-  if (skipped.length) lines.push(`skipped: ${skipped.join(', ')}`)
+  if (gaps.length) lines.push(...gaps.map((g) => `test gap: ${oneLine(g.path)}#${g.index} changed ${g.symbol}, no matching test change`))
+  if (skipped.length) lines.push(`skipped: ${skipped.map(oneLine).join(', ')}`)
   let text = ''
   for (let i = 0; i < lines.length; i++) {
     const left = lines.length - i

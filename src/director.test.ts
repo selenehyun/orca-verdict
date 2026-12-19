@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, assert, test } from 'orca/testing'
 import { PLAN_SCHEMA } from './cursor/cue'
 import { screenKey, type ScreenState } from './cursor/screen'
-import { cliArgs, completeCues, Director, findCli, isSignedOut, systemPrompt, type ReviewBrief } from './director'
+import { cliArgs, CliProcess, completeCues, Director, findCli, isSignedOut, systemPrompt, type ReviewBrief } from './director'
 import { setLocale, text } from './i18n'
 import { PR_SCHEMA } from './pr-prompt'
 import { until } from './test-repo'
@@ -187,7 +187,8 @@ test('signed out: the director says so and stops asking', async () => {
   const r = await d.plan(s, screenKey(s))
   assert.deepEqual([r.source, text(r.reason)], ['fallback', 'claude CLI에 로그인되어 있지 않음'])
   assert.equal((await lines()).filter((l) => l.turn).length, 1)
-  assert.ok(isSignedOut('Invalid API key · Please run /login') && !isSignedOut('timeout'))
+  assert.ok(isSignedOut('Invalid API key · Please run /login') && !isSignedOut('timeout') && !isSignedOut('API Error: 500 authoring service overloaded'))
+  for (const t of ['authentication_error', 'OAuth token has expired', '401 Unauthorized', 'Not logged in']) assert.ok(isSignedOut(t), t)
 })
 
 test('a CLI that dies or is missing: fallback with the reason, no hang', async () => {
@@ -200,6 +201,29 @@ test('a CLI that dies or is missing: fallback with the reason, no hang', async (
   directors.push(gone)
   await gone.start()
   assert.match(text(gone.unavailable ?? undefined), /찾을 수 없음/)
+})
+
+test('the answer a wrapper script\'s CLI writes after the script is gone is read; one that only holds the pipe does not hang', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'director-'))
+  const turn = (script: string) => new Promise<{ raw?: unknown; error?: string; ms: number }>((done) => {
+    const t0 = Date.now()
+    const p = new CliProcess(['/bin/sh', '-c', script], [], () => {})
+    p.send('x', (r) => done({ raw: r.raw, error: r.error, ms: Date.now() - t0 }))
+  })
+  assert.deepEqual((await turn(`(sleep 0.3; echo '{"type":"result","result":"{\\"cues\\":[]}"}') & exit 0`)).raw, { cues: [] })
+  const held = await turn('sleep 30 & exit 4')
+  assert.match(held.error!, /exited 4/)
+  assert.ok(held.ms < 15_000)
+})
+
+test('a prefetch a real request joined is real: a later prefetch does not displace it', async () => {
+  const { d } = await make('ok', 150)
+  const [a, b, c] = [screen({ kind: 'finding-focused', id: 'retry-on-4xx' }), screen({ kind: 'dwell', seconds: 8 }), screen({ kind: 'rest', target: 'btn.dismiss' })]
+  const first = d.plan(a, screenKey(a))
+  void d.plan(b, screenKey(b), true)
+  const joined = d.plan(b, screenKey(b))
+  const late = d.plan(c, screenKey(c), true)
+  assert.deepEqual([(await first).source, (await joined).source, (await late).reason], ['director', 'director', 'superseded'])
 })
 
 test('the CLI is found from the setting, then PATH', async () => {

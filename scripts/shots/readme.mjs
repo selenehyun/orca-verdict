@@ -9,7 +9,7 @@ import { promisify } from 'node:util'
 
 const root = join(import.meta.dirname, '..', '..')
 // A relative SHOTS_DIR is the checkout's, as build.sh reads it.
-const out = resolve(root, process.env.SHOTS_DIR ?? '.shots')
+const out = resolve(root, process.env.SHOTS_DIR || '.shots')
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 /** The same screen draws byte for byte the same; this only forgives a few stray edge pixels. */
 const MAX_PIXELS = 10

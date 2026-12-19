@@ -21,6 +21,8 @@ const handoffBusy = () => !!handoff && !handoff.result && !handoff.error
 /** The review in flight, and whether a worker started since it was sent: the worker that took it may have typed the prompt
  *  already, so a restart never re-enables Send; 확인 reads the file instead. */
 let sending: Review | undefined
+/** When the hand-off the file already records was made, for decisions asked again: that record is no sign this one landed. */
+let askedAfter: string | undefined
 let restarted = false
 let unwatch: (() => void) | undefined
 /** Sent or unsure (no answer): a start of another generation than the one running at the press is noted for 확인. Taken (the
@@ -31,8 +33,9 @@ function watchHandoff(gen = sentGen, taken = false) {
   if (taken) restarted = false
   unwatch = waits.watch(gen, () => ((restarted = true), taken && toCheck()))
 }
-function sendHandoff(r: Review) {
+function sendHandoff(r: Review, after?: string) {
   sending = r
+  askedAfter = after
   restarted = false
   sentGen = waits.now()
   watchHandoff()
@@ -108,16 +111,23 @@ function finish(resendUnknown = false) {
       if (review) docApi.change({ ok: true, review }) // a later worker write merges into it as usual
       // Orca stopped waiting on the hand-off, not the worker: it may still land, so sending stays off until
       // 확인 reads the file (or handoff.done comes).
-      if (asked && (e as { code?: unknown }).code === 'timeout') return (unsure = mine), (handoff = { error: coded('handoff.unsure') }), watchHandoff(), render()
+      if (asked && (e as { code?: unknown }).code === 'timeout') return noAnswer(mine)
       handoffEnded({ error: why(e) })
     })
 }
+function noAnswer(r: Review) {
+  unsure = r
+  handoff = { error: coded('handoff.unsure') }
+  watchHandoff()
+  render()
+}
 /** The same decisions to the agent once more. Nothing is written first: the file holds them since they were sent. */
 function askAgain(r: Review, resendUnknown = false) {
-  sendHandoff(r)
-  ofTab((tags) => tab('review.handoff', { tags, again: true, ...(resendUnknown ? { resend: true as const } : {}) }, LONG))
+  sendHandoff(r, lastHandoff()?.at)
+  let asked = false
+  ofTab((tags) => sent('review.handoff', { tags, again: true, ...(resendUnknown ? { resend: true as const } : {}) }, LONG, () => (asked = true)))
     .then(({ gen }) => watchHandoff(gen, true))
-    .catch((e: Error) => handoffEnded({ error: why(e) }))
+    .catch((e: Error) => (asked && (e as { code?: unknown }).code === 'timeout' ? noAnswer(r) : handoffEnded({ error: why(e) })))
 }
 /** The review sent when Orca gave up waiting on the hand-off: 확인 tells whether it landed. */
 let unsure: Review | undefined
@@ -132,7 +142,7 @@ const checkHandoff = () =>
     const disk = parseReview(text)
     if (unsure !== r) return // handoff.done came meanwhile
     // Landed: the tab already has the worker's write (an outside write), whose hand-off the dialog shows.
-    if (disk.ok && disk.review.handoff && !resend(r, disk.review.handoff.key).changed) return (unsure = handoff = undefined), mode.kind === 'finish' && setMode({ kind: 'none' }), render()
+    if (disk.ok && disk.review.handoff && disk.review.handoff.at !== askedAfter && !resend(r, disk.review.handoff.key).changed) return (unsure = handoff = undefined), mode.kind === 'finish' && setMode({ kind: 'none' }), render()
     // Written, not recorded as delivered: still going, unless the worker restarted since (it may have typed it before it went).
     if (disk.ok && disk.review.status === 'submitted' && !resend(r, submissionKey(disk.review)).changed) return restarted ? handoffEnded({ error: coded('handoff.unknown') }) : flash(t('handoff.stillGoing'), 6000)
     handoffEnded({ error: coded('handoff.notLanded') })

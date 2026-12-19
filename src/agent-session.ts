@@ -6,10 +6,10 @@
 // and investigator (one CLI process per editor, closed when idle), the skills list and the cost ledger.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { homedir } from 'node:os'
-import { sessionHasReply, sweep, takeReplies } from './ask-reply'
+import { sessionHasReply, sweep, takeReplies, writeAtomic } from './ask-reply'
 import { agentWaiter, asksPerson, deliver, inWorkspace, launch, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
-import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun } from './skills'
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, IDLE, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun } from './skills'
+import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { summarize } from './cursor/screen'
 import { DEFAULT_MODEL, Director, findCli } from './director'
@@ -22,7 +22,9 @@ import { parseReview, type Review } from './format'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf, t } from './i18n'
-import { execProgram, outside, spawnCli } from './git'
+import { execProgram, onEnd, outside, spawnCli } from './git'
+import { excludeReviews, realReviewsDir } from './ledger-io'
+import { reduce } from './decisions'
 import { GhError, ghExec, prOfHead } from './github'
 import { isPrBranch, repoOfRemote, samePr } from './gh-model'
 
@@ -139,7 +141,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     const holds = (r: Review) => r.findings.some((f) => f.id === findingId && f.explain?.requests.some((q) => q.id === request!.id))
     if (asked) {
       const saved = await updateReview(at.file, (r) =>
-        !r.findings.some((f) => f.id === findingId) ? coded('agent.findingGone') : { ...r, findings: r.findings.map((f) => (f.id === findingId && !f.explain?.requests.some((q) => q.id === request.id) ? { ...f, explain: { ...f.explain, steps: f.explain?.steps ?? [], requests: [...(f.explain?.requests ?? []), request] } } : f)) }
+        !r.findings.some((f) => f.id === findingId) ? coded('agent.findingGone') : holds(r) ? r : reduce(r, { type: 'request', id: findingId!, request }).review
       )
       if (!holds(saved)) throw new Error(coded('agent.findingGone'))
     }
@@ -261,6 +263,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
         said = true
       }
     }
+    const idle = (s?: string) => IDLE.has(s ?? '')
     let unlisted: number | undefined
     void (takenOver ? restored() : Promise.resolve()).then(() => driveRun({
       run,
@@ -276,9 +279,10 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
       },
       focused: () => isFocused(ws),
       hold,
-      type: (session, text) => typeInto(orca, session, text),
-      followUp: (session, name, id) => typeInto(orca, session, importPrompt(file, name, workspace, id)),
-      prompt: (session, name, id) => typeInto(orca, session, runSkillPrompt(file, name, workspace, id)),
+      // Each at the state the driver waited for, read again right before the keys.
+      type: (session, text) => typeInto(orca, ws.id, session, text, idle),
+      followUp: (session, name, id) => typeInto(orca, ws.id, session, importPrompt(file, name, workspace, id), idle),
+      prompt: (session, name, id) => typeInto(orca, ws.id, session, runSkillPrompt(file, name, workspace, id), (s) => idle(s) || s === 'working'),
       owes: (name, id) => state.owed === name && state.run === id,
       sent: () => state.sent,
       // Not saved: the text does not go (the skill fails), or a restart would send it again.
@@ -307,12 +311,13 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
         // Not when a new run started meanwhile: what it owes stands.
         if (state.run === runId) state.owed = next && !next.typed ? next.name : undefined
         // Saved before the file starts the next one, or a restart would find it running with nobody owing its prompt: not
-        // saved, the driver stops here and the run ends as lost (adopt).
-        await store()
+        // saved, the next one does not start and the run ends here, with why.
+        const kept = await store().then(() => true, () => false)
         let ended = false
         // A file that can't be read or written throws, so the driver stops instead of finding the skill still running and
         // typing it again; one review_skill_done already ended is fine, the driver goes on with the next.
         await updateReview(file, (r) => {
+          if (!kept && runningSkill(r)?.name === name) return (ended = false), endLostRun(r, runId, why)
           const out = finishSkill(r, name, 'failed', why, runId)
           if (typeof out === 'string') return ((ended = true), out)
           ended = false // change may run again
@@ -334,19 +339,24 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   /** A run its file says is going with no driver anywhere (its record lost): nobody can say what of it was sent, so it is
    *  never sent again; it ends failed, for the person to run again, instead of blocking the next run. Checked whenever a tab
-   *  of the review asks for its skills. shortcut: not on review.bind yet (a tab whose session already reported skips the ask). */
+   *  binds to the review (worker.ts) or asks for its skills. */
   const adopt = async (file: string) => {
     await driveSaves
-    if (drives.has(file) || pending.has(file) || starting.has(file)) return
     const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
-    const id = p.ok && runActive(p.review) ? p.review.skillRun?.id : undefined
-    // Not one this worker drove: its driver stopped on an error, and taking it over would type the skill again.
-    if (!id || driven.has(id)) return
-    // Lost only by a record store that answered: a failed read (here or when the worker started) says nothing. The records
-    // found now (the start's read failed) are all taken over as the start would have, this run's and every other.
-    if ((await orca.storage.get(DRIVES_KEY).then(async (v) => (await takeOver(v), true), unread)) !== true) return
-    if (drives.has(file) || pending.has(file) || starting.has(file) || driven.has(id)) return
-    await updateReview(file, (r) => endLostRun(r, id, coded('skills.fail.lost'))).catch((e: unknown) => orca.log(`lost run not ended: ${String(e)}`))
+    const run = p.ok && runActive(p.review) ? p.review.skillRun : undefined
+    if (!run) return
+    // A driver still winding down from the file's last run does not count.
+    const held = () => [drives.get(file), pending.get(file)].some((d) => d && d.run === run.id) || starting.has(file) || born !== generation
+    if (held()) return
+    // No record can help a run from a build before run ids, nor one this worker drove (its driver stopped on an error: taken
+    // over, it would type the skill again). Any other is lost only by a record store that answered: a failed read (here or when
+    // the worker started) says nothing. The records found now (the start's read failed) are all taken over as the start would
+    // have, this run's and every other.
+    if (run.id && !driven.has(run.id)) {
+      if ((await orca.storage.get(DRIVES_KEY).then(async (v) => (await takeOver(v), true), unread)) !== true) return
+      if (held() || driven.has(run.id)) return
+    }
+    await updateReview(file, (r) => endLostRun(r, run.id, coded('skills.fail.lost'))).catch((e: unknown) => orca.log(`lost run not ended: ${String(e)}`))
   }
   // One run at a time per file: a second press (another tab) while this file's run starts is refused.
   const starting = new Set<string>()
@@ -396,6 +406,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     await updateReview(file, (r) => ((r.skillRun?.id ?? '') === run ? cancelRun(r) : runActive(r) ? coded('skills.running') : r))
     return { ok: true as const }
   })
+  return { adopt }
 }
 
 // ---- the agent cursor's director ----
@@ -409,7 +420,7 @@ const PR_WARM_KEEP = 30
 const DRIVES_KEY = 'skills.drives'
 /** Raised when the worker deactivates: the drivers started before it stop. */
 let generation = 0
-type Session = { director: Director; status: DirectorStatus; used: number; /** PR mode: `url@headSha` of the brief it started with. */ head?: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { path: string; doc: { startedAt: string; model: string; effort: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
+type Session = { director: Director; status: DirectorStatus; used: number; /** PR mode: `url@headSha` of the brief it started with. */ head?: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { root: string; name: string; doc: { startedAt: string; model: string; effort: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
 const sessions = new Map<string, Session>()
 /** The on-the-spot explainer, per review editor (its own process and model). */
 const explainers = new Map<string, { explainer: Explainer; used: number }>()
@@ -419,8 +430,18 @@ let reaper: ReturnType<typeof setInterval> | undefined
 
 /** The agent cursor's director, the on-the-spot explainer and investigator, and the skills list, per review editor. */
 export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs'>) {
-  const writeTrace = (t: NonNullable<Session['trace']>) =>
-    mkdir(join(t.path, '..'), { recursive: true }).then(() => writeFile(t.path, JSON.stringify(t.doc, null, 2) + '\n')).catch((e: unknown) => orca.log(`trace not written: ${String(e)}`))
+  /** Traces hold code: in the reviews folder, which git leaves out, and never through a link the checkout committed. */
+  const writeTrace = async (t: NonNullable<Session['trace']>) => {
+    try {
+      const dir = join(await realReviewsDir(t.root), 'traces')
+      if ((await lstat(dir).catch(() => undefined))?.isSymbolicLink()) throw new Error(`${dir} is a link`)
+      await excludeReviews(t.root, (m) => orca.log(m))
+      await mkdir(dir, { recursive: true })
+      await writeAtomic(join(dir, t.name), JSON.stringify(t.doc, null, 2) + '\n')
+    } catch (e) {
+      orca.log(`trace not written: ${String(e)}`)
+    }
+  }
   const str = async (key: string, fallback: string) => {
     const v = await orca.settings.get(key).catch(() => undefined)
     return typeof v === 'string' && v.trim() ? v.trim() : fallback
@@ -498,8 +519,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs'>)
     sessions.set(panel.id, s)
     if ((await orca.settings.get('directorTrace').catch(() => false)) === true) {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-      s.trace = { path: join(home.path, '.orca', 'traces', `director-${stamp}.json`), doc: { startedAt: new Date().toISOString(), model, effort, review: brief.title, calls: [] } }
-      s.status.trace = s.trace.path
+      s.trace = { root: home.path, name: `director-${stamp}.json`, doc: { startedAt: new Date().toISOString(), model, effort, review: brief.title, calls: [] } }
+      s.status.trace = join(home.path, '.orca', 'reviews', 'traces', s.trace.name)
     }
     // A newer open replaced this session while the trace setting was read: that one closed it, and it never starts. One that
     // reused it (same model and head) counts on this start.
@@ -636,20 +657,28 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs'>)
     // Through spawnCli, as every role: the CLI is checked again as it starts.
     const stdout = await new Promise<string>((resolve, fail) => {
       const child = spawnCli([cli], listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, checkout: ws.path })
-      // Each stream capped at 4 MiB in bytes, as execFile's maxBuffer did; read once both are closed, not at exit, so no output is cut.
+      // Each stream capped at 4 MiB in bytes, as execFile's maxBuffer did.
       const chunks: Uint8Array[] = []
       const bytes = { out: 0, err: 0 }
-      const timer = setTimeout(() => child.kill(), 90_000)
+      // Past a limit the call ends here: nothing more is read, whatever the CLI does with a signal.
+      const stop = (error: string) => {
+        clearTimeout(timer)
+        child.kill('SIGKILL')
+        child.stdout.destroy()
+        child.stderr.destroy()
+        fail(new Error(coded('cli.error', { agent: 'claude', error })))
+      }
+      const timer = setTimeout(() => stop('no answer in 90 s'), 90_000)
       const take = (which: 'out' | 'err') => (chunk: unknown) => {
         const d = chunk as Uint8Array // no encoding set: Buffers
+        if (bytes[which] + d.length > 4 * 1024 * 1024) return stop('over 4 MiB of output')
         bytes[which] += d.length
         if (which === 'out') chunks.push(d)
-        if (bytes[which] > 4 * 1024 * 1024) child.kill()
       }
       child.stdout.on('data', take('out'))
       child.stderr.on('data', take('err'))
       child.on('error', (e: Error) => (clearTimeout(timer), fail(e)))
-      ;(child as unknown as { on(event: 'close', f: (code: number | null) => void): void }).on('close', (code) => {
+      onEnd(child, (code) => {
         clearTimeout(timer)
         const all = new Uint8Array(bytes.out)
         chunks.reduce((at, c) => (all.set(c, at), at + c.length), 0)

@@ -20,7 +20,7 @@ if (cmd === 'build') {
   const handlers: Record<string, (input: unknown, ctx: unknown) => unknown> = {}
   const orca = { panels: { handle: (n: string, f: (i: unknown, c: unknown) => unknown) => void (handlers[n] = f), post: () => {} }, log: (m: string) => console.log(m), settings: { get: async () => undefined }, host: { call: async () => undefined } } as unknown as OrcaWorkerApi
   const ws = { id: 'ws', name: 'live', path: process.env.WS ?? process.cwd() }
-  githubRequests(orca, { resolveWorkspace: async () => ws as never, openInEditor: async () => {} })
+  githubRequests(orca, { resolveWorkspace: async () => ws as never, tabWs: async () => ws as never, openInEditor: async () => {} })
   // A big gh.fresh answers in parts; the worker registers this in src/worker.ts, which is not mounted here.
   handlers['answer.part'] = (i) => partOf((i as { token: string }).token, (i as { offset: number }).offset)
   // Reads only (gh.mutate posts to the PR, gh.openPr and gh.openLocal write into the clone): unlisted names get "no handler".

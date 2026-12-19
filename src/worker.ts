@@ -152,7 +152,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.post('worker.started', { gen: WORKER_GEN })
   directorRequests(orca, ghDeps)
   githubRequests(orca, ghDeps)
-  sessionRequests(orca, { ...ghDeps, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags) })
+  const { adopt } = sessionRequests(orca, { ...ghDeps, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags) })
 
   orca.panels.handle('review.openFile', async ({ path }, { panel }) => {
     if (!isRepoPath(path)) throw new Error('path must be relative to the workspace')
@@ -370,6 +370,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const { title, findingIds, workspacePath, id, tags, rebound, chosen } = unpack(input, panel.id, 'review.bind')
     const bind = async (file: string, real: string, ws: Workspace) => {
       setBound(panel.id, file, real)
+      void adopt(file) // a skill run nobody drives any more ends here
       if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
       return { workspacePath: ws.path, gen: WORKER_GEN, file }
     }

@@ -5,7 +5,7 @@ import { PR_PLAN_SCHEMA, TEXT_MAX } from './cursor/cue'
 import type { ReviewBrief } from './director'
 import type { GithubSource, ReviewFile } from './format'
 import { LANGUAGE_NAME, resolveLocale } from './i18n'
-import { TEST } from './pr-digest'
+import { oneLine, TEST } from './pr-digest'
 
 /** What the director knows about the PR, stable per head (it sits in the system prompt: prompt cache). */
 export type PrBrief = {
@@ -154,7 +154,7 @@ ${fenceUntrusted(`${brief.title}\n\n${pr.body ?? ''}`)}
 Files (path, status, +added −deleted, viewed, review threads):
 ${pr.files
   .slice(0, 200)
-  .map((f) => `- ${f.path.replace(/[\r\n\u2028\u2029]+/g, ' ')} ${f.status} +${f.add} −${f.del}${f.viewed ? ' viewed' : ''}${f.threads ? ` ${f.threads} thread${f.threads === 1 ? '' : 's'}` : ''}`)
+  .map((f) => `- ${oneLine(f.path)} ${f.status} +${f.add} −${f.del}${f.viewed ? ' viewed' : ''}${f.threads ? ` ${f.threads} thread${f.threads === 1 ? '' : 's'}` : ''}`)
   .join('\n')}${pr.files.length > 200 ? `\n… ${pr.files.length - 200} more files` : ''}
 
 Digest (one line per hunk: path#n from 0, header, +/−, symbols touched, [risk tags]; then test gaps):
@@ -179,7 +179,7 @@ export function validateWarm(raw: unknown, pr: PrBrief): PrWarm {
   const summaries: Record<string, string> = {}
   for (const s of Array.isArray(o.summaries) ? o.summaries : []) {
     const hunk = str((s as { hunk?: unknown } | null)?.hunk, 1000)
-    const text = str((s as { text?: unknown }).text, TEXT_MAX + 1)
+    const text = str((s as { text?: unknown } | null)?.text, TEXT_MAX + 1)
     if (!hunks.has(hunk) || !text || text.length > TEXT_MAX || Object.keys(summaries).length >= SUMMARY_COUNT) continue
     summaries[hunk] = text
   }

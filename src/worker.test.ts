@@ -1,6 +1,6 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
 import { textTag, type ReviewFile } from './format'
-import { mkdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
@@ -283,11 +283,24 @@ test('the skills list reads the CLI’s whole JSON, also when it exits non-zero 
   }
 })
 
+test('the skills list ends at 4 MiB of output, also when the CLI ignores the signal to stop', async () => {
+  const bin = await fakeCli('ok')
+  await writeFile(bin, "#!/bin/sh\ntrap '' TERM\nhead -c 6000000 /dev/zero\nsleep 20\n", { mode: 0o755 })
+  worker = (await withTab({ directorCliPath: bin })).w
+  const t0 = Date.now()
+  await assert.rejects(worker.request('skills.list', { locale: 'en' }), /cli\.error.*4 MiB/)
+  assert.ok(Date.now() - t0 < 15_000)
+})
+
 test('no CLI starts without the review’s workspace, and a director is reused only with the same approved CLI', async () => {
   const outside = await fakeCli('ok')
   const { host, w } = await withTab({ directorCliPath: outside })
   worker = w
   assert.equal((await worker.request('director.open', { brief })).available, true)
+  const other = join(cleanup!, 'claude-2')
+  await writeFile(other, await readFile(outside, 'utf8'), { mode: 0o755 })
+  host.respond('settings.get', { settings: { directorCliPath: other } })
+  assert.equal((await worker.request('director.open', { brief })).cli, other)
   // The setting now names a CLI that is not approved (none there): the open session is not reused.
   host.respond('settings.get', { settings: { directorCliPath: '/nonexistent/claude' } })
   assert.equal((await worker.request('director.open', { brief })).available, false)
@@ -298,8 +311,8 @@ test('no CLI starts without the review’s workspace, and a director is reused o
   await unbound.deactivate()
 })
 
-test('director: with tracing on, every call is written to .orca/traces in the review’s workspace', async () => {
-  const { root } = await makeRepo()
+test('director: with tracing on, every call is written beside the reviews, out of git, and never through a link', async () => {
+  const { root, git } = await makeRepo()
   const bin = await fakeCli('ok')
   const cliDir = cleanup
   const host = mockHost({
@@ -309,7 +322,7 @@ test('director: with tracing on, every call is written to .orca/traces in the re
   worker = await mountWorker(main, { host })
   await bindIn(worker, root)
   const status = await worker.request('director.open', { brief })
-  assert.match(status.trace!, /\.orca\/traces\/director-.*\.json$/)
+  assert.match(status.trace!, /\.orca\/reviews\/traces\/director-.*\.json$/)
   await worker.request('director.plan', { screen, key: 'k1' })
   const { readFile } = await import('node:fs/promises')
   const trace = JSON.parse(await readFile(status.trace!, 'utf8'))
@@ -317,6 +330,13 @@ test('director: with tracing on, every call is written to .orca/traces in the re
   assert.equal(trace.calls[0].event.kind, 'dwell')
   assert.match(trace.calls[0].in, /^event: card in view/)
   assert.deepEqual(trace.calls[0].out.cues.length, 2)
+  assert.equal(await git('status', '--porcelain'), '')
+  // The checkout brings `traces` as a link: nothing is written where it points.
+  await rm(join(root, '.orca', 'reviews', 'traces'), { recursive: true })
+  await mkdir(join(root, 'elsewhere'))
+  await symlink(join(root, 'elsewhere'), join(root, '.orca', 'reviews', 'traces'))
+  await worker.request('director.plan', { screen, key: 'k2' })
+  assert.deepEqual(await readdir(join(root, 'elsewhere')), [])
   await rm(root, { recursive: true, force: true })
   cleanup = cliDir
 })

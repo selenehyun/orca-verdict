@@ -7,7 +7,7 @@ import { mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, test } from 'orca/testing'
 import { fileWindows, type ExplainAsk } from './explain'
-import { explainArgs, explainPrompt, Explainer, STEPS_SCHEMA, toStep } from './explainer'
+import { cliProblem, explainArgs, explainPrompt, Explainer, STEPS_SCHEMA, toStep } from './explainer'
 import type { Step } from './format'
 import { setLocale, text } from './i18n'
 import { until } from './test-repo'
@@ -137,6 +137,7 @@ test('no step in time is a timeout', async () => {
 })
 
 test('a missing CLI or a signed-out one is named', async () => {
+  assert.match(cliProblem('claude exited 1: model not found: opuss', '/bin/claude'), /cli\.error/)
   const missing = new Explainer({ command: ['/no/such/claude'], model: 'm', effort: 'low' })
   explainers.push(missing)
   const r = await missing.ask(ask, () => {})

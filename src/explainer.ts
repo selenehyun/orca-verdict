@@ -4,7 +4,7 @@
 // editor then checks every code place against the real file, like any agent step.
 import { CodexProcess } from './agents'
 import type { Agent } from './agents'
-import { CliProcess, completeCues, isSignedOut, type UsageListener } from './director'
+import { CliProcess, completeCues, isMissing, isSignedOut, type UsageListener } from './director'
 import { repeatOf, type ExplainAsk, type ExplainChoice, type ExplainResult } from './explain'
 import { parseExplain, type Step } from './format'
 import { codeOf, coded, LANGUAGE_NAME, resolveLocale } from './i18n'
@@ -97,16 +97,22 @@ export function explainArgs(model: string, effort: string): string[] {
 }
 
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
+/** The card's numbers of step `at` (walkStops in src/explain.ts): one per claim, code step and trace hop. */
+export const numbersOf = (steps: Step[], at: number): string[] => {
+  const size = (s: Step) => (s.kind === 'trace' ? s.hops.length : 1)
+  const from = steps.slice(0, at).reduce((n, s) => n + size(s), 0)
+  return Array.from({ length: size(steps[at]) }, (_, i) => CIRCLED[from + i] ?? `(${from + i + 1})`)
+}
 export const range = (line: number, end?: number) => (end && end !== line ? `L${line}-${end}` : `L${line}`)
 export const placeText = (p: { path: string; ref: string; line: number; endLine?: number; note: string }) => `${p.ref}:${p.path} ${range(p.line, p.endLine)}: ${p.note}`
 
 /** The turn's text: the finding, its claim and steps, the question, and the code with line numbers. */
 export function explainPrompt(a: ExplainAsk): string {
   const f = a.finding
-  // Numbered like the card's chain: one number per claim, code step and trace hop.
-  let n = 0
-  const num = () => CIRCLED[n++] ?? `(${n})`
-  const had = a.steps.map((s) => (s.kind === 'claim' ? `${num()} claim: ${s.text}` : s.kind === 'code' ? `${num()} code ${placeText(s)}` : s.hops.map((h) => `${num()} trace hop ${placeText(h)}`).join('\n')))
+  const had = a.steps.map((s, at) => {
+    const num = numbersOf(a.steps, at)
+    return s.kind === 'claim' ? `${num[0]} claim: ${s.text}` : s.kind === 'code' ? `${num[0]} code ${placeText(s)}` : s.hops.map((h, i) => `${num[i]} trace hop ${placeText(h)}`).join('\n')
+  })
   const earlier = (a.earlier ?? []).map((s) => (s.kind === 'code' ? `- code ${placeText(s)}` : s.kind === 'trace' ? `- trace ${s.hops.map(placeText).join(' → ')}` : '')).filter(Boolean)
   const files = a.files.map((w) => {
     const lines = w.text.split('\n')
@@ -170,7 +176,7 @@ const CLI_GONE: (string | undefined)[] = ['cli.notFound', 'cli.signedOut']
 export function cliProblem(error: string, cli: string): string {
   // The agent by its CLI's name (claude, codex); a test stub runs through node.
   const agent = /codex/i.test(cli.split('/').pop() ?? '') ? 'codex' : 'claude'
-  if (/ENOENT|not found|no such file/i.test(error)) return coded('cli.notFound', { agent, where: cli })
+  if (isMissing(error)) return coded('cli.notFound', { agent, where: cli })
   if (isSignedOut(error)) return coded('cli.signedOut', { agent })
   return coded('cli.error', { agent, error: error.replace(/\s+/g, ' ').slice(0, 140) })
 }

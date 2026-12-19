@@ -71,6 +71,7 @@ test('the warm-up keeps real files and hunks, at most 3 rows and 10 summaries, s
         { path: 'src/api/client.test.ts', reason: '그 테스트' }
       ],
       summaries: [
+        null,
         { hunk: 'src/api/client.ts#0', text: '  재시도를\n 설정값으로 ' },
         { hunk: 'src/invented.ts#0', text: 'x' },
         { hunk: 'src/api/client.ts', text: 'no index' },

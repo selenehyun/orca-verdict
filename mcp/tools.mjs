@@ -5573,10 +5573,16 @@ function execProgram(name, args, options, done, stdin) {
   const tops = checkoutsOf(avoid);
   const files = isAbsolute(name) ? [name].filter((f) => fits(f, tops)).values() : programs(name, pathOr((options.env ?? process.env).PATH), [], tops);
   const env = envFor(tops, options.env);
+  const unstartable = (e) => !!e && !!e.syscall?.startsWith("spawn") && !["EAGAIN", "EMFILE", "ENFILE", "ENOMEM", "E2BIG"].includes(String(e.code));
   const start = (failed) => {
     const file = files.next().value;
-    if (!file) return void done(failed ?? Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
-    const child = execFile(file, args, { ...options, env }, (e, out, err) => e && e.code === "ENOENT" ? start(e) : done(e, out, err));
+    if (!file) return void done(Object.assign(failed ?? new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
+    let child;
+    try {
+      child = execFile(file, args, { ...options, env }, (e, out, err) => unstartable(e) ? start(e) : done(e, out, err));
+    } catch (e) {
+      return unstartable(e) ? start(e) : void done(e, "", "");
+    }
     if (stdin !== void 0) {
       child.stdin?.on("error", () => {
       });

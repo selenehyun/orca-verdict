@@ -14,7 +14,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
 // SHOTS_DIR: where the bundle and shots go (docs.mjs --check puts them outside the checkout); the page still asks for /.shots/.
 const SHOTS = join(root, '.shots')
-const OUT = resolve(root, process.env.SHOTS_DIR ?? SHOTS) // relative: the checkout's, as build.sh reads it
+const OUT = resolve(root, process.env.SHOTS_DIR || SHOTS) // relative: the checkout's, as build.sh reads it
 mkdirSync(OUT, { recursive: true })
 process.chdir(here)
 const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.ttf': 'font/ttf' }
@@ -142,7 +142,6 @@ const drag = async ([x1, y1], [x2, y2]) => {
   await mouse('mouseReleased', x2, y2, 1, 0)
 }
 const key = async (k, code, mods = 0) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers: mods, commands: k === 'c' && mods ? ['copy'] : [] }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers: mods }) }
-const selects = async () => ev(`(window.__log||[]).filter(e => e.ev === 'instant' || e.plan === 'select').map(e => e.ev === 'instant' ? 'instant:' + e.how + ':' + e.kind : 'plan:' + e.sel?.how)`)
 const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textContent.trim()).filter(Boolean).join(' | ')`)
 
 await cdp('Runtime.enable')
@@ -161,10 +160,8 @@ if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await i
 const results = {}
 const t0 = await ev('performance.now()')
 const step = async (name, fn) => {
-  const before = (await selects()).length
   await fn()
   await sleep(900)
-  const after = await selects()
   results[name] = { at: Math.round((await ev('performance.now()')) - t0), label: await shown(), offer: await ev(`!document.querySelector('.ac-ask').hidden`) }
 }
 // The images of README.md and orca-plugin.json (scripts/shots/readme.mjs lists and runs them):
@@ -991,7 +988,7 @@ if (process.argv[5] === 'popup') {
   check(!!(await decided()), 'with nothing open A decides')
   // A delivery a gone worker left unknown, after an earlier one went: 완료 says so, with Retry, not the old success.
   bundle('src/decisions.ts', 'src/format.ts')
-  const { resend } = await import(join(OUT, 'rd', 'decisions.mjs'))
+  const { reduce, resend } = await import(join(OUT, 'rd', 'decisions.mjs'))
   const { parseReview } = await import(join(OUT, 'rd', 'format.mjs'))
   const mine = JSON.parse(await ev('JSON.stringify(window.__doc?.review ?? window.__doc)'))
   const handoff = { at: '2026-12-19T08:00:00Z', path: 'launch', agent: 'claude', terminalId: 't-0', workspace: 'ws', key: 'old' }
@@ -1015,6 +1012,20 @@ if (process.argv[5] === 'popup') {
   await ev(`document.querySelector('.summary .warn[role="alert"] button')?.click()`)
   await sleep(800)
   check(await ev(`window.__sent.length === 2 && window.__sent[1].resend === true`), 'after 확인 finds it unknown, Retry in the same tab sends again')
+  // The same decisions asked again, with no answer: 확인 does not take the earlier hand-off's record for this one.
+  await ev(restart('w10')) // ends the Retry above
+  await ev(`document.querySelector('.summary [data-anchor="handoff.check"]').click()`)
+  await sleep(800)
+  await key('Escape', 'Escape')
+  await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...reduce(parseReview(JSON.stringify(mine)).review, { type: 'submit', at: handoff.at }).review, handoff: { ...handoff, at: new Date(Date.now() - 600_000).toISOString(), key: delivering.key } }))})`)
+  await sleep(500)
+  await ev(`window.__sent = []; document.querySelector('[data-anchor="bar.send"]').click()`)
+  await sleep(500)
+  await ev(`[...document.querySelectorAll('.summary button')].at(-1)?.click()`)
+  await sleep(800)
+  await ev(`document.querySelector('.summary [data-anchor="handoff.check"]')?.click()`)
+  await sleep(800)
+  check(await ev(`window.__sent.length === 1 && window.__sent[0].again === true && !!document.querySelector('.summary [data-anchor="handoff.check"]')`), 'asked again with no answer: 확인 still waits, the old record is not this delivery')
   await key('Escape', 'Escape')
   // The cursor off (check.sh runs this scene so): no paid director call, whatever happened above.
   if (level === 'off') check(!(await ev('window.__opens ?? 0')), 'with the cursor off no director opens')

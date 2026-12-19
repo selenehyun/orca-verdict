@@ -4,7 +4,7 @@
 import { CliProcess, type UsageListener } from './director'
 import { CodexProcess } from './agents'
 import type { Agent } from './agents'
-import { cliProblem, placeText, range } from './explainer'
+import { cliProblem, numbersOf, placeText, range } from './explainer'
 import { coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 import type { ExplainAsk } from './explain'
 import { VERDICTS, type Verdict } from './format'
@@ -137,7 +137,6 @@ export function investigateArgs(model: string, effort: string, request?: string)
   ]
 }
 
-const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩'
 export function investigatePrompt(a: ExplainAsk): string {
   const f = a.finding
   const at = a.stepId ? a.steps.findIndex((s) => s.id === a.stepId) : -1
@@ -148,7 +147,7 @@ export function investigatePrompt(a: ExplainAsk): string {
     `Claim: ${f.claim}`,
     f.message && f.message !== f.claim ? `Message: ${f.message}` : '',
     f.suggestion ? `Suggested fix: ${f.suggestion}` : '',
-    step ? `They asked at walkthrough step ${CIRCLED[at] ?? at + 1}: ${where}` : '',
+    step ? `They asked at walkthrough step ${numbersOf(a.steps, at).join('')}: ${where}` : '',
     `Their request: "${a.text?.trim() ?? ''}"`,
     `Write the progress lines and "answer" in ${LANGUAGE_NAME[resolveLocale(a.locale)]}.`
   ]

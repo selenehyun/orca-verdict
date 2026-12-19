@@ -6,12 +6,13 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { docParts, renderDocs } from './docs-parts.mjs'
 
 const root = join(import.meta.dirname, '..')
 const check = process.argv.includes('--check')
-if (check) process.env.SHOTS_DIR ??= join(tmpdir(), `verdict-shots-${createHash('sha256').update(root).digest('hex').slice(0, 12)}`)
+// One set inside the checkout is not used either: --check writes nothing there.
+if (check && (!process.env.SHOTS_DIR || `${resolve(root, process.env.SHOTS_DIR)}${sep}`.startsWith(`${root}${sep}`))) process.env.SHOTS_DIR = join(tmpdir(), `verdict-shots-${createHash('sha256').update(root).digest('hex').slice(0, 12)}`)
 const { IMAGES, images } = await import('./shots/readme.mjs')
 const read = (p) => readFileSync(join(root, p), 'utf8')
 if (!check) execFileSync('sh', [join(root, 'scripts/build-mcp.sh')], { stdio: ['ignore', 'ignore', 'inherit'] })

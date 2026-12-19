@@ -114,20 +114,31 @@ test('git and gh run from a PATH folder named in full, outside the checkout, exe
   await program(join(dir, 'good'))
   await mkdir(join(dir, 'broken'))
   for (const name of ['git', 'gh']) await writeFile(join(dir, 'broken', name), '#!/nonexistent/sh\n', { mode: 0o755 }) // fails to start, as execvp skips it
+  await mkdir(join(dir, 'denied'))
+  for (const name of ['git', 'gh']) await writeFile(join(dir, 'denied', name), `#!${join(dir, 'plain', 'git')}\n`, { mode: 0o755 }) // EACCES, not ENOENT: its interpreter may not run
   await mkdir(join(dir, 'later')) // gains git once the first call is done
   await mkdir(join(checkout, '.git'))
   await mkdir(join(checkout, 'links'))
   await mkdir(pkg)
   for (const name of ['git', 'gh']) await symlink(join(dir, 'rel', name), join(checkout, 'links', name)) // named inside, really outside
   const was = process.env.PATH
-  const full = [join(checkout, 'bin'), join(checkout, 'links'), join(dir, 'plain'), join(dir, 'later'), join(dir, 'broken'), join(dir, 'good')]
+  const full = [join(checkout, 'bin'), join(checkout, 'links'), join(dir, 'plain'), join(dir, 'later'), join(dir, 'broken'), join(dir, 'denied'), join(dir, 'good')]
   process.env.PATH = ['', rel, ...full].join(':')
-  const kept = `${join(dir, 'plain')}:${join(dir, 'later')}:${join(dir, 'broken')}:${join(dir, 'good')}\n`
+  const kept = `${join(dir, 'plain')}:${join(dir, 'later')}:${join(dir, 'broken')}:${join(dir, 'denied')}:${join(dir, 'good')}\n`
   try {
     assert.equal(await run(pkg, ['--version']), `good ${kept}`)
-    assert.equal((await ghExec(pkg)(['--version'])).stdout, `good ${kept}`)
+    const gh = ghExec(pkg)
+    assert.equal((await gh(['--version'])).stdout, `good ${kept}`)
     await program(join(dir, 'later'))
     assert.equal(await run(pkg, ['--version']), `later ${kept}`)
+    assert.equal((await gh(['--version'])).stdout, `later ${kept}`)
+    // What the program starts in turn is looked up away from the checkout too; a `\\` ends a Unix folder's name; an empty PATH finds nothing.
+    for (const folder of [join(checkout, 'bin'), join(dir, 'good')]) await writeFile(join(folder, 'helper'), `#!/bin/sh\necho helper of ${basename(folder)}\n`, { mode: 0o755 })
+    await mkdir(join(dir, 'slash\\'))
+    await writeFile(join(dir, 'slash\\', 'git'), '#!/bin/sh\nhelper\n', { mode: 0o755 })
+    const out = (PATH: string) => new Promise((ok) => execProgram('git', [], { cwd: pkg, env: { PATH } }, (e, text) => ok(e ? (e as { code?: unknown }).code : text)))
+    assert.equal(await out([join(checkout, 'bin'), join(dir, 'slash\\'), join(dir, 'good')].join(':')), 'helper of good\n')
+    assert.equal(await out(''), 'ENOENT')
     const given = await new Promise((ok) => execProgram(join(checkout, 'bin', 'gh'), [], { cwd: pkg }, (e) => ok((e as { code?: string } | null)?.code)))
     assert.equal(given, 'ENOENT')
     const tools = fileURLToPath(new URL('../mcp/tools.mjs', import.meta.url))
@@ -147,7 +158,11 @@ test('an agent CLI that lies in the checkout by the time it starts (a link moved
   await writeFile(join(dir, 'repo', 'claude'), `#!/bin/sh\ntouch ${join(dir, 'ran')}\n`, { mode: 0o755 })
   await symlink(join(dir, 'repo', 'claude'), join(dir, 'claude')) // chosen while it pointed outside
   try {
-    const why = await new Promise<string>((ok) => spawnCli([join(dir, 'claude')], [], { checkout: join(dir, 'repo') }).on('error', (e: Error) => ok(e.message)))
+    const why = await new Promise<string>((ok) => {
+      const child = spawnCli([join(dir, 'claude')], [], { checkout: join(dir, 'repo') })
+      child.on('error', (e: Error) => ok(e.message))
+      child.on('exit', () => ok('it ran'))
+    })
     assert.match(why, /cli\.inCheckout/)
     await new Promise((ok) => setTimeout(ok, 100))
     assert.equal(await realpath(join(dir, 'ran')).catch(() => 'not run'), 'not run')

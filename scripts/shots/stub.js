@@ -36,7 +36,7 @@ const handlers = {
     const lines = { kind: 'lines', path: sel.path, side: sel.side, line: sel.line, endLine: sel.endLine }
     // ?pr=1: a PR-mode risk remark with its detail (Tab), as validatePlan would pass it.
     if (q.get('pr')) return { cues: [{ id: 'director:sel:0', form: 'label', target: lines, text: '⚠ 경계값 · TEN 할인이 0 아래로 못 내려가게 바뀜', durationMs: 6000, priority: 40, kind: 'risk', hunk: `${sel.path}#0`, detail: { basis: "+  if (code === 'TEN') return Math.max(0, total - 10)", reason: 'VIP 분기(total * 0.8)에는 같은 clamp가 없어요. 이 PR에 그 경로를 다루는 테스트 변경도 없어요.' } }], dropped: [], source: 'director', ms: 1300 }
-    return { cues: [{ id: 'director:sel:0', form: 'label', target: { kind: 'lines', path: sel.path, side: sel.side, line: sel.line, endLine: sel.endLine }, text: q.get('say') ?? '이 값이 지적 8의 근거예요', durationMs: 4000, priority: 40 }], dropped: [], source: 'director', ms: 1300 }
+    return { cues: [{ id: 'director:sel:0', form: 'label', target: lines, text: q.get('say') ?? '이 값이 지적 8의 근거예요', durationMs: 4000, priority: 40 }], dropped: [], source: 'director', ms: 1300 }
   },
   'cursor.trace': async ({ entries }) => (window.__log.push(...entries), null),
   'review.status': async () => null,
@@ -81,7 +81,7 @@ if (q.get('gh')) {
 }
 // ?live=<port>: gh.* go to scripts/shots/live.ts, the worker's real requests against GitHub (a sandbox PR).
 if (q.get('live'))
-  for (const n of ['gh.load', 'gh.reload', 'gh.page', 'gh.mutate', 'gh.fresh', 'gh.avatar'])
+  for (const n of ['gh.load', 'gh.reload', 'gh.page', 'gh.mutate', 'gh.fresh', 'gh.avatar', 'answer.part'])
     handlers[n] = async (input) => {
       const r = await (await fetch(`http://127.0.0.1:${q.get('live')}/${n}`, { method: 'POST', body: JSON.stringify(input ?? {}) })).json()
       if (r.error) throw new Error(r.error)

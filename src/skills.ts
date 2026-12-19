@@ -3,7 +3,7 @@
 // with review_skill_done, whose result names the next one. Both live in the review file, written only by
 // the MCP tools and the worker, so every open editor sees them through its outside-write merge.
 
-import { coded } from './i18n'
+import { coded, codeOf } from './i18n'
 /** `userOnly`: found in a skill folder with disable-model-invocation (scanSkills in src/agent-session.ts): the model cannot
  *  call it, so Verdict types /name into the session as a person would. */
 export type Skill = { name: string; description: string; userOnly?: true }
@@ -196,6 +196,8 @@ export type DriverDeps = {
   focused(): Promise<boolean>
   /** Shows on the chip that the skill waits for that focus, or no longer does. */
   hold(name: string, on: boolean, run?: string): Promise<void>
+  /** The three texts. Each reads the session's state again right before typing (typeInto in src/handoff.ts) and rejects with
+   *  handoff.agentBusy, nothing typed, when the agent no longer takes it. */
   type(session: string, text: string): Promise<void>
   followUp(session: string, name: string, run?: string): Promise<void>
   prompt(session: string, name: string, run?: string): Promise<void>
@@ -258,8 +260,8 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
       if (ok && !here) t0 = d.now()
       return ok && here
     }
-    /** Sends once `when` agrees; undefined when another skill runs by then. Refused because the person just left the
-     *  workspace: it waits for them again. */
+    /** Sends once `when` agrees; undefined when another skill runs by then. Refused because the agent does not take it any more
+     *  (it asks the person, say) or the person just left the workspace: it waits for `when` again. */
     const send = async (what: Sent['what'], when: () => Promise<boolean>, go: () => Promise<void>) => {
       for (;;) {
         if (!(await when())) return undefined
@@ -274,7 +276,7 @@ export async function driveRun(d: DriverDeps, o = DRIVE): Promise<void> {
           await go()
           return at
         } catch (e) {
-          if (await d.focused()) throw e
+          if (codeOf((e as Error).message) !== 'handoff.agentBusy' && (await d.focused())) throw e
           await takeBack()
         }
       }

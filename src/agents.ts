@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { CallUsage } from './cost'
 import { completeCues, type UsageListener } from './director'
-import { spawnCli } from './git'
+import { onEnd, spawnCli } from './git'
 import { coded } from './i18n'
 export const AGENTS = ['claude', 'codex'] as const
 export type Agent = (typeof AGENTS)[number]
@@ -227,8 +227,8 @@ export class CodexProcess {
       this.finish({ error: error ?? `codex exited ${code}${problem || this.stderr ? `: ${(problem || this.stderr).trim().slice(-300)}` : ''}`, resultMs: performance.now() - t0, partial: completeCues(last) })
     }
     child.on('error', (e: Error) => ended(null, e.message))
-    child.stdin.on('error', () => child.kill()) // EPIPE: uncaught it would end the worker; the exit event says why
-    child.on('exit', (code) => ended(code))
+    child.stdin.on('error', () => child.kill()) // EPIPE: uncaught it would end the worker; its end says why
+    onEnd(child, ended)
     child.stdin.write(`${this.o.system}\n\n---\n\n${user}`)
     child.stdin.end()
     return { partial: () => completeCues(last) }
