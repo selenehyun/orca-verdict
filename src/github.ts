@@ -1,5 +1,5 @@
 /** GitHub PR review sync through the person's own `gh` CLI (`gh api`, `gh api graphql`, `gh pr view`):
- *  no token is stored here (a write reads gh's for its own calls only: pinnedGh). Node only (the worker). Every page is fetched, rate limits are waited
+ *  no token is read or stored here. Node only (the worker). Every page is fetched, rate limits are waited
  *  out (reads) or reported (writes), GraphQL errors count even on HTTP 200, and a write whose outcome is
  *  unknown is checked by re-reading GitHub, never retried blind. */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -22,11 +22,11 @@ export class GhError extends Error {
 
 const GH_PATHS = process.platform === 'win32' ? ['gh'] : ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
 /** Runs `gh` (on PATH, then where Homebrew puts it: Orca started from the Dock has a short PATH). */
-export function ghExec(cwd?: string, timeout = 60_000, token?: string): Exec {
+export function ghExec(cwd?: string, timeout = 60_000): Exec {
   let found: string | undefined
   const once = (bin: string, args: string[], stdin?: string) =>
     new Promise<ExecResult>((resolve) => {
-      const child = execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '', ...(token ? { GH_TOKEN: token } : {}) } }, (error, stdout, stderr) => {
+      const child = execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
         const code = (error as { code?: unknown } | null)?.code
         resolve({ code: typeof code === 'number' ? code : error ? -1 : 0, stdout: String(stdout), stderr: String(stderr), ...(code === 'ENOENT' ? { missing: true } : {}) })
       })
@@ -107,18 +107,6 @@ function rateLimitUntil(r: Http, now: number): number | undefined {
   if (r.headers['x-ratelimit-remaining'] === '0' && r.headers['x-ratelimit-reset']) return Number(r.headers['x-ratelimit-reset']) * 1000
   if (/secondary rate limit|abuse/i.test(r.body)) return now + 60_000
   return r.status === 429 ? now + 60_000 : undefined
-}
-
-/** `gh` for one write: the account's token, read once, goes to every call (GH_TOKEN), so the check, the write and its
- *  read-back are one account's even when `gh auth switch` runs in between. No token read: nothing is sent. */
-export async function pinnedGh(cwd?: string): Promise<Exec> {
-  const r = await ghExec(cwd)(['auth', 'token'])
-  if (r.missing) throw new GhError('noGh', 'gh')
-  const token = r.stdout.trim()
-  // gh before 2.17 has no `auth token`.
-  if (/unknown command/i.test(r.stderr)) throw new GhError('oldGh', r.stderr.trim())
-  if (r.code !== 0 || !token) throw new GhError('auth', r.stderr.trim() || 'gh auth token')
-  return ghExec(cwd, 60_000, token)
 }
 
 type Opts = { write?: boolean; accept?: string; method?: string; body?: unknown }
@@ -564,6 +552,7 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
     }
   }
   try {
+    // shortcut: the account is checked in the last read, a separate gh process; a `gh auth switch` in the moment between that read and this write still writes as the new account. Pin one identity per write if gh ever offers one without handling its token.
     await run()
     return review ? { pendingId: review } : {}
   } catch (e) {

@@ -4,7 +4,7 @@ import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { GhError, GitHub, branchPr, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, listThreads, listViewed, mergeBaseOf, mutate, openPrOfBranch, pinnedGh, prMeta, prOfHead, repoOf, type Applied, type PrRef } from './github'
+import { GhError, GitHub, branchPr, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, listThreads, listViewed, mergeBaseOf, mutate, openPrOfBranch, prMeta, prOfHead, repoOf, type Applied, type PrRef } from './github'
 import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
@@ -249,7 +249,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
     writing.add(lock)
     try {
-      return await mutate(new GitHub(await pinnedGh(e.cwd)), e.ref, { expectedHead, diff, pending, viewer }, mutation)
+      return await mutate(new GitHub(ghExec(e.cwd)), e.ref, { expectedHead, diff, pending, viewer }, mutation)
     } catch (err) {
       throw toError(err)
     } finally {

@@ -436,16 +436,9 @@ test('one write id is one write: asking again answers with its outcome, and a wo
   writeFileSync(log, '')
   const meta = { viewer: { login: 'me' }, repository: { pullRequest: { id: 'PR_1', number: 7, url: pr.url, title: 't', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: pr.baseSha, headRefOid: pr.headSha, reviews: { nodes: [] }, reviewThreads: { nodes: [], pageInfo: {} }, files: { nodes: [], pageInfo: {} } } } }
   writeFileSync(join(bin, 'gh'), `#!${process.execPath}
-const fs = require('fs'), acct = ${JSON.stringify(join(bin, 'acct'))}
-if (process.argv[2] === 'auth') process.stdout.write(fs.existsSync(acct) ? fs.readFileSync(acct, 'utf8') : 'tA')
-else {
-  const { query } = JSON.parse(fs.readFileSync(0, 'utf8'))
-  // The account: the token given, else gh's active one (the acct file); \`gh auth switch\` right after each read once armed.
-  const login = (process.env.GH_TOKEN || (fs.existsSync(acct) ? fs.readFileSync(acct, 'utf8') : 'tA')) === 'tA' ? 'me' : 'bob'
-  if (query.startsWith('mutation')) fs.appendFileSync(${JSON.stringify(log)}, login === 'me' ? 'x' : 'B')
-  else if (fs.existsSync(acct + '.armed')) fs.writeFileSync(acct, 'tB')
-  process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data: { ...${JSON.stringify(meta)}, viewer: { login } } }))
-}
+const { query } = JSON.parse(require('fs').readFileSync(0, 'utf8'))
+if (query.startsWith('mutation')) require('fs').appendFileSync(${JSON.stringify(log)}, 'x')
+process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data: ${JSON.stringify(meta)} }))
 `)
   await chmod(join(bin, 'gh'), 0o755)
   const path0 = process.env.PATH
@@ -461,10 +454,6 @@ else {
     assert.deepEqual(await Promise.all([write('w1'), write('w1', true)]), [{}, {}]) // while it runs
     assert.deepEqual(await write('w1', true), {}) // and after
     assert.equal(readFileSync(log, 'utf8'), 'x')
-    // gh auth switch between the last read and the write: the write still goes as the account that was checked.
-    writeFileSync(join(bin, 'acct.armed'), '')
-    assert.deepEqual(await write('w2'), {})
-    assert.equal(readFileSync(log, 'utf8'), 'xx')
   } finally {
     process.env.PATH = path0
     await rm(bin, { recursive: true, force: true })

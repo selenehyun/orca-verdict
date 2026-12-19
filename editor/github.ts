@@ -4,7 +4,7 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { Finding, Review, ReviewFile } from '../src/format'
-import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, givenTexts, joinThreads, ownFiles, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
+import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, givenTexts, joinThreads, ownFiles, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, locale, t, text as textOf } from '../src/i18n'
@@ -169,11 +169,7 @@ function ownCheck(): Promise<void> {
   const o: NonNullable<typeof own> = (own = { files: review.files, done: Promise.resolve() })
   o.done = (async () => {
     const real = (await whole('review.refreshDiff', { ...host.where(), base: repo.mergeBase ?? repo.base, head })).files
-    const texts = new Map(await Promise.all(givenTexts(review.files).map((g) => whole('file.read', { ...host.where(), ref: at[g.side], path: g.path }).then(
-          (x) => [g.key, x.text] as const,
-          // Not at that commit: not the commit's text. Any other failure (a dropped call) leaves the check to run again.
-          (e: unknown) => (/does not exist|but not in/i.test(String(e)) ? ([g.key, undefined] as const) : Promise.reject(e))
-        ))))
+    const texts = new Map(await Promise.all(givenTexts(review.files).map((g) => sideText(whole('file.read', { ...host.where(), ref: at[g.side], path: g.path }).then((x) => x.text)).then((text) => [g.key, text] as const)))) // any other failure (a dropped call): the check runs again
     o.ok = !ownFiles(review.files, real, texts)
   })().catch((e: unknown) => {
     // Not compared (a dropped call): asked again at the next read or write, and no write meanwhile speaks for the head.

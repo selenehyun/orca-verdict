@@ -3,6 +3,7 @@
  *  Anchors are GitHub's line/side (real blob line numbers), never the deprecated diff `position`. */
 import type { AgentChecks } from './checks'
 import { needsDecision } from './decisions'
+import { codeOf } from './i18n'
 import { type CodePlace, type DiffLine, fileStatus, type Finding, isRepoSlug, readHead, type Review, type ReviewFile, type Step } from './format'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
@@ -86,15 +87,18 @@ export const givenTexts = (files: Review['files']) =>
       const text = f.content?.[side]
       if (text === undefined) return []
       const path = side === 'base' ? (f.previousPath ?? f.path) : f.path
-      return [{ key: `${side}:${path}`, side, path, text, none: fileStatus(f) === (side === 'base' ? 'added' : 'deleted') }]
+      return [{ key: `${side}:${path}`, side, path, text }]
     })
   )
+/** A side's text as ownFiles takes it from a read at that commit (gitShow): '' where git says the path is not there (an
+ *  added file's base, a deleted file's head: git.noPath); any other failure rejects. */
+export const sideText = (read: Promise<string>) => read.catch((e: unknown) => (codeOf(String(e)) === 'git.noPath' ? '' : Promise.reject(e)))
 /** Whether a review's own files are not exactly `real`, the diff of the commit it is pinned to (a file without hunks
  *  is filled from that diff), or give a whole text (givenTexts, with or without hunks) that is not `texts`' (by its
- *  key) at that commit side (none: unreadable, so not shown to be the commit's; an added file's base and a deleted one's head are ''). The
+ *  key) at that commit side (none: unreadable, so not shown to be the commit's; sideText reads a path missing there as ''). The
  *  MCP tool decides `headSha` or `readAt` by it; the editor checks every review it shows by it before a write that speaks about the diff. */
 export const ownFiles = (files: Review['files'], real: Review['files'], texts: ReadonlyMap<string, string | undefined>) =>
-  givenTexts(files).some((g) => g.text !== (texts.get(g.key) ?? (g.none ? '' : undefined))) || changedFiles(files.map((f) => (f.hunks ? f : (real.find((x) => x.path === f.path) ?? f))), real).length > 0
+  givenTexts(files).some((g) => g.text !== texts.get(g.key)) || changedFiles(files.map((f) => (f.hunks ? f : (real.find((x) => x.path === f.path) ?? f))), real).length > 0
 /** What keeps the review's diff from being the PR's, so its line numbers and its approval would mean other code: the
  *  head, or the base (a retarget, or a merge base that moved). One rule for the editor (what it offers) and the worker
  *  (what it sends). A moved base tip (always, for a checkout review) needs the review's own merge base: without one
@@ -118,7 +122,7 @@ export type GhLoad = {
   /** The first page of each list, in the same answer (fewer frame messages); the rest via gh.page. */
   first?: { threads: { items: GhThread[]; next?: number }; viewed: { items: [string, ViewedState][]; next?: number } }
 }
-export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'account' | 'oldDraft' | 'draftCommit' | 'draftLarge' | 'oldGh'
+export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'account' | 'oldDraft' | 'draftCommit' | 'draftLarge'
 
 /** `https://github.com/o/r/pull/12` (any tail), `github.com/o/r/pull/12` or `o/r#12`. */
 export function parsePrUrl(input: string): { owner: string; repo: string; number: number } | undefined {
