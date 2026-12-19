@@ -337,14 +337,17 @@ function changedFiles(before: Review['files'], after: Review['files']): string[]
 }
 
 /** The lines a finding or note sits on in a file's diff, trimmed: the new side (a deleted file's old side), as the format checks them. */
-const shownLines = (f: ReviewFile | undefined) =>
-  (f?.hunks ?? []).flatMap((h) => h.lines).flatMap((l) => {
-    const no = fileStatus(f!) === 'deleted' ? l.oldNo : l.type !== 'del' ? l.newNo : undefined
+const shownLines = (f: ReviewFile | undefined) => {
+  const deleted = !!f && fileStatus(f) === 'deleted'
+  return (f?.hunks ?? []).flatMap((h) => h.lines).flatMap((l) => {
+    const no = deleted ? l.oldNo : l.type !== 'del' ? l.newNo : undefined
     return no === undefined ? [] : [{ no, text: l.text.trim() }]
   })
+}
 
 /** Lines `line`..`end` of a changed file follow their text in the old diff (else `quote`), every line of it in a row,
- *  to the nearest place the fresh diff shows it; undefined when it is not there (the old number would point at other
+ *  to the nearest place the fresh diff shows it with the same line on each side where the old diff showed one (the
+ *  same text alone may be another function's); undefined when it is not there (the old number would point at other
  *  code), null when there is no text to follow. */
 function follow(old: Review, fresh: Review, path: string, line: number, end: number, quote?: string): number | undefined | null {
   const was = new Map(shownLines(old.files.find((x) => x.path === path)).map((l) => [l.no, l.text]))
@@ -352,8 +355,11 @@ function follow(old: Review, fresh: Review, path: string, line: number, end: num
   const want = text.every((x) => x !== undefined) ? (text as string[]) : quote?.split('\n').map((x) => x.trim())
   if (!want?.some(Boolean)) return null
   const now = shownLines(fresh.files.find((x) => x.path === path))
+  const byNo = new Map(now.map((l) => [l.no, l.text]))
+  const [above, below] = [was.get(line - 1), was.get(line + want.length)]
   const at = now
     .filter((l, i) => want.every((w, k) => now[i + k]?.text === w && now[i + k]!.no === l.no + k))
+    .filter((l) => (above === undefined || byNo.get(l.no - 1) === above) && (below === undefined || byNo.get(l.no + want.length) === below))
     .sort((x, y) => Math.abs(x.no - line) - Math.abs(y.no - line))[0]?.no
   return at
 }
@@ -373,11 +379,17 @@ function offset(f: ReviewFile | undefined, line: number, side: 'old' | 'new'): n
   }
   return by
 }
-/** A line no hunk shows, from the old head to the fresh one through the base both diffs start from.
+/** A line no hunk shows, from the old head to the fresh one through the base both diffs start from; undefined when
+ *  the fresh diff changed or removed that base line (inside one of its hunks, as a context line it maps exactly).
  *  shortcut: assumes the PR's base did not move between the two builds; a moved base can shift it by those lines. */
 const carried = (old: Review, fresh: Review, path: string, line: number) => {
   const base = line - offset(old.files.find((x) => x.path === path), line, 'new')
-  return base + offset(fresh.files.find((x) => x.path === path), base, 'old')
+  const now = fresh.files.find((x) => x.path === path)
+  for (const h of now?.hunks ?? []) {
+    const l = h.lines.find((x) => x.oldNo === base)
+    if (l) return l.type === 'ctx' ? l.newNo : undefined
+  }
+  return base + offset(now, base, 'old')
 }
 
 /** The review on the fresh build's diff and head, with its own findings, notes, status and id (a PR-URL review
@@ -400,8 +412,11 @@ export function carryReview(old: Review, fresh: Review): { review: Review; chang
     const at = follow(old, fresh, n.file, n.line, n.line)
     return at === null ? n : at === undefined ? undefined : { ...n, line: at }
   })
+  // A checkout review's pinned commits follow the diff, so the walkthrough and agents read the code it shows.
+  const pin = fresh.github
+  const repo = old.repo && pin && (({ mergeBase: _was, ...r }) => ({ ...r, headSha: pin.headSha, ...(pin.mergeBase ? { mergeBase: pin.mergeBase } : {}) }))(old.repo)
   return {
-    review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), files: fresh.files, github: fresh.github, findings: findings.map((f, i) => f ?? old.findings[i]!), notes: notes.map((n, i) => n ?? old.notes[i]!) },
+    review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), ...(repo ? { repo } : {}), files: fresh.files, github: fresh.github, findings: findings.map((f, i) => f ?? old.findings[i]!), notes: notes.map((n, i) => n ?? old.notes[i]!) },
     changed,
     lost: findings.includes(undefined) || notes.includes(undefined)
   }

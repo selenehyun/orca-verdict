@@ -170,7 +170,7 @@ test('a new line comment starts the pending review at the snapshot head, then ad
   assert.deepEqual(file.calls[0].vars, { input: { pullRequestReviewId: 'PRR_0', path: 'a.ts', body: 'f', subjectType: 'FILE' } }, 'a file comment; the pending review is reused')
 })
 
-test('a thread GitHub refuses deletes the pending review this call opened', async () => {
+test('a thread GitHub refuses deletes the pending review this call opened, only while it reads back empty', async () => {
   const { exec, calls } = fake((c) =>
     c.query!.includes('addPullRequestReview(') ? http(200, { data: { addPullRequestReview: { pullRequestReview: { id: 'PRR_1' } } } })
       : c.query!.includes('deletePullRequestReview(') ? http(200, { data: {} })
@@ -186,7 +186,7 @@ test('a thread GitHub refuses deletes the pending review this call opened', asyn
       : http(422, { message: 'line not in diff' })
   )
   await assert.rejects(mutate(new GitHub(unread.exec), ref, ctx(), { op: 'thread', path: 'a.ts', body: 'b', anchor: { line: 99, side: 'RIGHT' } }))
-  assert.deepEqual(unread.calls.at(-1)?.vars, { review: 'PRR_2' }, 'unreadable after a 422: deleted')
+  assert.ok(!unread.calls.some((c) => c.query?.includes('deletePullRequestReview(')), 'unreadable: kept, it may hold drafts added on the web')
 })
 
 test('unknown outcome: read back once — done is done, not done says so, a failed read stays unknown; never resent', async () => {

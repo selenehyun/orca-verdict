@@ -1,6 +1,6 @@
 // 새로고침's carry-over (src/gh-model.ts): the new diff and head in, the person's work kept.
 import { assert, test } from 'orca/testing'
-import type { Finding, Review, ReviewFile } from './format'
+import type { DiffLine, Finding, Review, ReviewFile } from './format'
 import { carryReview } from './gh-model'
 
 const file = (path: string, lines: string[], from = 1): ReviewFile => ({ path, hunks: [{ header: `@@ -0,0 +${from},${lines.length} @@`, lines: lines.map((text, i) => ({ type: 'add' as const, newNo: from + i, text })) }] })
@@ -61,4 +61,17 @@ test('a finding seen outside the change, on a line no diff shows, is kept and mo
   assert.equal(lost, false)
   // a.ts's hunk grew from 2 to 3 lines above it.
   assert.equal(review.findings[0]!.line, 201)
+})
+
+test('a line the fresh diff now touches maps through it: kept as context, lost when deleted; the same text in another function is not it', () => {
+  const ctx = (n: number, m: number, text: string) => ({ type: 'ctx' as const, oldNo: n, newNo: m, text })
+  const hunk = (header: string, lines: DiffLine[]) => ({ path: 'a.ts', hunks: [{ header, lines }] })
+  const outside = { ...old, findings: [finding({ kind: 'pre-existing', line: 31 })] } as Review // base line 29: a.ts's hunk added two lines
+  const deleted = hunk('@@ -27,3 +27,1 @@', [ctx(27, 27, 'k'), { type: 'del', oldNo: 28, text: 'g' }, { type: 'del', oldNo: 29, text: 'g' }])
+  assert.equal(carryReview(outside, { ...fresh, files: [deleted] } as Review).lost, true)
+  const kept = hunk('@@ -27,3 +27,2 @@', [{ type: 'del', oldNo: 27, text: 'k' }, ctx(28, 27, 'y'), ctx(29, 28, 'z')])
+  assert.equal(carryReview(outside, { ...fresh, files: [kept] } as Review).review.findings[0]!.line, 28)
+  const twice = { ...old, files: [hunk('@@ -8,0 +9,3 @@', [{ type: 'add', newNo: 9, text: 'if (!a)' }, { type: 'add', newNo: 10, text: 'return null' }, { type: 'add', newNo: 11, text: '}' }])], findings: [finding({ line: 10, quote: 'return null' })] } as Review
+  const other = hunk('@@ -68,3 +68,4 @@', [ctx(68, 68, 'if (!b)'), { type: 'add', newNo: 69, text: 'q()' }, ctx(69, 70, 'return null'), ctx(70, 71, '}')])
+  assert.equal(carryReview(twice, { ...fresh, files: [other] } as Review).lost, true)
 })

@@ -490,7 +490,7 @@ export function costButton() {
 
 // ---- 검사: the project's checks in the header (src/checks.ts) ----
 // What the fix agent reported (review.checks) and, when the review names a branch, GitHub's checks on its
-// PR (worker: gh pr checks). Read again every 30 s while any still runs, never faster; stops when all ended.
+// PR (worker: gh pr checks) while the PR's head is the commit the review is pinned to. Read again every 30 s while any still runs, never faster; stops when all ended.
 export let gh: { head: string; items: ProjectCheck[]; reason?: 'noGh' | 'noPr'; at: number } | undefined
 let checksOpen = false
 let checksTimer = 0
@@ -500,9 +500,11 @@ export async function refreshChecks() {
   clearTimeout(checksTimer)
   const out = await orca.plugin.request('checks.pr', { ...inWorkspace(r), head: r.repo.head }).catch((e: unknown) => (console.warn('checks not read', e), undefined))
   if (!out || review?.repo?.head !== r.repo.head) return
-  gh = { head: r.repo.head, items: out.items, ...(out.reason ? { reason: out.reason } : {}), at: Date.now() }
+  // The branch's PR has moved past the commit this review is pinned to: its checks are not this code's.
+  const pinned = r.repo.headSha
+  gh = { head: r.repo.head, items: pinned && out.sha && out.sha !== pinned ? [] : out.items, ...(out.reason ? { reason: out.reason } : {}), at: Date.now() }
   render()
-  if ([...out.items, ...(review?.checks?.items ?? [])].some((c) => c.status === 'pending')) checksTimer = window.setTimeout(() => void refreshChecks(), 30_000)
+  if ([...gh.items, ...(review?.checks?.items ?? [])].some((c) => c.status === 'pending')) checksTimer = window.setTimeout(() => void refreshChecks(), 30_000)
 }
 const CHECK_GLYPH: Record<CheckStatus, string> = { pass: '✓', fail: '✕', pending: '◌', skipped: '–' }
 export function checksPill(r: Review) {
