@@ -7,6 +7,7 @@ import * as monaco from '../vendor/monaco/monaco.js'
 import { failNote, type HubHost } from './github'
 import { type DiffSide, dragLines, type LineAnchor, rangeAnchor } from '../src/gh-model'
 import { locale, t } from '../src/i18n'
+import { quoteOf } from '../src/cursor/interact'
 import { autoOpen, counts, current, currentId, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, typography, viewState } from './main'
 import { checks, live, scrollToCurrent, walk } from './walk'
 import { earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
@@ -133,7 +134,7 @@ function sectionSig(file: ReviewFile, r: Review): string {
     locale(),
     mine && [cur.id, mode, openTexts.has(cur.id), openSuggestions.has(cur.id), [...checks].filter(([k]) => k.startsWith(`${cur.id}/`))],
     // Live answer state and the "이전 답" fold are not in the document: without them here the card keeps its last frame.
-    r.findings.filter((f) => f.file === file.path && (f.id === live?.id || earlierOpen.has(f.id))).map((f) => [f.id, earlierOpen.has(f.id), f.id === live?.id && [live.state, live.got, live.error]])
+    r.findings.filter((f) => f.file === file.path && (f.id === live?.id || earlierOpen.has(f.id))).map((f) => [f.id, earlierOpen.has(f.id), f.id === live?.id && [live.state, live.got, live.error, live.progress?.at(-1)]])
   ])
 }
 
@@ -377,8 +378,7 @@ const hub_canAsk = () => !!(walk ? review?.findings.some((x) => x.id === walk!.i
 function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to: number, anchor: LineAnchor) {
   const model = view === 'new' ? s.models!.modified : s.models!.original
   const text = Array.from({ length: to - from + 1 }, (_, i) => model.getLineContent(from + i)).join('\n')
-  const ends = [anchor.startLine ?? anchor.line, anchor.line]
-  const quote = { text, where: `${path.split('/').pop()}:${ends[0]}${ends[1] !== ends[0] ? `-${ends[1]}` : ''}${anchor.side === 'LEFT' ? ' base' : ''}` }
+  const quote = quoteOf({ how: 'drag', where: 'code', text, path, line: anchor.startLine ?? anchor.line, endLine: anchor.line, side: anchor.side === 'LEFT' ? 'old' : 'new' })
   hub.compose(path, anchor, undefined, quote)
 }
 

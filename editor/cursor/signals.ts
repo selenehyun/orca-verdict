@@ -117,9 +117,12 @@ export class Signals {
     for (const t of this.hunkTimers) clearTimeout(t)
   }
 
-  /** A new finding: hesitation counts from now, once per threshold. */
+  /** A new finding: hesitation counts from now, once per threshold, and its evidence is looked at afresh
+   *  (off the same edge as the last one's is still news). */
   resetDwell() {
     this.dwellFired.clear()
+    this.off = null
+    clearTimeout(this.offTimer)
     this.activity()
   }
 

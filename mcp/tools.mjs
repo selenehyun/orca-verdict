@@ -4395,6 +4395,39 @@ function checksOf(v) {
   return out;
 }
 
+// src/explain.ts
+var CHOICES = [{ choice: "why" }, { choice: "path" }, { choice: "fix" }];
+var LEGACY_CHOICE_TEXT = { why: "\uC65C \uBB38\uC81C\uC778\uC9C0", path: "\uC5B4\uB5A4 \uACBD\uB85C\uB85C \uD130\uC9C0\uB294\uC9C0", fix: "\uC5B4\uB5BB\uAC8C \uACE0\uCE58\uB294\uC9C0" };
+var LIVE_ID = /^live-(.+)-\d+$/;
+function liftLiveSteps(f) {
+  const steps = f.explain?.steps ?? [];
+  if (!steps.some((s) => s.live)) return f;
+  const groups = /* @__PURE__ */ new Map();
+  for (const s of steps.filter((x) => x.live)) {
+    const key = LIVE_ID.exec(s.id)?.[1] ?? "live";
+    groups.set(key, [...groups.get(key) ?? [], s]);
+  }
+  const requests = f.explain?.requests ?? [];
+  const lifted = [...groups].map(([key, group]) => {
+    const q = requests.find((r) => r.id.startsWith(key));
+    const label = CHOICES.map((c) => ({ choice: c.choice, label: LEGACY_CHOICE_TEXT[c.choice] })).find((c) => q?.text?.startsWith(c.label));
+    const choice = label?.choice ?? (q?.kind === "trace" ? "path" : "more");
+    const question = (label ? q.text.slice(label.label.length).replace(/^:\s*/, "") : q?.kind === "question" ? q.text : "") || void 0;
+    const answer = group.filter((s) => s.kind === "claim").map((s) => s.kind === "claim" ? s.text : "").join(" ") || void 0;
+    return {
+      id: `answer-${q?.id ?? key}`,
+      ...q ? { requestId: q.id } : {},
+      choice,
+      ...question ? { question } : {},
+      at: q?.answeredLive ?? q?.at ?? (/* @__PURE__ */ new Date(0)).toISOString(),
+      ...answer ? { answer } : {},
+      steps: group.filter((s) => s.kind !== "claim")
+    };
+  });
+  const explain = f.explain;
+  return { ...f, explain: { ...explain, steps: steps.filter((s) => !s.live), answers: [...explain.answers ?? [], ...lifted] } };
+}
+
 // src/skills.ts
 var isObj2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var STATUSES = ["queued", "running", "done", "failed", "cancelled"];
@@ -4752,6 +4785,10 @@ function parseReview(text2) {
     if (v?.trim()) head[k] = v;
   }
   if (errors.length > 0 || !title) return { ok: false, errors, text: text2 };
+  findings.forEach((f, i) => {
+    const lifted = liftLiveSteps(f);
+    if (lifted !== f) findings[i] = lifted, repaired.push(`findings "${f.id}": appended live steps moved into answer tracks`);
+  });
   for (let i = notes.length - 1; i >= 0; i--) {
     const n = notes[i];
     const f = findings.find((x) => x.file === n.file && n.line >= x.line && n.line <= (x.endLine ?? x.line));
