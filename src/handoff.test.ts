@@ -633,6 +633,42 @@ test('the hand-off writes the unsaved submission itself, and merges an agent ans
   assert.equal((await read(file)).summary, 'mine')
 })
 
+test('a submission of one review never goes into another that took its file: not written, not handed over', async () => {
+  const { root, file } = await reviewFile({ submit: false })
+  await writeFile(file, serializeReview({ ...(await read(file)), id: 'r1' }))
+  const base = await readFile(file, 'utf8')
+  const r1 = await read(file)
+  const mine = reduce(reduce(r1, { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review
+  // The next round has a finding of the same id, already submitted: only its identity tells it apart.
+  const r2 = serializeReview({ ...mine, id: 'r2', title: 'Round two' })
+  await writeFile(file, r2)
+  await assert.rejects(writeSubmitted(file, serializeReview(mine), base), /handoff\.otherReview/)
+  const sent: string[] = []
+  const orca = { host: { call: async (name: string) => (sent.push(name), {}) } } as unknown as Parameters<typeof handOff>[0]
+  await assert.rejects(handOff(orca, { id: 'w', path: root, name: 'w' } as Parameters<typeof handOff>[1], file, { of: mine, pollMs: 1 } as Parameters<typeof handOff>[3]), /handoff\.otherReview/)
+  assert.deepEqual([await readFile(file, 'utf8'), sent], [r2, []])
+})
+
+test('another review that takes the file while the hand-off waits for the agent is not handed over', async () => {
+  const { root, file } = await reviewFile()
+  const r1 = serializeReview({ ...(await read(file)), id: 'r1' })
+  const r2 = serializeReview({ ...(await read(file)), id: 'r2', title: 'Round two' })
+  await writeFile(file, r1)
+  const calls: string[] = []
+  const orca = {
+    log: () => undefined,
+    host: {
+      call: async (name: string) => {
+        calls.push(name)
+        if (name === 'agents.list' || name === 'agent.listSessions') await writeFile(file, r2) // while it looks for the agent
+        return name === 'agents.list' ? { agents: [{ terminalId: 't1', state: 'done', stateStartedAt: 1, agent: 'claude', sessionId: 's1' }] } : { sessions: [], truncated: false, accepted: true, terminalId: 't1' }
+      }
+    }
+  } as unknown as Parameters<typeof handOff>[0]
+  await assert.rejects(handOff(orca, { id: 'w', path: root, name: 'w' } as Parameters<typeof handOff>[1], file, { pollMs: 1, focused: async () => true, fixAgent: 'claude' } as Parameters<typeof handOff>[3]), /handoff\.otherReview/)
+  assert.deepEqual([calls.filter((c) => c === 'terminal.sendText' || c === 'agent.launch'), await readFile(file, 'utf8')], [[], r2])
+})
+
 test('the hand-off base is the exact text checked against the tab: an agent answer written right after the check is merged, not overwritten', async () => {
   const { root, file } = await reviewFile({ submit: false })
   const host = mockHost({

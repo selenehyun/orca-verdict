@@ -4,6 +4,7 @@ export const en = {
   // Toasts and plain errors
   'toast.accepted': '{n, plural, one {Accepted} other {Accepted #}} · U to undo',
   'toast.dismissed': '{n, plural, one {Dismissed} other {Dismissed #}} ({reason}) · U to undo',
+  'toast.otherReview': "Another review took this file. Your unsaved changes to the review before it were not carried over.",
   'toast.undone': 'Undone',
   'toast.undoStale': 'Nothing undone: it was decided again or the agent answered since',
   'error.openFile': "Can't open the file: {error}",
@@ -31,6 +32,7 @@ export const en = {
   'handoff.savedNote': 'Your decisions are in the document. Save with ⌘S so the agent can read them.',
   'handoff.retryInWorkspace': 'Open the review workspace, then press it again.',
   'handoff.notFocused': "The review workspace ({workspace}) isn't open, so it can't go to the earlier session. Open the review workspace, then press it again.",
+  'handoff.otherReview': "The file now holds another review, so nothing was sent or written to it. The decisions you sent were for the review before it.",
   'handoff.notSubmitted': "Couldn't write the decisions into the review file",
   'handoff.notTyped': "Orca didn't take the text in the agent's terminal",
   'handoff.agentBusy': "The agent that wrote the review is waiting for an answer in its terminal, so it wasn't handed over",

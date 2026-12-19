@@ -4,6 +4,7 @@ import type { Catalog } from '../i18n'
 export const pt: Catalog = {
   'toast.accepted': '{n, plural, one {Aceito} other {# aceitos}} · U para desfazer',
   'toast.dismissed': '{n, plural, one {Descartado} other {# descartados}} ({reason}) · U para desfazer',
+  'toast.otherReview': 'Outra revisão ocupou este arquivo. As alterações não salvas da revisão anterior não foram levadas.',
   'toast.undone': 'Desfeito',
   'toast.undoStale': 'Nada desfeito: foi decidido de novo ou o agente respondeu depois',
   'error.openFile': 'Não foi possível abrir o arquivo: {error}',
@@ -30,6 +31,7 @@ export const pt: Catalog = {
   'handoff.savedNote': 'Suas decisões estão no documento. Salve com ⌘S para o agente poder lê-las.',
   'handoff.retryInWorkspace': 'Abra o espaço de trabalho da revisão e pressione de novo.',
   'handoff.notFocused': 'O espaço de trabalho da revisão ({workspace}) não está aberto, então não dá para entregar à sessão anterior. Abra o espaço de trabalho da revisão e pressione de novo.',
+  'handoff.otherReview': 'O arquivo agora contém outra revisão, então nada foi enviado nem gravado. As decisões enviadas eram da revisão anterior.',
   'handoff.notSubmitted': 'Não foi possível gravar as decisões no arquivo da revisão',
   'handoff.notTyped': 'O Orca não aceitou o texto no terminal do agente',
   'handoff.agentBusy': "O agente que escreveu a revisão está esperando uma resposta no terminal, então nada foi entregue",

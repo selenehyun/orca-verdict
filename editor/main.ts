@@ -17,8 +17,8 @@ import { bindSettles, ofTab, pendingActions, sent, tab, waits, whole, why } from
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
-import { diskTags, giveBack, held, hideShown, mergedHere, sameAsShown, start, withSubmission } from './sync'
-import { fillHunks, mergeReview } from '../src/merge'
+import { diskTags, giveBack, held, hideShown, mergedHere, replaced, sameAsShown, start, submitting, withSubmission } from './sync'
+import { fillHunks, mergeReview, sameReview } from '../src/merge'
 import { diffSource } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { applyTheme, button, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
@@ -823,15 +823,16 @@ function show(result: ParseResult, same = false) {
   const dropped = result.review.files.some((f) => !f.hunks && had.has(f.path))
   const was = review
   // A submission on its way is not in Orca's buffer: it is merged in here, and goes to the buffer only if it fails (submissionBack).
+  // Once the disk holds it, what the person did since goes there as any unsaved edit.
   let next = withSubmission(result.review, was)
-  const sending = next !== result.review
+  const merged = next !== result.review
   // A clean tab takes the disk's review without Orca's merge: its places follow the new diff by the same merge (src/merge.ts),
   // a file listed without its lines once loadDiff read them (held). A dirty tab's was merged already (editor/sync.ts).
-  if (was && !same && !sending && !mergedHere.has(result) && diffSource(was) !== diffSource(next)) next = mergeReview(was, next, was, held)
+  if (was && !same && !merged && sameReview(was, next) && !mergedHere.has(result) && diffSource(was) !== diffSource(next)) next = mergeReview(was, next, was, held)
   // Only a carry that moved something makes the tab differ from the file.
   if (next !== result.review && serializeReview(next) === serializeReview(result.review)) next = result.review
   review = next
-  if (next !== result.review && !sending) docApi.change({ ok: true, review: next })
+  if (next !== result.review && !(merged && submitting())) docApi.change({ ok: true, review: next })
   // The places the tab alone holds (GitHub drafts, question cards) follow the new diff, as merge.ts moved the saved ones.
   // A first load after a file that did not parse too: the boxes are still on the review shown before it.
   const before = was ?? lastShown
@@ -844,7 +845,8 @@ function show(result: ParseResult, same = false) {
   // older text, is bound with this one: the write it had not shown, or the person's fix.
   if (!bound) void bindHome(review, !!(refusal || binding))
   // Another review in the file (a new round): the old one's view state is saved, its own is read.
-  const another = !!before && before.id !== review.id
+  const another = !!before && (before.id !== review.id || !sameReview(before, review))
+  if (replaced.has(result)) flash(t('toast.otherReview'), 6000, false)
   if (another) {
     if (prefsTimer) writePrefs()
     prefsKey = ''

@@ -2,6 +2,7 @@
 // palette commands and waits on agent jobs. The director, explainer and agent sessions' requests are in
 // agent-session.ts; everything else is in the request, Orca or the review file.
 import type { OrcaWorkerApi } from 'orca/worker'
+import { sameReview } from './merge'
 import { createHash } from 'node:crypto'
 import { access, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
@@ -455,11 +456,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     try {
       const sub = submitted ? parseReview(submitted.text) : undefined
       const disk = parseReview(await readFile(file, 'utf8').catch(() => ''))
-      if (sub?.ok && disk.ok && disk.review.handoff && !resend(sub.review, disk.review.handoff.key).changed) throw new Error(coded('handoff.duplicate'))
+      if (sub?.ok && disk.ok && sameReview(sub.review, disk.review) && disk.review.handoff && !resend(sub.review, disk.review.handoff.key).changed) throw new Error(coded('handoff.duplicate'))
       // Written here, so the agent reads the decisions without ⌘S; always, since the editor already put its tab back.
-      if (submitted) {
-        await writeSubmitted(file, submitted.text, submitted.base)
-      }
+      const written = submitted && (await writeSubmitted(file, submitted.text, submitted.base))
       const fixAgent = await fixAgentSetting()
       const to = { panel: panel.id }
       const inFocus = () => resolveWorkspace(orca).then((w) => w.id === ws.id, () => false)
@@ -472,7 +471,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       // branch's decision ledger, with the branch's commit as the decision commit, keyed as review_get_decisions keys them: by the
       // file name when the review has no id. Not as an earlier delivery still marked had them: these go out now.
       const record = (r: Review) => recordDecisions(ws.path, { ...r, delivering: undefined, id: r.id ?? basename(file).replace(/\.orcareview$/, '') }).catch((e: Error) => orca.log(`ledger not written: ${e.message}`))
-      const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say, record, ...(again ? { again } : submitted ? {} : { older: true }), ...(resendUnknown ? { resend: true } : {}) })
+      const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say, record, ...(written ? { of: written } : {}), ...(again ? { again } : submitted ? {} : { older: true }), ...(resendUnknown ? { resend: true } : {}) })
       going = true // from here its end frees the file
       void job.catch(() => null).finally(() => release(waitingOn))
       job.then(

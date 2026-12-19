@@ -1,6 +1,7 @@
-import { parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
-import { mergeResults, mergeReview } from '../src/merge'
-import { settled } from '../src/decisions'
+import { type Finding, parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
+import { mergeResults, mergeReview, sameReview } from '../src/merge'
+import { settled, unchanged } from '../src/decisions'
+import { coded } from '../src/i18n'
 import type { EditorSession } from 'orca/frame'
 
 // A decoded document encodes back to its exact text, so sending it makes Orca's buffer byte-identical to
@@ -9,6 +10,8 @@ const raw = new WeakMap<ParseResult, string>()
 // The last text Orca handed the tab and the last one the tab sent: a file with either text is already in the tab.
 let decoded: string | undefined
 let encoded: string | undefined
+/** The last text from disk that parsed. */
+let onDisk: Review | undefined
 const waiting = new Set<() => void>()
 const decodeText = (text: string): ParseResult => {
   const read = parseReview(text)
@@ -16,6 +19,7 @@ const decodeText = (text: string): ParseResult => {
   const value = read.ok ? { ...read, review: settled(read.review) } : read
   raw.set(value, text)
   decoded = text
+  if (value.ok) onDisk = value.review
   for (const done of waiting) done()
   return value
 }
@@ -56,35 +60,76 @@ export const held = new Map<string, Review>()
 
 /** A review's JSON whatever the order of its keys (a merge writes them in another order). */
 const sorted = (r: Review) => JSON.stringify(r, (_, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v))
-/** The submission on its way, held from before its tab is put back to the disk's text (revertToDisk) until a text from disk
- *  holds it: meanwhile Orca's buffer lacks it, so Orca merges nothing of it. `now`: what the tab last showed, the submission
- *  with what the person did since; `base`: the last valid text from disk. */
-let submission: { base: Review; now: Review } | undefined
-export const holdSubmission = (base: Review, sent: Review) => void (submission = { base, now: sent })
-export const dropSubmission = () => void (submission = undefined)
-/** The tab shows a text that does not parse in place of `shown`. */
-export const hideShown = (shown: Review | undefined) => void (submission && shown && (submission.now = shown))
-/** The review to show for a text from disk: with the submission it lacks merged in. */
-export function withSubmission(disk: Review, shown: Review | undefined): Review {
-  if (!submission) return disk
-  const now = mergeReview(submission.base, disk, shown ?? submission.now, held)
-  // Notes, verdicts and answers on the spot count too, not only the decisions. The status is the agent's to move on.
-  if (sorted({ ...now, status: disk.status }) === sorted(disk)) return dropSubmission(), disk
-  submission = { base: disk, now }
-  return now
+/** The submission on its way, held from the press until a text from disk holds it: once the tab is put back to the disk's text
+ *  (revertToDisk) Orca's buffer lacks it, so Orca merges nothing of it. `sent`: what was submitted; `now`: what the tab last
+ *  showed of that review, with what the person did since; `base`: its last valid text from disk; `away`: the file holds another
+ *  review now, which gets nothing of it. */
+let submission: { base: Review; sent: Review; now: Review; away?: true } | undefined
+export const holdSubmission = (sent: Review) => void (submission = { base: onDisk ?? sent, sent: (lastSent = sent), now: sent })
+/** The last submission, less each decision a text from disk has held since: one that failed for the tab (Orca gave up waiting)
+ *  can still land. */
+let lastSent: Review | undefined
+const find = (r: Review | undefined, id: string) => r?.findings.find((f) => f.id === id)
+/** Finding `a`'s decision and fix verdict are `b`'s. */
+const asSaid = (a?: Finding, b?: Finding) => unchanged(a?.decision, b?.decision) && a?.fix?.verdict === b?.fix?.verdict
+/** `base` with what was `sent` and arrives in `disk` after the person took it back in `mine`: what they took back, not news. */
+function sinceSent(base: Review, disk: Review, mine: Review, sent = lastSent): Review {
+  return {
+    ...base,
+    findings: base.findings.map((f) => {
+      const [d, s] = [find(disk, f.id), find(sent, f.id)]
+      if (!d || !s || !asSaid(d, s) || asSaid(find(mine, f.id), s)) return f
+      return { ...f, decision: d.decision, ...(f.fix && d.fix && f.fix.at === d.fix.at ? { fix: { ...f.fix, verdict: d.fix.verdict } } : {}) }
+    })
+  }
 }
-/** The submission did not go: what the tab shows, or showed before a text that does not parse, goes into Orca's buffer. */
-export function giveBack(session: EditorSession<ParseResult>, shown: Review | undefined): Review | undefined {
-  const review = shown ?? submission?.now
-  // Orca's base is the text that does not parse: the next merge goes against the last one that did.
-  if (!shown && submission) kept = { ok: true, review: submission.base }
+export const dropSubmission = () => void (submission = undefined)
+/** A submission is held, so Orca's buffer may lack it. */
+export const submitting = () => !!submission
+/** The file came to hold another review than the one submitted. */
+export const submissionAway = () => !!submission?.away
+/** The submission as it goes, with what the person did since the press, on `disk`: the text the worker just read. */
+export function submitOnto(disk: Review, shown: Review | undefined): Review {
+  if (!submission || submission.away || !sameReview(submission.base, disk)) throw new Error(coded('handoff.otherReview'))
+  const sent = shown ?? submission.now
+  submission = { base: disk, sent: (lastSent = sent), now: sent }
+  return sent
+}
+/** The tab shows a text that does not parse in place of `shown`. */
+export const hideShown = (shown: Review | undefined) => void (submission && !submission.away && shown && (submission.now = shown))
+/** The review to show for a text from disk (`value`, with the tab's unsaved edits): with the submission it lacks merged in. */
+export function withSubmission(value: Review, shown: Review | undefined): Review {
+  if (lastSent) lastSent = { ...lastSent, findings: lastSent.findings.filter((f) => !asSaid(find(onDisk, f.id), f)) }
+  if (!submission) return value
+  hideShown(shown)
+  const { base, sent, now: mine } = submission
+  if (!sameReview(base, value)) return (submission.away = true), value
+  const now = mergeReview(sinceSent(base, value, mine, sent), value, mine, held)
+  const disk = onDisk ?? value
+  // Notes, verdicts and answers on the spot count too, not only the decisions. The status is the agent's to move on.
+  const holds = (a: Review, b: Review) => sorted({ ...a, status: b.status }) === sorted(b)
+  if (!holds(mergeReview(base, disk, sent, held), disk)) return (submission = { base: disk, sent, now }), now
   dropSubmission()
+  return holds(now, value) ? value : { ...now, status: value.status } // what the person did since is an unsaved edit again
+}
+/** The submission did not go: what the tab shows, or showed before a text that does not parse, goes into Orca's buffer. Not over
+ *  another review. */
+export function giveBack(session: EditorSession<ParseResult>, shown: Review | undefined): Review | undefined {
+  const was = submission
+  dropSubmission()
+  if (was?.away) return
+  const review = shown ?? was?.now
+  // Orca's base is the text that does not parse: the next merge goes against the last one that did.
+  if (!shown && was) kept = { ok: true, review: was.base }
   if (review) session.change({ ok: true, review })
   return review
 }
 
 /** Documents Orca merged with the tab's unsaved edits (mergeResults): the places in them were carried already. */
 export const mergedHere = new WeakSet<ParseResult>()
+
+/** Documents of another review that took the file over unsaved edits: those are gone with theirs, which the person is told. */
+export const replaced = new WeakSet<ParseResult>()
 
 /** The base the tab's edits were last merged against while an outside version that did not parse was kept out (see merge). */
 let kept: ParseResult | undefined
@@ -101,7 +146,9 @@ export function start() {
       // has none: the outside version stands in, so the tab's edits still win.
       const from = base.ok ? base : (kept ?? (outside.ok ? outside : base))
       kept = !outside.ok && mine.ok && from.ok ? from : undefined
-      const value = mergeResults(from, outside, mine, held)
+      // The tab's edits are of the review they were made on: another one that took the file gets none of them.
+      if (from.ok && outside.ok && mine.ok && !sameReview(from.review, outside.review)) return submission || replaced.add(outside), outside
+      const value = mergeResults(from.ok && outside.ok && mine.ok ? { ...from, review: sinceSent(from.review, outside.review, mine.review) } : from, outside, mine, held)
       if (from.ok && outside.ok && mine.ok) mergedHere.add(value) // a side that did not parse merged nothing
       return value
     }

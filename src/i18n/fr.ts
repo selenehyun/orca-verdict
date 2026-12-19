@@ -4,6 +4,7 @@ import type { Catalog } from '../i18n'
 export const fr: Catalog = {
   'toast.accepted': '{n, plural, one {Acceptée} other {# acceptées}} · U pour annuler',
   'toast.dismissed': '{n, plural, one {Rejetée} other {# rejetées}} ({reason}) · U pour annuler',
+  'toast.otherReview': "Une autre revue a pris ce fichier. Vos modifications non enregistrées de la revue précédente n'ont pas été reprises.",
   'toast.undone': 'Annulé',
   'toast.undoStale': "Rien d'annulé : une nouvelle décision ou une réponse de l'agent est arrivée depuis",
   'error.openFile': "Impossible d'ouvrir le fichier : {error}",
@@ -30,6 +31,7 @@ export const fr: Catalog = {
   'handoff.savedNote': "Vos décisions sont dans le document. Enregistrez avec ⌘S pour que l'agent puisse les lire.",
   'handoff.retryInWorkspace': "Ouvrez l'espace de travail de la revue, puis appuyez de nouveau.",
   'handoff.notFocused': "L'espace de travail de la revue ({workspace}) n'est pas ouvert : impossible de transmettre à la session précédente. Ouvrez l'espace de travail de la revue, puis appuyez de nouveau.",
+  'handoff.otherReview': "Le fichier contient maintenant une autre revue : rien n'a été envoyé ni écrit. Les décisions envoyées concernaient la revue précédente.",
   'handoff.notSubmitted': "Impossible d'écrire les décisions dans le fichier de la revue",
   'handoff.notTyped': "Orca n'a pas accepté le texte dans le terminal de l'agent",
   'handoff.agentBusy': "L'agent qui a écrit la revue attend une réponse dans son terminal : rien n'a été transmis",

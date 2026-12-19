@@ -4,6 +4,7 @@ import type { Catalog } from '../i18n'
 export const zh: Catalog = {
   'toast.accepted': '{n, plural, =1 {已接受} other {已接受 # 条}} · 按 U 撤销',
   'toast.dismissed': '{n, plural, =1 {已驳回} other {已驳回 # 条}}（{reason}） · 按 U 撤销',
+  'toast.otherReview': '此文件已换成另一份评审。之前那份评审中未保存的更改没有带过来。',
   'toast.undone': '已撤销',
   'toast.undoStale': '未撤销：此后已重新决定，或智能体已答复',
   'error.openFile': '无法打开文件：{error}',
@@ -30,6 +31,7 @@ export const zh: Catalog = {
   'handoff.savedNote': '判断已记录在文档中。按 ⌘S 保存后智能体才能读取。',
   'handoff.retryInWorkspace': '请打开评审工作区后再按一次。',
   'handoff.notFocused': '评审工作区（{workspace}）未打开，无法交给之前的会话。请打开评审工作区后再按一次。',
+  'handoff.otherReview': '文件中现在是另一份评审，因此没有发送或写入任何内容。您发送的判断属于之前的评审。',
   'handoff.notSubmitted': '无法把判断写入评审文件',
   'handoff.notTyped': 'Orca 没有接受发往代理终端的输入',
   'handoff.agentBusy': "撰写评审的智能体正在终端中等待回答，未能交付",
