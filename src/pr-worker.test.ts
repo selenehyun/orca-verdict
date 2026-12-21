@@ -477,8 +477,9 @@ test('the PR a person picked is looked for again each time: closed since, they a
   for (const [k, v] of [['branch.fix.remote', 'upstream'], ['branch.fix.merge', 'refs/heads/fix'], ['remote.pushDefault', 'origin']]) await git('config', k!, v!)
   const sha = (await git('rev-parse', 'fix')).trim()
   const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string; unpushed?: number }>> = {}
-  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => ({ id: 'w', name: 'w', path: root }) } as never)
-  const tab = { panel: { id: 'tab' } }
+  const heldChoices: string[] = []
+  githubRequests({ log: () => {}, panels: { post: (_: string, event: { id: string }) => heldChoices.push(event.id), handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => ({ id: 'w', name: 'w', path: root }) } as never)
+  const tab = { panel: { id: 'tab' }, signal: new AbortController().signal }
   let key: string
   const open = (theirs: boolean) => `if (args.at(-1) === 'graphql') {
   const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8'))
@@ -520,17 +521,23 @@ return [0, JSON.stringify(repo === 'o/app' ? [{ url: 'https://github.com/o/app/p
     assert.deepEqual(await handlers['gh.mutate']!({ key: pinned.key, id: 'pinned', viewer: 'me', expectedHead: sha, diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, tab), {})
     assert.equal(await of(), 'me/app#4')
     const branch = await handlers['gh.load']!({ repo: { head: 'fix', base: 'main' }, pick }, tab)
-    await handlers['gh.checkChoice']!({ key: branch.key, hold: 'apply' }, tab)
+    const ownerTab = new AbortController()
+    const held = handlers['gh.checkChoice']!({ key: branch.key, hold: { id: 'apply', deadline: Date.now() + 120_000 } }, { ...tab, signal: ownerTab.signal })
+    assert.deepEqual(heldChoices, ['apply'])
     const other = { owner: 'me', repo: 'app', number: 4 }
     await assert.rejects(prOfHead(root, 'fix', { pick: other }), /gh.err.busy/)
-    assert.equal(await of(), 'o/app#9')
-    await handlers['gh.checkChoice']!({ key: branch.key, release: 'apply' }, tab)
+    ownerTab.abort()
+    await held
+    const heldAgain = handlers['gh.checkChoice']!({ key: branch.key, hold: { id: 'again', deadline: Date.now() + 120_000 } }, { ...tab, signal: new AbortController().signal })
+    assert.deepEqual(heldChoices, ['apply', 'again'])
+    await handlers['gh.checkChoice']!({ key: branch.key, release: 'again' }, tab)
+    await heldAgain
     await writeFile(join(root, 'hold-read'), '')
     const write = handlers['gh.mutate']!({ key: branch.key, id: 'race', viewer: 'me', expectedHead: sha, diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, tab).then(() => '', (e: Error) => e.message)
     try {
       await until(() => readFile(join(root, 'reading'), 'utf8').then(() => true, () => false), 'the old PR state read')
       assert.equal(await of({ pick: { owner: 'me', repo: 'app', number: 4 } }), 'me/app#4')
-      for (const input of [{ key: branch.key }, { key: branch.key, hold: 'stale' }]) {
+      for (const input of [{ key: branch.key }, { key: branch.key, hold: { id: 'stale', deadline: Date.now() + 120_000 } }]) {
         await assert.rejects(async () => handlers['gh.checkChoice']!(input, tab), /gh.err.changed/)
       }
       await assert.rejects(handlers['gh.lines']!({ key: branch.key, github, asks: {} }, tab), /gh.err.changed/)

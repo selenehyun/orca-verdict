@@ -576,7 +576,17 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
     if (hold) addEventListener('pagehide', close, { once: true })
     try {
       if (key) {
-        await orca.plugin.request('gh.checkChoice', { key, hold })
+        await new Promise<void>((resolve, reject) => {
+          const listener = orca.plugin.on('gh.choiceHeld', ({ id }) => {
+            if (id !== hold) return
+            listener.dispose()
+            resolve()
+          })
+          void orca.plugin.request('gh.checkChoice', { key, hold: { id: hold!, deadline: Date.now() + LONG.timeoutMs } }, LONG).then(
+            () => { listener.dispose(); reject(new Error(coded('gh.err.changed', { detail: 'the branch PR choice' }))) },
+            (e: unknown) => { listener.dispose(); reject(e) }
+          )
+        })
         if (closed || !here() || key !== load?.key) return false
         // A note, decision or open box can change without changing the diff.
         if (busy || r() !== now || JSON.stringify(boxes) !== JSON.stringify(boxPaths())) continue
@@ -810,13 +820,30 @@ export function focusSoon(focus: () => void) {
     if (epoch === focusEpoch && document.hasFocus() && (document.activeElement === was || document.activeElement === document.body)) focus()
   })
 }
+type MarkRange = { first: number; size: number }
+function sliceMarks(ranges: MarkRange[], start: number, end: number): MarkRange[] {
+  let at = 0
+  return ranges.flatMap((range) => {
+    const from = Math.max(0, start - at)
+    const to = Math.min(range.size, end - at)
+    at += range.size
+    return from >= to ? [] : from === 0 && to === range.size ? [range] : [{ first: range.first + from, size: to - from }]
+  })
+}
+const markIds = (ranges: MarkRange[]) => ranges.flatMap(({ first, size }) => Array.from({ length: size }, (_, i) => first + i))
+
 function textBox(key: string, placeholder: string, onSubmit: () => void, initial = '', onEscape?: () => void, operation?: string) {
   const on = desk
   if (!on.drafts.has(key) && initial) on.drafts.set(key, initial)
   const ta = h('textarea', { class: 'gh-input', rows: '3', placeholder, 'aria-label': placeholder, 'data-key': key, 'data-box': operation }) as HTMLTextAreaElement
   ta.value = on.drafts.get(key) ?? ''
   let nextMark = 0
-  const marks = (n: number) => Array.from({ length: n }, () => ++nextMark)
+  const marks = (n: number): MarkRange[] => {
+    if (!n) return []
+    const first = nextMark
+    nextMark += n
+    return [{ first, size: n }]
+  }
   let history = [{ text: ta.value, marks: marks(ta.value.length) }]
   let cursor = 0
   let tracking: Desk['inflight']
@@ -836,7 +863,8 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     const inflight = on.inflight?.key === key ? on.inflight : undefined
     if (tracking !== inflight) {
       tracking = inflight
-      sent = new Set(before.marks.filter((_, i) => inflight?.sent[i] === '1'))
+      sent = new Set()
+      if (inflight) for (const [i, mark] of markIds(before.marks).entries()) if (inflight.sent[i] === '1') sent.add(mark)
     }
     const type = edit?.type
     const restored = type === 'historyUndo' && cursor > 0 ? history.map((step) => step.text).lastIndexOf(value, cursor - 1)
@@ -852,11 +880,11 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
         else if (removed > 0 && /^delete(Content|Word|SoftLine|HardLine)Forward$/.test(type)) range = [start, end + removed]
       }
       const span = editSpan(was, value, range)
-      const step = { text: value, marks: span ? [...before.marks.slice(0, span.start), ...marks(span.added), ...before.marks.slice(span.end)] : marks(value.length) }
+      const step = { text: value, marks: span ? [...sliceMarks(before.marks, 0, span.start), ...marks(span.added), ...sliceMarks(before.marks, span.end, was.length)] : marks(value.length) }
       if (type === 'historyUndo') history.splice(cursor, 0, step)
       else history.splice(++cursor, history.length, step)
     }
-    if (inflight) inflight.sent = history[cursor]!.marks.map((mark) => sent.has(mark) ? '1' : '0').join('')
+    if (inflight) inflight.sent = markIds(history[cursor]!.marks).map((mark) => sent.has(mark) ? '1' : '0').join('')
     edit = undefined
     on.drafts.set(key, ta.value)
     const x = threadOf(key)

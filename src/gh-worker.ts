@@ -258,12 +258,35 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     if (e.cwd) await prOfHead(e.cwd, e.head, { expected: e.ref, ...(e.pinned ? { about: e.ref } : { guard: (guard) => (choice = guard) }) })
     return choice
   }
-  orca.panels.handle('gh.checkChoice', ({ key, hold, release }) => {
+  const choiceWaits = new Map<string, () => void>()
+  orca.panels.handle('gh.checkChoice', async ({ key, hold, release }, { panel, signal }) => {
     try {
       const choice = entry(key).choice
-      if (release !== undefined) choice?.release(release)
-      else if (hold && choice) choice.hold(hold)
-      else choice?.check()
+      if (release !== undefined) {
+        choice?.release(release)
+        choiceWaits.get(release)?.()
+      } else if (hold && choice) {
+        if (signal.aborted) throw new GhError('changed', 'the branch PR choice')
+        choice.hold(hold.id)
+        try {
+          await new Promise<void>((resolve) => {
+            const done = () => {
+              signal.removeEventListener('abort', abort)
+              resolve()
+            }
+            const abort = () => {
+              // Before the host can time out this request, cancellation means its frame is gone.
+              if (Date.now() < hold.deadline) choice.release(hold.id)
+              done()
+            }
+            choiceWaits.set(hold.id, done)
+            signal.addEventListener('abort', abort, { once: true })
+            orca.panels.post('gh.choiceHeld', { id: hold.id }, { panel: panel.id })
+          })
+        } finally {
+          choiceWaits.delete(hold.id)
+        }
+      } else choice?.check()
       return { ok: true as const }
     } catch (e) {
       throw toError(e)

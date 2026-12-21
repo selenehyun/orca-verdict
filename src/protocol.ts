@@ -108,7 +108,7 @@ declare module 'orca' {
      *  whether the review's diff is the PR's. */
     'gh.load': { input: { github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoad }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
-    'gh.checkChoice': { input: { key: string; hold?: string; release?: string }; output: { ok: true } }
+    'gh.checkChoice': { input: { key: string; hold?: { id: string; deadline: number }; release?: string }; output: { ok: true } }
     'gh.reload': { input: { key: string; /** The review's base tip and merge base: a moved tip reads the merge base again (PrMeta.mergeBase). */ since?: { baseSha: string; mergeBase?: string } }; output: GhLoad }
     /** The loaded threads or Viewed states, in pages under Orca's 1 MiB answer limit. */
     'gh.page': { input: { snap: string; kind: 'threads' | 'viewed'; offset: number }; output: { items: unknown[]; next?: number } }
@@ -156,6 +156,7 @@ declare module 'orca' {
     'director.close': { input: { turn?: [string, number] }; output: { ok: true } }
   }
   interface PluginPanelEvents {
+    'gh.choiceHeld': { id: string }
     /** The "Review: finish" palette command: open review editors show their finish screen. */
     'review.finish': Record<string, never>
     /** The status bar item was clicked while this editor's review is open: show the next finding to decide. */
