@@ -1200,10 +1200,11 @@ const suggestionPlace = (f: Finding) => `${f.line}:${f.endLine ?? f.line}:${!!f.
 function suggestionOf(c: Composer): string | undefined {
   const pr = c.gh && loadHere()?.pr
   const id = c.finding ?? c.suggestedFinding
-  const finding = id && r()?.findings.find((f) => f.id === id && f.file === c.path)
+  const findings = r()?.findings
+  const finding = id && findings?.find((f) => f.id === id && f.file === c.path)
   if (!pr || !finding) return undefined
   if (c.suggestionPlace !== (c.anchor ? suggestionPlace(finding) : undefined)) return undefined
-  return findingDraft(finding)
+  return findingDraft(finding, findings?.map((f) => f.id))
 }
 const fileDiff = (review: Review, path: string) => diffSource({ ...review, files: review.files.filter((f) => f.path === path) })
 function composerEl(c: Composer): HTMLElement {

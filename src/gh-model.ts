@@ -422,23 +422,34 @@ export function partOf(token: string, offset: number): { text: string; next?: nu
   return { text: text.slice(offset, end), ...(end < text.length ? { next: end } : {}) }
 }
 
-const commentSentences = (text: string) => text.trim().split(/(?<=[.!?。！？])\s+|\n+/).map((part) => part.trim()).filter(Boolean)
-const privateCommentContext = /\b(?:verdict|findings?|severity|agents?|decisions?|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4]|blocking|critical|major|minor|nit)\b|지적|심각도|에이전트|결정|판정|리뷰(?:에서|에선|에 따르면)|단계|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:|\b[\w./-]+\.[\w-]+:\d+|https?:\/\/|\]\(|```/i
+const commentSentences = (text: string) => text.trim().split(/(?<=[.!?。！？])(?=\s|[가-힣])|\n+/).map((part) => part.trim()).filter(Boolean)
+const privateCommentContext = /\b(?:verdict|findings?|severity|agents?|decisions?|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4]|blocking|critical|major|minor|nit)\b|지적|심각도|에이전트|결정|판정|리뷰\s*(?:에서|에선|에 따르면|단계)|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:|\b[\w./-]+\.[\w-]+:\d+|https?:\/\/|\]\(|```/i
 const commentLimit = 320
 
 /** Give the PR author the case, impact and next step. Card titles and basis links may require private review context. */
-export function findingDraft(f: Finding): string {
+export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id]): string {
+  const publicText = (text: string) => {
+    if (/^\s*[+-]\s*\S/m.test(text)) return false
+    // Code identifiers can contain words such as agent or decision.
+    const prose = text.replace(/\b(?:\w+(?:\.\w+)+\b(?![.:/\w-])|\w+(?=\())/g, (token, at) => text[at - 1] === '/' ? token : ' ')
+    return !privateCommentContext.test(prose) && !(prose.match(/[\w-]+/g) ?? []).some((word) => findingIds.includes(word))
+  }
   const draft = f.commentDraft
-  if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && !privateCommentContext.test(draft)) return draft
-  const sentences = [f.message, f.consequence, f.suggestion].flatMap((field) => {
-    const sentence = field && commentSentences(field).find((part) => !privateCommentContext.test(part))
-    return sentence ? [/[.!?。！？]$/.test(sentence) ? sentence : `${sentence}.`] : []
-  })
+  if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && publicText(draft)) return draft
+  const firstPublicSentence = (field?: string) => {
+    const sentence = field && !/^\s*[+-]\s*\S/m.test(field) && commentSentences(field).find(publicText)
+    return sentence && (/[.!?。！？]$/.test(sentence) ? sentence : `${sentence}.`)
+  }
+  const sentences = [
+    firstPublicSentence(f.message),
+    firstPublicSentence(f.consequence),
+    firstPublicSentence(f.suggestion) || '이 경우도 처리할 수 있을까요?',
+  ]
   const result: string[] = []
   for (const sentence of new Set(sentences)) {
-    if ([...result, sentence].join(' ').length <= commentLimit) result.push(sentence)
+    if (sentence && [...result, sentence].join(' ').length <= commentLimit) result.push(sentence)
   }
-  return result.join(' ') || '이 코드에서 예외 입력이 들어올 때의 동작을 확인해 주실 수 있을까요?'
+  return result.join(' ')
 }
 
 // ---------- pr-refresh ----------

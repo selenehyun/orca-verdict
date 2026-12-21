@@ -226,6 +226,11 @@ test('GitHub suggestions use code context and exclude private review references'
   }
   const valid = '서버가 계속 503을 반환하면 `retry()`가 종료되지 않습니다. 세 번으로 제한하면 어떨까요?'
   assert.equal(findingDraft({ ...f, commentDraft: valid }), valid)
+  const code = '인증 단계에서 `config.agent`가 비어 있으면 검증이 생략됩니다. 기본값을 추가하면 어떨까요?'
+  assert.equal(findingDraft({ ...f, commentDraft: code }), code)
+  assert.equal(findingDraft({ ...f, commentDraft: 'n12와 같은 원인입니다.' }, [f.id, 'n12']), expected)
+  assert.equal(findingDraft({ ...f, commentDraft: '빈 배열이면 실패합니다.오류가 전파됩니다.호출이 중단됩니다.기본값을 반환하면 어떨까요?' }), expected)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, suggestion: '- wait = 100\n+ wait = 300' }), '서버가 계속 503을 반환하면 `retry()`가 요청을 끝내지 못합니다. 이 요청이 워커를 계속 점유합니다. 이 경우도 처리할 수 있을까요?')
 })
 
 test('a refresh moves a box or question card with its lines, on either side; lines not found again have no place', () => {
