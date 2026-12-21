@@ -33,6 +33,7 @@ export const en = {
   'handoff.session': 'session {id}',
   'handoff.showTerminal': 'Show terminal',
   'handoff.noSave': 'Handed over · no need to save',
+  'handoff.unrecorded': "Verdict couldn't keep your decisions for the next review, so findings you dismissed here can come back.",
   'handoff.failed': '{error, select, none {Couldn\'t hand it to the agent.} other {Couldn\'t hand it to the agent: {error}.}} To do it yourself, tell this workspace\'s agent: "Read the decisions with review_get_decisions and fix only the accepted findings."',
   'handoff.retryInWorkspace': 'Open the review workspace, then press it again.',
   'handoff.notFocused': "The review workspace ({workspace}) isn't open, so it can't go to the earlier session. Open the review workspace, then press it again.",

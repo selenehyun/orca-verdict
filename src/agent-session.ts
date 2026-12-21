@@ -226,7 +226,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
         const saved = await deps.sessionWrite(at.file, (r) => {
           if (cancelled.has(request.id)) return coded('live.cancelled')
           if (!sameReview(at.read, r)) return coded('handoff.otherReview')
-          if (!r.findings.some((f) => f.id === findingId)) return coded('agent.findingGone')
+          if (!r.findings.some((f) => f.id === findingId && (holds(r) || at.read.findings.some((x) => x.id === f.id && x.file === f.file && (x.title === f.title || x.line === f.line))))) return coded('agent.findingGone')
           return holds(r) ? r : reduce(r, { type: 'request', id: findingId!, request }).review
         })
         if (!holds(saved)) throw new Error(coded('agent.findingGone'))

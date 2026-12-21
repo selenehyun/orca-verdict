@@ -425,6 +425,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .summary .hint:has(.btn) { display: flex; align-items: center; gap: 8px; } .summary .hint:has(.btn) .btn { margin-left: auto; flex: none; }
 /* Block notices only: the 확인 후 변경됨 chips also carry .warn and must not take this margin/padding. */
 .warn:where(:not(.badge, .gh-badge)) { padding: 8px; border-radius: var(--orca-radius); background: color-mix(in srgb, var(--tone-caution) 14%, transparent); margin-bottom: 16px; }
+.summary .handoff .warn { grid-column: 1 / span 3; margin: 8px 0 0; }
 .summary .handoff { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; margin: 0 0 16px; }
 .summary .handoff .who { grid-row: 2; font-size: 11px; color: var(--orca-muted-foreground); } .summary .handoff .btn { grid-row: 1 / 3; grid-column: 2; }
 .cost-wrap { position: relative; }

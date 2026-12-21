@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { workspaceForPr } from './agent-session'
-import { parseReview, serializeReview } from './format'
+import { isPrForm, parseReview, serializeReview } from './format'
 import { partOf, whichPrs } from './gh-model'
 import { text } from './i18n'
 import { branchPrOf, githubRequests, openCreatedPr, openPullRequest } from './gh-worker'
@@ -660,6 +660,7 @@ return [0, JSON.stringify([7, 8].map((n) => ({ url: 'https://github.com/o/app/pu
   })
   const form = JSON.parse(await readFile(join(root, `.orca/reviews/open-pull-request${REVIEW_EXT}`), 'utf8')) as { verdict: string; which: string; workspacePath?: string }
   assert.deepEqual([form.verdict, form.workspacePath, whichPrs(form.which).map((x) => [x.number, x.title])], ['open-pull-request', root, [[7, 'Title 7'], [8, 'Title 8']]])
+  assert.equal(isPrForm(JSON.stringify(form)), true)
   assert.deepEqual(calls, [['editor.open', { workspaceId: 'w', path: `.orca/reviews/open-pull-request${REVIEW_EXT}` }]])
   await git('switch', '-q', 'two')
   type Open = (input: { url: string; picked: true; focused: true; workspacePath?: string }, context: { panel: { id: string } }) => Promise<{ file: string }>

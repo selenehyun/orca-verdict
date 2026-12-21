@@ -169,6 +169,9 @@ test('git and gh run from a PATH folder named in full, outside the checkout, exe
   const kept = `${join(dir, 'plain')}:${join(dir, 'later')}:${join(dir, 'broken')}:${join(dir, 'denied')}:${join(dir, 'good')}\n`
   try {
     assert.equal(await run(pkg, ['--version']), `good ${kept}`)
+    await writeFile(join(dir, 'later', 'git'), '#!/bin/sh\nkill -TERM $$\n', { mode: 0o755 })
+    await assert.rejects(run(pkg, ['--version']), /git --version failed/)
+    await rm(join(dir, 'later', 'git'))
     const gh = ghExec(pkg)
     assert.equal((await gh(['--version'])).stdout, `good ${kept}`)
     let checked = false

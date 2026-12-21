@@ -182,7 +182,8 @@ declare module 'orca' {
     /** The worker (re)started, to every editor: a wait for one of its events (explain.done, handoff.done, review.againEnded)
      *  started by another generation never ends otherwise. */
     'worker.started': { gen: string }
-    /** How review.handoff ended: the agent that took the fix, or why none did. */
-    'handoff.done': { result?: HandoffResult; error?: string }
+    /** How review.handoff ended: the agent that took the fix, or why none did. `of`: the review it was. `unrecorded`: its dismissals and choices are
+     *  not in the decision ledger, so the next review can raise them again. */
+    'handoff.done': { of?: Named; result?: HandoffResult; error?: string; unrecorded?: true }
   }
 }

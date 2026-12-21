@@ -19,7 +19,7 @@ import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED,
 
 
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
-let handoff: { text?: string; terminalId?: string; result?: HandoffResult; error?: string } | undefined
+let handoff: { text?: string; terminalId?: string; result?: HandoffResult; error?: string; unrecorded?: true } | undefined
 const handoffBusy = () => !!handoff && !handoff.result && !handoff.error
 /** The review in flight, and whether a worker started since it was sent: the worker that took it may have typed the prompt
  *  already, so a restart never re-enables Send; 확인 reads the file instead. */
@@ -188,7 +188,9 @@ const checkHandoff = () =>
     if (waiting) return restarted ? handoffEnded({ error: coded('handoff.unknown') }) : flash(t('handoff.stillGoing'), 6000)
     handoffEnded({ error: coded('handoff.notLanded') })
   })
-function handoffEnded(done: { result?: HandoffResult; error?: string }) {
+function handoffEnded(done: { of?: Named; result?: HandoffResult; error?: string; unrecorded?: true }) {
+  // Another review's decisions: nothing of this tab's comes back.
+  if (done.of && review && !sameReview(done.of, review)) done = { ...done, unrecorded: undefined }
   const of = unsure ?? sending
   unsure = sending = undefined
   if (done.error) submissionBack() // not in the file, or in one that no longer parses
@@ -201,10 +203,11 @@ function handoffEnded(done: { result?: HandoffResult; error?: string }) {
   } else if (of && review && !sameReview(of, review) && codeOf(done.error) !== 'handoff.otherReview') {
     // Another review took the tab meanwhile: neither this end nor its Retry is that one's.
     handoff = undefined
-    if (done.error) flash(textOf(done.error), 6000)
+    if (done.error) flash(textOf(done.error), 12_000)
   } else handoff = done
-  // Sent: the dialog closes; the header says who has it.
-  if (done.result && mode.kind === 'finish') setMode({ kind: 'none' })
+  // Sent: the dialog closes; the header says who has it. Decisions not kept for the next review: it stays and says so (renderHandoff).
+  if (done.unrecorded && handoff && !(handoff.result && mode.kind === 'finish')) flash(t('handoff.unrecorded'), 12_000)
+  else if (done.result && !done.unrecorded && mode.kind === 'finish') setMode({ kind: 'none' })
   render()
 }
 const sentText = (last: { agent: string; at: string }) => t('handoff.sentChip', { agent: last.agent, time: new Date(last.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) })
@@ -291,7 +294,8 @@ function renderHandoff(r: Review) {
       h('span', { class: 'who' }, `${done.agent}${done.sessionId ? ` · ${t('handoff.session', { id: done.sessionId.slice(0, 8) })}` : ''} · ${new Date(done.at).toLocaleTimeString(locale())}`),
       button(t('handoff.showTerminal'), { class: 'btn' }, () => focusTerminal(done.terminalId, flash)),
       // The worker wrote the file and the tab reloaded it: nothing to save.
-      h('span', { class: 'who' }, t('handoff.noSave'))
+      h('span', { class: 'who' }, t('handoff.noSave')),
+      last?.unrecorded ? h('span', { class: 'warn' }, t('handoff.unrecorded')) : null
     )
   const code = codeOf(last?.error)
   // Only the focus was wrong, or nobody knows whether the agent got it: said as it is, not as a failed hand-off.

@@ -327,9 +327,11 @@ export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--
 /** `git -C cwd …`, paths always from the repo's top (the config, not --no-relative: git before 2.28 refuses that); rejects on an exit code not in `ok`. */
 export const run = (cwd: string, args: string[], ok = [0]) =>
   new Promise<string>((resolve, reject) =>
-    execProgram('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) =>
-      error && !ok.includes(Number((error as { code?: unknown }).code)) ? reject(new Error(`git ${args[0]} failed: ${error.message}`)) : resolve(stdout)
-    )
+    execProgram('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+      const code = (error as { code?: unknown } | null)?.code
+      if (error && (typeof code !== 'number' || !ok.includes(code))) reject(new Error(`git ${args[0]} failed: ${error.message}`))
+      else resolve(stdout)
+    })
   )
 
 /** A pathspec naming exactly this file: `src/[id]/page.ts` is not a glob. From the repo's top, as review paths are. */

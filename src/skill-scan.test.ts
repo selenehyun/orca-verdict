@@ -82,7 +82,7 @@ function fake(states: string[], onFollowUp: (run: { skillRun?: SkillRun }) => vo
     followUp: async (_s, name) => (did.push(`follow ${name}`), onFollowUp(doc)),
     fail: async (name, why) => {
       did.push(`fail ${name}`)
-      const out = finishSkill(doc, name, 'failed', why)
+      const out = finishSkill(doc, name, 'failed', why, doc.skillRun?.id)
       if (typeof out !== 'string') doc = out.review
     },
     sent: () => sent,
@@ -97,7 +97,7 @@ function fake(states: string[], onFollowUp: (run: { skillRun?: SkillRun }) => vo
 
 test('driver: waits for idle, types /name, waits for working then done, asks for the import; the agent’s done moves on', async () => {
   const f = fake(['working', 'done', 'working', 'working', 'done'], (doc) => {
-    const out = finishSkill(doc, 'self-review', 'done') // the agent imported and called review_skill_done
+    const out = finishSkill(doc, 'self-review', 'done', undefined, doc.skillRun?.id) // the agent imported and called review_skill_done
     if (typeof out !== 'string') f.set(out.review)
   })
   f.set(startRun({}, 't1', ['self-review'], ['self-review']) as { skillRun?: SkillRun })
@@ -110,7 +110,7 @@ test('driver: a run taken over from a worker that is gone goes on from the last 
   // The agent became idle at 50 ms: after the text sent at 10, before one "sent" at 90 (it never arrived).
   for (const [what, at, did] of [['name', 10, ['follow self-review']], ['import', 10, ['fail self-review']], ['name', 90, ['fail self-review']]] as const) {
     const f = fake(['done'], (doc) => {
-      const out = finishSkill(doc, 'self-review', 'done')
+      const out = finishSkill(doc, 'self-review', 'done', undefined, doc.skillRun?.id)
       if (typeof out !== 'string') f.set(out.review)
     })
     f.set(startRun({}, 't1', ['self-review'], ['self-review']) as { skillRun?: SkillRun })
@@ -130,7 +130,7 @@ test('driver: a text waits for the person to open its workspace, says so once, a
   f.d.prompt = async (_s, name) => {
     f.did.push(`prompt ${name}`)
     owed = false
-    const out = finishSkill(f.get(), name, 'done')
+    const out = finishSkill(f.get(), name, 'done', undefined, f.get().skillRun?.id)
     if (typeof out !== 'string') f.set(out.review)
   }
   await driveRun(f.d, { pollMs: 1000, startMs: 3000, maxMs: 60_000 })
@@ -147,7 +147,7 @@ test('driver: a text refused because the person just left the workspace waits fo
   f.d.prompt = async (_s, name) => {
     f.did.push(`prompt ${name}`)
     if (f.did.length === 1) throw ((here = false), Object.assign(new Error('not typed'), { untyped: true }))
-    const out = finishSkill(f.get(), name, 'done')
+    const out = finishSkill(f.get(), name, 'done', undefined, f.get().skillRun?.id)
     if (typeof out !== 'string') f.set(out.review)
   }
   await driveRun(f.d, { pollMs: 1000, startMs: 3000, maxMs: 60_000 })
@@ -185,7 +185,7 @@ test('driver: a typed skill that never starts fails, and the run goes on; untype
   f.d.run = async () => {
     const r = await run()
     if (r?.items[1].status === 'running' && ++polls > 2) {
-      const out = finishSkill(f.get(), 'code-review', 'done')
+      const out = finishSkill(f.get(), 'code-review', 'done', undefined, f.get().skillRun?.id)
       if (typeof out !== 'string') f.set(out.review)
     }
     return run()
@@ -221,7 +221,7 @@ test('driver: a permission prompt (waiting) during the import does not end its t
   f.d.state = async (s) => {
     // Approved: the agent imports and calls review_skill_done while working again.
     if (++polls === 8) {
-      const out = finishSkill(f.get(), 'self-review', 'done')
+      const out = finishSkill(f.get(), 'self-review', 'done', undefined, f.get().skillRun?.id)
       if (typeof out !== 'string') f.set(out.review)
     }
     return state(s)

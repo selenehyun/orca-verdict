@@ -32,6 +32,7 @@ export const ja: Catalog = {
   'handoff.session': 'セッション {id}',
   'handoff.showTerminal': 'ターミナルを表示',
   'handoff.noSave': '渡しました · 保存は不要です',
+  'handoff.unrecorded': "判断を次のレビュー用に記録できなかったため、ここで却下した指摘が次のレビューでまた出ることがあります。",
   'handoff.failed': '{error, select, none {エージェントに渡せませんでした。} other {エージェントに渡せませんでした: {error}。}}自分で渡すには、このワークスペースのエージェントに「review_get_decisions で判断を読み、承認した指摘だけ修正して」と伝えてください。',
   'handoff.retryInWorkspace': 'レビューのワークスペースを開いてから、もう一度押してください。',
   'handoff.notFocused': 'レビューのワークスペース（{workspace}）が開いていないため、以前のセッションに渡せません。レビューのワークスペースを開いてから、もう一度押してください。',

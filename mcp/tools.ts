@@ -5,10 +5,11 @@ import { promptReview } from '../src/merge'
 import { randomUUID } from 'node:crypto'
 import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseReview, placeRef, readHead, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
+import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseReview, placeRef, readHead, serializeReview, REACHES, REVIEW_ID_RE, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
-import { decidedBefore, emptyLedger, excludeReviews, ledgerBranch, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
+import { branchOf, checkout, commitOf, decidedBefore, emptyLedger, excludeReviews, ledgerBranch, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { isOwn, repoOfRemote, sideText } from '../src/gh-model'
+import { sameReview } from '../src/merge'
 import { importReview } from '../src/import'
 import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run as gitRun, topPaths } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
@@ -59,6 +60,13 @@ async function reviewsDir(args: Obj, ctx: Context, create: boolean): Promise<{ r
   return { root, dir }
 }
 
+/** The real path of a review file: a regular file, no link anywhere on the way, inside the workspace. */
+async function realReview(root: string, p: string): Promise<string> {
+  const st = await lstat(p).catch(() => fail(`path: ${p} does not exist`))
+  if (st.isSymbolicLink() || !st.isFile()) fail('the review must be a regular file, not a link')
+  const real = await realpath(p)
+  return real.startsWith(root + sep) ? real : fail(`path: must be a ${EXT} file inside the workspace ${root}`)
+}
 /** `id` (a file in the reviews folder), or a `path` to a review file anywhere inside the workspace: the one
  *  review_create returned, or one the person opened from elsewhere (the hand-off prompt gives its path). With `review`, the id
  *  every prompt of Verdict's names, a file that holds another review by now is refused. */
@@ -68,10 +76,11 @@ async function locate(args: Obj, ctx: Context) {
     if (args.review !== undefined && r.id !== args.review && promptReview(r) !== args.review) fail(`review: ${at.file} now holds another review (${r.id}) than the one you were handed (${String(args.review)}). Do nothing with it; tell the person, and wait for a new prompt`)
     return r
   }
+  const review = check(await load(at.file))
   return {
     ...at,
-    review: check(await load(at.file)),
-    update: (change: ReviewChange) => updateReview(at.file, (r) => change(check(r)))
+    review,
+    update: (change: ReviewChange, read?: Read) => updateReview(at.file, (r) => change(check(r)), read ?? { review })
   }
 }
 async function locateFile(args: Obj, ctx: Context): Promise<{ root: string; file: string; id: string }> {
@@ -84,12 +93,7 @@ async function locateFile(args: Obj, ctx: Context): Promise<{ root: string; file
     const root = await workspaceRoot(args, ctx)
     // Outside the workspace is refused before anything is read there (not even whether it exists).
     if (![root, resolve(String(args.workspace ?? ctx.cwd))].some((r) => resolve(p).startsWith(r + sep))) fail(`path: must be a ${EXT} file inside the workspace ${root}`)
-    const st = await lstat(p).catch(() => fail(`path: ${p} does not exist`))
-    if (st.isSymbolicLink() || !st.isFile()) fail('the review must be a regular file, not a link')
-    // The real path (no link anywhere on the way) must be inside the workspace.
-    const real = await realpath(p)
-    if (!real.startsWith(root + sep)) fail(`path: must be a ${EXT} file inside the workspace ${root}`)
-    return { root, file: real, id: fromPath }
+    return { root, file: await realReview(root, p), id: fromPath }
   }
   if (typeof id !== 'string' || !ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)')
   const { root, dir } = await reviewsDir(args, ctx, false)
@@ -192,6 +196,14 @@ function decodePath(path: string): string {
 
 /** Two in one second do not collide. */
 const newReviewId = () => `review-${new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)}-${randomUUID().slice(0, 6)}`
+/** `repo` with its head's commit and its old side: once base merges the branch, a merge base read later is the head itself.
+ *  `commit`: what `HEAD` is, read with the branch the review will be of. */
+async function pinnedAt(root: string, repo: NonNullable<Review['repo']>, commit: string, warn: (e: Error) => void): Promise<NonNullable<Review['repo']>> {
+  const [base, head] = [repo.base, repo.head].map((ref) => (commit ? ref.replace(/^HEAD(?=$|[~^])/, commit) : ref))
+  const headSha = (await gitRun(root, ['rev-parse', '--verify', '--quiet', `${head}^{commit}`], [0, 1]).catch(warn) ?? '').trim()
+  const mergeBase = headSha && (await gitRun(root, ['merge-base', base, headSha], [0, 1]).catch(warn) ?? '').trim()
+  return { workspacePath: root, ...repo, ...(headSha ? { headSha } : {}), ...(mergeBase ? { mergeBase } : {}) }
+}
 
 /** review_create, and review_import with `strict: false` (an imported report has no basis or quote to give). */
 async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; skipped?: string[] } = { strict: true }) {
@@ -210,7 +222,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const id = into ? (into.id ?? target!.id) : args.id ?? newReviewId()
   // A new review's id names its file; `into` writes to the file it found, whatever its name.
   if (!into && (typeof id !== 'string' || !ID_RE.test(id))) fail('id: letters, digits, "-" and "_" only (max 80)')
-  if (args.previous !== undefined && (typeof args.previous !== 'string' || !ID_RE.test(args.previous))) fail('previous: the earlier review\'s id')
+  if (args.previous !== undefined && (typeof args.previous !== 'string' || !REVIEW_ID_RE.test(args.previous))) fail('previous: the earlier review\'s id')
   if (!Array.isArray(args.findings) || args.findings.length > 500) fail('findings: expected an array of at most 500')
   // Here `headSha` is the commit to read code at; what the review says of it is `kept` below.
   let repo: Review['repo'] = into?.repo && { ...into.repo, headSha: readHead(into.repo) }
@@ -220,12 +232,15 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   }
   const { root, dir } = into ? { root: target!.root, dir: dirname(target!.file) } : await reviewsDir(args, ctx, true)
   // The head's commit now: the branch moves on, this review's diff and anchors stay on it (editor/github.ts headMatches).
-  if (repo && !into) {
-    const headSha = (await gitRun(root, ['rev-parse', '--verify', '--quiet', `${repo.head}^{commit}`]).catch(() => '')).trim()
-    // Its old side too: once base merges the branch, a merge base read later is the head itself.
-    const mergeBase = (await gitRun(root, ['merge-base', repo.base, headSha || repo.head]).catch(() => '')).trim()
-    repo = { workspacePath: root, ...repo, ...(headSha ? { headSha } : {}), ...(mergeBase ? { mergeBase } : {}) }
+  // HEAD's commit and the branch the review is of come from one look at the checkout, which may move meanwhile.
+  const warnings: string[] = [...(opts.skipped ?? []).map((s) => `skipped ${s}`)]
+  const warnGit = (e: Error) => {
+    warnings.push(e.message)
+    return undefined
   }
+  const at = into ? undefined : await checkout(root).catch(warnGit)
+  if (at && repo) repo = await pinnedAt(root, repo, at.commit, warnGit)
+  const branch = await (into ? (onBranch(into) ? branchOf(root, into) : undefined) : at && branchOf(root, { repo }, at))?.catch(warnGit)
   let files = into ? into.files : args.files
   const fromGit = files === undefined
   if (files === undefined) {
@@ -277,20 +292,23 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
 
 
   const errors: string[] = []
-  const warnings: string[] = [...(opts.skipped ?? []).map((s) => `skipped ${s}`)]
   const dropped: { id: string; why: string }[] = []
-  const branch = await ledgerBranch(root, { head: repo?.head })
-  const ledger = into && !onBranch(into) ? emptyLedger(branch) : await syncedLedger(root, branch).catch((e: Error) => {
-    warnings.push(`findings decided before could not be left out: ${e.message}`)
-    return emptyLedger(branch)
+  // An earlier round supplies finding IDs; decisions always come from this review's ledger.
+  const round = into ? undefined : await previousRound(root, dir, id as string, { head: repo?.head, branch }, args, ctx, warnings).catch(warnGit)
+  const earlier = round?.findings ?? []
+  const previous = round && (args.previous !== undefined || args.previousPath !== undefined) ? round : undefined
+  if (branch === undefined && (!into || onBranch(into))) warnings.push(`findings decided before could not be left out, and this review's decisions will not be kept for the next one: it does not say which branch it is of${repo ? ` (${repo.head} is on no local branch, or on several)` : ''}`)
+  const ledger: Awaited<ReturnType<typeof syncedLedger>> = branch === undefined ? emptyLedger('') : await syncedLedger(root, branch).catch((e: Error) => {
+    warnings.push(`some findings decided before may not be left out: ${e.message}`)
+    return emptyLedger(branch ?? '')
   })
+  if (ledger.unread) warnings.push(...ledger.unread.map((m) => `some findings decided before may not be left out: ${m}`))
   // Where a decided place may have changed: the review's head, and the working tree too when the agent's own files may show it.
-  const reviewed = repo && (repo.headSha ?? repo.head)
+  const reviewed = repo && (commitOf({ repo }) ?? repo.head)
   const asked = fromGit || (reviewed && reviewed !== (await gitHead(root))) ? [reviewed] : [...new Set([reviewed, undefined])]
   // Pinned once for the whole batch: a branch or working tree that moves meanwhile would give later findings other diffs.
   const heads = await Promise.all(asked.map(async (h) => (h === undefined || !isSafeRef(h) ? h : (await gitRun(root, ['rev-parse', '--verify', '--quiet', `${h}^{commit}`]).catch(() => '')).trim() || h)))
   const tree = heads.includes(undefined) ? await gitSnapshot(root).catch(() => undefined) : undefined
-  const earlier = into ? [] : await previousFindings(dir, id as string, repo?.head, args.previous as string | undefined)
   const diffs = new Map<string, Promise<string | undefined>>()
   // One read per file and side for the whole batch (git show per finding otherwise).
   const read = new Map<string, Promise<Lines | undefined>>()
@@ -431,10 +449,11 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const live = heads.includes(undefined) // the working tree is read; commits alone do not move
   let snap = tree
   let decided: (Awaited<ReturnType<typeof decidedBefore>> | undefined)[] = []
+  const diffWarnings = new Set<string>()
   const showAll = () => (decided = decided.map((d) => (d?.match === 'same' ? { ...d, match: 'similar' as const } : d)))
   for (let tries = 0; ; tries++) {
     decided = []
-    for (const it of items) decided.push(it.probe && (await decidedBefore(root, ledger, it.probe, heads, diffs, snap)))
+    for (let i = 0; i < items.length; i += 8) decided.push(...await Promise.all(items.slice(i, i + 8).map(({ probe }) => probe && decidedBefore(root, ledger, probe, heads, diffs, snap, diffWarnings))))
     if (!live) break
     const now = snap && (await gitSnapshot(root).catch(() => undefined))
     if (!snap || !now || tries === 2) {
@@ -444,6 +463,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     if ((await treeOf(now)) === (await treeOf(snap))) break
     snap = now
   }
+  warnings.push(...diffWarnings)
   // Ids in the call's order: first every link to a finding that exists (the ledger's on a changed place, else the same one in
   // the branch's previous review), so none goes to an unrelated finding; then the rest, a taken id getting a suffix. The
   // previous review's ids are reserved: one goes only to the finding linked to it, hidden or absent ones stay unused.
@@ -485,13 +505,13 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const createdBy = isObj(args.createdBy) ? pick(args.createdBy, ['agent', 'sessionId']) : sid ? { agent: 'claude', sessionId: sid } : undefined
   const usage = args.usage === undefined ? undefined : agentUsageOf(args.usage)
   if (typeof usage === 'string') fail(usage)
-  const doc = { version: 4, id, ...(args.previous ? { previous: args.previous } : {}), title, ...(summary ? { summary } : {}), ...head, status: 'open', ...(createdBy ? { createdBy } : {}), ...(usage ? { agentUsage: { review: usage } } : {}), ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(kept ? { repo: kept } : {}), files, findings, notes: [] }
+  const doc = { version: 4, id, ...((previous?.id ?? args.previous) ? { previous: previous?.id ?? args.previous } : {}), ...(branch !== undefined ? { branch } : {}), title, ...(summary ? { summary } : {}), ...head, status: 'open', ...(createdBy ? { createdBy } : {}), ...(usage ? { agentUsage: { review: usage } } : {}), ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(kept ? { repo: kept } : {}), files, findings, notes: [] }
   const parsed = parseReview(JSON.stringify(doc))
   if (!parsed.ok) return fail(`invalid review:\n${parsed.errors.join('\n')}`)
   const file = join(dir, `${id}${EXT}`)
   await save(file, parsed.review, true)
   const revisits = parsed.review.findings.filter((f) => f.revisit).map((f) => f.id)
-  return { id, path: file, files: parsed.review.files.length, findings: parsed.review.findings.length, ...(warnings.length ? { warnings } : {}), ...(dropped.length ? { dropped } : {}), ...(revisits.length ? { revisits } : {}), ledger: { branch, entries: ledger.entries.length } }
+  return { id, path: file, files: parsed.review.files.length, findings: parsed.review.findings.length, ...(warnings.length ? { warnings } : {}), ...(dropped.length ? { dropped } : {}), ...(revisits.length ? { revisits } : {}), ledger: { ...(branch !== undefined ? { branch } : {}), entries: ledger.entries.length } }
 }
 const reviewCreate = (args: Obj, ctx: Context) => createReview(args, ctx)
 
@@ -506,6 +526,8 @@ async function appendFindings({ file, update }: Awaited<ReturnType<typeof locate
     if (r.status !== 'open') return `into: the review is ${r.status}, no longer open for findings`
     // Refreshed meanwhile (e.g. a new PR head): the quotes and lines were checked against the old diff.
     if (JSON.stringify([r.files, r.repo]) !== JSON.stringify([checked.files, checked.repo])) return 'into: the review\'s diff changed while these findings were checked; call again to check them against the new diff'
+    // What was decided before was left out by the other branch's ledger.
+    if (r.branch !== checked.branch) return `into: the review is of ${r.branch ?? 'no named branch'} now, not of ${checked.branch ?? 'no named branch'} as when these findings were checked; read it and call again`
     findings = batch.map((f) => ({ ...f }))
     skipped = []
     renamed = []
@@ -529,13 +551,32 @@ async function appendFindings({ file, update }: Awaited<ReturnType<typeof locate
   }
   const parsed = parseReview(JSON.stringify({ ...r, findings: [...r.findings, ...findings] }))
   return parsed.ok ? parsed.review : `invalid review:\n${parsed.errors.join('\n')}`
-  })
+  }, { review: checked })
   const warnings = [...extra.warnings, ...renamed]
   return { id: basename(file).slice(0, -EXT.length), path: file, added: findings.map((f) => f.id), ...(skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}), findings: next.findings.length, ...(warnings.length ? { warnings } : {}), ...(extra.dropped.length ? { dropped: extra.dropped } : {}) }
 }
 
+/** What a caller of updateReview read before it got to write: the review and the findings (by id) its change is about, when no
+ *  request id says which question it answers (a retitled finding keeps its answer).
+ *  `refuse`: what to say to a person instead of the agent's message. */
+type Read = { review: Review; findings?: Iterable<string>; refuse?: string }
+/** Why `now`, the file at the write, is not what `read` says; undefined when it is. */
+function movedOn({ review: was, findings = [], refuse }: Read, now: Review): string | undefined {
+  // A refresh from GitHub gives a review its PR: only two different PRs are two reviews.
+  const name = (r: Review) => JSON.stringify(r.id ?? r.title)
+  if (was.id === now.id && was.branch && now.branch && was.branch !== now.branch)
+    return refuse ?? `the review is of ${now.branch} now, not of ${was.branch} as when this call read it; nothing was written: read it again before you go on`
+  if (!sameReview(was, now))
+    return refuse ?? `the file holds another review now (${name(now)}, not ${name(was)} as this call read it); nothing was written: read it again before you go on`
+  const lost = [...findings].flatMap((id) => {
+    const [a, b] = [was, now].map((r) => r.findings.find((f) => f.id === id))
+    return !a || !b ? [`${id} is gone`] : a.file !== b.file || a.title !== b.title ? [`${id} has another ${a.file !== b.file ? 'file' : 'title'} now (${JSON.stringify(a.file !== b.file ? b.file : b.title)})`] : []
+  })
+  return lost.length ? (refuse ?? `the review changed since this call read it: finding ${lost.join(', ')}; nothing was written: call review_get_decisions and send again what still holds`) : undefined
+}
+
 const writing = new Map<string, Promise<unknown>>()
-type ReviewChange = (r: Review) => Review | string | undefined
+type ReviewChange = (r: Review) => Review | string | undefined | Promise<Review | string | undefined>
 /** Reads a review, changes it and writes it back: every write to an existing review goes through here (the
  *  worker's 리뷰 스킬 start and cancel and its hand-off record too). Writes to one file run one at a time in this
  *  process (an agent's parallel tool calls), and the file is read again just before the rename: when another
@@ -543,14 +584,15 @@ type ReviewChange = (r: Review) => Review | string | undefined
  *  A review without an id (written by hand or by an older build) gets one with the first such write, so another that takes its
  *  file later is told apart (src/merge.ts sameReview). A submitted review's earlier ledger entries
  *  go along from its file name to its new id. Returning undefined skips the write.
+ *  The read target is checked again on retries before change runs.
  *  shortcut: a write from another process inside the last few ms (re-read to rename), or one that keeps changing the file past 5 retries, can still be lost; take a lock file if that is ever seen. */
-export function updateReview(file: string, change: ReviewChange, written?: (before: string, after: Review) => void): Promise<Review> {
+export function updateReview(file: string, change: ReviewChange, read?: Read, written?: (before: string, after: Review) => void): Promise<Review> {
   const fresh = newReviewId()
   const run = async () => {
     for (let tries = 0; ; tries++) {
       const raw = await readRaw(file)
       const was = parsed(raw)
-      const changed = change(was)
+      const changed = (read && movedOn(read, was)) ?? (await change(was))
       if (changed === undefined) return was
       if (typeof changed === 'string') return fail(changed)
       const name = basename(file).slice(0, -EXT.length)
@@ -610,23 +652,34 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
   return next ? { next: { name: next, instruction: runSkillPrompt(file, next, promptReview(saved), typeof args.workspace === 'string' ? args.workspace : undefined, saved.skillRun?.id) } } : { next: null, message: 'No skill left to run (the rest were cancelled or all finished). Stop here.' }
 }
 
-/** The findings of the review named `previous` (by its file name or its own id), else of the newest other review of the same head in the
- *  folder (for stable ids); none for a review of plain files, whose head says nothing. */
-async function previousFindings(dir: string, id: string, head?: string, previous?: string): Promise<Finding[]> {
-  const named = previous ? parseReview(await readFile(join(dir, `${previous}${EXT}`), 'utf8').catch(() => '')) : undefined
-  if (named?.ok) return named.review.findings
-  if (head === undefined && !previous) return []
-  const names = (await readdir(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`)
-  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat(join(dir, n)).catch(() => undefined))?.mtimeMs ?? 0 })))
-  let sameHead: Finding[] | undefined
-  for (const { n } of dated.sort((a, b) => b.t - a.t)) {
-    const p = parseReview(await readFile(join(dir, n), 'utf8').catch(() => ''))
-    if (!p.ok) continue
-    if (previous && p.review.id === previous) return p.review.findings
-    if (head !== undefined && p.review.repo?.head === head) sameHead ??= p.review.findings
-    if (sameHead && !previous) break
+/** The earlier round (for stable ids): the review of id `previous`, in the file `previousPath` names, else in the
+ *  one of that name, else in any other of the folder (renamed). Not found is said and gives none, never another review's.
+ *  Without either, the newest other review of the same head on the same branch (branchOf: `HEAD` names another on each); none for a
+ *  review of plain files, whose head says nothing. */
+async function previousRound(root: string, dir: string, id: string, { head, branch }: { head?: string; branch?: string }, { previous, previousPath, workspace }: Obj, ctx: Context, warnings: string[]): Promise<Review | undefined> {
+  const read = async (file: string) => {
+    const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
+    return p.ok ? { ...p.review, id: p.review.id ?? basename(file).slice(0, -EXT.length) } : undefined
   }
-  return sameHead ?? []
+  const isPrevious = (r: Review | undefined) => !!r && (previous === undefined || r.id === previous)
+  if (previousPath !== undefined) {
+    const at = await locateFile({ path: previousPath, ...(workspace !== undefined ? { workspace } : {}) }, ctx).catch((e: Error) => void warnings.push(`previousPath: not read: ${e.message}`))
+    const r = at && (await read(at.file))
+    if (r && isPrevious(r)) return r
+  }
+  const named = previous !== undefined || previousPath !== undefined
+  const lost = `the earlier round ${String(previous ?? previousPath)} was not found, so this round's finding ids do not follow it`
+  // A bare HEAD on no known branch says nothing of which work it was: no round of another.
+  const nowhere = head === undefined || (head === 'HEAD' && (branch ?? 'HEAD') === 'HEAD')
+  if (named ? previous === undefined : nowhere) return void (named && warnings.push(lost))
+  const names = (await readdir(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`)
+  const dated = await Promise.all(names.map(async (n) => ({ n, t: named && n === `${previous}${EXT}` ? Infinity : ((await lstat(join(dir, n)).catch(() => undefined))?.mtimeMs ?? 0) })))
+  for (const { n } of dated.sort((a, b) => (a.t < b.t ? 1 : a.t > b.t ? -1 : 0))) {
+    const r = await realReview(root, join(dir, n)).then(read, () => undefined) // as previousPath: a link is not followed
+    if (r && (named ? isPrevious(r) : r.repo?.head === head && (await branchOf(root, r)) === branch)) return r
+  }
+  if (named) warnings.push(`${lost}; pass previousPath, the absolute path of its file`)
+  return undefined
 }
 
 /** A .json report of the workspace, read once: its text, and the data parsed from it. Open latest names the review after the one and imports the other. */
@@ -656,16 +709,21 @@ async function reviewImport(args: Obj, ctx: Context) {
   }
   const repo = args.repo ?? imported.input.repo
   if (!repo && args.into === undefined) fail('repo: code-review findings carry no base/head; give repo { base, head } (the branch the review read)')
-  const out = await createReview({ ...imported.input, ...pick(args, ['workspace', 'id', 'title', 'whatItDoes', 'verdict', 'notChecked', 'into', 'review', 'skill']), repo }, ctx, { strict: false, skipped: imported.skipped })
+  const out = await createReview({ ...imported.input, ...pick(args, ['workspace', 'id', 'title', 'whatItDoes', 'verdict', 'notChecked', 'into', 'review', 'skill', 'previous', 'previousPath']), repo }, ctx, { strict: false, skipped: imported.skipped })
   return { source: imported.source, ...out }
 }
 
 async function reviewGetLedger(args: Obj, ctx: Context) {
   const root = await workspaceRoot(args, ctx)
   if (args.branch !== undefined && !isSafeRef(args.branch)) fail('branch: expected a branch name')
-  const branch = await ledgerBranch(root, args.branch === undefined ? {} : { ref: args.branch as string })
-  const l = await syncedLedger(root, branch).catch((e: Error) => fail(e.message))
-  return { branch, path: ledgerPath(root, branch), entries: l.entries }
+  try {
+    const at = args.branch === undefined ? await checkout(root) : undefined
+    const branch = at ? at.branch ?? 'HEAD' : await ledgerBranch(root, args.branch as string)
+    const l = await syncedLedger(root, branch).catch((e: Error) => ({ ...emptyLedger(branch), unread: [e.message] }))
+    return { branch, path: ledgerPath(root, branch), entries: l.entries, ...(l.unread ? { warnings: l.unread } : {}) }
+  } catch (e) {
+    return { entries: [], warnings: [(e as Error).message] }
+  }
 }
 
 async function reviewGetDecisions(args: Obj, ctx: Context) {
@@ -729,18 +787,17 @@ async function reviewAnswer(args: Obj, ctx: Context) {
   const findingId = text(args, 'findingId')
   const answer = text(args, 'text')!
   const requestId = text(args, 'requestId', { optional: true, max: 80 })
-  let unknown = false
   const entry = { id: randomUUID(), from: 'agent' as const, text: answer, at: new Date().toISOString(), ...(requestId ? { requestId } : {}) }
   const next = await update((r) => {
     const f = r.findings.find((x) => x.id === findingId)
     if (!f) return `findingId: no finding ${findingId}`
     // A question Verdict passed on from the card (its id in the prompt): answered here, so it is no longer open.
-    // One the file does not hold (yet) still gets its answer.
-    unknown = requestId !== undefined && !f.explain?.requests.some((q) => q.id === requestId)
+    // Verdict writes it into the file before it asks, so a file without it holds another review, or that question is gone.
+    if (requestId !== undefined && !f.explain?.requests.some((q) => q.id === requestId)) return `requestId: no request ${requestId} on ${findingId}; nothing was written: the file may hold another review by now, read it again (review_get_decisions)`
     const explain = requestId === undefined || !f.explain ? f.explain : { ...f.explain, requests: f.explain.requests.map((q) => (q.id === requestId && !q.answeredAt ? { ...q, answeredAt: entry.at } : q)) }
     return { ...r, findings: r.findings.map((x) => (x === f ? { ...f, thread: [...f.thread, entry], ...(explain ? { explain } : {}) } : x)) }
   })
-  return { findingId, entryId: entry.id, thread: next.findings.find((f) => f.id === findingId)!.thread.length, ...(unknown ? { warnings: [`requestId: no request ${requestId} on ${findingId}; the answer is in its thread`] } : {}) }
+  return { findingId, entryId: entry.id, thread: next.findings.find((f) => f.id === findingId)!.thread.length }
 }
 
 /** The answer to a question asked from the inline box (its id is in the prompt); not tied to a review file. */
@@ -852,18 +909,13 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
   let changed: string[] = []
   let notRecorded: string[] = []
   let stored: ReviewStatus = status
+  // The findings it fixes and the ones its explanations name, each still the one the call read: an id can be another finding's by now.
+  const named = new Set([...byId].flatMap(([id, fix]) => [id, ...(fix.notes ?? []).flatMap((n) => n?.findingId ?? [])]))
   // Applied to the file as it is now (the git reads above take a while): only the fixes and status are this call's.
   await update((r) => {
     // Checked on the file as it is now: the person submits (and may reopen) while the agent works.
     if (r.status === 'open') return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"'
     const fixed = r.findings.filter((f) => byId.has(f.id))
-    // The findings it fixes and the ones its explanations name, each still the one the call read: an id can be another finding's by now.
-    const named = new Set([...byId].flatMap(([id, fix]) => [id, ...(fix.notes ?? []).flatMap((n) => n?.findingId ?? [])]))
-    const lost = [...named].filter((id) => {
-      const [was, is] = [asRead, r].map((x) => x.findings.find((f) => f.id === id))
-      return !is || is.file !== was?.file || is.title !== was.title
-    })
-    if (lost.length) return `fixes[]: no finding ${lost.join(', ')} any more as this call read it (gone, or another finding has its id): the review changed meanwhile; call review_get_decisions and send the rest`
     const ids = (l: Finding[]) => l.map((f) => f.id).join(', ')
     const notSent = fixed.filter((f) => f.decision?.state !== 'accepted' || !handedOver(r, f))
     if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${ids(notSent)}. Leave them out (nothing else left: fixes [] with status "done"); one the person hands over later comes back as accepted`
@@ -912,7 +964,7 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
     if (status !== 'done' || !owed.length) return (stored = next.status), next
     const why = owed.map((f) => (moved.includes(f) ? (stale(f) ? `${f.id} (sent again after the decisions its fix read)` : `${f.id} (${picked(f)}; the fix was made for ${JSON.stringify(f.fix!.choice)})`) : f.fix ? `${f.id} (sent back, or decided again since its fix)` : f.id))
     return `status: not done yet, accepted findings still need an answer: ${why.join(', ')}. Send for each { findingId, changes } with its fix, or { findingId, noChange: one line why } when it needs none, plus choice when it has decision.choice; or report only these fixes with status "fixing"`
-  }) // save() re-validates the hunks the agent sent
+  }, { review: r, findings: named }) // save() re-validates the hunks the agent sent
   return { status: stored, fixed: [...byId.keys()].filter((id) => !notRecorded.includes(id)), ...(unlinked.length || changed.length ? { warnings: [...unlinked.map((u) => `${u}: serves no finding; the person sees it marked`), ...changed] } : {}) }
 }
 
@@ -977,14 +1029,16 @@ async function reviewAddExplainSteps(args: Obj, ctx: Context) {
   if (!Array.isArray(answers) || answers.some((a) => typeof a !== 'string')) fail('answers: expected an array of request ids')
   const f = r.findings.find((x) => x.id === findingId) ?? fail(`findingId: no finding ${findingId}`)
   const requests = f.explain?.requests ?? []
-  for (const a of answers as string[]) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`)
+  const unasked = (has: typeof requests) => (answers as string[]).filter((a) => !has.some((q) => q.id === a)).map((a) => `answers: no request ${a} on ${findingId}`)[0]
+  const wrong = unasked(requests)
+  if (wrong) fail(wrong)
   // Ids are the merge key: give each new step a fresh one unless the agent chose its own.
   const toTop = await reviewPaths(root, r)
   const input = await stepsFromTop(args.steps as unknown[], toTop)
   if (input.some((s) => !isObj(s))) fail('steps: expected step objects')
   const at = new Date().toISOString()
   let total = 0
-  await update((now) => ({
+  await update( (now) => (now.findings.some((x) => x.id === f.id) ? unasked(now.findings.find((x) => x.id === f.id)!.explain?.requests ?? []) : `findingId: no finding ${f.id} any more`) ?? ({
     ...now,
     findings: now.findings.map((x) => {
       if (x.id !== f.id) return x
@@ -1006,7 +1060,7 @@ async function reviewAddExplainSteps(args: Obj, ctx: Context) {
       total = explain.steps.length
       return { ...x, explain }
     })
-  })) // save() validates every step
+  }), { review: r, ...((answers as string[]).length ? {} : { findings: [f.id] }) }) // save() validates every step
   return { findingId, steps: total, answered: answers }
 }
 
@@ -1120,6 +1174,7 @@ export const TOOLS = [
         review: LOCATE.review,
         skill: SKILL,
         previous: { type: 'string', description: 'A re-review: the earlier round\'s review id, so Orca compares this round with it.' },
+        previousPath: { type: 'string', description: 'A re-review: the absolute path of the earlier round\'s file, as Verdict\'s prompt names it (the file may have another name or folder than its id says).' },
         title: { type: 'string' },
         summary: { type: 'string' },
         whatItDoes: { type: 'string', description: '변경 내용 요약: what this change does, 2-3 sentences, in the user\'s language.' },
@@ -1237,6 +1292,8 @@ export const TOOLS = [
       properties: {
         workspace: LOCATE.workspace,
         path: { type: 'string', description: 'Absolute path of the .json report inside the workspace.' },
+        previous: { type: 'string', description: "The earlier round's review id." },
+        previousPath: { type: 'string', description: "The absolute path of the earlier round's review file." },
         into: INTO,
         review: LOCATE.review,
         skill: SKILL,
@@ -1352,7 +1409,7 @@ export const TOOLS = [
       'A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). The result names the next skill to run with its instruction, or says to stop.',
     inputSchema: {
       type: 'object',
-      properties: { ...LOCATE, name: { type: 'string' }, run: { type: 'string', description: 'The run id given with name, when one was.' }, status: { enum: ['done', 'failed'] }, reason: { type: 'string', description: 'With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person.' } },
+      properties: { ...LOCATE, name: { type: 'string' }, run: { type: 'string', description: 'The run id given with name; required when one was.' }, status: { enum: ['done', 'failed'] }, reason: { type: 'string', description: 'With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person.' } },
       required: ['name']
     }
   }

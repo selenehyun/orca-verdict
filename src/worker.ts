@@ -2,9 +2,10 @@
 // palette commands and waits on agent jobs. The director, explainer and agent sessions' requests are in
 // agent-session.ts; everything else is in the request, Orca or the review file.
 import { REVIEW_EXT, DATA_DIR, MCP_NAME, MCP_POINTER_PATH, STATUS_PREFIX } from './build.mjs'
+import { writeAtomic } from './ask-reply'
 import type { OrcaWorkerApi, PanelRequestContext, PanelsApi } from 'orca/worker'
 import type { JsonValue } from 'orca/host'
-import { type Named, sameReview } from './merge'
+import { type Named, nameOf, sameReview } from './merge'
 import { createHash, randomUUID } from 'node:crypto'
 import { access, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
@@ -15,11 +16,10 @@ import { gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot, workspacePath 
 import { ghChecks } from './checks'
 import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, newestReviewFile, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
 import { ASKS } from './skills'
-import { isRepoPath, isRepoSlug, isTreePath, parseReview, serializeReview, type Review, type ReviewFile, textTag } from './format'
+import { isRepoPath, isRepoSlug, isTreePath, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
 import { FRAME_KEY } from './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
-import { excludeReviews, realReviewsDir, recordDecisions } from './ledger-io'
-import { ASK_ID_RE, writeAtomic } from './ask-reply'
+import { entriesOf, excludeReviews, realReviewsDir, recordDecisions } from './ledger-io'
 import { importId, reportId } from './import'
 import { callTool, readReport, updateReview } from '../mcp/tools'
 import { fileAt, GhError, ghExec, ghPrChecks, GitHub, mergeBaseOf } from './github'
@@ -183,7 +183,7 @@ export default function activate(host: OrcaWorkerApi): void {
   // Only the exact bytes written by session bookkeeping can follow a known tag. An agent or editor
   // write breaks the chain even if it lands between the initial tab check and the worker's write.
   const sessionWrites = new Map<string, { current: string; previous: string[] }>()
-  const sessionWrite: typeof updateReview = (file, change) => updateReview(file, change, (raw, saved) => {
+  const sessionWrite: typeof updateReview = (file, change, read) => updateReview(file, change, read, (raw, saved) => {
     const before = textTag(raw)
     const current = textTag(serializeReview(saved))
     if (before === current) return
@@ -533,7 +533,7 @@ export default function activate(host: OrcaWorkerApi): void {
       const disk = parseReview(await readFile(file, 'utf8').catch(() => ''))
       if (sub?.ok && disk.ok && sameReview(sub.review, disk.review) && disk.review.handoff && !resend(sub.review, disk.review.handoff.key).changed) throw new Error(coded('handoff.duplicate'))
       // Written here, so the agent reads the decisions without ⌘S; always, since the editor already put its tab back.
-      const written = submitted && (await writeSubmitted(file, submitted.text, submitted.base, send))
+      const written = submitted && (await writeSubmitted(file, submitted.text, submitted.base, send, ws.path))
       const fixAgent = await fixAgentSetting()
       const to = { panel: panel.id }
       const inFocus = () => resolveWorkspace(orca).then((w) => w.id === ws.id, () => false)
@@ -545,13 +545,22 @@ export default function activate(host: OrcaWorkerApi): void {
       // The submitted dismissals and choices (this tab's merged submission, or what an older tab saved) go
       // to the branch's decision ledger, with the branch's commit as the decision commit, keyed as review_get_decisions keys them: by the
       // file name when the review has no id. Not as an earlier delivery still marked had them: these go out now.
-      const record = (r: Review) => recordDecisions(ws.path, { ...r, delivering: undefined, id: r.id ?? basename(file).slice(0, -REVIEW_EXT.length) }).catch((e: Error) => orca.log(`ledger not written: ${e.message}`))
+      let unrecorded: { unrecorded?: true } = {}
+      const record = async (handed: Review) => {
+        const r = { ...handed, delivering: undefined, id: handed.id ?? basename(file).slice(0, -REVIEW_EXT.length) }
+        await recordDecisions(ws.path, r).catch((e: Error) => {
+          orca.log(`ledger not written: ${e.message}`)
+          if (entriesOf(r, '').length) unrecorded = { unrecorded: true } // nothing to keep: nothing to tell
+        })
+      }
       const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say, record, ...(written ? { of: written } : of ? { of } : {}), ...(again ? { again } : submitted ? {} : { older: true }), ...(send ? { send } : {}), ...(resendUnknown ? { resend: true } : {}) })
+      const handed = written || (disk.ok ? disk.review : undefined)
+      const target = handed ? { of: nameOf(handed) } : {}
       going = true // from here its end frees the file
       void job.catch(() => null).finally(() => release(waitingOn))
       job.then(
-        (result) => (orca.log(`handoff ${result.path} → ${result.agent} ${result.terminalId}${result.already ? ' (already)' : ''}`), orca.panels.post('handoff.done', { result }, to)),
-        (e: Error) => (orca.log(`handoff failed: ${e.message}`), orca.panels.post('handoff.done', { error: e.message }, to))
+        (result) => (orca.log(`handoff ${result.path} → ${result.agent} ${result.terminalId}${result.already ? ' (already)' : ''}`), orca.panels.post('handoff.done', { ...target, result, ...unrecorded }, to)),
+        (e: Error) => (orca.log(`handoff failed: ${e.message}`), orca.panels.post('handoff.done', { ...target, error: e.message, ...unrecorded }, to))
       ).finally(() => handoffs.delete(file))
     } finally {
       if (!going) handoffs.delete(file)
@@ -742,7 +751,7 @@ export default function activate(host: OrcaWorkerApi): void {
     const by = prev.createdBy
     const panels = new Set(panel ? [panel] : [])
     again.set(file, panels) // until its own job ends: the id is free, so no other round writes there
-    await agentJob(ws, id, AGAIN_PROMPT(file, id, ASK_ID_RE.test(previous) ? previous : undefined), { ...(by?.sessionId ? { sessionId: by.sessionId } : { anyLive: true }), ...(by?.agent ? { agent: by.agent } : {}), before: stillHolds(file, prev) }, `re-review ${previous}`, {
+    await agentJob(ws, id, AGAIN_PROMPT(file, id, REVIEW_ID_RE.test(previous) ? previous : undefined), { ...(by?.sessionId ? { sessionId: by.sessionId } : { anyLive: true }), ...(by?.agent ? { agent: by.agent } : {}), before: stillHolds(file, prev) }, `re-review ${previous}`, {
       busy: reviewingNotice,
       opened: { head: t('notify.again'), review: prev.title },
       // The editors that asked show "reviewing again" until told.

@@ -20,18 +20,18 @@ const read = async (file: string) => {
 const CAPS = strict({ id: 'caps', file: 'src/a.ts', line: 2, severity: 'warning', title: 'Why caps?', shortTitle: '왜 대문자?', message: 'TWO is shouting.', suggestion: '-TWO\n+two' }, 'TWO')
 
 test('the queue: one runs, the next starts when it is done, cancel drops only what waits', () => {
-  const r = startRun({} as { skillRun?: Review['skillRun'] }, 't1', ['code-review', 'security-review', 'simplify'])
+  const r = startRun({} as { skillRun?: Review['skillRun'] }, 't1', ['code-review', 'security-review', 'simplify'], [], 'run1')
   assert.ok(typeof r !== 'string')
   if (typeof r === 'string') return
   assert.deepEqual(r.skillRun!.items.map((x) => x.status), ['running', 'queued', 'queued'])
   assert.equal(typeof startRun(r, 't1', ['x']), 'string', 'a second run waits for the first')
-  assert.equal(typeof finishSkill(r, 'simplify', 'done'), 'string', 'only the running one can finish')
-  const a = finishSkill(r, 'code-review', 'done')
+  assert.equal(typeof finishSkill(r, 'simplify', 'done', undefined, 'run1'), 'string', 'only the running one can finish')
+  const a = finishSkill(r, 'code-review', 'done', undefined, 'run1')
   assert.ok(typeof a !== 'string')
   if (typeof a === 'string') return
   assert.equal(a.next, 'security-review')
   assert.deepEqual(a.review.skillRun!.items.map((x) => x.status), ['done', 'running', 'queued'])
-  const b = finishSkill(a.review, 'security-review', 'failed')
+  const b = finishSkill(a.review, 'security-review', 'failed', undefined, 'run1')
   assert.ok(typeof b !== 'string' && b.next === 'simplify')
   if (typeof b === 'string') return
   const c = cancelRun(b.review)
@@ -53,7 +53,7 @@ test('MCP: the session reports its skills, each skill adds tagged findings into 
   assert.deepEqual(skills, { session: 'term-1', list: [{ name: 'code-review', description: '정확성 리뷰' }, { name: 'simplify', description: '' }] })
 
   // The worker starts the run (skills.run); the agent reports into the same review, tagged.
-  await updateReview(file, (r) => startRun(r, 'term-1', ['code-review', 'simplify']))
+  await updateReview(file, (r) => startRun(r, 'term-1', ['code-review', 'simplify'], [], 'run1'))
   const added = await call(root, 'review_import', {
     into: file,
     skill: 'code-review',
@@ -67,14 +67,14 @@ test('MCP: the session reports its skills, each skill adds tagged findings into 
   const again = await call(root, 'review_create', { into: file, skill: 'simplify', findings: [{ ...CAPS, title: 'Lower case reads calmer', message: 'Another finding on the same line.' }] })
   assert.deepEqual(again.added, ['caps-2'], 'an id the review has gets a suffix')
 
-  const done = await call(root, 'review_skill_done', { path: file, name: 'code-review' })
+  const done = await call(root, 'review_skill_done', { path: file, name: 'code-review', run: 'run1' })
   assert.equal((done.next as { name: string }).name, 'simplify')
   assert.match((done.next as { instruction: string }).instruction, /review_skill_done \{ path: ".*", name: "simplify"/)
-  const last = await call(root, 'review_skill_done', { path: file, name: 'simplify', status: 'failed' })
+  const last = await call(root, 'review_skill_done', { path: file, name: 'simplify', run: 'run1', status: 'failed' })
   assert.equal(last.next, null)
   r = await read(file)
   assert.deepEqual(r.skillRun!.items.map((x) => [x.name, x.status]), [['code-review', 'done'], ['simplify', 'failed']])
-  await assert.rejects(call(root, 'review_skill_done', { path: file, name: 'simplify' }), /not running/)
+  await assert.rejects(call(root, 'review_skill_done', { path: file, name: 'simplify', run: 'run1' }), /not running/)
 })
 
 test('the editor merge keeps what the tools wrote (skills, run, tagged findings) under unsaved human edits', () => {
@@ -109,8 +109,8 @@ test('MCP: when the next skill is user-only, review_skill_done tells the agent t
   const { root } = await makeRepo()
   dirs.push(root)
   const file = (await call(root, 'review_create', { id: 'r2', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: [CAPS] })).path as string
-  await updateReview(file, (r) => startRun(r, 'term-1', ['code-review', 'self-review'], ['self-review']))
-  const done = await call(root, 'review_skill_done', { path: file, name: 'code-review' })
+  await updateReview(file, (r) => startRun(r, 'term-1', ['code-review', 'self-review'], ['self-review'], 'run1'))
+  const done = await call(root, 'review_skill_done', { path: file, name: 'code-review', run: 'run1' })
   assert.deepEqual(done.next, { name: 'self-review', typed: true, instruction: 'Verdict starts /self-review in this session itself. Stop here and do nothing more.' })
   assert.equal((await read(file)).skillRun!.items[1].typed, true, 'typed survives the file format')
 })
@@ -119,7 +119,7 @@ test('MCP: importing the same findings again adds nothing and says so; a failed 
   const { root } = await makeRepo()
   dirs.push(root)
   const file = (await call(root, 'review_create', { id: 'r3', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: [CAPS] })).path as string
-  await updateReview(file, (r) => startRun(r, 'term-1', ['self-review']))
+  await updateReview(file, (r) => startRun(r, 'term-1', ['self-review'], [], 'run1'))
   const data = [{ file: 'src/a.ts', line: 2, summary: 'caps again', failure_scenario: 'TWO → shouting', severity: 'nit', verdict: 'CONFIRMED' }]
   const first = await call(root, 'review_import', { into: file, skill: 'self-review', data })
   assert.equal((first.added as string[]).length, 1)
@@ -133,6 +133,22 @@ test('MCP: importing the same findings again adds nothing and says so; a failed 
   const batch = [{ file: 'src/a.ts', line: 1, summary: 'twice in one report', failure_scenario: 'x', severity: 'nit' }]
   assert.equal(((await call(root, 'review_import', { into: file, skill: 'self-review', data: [...batch, ...batch] })).added as string[]).length, 1)
   assert.equal((await read(file)).findings.length, 4)
-  await call(root, 'review_skill_done', { path: file, name: 'self-review', status: 'failed', reason: 'not a skill I can invoke ' + 'x'.repeat(400) })
+  await call(root, 'review_skill_done', { path: file, name: 'self-review', run: 'run1', status: 'failed', reason: 'not a skill I can invoke ' + 'x'.repeat(400) })
   assert.equal((await read(file)).skillRun!.items[0].note!.length, 300, 'a long reason is cut, not refused')
+})
+
+test('review_skill_done without its run id never ends a run that has one, and is not told the id; a run from an older build still ends by name', async () => {
+  const { root } = await makeRepo()
+  dirs.push(root)
+  const file = (await call(root, 'review_create', { id: 'r4', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: [CAPS] })).path as string
+  // Run A was cancelled and the same skill runs again as B when A's agent reports without the id.
+  await updateReview(file, (r) => startRun(r, 'term-1', ['code-review', 'simplify'], [], 'runa'))
+  await updateReview(file, (r) => startRun(cancelRun(r), 'term-1', ['code-review', 'simplify'], [], 'runb'))
+  const said = await call(root, 'review_skill_done', { path: file, name: 'code-review' }).then(() => '', (e: Error) => e.message)
+  assert.match(said, /^run: required for code-review/)
+  assert.ok(!said.includes('runb'), said)
+  assert.deepEqual((await read(file)).skillRun!.items.map((x) => x.status), ['running', 'queued'])
+  await updateReview(file, (r) => ({ ...r, skillRun: { session: 'term-1', items: [{ name: 'code-review', status: 'running' }] } }))
+  assert.equal((await call(root, 'review_skill_done', { path: file, name: 'code-review' })).next, null)
+  assert.deepEqual((await read(file)).skillRun!.items.map((x) => x.status), ['done'])
 })

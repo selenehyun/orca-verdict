@@ -1,11 +1,12 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
 import { REVIEW_EXT, DATA_DIR } from './build.mjs'
 import { textTag, type ReviewFile } from './format'
-import { mkdir, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, lstat, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
 import { cliGone, makeRepo, until } from './test-repo'
+import { callTool } from '../mcp/tools'
 import * as main from './worker'
 import { codeOf, setLocale, text } from './i18n'
 
@@ -451,16 +452,31 @@ test('delta.changes stays under Orca’s 1 MiB answer limit in bytes: a hunk pas
   assert.notEqual(cut(other), cut(big(2000)))
 })
 
-test('the open-PR form replaces a checked-in link at its path, never the file it points to', async () => {
+test('the open-PR form leaves a checked-in link at its path alone, and the file it points to', async () => {
   const { root } = await makeRepo()
   cleanup = root
   await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
   await writeFile(join(root, 'outside.txt'), 'keep\n')
   await symlink(join(root, 'outside.txt'), join(root, '.orca', 'reviews', `open-pull-request${REVIEW_EXT}`))
   worker = await mountWorker(main, { host: hostFor(root) })
-  assert.equal(await worker.command('review.openPr'), `Opened ${join('.orca', 'reviews', `open-pull-request${REVIEW_EXT}`)}`)
+  assert.equal(await worker.command('review.openPr'), `Opened ${join('.orca', 'reviews', `open-pull-request-2${REVIEW_EXT}`)}`)
   assert.equal(await readFile(join(root, 'outside.txt'), 'utf8'), 'keep\n')
-  assert.equal(await readFile(join(root, '.orca', 'reviews', `open-pull-request${REVIEW_EXT}`), 'utf8'), '{"verdict":"open-pull-request"}\n')
+  assert.ok((await lstat(join(root, '.orca', 'reviews', `open-pull-request${REVIEW_EXT}`))).isSymbolicLink())
+  assert.equal(await readFile(join(root, '.orca', 'reviews', `open-pull-request-2${REVIEW_EXT}`), 'utf8'), '{"verdict":"open-pull-request"}\n')
+})
+
+test('the open-PR form never takes the file of a review called open-pull-request, which open latest still finds', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const { path } = (await callTool('review_create', { id: 'open-pull-request', title: 'Mine', repo: { base: 'main', head: 'feature' }, findings: [] }, { cwd: root })) as { path: string }
+  const mine = await readFile(path, 'utf8')
+  const host = hostFor(root)
+  worker = await mountWorker(main, { host })
+  const form = join('.orca', 'reviews', `open-pull-request-2${REVIEW_EXT}`)
+  for (const _ of [1, 2]) assert.equal(await worker.command('review.openPr'), `Opened ${form}`)
+  assert.deepEqual([await readFile(path, 'utf8'), await readFile(join(root, form), 'utf8')], [mine, '{"verdict":"open-pull-request"}\n'])
+  await worker.command('review.openLatest')
+  assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: join('.orca', 'reviews', `open-pull-request${REVIEW_EXT}`) })
 })
 
 test('every request that may cross in pieces is joined by its handler before anything else', async () => {

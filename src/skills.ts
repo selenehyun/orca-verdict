@@ -95,13 +95,16 @@ export function endLostRun<R extends WithRun>(r: R, run: string | undefined, not
 }
 
 /** `name` finished: marked, and the next queued one starts.
- *  `note`: why it failed (the agent's reason, or what the driver saw), shown on its chip. */
+ *  `note`: why it failed (the agent's reason, or what the driver saw), shown on its chip.
+ *  `run` left out ends only a run that has no id (started by an older build): with one, the report may be an earlier run's.
+ *  The refusal never names the id, or a stale report would be sent again with it. */
 export function finishSkill<R extends WithRun>(r: R, name: string, status: 'done' | 'failed', note?: string, run?: string): { review: R; next?: string; nextTyped?: true } | string {
   if (run && run !== r.skillRun?.id) return { review: r }
   const items = r.skillRun?.items ?? []
   const at = items.findIndex((x) => x.name === name && x.status === 'running')
   if (at < 0 && items.some((x) => x.name === name && x.status === 'cancelled')) return { review: r }
   if (at < 0) return `${name} is not running in this review (running: ${runningSkill(r)?.name ?? 'none'})`
+  if (!run && r.skillRun?.id) return `run: required for ${name}; pass the run id from the prompt that asked for this skill. If that prompt named none, it was for an earlier run: stop here`
   const nextAt = items.findIndex((x) => x.status === 'queued')
   const next = items.map((x, i) => (i === at ? { ...noted(x, note), status } : i === nextAt ? { ...x, status: 'running' as const } : x))
   return { review: { ...r, skillRun: { ...r.skillRun!, items: next } }, ...(nextAt >= 0 ? { next: items[nextAt].name, ...(items[nextAt].typed ? { nextTyped: true as const } : {}) } : {}) }

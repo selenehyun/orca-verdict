@@ -13,9 +13,9 @@ export type Tags = [title: string, message: string]
 type Spot = Pick<Finding, 'id' | 'file' | 'title' | 'message'> | Tags
 export const spotOf = (f: Spot): Tags => (Array.isArray(f) ? f : [textTag(JSON.stringify([f.id, f.file, f.title])), textTag(JSON.stringify([f.id, f.file, f.message]))])
 /** What tells a review from another. */
-export type Named = { id?: string; title: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; findings: Spot[] }
+export type Named = { id?: string; branch?: string; title: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; findings: Spot[] }
 /** Enough of `r` for sameReview to say what it says of `r` itself, small enough for a message: its id, title and PR, and each finding's hashes. */
-export const nameOf = (r: Review): Named => ({ ...(r.id ? { id: r.id } : {}), title: r.title, ...(r.github ? { github: { owner: r.github.owner, repo: r.github.repo, number: r.github.number } } : {}), findings: r.findings.map(spotOf) })
+export const nameOf = (r: Review): Named => ({ ...(r.id ? { id: r.id } : {}), ...(r.branch ? { branch: r.branch } : {}), title: r.title, ...(r.github ? { github: { owner: r.github.owner, repo: r.github.repo, number: r.github.number } } : {}), findings: r.findings.map(spotOf) })
 const shareFinding = (a: Spot[], b: Spot[]) => {
   const [titles, messages] = [0, 1].map((i) => new Set(b.map((g) => spotOf(g)[i])))
   return a.map(spotOf).some(([t, m]) => titles!.has(t) || messages!.has(m))
@@ -26,6 +26,7 @@ const shareFinding = (a: Spot[], b: Spot[]) => {
  *  shortcut: two without ids that share a finding's id, file and title count as one; give them ids (our first write does).
  *  shortcut: a hand edit that gives it an id and replaces all its findings at once counts as another review; nothing in the file links the two. */
 export const sameReview = (a: Named, b: Named) =>
+  !(a.branch && b.branch && a.branch !== b.branch) &&
   !(a.github && b.github && !samePr(a.github, b.github)) &&
   (a.id && b.id ? a.id === b.id : a.findings.length && b.findings.length ? shareFinding(a.findings, b.findings) : a.title === b.title)
 

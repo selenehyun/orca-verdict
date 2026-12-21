@@ -646,6 +646,29 @@ test('the prompt names the file and the loop, and forbids commit and push', asyn
   for (const s of [`/w/.orca/reviews/r1${REVIEW_EXT}`, 'review_get_decisions', '"accepted"', 'review_answer', 'review_attach_fix', 'checks', 'Do not commit, push']) assert.ok(p.includes(s), s)
 })
 
+test('the person who sends is told when the dismissals could not be kept for the next review, and not when there are none', async () => {
+  const { root, file } = await reviewFile({ submit: false })
+  const host = mockHost({
+    capabilities: CAPS,
+    results: { 'workspace.list': workspaces(root), 'agents.list': { agents: [] }, 'agent.listSessions': { sessions: [], truncated: false }, 'agent.launch': { terminalId: 't-launch' } }
+  })
+  worker = await mountWorker(main, { host })
+  // An older file: it does not say which branch it is of.
+  const open: Review = { ...(await read(file)), branch: undefined, repo: undefined }
+  const send = async (decided: Review) => {
+    await writeFile(file, serializeReview(reduce(decided, { type: 'submit', at }).review))
+    await bindTab(file)
+    const before = worker!.posts.length
+    await worker!.request('review.handoff', { tags: await tagsOf(file) }, { panel: 'review-tour' })
+    const done = () => worker!.posts.slice(before).find((p) => p.event === 'handoff.done')
+    await until(() => !!done(), 'handoff.done')
+    const { of, result, unrecorded } = done()!.payload as { of?: { id?: string }; result?: { path: string }; unrecorded?: true }
+    return [of?.id, result?.path, unrecorded]
+  }
+  assert.deepEqual(await send(reduce(open, { type: 'accept', ids: ['caps'], at }).review), ['r1', 'launch', undefined])
+  assert.deepEqual(await send(reduce(open, { type: 'dismiss', ids: ['caps'], reason: 'intended', at }).review), ['r1', 'launch', true])
+})
+
 test('the worker: waits for the save, guards a double press, ends as handoff.done', async () => {
   const { root, file } = await reviewFile({ submit: false })
   const host = mockHost({
@@ -709,6 +732,16 @@ test('the hand-off writes the unsaved submission itself, and merges an agent ans
   assert.equal((await read(file)).summary, 'mine')
 })
 
+test('submission stores the branch resolved from an older review', async () => {
+  const { root, file } = await reviewFile({ submit: false })
+  const { branch: _, ...legacy } = await read(file)
+  const base = serializeReview(legacy)
+  await writeFile(file, base)
+  const submitted = reduce(reduce(legacy, { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review
+  await writeSubmitted(file, serializeReview(submitted), base, undefined, root)
+  assert.equal((await read(file)).branch, 'feature')
+})
+
 test('a submission of one review never goes into another that took its file: not written, not handed over', async () => {
   const { root, file } = await reviewFile({ submit: false })
   await writeFile(file, serializeReview({ ...(await read(file)), id: 'r1' }))
@@ -722,6 +755,10 @@ test('a submission of one review never goes into another that took its file: not
   await writeFile(file, serializeReview({ ...r1, github: pr(2) }))
   await assert.rejects(writeSubmitted(file, serializeReview({ ...mine, github: pr(1) }), serializeReview({ ...r1, github: pr(1) })), /handoff\.otherReview/)
   assert.equal((await writeSubmitted(file, serializeReview(mine), base)).github?.number, 2)
+  const moved = serializeReview({ ...r1, branch: 'release' })
+  await writeFile(file, moved)
+  await assert.rejects(writeSubmitted(file, serializeReview(mine), base), /handoff\.otherReview/)
+  assert.equal(await readFile(file, 'utf8'), moved)
   await writeFile(file, r2)
   await assert.rejects(writeSubmitted(file, serializeReview(mine), base), /handoff\.otherReview/)
   const sent: string[] = []
@@ -740,7 +777,7 @@ test('another review that takes the file while the hand-off waits for the agent 
   const next = serializeReview({ ...(await read(file)), id: 'r2', title: 'Round two' })
   // One without an id gets one as it is handed over: told by that, not by the findings the next round shares with it.
   const bare = serializeReview({ ...(await read(file)), id: undefined })
-  for (const [handed, r2, why] of [[filled, next, /handoff\.otherReview/], [bare, next, /handoff\.otherReview/], [filled, filled.slice(0, 200), /handoff\.unreadable/]] as const) {
+  for (const [handed, r2, why] of [[filled, next, /handoff\.otherReview/], [filled, serializeReview({ ...(await read(file)), branch: 'release' }), /handoff\.otherReview/], [bare, next, /handoff\.otherReview/], [filled, filled.slice(0, 200), /handoff\.unreadable/]] as const) {
     await writeFile(file, handed)
     const calls: string[] = []
     const orca = {

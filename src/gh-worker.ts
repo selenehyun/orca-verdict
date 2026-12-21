@@ -3,12 +3,11 @@
 import { REVIEW_EXT, AUTO_OPEN_PR } from './build.mjs'
 import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { lstat, readdir, readFile } from 'node:fs/promises'
+import { lstat, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
 import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
-import { writeAtomic } from './ask-reply'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { parseReview, readHead, serializeReview, type Review } from './format'
@@ -191,9 +190,17 @@ const unlessWhich = (e: unknown) => (e instanceof GhError && e.code === 'whichPr
 /** Opens the form where a PR is named or picked (editor/github.ts openForm). `which`: a `whichPr` message, whose PRs it offers. */
 export async function openPrForm(orca: OrcaWorkerApi, openInEditor: Deps['openInEditor'], ws: Workspace, which?: string): Promise<string> {
   await excludeReviews(ws.path, (m) => orca.log(m))
-  // A checkout may link .orca, reviews or the form itself elsewhere: write in the real folder only, and replace a link, never follow it.
-  await writeAtomic(join(await realReviewsDir(ws.path), PR_FORM), JSON.stringify({ verdict: 'open-pull-request', ...(which ? { which, workspacePath: ws.path } : {}) }) + '\n')
-  const rel = join('.orca', 'reviews', PR_FORM)
+  const dir = await realReviewsDir(ws.path)
+  const form = JSON.stringify({ verdict: 'open-pull-request', ...(which ? { which, workspacePath: ws.path } : {}) }) + '\n'
+  const available = async (name: string) => {
+    const file = join(dir, name)
+    const st = await lstat(file).catch((e: { code?: string }) => e.code === 'ENOENT' ? undefined : Promise.reject(e))
+    if (st) return st.isFile() && (await readFile(file, 'utf8')) === form
+    return writeFile(file, form, { flag: 'wx' }).then(() => true, (e: { code?: string }) => e.code === 'EEXIST' ? false : Promise.reject(e))
+  }
+  let name = PR_FORM
+  for (let n = 2; !(await available(name)); n++) name = `open-pull-request-${n}${REVIEW_EXT}`
+  const rel = join('.orca', 'reviews', name)
   await openInEditor(ws, rel)
   return rel
 }
