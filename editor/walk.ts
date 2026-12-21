@@ -90,6 +90,8 @@ export const stopKey = (f: Finding, s: Stop | undefined, track?: string) => {
   if (!s || walkStops(f, track).filter((x) => says(x) === says(s)).length !== 1) return
   return JSON.stringify([track ?? '', s.key, says(s)])
 }
+/** The step or hop that owns a submitted question, even when a later step repeats its note. */
+export const questionStop = (s: Stop | undefined, track?: string) => s && JSON.stringify([track ?? '', s.stepId, s.hop ?? null])
 /** Whether the finding still has that step, in its own chain or an answer's. */
 export const hasStop = (f: Finding, key: string) => [undefined, ...answersOf(f).map((a) => a.id)].some((track) => walkStops(f, track).some((s) => stopKey(f, s, track) === key))
 /** A card's step checks as they stand, for its redraw key (editor/diff.ts sectionSig). */
@@ -268,10 +270,11 @@ export function sendMore(choice: ExplainChoice = 'more') {
   if (!f) return
   const text = draft.trim()
   const quote = mode.quote
-  const { stepId, stop } = mode
+  const { stepId } = mode
+  const origin = mode.stop ? questionStop(stopNow(), walk?.track) : undefined
   setMode({ kind: 'none' })
   setDraft('')
-  void askLive(f, choice, text, stepId, quote, stop)
+  void askLive(f, choice, text, stepId, quote, origin)
   focusBox()
 }
 /** A failed question again, while the card it is pressed on is its review's: another one may have the tab already, not drawn yet. */
@@ -635,8 +638,8 @@ export function renderWalk() {
     box.after(...parts.slice(boxAt + 1))
   } else head.replaceChildren(...parts)
   askDrawn = { mode, locale: locale() }
-  if (held) buttons().find((b) => nameOf(b) === nameOf(held))?.focus()
   if (thread && threadScroll) thread.scrollTop = threadScroll
+  if (held) buttons().find((b) => nameOf(b) === nameOf(held))?.focus()
   void showStop(f, stop, at, stops.length)
 }
 

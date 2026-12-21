@@ -14,7 +14,7 @@ import { busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openWalk, pendingAgentRequests, questionOf, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
+import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
 
 
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
@@ -761,10 +761,10 @@ function answerRows(f: Finding): HTMLElement[] {
 
 /** In the walkthrough, under the step on screen: its ask box, the question being answered, its answers. */
 export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
-  const at = stopKey(f, stop, walk?.track)
+  const at = questionStop(stop, walk?.track)
   const here = (q?: ExplainRequest) => !!at && q?.walkStop === at
   const l = live?.id === f.id && here(live.request) ? live : undefined
-  const asking = mode.kind === 'more' && mode.id === f.id && !!at && mode.stop === at
+  const asking = mode.kind === 'more' && mode.id === f.id && !!mode.stop && mode.stop === stopKey(f, stop, walk?.track)
   return [
     asking ? askMoreRow(true) : null,
     l?.state === 'thinking' && !l.got ? liveRow(l) : l?.state === 'error' ? liveError(f, l) : null,
