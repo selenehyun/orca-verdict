@@ -9,10 +9,10 @@
   "repository": "https://github.com/selenehyun/orca-verdict",
   "license": "MIT",
   "icon": "assets/icon.png",
-  "cover": { "path": "assets/screenshot-dark.png", "alt": "An agent's review in Verdict, in split view: the findings list on the left, the open finding's card under its lines in the diff." },
+  "cover": { "path": "assets/screenshot-dark.png", "alt": "Verdict showing the findings on the left and an agent's explanation of a retry issue beside the code." },
   "screenshots": [
-    { "path": "assets/screenshot-dark.png", "alt": "Verdict in a dark theme: findings grouped by what to do on the left, a split diff with the open finding's card and its step chain.", "theme": "dark" },
-    { "path": "assets/screenshot-light.png", "alt": "Verdict in a light theme: findings grouped by what to do on the left, a split diff with the open finding's card and its step chain.", "theme": "light" }
+    { "path": "assets/screenshot-dark.png", "alt": "Verdict in a dark theme: the findings list and an explanation highlighting the retry code.", "theme": "dark" },
+    { "path": "assets/screenshot-light.png", "alt": "Verdict in a light theme: the findings list and an explanation highlighting the retry code.", "theme": "light" }
   ],
   "engines": {
     "orca": ">=1.4.276"

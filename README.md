@@ -6,7 +6,7 @@ You can also [review a GitHub pull request](#review-a-pull-request) yourself in 
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/screenshot-light.png">
-  <img src="assets/screenshot-dark.png" alt="Verdict showing a sample review of an ApiClient retry change: the findings on the left, and the open finding's card under its lines in a split diff">
+  <img src="assets/screenshot-dark.png" alt="Verdict reviewing an ApiClient retry change, with the findings list on the left and the selected finding explained beside the code">
 </picture>
 
 _The sample review `examples/sample-en.orcareview`. Verdict uses Orca's language: English, Korean, Japanese, Simplified Chinese, Spanish, French or Portuguese._
@@ -42,7 +42,7 @@ Start it with a prompt like this:
 > Review this branch with the verdict MCP tools, then tell me to open it in Orca.
 
 1. The agent reads what you already decided on this branch (`review_get_ledger`), so it does not raise it again. Then it writes the review with `review_create`, or brings in an existing self-review report or Claude Code review with `review_import`.
-2. You open the review: the status bar item, the command below, or the `.orcareview` file in `.orca/reviews/`. Accept (`A`), dismiss (`D`) or comment (`C`) on each finding. `E` walks you through it step by step in the code, and `?` asks about it or has it checked on the spot.
+2. Open the review from the status bar, the command below, or the `.orcareview` file in `.orca/reviews/`. Accept (`A`), dismiss (`D`) or comment (`C`) on each finding. Press `E` to follow the finding through its code. The agent cursor moves to the lines for each step, and the step's explanation appears beside them. Press `?` to ask about the finding or have it checked on the spot.
 3. Press `⌘↵` to see the review summary. Jump to an undecided finding or open an unchecked file, then hand the review to the agent. Verdict saves your decisions before it sends them.
 4. The agent fixes the accepted findings and calls `review_attach_fix`, explaining every changed hunk, or saying in one line why a finding needs no change. Its answer shows up in the same review for you to confirm or send back. If the agent stops part way, the send button asks it again.
 
@@ -68,7 +68,7 @@ Run **Verdict: open pull request…** and paste a PR's URL or number. You can vi
 - Select lines to ask an agent about them; the answer shows under the lines.
 - When the PR gets new commits, **Refresh** moves the review to the new head, keeps your decisions and text, and marks any suggested edit or note whose place it could not confirm.
 
-The **agent cursor**, a second pointer that never moves yours, shows where to look. With a review open, it can suggest where to start and summarize the diff as you browse. Select code for an explanation, nearby review decisions and Git history. Click the gutter dot to reopen a saved explanation. Press `M` to change how explanations are marked. The cursor uses **Detailed** by default. If it feels too busy, choose **Minimal** or **Off** from **Cursor guide** in the header, or press `L` to cycle levels.
+The **agent cursor** shows where to look without moving your pointer. It can suggest where to start and summarize the diff as you browse. Select code and the cursor opens a card beside the selection with an explanation, nearby review decisions and Git history. Click the gutter dot to reopen a saved explanation. Press `M` to change how explanations are marked. The cursor uses **Detailed** by default. Choose **Minimal** or **Off** from **Cursor guide** in the header, or press `L` to cycle levels.
 
 ## Commands
 
@@ -137,7 +137,7 @@ There is no build step for the worker or the editor. Two bundles are committed: 
 ```sh
 orca plugin types .     # once in a new clone: the types tsc needs
 sh scripts/check.sh     # every check, before pushing
-node scripts/docs.mjs   # updates this README's generated parts and images
+node scripts/docs.mjs   # updates the generated tables and tool list
 ```
 
 The single steps are in the [reference](docs/reference.md#develop), and the rules for changes in [AGENTS.md](AGENTS.md).

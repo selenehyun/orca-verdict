@@ -18,7 +18,7 @@ const SHOTS = join(root, '.shots')
 const OUT = resolve(root, process.env.SHOTS_DIR || SHOTS) // relative: the checkout's, as build.sh reads it
 mkdirSync(OUT, { recursive: true })
 process.chdir(here)
-const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.ttf': 'font/ttf' }
+const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json' }
 // REAL_DIRECTOR=1: director.open / director.plan go to the real director (src/director.ts, bundled for node) and
 // the `claude` CLI on PATH, as the worker runs them (stub.js forwards them here with ?real=1). Costs model calls.
 const real = process.env.REAL_DIRECTOR ? await realDirector() : null
@@ -335,6 +335,46 @@ if (process.argv[5] === 'finish-dialog') {
     console.log('PASS: Enter submits unsaved decisions, save failure is shown, retry persists before delivery')
   }
   assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
+  process.exit(0)
+}
+if (process.argv[5] === 'monaco-icons') {
+  const { writeFileSync } = await import('node:fs')
+  const theme = process.env.THEME ?? 'dark'
+  const shot = async (name) => writeFileSync(join(OUT, `monaco-${theme}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const read = (selectors) => ev(`(${JSON.stringify(selectors)}).map(selector => {
+    const icon = [...document.querySelectorAll(selector)].find(e => {
+      if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false
+      const r = e.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return e.contains(hit)
+    })
+    return icon ? JSON.parse(getComputedStyle(icon, '::before').content) : null
+  })`)
+  const markers = await read(['.codicon-diff-insert', '.codicon-diff-remove'])
+  await shot('diff')
+  await ev(`document.querySelector('.file .monaco-diff-editor').closest('.file').scrollIntoView({ block: 'start' })`)
+  await sleep(250)
+  const line = await ev(`[...document.querySelectorAll('.editor.modified .view-line')].map(e => {
+    const r = e.getBoundingClientRect()
+    return [r.left + 16, r.top + r.height / 2]
+  }).find(([x, y]) => document.elementFromPoint(x, y)?.closest('.editor.modified .view-line'))`)
+  await click(...line)
+  for (const type of ['rawKeyDown', 'keyUp']) {
+    await cdp('Input.dispatchKeyEvent', { type, key: 'f', code: 'KeyF', modifiers: process.platform === 'darwin' ? 4 : 2, windowsVirtualKeyCode: 70 })
+  }
+  await sleep(500)
+  const find = await read(['.find-widget .codicon-case-sensitive', '.find-widget .codicon-whole-word', '.find-widget .codicon-regex', '.find-widget .codicon-find-previous-match', '.find-widget .codicon-find-next-match', '.find-widget .codicon-widget-close'])
+  await shot('find')
+  await click(...line)
+  for (const type of ['rawKeyDown', 'keyUp']) {
+    await cdp('Input.dispatchKeyEvent', { type, key: 'g', code: 'KeyG', modifiers: 2, windowsVirtualKeyCode: 71 })
+  }
+  await cdp('Input.insertText', { text: ':' })
+  await sleep(300)
+  const offset = await read(['.quick-input-widget .codicon-index-zero'])
+  await shot('offset')
+  const actual = JSON.stringify({ markers, find, offset })
+  if (actual !== JSON.stringify({ markers: ['+', '−'], find: ['Aa', 'ab', '.*', '↑', '↓', '×'], offset: ['0'] })) throw new Error(actual)
   process.exit(0)
 }
 if (process.argv[5] === 'self-review-github') {
@@ -920,8 +960,15 @@ if (process.argv[5] === 'disk-recovery') {
 // still, and prints how many pixels differ visibly from the committed image (-1: none yet, or another size).
 if (process.argv[5] === 'readme') {
   const fs = await import('node:fs')
-  const [ready, out, committed] = process.argv.slice(6)
+  const [ready, out, committed, action] = process.argv.slice(6)
+  const secondStep = `document.querySelector('.walk-note .loc')?.textContent.split('·').at(-1).trim().split('/')[0] === '2'`
   for (let i = 0; i < 80 && !(await ev(`!!document.querySelector(${JSON.stringify(ready)})`)); i++) await sleep(250)
+  if (action === 'walk') {
+    await key('e', 'KeyE')
+    for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('[data-anchor="walk.next"]')`)); i++) await sleep(100)
+    await key('ArrowRight', 'ArrowRight')
+    for (let i = 0; i < 40 && !(await ev(secondStep)); i++) await sleep(100)
+  }
   let last, same = 0
   for (let i = 0; i < 60 && same < 4; i++) {
     const { data } = await cdp('Page.captureScreenshot')
@@ -929,7 +976,16 @@ if (process.argv[5] === 'readme') {
     last = data
     await sleep(200)
   }
-  const bad = logs.find((l) => l.startsWith('EXC')) ?? (same < 4 ? 'the screen never held still' : !(await ev(`!!document.querySelector(${JSON.stringify(ready)})`)) && `no ${ready} on screen`)
+  const visible = action === 'walk'
+    ? await ev(`${secondStep} && (() => {
+        const note = document.querySelector('.walk-note')
+        const { left, width, top, bottom } = note.getBoundingClientRect()
+        const x = left + width / 2
+        return [top + 4, bottom - 4].every(y => note.contains(document.elementFromPoint(x, y))) &&
+          !!document.querySelector('.ac')?.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+      })()`)
+    : await ev(`!!document.querySelector(${JSON.stringify(ready)})`)
+  const bad = logs.find((l) => l.startsWith('EXC')) ?? (same < 4 ? 'the screen never held still' : !visible && 'the expected review scene is missing')
   if (bad) (console.error(bad), process.exit(1))
   fs.writeFileSync(out, Buffer.from(last, 'base64'))
   const old = committed && fs.existsSync(committed) ? fs.readFileSync(committed, 'base64') : ''

@@ -15,7 +15,7 @@ const out = resolve(root, process.env.SHOTS_DIR || '.shots')
 const MAX_PIXELS = 10
 
 const SCENES = [
-  { name: 'screenshot', file: `examples/sample-en${REVIEW_EXT}`, ready: 'article.card' },
+  { name: 'screenshot', file: `examples/sample-en${REVIEW_EXT}`, ready: 'article.card', walk: true },
   { name: 'pr', file: `scripts/shots/readme-pr${REVIEW_EXT}`, ready: '.gh-thread', env: { GH: 'remote', REC: 'readme-pr.rec.json' } }
 ]
 const SHOTS = SCENES.flatMap((s) => ['dark', 'light'].map((theme) => ({ ...s, theme, path: `assets/${s.name}-${theme}.png` })))
@@ -36,7 +36,9 @@ async function draw(s) {
   const { PATH, HOME, TMPDIR, CHROME } = process.env
   const env = { PATH, HOME, TMPDIR, SHOTS_DIR: out, CHROME, W: '1440', DSF: '1', LOC: 'en', THEME: s.theme, GH: '', ...s.env }
   const shot = join(out, `readme-${s.name}-${s.theme}.png`)
-  const { stdout } = await promisify(execFile)(process.execPath, [join(root, 'scripts/shots/real.mjs'), 'quiet', `../../${s.file}`, 'split', 'readme', s.ready, shot, join(root, s.path)], { env })
+  const args = [join(root, 'scripts/shots/real.mjs'), 'active', `../../${s.file}`, 'split', 'readme', s.ready, shot, join(root, s.path)]
+  if (s.walk) args.push('walk')
+  const { stdout } = await promisify(execFile)(process.execPath, args, { env })
   const differ = Number(/DIFFER (-?\d+)/.exec(stdout)?.[1] ?? NaN)
   if (Number.isNaN(differ)) throw new Error(`${s.path}: no answer from real.mjs: ${stdout}`)
   return { path: s.path, shot, differ, stale: differ < 0 || differ > MAX_PIXELS, bytes: readFileSync(shot) }

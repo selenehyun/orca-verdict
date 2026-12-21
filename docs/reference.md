@@ -49,7 +49,7 @@ sequenceDiagram
 | `editor/cards.ts` | The finding cards, comment and dismiss boxes, the bottom bar, 마치기 and the hand-off, and the editor's keys |
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기) and the indicators: 예상 비용, 검사, 마지막으로 본 이후 |
 | `editor/style.ts` | The editor's CSS |
-| `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS, codicon font and editor worker; `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
+| `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS with Verdict's icon overrides, and its editor worker. `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
 | `scripts/vendor-monaco.sh`, `scripts/monaco-entry.js` | Rebuild `vendor/monaco/` in a scratch npm folder: editor core, diff editor, and Monarch grammars for TS/JS/CSS/HTML/Markdown/shell/YAML/Python/Go/Rust plus a JSON tokenizer |
 | `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
@@ -402,7 +402,7 @@ orca plugin validate . --json       # must show no warnings: src/validate.test.t
 orca plugin release-entry . --json  # what an install of HEAD would refuse: symlinks, file names, size limits
 scripts/build-mcp.sh               # mcp/server.mjs (stable entry) + mcp/tools.mjs (reloaded by a running server on change)
 node scripts/smoke.mjs             # the bundled server over stdio, against a temp git repo
-node scripts/docs.mjs              # after a change people can see: the README's and this file's generated blocks, and the images
+node scripts/docs.mjs              # after a change people can see: the README's and this file's generated blocks
 node scripts/dev.mjs --watch       # sync files into .dev-plugin/
 orca plugin dev reload .dev-plugin --json   # owner only, for live checks
 ```
@@ -430,9 +430,11 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 ### README and images
 
-`node scripts/docs.mjs` rebuilds the MCP bundle, then writes the generated blocks and the images in `assets/`. The images are listed in `scripts/shots/readme.mjs` and drawn from seeded samples with a fixed size, language, clock and time zone, without animation. To add one, add a scene there and use `assets/<name>-dark.png` and `-light.png`.
+`node scripts/docs.mjs` rebuilds the MCP bundle and writes the generated blocks. `node scripts/docs.mjs --check` checks those blocks, links and image descriptions. A PR with user-facing changes updates the README or explains why it needs no change.
 
-`node scripts/docs.mjs --check` (in `scripts/check.sh`) draws the images again and fails when more than 10 pixels differ. It skips the drawing when nothing that reaches the screen changed since its last clean run in that checkout (`.shots/readme-images-ok`). A macOS or Chrome update can change the text drawing of every image; run the command and commit the new ones. Only macOS has the fonts, so CI (`.github/workflows/docs.yml`) checks everything but the images.
+The scheduled Refresh README images workflow captures the seeded scenes in `scripts/shots/readme.mjs` on Ubuntu at a fixed viewport, device pixel ratio, language and clock. It skips rendering when the changes since `assets/shots.sha` or the last no-change capture cannot affect the scenes. When more than 10 pixels in an image differ, the workflow updates the image in its rolling PR. A no-change capture records the checked commit on `bot/readme-images-checked` without an image PR. Dispatch the workflow from `main` for an immediate refresh.
+
+The workflow checks the README, MCP bundle and smoke test before it enables auto-merge on the image PR. If the repository adds required PR checks, GitHub may ask a maintainer to approve those workflow runs after a bot push.
 
 ## Parallel development
 

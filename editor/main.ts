@@ -31,7 +31,7 @@ import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar,
 const style = document.createElement('style')
 style.textContent = css
 document.head.append(style)
-// Monaco's own stylesheet and codicon font, from the plugin folder (no network).
+// Monaco's stylesheet and Verdict's icon overrides, from the plugin folder (no network).
 const monacoCss = document.createElement('link')
 monacoCss.rel = 'stylesheet'
 monacoCss.href = new URL('../vendor/monaco/monaco.css', import.meta.url).href
