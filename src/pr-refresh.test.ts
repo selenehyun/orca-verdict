@@ -52,6 +52,16 @@ test('changedFiles sees dropped files', () => {
   assert.deepEqual(carryReview(old, { ...fresh, files: [old.files[0]!] } as Review).changed, ['b.ts'])
 })
 
+test('refresh marks prose citations stale when the uncommitted diff moves under the same commit', () => {
+  const local: Review = {
+    ...old, github: undefined, repo: { base: 'main', head: 'feature', readAt: '1'.repeat(40) },
+    findings: [finding({ quote: 'bad()', thread: [{ id: 'reply', from: 'agent', at: 't', text: 'See a.ts:2.' }] })],
+  }
+  const next = { ...local, files: [file('a.ts', ['new', 'x', 'bad()']), local.files[1]!] }
+  const { review } = carryReview(local, next)
+  assert.equal(review.findings[0]!.thread[0]!.citationsStale, true)
+})
+
 test('a note follows its line like a finding; a range follows only when every line of it is still there', () => {
   const withNote = { ...old, notes: [{ id: 'n2', file: 'a.ts', line: 2, text: 'here', at: 't' }] } as Review
   assert.deepEqual(carryReview(withNote, fresh).review.notes.map((n) => n.line), [3])

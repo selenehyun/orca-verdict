@@ -1637,7 +1637,7 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
   const side = place.ref === 'base' ? 'LEFT' : 'RIGHT'
   if (!file || anchorLine(file, side, place.line) === undefined) return read()
   // Unified diff anchors a removed block before the deletion, not at its requested row.
-  if (side === 'LEFT' && !isOneSided(file) && !isSplit(file.path) &&
+  if (side === 'LEFT' && !isOneSided(file) && !(splitRoom() && isSplit(file.path)) &&
       file.hunks?.some((hunk) => hunk.lines.some((line) => line.type === 'del' && line.oldNo === place.line))) return read()
   leaveWalk()
   folded.delete(file.path)

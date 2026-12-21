@@ -870,7 +870,8 @@ export function carryReview(now: Review, fresh: Review, maps: Maps = {}, held?: 
     const p = place(c, path, sideOf(c, path), line, end)
     return p.state === 'sure' && deleted(c.old, path) && !deleted(fresh, path) ? { ...p, state: 'unsure' as const } : p
   }
-  const staleCitations = headOf(old) !== headOf(fresh) || rebasedTo(old, fresh)
+  const staleCitations = headOf(old) !== headOf(fresh) || by(old).rebased ||
+    (!!(old.repo?.readAt || fresh.repo?.readAt) && by(old).moved.size > 0)
   const details = old.findings.map((f) => moveDetails(f, from(`f ${f.id}`), staleCitations))
   const findings = details.map((f) => {
     const { c, waited, state } = from(`f ${f.id}`)('at', f.file, f.line)

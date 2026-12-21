@@ -5146,6 +5146,9 @@ function checksOf(v) {
   return out;
 }
 
+// src/markdown.ts
+var commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
+
 // src/explain.ts
 var CHOICES = [{ choice: "why" }, { choice: "path" }, { choice: "fix" }];
 var LEGACY_CHOICE_TEXT = { why: "\uC65C \uBB38\uC81C\uC778\uC9C0", path: "\uC5B4\uB5A4 \uACBD\uB85C\uB85C \uD130\uC9C0\uB294\uC9C0", fix: "\uC5B4\uB5BB\uAC8C \uACE0\uCE58\uB294\uC9C0" };
@@ -6067,7 +6070,6 @@ var repoOfRemote = (url) => {
   return at2 && (at2.ssh ? ["github.com", "ssh.github.com"] : ["github.com", "www.github.com"]).includes(at2.host.toLowerCase()) ? at2.repo : void 0;
 };
 var inlineCommentCode = /(`+)[\s\S]*?(?<!`)\1(?!`)/g;
-var commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
 var commentCodeOrLink = new RegExp(`${inlineCommentCode.source}|${commentLink.source}`, "g");
 var reviewExtension = REVIEW_EXT8.replace(/^\.dev/, ".");
 var diffKey = (files) => JSON.stringify(files.map((f) => [f.path, f.previousPath ?? "", (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]));
