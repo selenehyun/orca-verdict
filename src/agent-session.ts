@@ -9,7 +9,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies, tracesDir, writeAtomic } from './ask-reply'
 import { agentWaiter, asksPerson, deliver, inWorkspace, launch, nothingTyped, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
-import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, IDLE, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun } from './skills'
+import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, IDLE, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun, typable } from './skills'
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
@@ -94,6 +94,12 @@ export const SESSION_PROMPT = (pr: string) =>
 
 /** Requests cancelled before they started (the cancel overtook the request getting ready). */
 const cancelled = new Set<string>()
+
+// terminal.sendText caps text at 4096 UTF-16 code units, including after terminal normalization.
+function fitQuestion(text: string, limit: number): string {
+  const safe = typable(text)
+  return safe.length <= limit ? safe : safe.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…'
+}
 
 export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSignal) {
   /** The agent's workspace: a PR review's own checkout of the PR, else the tab's file's (`home`, verified when given). */
@@ -201,7 +207,15 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
         if ((await deps.resolveWorkspace().catch(() => undefined))?.id !== ws.id) await orca.host.call('workspace.open', { workspaceId: ws.id })
         return true
       }
-      const text = at ? `${prompt} Then record your answer in Verdict with the ${MCP_NAME} MCP tool review_answer { path: ${JSON.stringify(at.file)}, findingId: ${JSON.stringify(findingId)}${request ? `, requestId: ${JSON.stringify(request.id)}` : ''}${at.workspace ? `, workspace: ${JSON.stringify(at.workspace)}` : ''}, text }.` : prompt
+      const args = at && { path: at.file, findingId, ...(request ? { requestId: request.id } : {}), ...(at.workspace ? { workspace: at.workspace } : {}) }
+      const text = args && request
+        ? fitQuestion([
+          `[Verdict] The reviewer asks about a finding. Call the ${MCP_NAME} MCP tool review_guide if you have not read it, then review_get_explain_requests with ${JSON.stringify(args)} for the full question and finding.`,
+          'Record your answer in Verdict with review_answer using the same arguments plus text.',
+          'If those tools are unavailable, answer in this terminal using the excerpt below and the code. Do not change code, commit, push or post to GitHub.',
+          fitQuestion(prompt, 1024)
+        ].join('\n\n'), 4096)
+        : fitQuestion(at ? `Record your answer with the ${MCP_NAME} MCP tool review_answer { path: ${JSON.stringify(at.file)}, findingId: ${JSON.stringify(findingId)}${at.workspace ? `, workspace: ${JSON.stringify(at.workspace)}` : ''}, text }.\n\n${prompt}` : prompt, 4096)
       const runner = target ? undefined : await orca.settings.get('agentRunner').catch(() => undefined)
       orca.log(`${tag}: delivering in ${ws.id}${target ? ` to ${target}` : ''}${at ? ` for ${at.file}#${findingId}` : ''}`)
       if (!target) await focused()
@@ -212,7 +226,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       return { ...sent, workspace: { id: ws.id, name: ws.name } }
     } catch (e) {
       orca.log(`${tag}: failed${target ? ` in ${target}` : ''}: ${String(e)}`)
-      const failure = request && codeOf((e as Error).message) === 'skills.noSession' ? new Error(coded('agent.questionNoSession')) : e
+      const hostCode = (e as { code?: string }).code
+      const failure = request && codeOf((e as Error).message) === 'skills.noSession' ? new Error(coded('agent.questionNoSession'))
+        : hostCode === 'invalid_params' || hostCode === 'too_large' ? new Error(coded('handoff.notTyped')) : e
       return unblock(failure).catch(async (err: unknown) => {
         if (recorded && findingId && request) {
           const error = cancelled.has(request.id) ? coded('live.cancelled') : err instanceof Error ? err.message : coded('live.noAnswer')

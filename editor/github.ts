@@ -1223,7 +1223,7 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     : replyId
       ? `Answer with the ${MCP_NAME} MCP tool review_reply { id: "${replyId}", text } (Markdown, brief, citing file:line): the reviewer reads it in the review, under the code. Only if you do not have that tool, answer here in the terminal.`
       : 'Answer here in the terminal.'
-  const prompt = [`[Verdict] The reviewer asks about ${pr}:`, question, context ? `Context:\n${context}` : '', how, 'Do not change code, commit, push or post to GitHub.'].filter(Boolean).join('\n\n')
+  const prompt = [`[Verdict] The reviewer asks about ${pr}:`, how, 'Do not change code, commit, push or post to GitHub.', question, context ? `Context:\n${context}` : ''].filter(Boolean).join('\n\n')
   try {
     // The review's own workspace too: its file may live elsewhere than the PR's checkout (agent-session.ts).
     // With a finding: the tab's file (its tags), the answer's way back to the card.

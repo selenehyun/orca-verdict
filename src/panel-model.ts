@@ -8,7 +8,8 @@ import { coded, t } from './i18n'
 import { AGENT_WAIT_S } from './explain'
 
 export const agentQuestionError = (q: ExplainRequest) =>
-  q.error ?? ((q.agent || q.kind === 'question') && Date.now() >= Date.parse(q.at) + AGENT_WAIT_S * 1000 ? coded('live.timeout', { s: AGENT_WAIT_S }) : undefined)
+  q.error?.includes('text: Too big: expected string to have <=4096 characters') ? coded('handoff.notTyped')
+    : q.error ?? ((q.agent || q.kind === 'question') && Date.now() >= Date.parse(q.at) + AGENT_WAIT_S * 1000 ? coded('live.timeout', { s: AGENT_WAIT_S }) : undefined)
 export const latestAgentAnswer = (f: Finding) => f.thread.at(-1)?.from === 'agent' && f.thread.at(-1)
 export const waitingForAgent = (q: ExplainRequest) => !q.answeredAt && !q.answeredLive && !agentQuestionError(q)
 
