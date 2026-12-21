@@ -8,7 +8,9 @@
 - GitHub drafts, writes, notes and decisions stay with their PR, account and revision. A stale editor binding recovers within its own review tab.
 - The review summary lets you jump to undecided findings and unchecked files before sending. Verdict saves unsaved decisions before delivery and shows when the save fails.
 - Review skills can import findings with rule citations in prose. Verdict keeps local rule references scoped to the reviewed repository and shows feedback while the skill runs.
+- The Korean UI uses clearer wording in reviews, selection explanations, and GitHub controls.
 - The README describes the current review flow. A scheduled Ubuntu workflow refreshes the seeded review and PR images, and CI checks README updates for user-facing changes.
+- Seeded checks exercise the full review flow, including agent answers, walkthroughs, handoff, and draft GitHub comments.
 
 ## 0.4.1
 
