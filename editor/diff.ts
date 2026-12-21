@@ -507,7 +507,9 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     const a = !extend && e.shiftKey && lastPlus?.path === path && lastPlus.view === view ? lastPlus.line : at
     let b = at
     dragging = true
-    const span = () => extend ? dragLines(nos(), Math.min(a, b, from), Math.max(a, b, to)) : dragLines(nos(), a, b)
+    const span = (): [number, number] => extend
+      ? [dragLines(nos(), from, Math.min(a, b))[0], dragLines(nos(), to, Math.max(a, b))[1]]
+      : dragLines(nos(), a, b)
     paint(...span())
     const move = (m: PointerEvent) => {
       const l = lineAt(m)

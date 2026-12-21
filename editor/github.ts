@@ -1284,7 +1284,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
     : source ?? matches.find((f) => f.id === host.finding()) ?? (matches.length === 1 ? matches[0] : undefined)
   const finding = posts ? found?.id : quote ? host.finding() : undefined
   const shown = diffShown(true)
-  const evidence = pr && { url: pr.url, headSha: shown.head ?? '', mergeBase: shown.head ? shown.mergeBase : undefined }
+  const evidence = pr && (shown.head === pr.headSha ? { url: pr.url, headSha: pr.headSha, mergeBase: shown.mergeBase } : { url: pr.url, headSha: '' })
   const suggestion = evidence && found ? findingDraft(found, evidence, side) : undefined
   const was = open && composerKey(open)
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
@@ -1308,8 +1308,11 @@ function composeFinding(f: Finding): boolean {
   const file = r()?.files.find((x) => x.path === f.file)
   if (!active() || !file) return false
   const side = fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
+  const saved = [...desk.drafts].reverse().map(([key, text]) => text ? boxOf(key) : undefined)
+    .find((box) => box?.gh && box.finding === f.id && box.path === f.file)
   // An unconfirmed line may be other code, so put the suggestion on the file.
-  compose(f.file, f.unconfirmed ? undefined : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }, f)
+  const anchor: LineAnchor | undefined = f.unconfirmed ? undefined : saved ? saved.anchor : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }
+  compose(f.file, anchor, f)
   return true
 }
 
