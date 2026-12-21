@@ -2340,6 +2340,7 @@ if (process.argv[5] === 'gh') {
     assert.equal(await value(), '교체된 줄의 초안', 'the open composer and its draft keep the same fallback target')
     await clear()
     assert.equal(await ev(`${box}.hasAttribute('data-suggestion')`), false, 'a lost line suggestion does not move into a file comment')
+    await press('[data-anchor="row.second-comment"]')
     await press('[data-anchor="btn.toPr"]')
     assert.equal(await ev(`${box}.dataset.key`), 'finding:second-comment:new:src/cart.ts:RIGHT-13', 'explicitly reopening uses the current confirmed line')
     assert.equal(await ghost(), nextDraft, 'the newly opened line comment shows its suggestion')
