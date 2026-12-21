@@ -1520,7 +1520,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         // A label is never said twice in a session (engine): each ask gets its own words.
         const text = t('cursor.explaining', { what: what ?? 'none', n: ++asks })
         engine.cancel('walk')
-        engine.offer([{ id: THINKING, form: 'label', target: { kind: 'element', id: host.walking() ? 'walk.nav' : 'card.steps' }, text, durationMs: 12_000, until: 'time', priority: PRIORITY.walk }], 'walk')
+        engine.offer([{ id: THINKING, form: 'label', target: { kind: 'element', id: host.walking() ? 'walk.note' : 'card.steps' }, text, durationMs: 12_000, until: 'time', priority: PRIORITY.walk }], 'walk')
       } else if (engine.current()?.id === THINKING) engine.cancel('walk')
       draw()
     },

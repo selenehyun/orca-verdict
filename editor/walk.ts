@@ -593,7 +593,10 @@ export function renderWalk() {
   const last = at === stops.length - 1
   // A redraw makes new buttons: the one the keyboard is on keeps the focus (Space would step forward from the page).
   const buttons = () => [...walkEl.querySelectorAll<HTMLElement>('.narration button')]
-  const nameOf = (b: HTMLElement) => b.getAttribute('aria-keyshortcuts')?.split(' ')[0] ?? b.textContent // not its place: a streamed step adds one
+  const nameOf = (b: HTMLElement) => JSON.stringify([
+    b.closest<HTMLElement>('[data-question]')?.dataset.question,
+    b.getAttribute('aria-keyshortcuts')?.split(' ')[0] ?? b.textContent
+  ])
   const held = buttons().find((b) => b === document.activeElement && b.matches(':focus-visible'))
   const parts = [
     walkHeadline(f, walk!.track),

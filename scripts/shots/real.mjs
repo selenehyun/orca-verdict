@@ -1372,8 +1372,12 @@ if (process.argv[5] === 'walk-question') {
     }
     window.__handlers['agent.ask'] = async ({ request }) => {
       update((f) => f.explain.requests.push(request))
+      window.__anotherWalkQuestion = () => update((f) => {
+        f.explain.requests.push({ ...request, id: 'another-walk-question', text: '타이머는 언제 해제되나요?', at: new Date().toISOString() })
+      })
       window.__answerWalkQuestion = () => setTimeout(() => update((f) => {
         const at = new Date().toISOString()
+        f.explain.requests = f.explain.requests.filter((q) => q.id !== 'another-walk-question')
         const q = f.explain.requests.find((q) => q.id === request.id)
         q.answeredAt = at
         q.stepIds = ['walk-question-answer']
@@ -1406,6 +1410,14 @@ if (process.argv[5] === 'walk-question') {
   } finally {
     await shot('waiting')
   }
+  const original = await ev(`document.querySelector('.walk .question-response').dataset.question`)
+  const cancel = `.walk [data-question="${original}"] button`
+  await key('Tab', 'Tab')
+  await ev(`document.querySelector(${JSON.stringify(cancel)}).focus()`)
+  await until(`document.activeElement.matches(${JSON.stringify(cancel + ':focus-visible')})`, 'cancel did not get keyboard focus')
+  await ev('window.__anotherWalkQuestion()')
+  await until(visible('[data-question="another-walk-question"] .question-progress', '답변 대기 중'), 'second waiting question missing')
+  await until(`document.activeElement.matches(${JSON.stringify(cancel)})`, 'redraw moved keyboard focus to another question')
   await ev('window.__answerWalkQuestion()')
   await until(visible('.question-response .answer-text', '이미 취소된 호출은 타이머를 기다릴 필요가 없어요.'), 'answer missing from its walkthrough step')
   await until(visible('.question-response button', '따라가기'), 'answer is missing its walkthrough action')
