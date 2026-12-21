@@ -7,7 +7,7 @@ import { dirname, join, relative } from 'node:path'
 import { mock } from 'node:test'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { afterEach, assert, hostError, mockHost, mountWorker, test, type MockHost, type TestWorker } from 'orca/testing'
-import { callTool } from '../mcp/tools'
+import { callTool, updateReview } from '../mcp/tools'
 import { reduce, resend, sendBlocked } from './decisions'
 import { parseReview, serializeReview, textTag, type Review } from './format'
 import { deliver, findReviewFile, FIX_PROMPT, handOff, newestReviewFile, typeInto, WORKER_GEN, writeSubmitted } from './handoff'
@@ -1170,6 +1170,9 @@ test('a prompt read after another review took the file is refused by review_get_
 test('a first write gives id-less reviews distinct identities even at the same submitted path', async () => {
   const { root, file } = await reviewFile({ submit: false })
   const bare: Review = { ...(await read(file)), id: undefined }
+  await writeFile(file, serializeReview(bare))
+  await updateReview(file, () => undefined)
+  assert.equal((await read(file)).id, undefined)
   const answer = async (r: Review) => {
     await writeFile(file, serializeReview(r))
     await callTool('review_answer', { path: file, findingId: 'caps', text: 'x' }, { cwd: root })

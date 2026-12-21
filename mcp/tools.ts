@@ -71,7 +71,7 @@ async function locate(args: Obj, ctx: Context) {
   return {
     ...at,
     review: check(await load(at.file)),
-    update: (change: (r: Review) => Review | string) => updateReview(at.file, (r) => change(check(r)))
+    update: (change: ReviewChange) => updateReview(at.file, (r) => change(check(r)))
   }
 }
 async function locateFile(args: Obj, ctx: Context): Promise<{ root: string; file: string; id: string }> {
@@ -535,21 +535,23 @@ async function appendFindings({ file, update }: Awaited<ReturnType<typeof locate
 }
 
 const writing = new Map<string, Promise<unknown>>()
+type ReviewChange = (r: Review) => Review | string | undefined
 /** Reads a review, changes it and writes it back: every write to an existing review goes through here (the
  *  worker's 리뷰 스킬 start and cancel and its hand-off record too). Writes to one file run one at a time in this
  *  process (an agent's parallel tool calls), and the file is read again just before the rename: when another
  *  process wrote it meanwhile, `change` runs again on that text, so neither write is lost. `change` may run more than once.
  *  A review without an id (written by hand or by an older build) gets one with the first such write, so another that takes its
  *  file later is told apart (src/merge.ts sameReview). A submitted review's earlier ledger entries
- *  go along from its file name to its new id.
+ *  go along from its file name to its new id. Returning undefined skips the write.
  *  shortcut: a write from another process inside the last few ms (re-read to rename), or one that keeps changing the file past 5 retries, can still be lost; take a lock file if that is ever seen. */
-export function updateReview(file: string, change: (r: Review) => Review | string, written?: (before: string, after: Review) => void): Promise<Review> {
+export function updateReview(file: string, change: ReviewChange, written?: (before: string, after: Review) => void): Promise<Review> {
   const fresh = newReviewId()
   const run = async () => {
     for (let tries = 0; ; tries++) {
       const raw = await readRaw(file)
       const was = parsed(raw)
       const changed = change(was)
+      if (changed === undefined) return was
       if (typeof changed === 'string') return fail(changed)
       const name = basename(file).slice(0, -EXT.length)
       const recorded = !changed.id && (was.status !== 'open' || !!was.handoff)
@@ -1380,7 +1382,7 @@ export async function callTool(name: string, args: unknown, ctx: Context): Promi
   let pending: string | undefined
   await update((r) => {
     pending = undefined
-    if (runningSkill(r)?.name !== skill) return r
+    if (runningSkill(r)?.name !== skill) return
     pending = coded('skills.importing', { name: skill, call: randomUUID() })
     return holdSkill(r, skill, pending)
   })
@@ -1392,6 +1394,6 @@ export async function callTool(name: string, args: unknown, ctx: Context): Promi
     failure = coded('skills.importFailed', { reason: (detail || first).trim().slice(0, 120) })
     throw e
   } finally {
-    if (pending) await update((r) => runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : r).catch(() => undefined)
+    if (pending) await update((r) => runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : undefined).catch(() => undefined)
   }
 }

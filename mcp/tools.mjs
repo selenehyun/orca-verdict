@@ -7181,6 +7181,7 @@ function updateReview(file, change, written) {
       const raw = await readRaw(file);
       const was = parsed(raw);
       const changed = change(was);
+      if (changed === void 0) return was;
       if (typeof changed === "string") return fail(changed);
       const name = basename2(file).slice(0, -EXT.length);
       const recorded = !changed.id && (was.status !== "open" || !!was.handoff);
@@ -7912,7 +7913,7 @@ async function callTool(name, args, ctx) {
   let pending;
   await update((r) => {
     pending = void 0;
-    if (runningSkill(r)?.name !== skill) return r;
+    if (runningSkill(r)?.name !== skill) return;
     pending = coded("skills.importing", { name: skill, call: randomUUID2() });
     return holdSkill(r, skill, pending);
   });
@@ -7924,7 +7925,7 @@ async function callTool(name, args, ctx) {
     failure = coded("skills.importFailed", { reason: (detail || first).trim().slice(0, 120) });
     throw e;
   } finally {
-    if (pending) await update((r) => runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : r).catch(() => void 0);
+    if (pending) await update((r) => runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : void 0).catch(() => void 0);
   }
 }
 export {
