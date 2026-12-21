@@ -73,8 +73,8 @@ export async function paced<T>(call: () => Promise<T>, signal?: AbortSignal): Pr
 }
 /** A request whose input grows with the review (a whole review, the code an answer reads): sent whole when it fits one
  *  message, else in pieces under a token the worker joins (src/handoff.ts unpack), as `whole` joins big answers.
- *  `options.signal` stops what is not sent yet. `asking` runs right before the request itself: a piece that failed before it never reached the request. */
-export async function sent<K extends Grows>(name: K, input: Exclude<PluginRequestInput<K>, Uploaded>, options?: PluginRequestOptions, asking?: () => void): Promise<PluginRequestOutput<K>> {
+ *  `asking` marks the start of the request, after any uploads. `beforeSend` checks every attempt, including after a rate-limit wait. */
+export async function sent<K extends Grows>(name: K, input: Exclude<PluginRequestInput<K>, Uploaded>, options?: PluginRequestOptions, asking?: () => void, beforeSend?: () => void): Promise<PluginRequestOutput<K>> {
   await bound(name, input)
   const size = jsonSize(input)
   const { text } = size
@@ -90,8 +90,13 @@ export async function sent<K extends Grows>(name: K, input: Exclude<PluginReques
       token = (await paced(() => frameRequest('upload.part', { ...(token ? { token } : {}), name, text: piece }), options?.signal)).token
       i += n
     }
-  asking?.()
-  return paced(() => frameRequest(name as Grows, (token ? { upload: token } : input) as never, options), options?.signal) as Promise<PluginRequestOutput<K>>
+  let first = true
+  return paced(() => {
+    beforeSend?.()
+    if (first) asking?.()
+    first = false
+    return frameRequest(name as Grows, (token ? { upload: token } : input) as never, options)
+  }, options?.signal) as Promise<PluginRequestOutput<K>>
 }
 
 /** A request about the tab's file, with the tab's tags (which file it is). Refused because the file holds a write the tab has

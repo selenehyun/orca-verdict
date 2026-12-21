@@ -6,7 +6,7 @@ import type { Finding, Review } from '../src/format'
 import { mergeSkills, runActive, type Skill, type SkillStatus } from '../src/skills'
 import type { SkillsWhere } from '../src/protocol'
 import { codeOf, coded, t, text as textOf } from '../src/i18n'
-import { btn, busyBtn, failNote, h } from './github'
+import { btn, busyBtn, failNote, focusSoon, h } from './github'
 import { focusTerminal, ofTab, pendingActions, sent, tab, why } from './pending'
 
 export type SkillsHost = {
@@ -271,18 +271,16 @@ function popover(r: Review): HTMLElement {
   return pop
 }
 
-const focusPop = () => document.querySelector<HTMLElement>('.skills-pop input, .skills-pop button')?.focus()
 /** 리뷰 스킬 ▾, next to 에이전트 열기. */
 function button(): HTMLElement | null {
   const r = host.review()
   if (!r) return null
   const b = btn([t('skills.button'), ' ▾'], { class: 'btn skills-btn', 'aria-haspopup': 'dialog', 'aria-expanded': String(open), title: t('skills.title') }, () => {
     open = !open
-    if (open) {
-      sessionLooked()
-      requestAnimationFrame(focusPop)
-    }
+    if (open) sessionLooked()
     host.render()
+    const field = open && document.querySelector<HTMLElement>('.skills-pop input, .skills-pop button')
+    if (field) focusSoon(() => { if (field.isConnected && host.review() === r) field.focus() })
   })
   return h('span', { class: 'skills-wrap' }, b, open ? popover(r) : null)
 }

@@ -62,6 +62,8 @@ export type CursorApi = {
   thinking(on: boolean, what?: string): void
   /** The settled selection as a quote for the ask box, while its ask offer shows. */
   selectionQuote(): Quote | undefined
+  /** What was selected left the screen (another walkthrough step): no offer, no quote. */
+  dropSelection(): void
   /** PR mode: a file was checked Viewed (the start card goes). */
   viewed(): void
   /** The tab got its file after it had none: a director refused meanwhile is asked for again. */
@@ -1398,6 +1400,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     },
     controls: () => (drawnIn !== locale() && renderControls(), ctl),
     user: onUser,
+    dropSelection: () => (signals.drop(), clearSelection()),
     selectionQuote: () => {
       const q = quote()
       if (q) hideOffer()

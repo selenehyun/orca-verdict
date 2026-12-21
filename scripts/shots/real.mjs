@@ -1400,6 +1400,7 @@ if (process.argv[5] === 'popup') {
   const pick = doc.findings.find((f) => !f.fix && !f.decision).id // made a decide finding whose fix waits for its verdict
   await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...doc, findings: doc.findings.map((f) => (f.id === pick ? { ...f, options: ['one', 'two'], decision: { state: 'accepted', at: '2026-12-17T09:12:00Z', submitted: true, choice: 'one' }, fix } : f)) }))})`)
   await sleep(500)
+  await press('[data-anchor="fold.decided"] .fold-toggle') // no finding is current on that file, so the fold is closed
   await press(`[data-anchor="row.${pick}"]`)
   await ev('document.activeElement.blur()')
   const waiting = await ids()

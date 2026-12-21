@@ -71,6 +71,8 @@ export class Signals {
     private user: (kind: UserKind) => void
   ) {
     document.addEventListener('keydown', (e) => this.onKey(e), true)
+    // The keys of a composition are nobody's shortcut (editor/main.ts stops them): its text says they type.
+    document.addEventListener('compositionupdate', () => (this.typed(), this.onInput('key')), true)
     document.addEventListener(
       'pointerdown',
       () => {
@@ -235,6 +237,11 @@ export class Signals {
     if (sel && !this.typing) this.read({ kind: 'select', sel: { ...sel, how: 'copy' } })
   }
 
+  /** The selection is gone with what it was in. */
+  drop() {
+    this.changed(null)
+  }
+
   private changed(sel: Selected | null) {
     const was = this.seen
     this.seen = sel
@@ -261,19 +268,23 @@ export class Signals {
     const t = e.target as HTMLElement
     const typingHere = t.matches?.('textarea, input') && !t.classList.contains('inputarea')
     if (typingHere && !(e.key === 'Escape' || (modKey(e) && e.key === 'Enter'))) {
-      if (!this.typing) {
-        this.typing = true
-        this.pr?.engage(now())
-        this.emit({ kind: 'typing', on: true })
-      }
-      clearTimeout(this.typingTimer)
-      this.typingTimer = window.setTimeout(() => this.stopTyping(), TYPING_IDLE_MS)
+      this.typed()
     } else if (this.typing) {
       // Sent or cancelled: back after the same pause.
       clearTimeout(this.typingTimer)
       this.typingTimer = window.setTimeout(() => this.stopTyping(), TYPING_IDLE_MS)
     }
     this.onInput('key')
+  }
+
+  private typed() {
+    if (!this.typing) {
+      this.typing = true
+      this.pr?.engage(now())
+      this.emit({ kind: 'typing', on: true })
+    }
+    clearTimeout(this.typingTimer)
+    this.typingTimer = window.setTimeout(() => this.stopTyping(), TYPING_IDLE_MS)
   }
 
   private stopTyping() {

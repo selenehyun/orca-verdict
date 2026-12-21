@@ -9,8 +9,8 @@ import { failNote, type HubHost } from './github'
 import { type DiffSide, dragLines, type LineAnchor, rangeAnchor } from '../src/gh-model'
 import { locale, t } from '../src/i18n'
 import { quoteOf } from '../src/cursor/interact'
-import { autoOpen, counts, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, typography, viewState } from './main'
-import { checksOf, delta, live, scrollToCurrent, walk } from './walk'
+import { autoOpen, beforePress, counts, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, typography, viewState } from './main'
+import { checksOf, delta, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
 type Child = Node | string | false | undefined | null
@@ -146,7 +146,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     r.notes.filter((n) => n.file === file.path),
     // A fix's "new" mark: the seen state loads after the first draw, and goes once looked at.
     r.findings.filter((f) => f.file === file.path && fixed.has(f.id)).map((f) => f.id),
-    r.findings.filter((f) => f.file === file.path).map((f) => [f.explain?.requests.filter((q) => q.agent).map(agentQuestionError), news.has(f.id)]),
+    r.findings.filter((f) => f.file === file.path).map((f) => [f.explain?.requests.filter((q) => q.agent).map(agentQuestionError), news.has(f.id), pendingAgentRequests(f)]),
     hub.sig(file.path),
     isSplit(file.path),
     focusMode,
@@ -245,6 +245,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       fit()
     })
     mod.onMouseDown((e) => {
+      if (beforePress(e.event.browserEvent)) return
       const line = e.target.position?.lineNumber
       if (!line) return
       const no = s.sides.newNos[line - 1]
@@ -379,7 +380,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (!(hub.active() || hub_canAsk()) || sel.isEmpty()) return
     const side: DiffSide = view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT'
     const anchor = rangeAnchor(nos.slice(sel.startLineNumber - 1, end), side)
-    if (typeof anchor !== 'string') codeSel = { ed, at: currentId, path, open: () => openBox(s, path, view, sel.startLineNumber, end, anchor) }
+    if (typeof anchor !== 'string') codeSel = { ed, at: currentId, path, open: () => openBox(s, path, view, sel.startLineNumber, end, anchor, 'ask') }
     return { anchor, end }
   }
   // Not when the window comes back to the editor it left: the person may have moved on with J since.
@@ -400,7 +401,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
         : button(hub.active() ? t('gh.comment') : t('agent.ask'), { class: 'btn primary sm', title: t('gh.commentTitle') }, () => {
             ed.removeContentWidget(widget)
             shown = false
-            openBox(s, path, view, sel.startLineNumber, end, anchor)
+            openBox(s, path, view, sel.startLineNumber, end, anchor, hub.active() ? undefined : 'ask')
           })
     )
     // On the last selected line, right of its text: below it a thread card (a view zone) would cover the button.
@@ -419,11 +420,11 @@ export const selHere = () =>
   !!codeSel && !walk && codeSel.ed.hasTextFocus() && codeSel.at === currentId && codeSel.path === (currentLine?.file ?? current()?.file) && !!codeSel.ed.getModel() && !codeSel.ed.getSelection()?.isEmpty()
 const hub_canAsk = () => !!(walk ? review?.findings.some((x) => x.id === walk!.id) : current())
 /** The inline box under the last selected line: GitHub comment / review comment, or 질문 about these lines. */
-function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to: number, anchor: LineAnchor) {
+function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to: number, anchor: LineAnchor, action?: 'ask') {
   const model = view === 'new' ? s.models!.modified : s.models!.original
   const text = Array.from({ length: to - from + 1 }, (_, i) => model.getLineContent(from + i)).join('\n')
   const quote = quoteOf({ how: 'drag', where: 'code', text, path, line: anchor.startLine ?? anchor.line, endLine: anchor.line, side: anchor.side === 'LEFT' ? 'old' : 'new' })
-  hub.compose(path, anchor, undefined, quote)
+  hub.compose(path, anchor, undefined, quote, action)
 }
 
 /** GitHub's gutter "+": hover a line for the button, press and drag over lines of one side and one hunk,
@@ -460,13 +461,13 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     const anchor = rangeAnchor(nos().slice(lo - 1, hi), side())
     if (typeof anchor === 'string') return flash(t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'), 3000)
     lastPlus = { path, view, line: a }
-    openBox(s, path, view, lo, hi, anchor)
+    openBox(s, path, view, lo, hi, anchor, hub.active() ? undefined : 'ask')
   }
   const press = (e: PointerEvent | MouseEvent) => {
     if (e.button !== 0 || !(e.target as Element | null)?.closest?.('.gh-plus')) return
     e.preventDefault()
     e.stopPropagation()
-    if (e.type !== 'pointerdown') return
+    if (e.type !== 'pointerdown' || beforePress(e)) return
     const at = lineAt(e) ?? hovered
     if (!at) return
     const a = e.shiftKey && lastPlus?.path === path && lastPlus.view === view ? lastPlus.line : at
@@ -484,7 +485,7 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
       window.removeEventListener('pointercancel', up, true)
       dragging = false
       drag.clear()
-      if (u.type === 'pointerup') finish(a, b)
+      if (u.type === 'pointerup' && !beforePress(u)) finish(a, b)
     }
     window.addEventListener('pointermove', move, true)
     window.addEventListener('pointerup', up, true)
@@ -514,7 +515,7 @@ export function fitHeight(s: Section) {
 
 const DIFF_PAD = 16 // .diff's top padding; the sticky file head sits that far above the visible top
 /** The editor shows the part of its track that is under the sticky line, like the page had scrolled it. */
-function syncScroll(s: Section, top = diffEl.getBoundingClientRect().top) {
+export function syncScroll(s: Section, top = diffEl.getBoundingClientRect().top) {
   if (!s.editor || s.track.hidden) return
   const ed = s.editor.getModifiedEditor()
   const max = ed.getContentHeight() - s.host.offsetHeight

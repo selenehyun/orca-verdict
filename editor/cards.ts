@@ -11,10 +11,12 @@ import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { dropSubmission, holdSubmission, revertToDisk, submissionAway, submitOnto } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, draft, flash, focusBox, focusFinding, hub, inBox, keyMode, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { accept, act, boxKey, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, draft, flash, focusBox, focusFinding, hub, inBox, keyMode, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, unreadReply, walk, walkStep } from './walk'
+import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openWalk, pendingAgentRequests, questionOf, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopStrip, unreadReply, walk, walkStep } from './walk'
+
 
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
 let handoff: { text?: string; terminalId?: string; result?: HandoffResult; error?: string } | undefined
@@ -92,7 +94,7 @@ function finish(resendUnknown = false) {
   if (unsure) flash(t('handoff.unsure'), 4000, false)
   if (refused === 'unknown' && !resendUnknown) flash(textOf(coded('handoff.unknown')), 6000)
   if ((refused && !(refused === 'unknown' && resendUnknown)) || !review) return
-  act({ type: 'submit', at: now() })
+  if (!act({ type: 'submit', at: now() })) return // not on screen yet: nothing goes
   const r = review
   holdSubmission(r)
   sendHandoff(r)
@@ -454,7 +456,7 @@ function renderLegacyTail(f: Finding): (HTMLElement | null)[] {
 }
 
 function findingThread(f: Finding) {
-  const questions = visibleRequests(f).filter((q) => q.agent || (!q.answeredLive && (q.answeredAt || agentQuestionError(q))))
+  const questions = [...visibleRequests(f).filter((q) => q.agent || (!q.answeredLive && (q.answeredAt || agentQuestionError(q)))), ...pendingAgentRequests(f)]
   if (!f.thread.length && !questions.length) return null
   const message = (m: Finding['thread'][number]) =>
     h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.text)
@@ -471,7 +473,7 @@ function findingThread(f: Finding) {
         const since = Date.parse(q.at)
         const retry = () => {
           lookAt({ kind: 'finding', id: f.id })
-          void askLive(f, 'more', q.text ?? '', undefined, q)
+          void askLive(f, 'more', q.text ?? '', undefined, undefined, q)
         }
         const followAt = step ? walkStops(f).findIndex((s) => s.stepId === step.id) : -1
         const summary = step?.kind === 'trace'
@@ -503,7 +505,7 @@ let questionClock: number | undefined
 let waitingStatus: HTMLElement | undefined
 export function updateQuestionFeedback() {
   window.clearTimeout(questionClock)
-  const waiting = review?.findings.flatMap((f) => f.explain?.requests.filter((q) => (q.agent || q.kind === 'question') && waitingForAgent(q)) ?? []) ?? []
+  const waiting = review?.findings.flatMap((f) => [...(f.explain?.requests.filter((q) => (q.agent || q.kind === 'question') && waitingForAgent(q)) ?? []), ...pendingAgentRequests(f)]) ?? []
   if (!waiting.length) {
     if (waitingStatus) waitingStatus.textContent = ''
     return
@@ -617,7 +619,7 @@ function liveError(f: Finding, l: Live) {
     'span',
     { class: 'live-error', role: 'alert' },
     t(l.investigate ? 'live.failedCheck' : 'live.failedExplain', { error: textOf(l.error) }),
-    button(t('action.retry'), { class: 'btn' }, () => void askLive(f, l.choice, l.text, l.stepId)),
+    button(t('action.retry'), { class: 'btn' }, () => retryLive(f, l)),
     button(t('action.close'), { class: 'link' }, () => (setLive(undefined), render()))
   )
 }
@@ -628,7 +630,7 @@ function liveRow(l: Live) {
   return h(
     'div',
     { class: 'answer-row live' },
-    h('div', { class: 'answer-head' }, l.text ? `“${l.text}”` : l.choice === 'more' ? t('answer.more') : choiceLabel(l.choice)),
+    h('div', { class: 'answer-head' }, questionOf(l) ? `“${questionOf(l)}”` : l.choice === 'more' ? t('answer.more') : choiceLabel(l.choice)),
     h('div', { class: 'progress', role: 'status', 'aria-live': 'polite' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', doing, button(t('action.cancel'), { class: 'link' }, cancelLive))
   )
 }
@@ -667,7 +669,7 @@ function answerRow(f: Finding, a: Answer) {
           'div',
           { class: 'live-error', role: 'alert' },
           t('answer.partial', { n: stops.length, error: textOf(l.error) }),
-          button(t('action.retry'), { class: 'btn' }, () => void askLive(f, l.choice, l.text, l.stepId)),
+          button(t('action.retry'), { class: 'btn' }, () => retryLive(f, l)),
           button(t('action.close'), { class: 'link' }, () => (setLive(undefined), render()))
         )
       : null,
@@ -701,7 +703,7 @@ function answerRows(f: Finding): HTMLElement[] {
 /** In the walkthrough, under the step on screen: its ask box, the question being answered, its answers. */
 export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
   const l = live?.id === f.id && live.stepId === stop.stepId ? live : undefined
-  const asking = mode.kind === 'more' && mode.id === f.id && mode.stepId === stop.stepId
+  const asking = mode.kind === 'more' && mode.id === f.id && !!mode.stop && mode.stop === stopKey(f, stop, walk?.track)
   return [
     asking ? askMoreRow(true) : null,
     l?.state === 'thinking' && !l.got ? liveRow(l) : l?.state === 'error' ? liveError(f, l) : null,
@@ -713,7 +715,7 @@ export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
  *  ("배포된 번들에 이 값이 있는지 확인해 봐"); empty ↵ = more detail. */
 function askMoreRow(atStep = false) {
   const say = atStep ? t('ask.sayStep') : t('ask.sayFinding')
-  const input = h('textarea', { rows: '1', 'aria-label': say, placeholder: say, 'aria-describedby': 'ask-keys', 'data-autofocus': true })
+  const input = h('textarea', { rows: '1', 'aria-label': say, placeholder: say, 'aria-describedby': 'ask-keys', 'data-autofocus': true, 'data-box': boxKey() })
   input.value = draft
   // Grows with its lines up to the CSS max-height, then scrolls.
   const grow = () => ((input.style.height = 'auto'), (input.style.height = `${input.scrollHeight + 2}px`))
@@ -733,7 +735,7 @@ function askMoreRow(atStep = false) {
     q ? h('figure', { class: 'ask-quote' }, h('figcaption', {}, q.where ?? t('ask.quoted'), button('×', { class: 'link', 'aria-label': t('ask.dropQuote'), title: t('ask.dropQuote') }, dropQuote)), h('pre', {}, q.text)) : null,
     input,
     h('div', { class: 'hint', id: 'ask-keys' }, keyLabel(t('ask.keys'))),
-    h('div', { class: 'choices' }, ...CHOICES.map((c, i) => kbtn(choiceLabel(c.choice), String(i + 1), { 'aria-keyshortcuts': String(i + 1) }, () => sendMore(c.choice))))
+    h('div', { class: 'choices' }, ...CHOICES.map((c, i) => kbtn(choiceLabel(c.choice), String(i + 1), { 'aria-keyshortcuts': String(i + 1), 'data-send': `${boxKey()}:${c.choice}` }, () => sendMore(c.choice))))
   )
 }
 
@@ -746,7 +748,7 @@ export function renderNote(n: Note) {
 /** The card's one comment box: a question or a note, the agent tells which. ⌘↵ leaves it for the agent
  *  (the finding stays the person's); ⇧⌘↵ hands the finding over (it moves to 에이전트 until a reply). */
 function renderComment() {
-  const ta = h('textarea', { rows: '2', 'aria-label': t('aria.comments'), placeholder: t('comment.placeholder'), 'data-autofocus': true })
+  const ta = h('textarea', { rows: '2', 'aria-label': t('aria.comments'), placeholder: t('comment.placeholder'), 'data-autofocus': true, 'data-box': boxKey() })
   ta.value = draft
   ta.addEventListener('input', () => setDraft(ta.value))
   const k = (key: string) => h('kbd', {}, key)
@@ -759,14 +761,14 @@ function renderComment() {
       { class: 'reasons' },
       h('span', { class: 'spacer' }),
       button([t('action.cancel'), k('Esc')], { class: 'btn' }, cancel),
-      button([t('comment.handOff'), k(keyLabel('⇧⌘↵'))], { class: 'btn', title: t('comment.handOffTitle') }, () => send(true)),
-      button([t('comment.post'), k(keyLabel('⌘↵'))], { class: 'btn primary', title: t('comment.postTitle') }, () => send(false))
+      button([t('comment.handOff'), k(keyLabel('⇧⌘↵'))], { class: 'btn', title: t('comment.handOffTitle'), 'data-send': `${boxKey()}:handoff` }, () => send(true)),
+      button([t('comment.post'), k(keyLabel('⌘↵'))], { class: 'btn primary', title: t('comment.postTitle'), 'data-send': `${boxKey()}:post` }, () => send(false))
     )
   )
 }
 function renderDismiss() {
   if (mode.kind !== 'dismiss') return null
-  const input = h('input', { type: 'text', 'aria-label': t('dismiss.noteAria'), placeholder: t('dismiss.notePlaceholder') })
+  const input = h('input', { type: 'text', 'aria-label': t('dismiss.noteAria'), placeholder: t('dismiss.notePlaceholder'), 'data-box': boxKey() })
   input.value = draft
   input.addEventListener('input', () => setDraft(input.value))
   return h('div', { class: 'compose' }, input)

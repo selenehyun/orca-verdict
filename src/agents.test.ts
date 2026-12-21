@@ -141,7 +141,7 @@ test('codex runner: a check always searches the cached index only, an explanatio
   const searches = async (log: string) =>
     (await readFile(log, 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as string[]).filter((a) => a[0] === 'exec').map((a) => a.filter((x) => /^(web_search|tools\.|features\.standalone)/.test(x)))
   const o = { command: [process.execPath, stub], agent: 'codex' as const, model: '', effort: 'low' }
-  const ask: ExplainAsk = { requestId: 'r-1', choice: 'path', text: 'q', finding: { id: 'f-1', severity: 'warning', title: 't', claim: 'c', message: 'm', file: 'a.ts', line: 1 }, steps: [], files: [] }
+  const ask: ExplainAsk = { requestId: 'r-1', choice: 'path', text: 'please check it', finding: { id: 'f-1', severity: 'warning', title: 't', claim: 'c', message: 'm', file: 'a.ts', line: 1 }, steps: [], files: [] }
   try {
     process.env.FAKE_CODEX_LOG = join(dir, 'check')
     await new Investigator(o).run(ask, dir, () => {})
