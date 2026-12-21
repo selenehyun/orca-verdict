@@ -1179,7 +1179,7 @@ function suggestionOf(c: Composer): string | undefined {
       .filter((n): n is number => n !== undefined && n >= finding.line && n <= end))
     return shownLines.size === end - finding.line + 1
   })
-  const evidence = anchored && file?.note !== 'rebuilt' && !pr.mergeBaseError && !diffDiffers(shown, pr)
+  const evidence = r()?.github && shown.mergeBase && anchored && file?.note !== 'rebuilt' && !pr.mergeBaseError && !diffDiffers(shown, pr)
     ? { url: pr.url, headSha: pr.headSha, mergeBase: shown.mergeBase }
     : { url: pr.url, headSha: '' }
   return findingDraft(finding, evidence, side)
@@ -1310,7 +1310,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const before = was && open.path === path && open.action === action && !!open.gh === posts && (posts ? adjusted : open.finding === finding) && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
   const next: Composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(finding ? { finding } : {}), ...(!finding && found ? { suggestedFinding: found.id } : {}), ...(quote ? { quote } : {}) }
   const key = composerKey(next)
-  if (adjusted && was !== key && before && desk.drafts.get(key)) return
+  if (adjusted && was !== key && desk.drafts.get(key)) return
   if (adjusted && dismissedSuggestions.has(open)) dismissedSuggestions.add(next)
   desk.composer = next
   // A new range for the open box (shift-press, another drag) keeps what was typed.
