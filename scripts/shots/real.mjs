@@ -1376,13 +1376,16 @@ if (process.argv[5] === 'walk-question') {
       update((f) => f.explain.requests.push(request))
       window.__anotherWalkQuestion = () => update((f) => {
         f.explain.requests.push({ ...request, id: 'another-walk-question', text: '타이머는 언제 해제되나요?', at: new Date().toISOString() },
-          { ...request, id: 'earlier-walk-question', text: '타이머 관련 참고 사항\\n'.repeat(40), at: '2020-01-01T00:00:00.000Z' })
+          { ...request, id: 'earlier-walk-question', text: '타이머 관련 참고 사항\\n'.repeat(150), at: '2020-01-01T00:00:00.000Z' })
       })
       window.__longWalkReply = () => update((f) => {
         const q = f.explain.requests.find((q) => q.id === 'another-walk-question')
         q.answeredAt = new Date().toISOString()
         f.thread.push({ id: 'long-walk-reply', requestId: q.id, from: 'agent', at: q.answeredAt,
           text: '타이머 해제 순서\\n'.repeat(40) })
+      })
+      window.__extendWalkReply = () => update((f) => {
+        f.thread.find((m) => m.id === 'long-walk-reply').text += '추가 설명\\n'.repeat(10)
       })
       window.__answerWalkQuestion = () => setTimeout(() => update((f) => {
         const at = new Date().toISOString()
@@ -1431,7 +1434,13 @@ if (process.argv[5] === 'walk-question') {
   await ev('window.__longWalkReply()')
   await until(`document.querySelector('.walk .thread').scrollHeight > 500`, 'the seeded reply did not overflow the conversation')
   await until(visible(`[data-question="${original}"] button`, '취소'), 'the long reply obscured the focused cancel button')
-  await ev(`document.activeElement.blur(); document.querySelector('.walk .thread').scrollTop = 90`)
+  const offset = `document.querySelector('.walk [data-question="${original}"]').getBoundingClientRect().top - document.querySelector('.walk .thread').getBoundingClientRect().top`
+  await ev(`document.activeElement.blur(); document.querySelector('.walk .thread').scrollTop += ${offset}`)
+  const beforeGrowth = await ev(offset)
+  await ev('window.__extendWalkReply()')
+  await until(`document.querySelector('.walk .answer-text').textContent.includes('추가 설명')`, 'the longer reply did not render')
+  await until(`Math.abs((${offset}) - ${beforeGrowth}) < 1`, 'a longer reply displaced the message being read')
+  await ev(`document.querySelector('.walk .thread').scrollTop = 90`)
   await ev('window.__answerWalkQuestion()')
   await until(`document.querySelector('.walk [data-question="${original}"] .answer-text')?.textContent.includes('이미 취소된 호출은 타이머를 기다릴 필요가 없어요.')`, 'answer missing from its walkthrough step')
   await until(`document.querySelector('.walk .thread').scrollTop === 90`, 'redraw reset the conversation scroll position')
@@ -1444,6 +1453,18 @@ if (process.argv[5] === 'walk-question') {
   await until(visible('.question-response button', '따라가기'), 'answer is missing its walkthrough action')
   await until(`document.querySelector('.walk .step[aria-current="true"]').textContent === ${JSON.stringify(place)}`, 'answer moved the walkthrough to another step')
   await shot('answered')
+  await ev(`document.querySelector('.walk .thread').scrollTop = document.querySelector('.walk .thread').scrollHeight`)
+  await ev('window.__extendWalkReply()')
+  await until(`document.querySelector('.walk .answer-text').textContent.split('추가 설명').length === 21`, 'the second reply update did not render')
+  await until(`(() => {
+    const thread = document.querySelector('.walk .thread')
+    return Math.abs(thread.scrollHeight - thread.clientHeight - thread.scrollTop) < 1
+  })()`, 'the reply update moved a reader away from the bottom')
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 460, deviceScaleFactor: 1, mobile: false })
+  await until(`innerHeight === 460`, 'short viewport did not apply')
+  await ev('window.__extendWalkReply()')
+  await until(`document.querySelector('.walk .answer-text').textContent.split('추가 설명').length === 31`, 'the reply update did not render in the short viewport')
+  await until(visible('.walk-note', '이미 취소된 호출은 타이머를 기다릴 필요가 없어요.'), 'the conversation pushed the step note out of the short viewport')
   if (logs.some((l) => l.startsWith('EXC'))) throw new Error(logs.join('\n'))
   console.log('ok walkthrough agent question waits and answers in place')
   process.exit(0)

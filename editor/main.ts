@@ -770,7 +770,7 @@ export const hub = mountGithub({
     const f = current()
     if (f?.id !== id) return false
     const stop = stopNow()
-    void askLive(f, 'more', text, stop?.stepId, quote, questionStop(stop, walk?.track))
+    void askLive(f, 'more', text, stop?.stepId, quote, questionStop(f, stop, walk?.track))
     return true
   },
   snippet

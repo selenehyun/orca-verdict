@@ -91,7 +91,12 @@ export const stopKey = (f: Finding, s: Stop | undefined, track?: string) => {
   return JSON.stringify([track ?? '', s.key, says(s)])
 }
 /** The step or hop that owns a submitted question, even when a later step repeats its note. */
-export const questionStop = (s: Stop | undefined, track?: string) => s && JSON.stringify([track ?? '', s.stepId, s.hop ?? null])
+export function questionStop(f: Finding, s: Stop | undefined, track?: string) {
+  if (!s) return
+  const key = (x: Stop) => [track ?? '', x.stepId, x.kind === 'hop' ? [x.ref, x.path, x.symbol, x.snippet, x.note] : null]
+  const at = JSON.stringify(key(s))
+  if (s.kind !== 'hop' || walkStops(f, track).filter((x) => JSON.stringify(key(x)) === at).length === 1) return at
+}
 /** Whether the finding still has that step, in its own chain or an answer's. */
 export const hasStop = (f: Finding, key: string) => [undefined, ...answersOf(f).map((a) => a.id)].some((track) => walkStops(f, track).some((s) => stopKey(f, s, track) === key))
 /** A card's step checks as they stand, for its redraw key (editor/diff.ts sectionSig). */
@@ -271,7 +276,7 @@ export function sendMore(choice: ExplainChoice = 'more') {
   const text = draft.trim()
   const quote = mode.quote
   const { stepId } = mode
-  const origin = mode.stop ? questionStop(stopNow(), walk?.track) : undefined
+  const origin = mode.stop ? questionStop(f, stopNow(), walk?.track) : undefined
   setMode({ kind: 'none' })
   setDraft('')
   void askLive(f, choice, text, stepId, quote, origin)
@@ -630,6 +635,11 @@ export function renderWalk() {
   const previousThread = head.querySelector<HTMLElement>('[data-walk-thread]')
   const thread = parts.find((p) => p.dataset.walkThread)
   const threadScroll = thread?.dataset.walkThread === previousThread?.dataset.walkThread ? previousThread?.scrollTop : undefined
+  const threadTop = previousThread?.getBoundingClientRect().top ?? 0
+  const atBottom = previousThread && threadScroll && previousThread.scrollHeight - previousThread.clientHeight - threadScroll < 1
+  const reading = previousThread && threadScroll && !atBottom ? [...previousThread.querySelectorAll<HTMLElement>('[data-question]')]
+    .find((row) => row.getBoundingClientRect().bottom > threadTop) : undefined
+  const readingOffset = reading ? reading.getBoundingClientRect().top - threadTop : 0
   const box = askDrawn?.mode === mode && askDrawn.locale === locale() ? head.querySelector('.ask-more') : null
   const boxAt = box ? parts.findIndex((p) => p.matches('.ask-more')) : -1
   if (box && boxAt >= 0) {
@@ -638,7 +648,11 @@ export function renderWalk() {
     box.after(...parts.slice(boxAt + 1))
   } else head.replaceChildren(...parts)
   askDrawn = { mode, locale: locale() }
-  if (thread && threadScroll) thread.scrollTop = threadScroll
+  if (thread && threadScroll) {
+    const row = reading && thread.querySelector(`[data-question="${CSS.escape(reading.dataset.question!)}"]`)
+    thread.scrollTop = atBottom ? thread.scrollHeight
+      : row ? row.getBoundingClientRect().top - thread.getBoundingClientRect().top - readingOffset : threadScroll
+  }
   if (held) buttons().find((b) => nameOf(b) === nameOf(held))?.focus()
   void showStop(f, stop, at, stops.length)
 }
@@ -725,10 +739,12 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     const saved = walkViews.get(uri.toString())
     if (saved) ed.restoreViewState(saved)
   }
-  ed.layout()
   const count = model.getLineCount()
   const from = Math.min(stop.line, count)
   const to = Math.min(stop.endLine ?? stop.line, count)
+  const oldHeight = ed.getDomNode()?.clientHeight ?? 0
+  const oldTop = ed.getTopForLineNumber(from) - ed.getScrollTop()
+  ed.layout()
   const c = checkOf(f, stop)
   walkDeco!.set([{ range: new monaco.Range(from, 1, to, 1), options: { isWholeLine: true, className: c && c !== 'pending' && !c.ok ? 'walk-line unverified' : 'walk-line', linesDecorationsClassName: 'hot-edge' } }])
   const kind = t(stop.kind === 'claim' ? 'step.claim' : stop.kind === 'code' ? 'step.code' : 'step.path')
@@ -762,6 +778,9 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   }
   // Replacing the model text drops its decorations. Keep the clock on the host, including during a reload.
   if (place === walkPlace) {
+    const height = ed.getDomNode()?.clientHeight ?? 0
+    if (height < oldHeight && oldTop >= 0 && oldTop < oldHeight &&
+        (oldTop >= height || note.getBoundingClientRect().bottom > walkHost.getBoundingClientRect().bottom)) ed.revealLinesInCenter(from, to, 1)
     if (reread && trailLine !== undefined) paintMotion(trailLine)
     if (left?.line !== stop.line || left?.endLine !== stop.endLine) {
       cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total, swept: true })

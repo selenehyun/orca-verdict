@@ -503,13 +503,13 @@ function renderLegacyTail(f: Finding): (HTMLElement | null)[] {
   ]
 }
 
-function findingThread(f: Finding, at?: string) {
+function findingThread(f: Finding, at?: string, liveRequest?: string) {
   const sending = pendingAgentRequests(f)
   const questions = [
     ...visibleRequests(f).filter((q) => !sending.some((retry) => retry.retryOf === q.id) &&
       (q.agent || (!q.answeredLive && (q.answeredAt || agentQuestionError(q))))),
     ...sending
-  ].filter((q) => at === undefined || (q.agent && q.walkStop === at))
+  ].filter((q) => q.id !== liveRequest && (at === undefined || q.walkStop === at))
   if (!questions.length && (at !== undefined || !f.thread.length)) return null
   const message = (m: Finding['thread'][number]) =>
     h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.text)
@@ -761,9 +761,9 @@ function answerRows(f: Finding): HTMLElement[] {
 
 /** In the walkthrough, under the step on screen: its ask box, the question being answered, its answers. */
 export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
-  const at = questionStop(stop, walk?.track)
+  const at = questionStop(f, stop, walk?.track)
   const here = (q?: ExplainRequest) => !!at && q?.walkStop === at
-  const l = live?.id === f.id && here(live.request) ? live : undefined
+  const l = live?.id === f.id && here(live.request) && !f.explain?.requests.some((q) => q.id === live?.requestId && q.answeredAt) ? live : undefined
   const asking = mode.kind === 'more' && mode.id === f.id && !!mode.stop && mode.stop === stopKey(f, stop, walk?.track)
   return [
     asking ? askMoreRow(true) : null,
@@ -772,7 +772,7 @@ export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
       const q = f.explain?.requests.find((q) => q.id === a.requestId)
       return q?.walkStop ? here(q) : a.stepId === stop.stepId
     }).slice(-2).map((a) => answerRow(f, a)),
-    at ? findingThread(f, at) : null
+    at ? findingThread(f, at, l?.requestId) : null
   ].filter((x): x is HTMLElement => !!x)
 }
 

@@ -165,6 +165,7 @@ span.verdict { font-weight: 600; }
 .walk[hidden], .diff[hidden] { display: none; }
 .narration { padding: 8px 24px; display: grid; gap: 4px; box-shadow: 0 1px 0 var(--orca-border); }
 .narration .claim-line { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.narration:has(.thread) { max-height: 55%; overflow: auto; }
 .narration .thread { grid-auto-rows: max-content; max-height: 32vh; overflow: auto; margin: 4px 0; overflow-wrap: anywhere; }
 .narration .steps { margin: 4px 0; }
 .narration .nav { display: flex; align-items: center; gap: 8px; }
