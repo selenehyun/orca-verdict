@@ -816,7 +816,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       if (at) dropSent(at.key, from)
       if (!keepVerdict) done?.()
     } else if (m.op === 'edit') from.editFrom = m.body // an edit replaces the whole comment: the box keeps all of it
-    else if (now) from.drafts.set(at.key, textareaText(now).split('').filter((_, i) => at.sent[i] !== '1').join(''))
+    else if (now && at.sent.includes('1')) from.drafts.set(at.key, textareaText(now).split('').filter((_, i) => at.sent[i] !== '1').join(''))
     // On GitHub now: the box is drawn without it at once (sig), or what is typed while the PR is read would go on from the old text.
     if (draftKey) {
       from.inflight = undefined
@@ -1170,7 +1170,7 @@ function suggestionOf(c: Composer): string | undefined {
   const finding = c.finding && r()?.findings.find((f) => f.id === c.finding && f.file === c.path)
   if (!pr || !finding) return undefined
   const shown = diffShown(true)
-  const evidence = shown.head === pr.headSha ? { url: pr.url, headSha: pr.headSha, mergeBase: shown.mergeBase } : { url: pr.url, headSha: '' }
+  const evidence = !diffDiffers(shown, pr) ? { url: pr.url, headSha: pr.headSha, mergeBase: shown.mergeBase } : { url: pr.url, headSha: '' }
   const file = r()?.files.find((f) => f.path === c.path)
   return findingDraft(finding, evidence, file && fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT')
 }
@@ -1297,7 +1297,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const was = open && composerKey(open)
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
   // So does a comment when a question opens, and a question when a comment does: what the send key does is another thing there.
-  const before = was && open.path === path && open.action === action && (open.finding === finding || adjusted) && !!open.gh === posts && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
+  const before = was && open.path === path && open.action === action && !!open.gh === posts && (posts ? adjusted : open.finding === finding) && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
   const next: Composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(finding ? { finding } : {}), ...(quote ? { quote } : {}) }
   const key = composerKey(next)
   if (adjusted && was !== key && before && desk.drafts.get(key)) return

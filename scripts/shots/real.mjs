@@ -2135,6 +2135,10 @@ if (process.argv[5] === 'gh') {
     await press('[data-anchor="btn.toPr"]')
     assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /\+9.*\+?11/, 'reopening the finding restores its extended range')
     assert.equal(await value(), draft, 'reopening the finding restores its draft')
+    await press('.file[aria-label="src/cart.ts"] button', '파일 코멘트')
+    assert.equal(await value(), '', 'opening a file comment does not move the line draft')
+    await press('[data-anchor="btn.toPr"]')
+    assert.equal(await value(), draft, 'the finding keeps its line draft after opening a file comment')
     assert.equal(await ev('window.__gh.writes.length'), 0, 'no GitHub writes without submit')
     await press('[data-anchor="row.second-comment"]')
     await plusAt("if (code === 'VIP')")
@@ -2142,10 +2146,18 @@ if (process.argv[5] === 'gh') {
     await key('Tab', 'Tab')
     assert.equal(await value(), '    두 번째 제안\n', 'Tab inserts the second draft')
     await key('Escape', 'Escape')
+    const nextDraft = '갱신된 제안\r\n'
     await ev(`(() => {
       const review = JSON.parse(window.__text)
-      review.findings.find(f => f.id === 'second-comment').commentDraft = '갱신된 제안'
+      review.findings.find(f => f.id === 'second-comment').commentDraft = ${JSON.stringify(nextDraft)}
       window.__replace(JSON.stringify(review))
+      const mutate = window.__handlers['gh.mutate']
+      window.__handlers['gh.mutate'] = async (input) => {
+        const result = await mutate(input)
+        await new Promise(resolve => { window.__confirmComment = resolve })
+        window.__handlers['gh.mutate'] = mutate
+        return result
+      }
     })()`)
     await press('[data-anchor="row.second-comment"]')
     await press('[data-anchor="btn.toPr"]')
@@ -2153,6 +2165,14 @@ if (process.argv[5] === 'gh') {
     await key('Enter', 'Enter', 4)
     await sleep(700)
     assert.equal(await ev('window.__gh.writes[0]?.body'), secondDraft, 'submitting keeps the draft’s whitespace')
+    await clear()
+    await key('Tab', 'Tab')
+    await ev('window.__confirmComment()')
+    await sleep(700)
+    assert.equal(await value(), '갱신된 제안\n', 'an earlier response keeps the newly accepted draft')
+    await key('Enter', 'Enter', 4)
+    await sleep(700)
+    assert.equal(await ev('window.__gh.writes[1]?.body'), nextDraft, 'an earlier response keeps the new draft’s CRLF')
   }
   // 리뷰 스킬 (editor/skills.ts): the session reports its skills, two run one after another, a chip filters.
   // 리뷰 스킬 preloaded (HOME_WS=1, no AGENT): the cached list at once marked refreshing (SKILLS_CACHE=1), or the
