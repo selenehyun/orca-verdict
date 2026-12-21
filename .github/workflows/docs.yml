@@ -3,6 +3,7 @@
 name: docs
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 permissions:
@@ -14,6 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -26,7 +28,16 @@ jobs:
         run: sh scripts/build-mcp.sh && git diff --exit-code -- mcp
       - name: Community catalog file policy
         run: node scripts/catalog-files.mjs
-      - name: README blocks, links and images in use
+      - name: README covers user-facing changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node scripts/readme-policy.mjs "$BASE_SHA" "$HEAD_SHA"
+      - name: README blocks, links and image descriptions
         run: node scripts/docs.mjs --check
+      - name: README and screenshot policy regression
+        run: node --test scripts/docs-policy.test.mjs
       - name: The bundled MCP server works
         run: node scripts/smoke.mjs

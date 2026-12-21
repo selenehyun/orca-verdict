@@ -1,0 +1,79 @@
+name: Refresh README images
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: refresh-readme-images
+  cancel-in-progress: false
+permissions: {}
+
+jobs:
+  render:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.images.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check what changed since the last capture
+        id: scope
+        run: |
+          refresh=$(sh scripts/shots/needs-refresh.sh)
+          echo "refresh=$refresh" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.scope.outputs.refresh == 'true'
+        with:
+          node-version: 24
+      - name: Regenerate seeded images
+        id: images
+        if: steps.scope.outputs.refresh == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+          export HOME=$(mktemp -d)
+          node scripts/docs.mjs --images-only
+          if git diff --quiet -- assets; then exit 0; fi
+          git rev-parse HEAD > assets/shots.sha
+          sh scripts/build-mcp.sh
+          git diff --exit-code -- mcp
+          node scripts/docs.mjs --check
+          node scripts/smoke.mjs
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.images.outputs.changed == 'true'
+        with:
+          name: readme-images
+          path: |
+            assets/screenshot-dark.png
+            assets/screenshot-light.png
+            assets/pr-dark.png
+            assets/pr-light.png
+            assets/shots.sha
+          if-no-files-found: error
+
+  publish:
+    needs: render
+    if: needs.render.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: readme-images
+          path: assets
+      - name: Update the rolling image PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: sh scripts/shots/publish-refresh.sh

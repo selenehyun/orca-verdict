@@ -1,0 +1,53 @@
+#!/bin/sh
+set -eu
+branch=bot/refresh-readme-images
+base=$(git rev-parse HEAD)
+[ "$(cat assets/shots.sha)" = "$base" ]
+git fetch origin main
+if [ "$(git rev-parse FETCH_HEAD)" != "$base" ]; then
+  echo 'main advanced during rendering. The next run will render the newer commit.'
+  exit 0
+fi
+set -- -p "$base"
+previous=
+if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
+  git fetch origin "$branch"
+  previous=$(git rev-parse FETCH_HEAD)
+  # Keep the previous tip as a parent so concurrent branch changes reject a normal push.
+  if ! git merge-base --is-ancestor "$previous" "$base"; then
+    if ! git diff --quiet "$base...$previous" -- . ':(exclude)assets/screenshot-dark.png' \
+        ':(exclude)assets/screenshot-light.png' ':(exclude)assets/pr-dark.png' \
+        ':(exclude)assets/pr-light.png' ':(exclude)assets/shots.sha'; then
+      echo "$branch contains changes outside the generated images." >&2
+      exit 1
+    fi
+    set -- "$@" -p "$previous"
+  fi
+else
+  [ "$?" -eq 2 ] || exit 1
+fi
+git add -- assets/screenshot-dark.png assets/screenshot-light.png assets/pr-dark.png assets/pr-light.png assets/shots.sha
+tree=$(git write-tree)
+if [ -n "$previous" ] && [ "$tree" = "$(git rev-parse "$previous^{tree}")" ]; then
+  commit=$previous
+else
+  git config user.name 'github-actions[bot]'
+  git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+  commit=$(git commit-tree "$tree" "$@" -m 'Refresh README images')
+  git push origin "$commit:refs/heads/$branch"
+fi
+pr=$(gh pr list --base main --head "$branch" --state open --json isCrossRepository,number \
+  --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
+if [ -z "$pr" ]; then
+  body=$(mktemp)
+  trap 'rm -f "$body"' EXIT
+  printf '%s\n' '## What' '' 'Refresh the light and dark images for the sample review and pull request.' '' \
+    '## Why' '' 'Keep the README and catalog images current with the screens on main.' '' \
+    '## Visual proof' '' 'The four PNGs in this PR are the seeded Ubuntu captures.' '' \
+    '## Testing' '' "The [refresh run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) checked the README, MCP bundle and smoke test." '' \
+    '## Risk' '' '**Level:** Low. Updates only the images and their source commit.' '' \
+    '## Checklist' '' '- [x] Shots use seeded data only' > "$body"
+  pr=$(gh pr create --base main --head "$branch" --title 'Refresh README images' \
+    --body-file "$body")
+fi
+gh pr merge "$pr" --auto --merge --match-head-commit "$commit"

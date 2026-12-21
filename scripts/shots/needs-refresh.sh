@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+head=${1:-HEAD}
+baseline=${2:-$(git show "$head:assets/shots.sha" 2>/dev/null || true)}
+if [ -z "$baseline" ] || ! git merge-base --is-ancestor "$baseline" "$head" 2>/dev/null; then
+  echo true
+elif git diff --quiet "$baseline" "$head" -- editor/ src/ vendor/monaco/ scripts/shots/ assets/ orca-plugin.json \
+    ':(exclude)assets/shots.sha' ':(exclude)assets/screenshot-dark.png' ':(exclude)assets/screenshot-light.png' \
+    ':(exclude)assets/pr-dark.png' ':(exclude)assets/pr-light.png'; then
+  echo false
+else
+  echo true
+fi

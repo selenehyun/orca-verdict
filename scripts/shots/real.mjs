@@ -960,8 +960,14 @@ if (process.argv[5] === 'disk-recovery') {
 // still, and prints how many pixels differ visibly from the committed image (-1: none yet, or another size).
 if (process.argv[5] === 'readme') {
   const fs = await import('node:fs')
-  const [ready, out, committed] = process.argv.slice(6)
+  const [ready, out, committed, action] = process.argv.slice(6)
   for (let i = 0; i < 80 && !(await ev(`!!document.querySelector(${JSON.stringify(ready)})`)); i++) await sleep(250)
+  if (action === 'walk') {
+    await key('e', 'KeyE')
+    for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('[data-anchor="walk.next"]')`)); i++) await sleep(100)
+    await key('ArrowRight', 'ArrowRight')
+    for (let i = 0; i < 40 && !(await ev(`document.querySelector('.walk-note')?.textContent.includes('post() now wraps fetch')`)); i++) await sleep(100)
+  }
   let last, same = 0
   for (let i = 0; i < 60 && same < 4; i++) {
     const { data } = await cdp('Page.captureScreenshot')
@@ -969,7 +975,11 @@ if (process.argv[5] === 'readme') {
     last = data
     await sleep(200)
   }
-  const bad = logs.find((l) => l.startsWith('EXC')) ?? (same < 4 ? 'the screen never held still' : !(await ev(`!!document.querySelector(${JSON.stringify(ready)})`)) && `no ${ready} on screen`)
+  const visible = action === 'walk'
+    ? await ev(`document.querySelector('.walk-note')?.textContent.includes('post() now wraps fetch') &&
+        !!document.querySelector('.ac')?.checkVisibility({ opacityProperty: true, visibilityProperty: true })`)
+    : await ev(`!!document.querySelector(${JSON.stringify(ready)})`)
+  const bad = logs.find((l) => l.startsWith('EXC')) ?? (same < 4 ? 'the screen never held still' : !visible && 'the expected review scene is missing')
   if (bad) (console.error(bad), process.exit(1))
   fs.writeFileSync(out, Buffer.from(last, 'base64'))
   const old = committed && fs.existsSync(committed) ? fs.readFileSync(committed, 'base64') : ''

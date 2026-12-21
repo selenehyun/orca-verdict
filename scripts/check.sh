@@ -7,6 +7,8 @@ cd "$(dirname "$0")/.."
 files=$(git ls-files -s)
 if echo "$files" | grep -E '^1[26]0000 '; then echo 'a tracked symlink or submodule (above): Orca refuses the plugin, commit a real file' >&2; exit 1; fi
 node scripts/catalog-files.mjs
+node scripts/readme-policy.mjs
+node --test scripts/docs-policy.test.mjs
 # shortcut: this line-based check catches literal executable names and headless flags; use the launcher for indirect commands too.
 chrome=$(git grep -nIiE \
   -e '/Contents/MacOS/Google Chrome|--headless' \

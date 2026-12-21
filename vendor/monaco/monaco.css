@@ -7,7 +7,7 @@
 .codicon-find-next-match, .codicon-arrow-down { --verdict-icon: '↓'; }
 .codicon-find-collapsed, .codicon-chevron-right { --verdict-icon: '›'; }
 .codicon-find-expanded, .codicon-chevron-down { --verdict-icon: '⌄'; }
-.codicon-close, .codicon-widget-close, .codicon-diff-review-close { --verdict-icon: '×'; }
+.codicon-close, .codicon-widget-close, .codicon-diff-review-close, .codicon-color-picker-close { --verdict-icon: '×'; }
 .codicon-find-selection, .codicon-selection { --verdict-icon: '▣'; }
 .codicon-case-sensitive { --verdict-icon: 'Aa'; }
 .codicon-whole-word { --verdict-icon: 'ab'; }
@@ -20,6 +20,7 @@
 .codicon-check { --verdict-icon: '✓'; }
 .codicon-index-zero { --verdict-icon: '0'; }
 .codicon-quick-input-back { --verdict-icon: '←'; }
+.codicon-color-mode { --verdict-icon: '↻'; }
 .codicon-settings-gear { --verdict-icon: '⚙︎'; }
 .codicon-info { --verdict-icon: 'ⓘ'; }
 .codicon-warning { --verdict-icon: '⚠︎'; }
