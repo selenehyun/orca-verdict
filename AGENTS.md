@@ -19,7 +19,7 @@
 
 # Tests
 
-Tests are the exception. Prove a change by running it (shot, smoke script, CLI), not by committing a test.
+Fixes for reported problems must ship a regression test that fails with the fix reverted and passes with it restored. For UI problems, include a seeded headless check of the real screen state in `scripts/shots/` or `scripts/flow.mjs`. For other changes, prefer proving the behavior with a shot, smoke script, or CLI run before adding a test.
 
 - Keep a test only if it fails when your change is reverted, and its expected values are hardcoded.
 - Call real code with minimal mocks; size it to the change (a one-line fix gets about one case).

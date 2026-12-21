@@ -330,8 +330,8 @@ if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
   console.log(JSON.stringify({ patch, ...(retry ? { failed } : {}), full, reads }))
   process.exit(!patch?.first || !patch.visible || !patch.code || (retry && !failed) || !full || reads !== (retry ? 2 : 1) || logs.some(l => l.startsWith('EXC')) ? 1 : 0)
 }
-// npx -y esbuild@0.28.2 editor/frame.ts --bundle --format=esm --external:../vendor/monaco/monaco.js --outfile=.shots/motion/main.js
-// SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample unified walk-motion
+// sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
+// node scripts/shots/real.mjs active sample unified walk-motion
 if (process.argv[5] === 'walk-motion') {
   await ev(`(() => {
     const r = JSON.parse(window.__text)
@@ -340,7 +340,8 @@ if (process.argv[5] === 'walk-motion') {
     file.content.head += Array.from({length: 110}, (_, i) => 'export const delay' + i + ' = ' + i + '\\n').join('')
     f.explain.steps = [
       { id: 'start', kind: 'claim', text: 'Start with the POST retry call.' },
-      { id: 'arrive', kind: 'code', ref: 'head', path: f.file, line: 68, endLine: 70, note: 'The retry delay options are here.' }
+      { id: 'arrive', kind: 'code', ref: 'head', path: f.file, line: 68, endLine: 70, note: 'The retry delay options are here.' },
+      { id: 'other-file', kind: 'code', ref: 'head', path: 'src/api/retry.ts', line: 8, note: 'Follow the retry helper.' }
     ]
     window.__replace(JSON.stringify(r))
     document.querySelector('[data-anchor="row.post-not-idempotent"]').click()
@@ -406,9 +407,22 @@ if (process.argv[5] === 'walk-motion') {
     console.error('Expected one scroll, leave-trail and arrival sweep per step', logs.filter(l => l.startsWith('EXC')))
     process.exit(1)
   }
+  await ev(`document.querySelector('[data-anchor="walk.next"]').click()`)
+  await sleep(250)
+  const transition = await ev(`(() => {
+    const chip = document.querySelector('.walk-file-chip')
+    return {
+      label: chip?.offsetWidth > 0 ? chip.textContent : null,
+      note: document.querySelector('.walk-note p')?.textContent,
+      location: document.querySelector('.walk-location .where')?.textContent.includes('src/api/retry.ts:8')
+    }
+  })()`)
+  if (transition.label !== 'client.ts → retry.ts · 3/3' || transition.note !== 'Follow the retry helper.' || !transition.location) {
+    throw new Error(`Missing file transition: ${JSON.stringify(transition)}`)
+  }
   process.exit(0)
 }
-// Use the external-Monaco build above: SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample split walk-return
+// node scripts/shots/real.mjs active sample split walk-return
 if (process.argv[5] === 'walk-return') {
   const { writeFileSync } = await import('node:fs')
   const shot = async (name) => writeFileSync(join(OUT, 'walk-return-' + name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
@@ -440,13 +454,14 @@ if (process.argv[5] === 'walk-return') {
   await sleep(320)
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1550, height: 820, deviceScaleFactor: 1, mobile: false })
   await sleep(280)
+  const hidden = await ev('walkReturn()')
   await shot('walking')
   await ev(`document.querySelector('.narration button.primary').click()`)
   await sleep(650)
   const end = await ev('walkReturn()')
   await shot('closed')
-  console.log(JSON.stringify({ start, end }))
-  process.exit(logs.some(l => l.startsWith('EXC')) || end.panes.length !== 2 || end.panes.some(p => p.width < 200 || p.lines < 2) || end.host < 100 || end.track > start.track * 1.3 || Math.abs(end.scroll - start.scroll) > 120 ? 1 : 0)
+  console.log(JSON.stringify({ start, hidden, end }))
+  process.exit(logs.some(l => l.startsWith('EXC')) || hidden.panes.length !== 2 || hidden.panes.some(p => p.width < 200) || end.panes.length !== 2 || end.panes.some(p => p.width < 200 || p.lines < 2) || end.host < 100 || end.track > start.track * 1.3 || Math.abs(end.scroll - start.scroll) > 120 ? 1 : 0)
 }
 if (process.argv[5] === 'decision-autosave') {
   bundle('src/format.ts')
@@ -497,7 +512,7 @@ if (process.argv[5] === 'decision-autosave') {
 ${logs.join(' ')}`)
   process.exit(0)
 }
-// Use the external-Monaco build above: SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample unified walk-anchor
+// node scripts/shots/real.mjs active sample unified walk-anchor
 if (process.argv[5] === 'walk-anchor') {
   const fs = await import('node:fs')
   const shot = async (name) => fs.writeFileSync(join(OUT, 'walk-anchor-' + name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
@@ -591,6 +606,29 @@ if (process.argv[5] === 'answer-recovery') {
     await sleep(120)
   }
   if (!await ev("!!document.querySelector('.walk-note')") || logs.some((l) => l.startsWith('EXC'))) throw new Error(logs.join('\n') || 'The walkthrough did not open')
+  process.exit(0)
+}
+if (process.argv[5] === 'review-frames') {
+  await ev(`(() => {
+    const disk = JSON.stringify({ ...JSON.parse(window.__text), title: 'Latest client review' })
+    window.__handlers['review.bind'] = async ({ verdictFrame }) => {
+      window.__boundFrame = verdictFrame
+      return { file: '/ws/sample', workspacePath: '/ws' }
+    }
+    window.__handlers['review.reload'] = async () => ({ text: disk })
+    window.__pon['review.rebind'].forEach(f => f({}))
+  })()`)
+  await sleep(250)
+  const frame = await ev('window.__boundFrame')
+  if (!frame) throw new Error('The review did not bind with a frame id')
+  const title = await ev("document.querySelector('h1').textContent")
+  const deliver = (verdictFrame) => ev(`window.__pon['review.reloadDisk'].forEach(f => f(${JSON.stringify({ verdictFrame })}))`)
+  await deliver('other-review-frame')
+  await sleep(250)
+  if (await ev("document.querySelector('h1').textContent") !== title) throw new Error('A reload of another review changed this review')
+  await deliver(frame)
+  await sleep(250)
+  if (await ev("document.querySelector('h1').textContent") !== 'Latest client review') throw new Error('The active review did not reopen')
   process.exit(0)
 }
 if (process.argv[5] === 'disk-recovery') {
