@@ -3159,6 +3159,39 @@ if (process.argv[5] === 'gh') {
     await shot('findings-tab')
     await press('[data-anchor="btn.toPr"]'); await sleep(600); await shot('finding-to-pr')
   }
+  if (scene === 'narrow-deleted-citation') {
+    const assert = (await import('node:assert/strict')).default
+    const deletedLine = "if (code === 'TEN') return total - 10"
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      const finding = review.findings.find(f => f.id === 'negative-total')
+      const file = review.files.find(f => f.path === 'src/cart.ts')
+      file.content = { base: ${JSON.stringify('\n'.repeat(12) + deletedLine)} }
+      finding.explain = {
+        steps: [],
+        requests: [{ id: 'base-citation', kind: 'question', at: '2026-12-21T08:00:00Z',
+          origin: { path: 'src/cart.ts', ref: 'base', line: 13 } }],
+        answers: [{ id: 'base-reply', requestId: 'base-citation', choice: 'why',
+          at: '2026-12-21T08:00:01Z', answer: 'See src/cart.ts:13.', steps: [] }]
+      }
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await press('[data-anchor="row.negative-total"]')
+    const layout = await ev(`({
+      width: document.querySelector('.diff').offsetWidth,
+      editor: !!document.querySelector('.monaco-diff-editor'),
+      split: !!document.querySelector('.monaco-diff-editor.side-by-side')
+    })`)
+    assert.ok(layout.width > 0 && layout.width < 720 && layout.editor && !layout.split, JSON.stringify(layout))
+    await press('.answer-row .answer-ref', 'src/cart.ts:13')
+    const visible = `!document.querySelector('.walk').hidden && [...document.querySelectorAll('.walk-host .view-line')]
+      .some(line => line.textContent.replace(/\\s+/g, ' ').includes(${JSON.stringify(deletedLine)}))`
+    for (let i = 0; i < 50 && !await ev(visible); i++) await sleep(100)
+    assert.equal(await ev(visible), true, 'The cited deletion is not visible in the base walkthrough')
+    assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/cart\.ts:13/)
+    console.log('PASS narrow deleted citation opens the base walkthrough at src/cart.ts:13')
+    process.exit(0)
+  }
   if (scene === 'finding-answer-refresh') {
     const assert = (await import('node:assert/strict')).default
     const waitFor = async (expr) => {

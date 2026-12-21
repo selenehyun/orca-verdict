@@ -84,6 +84,7 @@ if [ "$(uname)" = Darwin ]; then
   node scripts/shots/real.mjs active sample split walk-return
   GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified gh finding-ghost
   GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding split gh finding-answer-refresh
+  GH=remote W=650 node scripts/shots/real.mjs off sandbox-pr1-finding split gh narrow-deleted-citation
   ANSWER_BOX=1 node scripts/shots/real.mjs quiet sample-ex unified step-selection
   GH=remote AGENT=working node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
   GH=remote AGENT=working ANSWER_SELF=1 PREFIX=self- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
