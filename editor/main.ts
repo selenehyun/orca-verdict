@@ -1002,8 +1002,9 @@ export function render() {
       statusPill(r),
       button(t('focus.label'), { class: 'seg solo', 'aria-pressed': String(focusMode), title: t('focus.title'), 'aria-keyshortcuts': 'F' }, toggleFocus),
       h('div', { class: 'segmented', role: 'group', 'aria-label': t('diff.modeAria'), 'aria-keyshortcuts': 'S' }, seg('unified', t('diff.unified')), seg('split', t('diff.split'))),
-      button(t(`selectionMarks.${explanationMarks}`), { class: 'seg solo selection-marks-mode', title: `${t('selectionMarks.guide')} (M)`,
-        'aria-label': `${t('select.explanation')} · ${t(`selectionMarks.${explanationMarks}`)}`, 'aria-keyshortcuts': 'M' }, cycleExplanationMarks),
+      button(t('selectionMarks.label', { mode: t(`selectionMarks.${explanationMarks}`) }), {
+        class: 'seg solo selection-marks-mode', title: t('selectionMarks.tooltip'), 'aria-keyshortcuts': 'M'
+      }, cycleExplanationMarks),
       cursor?.controls(),
       h('div', { class: 'meter', role: 'progressbar', 'aria-label': t('meter.aria'), 'aria-valuemin': '0', 'aria-valuemax': String(p.total), 'aria-valuenow': String(p.decided) }, h('span', { style: `width: ${p.total ? (100 * p.decided) / p.total : 0}%` }))
     )

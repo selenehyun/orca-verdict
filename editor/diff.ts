@@ -676,18 +676,19 @@ function markTitle(r: Review, x: SelectionExplanation) {
 }
 function markButton(r: Review, x: SelectionExplanation, fallback = false) {
   const title = markTitle(r, x)
-  const b = button(fallback ? `L${x.line}` : '', {
+  const b = button(fallback ? `L${x.line}` : h('span', { class: 'selection-mark-point', 'aria-hidden': 'true' }), {
     class: `selection-mark-dot${fallback ? ' in-file' : ''}${selectionChanged(r, x) ? ' changed' : ''}`,
-    title, 'aria-label': title, 'data-line': String(x.line)
+    title, 'aria-label': `${t('selectionMarks.count', { n: 1 })} · ${title}`, 'data-line': String(x.line)
   }, () => cursor?.reopenExplanation(x, b))
   b.addEventListener('mousedown', (e) => e.stopPropagation())
   return b
 }
 function markPicker(r: Review, marks: SelectionExplanation[]) {
-  const title = `${t('select.explanation')} (${marks.length})`
-  const picker = h('div', { class: 'selection-mark-picker', popover: 'auto', role: 'dialog', 'aria-label': title })
-  const opener = button(String(marks.length), {
-    class: 'selection-mark-dot selection-mark-count', title, 'aria-label': title, 'aria-haspopup': 'dialog',
+  const title = t('selectionMarks.count', { n: marks.length })
+  const picker = h('div', { class: 'selection-mark-picker', popover: 'auto', role: 'dialog', 'aria-label': title }, h('strong', {}, t('select.explanation')))
+  const points = marks.slice(0, 3).map(() => h('span', { class: 'selection-mark-point' }))
+  const opener = button(h('span', { class: 'selection-mark-points', 'aria-hidden': 'true' }, ...points), {
+    class: 'selection-mark-dot selection-mark-stack', title, 'aria-label': title, 'aria-haspopup': 'dialog',
     'aria-expanded': 'false', 'data-line': String(marks[0]!.line)
   }, () => {
     if (picker.matches(':popover-open')) return picker.hidePopover()

@@ -5,6 +5,15 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 
+test('the former Korean Explain term is absent from shipped copy and documentation', () => {
+  const oldTerm = ['여백', '점'].join(' ')
+  const root = new URL('../', import.meta.url)
+  const files = execFileSync('git', ['ls-files', 'src/i18n', 'README.md', 'AGENTS.md', 'docs', 'design'], {
+    cwd: root, encoding: 'utf8'
+  }).trim().split('\n').filter((file) => /\.(md|ts)$/.test(file))
+  for (const file of files) assert.ok(!readFileSync(new URL(file, root), 'utf8').includes(oldTerm), file)
+})
+
 test('README exceptions and screenshot skip use the committed diff', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'verdict-docs-policy-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
