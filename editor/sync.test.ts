@@ -558,6 +558,40 @@ test('two reopened editors keep separate drafts for the same place', async () =>
   }
 })
 
+test('cancelling an untouched restored draft removes the original before a frame can leave', async () => {
+  const store = new Map<string, unknown>()
+  const { close } = await tabOn(text, store)
+  const scope = 'box:cancel-on-close'
+  const fail = (error: unknown) => { throw error }
+  try {
+    const slot = draftSlot<string>(scope, fail)
+    slot.change('Words cancelled at close')
+    await slot.flush()
+    const [saved] = await readDrafts<string>(scope)
+    const restored = draftSlot(scope, fail, saved)
+    let release!: () => void
+    let requested!: () => void
+    const firstDelete = new Promise<void>((resolve) => { requested = resolve })
+    const answer = new Promise<void>((resolve) => { release = resolve })
+    orca.storage.delete = async (key) => {
+      store.delete(key)
+      requested()
+      await answer
+    }
+    restored.change()
+    const flush = restored.flush()
+    await firstDelete
+    try {
+      assert.deepEqual((await readDrafts(scope)).map((entry) => entry.value), [])
+    } finally {
+      release()
+      await flush
+    }
+  } finally {
+    close()
+  }
+})
+
 test('an accepted edit renews a long-open draft', async () => {
   const { close } = await tabOn(text, new Map())
   const clock = Date.now

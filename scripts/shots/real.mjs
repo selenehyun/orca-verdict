@@ -3006,11 +3006,11 @@ if (process.argv[5] === 'gh') {
       walk: '.ask-more textarea', aside: '.compose.in-card textarea',
       comment: '.compose.in-card textarea', dismiss: '.compose input', ask: '.ask-more textarea', late: '.compose.in-card textarea', scope: '.compose.in-card textarea', 'scope-race': '.compose.in-card textarea', duplicate: '.compose.in-card textarea'
     }
-    const box = boxes[kind] ?? boxes.comment
+    const box = kind === 'digits' ? boxes.ask : boxes[kind] ?? boxes.comment
     const visible = () => ev(`[...document.querySelectorAll(${JSON.stringify(box)})].find(e => e.offsetParent)?.value`)
     const pressKey = async (letter, code, mods) => { await key(letter, code, mods); await sleep(600) }
     const enterWalk = () => pressKey('e', 'KeyE')
-    if (['comment', 'aside', 'late', 'scope', 'scope-race', 'duplicate', 'empty', 'finding', 'identity', 'blank', 'live-edit', 'long-finding'].includes(kind)) await pressKey('c', 'KeyC')
+    if (['comment', 'aside', 'late', 'scope', 'scope-race', 'duplicate', 'empty', 'finding', 'identity', 'blank', 'live-edit', 'long-finding', 'restored-edit'].includes(kind)) await pressKey('c', 'KeyC')
     if (kind === 'long-finding') {
       await ev(`(() => {
         const review = JSON.parse(window.__text)
@@ -3021,7 +3021,7 @@ if (process.argv[5] === 'gh') {
     }
     if (kind === 'dismiss') await press('[data-anchor="btn.dismiss"]')
     if (kind === 'walk') await enterWalk()
-    if (['walk', 'ask'].includes(kind)) await pressKey('?', 'Slash', 8)
+    if (['walk', 'ask', 'digits'].includes(kind)) await pressKey('?', 'Slash', 8)
     if (kind === 'dismiss') await ev('document.querySelector(".compose input").focus()')
     else await press(box)
     await ev('document.activeElement.select()')
@@ -3093,7 +3093,35 @@ if (process.argv[5] === 'gh') {
     if (kind === 'walk') await enterWalk()
     if (kind === 'aside') await press(`[data-anchor="row.${finding}"]`)
     const lost = "[...document.querySelectorAll('.gh-lost textarea')].map(e => e.value)"
-    if (kind === 'finding' || kind === 'identity') {
+    if (kind === 'restored-edit') {
+      assert.equal(await visible(), 'Words kept across a file tab switch')
+      await press(box)
+      await key('End', 'End')
+      await type(' and more words')
+      await ev(`(() => {
+        const review = JSON.parse(window.__text)
+        review.findings[0].title = 'Finding updated while editing'
+        review.findings[0].message = 'A different finding explanation'
+        window.__replace(JSON.stringify(review))
+      })()`)
+      await sleep(700)
+      await shot('draft-restored-edit-updated')
+      assert.equal(await visible(), 'Words kept across a file tab switch and more words')
+    } else if (kind === 'digits') {
+      await ev(`(() => {
+        const review = JSON.parse(window.__text)
+        review.findings[0].kind = 'decide'
+        review.findings[0].options = ['Keep existing retry', 'Change retry']
+        window.__replace(JSON.stringify(review))
+      })()`)
+      await sleep(550)
+      assert.equal(await visible(), 'Words kept across a file tab switch')
+      assert.equal(focused, false)
+      await key('1', 'Digit1')
+      await sleep(550)
+      await shot('draft-digits-choice')
+      assert.equal(await ev("window.__doc?.review.findings.find(f => f.id === 'post-not-idempotent')?.decision?.choice ?? null"), 'Keep existing retry')
+    } else if (kind === 'finding' || kind === 'identity') {
       await ev(`(() => {
         const r = JSON.parse(window.__text)
         const swap = (f) => ({ ...f, title: 'Replacement finding ' + f.id, message: 'Different explanation ' + f.id })

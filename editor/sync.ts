@@ -661,7 +661,10 @@ export function draftSlot<T>(scope: string, failed: (error: unknown) => void, re
     const owner = scope
     const old = [...replaced]
     chain = chain.then(async () => {
-      if (next === undefined) await orca.storage.delete(target)
+      if (next === undefined) {
+        // An untouched restored draft has never written its fork key.
+        if (!restored || attempt !== 1) await orca.storage.delete(target)
+      }
       else {
         const json = JSON.stringify({ scope: owner, value: next, savedAt: Date.now() })
         if (new TextEncoder().encode(json).length > DRAFT_BYTES) throw new Error(t('draft.tooLong'))

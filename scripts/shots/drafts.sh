@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/../.." || exit 1
 export PREFIX="${1:-drafts-}"
 failed=0
-for kind in comment dismiss ask walk aside late scope scope-race duplicate empty finding identity blank live-edit long-finding; do
+for kind in comment dismiss ask walk aside late scope scope-race duplicate empty finding identity blank live-edit long-finding restored-edit digits; do
   file=sample
   [ "$kind" != walk ] || file=sample-ex
   shot_home=$(mktemp -d) || exit 1

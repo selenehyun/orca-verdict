@@ -173,16 +173,19 @@ export function setMode(next: Mode) {
   mode = next
   if (next !== before && next.kind === before.kind) {
     carryBoxState(before, next)
+    recoveredScope.delete(next)
     keepBox(next, draft)
   }
 }
 export function setDraft(next: string) {
   if (leftBox) {
     leftBox.draft = next
+    recoveredScope.delete(leftBox.mode)
     keepBox(leftBox.mode, next)
     return
   }
   draft = next
+  recoveredScope.delete(mode)
   keepBox(mode, next)
   cameBack = false // the person typed in it
 }
