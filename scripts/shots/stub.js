@@ -27,15 +27,21 @@ const SKILLS = [
 window.__log = []
 const handlers = {
   // PR mode: a fixture warm-up (start order and one summary for the recorded sandbox PR).
-  'director.open': async ({ brief }) => ((window.__opens = (window.__opens ?? 0) + 1), q.get('director') === 'off' ? { available: false, model: '', effort: '', reason: 'harness' } : { available: true, model: 'stub', effort: 'low', trace: 'on', ...(brief.pr ? { prWarm: { start: [{ path: 'src/cart.ts', reason: '핵심 변경, 스레드 2' }, { path: 'src/checkout.ts', reason: 'cart 호출부 (새 파일)' }, { path: 'src/text.ts', reason: '금액 표시 형식' }], summaries: { 'src/cart.ts#0': '할인 코드에 하한과 VIP를 더해요' } } } : {}) }),
-  'director.plan': async ({ screen, selectionId }) => {
-    window.__log.push({ plan: screen.event.kind, at: performance.now(), sel: screen.event.sel, near: screen.event.near, shown: screen.event.shown })
+  'director.open': async ({ brief }) => {
+    if (q.get('selectionSlow')) {
+      await new Promise((r) => setTimeout(r, 9000))
+      window.__log.push({ directorReady: performance.now() })
+    }
+    return ((window.__opens = (window.__opens ?? 0) + 1), q.get('director') === 'off' ? { available: false, model: '', effort: '', reason: 'harness' } : { available: true, model: 'stub', effort: 'low', trace: 'on', ...(brief.pr ? { prWarm: { start: [{ path: 'src/cart.ts', reason: '핵심 변경, 스레드 2' }, { path: 'src/checkout.ts', reason: 'cart 호출부 (새 파일)' }, { path: 'src/text.ts', reason: '금액 표시 형식' }], summaries: { 'src/cart.ts#0': '할인 코드에 하한과 VIP를 더해요' } } } : {}) })
+  },
+  'director.plan': async ({ screen, selectionId, key }) => {
+    window.__log.push({ plan: screen.event.kind, at: performance.now(), sel: screen.event.sel, near: screen.event.near, shown: screen.event.shown, key, selectionId })
     const e = screen.event
     // A canned refinement, delayed like the measured Haiku median, only to show where it lands.
     if (e.kind !== 'select' || q.get('director') === 'off') return { cues: [], dropped: [], source: 'director', ms: 5 }
-    await new Promise((r) => setTimeout(r, Number(q.get('directorMs') ?? 1300)))
+    await new Promise((r) => setTimeout(r, q.get('selectionSlow') && selectionId ? 3000 : 1300))
     const sel = e.sel
-    if (sel.where !== 'code') return { cues: [], dropped: [], source: 'director', ms: 1300 }
+    if (sel.where !== 'code' && !selectionId) return { cues: [], dropped: [], source: 'director', ms: 1300 }
     const lines = { kind: 'lines', path: sel.path, side: sel.side, line: sel.line, endLine: sel.endLine }
     // ?pr=1: a PR-mode risk remark with its detail (Tab), as validatePlan would pass it.
     if (selectionId && q.get('director') === 'timeout' && !selectionTimedOut) {

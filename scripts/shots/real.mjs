@@ -204,8 +204,74 @@ if (process.argv[5] === 'readme') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{ const D = Date, at = D.parse('2026-12-18T09:00:00Z'); globalThis.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(D.now()) } }; D.now = Date.now = () => at + Math.floor(performance.now())
     addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important }' }))) }` })
 }
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
 await sleep(4000)
+if (process.argv[5] === 'step-selection') {
+  await key('e', 'KeyE')
+  await sleep(2200)
+  const selectedAt = await ev(`(() => {
+    const claim = document.querySelector('.claim-line[data-anchor=\"walk.claim\"]')
+    const text = claim && [...claim.childNodes].find(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())
+    if (!text) throw new Error('Walkthrough note missing')
+    document.activeElement.blur()
+    getSelection().setBaseAndExtent(text, 0, text, text.length)
+    return performance.now()
+  })()`)
+  if (!selectedAt) throw new Error('Could not select walkthrough text')
+  for (let i = 0; i < 80; i++) {
+    if (await ev("!!document.querySelector('.ac-selection [aria-busy=false]')")) break
+    await sleep(200)
+  }
+  const proof = await ev(`({
+    ready: window.__log.find(e => e.directorReady)?.directorReady,
+    calls: window.__log.filter(e => e.plan === 'select'),
+    text: document.querySelector('.ac-selection [aria-busy=false]')?.textContent
+  })`)
+  if (!proof?.ready || proof.ready <= selectedAt || proof.calls.length !== 1 || !proof.calls[0].selectionId || proof.calls[0].at < proof.ready || !proof.text?.startsWith('수량을 0 이상으로')) {
+    throw new Error('Walkthrough selection did not get one answer after warm-up: ' + JSON.stringify(proof) + '\n' + JSON.stringify(await ev('window.__log.slice(-14)')))
+  }
+  console.log('PASS: one walkthrough explanation after a 9 s warm-up and 3 s answer')
+  process.exit(0)
+}
+if (process.argv[5] === 'direction') {
+  const { writeFileSync } = await import('node:fs')
+  execFileSync('npx', ['-y', 'esbuild@0.28.2', 'editor/cursor/renderer.ts', '--bundle', '--format=esm', `--outfile=${join(OUT, 'direction.mjs')}`], { cwd: root, stdio: 'inherit' })
+  await ev(`(async () => {
+    const { CursorRenderer } = await import('/.shots/direction.mjs')
+    window.directions = ['top', 'bottom', 'left', 'right'].map((side, i) => {
+      const x = 470 + (i % 2) * 400, y = 275 + Math.floor(i / 2) * 240
+      const dx = side === 'left' ? -70 : side === 'right' ? 70 : 0
+      const dy = side === 'top' ? -70 : side === 'bottom' ? 70 : 0
+      const target = { x: x + 9 + dx, y: y + 9 + dy, w: 0, h: 0 }
+      const dot = { x, y, w: 18, h: 18, r1: 3, r2: 9, r3: 9, r4: 9, fill: 1, op: 1 }
+      const renderer = new CursorRenderer()
+      const marker = document.createElement('div')
+      marker.textContent = { top: '위', bottom: '아래', left: '왼쪽', right: '오른쪽' }[side]
+      Object.assign(marker.style, { position: 'fixed', left: target.x + 'px', top: target.y + 'px', transform: 'translate(-50%,-50%)', zIndex: 29, padding: '4px 8px', border: '1px solid currentColor', background: 'var(--orca-popover)' })
+      document.body.append(marker)
+      renderer.show('pointer', dot, { target })
+      return { renderer, target, dot, side }
+    })
+  })()`)
+  await sleep(650)
+  const expected = [45, -135, -45, 135]
+  const actual = await ev(`window.directions.map(({renderer}) => {
+    const {a,b} = new DOMMatrix(getComputedStyle(renderer.el).transform)
+    return Math.round(Math.atan2(b,a) * 180 / Math.PI)
+  })`)
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('Wrong pointer orientations: ' + actual)
+  const save = async (state) => writeFileSync(join(OUT, `direction-${process.env.THEME ?? 'dark'}-${state}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  await save('pointer')
+  await ev(`window.directions.forEach(({renderer,target,dot}) => {
+    renderer.selection({ ...dot, x: dot.x - 60, w: 138, h: 32, r1: 9 }, dot, target)
+  })`)
+  await sleep(650)
+  const sides = await ev(`[...document.querySelectorAll('.ac-tip:not([hidden])')].map(el => el.dataset.side)`)
+  if (sides.join() !== 'top,bottom,left,right') throw new Error('Wrong notch sides: ' + sides)
+  if (!await ev(`window.directions.every(({renderer}) => new DOMMatrix(getComputedStyle(renderer.el).transform).b === 0)`)) throw new Error('A morph rotated the explanation box')
+  await save('notch')
+  process.exit(0)
+}
 if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'rt-debug.png'), Buffer.from(s.data, 'base64')); console.log(logs.join('\n')); process.exit(0) }
 const results = {}
 const t0 = await ev('performance.now()')
@@ -848,11 +914,19 @@ if (process.argv[5] === 'gh') {
     await sleep(140)
     await shot('selection-reading')
     await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')", 24_000)
+    if (process.env.SELECTION_SLOW) {
+      const calls = await ev("window.__log.filter(e => e.selectionId)")
+      const ready = await ev("window.__log.find(e => e.directorReady)?.directorReady")
+      if (calls.length !== 1 || !ready || calls[0].at < ready) throw new Error('Selection did not wait for one warm director request')
+    }
     if (process.env.DIRECTOR === 'timeout') {
       await until("document.querySelector('.ac-selection [role=status]').innerText === '할인 코드에 하한과 VIP를 더해요' && [...document.querySelectorAll('.ac-selection button:not([hidden])')].some(b => b.innerText === '다시 시도')", 1000)
       await shot('selection-timeout')
       await press('.ac-selection button', '다시 시도')
-      await until("document.querySelector('.ac-selection [role=status]').innerText.startsWith('수량을 0 이상으로')", 3000)
+      await until("document.querySelector('.ac-selection [role=status]').innerText.startsWith('수량을 0 이상으로')", 4500)
+      const keys = await ev("window.__log.filter(e => e.selectionId).map(e => e.key)")
+      if (keys.length !== 2 || keys[0] === keys[1]) throw new Error('Retry reused a selection request')
+      await shot('selection-retry')
     }
     await press('.ac-selection summary')
     await until("document.querySelector('.ac-selection details').innerText.includes('Ignore negative quantities') && document.querySelector('.ac-selection details').innerText.includes('Quantities below zero count as zero')", 9000)

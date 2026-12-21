@@ -216,7 +216,7 @@ const EXPLICIT_SELECTION = `
 An explicit code explanation request (marked below): even at quiet, return exactly one label.
  In one or two short sentences, say what the selected code does here and its likely purpose,
  grounded in the selection and nearby code. Use the language configured above. Qualify uncertain intent.
- Do not invent history or judge a finding. Use the selected lines as the target. This is a direct
+ Do not invent history or judge a finding. Use the selected lines or walk.note as the target. This is a direct
  answer, exempt from the passive cue and repetition rules above. Keep it within 90 characters.
  In PR mode use empty kind, basis
  and reason for this label.`
@@ -497,7 +497,7 @@ export class Director {
   /** A cue plan for this screen, within the turn deadline; `onUsage` hears the turn it asks, if it asks one. */
   async plan(screen: ScreenState, key: string, prefetch = false, onUsage?: UsageListener, selection?: { onText(text: string): void; context?: string }): Promise<PlanResult> {
     const t0 = performance.now()
-    const sel = screen.event.kind === 'select' && screen.event.sel.where === 'code' ? screen.event.sel : undefined
+    const sel = screen.event.kind === 'select' && (screen.event.sel.where === 'code' || selection) ? screen.event.sel : undefined
     const h = screen.hunk
     const explicit = sel && selection
     const deadline = explicit ? 8500 : this.opts.turnTimeoutMs
@@ -587,6 +587,9 @@ export class Director {
     const outcome = new Promise<TurnOutcome>((resolve) => {
       const warmUp = key === 'warm-up'
       let sent: { partial(): unknown[] } | null = null
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const deadline = prefetch ? PREFETCH_TIMEOUT_MS : timeout
+      const expire = () => job.settle({ resultMs: deadline, partial: job.partial() })
       job = {
         key,
         real: prefetch ? 0 : 1,
@@ -600,6 +603,7 @@ export class Director {
         },
         run: () => {
           const proc = this.ensure()
+          if (onPiece) timer = setTimeout(expire, deadline)
           const stuck = setTimeout(() => proc.kill(), STUCK_MS)
           sent = proc.send(user, (r) => {
             clearTimeout(stuck)
@@ -611,8 +615,7 @@ export class Director {
           }, (piece) => { if (!job.settled) onPiece?.(piece) }, undefined, warmUp, onUsage)
         }
       }
-      const deadline = prefetch ? PREFETCH_TIMEOUT_MS : timeout
-      const timer = warmUp ? undefined : setTimeout(() => job.settle({ resultMs: deadline, partial: job.partial() }), deadline)
+      if (!warmUp && !onPiece) timer = setTimeout(expire, deadline)
       if (!this.proc?.busy) return job.run()
       // Busy: the newest request waits in the one slot; a prefetch never displaces a real request, unless that one already gave up.
       if (prefetch && this.waiting?.real && !this.waiting.settled) return job.settle({ superseded: true, resultMs: 0, partial: [] })
