@@ -422,16 +422,33 @@ export function partOf(token: string, offset: number): { text: string; next?: nu
   return { text: text.slice(offset, end), ...(end < text.length ? { next: end } : {}) }
 }
 
-const commentSentences = (text: string) => text.trim().split(/(?<=[.!?。！？])(?=\s|[가-힣])|\n+/).map((part) => part.trim()).filter(Boolean)
+const inlineCommentCode = /(`+)[^\n]*?(?<!`)\1(?!`)/g
+function commentSentences(text: string): string[] {
+  // Mask inline code without changing offsets so the slices keep the original code.
+  const prose = text.replace(inlineCommentCode, (code) => 'x'.repeat(code.length))
+  const parts: string[] = []
+  let start = 0
+  for (const boundary of prose.matchAll(/(?<=[.!?。！？])(?=\s|[가-힣])|\n+/g)) {
+    parts.push(text.slice(start, boundary.index))
+    start = boundary.index + boundary[0].length
+  }
+  return [...parts, text.slice(start)].map((part) => part.trim()).filter(Boolean)
+}
 const privateCommentContext = /\b(?:verdict|findings?|severity|agents?|decisions?|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4]|blocking|critical|major|minor|nit)\b|지적|심각도|에이전트|결정|판정|리뷰\s*(?:에서|에선|에 따르면|단계)|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:|\b[\w./-]+\.[\w-]+:\d+|https?:\/\/|\]\(|```/i
 const commentLimit = 320
+const commentQuestion = '이 경우도 처리할 수 있을까요?'
 
 /** Give the PR author the case, impact and next step. Card titles and basis links may require private review context. */
 export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id]): string {
   const publicText = (text: string) => {
-    if (/^\s*[+-]\s*\S/m.test(text)) return false
+    if (/^\s*[+-]\s*\S/m.test(text) || /\bverdict\b|\.orca\/reviews\/|\.(?:dev)?orcareview\b/i.test(text)) return false
     // Code identifiers can contain words such as agent or decision.
-    const prose = text.replace(/\b(?:\w+(?:\.\w+)+\b(?![.:/\w-])|\w+(?=\())/g, (token, at) => text[at - 1] === '/' ? token : ' ')
+    const prose = text
+      .replace(inlineCommentCode, (code) => {
+        const identifier = code.replace(/^`+|`+$/g, '')
+        return /^[\w$]+(?:\.[\w$]+)*$/.test(identifier) && !findingIds.includes(identifier) ? ' '.repeat(code.length) : code
+      })
+      .replace(/\b(?:\w+(?:\.\w+)+\b(?![.:/\w-])|\w+(?=\())/g, (token, at, source) => source[at - 1] === '/' ? token : ' ')
     return !privateCommentContext.test(prose) && !(prose.match(/[\w-]+/g) ?? []).some((word) => findingIds.includes(word))
   }
   const draft = f.commentDraft
@@ -443,13 +460,13 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id])
   const sentences = [
     firstPublicSentence(f.message),
     firstPublicSentence(f.consequence),
-    firstPublicSentence(f.suggestion) || '이 경우도 처리할 수 있을까요?',
+    firstPublicSentence(f.suggestion) || commentQuestion,
   ]
   const result: string[] = []
   for (const sentence of new Set(sentences)) {
     if (sentence && [...result, sentence].join(' ').length <= commentLimit) result.push(sentence)
   }
-  return result.join(' ')
+  return result.join(' ') || commentQuestion
 }
 
 // ---------- pr-refresh ----------

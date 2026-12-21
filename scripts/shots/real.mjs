@@ -2896,6 +2896,18 @@ if (process.argv[5] === 'gh') {
     await press('[data-anchor="btn.toPr"]')
     await shot('pr-author-comment')
     assert.equal(await ghost(), '할인액이 소계보다 크면 결제 금액이 음수가 됩니다. 환불이 없는 주문도 환불로 처리될 수 있습니다. 최종 금액에 0원 하한을 적용하면 어떨까요?', 'private review context is replaced with a standalone PR comment')
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      Object.assign(review.findings.find(f => f.id === 'gap-comment'), {
+        commentDraft: undefined, message: 'Verdict에서 설명합니다.', consequence: undefined, suggestion: '가'.repeat(400),
+      })
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await sleep(450)
+    assert.equal(await ghost(), '이 경우도 처리할 수 있을까요?', 'the comment still offers a question when no bounded sentence is available')
+    await key('Tab', 'Tab')
+    assert.equal(await value(), '이 경우도 처리할 수 있을까요?', 'the fallback question can be accepted without submitting')
+    await clear()
     await press('[data-anchor="row.second-comment"]')
     await press('[data-anchor="btn.toPr"]')
     await plusAt("if (code === 'TEN') return Math.max", 8)

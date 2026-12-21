@@ -231,6 +231,11 @@ test('GitHub suggestions use code context and exclude private review references'
   assert.equal(findingDraft({ ...f, commentDraft: 'n12와 같은 원인입니다.' }, [f.id, 'n12']), expected)
   assert.equal(findingDraft({ ...f, commentDraft: '빈 배열이면 실패합니다.오류가 전파됩니다.호출이 중단됩니다.기본값을 반환하면 어떨까요?' }), expected)
   assert.equal(findingDraft({ ...f, commentDraft: undefined, suggestion: '- wait = 100\n+ wait = 300' }), '서버가 계속 503을 반환하면 `retry()`가 요청을 끝내지 못합니다. 이 요청이 워커를 계속 점유합니다. 이 경우도 처리할 수 있을까요?')
+  const quoted = '`decision`이 없으면 호출자가 오류를 구분할 수 없습니다. 기본값을 반환하면 어떨까요?'
+  assert.equal(findingDraft({ ...f, commentDraft: quoted }), quoted)
+  assert.equal(findingDraft({ ...f, commentDraft: '`sample-en.orcareview`에서 근거를 확인할 수 있습니다.' }), expected)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '빈 값이면 `throw new Error("실패! 다시 시도")`가 실행됩니다.' }), '빈 값이면 `throw new Error("실패! 다시 시도")`가 실행됩니다. 이 요청이 워커를 계속 점유합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: 'Verdict에서 설명합니다.', consequence: undefined, suggestion: '가'.repeat(400) }), '이 경우도 처리할 수 있을까요?')
 })
 
 test('a refresh moves a box or question card with its lines, on either side; lines not found again have no place', () => {
