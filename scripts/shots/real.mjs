@@ -881,6 +881,15 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     await ev('window.__releaseCost()')
     await sleep(500)
     near((await read()).height, initial.height + 24)
+    await ev(`(() => {
+      const first = { ...JSON.parse(window.__text), branch: 'first-delivery' }
+      delete first.id
+      window.__replace(JSON.stringify(first))
+    })()`)
+    await sleep(500)
+    await ev(`if (!document.querySelector('#card-delivery.card')) document.querySelector('[data-anchor="row.delivery"]').click()`)
+    await sleep(500)
+    assert.equal(await ev("document.querySelector('#card-delivery').classList.contains('finding-height-set')"), true)
     assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
     console.log(JSON.stringify({ default: initial.height, grown: grown.height, reopened: reopened.height }))
     process.exit(0)

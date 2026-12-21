@@ -7,12 +7,12 @@ import { toggleAll } from '../src/diff-model'
 import { unread } from '../src/gh-model'
 import { isStructured, looseHunks } from '../src/decisions'
 import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
-import { type Named, nameOf, sameReview } from '../src/merge'
+import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, saveCardHeight, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
@@ -481,14 +481,69 @@ function findingCard(f: Finding, where: string, status: string[], contents: (HTM
     cardFoot(f),
     handle
   )
-  resizeFindingCard(f.id, card, body, handle)
+  resizeFindingCard(f, card, body, handle)
   return card
 }
 
-function resizeFindingCard(id: string, card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
+const heightKey = (r: Review, f: Finding) => `card-height:${JSON.stringify(r.id
+  ? [r.id, f.id]
+  : [r.title, r.branch, r.github?.owner.toLowerCase(), r.github?.repo.toLowerCase(), r.github?.number, ...spotOf(f)])}`
+const heights = new Map<string, { value?: number; ready?: Promise<void> }>()
+const heightWrites = new Map<string, number>()
+let heightTimer = 0
+function flushHeights() {
+  clearTimeout(heightTimer)
+  for (const [key, height] of heightWrites) {
+    void orca.storage.set(key, height).catch((e: unknown) => console.warn('finding card height not saved', e))
+  }
+  heightWrites.clear()
+}
+addEventListener('pagehide', flushHeights)
+document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flushHeights())
+
+function readHeight(key: string) {
+  const existing = heights.get(key)
+  if (existing) return existing
+  const height: { value?: number; ready?: Promise<void> } = {}
+  heights.set(key, height)
+  height.ready = orca.storage.get(key).then(value => {
+    if (height.value === undefined && typeof value === 'number' && Number.isFinite(value) && value >= 0) height.value = Math.round(value)
+  }).catch(() => {})
+  return height
+}
+
+function rememberHeight(key: string, value: number) {
+  const height = heights.get(key) ?? {}
+  height.value = value
+  heights.set(key, height)
+  heightWrites.set(key, value)
+  clearTimeout(heightTimer)
+  heightTimer = window.setTimeout(flushHeights, 300)
+}
+
+export function carryCardHeights(was: Review, next: Review) {
+  if (!heights.size || (was.id && next.id)) return
+  const previous = new Map(was.findings.map(f => [f.id, f]))
+  for (const f of next.findings) {
+    const from = previous.get(f.id)
+    if (!from) continue
+    const oldKey = heightKey(was, from)
+    const newKey = heightKey(next, f)
+    const height = heights.get(oldKey)
+    if (oldKey === newKey || !height) continue
+    const target = readHeight(newKey)
+    const carry = () => {
+      if (height.value !== undefined && target.value === undefined) rememberHeight(newKey, height.value)
+    }
+    if (height.ready || target.ready) target.ready = Promise.all([height.ready, target.ready]).then(carry)
+    else carry()
+  }
+}
+
+function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
   const of = review
-  const saved = prefs.cardHeights?.values[id]
-  let chosen = typeof saved === 'number' && Number.isFinite(saved) && saved > 0 ? Math.round(saved) : 0
+  const remembered = of ? readHeight(heightKey(of, f)) : undefined
+  let chosen = remembered?.value ?? 0
   const applyHeight = (height: number) => {
     if (height) card.style.setProperty('--finding-card-height', `${height}px`)
     else card.style.removeProperty('--finding-card-height')
@@ -518,15 +573,22 @@ function resizeFindingCard(id: string, card: HTMLElement, body: HTMLElement, han
     const minimum = min()
     return Math.min(max(minimum), Math.max(minimum, Math.round(height)))
   }
-  const resize = (height: number) => {
-    endRestore()
+  const showHeight = (height: number) => {
     chosen = height
-    if (of) saveCardHeight(of, id, height)
     applyHeight(height)
     sync()
     card.dispatchEvent(new Event('finding-card-resize', { bubbles: true }))
   }
   let drag: { pointer: number; y: number; height: number; previous: number } | undefined
+  void remembered?.ready?.then(() => {
+    if (card.isConnected && !drag && remembered.value !== undefined && remembered.value !== chosen) showHeight(remembered.value)
+  })
+  const resize = (height: number) => {
+    endRestore()
+    const finding = of === review ? f : review?.findings.find(next => next.id === f.id)
+    if (of && review && finding && (of === review || sameReview(of, review))) rememberHeight(heightKey(review, finding), height)
+    showHeight(height)
+  }
   handle.addEventListener('lostpointercapture', (e) => {
     if (drag?.pointer === e.pointerId) drag = undefined
   })
