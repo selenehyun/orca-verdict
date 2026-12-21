@@ -4,7 +4,7 @@ import type { AnchorRef } from '../../src/cursor/cue'
 import type { UserKind } from '../../src/cursor/engine'
 import type { CursorEvent } from '../../src/cursor/screen'
 import { selKey, Settle, type Selected } from '../../src/cursor/interact'
-import { modKey } from '../../src/cursor/geometry'
+import { modKey, type Rect } from '../../src/cursor/geometry'
 import { PrClock, type HunkInView } from '../../src/cursor/pr-signals'
 import { fileLine, type Anchors, type CodeView } from './anchors'
 import type * as monaco from '../../vendor/monaco/monaco.js'
@@ -63,6 +63,7 @@ export class Signals {
   private clicks = 1
   private codePress: Selected | null | undefined
   /** Where the last selection ends on screen now (it moves with scrolling). */
+  private rangeAt?: () => { first: Rect; last: Rect } | null
   private endAt: (() => { x: number; y: number; h: number } | null) | null = null
 
   constructor(
@@ -172,6 +173,29 @@ export class Signals {
       const b = ed.getDomNode()?.getBoundingClientRect()
       return p && b ? { x: b.left + p.left, y: b.top + p.top, h: p.height } : null
     }
+    this.rangeAt = () => {
+      const model = ed.getModel()
+      const node = ed.getDomNode()
+      if (!model || !node) return null
+      const box = node.getBoundingClientRect()
+      const left = box.left + ed.getLayoutInfo().contentLeft
+      const right = box.right
+      const lastLine = end.column === 1 && end.lineNumber > sel.startLineNumber ? end.lineNumber - 1 : end.lineNumber
+      const endColumn = lastLine === end.lineNumber ? end.column : model.getLineMaxColumn(lastLine)
+      const row = (lineNumber: number, anchor: number, other: number) => {
+        const a = ed.getScrolledVisiblePosition({ lineNumber, column: anchor })
+        const b = ed.getScrolledVisiblePosition({ lineNumber, column: other })
+        if (!a) return null
+        // Wrapped endpoints on different visual rows share no segment on this row.
+        const x = Math.max(left, Math.min(right, box.left + a.left))
+        const edge = b?.top === a.top ? Math.max(left, Math.min(right, box.left + b.left)) : x
+        return { x: Math.min(x, edge), y: box.top + a.top, w: Math.abs(edge - x), h: a.height }
+      }
+      const firstLine = sel.startLineNumber
+      const first = row(firstLine, sel.startColumn, lastLine === firstLine ? endColumn : model.getLineMaxColumn(firstLine))
+      const last = row(lastLine, endColumn, lastLine === firstLine ? sel.startColumn : 1)
+      return first && last ? { first, last } : null
+    }
     this.changed(next)
   }
 
@@ -214,6 +238,11 @@ export class Signals {
       return
     }
     const range = s!.getRangeAt(0).cloneRange()
+    this.rangeAt = () => {
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0)
+      const first = rects[0], last = rects.at(-1)
+      return first && last ? { first: { x: first.left, y: first.top, w: first.width, h: first.height }, last: { x: last.left, y: last.top, w: last.width, h: last.height } } : null
+    }
     this.endAt = () => {
       const rs = range.getClientRects()
       const r = rs[rs.length - 1]
@@ -231,6 +260,10 @@ export class Signals {
   /** The end of the current selection on screen, for the ask offer beside it. */
   selectionEnd() {
     return this.seen ? (this.endAt?.() ?? null) : null
+  }
+
+  selectionEdges() {
+    return this.seen ? this.rangeAt?.() : undefined
   }
 
   private onCopy(e: ClipboardEvent) {

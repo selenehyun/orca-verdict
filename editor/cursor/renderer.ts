@@ -27,7 +27,6 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 export class CursorRenderer {
   readonly el = document.createElement('div')
   private target?: Rect
-  private tip = document.createElement('div')
   private txt = document.createElement('span')
   private dimEl = document.createElement('div')
   private tagEl = document.createElement('div')
@@ -56,16 +55,13 @@ export class CursorRenderer {
     this.el.setAttribute('aria-hidden', 'true')
     this.el.hidden = true
     this.el.append(this.txt)
-    this.tip.className = 'ac-tip'
-    this.tip.hidden = true
-    this.tip.setAttribute('aria-hidden', 'true')
     this.dimEl.className = 'ac-dim'
     this.tagEl.className = 'ac-tag'
     this.tagEl.textContent = t('cursor.tag')
     this.tagEl.hidden = true
     this.capEl.className = 'ac-cap'
     this.detEl.className = 'ac-det'
-    document.body.append(this.dimEl, this.el, this.tagEl, this.capEl, this.detEl, this.tip)
+    document.body.append(this.dimEl, this.el, this.tagEl, this.capEl, this.detEl)
     // The only per-move work: one distance check against the spring values (no layout read).
     document.addEventListener('mousemove', (e) => this.pointerAt(e.clientX, e.clientY), { passive: true })
     // Gone from the frame: no pointer to step aside for.
@@ -242,7 +238,6 @@ export class CursorRenderer {
     this.shown = false
     this.form = null
     this.target = undefined
-    this.tip.hidden = true
     this.txt.classList.remove('in')
     this.tagEl.classList.remove('in')
     this.caption(null)
@@ -356,15 +351,6 @@ export class CursorRenderer {
     const drop = this.selectionTarget || this.answerWidth ? w < 42 : this.form === 'pointer'
     const angle = drop && (dx || dy) ? Math.atan2(dy, dx) * 180 / Math.PI + 135 : 0
     st.transform = `translate(${x}px, ${y}px) rotate(${angle}deg)`
-    this.tip.hidden = !this.shown || !t || (!dx && !dy) || (this.selectionTarget ? w < 100 : this.form !== 'label')
-    if (!this.tip.hidden) {
-      const horizontal = Math.abs(dx) * h > Math.abs(dy) * w
-      const side = horizontal ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'bottom' : 'top')
-      const tx = horizontal ? (dx > 0 ? x + w : x) : Math.max(x + 13, Math.min(cx + dx, x + w - 13))
-      const ty = horizontal ? Math.max(y + 10, Math.min(cy + dy, y + h - 10)) : (dy > 0 ? y + h : y)
-      this.tip.dataset.side = side
-      this.tip.style.transform = `translate(${tx - 6}px, ${ty - 6}px) rotate(${{ top: 0, right: 90, bottom: 180, left: 270 }[side]}deg)`
-    }
     st.width = `${Math.max(0, v('w'))}px`
     st.height = `${Math.max(0, v('h'))}px`
     st.borderRadius = `${Math.max(0, v('r1'))}px ${Math.max(0, v('r2'))}px ${Math.max(0, v('r3'))}px ${Math.max(0, v('r4'))}px`
@@ -373,8 +359,6 @@ export class CursorRenderer {
     st.background = this.answerWidth
       ? `color-mix(in srgb, var(--orca-popover) ${88 * open}%, rgb(var(--agent)))`
       : `rgba(var(--agent), ${Math.max(0, Math.min(1, v('fill')))})`
-    this.tip.style.background = st.background
-    this.tip.style.opacity = st.opacity
     if (this.selectionTarget) st.setProperty('--answer-open', String(open))
     st.opacity = String(Math.max(0, Math.min(1, v('op'))) * this.near())
     this.tagEl.style.transform = `translate(${v('x')}px, ${v('y') - 14}px)`

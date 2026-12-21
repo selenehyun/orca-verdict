@@ -4,11 +4,9 @@
 export const cursorCss = String.raw`
 :root { --agent: 167, 139, 250; --agent-ink: 27, 20, 51; --agent-deep: 109, 40, 217; --agent-line: var(--agent-deep); }
 html.dark { --agent-line: var(--agent); }
-.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det, .ac-tip { position: fixed; left: 0; top: 0; pointer-events: none; }
+.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det { position: fixed; left: 0; top: 0; pointer-events: none; }
 .ac { z-index: 30; will-change: transform, width, height, border-radius; box-sizing: border-box; border: 1.5px solid rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.35); overflow: hidden; display: flex; align-items: center; color: rgb(var(--agent-ink)); font: 600 13px/1 var(--orca-font-sans); white-space: nowrap; }
 .ac[hidden], .ac-tag[hidden] { display: none; }
-.ac-tip { width: 12px; height: 12px; z-index: 31; clip-path: polygon(50% 0, 100% 62%, 0 62%); }
-.ac-tip[hidden] { display: none; }
 .ac.spot { border: 2px solid rgb(var(--agent-line)); box-shadow: 0 0 0 1px rgba(255,255,255,.35), 0 2px 8px rgba(0,0,0,.25); }
 .ac.hl { border-color: transparent; box-shadow: none; }
 .ac.go { pointer-events: auto; cursor: pointer; }
