@@ -266,10 +266,9 @@ if (process.argv[5] === 'direction') {
     renderer.selection({ ...dot, x: dot.x - 60, w: 138, h: 32, r1: 9 }, dot, target)
   })`)
   await sleep(650)
-  const sides = await ev(`[...document.querySelectorAll('.ac-tip:not([hidden])')].map(el => el.dataset.side)`)
-  if (sides.join() !== 'top,bottom,left,right') throw new Error('Wrong notch sides: ' + sides)
+  if (await ev(`document.querySelectorAll('.ac-tip').length`)) throw new Error('A separate tail appeared on a cursor')
   if (!await ev(`window.directions.every(({renderer}) => new DOMMatrix(getComputedStyle(renderer.el).transform).b === 0)`)) throw new Error('A morph rotated the explanation box')
-  await save('notch')
+  await save('box')
   process.exit(0)
 }
 if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'rt-debug.png'), Buffer.from(s.data, 'base64')); console.log(logs.join('\n')); process.exit(0) }
@@ -932,6 +931,70 @@ if (process.argv[5] === 'gh') {
         console.log('PLUS shift', JSON.stringify(await box())); await shot('plus-shift') } }
     await key('Escape', 'Escape'); await sleep(500)
     console.log('PLUS esc', JSON.stringify(await box()))
+  }
+  if (scene === 'selection-corners') {
+    const line = 'item.price * Math.max'
+    await scrollTo('.editor.modified .view-line', 'Math.max')
+    await sleep(900)
+    const cases = [
+      ['left', line, 'return', line, 'return'],
+      ['middle', line, 'reduce', line, 'reduce'],
+      ['multiline', 'Quantities below', 'Quantities', line, 'reduce'],
+      ['top', line, 'Math', line, 'max'],
+      ['right', line, 'qty', line, 'qty']
+    ]
+    const errors = []
+    for (const [name, first, start, last, end] of cases) {
+      if (name === 'top') {
+        const p = await at(line, 'Math')
+        await ev(`document.querySelector('.diff').scrollBy(0, ${p[1] - 200})`)
+        await sleep(1000)
+      }
+      if (name === 'right') {
+        await scrollTo('.editor.modified .view-line', 'Math.max')
+        await sleep(900)
+      }
+      const a = await at(first, start), b = await at(last, end, true)
+      if (!a || !b) throw new Error('Selection fixture missing: ' + name)
+      await drag(a, b)
+      await sleep(1150)
+      const result = await ev(`(() => {
+        const el = document.querySelector('.ac-answer')
+        const r = el?.getBoundingClientRect()
+        const css = el && getComputedStyle(el)
+        const rows = [...document.querySelectorAll('.editor.modified .selected-text')].map(el => el.getBoundingClientRect().toJSON())
+          .filter(r => r.width > 1 && r.height > 1).sort((a,b) => a.top - b.top)
+        const row = (edge) => {
+          if (!edge) return null
+          const same = rows.filter(r => r.top === edge.top)
+          return { ...edge, left: Math.min(...same.map(r => r.left)), right: Math.max(...same.map(r => r.right)) }
+        }
+        return r && { rect: r.toJSON(), first: row(rows[0]), last: row(rows.at(-1)), radii: [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomRightRadius, css.borderBottomLeftRadius].map(parseFloat), notch: !!document.querySelector('.ac-tip') }
+      })()`)
+      if (!result?.first || !result.last) throw new Error('Explanation or selection missing: ' + JSON.stringify({ name, a, b, result }))
+      const { rect, radii, notch } = result
+      if (name === 'multiline' && result.first.top === result.last.top) throw new Error('The multiline case selected one row')
+      const above = rect.bottom <= result.first.top + 1
+      const below = rect.top >= result.last.bottom - 1
+      const row = above ? result.first : result.last
+      const edge = above ? row.top : row.bottom
+      const horizontal = [row.left, row.right]
+      const middle = (horizontal[0] + horizontal[1]) / 2
+      const right = Math.abs(rect.right - middle) < Math.abs(rect.left - middle)
+      const expected = above ? right ? 2 : 3 : right ? 1 : 0
+      const x = right ? rect.right : rect.left
+      const y = above ? rect.bottom : rect.top
+      const sharp = radii.indexOf(Math.min(...radii))
+      if (notch || (!above && !below) || radii.filter(r => r <= 3).length !== 1 || sharp !== expected || x < horizontal[0] - 3 || x > horizontal[1] + 3 || Math.abs(y - edge) > 7 || (name === 'top' && !below)) {
+        errors.push({ name, notch, x, y, horizontal, edge, radii, expected })
+      }
+      await shot('corner-' + name)
+      await key('Escape', 'Escape')
+      await sleep(350)
+    }
+    if (errors.length) throw new Error('Selection corners missed their edges: ' + JSON.stringify(errors))
+    console.log('PASS: selection corners meet all five selection edges with no notch')
+    process.exit(0)
   }
   if (scene === 'selection') {
     const line = 'item.price * Math.max'
