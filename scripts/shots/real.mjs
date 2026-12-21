@@ -2266,7 +2266,7 @@ async function legacySubmission(check) {
   })()`)
   check(await ev(`window.__backedUp?.sends?.length === 1`), 'restoring a failed submission keeps the disk recovery action and the unsaved draft')
 }
-async function noteSubmission(check) {
+async function noteSubmission(check, stale = false) {
   bundle('src/format.ts', 'src/gh-model.ts')
   const { parseReview, textTag } = await import(join(OUT, 'rd', 'format.mjs'))
   const { diffSource } = await import(join(OUT, 'rd', 'gh-model.mjs'))
@@ -2277,23 +2277,37 @@ async function noteSubmission(check) {
   const key = `sent:${JSON.stringify(['/ws/sample', `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`])}@${Date.now().toString(36)}-note`
   const copy = { of: review, at: note.at, send: 'second-send', last: 'first-send', status: 'submitted', was: [], sent: [], notes: [[], [note]], notesTag: textTag(diffSource(review)) }
   const seed = { 'cursor.tutorial': 'done', [key]: [key + '.p0-note'], [key + '.p0-note']: JSON.stringify(copy) }
+  const opened = JSON.stringify({ ...review, sends: ['first-send'] })
+  const answer = { id: 'saved-answer', from: 'agent', text: 'The retry limit is five', at: '2026-12-17T10:10:00Z' }
+  const disk = JSON.stringify({ ...JSON.parse(opened), findings: review.findings.map((f) => f.id === 'magic-retries' ? { ...f, thread: [...f.thread, answer] } : f) })
   const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
     sessionStorage.setItem('mem', ${JSON.stringify(JSON.stringify(seed))})
     const fetchPage = window.fetch
     window.fetch = (url, ...args) => url === './sample${REVIEW_EXT}'
-      ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify({ ...review, sends: ['first-send'] }))}))
+      ? Promise.resolve(new Response(${JSON.stringify(opened)}))
       : fetchPage(url, ...args)
+    ${stale ? `Object.defineProperty(window, 'orca', { configurable: true, set(host) {
+      const request = host.plugin.request
+      host.plugin.request = async (name, args) => {
+        if (name === 'review.bind') return { ...await request(name, args), diskTag: ${JSON.stringify(textTag(disk))} }
+        if (name === 'review.reload') { await new Promise((done) => setTimeout(done, 1500)); return { text: ${JSON.stringify(disk)} } }
+        return request(name, args)
+      }
+      Object.defineProperty(window, 'orca', { value: host, configurable: true, writable: true })
+    } })` : ''}
   })()` })
-  await cdp('Page.navigate', { url: `${site}/index.html?file=sample${REVIEW_EXT}&level=off&mode=unified&home=1&persist=1&nohunks=1` })
+  await cdp('Page.navigate', { url: `${site}/index.html?file=sample${REVIEW_EXT}&level=off&mode=unified&home=1&persist=1${stale ? '' : '&nohunks=1'}` })
   const restored = () => ev(`!!window.__doc?.review?.notes?.some(n => n.file === 'src/api/retry.ts' && n.line === 1 && n.text === 'Keep the first line of the retry options')`)
   for (let i = 0; i < 40 && !(await restored()); i++) await sleep(250)
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
   check(await restored(), 'a note on the same diff returns to its original line after hunks load')
+  if (stale) check(await ev(`window.__doc?.review?.findings.find(f => f.id === 'magic-retries')?.thread.at(-1)?.text === 'The retry limit is five'`), 'the saved answer survives restoring a kept note from a stale tab')
 }
 if (process.argv[5] === 'legacy-submission') {
   const check = (ok, what) => { if (!ok) throw new Error(what); console.log('ok  ', what) }
   await legacySubmission(check)
   await noteSubmission(check)
+  await noteSubmission(check, true)
   process.exit(0)
 }
 // Popovers and late answers (node real.mjs quiet sample unified popup): with each popover and the cursor's menu open
@@ -2680,6 +2694,7 @@ if (process.argv[5] === 'popup') {
   }
   await legacySubmission(check)
   await noteSubmission(check)
+  await noteSubmission(check, true)
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's

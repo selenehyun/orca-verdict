@@ -155,6 +155,7 @@ let boundFile: string | undefined
 export const keptFile = () => bound && boundFile && home ? JSON.stringify([home, boundFile]) : undefined
 /** The bind in flight: every caller waits for this one; a rebind asked meanwhile runs once after it. */
 let binding: Promise<void> | undefined
+let bindingDisk: Promise<void> | undefined
 let rebindAfter = false
 /** Bound again (the worker lost the binding, or answered that the file is lost): to that same file, so it never lands on another copy. */
 const rebind = () => (review ? bindHome(review, true) : Promise.resolve())
@@ -1173,6 +1174,7 @@ function bindHome(r: Review, again = false): Promise<void> {
 function bindEnded(x: Bound, pick: string | undefined) {
   const was = bound
   binding = undefined
+  bindingDisk = undefined
   if ('refused' in x) {
     bound = false
     refusal = x.refused
@@ -1185,7 +1187,7 @@ function bindEnded(x: Bound, pick: string | undefined) {
     home = x.workspacePath
     boundGen = x.gen
     boundFile = x.file ?? boundFile
-    if (x.diskTag) void syncDisk(x.diskTag)
+    if (x.diskTag) bindingDisk = syncDisk(x.diskTag)
   }
   render()
   if (!loaded || (bound && !was) || loadedFrom !== (waits.now() ?? '')) void loads()
@@ -1221,8 +1223,12 @@ async function loads() {
   loadedFrom = waits.now() ?? ''
   const no = opens
   const file = keptFile()
-  const filling = loadDiff(true)
-  if (file) void recallSubmission(file, () => (no === opens && keptFile() === file ? review : undefined), (next) => (setReview(next), flash(textOf(coded('handoff.recalled')), 8000)), filling).then(render)
+  const currentFile = () => no === opens && keptFile() === file
+  void Promise.resolve(bindingDisk).then(() => {
+    if (!currentFile()) return
+    const filling = loadDiff(true)
+    if (file) return recallSubmission(file, () => (currentFile() ? review : undefined), (next) => (setReview(next), flash(textOf(coded('handoff.recalled')), 8000)), filling).then(render)
+  })
   statusSent = '' // the worker takes a report only from a bound tab
   dropFailedChecks()
   if (bound) cursor?.bound()
