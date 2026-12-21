@@ -310,7 +310,7 @@ export function stepFile(delta: number) {
   showFile(files[(files.indexOf(cur) + delta + files.length) % files.length])
 }
 /** A file's first finding, or the file itself (opened) when it has none. */
-function showFile(path: string) {
+export function showFile(path: string) {
   if (!review) return
   const first = orderFindings(review).filter((f) => f.file === path && !f.decision).sort((a, b) => a.line - b.line)[0]
   if (first) return focusFinding(first.id)

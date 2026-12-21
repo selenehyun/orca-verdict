@@ -34,7 +34,6 @@ export const en = {
   'handoff.showTerminal': 'Show terminal',
   'handoff.noSave': 'Handed over · no need to save',
   'handoff.failed': '{error, select, none {Couldn\'t hand it to the agent.} other {Couldn\'t hand it to the agent: {error}.}} To do it yourself, tell this workspace\'s agent: "Read the decisions with review_get_decisions and fix only the accepted findings."',
-  'handoff.savedNote': 'Your decisions are in the document. Save with ⌘S so the agent can read them.',
   'handoff.retryInWorkspace': 'Open the review workspace, then press it again.',
   'handoff.notFocused': "The review workspace ({workspace}) isn't open, so it can't go to the earlier session. Open the review workspace, then press it again.",
   'handoff.otherReview': "The file now holds another review, so nothing was sent or written to it. The decisions you sent were for the review before it.",
@@ -281,14 +280,14 @@ export const en = {
   // Finish
   'summary.handOff': 'Hand to agent',
   'summary.accepted': 'Accepted',
-  'summary.acceptedN': '{n} ({k} with a suggested change)',
   'summary.dismissed': 'Dismissed',
-  'summary.dismissedN': '{n}{reasons, select, none {} other { — {reasons}}}',
   'summary.comments': 'Comments',
-  'summary.commentsN': '{n}{q, plural, =0 {} other { ({q} handed over)}}',
   'summary.undecided': 'Undecided',
-  'summary.n': '{n}',
-  'summary.unseen': '{n, plural, one {# file} other {# files}} not seen: {list}. You can finish without them.',
+  'summary.unseen': '{n, plural, one {# file} other {# files}} not checked',
+  'summary.canFinish': 'You can finish without checking these.',
+  'summary.suggested': '{n} with suggested changes',
+  'summary.undecidedJump': '{n, plural, one {# undecided finding} other {# undecided findings}} — Go to first',
+  'summary.nextUnchecked': 'Next unchecked file',
 
   // The finding list
   'panel.aria': 'Findings',

@@ -43,7 +43,7 @@ Start it with a prompt like this:
 
 1. The agent reads what you already decided on this branch (`review_get_ledger`), so it does not raise it again. Then it writes the review with `review_create`, or brings in an existing self-review report or Claude Code review with `review_import`.
 2. You open the review: the status bar item, the command below, or the `.orcareview` file in `.orca/reviews/`. Accept (`A`), dismiss (`D`) or comment (`C`) on each finding. `E` walks you through it step by step in the code, and `?` asks about it or has it checked on the spot.
-3. Press `⌘↵` and hand it to the agent. There is nothing to save first: Verdict writes your decisions to the file and passes them to the session that wrote the review, reopens it, or starts a new agent.
+3. Press `⌘↵` to see the review summary. Jump to an undecided finding or open an unchecked file, then hand the review to the agent. Verdict saves your decisions before it sends them.
 4. The agent fixes the accepted findings and calls `review_attach_fix`, explaining every changed hunk, or saying in one line why a finding needs no change. Its answer shows up in the same review for you to confirm or send back. If the agent stops part way, the send button asks it again.
 
 Save with `⌘S` while you review and the agent can answer your comments, in the card, before you finish. If you are elsewhere in Orca when it answers, attaches a fix or finishes a new review round, you get a desktop notification, as you do when a skill run waits for you to open its workspace.

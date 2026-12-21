@@ -49,7 +49,7 @@ if [ "$(uname)" = Darwin ]; then
   # External imports must resolve from the browser's /.shots/ URL.
   export SHOTS_DIR=.shots
   sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
-  for scene in popup decision-autosave answer-recovery disk-recovery review-frames finding-answers self-review-github; do
+  for scene in popup finish-dialog decision-autosave answer-recovery disk-recovery review-frames finding-answers self-review-github; do
     node scripts/shots/real.mjs off sample unified "$scene"
   done
   node scripts/shots/real.mjs off sandbox-pr1-finding unified walk-pr-import

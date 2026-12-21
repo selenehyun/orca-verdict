@@ -206,6 +206,134 @@ if (process.argv[5] === 'readme') {
 }
 await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
 await sleep(4000)
+if (process.argv[5] === 'finish-dialog') {
+  const assert = (await import('node:assert/strict')).default
+  const { writeFileSync } = await import('node:fs')
+  const scenario = process.argv[6]
+  const theme = process.env.THEME ?? 'dark'
+  const shot = async (name) => writeFileSync(join(OUT, `${name}-finish-dialog-${theme}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const until = async (expr) => {
+    for (let i = 0; i < 80; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(expr + ": " + await ev("document.querySelector('.summary')?.innerText") + " " + logs.join(" "))
+  }
+  const press = async (selector) => {
+    const pt = await ev(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)})
+      el?.scrollIntoView({ block: 'nearest' })
+      const r = el?.getBoundingClientRect()
+      return r?.height ? [r.x + r.width / 2, r.y + r.height / 2] : null
+    })()`)
+    assert.ok(pt, selector + ": " + await ev("document.body.innerText.slice(0, 400)") + " " + logs.join(" "))
+    await click(...pt)
+  }
+  await ev(`(() => {
+    const review = JSON.parse(window.__text)
+    const file = review.files.pop()
+    review.files.push(...Array.from({ length: 16 }, (_, i) => ({
+      ...file, path: \`src/fixtures/\${i < 8 ? 'client' : 'server'}/case-\${i + 1}.ts\`
+    })))
+    window.__replace(JSON.stringify(review))
+    window.__handlers['review.diskText'] = async () => ({ text: window.__text })
+  })()`)
+  const open = async () => {
+    await press('[data-anchor="bar.send"]')
+    await until("document.activeElement.matches('.summary .primary')")
+  }
+  const close = () => until("!document.querySelector('.summary')")
+  await open()
+  if (scenario === 'before') {
+    await shot('before')
+    process.exit(0)
+  }
+  if (!scenario || scenario === 'files') {
+    assert.equal(await ev("document.querySelector('.summary details > summary')?.textContent"), '확인하지 않은 파일 16개')
+    assert.equal(await ev("document.querySelector('.summary details').open"), false)
+    assert.equal(await ev("document.querySelector('.summary').innerText.includes('src/fixtures')"), false)
+    await shot('after')
+    await press('.summary details > summary')
+    const chips = () => ev(`[...document.querySelectorAll('.summary details button')].map(b => [b.textContent, b.title])`)
+    const names = await chips()
+    assert.equal(names.length, 16)
+    assert.deepEqual([names[0], names[8]], [['case-1.ts', 'src/fixtures/client/case-1.ts'], ['case-9.ts', 'src/fixtures/server/case-9.ts']])
+    assert.deepEqual(await ev("[...document.querySelectorAll('.summary details legend')].map(e => e.textContent)"), ['src/fixtures/client', 'src/fixtures/server'])
+    await shot('expanded')
+    await press('.summary details button')
+    await close()
+    const jumped = (path) => until(`(() => {
+      const file = document.querySelector(${JSON.stringify(`.file[aria-label="${path}"]:not(.collapsed)`)})
+      const y = file?.getBoundingClientRect().top
+      return y >= 0 && y < innerHeight / 2
+    })()`)
+    await jumped('src/fixtures/client/case-1.ts')
+    await press('[data-anchor="bar.nextUnchecked"]')
+    await jumped('src/fixtures/client/case-2.ts')
+    await open()
+    assert.equal(await ev("document.querySelector('.summary details > summary')?.textContent"), '확인하지 않은 파일 14개')
+    await press('.summary details > summary')
+    assert.equal((await chips())[0][0], 'case-3.ts')
+    console.log('PASS: collapsed file count, grouped chips, file jumps and shrinking list')
+  }
+  if (!scenario || scenario === 'finding') {
+    await press('.summary .undecided-jump')
+    await close()
+    await until(`(() => {
+      const card = document.querySelector('article#card-post-not-idempotent')
+      const top = card?.getBoundingClientRect().top
+      return top >= 0 && top < innerHeight
+    })()`)
+    console.log('PASS: undecided warning jumps to the first undecided finding')
+    await open()
+  }
+  if (!scenario || scenario === 'send') {
+    assert.doesNotMatch(await ev("document.querySelector('.summary').innerText"), /⌘S|Ctrl\+S/)
+    await key('Escape', 'Escape')
+    await close()
+    await key('a', 'KeyA')
+    assert.equal(await ev("window.__doc.review.findings.find(f => f.id === 'post-not-idempotent').decision?.state"), 'accepted')
+    assert.equal(await ev("JSON.parse(window.__text).findings.find(f => f.id === 'post-not-idempotent').decision?.state ?? null"), null)
+    bundle('src/handoff.ts')
+    const { writeSubmitted } = await import(join(OUT, 'rd', 'handoff.mjs'))
+    const path = join(profile, 'finish.orcareview')
+    writeFileSync(path, await ev('window.__text'))
+    await ev(`(() => {
+      const handlers = window.__handlers
+      let upload = ''
+      handlers['upload.part'] = async ({ token, text }) => {
+        upload = (token ? upload : '') + text
+        return { token: 'finish' }
+      }
+      handlers['review.handoff'] = (input) => {
+        window.__submitted = (input.upload ? JSON.parse(upload) : input).submitted
+        return new Promise((resolve, reject) => { window.__finishSend = resolve; window.__finishFail = reject })
+      }
+    })()`)
+    await open()
+    await key('Enter', 'Enter')
+    await until('!!window.__submitted')
+    const { text, base } = await ev('window.__submitted')
+    await assert.rejects(writeSubmitted(join(profile, 'missing.orcareview'), text, base))
+    await ev("window.__submitted = null; window.__finishFail(new Error('Could not save review'))")
+    await until("document.querySelector('.summary [role=alert]')?.textContent.includes('Could not save review')")
+    assert.equal(JSON.parse(readFileSync(path, 'utf8')).status, 'open')
+    await press('.summary .primary')
+    await until('!!window.__submitted')
+    const retry = await ev('window.__submitted')
+    await writeSubmitted(path, retry.text, retry.base)
+    const persisted = JSON.parse(readFileSync(path, 'utf8'))
+    assert.equal(persisted.status, 'submitted')
+    const decision = persisted.findings.find(f => f.id === 'post-not-idempotent').decision
+    assert.deepEqual([decision.state, decision.submitted], ['accepted', true])
+    await ev(`window.__finishSend({ file: 'finish.orcareview' })
+      window.__pon['handoff.done'].forEach(fn => fn({ result: { agent: 'claude', at: '2026-12-18T10:00:00Z', path: 'live', workspace: 'sample', terminalId: 't-1', key: 'v6;' } }))`)
+    await close()
+    console.log('PASS: Enter submits unsaved decisions, save failure is shown, retry persists before delivery')
+  }
+  assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
+  process.exit(0)
+}
 if (process.argv[5] === 'self-review-github') {
   const { writeFileSync } = await import('node:fs')
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
