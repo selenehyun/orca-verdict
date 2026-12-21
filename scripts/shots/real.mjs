@@ -248,7 +248,7 @@ if (flow) {
   const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
   process.exit(status)
 }
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
 await sleep(4000)
 if (process.argv[5] === 'explanation-toggle-copy') {
   const assert = (await import('node:assert/strict')).default
@@ -285,7 +285,11 @@ if (process.argv[5] === 'explanation-dot-stack') {
     }
     assert.fail(expr)
   }
-  let numberLeft
+  const number = `[...document.querySelectorAll('.file[aria-label="src/cart.ts"] .editor.modified .line-numbers')]
+    .find(el => el.textContent.trim() === '5' && el.getBoundingClientRect().height)`
+  await until(`!!(${number})`)
+  const numberLeft = await ev(`(${number}).getBoundingClientRect().left`)
+  let center
   for (const count of [1, 2, 4]) {
     await ev(`(() => {
       const review = JSON.parse(window.__text)
@@ -308,33 +312,37 @@ if (process.argv[5] === 'explanation-dot-stack') {
       const b = document.querySelector('${mark}')
       const r = b.getBoundingClientRect()
       const dots = [...b.querySelectorAll('.selection-mark-point')]
+        .map(dot => dot.getBoundingClientRect()).filter(rect => rect.width)
+      const row = (${number}).getBoundingClientRect()
       return {
         count: dots.length, label: b.getAttribute('aria-label'), title: b.title, text: b.textContent,
-        fits: dots.every(dot => {
-          const d = dot.getBoundingClientRect()
-          return d.left >= r.left && d.right <= r.right && d.top >= r.top && d.bottom <= r.bottom
-        }),
-        numberLeft: b.closest('.editor').querySelector('.line-numbers').getBoundingClientRect().left,
+        centers: dots.map(d => d.x + d.width / 2),
+        tops: dots.map(d => d.top),
+        diameters: dots.map(d => Math.min(d.width, d.height)),
+        fits: dots.every(d => d.left >= r.left && d.right <= r.right && d.top >= row.top && d.bottom <= row.bottom),
+        numberLeft: row.left,
         point: [r.x + r.width / 2, r.y + r.height / 2],
         hittable: b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
         clip: { x: r.x - 12, y: r.y - 36, width: 240, height: r.height + 72, scale: 1 }
       }
     })()`)
-    assert.equal(actual.count, Math.min(count, 3))
+    const limit = process.env.EXPLAIN_LINE_HEIGHT ? 2 : 3
+    assert.equal(actual.count, Math.min(count, limit))
     const label = process.env.LOC === 'en' ? `${count} ${count === 1 ? 'explain' : 'explains'}` : `설명 ${count}개`
     if (count === 1) assert.ok(actual.label.startsWith(label + ' · '), actual.label)
     else assert.equal(actual.label, label)
     assert.equal(actual.text, '')
-    assert.ok(actual.fits, 'the dots fit inside the gutter button')
+    assert.ok(actual.diameters.every(d => d >= 10), 'all dot diameters are at least 10px: ' + actual.diameters)
+    center ??= actual.centers[0]
+    assert.ok(actual.centers.every(x => Math.abs(x - center) <= 0.5), 'the single dot and every layer share the same x center')
+    assert.ok(actual.tops.every((y, i) => i === 0 || y > actual.tops[i - 1]), 'rear layers sit lower')
+    assert.ok(actual.fits, 'the stack fits inside its line and lane')
     assert.ok(actual.hittable, 'the gutter button is reachable by pointer: ' + JSON.stringify(actual))
-    numberLeft ??= actual.numberLeft
     assert.equal(actual.numberLeft, numberLeft, 'stacking does not move the line numbers')
+    const shot = await cdp('Page.captureScreenshot', { clip: actual.clip })
+    writeFileSync(join(OUT, `explanation-dots-${count}-${mode}-${process.env.THEME ?? 'dark'}${limit === 2 ? '-compact' : ''}.png`), Buffer.from(shot.data, 'base64'))
     if (count > 1) {
       assert.equal(actual.title, label)
-      if (count === 4) {
-        const shot = await cdp('Page.captureScreenshot', { clip: actual.clip })
-        writeFileSync(join(OUT, `explanation-dots-${mode}-${process.env.THEME ?? 'dark'}.png`), Buffer.from(shot.data, 'base64'))
-      }
       await click(...actual.point)
       await until(`document.querySelectorAll('.selection-mark-picker:popover-open .selection-mark-choice').length === ${count}`)
       await key('Escape', 'Escape')
