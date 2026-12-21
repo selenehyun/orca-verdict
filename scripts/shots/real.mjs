@@ -96,8 +96,11 @@ const input = process.argv[3] ?? 'sample'
 const file = extname(input) ? input : input + REVIEW_EXT
 const mode = process.argv[4] ?? 'unified'
 const profile = mkdtempSync(join(tmpdir(), 'rt-'))
-const chrome = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', ...(process.argv[5] === 'readme' ? ['--force-color-profile=srgb', '--disable-lcd-text', '--hide-scrollbars'] : []), '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`, 'about:blank'], { stdio: 'ignore' })
+const chrome = spawn('sh', [join(here, 'chrome.sh'), '--headless=new', ...(process.argv[5] === 'readme' ? ['--force-color-profile=srgb', '--disable-lcd-text', '--hide-scrollbars'] : []), '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`, 'about:blank'], { stdio: 'ignore' })
 chrome.on('error', (e) => (console.error(`Chrome did not start (${e.message}); set CHROME to its binary`), process.exit(1)))
+chrome.on('exit', (code) => {
+  if (code === 126 || code === 127) (console.error(`Chrome did not start (exit ${code}); set CHROME to its binary`), process.exit(1))
+})
 process.on('exit', () => {
   chrome.kill()
   // shortcut: Chrome may still be writing its profile as it dies, so this can leave the temp folder behind.

@@ -11,7 +11,6 @@ import { promisify } from 'node:util'
 const root = join(import.meta.dirname, '..', '..')
 // A relative SHOTS_DIR is the checkout's, as build.sh reads it.
 const out = resolve(root, process.env.SHOTS_DIR || '.shots')
-const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 /** The same screen draws byte for byte the same; this only forgives a few stray edge pixels. */
 const MAX_PIXELS = 10
 
@@ -24,9 +23,9 @@ export const IMAGES = SHOTS.map((s) => s.path)
 
 // Only these reach the screen: main.js is the bundled editor, so a worker, MCP or docs change leaves it alone.
 function inputsKey() {
-  const hash = createHash('sha256').update(release()).update(execFileSync(CHROME, ['--version']))
+  const hash = createHash('sha256').update(release()).update(execFileSync('sh', [join(import.meta.dirname, 'chrome.sh'), '--version']))
   const vendor = readdirSync(join(root, 'vendor'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).sort()
-  const harness = ['index.html', 'stub.js', 'gh-stub.js', 'real.mjs', 'readme.mjs', 'readme-pr.rec.json'].map((f) => join(root, 'scripts/shots', f))
+  const harness = ['index.html', 'stub.js', 'gh-stub.js', 'chrome.sh', 'real.mjs', 'readme.mjs', 'readme-pr.rec.json'].map((f) => join(root, 'scripts/shots', f))
   for (const f of [join(out, 'main.js'), ...harness, ...SCENES.map((s) => join(root, s.file)), ...vendor]) hash.update(readFileSync(f))
   for (const p of IMAGES) try { hash.update(readFileSync(join(root, p))) } catch { hash.update('missing') }
   return hash.digest('hex')
@@ -34,7 +33,7 @@ function inputsKey() {
 
 async function draw(s) {
   // Not the caller's whole environment: real.mjs reads names such as DEBUG, WRAP and COLOR from it.
-  const { PATH, HOME, TMPDIR } = process.env
+  const { PATH, HOME, TMPDIR, CHROME } = process.env
   const env = { PATH, HOME, TMPDIR, SHOTS_DIR: out, CHROME, W: '1440', DSF: '1', LOC: 'en', THEME: s.theme, GH: '', ...s.env }
   const shot = join(out, `readme-${s.name}-${s.theme}.png`)
   const { stdout } = await promisify(execFile)(process.execPath, [join(root, 'scripts/shots/real.mjs'), 'quiet', `../../${s.file}`, 'split', 'readme', s.ready, shot, join(root, s.path)], { env })
