@@ -1375,9 +1375,14 @@ if (process.argv[5] === 'walk-question') {
       window.__anotherWalkQuestion = () => update((f) => {
         f.explain.requests.push({ ...request, id: 'another-walk-question', text: '타이머는 언제 해제되나요?', at: new Date().toISOString() })
       })
+      window.__longWalkReply = () => update((f) => {
+        const q = f.explain.requests.find((q) => q.id === 'another-walk-question')
+        q.answeredAt = new Date().toISOString()
+        f.thread.push({ id: 'long-walk-reply', requestId: q.id, from: 'agent', at: q.answeredAt,
+          text: '타이머 해제 순서\\n'.repeat(40) })
+      })
       window.__answerWalkQuestion = () => setTimeout(() => update((f) => {
         const at = new Date().toISOString()
-        f.explain.requests = f.explain.requests.filter((q) => q.id !== 'another-walk-question')
         const q = f.explain.requests.find((q) => q.id === request.id)
         q.answeredAt = at
         q.stepIds = ['walk-question-answer']
@@ -1418,8 +1423,14 @@ if (process.argv[5] === 'walk-question') {
   await ev('window.__anotherWalkQuestion()')
   await until(visible('[data-question="another-walk-question"] .question-progress', '답변 대기 중'), 'second waiting question missing')
   await until(`document.activeElement.matches(${JSON.stringify(cancel)})`, 'redraw moved keyboard focus to another question')
+  await ev('window.__longWalkReply()')
+  await until(`document.querySelector('.walk .thread').scrollHeight > 500`, 'the seeded reply did not overflow the conversation')
+  await ev(`document.activeElement.blur(); document.querySelector('.walk .thread').scrollTop = 90`)
   await ev('window.__answerWalkQuestion()')
-  await until(visible('.question-response .answer-text', '이미 취소된 호출은 타이머를 기다릴 필요가 없어요.'), 'answer missing from its walkthrough step')
+  await until(`document.querySelector('.walk [data-question="${original}"] .answer-text')?.textContent.includes('이미 취소된 호출은 타이머를 기다릴 필요가 없어요.')`, 'answer missing from its walkthrough step')
+  await until(`document.querySelector('.walk .thread').scrollTop === 90`, 'redraw reset the conversation scroll position')
+  await ev(`document.querySelector('.walk [data-question="${original}"]').scrollIntoView({ block: 'nearest' })`)
+  await until(visible(`[data-question="${original}"] .answer-text`, '이미 취소된 호출은 타이머를 기다릴 필요가 없어요.'), 'answer is not visible in the conversation')
   await until(visible('.question-response button', '따라가기'), 'answer is missing its walkthrough action')
   await until(`document.querySelector('.walk .step[aria-current="true"]').textContent === ${JSON.stringify(place)}`, 'answer moved the walkthrough to another step')
   await shot('answered')

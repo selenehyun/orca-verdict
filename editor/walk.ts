@@ -328,6 +328,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   const full = withQuote(text, quote)
   const said = [choice === 'more' ? undefined : choiceLabel(choice), full].filter(Boolean).join(': ')
   const walkStop = retry?.walkStop ?? origin
+  if (walkStop && walk?.id === f.id) walkEl.querySelector('.thread')?.scrollTo(0, 0)
   const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : full ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(walkStop ? { walkStop } : {}), ...(said ? { text: said } : {}), at: now() }
   live = { id: f.id, asked: review!, requestId, answerId, choice, text, ...(quote ? { quote } : {}), request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
   render()
@@ -623,6 +624,9 @@ export function renderWalk() {
   let head = walkEl.querySelector<HTMLElement>('.narration')
   if (!head) walkEl.replaceChildren((head = h('header', { class: 'narration' })), walkWait, walkPatch, walkHost)
   head.setAttribute('style', sevVar(f))
+  const previousThread = head.querySelector<HTMLElement>('[data-walk-thread]')
+  const thread = parts.find((p) => p.dataset.walkThread)
+  const threadScroll = thread?.dataset.walkThread === previousThread?.dataset.walkThread ? previousThread?.scrollTop : undefined
   const box = askDrawn?.mode === mode && askDrawn.locale === locale() ? head.querySelector('.ask-more') : null
   const boxAt = box ? parts.findIndex((p) => p.matches('.ask-more')) : -1
   if (box && boxAt >= 0) {
@@ -632,6 +636,7 @@ export function renderWalk() {
   } else head.replaceChildren(...parts)
   askDrawn = { mode, locale: locale() }
   if (held) buttons().find((b) => nameOf(b) === nameOf(held))?.focus()
+  if (thread && threadScroll) thread.scrollTop = threadScroll
   void showStop(f, stop, at, stops.length)
 }
 
