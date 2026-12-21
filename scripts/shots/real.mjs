@@ -168,6 +168,25 @@ const step = async (name, fn) => {
   await sleep(900)
   results[name] = { at: Math.round((await ev('performance.now()')) - t0), label: await shown(), offer: await ev(`!document.querySelector('.ac-ask').hidden`) }
 }
+if (process.argv[5] === 'disk-recovery') {
+  const { writeFileSync } = await import('node:fs')
+  const shot = async (name) => writeFileSync(join(OUT, `recovery-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  await shot('before')
+  const oldTitle = await ev("document.querySelector('h1').textContent")
+  await ev(`(() => {
+    const disk = JSON.stringify({ ...JSON.parse(window.__text), title: 'Reloaded review' })
+    window.__handlers['review.reload'] = async () => ({ text: disk })
+    window.__replace('{')
+  })()`)
+  if (await ev("document.querySelector('h1').textContent") !== oldTitle) throw new Error('The invalid disk write hid the review')
+  const rect = await ev("[...document.querySelectorAll('button')].find(b => b.textContent === '디스크에서 다시 불러오기').getBoundingClientRect().toJSON()")
+  await shot('changed')
+  await click(rect.x + rect.width / 2, rect.y + rect.height / 2)
+  await sleep(300)
+  if (await ev("document.querySelector('h1').textContent") !== 'Reloaded review') throw new Error('Reload did not show the disk review')
+  await shot('after')
+  process.exit(0)
+}
 // The images of README.md and orca-plugin.json (scripts/shots/readme.mjs lists and runs them):
 // real.mjs <level> <file> <mode> readme <ready selector> <out.png> [committed.png]. Saves the screen once it holds
 // still, and prints how many pixels differ visibly from the committed image (-1: none yet, or another size).

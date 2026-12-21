@@ -105,7 +105,12 @@ globalThis.orca = {
       let value = decode({ kind: 'text', text })
       // window.__replace(text): an outside write (what the MCP tools do to the file), as Orca sends it.
       window.__text = text
-      return { get value() { return value }, readOnly: false, change(v) { value = v; window.__doc = v }, flush: async () => {}, onReplace: (cb) => ((window.__replace = (t) => cb((value = decode({ kind: 'text', text: (window.__text = t) })))), disposable), dispose() {} }
+      const listeners = new Set()
+      window.__replace = (t) => {
+        value = decode({ kind: 'text', text: (window.__text = t) })
+        for (const cb of listeners) cb(value)
+      }
+      return { get value() { return value }, readOnly: false, change(v) { value = v; window.__doc = v }, flush: async () => {}, onReplace: (cb) => (listeners.add(cb), { dispose: () => listeners.delete(cb) }), dispose() { listeners.clear() } }
     }
   }
 }

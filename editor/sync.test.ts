@@ -2,9 +2,9 @@ import { REVIEW_EXT } from '../src/build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, mockEditorHost, test } from 'orca/testing'
 import { reduce } from '../src/decisions'
-import { parseReview, serializeReview, type ParseResult, type Review } from '../src/format'
+import { parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
 import { mergeReview, sameReview } from '../src/merge'
-import { dropSubmission, giveBack, hideShown, holdSubmission, revertToDisk, sameAsShown, start, submitOnto, submitting, withSubmission } from './sync'
+import { diskTags, dropSubmission, giveBack, hideShown, holdSubmission, revertToDisk, sameAsShown, start, submitOnto, submitting, withSubmission } from './sync'
 
 const text = readFileSync(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8')
 const at = '2026-12-17T10:00:00Z'
@@ -32,6 +32,18 @@ test('an agent answer landing while a decision waits keeps both', async () => {
   const f = (id: string) => saved.findings.find((x) => x.id === id)!
   assert.equal(f('post-not-idempotent').decision?.state, 'accepted')
   assert.equal(f('magic-retries').thread.at(-1)?.text, '상수로 뺄게요')
+  doc.dispose()
+  host.dispose()
+})
+
+test('Orca acknowledging an unsaved decision keeps the actual disk version recognizable', async () => {
+  const host = mockEditorHost({ text })
+  const doc = await start()
+  const mine = reduce(parse(text), { type: 'accept', ids: ['post-not-idempotent'], at }).review
+  doc.change({ ok: true, review: mine })
+  await doc.flush()
+  assert.notEqual(host.text, text)
+  assert.ok(diskTags().includes(textTag(text)))
   doc.dispose()
   host.dispose()
 })
@@ -201,7 +213,7 @@ test('hand-off: an edit made after the revert stays in the tab and merges with t
 
 test('an outside write that does not parse, then one that does: the tab\'s unsaved decision stays and the agent\'s answer comes in', async () => {
   const host = mockEditorHost({ text })
-  // The session's own merge, called as Orca calls it: a broken write becomes the base of the next merge.
+  // The session's own merge, called as Orca calls it: a broken write leaves the last valid base in place.
   let merge: ((base: ParseResult, outside: ParseResult, mine: ParseResult) => ParseResult) | undefined
   const real = orca
   const document = { ...real.document!, session: ((o: { merge: typeof merge }) => ((merge = o.merge), real.document!.session(o as never))) as never }
@@ -211,8 +223,8 @@ test('an outside write that does not parse, then one that does: the tab\'s unsav
   const broken = parseReview(text.slice(0, -2)) // an outside editor saved it without its closing brace
   if (!base.ok) return assert.fail('sample did not parse')
   const mine: ParseResult = { ok: true, review: reduce(base.review, { type: 'accept', ids: ['post-not-idempotent'], at }).review }
-  assert.equal(merge!(base, broken, mine), mine)
-  const next = merge!(broken, parseReview(serializeReview(agentAnswers(base.review))), mine)
+  assert.throws(() => merge!(base, broken, mine), /handoff\.otherReview/)
+  const next = merge!(base, parseReview(serializeReview(agentAnswers(base.review))), mine)
   assert.ok(next.ok)
   if (!next.ok) return
   assert.equal(next.review.findings.find((x) => x.id === 'post-not-idempotent')?.decision?.state, 'accepted')
@@ -363,13 +375,16 @@ test('another review that takes the file while a submission is on its way gets n
     if (late) giveBack(doc, shown) // the worker refused before the tab got the new file
     host.replace(next)
     await new Promise((ok) => setTimeout(ok))
-    if (!late) giveBack(doc, undefined) // a text that does not parse took the new one's place since
-    await host.flush()
-    assert.equal(host.text, next)
-    assert.equal(serializeReview(shown), next)
     if (!late) {
+      giveBack(doc, undefined)
+      await host.flush()
+      assert.equal(host.text, next)
+      assert.equal(serializeReview(shown), next)
       holdSubmission(sent)
       assert.throws(() => submitOnto({ ...parse(first), id: 'r3' }, sent), /handoff\.otherReview/)
+    } else {
+      await assert.rejects(host.flush(), /handoff\.otherReview/)
+      assert.equal(shown?.findings.find((f) => f.id === 'post-not-idempotent')?.decision?.state, 'accepted')
     }
     dropSubmission()
     doc.dispose()

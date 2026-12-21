@@ -212,10 +212,10 @@ test('two agents need the person: the item shows the blocked one first and how m
   assert.deepEqual(host.callsOf('terminal.focus'), [{ terminalId: 't-a' }, { terminalId: 't-b' }])
 })
 
-test('the status item on a tab whose file is gone: the click ends with that tab asked to bind again and told to reopen it, never another review', async () => {
+test('the status item on a tab whose file is gone opens the newest review without asking for a round', async () => {
   const { root } = await makeRepo()
   cleanup = root
-  // B: a finished round in the same workspace, the one a click must not move on to.
+  // B: a finished round in the same workspace. It opens without another round.
   const b = await call(root, 'review_create', { id: 'rev-b', title: 'B', repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: 's-review' } })
   const made = parseReview(await readFile(b.path, 'utf8'))
   if (!made.ok) throw new Error(made.errors.join('\n'))
@@ -229,6 +229,7 @@ test('the status item on a tab whose file is gone: the click ends with that tab 
       'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
       'notifications.show': { delivered: true },
       'editor.open': { opened: true },
+      'workspace.open': { opened: true },
       'statusBar.update': { ok: true },
       'agents.list': { agents: [{ terminalId: 't-review', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-review' }] },
       'terminal.sendText': (p: unknown) => (sent.push(p), { accepted: true })
@@ -241,9 +242,8 @@ test('the status item on a tab whose file is gone: the click ends with that tab 
   await rm(a.path)
   await worker.command('review.openLatest')
   assert.ok(worker.posts.some((p) => p.event === 'review.rebind'), 'the tab is asked to bind again')
-  assert.deepEqual([host.callsOf('editor.open'), sent], [[], []])
-  // The click ends naming the file the tab had (reopen it), not "try again": a bind would only answer the same.
-  assert.ok(String((host.callsOf('statusBar.update').at(-1) as { tooltip?: string }).tooltip).includes(a.path), JSON.stringify(host.callsOf('statusBar.update').at(-1)))
+  assert.deepEqual(host.callsOf('editor.open'), [{ workspaceId: 'ws-1', path: `.orca/reviews/rev-b${REVIEW_EXT}` }])
+  assert.deepEqual(sent, [])
 })
 
 test('a round that is not over is not asked again: the tab\'s button and the status item share one condition', async () => {

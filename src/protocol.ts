@@ -20,7 +20,7 @@ export type Uploaded = { upload: string }
 export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
  *  the handler joins them (unpack), whatever the input's declared type says. */
-export type Grows = 'review.handoff' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.lines' | 'skills.run' | 'director.open' | 'director.plan' | 'cursor.trace'
+export type Grows = 'review.reload' | 'review.handoff' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.lines' | 'skills.run' | 'director.open' | 'director.plan' | 'cursor.trace'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
@@ -75,6 +75,7 @@ declare module 'orca' {
     /** 에이전트에게 고치게 하기: in the tab's bound file, starts the handoff (it waits for the save, so
      *  it ends later as `handoff.done`): the session that wrote it, resumed, or a new agent. Once per submission. */
     'review.handoff': { input: { /** Fingerprints of the texts the tab last had from disk (editor/sync.ts diskTags): which copy it is. */ tags?: string[]; submitted?: { text: string; base: string }; /** 수정 n건 다시 요청: the same decisions once more. */ again?: true; /** Sends a submission whose delivery is unknown again, on purpose. */ resend?: true } | Uploaded; output: { file: string; gen: string } }
+    'review.reload': { input: { title: string; findingIds: string[]; id?: string; draft: string } | Uploaded; output: { text: string; backup?: string } | Parts }
     /** One piece of a request input too big for one message (editor/pending.ts sent); the first gets its token back. */
     'upload.part': { input: { token?: string; name: Grows; text: string }; output: { token: string } }
     /** Shows the handoff agent's terminal. */
@@ -147,6 +148,8 @@ declare module 'orca' {
     'review.focusNext': Record<string, never>
     /** The tab lost its binding (the status item found it so): bind again, to the same file only. */
     'review.rebind': Record<string, never>
+    'review.diskChanged': Record<string, never>
+    'review.reloadDisk': Record<string, never>
     /** For the editor that asked, as soon as each streamed: the answer sentence, then each step that
      *  passed the format and no-repeat checks. */
     'explain.live': { requestId: string; answer?: string; step?: Step; progress?: string }

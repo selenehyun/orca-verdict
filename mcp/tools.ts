@@ -480,7 +480,7 @@ const writing = new Map<string, Promise<unknown>>()
  *  process (an agent's parallel tool calls), and the file is read again just before the rename: when another
  *  process wrote it meanwhile, `change` runs again on that text, so neither write is lost. `change` may run more than once.
  *  shortcut: a write from another process inside the last few ms (re-read to rename), or one that keeps changing the file past 5 retries, can still be lost; take a lock file if that is ever seen. */
-export function updateReview(file: string, change: (r: Review) => Review | string): Promise<Review> {
+export function updateReview(file: string, change: (r: Review) => Review | string, written?: (before: string, after: Review) => void): Promise<Review> {
   const run = async () => {
     for (let tries = 0; ; tries++) {
       const raw = await readRaw(file)
@@ -488,6 +488,7 @@ export function updateReview(file: string, change: (r: Review) => Review | strin
       if (typeof next === 'string') return fail(next)
       if (tries < 5 && (await readRaw(file)) !== raw) continue
       await save(file, next)
+      written?.(raw, next)
       return next
     }
   }

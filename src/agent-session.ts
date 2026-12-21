@@ -38,6 +38,7 @@ type Deps = {
   /** The verified workspace of the file the panel's tab is bound to (worker.ts): every tab request runs there, never in the
    *  focused workspace nor one the editor names. */
   tabWs: (panel: string) => Promise<Ws>
+  sessionWrite: typeof updateReview
 }
 export type SessionAgent = { terminalId: string; agent: string; state: string }
 
@@ -163,7 +164,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
           ? coded('agent.questionNoSession')
           : Date.now() >= deadline ? coded('live.timeout', { s: AGENT_WAIT_S }) : undefined
         if (!error || signal.aborted) continue
-        const result = await updateReview(file, (r) => {
+        const result = await deps.sessionWrite(file, (r) => {
           const now = questionIn(r)
           if (!now || now.answeredAt || now.answeredLive || now.error) return r
           return reduce(r, { type: 'requestError', id: findingId, requestId, error }).review
@@ -196,7 +197,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       // Persist the request after resolving its recipient, before sending text that the agent can answer immediately.
       const before = at && request ? async () => {
         const holds = (r: Review) => r.findings.some((f) => f.id === findingId && f.explain?.requests.some((q) => q.id === request.id))
-        const saved = await updateReview(at.file, (r) =>
+        const saved = await deps.sessionWrite(at.file, (r) =>
           !r.findings.some((f) => f.id === findingId) ? coded('agent.findingGone') : holds(r) ? r : reduce(r, { type: 'request', id: findingId!, request }).review
         )
         if (!holds(saved)) throw new Error(coded('agent.findingGone'))
@@ -232,7 +233,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       return unblock(failure).catch(async (err: unknown) => {
         if (recorded && findingId && request) {
           const error = cancelled.has(request.id) ? coded('live.cancelled') : err instanceof Error ? err.message : coded('live.noAnswer')
-          await updateReview(recorded, (r) => reduce(r, { type: 'requestError', id: findingId, requestId: request.id, error }).review)
+          await deps.sessionWrite(recorded, (r) => reduce(r, { type: 'requestError', id: findingId, requestId: request.id, error }).review)
             .catch((writeError: unknown) => orca.log(`${tag}: failure not saved: ${String(writeError)}`))
         }
         throw err
@@ -336,7 +337,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     const told = new Set<string>()
     const hold = async (name: string, on: boolean, id?: string) => {
       let title = ''
-      await updateReview(file, (r) => ((title = r.title), holdSkill(r, name, on ? coded('skills.waitFocus', { workspace: ws.name }) : undefined, id))).then(() => undefined, (e: unknown) => orca.log(`skill note not written: ${String(e)}`))
+      await deps.sessionWrite(file, (r) => ((title = r.title), holdSkill(r, name, on ? coded('skills.waitFocus', { workspace: ws.name }) : undefined, id))).then(() => undefined, (e: unknown) => orca.log(`skill note not written: ${String(e)}`))
       // The person is elsewhere (the workspace is not in focus): the chip alone would go unseen.
       if (!on || told.has(`${id}:${name}`)) return
       told.add(`${id}:${name}`)
@@ -410,7 +411,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
         let ended = false
         // A file that can't be read or written throws, so the driver stops instead of finding the skill still running and
         // typing it again; one review_skill_done already ended is fine, the driver goes on with the next.
-        await updateReview(file, (r) => {
+        await deps.sessionWrite(file, (r) => {
           if (!kept && runningSkill(r)?.name === name) return (ended = false), endLostRun(r, runId, why)
           const out = finishSkill(r, name, 'failed', why, runId)
           if (typeof out === 'string') return ((ended = true), out)
@@ -450,7 +451,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       if ((await orca.storage.get(DRIVES_KEY).then(async (v) => (await takeOver(v), true), unread)) !== true) return
       if (held() || driven.has(run.id)) return
     }
-    await updateReview(file, (r) => endLostRun(r, run.id, coded('skills.fail.lost'))).catch((e: unknown) => orca.log(`lost run not ended: ${String(e)}`))
+    await deps.sessionWrite(file, (r) => endLostRun(r, run.id, coded('skills.fail.lost'))).catch((e: unknown) => orca.log(`lost run not ended: ${String(e)}`))
   }
   // One run at a time per file: a second press (another tab) while this file's run starts is refused.
   const starting = new Set<string>()
@@ -478,7 +479,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     pending.set(file, state)
     try {
       await store()
-      await updateReview(file, (r) => startRun(r, where.session, where.names, typed, state.run))
+      await deps.sessionWrite(file, (r) => startRun(r, where.session, where.names, typed, state.run))
     } catch (e) {
       pending.delete(file)
       void save()
@@ -528,7 +529,7 @@ const checks = new Map<string, Investigator>()
 let reaper: ReturnType<typeof setInterval> | undefined
 
 /** The agent cursor's director, the on-the-spot explainer and investigator, and the skills list, per review editor. */
-export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' | 'tabFile'>) {
+export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' | 'tabFile' | 'sessionWrite'>) {
   /** Traces hold code: for the owner only, and outside every checkout, where no .gitignore or link of a branch reaches them. */
   const writeTrace = async (t: NonNullable<Session['trace']>) => {
     try {
@@ -766,7 +767,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     if (!hit) (cancelled.add(requestId), setTimeout(() => cancelled.delete(requestId), 60_000))
     if (finding) {
       const at = await deps.tabFile(panel.id, finding.tags)
-      await updateReview(at.file, (r) => reduce(r, { type: 'requestError', id: finding.id, requestId, error: coded('live.cancelled') }).review)
+      await deps.sessionWrite(at.file, (r) => reduce(r, { type: 'requestError', id: finding.id, requestId, error: coded('live.cancelled') }).review)
     }
     return { ok: true }
   })

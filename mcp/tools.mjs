@@ -50,6 +50,9 @@ var en = {
   "handoff.noFile": `No ${REVIEW_EXT} file with this review's title and findings was found in the open workspaces`,
   "handoff.choose": "{n, plural, one {This review is in # file} other {This review is in # files}}. Choose the one this tab has open; Verdict reads and writes only that file",
   "handoff.olderTab": "This tab is from an older Verdict, so its request cannot be told apart from a new hand-off. Reload the tab, then send or ask again",
+  "sync.changed": "The review file changed on disk.",
+  "sync.reload": "Reload from disk",
+  "sync.backup": "Your previous tab contents were kept at {path}.",
   "handoff.notThisFile": "The review file on disk is not the text this tab has open: it changed or moved since ({files}). Save the tab, or wait a moment, then try again",
   "handoff.rebind": "This tab lost track of its review file (Verdict restarted, or the file moved or was deleted). It is finding it again: try once more",
   "handoff.reopen": "This tab can no longer find its review file as it had it ({files}). Reopen the review file",
@@ -721,6 +724,9 @@ var es = {
   "handoff.noFile": `No se encontr\xF3 en los espacios de trabajo abiertos ning\xFAn archivo ${REVIEW_EXT2} con el t\xEDtulo y las observaciones de esta revisi\xF3n`,
   "handoff.choose": "{n, plural, one {Esta revisi\xF3n est\xE1 en # archivo} other {Esta revisi\xF3n est\xE1 en # archivos}}. Elige el que tiene abierto esta pesta\xF1a; Verdict solo lee y escribe ese archivo",
   "handoff.olderTab": "Esta pesta\xF1a es de una versi\xF3n anterior de Verdict y su solicitud no se distingue de una entrega nueva. Recarga la pesta\xF1a y vuelve a enviar o a pedir",
+  "sync.changed": "La revisi\xF3n cambi\xF3 en el disco.",
+  "sync.reload": "Volver a cargar desde el disco",
+  "sync.backup": "El contenido anterior de la pesta\xF1a se guard\xF3 en {path}.",
   "handoff.notThisFile": "El archivo de revisi\xF3n en disco no es el texto que tiene abierto esta pesta\xF1a: cambi\xF3 o se movi\xF3 ({files}). Guarda la pesta\xF1a o espera un momento y vuelve a intentarlo",
   "handoff.rebind": "Esta pesta\xF1a perdi\xF3 su archivo de revisi\xF3n (Verdict se reinici\xF3, o el archivo se movi\xF3 o se borr\xF3). Lo est\xE1 buscando de nuevo: int\xE9ntalo otra vez",
   "handoff.reopen": "Esta pesta\xF1a ya no encuentra su archivo de revisi\xF3n tal como lo ten\xEDa ({files}). Vuelve a abrir el archivo de revisi\xF3n",
@@ -1382,6 +1388,9 @@ var fr = {
   "handoff.noFile": `Aucun fichier ${REVIEW_EXT3} avec le titre et les remarques de cette revue dans les espaces de travail ouverts`,
   "handoff.choose": "{n, plural, one {Cette revue se trouve dans # fichier} other {Cette revue se trouve dans # fichiers}}. Choisissez celui que cet onglet a ouvert ; Verdict ne lit et n'\xE9crit que ce fichier",
   "handoff.olderTab": "Cet onglet vient d'une ancienne version de Verdict : sa demande ne se distingue pas d'une nouvelle transmission. Rechargez l'onglet, puis envoyez ou redemandez",
+  "sync.changed": "La revue a chang\xE9 sur le disque.",
+  "sync.reload": "Recharger depuis le disque",
+  "sync.backup": "Le contenu pr\xE9c\xE9dent de l\u2019onglet a \xE9t\xE9 conserv\xE9 dans {path}.",
   "handoff.notThisFile": "Le fichier de revue sur le disque n'est pas le texte ouvert dans cet onglet : il a chang\xE9 ou a \xE9t\xE9 d\xE9plac\xE9 ({files}). Enregistrez l'onglet ou attendez un instant, puis r\xE9essayez",
   "handoff.rebind": "Cet onglet a perdu son fichier de revue (Verdict a red\xE9marr\xE9, ou le fichier a \xE9t\xE9 d\xE9plac\xE9 ou supprim\xE9). Il le recherche : r\xE9essayez",
   "handoff.reopen": "Cet onglet ne retrouve plus son fichier de revue tel qu'il l'avait ({files}). Rouvrez le fichier de revue",
@@ -2043,6 +2052,9 @@ var ja = {
   "handoff.noFile": `\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u3068\u540C\u3058\u30BF\u30A4\u30C8\u30EB\u3068\u6307\u6458\u3092\u6301\u3064 ${REVIEW_EXT4} \u30D5\u30A1\u30A4\u30EB\u304C\u3001\u958B\u3044\u3066\u3044\u308B\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306B\u898B\u3064\u304B\u308A\u307E\u305B\u3093`,
   "handoff.choose": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306F {n} \u500B\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u3042\u308A\u307E\u3059\u3002\u3053\u306E\u30BF\u30D6\u3067\u958B\u3044\u3066\u3044\u308B\u30D5\u30A1\u30A4\u30EB\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044\u3002Verdict \u306F\u305D\u306E\u30D5\u30A1\u30A4\u30EB\u3060\u3051\u3092\u8AAD\u307F\u66F8\u304D\u3057\u307E\u3059",
   "handoff.olderTab": "\u3053\u306E\u30BF\u30D6\u306F\u53E4\u3044 Verdict \u306E\u3082\u306E\u3067\u3001\u4F9D\u983C\u3092\u65B0\u3057\u3044\u5F15\u304D\u6E21\u3057\u3068\u533A\u5225\u3067\u304D\u307E\u305B\u3093\u3002\u30BF\u30D6\u3092\u518D\u8AAD\u307F\u8FBC\u307F\u3057\u3066\u304B\u3089\u3001\u9001\u4FE1\u307E\u305F\u306F\u518D\u4F9D\u983C\u3057\u3066\u304F\u3060\u3055\u3044",
+  "sync.changed": "\u30C7\u30A3\u30B9\u30AF\u4E0A\u306E\u30EC\u30D3\u30E5\u30FC\u304C\u5909\u308F\u308A\u307E\u3057\u305F\u3002",
+  "sync.reload": "\u30C7\u30A3\u30B9\u30AF\u304B\u3089\u518D\u8AAD\u307F\u8FBC\u307F",
+  "sync.backup": "\u30BF\u30D6\u306E\u4EE5\u524D\u306E\u5185\u5BB9\u3092 {path} \u306B\u4FDD\u5B58\u3057\u307E\u3057\u305F\u3002",
   "handoff.notThisFile": "\u30C7\u30A3\u30B9\u30AF\u4E0A\u306E\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u304C\u3053\u306E\u30BF\u30D6\u3067\u958B\u3044\u3066\u3044\u308B\u5185\u5BB9\u3068\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002\u5909\u66F4\u307E\u305F\u306F\u79FB\u52D5\u3055\u308C\u3066\u3044\u307E\u3059\uFF08{files}\uFF09\u3002\u30BF\u30D6\u3092\u4FDD\u5B58\u3059\u308B\u304B\u3001\u5C11\u3057\u5F85\u3063\u3066\u304B\u3089\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044",
   "handoff.rebind": "\u3053\u306E\u30BF\u30D6\u306F\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u898B\u5931\u3044\u307E\u3057\u305F(Verdict \u306E\u518D\u8D77\u52D5\u3001\u307E\u305F\u306F\u30D5\u30A1\u30A4\u30EB\u306E\u79FB\u52D5\u30FB\u524A\u9664)\u3002\u63A2\u3057\u76F4\u3057\u3066\u3044\u308B\u306E\u3067\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044",
   "handoff.reopen": "\u3053\u306E\u30BF\u30D6\u306F\u958B\u3044\u3066\u3044\u305F\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u898B\u3064\u3051\u3089\u308C\u306A\u304F\u306A\u308A\u307E\u3057\u305F({files})\u3002\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u304D\u76F4\u3057\u3066\u304F\u3060\u3055\u3044",
@@ -2704,6 +2716,9 @@ var ko = {
   "handoff.noFile": `\uC5F4\uB9B0 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0\uC11C \uC774 \uB9AC\uBDF0\uC640 \uC81C\uBAA9\xB7\uC9C0\uC801\uC774 \uAC19\uC740 ${REVIEW_EXT5} \uD30C\uC77C\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694`,
   "handoff.choose": "\uC774 \uB9AC\uBDF0\uAC00 \uD30C\uC77C {n}\uAC1C\uC5D0 \uC788\uC5B4\uC694. \uC774 \uD0ED\uC774 \uC5F0 \uD30C\uC77C\uC744 \uACE0\uB974\uC138\uC694. Verdict\uB294 \uACE0\uB978 \uD30C\uC77C\uB9CC \uC77D\uACE0 \uC368\uC694",
   "handoff.olderTab": "\uC774 \uD0ED\uC740 \uC774\uC804 \uBC84\uC804\uC758 Verdict\uB77C \uC694\uCCAD\uC744 \uC0C8 \uC778\uACC4\uC640 \uAD6C\uBCC4\uD560 \uC218 \uC5C6\uC5B4\uC694. \uD0ED\uC744 \uB2E4\uC2DC \uBD88\uB7EC\uC628 \uB4A4 \uBCF4\uB0B4\uAC70\uB098 \uB2E4\uC2DC \uC694\uCCAD\uD558\uC138\uC694",
+  "sync.changed": "\uB514\uC2A4\uD06C\uC5D0\uC11C \uB9AC\uBDF0 \uD30C\uC77C\uC774 \uBC14\uB00C\uC5C8\uC5B4\uC694.",
+  "sync.reload": "\uB514\uC2A4\uD06C\uC5D0\uC11C \uB2E4\uC2DC \uBD88\uB7EC\uC624\uAE30",
+  "sync.backup": "\uD0ED\uC5D0 \uC788\uB358 \uB0B4\uC6A9\uC740 {path}\uC5D0 \uBCF4\uAD00\uD588\uC5B4\uC694.",
   "handoff.notThisFile": "\uB514\uC2A4\uD06C\uC758 \uB9AC\uBDF0 \uD30C\uC77C\uC774 \uC774 \uD0ED\uC5D0 \uC5F4\uB9B0 \uB0B4\uC6A9\uACFC \uB2EC\uB77C\uC694. \uADF8\uC0AC\uC774 \uBC14\uB00C\uC5C8\uAC70\uB098 \uC62E\uACA8\uC84C\uC5B4\uC694({files}). \uD0ED\uC744 \uC800\uC7A5\uD558\uAC70\uB098 \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694",
   "handoff.rebind": "\uC774 \uD0ED\uC774 \uC790\uAE30 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uB193\uCCE4\uC5B4\uC694(Verdict\uAC00 \uB2E4\uC2DC \uC2DC\uC791\uB410\uAC70\uB098 \uD30C\uC77C\uC774 \uC62E\uACA8\uC9C0\uAC70\uB098 \uC9C0\uC6CC\uC84C\uC5B4\uC694). \uB2E4\uC2DC \uCC3E\uB294 \uC911\uC774\uB2C8 \uD55C \uBC88 \uB354 \uC2DC\uB3C4\uD558\uC138\uC694",
   "handoff.reopen": "\uC774 \uD0ED\uC774 \uC5F4\uC5C8\uB358 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uB354 \uC774\uC0C1 \uCC3E\uC744 \uC218 \uC5C6\uC5B4\uC694({files}). \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uB2E4\uC2DC \uC5EC\uC138\uC694",
@@ -3365,6 +3380,9 @@ var pt = {
   "handoff.noFile": `Nenhum arquivo ${REVIEW_EXT6} com o t\xEDtulo e os apontamentos desta revis\xE3o foi encontrado nos espa\xE7os de trabalho abertos`,
   "handoff.choose": "{n, plural, one {Esta revis\xE3o est\xE1 em # arquivo} other {Esta revis\xE3o est\xE1 em # arquivos}}. Escolha o que esta aba tem aberto; o Verdict l\xEA e grava s\xF3 esse arquivo",
   "handoff.olderTab": "Esta aba \xE9 de uma vers\xE3o anterior do Verdict, ent\xE3o o pedido n\xE3o se distingue de uma nova entrega. Recarregue a aba e envie ou pe\xE7a de novo",
+  "sync.changed": "A revis\xE3o mudou no disco.",
+  "sync.reload": "Recarregar do disco",
+  "sync.backup": "O conte\xFAdo anterior da aba foi guardado em {path}.",
   "handoff.notThisFile": "O arquivo de revis\xE3o no disco n\xE3o \xE9 o texto aberto nesta aba: ele mudou ou foi movido ({files}). Salve a aba ou aguarde um momento e tente de novo",
   "handoff.rebind": "Esta aba perdeu o arquivo da revis\xE3o (o Verdict reiniciou, ou o arquivo foi movido ou apagado). Ela est\xE1 procurando de novo: tente mais uma vez",
   "handoff.reopen": "Esta aba n\xE3o encontra mais o arquivo da revis\xE3o como o tinha ({files}). Abra o arquivo da revis\xE3o de novo",
@@ -4026,6 +4044,9 @@ var zh = {
   "handoff.noFile": `\u5728\u6253\u5F00\u7684\u5DE5\u4F5C\u533A\u4E2D\u627E\u4E0D\u5230\u6807\u9898\u548C\u610F\u89C1\u4E0E\u6B64\u8BC4\u5BA1\u76F8\u540C\u7684 ${REVIEW_EXT7} \u6587\u4EF6`,
   "handoff.choose": "\u6B64\u8BC4\u5BA1\u5728 {n} \u4E2A\u6587\u4EF6\u4E2D\u3002\u8BF7\u9009\u62E9\u6B64\u6807\u7B7E\u9875\u6253\u5F00\u7684\u90A3\u4E2A\uFF1BVerdict \u53EA\u8BFB\u5199\u8BE5\u6587\u4EF6",
   "handoff.olderTab": "\u6B64\u6807\u7B7E\u9875\u6765\u81EA\u65E7\u7248 Verdict\uFF0C\u65E0\u6CD5\u533A\u5206\u5176\u8BF7\u6C42\u4E0E\u65B0\u7684\u79FB\u4EA4\u3002\u8BF7\u91CD\u65B0\u52A0\u8F7D\u6807\u7B7E\u9875\uFF0C\u7136\u540E\u518D\u53D1\u9001\u6216\u91CD\u65B0\u8BF7\u6C42",
+  "sync.changed": "\u78C1\u76D8\u4E0A\u7684\u8BC4\u5BA1\u5DF2\u66F4\u6539\u3002",
+  "sync.reload": "\u4ECE\u78C1\u76D8\u91CD\u65B0\u52A0\u8F7D",
+  "sync.backup": "\u6807\u7B7E\u9875\u5148\u524D\u7684\u5185\u5BB9\u5DF2\u4FDD\u5B58\u5728 {path}\u3002",
   "handoff.notThisFile": "\u78C1\u76D8\u4E0A\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E0E\u6B64\u6807\u7B7E\u9875\u6253\u5F00\u7684\u5185\u5BB9\u4E0D\u4E00\u81F4\uFF1A\u5B83\u5DF2\u66F4\u6539\u6216\u79FB\u52A8\uFF08{files}\uFF09\u3002\u8BF7\u4FDD\u5B58\u6807\u7B7E\u9875\u6216\u7A0D\u5019\uFF0C\u7136\u540E\u91CD\u8BD5",
   "handoff.rebind": "\u6B64\u6807\u7B7E\u9875\u627E\u4E0D\u5230\u5B83\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E86(Verdict \u5DF2\u91CD\u542F,\u6216\u6587\u4EF6\u88AB\u79FB\u52A8\u6216\u5220\u9664)\u3002\u6B63\u5728\u91CD\u65B0\u67E5\u627E,\u8BF7\u518D\u8BD5\u4E00\u6B21",
   "handoff.reopen": "\u6B64\u6807\u7B7E\u9875\u518D\u4E5F\u627E\u4E0D\u5230\u5B83\u6253\u5F00\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E86({files})\u3002\u8BF7\u91CD\u65B0\u6253\u5F00\u8BC4\u5BA1\u6587\u4EF6",
@@ -6707,7 +6728,7 @@ ${parsed2.errors.join("\n")}`;
   return { id: next.id, path: file, added: findings.map((f) => f.id), ...skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}, findings: next.findings.length, ...warnings.length ? { warnings } : {}, ...extra.dropped.length ? { dropped: extra.dropped } : {} };
 }
 var writing = /* @__PURE__ */ new Map();
-function updateReview(file, change) {
+function updateReview(file, change, written) {
   const run2 = async () => {
     for (let tries = 0; ; tries++) {
       const raw = await readRaw(file);
@@ -6715,6 +6736,7 @@ function updateReview(file, change) {
       if (typeof next === "string") return fail(next);
       if (tries < 5 && await readRaw(file) !== raw) continue;
       await save(file, next);
+      written?.(raw, next);
       return next;
     }
   };

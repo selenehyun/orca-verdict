@@ -15,7 +15,7 @@ export const bindSettles = (bind: Promise<string | undefined>) => void (bindGate
  *  what names its PR itself (a read; or how a write already sent ended). */
 function needsFile(name: string, input: unknown): boolean {
   const x = input as { github?: unknown; checkout?: unknown; again?: unknown }
-  if (['review.bind', 'review.status', 'director.plan', 'director.close', 'cursor.trace'].includes(name)) return false
+  if (['review.bind', 'review.reload', 'review.status', 'director.plan', 'director.close', 'cursor.trace'].includes(name)) return false
   return name === 'gh.load' ? !x.github : name === 'gh.fresh' || name === 'gh.lines' ? !!x.checkout : name === 'gh.mutate' ? !x.again : true
 }
 /** The code of a request that ended here, never sent (its message may be an uncoded host failure). */
@@ -30,12 +30,12 @@ async function bound(name: string, input: unknown) {
 /** A request that starts from the review tab, sent once its bind settles. */
 export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bound(a[0], a[1]), orca.plugin.request(...a))) as typeof orca.plugin.request
 
-type Big = 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
+type Big = 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
 /** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
 export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
   await bound(name, input)
   // gh.lines' asks can grow past a message: its input crosses in pieces too.
-  const got = (await (name === 'gh.lines' ? sent('gh.lines', input as never, options) : orca.plugin.request(name as Big, input as never, options))) as Partial<Parts>
+  const got = (await (name === 'gh.lines' || name === 'review.reload' ? sent(name, input as never, options) : orca.plugin.request(name as Big, input as never, options))) as Partial<Parts>
   if (typeof got.parts !== 'string') return got as Exclude<PluginRequestOutput<K>, Parts>
   let text = ''
   for (let offset: number | undefined = 0; offset !== undefined; ) {
