@@ -62,7 +62,7 @@ const whereOf = (tags: string[]): SkillsWhere => ({ ...host.where(), review: { t
  *  another one it would be a wrong message. */
 const shownNow = () => ({ file: host.file(), cost: host.cost() })
 /** A file not known at the press (the tab's first bind was on its way) is the one that bind found. */
-const still = (at: ReturnType<typeof shownNow>) => at.cost === host.cost() && (at.file === undefined || at.file === host.file())
+const still = (at: ReturnType<typeof shownNow>) => !!host.review() && at.cost === host.cost() && (at.file === undefined || at.file === host.file())
 const askOf = (s: { terminalId: string }) => `${s.terminalId}\n${host.file() ?? ''}\n${host.cost()}`
 /** The session's own list: one another session reported does not count. */
 const listOf = (r: Review) => {
@@ -89,7 +89,11 @@ async function ask(force = false, pressed = false) {
     return tab('skills.ask', { ...whereOf(tags), session: s.terminalId, ...(force ? { force } : {}), ...(pressed ? { pressed } : {}) }, SEND)
   }).then((out) => {
     // Not sent (asked a moment ago): no answer of its own to wait for, so refresh shows.
-    if (out.skipped && asked.delete(id)) host.render()
+    if (out.skipped) {
+      clearTimeout(askTimers.get(id))
+      askTimers.delete(id)
+      if (asked.delete(id)) host.render()
+    }
   }).catch((e: Error) => {
     asked.delete(id) // the next open asks again
     if (!still(at)) return // about a review no longer on screen: the one there now asks for itself
@@ -211,10 +215,10 @@ function run() {
       return sent('skills.run', { ...whereOf(tags), session: s.terminalId, names, ...(typed.length ? { typed } : {}) }, SEND)
     })
     mine.clear()
-    if (key !== runKey()) return // another review's popover and notices are left alone
+    if (!still(at)) return
     host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
-  }).then((ok) => !ok && !open && key === runKey() && presses.error(key) !== host.openFailed() && host.flash(textOf(presses.error(key) ?? ''))) // the popover with its note was closed; another review's: it is there when this one is back
+  }).then((ok) => !ok && !open && still(at) && presses.error(key) !== host.openFailed() && host.flash(textOf(presses.error(key) ?? '')))
 }
 
 function popover(r: Review): HTMLElement {

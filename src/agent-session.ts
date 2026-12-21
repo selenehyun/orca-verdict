@@ -18,7 +18,7 @@ import { DEFAULT_MODEL, Director, findCli } from './director'
 import { type PrWarm, validateWarm } from './pr-prompt'
 import { Explainer } from './explainer'
 import { type InvestigateResult, Investigator } from './investigator'
-import { addCall, asLedger, type CallUsage, type Source, usageOf } from './cost'
+import { addCall, asLedger, ledgerKey, type CallUsage, type Source, usageOf } from './cost'
 import type { DirectorStatus, PrWhere, SkillsWhere } from './protocol'
 import { parseReview, type Review } from './format'
 import { updateReview } from '../mcp/tools'
@@ -195,7 +195,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     const { ws, file, text, workspace } = await reviewOf(where, panel.id)
     void adopt(file)
     const p = parseReview(text)
-    const key = `${where.session}\n${file}\n${p.ok ? (p.review.id ?? p.review.title) : ''}`
+    const key = `${where.session}\n${file}\n${p.ok ? ledgerKey(p.review) : ''}`
     const quiet = !where.force && !where.pressed
     const was = askedAt.get(key) ?? 0
     if (!where.force && (was === Infinity ? quiet : Date.now() - was < 60_000)) return { skipped: true as const }
@@ -509,15 +509,17 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
       .catch((e: unknown) => orca.log(`pr warm-up not saved: ${String(e)}`)))
 
   /** The newest open per panel: an older one still awaiting (its settings, its stored warm-up) neither sets its brief nor starts a process. */
-  const newestOpen = new Map<string, object>()
-  /** One generation for opening, planning and closing: what an older one still sends (pieces, rate limits) does nothing. */
+  const newestOpen = new Map<string, { turn: Session['turn'] }>()
+  /** Opens can replace a frame. Closes only retire turns within their own frame. */
   const turns = newestTurns()
+  const closedTurns = new Map<string, number>()
+  const frameKey = (panel: string, frame: string) => `${panel}\n${frame}`
   orca.panels.handle('director.open', async (input, { panel }) => {
     const { brief, turn, cost } = unpack(input, panel.id, 'director.open')
-    if (!turns.take(panel.id, turn)) return { available: false, model: '', effort: '', reason: 'superseded' }
+    if ((turn && turn[1] <= (closedTurns.get(frameKey(panel.id, turn[0])) ?? -1)) || !turns.take(panel.id, turn)) return { available: false, model: '', effort: '', reason: 'superseded' }
     const source = brief.pr ? 'cursor·pr' : 'cursor'
     const book = costTo(orca, cost, source)
-    const me = {}
+    const me = { turn }
     newestOpen.set(panel.id, me)
     authors.set(panel.id, brief.agent)
     // The tab's file's workspace, or no cursor: never the focused one (the bind refused or not settled says so on the tab).
@@ -597,7 +599,6 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
 
   orca.panels.handle('director.plan', async (input, { panel }) => {
     const { screen, key, prefetch, turn, cost } = unpack(input, panel.id, 'director.plan')
-    if (turns.late(panel.id, turn)) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'superseded' }
     const s = sessions.get(panel.id)
     if (!s) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'director not open' }
     if (s.turn?.[0] !== turn?.[0] || s.turn?.[1] !== turn?.[1]) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'superseded' }
@@ -631,12 +632,19 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
 
   // The review shows other code: its session ends, also when no new one starts (the cursor is off), and so does an open on its way.
   orca.panels.handle('director.close', ({ turn }, { panel }) => {
-    const s = sessions.get(panel.id)
     // Late (a newer open came first, and may have failed): it still ends the session it was sent for, never a newer one.
-    if (turns.take(panel.id, turn)) newestOpen.delete(panel.id)
-    else if (!s?.turn || s.turn[0] !== turn![0] || s.turn[1] > turn![1]) return { ok: true as const }
-    s?.director.close()
-    sessions.delete(panel.id)
+    if (turn) {
+      const key = frameKey(panel.id, turn[0])
+      closedTurns.set(key, Math.max(closedTurns.get(key) ?? -1, turn[1]))
+      if (closedTurns.size > 500) closedTurns.delete(closedTurns.keys().next().value!)
+    }
+    const ends = (opened: Session['turn']) => !turn || (!!opened && opened[0] === turn[0] && opened[1] <= turn[1])
+    if (ends(newestOpen.get(panel.id)?.turn)) newestOpen.delete(panel.id)
+    const s = sessions.get(panel.id)
+    if (s && ends(s.turn)) {
+      s.director.close()
+      sessions.delete(panel.id)
+    }
     return { ok: true as const }
   })
 

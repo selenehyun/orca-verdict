@@ -13,6 +13,7 @@ import { prDigest, type PrDigest } from '../../src/pr-digest'
 import { prBriefOf, type PrFacts } from '../../src/pr-prompt'
 import { asLevel, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { findingState, progress } from '../../src/decisions'
+import { ledgerKey } from '../../src/cost'
 import { claimOf, type Stop } from '../../src/explain'
 import { looseHunks } from '../../src/decisions'
 import { levelOf, readHead } from '../../src/format'
@@ -716,8 +717,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
 
   /** Every plan is asked here: it ends with the director it is asked of (endDirector). */
-  const plan = (screen: ScreenState, key: string, prefetch = false) =>
-    sent('director.plan', { screen, key, ...(prefetch ? { prefetch } : {}), turn: [frame, opening], cost: host.cost() }, { timeoutMs: prefetch ? 30_000 : 10_000, signal: sending.signal })
+  const plan = (screen: ScreenState, key: string, gen: number, prefetch = false) =>
+    sent('director.plan', { screen, key, ...(prefetch ? { prefetch } : {}), turn: [frame, gen], cost: host.cost() }, { timeoutMs: prefetch ? 30_000 : 10_000, signal: sending.signal })
 
   async function ask(e: CursorEvent) {
     if (!director?.available || level === 'off' || !ASK.has(e.kind) || engine.has('tutorial') || engine.typing) return
@@ -733,7 +734,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const version = engine.screen
     const gen = opening
     const askedAt = performance.now()
-    const r = await plan(s, key).catch((err: Error) => {
+    const r = await plan(s, key, gen).catch((err: Error) => {
       // A worker reload drops calls in flight; the next event asks again, so that is not worth a warning.
       if (gen === opening && !/worker disconnected/.test(err.message)) console.warn('director.plan failed', err)
       return null
@@ -764,7 +765,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       window.setTimeout(() => {
         // `gen`: never a director opened since, also for the same card and screen.
         if (gen !== opening || lastKey !== key || !director?.available || atOff()) return
-        void plan(next, screenKey(next), true).catch(() => null)
+        void plan(next, screenKey(next), gen, true).catch(() => null)
       }, PREFETCH_AFTER_MS)
     }
   }
@@ -784,7 +785,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const e: CursorEvent = { kind: 'hunk-dwell', path: h.path, hunk: h.index, seconds: DWELL_S[0] }
     if (!director?.available || !signals.prMode || !prWorthAsking(e)) return false
     const s = screen(e)
-    void plan(s, screenKey(s), true).catch(() => null)
+    void plan(s, screenKey(s), opening, true).catch(() => null)
     return true
   }
 
@@ -834,7 +835,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!r || director || !opened || tutorial === undefined || level === 'off') return
     // Taken with the review, before any wait: what is paid for it is booked on it, and endDirector() ends it.
     const gen = ++opening
-    const cost = host.cost()
+    const cost = ledgerKey(r)
     const { signal } = sending
     told = codeOfReview(r)
     director = { available: false, model: '', effort: '', reason: coded('cursor.preparing') }

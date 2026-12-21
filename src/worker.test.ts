@@ -317,6 +317,10 @@ test('director: what an ended generation still sends opens, plans and closes not
   // A reloaded tab counts from the start again.
   assert.equal((await open(['reloaded', 1])).available, true)
   assert.equal((await open(['tab', 9])).available, false)
+  await worker.request('director.close', { turn: ['elsewhere', 2] })
+  assert.equal((await open(['elsewhere', 1])).available, false)
+  assert.equal((await open(['reloaded', 1])).available, true)
+  assert.deepEqual(await plan(['reloaded', 1], 'd'), ['director', undefined], 'a close from another frame leaves this session open')
 })
 
 test('director: a close that comes after a newer open failed still ends the session it was sent for', async () => {

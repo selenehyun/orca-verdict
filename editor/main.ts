@@ -899,6 +899,7 @@ function show(result: ParseResult, same = false) {
   if (!result.ok) {
     lastShown = review ?? lastShown
     hideShown(review)
+    cursor?.left()
     review = undefined
     drawn = loaded = false
     opens++ // a first draw on its way shows nothing
