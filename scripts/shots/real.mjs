@@ -1215,6 +1215,40 @@ if (process.argv[5] === 'gh') {
   }
   // The first comment starts the pending review (리뷰 시작); later ones join it (리뷰에 추가).
   const addToReview = async () => press('button', (await ev(`[...document.querySelectorAll('button')].some((e) => e.getBoundingClientRect().width && e.textContent.trim().startsWith('리뷰 시작'))`)) ? '리뷰 시작' : '리뷰에 추가')
+  if (scene === 'draft-owner') {
+    const assert = (await import('node:assert/strict')).default
+    const reply = '.gh-reply textarea'
+    const drafts = () => ev(`[...document.querySelectorAll('${reply}')].map(box => box.value).filter(Boolean)`)
+    const review = await ev('JSON.parse(window.__text)')
+    const open = async (id) => {
+      await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...review, id, title: id }))})`)
+      await sleep(900)
+    }
+    await open('first-round')
+    await press(reply)
+    await type('Reply for the first review')
+    await open('second-round')
+    assert.deepEqual(await drafts(), [], 'the same PR in another review starts with its own drafts')
+    await open('first-round')
+    assert.deepEqual(await drafts(), ['Reply for the first review'])
+    await comment()
+    await addToReview()
+    assert.deepEqual(await ev('window.__gh.writes.map(write => write.op)'), ['thread'])
+    assert.deepEqual(await ev('window.__asked ?? []'), [])
+    await press('[data-anchor="btn.ghSubmit"]')
+    await press('.gh-submit label:has(input[value="REQUEST_CHANGES"])')
+    await press('.gh-submit textarea')
+    await type('Verdict for the first review')
+    await ev(`window.__loadPr = window.__handlers['gh.load']; window.__handlers['gh.load'] = async () => { throw new Error('Offline') }`)
+    await open('second-round')
+    const parked = await ev(`[...document.querySelectorAll('#gh-away textarea')].map(box => [box.value, box.getAttribute('aria-label')])`)
+    assert.equal(parked.find(([value]) => value === 'Verdict for the first review')?.[1].includes('selenehyun/verdict-sandbox#1'), true)
+    assert.equal(await ev("document.querySelector('.gh-submit textarea')?.value ?? null"), null)
+    await ev(`window.__handlers['gh.load'] = window.__loadPr`)
+    await open('first-round')
+    assert.equal(await ev("document.querySelector('.gh-submit textarea')?.value"), 'Verdict for the first review')
+    assert.equal(await ev("document.querySelector('.gh-submit input:checked')?.value"), 'REQUEST_CHANGES')
+  }
   if (scene === 'comment') {
     await comment(); await shot('select-comment')
     await addToReview(); await sleep(900); await shot('pending-added')

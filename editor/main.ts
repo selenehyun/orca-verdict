@@ -718,7 +718,7 @@ export function lineCounts(file: ReviewFile) {
 export const hub = mountGithub({
   sessionLooked: (pressed) => skills.sessionLooked(pressed),
   viewed: () => cursor?.viewed(),
-  sent: (key) => void (typed?.dataset.key === key && (typed.dataset.sent = '')),
+  sent: (key, scope) => void (typed?.dataset.key === key && typed.dataset.boxScope === scope && (typed.dataset.sent = '')),
   review: () => review,
   // Another place once a refused tab is bound: its PR and session are looked up again.
   where: () => (refusal ? {} : inWorkspace(review)),
@@ -906,7 +906,7 @@ addEventListener('click', (e) => {
 const seen = (x: Element) => x.isConnected && !x.closest('[hidden], [inert], .find-widget') // Monaco's find box is never where it went
 /** A text box as it is on the page now: itself, or the one a redraw made for the same text (emptied once it was sent: `data-sent`). */
 const onScreen = (was: HTMLTextAreaElement | HTMLInputElement) =>
-  seen(was) ? was : [...document.querySelectorAll<HTMLTextAreaElement>(BOX)].find((x) => seen(x) && x.readOnly === was.readOnly && (x.value === was.value || (was.dataset.sent === '' && !x.value)) && x.dataset.key === was.dataset.key && x.dataset.box === was.dataset.box)
+  seen(was) ? was : [...document.querySelectorAll<HTMLTextAreaElement>(BOX)].find((x) => seen(x) && x.readOnly === was.readOnly && (x.value === was.value || (was.dataset.sent === '' && !x.value)) && x.dataset.key === was.dataset.key && x.dataset.box === was.dataset.box && x.dataset.boxScope === was.dataset.boxScope)
 function keepTyping() {
   const was = typed
   if (!was || !document.hasFocus()) return // the person is in another pane: when they are back (focus)
