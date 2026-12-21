@@ -113,7 +113,7 @@ function rateLimitUntil(r: Http, now: number): number | undefined {
   return r.status === 429 ? now + 60_000 : undefined
 }
 
-type Opts = { write?: boolean; accept?: string; method?: string; body?: unknown }
+type Opts = { write?: boolean; cleanup?: true; accept?: string; method?: string; body?: unknown }
 /** Reads wait out a rate limit up to this long (each time, at most 3 times); longer ones are reported. */
 const MAX_WAIT_MS = 65_000
 
@@ -128,7 +128,7 @@ export class GitHub {
   async request(path: string, o: Opts = {}): Promise<Http> {
     for (let attempt = 0; ; attempt++) {
       const args = ['api', '--include', '-H', 'X-GitHub-Api-Version: 2022-11-28', ...(o.accept ? ['-H', `Accept: ${o.accept}`] : []), ...(o.method ? ['-X', o.method] : []), ...(o.body !== undefined ? ['--input', '-'] : []), path]
-      const res = await this.exec(args, o.body !== undefined ? JSON.stringify(o.body) : undefined, o.write)
+      const res = await this.exec(args, o.body !== undefined ? JSON.stringify(o.body) : undefined, o.write && !o.cleanup)
       if (res.missing) throw new GhError('noGh', 'gh')
       const http = parseIncluded(res.stdout)
       if (!http) {
@@ -172,8 +172,8 @@ export class GitHub {
   }
 
   /** A GraphQL call; `errors` fail it even on HTTP 200 (partial data is not used). */
-  async graphql<T>(query: string, variables: Record<string, unknown>, o: { write?: boolean } = {}): Promise<T> {
-    const r = await this.request('graphql', { method: 'POST', body: { query, variables }, write: o.write })
+  async graphql<T>(query: string, variables: Record<string, unknown>, o: Pick<Opts, 'write' | 'cleanup'> = {}): Promise<T> {
+    const r = await this.request('graphql', { method: 'POST', body: { query, variables }, ...o })
     let json: { data?: T; errors?: { type?: string; message?: string; path?: unknown[] }[] }
     try {
       json = JSON.parse(r.body)
@@ -475,7 +475,7 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
   const refused = async (e: unknown) => {
     if (!created) return e
     const discard: Mutation = { op: 'discard' }
-    if (await checked(ours(), discard).then(() => true, () => false)) await gh.graphql(M.discard, { review: created }, { write: true }).catch(() => undefined)
+    if (await checked(ours(), discard).then(() => true, () => false)) await gh.graphql(M.discard, { review: created }, { write: true, cleanup: true }).catch(() => undefined)
     return e
   }
   /** Opens a draft at the head shown. A lost answer is never taken for a draft found afterwards: that one may be the person's own from the web. */
@@ -766,19 +766,12 @@ async function prsIn(exec: Exec, repo: string, args: string[]): Promise<Listed[]
 /** Per checkout and branch, the PR the person picked where more than one fits (gh.load). For the worker's life. */
 const picks = new Map<string, { ref: PrRef; order: number }>()
 let pickOrder = 0
-const choiceHolds = new Map<string, { id: number; until: number }>()
-let holdId = 0
+const choiceHolds = new Map<string, string>()
 export type PrChoiceGuard = {
   version: number
   check(): void
-  hold(): { id: number; until: number }
-  release(id: number): void
-}
-function heldChoice(key: string) {
-  const hold = choiceHolds.get(key)
-  if (hold && Date.now() < hold.until) return true
-  choiceHolds.delete(key)
-  return false
+  hold(id: string): void
+  release(id: string): void
 }
 /** The PR of a branch: `head` (a checkout review's), else the checked-out one. The only lookup of a PR by branch or by the
  *  number its config pulls, by one rule for every caller; none is a `noPr` error. The branch's remote is read first and its
@@ -916,7 +909,7 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
   }
   const { owner, repo, number } = told
   if (o.pick && samePr(o.pick, told) && order > (picks.get(key)?.order ?? 0)) {
-    if (heldChoice(key)) throw new GhError('busy', 'applying the branch PR refresh')
+    if (choiceHolds.has(key)) throw new GhError('busy', 'applying the branch PR refresh')
     picks.set(key, { ref: { owner, repo, number }, order })
   }
   if (o.guard) {
@@ -928,16 +921,13 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
     o.guard({
       version,
       check,
-      hold() {
+      hold(id) {
         check()
-        if (heldChoice(key)) throw new GhError('busy', 'applying the branch PR refresh')
-        // The frame can close before releasing its hold.
-        const hold = { id: ++holdId, until: Date.now() + 5000 }
-        choiceHolds.set(key, hold)
-        return hold
+        if (choiceHolds.has(key)) throw new GhError('busy', 'applying the branch PR refresh')
+        choiceHolds.set(key, id)
       },
       release(id) {
-        if (choiceHolds.get(key)?.id === id) choiceHolds.delete(key)
+        if (choiceHolds.get(key) === id) choiceHolds.delete(key)
       }
     })
   }

@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, diffAt, dragLines, findingDraft, followSent, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, diffAt, dragLines, findingDraft, editSpan, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 
@@ -224,13 +224,11 @@ test('a refresh moves a box or question card with its lines, on either side; lin
   assert.deepEqual(at(review('@@ -10,6 +10,7 @@', ' x', '-two', ' one', '-two', '+TWO', '+new', ' three')), { line: 13, side: 'LEFT' })
 })
 
-test('typing in a draft on its way keeps new text between the sent pieces', () => {
-  const sent = followSent('one two', 'one more two', '1111111', [4, 4])
-  assert.equal(sent, '111100000111')
-  assert.equal(followSent('fix this', 'fix that', '11111111', [0, 8]), '00000000')
-  assert.equal(followSent('fix this', 'fix that', '11111111'), '00000000')
-  const withPrefix = followSent('one more two', 'Also: one more two', sent, [0, 0])
-  assert.equal(followSent('Also: one more two', 'Also: one more two!', withPrefix, [18, 18]), '0000001111000001110')
+test('a draft edit verifies the known replacement range', () => {
+  assert.deepEqual(editSpan('one two', 'one more two', [4, 4]), { start: 4, end: 4, added: 5 })
+  assert.deepEqual(editSpan('fix this', 'fix that', [0, 8]), { start: 0, end: 8, added: 8 })
+  assert.equal(editSpan('fix this', 'fix that'), undefined)
+  assert.equal(editSpan('fix this', 'fix that', [0, 4]), undefined)
 })
 
 test('a remote is a GitHub repo only by its host, in every way git writes it', () => {

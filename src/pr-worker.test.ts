@@ -476,7 +476,7 @@ test('the PR a person picked is looked for again each time: closed since, they a
   await git('branch', 'fix', 'main')
   for (const [k, v] of [['branch.fix.remote', 'upstream'], ['branch.fix.merge', 'refs/heads/fix'], ['remote.pushDefault', 'origin']]) await git('config', k!, v!)
   const sha = (await git('rev-parse', 'fix')).trim()
-  const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string; unpushed?: number; lease?: { id: number; until: number } }>> = {}
+  const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string; unpushed?: number }>> = {}
   githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => ({ id: 'w', name: 'w', path: root }) } as never)
   const tab = { panel: { id: 'tab' } }
   let key: string
@@ -520,18 +520,17 @@ return [0, JSON.stringify(repo === 'o/app' ? [{ url: 'https://github.com/o/app/p
     assert.deepEqual(await handlers['gh.mutate']!({ key: pinned.key, id: 'pinned', viewer: 'me', expectedHead: sha, diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, tab), {})
     assert.equal(await of(), 'me/app#4')
     const branch = await handlers['gh.load']!({ repo: { head: 'fix', base: 'main' }, pick }, tab)
-    const held = await handlers['gh.checkChoice']!({ key: branch.key, hold: true }, tab)
-    assert.ok(held.lease)
+    await handlers['gh.checkChoice']!({ key: branch.key, hold: 'apply' }, tab)
     const other = { owner: 'me', repo: 'app', number: 4 }
     await assert.rejects(prOfHead(root, 'fix', { pick: other }), /gh.err.busy/)
     assert.equal(await of(), 'o/app#9')
-    await handlers['gh.checkChoice']!({ key: branch.key, release: held.lease.id }, tab)
+    await handlers['gh.checkChoice']!({ key: branch.key, release: 'apply' }, tab)
     await writeFile(join(root, 'hold-read'), '')
     const write = handlers['gh.mutate']!({ key: branch.key, id: 'race', viewer: 'me', expectedHead: sha, diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, tab).then(() => '', (e: Error) => e.message)
     try {
       await until(() => readFile(join(root, 'reading'), 'utf8').then(() => true, () => false), 'the old PR state read')
       assert.equal(await of({ pick: { owner: 'me', repo: 'app', number: 4 } }), 'me/app#4')
-      for (const input of [{ key: branch.key }, { key: branch.key, hold: true }]) {
+      for (const input of [{ key: branch.key }, { key: branch.key, hold: 'stale' }]) {
         await assert.rejects(async () => handlers['gh.checkChoice']!(input, tab), /gh.err.changed/)
       }
       await assert.rejects(handlers['gh.lines']!({ key: branch.key, github, asks: {} }, tab), /gh.err.changed/)

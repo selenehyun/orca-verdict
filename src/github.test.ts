@@ -311,6 +311,25 @@ test('a thread GitHub refuses deletes the pending review this call opened, only 
   assert.ok(!unread.calls.some((c) => c.query?.includes('deletePullRequestReview(')), 'unreadable: kept, it may hold drafts added on the web')
 })
 
+test('a refused thread still deletes the verified empty review this request opened', async () => {
+  let opened = false
+  const { exec, calls } = fake((c) => {
+    if (c.query?.includes('addPullRequestReview(')) {
+      opened = true
+      return http(200, { data: { addPullRequestReview: { pullRequestReview: { id: 'PRR_1' } } } })
+    }
+    if (c.query?.includes('deletePullRequestReview(')) return http(200, { data: {} })
+    if (c.query?.includes('reviewThreads')) return threadList([])
+    return prNow(opened ? { ...pr, pending: { id: 'PRR_1', count: 0, commit: pr.headSha } } : pr)
+  })
+  const gh = new GitHub((args, stdin, guardWrite) => {
+    if (guardWrite && opened) throw new GhError('changed', 'the branch PR choice')
+    return exec(args, stdin)
+  })
+  await assert.rejects(mutate(gh, ref, { viewer: pr.viewer, expectedHead: pr.headSha, diff: { head: pr.headSha, baseSha: pr.baseSha }, pending: null }, { op: 'thread', path: 'a.ts', body: 'review note' }), /gh.err.changed/)
+  assert.deepEqual(calls.filter((c) => c.query?.includes('deletePullRequestReview(')).map((c) => c.vars), [{ review: 'PRR_1' }])
+})
+
 test('unknown outcome: read back once — done is done, not done says so, a failed read stays unknown; never resent', async () => {
   const review = (id: number) => ({ id: `R${id}`, author: { login: 'me' }, body: 'hello', state: 'APPROVED', commit: { oid: pr.headSha } })
   const run = async (m: Mutation, readBack: 'done' | 'not' | 'fail') => {

@@ -262,7 +262,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     try {
       const choice = entry(key).choice
       if (release !== undefined) choice?.release(release)
-      else if (hold && choice) return { ok: true as const, lease: choice.hold() }
+      else if (hold && choice) choice.hold(hold)
       else choice?.check()
       return { ok: true as const }
     } catch (e) {

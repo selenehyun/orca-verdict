@@ -440,14 +440,13 @@ export const diffKey = (files: Review['files']) =>
 export const diffSource = (r: Review) => JSON.stringify([r.files, r.github ?? null, r.repo ?? null])
 const commitsOf = (r: Review) => JSON.stringify([r.github, r.repo])
 
-/** The markers of sent code units that survived one edit. Replacement text is unsent. */
-export function followSent(was: string, now: string, sent: string, range?: readonly [number, number]): string {
-  if (!range) return '0'.repeat(now.length)
+export function editSpan(was: string, now: string, range?: readonly [number, number]) {
+  if (!range) return undefined
   const [start, end] = range
   const added = now.length - was.length + end - start
-  if (start < 0 || end < start || end > was.length || sent.length !== was.length || added < 0 || was.slice(0, start) !== now.slice(0, start) || was.slice(end) !== now.slice(start + added))
-    return '0'.repeat(now.length)
-  return sent.slice(0, start) + '0'.repeat(added) + sent.slice(end)
+  if (start < 0 || end < start || end > was.length || added < 0 || was.slice(0, start) !== now.slice(0, start) || was.slice(end) !== now.slice(start + added))
+    return undefined
+  return { start, end, added }
 }
 /** Files whose diff differs between the two reviews, added or dropped ones included. A status both name must agree (an added
  *  and a deleted file can have the same lines: none); one an older file left out says nothing. */

@@ -13,7 +13,7 @@ import { sameReview, type Named } from '../src/merge'
 import { held } from './sync'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
 import { promptPath } from '../src/pr-digest'
-import { carryReview, changedFiles, diffSource, followSent, samePr, unread } from '../src/gh-model'
+import { carryReview, changedFiles, diffSource, editSpan, samePr, unread } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
 
@@ -564,13 +564,22 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
     const next = fitted(carried, boxes)
     const fits = next && parseReview(serializeReview(next)).ok
     const nextDiff = fits && next ? diffSource(next) : ''
-    const lease = key ? (await orca.plugin.request('gh.checkChoice', { key, hold: true })).lease : undefined
+    const hold = key && crypto.randomUUID()
+    const release = () => {
+      if (key && hold) void orca.plugin.request('gh.checkChoice', { key, release: hold }).catch(() => undefined)
+    }
+    let closed = false
+    const close = () => {
+      closed = true
+      release()
+    }
+    if (hold) addEventListener('pagehide', close, { once: true })
     try {
       if (key) {
-        if (!here() || key !== load?.key) return false
+        await orca.plugin.request('gh.checkChoice', { key, hold })
+        if (closed || !here() || key !== load?.key) return false
         // A note, decision or open box can change without changing the diff.
         if (busy || r() !== now || JSON.stringify(boxes) !== JSON.stringify(boxPaths())) continue
-        if (!lease || Date.now() >= lease.until) throw new Error(coded('gh.err.changed', { detail: 'the branch PR choice' }))
       }
       if (!next && !lost) throw new Error(coded('gh.refreshedBig'))
       // A round whose finding lost its line opens separately, leaving this one readable.
@@ -586,7 +595,8 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
       host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
       return true
     } finally {
-      if (key && lease) void orca.plugin.request('gh.checkChoice', { key, release: lease.id }).catch(() => undefined)
+      if (hold) removeEventListener('pagehide', close)
+      release()
     }
   }
 }
@@ -805,43 +815,48 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
   if (!on.drafts.has(key) && initial) on.drafts.set(key, initial)
   const ta = h('textarea', { class: 'gh-input', rows: '3', placeholder, 'aria-label': placeholder, 'data-key': key, 'data-box': operation }) as HTMLTextAreaElement
   ta.value = on.drafts.get(key) ?? ''
-  let history: { text: string; sent: string }[] = []
+  let nextMark = 0
+  const marks = (n: number) => Array.from({ length: n }, () => ++nextMark)
+  let history = [{ text: ta.value, marks: marks(ta.value.length) }]
   let cursor = 0
   let tracking: Desk['inflight']
+  let sent = new Set<number>()
   let edit: { start: number; end: number; type: string } | undefined
   ta.addEventListener('beforeinput', (e) => {
     edit = { start: ta.selectionStart, end: ta.selectionEnd, type: e.inputType }
   })
   ta.addEventListener('input', () => {
-    if (on.inflight?.key === key) {
-      const was = on.drafts.get(key) ?? ''
+    const was = on.drafts.get(key) ?? ''
+    const value = ta.value
+    if (history[cursor]!.text !== was) {
+      history = [{ text: was, marks: marks(was.length) }]
+      cursor = 0
+    }
+    const before = history[cursor]!
+    const inflight = on.inflight?.key === key ? on.inflight : undefined
+    if (tracking !== inflight) {
+      tracking = inflight
+      sent = new Set(before.marks.filter((_, i) => inflight?.sent[i] === '1'))
+    }
+    const type = edit?.type
+    const restored = type === 'historyUndo' && cursor > 0 ? history.map((step) => step.text).lastIndexOf(value, cursor - 1)
+      : type === 'historyRedo' ? history.findIndex((step, i) => i > cursor && step.text === value) : -1
+    if (restored >= 0) cursor = restored
+    else {
       let range: [number, number] | undefined
       if (edit) {
         const { start, end, type } = edit
-        const removed = was.length - ta.value.length
+        const removed = was.length - value.length
         if (['insertText', 'insertFromPaste', 'insertLineBreak', 'insertParagraph'].includes(type) || (type.startsWith('delete') && start !== end)) range = [start, end]
         else if (removed > 0 && /^delete(Content|Word|SoftLine|HardLine)Backward$/.test(type)) range = [start - removed, end]
         else if (removed > 0 && /^delete(Content|Word|SoftLine|HardLine)Forward$/.test(type)) range = [start, end + removed]
       }
-      if (tracking !== on.inflight) {
-        tracking = on.inflight
-        history = [{ text: was, sent: tracking.sent }]
-        cursor = 0
-      }
-      const type = edit?.type
-      const value = ta.value
-      const restored = type === 'historyUndo' && cursor > 0 ? history.map((step) => step.text).lastIndexOf(value, cursor - 1)
-        : type === 'historyRedo' ? history.findIndex((step, i) => i > cursor && step.text === value) : -1
-      if (restored >= 0) {
-        cursor = restored
-        tracking.sent = history[cursor]!.sent
-      } else {
-        tracking.sent = followSent(was, value, tracking.sent, range)
-        const step = { text: value, sent: tracking.sent }
-        if (type === 'historyUndo') history.splice(cursor, 0, step)
-        else history.splice(++cursor, history.length, step)
-      }
+      const span = editSpan(was, value, range)
+      const step = { text: value, marks: span ? [...before.marks.slice(0, span.start), ...marks(span.added), ...before.marks.slice(span.end)] : marks(value.length) }
+      if (type === 'historyUndo') history.splice(cursor, 0, step)
+      else history.splice(++cursor, history.length, step)
     }
+    if (inflight) inflight.sent = history[cursor]!.marks.map((mark) => sent.has(mark) ? '1' : '0').join('')
     edit = undefined
     on.drafts.set(key, ta.value)
     const x = threadOf(key)
