@@ -395,13 +395,14 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
       return
     }
     const { anchor, end } = at
+    const action = hub.active() ? undefined : 'ask'
     node.replaceChildren(
       typeof anchor === 'string'
         ? h('span', { class: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'))
-        : button(hub.active() ? t('gh.comment') : t('agent.ask'), { class: 'btn primary sm', title: t('gh.commentTitle') }, () => {
+        : button(action ? t('agent.ask') : t('gh.comment'), { class: 'btn primary sm', title: t('gh.commentTitle') }, () => {
             ed.removeContentWidget(widget)
             shown = false
-            openBox(s, path, view, sel.startLineNumber, end, anchor, hub.active() ? undefined : 'ask')
+            openBox(s, path, view, sel.startLineNumber, end, anchor, action)
           })
     )
     // On the last selected line, right of its text: below it a thread card (a view zone) would cover the button.

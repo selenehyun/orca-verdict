@@ -456,7 +456,8 @@ function renderLegacyTail(f: Finding): (HTMLElement | null)[] {
 }
 
 function findingThread(f: Finding) {
-  const questions = [...visibleRequests(f).filter((q) => q.agent || (!q.answeredLive && (q.answeredAt || agentQuestionError(q)))), ...pendingAgentRequests(f)]
+  const sending = pendingAgentRequests(f)
+  const questions = [...visibleRequests(f).filter((q) => q.agent || (!q.answeredLive && (q.answeredAt || agentQuestionError(q)))), ...sending]
   if (!f.thread.length && !questions.length) return null
   const message = (m: Finding['thread'][number]) =>
     h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.text)
@@ -468,7 +469,7 @@ function findingThread(f: Finding) {
         const answer = answers.get(q.id)?.text.trim()
         const steps = requestSteps(f, q)
         const step = q.kind === 'trace' ? steps.find((s) => s.kind === 'trace') ?? steps[0] : steps[0]
-        const waiting = waitingForAgent(q)
+        const waiting = sending.includes(q) || waitingForAgent(q)
         const error = !q.answeredAt && !q.answeredLive ? agentQuestionError(q) : undefined
         const since = Date.parse(q.at)
         const retry = () => {

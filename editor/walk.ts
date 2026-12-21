@@ -167,6 +167,7 @@ function clearWalkMotion() {
 const walkWait = h('p', { class: 'hintbar', role: 'status' })
 /** The step whose code the editor shows. */
 let walkShown = ''
+let lastWalkStop: Stop | undefined
 
 export function openWalk(id: string, at = 0, track?: string) {
   const f = review?.findings.find((x) => x.id === id)
@@ -188,7 +189,7 @@ function endWalk() {
   clearTimeout(chipTimer)
   fileChip.hidden = true
   walk = undefined
-  walkStop = undefined
+  walkStop = lastWalkStop = undefined
   walkPlace = walkShown = ''
   walkToken++ // a step whose file is still being read is not shown any more
 }
@@ -222,7 +223,7 @@ export function walkStep(delta: number) {
 // ---- 묻기 (?): asked in the card or at a walkthrough step, answered on the spot (explained, or checked) ----
 // The answer is its own track (explain.answers): the finding's chain is never changed by it.
 /** `asked`: the review as the question was sent: the code the model reads is that one's (sourceOf). */
-export type Live = { id: string; asked: Review; requestId: string; answerId: string; choice: ExplainChoice; /** The person's words; the code they quoted apart (routeMode). */ text: string; quote?: Quote; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean }
+export type Live = { id: string; asked: Review; requestId: string; answerId: string; choice: ExplainChoice; /** The person's words; the code they quoted apart (routeMode). */ text: string; quote?: Quote; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean; recorded?: boolean }
 /** The one answer being written (or that failed), for its card. */
 export let live: Live | undefined
 export function setLive(next: Live | undefined) {
@@ -263,7 +264,7 @@ const investigations = new Map<string, (r: InvestigateResult) => void>()
 /** The question without an answer, for the review agent: an open request on its finding, once. */
 const record = (l: Live, held = l.got > 0 && !openOrAnswered(l)) =>
   intoReview(l, () => {
-    if (!openOrAnswered(l)) act({ type: 'request', id: l.id, request: l.request })
+    l.recorded = !!openOrAnswered(l) || act({ type: 'request', id: l.id, request: l.request })
   }, true, held)
 const openOrAnswered = (l: Live, of = review) => of && sameReview(of, l.asked) && of.findings.some((f) => f.id === l.id && f.explain?.requests.some((q) => q.id === l.request.id))
 export const pendingAgentRequests = (f: Finding) => [...replaced.values()]
@@ -283,7 +284,8 @@ export function keepRemovedQuestions(was: Review, next: Review) {
  *  check runs on, and so does an explanation until the next one (one process per editor): what they bring still lands on their own finding. */
 function stepBack(of = review) {
   if (live?.state !== 'thinking') return
-  if (!openOrAnswered(live, of)) record(live)
+  if (openOrAnswered(live, of)) live.recorded = true
+  else record(live)
   replaced.set(live.requestId, live)
 }
 /** Another review took the tab (editor/main.ts followReview): what this file holds for the one before. */
@@ -459,6 +461,11 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
     if (!review!.findings.some((x) => x.id === l.id)) {
       record(l)
       if (shown) live = undefined
+      return render()
+    }
+    if (l.recorded && !openOrAnswered(l)) {
+      if (shown) live = undefined
+      record(l, true)
       return render()
     }
     const answer: Answer = { ...newAnswer(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
@@ -667,7 +674,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const check = stop.kind !== 'claim' && ft.text !== undefined ? verifyPlace(stop, ft.text) : undefined
   if (check && review && checkKey(f, stop) === key && JSON.stringify(check) !== JSON.stringify(checks.get(key))) (checks.set(key, check), renderSoon())
   const prev = ed.getModel()
-  const left = walkStop
+  const left = lastWalkStop
   if (prev !== model) {
     if (walkZone) {
       const { id } = walkZone
@@ -705,7 +712,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
       ed.changeViewZones((acc) => acc.layoutZone(id))
     }
   } else ed.changeViewZones((acc) => { walkZone = addZone(ed, acc, to, [note], 96) })
-  walkStop = stop
+  walkStop = lastWalkStop = stop
   fileCount.textContent = `${at + 1}/${total}`
   const paintMotion = (leftLine: number) => {
     const line = Math.min(leftLine, count)
@@ -768,15 +775,17 @@ export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), car
   if (!f || !s) return
   const scrollFrom = (target: number, cardHeight = 0) => {
     const viewport = diffEl.getBoundingClientRect()
-    const top = viewport.top + (card ? s.head.offsetHeight : 0)
+    const top = viewport.top + (card || s.host.hidden ? s.head.offsetHeight : 0)
     const height = Math.max(0, Math.min(viewport.top + diffEl.clientHeight, innerHeight) - top)
     const margin = Math.max(0, Math.min(height / 3, height - cardHeight))
     diffEl.scrollTo({ top: Math.max(0, diffEl.scrollTop + target - top - margin), behavior })
   }
   if (!s.editor || s.host.hidden) {
     const box = s.loose.querySelector(`#card-${CSS.escape(f.id)}`)
-    if (box && card) scrollFrom(box.getBoundingClientRect().top, box.getBoundingClientRect().height)
-    else box?.scrollIntoView({ block: 'center', behavior })
+    if (box) {
+      const { top, height } = box.getBoundingClientRect()
+      scrollFrom(top, height)
+    }
     return
   }
   const after = zoneAnchors(s.sides, [f])[0].afterLine
