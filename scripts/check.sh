@@ -53,6 +53,7 @@ if [ "$(uname)" = Darwin ]; then
     node scripts/shots/real.mjs off sample unified "$scene"
   done
   node scripts/shots/real.mjs off sandbox-pr1-finding unified walk-pr-import
+  GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks
   node scripts/shots/real.mjs active sample unified walk-motion
   node scripts/shots/real.mjs active sample unified walk-glide
   node scripts/shots/real.mjs active sample unified walk-anchor

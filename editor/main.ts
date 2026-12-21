@@ -1,6 +1,6 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
-import { type Decision, DISMISS_REASONS, type Finding, isOneSided, parseReview, readHead, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
+import { type Decision, DISMISS_REASONS, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, readHead, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
@@ -55,6 +55,15 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // only seeds it until the person picks one.
 type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; tab?: 'findings' | 'files'; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
+const markModes = ['dot', 'highlight', 'off'] as const
+const MARKS_KEY = 'selectionExplanationMarks'
+export let explanationMarks: typeof markModes[number] = 'dot'
+function cycleExplanationMarks() {
+  explanationMarks = markModes[(markModes.indexOf(explanationMarks) + 1) % markModes.length]!
+  void orca.storage.set(MARKS_KEY, explanationMarks).catch((e: unknown) => console.warn('explanation marks mode not saved', e))
+  render()
+  document.querySelector<HTMLElement>('.selection-marks-mode')?.focus()
+}
 const FOCUS_KEY = 'focusMode'
 export let focusMode = true // F: dim what is not under review and fold quiet context
 let prefsKey = ''
@@ -81,7 +90,7 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 async function loadPrefs(r: Review, still: () => boolean) {
   const key = viewKey(r)
   const get = (key: string) => orca.storage.get(key).catch(() => null)
-  const [saved, focus, layout] = (await Promise.all([get(key), get(FOCUS_KEY), get(DIFF_MODE_KEY)])) as [Partial<Prefs> | null, unknown, unknown]
+  const [saved, focus, layout, marks] = (await Promise.all([get(key), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY)])) as [Partial<Prefs> | null, unknown, unknown, unknown]
   const split = asMode(layout) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
   if (!still()) return
   prefsKey = key
@@ -92,6 +101,7 @@ async function loadPrefs(r: Review, still: () => boolean) {
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
   focusMode = focus !== false
   diffMode = split
+  explanationMarks = markModes.find((m) => m === marks) ?? 'dot'
 }
 export const viewState = (): ViewState => ({ mode: diffMode, overrides: prefs.overrides })
 export function setView(next: ViewState) {
@@ -987,6 +997,8 @@ export function render() {
       statusPill(r),
       button(t('focus.label'), { class: 'seg solo', 'aria-pressed': String(focusMode), title: t('focus.title'), 'aria-keyshortcuts': 'F' }, toggleFocus),
       h('div', { class: 'segmented', role: 'group', 'aria-label': t('diff.modeAria'), 'aria-keyshortcuts': 'S' }, seg('unified', t('diff.unified')), seg('split', t('diff.split'))),
+      button(t(`selectionMarks.${explanationMarks}`), { class: 'seg solo selection-marks-mode', title: `${t('selectionMarks.guide')} (M)`,
+        'aria-label': `${t('select.explanation')} · ${t(`selectionMarks.${explanationMarks}`)}`, 'aria-keyshortcuts': 'M' }, cycleExplanationMarks),
       cursor?.controls(),
       h('div', { class: 'meter', role: 'progressbar', 'aria-label': t('meter.aria'), 'aria-valuemin': '0', 'aria-valuemax': String(p.total), 'aria-valuenow': String(p.decided) }, h('span', { style: `width: ${p.total ? (100 * p.decided) / p.total : 0}%` }))
     )
@@ -1472,9 +1484,11 @@ function codeViews(): CodeView[] {
     if (!s.editor || s.host.hidden) continue
     const sides = s.sides
     const whole = { path, editor: s.editor.getModifiedEditor(), toModel: (n: number) => modelLine(sides, n), fromModel: (m: number) => sides.newNos[m - 1] }
-    views.push({ ...whole, side: 'new' })
-    // A deleted file's one editor shows its old side (numbered by old lines): base:… places land there too.
     if (s.section.classList.contains('deleted')) views.push({ ...whole, side: 'old' })
+    views.push({ ...whole, side: 'new' })
+    if (!s.split && !s.section.classList.contains('deleted')) views.push({ ...whole, side: 'old',
+      toModel: (n) => sides.pairs.find(([o]) => sides.oldNos[o - 1] === n)?.[1],
+      fromModel: (m) => sides.oldNos[(sides.pairs.find(([, n]) => n === m)?.[0] ?? 0) - 1] })
     if (s.split) views.push({ path, side: 'old', editor: s.editor.getOriginalEditor(), toModel: (n) => sides.oldNos.indexOf(n) + 1 || undefined, fromModel: (m) => sides.oldNos[m - 1] })
   }
   return views
@@ -1519,6 +1533,13 @@ function revealTarget(ref: AnchorRef) {
 }
 cursor = mountCursor({
   review: () => review,
+  saveExplanation(entry, source) {
+    if (!review || !sameReview(source, review) || docApi.readOnly) return
+    const next = { ...review, selectionExplanations: [...(review.selectionExplanations ?? []), entry] }
+    if (new TextEncoder().encode(serializeReview(next)).length > MAX_REVIEW_BYTES) return flash(t('error.tooBig'), 4000)
+    setReview(next)
+  },
+  cycleExplanationMarks,
   cost: () => costKey,
   current,
   walking: () => !!walk,

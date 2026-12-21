@@ -329,6 +329,11 @@ var en = {
   "start.title": "Where to start?",
   "start.keys": "Click = open \xB7 {n, plural, =1 {1} other {1\u2013#}} \xB7 Esc: don't show again",
   "help.button": "Guide",
+  "selectionMarks.off": "Off",
+  "selectionMarks.dot": "Gutter dots only",
+  "selectionMarks.highlight": "Highlight",
+  "selectionMarks.guide": "M changes how saved explanations are marked.",
+  "selectionMarks.changed": "Code changed",
   "help.title": "Show the guide again (H)",
   "help.again": "Show the guide again",
   "level.button": "Cursor guide: {level}",
@@ -1024,6 +1029,11 @@ var es = {
   "start.title": "\xBFPor d\xF3nde empezar?",
   "start.keys": "Clic = abrir \xB7 {n, plural, =1 {1} other {1\u2013#}} \xB7 Esc: no volver a mostrar",
   "help.button": "Gu\xEDa",
+  "selectionMarks.off": "Desactivado",
+  "selectionMarks.dot": "Solo puntos en el margen",
+  "selectionMarks.highlight": "Resaltado",
+  "selectionMarks.guide": "M cambia c\xF3mo se marcan las explicaciones guardadas.",
+  "selectionMarks.changed": "El c\xF3digo cambi\xF3",
   "help.title": "Ver la gu\xEDa otra vez (H)",
   "help.again": "Ver la gu\xEDa otra vez",
   "level.button": "Gu\xEDa del cursor: {level}",
@@ -1718,6 +1728,11 @@ var fr = {
   "start.title": "Par o\xF9 commencer ?",
   "start.keys": "Clic = ouvrir \xB7 {n, plural, =1 {1} other {1\u2013#}} \xB7 \xC9chap : ne plus afficher",
   "help.button": "Guide",
+  "selectionMarks.off": "D\xE9sactiv\xE9",
+  "selectionMarks.dot": "Points dans la marge",
+  "selectionMarks.highlight": "Surlignage",
+  "selectionMarks.guide": "M change le marquage des explications enregistr\xE9es.",
+  "selectionMarks.changed": "Code modifi\xE9",
   "help.title": "Revoir le guide (H)",
   "help.again": "Revoir le guide",
   "level.button": "Guide du curseur : {level}",
@@ -2412,6 +2427,11 @@ var ja = {
   "start.title": "\u3053\u3053\u304B\u3089\u59CB\u3081\u307E\u305B\u3093\u304B\uFF1F",
   "start.keys": "\u30AF\u30EA\u30C3\u30AF = \u79FB\u52D5 \xB7 {n, plural, =1 {1} other {1\u2013#}} \xB7 Esc \u3082\u3046\u8868\u793A\u3057\u306A\u3044",
   "help.button": "\u4F7F\u3044\u65B9",
+  "selectionMarks.off": "\u30AA\u30D5",
+  "selectionMarks.dot": "\u4F59\u767D\u306B\u70B9\u306E\u307F",
+  "selectionMarks.highlight": "\u30CF\u30A4\u30E9\u30A4\u30C8",
+  "selectionMarks.guide": "M \u30AD\u30FC\u3067\u4FDD\u5B58\u3057\u305F\u8AAC\u660E\u306E\u8868\u793A\u3092\u5207\u308A\u66FF\u3048\u307E\u3059\u3002",
+  "selectionMarks.changed": "\u30B3\u30FC\u30C9\u5909\u66F4\u6E08\u307F",
   "help.title": "\u4F7F\u3044\u65B9\u3092\u3082\u3046\u4E00\u5EA6\u898B\u308B (H)",
   "help.again": "\u4F7F\u3044\u65B9\u3092\u3082\u3046\u4E00\u5EA6\u898B\u308B",
   "level.button": "\u30AB\u30FC\u30BD\u30EB\u6848\u5185: {level}",
@@ -3106,6 +3126,11 @@ var ko = {
   "start.title": "\uC5EC\uAE30\uC11C \uC2DC\uC791\uD574\uBCFC\uAE4C\uC694?",
   "start.keys": "\uD074\uB9AD = \uC774\uB3D9 \xB7 {n, plural, =1 {1} other {1\u2013#}} \xB7 Esc \uB2E4\uC2DC \uC548 \uBCF4\uAE30",
   "help.button": "\uC0AC\uC6A9\uBC95",
+  "selectionMarks.off": "\uB054",
+  "selectionMarks.dot": "\uC5EC\uBC31 \uC810\uB9CC",
+  "selectionMarks.highlight": "\uD615\uAD11\uD39C",
+  "selectionMarks.guide": "M \uD0A4\uB85C \uC800\uC7A5\uD55C \uC124\uBA85\uC758 \uD45C\uC2DC \uBC29\uC2DD\uC744 \uBC14\uAFD4\uC694.",
+  "selectionMarks.changed": "\uCF54\uB4DC \uBC14\uB01C",
   "help.title": "\uC0AC\uC6A9\uBC95 \uB2E4\uC2DC \uBCF4\uAE30 (H)",
   "help.again": "\uC0AC\uC6A9\uBC95 \uB2E4\uC2DC \uBCF4\uAE30",
   "level.button": "\uCEE4\uC11C \uC548\uB0B4: {level}",
@@ -3800,6 +3825,11 @@ var pt = {
   "start.title": "Por onde come\xE7ar?",
   "start.keys": "Clique = abrir \xB7 {n, plural, =1 {1} other {1\u2013#}} \xB7 Esc: n\xE3o mostrar de novo",
   "help.button": "Guia",
+  "selectionMarks.off": "Desativado",
+  "selectionMarks.dot": "S\xF3 pontos na margem",
+  "selectionMarks.highlight": "Realce",
+  "selectionMarks.guide": "M muda a marca\xE7\xE3o das explica\xE7\xF5es salvas.",
+  "selectionMarks.changed": "O c\xF3digo mudou",
   "help.title": "Ver o guia de novo (H)",
   "help.again": "Ver o guia de novo",
   "level.button": "Guia do cursor: {level}",
@@ -4494,6 +4524,11 @@ var zh = {
   "start.title": "\u4ECE\u8FD9\u91CC\u5F00\u59CB\u770B\uFF1F",
   "start.keys": "\u70B9\u51FB = \u8DF3\u8F6C \xB7 {n, plural, =1 {1} other {1\u2013#}} \xB7 Esc \u4E0D\u518D\u663E\u793A",
   "help.button": "\u4F7F\u7528\u8BF4\u660E",
+  "selectionMarks.off": "\u5173\u95ED",
+  "selectionMarks.dot": "\u4EC5\u8FB9\u680F\u5706\u70B9",
+  "selectionMarks.highlight": "\u9AD8\u4EAE",
+  "selectionMarks.guide": "\u6309 M \u5207\u6362\u5DF2\u4FDD\u5B58\u89E3\u91CA\u7684\u6807\u8BB0\u65B9\u5F0F\u3002",
+  "selectionMarks.changed": "\u4EE3\u7801\u5DF2\u66F4\u6539",
   "help.title": "\u518D\u770B\u4E00\u904D\u4F7F\u7528\u8BF4\u660E (H)",
   "help.again": "\u518D\u770B\u4E00\u904D\u4F7F\u7528\u8BF4\u660E",
   "level.button": "\u5149\u6807\u5F15\u5BFC\uFF1A{level}",
@@ -5355,6 +5390,20 @@ function parseReview(text2) {
       if (id && file && ntext && nat && isLineNo(n.line))
         notes.push({ id, file, line: n.line, text: ntext, at: nat, ...n.exportToPr === true ? { exportToPr: true } : {}, ...unconfirmedOf(n) });
     });
+  const selectionExplanations = /* @__PURE__ */ new Map();
+  if (data.selectionExplanations !== void 0 && !Array.isArray(data.selectionExplanations)) err("$.selectionExplanations: expected an array");
+  else for (const entry of data.selectionExplanations ?? []) {
+    if (!isObj3(entry)) {
+      err("$.selectionExplanations: expected an object");
+      continue;
+    }
+    const { id, path, side, line, endLine, col, endCol, head: head2, code, summary: summary2, text: text3 } = entry;
+    if (typeof id !== "string" || !id || selectionExplanations.has(id) || !isRepoPath(path) || side !== "old" && side !== "new" || !isLineNo(line) || !isLineNo(endLine) || !isLineNo(col) || !isLineNo(endCol) || endLine < line || line === endLine && endCol <= col || typeof head2 !== "string" || typeof code !== "string" || typeof summary2 !== "string" || !summary2 || typeof text3 !== "string" || !text3) {
+      err("$.selectionExplanations: invalid entry");
+      continue;
+    }
+    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, code, summary: summary2, text: text3 });
+  }
   const opt = (o, k) => typeof o[k] === "string" && o[k].trim() ? { [k]: o[k] } : {};
   let createdBy;
   if (data.createdBy !== void 0) {
@@ -5442,7 +5491,7 @@ function parseReview(text2) {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...delivering ? { delivering } : {}, ...rid ? { id: rid } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...selectionExplanations.size ? { selectionExplanations: [...selectionExplanations.values()] } : {}, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...delivering ? { delivering } : {}, ...rid ? { id: rid } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
     ...repaired.length ? { repaired } : {}
   };
 }

@@ -68,7 +68,7 @@ Run **Verdict: open pull request…** and paste a PR's URL or number. You can vi
 - Select lines to ask an agent about them; the answer shows under the lines.
 - When the PR gets new commits, **Refresh** moves the review to the new head, keeps your decisions and text, and marks any suggested edit or note whose place it could not confirm.
 
-The **agent cursor**, a second pointer that never moves yours, shows where to look. With a review open, it can suggest where to start and summarize the diff as you browse. Select code for an explanation, nearby review decisions and Git history. The cursor uses **Detailed** by default. If it feels too busy, choose **Minimal** or **Off** from **Cursor guide** in the header, or press `L` to cycle levels.
+The **agent cursor**, a second pointer that never moves yours, shows where to look. With a review open, it can suggest where to start and summarize the diff as you browse. Select code for an explanation, nearby review decisions and Git history. Click the gutter dot to reopen a saved explanation. Press `M` to change how explanations are marked. The cursor uses **Detailed** by default. If it feels too busy, choose **Minimal** or **Off** from **Cursor guide** in the header, or press `L` to cycle levels.
 
 ## Commands
 

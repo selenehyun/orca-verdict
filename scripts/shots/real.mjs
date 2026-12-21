@@ -1168,7 +1168,7 @@ if (process.argv[5] === 'gh') {
     console.log('PASS: selection corners meet all five selection edges with no notch')
     process.exit(0)
   }
-  if (scene === 'selection') {
+  if (scene === 'selection' || scene === 'selection-marks') {
     const line = 'item.price * Math.max'
     await scrollTo('.editor.modified .view-line', 'Math.max')
     await sleep(450)
@@ -1200,6 +1200,55 @@ if (process.argv[5] === 'gh') {
     await sleep(140)
     await shot('selection-reading')
     await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')", 24_000)
+    if (scene === 'selection-marks') {
+      const dot = '.selection-mark-gutter .selection-mark-dot[data-line="5"]'
+      const ink = '.selection-mark-ink'
+      const saved = '.ac-selection:not([hidden]) [role=status]'
+      const has = (sel) => `!!document.querySelector(${JSON.stringify(sel)})`
+      const text = (sel) => `document.querySelector(${JSON.stringify(sel)})?.textContent.trim()`
+      const answer = await ev(text(saved))
+      await key('Escape', 'Escape')
+      await until(`${has(dot)} && !${has(ink)} && ${text('.selection-marks-mode')} === '여백 점만'`, 3000)
+      await shot('selection-marks-dot')
+      await key('m', 'KeyM')
+      await until(`${has(ink)} && ${text('.selection-marks-mode')} === '형광펜'`, 3000)
+      await until(`[...document.querySelectorAll('${ink}')].map(x => x.textContent).join('') === 'Math.max'`, 1000)
+      await shot('selection-marks-highlight')
+      await key('m', 'KeyM')
+      await until(`!document.querySelector('.selection-mark-dot, ${ink}') && ${text('.selection-marks-mode')} === '끔'`, 3000)
+      await press('.selection-marks-mode')
+      await until(has(dot), 3000)
+      await key('m', 'KeyM')
+      await until(has(ink), 3000)
+      await ev('window.__ackBuffer()')
+      await cdp('Page.reload')
+      await until(`${has(dot)} && ${has(ink)} && ${text('.selection-marks-mode')} === '형광펜'`, 12000)
+      const calls = () => ev('window.__log.filter(e => e.selectionId).length')
+      const reopen = async (sel) => {
+        await press(sel)
+        await until(`${text(saved)} === ${JSON.stringify(answer)}`, 3000)
+        await sleep(550)
+        if (await calls()) throw new Error('Reopening a saved explanation requested a model answer')
+      }
+      await reopen(dot)
+      await key('Escape', 'Escape')
+      await reopen(ink)
+      await key('Escape', 'Escape')
+      const edited = await ev(`(() => {
+        const r = JSON.parse(window.__ackBuffer())
+        const line = r.files.find(f => f.path === 'src/cart.ts').hunks.flatMap(h => h.lines).find(x => x.newNo === 5)
+        line.text = line.text.replace('Math.max', 'Math.min')
+        window.__replace(JSON.stringify(r))
+        return line.text.includes('Math.min')
+      })()`)
+      if (!edited) throw new Error('Seeded text change was not applied')
+      await until(`document.querySelector('${dot}')?.title.startsWith('코드 바뀜 · ')`, 3000)
+      await reopen(dot)
+      await until(`${text('.ac-selection-stale:not([hidden])')} === '코드 바뀜'`, 3000)
+      await shot('selection-marks-changed')
+      console.log('PASS selection-marks: default, highlight, off, reload, model-free reopening, changed code')
+      process.exit(0)
+    }
     if (process.env.SELECTION_SLOW) {
       const calls = await ev("window.__log.filter(e => e.selectionId)")
       const ready = await ev("window.__log.find(e => e.directorReady)?.directorReady")

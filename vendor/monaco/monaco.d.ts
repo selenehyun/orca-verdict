@@ -92,7 +92,11 @@ export declare namespace editor {
   type IContentWidgetPosition = { position: { lineNumber: number; column: number } | null; preference: number[] }
   type IContentWidget = { getId(): string; getDomNode(): HTMLElement; getPosition(): IContentWidgetPosition | null }
   const ContentWidgetPositionPreference: { EXACT: 0; ABOVE: 1; BELOW: 2 }
+  const GlyphMarginLane: { Left: 1; Center: 2; Right: 3 }
+  type IGlyphMarginWidget = { getId(): string; getDomNode(): HTMLElement; getPosition(): { lane: number; range: IRange; zIndex: number } }
   type ICodeEditor = {
+    addGlyphMarginWidget(widget: IGlyphMarginWidget): void
+    removeGlyphMarginWidget(widget: IGlyphMarginWidget): void
     addContentWidget(widget: IContentWidget): void
     layoutContentWidget(widget: IContentWidget): void
     removeContentWidget(widget: IContentWidget): void

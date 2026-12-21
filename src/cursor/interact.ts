@@ -5,7 +5,7 @@
 import { PRIORITY, type AnchorRef, type Cue, type Side } from './cue'
 import { atLeast, shorten } from './rules'
 import type { Level } from './screen'
-import type { ReviewFile } from '../format'
+import { readHead, type Review, type ReviewFile, type SelectionExplanation } from '../format'
 import { t } from '../i18n'
 import { promptPath } from '../pr-digest'
 
@@ -20,6 +20,7 @@ export type Selected = {
   endLine?: number
   /** Where the text starts in `line` (1-based): which of two equal values was picked. */
   col?: number
+  endCol?: number
   /** The card the text is in (card/step selections). */
   findingId?: string
 }
@@ -99,6 +100,20 @@ export function sideLines(file: ReviewFile, side: Side): Map<number, string> {
     }
   return out
 }
+
+export const selectionHead = (r: Review) => r.github?.headSha ?? readHead(r.repo) ?? ''
+
+export function rangeCode(file: ReviewFile | undefined, range: Pick<SelectionExplanation, 'side' | 'line' | 'endLine' | 'col' | 'endCol'>): string | undefined {
+  if (!file) return
+  const { side, line, endLine, col, endCol } = range
+  const lines = sideLines(file, side)
+  if (!lines.has(line) || !lines.has(endLine)) return
+  return [...lines].filter(([n]) => n >= line && n <= endLine)
+    .map(([n, text]) => text.slice(n === line ? col - 1 : 0, n === endLine ? endCol - 1 : undefined)).join('\n')
+}
+
+export const selectionChanged = (r: Review, x: SelectionExplanation) =>
+  selectionHead(r) !== x.head || rangeCode(r.files.find((f) => f.path === x.path), x)  !== x.code
 
 /** The changed line paired with this one on the other side: the i-th removed line of a change block
  *  with its i-th added line. Context and unpaired lines have none. */

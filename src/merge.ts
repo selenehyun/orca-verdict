@@ -183,12 +183,14 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean, 
     const fix = o.fix && m.fix && o.fix.at === m.fix.at && !same(judged, m.fix.verdict) && (mineDecides || same(judged, o.fix.verdict)) ? { ...o.fix, verdict: m.fix.verdict } : o.fix
     return { ...rest, ...(fix ? { fix } : {}), ...(decision ? { decision } : {}), ...(undoneAt ? { undoneAt } : {}), thread: unionById(b?.thread ?? [], o.thread, m.thread), ...(explain ? { explain } : {}) }
   })
+  const selectionExplanations = unionById(base.selectionExplanations ?? [], outside.selectionExplanations ?? [], mine.selectionExplanations ?? [])
   const merged: Review = {
     ...outside,
     ...(checks ? { checks } : {}),
     ...(moved ? { files: mine.files, github: mine.github, ...(mine.repo && !same(mine.repo, base.repo) ? { repo: mine.repo } : {}), ...(mine.title !== base.title ? { title: mine.title } : {}), ...(mine.summary !== base.summary ? { summary: mine.summary } : {}) } : {}),
     status: mine.status !== base.status ? mine.status : outside.status,
     notes: unionById(base.notes, outside.notes, mine.notes),
+    ...(selectionExplanations.length ? { selectionExplanations } : {}),
     findings
   }
   // Read at the commits the disk's review names still; else they are read again (editor/main.ts show).

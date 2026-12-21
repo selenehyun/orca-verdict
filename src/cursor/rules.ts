@@ -194,7 +194,7 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
   const level = el('header.level')
   steps.unshift((s) => [
     { form: 'spotlight', target: level, dim: level, durationMs: 650 },
-    { form: 'label', target: level, dim: level, text: `${t('cue.levelGuide')} ${s}`, until: 'input', durationMs: 6000 }
+    { form: 'label', target: level, dim: level, text: `${t('cue.levelGuide')} ${t('selectionMarks.guide')} ${s}`, until: 'input', durationMs: 6000 }
   ])
   return steps.flatMap((make, i) => make(`${i + 1}/${steps.length}`).map((c, j) => ({ ...c, id: `tutorial:${i + 1}:${j}`, priority: P })))
 }

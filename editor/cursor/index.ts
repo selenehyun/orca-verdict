@@ -6,7 +6,7 @@ import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } 
 import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape } from '../../src/cursor/geometry'
 import { guideFrame, isJumpKey } from '../../src/cursor/geometry'
 import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
-import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
+import { instantFor, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep } from '../../src/cursor/rules'
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, type HunkInView } from '../../src/cursor/pr-signals'
 import { codeLines, prDigest, type PrDigest } from '../../src/pr-digest'
@@ -15,9 +15,9 @@ import { asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, t
 import { findingState, progress } from '../../src/decisions'
 import { claimOf, type Stop } from '../../src/explain'
 import { looseHunks } from '../../src/decisions'
-import { levelOf, readHead } from '../../src/format'
+import { levelOf } from '../../src/format'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
-import type { Finding, GithubSource, Review, ReviewFile } from '../../src/format'
+import type { Finding, GithubSource, Review, ReviewFile, SelectionExplanation } from '../../src/format'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import { newId } from '../diff'
 import { onFrame, paced, sent, tab } from '../pending'
@@ -30,6 +30,8 @@ import * as monaco from '../../vendor/monaco/monaco.js'
 
 export type CursorHost = AnchorHost & {
   review(): Review | undefined
+  saveExplanation(entry: SelectionExplanation, source: Review): void
+  cycleExplanationMarks(): void
   /** Its ledger key: what the director costs is booked there. */
   cost(): string
   current(): Finding | undefined
@@ -54,6 +56,7 @@ export type CursorHost = AnchorHost & {
 export type CursorApi = {
   signal(e: CursorEvent): void
   /** The header's cursor controls (the same element each time, so an open menu survives renders). */
+  reopenExplanation(entry: SelectionExplanation, fallback?: HTMLElement): void
   controls(): HTMLElement
   /** After the page re-rendered: targets may have new elements or moved. */
   refresh(): void
@@ -163,7 +166,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
   }
   /** The commit the review shows. */
-  const headOf = (r: Review) => r.github?.headSha ?? readHead(r.repo) ?? ''
+  const headOf = selectionHead
   const headNow = () => ((r) => (r ? headOf(r) : ''))(host.review())
   /** Browsing: hunk `index` of `path` as the director and the rules see it. */
   function prHunk(path: string, index: number) {
@@ -284,7 +287,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const o = offerRect()
     return t ? { ...t, avoid: [...keepClear(), ...(o ? [o] : [])] } : undefined
   }
-  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done' }
+  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation }
   let answer: SelectionAnswer | undefined
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
@@ -295,6 +298,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   card.setAttribute('aria-label', t('select.explanation'))
   const meaning = document.createElement('div')
   meaning.setAttribute('role', 'status')
+  const stale = document.createElement('small')
+  stale.className = 'ac-selection-stale'
   const details = document.createElement('details')
   const summary = document.createElement('summary')
   const history = document.createElement('div')
@@ -307,7 +312,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   retry.type = question.type = 'button'
   actions.append(question, retry)
   details.append(summary, history)
-  card.append(meaning, actions, details)
+  card.append(stale, meaning, actions, details)
   document.body.append(card)
   details.addEventListener('toggle', placeSelection)
   retry.onclick = () => {
@@ -361,7 +366,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   function placeSelection() {
     if (!answer) return
-    const at = selectionText()
+    const fallback = answer.fallback?.getBoundingClientRect()
+    const at = selectionText() ?? (fallback?.width ? { text: toRect(fallback), line: fallback.height } : null)
     const view = anchors.view()
     const visible = at && !holdBack() && at.text.y + at.text.h >= view.y && at.text.y <= view.y + view.h
     if (!answerRenderer) return
@@ -369,7 +375,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!visible || !at) return
     answerRenderer.el.hidden = false
     card.hidden = false
-    const { first, last } = signals.selectionEdges() ?? { first: at.text, last: at.text }
+    const { first, last } = (!answer.saved && signals.selectionEdges()) || { first: at.text, last: at.text }
     const center = (row: Rect) => Math.max(view.x, Math.min(view.x + view.w, row.x + row.w / 2))
     // Leave room to grow inward from the selected point even in a narrow diff pane.
     const inwardWidth = (row: Rect) => Math.max(center(row) - view.x, view.x + view.w - center(row))
@@ -398,7 +404,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const shape = { x, y, w, h, r1: !above && !right ? 0 : 12, r2: !above && right ? 0 : 12, r3: above && right ? 0 : 12, r4: above && !right ? 0 : 12, fill: 1, op: 1 }
     answerRenderer.selection(shape, dot, { x: tx, y: ty, w: 0, h: 0 }, answerRenderer === fork && renderer.visible ? renderer.box() : undefined)
   }
-  function showSelection(e: Extract<CursorEvent, { kind: 'select' }>) {
+  function showSelection(e: Extract<CursorEvent, { kind: 'select' }>, saved?: SelectionExplanation, fallback?: HTMLElement) {
     const { sel } = e
     const r = host.review()
     const f = r?.files.find((f) => f.path === sel.path)
@@ -407,14 +413,21 @@ export function mountCursor(host: CursorHost): CursorApi {
     const busy = renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk())
     answerRenderer ??= busy ? (fork ??= new CursorRenderer()) : renderer
     if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
-    const a = answer = { event: e, id: newId(), head, phase: 'queued' }
+    const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback }
+    stale.hidden = !saved || !r || !selectionChanged(r, saved)
+    stale.textContent = t('selectionMarks.changed')
     question.textContent = t('select.ask')
     retry.textContent = t('select.retry')
     summary.textContent = t('select.trace')
     details.open = false
     details.hidden = !sel.path || !sel.side || !sel.line
     history.textContent = t('select.reading')
-    void explainSelection(a)
+    if (saved) {
+      meaning.textContent = saved.text
+      meaning.setAttribute('aria-busy', 'false')
+      retry.hidden = true
+      placeSelection()
+    } else void explainSelection(a)
     if (!sel.path || !sel.side || !sel.line) return
     const mergeBase = r?.github?.mergeBase ?? r?.repo?.mergeBase
     const base = old && !mergeBase ? r?.github?.baseSha ?? r?.repo?.base : undefined
@@ -472,7 +485,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     a.phase = 'running'
     const s = screen(a.event)
     const sel = a.event.sel
-    const file = host.review()?.files.find((f) => f.path === sel.path)
+    const source = host.review()
+    const file = source?.files.find((f) => f.path === sel.path)
     const nearby = file && sel.side && sel.line ? sideLines(file, sel.side) : undefined
     const lines = sel.line && nearby ? [...nearby].filter(([n]) => n >= sel.line! - 5 && n <= Math.min(sel.endLine ?? sel.line!, sel.line! + 12) + 5).map(([n, text]) => `${n} ${text}`) : []
     const context = lines.length ? codeLines(lines.join('\n')) : undefined
@@ -490,6 +504,15 @@ export function mountCursor(host: CursorHost): CursorApi {
     else if (meaning.textContent === waiting) return selectionFallback(a)
     meaning.setAttribute('aria-busy', 'false')
     placeSelection()
+    const { path, side, line, endLine = line, col, endCol } = sel
+    const explained = meaning.textContent?.trim()
+    if (!source || !explained || sel.where !== 'code' || !path || !side || !line || !endLine || !col || !endCol) return
+    const range = { path, side, line, endLine, col, endCol }
+    const code = rangeCode(file, range)
+    if (!code || (line === endLine && endCol <= col)) return
+    const short = explained.replace(/\s+/g, ' ')
+    const summary = short.length > 140 ? short.slice(0, 139) + '…' : short
+    host.saveExplanation({ ...range, id: a.id, head: a.head, code, summary, text: explained }, source)
   }
   function clearSelection() {
     closeSelectionAnswer()
@@ -1388,6 +1411,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || host.blocked() || (menu.hidden && inPopup(e))) return
     if (e.key === 'h' || e.key === 'H') e.repeat || startTutorial(true)
+    else if (e.key === 'm' || e.key === 'M') e.repeat || host.cycleExplanationMarks()
     else if (e.key === 'l' || e.key === 'L') e.repeat || setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length])
     else return
     e.preventDefault()
@@ -1462,6 +1486,14 @@ export function mountCursor(host: CursorHost): CursorApi {
         }, 700)
       }
       onEvent(e)
+    },
+    reopenExplanation(entry, fallback) {
+      if (holdBack()) return
+      signals.dismissSelection()
+      clearSelection()
+      const { path, side, line, endLine, col, endCol, code } = entry
+      selected = { where: 'code', how: 'click', text: code.slice(0, 4000), path, side, line, endLine, col, endCol }
+      showSelection({ kind: 'select', sel: selected }, entry, fallback)
     },
     controls: () => (drawnIn !== locale() && renderControls(), ctl),
     user: onUser,

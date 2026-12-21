@@ -3,7 +3,7 @@ import { REVIEW_EXT } from '../../src/build.mjs'
 // browser tab, away from the owner's Orca window. The director is stubbed (see ?director=).
 const q = new URLSearchParams(location.search)
 const file = q.get('file') ?? `sample${REVIEW_EXT}`
-let text = await (await fetch('./' + file)).text()
+let text = (q.get('persist') === 'marks' && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
 // ?nohunks=1: the diff is read from the workspace after open (review.refreshDiff), as for a review the agent wrote
 // without hunks; =fail: that read fails the first time.
 // =norepo: no repo either, so nothing can read them.
@@ -145,6 +145,7 @@ globalThis.orca = {
       window.__ackBuffer = () => {
         const content = encode(value)
         decode(content)
+        if (q.get('persist') === 'marks') sessionStorage.setItem('review-document', content.text)
         return content.text
       }
       window.__replace = (t) => {

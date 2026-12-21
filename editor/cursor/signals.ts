@@ -212,14 +212,14 @@ export class Signals {
       const w = source === 'mouse' ? model.getWordAtPosition({ lineNumber: sel.startLineNumber, column: sel.startColumn }) : null
       const line = cv.fromModel(sel.startLineNumber)
       if (w) end.column = w.endColumn
-      if (w && line) next = { how: this.clicks >= 2 ? 'double' : 'click', text: w.word, where: 'code', path: cv.path, side: cv.side, line, endLine: line, col: w.startColumn }
+      if (w && line) next = { how: this.clicks >= 2 ? 'double' : 'click', text: w.word, where: 'code', path: cv.path, side: cv.side, line, endLine: line, col: w.startColumn, endCol: w.endColumn }
     } else {
       const text = model.getValueInRange(sel).slice(0, TEXT_MAX)
       // A drag that ends at column 1 does not take that line.
       const last = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
       const line = fileLine(cv, sel.startLineNumber, 1)
       const endLine = fileLine(cv, last, -1)
-      if (text.trim() && line) next = { how: this.clicks >= 2 && !/\s/.test(text.trim()) ? 'double' : 'drag', text, where: 'code', path: cv.path, side: cv.side, line, endLine: Math.max(line, endLine ?? line), col: sel.startColumn }
+      if (text.trim() && line) next = { how: this.clicks >= 2 && !/\s/.test(text.trim()) ? 'double' : 'drag', text, where: 'code', path: cv.path, side: cv.side, line, endLine: Math.max(line, endLine ?? line), col: cv.fromModel(sel.startLineNumber) ? sel.startColumn : 1, endCol: last === sel.endLineNumber && cv.fromModel(last) ? sel.endColumn : model.getLineMaxColumn(cv.toModel(endLine ?? line) ?? last) }
     }
     return next
   }
