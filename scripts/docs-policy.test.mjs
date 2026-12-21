@@ -64,7 +64,19 @@ test('README exceptions and screenshot skip use the committed diff', (t) => {
   put('bin/gh', `#!/bin/sh
 case "$1 $2" in
   'pr list') printf '%s\n' 27 ;;
+  'pr view')
+    if [ ! -f "$MERGE_LOG.seen" ]; then
+      : > "$MERGE_LOG.seen"
+      git rev-parse main
+    else
+      : > "$MERGE_LOG.synced"
+      git rev-parse refs/remotes/origin/bot/refresh-readme-images
+    fi ;;
   'pr merge')
+    if [ ! -f "$MERGE_LOG.synced" ]; then
+      printf '%s\n' 'GraphQL: expected head oid does not match the current head oid' >&2
+      exit 1
+    fi
     printf '%s\n' "$*" >> "$MERGE_LOG"
     if [ "$4" = --auto ]; then printf '%s\n' "$MERGE_ERROR" >&2; exit 1; fi ;;
   *) exit 2 ;;
