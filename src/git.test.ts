@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { findCli } from './director'
 import { execProgram, findPrograms, outside, spawnCli, starts, gitChangedSince, gitDiff, gitShow, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run } from './git'
 import { ownFiles, sideText } from './gh-model'
-import { diffTexts, ghExec } from './github'
+import { diffTexts, GhError, ghExec } from './github'
 import { makeRepo } from './test-repo'
 
 test('parses a unified diff into files, hunks and line numbers', () => {
@@ -171,6 +171,13 @@ test('git and gh run from a PATH folder named in full, outside the checkout, exe
     assert.equal(await run(pkg, ['--version']), `good ${kept}`)
     const gh = ghExec(pkg)
     assert.equal((await gh(['--version'])).stdout, `good ${kept}`)
+    let checked = false
+    const guarded = ghExec(pkg, undefined, () => {
+      if (checked) throw new GhError('changed', 'the branch PR choice')
+      checked = true
+    })
+    assert.equal((await guarded(['--version'])).stdout, `good ${kept}`)
+    await assert.rejects(guarded(['--version'], undefined, true), /gh.err.changed/)
     await program(join(dir, 'later'))
     assert.equal(await run(pkg, ['--version']), `later ${kept}`)
     assert.equal((await gh(['--version'])).stdout, `later ${kept}`)

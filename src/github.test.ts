@@ -31,6 +31,17 @@ const threadList = (nodes: unknown[]) => http(200, { data: { repository: { pullR
 /** A draft comment from its short name here, `id@updatedAt` (`=body`); after a `#`, the review's own body. */
 const draftNode = (name: string) => ({ id: name.split('@')[0], updatedAt: name.split(/[@=]/)[1], body: name.split('=')[1] ?? '' })
 const prNow = (p: PrMeta, comment?: unknown) => http(200, { data: { viewer: { login: p.viewer }, ...(comment ? { comment } : {}), repository: { pullRequest: { id: p.id, number: 7, url: p.url, title: 't', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: p.baseSha, baseRefName: p.baseRef, headRefOid: p.headSha, headRefName: 'b', reviews: { nodes: p.pending ? [{ id: p.pending.id, body: p.pending.mark?.split('#')[1] ?? '', commit: p.pending.commit ? { oid: p.pending.commit } : null, comments: { totalCount: p.pending.count, nodes: p.pending.mark?.split('#')[0] ? [draftNode(p.pending.mark.split('#')[0]!)] : [] } }] : [] } } } } })
+
+test('a superseded branch choice prevents opening a pending review for a new comment', async () => {
+  const { exec, calls } = fake((c) => c.query?.includes('reviewThreads') ? threadList([]) : prNow(pr))
+  const gh = new GitHub((args, stdin, write) => {
+    if (write) throw new GhError('changed', 'the branch PR choice')
+    return exec(args, stdin)
+  })
+  const send = () => mutate(gh, ref, { viewer: pr.viewer, expectedHead: pr.headSha, diff: { head: pr.headSha, baseSha: pr.baseSha }, pending: null }, { op: 'thread', path: 'a.ts', body: 'review note' })
+  await assert.rejects(send, /gh.err.changed/)
+  assert.deepEqual(calls.filter((c) => c.query?.startsWith('mutation')), [])
+})
 /** Sends `m` while GitHub is as `at` says (one list read changes it to `at.then`), from a screen that shows it so but
  *  for `seen`. `route` answers from the first write on; `calls` holds those, `reads` what was read before. */
 type At = { pr?: PrMeta; then?: PrMeta; comment?: { body: string; state: string } | null; threads?: unknown[]; reviews?: unknown[]; mergeBase?: string; /** The account a read after the write is made under. */ viewer?: string }
@@ -300,6 +311,25 @@ test('a thread GitHub refuses deletes the pending review this call opened, only 
   assert.ok(!unread.calls.some((c) => c.query?.includes('deletePullRequestReview(')), 'unreadable: kept, it may hold drafts added on the web')
 })
 
+test('a refused thread still deletes the verified empty review this request opened', async () => {
+  let opened = false
+  const { exec, calls } = fake((c) => {
+    if (c.query?.includes('addPullRequestReview(')) {
+      opened = true
+      return http(200, { data: { addPullRequestReview: { pullRequestReview: { id: 'PRR_1' } } } })
+    }
+    if (c.query?.includes('deletePullRequestReview(')) return http(200, { data: {} })
+    if (c.query?.includes('reviewThreads')) return threadList([])
+    return prNow(opened ? { ...pr, pending: { id: 'PRR_1', count: 0, commit: pr.headSha } } : pr)
+  })
+  const gh = new GitHub((args, stdin, guardWrite) => {
+    if (guardWrite && opened) throw new GhError('changed', 'the branch PR choice')
+    return exec(args, stdin)
+  })
+  await assert.rejects(mutate(gh, ref, { viewer: pr.viewer, expectedHead: pr.headSha, diff: { head: pr.headSha, baseSha: pr.baseSha }, pending: null }, { op: 'thread', path: 'a.ts', body: 'review note' }), /gh.err.changed/)
+  assert.deepEqual(calls.filter((c) => c.query?.includes('deletePullRequestReview(')).map((c) => c.vars), [{ review: 'PRR_1' }])
+})
+
 test('unknown outcome: read back once — done is done, not done says so, a failed read stays unknown; never resent', async () => {
   const review = (id: number) => ({ id: `R${id}`, author: { login: 'me' }, body: 'hello', state: 'APPROVED', commit: { oid: pr.headSha } })
   const run = async (m: Mutation, readBack: 'done' | 'not' | 'fail') => {
@@ -355,7 +385,7 @@ test('prMeta asks for the PR body only when told to, and keeps it only when ther
   const many = (updatedAt: string) => {
     const page = (ids: string[], at: string, before: string | null) => ({ totalCount: 101, nodes: ids.map((id) => ({ id, updatedAt: at })), pageInfo: { hasPreviousPage: !!before, startCursor: before } })
     Object.assign(drafts.data.repository.pullRequest.reviews, { nodes: [{ id: 'R', comments: page(['C2', 'C101'], '2026-12-18T00:00:00Z', 'cur2') }] })
-    return fake((c) => http(200, c.vars!.before === 'cur2' ? { data: { node: { comments: page(['C1'], updatedAt, null) } } } : drafts))
+    return fake((c) => http(200, c.vars!.before === 'cur2' ? { data: { viewer: drafts.data.viewer, node: { comments: page(['C1'], updatedAt, null) } } } : drafts))
   }
   const paged = many('2026-12-20T00:00:00Z')
   const all = await pendingOf(paged)
@@ -395,7 +425,7 @@ test('a lost discard is done only when one answer shows the same account, the PR
   assert.equal(await discard({ repository: null, node: null }, [gone]), 'unknownOutcome')
   assert.equal(await discard(null, [gone]), 'unknownOutcome')
   // The review itself must be told gone: not missing from the answer, nor beside another error, nor an error about something else.
-  for (const [data, errors] of [[here, [gone]], [here, undefined], [{ ...here, node: null }, [gone, { type: 'FORBIDDEN', path: ['node'], message: 'no' }]], [{ ...here, node: null }, [gone, { type: 'NOT_FOUND', path: ['repository'], message: 'no' }]], [{ ...here, node: null }, [{ type: 'NOT_FOUND', message: 'no' }]]] as const)
+  for (const [data, errors] of [[here, [gone]], [here, undefined], [{ ...here, node: null }, [gone, { type: 'FORBIDDEN', path: ['node'], message: 'no' }]], [{ ...here, node: null }, [gone, { type: 'NOT_FOUND', path: ['repository'], message: 'no' }]], [{ ...here, node: null }, [{ type: 'NOT_FOUND', message: 'no' }]], [{ ...here, node: {} }, undefined]] as const)
     assert.equal(await discard(data, errors as unknown[] | undefined), 'unknownOutcome', JSON.stringify([data, errors]))
   // Published on the web: not a discard. Still a draft: not done.
   assert.equal(await discard({ ...here, node: { state: 'COMMENTED' } }), 'changed')
@@ -489,6 +519,27 @@ test('a PR too big for one review file still opens: its biggest files without th
   assert.deepEqual(r.files.map((f) => [f.path, f.note, f.hunks!.length]), [['big.ts', 'missing', 0], ['small.ts', undefined, 1], ['mid.ts', undefined, 1]])
   const text = serializeReview(r)
   assert.ok(text.length < 8 * 1024 * 1024 && parseReview(text).ok)
+})
+
+test('the size of a new PR review is counted whole, as it is written: lines are left out only past 7 MiB, so findings have room, and long paths left without lines count too', async () => {
+  const sha = (c: string) => c.repeat(40)
+  const build = async (files: { path: string; chars: number }[]) => {
+    const { exec } = fake((c) => {
+      if (c.path === 'repos/o/r/pulls/7') return http(200, { title: 'T', body: null, html_url: 'https://github.com/o/r/pull/7', changed_files: files.length, head: { sha: sha('a') }, base: { sha: sha('b'), ref: 'main' } })
+      if (c.path.includes('/files')) return http(200, files.map((f) => ({ filename: f.path, status: 'modified', additions: 1, deletions: 0, changes: 1, patch: `@@ -0,0 +1 @@\n+${'x'.repeat(f.chars)}` })))
+      return http(200, { merge_base_commit: { sha: sha('c') } })
+    })
+    const r = await buildRemoteReview(new GitHub(exec), ref)
+    return { size: new TextEncoder().encode(serializeReview(r)).length, cut: r.files.filter((f) => f.note === 'missing').length }
+  }
+  const many = (last: number) => Array.from({ length: 2000 }, (_, i) => ({ path: `f${i}.ts`, chars: i === 1999 ? last : 3300 }))
+  const some = await build(many(1))
+  assert.equal(some.cut, 0)
+  assert.deepEqual(await build(many(1 + 7_340_032 - some.size)), { size: 7_340_032, cut: 0 })
+  const over = await build(many(2 + 7_340_032 - some.size))
+  assert.ok(over.cut > 0 && over.size < 7_340_032, JSON.stringify(over))
+  const long = await build(Array.from({ length: 2800 }, (_, i) => ({ path: `${'d'.repeat(900)}/${i}.ts`, chars: 9000 })))
+  assert.ok(long.cut > 0 && long.size <= 8_388_608, JSON.stringify(long))
 })
 
 test("the repo of a bare PR number is the one gh resolves here; none is not an error", async () => {

@@ -44,8 +44,8 @@ type Big = 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fres
 /** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
 export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
   await bound(name, input)
-  // gh.lines' asks can grow past a message: its input crosses in pieces too.
-  const got = (await (name === 'gh.lines' || name === 'review.reload' ? sent(name, input as never, options) : frameRequest(name as Big, input as never, options))) as Partial<Parts>
+  // These inputs (the places asked about, the files to keep) can grow past a message: they cross in pieces too.
+  const got = (await (name === 'gh.lines' || name === 'gh.fresh' || name === 'review.reload' ? sent(name, input as never, options) : frameRequest(name as Big, input as never, options))) as Partial<Parts>
   if (typeof got.parts !== 'string') return got as Exclude<PluginRequestOutput<K>, Parts>
   let text = ''
   for (let offset: number | undefined = 0; offset !== undefined; ) {

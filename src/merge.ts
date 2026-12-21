@@ -1,14 +1,16 @@
 // Three-way merge of a review by id: the editor's outside-write merge (editor/sync.ts) and the worker's
 // direct write at hand-off (src/handoff.ts) use the same rules.
-import { type Answer, type Finding, parseReview, type ParseResult, type Review, type ReviewFile, serializeReview, type Step } from './format'
-import { carryReview, type Held } from './gh-model'
+import { type Answer, type Finding, parseReview, type Review, type ReviewFile, serializeReview, type Step } from './format'
+import { carryReview, type Held, sized } from './gh-model'
 import { outlasts, putBack, time, unchanged } from './decisions'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
+/** What tells a review from another. */
+export type Named = Pick<Review, 'id' | 'title'> & { findings: { id: string }[] }
 /** Whether two texts of one file are the same review, by id. One written without an id can be retitled or get one: it is
  *  another review only with another title and none of the findings. */
-export const sameReview = (a: Review, b: Review) => (a.id && b.id ? a.id === b.id : a.title === b.title || a.findings.some((f) => b.findings.some((g) => g.id === f.id)))
+export const sameReview = (a: Named, b: Named) => (a.id && b.id ? a.id === b.id : a.title === b.title || a.findings.some((f) => b.findings.some((g) => g.id === f.id)))
 
 /** Union of two id-keyed lists, keeping `outside`'s order, then what only `mine` added; drops ids
  *  `mine` removed since `base`. */
@@ -91,12 +93,13 @@ function unsure(r: Review, files: string[]): Review {
 
 /** Three-way merge by finding id. The agent (outside) owns the findings, diff, fixes and its answers;
  *  the human (mine) owns decisions, questions, notes and finishing. Both sides' new thread entries
- *  and notes are kept. `held`: the tab's files whose places are still on an earlier diff (gh-model.ts carryReview). */
-export function mergeReview(base: Review, outside: Review, mine: Review, held?: Held): Review {
+ *  and notes are kept. `held`: the tab's files whose places are still on an earlier diff (gh-model.ts carryReview). `boxes`: the
+ *  files its comment boxes are on. Throws when the two together are more than a review file takes (sized). */
+export function mergeReview(base: Review, outside: Review, mine: Review, held?: Held, boxes?: string[]): Review {
   const merged = mergeWith(base, outside, mine, true, held)
   // As 새로고침 checks before it swaps (editor/github.ts): a carry the file format refuses (a finding off the lines its diff
   // shows) is not kept. The disk's own places stay, each it inherited marked: nothing guessed, nothing refused.
-  return merged.carried && !parseReview(serializeReview(merged.review)).ok ? mergeWith(base, outside, mine, false, held).review : merged.review
+  return sized(merged.carried && !parseReview(serializeReview(merged.review)).ok ? mergeWith(base, outside, mine, false, held).review : merged.review, boxes)
 }
 function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean, held?: Held): { review: Review; carried?: true } {
   // The worker wrote this very review at hand-off: keep the disk's text so the tab matches the file.
@@ -190,13 +193,4 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean, 
   }
   // Read at the commits the disk's review names still; else they are read again (editor/main.ts show).
   return { review: read && same(base.repo, outside.repo) ? { ...merged, files: fillHunks(merged, mine.files) } : merged, ...(carried ? { carried } : {}) }
-}
-
-export function mergeResults(base: ParseResult, outside: ParseResult, mine: ParseResult, held?: Held): ParseResult {
-  // An outside write that does not parse never takes the tab's unsaved edits: they stay, and saving writes them over it.
-  if (!outside.ok && mine.ok) return mine
-  if (!base.ok || !outside.ok || !mine.ok) return outside
-  const review = mergeReview(base.review, outside.review, mine.review, held)
-  // The same object back, so the editor encodes the file's exact text (editor/sync.ts).
-  return review === outside.review ? outside : { ok: true, review }
 }

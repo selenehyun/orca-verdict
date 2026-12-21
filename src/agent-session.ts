@@ -69,10 +69,24 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
   // as prInfo checks. gh missing, signed out or slow says nothing, so the branch name stands then.
   const isThePr = async (path: string) => {
     const [owner, name] = repo.split('/')
-    return prOfHead(path, undefined, { gh: ghExec(path, 15_000) }).then((pr) => samePr(pr, { owner, repo: name, number: number! }), (e: unknown) => (e instanceof GhError && e.code === 'noPr' ? false : Promise.reject(e)))
+    const about = { owner: owner!, repo: name!, number: number! }
+    return prOfHead(path, undefined, { about, gh: ghExec(path, 15_000) }).then((pr) => samePr(pr, about), (e: unknown) =>
+      // Not all was read (a remote's sign-on, offline): it may be this one still.
+      e instanceof GhError && ['noPr', 'whichPr'].includes(e.code) && !e.extra.failed && !e.extra.full ? false : Promise.reject(e)
+    )
   }
-  for (const w of [...(number ? on((b) => isPrBranch(b, number)) : []), ...on((b) => b === branch)]) if (!number || (await isThePr(w.path).catch(() => true))) return w
-  return same.find((w) => w.origin) ?? same[0]
+  const not = new Set<Ws>()
+  let unsure: Ws | undefined
+  for (const w of new Set([...(number ? on((b) => isPrBranch(b, number)) : []), ...on((b) => b === branch)])) {
+    const is = !number || (await isThePr(w.path).catch(() => undefined))
+    if (is) return w
+    if (is === false) not.add(w)
+    else unsure ??= w // only where no other is surely it
+  }
+  if (unsure) return unsure
+  // Any other checkout of the repo has its code; one just found to be another PR's is not taken by this way either.
+  const left = same.filter((w) => !not.has(w))
+  return left.find((w) => w.origin) ?? left[0]
 }
 
 /** A remote (SSH, runtime) workspace that looks like the repo's (its project or its folder named after it): Verdict can't read its git from here, so the refusal names it instead of saying there is none. */

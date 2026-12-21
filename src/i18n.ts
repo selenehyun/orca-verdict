@@ -49,19 +49,21 @@ export function codeOf(s: unknown): Key | undefined {
   const key = (s as string).slice(at + MARK.length).split('{')[0]
   return key in en ? (key as Key) : undefined
 }
+/** What coded text came with. */
+export function paramsOf(s: string): Params {
+  const raw = s.slice(s.indexOf(MARK) + MARK.length + (codeOf(s) ?? '').length)
+  try {
+    return raw ? (JSON.parse(raw) as Params) : {}
+  } catch {
+    return {} // shortcut: a malformed tail shows the message without params; only our own code writes these.
+  }
+}
 /** Shows text that may be coded (params may be coded too); plain text passes through. */
 export function text(s: string | undefined): string {
   if (!s) return ''
   const key = codeOf(s)
   if (!key) return s
-  const at = s.indexOf(MARK)
-  const raw = s.slice(at + MARK.length + key.length)
-  let params: Params = {}
-  try {
-    params = raw ? (JSON.parse(raw) as Params) : {}
-  } catch {
-    // shortcut: a malformed tail shows the message without params; only our own code writes these.
-  }
+  const params = paramsOf(s)
   // The wrapper's own prefix ("Error: ") is dropped: the message says what happened.
   return t(key, Object.fromEntries(Object.entries(params).map(([k, v]) => [k, typeof v === 'string' ? text(v) : v])))
 }

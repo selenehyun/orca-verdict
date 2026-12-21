@@ -2,7 +2,8 @@
 import { assert, test } from 'orca/testing'
 import { agentItems } from './checks'
 import { type DiffLine, type Finding, parseReview, type Review, type ReviewFile, serializeReview } from './format'
-import { carryAnchor, carryReview, changedFiles, partsOf } from './gh-model'
+import { carryAnchor, carryReview, changedFiles, fitted, partsOf } from './gh-model'
+import { codeOf } from './i18n'
 import { mergeReview } from './merge'
 import { verifyPlace } from './explain'
 
@@ -443,6 +444,57 @@ test('a file GitHub sends no lines for keeps its places on the diff they were la
   assert.deepEqual(places(mergeReview(c.review, { ...c.review, files: lines.files }, c.review, held)), want)
   // Not there any more: it stays marked.
   assert.deepEqual(places(carryReview(c.review, on('3', [file('a.ts', ['x']), file('b.ts', ['other'])]), {}, held).review).map((x) => x[2]), [true, true, true])
+})
+
+test('a place moved while its file had no lines, not for certain, is found again from where it was sure once they come', () => {
+  const gone = { path: 'b.ts', note: 'missing' as const, hunks: [] }
+  const on = (sha: string, b: ReviewFile) => ({ ...old, github: gh(sha.repeat(40)), files: [file('a.ts', ['x']), b], findings: [], notes: [] }) as Review
+  const step = { id: 's', kind: 'code' as const, path: 'b.ts', ref: 'head' as const, line: 2, endLine: 2, note: 'here' }
+  const a = { ...on('1', file('b.ts', ['y', 'two()', 'z'])), findings: [finding({ kind: 'pre-existing', severity: 'minor', file: 'b.ts', line: 2, explain: { steps: [step], requests: [] }, edits: [{ path: 'b.ts', line: 2, before: 'two()', after: 'three()' }] })], notes: [{ id: 'n', file: 'b.ts', line: 2, text: 'here', at: 't' }] } as Review
+  const held = new Map([['b.ts', a]])
+  const places = (r: Review) => [r.findings[0]!, r.findings[0]!.explain!.steps[0] as typeof step, r.findings[0]!.edits![0]!, r.notes[0]!].map((x) => [x.line, (x as { unconfirmed?: true }).unconfirmed])
+  // The file's own diff (gh.lines) puts line 2 on 3, but the line above it changed too: its best guess, marked.
+  const ctx = (oldNo: number, newNo: number, text: string): DiffLine => ({ type: 'ctx', oldNo, newNo, text })
+  const own: ReviewFile = { path: 'b.ts', hunks: [{ header: '@@ -1,3 +1,4 @@', lines: [{ type: 'del', oldNo: 1, text: 'y' }, { type: 'add', newNo: 1, text: 'new' }, { type: 'add', newNo: 2, text: 'y2' }, ctx(2, 3, 'two()'), ctx(3, 4, 'z')] }] }
+  const second = on('2', gone)
+  const [key] = Object.keys(carryReview(a, second, {}, held).asks)
+  const b = carryReview(a, second, { [key!]: own }, held).review
+  assert.deepEqual(places(b), [[3, true], [3, true], [3, true], [3, true]])
+  // The lines come: one further down, with the neighbours they had.
+  const lines = on('3', file('b.ts', ['new', 'more', 'y', 'two()', 'z']))
+  const want = [[4, undefined], [4, undefined], [4, undefined], [4, undefined]]
+  assert.deepEqual(places(carryReview(b, lines, {}, held).review), want)
+  assert.deepEqual(places(mergeReview(b, { ...b, github: lines.github, files: lines.files }, b, held)), want)
+})
+
+test('a refreshed review that no longer fits its file leaves out the lines of files nothing is on, or is refused', () => {
+  const big = (path: string, n: number) => file(path, Array.from({ length: n }, () => 'x'.repeat(1000)))
+  const build = { ...fresh, files: [big('a.ts', 2500), big('b.ts', 4300), file('c.ts', ['y'])] } as Review
+  const size = (r: Review) => new TextEncoder().encode(serializeReview(r)).length
+  assert.ok(size(build) < 8_388_608)
+  const on = (path: string) => ({ ...old, files: build.files, findings: [], notes: [{ id: 'n', file: path, line: 1, text: 'n'.repeat(1_200_000), at: 't' }] }) as Review
+  const next = fitted(carryReview(on('a.ts'), build).review)!
+  assert.ok(size(next) < 8_388_608)
+  assert.deepEqual(next.files.map((f) => [f.path, f.note, f.hunks!.length]), [['a.ts', undefined, 1], ['b.ts', 'missing', 0], ['c.ts', undefined, 1]])
+  assert.equal(next.notes[0]!.text.length, 1_200_000)
+  // Nor those an edit of a finding elsewhere, or a box in the editor, is on.
+  const edit = { ...on('a.ts'), notes: on('c.ts').notes, findings: [finding({ kind: 'pre-existing', severity: 'minor', file: 'c.ts', line: 1, edits: [{ path: 'b.ts', line: 1, before: 'x', after: 'y' }] })] } as Review
+  assert.deepEqual([fitted(edit)!.files.map((f) => f.note), fitted(on('c.ts'), ['b.ts'])!.files.map((f) => f.note)], [['missing', undefined, undefined], ['missing', undefined, undefined]])
+  // The lines a note is on are never left out: the caller keeps the review it has.
+  const full = { ...on('b.ts'), notes: [...on('a.ts').notes, ...on('b.ts').notes.map((n) => ({ ...n, id: 'm' }))] } as Review
+  assert.equal(fitted(carryReview(full, build).review), undefined)
+})
+
+test('a merge of an outside write is measured as 새로고침 is: lines nothing is on go, and what still does not fit is refused', () => {
+  const big = (path: string, n: number) => file(path, Array.from({ length: n }, () => 'x'.repeat(1000)))
+  const note = (id: string, path: string) => ({ id, file: path, line: 1, text: 'n'.repeat(1_200_000), at: 't' })
+  const base = { ...old, files: [big('a.ts', 2500), big('b.ts', 4300)], findings: [], notes: [] } as Review
+  // The tab's note on b.ts and the disk's on a.ts: each alone fits, with the lines of both files.
+  const [disk, tab] = [{ ...base, notes: [note('d', 'a.ts')] }, { ...base, notes: [note('t', 'b.ts')] }] as Review[]
+  const codeIs = (f: () => Review) => { try { return f().files.map((x) => x.note) } catch (e) { return codeOf((e as Error).message) } }
+  assert.equal(codeIs(() => mergeReview(base, disk!, tab!)), 'error.tooBig')
+  const apart = { ...base, notes: [note('d', 'b.ts')] } as Review
+  assert.deepEqual([codeIs(() => mergeReview(base, apart, tab!)), codeIs(() => mergeReview(base, apart, tab!, undefined, ['a.ts']))], [['missing', undefined], 'error.tooBig'])
 })
 
 test("a note the tab moved onto lines it read in keeps that line when the agent writes again before it is saved", () => {

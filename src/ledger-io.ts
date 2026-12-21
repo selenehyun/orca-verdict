@@ -121,7 +121,7 @@ async function migrate(root: string, l: Ledger): Promise<Ledger> {
     copies ??= await reviewCopies(root)
     const ids = new Set(from.entries.map((e) => e.id))
     const settled = copies.flatMap(settledOf).filter((x) => ids.has(x.id) && dated(x.at))
-    next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies!, e)), settled).ledger, migrated: [...(next.migrated ?? []), old] }
+    next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies!, e)), settled, await datesOf(root, [...next.entries, ...from.entries])).ledger, migrated: [...(next.migrated ?? []), old] }
   }
   if (next !== l) await writeAtomic(join(await realReviewsDir(root), ledgerName(l.branch)), JSON.stringify(next, null, 2) + '\n')
   return next
@@ -169,12 +169,13 @@ export async function nearbyDecisions(root: string, path: string, line: number, 
  *  first read stay, and one it dropped stays dropped. */
 async function fold(root: string, branch: string, entries: LedgerEntry[], settled: Settled[]): Promise<{ ledger: Ledger; added: number }> {
   const ledger = await readLedger(root, branch)
-  const next = addEntries(ledger, entries, settled)
+  const dates = await datesOf(root, [...ledger.entries, ...entries])
+  const next = addEntries(ledger, entries, settled, dates)
   if (!next.added) return { ledger, added: 0 }
   const known = new Map(ledger.entries.map((e) => [e.id, e]))
   const left = new Set(next.ledger.entries.map((e) => e.id))
   const fresh: LedgerEntry[] = []
-  for (const e of next.ledger.entries) if (!known.has(e.id) || compareSaid(said(known.get(e.id)!), said(e))) fresh.push({ ...e, commit: e.commit || (await decisionCommit(root, branch, e.at)) })
+  for (const e of next.ledger.entries) if (known.get(e.id) !== e) fresh.push({ ...e, commit: e.commit || (await decisionCommit(root, branch, e.at)) })
   const dropped = next.ledger.dropped ?? {}
   const gone = [
     ...Object.entries(dropped).filter(([id, at]) => ledger.dropped?.[id] !== at).map(([id, at]) => ({ id, at })),
@@ -182,7 +183,7 @@ async function fold(root: string, branch: string, entries: LedgerEntry[], settle
   ]
   const dir = await realReviewsDir(root)
   await excludeReviews(root)
-  const out = addEntries(await readLedger(root, branch), fresh, gone)
+  const out = addEntries(await readLedger(root, branch), fresh, gone, dates)
   if (out.added) await writeAtomic(join(dir, ledgerName(branch)), JSON.stringify(out.ledger, null, 2) + '\n')
   return out
 }
@@ -388,6 +389,29 @@ const entryId = (r: Pick<Review, 'id' | 'title'>, f: Pick<Finding, 'id'>) => `${
 /** A finding of a review with no entry now, and when that was (decidedAt; '' = not known). */
 type Settled = { id: string; at: string }
 const dated = (at: string) => time(at) > -Infinity
+/** When each commit was made, for the decisions that come with more than one. Git counts in seconds, so those of the same second
+ *  (a fix committed by a script) are told by their history: each comes after the ones it is made on. */
+const decisionKey = (e: LedgerEntry) => JSON.stringify([e.id, time(e.at), e.choice ? 1 : e.state === 'dismissed' ? 0 : 2, e.choice ?? '', e.reason ?? '', e.text ?? ''])
+const atCommit = (decision: string, commit: string) => JSON.stringify([decision, commit])
+async function datesOf(root: string, entries: LedgerEntry[]): Promise<Map<string, number>> {
+  const byDecision = new Map<string, Set<string>>()
+  for (const e of entries) {
+    const key = decisionKey(e)
+    const commits = byDecision.get(key) ?? new Set<string>()
+    commits.add(e.commit)
+    byDecision.set(key, commits)
+  }
+  const groups = [...byDecision].filter(([, commits]) => commits.size > 1)
+  const commits = new Set(groups.flatMap(([, group]) => [...group]).filter((c) => /^[0-9a-f]{7,64}$/.test(c)))
+  const times = new Map(await Promise.all([...commits].map(async (c) => [c, await git(root, ['log', '-1', '--format=%ct', c, '--']).then(Number, () => Infinity)] as const)))
+  const dates = new Map<string, number>()
+  await Promise.all(groups.flatMap(([decision, group]) => [...group].map(async (c) => {
+    const time = times.get(c) ?? Infinity
+    const ancestors = await Promise.all([...group].filter((x) => x !== c && time !== Infinity && times.get(x) === time).map((x) => git(root, ['merge-base', '--is-ancestor', x, c]).then(() => 1, () => 0)))
+    dates.set(atCommit(decision, c), time + ancestors.reduce<number>((a, b) => a + b, 0) / group.size)
+  })))
+  return dates
+}
 /** The review's findings it decides for now without an entry: accepted and handed over, or undecided (never decided, or the decision
  *  taken back). A changed decision not sent yet is not one: the old entry stays. */
 const settledOf = (r: Decided): Settled[] =>
@@ -396,8 +420,16 @@ const settledOf = (r: Decided): Settled[] =>
 /** The one place a ledger's entries change (recordDecisions, syncedLedger, migrate): by id the newest say wins (compareSaid), in
  *  whatever order they come, whether an entry, a `settled` finding or an earlier drop. A dated settled finding is kept in `dropped`
  *  with no entry to drop too: an older copy's dismissal may come later. One settled at an unknown time drops the entry only when
- *  no entry for it comes along (another copy still decides it). `added` counts every change. */
-export function addEntries(l: Ledger, entries: LedgerEntry[], settled: Settled[] = []): { ledger: Ledger; added: number } {
+ *  no entry for it comes along (another copy still decides it). `added` counts every change.
+ *  Copies of a review hold one decision at two places when one was refreshed since: the entry keeps the place it was made on,
+ *  that of the oldest commit (`dates`, datesOf; unknown last), in whatever order they come. */
+export function addEntries(l: Ledger, entries: LedgerEntry[], settled: Settled[] = [], dates: Map<string, number> = new Map()): { ledger: Ledger; added: number } {
+  const age = (e: LedgerEntry) => dates.get(atCommit(decisionKey(e), e.commit)) ?? Infinity
+  // Nothing tells which was first: one commit, two unknown ones, or two of one second on branches of their own. Kept is the one
+  // that sorts first (by its hash, then its place): a guess, but the same one whatever order the copies come in, so the entry
+  // never goes back and forth.
+  const place = (e: LedgerEntry) => JSON.stringify([e.commit ? 0 : 1, e.commit, e.line, e.file, e.title, e.summary, e.quote])
+  const older = (a: LedgerEntry, b: LedgerEntry) => (age(a) === age(b) ? place(a) <= place(b) : age(a) < age(b))
   const have = new Map(l.entries.map((e) => [e.id, e]))
   const dropped = { ...l.dropped }
   const latest = new Map<string, string>()
@@ -413,9 +445,17 @@ export function addEntries(l: Ledger, entries: LedgerEntry[], settled: Settled[]
   }
   for (const e of entries) {
     const was = have.get(e.id)
+    // The same decision, in another copy or put back by undo: one entry, of the place it was made on and the last time it was put back.
+    if (was && unchanged(was, e)) {
+      const [made, back] = [older(was, e) ? was : e, time(since(was)) >= time(since(e)) ? was : e]
+      if (made === was && back === was) continue
+      const { undoneAt: _was, ...rest } = made
+      have.set(e.id, { ...rest, ...(back.undoneAt ? { undoneAt: back.undoneAt } : {}) })
+      added++
+      continue
+    }
     if (was ? compareSaid(said(was), said(e)) >= 0 : e.id in dropped && compareSaid({ at: dropped[e.id] }, said(e)) > 0) continue
-    // The same decision put back by undo: still of the commit and line it was made on.
-    have.set(e.id, was && unchanged(was, e) ? { ...was, undoneAt: since(e) } : e)
+    have.set(e.id, e)
     delete dropped[e.id]
     added++
   }

@@ -23,7 +23,7 @@ export type Uploaded = { upload: string }
 export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
  *  the handler joins them (unpack), whatever the input's declared type says. */
-export type Grows = 'review.reload' | 'review.handoff' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.lines' | 'skills.run' | 'director.open' | 'director.plan' | 'cursor.trace'
+export type Grows = 'review.reload' | 'review.handoff' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'director.open' | 'director.plan' | 'cursor.trace'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
@@ -101,13 +101,14 @@ declare module 'orca' {
     /** What changed in the working tree since that sha (tracked files, no context lines). */
     'delta.changes': { input: { snap: string; /** A later snapshot to diff to instead of the working tree. */ to?: string }; output: { files: ReviewFile[] } | Parts }
     /** GitHub's checks (`gh pr checks`) for the review's PR: `github` when it names one, else the PR of `head`; `available: false` without gh or a PR. */
-    'checks.pr': { input: { head: string; github?: GithubSource }; output: { available: boolean; reason?: 'noGh' | 'noPr'; /** The commit the checks ran on (the PR head). */ sha?: string; items: ProjectCheck[] } }
+    'checks.pr': { input: { head: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; expected?: Pick<GithubSource, 'owner' | 'repo' | 'number'> }; output: { available: boolean; reason?: 'noGh' | 'noPr'; /** The commit the checks ran on (the PR head). */ sha?: string; items: ProjectCheck[] } }
     /** GitHub PR sync (src/gh-worker.ts, through the person's gh). A review opened by URL names its PR
      *  (`github`); else `repo` (a checkout review's): the PR of its head branch in the review's workspace
      *  (`gh pr view`), its pinned head resolved there and its pinned merge base compared with GitHub's, to tell
      *  whether the review's diff is the PR's. */
-    'gh.load': { input: { github?: GithubSource; repo?: Repo }; output: GhLoad }
+    'gh.load': { input: { github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoad }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
+    'gh.checkChoice': { input: { key: string; hold?: { id: string; deadline: number }; release?: string }; output: { ok: true } }
     'gh.reload': { input: { key: string; /** The review's base tip and merge base: a moved tip reads the merge base again (PrMeta.mergeBase). */ since?: { baseSha: string; mergeBase?: string } }; output: GhLoad }
     /** The loaded threads or Viewed states, in pages under Orca's 1 MiB answer limit. */
     'gh.page': { input: { snap: string; kind: 'threads' | 'viewed'; offset: number }; output: { items: unknown[]; next?: number } }
@@ -116,11 +117,11 @@ declare module 'orca' {
     'gh.mutate': { input: Seen & { key: string; id: string; again?: true; mutation: Mutation }; output: Applied }
     /** 새로고침: the PR's review built from GitHub at its current head; nothing written. `checkout` (a checkout review): its
      *  clone gets the head too, since the review then reads code there at that commit; refused when it cannot. */
-    'gh.fresh': { input: { github: { owner: string; repo: string; number: number }; /** Read the commits in the tab's checkout. */ checkout?: true }; output: { review: Review } | Parts }
+    'gh.fresh': { input: { github: { owner: string; repo: string; number: number }; /** Read the commits in the tab's checkout. */ checkout?: true; /** The files something of the person's or the agent's is on: their lines are the last to be left out. */ keep?: string[]; key?: string }; output: { review: Review; key?: string } | Parts }
     /** 새로고침: the diffs of single files between the two commits, where the PR's two diffs cannot tell a place; one that cannot be read is missing. */
-    'gh.lines': { input: { github: { owner: string; repo: string; number: number }; checkout?: true; asks: Record<string, Versions> }; output: { maps: Maps } | Parts }
+    'gh.lines': { input: { github: { owner: string; repo: string; number: number }; checkout?: true; asks: Record<string, Versions>; key?: string }; output: { maps: Maps; key?: string } | Parts }
     /** Builds the PR's review from GitHub (no checkout) in the workspace and opens it. */
-    'gh.openPr': { input: { url: string; /** The standalone form: in the focused workspace. Otherwise the tab's file's workspace. */ focused?: true }; output: { file: string } }
+    'gh.openPr': { input: { url: string; /** The standalone form: in the focused workspace. Otherwise the tab's file's workspace. */ focused?: true; /** One of those the branch fits: kept as its pick. */ picked?: true; /** The workspace that supplied those choices. */ workspacePath?: string }; output: { file: string } }
     /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */
     'gh.avatar': { input: { url: string }; output: { data?: string } }
     'gh.prInfo': { input: { url: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
@@ -155,6 +156,7 @@ declare module 'orca' {
     'director.close': { input: { turn?: [string, number] }; output: { ok: true } }
   }
   interface PluginPanelEvents {
+    'gh.choiceHeld': { id: string }
     /** The "Review: finish" palette command: open review editors show their finish screen. */
     'review.finish': Record<string, never>
     /** The status bar item was clicked while this editor's review is open: show the next finding to decide. */

@@ -59,7 +59,7 @@ export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): 
   // The same branch name is not the same PR (forks): only a worktree whose branch gh resolves to this PR is reused,
   // the pr-<n> one made below included.
   const prOf = (path: string) =>
-    prOfHead(path, undefined, { git: (args) => exec('git', args, path), gh: (args) => exec('gh', args, path).then((stdout) => ({ code: 0, stdout, stderr: '' }), (e: Error) => ({ code: 1, stdout: '', stderr: e.message })) }).catch(() => undefined)
+    prOfHead(path, undefined, { about: ref, git: (args) => exec('git', args, path), gh: (args) => exec('gh', args, path).then((stdout) => ({ code: 0, stdout, stderr: '' }), (e: Error) => ({ code: 1, stdout: '', stderr: e.message })) }).catch(() => undefined)
   let existing: (typeof workspaces)[number] | undefined
   for (const w of [...named, ...workspaces.filter((x) => isPrBranch(branchOf(x), ref.number))]) {
     if (samePr(await prOf(w.path), ref)) {

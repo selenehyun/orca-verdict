@@ -8,35 +8,37 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { coded } from './i18n'
 import { DIFF, execProgram, isSafeRef, lineOf as printed, parseUnifiedDiff, run } from './git'
-import { bothSides, MAX_REVIEW_BYTES, type Review, type ReviewFile, serializeReview } from './format'
-import { diffDiffers, parsePrUrl, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrMeta, type ViewedState } from './gh-model'
+import { bothSides, type Review, type ReviewFile } from './format'
+import { diffDiffers, fitted, parsePrUrl, samePr, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrChoice, type PrMeta, type ViewedState } from './gh-model'
 
 export type ExecResult = { code: number; stdout: string; stderr: string; missing?: boolean }
-export type Exec = (args: string[], stdin?: string) => Promise<ExecResult>
+export type Exec = (args: string[], stdin?: string, write?: boolean) => Promise<ExecResult>
 export type Http = { status: number; headers: Record<string, string>; body: string }
 
 export class GhError extends Error {
-  constructor(public code: GhErrorCode, public detail: string, public extra: { retryAt?: number; /** A GraphQL answer whose only errors say its `node` does not exist. */ data?: unknown; url?: string; head?: string } = {}) {
-    super(coded(`gh.err.${code}`, { detail: detail.slice(0, 300), ...(extra.url ? { url: extra.url } : {}), ...(extra.retryAt ? { at: new Date(extra.retryAt).toLocaleTimeString() } : {}) }))
+  constructor(public code: GhErrorCode, public detail: string, public extra: { retryAt?: number; /** A GraphQL answer whose only errors say its `node` does not exist. */ data?: unknown; url?: string; head?: string; /** whichPr: those that fit. */ prs?: PrChoice[]; /** whichPr: why a place could not be read. */ failed?: unknown; /** whichPr: the one picked before, which does not fit any more. */ gone?: string; /** whichPr: a repo with more open PRs of this branch name than were read. */ full?: string } = {}) {
+    const choices = extra.prs?.slice(0, LIST)
+    super(coded(`gh.err.${code}`, { ...(choices ? { detail: choices.map((p) => `${p.owner}/${p.repo}#${p.number}`).join(', ') + (detail && ` (${detail.slice(0, 200)})`), gone: extra.gone ?? 'none', ...(extra.failed ? { unread: 1 } : {}), full: extra.full ?? 'none', shown: extra.prs!.length > choices.length ? choices.length : 0, prs: JSON.stringify(choices) } : { detail: detail.slice(0, 300) }), ...(extra.url ? { url: extra.url } : {}), ...(extra.retryAt ? { at: new Date(extra.retryAt).toLocaleTimeString() } : {}) }))
   }
 }
 
 const GH_PATHS = process.platform === 'win32' ? ['gh'] : ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
 /** Runs `gh` (on PATH, then where Homebrew puts it: Orca started from the Dock has a short PATH). */
-export function ghExec(cwd?: string, timeout = 60_000): Exec {
-  const once = (bin: string, args: string[], stdin?: string) =>
-    new Promise<ExecResult & { failed?: string }>((resolve) => {
+export function ghExec(cwd?: string, timeout = 60_000, beforeWrite?: () => void): Exec {
+  const once = (bin: string, args: string[], stdin: string | undefined, write: boolean | undefined) =>
+    new Promise<ExecResult & { failed?: string }>((resolve, reject) => {
       execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
+        if (error instanceof GhError) return reject(error)
         const code = (error as { code?: unknown } | null)?.code
         const failed = (error as { syscall?: string } | null)?.syscall?.startsWith('spawn') ? error!.message : undefined // gh is there and did not start
         resolve({ code: typeof code === 'number' ? code : error ? -1 : 0, stdout: String(stdout), stderr: String(stderr), ...(code === 'ENOENT' && !failed ? { missing: true } : {}), ...(failed ? { failed } : {}) })
-      }, stdin ?? '')
+      }, stdin ?? '', write ? beforeWrite : undefined)
     })
   // PATH first on every call (no cache): a gh put on PATH later wins over Homebrew's at once.
-  return async (args, stdin) => {
+  return async (args, stdin, write) => {
     let failed: string | undefined
     for (const bin of GH_PATHS) {
-      const r = await once(bin, args, stdin)
+      const r = await once(bin, args, stdin, write)
       if (!r.missing && !r.failed) return r
       failed ??= r.failed
     }
@@ -48,13 +50,13 @@ export function ghExec(cwd?: string, timeout = 60_000): Exec {
 
 /** GitHub's checks (`gh pr checks`) on the review's PR, with the commit they ran on. `github` names the PR of a review that
  *  is its diff already; else the PR of `head` (prOfHead). */
-export async function ghPrChecks(cwd: string, head: string, github?: PrRef): Promise<{ available: boolean; reason?: 'noGh' | 'noPr'; json?: string; sha?: string }> {
+export async function ghPrChecks(cwd: string, head: string, github?: PrRef, expected?: PrRef): Promise<{ available: boolean; reason?: 'noGh' | 'noPr'; json?: string; sha?: string }> {
   let ref = github
   try {
-    ref ??= await prOfHead(cwd, head)
+    ref ??= await prOfHead(cwd, head, { expected })
   } catch (e) {
     // A failed lookup is not "no PR": the editor keeps the last checks and reads again.
-    if (e instanceof GhError && ['noGh', 'noPr', 'auth', 'sso'].includes(e.code)) return { available: false, reason: e.code === 'noGh' ? 'noGh' : 'noPr' }
+    if (e instanceof GhError && !e.extra.failed && ['noGh', 'noPr', 'whichPr', 'auth', 'sso'].includes(e.code)) return { available: false, reason: e.code === 'noGh' ? 'noGh' : 'noPr' }
     throw e
   }
   const gh = ghExec(cwd, 20_000)
@@ -111,7 +113,7 @@ function rateLimitUntil(r: Http, now: number): number | undefined {
   return r.status === 429 ? now + 60_000 : undefined
 }
 
-type Opts = { write?: boolean; accept?: string; method?: string; body?: unknown }
+type Opts = { write?: boolean; cleanup?: true; accept?: string; method?: string; body?: unknown }
 /** Reads wait out a rate limit up to this long (each time, at most 3 times); longer ones are reported. */
 const MAX_WAIT_MS = 65_000
 
@@ -126,7 +128,7 @@ export class GitHub {
   async request(path: string, o: Opts = {}): Promise<Http> {
     for (let attempt = 0; ; attempt++) {
       const args = ['api', '--include', '-H', 'X-GitHub-Api-Version: 2022-11-28', ...(o.accept ? ['-H', `Accept: ${o.accept}`] : []), ...(o.method ? ['-X', o.method] : []), ...(o.body !== undefined ? ['--input', '-'] : []), path]
-      const res = await this.exec(args, o.body !== undefined ? JSON.stringify(o.body) : undefined)
+      const res = await this.exec(args, o.body !== undefined ? JSON.stringify(o.body) : undefined, o.write && !o.cleanup)
       if (res.missing) throw new GhError('noGh', 'gh')
       const http = parseIncluded(res.stdout)
       if (!http) {
@@ -170,8 +172,8 @@ export class GitHub {
   }
 
   /** A GraphQL call; `errors` fail it even on HTTP 200 (partial data is not used). */
-  async graphql<T>(query: string, variables: Record<string, unknown>, o: { write?: boolean } = {}): Promise<T> {
-    const r = await this.request('graphql', { method: 'POST', body: { query, variables }, write: o.write })
+  async graphql<T>(query: string, variables: Record<string, unknown>, o: Pick<Opts, 'write' | 'cleanup'> = {}): Promise<T> {
+    const r = await this.request('graphql', { method: 'POST', body: { query, variables }, ...o })
     let json: { data?: T; errors?: { type?: string; message?: string; path?: unknown[] }[] }
     try {
       json = JSON.parse(r.body)
@@ -274,11 +276,15 @@ export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean; commen
   const draft = d.repository?.pullRequest?.reviews.nodes[0]
   let page = draft?.comments.pageInfo
   while (page?.hasPreviousPage) {
-    const { node } = await gh.graphql<{ node: { comments: Drafts } | null }>(`query($id: ID!, $before: String) { node(id: $id) { ... on PullRequestReview { comments(last: 100, before: $before) { ${DRAFTS} } } } }`, { id: draft!.id, before: page.startCursor })
+    const { node } = await pageAs<{ node: { comments: Drafts } | null }>(gh, `query($id: ID!, $before: String) { viewer { login } node(id: $id) { ... on PullRequestReview { comments(last: 100, before: $before) { ${DRAFTS} } } } }`, { id: draft!.id, before: page.startCursor }, d.viewer.login)
     older.push(...(node?.comments.nodes ?? []))
     page = node?.comments.pageInfo
   }
-  if (older.length) d = await now()
+  if (older.length) {
+    const next = await now()
+    if (next.viewer.login !== d.viewer.login) throw new GhError('account', next.viewer.login)
+    d = next
+  }
   const p = d.repository?.pullRequest
   if (!p) throw new GhError('notFound', `${ref.owner}/${ref.repo}#${ref.number}`)
   const pend = p.reviews.nodes[0]
@@ -286,18 +292,24 @@ export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean; commen
   return { id: p.id, owner: ref.owner, repo: ref.repo, number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, ...(p.baseRefName ? { baseRef: p.baseRefName } : {}), headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(o.comment ? { comment: d.comment ?? null } : {}), ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount, ...(pend.commit?.oid ? { commit: pend.commit.oid } : {}), ...(drafts.length || pend.body ? { mark: markOf(pend.body ?? '', [...older, ...drafts]) } : {}) } } : {}) }
 }
 
-const commentsOf = (gh: GitHub, thread: string, fields: string) => async (after: string | null) =>
-  (await gh.graphql<{ node: { comments: Page<never> } }>(`query($id: ID!, $after: String) { node(id: $id) { ... on PullRequestReviewThread { comments(first: 100, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { id: thread, after })).node.comments
+async function pageAs<T>(gh: GitHub, query: string, vars: Record<string, unknown>, viewer?: string): Promise<T> {
+  const d = await gh.graphql<T & { viewer?: { login: string } }>(query, vars)
+  if (viewer && d.viewer?.login !== viewer) throw new GhError('account', d.viewer?.login ?? '')
+  return d
+}
+
+const commentsOf = (gh: GitHub, thread: string, fields: string, viewer?: string) => async (after: string | null) =>
+  (await pageAs<{ node: { comments: Page<never> } }>(gh, `query($id: ID!, $after: String) { ${viewer ? 'viewer { login }' : ''} node(id: $id) { ... on PullRequestReviewThread { comments(first: 100, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { id: thread, after }, viewer)).node.comments
 /** One of the PR's lists, page by page. */
-const prList = <T>(gh: GitHub, ref: PrRef, list: string, args: string, fields: string) =>
-  nodesOf<T>(async (after) => (await gh.graphql<{ repository: { pullRequest: Record<string, Page<T>> } }>(`query(${PR_ARGS}, $after: String) { ${PR_AT} ${list}(${args}, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { ...ref, after })).repository.pullRequest[list]!)
+const prList = <T>(gh: GitHub, ref: PrRef, list: string, args: string, fields: string, viewer?: string) =>
+  nodesOf<T>(async (after) => (await pageAs<{ repository: { pullRequest: Record<string, Page<T>> } }>(gh, `query(${PR_ARGS}, $after: String) { ${viewer ? 'viewer { login }' : ''} ${PR_AT} ${list}(${args}, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { ...ref, after }, viewer)).repository.pullRequest[list]!)
 
 /** Every review thread, with every comment (a thread's own comment pages fetched by its node id). */
-export async function listThreads(gh: GitHub, ref: PrRef): Promise<GhThread[]> {
+export async function listThreads(gh: GitHub, ref: PrRef, viewer?: string): Promise<GhThread[]> {
   const out: GhThread[] = []
-  for await (const { comments: first, ...t } of prList<RawThread>(gh, ref, 'reviewThreads', 'first: 50', THREAD)) {
+  for await (const { comments: first, ...t } of prList<RawThread>(gh, ref, 'reviewThreads', 'first: 50', THREAD, viewer)) {
     const comments: GhComment[] = []
-    for await (const c of nodesOf<RawComment>(commentsOf(gh, t.id, COMMENT), first)) comments.push(comment(c))
+    for await (const c of nodesOf<RawComment>(commentsOf(gh, t.id, COMMENT, viewer), first)) comments.push(comment(c))
     out.push({ ...t, comments })
   }
   return out
@@ -313,10 +325,10 @@ async function commentIds(gh: GitHub, ref: PrRef): Promise<Set<string>> {
 }
 
 /** Every changed file's Viewed state for the viewer. */
-export async function listViewed(gh: GitHub, ref: PrRef): Promise<Record<string, ViewedState>> {
+export async function listViewed(gh: GitHub, ref: PrRef, viewer?: string): Promise<Record<string, ViewedState>> {
   // No prototype: a file named __proto__ keeps its state.
   const out: Record<string, ViewedState> = Object.create(null)
-  for await (const f of prList<{ path: string; viewerViewedState: ViewedState }>(gh, ref, 'files', 'first: 100', 'path viewerViewedState')) out[f.path] = f.viewerViewedState
+  for await (const f of prList<{ path: string; viewerViewedState: ViewedState }>(gh, ref, 'files', 'first: 100', 'path viewerViewedState', viewer)) out[f.path] = f.viewerViewedState
   return out
 }
 
@@ -327,6 +339,9 @@ async function submittedReviews(gh: GitHub, ref: PrRef): Promise<Submitted[]> {
   for await (const r of prList<Submitted>(gh, ref, 'reviews', 'first: 100, states: [COMMENTED, APPROVED, CHANGES_REQUESTED, DISMISSED]', 'id author { login } body state commit { oid }')) out.push(r)
   return out
 }
+
+/** The account gh uses now. */
+export const viewerNow = (gh: GitHub) => gh.graphql<{ viewer: { login: string } }>('query { viewer { login } }', {}).then((d) => d.viewer.login)
 
 // ---- writes ----
 export type Mutation =
@@ -460,7 +475,7 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
   const refused = async (e: unknown) => {
     if (!created) return e
     const discard: Mutation = { op: 'discard' }
-    if (await checked(ours(), discard).then(() => true, () => false)) await gh.graphql(M.discard, { review: created }, { write: true }).catch(() => undefined)
+    if (await checked(ours(), discard).then(() => true, () => false)) await gh.graphql(M.discard, { review: created }, { write: true, cleanup: true }).catch(() => undefined)
     return e
   }
   /** Opens a draft at the head shown. A lost answer is never taken for a draft found afterwards: that one may be the person's own from the web. */
@@ -480,13 +495,13 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
   const placed = (t: GhThread, path: string, a?: LineAnchor) => t.path === path && (a ? t.line === a.line && t.diffSide === a.side && (t.startLine ?? t.line) === (a.startLine ?? a.line) : t.subjectType === 'FILE')
   const lineOf = (a: LineAnchor) => ({ line: a.line, side: a.side, ...(a.startLine !== undefined ? { startLine: a.startLine, startSide: a.startSide } : {}) })
   const posted = (path: string, a?: LineAnchor) => async () => (await listThreads(as, ref)).some((t) => placed(t, path, a) && t.comments.some(sent))
-  /** A review's state, undefined once it is gone: told by one answer that also shows the account and the PR, as a review that
+  /** A review's state, null once it is gone: told by one answer that also shows the account and the PR, as a review that
    *  account cannot see is not found either. */
   const stateOf = async (id: string) => {
     type Told = { repository?: { pullRequest: { id: string } | null } | null; node?: { state: string } | null }
     const d = await as.graphql<Told>(`query(${PR_ARGS}, $id: ID!) { ${PR_AT} id } } node(id: $id) { ... on PullRequestReview { state } } }`, { ...ref, id })
-    if (!d.repository?.pullRequest || d.node === undefined) throw new GhError('notFound', 'the PR')
-    return d.node?.state
+    if (!d.repository?.pullRequest || (d.node !== null && !d.node?.state)) throw new GhError('notFound', 'the PR')
+    return d.node && d.node.state
   }
   let check: () => Promise<boolean>
   let run: () => Promise<unknown>
@@ -555,8 +570,8 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
       // Done means it is gone: no longer a draft may also be published, from the web.
       check = async () => {
         const state = await stateOf(id)
-        if (state && state !== 'PENDING') throw new GhError('changed', 'the pending review')
-        return !state
+        if (state !== null && state !== 'PENDING') throw new GhError('changed', 'the pending review')
+        return state === null
       }
       break
     }
@@ -632,22 +647,8 @@ export const fileAt = (gh: GitHub, ref: PrRef, path: string, sha: string) =>
 /** A failure about the whole account, not one read: the build stops. */
 const stopsAll = (e: unknown) => e instanceof GhError && ['auth', 'sso', 'rateLimited'].includes(e.code)
 
-/** What the files of a new PR review may take of the size a review file is written and read with: the rest is for its findings,
- *  notes and answers. */
-const FILES_BYTES = MAX_REVIEW_BYTES - 1024 * 1024
-/** `review` with the files that fit; past the budget the biggest ones keep only their name, marked `missing`. */
-function fitted(review: Review): Review {
-  // Each measured as it is written, one at a time: a whole review past the limit is never built as one text.
-  const bytes = (files: ReviewFile[]) => new TextEncoder().encode(serializeReview({ ...review, files })).length
-  const rest = bytes([])
-  const size = review.files.map((f) => bytes([f]) - rest)
-  if (size.reduce((a, b) => a + b, rest) <= MAX_REVIEW_BYTES) return review
-  let left = FILES_BYTES
-  const kept = new Set([...size.keys()].sort((a, b) => size[a]! - size[b]!).filter((i) => (left -= size[i]!) >= 0))
-  return { ...review, files: review.files.map((f, i) => (kept.has(i) || !f.hunks?.length ? f : bothSides({ ...f, hunks: [], note: 'missing' }))) }
-}
-
-export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review> {
+/** `keep`: files whose lines are kept before others' when not all fit (fitted); those a review that takes this diff has something on. */
+export async function buildRemoteReview(gh: GitHub, ref: PrRef, keep: string[] = []): Promise<Review> {
   type Pull = { title: string; body: string | null; html_url: string; changed_files: number; head: { sha: string }; base: { sha: string; ref?: string } }
   const at = `repos/${ref.owner}/${ref.repo}/pulls/${ref.number}`
   // The file list has no commit of its own: read the PR again after it, so a push in between is not labelled with the old head.
@@ -706,7 +707,10 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
       files.push({ ...base, hunks: [], note: 'missing' })
     }
   }
-  return fitted({
+  const url = parsePrUrl(pull.html_url)
+  const named = url && samePr(url, ref) ? url : ref
+  // One that fits no file even so is refused where it is written (mcp/tools.ts save).
+  const review: Review = {
     version: 4,
     title: `#${ref.number} ${pull.title}`,
     summary: (pull.body ?? '').slice(0, 2000),
@@ -714,10 +718,11 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef): Promise<Review>
     files: files.map(bothSides),
     findings: [],
     notes: [],
-    // The number survives the 80-char cap: a cut one would give two PRs one file.
-    id: `gh-${ref.owner}-${ref.repo}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 79 - String(ref.number).length) + `-${ref.number}`,
-    github: { url: pull.html_url, owner: ref.owner, repo: ref.repo, number: ref.number, headSha: pull.head.sha, baseSha: pull.base.sha, ...(mergeBase ? { mergeBase } : {}), ...(pull.base.ref ? { baseRef: pull.base.ref } : {}), ...(more || pull.changed_files > items.length ? { filesCapped: pull.changed_files } : {}) }
-  })
+    // The number survives the 80-char cap: a cut one would give two PRs one file. In GitHub's own casing, whatever was typed.
+    id: `gh-${named.owner}-${named.repo}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 79 - String(ref.number).length) + `-${ref.number}`,
+    github: { url: pull.html_url, owner: named.owner, repo: named.repo, number: ref.number, headSha: pull.head.sha, baseSha: pull.base.sha, ...(mergeBase ? { mergeBase } : {}), ...(pull.base.ref ? { baseRef: pull.base.ref } : {}), ...(more || pull.changed_files > items.length ? { filesCapped: pull.changed_files } : {}) }
+  }
+  return fitted(review, keep) ?? review
 }
 
 /** The GitHub repo gh resolves for this folder (its remote), for a bare PR number. */
@@ -741,8 +746,11 @@ export async function githubRepoAt(cwd: string, url: string): Promise<{ repo?: s
   return host.includes('.') ? {} : { unknown: true }
 }
 
-type Listed = { url?: string; state?: string; isCrossRepository?: boolean; headRepository?: { name?: string } | null; headRepositoryOwner?: { login?: string } | null }
-const LISTED = 'url,state,isCrossRepository,headRepository,headRepositoryOwner'
+type Listed = { url?: string; title?: string; isDraft?: boolean; state?: string; isCrossRepository?: boolean; headRepository?: { name?: string } | null; headRepositoryOwner?: { login?: string } | null }
+const LISTED = 'url,title,isDraft,state,isCrossRepository,headRepository,headRepositoryOwner'
+/** How many PRs of a branch name are read in one repo, and how many open ones once those are not all. */
+const LIST = 30
+const LIST_OPEN = 100
 /** `gh pr …` in a repo named by its own name; a repo or PR that is not there is an empty list. */
 async function prsIn(exec: Exec, repo: string, args: string[]): Promise<Listed[]> {
   const r = await exec(['pr', ...args, '--repo', repo, '--json', LISTED])
@@ -755,10 +763,36 @@ async function prsIn(exec: Exec, repo: string, args: string[]): Promise<Listed[]
   throw new GhError('network', r.stderr.trim() || `gh ${r.code}`)
 }
 
+/** Per checkout and branch, the PR the person picked where more than one fits (gh.load). For the worker's life. */
+const picks = new Map<string, { ref: PrRef; order: number }>()
+let pickOrder = 0
+const choiceHolds = new Map<string, string>()
+export type PrChoiceGuard = {
+  version: number
+  check(): void
+  hold(id: string): void
+  release(id: string): void
+}
 /** The PR of a branch: `head` (a checkout review's), else the checked-out one. The only lookup of a PR by branch or by the
- *  number its config pulls; none is a `noPr` error. The branch's remote is read first and its repo named in every question:
- *  an equal name, number or commit in another repo is another PR. `open`: only an open one. */
-export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; git?: (args: string[]) => Promise<string>; gh?: Exec } = {}): Promise<PrRef> {
+ *  number its config pulls, by one rule for every caller; none is a `noPr` error. The branch's remote is read first and its
+ *  repo named in every question: an equal name, number or commit in another repo is another PR.
+ *
+ *  Where git itself says a branch lives, in its order:
+ *    it follows  branch.<name>.remote and .merge (`@{upstream}`), read from the remote's fetch URL
+ *    it goes to  what `git push` takes (`%(push:remotename)`: branch.<name>.pushRemote, remote.pushDefault, branch.<name>.remote),
+ *                at each of that remote's push URLs (pushurl, pushInsteadOf), as the branch its push refspec names; without
+ *                one under its own name (push.default `upstream`: the followed one's)
+ *  Both are asked, neither before the other. A followed branch of another name is this one when git says so: a renamed branch
+ *  (its reflog), `pr-<n>` and a fork's URL (as gh pr checkout and src/pr-local.ts write them), push.default `upstream`. Else
+ *  it may only be where this one was started: the remote's default branch is never it, another is for the person to tell.
+ *
+ *  One open PR is the answer; with none open, the newest closed one. More than one, one that only may be, or one while another
+ *  place could not be read: `whichPr` names them and the person picks (`pick`, kept for later lookups). What was picked is
+ *  looked for among those that fit at every lookup: gone from them, the person is asked again, though only one is left.
+ *  `open`: only an open one. `about`: the PR the caller has in mind, taken when it fits. `ask`: the person wants to pick
+ *  again, so `whichPr` whatever fits. */
+export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; pick?: PrRef; about?: PrRef; expected?: PrRef; guard?: (guard: PrChoiceGuard) => void; ask?: boolean; git?: (args: string[]) => Promise<string>; gh?: Exec } = {}): Promise<PrRef> {
+  const order = o.pick ? ++pickOrder : 0
   const none = () => new GhError('noPr', '')
   const git = (...args: string[]) => (o.git ?? ((a: string[]) => run(cwd, a)))(args).then(printed, () => '')
   // A head that names no branch (a SHA, a tag, a detached HEAD) has no PR to find: never the checked-out branch's.
@@ -766,67 +800,166 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
   const [, kind, rest] = /^refs\/(heads|remotes)\/(.+)$/.exec(full) ?? []
   if (!rest) throw none()
   const remotes = (await git('remote')).split('\n').filter(Boolean)
-  /** Where the branch lives, as remote and name there. */
-  const places: [remote: string, name: string][] = []
+  type Place = [url: string, name: string]
+  const fetches = (r: string) => git('ls-remote', '--get-url', '--', r)
+  const pushes = async (r: string) => (remotes.includes(r) ? (await git('remote', 'get-url', '--push', '--all', r)).split('\n') : [await fetches(r)])
+  /** Where the branch lives, and where it only may. */
+  const places: Place[] = []
+  const maybe: Place[] = []
   let pull: string | undefined
   if (kind === 'remotes') {
     // A remote's name may hold a `/`: the longest one it starts with.
     const remote = remotes.filter((x) => rest.startsWith(`${x}/`)).sort((a, b) => b.length - a.length)[0]
-    if (remote) places.push([remote, rest.slice(remote.length + 1)])
+    if (remote) places.push([await fetches(remote), rest.slice(remote.length + 1)])
   } else {
-    const has = async (r: string) => !!(await git('rev-parse', '--verify', '-q', `refs/remotes/${r}/${rest}`))
+    const has = async (r: string, name = rest) => !!(await git('rev-parse', '--verify', '-q', `refs/remotes/${r}/${name}`))
     const cfg = (key: string) => git('config', `branch.${rest}.${key}`)
     const merge = await cfg('merge')
     pull = /^refs\/pull\/(\d+)\/head$/.exec(merge)?.[1]
     const tracked = /^refs\/heads\/(.+)$/.exec(merge)?.[1]
     const from = (await cfg('remote')).replace(/^\.$/, '') // a name, or a fork's URL as gh pr checkout writes it
-    const to = pull ? '' : (await cfg('pushRemote')) || (await git('config', 'remote.pushDefault'))
-    if (to && to !== from) places.push([to, rest])
-    if (from) {
-      // What it tracks is its own branch under another name (pr-N, a rename), unless it was only started there: its own name
-      // is on the remote too, or it tracks the default branch.
-      // shortcut: started on another long-lived branch that heads a PR itself and never pushed, it is taken for that one.
-      // A new workspace's review opens by itself only for a branch that is surely the PR's: its own name, pr-N, a fork's URL.
-      const own = !tracked || tracked === rest || (o.open && remotes.includes(from) && !/^pr-\d+(-\d+)?$/.test(rest)) || (await has(from)) || (await git('symbolic-ref', '-q', `refs/remotes/${from}/HEAD`)) === `refs/remotes/${from}/${tracked}`
-      places.push([from, own ? rest : tracked])
+    if (pull) from && places.push([await fetches(from), rest])
+    else {
+      const [goes = '', ref = ''] = (await git('for-each-ref', '--format=%(push:remotename)%00%(push:remoteref)', full)).split('\0')
+      const unsaid = remotes.length === 1 ? remotes[0]! : 'origin' // git's own, when no config names one
+      const specs = (await git('config', '--get-all', `remote.${goes || unsaid}.push`)).split('\n').map((l) => l.replace(/^\+/, '').split(':'))
+      const sources = await Promise.all(specs.map(([src]) => src && !src.includes('*') && git('rev-parse', '--symbolic-full-name', '--verify', '--end-of-options', src)))
+      let wildcard = false
+      const targets = specs.flatMap(([src, dest], i) => {
+        if (sources[i] === full) return [dest || full]
+        if (wildcard || !src?.includes('*') || !dest?.includes('*')) return []
+        const [before = '', after = ''] = src.split('*')
+        if (full.length < before.length + after.length || !full.startsWith(before) || !full.endsWith(after)) return []
+        wildcard = true
+        return [dest.replace('*', full.slice(before.length, full.length - after.length))]
+      })
+      if (ref) targets.unshift(ref)
+      const dst = targets[0]
+      const to = (goes || (dst ? unsaid : '')).replace(/^\.$/, '')
+      /** Its name there; none when it is sent to a ref that is no branch. */
+      const names = dst ? [...new Set(targets.flatMap((target) => /^(?:refs\/heads\/|(?!refs\/))(.+)$/.exec(target)?.[1] ?? []))] : [rest]
+      const as = names[0]
+      const follows = from && tracked && tracked !== rest ? tracked : undefined
+      const isIt =
+        !!follows &&
+        (!remotes.includes(from) ||
+          /^pr-\d+(-\d+)?$/.test(rest) ||
+          (!dst && to === from && /^(upstream|tracking)$/.test(await git('config', 'push.default'))) ||
+          (await git('reflog', 'show', '--format=%gs', full)).includes(`renamed refs/heads/${follows} to refs/heads/`))
+      if (from && tracked === rest) places.push([await fetches(from), rest])
+      if (follows && isIt) places.push([await fetches(from), follows])
+      // Its own name on the remote it goes to; beside a followed branch that is it, only where that remote has one.
+      const own = !!to && !!as && (!!dst || !isIt || to !== from || (await has(to, as)))
+      if (own) for (const url of await pushes(to)) for (const name of names) places.push([url, name])
+      if (follows && !isIt && !(to && as && (await has(to, as))) && (await git('symbolic-ref', '-q', `refs/remotes/${from}/HEAD`)) !== `refs/remotes/${from}/${follows}`) maybe.push([await fetches(from), follows])
+      // Nothing says whose it is: the only remote, or the one that has the branch.
+      if (!to) {
+        const yes = await Promise.all(remotes.map((r) => has(r)))
+        const having = remotes.length > 1 ? remotes.filter((_, i) => yes[i]) : remotes
+        for (const r of having) (having.length === 1 ? places : maybe).push(...[await fetches(r), ...(await pushes(r))].map((url): Place => [url, rest]))
+      }
     }
-    // Nothing says whose it is: the only remote, or the only one that has the branch.
-    if (!places.length) {
-      const yes = await Promise.all(remotes.map(has))
-      const having = remotes.length > 1 ? remotes.filter((_, i) => yes[i]) : remotes
-      if (having.length === 1) places.push([having[0]!, rest])
-    }
-  }
-  const repoAt = async (r: string) => (await githubRepoAt(cwd, await git('ls-remote', '--get-url', '--', r))).repo
-  const exec = o.gh ?? ghExec(cwd)
-  const pick = (prs: Listed[]) => {
-    const fit = prs.filter((p) => !o.open || p.state === 'OPEN')
-    return parsePrUrl((fit.find((p) => p.state === 'OPEN') ?? fit[0])?.url ?? '')
   }
   let failed: unknown
-  for (const [remote, name] of places) {
-    const from = await repoAt(remote)
-    if (!from) continue
-    const found = pick(await (pull ? prsIn(exec, from, ['view', pull]) : branchPrs(exec, from, name, remotes.map(repoAt))).catch((e: unknown) => ((failed ??= e), [])))
-    if (found) return found
+  const repoAt = async (url: string) => {
+    const found = await githubRepoAt(cwd, url)
+    if (found.unknown) failed ??= new GhError('network', `could not resolve the GitHub SSH host for ${remoteAt(url)?.host}`)
+    return found.repo
   }
-  throw failed ?? none()
+  const exec = o.gh ?? ghExec(cwd)
+  let crowded: string | undefined
+  const uniq = (prs: PrChoice[]) => prs.filter((p, i) => prs.findIndex((q) => samePr(q, p)) === i)
+  /** The PRs that fit these places: the open ones, else the newest of each repo. */
+  const fits = async (at: Place[]) => {
+    const repos = await Promise.all(at.map(async ([url, name]) => ({ from: await repoAt(url), name })))
+    const others = async () => Promise.all(remotes.map(async (r) => repoAt(await fetches(r))))
+    const found = await Promise.all(
+      repos.map(async ({ from, name }, i) => {
+        if (!from || repos.findIndex((x) => x.from === from && x.name === name) !== i) return []
+        const { prs, ...left } = await (pull ? prsIn(exec, from, ['view', pull]).then((prs) => ({ prs }) as BranchPrs) : branchPrs(exec, from, name, await others())).catch((e: unknown): BranchPrs => ({ prs: [], failed: e }))
+        failed ??= left.failed
+        crowded ??= left.full
+        return prs.flatMap((p) => {
+          const pr = parsePrUrl(p.url ?? '')
+          return pr ? [{ ...pr, title: (p.title ?? '').slice(0, 120), state: p.state ?? '', ...(p.isDraft ? { isDraft: true as const } : {}) }] : []
+        })
+      })
+    )
+    const open = found.flat().filter((p) => p.state === 'OPEN')
+    const last = found.flatMap((l) => l.filter((p, i) => l.findIndex((q) => q.owner === p.owner && q.repo === p.repo) === i))
+    return { open: open.length > 0, prs: uniq(open.length || o.open ? open : last) }
+  }
+  const sure = await fits(places)
+  const key = `${cwd}\0${full}`
+  const remembered = picks.get(key)
+  const picked = o.pick ?? remembered?.ref
+  // One picked of those it only may be is looked for there again.
+  const wanted = o.about ?? picked
+  const may = sure.prs.length && !o.ask && (!wanted || sure.prs.some((p) => samePr(wanted, p))) ? undefined : await fits(maybe)
+  const prs = uniq([...sure.prs, ...(may?.prs.filter((p) => may.open || samePr(wanted, p)) ?? [])])
+  if (!prs.length) throw failed ?? (crowded ? new GhError('network', `${crowded} has ${LIST_OPEN}+ open PRs from a branch of this name, and not all were read`) : none())
+  const one = (x?: PrRef) => x && prs.find((p) => samePr(x, p))
+  // Another place could not be read, or not to the end: the one found is not known to be the only one.
+  const only = sure.prs.length === 1 && !failed && !crowded ? sure.prs[0] : undefined
+  // What the person picked is never swapped for the one that is left.
+  const told = o.ask ? undefined : (one(o.about) ?? (picked ? one(picked) : only))
+  if (!told || (o.expected && !samePr(o.expected, told))) {
+    const gone = !o.ask && picked && !one(picked) && !failed && !crowded ? `${picked.owner}/${picked.repo}#${picked.number}` : undefined
+    throw new GhError('whichPr', failed instanceof Error ? (failed instanceof GhError ? failed.detail : failed.message) : '', { prs, ...(failed ? { failed } : {}), ...(gone ? { gone } : {}), ...(crowded ? { full: crowded } : {}) })
+  }
+  const { owner, repo, number } = told
+  if (o.pick && samePr(o.pick, told) && order > (picks.get(key)?.order ?? 0)) {
+    if (choiceHolds.has(key)) throw new GhError('busy', 'applying the branch PR refresh')
+    picks.set(key, { ref: { owner, repo, number }, order })
+  }
+  if (o.guard) {
+    if (o.pick ? picks.get(key)?.order !== order : picks.get(key) !== remembered) throw new GhError('changed', 'the branch PR choice')
+    const version = picks.get(key)?.order ?? 0
+    const check = () => {
+      if ((picks.get(key)?.order ?? 0) !== version) throw new GhError('changed', 'the branch PR choice')
+    }
+    o.guard({
+      version,
+      check,
+      hold(id) {
+        check()
+        if (choiceHolds.has(key)) throw new GhError('busy', 'applying the branch PR refresh')
+        choiceHolds.set(key, id)
+      },
+      release(id) {
+        if (choiceHolds.get(key) === id) choiceHolds.delete(key)
+      }
+    })
+  }
+  return { owner, repo, number }
 }
 
+/** Those found, with what could not be read: a repo that failed, or one that lists more open ones than were read. */
+type BranchPrs = { prs: Listed[]; failed?: unknown; full?: string }
 /** The PRs whose head is branch `name` of repo `from`: in that repo, or (a fork's) in another remote's repo or its parent. */
-async function branchPrs(exec: Exec, from: string, name: string, remotes: Promise<string | undefined>[]): Promise<Listed[]> {
-  // Through pr list: gh pr view reads an all-digit branch name as a PR number.
-  const list = (repo: string) => prsIn(exec, repo, ['list', '--head', name, '--state', 'all', '--limit', '30'])
-  const of = (repo: string) => (p: Listed) => `${p.headRepositoryOwner?.login}/${p.headRepository?.name}`.toLowerCase() === repo
-  const others = [...new Set(await Promise.all(remotes))].filter((x): x is string => !!x && x !== from)
+async function branchPrs(exec: Exec, from: string, name: string, remotes: (string | undefined)[]): Promise<BranchPrs> {
+  let full: string | undefined
   let failed: unknown
-  const [own, ...theirs] = await Promise.all([from, ...others].map((r) => list(r).catch((e: unknown) => ((failed ??= e), []))))
-  const found = [...theirs.flat().filter(of(from)), ...own!.filter((p) => !p.isCrossRepository)]
-  if (found.length) return found
-  // A repo that could not be read (another sign-on, offline) may have it: not known, rather than no PR.
-  if (failed) throw failed
-  // A renamed fork is listed under its new name.
+  // Through pr list: gh pr view reads an all-digit branch name as a PR number.
+  const read = (repo: string, state: string, limit: number) => prsIn(exec, repo, ['list', '--head', name, '--state', state, '--limit', String(limit)])
+  const list = async (repo: string) => {
+    const all = await read(repo, 'all', LIST)
+    if (all.length < LIST) return all
+    // The newest 30, strangers' forks with a branch of this name among them: an older one may still be open, so those are read too.
+    const open = await read(repo, 'open', LIST_OPEN).catch((e: unknown) => {
+      failed ??= e
+      return undefined
+    })
+    if (!open) return all
+    if (open.length >= LIST_OPEN) full = repo
+    return [...open, ...all.filter((p) => p.state !== 'OPEN')]
+  }
+  // A renamed repo is listed under its new name, so that is read first.
   const repo = await new GitHub(exec).rest<{ full_name?: string; parent?: { full_name: string } }>(`repos/${from}`).catch((e: unknown) => (e instanceof GhError && ['notFound', 'forbidden'].includes(e.code) ? undefined : Promise.reject(e)))
   const [now, parent] = [repo?.full_name?.toLowerCase() ?? from, repo?.parent?.full_name.toLowerCase()]
-  return [...theirs.flat(), ...(parent && !others.includes(parent) ? await list(parent) : [])].filter(of(now))
+  const others = [...new Set([...remotes, parent])].filter((x): x is string => !!x && x !== from && x !== now)
+  const [own, ...theirs] = await Promise.all([now, ...others].map((r) => list(r).catch((e: unknown) => ((failed ??= e), []))))
+  const prs = [...theirs.flat().filter((p) => `${p.headRepositoryOwner?.login}/${p.headRepository?.name}`.toLowerCase() === now), ...own!.filter((p) => !p.isCrossRepository)]
+  // A repo that could not be read (another sign-on, offline) may have one too: said with those found.
+  return { prs, ...(failed ? { failed } : {}), ...(full ? { full } : {}) }
 }

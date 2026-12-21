@@ -408,6 +408,8 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .gh-banner.err { border-color: color-mix(in srgb, var(--orca-destructive) 50%, transparent); }
 .gh-banner.warn { border-color: color-mix(in srgb, var(--tone-caution) 55%, transparent); }
 .gh-banner > span { flex: 1; }
+.gh-choice { gap: 8px; max-width: 100%; } .gh-choice-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 32ch; color: var(--orca-muted-foreground); }
+.gh-choices:not([hidden]) { display: grid; gap: 8px; justify-items: start; } .gh-choices p { margin: 0; }
 .gh-apart { margin: 0 16px 8px; }
 .gh-apart > .fold-toggle { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; padding: 6px 0; font-size: 12px; color: var(--orca-muted-foreground); }
 .gh-apart > .fold-toggle b { color: var(--orca-foreground); }
@@ -483,6 +485,7 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-radio input { width: 14px; height: 14px; margin: 3px 0 0; flex: none; accent-color: var(--orca-primary); }
 .gh-radio small { display: block; color: var(--orca-muted-foreground); font-size: 11px; }
 .gh-submit .gh-banner { margin: 0; }
+.gh-compose .gh-banner { margin: 6px 0; }
 .gh-submit .gh-input { min-height: 72px; }
 .gh-submit > .gh-row { margin-top: 8px; }
 .gh-modal { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding-top: 14vh; background: color-mix(in srgb, #000 45%, transparent); }

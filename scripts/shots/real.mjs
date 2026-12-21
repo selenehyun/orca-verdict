@@ -1316,6 +1316,119 @@ if (process.argv[5] === 'gh') {
   }
   // The first comment starts the pending review (리뷰 시작); later ones join it (리뷰에 추가).
   const addToReview = async () => press('button', (await ev(`[...document.querySelectorAll('button')].some((e) => e.getBoundingClientRect().width && e.textContent.trim().startsWith('리뷰 시작'))`)) ? '리뷰 시작' : '리뷰에 추가')
+  if (scene === 'draft-owner') {
+    const assert = (await import('node:assert/strict')).default
+    const reply = '.gh-reply textarea'
+    const drafts = () => ev(`[...document.querySelectorAll('${reply}')].map(box => box.value).filter(Boolean)`)
+    const review = await ev('JSON.parse(window.__text)')
+    const open = async (id) => {
+      await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...review, id, title: id }))})`)
+      await sleep(900)
+    }
+    await open('first-round')
+    await press(reply)
+    await type('Reply for the first review')
+    await open('second-round')
+    assert.deepEqual(await drafts(), [], 'the same PR in another review starts with its own drafts')
+    await open('first-round')
+    assert.deepEqual(await drafts(), ['Reply for the first review'])
+    await comment()
+    await addToReview()
+    assert.deepEqual(await ev('window.__gh.writes.map(write => write.op)'), ['thread'])
+    assert.deepEqual(await ev('window.__asked ?? []'), [])
+    await press('[data-anchor="btn.ghSubmit"]')
+    await press('.gh-submit label:has(input[value="REQUEST_CHANGES"])')
+    await press('.gh-submit textarea')
+    await type('Verdict for the first review')
+    await ev(`window.__loadPr = window.__handlers['gh.load']; window.__handlers['gh.load'] = async () => { throw new Error('Offline') }`)
+    await open('second-round')
+    const parked = await ev(`[...document.querySelectorAll('#gh-away textarea')].map(box => [box.value, box.getAttribute('aria-label')])`)
+    assert.equal(parked.find(([value]) => value === 'Verdict for the first review')?.[1].includes('selenehyun/verdict-sandbox#1'), true)
+    assert.equal(await ev("document.querySelector('.gh-submit textarea')?.value ?? null"), null)
+    await ev(`window.__handlers['gh.load'] = window.__loadPr`)
+    await open('first-round')
+    assert.equal(await ev("document.querySelector('.gh-submit textarea')?.value"), 'Verdict for the first review')
+    assert.equal(await ev("document.querySelector('.gh-submit input:checked')?.value"), 'REQUEST_CHANGES')
+    await press('.gh-submit button', '취소')
+    const thread = '#ght-PRRT_kwDOWX9GK87F8EU-'
+    await press(thread + ' button', '질문')
+    await press(thread + ' .gh-ask textarea')
+    await type('Question for the same thread')
+    await ev(`window.__handlers['gh.load'] = async (input) => structuredClone(await window.__loadPr(input))`)
+    await press('.gh-pr button[aria-label="GitHub에서 새로고침"]')
+    await press(thread + ' .gh-ask button.primary')
+    assert.equal(await ev(`window.__asked?.at(-1).includes('Question for the same thread')`), true)
+    await open('second-round')
+    assert.equal(await ev("document.querySelector('.gh-asked')"), null)
+    await open('first-round')
+    assert.equal(await ev("document.querySelector('.gh-asked .gh-q')?.textContent"), 'Question for the same thread')
+    await ev(`window.__replies = { [window.__asked.at(-1).match(/review_reply \\{ id: "([^"]+)"/)[1]]: 'Seeded answer' }`)
+    await sleep(1200)
+    await press('.gh-asked textarea')
+    await type('Discard this follow-up')
+    if (await ev('!!document.querySelector(\'#gh-away .fold-toggle[aria-expanded="false"]\')')) await press('#gh-away .fold-toggle')
+    await ev(`[...document.querySelectorAll('#gh-away textarea')].find(box => box.value === 'Discard this follow-up').closest('section').setAttribute('data-discard-this', '')`)
+    await press('#gh-away [data-discard-this] button', '글 버리기')
+    assert.equal(await ev("document.querySelector('.gh-asked textarea')?.value"), '')
+  }
+  if (scene === 'draft-send') {
+    const assert = (await import('node:assert/strict')).default
+    const reply = '#ght-PRRT_kwDOWX9GK87F8EU- .gh-reply textarea'
+    const value = () => ev(`document.querySelector(${JSON.stringify(reply)}).value`)
+    await press(reply)
+    await type('one')
+    await ev(`(() => {
+      const send = window.__handlers['gh.mutate']
+      window.__handlers['gh.mutate'] = async (input) => {
+        await new Promise(resolve => { window.__finishSend = resolve })
+        return send(input)
+      }
+    })()`)
+    await key('Enter', 'Enter', 4)
+    await sleep(300)
+    await ev(`(() => { const box = document.querySelector(${JSON.stringify(reply)}); box.focus(); box.setSelectionRange(3, 3) })()`)
+    await key('ArrowLeft', 'ArrowLeft')
+    await key('ArrowRight', 'ArrowRight')
+    await type(' two')
+    for (const [command, expected] of [['Undo', 'one'], ['Redo', 'one two']]) {
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'z', code: 'KeyZ', commands: [command] })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'z', code: 'KeyZ' })
+      assert.equal(await value(), expected)
+    }
+    await ev('window.__finishSend()')
+    await sleep(900)
+    assert.equal(await value(), ' two')
+    assert.deepEqual(await ev('window.__gh.writes.map(write => write.body)'), ['one'])
+
+    await ev(`window.__handlers['gh.mutate'] = async ({ mutation }) => {
+      window.__pendingVerdict = mutation
+      await new Promise(resolve => { window.__finishSend = resolve })
+      return {}
+    }`)
+    await press('[data-anchor="btn.ghSubmit"]')
+    await press('.gh-submit label:has(input[value="APPROVE"])')
+    await press('.gh-submit textarea')
+    await type('First verdict')
+    await key('Enter', 'Enter', 4)
+    await sleep(300)
+    assert.deepEqual(await ev('window.__pendingVerdict'), { op: 'submit', event: 'APPROVE', body: 'First verdict' })
+    await press('.gh-submit label:has(input[value="REQUEST_CHANGES"])')
+    await ev('window.__finishSend()')
+    await sleep(900)
+    assert.equal(await ev("document.querySelector('.gh-submit textarea')?.value"), '')
+    assert.equal(await ev("document.querySelector('.gh-submit input:checked')?.value"), 'REQUEST_CHANGES')
+  }
+  // AVATARS=fail makes the first read fail. Advance the timer without redrawing the review.
+  if (scene === 'avatar-retry') {
+    const assert = (await import('node:assert/strict')).default
+    assert.equal(await ev("(window.__avatar = document.querySelector('.gh-avatar'))?.querySelector('img')"), null)
+    await ev(`window.__handlers['gh.avatar'] = async () => ({
+      data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')
+    })`)
+    await cdp('Emulation.setVirtualTimePolicy', { policy: 'pauseIfNetworkFetchesPending', budget: 61_000 })
+    await sleep(500)
+    assert.equal(await ev("window.__avatar.isConnected && window.__avatar.querySelector('img')?.alt"), 'selenehyun')
+  }
   if (scene === 'comment') {
     await comment(); await shot('select-comment')
     await addToReview(); await sleep(900); await shot('pending-added')

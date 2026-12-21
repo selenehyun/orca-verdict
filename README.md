@@ -61,7 +61,7 @@ To try the editor without an agent, open `examples/sample-en.orcareview` in Orca
   <img src="assets/pr-dark.png" alt="Verdict showing a sample pull request: the changed files and GitHub threads on the left, and a thread with a pending reply under its lines in a split diff">
 </picture>
 
-Run **Verdict: open pull request…** and paste a PR's URL or number. You can view it without a checkout or open it as a local worktree. When Orca creates a workspace for a PR's branch, its review opens there by itself.
+Run **Verdict: open pull request…** and paste a PR's URL or number. You can view it without a checkout or open it as a local worktree. When Orca creates a workspace for a PR's branch, its review opens there by itself; if the branch may belong to more than one PR, you pick which.
 
 - Comment on lines or files, reply to and resolve threads, and mark files as viewed. These are the PR's own threads and marks on GitHub.
 - A comment stays pending until you submit the review, unless you choose to post it now. You submit as a comment, an approval or a request for changes.
