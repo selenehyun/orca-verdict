@@ -46,6 +46,8 @@ sh scripts/build-mcp.sh
 node scripts/docs.mjs --check
 # Popovers, late answers, a worker restart, the keys and the cursor off (scripts/shots/real.mjs popup); Chrome and its fonts are macOS's here, as for the images.
 if [ "$(uname)" = Darwin ]; then
+  # External imports must resolve from the browser's /.shots/ URL.
+  export SHOTS_DIR=.shots
   sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
   for scene in popup decision-autosave answer-recovery disk-recovery review-frames finding-answers; do
     node scripts/shots/real.mjs off sample unified "$scene"
