@@ -24,7 +24,7 @@ async function tools(): Promise<typeof Tools> {
   return loaded.mod
 }
 
-const VERSION = '0.4.2'
+const VERSION = '0.5.0'
 type Msg = { jsonrpc: '2.0'; id?: number | string | null; method?: string; params?: Record<string, unknown> }
 
 const send = (msg: unknown): void => void process.stdout.write(JSON.stringify(msg) + "\n")
