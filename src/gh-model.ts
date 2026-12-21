@@ -449,6 +449,36 @@ const patchLine = /^[ \t]*[+-](?!\d)[ \t]*\S/m
 const rawCodeSuggestion = /^(?:[\w$]+(?:(?:\.|\?\.)[\w$]+)*\s*\(|(?:const|let|var)\s+[\w$]+\s*=)/
 const commentLimit = 320
 const commentQuestion = '이 경우도 처리할 수 있을까요?'
+const fixLabel = /(?:^|\n|(?<=[.!?。！？])[ \t]+)[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*)?(?:fix|suggestion|수정(?:\s*(?:방법|제안))?)\s*(?:\*\*)?[:：](?:\*\*)?\s*/i
+
+function scenarioProse(text: string): string {
+  // shortcut: common Korean chain endings, use an authored commentDraft for other phrasing
+  const chunks = text.trim().split(/\s*→\s*/)
+  if (chunks.length < 2) return text
+  if (!/[가-힣]/.test(text)) return chunks.join(', then ')
+  const last = chunks.pop()!.replace(/된다\.?$/, '됩니다.').replace(/한다\.?$/, '합니다.')
+  const lead = chunks.map((chunk, index) => {
+    const action = chunk.replace(/\s+(성공|실패)$/, '에 $1').replace(/(?:했다|한다)$/, '하다').replace(/(?:됐다|된다)$/, '되다')
+    const stem = /[하되]다$/.test(action) ? action.slice(0, -1) : `${action}하`
+    if (index === chunks.length - 1) return `${stem}면 `
+    if (chunk.endsWith('했다')) return `${stem.slice(0, -1)}한 뒤 `
+    if (chunk.endsWith('됐다')) return `${stem.slice(0, -1)}된 뒤 `
+    return `${stem}고, `
+  }).join('')
+  return lead + last
+}
+
+function fixQuestion(text: string): string {
+  if (/[?？]$/.test(text)) return text
+  const fix = text.replace(/[.!。！]$/, '')
+  if (!/[가-힣]/.test(fix)) return `Could we ${fix}?`
+  const polite = fix.replace(/합니다$/, '하면').replace(/됩니다$/, '되면').replace(/는다$/, '으면')
+    .replace(/([가-힣])다$/, (ending, syllable: string) => {
+      const code = syllable.charCodeAt(0)
+      return (code - 0xac00) % 28 === 4 ? `${String.fromCharCode(code - 4)}면` : ending
+    })
+  return polite.endsWith('면') ? `${polite} 어떨까요?` : `“${fix}” 방향으로 수정하면 어떨까요?`
+}
 
 /** Give the PR author the case, impact and next step. Card titles and basis links may require private review context. */
 export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id], severityLabels: readonly string[] = []): string {
@@ -466,7 +496,7 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id],
     return privateCommentArtifact.test(text) || privateCommentLink.test(text) || lower.includes(reviewExtension) || lower.includes(`.dev${reviewExtension.slice(1)}`)
   }
   const publicText = (text: string) => {
-    if (patchLine.test(text) || /^ {0,3}(?:`{3,}|~{3,})/m.test(text) || privateSource(text)) return false
+    if (text.includes('→') || patchLine.test(text) || /^ {0,3}(?:`{3,}|~{3,})/m.test(text) || privateSource(text)) return false
     // Code identifiers can contain words such as agent or decision.
     const prose = text
       .replace(inlineCommentCode, (code) => {
@@ -480,21 +510,28 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id],
     return !privateCommentContext.test(prose) && !label && !(prose.match(/[\w-]+/g) ?? []).some(isReviewId)
   }
   const draft = f.commentDraft && withoutLinkTargets(f.commentDraft, true)
-  if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && publicText(draft)) return draft
+  if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && !fixLabel.test(draft) && publicText(draft)) return draft
   const firstPublicSentence = (field?: string) => {
     const text = field && withoutLinkTargets(field.replace(commentCodeBlock, ''))
     const sentence = text && !patchLine.test(text) && commentSentences(text).find(publicText)
     return sentence && (/[.!?。！？]$/.test(sentence) ? sentence : `${sentence}.`)
   }
+  const [message, inlineFix] = f.message.replace(commentCodeBlock, '').split(fixLabel, 2)
   const result: string[] = []
   const fits = (sentence: string) => [...result, sentence].join(' ').length <= commentLimit
-  for (const sentence of new Set([firstPublicSentence(f.message), firstPublicSentence(f.consequence)])) {
-    if (sentence && fits(sentence)) result.push(sentence)
-  }
-  const suggestion = f.suggestion && !rawCodeSuggestion.test(f.suggestion.trim()) && firstPublicSentence(f.suggestion)
+  const suggestion = [f.suggestion, inlineFix].map((field) => {
+    const fix = field?.replace(fixLabel, '').trim()
+    return fix && !rawCodeSuggestion.test(fix) && firstPublicSentence(fix)
+  }).find(Boolean)
+  const question = suggestion && fixQuestion(suggestion)
+  const scenario = firstPublicSentence(message && scenarioProse(message))
+  if (scenario && fits(scenario)) result.push(scenario)
+  const consequence = firstPublicSentence(f.consequence)
+  if (consequence && !result.includes(consequence) && fits(consequence) &&
+      (!question || !fits(question) || fits(`${consequence} ${question}`))) result.push(consequence)
   const languageSample = (result.join(' ') || [f.message, f.consequence, f.suggestion, f.title].join(' ')).replace(inlineCommentCode, '')
-  const next = suggestion && fits(suggestion) ? suggestion : /[가-힣]/.test(languageSample) ? commentQuestion : undefined
-  if (next && fits(next) && !result.includes(next)) result.push(next)
+  const next = question && fits(question) ? question : /[가-힣]/.test(languageSample) ? commentQuestion : undefined
+  if (next && fits(next) && publicText(next) && !result.includes(next)) result.push(next)
   return result.join(' ')
 }
 
