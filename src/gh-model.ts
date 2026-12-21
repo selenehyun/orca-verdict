@@ -2,6 +2,7 @@
  *  and what a selection anchors to. Pure (no Node): the editor, the worker and the tests share it.
  *  Anchors are GitHub's line/side (real blob line numbers), never the deprecated diff `position`. */
 import type { AgentChecks } from './checks'
+import { REVIEW_EXT } from './build.mjs'
 import { needsDecision } from './decisions'
 import { coded, codeOf, paramsOf } from './i18n'
 import { bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
@@ -437,7 +438,8 @@ function commentSentences(text: string): string[] {
   return [...parts, text.slice(start)].map((part) => part.trim()).filter(Boolean)
 }
 const privateCommentContext = /\b(?:findings?|severity|agents?|decisions?|codex|claude\s+code|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4]|blocking|critical|major|minor|nit)\b|지적|심각도|에이전트|결정|판정|리뷰\s*(?:에서|에선|에 따르면|단계)|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
-const privateCommentSource = /\bverdict\b|\.orca\/reviews\/|\.(?:dev)?orcareview\b|\.decisions\.json\b|\b10_report\.json\b|\b[\w./-]+\.[\w-]+:\d+|https?:\/\/|\]\(/i
+const privateCommentSource = /\bverdict\b|\.orca\/reviews\/|\.decisions\.json\b|\b10_report\.json\b|\b[\w./-]+\.[\w-]+:\d+|https?:\/\/|\]\(/i
+const reviewExtension = REVIEW_EXT.replace(/^\.dev/, '.')
 const patchLine = /^[ \t]*[+-](?!\d)[ \t]*\S/m
 const rawCodeSuggestion = /^(?:[\w$]+(?:(?:\.|\?\.)[\w$]+)*\s*\(|(?:const|let|var)\s+[\w$]+\s*=)/
 const commentLimit = 320
@@ -445,8 +447,9 @@ const commentQuestion = '이 경우도 처리할 수 있을까요?'
 
 /** Give the PR author the case, impact and next step. Card titles and basis links may require private review context. */
 export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id]): string {
+  const privateSource = (text: string) => privateCommentSource.test(text) || text.toLowerCase().includes(reviewExtension) || text.toLowerCase().includes(`.dev${reviewExtension.slice(1)}`)
   const publicText = (text: string) => {
-    if (patchLine.test(text) || /^ {0,3}(?:`{3,}|~{3,})/m.test(text) || privateCommentSource.test(text)) return false
+    if (patchLine.test(text) || /^ {0,3}(?:`{3,}|~{3,})/m.test(text) || privateSource(text)) return false
     // Code identifiers can contain words such as agent or decision.
     const prose = text
       .replace(inlineCommentCode, (code) => {
@@ -461,7 +464,7 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id])
   if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && publicText(draft)) return draft
   const firstPublicSentence = (field?: string) => {
     const text = field?.replace(commentCodeBlock, '').split('\n').filter((line) => !patchLine.test(line)).join('\n')
-    const sentence = text && !privateCommentSource.test(text) && commentSentences(text).find(publicText)
+    const sentence = text && !privateSource(text) && commentSentences(text).find(publicText)
     return sentence && (/[.!?。！？]$/.test(sentence) ? sentence : `${sentence}.`)
   }
   const result: string[] = []
