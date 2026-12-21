@@ -292,6 +292,46 @@ if (process.argv[5] === 'walk-motion') {
   }
   process.exit(0)
 }
+// Use the external-Monaco build above: SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample split walk-return
+if (process.argv[5] === 'walk-return') {
+  const { writeFileSync } = await import('node:fs')
+  const shot = async (name) => writeFileSync(join(OUT, 'walk-return-' + name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  await ev(`(async () => {
+    const { editor } = await import('/vendor/monaco/monaco.js')
+    const r = JSON.parse(window.__text)
+    const f = r.findings.find(f => f.id === 'post-not-idempotent')
+    f.explain.steps = [
+      { id: 'claim', kind: 'claim', text: 'Start in the client.' },
+      { id: 'retry', kind: 'code', ref: 'head', path: 'src/api/retry.ts', line: 8, note: 'Follow the retry helper.' }
+    ]
+    window.__replace(JSON.stringify(r))
+    document.querySelector('[data-anchor="row.post-not-idempotent"]').click()
+    document.activeElement.blur()
+    const section = document.querySelector('.diff .file.current')
+    const editors = editor.getEditors().filter(e => section.contains(e.getDomNode()))
+    window.walkReturn = () => ({
+      scroll: document.querySelector('.diff').scrollTop,
+      host: section.querySelector('.host').clientHeight,
+      track: section.querySelector('.track').clientHeight,
+      panes: editors.map(e => ({ width: e.getLayoutInfo().width, lines: e.getDomNode().querySelectorAll('.view-line').length }))
+    })
+  })()`)
+  await sleep(250)
+  const start = await ev('walkReturn()')
+  await key('e', 'KeyE')
+  await sleep(180)
+  await key('ArrowRight', 'ArrowRight')
+  await sleep(320)
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1550, height: 820, deviceScaleFactor: 1, mobile: false })
+  await sleep(280)
+  await shot('walking')
+  await ev(`document.querySelector('.narration button.primary').click()`)
+  await sleep(650)
+  const end = await ev('walkReturn()')
+  await shot('closed')
+  console.log(JSON.stringify({ start, end }))
+  process.exit(logs.some(l => l.startsWith('EXC')) || end.panes.length !== 2 || end.panes.some(p => p.width < 200 || p.lines < 2) || end.host < 100 || end.track > start.track * 1.3 || Math.abs(end.scroll - start.scroll) > 120 ? 1 : 0)
+}
 if (process.argv[5] === 'decision-autosave') {
   bundle('src/format.ts')
   const { textTag } = await import(join(OUT, 'rd', 'format.mjs'))
