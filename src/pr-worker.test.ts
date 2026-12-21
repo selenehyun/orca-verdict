@@ -219,6 +219,32 @@ test("a PR typed in another case is the same PR: its earlier file is opened agai
   await rm(root, { recursive: true, force: true })
 })
 
+test('opening a new PR head keeps a round with only a saved selection explanation', async () => {
+  const { root } = await makeRepo()
+  const open = () => openPullRequest({ log: () => {} } as unknown as OrcaWorkerApi, {
+    resolveWorkspace: async () => ({ id: 'w', name: 'w', path: root }),
+    openInEditor: async () => {}, tabWs: async () => assert.fail('no tab')
+  }, { owner: 'o', repo: 'app', number: 3 }, root)
+  const head = '1'.repeat(40)
+  const base = '2'.repeat(40)
+  try {
+    await withGh(prApi('o', head, base), async () => {
+      const file = join(root, await open())
+      const r = JSON.parse(await readFile(file, 'utf8'))
+      r.selectionExplanations = [{ id: 'sel', path: 'src/a.ts', side: 'new', line: 2, endLine: 2, col: 1, endCol: 4,
+        head, code: 'two', summary: 'Adds two', text: 'Adds two to the file.' }]
+      await writeFile(file, JSON.stringify(r))
+    })
+    await withGh(prApi('o', '3'.repeat(40), base), async () => {
+      assert.equal(await open(), `.orca/reviews/gh-o-app-3-3333333${REVIEW_EXT}`)
+    })
+    const original = parseReview(await readFile(join(root, `.orca/reviews/gh-o-app-3${REVIEW_EXT}`), 'utf8'))
+    assert.equal(original.ok && original.review.selectionExplanations?.[0]?.text, 'Adds two to the file.')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('새로고침 of a checkout review brings the PR head into its clone before the review is pinned to it, and refuses when it cannot', async () => {
   const origin = await makeRepo()
   const clone = await mkdtemp(join(tmpdir(), 'clone-'))

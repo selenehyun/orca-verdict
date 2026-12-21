@@ -4,6 +4,18 @@
 // Scale: 8px spacing (4px only inside dense rows); UI text 13px and 11px, plus the code font.
 // Controls share one size set (--ctl-*): buttons, toggles and inputs, and one for chips/badges (--chip-*).
 export const css = String.raw`
+.selection-mark-gutter { display: flex; align-items: center; justify-content: center; }
+.selection-mark-dot { position: relative; border: 0; border-radius: 3px; background: transparent; color: var(--orca-primary); cursor: pointer; }
+.selection-mark-gutter .selection-mark-dot { min-width: 5px; width: 100%; height: 100%; padding: 0; }
+.selection-mark-gutter .selection-mark-dot::after { content: ''; display: block; width: 5px; height: 5px; margin: auto; border-radius: 50%; background: currentColor; }
+.selection-mark-dot.changed { color: var(--orca-muted-foreground); }
+.selection-mark-gutter .selection-mark-dot.changed::after { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
+.selection-mark-dot.in-file { padding: 0 4px; font-size: .85em; }
+.selection-mark-dot:focus-visible { outline: 1px solid var(--orca-ring); outline-offset: -1px; }
+.selection-mark-ink { cursor: pointer; background: color-mix(in srgb, var(--orca-primary) 16%, transparent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--orca-primary) 58%, transparent); text-underline-offset: 2px; }
+.selection-mark-ink.changed { text-decoration-style: dashed; }
+.ac-selection-stale { color: var(--orca-muted-foreground); }
+
 :root {
   --tone-critical: var(--orca-destructive); --tone-caution: #b45309; --tone-minor: var(--orca-muted-foreground); --tone-info: #2563eb; --tone-neutral: color-mix(in srgb, var(--orca-foreground) 55%, transparent);
   --add: #1a7f37; --del: var(--orca-destructive);

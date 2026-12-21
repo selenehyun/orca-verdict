@@ -162,6 +162,20 @@ export type CreatedBy = { agent?: string; sessionId?: string }
 export type Handoff = { at: string; path: 'live' | 'resume' | 'launch'; agent: string; sessionId?: string; terminalId: string; workspace: string; key: string; queued?: boolean }
 /** What 에이전트에게 고치게 하기 tells the editor. Here, not in handoff.ts: the editor must not import worker-only code (validate warns). */
 export type HandoffResult = Handoff & { file: string; already?: boolean }
+export type SelectionExplanation = {
+  id: string
+  path: string
+  side: 'old' | 'new'
+  line: number
+  endLine: number
+  col: number
+  endCol: number
+  head: string
+  code: string
+  summary: string
+  text: string
+}
+
 export type Review = {
   version: 4
   title: string
@@ -175,6 +189,7 @@ export type Review = {
   files: ReviewFile[]
   findings: Finding[]
   notes: Note[]
+  selectionExplanations?: SelectionExplanation[]
   createdBy?: CreatedBy
   handoff?: Handoff
   /** A hand-off on its way to the agent: submission `key`, by worker generation `gen`. Still here once that worker is gone,
@@ -497,6 +512,20 @@ export function parseReview(text: string): ParseResult {
         notes.push({ id, file, line: n.line, text: ntext, at: nat, ...(n.exportToPr === true ? { exportToPr: true } : {}), ...unconfirmedOf(n) })
     })
 
+  const selectionExplanations = new Map<string, SelectionExplanation>()
+  if (data.selectionExplanations !== undefined && !Array.isArray(data.selectionExplanations)) err('$.selectionExplanations: expected an array')
+  else for (const entry of data.selectionExplanations ?? []) {
+    if (!isObj(entry)) { err('$.selectionExplanations: expected an object'); continue }
+    const { id, path, side, line, endLine, col, endCol, head, code, summary, text } = entry
+    if (typeof id !== 'string' || !id || selectionExplanations.has(id) || !isTreePath(path) || (side !== 'old' && side !== 'new') ||
+      !isLineNo(line) || !isLineNo(endLine) || !isLineNo(col) || !isLineNo(endCol) || endLine < line || (line === endLine && endCol <= col) ||
+      typeof head !== 'string' || typeof code !== 'string' || typeof summary !== 'string' || !summary || typeof text !== 'string' || !text) {
+      err('$.selectionExplanations: invalid entry')
+      continue
+    }
+    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head, code, summary, text })
+  }
+
   const opt = (o: Obj, k: string) => (typeof o[k] === 'string' && (o[k] as string).trim() ? { [k]: o[k] as string } : {})
   let createdBy: CreatedBy | undefined
   if (data.createdBy !== undefined) {
@@ -589,7 +618,7 @@ export function parseReview(text: string): ParseResult {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(delivering ? { delivering } : {}), ...(rid ? { id: rid } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(selectionExplanations.size ? { selectionExplanations: [...selectionExplanations.values()] } : {}), ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(delivering ? { delivering } : {}), ...(rid ? { id: rid } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
     ...(repaired.length ? { repaired } : {})
   }
 }
