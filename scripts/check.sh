@@ -18,7 +18,19 @@ if printf '%s\n' "$chrome" | grep -vE "(^$|chrome\.sh|--use-mock-keychain([[:spa
   exit 1
 fi
 npx -y -p typescript@7.1.2 tsc -p .
-orca plugin test . --json
+(
+  test_home=$(mktemp -d)
+  trap 'rm -rf "$test_home"' EXIT
+  export HOME="$test_home" USERPROFILE="$test_home"
+  unset VERDICT_SKIP_MCP_POINTER
+  mkdir "$test_home/.verdict"
+  printf '%s\n' 'installed-server' > "$test_home/.verdict/mcp-server"
+  orca plugin test . --json
+  [ "$(cat "$test_home/.verdict/mcp-server")" = 'installed-server' ] || {
+    echo 'The plugin tests overwrote the installed MCP pointer.' >&2
+    exit 1
+  }
+)
 orca plugin check . --json
 # A frame entry that is missing, or that a module imports (Orca answers that import with HTML: a blank editor); check does not say so.
 node scripts/frame-entries.mjs
@@ -33,6 +45,14 @@ sh scripts/build-mcp.sh
 [ "$before" = "$(cat mcp/server.mjs mcp/tools.mjs | cksum)" ] || { echo 'mcp/*.mjs was stale: rebuilt it, commit the result' >&2; exit 1; }
 node scripts/docs.mjs --check
 # Popovers, late answers, a worker restart, the keys and the cursor off (scripts/shots/real.mjs popup); Chrome and its fonts are macOS's here, as for the images.
-if [ "$(uname)" = Darwin ]; then sh scripts/shots/build.sh; node scripts/shots/real.mjs off sample unified popup; fi
+if [ "$(uname)" = Darwin ]; then
+  sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
+  for scene in popup decision-autosave answer-recovery disk-recovery review-frames finding-answers; do
+    node scripts/shots/real.mjs off sample unified "$scene"
+  done
+  node scripts/shots/real.mjs active sample unified walk-motion
+  node scripts/shots/real.mjs active sample unified walk-anchor
+  node scripts/shots/real.mjs active sample split walk-return
+fi
 node scripts/smoke.mjs
 node scripts/smoke.mjs --dev
