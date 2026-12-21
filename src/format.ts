@@ -245,7 +245,7 @@ const MAX_ERRORS = 20
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 // Safe integers only: past them n + 1 === n, and a walk over a range never ends.
-const isLineNo = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0
+export const isLineNo = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0
 /** A short fingerprint of a file's text: which of several copies of one review a tab has open (handoff.ts findReviewFile). */
 export const textTag = (text: string) => {
   let h = 5381

@@ -586,7 +586,6 @@ export const hub = mountGithub({
     render()
   },
   // The inline box's 질문: about the finding in view (walk or current), answered in its card.
-  canAsk: () => !!(walk ? review?.findings.some((x) => x.id === walk!.id) : current()),
   ask: (quote, text) => {
     const f = walk ? review?.findings.find((x) => x.id === walk!.id) : current()
     if (!f) return false
@@ -1151,7 +1150,12 @@ cursor = mountCursor({
   pr: hub.prFacts,
   ensure: ensureTarget,
   reveal: revealTarget,
-  ask: (text) => requestMore(text),
+  ask: (quote, sel) => {
+    if (walk || current() || !sel?.path || !sel.line) return requestMore(quote)
+    const side = sel.side === 'old' ? 'LEFT' as const : 'RIGHT' as const
+    const line = sel.endLine ?? sel.line
+    hub.compose(sel.path, { side, line, ...(line === sel.line ? {} : { startLine: sel.line, startSide: side }) }, undefined, quote)
+  },
   flash: (text) => flash(text, 3000),
   codeViews,
   viewport: () => (walk ? walkHost : diffEl)

@@ -6,10 +6,10 @@ import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } 
 import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, shapeFor, type Beside, type Rect } from '../../src/cursor/geometry'
 import { guideFrame, isJumpKey } from '../../src/cursor/geometry'
 import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
-import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, type Place, type Quote, type Selected } from '../../src/cursor/interact'
+import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep } from '../../src/cursor/rules'
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, type HunkInView } from '../../src/cursor/pr-signals'
-import { prDigest, type PrDigest } from '../../src/pr-digest'
+import { codeLines, prDigest, type PrDigest } from '../../src/pr-digest'
 import { prBriefOf, type PrFacts } from '../../src/pr-prompt'
 import { asLevel, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { findingState, progress } from '../../src/decisions'
@@ -18,7 +18,7 @@ import { looseHunks } from '../../src/decisions'
 import { levelOf, readHead } from '../../src/format'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { Finding, GithubSource, Review, ReviewFile } from '../../src/format'
-import type { DirectorStatus } from '../../src/protocol'
+import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import { newId } from '../diff'
 import { paced, sent, tab } from '../pending'
 import { Anchors, toRect, type AnchorHost } from './anchors'
@@ -46,7 +46,7 @@ export type CursorHost = AnchorHost & {
   /** Scrolls a target into view (smoothly unless reduced motion), building it first if needed. */
   reveal(ref: AnchorRef): void
   /** Opens the ask box (the card's, or the step's in the walkthrough) with this code quoted in it. */
-  ask(quote: Quote): void
+  ask(quote: Quote, selection?: Selected): void
   /** A short message in the bottom bar. */
   flash(text: string): void
 }
@@ -199,6 +199,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   )
   anchors.watch(() => {
     placeOffer()
+    placeSelection()
     follow()
     signals.check()
   })
@@ -279,7 +280,170 @@ export function mountCursor(host: CursorHost): CursorApi {
     const o = offerRect()
     return t ? { ...t, avoid: [...keepClear(), ...(o ? [o] : [])] } : undefined
   }
+  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; pending: boolean; warmWait?: number }
+  let answer: SelectionAnswer | undefined
+  const card = document.createElement('section')
+  card.className = 'ac-selection'
+  card.hidden = true
+  card.setAttribute('aria-label', t('select.explanation'))
+  const meaning = document.createElement('div')
+  meaning.setAttribute('role', 'status')
+  const details = document.createElement('details')
+  const summary = document.createElement('summary')
+  const history = document.createElement('div')
+  const actions = document.createElement('div')
+  actions.className = 'ac-selection-actions'
+  const retry = document.createElement('button')
+  const question = document.createElement('button')
+  retry.className = 'btn sm'
+  question.className = 'btn primary sm'
+  retry.type = question.type = 'button'
+  actions.append(question, retry)
+  details.append(summary, history)
+  card.append(meaning, actions, details)
+  document.body.append(card)
+  details.addEventListener('toggle', placeSelection)
+  retry.onclick = () => {
+    if (answer && !holdBack()) {
+      if (director && !director.available && codeOf(director.reason) !== 'cursor.preparing') reopenDirector()
+      void explainSelection(answer)
+    }
+  }
+  question.onclick = () => {
+    if (!answer) return
+    const sel = answer.event.sel
+    const q = quoteOf(sel)
+    closeSelectionAnswer()
+    host.ask(q, sel)
+  }
+  orca.plugin.on('cursor.selectionAnswer', ({ id, text }) => {
+    if (answer?.id !== id || card.hidden || holdBack()) return
+    meaning.textContent = text
+    meaning.setAttribute('aria-busy', 'false')
+    placeSelection()
+  })
+  // Keep the editor selection while using the card, and take Esc before the Monaco/review keys.
+  card.addEventListener('mousedown', (e) => { if ((e.target as HTMLElement).closest('button, summary')) e.preventDefault() })
+  addEventListener('keydown', (e) => {
+    if (!answer || e.key !== 'Escape' || e.repeat) return
+    signals.dismissSelection()
+    clearSelection()
+    draw()
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }, true)
+  function closeSelectionAnswer() {
+    clearTimeout(answer?.warmWait)
+    answer = undefined
+    card.hidden = true
+  }
+  function placeSelection() {
+    if (!answer) return
+    const at = selectionText()
+    const view = anchors.view()
+    const visible = at && !holdBack() && at.text.y + at.text.h >= view.y && at.text.y <= view.y + view.h
+    card.hidden = !visible
+    if (!visible || !at) return
+    const chips = [...document.querySelectorAll('.gh-sel button')].map((chip) => chip.getBoundingClientRect()).filter((r) => r.width).map(toRect)
+    const avoid = [...keepClear(), ...chips]
+    const pos = placeBeside({ ...at, avoid }, card.offsetWidth, card.offsetHeight, view)
+    card.style.transform = `translate(${Math.round(pos.x)}px, ${Math.round(pos.y)}px)`
+  }
+  function showSelection(e: Extract<CursorEvent, { kind: 'select' }>) {
+    const { sel } = e
+    if (!sel.path || !sel.side || !sel.line) return
+    const r = host.review()
+    const f = r?.files.find((f) => f.path === sel.path)
+    const old = sel.side === 'old'
+    const head = headNow()
+    closeSelectionAnswer()
+    const a = answer = { event: e, id: newId(), head, pending: false }
+    question.textContent = t('select.ask')
+    retry.textContent = t('select.retry')
+    summary.textContent = t('select.trace')
+    details.open = false
+    history.textContent = t('select.reading')
+    void explainSelection(a)
+    const mergeBase = r?.github?.mergeBase ?? r?.repo?.mergeBase
+    const base = old && !mergeBase ? r?.github?.baseSha ?? r?.repo?.base : undefined
+    const ref = old ? mergeBase || (base ? head : '') : r?.repo?.readAt && !r.repo.headSha && !r.github ? '' : head
+    void tab('cursor.selectionTrace', { path: old ? f?.previousPath ?? sel.path : sel.path, side: sel.side, line: sel.line, endLine: sel.endLine ?? sel.line, ref, ...(base ? { base } : {}) }, { timeoutMs: 9000 })
+      .then((found) => { if (answer === a) showHistory(found) })
+      .catch(() => { if (answer === a) showHistory({ commits: [], decisions: [], notes: [] }) })
+  }
+  function showHistory(found: SelectionTrace) {
+    history.replaceChildren()
+    const row = (text: string) => {
+      const el = document.createElement('p')
+      el.textContent = text
+      history.append(el)
+      return el
+    }
+    for (const c of found.commits) {
+      const el = row(`${c.sha.slice(0, 8)} · ${c.author} · ${c.date} · ${c.subject}`)
+      if (c.pull) {
+        const pull = c.pull
+        const link = document.createElement('button')
+        link.className = 'link'
+        link.textContent = `#${pull.number} ${pull.title}`
+        link.onclick = () => void orca.shell?.openExternal(pull.url).catch(() => null)
+        el.append(document.createTextNode(' · '), link)
+      }
+    }
+    for (const d of found.decisions) {
+      const state = t(d.state === 'accepted' ? 'select.accepted' : 'select.dismissed')
+      const reason = d.reason ? t(`reason.${d.reason}`) : ''
+      row([`L${d.line} · ${state}`, d.date.slice(0, 10), d.title, reason, d.text].filter(Boolean).join(' · '))
+    }
+    for (const n of found.notes) row(`L${n.line} · ${n.text}`)
+    if (!history.childElementCount) row(t('select.noHistory'))
+    placeSelection()
+  }
+  function selectionFallback(a: SelectionAnswer) {
+    const near = a.event.near
+    const finding = near?.overlaps ? host.review()?.findings.find((f) => f.id === near.id) : undefined
+    const hunk = studied(a.event)
+    meaning.textContent = finding?.title || (hunk && summaries.get(hunk.key)) || t('select.noAnswer')
+    meaning.setAttribute('aria-busy', 'false')
+    retry.hidden = false
+    placeSelection()
+  }
+  async function explainSelection(a: SelectionAnswer) {
+    if (a.pending) return
+    const waiting = t('select.reading')
+    meaning.textContent = waiting
+    meaning.setAttribute('aria-busy', 'true')
+    retry.hidden = true
+    placeSelection()
+    clearTimeout(a.warmWait)
+    if (codeOf(director?.reason) === 'cursor.preparing') {
+      a.warmWait = window.setTimeout(() => selectionFallback(a), 9000)
+      return
+    }
+    a.pending = true
+    const s = screen(a.event)
+    const sel = a.event.sel
+    const file = host.review()?.files.find((f) => f.path === sel.path)
+    const nearby = file && sel.side && sel.line ? sideLines(file, sel.side) : undefined
+    const lines = sel.line && nearby ? [...nearby].filter(([n]) => n >= sel.line! - 5 && n <= Math.min(sel.endLine ?? sel.line!, sel.line! + 12) + 5).map(([n, text]) => `${n} ${text}`) : []
+    const context = lines.length ? codeLines(lines.join('\n')) : undefined
+    const key = `explain:${screenKey(s)}`
+    a.id = newId()
+    const result = director?.available ? await sent('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), turn: [frame, opening], cost: host.cost() }, { timeoutMs: 10_000, signal: sending.signal }).catch(() => null) : null
+    a.pending = false
+    if (answer !== a) return
+    if (director && (codeOf(result?.reason)?.startsWith('cli.') || result?.reason === 'director not open')) {
+      director = { ...director, available: false, reason: result?.reason }
+      renderControls()
+    }
+    const text = result?.cues.find((c) => c.form === 'label')?.text
+    if (text) meaning.textContent = text
+    else if (meaning.textContent === waiting) return selectionFallback(a)
+    meaning.setAttribute('aria-busy', 'false')
+    placeSelection()
+  }
   function clearSelection() {
+    closeSelectionAnswer()
     selected = null
     paintUses([])
     hideOffer()
@@ -379,6 +543,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     clearTimeout(wake)
     const at = engine.nextWakeAt()
     if (at !== null) wake = window.setTimeout(draw, Math.max(0, at - performance.now()))
+    if (answer && !card.hidden && !holdBack()) {
+      const at = signals.selectionEnd()
+      if (at) return present(null, 'pointer', { ...at, w: 1 })
+    }
     if (hidden || (level === 'off' && !cue) || tutorial === undefined) return hide()
     if (!cue) {
       if (host.blocked()) return hide()
@@ -578,6 +746,7 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   /** Targets moved (scroll, resize, layout): the cursor stays on its target, without spring lag. */
   function follow() {
+    if (answer) return draw()
     if (!shown || !track()) draw()
   }
 
@@ -624,14 +793,27 @@ export function mountCursor(host: CursorHost): CursorApi {
     else if (e.kind === 'scroll-settled') fast = false
     start?.event(e, level)
     if (e.kind === 'select') {
+      if (holdBack() || level === 'off') return
+      if (answer && selKey(answer.event.sel) === selKey(e.sel)) {
+        onSelect(e)
+        return
+      }
       e = onSelect(e)
+      if (e.sel.where === 'code' && e.sel.how !== 'click' && e.sel.text.trim()) {
+        clearTimeout(askTimer)
+        showSelection(e)
+        draw()
+        return
+      }
       remember(e)
       draw()
       clearTimeout(askTimer)
       // Diff selections can be answered at Minimal too.
-      if (level !== 'off' && (e.sel.where === 'code' || atLeast(level, 'normal'))) askTimer = window.setTimeout(() => void ask(e), 0)
+      if (e.sel.where === 'code' || atLeast(level, 'normal')) askTimer = window.setTimeout(() => void ask(e), 0)
       return
     }
+    if (answer && ['review-opened', 'finding-focused', 'decision', 'walk-step', 'walk-closed', 'fast-scroll'].includes(e.kind)) closeSelectionAnswer()
+    if (e.kind === 'typing' && e.on) closeSelectionAnswer()
     remember(e)
     if (e.kind !== 'typing') log({ ev: 'event', kind: e.kind })
     switch (e.kind) {
@@ -742,7 +924,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     sent('director.plan', { screen, key, ...(prefetch ? { prefetch } : {}), turn: [frame, gen], cost: host.cost() }, { timeoutMs: prefetch ? 30_000 : 10_000, signal: sending.signal })
 
   async function ask(e: CursorEvent) {
-    if (!director?.available || level === 'off' || !ASK.has(e.kind) || engine.has('tutorial') || engine.typing) return
+    if (answer || !director?.available || level === 'off' || !ASK.has(e.kind) || engine.has('tutorial') || engine.typing) return
     if (director.prWarm && !prWorthAsking(e)) return
     const b = engine.budget()
     // A selection's meaning rides on its instant answer's slot (the engine still rate-limits a lone label).
@@ -871,6 +1053,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     summaries = new Map(
       r.files.flatMap((f) => (f.hunks ?? []).flatMap((h, i) => ((text) => (text ? [[hunkKey(headOf(r), f.path, h), text] as const] : []))(next.prWarm?.summaries[`${f.path}#${i}`])))
     )
+    if (answer && !answer.pending && meaning.getAttribute('aria-busy') === 'true') void explainSelection(answer)
   }
   async function openDirector() {
     const r = host.review()
@@ -1234,6 +1417,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     left: () => {
       start?.dispose()
       start = null
+      clearSelection()
       signals.close()
       lastStudied = undefined
       fast = false
@@ -1245,7 +1429,9 @@ export function mountCursor(host: CursorHost): CursorApi {
     },
     refresh() {
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
+      if (answer && (answer.head !== headNow() || holdBack())) closeSelectionAnswer()
       if (opened && told !== codeNow()) {
+        closeSelectionAnswer()
         lastStudied = undefined
         engine.changeScreen()
         start?.renew()

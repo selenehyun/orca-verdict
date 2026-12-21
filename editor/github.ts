@@ -29,7 +29,6 @@ export type HubHost = {
   openFiles(paths: string[]): void
   /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
   ask(quote: { text: string; where?: string }, text: string): boolean
-  canAsk(): boolean
   /** An outdated thread's own hunk as a small read-only diff editor, kept by thread across renders. */
   snippet(id: string, view: NonNullable<ReturnType<typeof hunkView>>): HTMLElement
   /** Each session lookup ended (with or without one; `pressed`: 에이전트 열기): 리뷰 스킬 asks the session, or the background call, for its skills. */
@@ -722,7 +721,6 @@ function composerEl(c: Composer): HTMLElement {
     const m: Mutation = single && c.anchor ? { op: 'single', path: c.path, body: text, anchor: c.anchor } : { op: 'thread', path: c.path, body: text, ...(c.anchor ? { anchor: c.anchor } : {}) }
     void write(single ? 'single' : 'thread', m, key, () => composer === c && (composer = undefined))
   }
-  const canAsk = !!c.quote && (host.canAsk() || active())
   const ask = async () => {
     const text = draftOf(key)
     if (!text || !c.quote || asking.has(key)) return
@@ -768,7 +766,7 @@ function composerEl(c: Composer): HTMLElement {
       h('span', { class: 'gh-hint' }, gh ? t(pending ? 'gh.pendingHint' : 'gh.singleHint') : t('gh.askHint')),
       h('span', { class: 'spacer' }),
       btn([t('action.cancel'), h('kbd', {}, 'Esc')], { class: 'btn sm' }, close),
-      canAsk ? busyBtn(t('agent.ask'), { class: gh ? 'btn sm' : 'btn primary sm' }, asking.has(key), ask) : null,
+      c.quote ? busyBtn(t('agent.ask'), { class: gh ? 'btn sm' : 'btn primary sm' }, asking.has(key), ask) : null,
       gh && !pending && c.anchor ? btn(t('gh.addSingle'), { class: 'btn sm', disabled: !!busy }, () => post(true)) : null,
       gh ? btn([t(pending ? 'gh.addReviewComment' : 'gh.startReview'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary sm', disabled: !!busy }, () => post(false)) : null
     )
@@ -785,7 +783,7 @@ function canComment(): string | undefined {
 function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Composer['quote']) {
   // Without GitHub (or with a moved head) the box still asks the agent about quoted lines.
   const why = canComment()
-  if (why && !(quote && host.canAsk())) return host.flash(why)
+  if (why && !quote) return host.flash(why)
   const file = r()?.files.find((f) => f.path === path)
   // A place GitHub's diff does not show cannot take a line comment: it becomes a file comment.
   if (anchor && file && !anchorLine(file, anchor.side, anchor.line)) {

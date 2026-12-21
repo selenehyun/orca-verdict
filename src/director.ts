@@ -210,6 +210,17 @@ ${brief.findings
   .join('\n')}`
 }
 
+const EXPLICIT_SELECTION = `
+
+## Explicit code explanation
+An explicit code explanation request (marked below): even at quiet, return exactly one label.
+ In one or two short sentences, say what the selected code does here and its likely purpose,
+ grounded in the selection and nearby code. Use the language configured above. Qualify uncertain intent.
+ Do not invent history or judge a finding. Use the selected lines as the target. This is a direct
+ answer, exempt from the passive cue and repetition rules above. Keep it within 90 characters.
+ In PR mode use empty kind, basis
+ and reason for this label.`
+
 /** CLI arguments: no tools, no MCP, no settings or slash commands, nothing persisted. */
 export function cliArgs(model: string, effort: string, brief: ReviewBrief): string[] {
   return [
@@ -220,7 +231,7 @@ export function cliArgs(model: string, effort: string, brief: ReviewBrief): stri
     '--output-format', 'stream-json',
     '--verbose',
     '--include-partial-messages',
-    '--system-prompt', brief.pr ? systemPromptPr({ ...brief, pr: brief.pr }) : systemPrompt(brief),
+    '--system-prompt', (brief.pr ? systemPromptPr({ ...brief, pr: brief.pr }) : systemPrompt(brief)) + EXPLICIT_SELECTION,
     '--json-schema', JSON.stringify(brief.pr ? PR_SCHEMA : PLAN_SCHEMA),
     '--tools', '',
     '--strict-mcp-config',
@@ -484,14 +495,18 @@ export class Director {
   }
 
   /** A cue plan for this screen, within the turn deadline; `onUsage` hears the turn it asks, if it asks one. */
-  async plan(screen: ScreenState, key: string, prefetch = false, onUsage?: UsageListener): Promise<PlanResult> {
+  async plan(screen: ScreenState, key: string, prefetch = false, onUsage?: UsageListener, selection?: { onText(text: string): void; context?: string }): Promise<PlanResult> {
     const t0 = performance.now()
     const sel = screen.event.kind === 'select' && screen.event.sel.where === 'code' ? screen.event.sel : undefined
     const h = screen.hunk
+    const explicit = sel && selection
+    const deadline = explicit ? 8500 : this.opts.turnTimeoutMs
+    const snapshot = summarize(screen)
+    const user = explicit ? `Explicit code explanation request.\n${snapshot}${explicit.context ? `\nLines near the selection:\n${explicit.context}` : ''}` : snapshot
     const path = sel?.path ?? h?.path ?? screen.walk?.path ?? screen.finding?.file
     const side = sel?.side ?? screen.walk?.side ?? 'new'
     // PR mode: a remark's basis is checked against the hunk the person is studying, as the turn shows it.
-    const hunk = this.opts.brief.pr && h?.diff ? { key: h.key, diff: h.diff } : undefined
+    const hunk = !explicit && this.opts.brief.pr && h?.diff ? { key: h.key, diff: h.diff } : undefined
     const validate = (raw: unknown, source: PlanSource, extra: Partial<PlanResult> = {}): PlanResult => {
       const v = validatePlan(raw, path, `director:${key}:`, side, hunk)
       return { cues: v.cues, dropped: v.dropped, source, ms: Math.round(performance.now() - t0), raw, ...extra }
@@ -506,12 +521,15 @@ export class Director {
     let timer: ReturnType<typeof setTimeout> | undefined
     const outcome = pending
       ? await Promise.race([pending.outcome, new Promise<TurnOutcome>((ok) => {
-          timer = setTimeout(() => ok({ resultMs: this.opts.turnTimeoutMs, partial: pending.job.partial() }), prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs)
+          timer = setTimeout(() => ok({ resultMs: deadline, partial: pending.job.partial() }), prefetch ? PREFETCH_TIMEOUT_MS : deadline)
         })]).finally(() => {
           clearTimeout(timer)
           if (!prefetch) pending.job.real--
         })
-      : await this.enqueue(key, summarize(screen), prefetch, onUsage)
+      : await this.enqueue(key, user, prefetch, onUsage, deadline, explicit ? (piece) => {
+        const label = validatePlan({ cues: completeCues(piece) }, path, 'selection:', side).cues.find((c) => c.form === 'label')
+        if (label?.text) explicit.onText(label.text)
+      } : undefined)
     // Never a key with `undefined`: Orca rejects the whole answer as non-JSON (an empty plan has no first cue).
     const firstCueMs = outcome.firstCueMs !== undefined ? { firstCueMs: Math.round(outcome.firstCueMs) } : {}
     if (outcome.superseded) return fallback('superseded')
@@ -564,7 +582,7 @@ export class Director {
 
   /** One turn through the process, resolved by the deadline (raw undefined, with the cues streamed
    *  so far) or by the answer. The answer, even a late one, lands in the cache under its key. */
-  private enqueue(key: string, user: string, prefetch: boolean, onUsage?: UsageListener): Promise<TurnOutcome> {
+  private enqueue(key: string, user: string, prefetch: boolean, onUsage?: UsageListener, timeout = this.opts.turnTimeoutMs, onPiece?: Turn['onPiece']): Promise<TurnOutcome> {
     let job!: Job
     const outcome = new Promise<TurnOutcome>((resolve) => {
       const warmUp = key === 'warm-up'
@@ -590,10 +608,10 @@ export class Director {
             // Used up: start the next process now, so its start-up overlaps the person's reading.
             if (this.proc && this.proc.turns >= this.opts.maxTurns && !this.waiting) this.ensure()
             this.pump()
-          }, undefined, undefined, warmUp, onUsage)
+          }, (piece) => { if (!job.settled) onPiece?.(piece) }, undefined, warmUp, onUsage)
         }
       }
-      const deadline = prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs
+      const deadline = prefetch ? PREFETCH_TIMEOUT_MS : timeout
       const timer = warmUp ? undefined : setTimeout(() => job.settle({ resultMs: deadline, partial: job.partial() }), deadline)
       if (!this.proc?.busy) return job.run()
       // Busy: the newest request waits in the one slot; a prefetch never displaces a real request, unless that one already gave up.

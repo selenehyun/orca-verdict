@@ -212,7 +212,7 @@ test('a CLI that dies or is missing: fallback with the reason, no hang', async (
 test('the answer a wrapper script\'s CLI writes after the script is gone is read; one that only holds the pipe does not hang', async () => {
   dir = await mkdtemp(join(tmpdir(), 'director-'))
   const turn = (script: string) => new Promise<{ raw?: unknown; error?: string }>((done) => {
-    const p = new CliProcess(['/bin/sh', '-c', script], [], () => {})
+    const p = new CliProcess(['/bin/sh', '-c', `read -r request; ${script}`], [], () => {})
     p.send('x', (r) => done({ raw: r.raw, error: r.error }))
   })
   assert.deepEqual((await turn(`(sleep 0.3; echo '{"type":"result","result":"{\\"cues\\":[]}"}') & exit 0`)).raw, { cues: [] })
@@ -263,7 +263,10 @@ test('a request that waited behind the turn that answered it takes that answer, 
   const { d, log } = await make('slow', 10, { turnTimeoutMs: 400 })
   const s = screen({ kind: 'dwell', seconds: 8 })
   const said = (r: { cues: { text?: string }[] }) => r.cues.map((c) => c.text)
-  await d.plan(s, screenKey(s)) // its deadline passes with the first cue
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const first = d.plan(s, screenKey(s))
+  mock.timers.tick(400)
+  assert.equal((await first).reason, 'timeout')
   const again = d.plan(s, screenKey(s))
   await writeFile(`${log}.go`, '')
   assert.deepEqual(said(await again), ['이 범위가 지적 대상', '근거 줄은 여기예요 (turn 1)'])
