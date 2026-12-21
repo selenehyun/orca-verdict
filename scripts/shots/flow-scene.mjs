@@ -38,7 +38,7 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
   }
   const query = (s) => `document.querySelector(${JSON.stringify(s)})`
   const press = async (s) => {
-    const b = await until(() => ev(`(() => { const el = ${query(s)}; if (!el || el.disabled) return; el.scrollIntoView({ block: 'nearest' }); const b = el.getBoundingClientRect(); return b.width && b.height && [b.x + b.width/2, b.y + b.height/2] })()`), 'button unavailable: ' + s)
+    const b = await until(() => ev(`(() => { const el = ${query(s)}; if (!el || el.disabled) return; el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return b.width && b.height && [b.x + b.width/2, b.y + b.height/2] })()`), 'button unavailable: ' + s)
     await click(...b)
   }
   const keyboardFocus = async (selector) => ev(`(() => {
@@ -71,7 +71,11 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
     if (await ev(`!!${query('[data-anchor="fold.decided"] button[aria-expanded="false"]')}`))
       await press('[data-anchor="fold.decided"] button')
   }
-  const focus = async (id) => { await unfoldDecided(); await press(`[data-anchor="row.${id}"]`) }
+  const focus = async (id) => {
+    await unfoldDecided()
+    await press(`[data-anchor="row.${id}"]`)
+    await until(() => ev(`!!${query(`[data-anchor="row.${id}"][aria-current="true"]`)}`), 'finding did not focus: ' + id)
+  }
   async function ask(phase, question) {
     flow.phase(phase)
     await until(() => ev(`${query('[data-anchor="header.agent"]')}?.innerText.includes('codex')`), 'Codex session did not attach')
@@ -79,18 +83,22 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
     await focus('negative-total')
     await ev('document.activeElement.blur()')
     await key('?', 'Slash', 8)
-    if (phase === 'trace') await press('.choices [aria-keyshortcuts="2"]')
-    else {
+    if (phase === 'trace') {
+      await until(() => keyboardFocus('.ask-more textarea'), 'trace question box did not open')
+      await key('2', 'Digit2')
+    } else {
       await typeIn('.ask-more textarea', question)
       await keyboardFocus('.ask-more textarea')
       await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
     }
     await until(() => !!flow.job(), 'worker never delivered the question', 7000)
-    const id = await ev('window.__review().findings[0].explain?.requests.at(-1)?.id')
-    assert.ok(id && id !== last, 'the tab did not record a new question')
     const answer = await flow.job()
     if (answer.unavailable) return 'not run: ' + answer.unavailable
     assert.ok(!answer.error, answer.error)
+    const id = await until(async () => {
+      const current = await ev('window.__review().findings[0].explain?.requests.at(-1)?.id')
+      return current !== last && current
+    }, 'the tab did not record a new question')
     const tool = phase === 'trace' ? 'review_add_explain_steps' : 'review_answer'
     assert.ok(answer.tools.includes(tool), 'agent did not answer through ' + tool + (answer.rejected?.length ? ' (failed MCP calls: ' + answer.rejected.join(', ') + ')' : ''))
     const marker = phase === 'trace' ? 'FLOW-TRACE' : 'FLOW-ANSWER'
@@ -142,8 +150,13 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
   for (const [i, decision] of ['accepted', 'dismissed', 'accepted'].entries()) {
     await step(`${decision} ${ids[i]}`, async () => {
       await focus(ids[i])
-      await press(`[data-anchor="btn.${decision === 'accepted' ? 'accept' : 'dismiss'}"]`)
-      if (decision === 'dismissed') await press('.card [aria-keyshortcuts="1"]')
+      await ev('document.activeElement.blur()')
+      if (decision === 'dismissed') {
+        await key('d', 'KeyD')
+        await until(() => ev(`!!${query('.card [aria-keyshortcuts="1"]')}`), 'dismiss reasons did not open')
+        await key('1', 'Digit1')
+      } else await key('a', 'KeyA')
+      await until(async () => (await screen())?.[i] === decision, 'decision did not reach the tab: ' + ids[i])
       expected[i] = decision
       await persist()
     })
@@ -190,7 +203,7 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
     await focus('negative-total')
     await until(async () => {
       if (await ev(`!!${query('.gh-compose textarea')}`)) return true
-      if (await keyboardFocus('[data-anchor="btn.toPr"]')) await key('Enter', 'Enter')
+      await press('[data-anchor="btn.toPr"]')
     }, 'the PR line composer did not open')
     await typeIn('.gh-compose textarea', 'Check the VIP discount in this draft.', true)
     await keyboardFocus('.gh-compose textarea')

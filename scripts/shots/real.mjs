@@ -223,6 +223,8 @@ if (process.argv[5] === 'readme') {
     addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important }' }))) }` })
 }
 if (flow) {
+  const motion = { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }
+  await cdp('Emulation.setEmulatedMedia', motion)
   const { scene } = await import('./flow-scene.mjs')
   const primary = (await cdp('Target.getTargetInfo')).targetInfo.targetId
   let second
@@ -235,6 +237,7 @@ if (flow) {
       await cdp('Runtime.enable')
       await cdp('Page.enable')
       await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false })
+      await cdp('Emulation.setEmulatedMedia', motion)
       sessionId = undefined
     }
     await cdp('Target.activateTarget', { targetId: which === 'pr' ? second.targetId : primary })

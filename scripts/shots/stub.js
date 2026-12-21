@@ -117,6 +117,10 @@ if (q.get('selection')) {
 }
 window.__handlers = handlers
 if (q.get('gh')) {
+  if (panel) {
+    const { headSha, mergeBase } = JSON.parse(text).repo
+    window.__flowRefs = { headSha, baseSha: mergeBase, mergeBase }
+  }
   const { head } = await import('./gh-stub.js?' + Date.now())
   // A checkout review whose diff is the PR's: pinned to its head.
   const r = JSON.parse(text)

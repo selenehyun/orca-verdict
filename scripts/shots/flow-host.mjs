@@ -1,6 +1,6 @@
 // The flow's Orca boundary. Browser GitHub requests stay in gh-stub.js.
 import assert from 'node:assert/strict'
-import { execFile, spawnSync } from 'node:child_process'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -11,11 +11,12 @@ export async function flowHost(root, temp, out) {
   assert.equal(process.env.HOME, join(temp, 'home'))
   const sandbox = join(temp, 'verdict-sandbox')
   const fixture = (name) => JSON.parse(readFileSync(join(root, 'scripts/shots', name), 'utf8'))
-  const { pr } = fixture('sandbox-pr1.rec.json')
+  const rev = (ref) => execFileSync('git', ['rev-parse', ref], { cwd: sandbox, encoding: 'utf8' }).trim()
+  const baseSha = rev('flow-base'), headSha = rev('HEAD')
   const review = fixture('sandbox-pr1-finding' + REVIEW_EXT)
-  const github = review.github
+  const github = { ...review.github, baseSha, headSha, mergeBase: baseSha }
   delete review.github // Local agent review, with the recorded PR available in the GitHub tab.
-  review.repo = { base: pr.baseSha, head: pr.headSha, headSha: pr.headSha, mergeBase: pr.mergeBase ?? pr.baseSha }
+  review.repo = { base: baseSha, head: headSha, headSha, mergeBase: baseSha }
   review.createdBy = { agent: 'codex', sessionId: 'flow-session' }
   const first = review.findings[0]
   first.message += '\n\n' + 'Recorded review context for the discount branches. '.repeat(95)
