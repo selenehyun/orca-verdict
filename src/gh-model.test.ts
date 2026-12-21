@@ -237,7 +237,7 @@ test('GitHub suggestions use code context and exclude private review references'
   assert.equal(findingDraft({ ...f, commentDraft: `\`sample-en${REVIEW_EXT}\`에서 근거를 확인할 수 있습니다.` }), expected)
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '빈 값이면 `throw new Error("실패! 다시 시도")`가 실행됩니다.' }), '빈 값이면 `throw new Error("실패! 다시 시도")`가 실행됩니다. 이 요청이 워커를 계속 점유합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: 'Verdict에서 설명합니다.', consequence: undefined, suggestion: '가'.repeat(400) }), '이 경우도 처리할 수 있을까요?')
-  for (const reference of ['`branch.abc.decisions.json`', '`_workspace/code-review/run/10_report.json#L42`', '`_workspace/code-review/retry/03_repro.md`']) {
+  for (const reference of ['`branch.abc.decisions.json`', '`_workspace/code-review/run/10_report.json#L42`', '`_workspace/code-review/retry/03_repro.md`', 'www.docs.example.com/internal-setup']) {
     assert.equal(findingDraft({ ...f, commentDraft: `${reference}에서 원인을 확인할 수 있습니다.` }), expected)
   }
   const expression = '`decision ?? fallback`이 오류를 숨깁니다. 오류를 반환하면 어떨까요?'
@@ -264,10 +264,13 @@ test('GitHub suggestions use code context and exclude private review references'
   assert.equal(findingDraft({ ...f, commentDraft: technical }), technical)
   const englishDraft = 'If the worker agent receives an empty input, it crashes. Could we use a default?'
   assert.equal(findingDraft({ ...f, commentDraft: englishDraft }), englishDraft)
-  const koreanDraft = '런타임 에이전트가 빈 입력을 받으면 종료됩니다. 기본값을 추가하면 어떨까요?'
+  const koreanDraft = '런타임 에이전트가 확인했다는 응답을 보내면 작업이 중단됩니다. 기본값을 추가하면 어떨까요?'
   assert.equal(findingDraft({ ...f, commentDraft: koreanDraft }), koreanDraft)
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: 'The blocking read stalls in the U.S. region.', consequence: undefined, suggestion: undefined }), 'The blocking read stalls in the U.S. region.')
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '空入力では処理が失敗します。', consequence: undefined, suggestion: undefined }), '空入力では処理が失敗します。')
+  const japanese = '本文が空なら `throw new Error("빈 요청")` で失敗します。'
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: japanese, consequence: undefined, suggestion: undefined }), japanese)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, title: '空入力', message: '空入力時は [ログ](https://review.internal/run) を確認します。', consequence: undefined, suggestion: undefined }), '')
   for (const internal of ['단계별 설명을 보면 원인을 알 수 있습니다.', '리뷰 요약에 적은 재시도 문제입니다.', '[차단] 서버가 실패합니다.', '차단: 서버가 실패합니다.', '[리뷰 기록](./_workspace/notes.md)을 확인해 주세요.']) {
     assert.equal(findingDraft({ ...f, commentDraft: internal }, [f.id], ['차단']), expected)
   }
@@ -276,6 +279,7 @@ test('GitHub suggestions use code context and exclude private review references'
   assert.equal(findingDraft({ ...f, commentDraft: '빈 응답이면 요청이 멈춥니다. [API 문서](https://docs.example.com/api)대로 빈 응답을 처리하면 어떨까요?' }), '빈 응답이면 요청이 멈춥니다. API 문서대로 빈 응답을 처리하면 어떨까요?')
   assert.equal(findingDraft({ ...f, commentDraft: '빈 응답이면 요청이 멈춥니다. [API 문서](https://docs.example.com/Worker_(service)/private-setup)대로 처리하면 어떨까요?' }), '빈 응답이면 요청이 멈춥니다. API 문서대로 처리하면 어떨까요?')
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '빈 토큰이면 [문서의 예시](./README.md)와 달리 요청이 실패합니다.', consequence: undefined }), '빈 토큰이면 문서의 예시와 달리 요청이 실패합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '빈 응답이면 [API 문서](./docs/Worker_(service).md)와 달리 요청이 실패합니다.', consequence: undefined }), '빈 응답이면 API 문서와 달리 요청이 실패합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '[재현 로그](./06_verified_findings.md#details)를 확인해 주세요.', consequence: undefined }), '재시도를 세 번으로 제한해 주실 수 있을까요?')
 })
 

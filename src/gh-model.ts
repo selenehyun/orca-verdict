@@ -431,7 +431,7 @@ function commentSentences(text: string): string[] {
   // Keep offsets while skipping sentence punctuation inside code and link targets.
   const prose = text.replace(inlineCommentCode, (code) => 'x'.repeat(code.length))
     .replace(commentLink, (link) => 'x'.repeat(link.length))
-    .replace(/https?:\/\/\S+/gi, (url) => 'x'.repeat(url.length))
+    .replace(/(?:https?:\/\/|\bwww\.)\S+/gi, (url) => 'x'.repeat(url.length))
     .replace(/\b(?:[a-z]\.){2,}/gi, (abbreviation) => 'x'.repeat(abbreviation.length))
   const parts: string[] = []
   let start = 0
@@ -441,10 +441,9 @@ function commentSentences(text: string): string[] {
   }
   return [...parts, text.slice(start)].map((part) => part.trim()).filter(Boolean)
 }
-const privateCommentContext = /\b(?:findings?|severity|decisions?|codex|claude\s+code|review\s+(?:says|states|notes|agents?)|agents?\s+(?:confirmed|found|reviewed|said|reported)|step\s*#?\d+|p[0-4])\b|^agents?$|지적|심각도|^에이전트$|에이전트(?:가|는|들이)?\s*(?:확인했|검토했|발견했|승인했|기각했|판단했)|판정|(?:승인|수락|기각|보류)\s*결정|^결정\s*(?:[:—]|$)|리뷰\s*(?:에서|에선|에 따르면|단계|요약|결정)|단계별\s*설명|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
+const privateCommentContext = /\b(?:findings?|severity|decisions?|codex|claude\s+code|review\s+(?:says|states|notes|agents?)|step\s*#?\d+|p[0-4])\b|^agents?$|지적|심각도|^에이전트$|(?:리뷰|검토)\s*에이전트|판정|(?:승인|수락|기각|보류)\s*결정|^결정\s*(?:[:—]|$)|리뷰\s*(?:에서|에선|에 따르면|단계|요약|결정)|단계별\s*설명|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
 const privateCommentArtifact = /\bverdict\b|\.orca\/reviews\/|\b_workspace\/|\.decisions\.json\b|\b\d{2}_[\w-]+\.(?:md|json)\b|\b[\w./-]+\.[\w-]+:\d+/i
-const privateCommentLink = /https?:\/\/|\]\(/i
-const repoDocLink = /\[[^\]\n]+\]\((?:\.\/)?([\w./-]+\.(?:md|mdx|rst|txt))(?:#[\w.-]+)?\)/gi
+const privateCommentLink = /https?:\/\/|\bwww\.|\]\(/i
 const reviewExtension = REVIEW_EXT.replace(/^\.dev/, '.')
 const patchLine = /^[ \t]*[+-](?!\d)[ \t]*\S/m
 const rawCodeSuggestion = /^(?:[\w$]+(?:(?:\.|\?\.)[\w$]+)*\s*\(|(?:const|let|var)\s+[\w$]+\s*=)/
@@ -458,8 +457,9 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id],
   const labels = new Set(['blocking', 'critical', 'major', 'minor', 'nit', f.severity, ...severityLabels].map((label) => label.trim().toLowerCase()))
   const withoutLinkTargets = (text: string, external = false) => text.replace(commentCodeOrLink, (part, _ticks, label?: string, url?: string) => {
     if (!label || !url || privateCommentArtifact.test(part) || url.toLowerCase().includes(reviewExtension)) return part
-    const relativeDoc = [...part.matchAll(repoDocLink)][0]?.[1]
-    return (relativeDoc && isRepoPath(relativeDoc)) || (external && /^https?:\/\//i.test(url)) ? label : part
+    const path = url.replace(/^\.\//, '').split('#', 1)[0]
+    const relativeDoc = /\.(?:md|mdx|rst|txt)$/i.test(path) && !/[:?]/.test(path) && isRepoPath(path)
+    return relativeDoc || (external && /^https?:\/\//i.test(url)) ? label : part
   })
   const privateSource = (text: string) => {
     const lower = text.toLowerCase()
@@ -492,9 +492,10 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id],
     if (sentence && fits(sentence)) result.push(sentence)
   }
   const suggestion = f.suggestion && !rawCodeSuggestion.test(f.suggestion.trim()) && firstPublicSentence(f.suggestion)
-  const next = suggestion && fits(suggestion) ? suggestion : /[가-힣]/.test(result.join(' ')) ? commentQuestion : undefined
+  const languageSample = (result.join(' ') || [f.message, f.consequence, f.suggestion, f.title].join(' ')).replace(inlineCommentCode, '')
+  const next = suggestion && fits(suggestion) ? suggestion : /[가-힣]/.test(languageSample) ? commentQuestion : undefined
   if (next && fits(next) && !result.includes(next)) result.push(next)
-  return result.join(' ') || commentQuestion
+  return result.join(' ')
 }
 
 // ---------- pr-refresh ----------
