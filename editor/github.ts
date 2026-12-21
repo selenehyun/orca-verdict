@@ -1235,8 +1235,7 @@ function poll() {
     const ids = new Set(open.map((x) => x.id))
     toLook = toLook.filter((id) => ids.has(id))
     if (!toLook.length) toLook = [...ids]
-    void orca.plugin
-      .request('ask.replies', { ids: toLook.splice(0, 50) })
+    void frameRequest('ask.replies', { ids: toLook.splice(0, 50) })
       .then(({ replies }) => {
         let got = false
         for (const x of open) if (replies[x.id]) (x.answer = replies[x.id].text), (got = true)

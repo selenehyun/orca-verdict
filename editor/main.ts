@@ -1123,7 +1123,7 @@ const BIND_MAX_MS = 60_000
 /** This frame and its binds so far: the worker tells a late bind from the newest by them (a reloaded frame is another one). */
 const frame = newId()
 let binds = 0
-type Bound = { workspacePath?: string; gen?: string; file?: string } | { refused: string; choices?: Candidate[] }
+type Bound = { workspacePath?: string; gen?: string; file?: string; diskTag?: string } | { refused: string; choices?: Candidate[] }
 function bindHome(r: Review, again = false): Promise<void> {
   if (binding) return (rebindAfter ||= again), binding
   if (!again && bound) return Promise.resolve()
@@ -1153,6 +1153,7 @@ function bindEnded(x: Bound, pick: string | undefined) {
     home = x.workspacePath
     boundGen = x.gen
     boundFile = x.file ?? boundFile
+    if (x.diskTag) void syncDisk(x.diskTag)
   }
   render()
   if (!loaded || (bound && !was) || loadedFrom !== (waits.now() ?? '')) void loads()
@@ -1383,7 +1384,8 @@ onFrame('review.rebind', () => {
   void rebind()
 })
 let syncingAnswers = false
-onFrame('review.diskChanged', async ({ tag }) => {
+onFrame('review.diskChanged', ({ tag }) => void syncDisk(tag))
+async function syncDisk(tag?: string) {
   if (tag && diskTags().includes(tag)) return
   if (syncingAnswers) return
   if (!boundFile || !review || submitting()) return markDiskChanged()
@@ -1400,7 +1402,7 @@ onFrame('review.diskChanged', async ({ tag }) => {
   } finally {
     syncingAnswers = false
   }
-})
+}
 onFrame('review.reloadDisk', () => { markDiskChanged(); reloadDisk() })
 onFrame('review.focusNext', () => {
   if (beforePress()) return
