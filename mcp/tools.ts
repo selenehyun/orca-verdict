@@ -540,8 +540,8 @@ const writing = new Map<string, Promise<unknown>>()
  *  process (an agent's parallel tool calls), and the file is read again just before the rename: when another
  *  process wrote it meanwhile, `change` runs again on that text, so neither write is lost. `change` may run more than once.
  *  A review without an id (written by hand or by an older build) gets one with the first such write, so another that takes its
- *  file later is told apart (src/merge.ts sameReview). One submitted before has ledger entries
- *  under its file name: that is its id, or when the name is no id they go along to the new one.
+ *  file later is told apart (src/merge.ts sameReview). A submitted review's earlier ledger entries
+ *  go along from its file name to its new id.
  *  shortcut: a write from another process inside the last few ms (re-read to rename), or one that keeps changing the file past 5 retries, can still be lost; take a lock file if that is ever seen. */
 export function updateReview(file: string, change: (r: Review) => Review | string, written?: (before: string, after: Review) => void): Promise<Review> {
   const fresh = newReviewId()
@@ -553,7 +553,7 @@ export function updateReview(file: string, change: (r: Review) => Review | strin
       if (typeof changed === 'string') return fail(changed)
       const name = basename(file).slice(0, -EXT.length)
       const recorded = !changed.id && (was.status !== 'open' || !!was.handoff)
-      const id = changed.id ?? (recorded && ID_RE.test(name) ? name : fresh)
+      const id = changed.id ?? fresh
       let ledgerFrom = changed.ledgerFrom
       if (recorded && id !== name) {
         const marks = was.findings.map((f) => {

@@ -260,9 +260,12 @@ export const discarded = new Set<string>()
 const lands = ({ of, asked, held }: Late) => !held && shows(of) && (!asked || review!.findings.some((f) => f.id === asked.id))
 /** A submission that did not go is the tab's unsaved edit again, shown again if a text that does not parse took its place. */
 export function submissionBack() {
-  const shown = review
-  const back = giveBack(docApi, shown)
-  if (back) show({ ok: true, review: back })
+  const back = giveBack(docApi, review)
+  if (back) {
+    const conflict = diskChanged
+    show({ ok: true, review: back })
+    if (conflict) markDiskChanged()
+  }
 }
 export const current = () => review?.findings.find((f) => f.id === currentId)
 /** A/D act on the X selection, else the current finding's whole same-cause group (the panel's ×N row).

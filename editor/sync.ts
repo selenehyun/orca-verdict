@@ -2,6 +2,7 @@ import { type Answer, type Decision, type ExplainRequest, type Finding, type Fix
 import { mergeReview, type Named, nameOf, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
 import { judgedAs, newSend, settled, statusLine, unchanged } from '../src/decisions'
 import { ledgerKey } from '../src/cost'
+import { diffSource } from '../src/gh-model'
 import { choiceLabel, questionLabel } from '../src/explain'
 import { coded, codeOf, t } from '../src/i18n'
 import type { EditorSession } from 'orca/frame'
@@ -344,7 +345,7 @@ const withParts = (r: Review, parts: Part[], of: Pick<Review, 'status' | 'notes'
 })
 /** A submission: only the findings and notes it changed, and of their lists only the entries that differ. `send`: its id. `tag`: the
  *  file's text then, `last`: the newest submission in it. */
-type Sent = Kept & { at: string; send?: string; tag?: string; last?: string; status: Review['status']; was: Part[]; sent: Part[]; notes: [was: Note[], sent: Note[]] }
+type Sent = Kept & { at: string; send?: string; tag?: string; last?: string; notesTag?: string; status: Review['status']; was: Part[]; sent: Part[]; notes: [was: Note[], sent: Note[]] }
 /** What could not be put back, in words: for the person to copy. */
 type Unsent = Kept & { text: string }
 /** How long a kept submission is left to the frame that sent it: once the worker's write lands there, that frame deletes it. */
@@ -367,7 +368,8 @@ export async function storeSubmission(file: string | undefined, shown: Review | 
     const [x, y] = [b && partOf(b), partOf(f)]
     return x && !same(x, y) ? [[trim(x, y), trim(y, x)] as const] : []
   })
-  const value: Sent = { at: new Date().toISOString(), send: submission.send, tag: decoded && textTag(decoded), last: was.sends?.at(-1), status: sent.status, was: changed.map((x) => x[0]), sent: changed.map((x) => x[1]), notes: [less(was.notes, sent.notes), less(sent.notes, was.notes)], of: nameOf(was) }
+  const notes: Sent['notes'] = [less(was.notes, sent.notes), less(sent.notes, was.notes)]
+  const value: Sent = { at: new Date().toISOString(), send: submission.send, tag: decoded && textTag(decoded), last: was.sends?.at(-1), ...(notes[1].length ? { notesTag: textTag(diffSource(sent)) } : {}), status: sent.status, was: changed.map((x) => x[0]), sent: changed.map((x) => x[1]), notes, of: nameOf(was) }
   if (!file) throw new Error(coded('handoff.notKept'))
   await keep((storedAt ??= keepKey('sent', file)), was, value).catch((e: unknown) => {
     console.warn('submission not kept', e)
@@ -474,20 +476,23 @@ export async function recallSubmission(file: string, shown: () => Review | undef
         parts.push(p)
       }
     })
-    const next = took === false ? mergeReview(withParts(now, prior, { status: now.status, notes: notes[0] }), now, withParts(now, parts, { status, notes: notes[1], ...(send ? { sends: [...(now.sends ?? []), send] } : {}) })) : undefined
+    const loose = notes[1].length && s.notesTag !== textTag(diffSource(now)) ? notes[1] : []
+    const placed: Sent['notes'] = loose.length ? [[], []] : notes
+    const next = took === false ? mergeReview(withParts(now, prior, { status: now.status, notes: placed[0] }), now, withParts(now, parts, { status, notes: placed[1], ...(send ? { sends: [...(now.sends ?? []), send] } : {}) })) : undefined
     const back = !!next && parseReview(serializeReview(next)).ok
     const left = back ? unmatched : sent
-    const none = back && !!left.length && !parts.length && !notes.flat().length
+    const none = back && !!(left.length || loose.length) && !parts.length && !placed.flat().length
     try {
       if (!back) {
         const text = inWords(s, left, notes[1])
         if (text) await asText(key, text)
         else discard(key)
-      } else if (left.length) {
+      } else if (left.length || loose.length) {
         // A frame can close between these writes and shrinking the submission. Retrying one part reuses its own key.
         for (const p of left) await asText(`${key}.left-${p.tags.join('_')}`, inWords(s, [p], []))
+        if (loose.length) await asText(`${key}.left-notes`, inWords(s, [], loose))
         if (none) discard(key)
-        else await keep(key, now, { ...s, was: prior, sent: parts })
+        else await keep(key, now, { ...s, was: prior, sent: parts, notes: placed })
       }
     } catch (e) {
       console.warn('unsent text not kept', e) // the copy is as it was: tried again at the next open

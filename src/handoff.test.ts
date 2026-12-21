@@ -1167,7 +1167,7 @@ test('a prompt read after another review took the file is refused by review_get_
   assert.match(FIX_PROMPT(file, 'r2'), /\{ path, review: "r2" \}/)
 })
 
-test('a review without an id gets one with our first write, and one already submitted its file name, as its ledger entries have it', async () => {
+test('a first write gives id-less reviews distinct identities even at the same submitted path', async () => {
   const { root, file } = await reviewFile({ submit: false })
   const bare: Review = { ...(await read(file)), id: undefined }
   const answer = async (r: Review) => {
@@ -1175,10 +1175,13 @@ test('a review without an id gets one with our first write, and one already subm
     await callTool('review_answer', { path: file, findingId: 'caps', text: 'x' }, { cwd: root })
     return (await read(file)).id
   }
-  const [a, b] = [await answer(bare), await answer(bare)]
+  const [a, b] = [await answer(bare), await answer({ ...bare, status: 'submitted' })]
   assert.match(a ?? '', /^review-\d{14}-[0-9a-f]{6}$/)
   assert.notEqual(a, b)
-  assert.equal(await answer({ ...bare, status: 'submitted' }), 'r1')
+  const replacement = await answer({ ...bare, status: 'submitted', title: 'Replacement review' })
+  assert.notEqual(replacement, b)
+  await assert.rejects(callTool('review_answer', { path: file, review: b, findingId: 'caps', text: 'The old answer' }, { cwd: root }), /now holds another review/)
+  assert.deepEqual((await read(file)).findings[0]!.thread.map((entry) => entry.text), ['x'])
 })
 
 test('a hand-off marks, clears and records only its own submission, and what is undone while it waits for the agent does not go as decided', async () => {

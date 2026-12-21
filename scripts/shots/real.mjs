@@ -2223,6 +2223,49 @@ if (process.argv[5] === 'restart') {
   console.log(`PASS: a ${how} inside the sweeping highlight took over without a replay (${forms.join(' → ')}), one response (${inst.join(', ')})`)
   process.exit(0)
 }
+async function legacySubmission(check) {
+  // An old kept submission predates per-file storage. Display its words without adding a comment to the new tab.
+  const sample = `sample${REVIEW_EXT}`
+  const review = { ...JSON.parse(readFileSync(join(root, 'examples', sample), 'utf8')), id: 'legacy-copy' }
+  const before = review.findings.find((f) => f.id === 'magic-retries')
+  const after = { ...before, thread: [...before.thread, { id: 'old-question', from: 'human', text: 'Was the retry limit measured?', at: '2026-12-17T10:00:00Z' }] }
+  const seed = { 'cursor.tutorial': 'done', 'sent:legacy-copy@older': { of: review, was: [before], sent: [after] } }
+  const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    sessionStorage.setItem('mem', ${JSON.stringify(JSON.stringify(seed))})
+    const fetchPage = window.fetch
+    window.fetch = (url, ...args) => url === ${JSON.stringify('./' + sample)}
+      ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify(review))}))
+      : fetchPage(url, ...args)
+  })()` })
+  await cdp('Page.navigate', { url: `${site}/index.html?file=${sample}&level=off&mode=unified&home=1&persist=1` })
+  const boxes = () => ev(`[...document.querySelectorAll('.gh-lost textarea')].filter((box) => box.readOnly).map((box) => box.value)`).catch(() => [])
+  for (let i = 0; i < 40 && (await boxes()).length === 0; i++) await sleep(250)
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+  const text = await boxes()
+  check(text.some((value) => value.includes('Was the retry limit measured?')), `a legacy submission is available as copyable text (${JSON.stringify(text)})`)
+  check(await ev(`!JSON.stringify(window.__doc ?? window.__text).includes('old-question')`), 'a legacy submission never puts its comment back into the tab')
+  await ev(`(() => {
+    const original = window.__text
+    const handlers = window.__handlers
+    handlers['review.diskText'] = async () => ({ text: original })
+    handlers['review.handoff'] = async () => { window.__sending = true; return { gen: 'shot-worker' } }
+    document.querySelector('[data-anchor="bar.send"]').click()
+    document.querySelector('.summary button.primary').click()
+  })()`)
+  for (let i = 0; i < 40 && !(await ev('!!window.__sending')); i++) await sleep(250)
+  check(await ev('!!window.__sending'), 'the submission can be interrupted before its write')
+  await ev(`window.__replace('{')`)
+  const recovery = () => ev(`!!document.querySelector('.hintbar:has(code[title]) button')`)
+  for (let i = 0; i < 40 && !(await recovery()); i++) await sleep(250)
+  check(await recovery(), 'a broken disk write offers recovery')
+  await ev(`window.__pon['handoff.done'].forEach((f) => f({ error: 'Delivery failed' }))`)
+  for (let i = 0; i < 40 && !(await ev('window.__doc?.review?.sends?.length > 0')); i++) await sleep(250)
+  check((await recovery()) && (await ev('window.__doc?.review?.sends?.length === 1')), 'restoring a failed submission keeps the disk recovery action and the unsaved draft')
+}
+if (process.argv[5] === 'legacy-submission') {
+  await legacySubmission((ok, what) => { if (!ok) throw new Error(what); console.log('ok  ', what) })
+  process.exit(0)
+}
 // Popovers and late answers (node real.mjs quiet sample unified popup): with each popover and the cursor's menu open
 // and the focus dropped on the page, A decides nothing and Esc closes it; a redraw keeps the focus in it. Then an explanation that a
 // check on another finding replaced still lands on its own finding. Exits 1 on the first rule broken.
@@ -2397,22 +2440,7 @@ if (process.argv[5] === 'popup') {
   await ev(`document.querySelector('.summary [data-anchor="handoff.check"]')?.click()`)
   await sleep(800)
   check(await ev(`window.__sent.length === 1 && window.__sent[0].again === true && !!document.querySelector('.summary [data-anchor="handoff.check"]')`), 'asked again with no answer: 확인 still waits, the old record is not this delivery')
-  await ev(restart('w11'))
-  await ev(`document.querySelector('.summary [data-anchor="handoff.check"]').click()`)
   await key('Escape', 'Escape')
-  // An old kept submission predates per-file storage. Display its words without adding a comment to the new tab.
-  await ev(`(async () => {
-    const r = { ...JSON.parse(window.__text), id: 'legacy-copy' }
-    const before = r.findings.find((f) => f.id === 'magic-retries')
-    const phrase = 'Was the retry limit measured?'
-    const after = { ...before, thread: [...before.thread, { id: 'old-question', from: 'human', text: phrase, at: '2026-12-17T10:00:00Z' }] }
-    await orca.storage.set('sent:legacy-copy@older', { of: r, was: [before], sent: [after] })
-    window.__replace(JSON.stringify(r))
-  })()`)
-  const legacyShown = () => ev(`[...document.querySelectorAll('.gh-lost textarea')].some((box) => box.readOnly && box.value.endsWith('Was the retry limit measured?'))`)
-  for (let i = 0; i < 20 && !(await legacyShown()); i++) await sleep(250)
-  check(await legacyShown(), 'a legacy submission is available as copyable text')
-  check(await ev(`!JSON.stringify(window.__doc ?? window.__text).includes('old-question')`), 'a legacy submission never puts its comment back into the tab')
   // The cursor off (check.sh runs this scene so): no paid director call, whatever happened above.
   if (level === 'off') check(!(await ev('window.__opens ?? 0')), 'with the cursor off no director opens')
   // The code changes while a big brief still crosses in pieces: that opening ends, so nothing of it comes after the close.
@@ -2620,6 +2648,7 @@ if (process.argv[5] === 'popup') {
     const brief = await ev('window.__prBrief')
     check(brief?.url === github.url && brief.headSha === github.headSha && !brief.body && brief.files.every((f) => !f.viewed && f.threads === 0), `${id} opens without facts from the old snapshot`)
   }
+  await legacySubmission(check)
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's

@@ -558,8 +558,9 @@ test('a comment sent without a decision, written and then deleted elsewhere, doe
   const sent = reduce(asked, { type: 'submit', at, send: 's1' }).review
   const deleted: Review = { ...base, status: 'fixing', sends: ['s1'] }
   const thread = (r: Review | undefined) => r?.findings.find((f) => f.id === 'magic-retries')?.thread.map((e) => e.text)
-  const next = await nextTab(await sentAndGone(base, sent), deleted)
-  assert.deepEqual([next.back, next.texts], [undefined, []])
+  const stored = await sentAndGone(base, sent)
+  const next = await nextTab(stored, deleted)
+  assert.deepEqual([next.back, next.texts, [...stored.keys()]], [undefined, [], []])
   const { doc, close } = await tabOn(text, new Map())
   holdSubmission(sent)
   submitOnto(base, sent)
@@ -626,6 +627,16 @@ test('an unbound copy from an older frame is available as text on opening the re
   const got = await nextTab(store, base)
   assert.equal(got.back, undefined)
   assert.equal(got.texts[0]?.split('\n').at(-1), 'Keep this older question')
+})
+
+test('an unsent note on a refreshed diff is kept as text when the tab reopens the old diff', async () => {
+  const base = parse(text)
+  const note = { id: 'n9', file: 'src/api/client.ts', line: 3, text: 'This is a different line after the refresh', at }
+  const updated = { ...base, repo: { ...base.repo!, head: 'updated-head' }, notes: [...base.notes, note] }
+  const sent = reduce(updated, { type: 'submit', at, send: 's1' }).review
+  const { back, texts } = await nextTab(await sentAndGone(base, sent), base)
+  assert.deepEqual(back?.notes.map((n) => n.id), ['n1'])
+  assert.deepEqual(texts, ['src/api/client.ts:3\nThis is a different line after the refresh'])
 })
 
 test('a kept submission goes back only to the file it was sent from, not to another copy of the review', async () => {
