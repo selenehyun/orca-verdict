@@ -212,6 +212,7 @@ export const fr: Catalog = {
   'reason.intended': 'Voulu',
   'reason.out-of-scope': 'Hors périmètre',
   'card.openAria': 'Ouvrir la remarque {level} : {title}, {status}',
+  'card.resize': 'Ajuster la hauteur de la carte de remarque',
   'card.aria': 'Remarque {level} : {title}',
   'card.suggestion': 'Modification suggérée ({n, plural, one {# ligne} other {# lignes}})',
   'card.less': 'Moins',

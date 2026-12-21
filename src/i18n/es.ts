@@ -212,6 +212,7 @@ export const es: Catalog = {
   'reason.intended': 'Intencionado',
   'reason.out-of-scope': 'Fuera de alcance',
   'card.openAria': 'Abrir observación {level}: {title}, {status}',
+  'card.resize': 'Ajustar la altura de la tarjeta de observación',
   'card.aria': 'Observación {level}: {title}',
   'card.suggestion': 'Cambio sugerido ({n, plural, one {# línea} other {# líneas}})',
   'card.less': 'Menos',

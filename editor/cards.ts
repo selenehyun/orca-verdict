@@ -12,7 +12,7 @@ import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
@@ -425,7 +425,9 @@ export function renderCard(f: Finding) {
       () => focusFinding(f.id, false)
     )
   }
-  if (isStructured(f)) return renderPartsCard(f, where, status)
+  if (isStructured(f)) return findingCard(f, where, status, [
+    revisitLine(f), basisLine(f), cardParts(f), ...explainParts(f), fixBlock(f), findingThread(f)
+  ], true)
   const claim = claimOf(f)
   const lead = claim?.text ?? f.message
   const more = claim ? [f.message, claim.suggestion].filter((x): x is string => !!x && x !== claim.text) : []
@@ -434,74 +436,146 @@ export function renderCard(f: Finding) {
   const suggLines = f.suggestion?.split('\n').length ?? 0
   const sugg = f.suggestion ? h('details', { class: 'sugg', open: openSuggestions.has(f.id), 'data-anchor': 'card.suggestion' }, h('summary', {}, t('card.suggestion', { n: suggLines })), miniDiff(f.suggestion)) : null
   sugg?.addEventListener('toggle', () => ((sugg as HTMLDetailsElement).open ? openSuggestions.add(f.id) : openSuggestions.delete(f.id)))
-  return h(
-    'article',
-    { class: `card${f.decision ? ' decided' : ''}`, id: `card-${f.id}`, style: sevVar(f), 'aria-label': t('card.aria', { level: lvl(f).label, title: f.title }), tabindex: '-1', 'data-anchor': 'card' },
-    h(
-      'div',
-      { class: 'card-body' },
-      h('h3', { 'data-anchor': 'card.title' }, f.title),
-      h(
-        'div',
-        { class: 'meta' },
-        h('span', { class: 'st' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), lvl(f).label),
-        h('span', { class: 'st' }, where),
-        ...status.map((x, i) => h('span', { class: `st${f.fix && i === status.length - 1 ? ' fixed' : ''}` }, x))
-      ),
-      revisitLine(f),
-      h('p', { class: `claim${textOpen ? '' : ' clamp'}`, 'data-anchor': 'card.claim' }, lead),
-      ...(textOpen ? more.map((x) => h('p', { class: 'claim-more' }, x)) : []),
-      long
-        ? button(textOpen ? t('card.less') : t('card.more'), { class: 'more', 'aria-expanded': String(textOpen) }, () => {
-            textOpen ? openTexts.delete(f.id) : openTexts.add(f.id)
-            render()
-          })
-        : null,
-      ...explainParts(f),
-      sugg,
-      fixBlock(f),
-      findingThread(f)
-    ),
-    mode.kind === 'comment' && mode.id === f.id ? renderComment() : null,
-    cardFoot(f)
-  )
-}
-
-/** A v4 card: the title says what happens; the basis in one line; the four parts; then as before. */
-function renderPartsCard(f: Finding, where: string, status: string[]) {
-  const card = renderLegacyTail(f)
-  return h(
-    'article',
-    { class: `card parts-card${f.decision ? ' decided' : ''}`, id: `card-${f.id}`, style: sevVar(f), 'aria-label': t('card.aria', { level: lvl(f).label, title: f.title }), tabindex: '-1', 'data-anchor': 'card' },
-    h(
-      'div',
-      { class: 'card-body' },
-      h('h3', { 'data-anchor': 'card.title' }, f.title),
-      h(
-        'div',
-        { class: 'meta' },
-        h('span', { class: 'st' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), lvl(f).label),
-        h('span', { class: 'st' }, where),
-        f.confidence === 'plausible' ? h('span', { class: 'st unverified', title: t('conf.plausibleTitle') }, t('conf.plausible')) : null,
-        f.agreedBy?.length ? h('span', { class: 'st agreed', title: t('agreed.title', { who: f.agreedBy.join(', ') }) }, t('agreed.badge', { who: f.agreedBy.join('·') })) : null,
-        ...status.map((x, i) => h('span', { class: `st${f.fix && i === status.length - 1 ? ' fixed' : ''}` }, x))
-      ),
-      revisitLine(f),
-      basisLine(f),
-      cardParts(f),
-      ...card
-    ),
-    mode.kind === 'comment' && mode.id === f.id ? renderComment() : null,
-    cardFoot(f)
-  )
-}
-/** What every card shows after its text: the step chain and ask row, the fix, the thread. */
-function renderLegacyTail(f: Finding): (HTMLElement | null)[] {
-  return [
+  return findingCard(f, where, status, [
+    revisitLine(f),
+    h('p', { class: `claim${textOpen ? '' : ' clamp'}`, 'data-anchor': 'card.claim' }, lead),
+    ...(textOpen ? more.map((x) => h('p', { class: 'claim-more' }, x)) : []),
+    long
+      ? button(textOpen ? t('card.less') : t('card.more'), { class: 'more', 'aria-expanded': String(textOpen) }, () => {
+          textOpen ? openTexts.delete(f.id) : openTexts.add(f.id)
+          render()
+        })
+      : null,
     ...explainParts(f),
+    sugg,
     fixBlock(f),
     findingThread(f)
-  ]
+  ])
+}
+
+function findingCard(f: Finding, where: string, status: string[], contents: (HTMLElement | null)[], structured = false) {
+  const body = h('div', { class: 'card-body', id: `card-body-${f.id}` }, ...contents)
+  const handle = h('div', {
+    class: 'card-resize', tabindex: '0', role: 'separator', 'aria-orientation': 'horizontal',
+    'aria-label': t('card.resize'), 'aria-controls': body.id, 'data-anchor': 'card.resize'
+  })
+  const card = h(
+    'article',
+    { class: `card${structured ? ' parts-card' : ''}${f.decision ? ' decided' : ''}`, id: `card-${f.id}`, style: sevVar(f), 'aria-label': t('card.aria', { level: lvl(f).label, title: f.title }), tabindex: '-1', 'data-anchor': 'card' },
+    h('header', { class: 'card-head' },
+      h('h3', { 'data-anchor': 'card.title' }, f.title),
+      h('div', { class: 'meta' },
+        h('span', { class: 'st' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), lvl(f).label),
+        h('span', { class: 'st' }, where),
+        structured && f.confidence === 'plausible' ? h('span', { class: 'st unverified', title: t('conf.plausibleTitle') }, t('conf.plausible')) : null,
+        structured && f.agreedBy?.length ? h('span', { class: 'st agreed', title: t('agreed.title', { who: f.agreedBy.join(', ') }) }, t('agreed.badge', { who: f.agreedBy.join('·') })) : null,
+        ...status.map((x, i) => h('span', { class: `st${f.fix && i === status.length - 1 ? ' fixed' : ''}` }, x))
+      )
+    ),
+    body,
+    mode.kind === 'comment' && mode.id === f.id ? renderComment() : null,
+    cardFoot(f),
+    handle
+  )
+  resizeFindingCard(card, body, handle)
+  return card
+}
+
+const CARD_HEIGHT_KEY = 'findingCardHeight'
+let chosenCardHeight = 0
+let heightWrite = Promise.resolve()
+let heightRevision = 0
+let savingHeight = false
+
+function applyCardHeight(value: unknown) {
+  chosenCardHeight = typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0
+  const style = document.documentElement.style
+  if (chosenCardHeight) style.setProperty('--finding-card-height', `${chosenCardHeight}px`)
+  else style.removeProperty('--finding-card-height')
+  document.documentElement.classList.toggle('finding-height-set', !!chosenCardHeight)
+}
+
+export async function loadCardHeight() {
+  if (savingHeight) return
+  const revision = heightRevision
+  const value = await orca.settings.get(CARD_HEIGHT_KEY).catch(() => undefined)
+  if (revision === heightRevision) applyCardHeight(value)
+}
+
+function saveCardHeight() {
+  const height = chosenCardHeight
+  const revision = ++heightRevision
+  savingHeight = true
+  heightWrite = heightWrite.then(() => orca.settings.set(CARD_HEIGHT_KEY, height))
+    .catch((error: unknown) => console.warn('finding card height not saved', error))
+    .finally(() => { if (revision === heightRevision) savingHeight = false })
+}
+
+function resizeFindingCard(card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
+  // Measure to the handle even if the card is already clipping its controls.
+  const chromeHeight = () => Math.round(handle.getBoundingClientRect().bottom - card.getBoundingClientRect().top - body.getBoundingClientRect().height)
+    + card.offsetHeight - card.clientHeight - card.clientTop
+  const bodyMin = () => Math.min(48, body.scrollHeight)
+  const min = () => chromeHeight() + bodyMin()
+  const max = (minimum: number) => Math.max(minimum, Math.round(innerHeight * .85))
+  const sync = () => {
+    const chrome = chromeHeight()
+    const bodyHeight = bodyMin()
+    card.style.setProperty('--finding-card-controls', `${chrome}px`)
+    card.style.setProperty('--finding-card-body-min', `${bodyHeight}px`)
+    handle.setAttribute('aria-valuemin', String(chrome + bodyHeight))
+    handle.setAttribute('aria-valuemax', String(max(chrome + bodyHeight)))
+    handle.setAttribute('aria-valuenow', String(card.offsetHeight))
+  }
+  const observer = new ResizeObserver(() => card.isConnected ? sync() : observer.disconnect())
+  observer.observe(card)
+  for (const child of card.children) if (child !== body) observer.observe(child)
+
+  const clamp = (height: number) => {
+    const minimum = min()
+    return Math.min(max(minimum), Math.max(minimum, Math.round(height)))
+  }
+  const resize = (height: number) => {
+    endRestore()
+    applyCardHeight(height)
+    sync()
+    card.dispatchEvent(new Event('finding-card-resize', { bubbles: true }))
+  }
+  let drag: { pointer: number; y: number; height: number; previous: number } | undefined
+  const finishDrag = (e: PointerEvent) => {
+    if (drag?.pointer !== e.pointerId) return
+    if (chosenCardHeight !== drag.previous) saveCardHeight()
+    drag = undefined
+    document.removeEventListener('lostpointercapture', finishDrag, true)
+  }
+  handle.addEventListener('pointerdown', (e) => {
+    if (drag || !e.isPrimary || e.button !== 0) return
+    e.preventDefault()
+    handle.focus({ preventScroll: true })
+    handle.setPointerCapture(e.pointerId)
+    drag = { pointer: e.pointerId, y: e.clientY, height: card.offsetHeight, previous: chosenCardHeight }
+    // A card redrawn during the drag loses capture on the document.
+    document.addEventListener('lostpointercapture', finishDrag, true)
+  })
+  handle.addEventListener('pointermove', (e) => {
+    if (drag?.pointer !== e.pointerId) return
+    const delta = e.clientY - drag.y
+    const height = clamp(drag.height + delta)
+    if (!delta && drag.previous !== chosenCardHeight) resize(drag.previous)
+    else if (delta && height !== card.offsetHeight) resize(height)
+  })
+  const reset = () => { resize(0); saveCardHeight() }
+  handle.addEventListener('dblclick', reset)
+  handle.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'Enter') return
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.key === 'Enter') return reset()
+    const height = clamp(card.offsetHeight + (e.key === 'ArrowDown' ? 24 : -24))
+    if (height === card.offsetHeight) return
+    resize(height)
+    saveCardHeight()
+  })
 }
 
 function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
@@ -994,6 +1068,7 @@ export function renderSummary(r: Review) {
 // One capturing listener on the frame, so these keys win over Monaco's bindings. Monaco's own input area
 // (focused when the person clicks into code) is read-only and is not typing; its find box is.
 export function bindKeys() {
+  orca.settings.onDidChange(({ key }) => { if (key === CARD_HEIGHT_KEY) void loadCardHeight() })
   document.addEventListener('keydown', (e) => {
     const t = e.target as HTMLElement
     // A held Enter presses a button once (the browser would press it again and again), in the Open PR form too.

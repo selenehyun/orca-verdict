@@ -25,7 +25,7 @@ import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, r
 import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
+import { againBusy, againButton, bindKeys, listenHandoff, loadCardHeight, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
 
 const style = document.createElement('style')
@@ -662,7 +662,7 @@ export function putBack(at = restore) {
   const l = plist()
   if (l) l.scrollTop = at.list
 }
-function endRestore() {
+export function endRestore() {
   restore = undefined
   settleUntil = 0 // the opening's settling is over too: it must not scroll to the current finding after all
   diffEl.style.opacity = ''
@@ -1280,7 +1280,7 @@ async function open(r: Review, another = false) {
   documentPending = true
   const no = ++opens
   await naming
-  await Promise.all([loadPrefs(r, () => no === opens), loadCost(r)])
+  await Promise.all([loadPrefs(r, () => no === opens), loadCost(r), loadCardHeight()])
   const ready = () => {
     if (no !== opens || !review) return
     documentPending = false

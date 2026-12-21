@@ -212,6 +212,7 @@ export const zh: Catalog = {
   'reason.intended': '预期行为',
   'reason.out-of-scope': '超出范围',
   'card.openAria': '打开 {level} 意见：{title}，{status}',
+  'card.resize': '调整意见卡片高度',
   'card.aria': '{level} 意见：{title}',
   'card.suggestion': '建议的变更（{n} 行）',
   'card.less': '收起',

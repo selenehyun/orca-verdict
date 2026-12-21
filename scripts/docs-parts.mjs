@@ -35,7 +35,7 @@ function toolsTable(tools) {
 /** The README's settings: what Settings shows, without the descriptions (those are in the reference). */
 function settingsBrief(settings) {
   const rows = settings.map((s) => {
-    const values = s.enum ? s.enum.map(code).join(', ') : s.type === 'boolean' ? 'on, off' : 'text'
+    const values = s.enum ? s.enum.map(code).join(', ') : s.type === 'boolean' ? 'on, off' : s.type === 'string' ? 'text' : s.type
     return `| ${cell(s.title)} | ${typeof s.default === 'boolean' ? (s.default ? 'on' : 'off') : code(s.default ?? '')} | ${values} |`
   })
   return ['| Setting | Default | Values |', '| --- | --- | --- |', ...rows].join('\n')

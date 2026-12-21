@@ -212,6 +212,7 @@ export const ko: Catalog = {
   'reason.intended': '의도된 동작',
   'reason.out-of-scope': '범위 밖',
   'card.openAria': '{level} 지적 열기: {title}, {status}',
+  'card.resize': '지적 박스 높이 조절',
   'card.aria': '{level} 지적: {title}',
   'card.suggestion': '제안된 변경 ({n}줄)',
   'card.less': '접기',

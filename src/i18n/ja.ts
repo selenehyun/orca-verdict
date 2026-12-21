@@ -212,6 +212,7 @@ export const ja: Catalog = {
   'reason.intended': '意図した動作',
   'reason.out-of-scope': '範囲外',
   'card.openAria': '{level} の指摘を開く: {title}、{status}',
+  'card.resize': '指摘カードの高さを調整',
   'card.aria': '{level} の指摘: {title}',
   'card.suggestion': '提案された変更（{n} 行）',
   'card.less': '閉じる',
