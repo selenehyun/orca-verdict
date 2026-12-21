@@ -53,7 +53,7 @@ Save with `⌘S` while you review and the agent can answer your comments, in the
 **Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. The review shows when findings are being imported and why an import failed.
 
 If an open review gets behind the file on disk, **Reload from disk** opens the current version and keeps the previous tab contents in a draft file when they differ.
-If you leave a tab before a submission finishes saving, Verdict can restore its edits when you reopen the same review file and offers anything it cannot safely restore as text to copy or discard.
+Unsent questions, comments and dismiss notes stay on this computer. When you reopen the same agent review file, matching boxes return and other drafts are available to copy or discard. If you leave a tab before a submission finishes saving, Verdict can restore its edits when you reopen the same review file and offers anything it cannot safely restore as text to copy or discard.
 
 To try the editor without an agent, open `examples/sample-en.orcareview` in Orca.
 

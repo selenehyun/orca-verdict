@@ -15,7 +15,7 @@ import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why } from './pe
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
-import { act, bound, boundIn, cancelAnswerJump, endBatch, current, currentId, cursor, diffEl, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
+import { act, bound, boundIn, cancelAnswerJump, endBatch, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
 import { addZone, button, fitHeight, h, newId, now, sections, syncScroll } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 
@@ -340,6 +340,7 @@ export function sendMore(choice: ExplainChoice = 'more') {
   const quote = mode.quote
   const { stepId } = mode
   const origin = mode.stop ? stopNow() : undefined
+  discardBox(mode)
   setMode({ kind: 'none' })
   setDraft('')
   void askLive(f, choice, text, stepId, quote, origin)
