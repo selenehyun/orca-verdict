@@ -1603,7 +1603,7 @@ function threadContext(x: GhThread): string {
 }
 
 // ---- the PR-by-URL form: "Verdict: open pull request…" opens a launcher file that shows only this ----
-const launcher = (text: string) => JSON.parse(text) as { verdict?: unknown; /** The PRs a branch fits (src/gh-worker.ts openPrForm). */ which?: string }
+const launcher = (text: string) => JSON.parse(text) as { verdict?: unknown; /** The PRs a branch fits (src/gh-worker.ts openPrForm). */ which?: string; workspacePath?: string }
 const isLauncher = (text: string) => {
   try {
     return launcher(text).verdict === 'open-pull-request'
@@ -1620,6 +1620,7 @@ const lookUp = (url: string) => frameRequest('gh.prInfo', { url })
 /** "Verdict: open pull request…" (Mod+Alt+G): a dialog, as close to Orca's own as a tab allows. As they
  *  type, the PR it means (title, head branch) and where it would open; Enter does the last choice. */
 function openForm(text: string): HTMLElement {
+  const { which: options, workspacePath } = launcher(text)
   const choices = h('div', { class: 'gh-choices', role: 'group', 'aria-label': t('gh.changePr') })
   const input = h('input', { type: 'text', class: 'gh-url', placeholder: 'owner/repo#123 · https://github.com/owner/repo/pull/123 · 123', 'aria-label': t('gh.openUrlAria'), spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement
   const preview = h('p', { class: 'gh-preview' })
@@ -1689,7 +1690,7 @@ function openForm(text: string): HTMLElement {
     status.textContent = which === 'local' ? t('gh.local.looking') : t('gh.opening')
     try {
       if (which === 'local') await frameRequest('gh.openLocal', { github: info!.github, ...(pickRow.hidden ? {} : { projectId: pick.value }) }, LONG)
-      else await frameRequest('gh.openPr', { url: v, focused: true, ...(picked ? { picked: true as const } : {}) }, LONG)
+      else await frameRequest('gh.openPr', { url: v, focused: true, ...(picked ? { picked: true as const, ...(typeof workspacePath === 'string' && workspacePath ? { workspacePath } : {}) } : {}) }, LONG)
       status.textContent = which === 'local' ? t('gh.local.done') : t('gh.opened')
     } catch (e) {
       status.setAttribute('role', 'alert')
@@ -1708,7 +1709,7 @@ function openForm(text: string): HTMLElement {
     if (e.key === 'Escape' && !formBusy) (input.value = ''), input.dispatchEvent(new Event('input'))
   })
   paint()
-  const first = showChoices(launcher(text).which ?? '')
+  const first = showChoices(options ?? '')
   focusSoon(() => { if (input.isConnected) (first ?? input).focus() })
   return h(
     'div',

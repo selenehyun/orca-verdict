@@ -544,16 +544,16 @@ test('a new workspace whose PR is not certain gets the form with those it may be
 return [0, JSON.stringify([7, 8].map((n) => ({ url: 'https://github.com/o/app/pull/' + n, title: 'Title ' + n, state: 'OPEN', isCrossRepository: false })))]`, async () => {
     await openCreatedPr(orca, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: root }) } as never, { workspaceId: 'w', kind: 'worktree', path: root, branch: 'two' }, new Set())
   })
-  const form = JSON.parse(await readFile(join(root, '.orca/reviews/open-pull-request.orcareview'), 'utf8')) as { verdict: string; which: string }
-  assert.deepEqual([form.verdict, whichPrs(form.which).map((x) => [x.number, x.title])], ['open-pull-request', [[7, 'Title 7'], [8, 'Title 8']]])
+  const form = JSON.parse(await readFile(join(root, '.orca/reviews/open-pull-request.orcareview'), 'utf8')) as { verdict: string; which: string; workspacePath?: string }
+  assert.deepEqual([form.verdict, form.workspacePath, whichPrs(form.which).map((x) => [x.number, x.title])], ['open-pull-request', root, [[7, 'Title 7'], [8, 'Title 8']]])
   assert.deepEqual(calls, [['editor.open', { workspaceId: 'w', path: '.orca/reviews/open-pull-request.orcareview' }]])
   await git('switch', '-q', 'two')
-  type Open = (input: { url: string; picked: true; focused: true }, context: { panel: { id: string } }) => Promise<{ file: string }>
+  type Open = (input: { url: string; picked: true; focused: true; workspacePath?: string }, context: { panel: { id: string } }) => Promise<{ file: string }>
   const handlers: Record<string, Open> = {}
-  githubRequests({ log: () => {}, panels: { handle: (n: string, f: Open) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: root }), openInEditor: async () => assert.fail('the stale choice opened a review'), tabWs: async () => assert.fail('not a bound review') })
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: Open) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async (path) => ({ id: 'w', name: 'w', path: path ?? tmpdir() }), openInEditor: async () => assert.fail('the stale choice opened a review'), tabWs: async () => assert.fail('not a bound review') })
   await withGh(`if (args[0] === 'api') return api({ full_name: 'o/app' })
 return [0, JSON.stringify([{ url: 'https://github.com/o/app/pull/8', title: 'Title 8', state: 'OPEN', isCrossRepository: false }])]`, async () => {
-    const said = await handlers['gh.openPr']!({ url: 'o/app#7', focused: true, picked: true }, { panel: { id: 'form' } }).then(() => '', (e: Error) => e.message)
+    const said = await handlers['gh.openPr']!({ url: 'o/app#7', focused: true, picked: true, workspacePath: form.workspacePath }, { panel: { id: 'form' } }).then(() => '', (e: Error) => e.message)
     assert.deepEqual(whichPrs(said).map((x) => x.number), [8])
   })
   await rm(root, { recursive: true, force: true })

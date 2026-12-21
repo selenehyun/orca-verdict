@@ -190,7 +190,7 @@ const unlessWhich = (e: unknown) => (e instanceof GhError && e.code === 'whichPr
 export async function openPrForm(orca: OrcaWorkerApi, openInEditor: Deps['openInEditor'], ws: Workspace, which?: string): Promise<string> {
   await excludeReviews(ws.path, (m) => orca.log(m))
   // A checkout may link .orca, reviews or the form itself elsewhere: write in the real folder only, and replace a link, never follow it.
-  await writeAtomic(join(await realReviewsDir(ws.path), `open-pull-request${REVIEW_EXT}`), JSON.stringify({ verdict: 'open-pull-request', ...(which ? { which } : {}) }) + '\n')
+  await writeAtomic(join(await realReviewsDir(ws.path), `open-pull-request${REVIEW_EXT}`), JSON.stringify({ verdict: 'open-pull-request', ...(which ? { which, workspacePath: ws.path } : {}) }) + '\n')
   const rel = join('.orca', 'reviews', `open-pull-request${REVIEW_EXT}`)
   await openInEditor(ws, rel)
   return rel
@@ -310,9 +310,10 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     }
   }
 
-  // From a review tab: in its file's workspace. Only the standalone form opens one in the focused workspace, and says so.
-  orca.panels.handle('gh.openPr', async ({ url, focused, picked }, { panel }) => {
-    const ws = focused ? await deps.resolveWorkspace() : await deps.tabWs(panel.id)
+  // A branch choice opens where it was offered. A typed URL in the standalone form uses the focused workspace.
+  orca.panels.handle('gh.openPr', async ({ url, focused, picked, workspacePath }, { panel }) => {
+    const offeredIn = picked && typeof workspacePath === 'string' ? workspacePath : undefined
+    const ws = focused || offeredIn ? await deps.resolveWorkspace(offeredIn) : await deps.tabWs(panel.id)
     const ref = await resolvePrInput(url, async () => ws.path)
     try {
       if (picked) await prOfHead(ws.path, undefined, { pick: ref })
