@@ -164,7 +164,7 @@ type Desk = {
   /** Unsent text by box: `new:<path>:<line>` (a question: `q:…`), `reply:<thread>`, `edit:<comment>`, `submit`. Kept across
    *  refreshes and refusals, cleared only when GitHub took it. */
   drafts: Map<string, string>
-  /** The finding's own location when its comment opened, independent of an extended comment range. */
+  /** By draft key, the finding's own location when its comment opened. */
   findingLocations: Map<string, string>
   /** What each box typed in is about (a thread's line), for when its thread is not here to say it (awayTexts). */
   about: Map<string, string>
@@ -730,13 +730,19 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
   }
   const moved = [...desk.drafts].flatMap(([key, text]) => {
     const box = boxOf(key)
-    return box && changed.includes(box.path) ? [{ key, into: composerKey(move(box)), text }] : []
+    if (!box || !changed.includes(box.path)) return []
+    const recorded = boxOf(desk.findingLocations.get(key) ?? '')
+    return [{ key, into: composerKey(move(box)), text, recorded: recorded && composerKey(move(recorded)) }]
   })
   // All out before any goes in: one box's new lines may be another's old ones.
-  for (const x of moved) desk.drafts.delete(x.key)
+  for (const x of moved) {
+    desk.drafts.delete(x.key)
+    desk.findingLocations.delete(x.key)
+  }
   const on = desk.inflight?.key
   for (const x of moved) {
     const at = keep(desk, x.into, x.text)
+    if (!at && x.recorded) desk.findingLocations.set(x.into, x.recorded)
     if (desk.inflight && x.key === on && x.text.trim())
       desk.inflight = { key: x.into, sent: '0'.repeat(at) + desk.inflight.sent }
   }
@@ -783,6 +789,7 @@ function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?:
 }
 const dropSent = (key: string, on = desk) => {
   on.drafts.delete(key)
+  on.findingLocations.delete(key)
   if (on === desk) host.sent?.(key, on.scope)
 }
 async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => void) {
@@ -1291,8 +1298,8 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const previous = open?.anchor
   const adjusted = extend && posts && open?.gh && open.path === path && anchor && previous?.side === anchor.side
     && (anchor.startLine ?? anchor.line) <= previous.line && (previous.startLine ?? previous.line) <= anchor.line
-  const found = adjusted ? r()?.findings.find((f) => f.id === (open.finding ?? open.suggestedFinding))
-    : source ?? matches.find((f) => f.id === host.finding()) ?? (matches.length === 1 ? matches[0] : undefined)
+  const prior = adjusted ? r()?.findings.find((f) => f.id === (open.finding ?? open.suggestedFinding)) : undefined
+  const found = prior ?? source ?? matches.find((f) => f.id === host.finding()) ?? (matches.length === 1 ? matches[0] : undefined)
   const finding = posts ? adjusted ? open.finding : source?.id : quote ? host.finding() : undefined
   const was = open && composerKey(open)
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
@@ -1302,6 +1309,13 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const key = composerKey(next)
   if (adjusted && (was === key || desk.drafts.get(key))) return
   if (adjusted && dismissedSuggestions.has(open)) dismissedSuggestions.add(next)
+  if (adjusted && was) {
+    const recorded = desk.findingLocations.get(was)
+    if (recorded) {
+      desk.findingLocations.set(key, recorded)
+      desk.findingLocations.delete(was)
+    }
+  }
   desk.composer = next
   // A new range for the open box (shift-press, another drag) keeps what was typed.
   if (before && !desk.drafts.get(key)) {
@@ -1326,13 +1340,14 @@ function composeFinding(f: Finding): boolean {
     ? { line, side, ...(line !== f.line ? { startLine: f.line, startSide: side } : {}) }
     : undefined
   const target = composerKey({ path: f.file, gh: true, finding: f.id, anchor: current })
-  const reopen = saved?.path === f.file && desk.findingLocations.get(f.id) === target
   const previous = saved && composerKey(saved)
+  const reopen = saved?.path === f.file && !!previous && desk.findingLocations.get(previous) === target
   if (!reopen && previous && previous !== target && desk.inflight?.key !== previous && !desk.drafts.get(target)) {
     desk.drafts.set(target, desk.drafts.get(previous)!)
     desk.drafts.delete(previous)
+    desk.findingLocations.delete(previous)
   }
-  if (reopen || !previous || previous === target || !desk.drafts.has(previous)) desk.findingLocations.set(f.id, target)
+  desk.findingLocations.set(reopen ? previous : target, target)
   compose(f.file, reopen ? saved.anchor : current, f)
   return true
 }
