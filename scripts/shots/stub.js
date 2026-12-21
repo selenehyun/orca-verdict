@@ -190,7 +190,10 @@ globalThis.orca = {
         // A single host poll delivers worker posts and session replacements in order.
         const poll = () => serial(async () => {
           const update = await rpc('host.events')
-          for (const { name, input } of update.posts) window.__pon?.[name]?.forEach((fn) => fn(input))
+          for (const { name, input } of update.posts) {
+            if (name === 'review.diskChanged') window.__answerNotices = (window.__answerNotices ?? 0) + 1
+            window.__pon?.[name]?.forEach((fn) => fn(input))
+          }
           if (update.text !== undefined && update.text !== disk) replace(update.text)
         }).then(() => { timer = setTimeout(poll, 100) }, (e) => { throw e })
         let timer = setTimeout(poll, 100)

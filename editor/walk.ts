@@ -14,7 +14,7 @@ import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why } from './pe
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
-import { act, bound, boundIn, endBatch, current, currentId, cursor, diffEl, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, typography, walkEl } from './main'
+import { act, bound, boundIn, endBatch, current, currentId, cursor, diffEl, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
 import { addZone, button, fitHeight, h, newId, now, sections, syncScroll } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 
@@ -250,7 +250,7 @@ export function walkStep(delta: number) {
 // ---- 묻기 (?): asked in the card or at a walkthrough step, answered on the spot (explained, or checked) ----
 // The answer is its own track (explain.answers): the finding's chain is never changed by it.
 /** `asked`: the review as the question was sent: the code the model reads is that one's (sourceOf). */
-export type Live = { id: string; asked: Review; requestId: string; answerId: string; choice: ExplainChoice; /** The person's words; the code they quoted apart (routeMode). */ text: string; quote?: Quote; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean }
+export type Live = { id: string; asked: Review; requestId: string; answerId: string; choice: ExplainChoice; /** The person's words; the code they quoted apart (routeMode). */ text: string; quote?: Quote; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean; delivered?: true }
 /** The one answer being written (or that failed), for its card. */
 export let live: Live | undefined
 export function setLive(next: Live | undefined) {
@@ -300,11 +300,17 @@ const record = (l: Live, held = false) =>
   }, true, held)
 const openOrAnswered = (l: Live, of = review) => of && sameReview(of, l.asked) && of.findings.some((f) => f.id === l.id && f.explain?.requests.some((q) => q.id === l.request.id))
 export const pendingAgentRequests = (f: Finding) => [...replaced.values()]
-  .filter((l) => l.id === f.id && l.request.agent && shows(l.asked) && !heldQuestion(l.requestId) && !openOrAnswered(l))
-  .map((l) => l.request)
+  .filter((l) => l.id === f.id && l.request.agent && shows(l.asked) && !heldQuestion(l.requestId) && (!l.delivered || !openOrAnswered(l)))
+  .map((l) => ({ request: l.request, sending: !l.delivered && !l.cancelled }))
 export function keepRemovedAgentQuestions(was: Review, next: Review) {
   for (const l of replaced.values()) {
-    if (!l.request.agent || !sameReview(l.asked, was) || next.findings.some((f) => f.id === l.id)) continue
+    if (!l.request.agent || !sameReview(l.asked, was)) continue
+    const retained = next.findings.some((f) => f.id === l.id)
+    if (l.delivered) {
+      if (!retained || openOrAnswered(l, next)) replaced.delete(l.requestId)
+      continue
+    }
+    if (retained) continue
     record(l, true)
     void frameRequest('explain.cancel', { requestId: l.requestId }).catch(() => null)
   }
@@ -319,6 +325,7 @@ function stepBack(of = review) {
 /** Another review took the tab (editor/main.ts followReview): what this file holds for the one before. */
 export function leaveReview(was: Review) {
   endWalk()
+  for (const l of replaced.values()) if (l.delivered && sameReview(l.asked, was)) replaced.delete(l.requestId)
   if (live?.state === 'thinking') cursor?.thinking(false)
   stepBack(was)
   live = undefined
@@ -402,7 +409,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   // An agent session is attached: the question goes to it, with the finding and the code; it answers in
   // the finding's thread (review_answer). The on-the-spot CLI answer stays the fallback without one.
   if (session) {
-    const l = { ...live, request: { ...request, agent: true as const, at: now() } }
+    const l: Live = { ...live, request: { ...request, agent: true, at: now() } }
     live = undefined
     cursor?.thinking(false)
     replaced.set(requestId, l)
@@ -428,9 +435,14 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
         })
       }
     }).then((delivered) => {
-      // The worker persisted this before sending, but a late file watcher can leave this frame behind.
-      if (delivered && !l.cancelled) record(l)
-    }).finally(() => (replaced.delete(requestId), render()))
+      if (!delivered || l.cancelled || !shows(l.asked) || openOrAnswered(l)) replaced.delete(requestId)
+      else {
+        // Display the acknowledgement while reading the worker's write, without making the document dirty.
+        l.delivered = true
+        void syncDisk(undefined, true)
+      }
+      render()
+    })
     render()
     if (!walk) requestAnimationFrame(() => {
       const row = document.getElementById(`card-${f.id}`)?.querySelector<HTMLElement>(`.question-response[data-question="${requestId}"]`)
@@ -511,9 +523,13 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
 }
 export function cancelAgentQuestion(id: string, requestId: string) {
   const sending = replaced.get(requestId)
-  if (sending) sending.cancelled = true
+  if (sending) {
+    sending.cancelled = true
+    sending.request = { ...sending.request, error: coded('live.cancelled') }
+  }
   act({ type: 'requestError', id, requestId, error: coded('live.cancelled') })
   void ofTab((tags) => frameRequest('explain.cancel', { requestId, finding: { id, tags } }))
+    .then(() => syncDisk(undefined, true))
     .catch((e) => flash(textOf(why(e))))
 }
 export function cancelLive() {

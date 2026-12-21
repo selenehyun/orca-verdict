@@ -177,18 +177,36 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
       if (await step(`${name} sending`, async () => {
         await until(() => status(before, '에이전트에게 전달하는 중'), 'sending status is not visible')
       }) !== 'PASS') break
+      if (name === 'finding') flow.holdReload()
       await until(flow.releaseSend, 'the worker did not dispatch the question')
       const request = flow.read('initial').findings[0].explain.requests.at(-1)
       if (name === 'walkthrough') assert.ok(request.walkStop, 'the worker did not save the question at its step')
       const row = `${scope}[data-question="${request.id}"]`
       if (await step(`${name} waiting`, async () => {
         await until(() => status(`${row} .question-progress`, '답변 대기'), 'waiting status vanished after terminal acceptance')
-        await until(() => ev(`!!${query(`${row} .question-elapsed`)}?.textContent.match(/^0:0[1-9]$/)`), 'waiting timer did not advance')
+        const elapsed = `${query(`${row} .question-elapsed`)}?.textContent`
+        const first = await ev(elapsed)
+        assert.match(first, /^\d+:\d{2}$/)
+        await until(async () => {
+          const next = await ev(elapsed)
+          return /^\d+:\d{2}$/.test(next) && next !== first
+        }, 'waiting timer did not advance')
       }) !== 'PASS') break
+      if (name === 'finding') {
+        await until(flow.reloadHeld, 'the acknowledgement reload did not start')
+        flow.saveOtherTab()
+      }
+      const notices = await ev('window.__answerNotices ?? 0')
       await until(flow.releaseAnswer, 'fake agent did not read the question over MCP')
       assert.ok(!(await flow.job())?.error, (await flow.job())?.error)
+      if (name === 'finding') {
+        try {
+          await until(() => ev(`(window.__answerNotices ?? 0) > ${notices}`), 'answer notification did not arrive during the earlier reload', 9000)
+        } finally { flow.releaseReload() }
+      }
       if (await step(`${name} arrived`, async () => {
         await until(() => status(`${row} .answer-text`, '음수 합계가 결제에 전달되지 않도록 막습니다.'), 'MCP answer is not visible at its question')
+        if (name === 'finding') assert.equal(await ev('window.__review().summary'), 'A separate tab saved this review.')
         if (name === 'walkthrough') assert.ok(await ev(`${query(`${row} button`)}?.textContent.includes('따라가기')`), 'trace answer lost its Follow action')
       }) !== 'PASS') break
     }

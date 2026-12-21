@@ -71,6 +71,7 @@ export async function flowHost(root, temp, out) {
   let job, opened, unavailable, receiving = file
   let phase = 'plain'
   let permitSend, permitAnswer, readGuide = false
+  let holdReload = false, permitReload
   const agentEnv = { ...process.env, CODEX_HOME: process.env.VERDICT_FLOW_CODEX_HOME }
   delete process.env.VERDICT_FLOW_CODEX_HOME
   for (const key of ['VERDICT_FLOW_CODEX_HOME', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED']) delete agentEnv[key]
@@ -176,7 +177,7 @@ export async function flowHost(root, temp, out) {
               if (requests[0].kind === 'trace') await askMcp('review_add_explain_steps', {
                 ...args, answers: [args.requestId], steps: [{ kind: 'trace', hops: [{ ...steps[0], note: answer }] }]
               })
-              else await askMcp('review_answer', { ...args, text: answer })
+              else await askMcp('review_answer', { ...args, text: `${answer}\n\n${'할인 전후 값을 순서대로 확인합니다.\n\n'.repeat(14)}검토가 끝났습니다.` })
               for (const fn of listeners) fn({ ...agent, state: 'idle' })
             })().catch((e) => ({ error: e.message }))
           } else job = agentTurn(prompt).catch((e) => ({ error: e.message }))
@@ -206,9 +207,19 @@ export async function flowHost(root, temp, out) {
     const fn = requests.get(name)
     if (!fn || /^gh\./.test(name)) throw new Error('headless request unavailable: ' + name)
     if (name === 'agent.ask') receiving = path
-    try { return await fn(input, { panel: { id: contribution } }) } catch (e) { log(name + ': ' + e.message); throw e }
+    try {
+      const keep = name === 'review.reload' && holdReload
+      if (keep) holdReload = false
+      const result = await fn(input, { panel: { id: contribution } })
+      if (keep) await new Promise((resolve) => { permitReload = resolve })
+      return result
+    } catch (e) { log(name + ': ' + e.message); throw e }
   }
   return { rpc, logs, usage, decide, steps, read: (panel) => JSON.parse(text(files.get(panel))),
+    holdReload: () => { holdReload = true },
+    reloadHeld: () => !!permitReload,
+    releaseReload: () => { permitReload?.(); permitReload = undefined },
+    saveOtherTab: () => writeFileSync(file, JSON.stringify({ ...JSON.parse(text()), summary: 'A separate tab saved this review.' })),
     releaseSend: () => { if (permitSend) { const release = permitSend; permitSend = undefined; release(); return true } },
     releaseAnswer: () => { if (permitAnswer) { const release = permitAnswer; permitAnswer = undefined; release(); return true } },
     seedTabs() {

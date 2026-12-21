@@ -117,7 +117,7 @@ function mergeTab(base: ParseResult, outside: ParseResult, mine: ParseResult): P
 const sorted = (r: Review) => JSON.stringify(r, (_, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v))
 /** A missed watcher event may be recovered without replacing the person's draft. Verify that the
  *  snapshot only adds attached questions already shown in this tab and their agent's answers. */
-export async function acceptDiskUpdate(session: EditorSession<ParseResult>, text: string, mine: Review): Promise<ParseResult | undefined> {
+export async function acceptDiskUpdate(session: EditorSession<ParseResult>, text: string, mine: Review, pending: (f: Finding) => ExplainRequest[] = () => []): Promise<ParseResult | undefined> {
   const base = observedDisk
   const parsed = parseReview(text)
   if (!base || !parsed.ok || text === decoded) return
@@ -135,7 +135,7 @@ export async function acceptDiskUpdate(session: EditorSession<ParseResult>, text
     const requests = f.explain?.requests.map((q) => {
       const prev = old.explain?.requests.find((x) => x.id === q.id)
       const { answeredAt, stepIds: links, ...open } = q
-      const local = find(mine, f.id)?.explain?.requests.find((x) => x.id === q.id && x.agent && x.kind === q.kind && x.text === q.text && x.at === q.at)
+      const local = [...(find(mine, f.id)?.explain?.requests ?? []), ...pending(f)].find((x) => x.id === q.id && x.agent && x.kind === q.kind && x.text === q.text && x.at === q.at)
       if (!prev && q.agent && local) posted.set(f.id, [...(posted.get(f.id) ?? []), local])
       if (!answeredAt || prev?.answeredAt) return q
       if (q.agent && q.kind === 'trace' && (prev || local) && links?.length && links.every((id) => stepIds.has(id))) {

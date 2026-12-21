@@ -739,7 +739,9 @@ function placeZones(s: Section, path: string, r: Review) {
   const oldBody = cardId ? document.getElementById(cardId)?.querySelector('.card-body') : undefined
   const cardScroll = oldBody?.scrollTop ?? 0
   // Keep the answer visible when the reviewer is already reading the waiting row at the bottom.
-  const keepQuestionInView = oldBody && oldBody.scrollHeight - oldBody.clientHeight - cardScroll < 2 && !!oldBody.querySelector('.thread .question-response:last-child .question-elapsed')
+  const waitingAtEnd = oldBody && oldBody.scrollHeight - oldBody.clientHeight - cardScroll < 2
+    ? oldBody.querySelector<HTMLElement>('.thread .question-response:last-child:has(.question-elapsed)')?.dataset.question
+    : undefined
   const byLine = new Map<number, HTMLElement[]>()
   const put = (line: number, el: HTMLElement) => byLine.set(line, [...(byLine.get(line) ?? []), el])
   const inline = new Map<number, HTMLElement[]>()
@@ -826,9 +828,14 @@ function placeZones(s: Section, path: string, r: Review) {
     })
     for (const c of leftCards) s.twins.push(addZone(orig, acc, c.oldLine, c.els, zoneHeights.get(c.key) ?? c.els.length * 40, (px) => (zoneHeights.set(c.key, px), c.twin()), { layer: s.layer, ordinal: 1 }).id)
   })
-  if (cardId && (cardScroll || keepQuestionInView)) requestAnimationFrame(() => {
+  if (cardId && (cardScroll || waitingAtEnd)) requestAnimationFrame(() => {
     const body = document.getElementById(cardId)?.querySelector('.card-body')
-    if (body) body.scrollTop = keepQuestionInView ? body.scrollHeight : cardScroll
+    if (!body) return
+    body.scrollTop = cardScroll
+    const answer = waitingAtEnd && body.querySelector(`.question-response[data-question="${CSS.escape(waitingAtEnd)}"] .answer-text`)
+    if (!answer) return
+    const box = body.getBoundingClientRect(), text = answer.getBoundingClientRect()
+    body.scrollTop += text.height > box.height ? text.top - box.top : Math.max(0, text.bottom - box.bottom)
   })
 }
 

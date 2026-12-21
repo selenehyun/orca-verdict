@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { assert, mockEditorHost, test } from 'orca/testing'
 import { ledgerKey } from '../src/cost'
 import { reduce } from '../src/decisions'
-import { type ExplainRequest, parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
+import { type ExplainRequest, hopOrigin, hopStopKey, parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
 import { mergeReview, sameReview } from '../src/merge'
 import { acceptDiskUpdate, adoptKept, discardUnsent, diskTags, dropSubmission, giveBack, hideShown, holdSubmission, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, storeSubmission, submitOnto, submitting, unsent, withSubmission } from './sync'
 
@@ -97,6 +97,33 @@ test('the first agent answer can give the review an id while the tab has a draft
   assert.equal(value.review.id, 'named-review')
   assert.equal(value.review.findings.find((f) => f.id === 'post-not-idempotent')?.decision?.state, 'accepted')
   assert.equal(value.review.findings.find((f) => f.id === 'magic-retries')?.thread.at(-1)?.text, '상수로 뺄게요')
+  doc.dispose()
+  host.dispose()
+})
+
+test('a missed trace reply can pin the question hop and keep a decision draft without admitting unrelated steps', async () => {
+  const base = parse(text)
+  const finding = base.findings[0]
+  const hop = { path: finding.file, ref: 'head' as const, line: finding.line, note: '할인 전 합계' }
+  const trace = { id: 'before-total', kind: 'trace' as const, hops: [hop] }
+  finding.explain = { steps: [trace], requests: [] }
+  const host = mockEditorHost({ text: serializeReview(base) })
+  const doc = await start()
+  const mine = reduce(base, { type: 'accept', ids: ['magic-retries'], at }).review
+  doc.change({ ok: true, review: mine })
+  const request = { id: 'trace-reply', agent: true as const, kind: 'trace' as const, at, walkStop: hopStopKey({ ...hop, id: 'trace-reply' }, trace.id), walkOrigin: hopOrigin(hop, [hop], trace.id) }
+  const answered = parse(serializeReview(reduce(base, { type: 'request', id: finding.id, request }).review))
+  const explanation = answered.findings[0].explain!
+  explanation.steps.push({ id: 'after-total', kind: 'claim', text: '할인 후 합계' })
+  explanation.requests[0] = { ...explanation.requests[0], answeredAt: at, stepIds: ['after-total'] }
+  const reply = serializeReview(answered)
+  explanation.steps.push({ id: 'unrelated', kind: 'claim', text: '별도 지적' })
+  const pending = (f: typeof finding) => f.id === finding.id ? [request] : []
+  assert.equal(await acceptDiskUpdate(doc, serializeReview(answered), mine, pending), undefined)
+  const updated = await acceptDiskUpdate(doc, reply, mine, pending)
+  assert.ok(updated?.ok)
+  assert.equal(updated.review.findings.find((f) => f.id === 'magic-retries')?.decision?.state, 'accepted')
+  assert.deepEqual(updated.review.findings[0].explain?.requests[0].stepIds, ['after-total'])
   doc.dispose()
   host.dispose()
 })

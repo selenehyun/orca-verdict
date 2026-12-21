@@ -504,13 +504,13 @@ function renderLegacyTail(f: Finding): (HTMLElement | null)[] {
 }
 
 function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
-  const sending = pendingAgentRequests(f)
+  const pending = pendingAgentRequests(f)
   const answers = new Map(f.thread.filter((m) => m.from === 'agent' && m.requestId).map((m) => [m.requestId, m]))
   const repliedHere = (q: ExplainRequest) => at !== undefined && (answers.has(q.id) || !!q.stepIds?.some((id) => f.explain?.steps.some((s) => s.id === id)))
   const questions = [
-    ...visibleRequests(f, repliedHere).filter((q) => (repliedHere(q) || !sending.some((retry) => retry.retryOf === q.id)) &&
+    ...visibleRequests(f, repliedHere).filter((q) => (repliedHere(q) || !pending.some(({ request }) => request.retryOf === q.id)) &&
       (q.agent || (!q.answeredLive && (q.answeredAt || agentQuestionError(q))))),
-    ...sending
+    ...pending.flatMap(({ request }) => f.explain?.requests.some((q) => q.id === request.id) ? [] : [request])
   ].filter((q) => q.id !== liveRequest?.id && (repliedHere(q) || q.id !== liveRequest?.retryOf) && (at === undefined || q.walkStop === at || q.walkOrigin === at))
   if (!questions.length && (at !== undefined || !f.thread.length)) return null
   const message = (m: Finding['thread'][number]) =>
@@ -522,7 +522,8 @@ function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
         const answer = answers.get(q.id)?.text.trim()
         const steps = requestSteps(f, q)
         const step = q.kind === 'trace' ? steps.find((s) => s.kind === 'trace') ?? steps[0] : steps[0]
-        const waiting = sending.includes(q) || waitingForAgent(q)
+        const sending = waitingForAgent(q) && pending.some(({ request, sending }) => sending && request.id === q.id)
+        const waiting = sending || waitingForAgent(q)
         const error = !q.answeredAt && !q.answeredLive ? agentQuestionError(q) : undefined
         const since = Date.parse(q.at)
         const retry = () => {
@@ -540,7 +541,7 @@ ${step.hops[0].note}`
             h('span', { class: 'who' }, t('who.agent')),
             unreadReply(f.id, q) ? h('span', { class: 'badge answered' }, t('row.answered')) : null,
             answer || summary ? h('div', { class: 'answer-text' }, answer, summary && (!answer || step?.kind === 'trace') ? h('div', {}, summary) : null)
-              : waiting ? h('span', { class: 'question-progress' }, t(sending.includes(q) ? 'handoff.sending' : 'ask.waitingReply'), ' · ',
+              : waiting ? h('span', { class: 'question-progress' }, t(sending ? 'handoff.sending' : 'ask.waitingReply'), ' · ',
                   h('span', { class: 'question-elapsed', 'data-since': String(since) }, elapsed(since)), ' · ',
                   button(t('action.cancel'), { class: 'link' }, () => cancelAgentQuestion(f.id, q.id)))
               : h('span', { class: 'question-progress' }, error ? textOf(error) : t('answer.missing'), ' · ',
@@ -559,7 +560,10 @@ let questionClock: number | undefined
 let waitingStatus: HTMLElement | undefined
 export function updateQuestionFeedback() {
   window.clearTimeout(questionClock)
-  const waiting = review?.findings.flatMap((f) => [...(f.explain?.requests.filter((q) => (q.agent || q.kind === 'question') && waitingForAgent(q)) ?? []), ...pendingAgentRequests(f)]) ?? []
+  const waiting = review?.findings.flatMap((f) => [
+    ...(f.explain?.requests.filter((q) => (q.agent || q.kind === 'question') && waitingForAgent(q)) ?? []),
+    ...pendingAgentRequests(f).flatMap(({ request, sending }) => sending || waitingForAgent(request) ? [request] : [])
+  ]) ?? []
   if (!waiting.length) {
     if (waitingStatus) waitingStatus.textContent = ''
     return
