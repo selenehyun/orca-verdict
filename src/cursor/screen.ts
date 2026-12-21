@@ -7,6 +7,7 @@ import { selKey, type Selected } from './interact'
 
 export const LEVELS = ['off', 'quiet', 'normal', 'active'] as const
 export type Level = (typeof LEVELS)[number]
+export const DEFAULT_LEVEL: Level = 'active'
 export const levelLabel = (l: Level) => t(`level.${l}`)
 export const asLevel = (v: unknown): Level | undefined => (LEVELS.includes(v as Level) ? (v as Level) : undefined)
 

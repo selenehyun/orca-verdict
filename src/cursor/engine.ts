@@ -27,7 +27,7 @@
 //   unless the person asked (a selection). Esc on one twice in a row doubles that gap; the third time
 //   the level drops to quiet for this review (dismiss()).
 import { anchorKey, DEFAULT_MS, isBox, isGuide, PRIORITY, type Cue } from './cue'
-import type { Level } from './screen'
+import { DEFAULT_LEVEL, type Level } from './screen'
 
 export type Source = 'rule' | 'director' | 'tutorial' | 'walk'
 export type Phase = 'hint' | 'arrive' | 'say'
@@ -124,7 +124,7 @@ export class CueEngine {
 
   constructor(
     private now: () => number,
-    level: Level = 'quiet',
+    level: Level = DEFAULT_LEVEL,
     private onDrop: (cue: Planned, reason: DropReason) => void = () => {}
   ) {
     this.level = level

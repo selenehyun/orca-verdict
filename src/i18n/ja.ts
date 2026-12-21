@@ -336,7 +336,7 @@ export const ja: Catalog = {
   'hint.bar.send': '⌘↵ · レビュー完了',
   'hint.header.level': 'L · カーソル案内のレベル',
   'hint.header.help': 'H · 使い方',
-  'cue.help': '使い方はここです · H',
+  'cue.levelGuide': 'カーソルがこまめに案内します。気になるときはカーソル案内（L）で「最小」か「オフ」にできます。',
   'cue.evidence': '根拠',
   'cue.unsure': '自信がなければ C でコメントして聞いてください',
   'cue.lines': '根拠の行はここです。正しければ A、違えば D',

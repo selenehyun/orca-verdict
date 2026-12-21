@@ -346,7 +346,7 @@ export const en = {
   'hint.bar.send': '⌘↵ · Finish review',
   'hint.header.level': 'L · Cursor guide level',
   'hint.header.help': 'H · Guide',
-  'cue.help': 'The guide is here · H',
+  'cue.levelGuide': 'The cursor guides often. Too busy? Pick Minimal or Off in Cursor guide (L).',
   'cue.evidence': 'evidence',
   'cue.unsure': 'Not sure? Press C to leave a comment and ask',
   'cue.lines': 'The evidence lines are here. A if right, D if not',

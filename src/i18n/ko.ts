@@ -336,7 +336,7 @@ export const ko: Catalog = {
   'hint.bar.send': '⌘↵ · 리뷰 완료',
   'hint.header.level': 'L · 커서 안내 수준',
   'hint.header.help': 'H · 사용법',
-  'cue.help': '사용법은 여기 있어요 · H',
+  'cue.levelGuide': '커서가 자주 도와드려요. 정신없으면 커서 안내(L)에서 최소나 끔으로 바꿔요.',
   'cue.evidence': '근거',
   'cue.unsure': '확실하지 않으면 C로 댓글을 남겨 물어보세요',
   'cue.lines': '근거 줄은 여기예요. 맞으면 A, 아니면 D',

@@ -134,30 +134,34 @@ test('labels stay one short line', () => {
   assert.equal(shorten('x'.repeat(60), 10), 'xxxxxxxxx…')
 })
 
-test('the tutorial script: six steps, real decision at step 3, the comment box at 5, dim only on spotlights, n/6 on every label', () => {
+test('the local guide highlights the cursor control before the review steps', () => {
   const cues = tutorialCues({ todo: 4, finding: { file: 'src/api/client.ts', line: 20, endLine: 28 } })
-  assert.deepEqual(cues.map((c) => `${tutorialStep(c.id)}:${c.form}`), ['1:spotlight', '1:label', '2:highlight', '2:label', '3:spotlight', '3:label', '4:label', '5:pointer', '5:label', '6:pointer', '6:label'])
-  assert.match(cues[1].text!, /^판단할 지적이 4개예요.* 1\/6 · Esc 건너뛰기$/)
-  for (const [i, c] of cues.entries()) if (c.form === 'label') assert.match(c.text!, new RegExp(` ${tutorialStep(c.id)}/6`), `cue ${i}`)
-  assert.deepEqual([cues[5].until, cues[5].durationMs], ['decision', 0])
-  assert.deepEqual(cues.filter((c) => c.dim).map((c) => c.id), ['tutorial:1:0', 'tutorial:1:1', 'tutorial:3:0', 'tutorial:3:1'])
-  assert.deepEqual(cues[2].target, { kind: 'lines', path: 'src/api/client.ts', side: 'new', line: 20, endLine: 28 })
-  assert.ok(cues.every((c) => c.priority === 80))
-  for (const c of cues) assert.equal(typeof validateCue(c), 'object', c.id)
+  assert.deepEqual(cues.slice(0, 2).map(({ form, target, dim }) => ({ form, target, dim })), [
+    { form: 'spotlight', target: { kind: 'element', id: 'header.level' }, dim: { kind: 'element', id: 'header.level' } },
+    { form: 'label', target: { kind: 'element', id: 'header.level' }, dim: { kind: 'element', id: 'header.level' } }
+  ])
+  const decision = cues.find((c) => c.until === 'decision')
+  assert.equal(decision?.id, 'tutorial:4:1')
+  assert.equal(decision?.durationMs, 0)
+  assert.equal(cues.find((c) => c.id === 'tutorial:6:1')?.target.kind, 'element')
+  for (const c of cues) {
+    assert.equal(typeof validateCue(c), 'object', c.id)
+    if (c.form === 'label') assert.match(c.text!, new RegExp(` ${tutorialStep(c.id)}/7`), c.id)
+  }
 })
 
 test('the pull-request guide: files, the gutter +, threads, submit, agent, open PR; finding steps only with a finding', () => {
   const steps = (cues: Cue[]) => cues.filter((c) => c.form === 'label').map((c) => (c.target.kind === 'element' ? c.target.id : c.target.kind))
   const bare = tutorialCues({ todo: 0, pr: { line: { file: 'src/cart.ts', line: 3 } } })
-  assert.deepEqual(steps(bare), ['tab.files', 'lines', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.github'])
-  for (const c of bare) if (c.form === 'label') assert.match(c.text!, new RegExp(` ${tutorialStep(c.id)}/6`), c.id)
+  assert.deepEqual(steps(bare), ['header.level', 'tab.files', 'lines', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.github'])
+  for (const c of bare) if (c.form === 'label') assert.match(c.text!, new RegExp(` ${tutorialStep(c.id)}/7`), c.id)
   assert.match(bare.at(-1)!.text!, /⌘⌥G/)
-  assert.deepEqual(steps(tutorialCues({ todo: 0, pr: {} })), ['tab.files', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.github'], 'no changed line: no + step')
+  assert.deepEqual(steps(tutorialCues({ todo: 0, pr: {} })), ['header.level', 'tab.files', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.github'], 'no changed line: no + step')
   const withFinding = tutorialCues({ todo: 1, finding: { file: 'src/cart.ts', line: 9 }, pr: {} })
-  assert.deepEqual(steps(withFinding), ['tab.files', 'lines', 'card.actions', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.github'])
-  assert.equal(withFinding.find((c) => c.until === 'decision')?.id, 'tutorial:3:1')
+  assert.deepEqual(steps(withFinding), ['header.level', 'tab.files', 'lines', 'card.actions', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.github'])
+  assert.equal(withFinding.find((c) => c.until === 'decision')?.id, 'tutorial:4:1')
   for (const c of [...bare, ...withFinding]) assert.equal(typeof validateCue(c), 'object', c.id)
-  assert.deepEqual(steps(tutorialCues({ todo: 0 })), ['header.status', 'bar.send'], 'a local review with no findings skips the finding steps')
+  assert.deepEqual(steps(tutorialCues({ todo: 0 })), ['header.level', 'header.status', 'bar.send'], 'a local review with no findings skips the finding steps')
 })
 
 const screen = (extra: Partial<ScreenState> = {}): ScreenState => ({

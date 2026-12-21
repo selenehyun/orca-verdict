@@ -336,7 +336,7 @@ export const zh: Catalog = {
   'hint.bar.send': '⌘↵ · 完成评审',
   'hint.header.level': 'L · 光标引导程度',
   'hint.header.help': 'H · 使用说明',
-  'cue.help': '使用说明在这里 · H',
+  'cue.levelGuide': '光标默认会经常提示。觉得太多时，在光标引导（L）中选「最少」或「关闭」。',
   'cue.evidence': '依据',
   'cue.unsure': '不确定的话，按 C 留言提问',
   'cue.lines': '依据行在这里。对就按 A，不对就按 D',
