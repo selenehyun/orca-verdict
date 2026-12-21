@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.2
+
+- Verdict ships CSS symbols for its Monaco controls and checks each committed release for binaries disallowed by Orca's community catalog.
+- The agent cursor defaults to Detailed, glides between walkthrough steps, and places explanations beside the selected code. Saved explanations can be reopened from the gutter.
+- Walkthroughs show saved changes while their files load and read pinned PR files without a local checkout. Self-reviews load their own GitHub context.
+- GitHub drafts, writes, notes and decisions stay with their PR, account and revision. A stale editor binding recovers within its own review tab.
+- The review summary lets you jump to undecided findings and unchecked files before sending. Verdict saves unsaved decisions before delivery and shows when the save fails.
+- The README describes the current review flow. A scheduled Ubuntu workflow refreshes the seeded review and PR images, and CI checks README updates for user-facing changes.
+
 ## 0.4.1
 
 - Lines you ask about show a waiting mark while the agent prepares an answer. Finding questions can recover when delivery fails, and long findings fit in the agent’s input. Finding cards show the reply or open its walkthrough, and offer a retry when there’s nothing to show.
