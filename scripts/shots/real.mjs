@@ -2278,8 +2278,9 @@ async function noteSubmission(check, stale) {
   const copy = { of: review, at: note.at, send: 'second-send', last: 'first-send', status: 'submitted', was: [], sent: [], notes: [[], [note]], notesTag: textTag(diffSource(review)) }
   const seed = { 'cursor.tutorial': 'done', [key]: [key + '.p0-note'], [key + '.p0-note']: JSON.stringify(copy) }
   const opened = JSON.stringify({ ...review, sends: ['first-send'] })
+  const files = stale === 'moving' ? review.files.map(({ hunks: _hunks, ...file }) => file) : review.files
   const answer = { id: 'saved-answer', from: 'agent', text: 'The retry limit is five', at: '2026-12-17T10:10:00Z' }
-  const answered = (entry) => JSON.stringify({ ...JSON.parse(opened), findings: review.findings.map((f) => f.id === 'magic-retries' ? { ...f, thread: [...f.thread, entry] } : f) })
+  const answered = (entry) => JSON.stringify({ ...review, sends: ['first-send'], files, findings: review.findings.map((f) => f.id === 'magic-retries' ? { ...f, thread: [...f.thread, entry] } : f) })
   const disk = answered(answer)
   const diskTag = textTag(answered({ ...answer, text: 'The retry limit is four' }))
   const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
