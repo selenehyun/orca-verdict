@@ -253,7 +253,7 @@ function ownCheck(): Promise<unknown> {
 }
 /** The commits the diff on screen was built from. No head while the check says the files are not that commit's, and,
  *  for a write (`sure`), until it says they are. */
-const diffShown = (sure = false) => {
+const diffShown = (sure = false): ReturnType<typeof diffAt> => {
   const d = diffAt(r())
   const review = r()
   if (!review || review.github || !d.head) return d
@@ -1180,8 +1180,8 @@ function composerEl(c: Composer): HTMLElement {
   const title = ends ? t(gh ? (ends.to ? 'gh.commentOnLines' : 'gh.commentOnLine') : ends.to ? 'gh.askOnLines' : 'gh.askOnLine', { from: ends.from, to: ends.to ?? '' }) : t('gh.newComment', { where })
   const close = () => sameBox() && ((on.composer = undefined), host.render())
   const post = (single: boolean) => {
-    const text = draftOf(key, on)
-    if (!text || !here() || canComment()) return
+    const text = on.drafts.get(key) ?? ''
+    if (!text.trim() || !here() || canComment()) return
     const m: Mutation = single && c.anchor ? { op: 'single', path: c.path, body: text, anchor: c.anchor } : { op: 'thread', path: c.path, body: text, ...(c.anchor ? { anchor: c.anchor } : {}) }
     void write(on, single ? 'single' : 'thread', m, key, () => sameBox() && (on.composer = undefined))
   }
@@ -1271,14 +1271,17 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const matches = pr ? r()?.findings.filter((f) => f.file === path && (!anchor || (!f.unconfirmed && anchor.side === side && f.line <= anchor.line && (f.endLine ?? f.line) >= (anchor.startLine ?? anchor.line)))) ?? [] : []
   const found = source ?? matches.find((f) => f.id === host.finding()) ?? (matches.length === 1 ? matches[0] : undefined)
   const finding = posts ? found?.id : quote ? host.finding() : undefined
-  const shown = diffAt(r())
-  const evidence = pr && (headMatches() ? pr : { url: pr.url, headSha: shown.head ?? '', baseSha: shown.baseSha, mergeBase: shown.mergeBase })
+  const shown = diffShown(true)
+  const evidence = pr && (!diffDiffers(shown, pr) ? pr : { url: pr.url, headSha: shown.head ?? '', baseSha: shown.head ? shown.baseSha : '', mergeBase: shown.head ? shown.mergeBase : undefined })
   const suggestion = evidence && found ? findingDraft(found, evidence, side) : undefined
   const open = desk.composer
   const was = open && composerKey(open)
+  const previous = open?.anchor
+  const adjusted = !source && posts && open?.gh && anchor && previous?.side === anchor.side
+    && (anchor.startLine ?? anchor.line) <= previous.line && (previous.startLine ?? previous.line) <= anchor.line
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
   // So does a comment when a question opens, and a question when a comment does: what the send key does is another thing there.
-  const before = was && open.path === path && open.action === action && open.finding === finding && !!open.gh === posts && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
+  const before = was && open.path === path && open.action === action && (open.finding === finding || adjusted) && !!open.gh === posts && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
   desk.composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(finding ? { finding } : {}), ...(quote ? { quote } : {}), ...(suggestion ? { suggestion } : {}) }
   const key = composerKey(desk.composer)
   // A new range for the open box (shift-press, another drag) keeps what was typed.

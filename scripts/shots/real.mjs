@@ -2073,9 +2073,30 @@ if (process.argv[5] === 'gh') {
     assert.equal(await ghost(), draft, 'file comment uses the finding’s draft')
     await key('Escape', 'Escape')
     await key('Escape', 'Escape')
+    const plusAt = async (code, modifiers = 0) => {
+      await scrollTo('.editor.modified .view-line', code.replace(/ /g, '\u00a0'))
+      await sleep(300)
+      const point = await at(code, 'if')
+      assert.ok(point, `visible comment line: ${code}`)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point[0], y: point[1] })
+      await sleep(300)
+      const plus = await ev(`(() => { const b = document.querySelector('.editor.modified .gh-plus')?.getBoundingClientRect(); return b && [b.left - 4, b.top + b.height / 2] })()`)
+      assert.ok(plus, 'gutter plus is visible')
+      const [x, y] = plus
+      await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1, modifiers })
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1, modifiers })
+      await sleep(500)
+    }
+    await plusAt("if (code === 'HALF')")
+    await type('범위를 넓혀 확인할 내용')
+    await plusAt("if (code === 'TEN') return Math.max", 8)
+    assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /\+9.*\+?10/, 'the line range includes the finding')
+    assert.equal(await value(), '범위를 넓혀 확인할 내용', 'extending across a finding keeps the line draft')
+    await key('Escape', 'Escape')
+    const secondDraft = '    두 번째 제안\n'
     await ev(`(() => {
       const review = JSON.parse(window.__text)
-      review.findings.push({ ...review.findings[0], id: 'second-comment', line: 11, endLine: 11, title: 'Second finding', commentDraft: '두 번째 제안' })
+      review.findings.push({ ...review.findings[0], id: 'second-comment', line: 11, endLine: 11, title: 'Second finding', commentDraft: ${JSON.stringify(secondDraft)} })
       window.__replace(JSON.stringify(review))
     })()`)
     await press('[data-anchor="row.negative-total"]')
@@ -2084,11 +2105,16 @@ if (process.argv[5] === 'gh') {
     await press('[data-anchor="row.second-comment"]')
     await press('[data-anchor="btn.toPr"]')
     assert.equal(await value(), '', 'another finding on the same file starts empty')
-    assert.equal(await ghost(), '두 번째 제안', 'another finding shows its own suggestion')
+    assert.equal(await ghost(), secondDraft, 'another finding shows its own suggestion')
     await press('[data-anchor="row.negative-total"]')
     await press('[data-anchor="btn.toPr"]')
     assert.equal(await value(), draft, 'the first finding keeps its accepted draft')
     assert.equal(await ev('window.__gh.writes.length'), 0, 'no GitHub writes without submit')
+    await press('[data-anchor="row.second-comment"]')
+    await press('[data-anchor="btn.toPr"]')
+    await key('Tab', 'Tab')
+    await press('.gh-compose [data-send$=":post"]')
+    assert.equal(await ev('window.__gh.writes[0]?.body'), secondDraft, 'submitting keeps the draft’s whitespace')
   }
   // 리뷰 스킬 (editor/skills.ts): the session reports its skills, two run one after another, a chip filters.
   // 리뷰 스킬 preloaded (HOME_WS=1, no AGENT): the cached list at once marked refreshing (SKILLS_CACHE=1), or the
