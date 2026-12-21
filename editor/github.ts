@@ -1319,17 +1319,19 @@ function composeFinding(f: Finding): boolean {
   const side = fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
   const saved = [...desk.drafts].reverse().map(([key, text]) => text ? boxOf(key) : undefined)
     .find((box) => box?.gh && box.finding === f.id && box.path === f.file)
-  // An unconfirmed line may be other code, so reopen the draft on the file.
-  if (f.unconfirmed && saved?.anchor) {
+  const current: LineAnchor | undefined = f.unconfirmed ? undefined : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }
+  const previousAnchor = saved?.anchor
+  const moved = previousAnchor && (!current || previousAnchor.side !== current.side
+    || previousAnchor.line < f.line || (previousAnchor.startLine ?? previousAnchor.line) > current.line)
+  if (saved && moved) {
     const previous = composerKey(saved)
-    const target = composerKey({ ...saved, anchor: undefined })
+    const target = composerKey({ ...saved, anchor: current })
     if (desk.inflight?.key !== previous && !desk.drafts.get(target)) {
       desk.drafts.set(target, desk.drafts.get(previous)!)
       desk.drafts.delete(previous)
     }
   }
-  const anchor: LineAnchor | undefined = f.unconfirmed ? undefined : saved ? saved.anchor : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }
-  compose(f.file, anchor, f)
+  compose(f.file, saved && !moved ? saved.anchor : current, f)
   return true
 }
 

@@ -2167,10 +2167,23 @@ if (process.argv[5] === 'gh') {
     await key('Escape', 'Escape')
     await ev(`(() => {
       const review = JSON.parse(window.__text)
+      review.findings[0].line = 30
+      review.findings[0].endLine = 30
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await sleep(450)
+    await press('[data-anchor="row.negative-total"]')
+    await press('[data-anchor="btn.toPr"]')
+    assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /^\+30 /, 'a moved finding reopens on its current line')
+    assert.equal(await value(), draft, 'the draft follows the moved finding')
+    await key('Escape', 'Escape')
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
       review.findings[0].unconfirmed = true
       window.__replace(JSON.stringify(review))
     })()`)
     await sleep(450)
+    await press('[data-anchor="row.negative-total"]')
     await press('[data-anchor="btn.toPr"]')
     assert.equal(await ev(`${box}.dataset.key`), 'finding:negative-total:new:src/cart.ts:file', 'reopening an unconfirmed finding uses a file comment')
     assert.equal(await value(), draft, 'the file comment preserves the text of the earlier line draft')
@@ -2183,6 +2196,7 @@ if (process.argv[5] === 'gh') {
     assert.match(await ev("document.querySelector('.gh-compose')?.getAttribute('aria-label')"), /src\/cart\.ts/)
     await fileComment()
     assert.equal(await value(), '', 'opening a file comment does not move the line draft')
+    await press('[data-anchor="row.negative-total"]')
     await press('[data-anchor="btn.toPr"]')
     assert.equal(await value(), draft, 'the finding keeps its line draft after opening a file comment')
     assert.equal(await ev('window.__gh.writes.length'), 0, 'no GitHub writes without submit')
