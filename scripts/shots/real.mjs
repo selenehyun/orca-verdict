@@ -611,20 +611,25 @@ if (process.argv[5] === 'finding-range' || threadWidth) {
       const { writeFileSync } = await import('node:fs')
       writeFileSync(process.env.SHOT, Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
     }
-    await ev(`document.querySelector('#card-delivery [data-anchor="btn.more"]').click()`)
-    const quote = await ev(`(() => {
-      const ask = document.querySelector('#card-delivery .ask-more')
-      const figure = document.createElement('figure')
-      figure.className = 'ask-quote'
-      const pre = document.createElement('pre')
-      pre.textContent = ${JSON.stringify(inlineCode.slice(1, -1))}
-      figure.append(pre)
-      ask.prepend(figure)
-      const body = ask.closest('.card-body')
-      return { bodyOverflow: body.scrollWidth - body.clientWidth, codeOverflow: pre.scrollWidth - pre.clientWidth }
-    })()`)
-    assert.equal(quote?.bodyOverflow, 0, JSON.stringify(quote))
-    assert.ok(quote.codeOverflow > 0, JSON.stringify(quote))
+    if (mode === 'split' && Number(process.env.W) === 900) {
+      const line = await ev(`[...document.querySelectorAll('.editor.modified .view-line')]
+        .find(row => row.textContent.includes('dispatch0')).getBoundingClientRect().toJSON()`)
+      await click(line.left + 30, line.top + line.height / 2, 3)
+      const ask = '.ac-selection:not([hidden]) .ac-selection-actions .primary, .ac-ask:not([hidden])'
+      for (let i = 0; i < 80 && !await ev(`!!document.querySelector(${JSON.stringify(ask)})`); i++) await sleep(50)
+      await ev(`document.querySelector(${JSON.stringify(ask)})?.click()`)
+      const quote = await ev(`(() => {
+        const pre = document.querySelector('#card-delivery .ask-quote pre')
+        if (!pre?.textContent.includes('dispatch0')) return null
+        const body = pre.closest('.card-body')
+        return { bodyOverflow: body.scrollWidth - body.clientWidth, codeOverflow: pre.scrollWidth - pre.clientWidth }
+      })()`)
+      assert.equal(quote?.bodyOverflow, 0, JSON.stringify(quote))
+      assert.ok(quote.codeOverflow > 0, JSON.stringify(quote))
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 600, height: 900, deviceScaleFactor: 1, mobile: false })
+      for (let i = 0; i < 80 && await ev("!!document.querySelector('.monaco-diff-editor.side-by-side')"); i++) await sleep(50)
+      assert.ok(await ev("!document.querySelector('.monaco-diff-editor.side-by-side') && !!document.querySelector('.editor.modified #card-delivery')"))
+    }
     console.log(JSON.stringify(widths))
     process.exit(0)
   }

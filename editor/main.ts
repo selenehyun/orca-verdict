@@ -597,6 +597,8 @@ export function toggleFileSplit(path = currentLine?.file ?? current()?.file) {
   if (path) setView(toggleFile(viewState(), path))
 }
 /** New and deleted files have one side only: always one full-width editor, whatever Unified/Split says. */
+// Reserve enough room for two code panes once the findings list and diff padding take their space.
+export const splitRoom = () => diffEl.clientWidth >= 720
 export const isSplit = (path: string) => splitIn(viewState(), path) && !oneSided(path)
 const oneSided = (path: string) => { const f = review?.files.find((x) => x.path === path); return !!f && isOneSided(f) }
 // Split needs ~480px a side: with the list open on a narrow window, fold it (not saved) and say so.
@@ -1516,7 +1518,9 @@ new ResizeObserver(() => {
   resizeFrame = requestAnimationFrame(() => {
     // Orca hid the tab (display:none, 0 wide): keep the last layout, and the place, for when it shows again.
     if (!innerWidth) return void ((wasHidden = true), composed(), released())
-    if (review && listState().collapsed !== document.body.classList.contains('list-collapsed')) render()
+    const roomy = splitRoom()
+    if (review && (listState().collapsed !== document.body.classList.contains('list-collapsed') ||
+      [...sections].some(([path, s]) => s.editor && !s.host.hidden && s.split !== (roomy && isSplit(path))))) render()
     for (const s of sections.values()) fitHeight(s)
     if (!walkEl.hidden) walkEditor?.layout()
     if (wasHidden && !restore) putBack(shownAt)

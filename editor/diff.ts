@@ -9,7 +9,7 @@ import { failNote, type HubHost } from './github'
 import { type DiffSide, dragLines, type LineAnchor, rangeAnchor } from '../src/gh-model'
 import { locale, t } from '../src/i18n'
 import { quoteOf, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, typography, viewState } from './main'
+import { autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -81,6 +81,8 @@ const opensItself = (r: Review, path: string) => autoOpen(r) || !r.files.some((f
 export const fileFolded = (r: Review, path: string) =>
   autoOpen(r) ? folded.has(path) : !r.findings.some((f) => f.file === path) && (opensItself(r, path) ? folded.has(path) : !expanded.has(path))
 
+const splitOnScreen = (path: string) => splitRoom() && isSplit(path)
+
 export function renderDiff(r: Review, returning = false) {
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
@@ -106,7 +108,7 @@ export function renderDiff(r: Review, returning = false) {
     if (explanationMarks !== 'off') {
       const sides = s.drawn === file.hunks ? s.sides : buildSides(file)
       for (const x of r.selectionExplanations ?? []) {
-        if (x.path !== file.path || (!collapsed && file.hunks && markRows(sides, file, isSplit(file.path), x).some(([no]) => no === x.line))) continue
+        if (x.path !== file.path || (!collapsed && file.hunks && markRows(sides, file, splitOnScreen(file.path), x).some(([no]) => no === x.line))) continue
         head.append(markButton(r, x, true))
       }
     }
@@ -162,7 +164,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     r.findings.filter((f) => f.file === file.path).map((f) => [f.explain?.requests.filter((q) => q.agent).map(agentQuestionError), news.has(f.id), pendingAgentRequests(f)]),
     hub.sig(file.path),
     explanationMarks, selectionHead(r), r.selectionExplanations?.filter((x) => x.path === file.path),
-    isSplit(file.path),
+    splitOnScreen(file.path),
     focusMode,
     typography,
     locale(),
@@ -223,7 +225,7 @@ const editorOptions = (): monaco.editor.IDiffEditorOptions => ({
 
 function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>) {
   const key = JSON.stringify(file.hunks)
-  const split = isSplit(file.path)
+  const split = splitOnScreen(file.path)
   if (!s.editor) {
     const uri = (side: string) => monaco.Uri.parse(`review-${side}:/${encodeURI(file.path)}`)
     s.key = key
