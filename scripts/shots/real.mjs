@@ -2883,12 +2883,19 @@ if (process.argv[5] === 'gh') {
     assert.equal(await ev('window.__gh.writes[1]?.body'), nextDraft, 'an earlier response keeps the new draft’s CRLF')
     await ev(`(() => {
       const review = JSON.parse(window.__text)
-      review.findings.push({ ...review.findings[0], id: 'gap-comment', line: 10, endLine: 30, title: 'Finding across hunks', commentDraft: undefined, unconfirmed: undefined })
+      review.findings.push({
+        ...review.findings[0], id: 'gap-comment', line: 10, endLine: 30, title: 'Finding across hunks', unconfirmed: undefined,
+        commentDraft: 'Verdict 지적 [P1] ① 다음 단계에서 발견했습니다. [리뷰 근거](review.md:10)',
+        message: '할인액이 소계보다 크면 결제 금액이 음수가 됩니다.',
+        consequence: '환불이 없는 주문도 환불로 처리될 수 있습니다.',
+        suggestion: '최종 금액에 0원 하한을 적용하면 어떨까요?',
+      })
       window.__replace(JSON.stringify(review))
     })()`)
     await press('[data-anchor="row.gap-comment"]')
     await press('[data-anchor="btn.toPr"]')
-    assert.match(await ghost(), /\[근거\]\(https:\/\/github\.com\/selenehyun\/verdict-sandbox\/pull\/1\/files\)$/, 'a finding across hidden lines links to PR Files')
+    await shot('pr-author-comment')
+    assert.equal(await ghost(), '할인액이 소계보다 크면 결제 금액이 음수가 됩니다. 환불이 없는 주문도 환불로 처리될 수 있습니다. 최종 금액에 0원 하한을 적용하면 어떨까요?', 'private review context is replaced with a standalone PR comment')
     await press('[data-anchor="row.second-comment"]')
     await press('[data-anchor="btn.toPr"]')
     await plusAt("if (code === 'TEN') return Math.max", 8)

@@ -7711,6 +7711,7 @@ Verdict is a code review inbox in Orca. Use the ${MCP_NAME7} MCP server for this
   - reach (observed / reachable / hypothetical), and the flagged line copied verbatim in quote (checked against the file);
   - the card: title = what happens if it stays (the consequence, not the defect's name), background, message, consequence (leave out when message says it), suggestion (required), summary (at most 60 characters);
   - a claim step: one sentence a reviewer would say first.
+  - commentDraft (optional): write directly to the PR author using only context they can see in the diff. In the PR conversation's language, use at most three short sentences and 320 characters for the concrete failure case, impact, and a polite question or fix. Keep code identifiers as written. Omit Verdict, finding and severity labels, agents, decisions, review steps, internal IDs, and review links. A short inline code change is fine.
 - Or review_import a report another tool wrote (a self-review 10_report.json or Claude Code code-review findings) instead of retyping it.
 - Write what the person reads in the user's language. Then tell the person to open it in Orca (Verdict: open latest review).
 
@@ -7811,7 +7812,7 @@ var TOOLS = [
               message: { type: "string", description: "\uBC1C\uC0DD \uC0C1\uD669: the concrete situation where it shows, 1-3 sentences." },
               consequence: { type: "string", description: "\uACB0\uACFC: what breaks. Leave out when message already says it." },
               suggestion: { type: "string", description: "\uC218\uC815 \uBC29\uBC95 (required): what to change and how; lines starting with + or - show as a diff." },
-              commentDraft: { type: "string", description: "Optional inline GitHub comment draft from the review skill, in the reviewer\u2019s voice." },
+              commentDraft: { type: "string", description: "Optional standalone GitHub comment for the PR author. Use the PR conversation\u2019s language, keep identifiers as written, and use at most three short sentences and 320 characters: failure case, impact, and a polite fix or question. Omit Verdict, finding or severity labels, agents, decisions, review steps, internal IDs, and review links." },
               edits: {
                 type: "array",
                 description: "Optional exact edits: before = the file's lines starting at line, verbatim (checked; a mismatch drops the edit with a warning). Shown, never applied.",

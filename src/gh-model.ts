@@ -422,13 +422,23 @@ export function partOf(token: string, offset: number): { text: string; next?: nu
   return { text: text.slice(offset, end), ...(end < text.length ? { next: end } : {}) }
 }
 
-/** A finding's draft, or a short question linking to the PR's changes. */
-export function findingDraft(f: Finding, prUrl: string): string {
-  if (f.commentDraft?.trim()) return f.commentDraft
-  const title = (f.shortTitle?.trim() || f.title.trim()).replace(/[.!?]+$/, '')
-  const subject = /[`\[\]<>\\*_~@\r\n]|https?:\/\/|www\.|#\d/i.test(title) ? '이 부분' : `「${title}」 부분`
-  // The loaded PR metadata does not attest to the displayed hunk's exact line range.
-  return `${subject}도 확인해 주실 수 있을까요?\n\n[근거](${prUrl}/files)`
+const commentSentences = (text: string) => text.trim().split(/(?<=[.!?。！？])\s+|\n+/).map((part) => part.trim()).filter(Boolean)
+const privateCommentContext = /\b(?:verdict|findings?|severity|agents?|decisions?|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4]|blocking|critical|major|minor|nit)\b|지적|심각도|에이전트|결정|판정|리뷰(?:에서|에선|에 따르면)|단계|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:|\b[\w./-]+\.[\w-]+:\d+|https?:\/\/|\]\(|```/i
+const commentLimit = 320
+
+/** Give the PR author the case, impact and next step. Card titles and basis links may require private review context. */
+export function findingDraft(f: Finding): string {
+  const draft = f.commentDraft
+  if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && !privateCommentContext.test(draft)) return draft
+  const sentences = [f.message, f.consequence, f.suggestion].flatMap((field) => {
+    const sentence = field && commentSentences(field).find((part) => !privateCommentContext.test(part))
+    return sentence ? [/[.!?。！？]$/.test(sentence) ? sentence : `${sentence}.`] : []
+  })
+  const result: string[] = []
+  for (const sentence of new Set(sentences)) {
+    if ([...result, sentence].join(' ').length <= commentLimit) result.push(sentence)
+  }
+  return result.join(' ') || '이 코드에서 예외 입력이 들어올 때의 동작을 확인해 주실 수 있을까요?'
 }
 
 // ---------- pr-refresh ----------

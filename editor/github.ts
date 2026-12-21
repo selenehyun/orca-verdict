@@ -1203,7 +1203,7 @@ function suggestionOf(c: Composer): string | undefined {
   const finding = id && r()?.findings.find((f) => f.id === id && f.file === c.path)
   if (!pr || !finding) return undefined
   if (c.suggestionPlace !== (c.anchor ? suggestionPlace(finding) : undefined)) return undefined
-  return findingDraft(finding, pr.url)
+  return findingDraft(finding)
 }
 const fileDiff = (review: Review, path: string) => diffSource({ ...review, files: review.files.filter((f) => f.path === path) })
 function composerEl(c: Composer): HTMLElement {

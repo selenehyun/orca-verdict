@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkView, inline, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 
@@ -205,13 +205,27 @@ test('a review\'s files are its commit\'s diff only when every whole text given 
   assert.equal(ownFiles(moved, [{ ...file, previousPath: 'old.ts' }], new Map([['base:old.ts', 'other']])), true)
 })
 
-test('a finding without a comment draft suggests a question linking to the PR changes', () => {
-  const pr = 'https://github.com/a/b/pull/1'
-  const f = { file: 'src/retry (worker).ts', line: 42, endLine: 44, id: 'retry', severity: 'major', title: '재시도가 끝나지 않음', message: '재시도 횟수에 상한이 없습니다.', basis: { kind: 'rule' as const, ref: 'https://github.com/a/b/blob/main/AGENTS.md#L12', quote: 'Limit retries.' }, thread: [] }
-  assert.equal(findingDraft(f, pr), '「재시도가 끝나지 않음」 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/pull/1/files)')
-  assert.deepEqual(inline(findingDraft(f, pr)).at(-1), { t: 'link', text: '근거', href: 'https://github.com/a/b/pull/1/files' })
-  const markup = { ...f, title: '[API 문서](https://example.com/docs)와 동작이 다름' }
-  assert.equal(findingDraft(markup, pr), '이 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/pull/1/files)')
+test('GitHub suggestions use code context and exclude private review references', () => {
+  const privateDraft = 'Verdict 지적 finding [P1] blocking. ① 2단계에서 에이전트가 승인 결정을 내렸습니다. [리뷰 단계](review.md:4) finding-id: retry-internal. agent decision.'
+  const f = {
+    file: 'src/retry.ts', line: 42, id: 'retry-internal', severity: 'blocking',
+    title: 'Verdict 지적: 재시도', commentDraft: privateDraft,
+    message: '서버가 계속 503을 반환하면 `retry()`가 요청을 끝내지 못합니다.',
+    consequence: '이 요청이 워커를 계속 점유합니다.',
+    suggestion: '재시도를 세 번으로 제한해 주실 수 있을까요?',
+    thread: [],
+  }
+  const expected = '서버가 계속 503을 반환하면 `retry()`가 요청을 끝내지 못합니다. 이 요청이 워커를 계속 점유합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?'
+  const privateReferences = ['Verdict', 'finding', '지적', '[P1]', 'blocking', '①', '2단계', '에이전트', 'agent', '판정', 'decision', 'review.md:4', 'ID: retry-internal']
+  for (const commentDraft of [privateDraft, ...privateReferences, '가'.repeat(400), '첫 문장입니다. 둘째 문장입니다. 셋째 문장입니다. 넷째 문장입니다.', undefined]) {
+    const draft = findingDraft({ ...f, commentDraft })
+    assert.equal(draft, expected)
+    assert.doesNotMatch(draft, /Verdict|finding|지적|blocking|P1|①|단계|에이전트|agent|결정|decision|review\.md:4|retry-internal/i)
+    assert.ok(draft.length <= 320)
+    assert.equal(draft.split(/(?<=[.!?])\s+/).length, 3)
+  }
+  const valid = '서버가 계속 503을 반환하면 `retry()`가 종료되지 않습니다. 세 번으로 제한하면 어떨까요?'
+  assert.equal(findingDraft({ ...f, commentDraft: valid }), valid)
 })
 
 test('a refresh moves a box or question card with its lines, on either side; lines not found again have no place', () => {
