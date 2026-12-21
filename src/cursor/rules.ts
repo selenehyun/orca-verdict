@@ -100,7 +100,7 @@ export function rulesFor(e: CursorEvent, ctx: RuleContext): Cue[] {
       const lines: AnchorRef = { kind: 'lines', path: w.path, side: w.side, line: w.line, endLine: w.endLine ?? w.line }
       return [
         cue({ form: 'pointer', target: lines, durationMs: 600, priority: PRIORITY.walk }),
-        cue({ form: 'highlight', target: lines, durationMs: 1000, priority: PRIORITY.walk }),
+        ...(e.swept ? [] : [cue({ form: 'highlight', target: lines, durationMs: 1000, priority: PRIORITY.walk })]),
         cue({ form: 'label', target: lines, text: `${w.at + 1}/${w.total} · ${shorten(w.note, 52)}`, until: 'key', durationMs: 7000, priority: PRIORITY.walk })
       ]
     }

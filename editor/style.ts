@@ -155,12 +155,13 @@ span.verdict { font-weight: 600; }
 .walk { overflow: hidden; }
 .walk-host .monaco-editor .walk-line { background: color-mix(in srgb, var(--focus) 16%, transparent); }
 .walk-host .monaco-editor .walk-line.unverified { background: color-mix(in srgb, var(--orca-muted-foreground) 10%, transparent); }
-.walk-host .monaco-editor .walk-trail { background: color-mix(in srgb, var(--focus) 16%, transparent); animation: walk-trail 1s ease-out both; }
-.walk-host .monaco-editor .walk-sweep { background: linear-gradient(90deg, color-mix(in srgb, var(--focus) 32%, transparent), transparent); animation: walk-sweep 340ms ease-out both; }
-@keyframes walk-trail { to { opacity: 0; } }
-@keyframes walk-sweep { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); opacity: 0; } }
+@property --walk-trail-opacity { syntax: '<number>'; inherits: true; initial-value: 1; }
+@property --walk-sweep-inset { syntax: '<percentage>'; inherits: true; initial-value: 100%; }
+@property --walk-sweep-opacity { syntax: '<number>'; inherits: true; initial-value: 0; }
+.walk-host .monaco-editor .walk-trail { background: color-mix(in srgb, var(--focus) 16%, transparent); opacity: var(--walk-trail-opacity); }
+.walk-host .monaco-editor .walk-sweep { background: linear-gradient(90deg, color-mix(in srgb, var(--focus) 32%, transparent), transparent); clip-path: inset(0 var(--walk-sweep-inset) 0 0); opacity: var(--walk-sweep-opacity); }
 @media (prefers-reduced-motion: reduce) {
-  .walk-host .monaco-editor .walk-trail { animation: none; }
+  .walk-host .monaco-editor .walk-trail { opacity: 1; }
   .walk-host .monaco-editor .walk-sweep { display: none; }
 }
 .walk-host .monaco-editor .hot-edge { background: var(--focus); width: 3px !important; margin-left: 2px; }

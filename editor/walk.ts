@@ -119,6 +119,8 @@ export let walkEditor: (monaco.editor.ICodeEditor & monaco.IDisposable) | undefi
 let walkDeco: monaco.editor.IEditorDecorationsCollection | undefined
 let walkMotion: monaco.editor.IEditorDecorationsCollection | undefined
 let motionTimer = 0
+let trailLine: number | undefined
+let lineMotion: Animation[] = []
 let chipTimer = 0
 let fileMotion: Animation | undefined
 let rowMotion: Animation | undefined
@@ -138,9 +140,16 @@ const fileTo = h('span', { class: 'walk-file-name' })
 const fileCount = h('span', {})
 const fileChip = h('span', { class: 'walk-file-chip', 'aria-hidden': 'true', hidden: true }, fileFrom, ' → ', fileTo, ' · ', fileCount)
 
-function clearWalkMotion() {
+function clearLineMotion() {
   clearTimeout(motionTimer)
   walkMotion?.clear()
+  trailLine = undefined
+  for (const animation of lineMotion) animation.cancel()
+  lineMotion = []
+}
+
+function clearWalkMotion() {
+  clearLineMotion()
   fileMotion?.cancel()
   rowMotion?.cancel()
 }
@@ -150,7 +159,6 @@ export function openWalk(id: string, at = 0, track?: string) {
   if (!f || !walkStops(f, track).length) return
   if (currentId !== id) focusFinding(id, false)
   walk = { id, at, ...(track ? { track } : {}) }
-  walkPlace = '' // asked for: brought into view also when it is the step already open
   render()
 }
 export function closeWalk(understood = false) {
@@ -543,8 +551,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     c && c !== 'pending' && !c.ok ? h('div', { class: 'unverified-why' }, t('check.failed', { reason: textOf(c.reason) })) : null,
     stop.kind === 'claim' && claimOf(f)?.suggestion ? h('p', { class: 'suggestion' }, claimOf(f)!.suggestion!) : null
   )
-  const place = JSON.stringify([f.id, walk?.track, at, uri.toString(), from, to])
-  const same = place === walkPlace && !reread
+  const place = JSON.stringify([f.id, walk?.track, stop.key, uri.toString()])
   // Keep the zone the viewport is rendering. Step and answer updates replace its contents in place.
   if (walkZone) {
     const { id, zone } = walkZone
@@ -555,21 +562,36 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     }
   } else ed.changeViewZones((acc) => { walkZone = addZone(ed, acc, to, [note], 96) })
   walkStop = stop
-  // Drawn again on the same step (the checks poll, a flash): the person may have scrolled, and the cursor has pointed already.
-  if (same) return
+  fileCount.textContent = `${at + 1}/${total}`
+  const paintMotion = (leftLine: number) => {
+    const line = Math.min(leftLine, count)
+    walkMotion!.set([
+      ...(line === from ? [] : [{ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'walk-trail' } }]),
+      { range: new monaco.Range(from, 1, to, 1), options: { isWholeLine: true, className: 'walk-sweep' } }
+    ])
+  }
+  // Replacing the model text drops its decorations. Keep the clock on the host, including during a reload.
+  if (place === walkPlace) {
+    if (reread && trailLine !== undefined) paintMotion(trailLine)
+    return
+  }
   walkPlace = place
   const smooth = scrollBehavior() === 'smooth'
   ed.updateOptions({ smoothScrolling: smooth })
   clearWalkMotion()
   ed.setScrollTop(ed.getScrollTop())
   ed.setPosition({ lineNumber: from, column: 1 })
-  if (left && prev === model) {
-    const line = Math.min(left.line, count)
-    walkMotion!.set([
-      ...(line === from ? [] : [{ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'walk-trail' } }]),
-      { range: new monaco.Range(from, 1, to, 1), options: { isWholeLine: true, className: 'walk-sweep' } }
-    ])
-    motionTimer = window.setTimeout(() => walkMotion?.clear(), 1000)
+  const swept = !!left && prev === model
+  if (swept) {
+    trailLine = left.line
+    paintMotion(trailLine)
+    if (smooth) {
+      if (Math.min(trailLine, count) !== from) {
+        lineMotion.push(walkHost.animate([{ '--walk-trail-opacity': '1' }, { '--walk-trail-opacity': '0' }], { id: 'walk-trail', duration: 1000, easing: 'ease-out', fill: 'forwards' }))
+      }
+      lineMotion.push(walkHost.animate([{ '--walk-sweep-inset': '100%', '--walk-sweep-opacity': '1' }, { '--walk-sweep-inset': '0%', '--walk-sweep-opacity': '0' }], { id: 'walk-sweep', duration: 340, easing: 'ease-out', fill: 'forwards' }))
+    }
+    motionTimer = window.setTimeout(clearLineMotion, 1000)
     ed.revealLineInCenterIfOutsideViewport(from, smooth ? 0 : 1)
   } else {
     ed.revealLinesInCenter(from, to, 1)
@@ -592,9 +614,8 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
       }
     }
   }
-  fileCount.textContent = `${at + 1}/${total}`
   shownAt = at
-  cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total })
+  cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total, swept })
 }
 
 export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior()) {

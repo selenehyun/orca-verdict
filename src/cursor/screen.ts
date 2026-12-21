@@ -32,7 +32,7 @@ export type CursorEvent =
   | { kind: 'fast-scroll' }
   | { kind: 'scroll-settled' }
   | { kind: 'typing'; on: boolean }
-  | { kind: 'walk-step'; findingId: string; at: number; total: number }
+  | { kind: 'walk-step'; findingId: string; at: number; total: number; swept?: boolean }
   | { kind: 'walk-closed' }
   /** A selection settled (drag, click or double-click on a word, copy), in code, a card or a step. `near`:
    *  the finding it overlaps or is closest to; `shown`: what the instant answer already said. */
