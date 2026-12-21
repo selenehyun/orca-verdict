@@ -17,8 +17,8 @@ try {
       throw new Error(`${entry}: frame entry must be a tracked file`)
     }
     if (entry.endsWith('.html') && !editors.includes(entry)) continue
-    if (!/\.(?:js|mjs|jsx|ts|mts|tsx)$/.test(entry) || entry.endsWith('.d.ts')) {
-      throw new Error(`${entry}: frame entry must load as a JavaScript module in Orca`)
+    if (!/\.(?:ts|tsx|mts|jsx)$/.test(entry) || /\.d\.(?:ts|mts)$/.test(entry)) {
+      throw new Error(`${entry}: frame entry must be source that Orca transpiles to a JavaScript module`)
     }
     // esbuild drops type-only imports as Orca's transpiler does, so the metafile lists what the frame requests.
     execFileSync('npx', ['-y', 'esbuild@0.28.2', entry, '--bundle', '--format=esm', `--outfile=${join(out, 'out.js')}`, `--metafile=${join(out, 'meta.json')}`, '--log-level=error'], { stdio: 'inherit' })
