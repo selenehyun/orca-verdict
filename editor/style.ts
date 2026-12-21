@@ -377,10 +377,26 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 
 /* Finish summary */
 .overlay { position: fixed; inset: 0; background: color-mix(in srgb, var(--orca-background) 70%, transparent); display: grid; place-items: center; z-index: 10; }
-.summary { width: min(520px, calc(100vw - 32px)); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); }
+.summary { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); }
 .summary h2 { margin: 0 0 16px; font-size: 13px; }
-.summary dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0 0 16px; }
-.summary dt { color: var(--orca-muted-foreground); } .summary dd { margin: 0; }
+.summary-counts { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; font-variant-numeric: tabular-nums; }
+.summary-counts > span { white-space: nowrap; }
+.summary-counts .separator { color: var(--orca-muted-foreground); margin-right: 8px; }
+.summary-counts .caution { color: var(--tone-caution); font-weight: 600; }
+.summary-warnings { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }
+.summary-warnings summary, .summary .undecided-jump { padding: 4px 0; cursor: pointer; }
+.summary .undecided-jump { color: var(--tone-caution); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+.summary .undecided-jump:hover { color: var(--orca-foreground); }
+.summary-warnings .hint { margin: 4px 0 0; }
+.summary-files { max-height: min(180px, 32dvh); overflow: auto; overscroll-behavior: contain; padding: 2px 4px; }
+.summary-files fieldset { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; border: 0; padding: 3px 0 8px; margin: 0; }
+.summary-files legend { font-size: 11px; color: var(--orca-muted-foreground); overflow-wrap: anywhere; }
+.summary-files .btn { max-width: 100%; height: auto; min-height: var(--ctl-h-sm); white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .summary { padding: 16px; }
+  .bar:has([data-anchor="bar.nextUnchecked"]) .st { display: none; }
+}
+.summary [role="alert"] { overflow-wrap: anywhere; }
 .summary .hint { font-size: 11px; color: var(--orca-muted-foreground); }
 /* A wait on an agent that asks for input: the text, then the way to its terminal at the right. */
 .summary .hint:has(.btn) { display: flex; align-items: center; gap: 8px; } .summary .hint:has(.btn) .btn { margin-left: auto; flex: none; }
@@ -403,7 +419,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .cost-pop td.model { color: var(--orca-muted-foreground); } .cost-pop td.usd { font-weight: 600; }
 .cost-pop .warm { font-size: 11px; color: var(--orca-muted-foreground); }
 .cost-pop .hint { margin: 8px 0 0; font-size: 11px; color: var(--orca-muted-foreground); max-width: 46ch; }
-.summary .actions { display: flex; gap: 8px; justify-content: flex-end; }
+.summary .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 .error { padding: 24px; overflow: auto; } .error li { font-family: var(--code-font); }
 /* GitHub PR sync (editor/github.ts). Threads are people's comments, not agent findings: a neutral rail, no
    severity colour, the author first. */

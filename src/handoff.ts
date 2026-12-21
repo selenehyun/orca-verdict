@@ -7,7 +7,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { type Handoff, type HandoffResult, parseReview, type Review, serializeReview, textTag } from './format'
-import { coded } from './i18n'
+import { coded, codeOf } from './i18n'
 import type { Grows, Uploaded } from './protocol'
 import { ASKS, IDLE, typable } from './skills'
 import { mergeReview, sameReview } from './merge'
@@ -114,7 +114,9 @@ export async function writeSubmitted(file: string, mine: string, base: string): 
     if (!sameReview(b.review, disk)) throw new Error(coded('handoff.otherReview')) // a new round took the file: nothing is written
     return serializeReview(disk) === baseText ? m.review : reduce(mergeReview(b.review, disk, m.review), { type: 'submit', at: new Date().toISOString() }).review
   }).catch((e: unknown) => {
-    throw e instanceof ToolError ? new Error(coded('handoff.notSubmitted')) : e // a file or merge that does not parse
+    if (e instanceof Error && codeOf(e.message) === 'handoff.otherReview') throw e
+    const detail = e instanceof ToolError ? undefined : e instanceof Error ? e.message : String(e)
+    throw new Error(coded('handoff.notSubmitted', detail ? { detail } : undefined))
   })
 }
 

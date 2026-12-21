@@ -2,7 +2,7 @@
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
 import { type Answer, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
-import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
+import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, orderFindings, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
 import { isStructured, looseHunks } from '../src/decisions'
 import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
@@ -11,7 +11,7 @@ import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { dropSubmission, holdSubmission, revertToDisk, submissionAway, submitOnto } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, boxKey, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, draft, flash, focusBox, focusFinding, hub, inBox, keyMode, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { accept, act, boxKey, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, draft, flash, focusBox, focusFinding, hub, inBox, keyMode, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
@@ -247,7 +247,7 @@ function renderHandoff(r: Review) {
   const code = codeOf(handoff?.error)
   // Only the focus was wrong, or nobody knows whether the agent got it: said as it is, not as a failed hand-off.
   // Another review took the file: telling the agent to read this file's decisions would not hand over the ones sent.
-  if (code && (code === 'handoff.otherReview' || RETRY_IN_WORKSPACE.includes(code))) return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error))
+  if (code && (code === 'handoff.otherReview' || code === 'handoff.notSubmitted' || RETRY_IN_WORKSPACE.includes(code))) return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error))
   // Decisions changed since: they can go, but what the agent may already have is still said.
   // (Or the tab has not merged the file's mark yet: Retry is offered here too, so 확인 never ends without a way on.)
   if (code === 'handoff.unknown') return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(handoff!.error)), ' ', button(t('action.retry'), { class: 'btn sm' }, () => ((handoff = undefined), finish(true))))
@@ -267,7 +267,7 @@ function renderHandoff(r: Review) {
     const go = term && button(t('handoff.showTerminal'), { class: 'btn' }, () => focusTerminal(term, flash))
     return h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), textOf(handoff.text), go || null)
   }
-  return h('p', { class: 'hint' }, keyLabel(t('handoff.savedNote')))
+  return null
 }
 
 function miniDiff(text: string) {
@@ -784,6 +784,14 @@ export function renderBar() {
   const p = review ? progress(review) : undefined
   const done = !!p && p.total > 0 && p.decided === p.total
   const left = p ? p.total - p.decided : 0
+  const opened = currentLine?.file
+  const unchecked = review && !currentId && opened && prefs.opened.includes(opened) ? finishSummary(review, new Set(prefs.opened)).unopenedFiles : []
+  let nextUnchecked = unchecked[0]
+  if (review && unchecked.length > 1) {
+    const remaining = new Set(unchecked)
+    const at = review.files.findIndex((f) => f.path === opened)
+    nextUnchecked = review.files.slice(at + 1).find((f) => remaining.has(f.path))?.path ?? nextUnchecked
+  }
   return h(
     'footer',
     { class: 'bar-wrap', 'data-anchor': 'bar' },
@@ -797,6 +805,10 @@ export function renderBar() {
       h('span', { class: 'msg-line', role: 'status', 'aria-live': 'polite', 'data-anchor': 'bar.message' }, message),
       h('span', { class: 'spacer' }),
       costButton(),
+      nextUnchecked ? button(t('summary.nextUnchecked'), { class: 'btn sm', 'data-anchor': 'bar.nextUnchecked' }, () => {
+        showFile(nextUnchecked)
+        document.querySelector<HTMLElement>('[data-anchor="bar.nextUnchecked"], [data-anchor="bar.send"]')?.focus({ preventScroll: true })
+      }) : null,
       h('span', { class: 'st' }, t('bar.status', { selected: selected.size, decided: p?.decided ?? 0, left })),
       sendButton(done)
     )
@@ -814,8 +826,16 @@ function startComment() {
 
 export function renderSummary(r: Review) {
   const s = finishSummary(r, new Set(prefs.opened))
-  const reasons = DISMISS_REASONS.filter((x) => s.byReason[x]).map((x) => `${reasonLabel(x)} ${s.byReason[x]}`).join(', ')
+  const byFolder = new Map<string, string[]>()
+  for (const path of s.unopenedFiles) {
+    const folder = path.slice(0, Math.max(0, path.lastIndexOf('/'))) || '.'
+    const files = byFolder.get(folder)
+    if (files) files.push(path)
+    else byFolder.set(folder, [path])
+  }
+  const first = s.undecided ? orderFindings(r).find((f) => !f.decision && needsDecision(f)) : undefined
   const handOff = button(sendLabel(t('summary.handOff')), { class: 'btn primary', 'data-autofocus': true, disabled: !!blocked() && !again() }, () => finish())
+  const counts = [['accepted', s.accepted], ['dismissed', s.dismissed], ['comments', s.comments], ['undecided', s.undecided]] as const
   return h(
     'div',
     { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sum-title' },
@@ -823,15 +843,23 @@ export function renderSummary(r: Review) {
       'div',
       { class: 'summary' },
       h('h2', { id: 'sum-title' }, t('finish')),
-      h(
-        'dl',
-        {},
-        h('dt', {}, t('summary.accepted')), h('dd', {}, t('summary.acceptedN', { n: s.accepted, k: s.acceptedWithSuggestion })),
-        h('dt', {}, t('summary.dismissed')), h('dd', {}, t('summary.dismissedN', { n: s.dismissed, reasons: reasons || 'none' })),
-        h('dt', {}, t('summary.comments')), h('dd', {}, t('summary.commentsN', { n: s.comments, q: s.questions })),
-        s.undecided ? h('dt', {}, t('summary.undecided')) : null, s.undecided ? h('dd', {}, t('summary.n', { n: s.undecided })) : null
-      ),
-      s.unopenedFiles.length ? h('div', { class: 'warn', role: 'note' }, t('summary.unseen', { n: s.unopenedFiles.length, list: s.unopenedFiles.join(', ') })) : null,
+      h('div', { class: 'summary-counts' }, ...counts.map(([kind, n], i) =>
+        h('span', { class: kind === 'undecided' && n > 0 ? 'caution' : undefined },
+          i ? h('span', { class: 'separator', 'aria-hidden': 'true' }, '·') : null, `${t(`summary.${kind}`)} ${n}`)
+      )),
+      s.acceptedWithSuggestion > 0 ? h('p', { class: 'hint' }, t('summary.suggested', { n: s.acceptedWithSuggestion })) : null,
+      first || byFolder.size ? h('div', { class: 'summary-warnings' },
+        first ? button(t('summary.undecidedJump', { n: s.undecided }), { class: 'undecided-jump link' }, () => { cancel(); focusFinding(first.id) }) : null,
+        byFolder.size ? h('details', { open: !!document.querySelector('.summary details[open]') },
+          h('summary', {}, t('summary.unseen', { n: s.unopenedFiles.length })),
+          h('div', { class: 'summary-files' }, ...Array.from(byFolder, ([folder, paths]) =>
+            h('fieldset', {}, h('legend', {}, folder), ...paths.map((path) =>
+              button(path.slice(path.lastIndexOf('/') + 1), { class: 'btn sm', title: path }, () => { cancel(); showFile(path) })
+            ))
+          ))
+        ) : null,
+        h('p', { class: 'hint' }, t('summary.canFinish'))
+      ) : null,
       renderHandoff(r),
       h('div', { class: 'actions' }, button(t('action.cancel'), { class: 'btn' }, cancel), handOff)
     )
@@ -882,7 +910,10 @@ export function bindKeys() {
     else if (mode.kind === 'dismiss' && /^[123]$/.test(e.key)) once(() => dismiss(Number(e.key) - 1, draft))
     // With a question box on screen a number is its choice, never the card's: in one nobody is in, it does nothing.
     else if (mode.kind === 'more' && /^[123]$/.test(e.key)) once(() => kind === 'more' && sendMore(CHOICES[Number(e.key) - 1].choice))
-    else if (mode.kind === 'finish') return
+    else if (mode.kind === 'finish') {
+      if (e.key !== 'Enter' || !t.matches('.summary .primary')) return
+      once(() => finish())
+    }
     else {
       const key = e.key
       const files = listTab() === 'files'
