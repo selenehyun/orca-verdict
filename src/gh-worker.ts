@@ -131,7 +131,7 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
 }
 
 /** Fields only the person, an agent or a round of work fill: a file with any of them is not replaced. */
-const WRITTEN = ['handoff', 'whatItDoes', 'verdict', 'notChecked', 'agentUsage', 'checks', 'createdBy', 'scale', 'skills', 'skillRun'] as const
+const WRITTEN = ['handoff', 'whatItDoes', 'verdict', 'notChecked', 'agentUsage', 'checks', 'createdBy', 'scale', 'skills', 'skillRun', 'selectionExplanations'] as const
 
 const holdsWork = (o: Review) => o.findings.length > 0 || o.notes.length > 0 || o.status !== 'open' || WRITTEN.some((k) => o[k] !== undefined)
 
