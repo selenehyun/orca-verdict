@@ -378,7 +378,7 @@ if (process.argv[5] === 'finish-dialog') {
     const review = JSON.parse(window.__text)
     const file = review.files.pop()
     review.files.push(...Array.from({ length: 16 }, (_, i) => ({
-      ...file, path: \`src/fixtures/\${i < 8 ? 'client' : 'server'}/case-\${i + 1}.ts\`
+      ...file, ...(i === 15 ? { hunks: [], note: 'missing' } : {}), path: \`src/fixtures/\${i < 8 ? 'client' : 'server'}/case-\${i + 1}.ts\`
     })))
     window.__replace(JSON.stringify(review))
     window.__handlers['review.diskText'] = async () => ({ text: window.__text })
@@ -450,7 +450,8 @@ if (process.argv[5] === 'finish-dialog') {
     assert.equal(expanded.sameSurface, true, 'the scroll area shares the dialog surface')
     assert.ok(expanded.visible >= 8, 'at least eight complete file rows fit')
     assert.ok(expanded.scrolls && expanded.fits, 'expanded files scroll inside the dialog without overflow')
-    assert.deepEqual(expanded.stats, Array.from({ length: 16 }, () => ['+1', '−0']))
+    assert.deepEqual(expanded.stats.slice(0, 15), Array.from({ length: 15 }, () => ['+1', '−0']))
+    assert.deepEqual(expanded.stats[15], [null, null], 'a missing diff has no line counts')
     const names = () => ev(`[...document.querySelectorAll('.summary-files button')].map(b => [b.querySelector('.t')?.textContent, b.title])`)
     const files = await names()
     assert.equal(files.length, 16)

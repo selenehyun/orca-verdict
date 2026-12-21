@@ -4,6 +4,7 @@ import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type H
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
 import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
+import { unread } from '../src/gh-model'
 import { isStructured, looseHunks } from '../src/decisions'
 import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
 import { type Named, nameOf, sameReview } from '../src/merge'
@@ -912,13 +913,13 @@ function uncheckedFiles(r: Review, paths: string[], jump: (path: string) => void
         h('h3', { class: 'dir', title: folder }, folder),
         ...group.map((file) => {
           const { path } = file
-          const { plus, minus } = lineCounts(file)
+          const counts = unread(file) ? undefined : lineCounts(file)
           return h('div', { class: 'frow' },
             button([
               h('span', { class: 't' }, path.slice(path.lastIndexOf('/') + 1)),
               h('span', { class: 'sp' }),
-              h('span', { class: 'plus' }, `+${plus}`),
-              h('span', { class: 'minus' }, `−${minus}`),
+              counts ? h('span', { class: 'plus' }, `+${counts.plus}`) : null,
+              counts ? h('span', { class: 'minus' }, `−${counts.minus}`) : null,
               h('span', { class: 'file-open', 'aria-hidden': 'true' }, '↗')
             ], { class: 'fname', title: path, 'data-anchor': `finish.file:${path}` }, () => jump(path))
           )
