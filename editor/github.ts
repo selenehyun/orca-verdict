@@ -356,7 +356,10 @@ type PrName = Pick<PrChoice, 'owner' | 'repo' | 'number'>
 let choosing: { of: string; which: string } | undefined
 const chooseKey = () => `gh.choose ${r() ? prOf(r()!) : ''}`
 /** A `whichPr` message for which every place was read, to the end. */
-const allRead = (which: string) => paramsOf(which).full === 'none' && !paramsOf(which).unread
+const allRead = (which: string) => {
+  const { full, unread, shown } = paramsOf(which)
+  return full === 'none' && !unread && !shown
+}
 const changePr = () =>
   pending.run(chooseKey(), async () => {
     const review = r()!
@@ -626,8 +629,8 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
 }
 
 let sending: Promise<void> | undefined
-/** How often a text that was sent left its box. */
-let cuts = 0
+/** Redraw only the file whose draft changed when a send landed. */
+const cuts = new Map<string, number>()
 /** The one place a write leaves from. `from`: the desk its button was drawn for. */
 function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?: () => void) {
   const review = r()
@@ -677,7 +680,8 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     // On GitHub now: the box is drawn without it at once (sig), or what is typed while the PR is read would go on from the old text.
     if (draftKey) {
       from.inflight = undefined
-      cuts++
+      const path = at && from === desk ? (boxOf(at.key)?.path ?? threadOf(at.key)?.path) : undefined
+      if (path) cuts.set(path, (cuts.get(path) ?? 0) + 1)
     }
     // The review went out with its verdict: the next one starts at Comment, whatever was typed meanwhile.
     if (m.op === 'submit') from.submitEvent = 'COMMENT'
@@ -1350,8 +1354,9 @@ function sig(path: string): string {
   const mine = cards().filter((x) => x.path === path)
   // The file-level box's 질문 on its way (its button spins); other boxes' asks show as cards, already in `mine`.
   const sending = desk.composer?.path === path && !desk.composer.anchor && isAsking(composerKey(desk.composer))
-  if (!active()) return desk.composer?.path === path || mine.length ? JSON.stringify([desk.composer?.path === path && desk.composer, mine, sending, cuts]) : ''
-  return JSON.stringify([mine, sending, cuts, threads.filter((x) => x.path === path), desk.composer?.path === path && desk.composer, desk.editing, !!busy, [...openResolved], [...askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id])
+  const cut = cuts.get(path)
+  if (!active()) return desk.composer?.path === path || mine.length ? JSON.stringify([desk.composer?.path === path && desk.composer, mine, sending, cut]) : ''
+  return JSON.stringify([mine, sending, cut, threads.filter((x) => x.path === path), desk.composer?.path === path && desk.composer, desk.editing, !!busy, [...openResolved], [...askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id])
 }
 
 // ---- questions about selected lines, answered in place ----
@@ -1615,8 +1620,7 @@ const lookUp = (url: string) => frameRequest('gh.prInfo', { url })
 /** "Verdict: open pull request…" (Mod+Alt+G): a dialog, as close to Orca's own as a tab allows. As they
  *  type, the PR it means (title, head branch) and where it would open; Enter does the last choice. */
 function openForm(text: string): HTMLElement {
-  const which = launcher(text).which ?? ''
-  const choices = choiceBtns(which, (pr) => void go('remote', `${pr.owner}/${pr.repo}#${pr.number}`))
+  const choices = h('div', { class: 'gh-choices', role: 'group', 'aria-label': t('gh.changePr') })
   const input = h('input', { type: 'text', class: 'gh-url', placeholder: 'owner/repo#123 · https://github.com/owner/repo/pull/123 · 123', 'aria-label': t('gh.openUrlAria'), spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement
   const preview = h('p', { class: 'gh-preview' })
   const note = h('p', { class: 'gh-hint' })
@@ -1630,6 +1634,12 @@ function openForm(text: string): HTMLElement {
   const remote = btn(t('gh.local.remote'), {}, () => void go('remote')) as HTMLButtonElement
   const localOk = () => !!info && (!!info.existing || info.projects.length > 0)
   const enterDoes = () => (mode === 'local' && (localOk() || !info) ? 'local' : 'remote')
+  function showChoices(which: string) {
+    const buttons = choiceBtns(which, (pr) => void go('remote', `${pr.owner}/${pr.repo}#${pr.number}`))
+    choices.hidden = !buttons.length
+    choices.replaceChildren(...(buttons.length ? [h('p', {}, textOf(which)), ...buttons] : []))
+    return buttons[0]
+  }
   function paint() {
     local.disabled = formBusy || !localOk()
     remote.disabled = formBusy || !parsePrInput(input.value)
@@ -1683,7 +1693,10 @@ function openForm(text: string): HTMLElement {
       status.textContent = which === 'local' ? t('gh.local.done') : t('gh.opened')
     } catch (e) {
       status.setAttribute('role', 'alert')
-      status.textContent = textOf(why(e))
+      const reason = why(e)
+      const next = picked && (whichPrs(reason).length || codeOf(reason) === 'gh.err.noPr') ? showChoices(reason) : undefined
+      next?.focus()
+      status.textContent = next ? '' : textOf(reason)
     }
     formBusy = false
     paint()
@@ -1695,7 +1708,8 @@ function openForm(text: string): HTMLElement {
     if (e.key === 'Escape' && !formBusy) (input.value = ''), input.dispatchEvent(new Event('input'))
   })
   paint()
-  focusSoon(() => { if (input.isConnected) (choices[0] ?? input).focus() })
+  const first = showChoices(launcher(text).which ?? '')
+  focusSoon(() => { if (input.isConnected) (first ?? input).focus() })
   return h(
     'div',
     { class: 'gh-modal' },
@@ -1703,7 +1717,7 @@ function openForm(text: string): HTMLElement {
       'div',
       { class: 'gh gh-open', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'gh-open-title' },
       h('h1', { id: 'gh-open-title' }, t('gh.openTitle')),
-      choices.length ? h('div', { class: 'gh-choices', role: 'group', 'aria-label': t('gh.changePr') }, h('p', {}, textOf(which)), ...choices) : null,
+      choices,
       h('p', { class: 'gh-hint' }, t('gh.openDesc')),
       input,
       preview,

@@ -478,7 +478,7 @@ export const zh: Catalog = {
   'gh.err.changed': "此内容在此处显示后已在 GitHub 上发生变化，因此未发送。现在显示的是最新状态：请确认后重试。您的文字已保留。",
   'gh.err.busy': "上一个请求仍在发送中。",
   'gh.err.noPr': "该分支在 GitHub 上没有拉取请求。",
-  'gh.err.whichPr': "无法确定此分支属于哪个 PR：{detail}。{gone, select, none {} other {您选过的 {gone} 已不再是此分支的 PR。}}{full, select, none {} other {{full} 中来自同名分支的打开的 PR 太多，未能全部读取。}}请选择一个，或用 URL 打开。",
+  'gh.err.whichPr': "无法确定此分支属于哪个 PR：{detail}。{gone, select, none {} other {您选过的 {gone} 已不再是此分支的 PR。}}{full, select, none {} other {{full} 中来自同名分支的打开的 PR 太多，未能全部读取。}}{shown, plural, =0 {} other {仅显示前 # 个选项。}}请选择一个，或用 URL 打开。",
   'gh.err.account': "gh 现在使用的是账户 {detail}，而不是读取此 PR 时的账户，因此没有发送。你写的内容保留在之前的账户下：gh 再次使用该账户时会重新显示在这里。",
   'gh.err.oldDraft': "你的待提交评审是在较旧的提交（{detail}）上开始的，其评论位于该提交的行上，因此没有发送。请通过“提交评审 → 放弃”删除它或在 GitHub 上提交，然后再试。你写的内容已保留。",
   'gh.err.draftCommit': "GitHub 没有说明你的待提交评审位于哪个提交上，因此没有发送。请通过“提交评审 → 放弃”删除它或在 GitHub 上提交，然后再试。你写的内容已保留。",

@@ -478,7 +478,7 @@ export const pt: Catalog = {
   'gh.err.changed': "Isto mudou no GitHub desde que foi exibido aqui, então nada foi enviado. A versão mais recente está na tela: confira e tente de novo. Seu texto foi mantido.",
   'gh.err.busy': "A requisição anterior ainda está sendo enviada.",
   'gh.err.noPr': "Este branch não tem pull request no GitHub.",
-  'gh.err.whichPr': "Não dá para saber a qual pull request este branch pertence: {detail}. {gone, select, none {} other {A que você escolheu, {gone}, não é mais deste branch. }}{full, select, none {} other {{full} tem pull requests abertas demais de branches com este nome para ler todas. }}Escolha uma ou abra pela URL.",
+  'gh.err.whichPr': "Não dá para saber a qual pull request este branch pertence: {detail}. {gone, select, none {} other {A que você escolheu, {gone}, não é mais deste branch. }}{full, select, none {} other {{full} tem pull requests abertas demais de branches com este nome para ler todas. }}{shown, plural, =0 {} other {Mostrando as primeiras # opções. }}Escolha uma ou abra pela URL.",
   'gh.err.account': "O gh agora usa a conta {detail}, não a que leu esta PR, então nada foi enviado. O que você escreveu fica com a conta anterior e volta a aparecer aqui quando o gh usar essa conta.",
   'gh.err.oldDraft': "Sua revisão pendente começou em um commit anterior ({detail}): os comentários dela estão nas linhas desse commit e nada foi enviado. Descarte-a (Enviar revisão → Descartar) ou envie-a no GitHub e tente de novo. Seu texto foi mantido.",
   'gh.err.draftCommit': "O GitHub não diz em qual commit está sua revisão pendente, então nada foi enviado. Descarte-a (Enviar revisão → Descartar) ou envie-a no GitHub e tente de novo. Seu texto foi mantido.",

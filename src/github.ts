@@ -17,7 +17,8 @@ export type Http = { status: number; headers: Record<string, string>; body: stri
 
 export class GhError extends Error {
   constructor(public code: GhErrorCode, public detail: string, public extra: { retryAt?: number; /** A GraphQL answer whose only errors say its `node` does not exist. */ data?: unknown; url?: string; head?: string; /** whichPr: those that fit. */ prs?: PrChoice[]; /** whichPr: why a place could not be read. */ failed?: unknown; /** whichPr: the one picked before, which does not fit any more. */ gone?: string; /** whichPr: a repo with more open PRs of this branch name than were read. */ full?: string } = {}) {
-    super(coded(`gh.err.${code}`, { ...(extra.prs ? { detail: extra.prs.map((p) => `${p.owner}/${p.repo}#${p.number}`).join(', ') + (detail && ` (${detail.slice(0, 200)})`), gone: extra.gone ?? 'none', ...(extra.failed ? { unread: 1 } : {}), full: extra.full ?? 'none', prs: JSON.stringify(extra.prs.slice(0, 30)) } : { detail: detail.slice(0, 300) }), ...(extra.url ? { url: extra.url } : {}), ...(extra.retryAt ? { at: new Date(extra.retryAt).toLocaleTimeString() } : {}) }))
+    const choices = extra.prs?.slice(0, LIST)
+    super(coded(`gh.err.${code}`, { ...(choices ? { detail: choices.map((p) => `${p.owner}/${p.repo}#${p.number}`).join(', ') + (detail && ` (${detail.slice(0, 200)})`), gone: extra.gone ?? 'none', ...(extra.failed ? { unread: 1 } : {}), full: extra.full ?? 'none', shown: extra.prs!.length > choices.length ? choices.length : 0, prs: JSON.stringify(choices) } : { detail: detail.slice(0, 300) }), ...(extra.url ? { url: extra.url } : {}), ...(extra.retryAt ? { at: new Date(extra.retryAt).toLocaleTimeString() } : {}) }))
   }
 }
 
@@ -752,7 +753,8 @@ async function prsIn(exec: Exec, repo: string, args: string[]): Promise<Listed[]
 }
 
 /** Per checkout and branch, the PR the person picked where more than one fits (gh.load). For the worker's life. */
-const picks = new Map<string, PrRef>()
+const picks = new Map<string, { ref: PrRef; order: number }>()
+let pickOrder = 0
 /** The PR of a branch: `head` (a checkout review's), else the checked-out one. The only lookup of a PR by branch or by the
  *  number its config pulls, by one rule for every caller; none is a `noPr` error. The branch's remote is read first and its
  *  repo named in every question: an equal name, number or commit in another repo is another PR.
@@ -772,6 +774,7 @@ const picks = new Map<string, PrRef>()
  *  `open`: only an open one. `about`: the PR the caller has in mind, taken when it fits. `ask`: the person wants to pick
  *  again, so `whichPr` whatever fits. */
 export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; pick?: PrRef; about?: PrRef; ask?: boolean; git?: (args: string[]) => Promise<string>; gh?: Exec } = {}): Promise<PrRef> {
+  const order = o.pick ? ++pickOrder : 0
   const none = () => new GhError('noPr', '')
   const git = (...args: string[]) => (o.git ?? ((a: string[]) => run(cwd, a)))(args).then(printed, () => '')
   // A head that names no branch (a SHA, a tag, a detached HEAD) has no PR to find: never the checked-out branch's.
@@ -855,7 +858,7 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
   }
   const sure = await fits(places)
   const key = `${cwd}\0${full}`
-  const picked = o.pick ?? picks.get(key)
+  const picked = o.pick ?? picks.get(key)?.ref
   // One picked of those it only may be is looked for there again.
   const may = sure.prs.length && !o.ask && (!picked || sure.prs.some((p) => samePr(picked, p))) ? undefined : await fits(maybe)
   const prs = uniq([...sure.prs, ...(may?.prs.filter((p) => may.open || samePr(picked, p)) ?? [])])
@@ -870,7 +873,7 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
     throw new GhError('whichPr', failed instanceof Error ? (failed instanceof GhError ? failed.detail : failed.message) : '', { prs, ...(failed ? { failed } : {}), ...(gone ? { gone } : {}), ...(crowded ? { full: crowded } : {}) })
   }
   const { owner, repo, number } = told
-  if (o.pick && samePr(o.pick, told)) picks.set(key, { owner, repo, number })
+  if (o.pick && samePr(o.pick, told) && order > (picks.get(key)?.order ?? 0)) picks.set(key, { ref: { owner, repo, number }, order })
   return { owner, repo, number }
 }
 

@@ -490,7 +490,7 @@ export const en = {
   'gh.err.changed': "This changed on GitHub since it was shown here, so nothing was sent. The latest is shown now: check it, then try again. Your text is kept.",
   'gh.err.busy': "Still sending the previous request.",
   'gh.err.noPr': "This branch has no pull request on GitHub.",
-  'gh.err.whichPr': "Verdict can't tell which pull request this branch belongs to: {detail}. {gone, select, none {} other {The one you picked, {gone}, is no longer this branch's. }}{full, select, none {} other {{full} has too many open pull requests from branches of this name to read them all. }}Pick one, or open it by its URL.",
+  'gh.err.whichPr': "Verdict can't tell which pull request this branch belongs to: {detail}. {gone, select, none {} other {The one you picked, {gone}, is no longer this branch's. }}{full, select, none {} other {{full} has too many open pull requests from branches of this name to read them all. }}{shown, plural, =0 {} other {Showing the first # choices. }}Pick one, or open it by its URL.",
   'gh.err.account': "gh now uses the account {detail}, not the one this PR was read with, so nothing was sent. What you wrote stays with the earlier account: it is here again once gh uses that account.",
   'gh.err.oldDraft': "Your pending review was started on an older commit ({detail}), so its comments sit on that commit's lines and nothing was sent. Discard it (Submit review → Discard) or submit it on GitHub, then try again. Your text is kept.",
   'gh.err.draftCommit': "GitHub doesn't say which commit your pending review is on, so nothing was sent. Discard it (Submit review → Discard) or submit it on GitHub, then try again. Your text is kept.",

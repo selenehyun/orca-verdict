@@ -459,6 +459,10 @@ return [0, JSON.stringify(args.includes('open') ? ${JSON.stringify(open)} : ${JS
     const said = await prOfHead(root, 'origin/fix').then(() => '', (e: Error) => e.message)
     assert.deepEqual([whichPrs(said).map((x) => x.number), text(said).includes('o/app has too many open pull requests')], [[5], true])
   })
+  await withGh(reply(Array.from({ length: 31 }, (_, i) => pr(200 - i, 'OPEN', false))), async () => {
+    const said = await prOfHead(root, 'origin/fix').then(() => '', (e: Error) => e.message)
+    assert.deepEqual([whichPrs(said).length, text(said).includes('Showing the first 30 choices.')], [30, true])
+  })
   await withGh(reply([]).replace('return [0', "if (args.includes('open')) return [1, '', 'HTTP 503: Unavailable']\nreturn [0"), async () => {
     const said = await prOfHead(root, 'origin/fix').then(() => '', (e: Error) => e.message)
     assert.deepEqual([whichPrs(said).map((x) => x.number), text(said).includes('HTTP 503: Unavailable')], [[200], true])
@@ -476,7 +480,16 @@ const repo = args[args.indexOf('--repo') + 1]
 return [0, JSON.stringify(repo === 'o/app' ? [{ url: 'https://github.com/o/app/pull/9', state: '${theirs ? 'OPEN' : 'CLOSED'}', isCrossRepository: false }] : [{ url: 'https://github.com/me/app/pull/4', state: 'OPEN', isCrossRepository: false }])]`
   const pick = { owner: 'o', repo: 'app', number: 9 }
   const of = (o: object = {}) => prOfHead(root, 'fix', o).then((x) => `${x.owner}/${x.repo}#${x.number}`, (e: Error) => [...whichPrs(e.message).map((x) => `? ${x.number} ${x.state}`), text(e.message).includes('o/app#9, is no longer')].join())
-  await withGh(open(true), async () => assert.deepEqual([await of({ pick }), await of(), await of({ ask: true })], ['o/app#9', 'o/app#9', '? 9 OPEN,? 4 OPEN,false']))
+  await withGh(open(true), async () => {
+    assert.deepEqual([await of({ pick }), await of(), await of({ ask: true })], ['o/app#9', 'o/app#9', '? 9 OPEN,? 4 OPEN,false'])
+    let resume!: () => void
+    const wait = new Promise<void>((resolve) => { resume = resolve })
+    const earlier = of({ pick: { owner: 'me', repo: 'app', number: 4 }, git: async (args: string[]) => (await wait, run(root, args)) })
+    assert.equal(await of({ pick }), 'o/app#9')
+    resume()
+    assert.equal(await earlier, 'me/app#4')
+    assert.equal(await of(), 'o/app#9')
+  })
   await withGh(open(false), async () => {
     assert.deepEqual([await of({ pick }), await of()], ['? 4 OPEN,true', '? 4 OPEN,true'])
     assert.deepEqual([await of({ pick: { owner: 'me', repo: 'app', number: 4 } }), await of()], ['me/app#4', 'me/app#4'])
@@ -534,6 +547,15 @@ return [0, JSON.stringify([7, 8].map((n) => ({ url: 'https://github.com/o/app/pu
   const form = JSON.parse(await readFile(join(root, '.orca/reviews/open-pull-request.orcareview'), 'utf8')) as { verdict: string; which: string }
   assert.deepEqual([form.verdict, whichPrs(form.which).map((x) => [x.number, x.title])], ['open-pull-request', [[7, 'Title 7'], [8, 'Title 8']]])
   assert.deepEqual(calls, [['editor.open', { workspaceId: 'w', path: '.orca/reviews/open-pull-request.orcareview' }]])
+  await git('switch', '-q', 'two')
+  type Open = (input: { url: string; picked: true; focused: true }, context: { panel: { id: string } }) => Promise<{ file: string }>
+  const handlers: Record<string, Open> = {}
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: Open) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: root }), openInEditor: async () => assert.fail('the stale choice opened a review'), tabWs: async () => assert.fail('not a bound review') })
+  await withGh(`if (args[0] === 'api') return api({ full_name: 'o/app' })
+return [0, JSON.stringify([{ url: 'https://github.com/o/app/pull/8', title: 'Title 8', state: 'OPEN', isCrossRepository: false }])]`, async () => {
+    const said = await handlers['gh.openPr']!({ url: 'o/app#7', focused: true, picked: true }, { panel: { id: 'form' } }).then(() => '', (e: Error) => e.message)
+    assert.deepEqual(whichPrs(said).map((x) => x.number), [8])
+  })
   await rm(root, { recursive: true, force: true })
 })
 

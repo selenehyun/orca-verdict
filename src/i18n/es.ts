@@ -478,7 +478,7 @@ export const es: Catalog = {
   'gh.err.changed': "Esto cambió en GitHub desde que se mostró aquí, así que no se envió nada. Ahora se muestra lo último: revísalo y vuelve a intentarlo. Tu texto se conserva.",
   'gh.err.busy': "Todavía se está enviando la petición anterior.",
   'gh.err.noPr': "Esta rama no tiene pull request en GitHub.",
-  'gh.err.whichPr': "No está claro a qué pull request pertenece esta rama: {detail}. {gone, select, none {} other {La que elegiste, {gone}, ya no es de esta rama. }}{full, select, none {} other {{full} tiene demasiadas pull requests abiertas desde ramas con este nombre para leerlas todas. }}Elige una o ábrela por su URL.",
+  'gh.err.whichPr': "No está claro a qué pull request pertenece esta rama: {detail}. {gone, select, none {} other {La que elegiste, {gone}, ya no es de esta rama. }}{full, select, none {} other {{full} tiene demasiadas pull requests abiertas desde ramas con este nombre para leerlas todas. }}{shown, plural, =0 {} other {Se muestran las primeras # opciones. }}Elige una o ábrela por su URL.",
   'gh.err.account': "gh usa ahora la cuenta {detail}, no la que leyó esta PR, así que no se envió nada. Lo que escribiste queda con la cuenta anterior: vuelve a aparecer aquí cuando gh use esa cuenta.",
   'gh.err.oldDraft': "Tu revisión pendiente se empezó en un commit anterior ({detail}): sus comentarios están en las líneas de ese commit y no se envió nada. Descártala (Enviar revisión → Descartar) o envíala en GitHub y vuelve a intentarlo. Tu texto se conserva.",
   'gh.err.draftCommit': "GitHub no indica en qué commit está tu revisión pendiente, así que no se envió nada. Descártala (Enviar revisión → Descartar) o envíala en GitHub y vuelve a intentarlo. Tu texto se conserva.",

@@ -478,7 +478,7 @@ export const ko: Catalog = {
   'gh.err.changed': "화면에 보인 뒤 GitHub에서 바뀌어 보내지 않았습니다. 지금 최신 상태를 보여 드리니 확인한 뒤 다시 시도하세요. 작성한 글은 남아 있습니다.",
   'gh.err.busy': "이전 요청을 아직 보내는 중입니다.",
   'gh.err.noPr': "이 브랜치에는 GitHub PR이 없습니다.",
-  'gh.err.whichPr': "이 브랜치가 어느 PR의 것인지 확실하지 않습니다: {detail}. {gone, select, none {} other {골랐던 {gone}은(는) 더 이상 이 브랜치의 PR이 아닙니다. }}{full, select, none {} other {{full}에는 이 이름의 브랜치에서 나온 열린 PR이 너무 많아 다 읽지 못했습니다. }}하나를 고르거나 URL로 여세요.",
+  'gh.err.whichPr': "이 브랜치가 어느 PR의 것인지 확실하지 않습니다: {detail}. {gone, select, none {} other {골랐던 {gone}은(는) 더 이상 이 브랜치의 PR이 아닙니다. }}{full, select, none {} other {{full}에는 이 이름의 브랜치에서 나온 열린 PR이 너무 많아 다 읽지 못했습니다. }}{shown, plural, =0 {} other {후보 중 처음 #개를 표시합니다. }}하나를 고르거나 URL로 여세요.",
   'gh.err.account': "gh가 이 PR을 읽은 계정이 아닌 {detail} 계정을 쓰고 있어 보내지 않았습니다. 작성한 글은 이전 계정의 것으로 남아 있고, gh가 그 계정을 다시 쓰면 여기에 다시 나옵니다.",
   'gh.err.oldDraft': "보류 중 리뷰가 이전 커밋({detail})에서 시작되어 그 코멘트가 그 커밋의 줄에 달려 있으므로 보내지 않았습니다. 리뷰 제출 → 삭제로 지우거나 GitHub에서 제출한 뒤 다시 시도하세요. 작성한 글은 남아 있습니다.",
   'gh.err.draftCommit': "GitHub가 보류 중 리뷰의 커밋을 알려 주지 않아 보내지 않았습니다. 리뷰 제출 → 삭제로 지우거나 GitHub에서 제출한 뒤 다시 시도하세요. 작성한 글은 남아 있습니다.",

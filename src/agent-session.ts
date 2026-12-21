@@ -77,7 +77,7 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
   }
   const not = new Set<Ws>()
   let unsure: Ws | undefined
-  for (const w of [...(number ? on((b) => isPrBranch(b, number)) : []), ...on((b) => b === branch)]) {
+  for (const w of new Set([...(number ? on((b) => isPrBranch(b, number)) : []), ...on((b) => b === branch)])) {
     const is = !number || (await isThePr(w.path).catch(() => undefined))
     if (is) return w
     if (is === false) not.add(w)
