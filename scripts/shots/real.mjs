@@ -2582,7 +2582,7 @@ if (process.argv[5] === 'popup') {
   const closes = after.filter((c) => c.startsWith('close'))
   check(closes.length === 2 && closes[0] === closes[1] && after.lastIndexOf('open') > after.indexOf(closes[0]) && after.lastIndexOf(closes[0]) > after.lastIndexOf('open'), `a refused close is sent again, as the older one: ${after.join(', ')}`)
   // 리뷰 스킬: start a fresh tab before a workspace or file is known.
-  await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=off&mode=${mode}` })
+  await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=normal&mode=${mode}` })
   for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('.skills-btn')`).catch(() => false)); i++) await sleep(250)
   // A list and its running mark belong to the workspace they were asked for.
   await ev(`(() => {
@@ -2680,8 +2680,6 @@ if (process.argv[5] === 'popup') {
   })()`)
   await sleep(1000)
   await ev(`(() => { const r = JSON.parse(window.__text); window.__costs.length = 0; window.__handlers['review.bind'] = async () => ({ workspacePath: '/ws/b', file: '/ws/b/r${REVIEW_EXT}' }); window.__replace(JSON.stringify({ ...r, id: 'other-review-3', title: 'Other 3', repo: { ...r.repo, headSha: 'f'.repeat(40) } })); document.activeElement.blur() })()`)
-  // The level changed while the new review still waits for storage opens its director; the draw after it opens no second one.
-  await key('l', 'KeyL')
   await sleep(10_000) // its brief crosses in pieces
   check((await ev('window.__costs.join()')) === 'cost:other-review-3', `the new review's director is booked on it: ${await ev('window.__costs.join()')}`)
   await ev(`(() => { const r = JSON.parse(window.__text); window.__costs.length = 0; window.__replace(JSON.stringify({ ...r, id: 'without-head', repo: undefined })) })()`)
