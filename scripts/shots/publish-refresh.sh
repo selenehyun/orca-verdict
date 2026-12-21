@@ -56,4 +56,14 @@ if [ -z "$pr" ]; then
   pr=$(gh pr create --base main --head "$branch" --title 'Refresh README images' \
     --body-file "$body")
 fi
-gh pr merge "$pr" --auto --merge --match-head-commit "$commit"
+if result=$(gh pr merge "$pr" --auto --merge --match-head-commit "$commit" 2>&1); then
+  printf '%s\n' "$result"
+else
+  printf '%s\n' "$result" >&2
+  case "$result" in
+    *'Protected branch rules not configured for this branch'*)
+      gh pr merge "$pr" --merge --match-head-commit "$commit"
+      ;;
+    *) exit 1 ;;
+  esac
+fi

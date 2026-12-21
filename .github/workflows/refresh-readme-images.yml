@@ -55,6 +55,9 @@ jobs:
           git rev-parse HEAD > assets/shots.sha
           sh scripts/build-mcp.sh
           git diff --exit-code -- mcp
+          node scripts/check-build-values.mjs
+          node scripts/catalog-files.mjs
+          node --test scripts/docs-policy.test.mjs
           node scripts/docs.mjs --check
           node scripts/smoke.mjs
           echo 'changed=true' >> "$GITHUB_OUTPUT"
