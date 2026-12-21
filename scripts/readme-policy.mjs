@@ -4,10 +4,10 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' })
 const [base = 'origin/main', head = 'HEAD'] = process.argv.slice(2)
 const mergeBase = git('merge-base', base, head).trim()
 const files = git('diff', '--name-only', '-z', mergeBase, head).split('\0')
-const exception = /^README: no change needed(?:[ \t]+[—-][ \t]+\S[^\r\n]*)?[ \t]*$/im
+const exception = /^README: no change needed[ \t]+[—-][ \t]+[^\s\r\n][^\r\n]*$/im
 const contributes = (rev) => JSON.parse(git('show', `${rev}:orca-plugin.json`)).contributes
 const userFacing = files.some((path) =>
-  /^(editor\/|src\/(cursor\/|i18n\/|(agent-session|format|worker)\.ts$|build\.mjs$)|mcp\/(server\.ts|tools\.ts)$)/.test(path) &&
+  /^(editor\/|src\/(cursor\/|i18n\/|(agent-session|format|gh-worker|worker)\.ts$|build\.mjs$)|mcp\/(server\.ts|tools\.ts)$|scripts\/monaco-icons\.css$|vendor\/monaco\/)/.test(path) &&
   !/\.test\.[^.]+$/.test(path)
 ) || (files.includes('orca-plugin.json') &&
   JSON.stringify(contributes(mergeBase)) !== JSON.stringify(contributes(head)))

@@ -2,12 +2,20 @@
 set -eu
 branch=bot/refresh-readme-images
 base=$(git rev-parse HEAD)
-[ "$(cat assets/shots.sha)" = "$base" ]
 git fetch origin main
 if [ "$(git rev-parse FETCH_HEAD)" != "$base" ]; then
   echo 'main advanced during rendering. The next run will render the newer commit.'
   exit 0
 fi
+pr=$(gh pr list --base main --head "$branch" --state open --json isCrossRepository,number \
+  --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
+if [ "${IMAGES_CHANGED:-true}" = false ]; then
+  # Store the checked main commit without creating an image commit or PR.
+  if [ -n "$pr" ]; then gh pr close "$pr"; fi
+  git push origin "$base:refs/heads/bot/readme-images-checked"
+  exit 0
+fi
+[ "$(cat assets/shots.sha)" = "$base" ]
 set -- -p "$base"
 previous=
 if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
@@ -36,8 +44,6 @@ else
   commit=$(git commit-tree "$tree" "$@" -m 'Refresh README images')
   git push origin "$commit:refs/heads/$branch"
 fi
-pr=$(gh pr list --base main --head "$branch" --state open --json isCrossRepository,number \
-  --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
 if [ -z "$pr" ]; then
   body=$(mktemp)
   trap 'rm -f "$body"' EXIT

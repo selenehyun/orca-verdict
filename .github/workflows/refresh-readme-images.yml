@@ -39,7 +39,10 @@ jobs:
           HOME=$(mktemp -d)
           export HOME
           node scripts/docs.mjs --images-only
-          if git diff --quiet -- assets; then exit 0; fi
+          if git diff --quiet -- assets; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git rev-parse HEAD > assets/shots.sha
           sh scripts/build-mcp.sh
           git diff --exit-code -- mcp
@@ -60,7 +63,7 @@ jobs:
 
   publish:
     needs: render
-    if: needs.render.outputs.changed == 'true'
+    if: needs.render.outputs.changed != ''
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -70,6 +73,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: actions/download-artifact@v4
+        if: needs.render.outputs.changed == 'true'
         with:
           name: readme-images
           path: assets
@@ -77,4 +81,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          IMAGES_CHANGED: ${{ needs.render.outputs.changed }}
         run: sh scripts/shots/publish-refresh.sh
