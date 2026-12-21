@@ -1182,7 +1182,9 @@ function composerEl(c: Composer): HTMLElement {
   const post = (single: boolean) => {
     const text = on.drafts.get(key) ?? ''
     if (!text.trim() || !here() || canComment()) return
-    const m: Mutation = single && c.anchor ? { op: 'single', path: c.path, body: text, anchor: c.anchor } : { op: 'thread', path: c.path, body: text, ...(c.anchor ? { anchor: c.anchor } : {}) }
+    // A textarea normalizes line endings even when the person accepts the draft as written.
+    const body = c.suggestion?.replace(/\r\n?/g, '\n') === text ? c.suggestion : text
+    const m: Mutation = single && c.anchor ? { op: 'single', path: c.path, body, anchor: c.anchor } : { op: 'thread', path: c.path, body, ...(c.anchor ? { anchor: c.anchor } : {}) }
     void write(on, single ? 'single' : 'thread', m, key, () => sameBox() && (on.composer = undefined))
   }
   const canAsk = c.action === 'ask' && !!c.quote
@@ -1255,7 +1257,7 @@ function canComment(): string | undefined {
   return undefined
 }
 
-function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Composer['quote'], action?: Composer['action']) {
+function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Composer['quote'], action?: Composer['action'], extend = false) {
   // Without GitHub (or with a moved head) the box still asks the agent about quoted lines.
   const why = canComment()
   if (why && !(action === 'ask' ? quote : r()?.github || loadHere())) return host.flash(why)
@@ -1269,16 +1271,17 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const pr = posts ? loadHere()?.pr : undefined
   const side = file && fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
   const matches = pr ? r()?.findings.filter((f) => f.file === path && (!anchor || (!f.unconfirmed && anchor.side === side && f.line <= anchor.line && (f.endLine ?? f.line) >= (anchor.startLine ?? anchor.line)))) ?? [] : []
-  const found = source ?? matches.find((f) => f.id === host.finding()) ?? (matches.length === 1 ? matches[0] : undefined)
+  const open = desk.composer
+  const previous = open?.anchor
+  const adjusted = extend && posts && open?.gh && open.path === path && anchor && previous?.side === anchor.side
+    && (anchor.startLine ?? anchor.line) <= previous.line && (previous.startLine ?? previous.line) <= anchor.line
+  const found = adjusted && open.finding ? r()?.findings.find((f) => f.id === open.finding)
+    : source ?? matches.find((f) => f.id === host.finding()) ?? (matches.length === 1 ? matches[0] : undefined)
   const finding = posts ? found?.id : quote ? host.finding() : undefined
   const shown = diffShown(true)
-  const evidence = pr && (!diffDiffers(shown, pr) ? pr : { url: pr.url, headSha: shown.head ?? '', baseSha: shown.head ? shown.baseSha : '', mergeBase: shown.head ? shown.mergeBase : undefined })
+  const evidence = pr && { url: pr.url, headSha: shown.head ?? '', mergeBase: shown.head ? shown.mergeBase : undefined }
   const suggestion = evidence && found ? findingDraft(found, evidence, side) : undefined
-  const open = desk.composer
   const was = open && composerKey(open)
-  const previous = open?.anchor
-  const adjusted = !source && posts && open?.gh && anchor && previous?.side === anchor.side
-    && (anchor.startLine ?? anchor.line) <= previous.line && (previous.startLine ?? previous.line) <= anchor.line
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
   // So does a comment when a question opens, and a question when a comment does: what the send key does is another thing there.
   const before = was && open.path === path && open.action === action && (open.finding === finding || adjusted) && !!open.gh === posts && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined

@@ -2093,9 +2093,10 @@ if (process.argv[5] === 'gh') {
     assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /\+9.*\+?10/, 'the line range includes the finding')
     assert.equal(await value(), '범위를 넓혀 확인할 내용', 'extending across a finding keeps the line draft')
     await key('Escape', 'Escape')
-    const secondDraft = '    두 번째 제안\n'
+    const secondDraft = '    두 번째 제안\r\n'
     await ev(`(() => {
       const review = JSON.parse(window.__text)
+      review.findings[0].endLine = 11
       review.findings.push({ ...review.findings[0], id: 'second-comment', line: 11, endLine: 11, title: 'Second finding', commentDraft: ${JSON.stringify(secondDraft)} })
       window.__replace(JSON.stringify(review))
     })()`)
@@ -2111,9 +2112,12 @@ if (process.argv[5] === 'gh') {
     assert.equal(await value(), draft, 'the first finding keeps its accepted draft')
     assert.equal(await ev('window.__gh.writes.length'), 0, 'no GitHub writes without submit')
     await press('[data-anchor="row.second-comment"]')
-    await press('[data-anchor="btn.toPr"]')
+    await plusAt("if (code === 'VIP')")
+    assert.equal(await value(), '', 'a new overlapping gutter comment keeps a separate draft')
     await key('Tab', 'Tab')
-    await press('.gh-compose [data-send$=":post"]')
+    assert.equal(await value(), '    두 번째 제안\n', 'Tab inserts the second draft')
+    await key('Enter', 'Enter', 4)
+    await sleep(700)
     assert.equal(await ev('window.__gh.writes[0]?.body'), secondDraft, 'submitting keeps the draft’s whitespace')
   }
   // 리뷰 스킬 (editor/skills.ts): the session reports its skills, two run one after another, a chip filters.
