@@ -895,7 +895,7 @@ async function open(r: Review, another = false) {
   if ((first || another) && prefs.scroll && Date.now() - prefs.scroll.at < RESTORE_MAX_MS) restoreScroll(prefs.scroll)
   // A PR opened by URL names its PR; a checkout review needs its workspace first (loads).
   if (review.github) hub.sync(review)
-  if (first) cursor?.signal({ kind: 'review-opened', returning, ...(review.github && !review.findings.length ? { pr: true } : {}) })
+  if (first) cursor?.signal({ kind: 'review-opened', returning })
   void loads() // or when the bind ends
 }
 function draw() {

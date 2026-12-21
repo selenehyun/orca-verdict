@@ -1,9 +1,10 @@
-// PR mode (a GitHub PR with no findings): when the person studies a hunk, sits idle, or only skims.
+// Review browsing: when the person studies a hunk, sits idle, or only skims.
 // Pure, with the clock passed in: editor/cursor/signals.ts runs the timers, the tests run this.
 import type { GithubSource, Hunk, Review } from '../format'
 import type { AnchorRef, Side } from './cue'
 import type { CursorEvent, Level } from './screen'
 import type { StartRow } from '../pr-prompt'
+import { ledgerKey } from '../cost'
 import { textId } from '../pr-digest'
 
 /** Idle thresholds after the review opened (or after the last activity once the person engaged). The
@@ -16,11 +17,9 @@ export const SKIM_WINDOW_MS = 20_000
 /** What a cursor answer about a hunk (a summary, a tag, a plan, a remark) belongs to: the head it was read at and the hunk
  *  itself. Never its index, which another commit shifts. */
 export const hunkKey = (head: string, path: string, h: Pick<Hunk, 'header' | 'lines'>) => `${path}|${h.header}|${textId(`${head}\n${hunkDiff(h, Infinity)}`)}`
-/** The code a review shows: what the director's session, its stored warm-up and every answer on screen belong to. A PR's is the
- *  PR, the head and its hunks in order (the same head on another base is another diff); a checkout's is its head, since its
- *  lines change with every fix and the director is not told them. */
-export const codeKey = (r: Pick<Review, 'github' | 'files'>, head: string) =>
-  r.github ? `${r.github.url}@${head}#${textId(r.files.map((f) => [f.path, ...(f.hunks ?? []).map((h) => hunkKey(head, f.path, h))].join('\n')).join('\n'))}` : head
+/** Review identity and diff, including local edits made without a new commit. */
+export const codeKey = (r: Pick<Review, 'id' | 'title' | 'findings' | 'github' | 'files'>, head: string) =>
+  `${ledgerKey(r)}:${r.github?.url ?? ''}@${head}#${textId(r.files.map((f) => [f.path, ...(f.hunks ?? []).map((h) => hunkKey(head, f.path, h))].join('\n')).join('\n'))}`
 /** The hunk at the middle of the code view (`key`: hunkKey). */
 export type HunkInView = { path: string; index: number; key: string }
 
@@ -58,13 +57,13 @@ export class PrClock {
   private bursts: number[] = []
   private hunkFired = new Set<string>()
 
-  constructor(now: number) {
+  constructor(now: number, private readonly countActivity = false) {
     this.since = now
   }
 
   /** A key, click or scroll. Before the person engaged it does not count: scrolling around is not reviewing. */
   activity(now: number) {
-    if (this.engaged) this.restart(now)
+    if (this.engaged || this.countActivity) this.restart(now)
   }
 
   /** A rest on code, a selection or typing: the person is reading. */
@@ -150,8 +149,13 @@ export class StartGate {
     return this.state === 'shown'
   }
 
-  event(e: CursorEvent, level: Level): 'show' | 'hide' | null {
-    if (e.kind === 'select') return this.stop()
+  event(e: CursorEvent, level: Level, finding = false): 'show' | 'hide' | null {
+    if ((e.kind === 'select' && !finding) || (this.shown && (e.kind === 'select' || (finding && e.kind === 'decision')))) return this.stop()
+    if (finding && e.kind === 'idle' && e.seconds >= (level === 'quiet' ? IDLE_S[1] : IDLE_S[0]) && level !== 'off' && this.state === 'waiting') {
+      this.state = 'shown'
+      return 'show'
+    }
+    if (finding) return null
     if (reads(e)) this.read = true
     // `open` only: idle after reading is someone thinking, not someone lost.
     if (e.kind === 'idle' && e.since === 'open') this.idle = Math.max(this.idle, e.seconds)

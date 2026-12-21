@@ -14,7 +14,7 @@ export type CodeLine = { path: string; side: 'old' | 'new'; line: number }
 /** Discrete events. The mouse is never followed: only where it rests, and on what. */
 export type CursorEvent =
   /** `pr`: a GitHub PR with no findings (PR mode). */
-  | { kind: 'review-opened'; returning: boolean; pr?: boolean }
+  | { kind: 'review-opened'; returning: boolean }
   | { kind: 'finding-focused'; id: string }
   | { kind: 'decision'; id: string; state: 'accepted' | 'dismissed'; decided: number; remaining: number }
   /** The pointer stood still ≥600 ms on an anchor (`btn.accept`) or a code line (`L42`, and `at`: which file's). */

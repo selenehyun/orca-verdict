@@ -109,3 +109,12 @@ test('gate: due before there was an order, it shows when the order comes, unless
   v.viewed()
   assert.equal(v.ready('quiet'), false)
 })
+
+test('a finding can be suggested after reading, once the idle threshold for the level is met', () => {
+  const g = new StartGate()
+  g.event({ kind: 'select', sel: { how: 'copy', text: 'x', where: 'code' } }, 'quiet', true)
+  assert.equal(g.event({ kind: 'idle', seconds: 45, since: 'activity' }, 'quiet', true), null)
+  assert.equal(g.event({ kind: 'idle', seconds: 90, since: 'activity' }, 'quiet', true), 'show')
+  g.close()
+  assert.equal(g.event({ kind: 'idle', seconds: 90, since: 'activity' }, 'quiet', true), null)
+})

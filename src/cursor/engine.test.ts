@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import type { Cue } from './cue'
+import { PRIORITY, type Cue } from './cue'
 import { ARRIVE_MS, AWAY_MS, AWAY_PX, COALESCE_MS, CueEngine, DETAIL_MS, MIN_HOLD_MS, NAV_MS, POLICY, PR_GAP_MS, RESPONSE_GAP_MS, SAY_MS, readMs, type DropReason } from './engine'
 import type { Level } from './screen'
 
@@ -511,8 +511,12 @@ test('PR remarks: one of each kind per hunk, whatever the words; at most one per
   s.at(DETAIL_MS)
   // A selection's answer was asked for: no gap.
   s.e.changeScreen(true)
-  s.e.offer([remark('e', 'a.ts#1', 'summary')], 'director')
+  s.e.offer([{ ...remark('e', 'a.ts#1', 'summary'), priority: PRIORITY.answer }], 'director')
   assert.equal(s.now().cue?.id, 'e')
+  s.e.cancelActive()
+  s.e.offer([remark('f', 'a.ts#2', 'test-gap')], 'rule')
+  assert.equal(s.at(POLICY.active.moveGapMs).cue, null)
+  assert.ok(s.drops.includes('f:rate'))
 })
 
 test('Esc on PR remarks backs off: twice doubles the gap, three times drops to quiet once; Tab opens the detail and breaks the run', () => {

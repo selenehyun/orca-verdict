@@ -151,6 +151,16 @@ export class CueEngine {
     if (level === 'off') this.drop((c) => !manual(c), 'off')
   }
 
+  resetReview() {
+    this.changeScreen()
+    this.cancel('rule')
+    this.cancel('director')
+    this.lastRemark = -Infinity
+    this.dismissals = 0
+    this.quieted = false
+    this.said.clear()
+  }
+
   /** The screen changed (another finding, a decision, a walkthrough step): older cues are stale.
    *  `settled`: the event waited for itself (a selection settles over SETTLE_MS), so its answer is not
    *  coalesced again and can show at once. */
@@ -410,7 +420,7 @@ export class CueEngine {
     if (c.screen < this.screen && !manual(c)) return 'stale'
     if (speaks(c) && !manual(c) && this.said.has(saidKey(c))) return 'repeat'
     if (exempt(c) || this.level === 'off') return null
-    if (c.kind && c.batch !== this.liveBatch && c.screen !== this.settledScreen && t - this.lastRemark < PR_GAP_MS[this.level] * (this.dismissals >= BACKOFF_AFTER ? 2 : 1)) return 'rate'
+    if (c.kind && c.priority < PRIORITY.answer && t - this.lastRemark < PR_GAP_MS[this.level] * (this.dismissals >= BACKOFF_AFTER ? 2 : 1)) return 'rate'
     const rides = c.batch === this.liveBatch || (c.source === 'director' && this.ruleSlot === c.screen)
     if (rides) return null
     // An answer to what the person just selected was asked for: the speak budget is for unprompted words.
@@ -437,7 +447,7 @@ export class CueEngine {
     }
     if (!exempt(c) && c.form === 'label') this.lastSpeak = t
     if (speaks(c)) this.said.add(saidKey(c))
-    if (c.kind && !exempt(c)) this.lastRemark = t
+    if (c.kind && c.priority < PRIORITY.answer && !exempt(c)) this.lastRemark = t
     // A director plan that took this screen's slot does not open a new one.
     if (c.batch !== this.liveBatch && c.source === 'rule') this.ruleSlot = c.screen
     this.liveBatch = c.batch

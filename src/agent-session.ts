@@ -567,7 +567,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
   orca.panels.handle('director.open', async (input, { panel }) => {
     const { brief, turn, cost } = unpack(input, panel.id, 'director.open')
     if ((turn && turn[1] <= (closedTurns.get(frameKey(panel.id, turn[0])) ?? -1)) || !turns.take(panel.id, turn)) return { available: false, model: '', effort: '', reason: 'superseded' }
-    const source = brief.pr ? 'cursor·pr' : 'cursor'
+    const source = brief.pr?.url ? 'cursor·pr' : 'cursor'
     const book = costTo(orca, cost, source)
     const me = { turn }
     newestOpen.set(panel.id, me)

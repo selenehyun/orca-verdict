@@ -88,7 +88,7 @@ test('a box in a plan says why that area, or its label follows right after; a bo
   assert.deepEqual(v.dropped, ['1: a ring needs text (why this area) or a label on the same target right after it'])
 })
 
-test('PR mode: a risk or test gap must quote its basis from the hunk; a summary only loses a detail that does not', () => {
+test('PR mode: remarks with evidence must quote a line of the hunk', () => {
   const hunk = { key: 'db.ts#2', diff: "@@ -10,3 +10,4 @@\n   await db.query(`ALTER TABLE review\n+    DROP COLUMN legacy_state`)\n   await db.query('COMMIT')" }
   const c = (kind: string, basis: string, reason = '되돌릴 down 마이그레이션이 없어요') => ({ form: 'label', target: 'L11', text: '마이그레이션 · 되돌릴 수 없는 컬럼 삭제', durationMs: 0, until: '', arrive: '', kind, basis, reason })
   const v = validatePlan(
@@ -98,10 +98,9 @@ test('PR mode: a risk or test gap must quote its basis from the hunk; a summary 
     'new',
     hunk
   )
-  assert.deepEqual(v.dropped, ['#1: test-gap basis is not quoted from the hunk'])
+  assert.deepEqual(v.dropped, ['#1: test-gap basis is not quoted from the hunk', '#2: summary basis is not quoted from the hunk'])
   assert.deepEqual(v.cues.map((x) => [x.id, x.kind, x.hunk, x.detail?.basis]), [
     ['d:0', 'risk', 'db.ts#2', '+ DROP COLUMN legacy_state'],
-    ['d:2', 'summary', 'db.ts#2', undefined],
     ['d:3', undefined, undefined, undefined]
   ])
   assert.ok(inHunk("await db.query('COMMIT')", hunk.diff))

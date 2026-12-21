@@ -12,7 +12,7 @@ import type * as monaco from '../../vendor/monaco/monaco.js'
 export const REST_MS = 600
 export const DWELL_S = [8, 20] as const
 export const OFFSCREEN_MS = 1500
-/** PR mode: a hunk still this long is likely to be studied: its 8 s plan is prefetched. */
+/** Browsing: a hunk still this long is likely to be studied: its 8 s plan is prefetched. */
 export const PREFETCH_S = 2
 export const TYPING_IDLE_MS = 1500
 const FAST_PX_PER_MS = 3 // 3000 px/s
@@ -28,7 +28,7 @@ export type SignalHost = {
   codeViews(): CodeView[]
   /** PR mode: the hunk at the middle of the code view, if any. */
   codeInView?(): HunkInView | undefined
-  /** PR mode: a hunk has been centred and still for PREFETCH_S: its dwell plan can be asked early. True when it was
+  /** Browsing: a hunk has been centred and still for PREFETCH_S: its dwell plan can be asked early. True when it was
    *  (then not again for that hunk). */
   studying?(h: HunkInView): boolean
   /** The selection went away (or is being changed): what hung on it goes too. */
@@ -48,7 +48,7 @@ export class Signals {
   private restTimer = 0
   private dwellTimers: number[] = []
   private dwellFired = new Set<number>()
-  /** PR mode, once prOpen() was called: hunk-dwell, idle and skim. */
+  /** Once open() was called: hunk-dwell, idle and skim. */
   private pr: PrClock | null = null
   private hunkTimers: number[] = []
   private idleTimer = 0
@@ -100,21 +100,19 @@ export class Signals {
     this.activity()
   }
 
-  get prMode() {
-    return !!this.pr
-  }
-
-  /** The review opened as a PR with no findings: idle counts from now. */
-  prOpen() {
-    this.pr = new PrClock(now())
+  /** Starts browsing signals for this review. */
+  open(countActivity: boolean) {
+    this.pr = new PrClock(now(), countActivity)
     this.activity()
   }
 
-  /** Findings arrived: a normal review from here on (no hunk-dwell, idle or skim). */
-  prClose() {
+  close() {
     this.pr = null
     clearTimeout(this.idleTimer)
+    clearTimeout(this.scroll.settle)
+    this.scroll.fast = false
     for (const t of this.hunkTimers) clearTimeout(t)
+    this.prefetched.clear()
   }
 
   /** A new finding: hesitation counts from now, once per threshold, and its evidence is looked at afresh
@@ -299,7 +297,6 @@ export class Signals {
     s.el = el
     clearTimeout(s.settle)
     s.settle = window.setTimeout(() => {
-      if (!s.fast) return
       s.fast = false
       this.emit({ kind: 'scroll-settled' })
     }, SCROLL_SETTLE_MS)
