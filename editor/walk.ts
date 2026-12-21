@@ -5,6 +5,7 @@ import { hopOrigin, hopStopKey, readHead } from '../src/format'
 import { answerOf, answersOf, type Check, type CitationPlace, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
+import { diffSource } from '../src/gh-model'
 import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { type Quote, withQuote } from '../src/cursor/interact'
@@ -540,6 +541,7 @@ function checkQuestion(l: Live) {
 
 /** The question as the card shows it: the words with the code they quoted. */
 export const questionOf = (l: Live) => withQuote(l.text, l.quote)
+const staleCitations = (l: Live) => review && diffSource(l.asked) !== diffSource(review) ? { citationsStale: true as const } : {}
 const newAnswer = (l: Live): Answer => ({ id: l.answerId, requestId: l.requestId, choice: l.choice, ...(questionOf(l) ? { question: questionOf(l) } : {}), at: now(), steps: [], ...(l.stepId ? { stepId: l.stepId } : {}), ...(l.investigate ? { mode: 'investigate' as const } : {}) })
 
 /** 확인을 맡기기: the worker checks in the review's workspace; progress lines show in the answer row
@@ -570,7 +572,7 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
       record(l)
       return render()
     }
-    const answer: Answer = { ...newAnswer(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
+    const answer: Answer = { ...newAnswer(l), ...staleCitations(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
     const request = { ...l.request, answeredLive: now() }
     if (shown) live = undefined // before setReview, which draws
     setReview({
@@ -651,11 +653,12 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     const shown = l === live
     const first = !l.got
     const firstStep = !!step && !had?.steps.length
+    const prose = piece.answer ? { answer: piece.answer, ...staleCitations(l) } : {}
     l.got++
     const update = (x: Finding): Finding => {
       const answers = answersOf(x)
       const cur = answers.find((a) => a.id === l.answerId) ?? newAnswer(l)
-      const next = { ...cur, ...(piece.answer ? { answer: piece.answer } : {}), steps: step ? [...cur.steps, step] : cur.steps }
+      const next = { ...cur, ...prose, steps: step ? [...cur.steps, step] : cur.steps }
       // The person got an answer: the finding stays theirs (the agent still sees the request).
       const request = { ...l.request, answeredLive: now() }
       const requests = x.explain?.requests.some((q) => q.id === requestId) ? x.explain.requests.map((q) => (q.id === requestId ? { ...q, answeredLive: request.answeredLive } : q)) : [...(x.explain?.requests ?? []), request]

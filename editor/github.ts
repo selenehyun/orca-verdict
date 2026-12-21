@@ -15,6 +15,7 @@ import { held } from './sync'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { carryReview, changedFiles, diffSource, editSpan, samePr, unread } from '../src/gh-model'
+import type { Quote } from '../src/cursor/interact'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseExplain, parseReview, readHead, serializeReview } from '../src/format'
 
@@ -34,7 +35,7 @@ export type HubHost = {
   /** Opens a file's section (once threads load, files with threads open). */
   openFiles(paths: string[]): void
   /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
-  ask(id: string, quote: { text: string; where?: string }, text: string): boolean
+  ask(id: string, quote: Quote, text: string): boolean
   follow(id: string, title: string, steps: Step[], source: Review): void
   jump(place: CitationPlace, source: Review): void
   finding(): string | undefined
@@ -232,7 +233,7 @@ function renderDiagram(source: string, jump?: Jump) {
 // ---- state ----
 /** The one inline box under the selected lines (or a file comment). What it is stays as it opened, whatever the PR does
  *  meanwhile: with `gh` a GitHub comment (its send waits while none can go), else a question to the agent about `quote`. */
-type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; suggestionPlace?: string | null; anchor?: LineAnchor; quote?: { text: string; where?: string } }
+type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; suggestionPlace?: string | null; anchor?: LineAnchor; quote?: Quote }
 const textareaText = (text: string) => text.replace(/\r\n?/g, '\n')
 let host: HubHost
 let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
@@ -889,7 +890,7 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
   if (open && movedOpen) {
     if (focusKey === openKey) focusKey = composerKey(movedOpen)
     // The same box (a write or question on its way closes it by identity). Its quoted lines are the same code; their numbers may not be.
-    if (movedOpen !== open) Object.assign(open, movedOpen, movedOpen.quote ? { quote: { text: movedOpen.quote.text, where: placeOf(movedOpen) } } : {})
+    if (movedOpen !== open) Object.assign(open, movedOpen, movedOpen.quote ? { quote: { text: movedOpen.quote.text, where: placeOf(movedOpen), origin: lineOrigin(movedOpen.path, movedOpen.anchor) } } : {})
     if (gone(movedOpen.path)) desk.composer = undefined
   }
   for (const a of desk.asked) {
@@ -1303,6 +1304,11 @@ const askTitle = (x: { path: string; anchor?: LineAnchor }) => {
 const placeOf = (x: { path: string; anchor?: LineAnchor }) => {
   const ends = x.anchor && rangeEnds(x.anchor)
   return `${promptPath(x.path)}${ends ? `:${ends.from}${ends.to ? ` to ${ends.to}` : ''}${x.anchor!.side === 'LEFT' ? ' (base)' : ''}` : ''}`
+}
+function lineOrigin(path: string, anchor?: LineAnchor): CitationOrigin | undefined {
+  if (!anchor) return
+  const { side, startSide = side, startLine, line: endLine } = anchor
+  return { path, ref: side === 'LEFT' ? 'base' : 'head', line: startSide === side ? startLine ?? endLine : endLine, endLine }
 }
 const askContext = (where: string, code: string) => `${where}:\n\`\`\`\n${code}\n\`\`\``
 const composerKey = (c: Pick<Composer, 'path' | 'anchor' | 'gh' | 'finding'>) => `${c.finding ? `finding:${encodeURIComponent(c.finding)}:` : ''}${c.gh ? 'new' : 'q'}:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
@@ -1830,10 +1836,7 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const start = anchor?.startLine ?? live?.startLine ?? live?.originalStartLine
   const side = anchor?.side ?? live?.diffSide
   const startSide = anchor?.startSide ?? live?.startDiffSide ?? side
-  const origin: CitationOrigin | undefined = side && endLine ? {
-    path: live?.path ?? card.path, ref: side === 'LEFT' ? 'base' : 'head',
-    line: startSide === side ? start ?? endLine : endLine, endLine
-  } : undefined
+  const origin = lineOrigin(live?.path ?? card.path, side && endLine ? { side, startSide: startSide ?? side, startLine: start ?? undefined, line: endLine } : undefined)
   // The reply can quote a historical patch that has no verified position in the current review.
   const detached = live ? placementOf(live).kind === 'apart' : !anchor || desk.held.has(card.path)
   const pinned = first ?? { review: detached ? null : source, origin, context: live ? threadContext(live) : card.context }

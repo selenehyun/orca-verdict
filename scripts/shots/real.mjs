@@ -3119,6 +3119,54 @@ if (process.argv[5] === 'gh') {
     await shot('findings-tab')
     await press('[data-anchor="btn.toPr"]'); await sleep(600); await shot('finding-to-pr')
   }
+  if (scene === 'finding-answer-refresh') {
+    const assert = (await import('node:assert/strict')).default
+    const waitFor = async (expr) => {
+      for (let i = 0; i < 50; i++) {
+        const got = await ev(expr)
+        if (got) return got
+        await sleep(100)
+      }
+      assert.fail(expr)
+    }
+    const insert = (side) => ev(`(() => {
+      const review = JSON.parse(window.__text)
+      const hunk = review.files.find(f => f.path === 'src/cart.ts').hunks[0]
+      const side = ${JSON.stringify(side)}
+      if (side === 'oldNo') review.github.mergeBase = review.github.baseSha = 'a'.repeat(40)
+      else review.github.headSha = 'b'.repeat(40)
+      hunk.header = hunk.header.replace(side === 'oldNo' ? /-1,/ : /\\+1,/, side === 'oldNo' ? '-2,' : '+2,')
+      for (const row of hunk.lines) if (row[side]) row[side]++
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await press('[data-anchor="row.negative-total"]')
+    const oldLine = "if (code === 'TEN') return total - 10"
+    await scrollTo('.editor.original .view-line', oldLine.replace(/ /g, '\u00a0'))
+    await ev(`document.querySelector('.diff').scrollBy(0, -130)`)
+    await sleep(450)
+    const a = await at(oldLine, 'if', false, 'original'), b = await at(oldLine, '10', true, 'original')
+    assert.ok(a && b, 'the selected base line is visible')
+    await drag(a, b)
+    await sleep(450)
+    await key('?', 'Slash', 8)
+    await waitFor(`document.querySelector('.gh-compose textarea')?.dataset.key`)
+    await type('이 줄은 왜 문제가 되나요?')
+    await insert('oldNo')
+    await waitFor(`document.querySelector('.gh-compose textarea')?.dataset.key.endsWith('LEFT-14')`)
+    await ev(`window.__handlers['explain.ask'] = ({ ask }) => new Promise((resolve) => {
+      window.__refreshQuote = ask.quote
+      window.__finishAnswer = () => resolve({ answer: '이전 답변: src/cart.ts:10, src/checkout.ts:3.', steps: [] })
+    })`)
+    await press('.gh-compose button', '질문')
+    const quote = await waitFor('window.__refreshQuote')
+    assert.deepEqual(quote.origin, { path: 'src/cart.ts', ref: 'base', line: 14, endLine: 14 }, 'The carried quote uses the relocated base line')
+    await insert('newNo')
+    await sleep(500)
+    await ev('window.__finishAnswer()')
+    await waitFor(`document.querySelector('.answer-row .answer-text')?.textContent.includes('이전 답변')`)
+    assert.equal(await ev(`document.querySelectorAll('.answer-row .answer-ref').length`), 0, 'A delayed answer cannot open old lines in the refreshed diff')
+    process.exit(0)
+  }
   if (scene === 'finding-ghost') {
     const assert = (await import('node:assert/strict')).default
     const draft = '할인액이 소계보다 클 때 결제 금액을 0원으로 제한하면 어떨까요?'
