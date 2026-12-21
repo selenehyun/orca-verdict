@@ -97,10 +97,12 @@ export function questionStop(f: Finding, s: Stop | undefined, track?: string) {
   if (s.kind !== 'hop') return JSON.stringify([track ?? '', s.stepId])
   const details = (x: Stop) => JSON.stringify([x.ref, x.path, x.symbol, x.snippet, x.note])
   const match = details(s)
-  // Equal hops are ordered by source position, which moves with the code when the PR refreshes.
-  const order = (a: Stop, b: Stop) => a.line - b.line || (a.endLine ?? a.line) - (b.endLine ?? b.line) || a.hop! - b.hop!
-  const before = walkStops(f, track).filter((x) => x.stepId === s.stepId && details(x) === match && order(x, s) < 0).length
-  return JSON.stringify([track ?? '', s.stepId, match, before])
+  const peers = walkStops(f, track).filter((x) => x.stepId === s.stepId && details(x) === match)
+  if (peers.length === 1) return JSON.stringify([track ?? '', s.stepId, match])
+  // A coordinate key keeps an identical neighbor from inheriting a removed hop's question.
+  if (peers.filter((x) => x.line === s.line && x.endLine === s.endLine).length === 1) {
+    return JSON.stringify([track ?? '', s.stepId, match, s.line, s.endLine])
+  }
 }
 /** Whether the finding still has that step, in its own chain or an answer's. */
 export const hasStop = (f: Finding, key: string) => [undefined, ...answersOf(f).map((a) => a.id)].some((track) => walkStops(f, track).some((s) => stopKey(f, s, track) === key))
@@ -668,8 +670,10 @@ export function renderWalk() {
     const same = buttons().find((b) => nameOf(b) === nameOf(held))
     const id = heldQuestion && CSS.escape(heldQuestion)
     const row = id ? head.querySelector<HTMLElement>(`[data-question="${id}"]`) ?? head.querySelector<HTMLElement>(`[data-retry-of="${id}"]`) : null
-    const focus = same ?? row?.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? row
-    focus?.focus({ preventScroll: heldOffscreen })
+    // A newly arrived answer replaces Cancel. Focus its start without jumping to Follow.
+    const arrived = held.closest('.question-progress') && row?.querySelector('.answer-text')
+    const focus = arrived || held.matches('[data-question]') ? row : same ?? row?.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? row
+    focus?.focus({ preventScroll: heldOffscreen || !!arrived || focus === row })
   }
   void showStop(f, stop, at, stops.length)
 }

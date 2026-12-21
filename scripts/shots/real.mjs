@@ -1377,7 +1377,7 @@ if (process.argv[5] === 'walk-question') {
       window.__moveWalkHop = () => update((f) => {
         f.explain.steps.find((s) => s.id === 'walk-question-origin').hops[0].line++
       })
-      window.__lateWalkReply = () => update((f) => {
+      if (request.retryOf) window.__lateWalkReply = () => update((f) => {
         const old = f.explain.requests.find((q) => q.id === request.retryOf)
         old.answeredAt = new Date().toISOString()
         f.thread.push({ id: 'late-walk-reply', requestId: old.id, from: 'agent', at: old.answeredAt, text: '첫 요청에 늦게 도착한 답변입니다.' })
@@ -1392,6 +1392,7 @@ if (process.argv[5] === 'walk-question') {
       window.__longWalkReply = () => update((f) => {
         const q = f.explain.requests.find((q) => q.id === 'another-walk-question')
         q.answeredAt = new Date().toISOString()
+        q.stepIds = ['walk-question-origin']
         f.thread.push({ id: 'long-walk-reply', requestId: q.id, from: 'agent', at: q.answeredAt,
           text: '타이머 해제 순서\\n'.repeat(40) })
       })
@@ -1439,6 +1440,7 @@ if (process.argv[5] === 'walk-question') {
   await until(`document.activeElement.matches('.walk [data-question="${first}"] button:focus-visible') && document.activeElement.textContent === '다시 시도'`, 'retry did not get the failed question’s focus')
   await key(' ', 'Space')
   await until(`document.querySelector('.walk .question-response')?.dataset.question !== ${JSON.stringify(first)} && !!document.querySelector('.walk .question-elapsed')`, 'Space did not retry the failed question')
+  await until('!!window.__lateWalkReply', 'fake agent did not receive the retry')
   const original = await ev(`document.querySelector('.walk .question-response').dataset.question`)
   const cancel = `.walk [data-question="${original}"] button`
   await until(`document.activeElement.matches(${JSON.stringify(cancel)})`, 'the retried request did not keep keyboard focus')
@@ -1449,9 +1451,13 @@ if (process.argv[5] === 'walk-question') {
   await until(`document.activeElement.matches(${JSON.stringify(cancel)})`, 'redraw moved keyboard focus to another question')
   await ev(`document.querySelector('.walk .thread').scrollTop = 20`)
   await until(visible(`[data-question="${original}"] button`, '취소'), 'cancel left the visible conversation before the update')
+  await ev(`document.querySelector('.walk [data-question="another-walk-question"] button').focus()`)
+  const beforeAnswer = await ev(`document.querySelector('.walk .thread').scrollTop`)
   await ev('window.__longWalkReply()')
   await until(`document.querySelector('.walk .thread').scrollHeight > 500`, 'the seeded reply did not overflow the conversation')
-  await until(visible(`[data-question="${original}"] button`, '취소'), 'the long reply obscured the focused cancel button')
+  await until(`document.activeElement.matches('.walk [data-question="another-walk-question"]')`, 'focus jumped past the long answer to its walkthrough action')
+  await until(`document.querySelector('.walk .thread').scrollTop === ${beforeAnswer}`, 'focusing the long answer moved the conversation')
+  await ev(`document.querySelector(${JSON.stringify(cancel)}).focus()`)
   const offset = `document.querySelector('.walk [data-question="${original}"]').getBoundingClientRect().top - document.querySelector('.walk .thread').getBoundingClientRect().top`
   await ev(`document.querySelector('.walk .thread').scrollTop += ${offset}`)
   const beforeGrowth = await ev(offset)
@@ -1486,6 +1492,31 @@ if (process.argv[5] === 'walk-question') {
   await ev('window.__extendWalkReply()')
   await until(`document.querySelector('.walk .answer-text').textContent.split('추가 설명').length === 31`, 'the reply update did not render in the short viewport')
   await until(visible('.walk-note', '이미 취소된 호출은 타이머를 기다릴 필요가 없어요.'), 'the conversation pushed the step note out of the short viewport')
+  // Asking from one of two identical-looking hops must not move the question to its neighbor.
+  await cdp('Emulation.clearDeviceMetricsOverride')
+  await ev(`(() => {
+    const doc = JSON.parse(window.__text)
+    const f = doc.findings.find((f) => f.id === 'sleep-already-aborted')
+    const trace = f.explain.steps.find((s) => s.id === 'walk-question-origin')
+    trace.hops.push({ ...trace.hops[0], line: trace.hops[0].line + 1 })
+    window.__replace(JSON.stringify(doc))
+    window.__answerWalkQuestion = undefined
+  })()`)
+  await until(`document.querySelectorAll('.walk .step').length === 4`, 'duplicate-hop fixture did not render')
+  await key('?', 'Slash', 8)
+  await until(`document.activeElement.matches('.walk .ask-more textarea')`, 'the distinct hop could not open its question box')
+  await cdp('Input.insertText', { text: '이 홉에서만 보이는 질문' })
+  await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+  await until('!!window.__answerWalkQuestion', 'the duplicate-hop question was not delivered')
+  await until(visible('.question-response .question-progress', '답변 대기 중'), 'the duplicate-hop question did not show its waiting row')
+  await ev(`(() => {
+    const doc = JSON.parse(window.__text)
+    const f = doc.findings.find((f) => f.id === 'sleep-already-aborted')
+    f.explain.steps.find((s) => s.id === 'walk-question-origin').hops.shift()
+    window.__replace(JSON.stringify(doc))
+  })()`)
+  await until(`document.querySelectorAll('.walk .step').length === 3`, 'removed hop remained in the walkthrough')
+  await until(`!document.querySelector('.walk .thread')?.textContent.includes('이 홉에서만 보이는 질문')`, 'the surviving hop inherited the question')
   if (logs.some((l) => l.startsWith('EXC'))) throw new Error(logs.join('\n'))
   console.log('ok walkthrough agent question waits and answers in place')
   process.exit(0)
