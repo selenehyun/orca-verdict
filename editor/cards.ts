@@ -512,10 +512,13 @@ function saveCardHeight() {
 }
 
 function resizeFindingCard(card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
-  const min = () => card.offsetHeight - body.offsetHeight + Math.min(48, body.scrollHeight)
+  const chromeHeight = () => card.offsetHeight - body.offsetHeight
+  const bodyMin = () => Math.min(48, body.scrollHeight)
+  const min = () => chromeHeight() + bodyMin()
   const max = () => Math.max(min(), Math.round(innerHeight * .85))
   const sync = () => {
-    card.style.setProperty('--finding-card-min', `${min()}px`)
+    card.style.setProperty('--finding-card-controls', `${chromeHeight()}px`)
+    card.style.setProperty('--finding-card-body-min', `${bodyMin()}px`)
     handle.setAttribute('aria-valuemin', String(min()))
     handle.setAttribute('aria-valuemax', String(max()))
     handle.setAttribute('aria-valuenow', String(card.offsetHeight))
