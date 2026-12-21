@@ -1,6 +1,7 @@
 #!/bin/sh
 # No symlinks, tsc, plugin test/check, frame entries, validate/release-entry, a stale MCP bundle check, the README check, then smoke; stops at the first failure. Run once before pushing.
 set -e
+export VERDICT_SKIP_MCP_POINTER=1
 cd "$(dirname "$0")/.."
 # Orca refuses to load or install a plugin that holds a symlink or submodule; validate does not say so.
 files=$(git ls-files -s)

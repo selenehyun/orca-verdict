@@ -4,8 +4,8 @@
 import { REVIEW_EXT, DATA_DIR, MCP_NAME, MCP_POINTER_PATH, STATUS_PREFIX } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { sameReview } from './merge'
-import { createHash } from 'node:crypto'
-import { access, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { access, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { constants } from 'node:fs'
 import { homedir } from 'node:os'
@@ -142,12 +142,15 @@ async function importReport(ws: Workspace, file: string): Promise<{ rel: string;
 /** Orca starts the manifest's MCP server without a plugin path, so its launcher reads this file to find mcp/server.mjs. */
 export const MCP_POINTER = join(homedir(), MCP_POINTER_PATH)
 async function recordMcpServer(): Promise<void> {
+  // A source checkout never redirects the installed MCP server, including a linked Git worktree.
+  if (await lstat(fileURLToPath(new URL('../.git', import.meta.url))).catch(() => undefined)) return
   await mkdir(join(homedir(), DATA_DIR), { recursive: true })
   await writeAtomic(MCP_POINTER, fileURLToPath(new URL('../mcp/server.mjs', import.meta.url)))
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
-  recordMcpServer().catch((e: Error) => console.warn(`${MCP_NAME}: could not write ${MCP_POINTER}: ${e.message}`))
+  // Orca's plugin host supplies the profile path on Node and Bun. Its test runner sets ORCA_PLUGIN_TEST_ROOT.
+  if (process.env.ORCA_USER_DATA_PATH && !process.env.ORCA_PLUGIN_TEST_ROOT && !process.env.VERDICT_SKIP_MCP_POINTER && MCP_POINTER_PATH) void recordMcpServer().catch((e: Error) => console.warn(`${MCP_NAME}: could not write ${MCP_POINTER}: ${e.message}`))
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
   const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string) => tabWs(panel) }
@@ -376,7 +379,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!tags) throw new Error(coded('handoff.olderTab')) // a tab from a build that sends no tags: only a reload helps
     const at = await tabAt(panel, tell, reachText)
     // The tab's text is not the file's: an agent write the tab has not shown yet (or a change since). Refused, not guessed.
-    if (!tags.includes(textTag(at.text))) throw new Error(coded('handoff.notThisFile', { files: at.file }))
+    if (!tags.includes(textTag(at.text))) {
+      if (tell) orca.panels.post('review.diskChanged', {}, { panel })
+      throw new Error(coded('handoff.notThisFile', { files: at.file }))
+    }
     return { file: at.file, ws: at.ws, text: at.text }
   }
   // Where the editor's file lives, found once when the tab opens: the one file in all local workspaces that holds the review,
@@ -436,6 +442,24 @@ export default function activate(orca: OrcaWorkerApi): void {
   // The file's text as checked against the tab's: the editor puts its tab back to it before the hand-off writes, and the
   // write merges anything that landed since (writeSubmitted), never overwrites it.
   orca.panels.handle('review.diskText', async ({ tags }, { panel }) => partsOf({ text: (await tabFile(panel.id, tags)).text }))
+  // Explicit recovery reads through the same workspace boundary as bind, without authorizing tab writes.
+  orca.panels.handle('review.reload', async (input, { panel }) => {
+    const { title, findingIds, id, draft } = unpack(input, panel.id, 'review.reload')
+    const bound = await boundOf(panel.id)
+    const known = bound && !bound.kept ? bound : undefined
+    const file = known?.file ?? await findReviewFile((await orca.host.call('workspace.list')).workspaces.filter(isLocal).map((w) => w.path), title, findingIds, id, [], true)
+    if (typeof file !== 'string') throw new Error(coded('handoff.noFile'))
+    const { text, ws } = await reachText(file, known?.real)
+    if (!parseReview(text).ok) throw new Error(coded('handoff.otherReview'))
+    let backup: string | undefined
+    if (draft !== text) {
+      if (!parseReview(draft).ok) throw new Error(coded('handoff.otherReview'))
+      backup = join(await realReviewsDir(ws.path), `review-draft-${randomUUID()}.json`)
+      await writeAtomic(backup, draft, 0o600)
+      await excludeReviews(ws.path, (m) => orca.log(m))
+    }
+    return partsOf({ text, ...(backup ? { backup } : {}) })
+  })
   orca.panels.handle('upload.part', (input, { panel }) => uploadPart(panel.id, input))
   orca.panels.handle('review.handoff', async (input, { panel }) => {
     const { tags, submitted, again, resend: resendUnknown } = unpack(input, panel.id, 'review.handoff')
@@ -698,23 +722,36 @@ export default function activate(orca: OrcaWorkerApi): void {
     const ws = await resolveWorkspace(orca).catch((e: Error) => e)
     if (ws instanceof Error) return codeOf(ws.message) === 'workspace.remote' ? notice(t('statusbar.remote'), textOf(ws.message), 'info') : notice(t('statusbar.noWorkspace'), t('statusbar.noWorkspaceHow'), 'info')
     // An open review editor whose file is in the focused workspace: back to it and its next finding.
+    const stale = new Map<string, string>()
+    let currentTab: { file: string; ws: Workspace; text: string; panel: string } | undefined
     for (const r of fresh()) {
       // By its verified file's owner only: another workspace's tab, or one not bound (asked to bind again), is not this click's.
       const bound = provenOf(r.panel)
       const owner = bound && (await ownerOf(bound.file))
       if (!bound) orca.panels.post('review.rebind', {}, { panel: r.panel })
       if (!owner || owner.id !== ws.id) continue
-      // The tab's bound file or its refusal, which ends the click (never a new round for another review on a guess): its own
-      // workspace for the open and the new round, the text checked against the tab for whether the round is over.
-      const { file, ws: home, text } = await tabFile(r.panel, r.review.tags)
+      const at = await tabFile(r.panel, r.review.tags).catch((e: Error) => {
+        if (!['handoff.notThisFile', 'handoff.reopen', 'handoff.rebind', 'handoff.olderTab'].includes(codeOf(e.message) ?? '')) throw e
+        stale.set(bound!.file, r.panel)
+      })
+      if (at) currentTab ??= { ...at, panel: r.panel }
+    }
+    if (currentTab && !stale.size) {
+      const { file, ws: home, text, panel } = currentTab
       if (doneRound(text)) return reviewAgain(home, file, text)
       await openInEditor(orca, home, relative(home.path, file))
-      orca.panels.post('review.focusNext', {}, { panel: r.panel })
+      orca.panels.post('review.focusNext', {}, { panel })
       return `Showing ${relative(ws.path, file)}`
     }
     // Not in another workspace nested in this one (a worktree kept in a subfolder): that one's review is its own click's.
     const { workspaces } = await orca.host.call('workspace.list')
     const { file: newest, t: newestAt } = (await newestReviewFile(ws.path, workspaces.filter(isLocal).map((w) => w.path).filter((p) => isInside(ws.path, p)))) ?? { file: undefined, t: 0 }
+    if (newest && stale.size) {
+      await openInEditor(orca, ws, relative(ws.path, newest))
+      const panel = stale.get(newest)
+      if (panel) orca.panels.post('review.reloadDisk', {}, { panel })
+      return `Opened ${relative(ws.path, newest)}`
+    }
     // A self-review newer than every review: a report is imported once, again when it changed; Markdown only goes to an agent.
     const report = await latestSelfReport(ws.path)
     const md = await latestSelfMarkdown(ws.path)

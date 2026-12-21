@@ -1,6 +1,7 @@
 // 리뷰 스킬 ▾ (src/skills.ts): the header button whose popover lists the review skills the agent session
 // reported, the run's chips (queued, running, done, failed) and the finding filter by skill. The list and
 // the run live in the review file (the MCP tools and the worker write them); this module only reads them.
+import { MCP_NAME } from '../src/build.mjs'
 import type { Finding, Review } from '../src/format'
 import { mergeSkills, runActive, type Skill, type SkillStatus } from '../src/skills'
 import type { SkillsWhere } from '../src/protocol'
@@ -237,7 +238,7 @@ function popover(r: Review): HTMLElement {
     const failed = (s && askFailed.get(askOf(s))) || place().failed
     if (failed && !pending) pop.append(h('p', { class: 'hint', role: 'alert' }, failed))
     else if (pending) pop.append(h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.loading')))
-    else if (s) pop.append(h('p', { class: 'hint' }, t('skills.askedBefore')))
+    else if (s) pop.append(h('p', { class: 'hint' }, t('skills.askedBefore', { server: MCP_NAME })))
     // Nothing to list and nothing on its way (no workspace for the background call): open the agent.
     const openFailed = host.openFailed()
     if (!s && !pending)

@@ -50,6 +50,8 @@ Save with `⌘S` while you review and the agent can answer your comments, in the
 
 **Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. If a run stops, it says why.
 
+If an open review gets behind the file on disk, **Reload from disk** opens the current version and keeps the previous tab contents in a draft file when they differ.
+
 To try the editor without an agent, open `examples/sample-en.orcareview` in Orca.
 
 ## Review a pull request
@@ -122,7 +124,7 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 
 ## How the MCP server is found
 
-Orca starts a plugin's MCP server with the manifest's `command` and `args`, unchanged, in the agent's working directory. It does not fill in the plugin's folder. So each time Verdict's worker starts, it writes the absolute path of its `mcp/server.mjs` to `~/.verdict/mcp-server`. The manifest's `node -e` launcher reads that file. If the file is missing, the launcher exits with a message that tells you to enable the plugin once. Verdict Dev uses its own pointer at `~/.verdict-dev/mcp-server`.
+The installed Verdict worker writes its server path to `~/.verdict/mcp-server` when Orca starts it. Verdict Dev's generated manifest points straight to its own server. If a Claude session is missing the server, enable it for Claude and the workspace in Orca's MCP Servers settings, start a fresh Claude terminal there, and check `/mcp` before refreshing **Review skills**.
 
 ## Developing Verdict
 

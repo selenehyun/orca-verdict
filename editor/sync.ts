@@ -7,7 +7,7 @@ import type { EditorSession } from 'orca/frame'
 // A decoded document encodes back to its exact text, so sending it makes Orca's buffer byte-identical to
 // the file (Orca marks the tab clean when the buffer equals the disk text it loaded).
 const raw = new WeakMap<ParseResult, string>()
-// The last text Orca handed the tab and the last one the tab sent: a file with either text is already in the tab.
+// The last outside text the tab saw and the last one it sent. Orca also decodes the tab’s own edit on acknowledgement.
 let decoded: string | undefined
 let encoded: string | undefined
 /** The last text from disk that parsed. */
@@ -18,10 +18,18 @@ const decodeText = (text: string): ParseResult => {
   // A decision the agent already has shows as handed over, whichever build wrote the file.
   const value = read.ok ? { ...read, review: settled(read.review) } : read
   raw.set(value, text)
-  decoded = text
   if (value.ok) onDisk = value.review
-  for (const done of waiting) done()
   return value
+}
+
+const mergedDisk = new WeakMap<ParseResult, ParseResult>()
+/** Observe the document the session actually delivered. Decoding also runs on merge inputs. */
+function observe(value: ParseResult) {
+  const disk = mergedDisk.get(value) ?? value
+  if (!disk.ok) return
+  decoded = raw.get(disk)
+  onDisk = disk.review
+  for (const done of waiting) done()
 }
 
 /** Whether the tab moved on since it sent `tags` (diskTags): Orca handed it a text from disk meanwhile, or does within `ms`
@@ -50,8 +58,10 @@ export const sameAsShown = (value: ParseResult, shown: Review | undefined) => va
  *  showing its own review meanwhile; an edit made before the write lands makes the tab dirty again and is
  *  merged as usual. */
 export async function revertToDisk(session: EditorSession<ParseResult>, diskText: string) {
-  session.change(decodeText(diskText))
+  const value = decodeText(diskText)
+  session.change(value)
   await session.flush()
+  if (session.value === value) observe(value)
 }
 
 /** The files the tab lists without their lines, with the review each one's places (saved ones and comment boxes) are on. Set
@@ -119,7 +129,6 @@ export function giveBack(session: EditorSession<ParseResult>, shown: Review | un
   dropSubmission()
   if (was?.away) return
   const review = shown ?? was?.now
-  // Orca's base is the text that does not parse: the next merge goes against the last one that did.
   if (!shown && was) kept = { ok: true, review: was.base }
   if (review) session.change({ ok: true, review })
   return review
@@ -128,29 +137,37 @@ export function giveBack(session: EditorSession<ParseResult>, shown: Review | un
 /** Documents Orca merged with the tab's unsaved edits (mergeResults): the places in them were carried already. */
 export const mergedHere = new WeakSet<ParseResult>()
 
-/** Documents of another review that took the file over unsaved edits: those are gone with theirs, which the person is told. */
-export const replaced = new WeakSet<ParseResult>()
-
-/** The base the tab's edits were last merged against while an outside version that did not parse was kept out (see merge). */
-let kept: ParseResult | undefined
 /** The only code that talks to Orca's document: decode, write back, merge outside writes. */
-export function start() {
+let kept: ParseResult | undefined
+export async function start(conflict: () => void = () => {}) {
   const document = orca.document
   if (!document) throw new Error('this file runs as a custom editor')
-  return document.session<ParseResult>({
+  decoded = encoded = undefined
+  onDisk = kept = undefined
+  const session = await document.session<ParseResult>({
     decode: (content) => (content.kind === 'text' ? decodeText(content.text) : { ok: false, errors: ['Expected a text document.'], text: '' }),
     encode: (value) => ({ kind: 'text', text: (encoded = raw.get(value) ?? (value.ok ? serializeReview(value.review) : value.text)) }),
     merge: (base, outside, mine) => {
-      // An outside version that does not parse leaves the tab's edits as they are (mergeResults) but becomes Orca's base:
-      // the next merge goes against the edits' real ancestor, kept here. A base that never parsed (the launcher's form)
-      // has none: the outside version stands in, so the tab's edits still win.
+      if (mine.ok && (!outside.ok || (base.ok && !sameReview(mine.review, outside.review)))) {
+        conflict()
+        throw new Error(coded('handoff.otherReview'))
+      }
       const from = base.ok ? base : (kept ?? (outside.ok ? outside : base))
-      kept = !outside.ok && mine.ok && from.ok ? from : undefined
-      // The tab's edits are of the review they were made on: another one that took the file gets none of them.
-      if (from.ok && outside.ok && mine.ok && !sameReview(from.review, outside.review)) return submission || replaced.add(outside), outside
+      kept = undefined
       const value = mergeResults(from.ok && outside.ok && mine.ok ? { ...from, review: sinceSent(from.review, outside.review, mine.review) } : from, outside, mine, held)
-      if (from.ok && outside.ok && mine.ok) mergedHere.add(value) // a side that did not parse merged nothing
+      if (from.ok && mine.ok && value.ok) {
+        const losingDecision = !submission && mine.review.findings.some((f) => !asSaid(f, find(from.review, f.id)) && !asSaid(f, find(value.review, f.id)))
+        if (losingDecision) {
+          conflict()
+          throw new Error(coded('handoff.otherReview'))
+        }
+        mergedHere.add(value)
+      }
+      mergedDisk.set(value, outside)
       return value
     }
   })
+  session.onReplace(observe)
+  observe(session.value)
+  return session
 }

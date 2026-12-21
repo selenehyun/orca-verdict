@@ -24,7 +24,9 @@ writeFileSync(join(root, 'src/a.ts'), 'one\nTWO\nthree\n')
 git('commit', '-q', '-am', 'change')
 
 // cwd = the workspace, as Orca starts a plugin's stdio server for an agent.
-const child = spawn('node', [server], { cwd: root, stdio: ['pipe', 'pipe', 'inherit'] })
+const home = join(root, 'home')
+mkdirSync(home)
+const child = spawn('node', [server], { cwd: root, env: { ...process.env, HOME: home, USERPROFILE: home }, stdio: ['pipe', 'pipe', 'inherit'] })
 let buf = ''
 const waiting = new Map()
 child.stdout.setEncoding('utf8') // a character split across chunks stays whole

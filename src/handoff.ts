@@ -66,8 +66,8 @@ export const holdsReview = (r: Review, title: string, ids: string[], id: string 
  *  workspaces that holds this review (holdsReview), and only when its text is one the tab last had from disk or wrote (`tags`,
  *  editor/sync.ts diskTags), else handoff.notThisFile. Orca gives the editor's frame no path, so with more than one such file
  *  nothing is picked, by focus or by text: all of them are returned and the person picks. Undefined when no file holds the
- *  review; a tab from a build that sends no tags is told to reload. */
-export async function findReviewFile(dirs: string[], title: string, ids: string[], id: string | undefined, tags: string[] | undefined): Promise<string | string[] | undefined> {
+ *  review; a tab from a build that sends no tags is told to reload. Explicit recovery may return a unique stale match for read-only access. */
+export async function findReviewFile(dirs: string[], title: string, ids: string[], id: string | undefined, tags: string[] | undefined, recover = false): Promise<string | string[] | undefined> {
   const hits = new Map<string, string>() // file → its text's tag
   for (const dir of new Set(dirs)) {
     for (const file of await reviewFiles(dir)) {
@@ -82,7 +82,7 @@ export async function findReviewFile(dirs: string[], title: string, ids: string[
   if (!tags) throw new Error(coded('handoff.olderTab'))
   if (hits.size > 1) return [...hits.keys()]
   const [[file, tag]] = [...hits]
-  if (!tags.includes(tag)) throw new Error(coded('handoff.notThisFile', { files: file }))
+  if (!recover && !tags.includes(tag)) throw new Error(coded('handoff.notThisFile', { files: file }))
   return file
 }
 
