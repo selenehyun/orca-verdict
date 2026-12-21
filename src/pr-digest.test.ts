@@ -58,6 +58,7 @@ test('digest: plain changes get no tags; the text stays under the cap and says h
   const plain = prDigest([{ path: 'README.md', hunks: [{ header: '@@ -1 +1 @@', lines: [del('Old'), add('New')] }] }])
   assert.deepEqual(plain.hunks[0].risks, [])
   assert.deepEqual(plain.gaps, [])
+  assert.deepEqual(prDigest([{ path: 'options.ts', hunks: [{ header: '@@ -1 +1 @@', lines: [add('export type Options = { retries: number }')] }] }]).gaps, [])
   const many: ReviewFile[] = Array.from({ length: 400 }, (_, i) => ({ path: `src/f${i}.md`, hunks: [{ header: '@@ -1 +1 @@', lines: [add('x')] }] }))
   const d = prDigest(many, 2000)
   assert.ok(d.text.length <= 2000, String(d.text.length))

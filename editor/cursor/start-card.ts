@@ -6,7 +6,7 @@ import { startKey, startRows, StartGate } from '../../src/cursor/pr-signals'
 import type { StartRow } from '../../src/pr-prompt'
 import { ledgerKey } from '../../src/cost'
 import { findingState, orderFindings } from '../../src/decisions'
-import { levelOf, type Review } from '../../src/format'
+import { fileStatus, levelOf, type Finding, type Review } from '../../src/format'
 import { t } from '../../src/i18n'
 
 export type StartCardHost = {
@@ -51,6 +51,13 @@ export function fileStart(review: Review, path: string): AnchorRef | null {
   // A deleted file has no new side: its old lines.
   const [side, line] = m[4] === '0' ? (['old', +m[1]] as const) : (['new', +m[3]] as const)
   return { kind: 'lines', path, side, line, endLine: line }
+}
+
+function findingHasLine(review: Review, finding: Finding): boolean {
+  const file = review.files.find((f) => f.path === finding.file)
+  if (!file) return false
+  const side = fileStatus(file) === 'deleted' ? 'oldNo' : 'newNo'
+  return !!file.hunks?.some((h) => h.lines.some((l) => l[side] === finding.line))
 }
 
 export function mountStartCard(host: StartCardHost): StartCardApi {
@@ -110,7 +117,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     }
     const now = host.review()
     if (!now || withFindings !== !!now.findings.length) return gate.wait()
-    const finding = withFindings ? orderFindings(now).find((f) => findingState(f) === 'undecided' && now.files.some((file) => file.path === f.file)) : undefined
+    const finding = withFindings ? orderFindings(now).find((f) => findingState(f) === 'undecided' && findingHasLine(now, f)) : undefined
     if (withFindings && !finding) return suppress('no-undecided-finding')
     const rows = finding
       ? [{ path: finding.file, name: levelOf(now, finding.severity).label, reason: finding.title, target: { kind: 'lines', path: finding.file, side: 'new', line: finding.line, endLine: finding.line } as const }]

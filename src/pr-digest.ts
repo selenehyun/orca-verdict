@@ -13,8 +13,8 @@ export function textId(text: string): string {
   return (h >>> 0).toString(36)
 }
 
-export type DigestHunk = { path: string; index: number; header: string; add: number; del: number; symbols: string[]; risks: Risk[] }
-/** A changed function or class in a source file with no changed test file for it and no test hunk naming it. */
+export type DigestHunk = { path: string; index: number; header: string; add: number; del: number; symbols: string[]; functions: string[]; risks: Risk[] }
+/** A changed function in a source file with no changed test file for it and no test hunk naming it. */
 export type TestGap = { path: string; index: number; symbol: string }
 export type PrDigest = { hunks: DigestHunk[]; gaps: TestGap[]; skipped: string[]; text: string }
 
@@ -57,28 +57,30 @@ const LINE_RISKS: [RiskTag, RegExp][] = [
 
 // Declarations on a changed line, and git's function context after the second `@@`.
 const DECLS = [
-  /\b(?:function\*?|class|interface|enum|type|def|fn|func)\s+(?:\([^)]*\)\s*)?([A-Za-z_$][\w$]*)/,
+  /\b(?:function\*?|def|fn|func)\s+(?:\([^)]*\)\s*)?([A-Za-z_$][\w$]*)/,
   /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/,
   /^\s*(?:(?:public|private|protected|static|async|override|readonly)\s+)*([A-Za-z_$][\w$]*)\s*\([^()]*\)\s*(?::\s*[^={]+)?\{\s*$/,
 ]
 const NOT_NAMES = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'function', 'constructor', 'else', 'do', 'try'])
 
-function declOf(text: string): string | undefined {
+const TYPE_DECL = /\b(?:class|interface|enum|type)\s+([A-Za-z_$][\w$]*)/
+
+function declOf(text: string, functionsOnly: boolean): string | undefined {
   for (const re of DECLS) {
     const m = re.exec(text)
     if (m && !NOT_NAMES.has(m[1])) return m[1]
   }
-  return undefined
+  return functionsOnly ? undefined : TYPE_DECL.exec(text)?.[1]
 }
 
-function symbolsOf(h: Hunk): string[] {
+function symbolsOf(h: Hunk, functionsOnly = false): string[] {
   const out = new Set<string>()
   const ctx = /^@@[^@]*@@\s*(.*)$/.exec(h.header)?.[1]
-  const fromCtx = ctx ? declOf(ctx) : undefined
+  const fromCtx = ctx ? declOf(ctx, functionsOnly) : undefined
   if (fromCtx) out.add(fromCtx)
   for (const l of h.lines) {
     if (l.type === 'ctx') continue
-    const s = declOf(l.text)
+    const s = declOf(l.text, functionsOnly)
     if (s) out.add(s)
   }
   return [...out]
@@ -113,7 +115,8 @@ export function prDigest(files: ReviewFile[], maxChars = DIGEST_MAX_CHARS): PrDi
     ;(f.hunks ?? []).forEach((h, index) => {
       const add = h.lines.filter((l) => l.type === 'add').length
       const del = h.lines.filter((l) => l.type === 'del').length
-      hunks.push({ path: f.path, index, header: h.header, add, del, symbols: CODE.test(f.path) ? symbolsOf(h) : [], risks: risksOf(f.path, h) })
+      const code = CODE.test(f.path)
+      hunks.push({ path: f.path, index, header: h.header, add, del, symbols: code ? symbolsOf(h) : [], functions: code ? symbolsOf(h, true) : [], risks: risksOf(f.path, h) })
     })
   }
 
@@ -124,7 +127,7 @@ export function prDigest(files: ReviewFile[], maxChars = DIGEST_MAX_CHARS): PrDi
   const seen = new Set<string>()
   for (const h of hunks) {
     if (TEST.test(h.path) || testKeys.has(testKey(h.path)) || testKeys.has(stem(h.path))) continue
-    for (const symbol of h.symbols) {
+    for (const symbol of h.functions) {
       const key = `${h.path}|${symbol}`
       if (seen.has(key) || tested.has(symbol)) continue
       seen.add(key)

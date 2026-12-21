@@ -171,6 +171,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   /** The hunk the person is studying: the dwelled one, a selection's, else the one at the middle of the view. */
   function studied(e: CursorEvent) {
+    if (host.walk()) return undefined
     if (e.kind === 'hunk-dwell') return prHunk(e.path, e.hunk)
     if (e.kind === 'rest') {
       const at = e.at
@@ -454,8 +455,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (arrived) engine.arrive()
     if (px !== null) engine.distance(px)
     if (!frame) return null
-    const line = frame.form === 'scroll-hint' && cue.kind === 'test-gap' ? cue.hint : frame.text
-    const words = line ? (frame.form === 'label' ? splitAside(line) : { text: line, aside: frame.aside }) : undefined
+    const words = frame.text ? (frame.form === 'label' ? splitAside(frame.text) : { text: frame.text, aside: frame.aside }) : undefined
     // Its words were dropped as a repeat of the card: the arrival shape alone.
     return { form: frame.form === 'label' && !words ? (cue.arrive ?? 'pointer') : frame.form, rect: frame.rect, edge: frame.edge, words }
   }
@@ -628,8 +628,8 @@ export function mountCursor(host: CursorHost): CursorApi {
       remember(e)
       draw()
       clearTimeout(askTimer)
-      // Quiet stays quiet: the uses are painted, nobody speaks.
-      if (level !== 'off') askTimer = window.setTimeout(() => void ask(e), 0)
+      // Diff selections can be answered at Minimal too.
+      if (level !== 'off' && (e.sel.where === 'code' || atLeast(level, 'normal'))) askTimer = window.setTimeout(() => void ask(e), 0)
       return
     }
     remember(e)
@@ -675,8 +675,11 @@ export function mountCursor(host: CursorHost): CursorApi {
       const h = studied(e)
       if (h && h.key === codeInView()?.key) lastStudied = h
     }
-    // A finding's old 8 s prompt would otherwise speak alongside the hunk summary.
-    if (e.kind === 'dwell' && atLeast(level, 'normal') && codeInView()) return draw()
+    // The prepared hunk summary takes the first finding hint's slot.
+    if (e.kind === 'dwell' && e.seconds === DWELL_S[0] && atLeast(level, 'normal')) {
+      const h = codeInView()
+      if (h && summaries.has(h.key) && engine.budget().speak) return draw()
+    }
     const ctx = ruleContext(e)
     const cues = rulesFor(e, ctx)
     if (e.kind === 'hunk-dwell' && !cues.length) debug(!atLeast(level, 'normal') ? `hunk-dwell-level-${level}` : 'hunk-dwell-no-prepared-summary')
@@ -797,12 +800,12 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (holdBack()) return false
     if (e.kind === 'hunk-dwell') return atLeast(level, 'normal') && e.seconds === DWELL_S[0]
     if (e.kind === 'rest') return atLeast(level, 'normal') && !!studied(e)?.tagged
-    return e.kind === 'select' && e.sel.where === 'code' && !!studied(e)
+    return e.kind === 'select' && (e.sel.where === 'code' ? !!studied(e) || (!!host.walk() && atLeast(level, 'normal')) : atLeast(level, 'normal'))
   }
 
   function testGapOnLeave() {
     const left = lastStudied
-    if (!left || left.key === codeInView()?.key) return
+    if (!left || host.walk() || left.key === codeInView()?.key) return
     lastStudied = undefined
     if (level !== 'active') return debug(`test-gap-level-${level}`)
     if (holdBack()) return debug('test-gap-blocked')
@@ -816,7 +819,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const target = line && firstChange(h.path, { lines: [line] })
     if (!line || !target) return debug('test-gap-no-quoted-basis')
     const text = t('cursor.testGap', { symbol: gap.symbol })
-    engine.offer([{ id: `test-gap:${h.key}`, form: 'label', target, text, hint: text, durationMs: 4000, priority: PRIORITY.hint, kind: 'test-gap', hunk: h.key, detail: { basis: line.text.trim(), reason: t('cursor.testGapReason') } }], 'rule')
+    engine.offer([{ id: `test-gap:${h.key}`, form: 'label', target, text, hint: text, durationMs: 4000, priority: PRIORITY.offscreen + 1, kind: 'test-gap', hunk: h.key, detail: { basis: line.text.trim(), reason: t('cursor.testGapReason') } }], 'rule')
   }
 
   /** A hunk centred and still for a moment: its 8 s dwell plan is asked now (it takes a few seconds
@@ -1177,11 +1180,11 @@ export function mountCursor(host: CursorHost): CursorApi {
       reveal: (ref) => host.reveal(ref),
       point: (ref) => {
         if (!anchors.rect(ref) || anchors.offscreen(ref)) return debug('start-card-finding-offscreen')
-        engine.offer([{ id: 'start-finding', form: 'pointer', target: ref, durationMs: 3500, priority: PRIORITY.hint }], 'rule')
+        engine.offer([{ id: 'start-finding', form: 'pointer', target: ref, durationMs: 3500, priority: PRIORITY.offscreen + 1 }], 'rule')
         draw()
       },
       // A modal or another key mode: the card's 1-3 and Esc step back.
-      blocked: () => host.blocked() || host.composing() || engine.typing,
+      blocked: () => host.blocked() || host.composing() || engine.typing || !!host.walk(),
       fast: () => fast,
       debug,
       view: () => anchors.view()

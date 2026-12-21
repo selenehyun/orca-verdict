@@ -118,7 +118,8 @@ common answer: the dot stays put.
 - studied hunk N for 8s (normal+): one summary label on the hunk's first changed lines.
 - pointer rests on a code line in a tagged hunk (normal+): one risk label there.
 - selected, double-clicked or copied: the app already answered (see "already shown by the app"); add
-  one label only when the digest or the hunk supports what the selection means here. Otherwise empty.
+  one label only when the digest or the hunk supports what the selection means here. For a card or
+  walkthrough selection, explain the selected text using only the visible finding and step. Otherwise empty.
 - typing, scrolling fast, scrolling stopped: empty.
 
 ## Warm-up
