@@ -2087,6 +2087,33 @@ if (process.argv[5] === 'gh') {
       await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1, modifiers })
       await sleep(500)
     }
+    await press('[data-anchor="btn.toPr"]')
+    await key('Escape', 'Escape')
+    await plusAt("if (code === 'HALF')", 8)
+    assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /\+9.*\+?10/)
+    assert.notEqual(await ghost(), draft, 'extending a range keeps its suggestion dismissed')
+    await key('Escape', 'Escape')
+    const unconfirmed = async (flag) => {
+      await ev(`(() => {
+        const review = JSON.parse(window.__text)
+        if (${flag}) review.findings[0].unconfirmed = true
+        else delete review.findings[0].unconfirmed
+        window.__replace(JSON.stringify(review))
+      })()`)
+      await sleep(450)
+    }
+    await unconfirmed(true)
+    await press('[data-anchor="btn.toPr"]')
+    await type('위치 미확인 지적의 초안')
+    await press('.file[aria-label="src/cart.ts"] button', '파일 코멘트')
+    assert.equal(await value(), '', 'a file comment is separate from an unconfirmed finding’s draft')
+    assert.equal(await ghost(), draft, 'the file comment can still suggest the same wording')
+    await press('[data-anchor="btn.toPr"]')
+    assert.equal(await value(), '위치 미확인 지적의 초안', 'the unconfirmed finding keeps its own draft')
+    await clear()
+    await key('Escape', 'Escape')
+    await key('Escape', 'Escape')
+    await unconfirmed(false)
     await plusAt("if (code === 'HALF')")
     await type('범위를 넓혀 확인할 내용')
     await plusAt("if (code === 'TEN') return Math.max", 8)

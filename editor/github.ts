@@ -122,7 +122,7 @@ export function markdown(src: string): HTMLElement {
 // ---- state ----
 /** The one inline box under the selected lines (or a file comment). What it is stays as it opened, whatever the PR does
  *  meanwhile: with `gh` a GitHub comment (its send waits while none can go), else a question to the agent about `quote`. */
-type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; anchor?: LineAnchor; quote?: { text: string; where?: string } }
+type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; anchor?: LineAnchor; quote?: { text: string; where?: string } }
 const textareaText = (text: string) => text.replace(/\r\n?/g, '\n')
 let host: HubHost
 let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
@@ -1167,7 +1167,8 @@ const composerKey = (c: Pick<Composer, 'path' | 'anchor' | 'gh' | 'finding'>) =>
 const dismissedSuggestions = new WeakSet<Composer>()
 function suggestionOf(c: Composer): string | undefined {
   const pr = c.gh && loadHere()?.pr
-  const finding = c.finding && r()?.findings.find((f) => f.id === c.finding && f.file === c.path)
+  const id = c.finding ?? c.suggestedFinding
+  const finding = id && r()?.findings.find((f) => f.id === id && f.file === c.path)
   if (!pr || !finding) return undefined
   const shown = diffShown(true)
   const evidence = !diffDiffers(shown, pr) ? { url: pr.url, headSha: pr.headSha, mergeBase: pr.mergeBaseError ? undefined : shown.mergeBase } : { url: pr.url, headSha: '' }
@@ -1245,7 +1246,7 @@ function composerEl(c: Composer): HTMLElement {
   return h(
     'section',
     { class: 'gh gh-compose', 'aria-label': t('gh.composeAria', { where }) },
-    h('header', { class: 'gh-th-head' }, gh ? ghMark() : null, h('span', { class: 'gh-where' }, title), c.finding && gh ? h('kbd', { class: 'gh-suggestion-key', 'aria-hidden': 'true' }, 'Tab') : null),
+    h('header', { class: 'gh-th-head' }, gh ? ghMark() : null, h('span', { class: 'gh-where' }, title), gh && (c.finding || c.suggestedFinding) ? h('kbd', { class: 'gh-suggestion-key', 'aria-hidden': 'true' }, 'Tab') : null),
     blocked ? h('p', { class: 'gh-banner warn', role: 'status' }, blocked) : null,
     textBox(key, t(posts ? 'gh.composePlaceholder' : 'gh.askPlaceholder'), primary, '', close, JSON.stringify([posts ? 'post' : 'ask', c.finding, c.quote]), c),
     h(
@@ -1293,14 +1294,15 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
     && (anchor.startLine ?? anchor.line) <= previous.line && (previous.startLine ?? previous.line) <= anchor.line
   const found = adjusted ? r()?.findings.find((f) => f.id === open.finding)
     : source ?? matches.find((f) => f.id === host.finding()) ?? (matches.length === 1 ? matches[0] : undefined)
-  const finding = posts ? found?.id : quote ? host.finding() : undefined
+  const finding = posts ? (anchor || source ? found?.id : undefined) : quote ? host.finding() : undefined
   const was = open && composerKey(open)
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
   // So does a comment when a question opens, and a question when a comment does: what the send key does is another thing there.
   const before = was && open.path === path && open.action === action && !!open.gh === posts && (posts ? adjusted : open.finding === finding) && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
-  const next: Composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(finding ? { finding } : {}), ...(quote ? { quote } : {}) }
+  const next: Composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(finding ? { finding } : {}), ...(!finding && found ? { suggestedFinding: found.id } : {}), ...(quote ? { quote } : {}) }
   const key = composerKey(next)
   if (adjusted && was !== key && before && desk.drafts.get(key)) return
+  if (adjusted && dismissedSuggestions.has(open)) dismissedSuggestions.add(next)
   desk.composer = next
   // A new range for the open box (shift-press, another drag) keeps what was typed.
   if (before && !desk.drafts.get(key)) {
