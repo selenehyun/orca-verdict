@@ -17,7 +17,7 @@ import { onFrame, bindSettles, ofTab, pendingActions, sent, tab, waits, whole, w
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
-import { acceptDiskUpdate, diskTags, giveBack, held, mergedHere, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
+import { acceptDiskUpdate, diskTags, giveBack, held, invalidateDiskRead, mergedHere, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, sameReview } from '../src/merge'
 import { diffSource } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
@@ -196,6 +196,7 @@ function checkLocale() {
 document.documentElement.lang = locale()
 let diskChanged = false
 const markDiskChanged = () => {
+  invalidateDiskRead()
   diskChanged = true
   queueMicrotask(() => review && render())
 }

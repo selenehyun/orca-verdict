@@ -17,6 +17,7 @@ let onDisk: Review | undefined
 let observedDisk: Review | undefined
 let diskRevision = 0
 export const diskVersion = () => diskRevision
+export const invalidateDiskRead = () => { diskRevision++ }
 const savedRequests = new Set<string>()
 export const requestWasSaved = (id: string) => savedRequests.has(id)
 const waiting = new Set<() => void>()
