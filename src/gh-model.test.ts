@@ -227,8 +227,14 @@ test('GitHub suggestions preserve literals, authored fixes, impact, and language
   const drafted = 'The parser rejects `a → b`. Could we accept that separator?'
   assert.equal(findingDraft({ ...finding, message: literal, commentDraft: drafted }), drafted)
   assert.equal(findingDraft({ ...finding, message: literal, commentDraft: 'A missing token produces a 500. Fix: Return 401 before querying the database.' }), 'A missing token produces a 500. Could we return 401 before querying the database?')
+  assert.equal(findingDraft({ ...finding, message: literal, commentDraft: 'The handler accepts the request → the job retries → the worker stalls.' }), 'The handler accepts the request, then the job retries, then the worker stalls.')
+  assert.equal(findingDraft({ ...finding, message: 'The state cannot transition from pending → failed.' }), 'The state cannot transition from pending → failed.')
+  assert.equal(findingDraft({ ...finding, message: literal, suggestion: '~~~\nFix: Use the legacy parser.\n~~~\nReturn the default value.' }), `${literal} Could we return the default value?`)
   assert.equal(findingDraft({ ...finding, message: '空入力では処理が失敗します。', suggestion: '既定値を使用してください。' }), '空入力では処理が失敗します。 既定値を使用してください。')
   assert.equal(findingDraft({ ...finding, message: 'The handler accepts an empty request.', consequence: 'The worker retries indefinitely and blocks valid requests behind it.', suggestion: 'Return an error before the handler enqueues the job and include the missing field in the response so callers can identify the invalid request and safely retry with the corrected payload instead of blindly retrying the original operation.' }), 'The handler accepts an empty request. The worker retries indefinitely and blocks valid requests behind it.')
+  const longFix = 'Return an error before the handler enqueues the job and include the missing field in the response so callers can identify the invalid request and safely retry with the corrected payload.'
+  const impact = 'The worker retries indefinitely and blocks valid requests behind it until a human removes the job.'
+  assert.equal(findingDraft({ ...finding, message: 'Empty requests pass validation.', consequence: impact, suggestion: longFix }), `Empty requests pass validation. ${impact} ${longFix}`)
 })
 
 test('GitHub suggestions use code context and exclude private review references', () => {

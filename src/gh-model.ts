@@ -458,14 +458,14 @@ function splitCommentFix(text: string): [string, string?] {
 }
 
 function scenarioProse(text: string): string {
-  // shortcut: common Korean chain endings, use an authored commentDraft for other phrasing
+  // shortcut: rewrite chains of three or more events, keep a single arrow as possible transition notation
   const chunks: string[] = []
   let start = 0
   for (const arrow of commentProse(text).matchAll(/→/g)) {
     chunks.push(text.slice(start, arrow.index).trim())
     start = arrow.index + 1
   }
-  if (!chunks.length) return text
+  if (chunks.length < 2) return text
   chunks.push(text.slice(start).trim())
   if (!/[가-힣]/.test(text)) return chunks.join(', then ')
   const last = chunks.pop()!.replace(/된다\.?$/, '됩니다.').replace(/한다\.?$/, '합니다.')
@@ -525,32 +525,33 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id],
     return !privateCommentContext.test(prose) && !label && !(prose.match(/[\w-]+/g) ?? []).some(isReviewId)
   }
   const draft = f.commentDraft && withoutLinkTargets(f.commentDraft, true)
+  let authoredCase: string | undefined
   if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && publicText(draft)) {
     const [body, fix] = splitCommentFix(draft)
-    if (!fix && !commentProse(draft).includes('→')) return draft
-    if (fix) {
-      const comment = [scenarioProse(body).trim(), fixQuestion(fix.trim())].filter(Boolean).join(' ')
-      if (comment.length <= commentLimit && !commentProse(comment).includes('→') && commentSentences(comment).length <= 3 && publicText(comment)) return comment
-    }
+    const scenario = scenarioProse(body).trim()
+    if (!fix && scenario === draft.trim()) return draft
+    const comment = [scenario, fix && fixQuestion(fix.trim())].filter(Boolean).join(' ')
+    if ((fix || /[?？]$/.test(scenario)) && comment.length <= commentLimit && commentSentences(comment).length <= 3 && publicText(comment)) return comment
+    authoredCase = scenario
   }
   const firstPublicSentence = (field?: string) => {
     const text = field && withoutLinkTargets(field.replace(commentCodeBlock, ''))
-    const sentence = text && !patchLine.test(text) && commentSentences(text).find((part) => !commentProse(part).includes('→') && publicText(part))
+    const sentence = text && !patchLine.test(text) && commentSentences(text).find(publicText)
     return sentence && (/[.!?。！？]$/.test(sentence) ? sentence : `${sentence}.`)
   }
   const [message, inlineFix] = splitCommentFix(f.message.replace(commentCodeBlock, ''))
   const result: string[] = []
   const fits = (sentence: string) => [...result, sentence].join(' ').length <= commentLimit
-  for (const sentence of new Set([firstPublicSentence(scenarioProse(message)), firstPublicSentence(f.consequence)])) {
+  for (const sentence of new Set([firstPublicSentence(authoredCase ?? scenarioProse(message)), firstPublicSentence(f.consequence)])) {
     if (sentence && fits(sentence)) result.push(sentence)
   }
   const suggestion = [f.suggestion, inlineFix].map((field) => {
     if (!field) return undefined
-    const [body, labelled] = splitCommentFix(field)
+    const [body, labelled] = splitCommentFix(field.replace(commentCodeBlock, ''))
     const fix = (labelled ?? body).trim()
     const prose = !rawCodeSuggestion.test(fix) && firstPublicSentence(fix)
     const question = prose && fixQuestion(prose)
-    return question && fits(question) && publicText(question) ? question : undefined
+    return question && fits(question) && publicText(question) ? question : prose && fits(prose) ? prose : undefined
   }).find(Boolean)
   const languageSample = (result.join(' ') || [f.message, f.consequence, f.suggestion, f.title].join(' ')).replace(inlineCommentCode, '')
   const next = suggestion || (/[가-힣]/.test(languageSample) ? commentQuestion : undefined)
