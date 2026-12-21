@@ -393,7 +393,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .summary-counts { display: flex; align-items: baseline; gap: 8px; color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; }
 .summary-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--orca-primary); }
 .summary-remaining { display: grid; gap: 8px; border-top: 1px solid var(--orca-border); margin-top: 16px; padding-top: 16px; }
-.summary-row { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-variant-numeric: tabular-nums; }
+.summary-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-variant-numeric: tabular-nums; }
 .summary details > summary { width: fit-content; color: var(--orca-muted-foreground); font-size: 12px; cursor: pointer; }
 .summary details > summary:hover { color: var(--orca-foreground); }
 .summary-files { max-height: 160px; overflow: auto; overscroll-behavior: contain; margin-top: 8px; padding: 8px; background: var(--orca-card); border-radius: var(--orca-radius); }
@@ -429,7 +429,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .cost-pop .warm { font-size: 11px; color: var(--orca-muted-foreground); }
 .cost-pop .hint { margin: 8px 0 0; font-size: 11px; color: var(--orca-muted-foreground); max-width: 46ch; }
 .summary .actions { display: flex; flex-wrap: wrap; gap: 16px; justify-content: flex-end; margin-top: 16px; }
-.summary .actions .btn { min-height: 32px; }
+.summary .primary { min-height: 32px; }
 .summary .send-review:disabled { opacity: .45; }
 .error { padding: 24px; overflow: auto; } .error li { font-family: var(--code-font); }
 /* GitHub PR sync (editor/github.ts). Threads are people's comments, not agent findings: a neutral rail, no

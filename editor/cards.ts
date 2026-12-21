@@ -891,7 +891,6 @@ export function renderSummary(r: Review) {
   }
   const first = s.undecided ? orderFindings(r).find((f) => !f.decision && needsDecision(f)) : undefined
   const nextFile = nextUncheckedFile(r, s.unopenedFiles, currentLine?.file ?? current()?.file)
-  const jumpFinding = () => { if (first) { cancel(); focusFinding(first.id) } }
   const jumpFile = (path: string) => { cancel(); showFile(path) }
   const hasWork = !!(first || nextFile)
   const handOff = button(sendLabel(t('summary.handOff')), {
@@ -913,10 +912,13 @@ export function renderSummary(r: Review) {
           ...(s.acceptedWithSuggestion ? [t('summary.suggested', { n: s.acceptedWithSuggestion })] : [])].join(' · ')
       ),
       hasWork ? h('div', { class: 'summary-remaining' },
-        first ? h('div', { class: 'summary-row' }, `${t('summary.undecided')} ${s.undecided}`) : null,
+        first ? h('div', { class: 'summary-row' },
+          `${t('summary.undecided')} ${s.undecided}`,
+          button(t('summary.undecidedJump'), { class: 'btn primary', 'data-autofocus': true }, () => { cancel(); focusFinding(first.id) })
+        ) : null,
         nextFile ? h('div', { class: 'summary-row' },
           t('summary.unseen', { n: s.unopenedFiles.length }),
-          first ? button(t('summary.nextUnchecked'), { class: 'link' }, () => jumpFile(nextFile)) : null
+          button(t('summary.nextUnchecked'), { class: first ? 'link' : 'btn primary', 'data-autofocus': !first }, () => jumpFile(nextFile))
         ) : null,
         nextFile ? h('details', { open: !!document.querySelector('.summary details[open]') },
           h('summary', {}, t('summary.showFiles', { n: s.unopenedFiles.length })),
@@ -930,9 +932,7 @@ export function renderSummary(r: Review) {
       renderHandoff(r),
       h('div', { class: 'actions' },
         button(t('action.cancel'), { class: 'link' }, cancel),
-        handOff,
-        hasWork ? button(t(first ? 'summary.undecidedJump' : 'summary.nextUnchecked'),
-          { class: 'btn primary', 'data-autofocus': true }, () => first ? jumpFinding() : jumpFile(nextFile)) : null
+        handOff
       )
     )
   )
