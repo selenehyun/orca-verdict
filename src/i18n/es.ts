@@ -32,6 +32,7 @@ export const es: Catalog = {
   'handoff.session': 'sesión {id}',
   'handoff.showTerminal': 'Mostrar terminal',
   'handoff.noSave': 'Entregado · no hace falta guardar',
+  'handoff.unrecorded': "Verdict no pudo guardar tus decisiones para la próxima revisión, así que los hallazgos que descartaste aquí pueden volver a aparecer.",
   'handoff.failed': '{error, select, none {No se pudo entregar al agente.} other {No se pudo entregar al agente: {error}.}} Para hacerlo tú, dile al agente de este espacio de trabajo: "Lee las decisiones con review_get_decisions y corrige solo las observaciones aceptadas."',
   'handoff.retryInWorkspace': 'Abre el espacio de trabajo de la revisión y vuelve a pulsarlo.',
   'handoff.notFocused': 'El espacio de trabajo de la revisión ({workspace}) no está abierto, así que no puede ir a la sesión anterior. Abre el espacio de trabajo de la revisión y vuelve a pulsarlo.',

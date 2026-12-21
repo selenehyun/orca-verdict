@@ -32,6 +32,7 @@ export const fr: Catalog = {
   'handoff.session': 'session {id}',
   'handoff.showTerminal': 'Afficher le terminal',
   'handoff.noSave': "Transmis · inutile d'enregistrer",
+  'handoff.unrecorded': "Verdict n'a pas pu garder vos décisions pour la prochaine revue : les remarques rejetées ici peuvent donc revenir.",
   'handoff.failed': "{error, select, none {Impossible de transmettre à l'agent.} other {Impossible de transmettre à l'agent : {error}.}} Pour le faire vous-même, dites à l'agent de cet espace de travail : « Lis les décisions avec review_get_decisions et corrige uniquement les remarques acceptées. »",
   'handoff.retryInWorkspace': "Ouvrez l'espace de travail de la revue, puis appuyez de nouveau.",
   'handoff.notFocused': "L'espace de travail de la revue ({workspace}) n'est pas ouvert : impossible de transmettre à la session précédente. Ouvrez l'espace de travail de la revue, puis appuyez de nouveau.",

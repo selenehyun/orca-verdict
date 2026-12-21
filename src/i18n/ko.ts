@@ -32,6 +32,7 @@ export const ko: Catalog = {
   'handoff.session': '세션 {id}',
   'handoff.showTerminal': '터미널 보기',
   'handoff.noSave': '에이전트에게 전달했어요. 따로 저장할 필요 없어요.',
+  'handoff.unrecorded': "다음 리뷰를 위해 판정을 기록하지 못해, 여기서 기각한 지적이 다시 나올 수 있어요.",
   'handoff.failed': '{error, select, none {에이전트에게 전달하지 못했어요.} other {에이전트에게 전달하지 못했어요: {error}.}} 직접 전달하려면 이 워크스페이스의 에이전트에게 "review_get_decisions로 판정을 읽고 수락한 지적만 고쳐 줘"라고 말하세요.',
   'handoff.retryInWorkspace': '리뷰 워크스페이스를 연 뒤 다시 눌러 주세요.',
   'handoff.notFocused': '리뷰 워크스페이스({workspace})가 열려 있지 않아 이전 세션에 전달할 수 없어요. 리뷰 워크스페이스를 연 뒤 다시 눌러 주세요.',

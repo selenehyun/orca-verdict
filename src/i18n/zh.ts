@@ -32,6 +32,7 @@ export const zh: Catalog = {
   'handoff.session': '会话 {id}',
   'handoff.showTerminal': '显示终端',
   'handoff.noSave': '已交付 · 无需保存',
+  'handoff.unrecorded': "未能为下次审查记录你的决定，因此在这里驳回的意见可能会在下次审查中再次出现。",
   'handoff.failed': '{error, select, none {无法交给智能体。} other {无法交给智能体：{error}。}}如需手动交付，请告诉此工作区的智能体：“用 review_get_decisions 读取判断，只修复已接受的意见。”',
   'handoff.retryInWorkspace': '请打开评审工作区后再按一次。',
   'handoff.notFocused': '评审工作区（{workspace}）未打开，无法交给之前的会话。请打开评审工作区后再按一次。',

@@ -6,12 +6,13 @@ import { REVIEW_EXT, MCP_NAME } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
-import { type Handoff, type HandoffResult, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
+import { type Handoff, type HandoffResult, isPrForm, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
 import { coded, codeOf } from './i18n'
 import type { Grows, Uploaded } from './protocol'
 import { ASKS, IDLE, typable } from './skills'
 import { mergeReview, type Named, promptReview, sameFinding, sameReview } from './merge'
 import { canAskAgain, handedOver, needsDecision, newSend, resend, stillToSend, submissionKey } from './decisions'
+import { branchOf, onBranch } from './ledger-io'
 import { ToolError, updateReview } from '../mcp/tools'
 
 /** The one prompt every fixing agent gets. Short and stable: the review file says the rest. It names the review, not only the
@@ -36,12 +37,12 @@ export const CONVERT_PROMPT = (dir: string, files: string[], id: string) =>
     'Do not change code, commit or post anything: Verdict opens the review by itself once it exists.'
   ].join(' ')
 
-/** 다시 리뷰 요청: the same agent session reviews the branch again as a new round, linked to the last one. */
+/** 다시 리뷰 요청: the same agent session reviews the branch again as a new round, linked to the last one: by id, and by its file, whose name or folder need not be its id's. */
 export const AGAIN_PROMPT = (file: string, id: string, previous: string | undefined) =>
   [
     `The human judged the code review ${file} and the fixes are in. Review this branch again, as it is now (HEAD and the working tree), as a new round.`,
     `Call the ${MCP_NAME} MCP tool review_get_ledger first: the decisions the person already made on this branch carry over, and review_create drops findings they already dismissed or decided unless their place changed.`,
-    `Then call review_create with id "${id}"${previous ? ` and previous "${previous}" (the earlier round)` : ''}, with the same v4 fields as before (basis, reach, quote, kind, confidence, agreedBy).`,
+    `Then call review_create with id "${id}"${previous ? ` and previous "${previous}" (the earlier round)` : ''}, previousPath "${file}", with the same v4 fields as before (basis, reach, quote, kind, confidence, agreedBy).`,
     'Do not change code, commit or post anything: Verdict opens the new round by itself once it exists.'
   ].join(' ')
 
@@ -53,8 +54,7 @@ async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, foun
   for (const e of await readdir(root, { withFileTypes: true }).catch(() => [])) {
     if (--budget.n < 0) break
     if (typable(e.name) !== e.name) continue // prompts name the file by its path
-    // open-pull-request is the open-PR form (review.openPr), not a review.
-    if (e.isFile() && e.name.endsWith(REVIEW_EXT) && e.name !== `open-pull-request${REVIEW_EXT}`) found.push(join(root, e.name))
+    if (e.isFile() && e.name.endsWith(REVIEW_EXT)) found.push(join(root, e.name))
     else if (e.isDirectory() && depth > 0 && !SKIP.has(e.name) && (!e.name.startsWith('.') || e.name === '.orca')) await reviewFiles(join(root, e.name), depth - 1, budget, found)
   }
   return found
@@ -98,21 +98,23 @@ export async function newestReviewFile(root: string, nested: string[] = []): Pro
   const files = (await reviewFiles(root)).filter((file) => !nested.some((dir) => isInside(dir, file)))
   // One deleted since the walk is passed over.
   const dated = await Promise.all(files.map((file) => stat(file).then((x) => [{ file, t: x.mtimeMs }], () => [])))
-  return dated.flat().sort((a, b) => b.t - a.t)[0]
+  // The open-PR form (review.openPr) is no review; told by its text, since a review may have any name.
+  for (const x of dated.flat().sort((a, b) => b.t - a.t)) if (!isPrForm(await readFile(x.file, 'utf8').catch(() => ''))) return x
+  return undefined
 }
 
 /** Puts the editor's submitted review on disk, so the agent reads it without the person pressing ⌘S.
  *  `base` is the file as the editor last loaded it: when the disk moved on since (an agent answered
  *  meanwhile), the two are merged by id as editor/sync.ts does, never overwritten. Once the file holds submission `send` it is
  *  written: asked again, nothing of it taken away since comes back. */
-export async function writeSubmitted(file: string, mine: string, base: string, send?: string): Promise<Review> {
+export async function writeSubmitted(file: string, mine: string, base: string, send?: string, root?: string): Promise<Review> {
   const [b, m] = [parseReview(base), parseReview(mine)]
   if (!b.ok || !m.ok) throw new Error(coded('handoff.notSubmitted'))
   const baseText = serializeReview(b.review)
   // Through updateReview: an agent write landing while this one is made is merged too, not overwritten.
   // Submitted, whatever the agent's status said meanwhile: its `done` answered the decisions before these. Only the decisions
   // this submission carries go: one another tab saved meanwhile stays the draft it is, and one undone since stays undone (mergeReview).
-  return updateReview(file, (disk) => {
+  return updateReview(file, async (disk) => {
     if (!sameReview(b.review, disk)) throw new Error(coded('handoff.otherReview')) // a new round took the file: nothing is written
     if (send && disk.sends?.includes(send)) return disk
     const merged: Review = serializeReview(disk) === baseText ? m.review : { ...mergeReview(b.review, disk, m.review), status: 'submitted' }
@@ -128,7 +130,9 @@ export async function writeSubmitted(file: string, mine: string, base: string, s
         !kept(was?.explain?.answers ?? [], f.explain?.answers ?? [], now?.explain?.answers ?? [])
     })
     if (lost || !kept(b.review.notes, m.review.notes, merged.notes)) throw new Error(coded('handoff.notSubmitted'))
-    return send && !merged.sends?.includes(send) ? { ...merged, sends: [...(merged.sends ?? []), send].slice(-SENDS) } : merged
+    const branch = disk.branch ?? merged.branch ?? (root && onBranch(merged) ? await branchOf(root, merged, 'submit').catch(() => undefined) : undefined)
+    const saved = branch ? { ...merged, branch } : merged
+    return send && !merged.sends?.includes(send) ? { ...saved, sends: [...(merged.sends ?? []), send].slice(-SENDS) } : saved
   }).catch((e: unknown) => {
     if (e instanceof Error && (codeOf(e.message) === 'handoff.otherReview' || codeOf(e.message) === 'handoff.notSubmitted')) throw e
     const detail = e instanceof ToolError ? undefined : e instanceof Error ? e.message : String(e)
@@ -244,6 +248,7 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
       return left
     }
     const now = await stillHolds(file, handed, { pollMs: poll })()
+    if (!sameReview(handed, now)) throw new Error(coded('handoff.otherReview'))
     let next = look(now)
     handed = next === key ? now : await update((r) => mark(r, (next = look(r))))
     key = next

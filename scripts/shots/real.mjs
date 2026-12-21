@@ -3747,6 +3747,13 @@ if (process.argv[5] === 'popup') {
   await ev(`document.querySelector('.summary [data-anchor="handoff.check"]')?.click()`)
   await sleep(800)
   check(await ev(`window.__sent.length === 1 && window.__sent[0].again === true && !!document.querySelector('.summary [data-anchor="handoff.check"]')`), 'asked again with no answer: 확인 still waits, the old record is not this delivery')
+  // It arrives, but its dismissals could not be kept for the next review: the open dialog stays and says so.
+  await ev(`window.__pon['handoff.done'].forEach((f) => f({ result: { ...${JSON.stringify(handoff)}, key: ${JSON.stringify(delivering.key)}, file: 'x' }, unrecorded: true }))`)
+  await sleep(500)
+  check(await ev(`!!document.querySelector('.summary .handoff .warn')?.textContent`), 'decisions not kept for the next review: the finish dialog says so')
+  await ev(`window.__pon['handoff.done'].forEach((f) => f({ of: { id: 'another', title: 'Another', findings: [] }, result: { ...${JSON.stringify(handoff)}, key: ${JSON.stringify(delivering.key)}, file: 'x' }, unrecorded: true }))`)
+  await sleep(500)
+  check(await ev(`!document.querySelector('.summary .handoff .warn') && !document.body.textContent.includes("Verdict couldn't keep your decisions")`), 'decisions of another review not kept: this tab does not say so')
   await key('Escape', 'Escape')
   // The cursor off (check.sh runs this scene so): no paid director call, whatever happened above.
   if (level === 'off') check(!(await ev('window.__opens ?? 0')), 'with the cursor off no director opens')

@@ -558,7 +558,7 @@ async function nextTab(store: Map<string, unknown>, disk: Review, file = `/a/r${
 
 test('a submission whose tab went before the worker wrote it comes back when its file is opened again, until the file has it', async () => {
   const id = 'post-not-idempotent'
-  const base = { ...parse(text), sends: ['s0'] }
+  const base = { ...parse(text), branch: 'feature', sends: ['s0'] }
   const accepted = reduce(base, { type: 'accept', ids: [id], at }).review
   const sent = reduce({ ...accepted, notes: [...accepted.notes, { ...accepted.notes[0]!, id: 'n9', text: '메모' }] }, { type: 'submit', at, send: 's1' }).review
   const f = (r: Review | undefined, x: string) => r?.findings.find((y) => y.id === x)
@@ -571,6 +571,7 @@ test('a submission whose tab went before the worker wrote it comes back when its
   }
   // Another review in the file gets nothing, and the copy waits for its own.
   assert.equal((await nextTab(store, { ...base, id: 'r9', findings: base.findings.map((x) => ({ ...x, title: 'Other', message: 'Other' })) })).back, undefined)
+  assert.equal((await nextTab(store, { ...base, branch: 'release' })).back, undefined)
   assert.notEqual(store.size, 0)
   // Saved: the file names it.
   assert.equal((await nextTab(store, { ...disk, sends: ['s1'] })).back, undefined)

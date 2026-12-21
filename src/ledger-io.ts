@@ -5,8 +5,8 @@ import { appendFile, lstat, mkdir, readdir, readFile, realpath, stat } from 'nod
 import { dirname, join, resolve } from 'node:path'
 import { writeAtomic } from './ask-reply'
 import { compareSaid, decidedAt, handedOver, type Said, time, unchanged } from './decisions'
-import { DIFF, gitHead, isSafeRef, lineOf, literal, parseUnifiedDiff, run as git } from './git'
-import { type DismissReason, type Finding, isRepoPath, parseReview, readHead, type Review } from './format'
+import { DIFF, isSafeRef, lineOf, literal, parseUnifiedDiff, run as git } from './git'
+import { type DismissReason, type Finding, isPrForm, isRepoPath, parseReview, readHead, REVIEW_ID_RE, type Review } from './format'
 import { repeatsCard } from './cursor/interact'
 
 export const reviewsDirOf = (root: string) => join(root, '.orca', 'reviews')
@@ -51,39 +51,75 @@ async function addExclude(root: string): Promise<void> {
   const own = prefix.replace(/[\\*?[\]]/g, '\\$&').replace(/^[#!]/, '\\$&')
   await appendFile(file, `${text && !text.endsWith('\n') ? '\n' : ''}${own}.orca/reviews/\n`)
 }
-const isBranch = (root: string, b: string) => isSafeRef(b) && b !== 'HEAD' && git(root, ['rev-parse', '--verify', '-q', `refs/heads/${b}`]).then(() => true, () => false)
+const refCommit = (root: string, ref: string) => git(root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`], [0, 1]).then(lineOf)
+const isBranch = (root: string, b: string) => isSafeRef(b) && b !== 'HEAD' && refCommit(root, `refs/heads/${b}`).then(Boolean)
 /** The local branch `ref` names, as git reads a name (so a review's ledger is of the branch its diff was read from): `refs/heads/x`
- *  is the branch `x`, and only without one the branch called `refs/heads/x`; a doubled prefix likewise. */
+ *  is the branch `x`, and only without one the branch called `refs/heads/x`. */
 async function localBranch(root: string, ref: string): Promise<string | undefined> {
   const short = ref.startsWith(HEADS) ? ref.slice(HEADS.length) : undefined
   for (const b of [short, ref]) if (b && (await isBranch(root, b))) return b
-  return short && localBranch(root, short)
+  return undefined
 }
 const HEADS = 'refs/heads/'
 /** A ledger's branch as git is asked for it: in full, since `refs/heads/x` alone would be read as `x`. */
-const tipRef = async (root: string, branch: string) => ((await isBranch(root, branch)) ? HEADS + branch : branch)
-const bare = (ref: string) => ref.replace(/^(refs\/heads\/)+/, '')
-/** Which branch's ledger, by one rule for every reader and writer:
- *  - `ref`, a branch a call or a review file names: the local branch it names, else the name without its `refs/heads/`;
- *  - `head`, the head of a review being recorded or checked: the local branch it names, else the checkout's branch (the
- *    review was read there), else (a detached HEAD) the head without its `refs/heads/`;
- *  - neither: the checkout's branch. */
-export async function ledgerBranch(root: string, o: { ref?: string; head?: string } = {}): Promise<string> {
-  const named = o.ref ?? o.head
-  const local = named && named !== 'HEAD' && isSafeRef(named) ? await localBranch(root, named) : undefined
-  if (local) return local
-  if (o.ref !== undefined) return bare(o.ref)
-  const b = lineOf(await git(root, ['symbolic-ref', '-q', 'HEAD']).catch(() => ''))
-  return b.startsWith(HEADS) ? b.slice(HEADS.length) : o.head && isSafeRef(o.head) ? bare(o.head) : 'HEAD'
+const tipRef = async (root: string, branch: string) => (!isSafeRef(branch) || (await isBranch(root, branch)) ? HEADS + branch : branch)
+/** One prefix only, as git reads it: what is left of `refs/heads/refs/heads/x` is another branch than `x`. */
+const bare = (ref: string) => (ref.startsWith(HEADS) ? ref.slice(HEADS.length) : ref)
+const named = async (root: string, ref?: string) => (ref && ref !== 'HEAD' && isSafeRef(ref) ? localBranch(root, ref) : undefined)
+/** The checkout as one moment: its branch (none on a detached HEAD or outside git), then the commit of that very branch. On a
+ *  detached HEAD the ref is looked at again once the commit is read, and both are read once more when it changed. A git error throws. */
+export type Checkout = { branch?: string; commit: string }
+export async function checkout(root: string): Promise<Checkout> {
+  const symref = () => git(root, ['symbolic-ref', '-q', 'HEAD'], [0, 1]).then(lineOf)
+  let ref = await symref().catch((e: Error) => {
+    if (/not a git repository/i.test(e.message)) return undefined
+    throw e
+  })
+  if (ref === undefined) return { commit: '' }
+  const read = (at: string) => git(root, ['rev-parse', '--verify', '-q', `${at || 'HEAD'}^{commit}`], at ? [0, 1] : [0]).then(lineOf)
+  let commit = await read(ref)
+  if (!ref && (ref = await symref())) commit = await read(ref)
+  return { ...(ref.startsWith(HEADS) ? { branch: ref.slice(HEADS.length) } : {}), commit }
+}
+const lines = (out: string) => out.split('\n').filter(Boolean)
+/** Which branch's ledger a call means: the local branch `ref` names, else the name without its `refs/heads/`; without one the
+ *  checkout's branch, on a detached HEAD `HEAD`'s own. */
+export const ledgerBranch = async (root: string, ref?: string): Promise<string> => (ref === undefined ? ((await checkout(root)).branch ?? 'HEAD') : ((await named(root, ref)) ?? bare(ref)))
+const SHA = /^[0-9a-f]{7,64}$/
+/** The commit a review is of; none for plain files. */
+export const commitOf = (r: Pick<Review, 'repo'>) => [readHead(r.repo), r.repo?.head].find((c) => !!c && SHA.test(c))
+/** Which branch's ledger keeps a review's decisions, the same one for good: the one it was made on (`branch`, `HEAD` for a detached
+ *  HEAD). An older review without it: the branch its head names; else undefined, never the checkout's branch on a guess.
+ *  `making`: the review is being made in this checkout, so it is the checkout's, unless its commit is not on that branch.
+ *  `'submit'`: the write that submits an older review, which then keeps the answer (handoff.ts writeSubmitted): also the only
+ *  local branch that holds its commit. */
+export async function branchOf(root: string, r: Pick<Review, 'branch' | 'repo'>, making?: Checkout | 'submit'): Promise<string | undefined> {
+  if (r.branch) return r.branch
+  const head = r.repo?.head ?? 'HEAD'
+  const known = await named(root, head)
+  if (known) return known
+  const name = isSafeRef(head) && head !== 'HEAD' && !SHA.test(head) && !/[~^]|@\{/.test(head) ? bare(head) : undefined
+  if (typeof making !== 'object' && name && !(await git(root, ['rev-parse', '--verify', '-q', head], [0, 1]).then(lineOf))) return name // a deleted branch, whichever holds its commit by now
+  if (!making) return undefined
+  const sha = commitOf(r)
+  if (making !== 'submit') {
+    const here = making.branch
+    if (!here && !name) return 'HEAD'
+    // Without a commit: plain files, or before the first commit.
+    if (here && (sha ? making.commit && lineOf(await git(root, ['merge-base', sha, making.commit], [0, 1])).startsWith(sha) : head === 'HEAD')) return here
+  }
+  const on = sha ? lines(await git(root, ['for-each-ref', '--format=%(refname)', `--contains=${sha}`, HEADS])) : []
+  return on.length === 1 ? on[0]!.slice(HEADS.length) : making === 'submit' ? undefined : name
 }
 
 export const ledgerPath = (root: string, branch: string) => join(reviewsDirOf(root), ledgerName(branch))
+/** Its file, then the one of before names were one-to-one, which `feature/x` and `feature__x` shared: read only when it holds the branch. */
+const ledgerPaths = (root: string, branch: string) => LEDGER_PREFIX ? [ledgerPath(root, branch)] : [ledgerPath(root, branch), join(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, '__').replace(/^\.+/, '_')}.decisions.json`)]
 /** The branch's ledger, empty when there is none. One that is there but cannot be read throws: taken as empty, the
  *  next write would replace every decision in it. */
 export async function readLedger(root: string, branch: string): Promise<Ledger> {
-  // Before names were one-to-one, `feature/x` and `feature__x` shared a file: the old name is read only when it holds this branch.
   const own = ledgerPath(root, branch)
-  for (const file of LEDGER_PREFIX ? [own] : [own, join(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, '__').replace(/^\.+/, '_')}.decisions.json`)]) {
+  for (const file of ledgerPaths(root, branch)) {
     const l = await ledgerFile(file)
     if (l?.branch === branch) return migrate(root, l)
     if (l && file === own) throw unreadable(file, `it is not the ledger of ${branch}`)
@@ -92,20 +128,25 @@ export async function readLedger(root: string, branch: string): Promise<Ledger> 
 }
 const unreadable = (file: string, why: string) => new Error(`the decision ledger ${file} cannot be read (${why}); repair it, or delete it to start over`)
 /** A ledger file as written (entries checked), undefined when there is none. */
-async function ledgerFile(file: string): Promise<Ledger | undefined> {
-  const raw = await readFile(file, 'utf8').catch((e: Error & { code?: string }) => {
-    if (e.code === 'ENOENT' || e.code === 'ENAMETOOLONG') return '' // a long branch's old name never was a file
+async function ledgerFile(file: string, history = false): Promise<Ledger | undefined> {
+  const raw = await lstat(file).then((st) => {
+    if (!st.isFile()) throw new Error('expected a regular file')
+    return readFile(file, 'utf8')
+  }).catch((e: Error & { code?: string }) => {
+    if (e.code === 'ENOENT' || e.code === 'ENAMETOOLONG') return undefined // a long branch's old name never was a file
     throw unreadable(file, e.message)
   })
-  if (!raw) return undefined
+  if (raw === undefined) return undefined
   let l: Ledger | null
   try {
     l = JSON.parse(raw) as Ledger | null
   } catch (e) {
     throw unreadable(file, (e as Error).message)
   }
-  if (!l || typeof l.branch !== 'string' || !Array.isArray(l.entries)) throw unreadable(file, 'it is not a decision ledger')
-  return { ...emptyLedger(l.branch), entries: l.entries.filter((e) => e && typeof e.file === 'string' && typeof e.title === 'string'), ...(Array.isArray(l.migrated) ? { migrated: l.migrated.filter((m) => typeof m === 'string') } : {}), ...(l.dropped && typeof l.dropped === 'object' ? { dropped: Object.fromEntries(Object.entries(l.dropped).filter(([, at]) => typeof at === 'string')) } : {}) }
+  const valid = (e: LedgerEntry) => e && [e.id, e.file, e.title, e.at].every((value) => typeof value === 'string')
+  if (!l || typeof l.branch !== 'string' || !Array.isArray(l.entries) || (!history && !l.entries.every((e) => valid(e) && typeof e.commit === 'string'))) throw unreadable(file, 'it is not a decision ledger')
+  const entries = history ? l.entries.filter((e) => valid(e) && Number.isFinite(e.line) && (e.state === 'dismissed' || e.state === 'chosen') && [e.reason, e.text, e.choice, e.undoneAt].every((value) => value === undefined || typeof value === 'string')) : l.entries
+  return { ...emptyLedger(l.branch), entries, ...(Array.isArray(l.migrated) ? { migrated: l.migrated.filter((m) => typeof m === 'string') } : {}), ...(l.dropped && typeof l.dropped === 'object' ? { dropped: Object.fromEntries(Object.entries(l.dropped).filter(([, at]) => typeof at === 'string')) } : {}) }
 }
 /** Before ledgerBranch, a review of `refs/heads/feature` could be recorded under that full name (a detached checkout), or
  *  under `refs/heads/refs/heads/feature`. Such a ledger is merged into the branch's own once, and the merge is recorded in
@@ -118,7 +159,7 @@ async function migrate(root: string, l: Ledger): Promise<Ledger> {
     if (next.migrated?.includes(old)) continue
     const from = await ledgerFile(ledgerPath(root, old)).catch(() => undefined)
     if (from?.branch !== old || (await isBranch(root, old))) continue
-    copies ??= await reviewCopies(root)
+    copies ??= (await reviewCopies(root)).filter((review) => !review.branch || review.branch === l.branch)
     const ids = new Set(from.entries.map((e) => e.id))
     const settled = copies.flatMap(settledOf).filter((x) => ids.has(x.id) && dated(x.at))
     next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies!, e)), settled, await datesOf(root, [...next.entries, ...from.entries])).ledger, migrated: [...(next.migrated ?? []), old] }
@@ -149,19 +190,47 @@ export async function nearbyDecisions(root: string, path: string, line: number, 
   const nearby = (f: { file: string; line: number; endLine?: number }) => f.file === path && (f.endLine ?? f.line) >= line - 5 && f.line <= end + 5
   const [copies, ledgers] = await Promise.all([
     reviewCopies(root),
-    Promise.all(files.filter((f) => f.isFile() && f.name.startsWith(LEDGER_PREFIX) && f.name.endsWith('.decisions.json')).map((f) => ledgerFile(join(dir, f.name)).catch(() => undefined)))
+    Promise.all(files.filter((f) => f.isFile() && f.name.startsWith(LEDGER_PREFIX) && f.name.endsWith('.decisions.json')).map((f) => ledgerFile(join(dir, f.name), true).catch(() => undefined)))
   ])
+  const owners = new Map<string, Promise<string | undefined>>()
+  await Promise.all(copies.map(async (r) => {
+    const head = r.repo?.head
+    if (r.branch || !head || head === 'HEAD') return
+    const owner = owners.get(head) ?? branchOf(root, r).catch(() => undefined)
+    owners.set(head, owner)
+    r.branch = await owner
+  }))
+  const withdrawn = new Map<string, number>()
+  const key = (branch: string | undefined, id: string) => `${branch ?? ''}\0${id}`
+  const remember = (branch: string | undefined, id: string, at: string) => {
+    const k = key(branch, id)
+    const stamp = time(at)
+    if (stamp > (withdrawn.get(k) ?? -Infinity)) withdrawn.set(k, stamp)
+  }
+  for (const r of copies) if (r.status !== 'open') for (const { id, at } of settledOf(r)) remember(r.branch, id, at)
+  for (const l of ledgers) if (l) for (const [id, at] of Object.entries(l.dropped ?? {})) remember(l.branch, id, at)
+  const visible = (branch: string | undefined, id: string, at: string, accepted = false) => {
+    const back = withdrawn.get(key(branch, id))
+    return back === undefined || (accepted ? time(at) >= back : time(at) > back)
+  }
   const fromReviews = copies.flatMap((r) => r.findings.filter(nearby).flatMap((f) => {
     const d = f.decision
-    return d ? [{ id: entryId(r, f), title: f.title, state: d.state, line: f.line, date: d.at, ...(d.reason ? { reason: d.reason } : {}), ...(d.text || d.choice ? { text: d.text || d.choice! } : {}) }] : []
+    const id = entryId(r, f)
+    const when = decidedAt(f)
+    return d && visible(r.branch, id, when, d.state === 'accepted' && !d.choice) ? [{ id, title: f.title, state: d.state, line: f.line, date: d.at, when, ...(d.reason ? { reason: d.reason } : {}), ...(d.text || d.choice ? { text: d.text || d.choice! } : {}) }] : []
   }))
-  const fromLedgers = ledgers.flatMap((l) => (l?.entries ?? []).filter(nearby).map((e) => ({
-    id: e.id, title: e.title, state: e.state === 'chosen' ? 'accepted' as const : 'dismissed' as const, line: e.line, date: e.at,
+  const fromLedgers = ledgers.flatMap((l) => (l?.entries ?? []).filter((e) => nearby({ file: e.file, line: e.line }) && visible(l?.branch, e.id, since(e))).map((e) => ({
+    id: e.id, title: e.title, state: e.state === 'chosen' ? 'accepted' as const : 'dismissed' as const, line: e.line, date: e.at, when: since(e),
     ...(e.reason ? { reason: e.reason } : {}), ...(e.text || e.choice ? { text: e.text || e.choice! } : {})
   })))
-  const records = [...fromReviews, ...fromLedgers].sort((a, b) => time(b.date) - time(a.date))
-  return [...new Map(records.slice().reverse().map((d) => [d.id, d])).values()].reverse().slice(0, 8)
-    .map(({ id: _id, title, text, ...rest }) => ({ ...rest, title: title.slice(0, 300), ...(text ? { text: text.slice(0, 500) } : {}) }))
+  const records = [...fromReviews, ...fromLedgers].sort((a, b) => time(b.when) - time(a.when))
+  const seen = new Set<string>()
+  return records.filter(({ id }) => {
+    if (seen.has(id)) return false
+    seen.add(id)
+    return true
+  }).slice(0, 8)
+    .map(({ id: _id, when: _when, title, text, ...rest }) => ({ ...rest, title: title.slice(0, 300), ...(text ? { text: text.slice(0, 500) } : {}) }))
 }
 
 type LedgerAlias = { id?: string; ledgerFrom?: Review['ledgerFrom'] }
@@ -198,85 +267,127 @@ async function fold(root: string, branch: string, entries: LedgerEntry[], settle
   const next = addEntries(ledger, entries, settled, dates)
   if (!next.added && ledger === original) return { ledger, added: 0 }
   const known = new Map(ledger.entries.map((e) => [e.id, e]))
-  const left = new Set(next.ledger.entries.map((e) => e.id))
-  const fresh: LedgerEntry[] = []
-  for (const e of next.ledger.entries) if (known.get(e.id) !== e) fresh.push({ ...e, commit: e.commit || (await decisionCommit(root, branch, e.at)) })
-  const dropped = next.ledger.dropped ?? {}
-  const gone = [
-    ...Object.entries(dropped).filter(([id, at]) => ledger.dropped?.[id] !== at).map(([id, at]) => ({ id, at })),
-    ...[...known.keys()].filter((id) => !left.has(id) && !dropped[id]).map((id) => ({ id, at: '' }))
-  ]
+  const fresh = next.ledger.entries.filter((e) => known.get(e.id) !== e)
   const dir = await realReviewsDir(root)
   await excludeReviews(root)
   const latest = await readLedger(root, branch)
   const keyed = await rekey(root, latest, aliases)
-  const out = addEntries(keyed, fresh, gone, dates)
+  const out = addEntries(keyed, fresh, settled, dates)
   if (out.added || keyed !== latest) await writeAtomic(join(dir, ledgerName(branch)), JSON.stringify(out.ledger, null, 2) + '\n')
   return out
 }
 
-/** Where the branch pointed when a decision was made at `at`: the newest reflog entry committed before it
- *  (a later rebase or amend recommits, so it is skipped). A late record must not stamp a later HEAD, or
- *  placeOf would miss the edits made in between. The branch tip, then HEAD, when git cannot say. */
-async function decisionCommit(root: string, branch: string, at: string): Promise<string> {
-  const ref = await tipRef(root, branch)
-  const then = (await git(root, ['log', '-g', '-1', '--format=%H', `--before=${at}`, ref, '--']).catch(() => '')).trim()
-  return then || (await git(root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]).catch(() => '')).trim() || (await gitHead(root)) || 'HEAD'
+/** Prefer where the branch pointed when the decision was made, before a later amend or rebase. */
+async function stampEntries(root: string, branch: string, entries: LedgerEntry[], saved: Ledger): Promise<LedgerEntry[]> {
+  const known = new Map(saved.entries.map((e) => [e.id, e]))
+  const fresh: LedgerEntry[] = []
+  let ref: string | undefined
+  let tip = ''
+  for (const e of entries) {
+    const old = known.get(e.id)
+    if (old && unchanged(old, e) && !e.commit) {
+      if (time(since(e)) > time(since(old))) fresh.push({ ...old, undoneAt: e.undoneAt })
+      continue
+    }
+    if (old && compareSaid(said(old), said(e)) >= 0 && !unchanged(old, e)) continue
+    if (e.commit) {
+      fresh.push(e)
+      continue
+    }
+    if (ref === undefined) {
+      ref = await tipRef(root, branch)
+      tip = branch === 'HEAD' ? (await checkout(root)).commit : await refCommit(root, ref)
+    }
+    const then = tip && lineOf(await git(root, ['log', '-g', '-1', '--format=%H', `--before=${e.at}`, ref, '--']))
+    fresh.push({ ...e, commit: then || tip || 'HEAD' })
+  }
+  return fresh
 }
-/** The commit the person decided on: the local head the review's diff was read at (its findings' lines are there), else ''
- *  (the branch's commit at the decision, looked up when the entry is written: fold). */
-const pinned = (r: Pick<Review, 'repo'>) => readHead(r.repo) ?? ''
-
 /** A PR opened by URL (GitHub only, no checkout) is of no local branch: its decisions stay out of every branch's
  *  ledger, and no branch's ledger drops its findings. */
 export const onBranch = (r: Pick<Review, 'repo' | 'github'>) => !!r.repo || !r.github
 
-/** Adds a submitted review's dismissals and choices to its branch's ledger, and drops its entries for findings
- *  the person since accepted or undecided (settledOf). */
-export async function recordDecisions(root: string, review: Review): Promise<{ branch: string; added: number }> {
-  const branch = await ledgerBranch(root, { head: review.repo?.head })
-  if (!onBranch(review)) return { branch, added: 0 }
-  return { branch, added: (await fold(root, branch, entriesOf(review, pinned(review)), settledOf(review), [review])).added }
+const missing = (e: Error & { code?: string }) => e.code === 'ENOENT'
+const folderNames = (dir: string) => readdir(dir).catch((e) => {
+  if (missing(e)) return []
+  throw e
+})
+export async function recordDecisions(root: string, review: Review): Promise<{ added: number }> {
+  if (!onBranch(review)) return { added: 0 }
+  const branch = await branchOf(root, review)
+  if (!branch) throw new Error(`the review does not say which branch it was made on (${review.repo ? `its head is ${review.repo.head}` : 'it names no head'}), and the checkout may be on another by now`)
+  const own = await readLedger(root, branch)
+  const entries = await stampEntries(root, branch, entriesOf(review, commitOf(review) ?? ''), own)
+  return fold(root, branch, entries, settledOf(review), [review])
 }
 
-/** Per ledger: the HEAD and branch tip of the last sync, and what each review file read then (`<name>:<mtime>`) says for this
- *  branch, so a file is read again only once it changes. Every file's say is compared each time: an old copy of a review never
- *  stands alone against a newer one. */
-type Say = { entries: LedgerEntry[]; settled: Settled[]; alias?: LedgerAlias }
-const folded = new Map<string, { at: string; files: Map<string, Say> }>()
-/** The ledger after catching up with every submitted review in the reviews folder (the person may have
- *  finished one that no tool has read since). Only reviews of this branch: its head names the branch, or is
- *  a commit the branch contains; a review of `HEAD` or of plain files cannot say, and its decisions reach the
- *  ledger when submitted (`recordDecisions`). */
-export async function syncedLedger(root: string, branch: string): Promise<Ledger> {
-  const dir = reviewsDirOf(root)
-  const head = (await gitHead(root)) || 'HEAD'
-  const tip = await tipRef(root, branch)
-  const at = `${head}:${(await git(root, ['rev-parse', '--verify', '-q', tip]).catch(() => '')).trim()}`
-  const was = folded.get(ledgerPath(root, branch))
-  const files = new Map<string, Say>()
-  const known: Say[] = []
-  for (const name of (await readdir(dir).catch(() => [])).filter((n) => n.endsWith(REVIEW_EXT))) {
-    const st = await lstat(join(dir, name)).catch(() => undefined)
-    if (!st?.isFile()) continue
-    const tag = `${name}:${st.mtimeMs}`
-    let say = was?.at === at ? was.files.get(tag) : undefined
-    if (!say) {
-      const parsed = parseReview(await readFile(join(dir, name), 'utf8').catch(() => ''))
-      if (!parsed.ok) continue
-      const r = { ...parsed.review, id: parsed.review.id ?? name.slice(0, -REVIEW_EXT.length) }
-      const h = r.repo?.head
-      // undefined: git could not say (not kept, so the next sync asks again).
-      const mine = r.status === 'open' || !h || h === 'HEAD' ? false : (await ledgerBranch(root, { ref: h })) === branch || (/^[0-9a-f]{7,64}$/.test(h) && (await git(root, ['merge-base', h, tip]).then((b) => b.startsWith(h), () => undefined)))
-      if (mine === undefined) continue
-      say = mine ? { entries: entriesOf(r, pinned(r)), settled: settledOf(r), ...(r.ledgerFrom ? { alias: { id: r.id, ledgerFrom: r.ledgerFrom } } : {}) } : { entries: [], settled: [] }
+const reviewKey = (id: string) => id.split('/', 1)[0]!
+
+async function readReviews(dir: string, names: string[], branch: string, warnings: string[]) {
+  const reviews: Review[] = []
+  const bad = new Set<string>()
+  for (const name of names.filter((n) => n.endsWith(REVIEW_EXT))) {
+    const file = join(dir, name)
+    const filename = name.slice(0, -REVIEW_EXT.length)
+    let id: string | undefined
+    try {
+      if (!(await lstat(file)).isFile()) continue
+      const raw = await readFile(file, 'utf8')
+      if (isPrForm(raw)) continue
+      const parsed = parseReview(raw)
+      if (!parsed.ok) {
+        try {
+          const data = JSON.parse(raw)
+          if (data && typeof data === 'object' && !Array.isArray(data) && data.branch === branch) {
+            if (data.id === undefined) id = filename
+            else if (typeof data.id === 'string' && REVIEW_ID_RE.test(data.id)) id = data.id
+          }
+        } catch {
+          // A file whose branch is unknown cannot exclude any branch's decisions.
+        }
+        throw new Error(parsed.errors.join(', '))
+      }
+      if (onBranch(parsed.review)) reviews.push({ ...parsed.review, id: parsed.review.id ?? filename })
+    } catch (e) {
+      if (id !== undefined) bad.add(id)
+      warnings.push(`the review ${file} cannot be read: ${(e as Error).message}`)
     }
-    files.set(tag, say)
-    known.push(say)
   }
-  const { ledger } = await fold(root, branch, known.flatMap((x) => x.entries), known.flatMap((x) => x.settled), known.flatMap((x) => x.alias ? [x.alias] : []))
-  folded.set(ledgerPath(root, branch), { at, files })
-  return ledger
+  return { reviews, bad }
+}
+
+/** Catch up only the requested ledger, using submitted copies of reviews of its branch. */
+export async function syncedLedger(root: string, branch: string): Promise<Ledger & { unread?: string[] }> {
+  const own = await readLedger(root, branch)
+  const dir = reviewsDirOf(root)
+  const unread: string[] = []
+  const { reviews, bad } = await readReviews(dir, await folderNames(dir), branch, unread)
+  const entries: LedgerEntry[] = []
+  const settled: Settled[] = []
+  const aliases: LedgerAlias[] = []
+  for (const review of reviews) {
+    if (review.status === 'open') continue
+    const saved = entriesOf(review, commitOf(review) ?? '')
+    try {
+      if (await branchOf(root, review) !== branch) continue
+      entries.push(...saved)
+      settled.push(...settledOf(review))
+      if (review.ledgerFrom) aliases.push(review)
+    } catch (e) {
+      unread.push((e as Error).message)
+    }
+  }
+  let l = own
+  try {
+    const fresh = await stampEntries(root, branch, entries, own)
+    l = (await fold(root, branch, fresh, settled, aliases)).ledger
+  } catch (e) {
+    unread.push((e as Error).message)
+    l = addEntries(own, [], settled).ledger
+  }
+  const undated = new Set(settled.filter((x) => !dated(x.at) && !entries.some((e) => e.id === x.id)).map((x) => x.id))
+  if (l.entries.some((e) => undated.has(e.id))) unread.push('a take-back has no recorded time; its finding stays visible')
+  return { ...l, entries: l.entries.filter((e) => !bad.has(reviewKey(e.id)) && !undated.has(e.id)), ...(unread.length ? { unread: [...new Set(unread)] } : {}) }
 }
 
 /** How far apart two lines may be and still be the same place. */
@@ -289,9 +400,12 @@ export type Diffs = Map<string, Promise<string | undefined>>
 /** Where an entry's decided place is now (line ranges), and whether it changed since the decision: in `head`, else in
  *  the working tree. Changed: the file's diff from the decision commit touches the lines around it, or a changed line
  *  holds a line of the flagged text (one of 8 characters or more: `}` is everywhere). When git cannot say (the decision commit is gone), it counts as changed, anywhere in the file. */
-async function placeOf(root: string, e: LedgerEntry, head: string | undefined, diffs: Diffs): Promise<{ changed: boolean; at: [number, number][] }> {
+async function placeOf(root: string, e: LedgerEntry, head: string | undefined, diffs: Diffs, warnings?: Set<string>): Promise<{ changed: boolean; at: [number, number][] }> {
   if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return { changed: false, at: [[e.line, e.line]] }
-  const read = () => git(root, [...DIFF, '-U0', e.commit, ...(isSafeRef(head) ? [head] : []), '--', literal(e.file)]).catch(() => undefined)
+  const read = () => git(root, [...DIFF, '-U0', e.commit, ...(isSafeRef(head) ? [head] : []), '--', literal(e.file)]).catch((e: Error) => {
+    warnings?.add(e.message)
+    return undefined
+  })
   const key = head && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(head) ? `${e.commit}\0${head}\0${e.file}` : undefined
   const out = await (key === undefined ? read() : (diffs.get(key) ?? diffs.set(key, read()).get(key)!))
   if (out === undefined) return { changed: true, at: [[0, Infinity]] }
@@ -325,7 +439,7 @@ async function placeOf(root: string, e: LedgerEntry, head: string | undefined, d
  *  `heads`: what the review shows, a commit or (undefined) the working tree; both when it may hold uncommitted work,
  *  and then a change in either counts. `diffs`: shared by the calls of one review's findings; `tree`: the working tree
  *  as one snapshot commit for all of them (git.ts gitSnapshot), so its diffs are kept too. */
-export async function decidedBefore(root: string, l: Ledger, f: Pick<Finding, 'file' | 'line' | 'title' | 'shortTitle' | 'quote'>, heads: (string | undefined)[], diffs: Diffs = new Map(), tree?: string): Promise<{ entry: LedgerEntry; match: 'same' | 'changed' | 'similar' } | undefined> {
+export async function decidedBefore(root: string, l: Ledger, f: Pick<Finding, 'file' | 'line' | 'title' | 'shortTitle' | 'quote'>, heads: (string | undefined)[], diffs: Diffs = new Map(), tree?: string, warnings?: Set<string>): Promise<{ entry: LedgerEntry; match: 'same' | 'changed' | 'similar' } | undefined> {
   let here: LedgerEntry | undefined
   let near: LedgerEntry | undefined
   for (const entry of l.entries.filter((e) => e.file === f.file).sort((a, b) => compareSaid(said(b), said(a)) || (a.id < b.id ? -1 : 1))) {
@@ -333,7 +447,7 @@ export async function decidedBefore(root: string, l: Ledger, f: Pick<Finding, 'f
     const quoted = sameText(entry.quote, f.quote) // an imported finding has no quote: then the line alone is the place
     const alike = equal || sameSymptom({ file: entry.file, title: entry.title }, { file: f.file, title: f.title })
     if (!quoted && !alike) continue // no row can match: no diff to read
-    const places = await Promise.all(heads.map((h) => placeOf(root, entry, h ?? tree, diffs)))
+    const places = await Promise.all(heads.map((h) => placeOf(root, entry, h ?? tree, diffs, warnings)))
     const changed = places.some((p) => p.changed)
     const at = places.flatMap((p) => p.at)
     // A review of uncommitted work has its lines in the working tree, not in the commit its decisions are diffed from: there the old line counts too.
@@ -378,7 +492,7 @@ export type LedgerEntry = {
 /** An entry's time for newest wins (decidedAt), and the entry as compareSaid takes it. */
 const since = (e: LedgerEntry) => e.undoneAt ?? e.at
 const said = (e: LedgerEntry): Said => ({ ...e, at: since(e) })
-export type Ledger = { schema: 'orca-review-decisions/1'; branch: string; entries: LedgerEntry[]; /** Older ledgers merged in (migrate). */ migrated?: string[]; /** Findings last accepted or undecided, by entry id, and when, with or without an entry then: a copy of the review that still holds the older decision does not bring it back. */ dropped?: Record<string, string> }
+export type Ledger = { schema: 'orca-review-decisions/1'; branch: string; entries: LedgerEntry[]; migrated?: string[]; /** Findings last accepted or undecided, by entry id, and when, with or without an entry then: a copy of the review that still holds the older decision does not bring it back. */ dropped?: Record<string, string> }
 export const emptyLedger = (branch: string): Ledger => ({ schema: 'orca-review-decisions/1', branch, entries: [] })
 
 /** A file name for the branch, one per branch (case and length safe): `feature/x` → `feature__x.<hash>.decisions.json`. */
@@ -444,10 +558,9 @@ async function datesOf(root: string, entries: LedgerEntry[]): Promise<Map<string
 const settledOf = (r: Decided): Settled[] =>
   r.findings.filter((f) => !f.decision || (f.decision.state !== 'dismissed' && !f.decision.choice && handedOver(r, f))).map((f) => ({ id: entryId(r, f), at: decidedAt(f) }))
 
-/** The one place a ledger's entries change (recordDecisions, syncedLedger, migrate): by id the newest say wins (compareSaid), in
+/** The one place a ledger's entries change (recordDecisions, syncedLedger): by id the newest say wins (compareSaid), in
  *  whatever order they come, whether an entry, a `settled` finding or an earlier drop. A dated settled finding is kept in `dropped`
- *  with no entry to drop too: an older copy's dismissal may come later. One settled at an unknown time drops the entry only when
- *  no entry for it comes along (another copy still decides it). `added` counts every change.
+ *  with no entry to drop too: an older copy's dismissal may come later. `added` counts every change.
  *  Copies of a review hold one decision at two places when one was refreshed since: the entry keeps the place it was made on,
  *  that of the oldest commit (`dates`, datesOf; unknown last), in whatever order they come. */
 export function addEntries(l: Ledger, entries: LedgerEntry[], settled: Settled[] = [], dates: Map<string, number> = new Map()): { ledger: Ledger; added: number } {
@@ -461,13 +574,12 @@ export function addEntries(l: Ledger, entries: LedgerEntry[], settled: Settled[]
   const dropped = { ...l.dropped }
   const latest = new Map<string, string>()
   for (const x of settled) if (!latest.has(x.id) || time(x.at) > time(latest.get(x.id))) latest.set(x.id, x.at)
-  const given = new Set(entries.map((e) => e.id))
   let added = 0
   for (const [id, at] of latest) {
     const was = have.get(id)
-    if (dated(at) ? (was ? compareSaid({ at }, said(was)) < 0 : time(at) <= time(dropped[id])) : !was || given.has(id)) continue
+    if (!dated(at) || (was ? compareSaid({ at }, said(was)) < 0 : time(at) <= time(dropped[id]))) continue
     have.delete(id)
-    if (dated(at)) dropped[id] = at
+    dropped[id] = at
     added++
   }
   for (const e of entries) {

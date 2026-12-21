@@ -220,6 +220,9 @@ export type Review = {
   id?: string
   /** The earlier round's id when this is a re-review (다시 리뷰 요청): 마지막으로 본 이후 compares with it. */
   previous?: string
+  /** The branch whose ledger keeps its decisions, as the checkout was when the review was made: its head may be `HEAD` or a
+   *  commit, and the checkout moves on (ledger-io.ts branchOf); `HEAD`: made on a detached HEAD. Absent: an older file, or review_create could not tell. */
+  branch?: string
   /** What the review agent and the fix agent reported they spent (MCP `usage`), added up. */
   agentUsage?: { review?: AgentUsage; fix?: AgentUsage }
   /** The checks the fix agent last reported it ran (review_attach_fix `checks`). */
@@ -326,6 +329,19 @@ export const freeId = (want: string, used: (id: string) => boolean): string => {
   return id
 }
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v)
+
+/** A review id as a file may hold it: an older one may start with `-` or `_`, which review_create refuses for a new one. */
+export const REVIEW_ID_RE = /^[A-Za-z0-9_-]{1,80}$/
+/** The open-PR form can also carry the PR choices and the workspace they belong to. */
+export function isPrForm(text: string): boolean {
+  try {
+    const o: unknown = JSON.parse(text)
+    return isObj(o) && o.verdict === 'open-pull-request' && (Object.keys(o).length === 1 ||
+      (Object.keys(o).length === 3 && typeof o.which === 'string' && typeof o.workspacePath === 'string'))
+  } catch {
+    return false
+  }
+}
 
 /** Parses v1 (no `version`), v2, v3 or v4 text into a v4 review. A v1 file loads as status `open` with no decisions. */
 export function parseReview(text: string): ParseResult {
@@ -596,10 +612,10 @@ export function parseReview(text: string): ParseResult {
   const ledgerFrom = isObj(data.ledgerFrom) && typeof data.ledgerFrom.name === 'string' && data.ledgerFrom.name && !data.ledgerFrom.name.includes('/') && isObj(data.ledgerFrom.marks)
     ? { name: data.ledgerFrom.name, marks: Object.fromEntries(Object.entries(data.ledgerFrom.marks).flatMap(([id, marks]) => Array.isArray(marks) ? [[id, marks.filter((mark): mark is string => typeof mark === 'string')]] : [])) }
     : undefined
-  const rid = typeof data.id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(data.id) ? data.id : undefined
+  const rid = typeof data.id === 'string' && REVIEW_ID_RE.test(data.id) ? data.id : undefined
   if (data.id !== undefined && !rid) err('$.id: letters, digits, "-" and "_" only (max 80)')
-  const previous = typeof data.previous === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(data.previous) ? data.previous : undefined
-  if (data.previous !== undefined && !previous) err('$.previous: a review id (letters, digits, "-" and "_", max 80)')
+  const previous = typeof data.previous === 'string' && data.previous.trim() && !/[\\/\0]/.test(data.previous) ? data.previous : undefined
+  if (data.previous !== undefined && !previous) err('$.previous: a review id or file name')
   let agentUsage: Review['agentUsage']
   if (data.agentUsage !== undefined) {
     if (!isObj(data.agentUsage)) err('$.agentUsage: expected { review?, fix? }')
@@ -665,7 +681,7 @@ export function parseReview(text: string): ParseResult {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(selectionExplanations.size ? { selectionExplanations: uniqueSelectionMarks([...selectionExplanations.values()]) } : {}), ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(delivering ? { delivering } : {}), ...(sends.length ? { sends } : {}), ...(rid ? { id: rid } : {}), ...(ledgerFrom ? { ledgerFrom } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(selectionExplanations.size ? { selectionExplanations: uniqueSelectionMarks([...selectionExplanations.values()]) } : {}), ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(delivering ? { delivering } : {}), ...(sends.length ? { sends } : {}), ...(rid ? { id: rid } : {}), ...(ledgerFrom ? { ledgerFrom } : {}), ...(typeof data.branch === 'string' && data.branch.trim() ? { branch: data.branch } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
     ...(repaired.length ? { repaired } : {})
   }
 }

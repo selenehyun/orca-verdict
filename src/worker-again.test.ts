@@ -74,7 +74,7 @@ test('a finished round: the status item asks the same session for the next round
   assert.equal(sent[0].terminalId, 't-review')
   const head = (await git('rev-parse', 'HEAD')).trim().slice(0, 12)
   const id = `self-review-pr-1-${head}`
-  assert.ok(sent[0].text.includes(`id "${id}" and previous "self-review-pr-1-0118077b9695"`) && sent[0].text.includes('review_get_ledger'), sent[0].text)
+  assert.ok(sent[0].text.includes(`id "${id}" and previous "self-review-pr-1-0118077b9695" (the earlier round), previousPath "${first.path}"`) && sent[0].text.includes('review_get_ledger'), sent[0].text)
   // The agent follows the prompt: the dismissed finding stays decided (dropped), the new round links back, and it opens.
   const next = await call(root, 'review_create', { id, previous: 'self-review-pr-1-0118077b9695', title: 'X', repo: { base: 'main', head: 'feature' }, findings: [caps({ id: 'upper' }), caps({ id: 'four', line: 4, quote: 'four', title: '네 번째 줄이 새로 생겼습니다', shortTitle: 'four' })] })
   assert.deepEqual(next.dropped?.map((d) => d.id), ['upper'])
@@ -303,7 +303,7 @@ test('a review with no id, in a file whose name is no id: the next round gets an
   const id = `1-${(await git('rev-parse', 'HEAD')).trim().slice(0, 12)}`
   const typed = host.callsOf('terminal.sendText') as { text: string }[]
   assert.equal(typed.length, 1)
-  assert.match(typed[0]!.text, new RegExp(`review_create with id "${id}" and previous "review-\\d{14}-[0-9a-f]{6}" \\(the earlier round\\), with the same`))
+  assert.match(typed[0]!.text, new RegExp(`review_create with id "${id}" and previous "review-\\d{14}-[0-9a-f]{6}" \\(the earlier round\\), previousPath .*?, with the same`))
   const last = () => (host.callsOf('statusBar.update').at(-1) as { text: string }).text
   assert.match(last(), /다시 리뷰하는 중/)
   await call(root, 'review_create', { id, title: 'N2', repo: { base: 'main', head: 'feature' }, findings: [] })
@@ -402,4 +402,30 @@ test('another review that takes the file while the re-review looks for its sessi
   await until(() => worker!.posts.some((p) => p.event === 'review.againEnded'), 'the job ends')
   assert.match(JSON.stringify(worker.posts.filter((p) => p.event === 'review.againEnded')), /handoff\.otherReview/)
   assert.equal(host.callsOf('terminal.sendText').length, 0)
+})
+
+test('the next round names an earlier one whose id an older build wrote', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const made = await call(root, 'review_create', { id: 'r', title: 'N', repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: 's-review' } })
+  const p = parseReview(await readFile(made.path, 'utf8'))
+  if (!p.ok) throw new Error(p.errors.join('\n'))
+  const file = join(root, `old${REVIEW_EXT}`)
+  await writeFile(file, serializeReview({ ...finished(p.review, 's-review'), id: '_round' }))
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false },
+      'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
+      'statusBar.update': { ok: true },
+      'agents.list': { agents: [{ terminalId: 't-review', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-review' }] },
+      'terminal.sendText': { accepted: true }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  const tab = { title: 'N', findingIds: ['caps'], id: '_round', tags: await tagsOf(file) }
+  await worker.request('review.bind', tab)
+  await worker.request('review.again', tab)
+  await until(() => host.callsOf('terminal.sendText').length > 0, 'the prompt is typed')
+  const { text } = host.callsOf('terminal.sendText')[0] as { text: string }
+  assert.ok(text.includes(`and previous "_round" (the earlier round), previousPath "${file}"`), text)
 })

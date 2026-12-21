@@ -2,17 +2,17 @@
 import { REVIEW_EXT } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { workspaceForPr } from './agent-session'
-import { parseReview, serializeReview } from './format'
+import { isPrForm, parseReview, serializeReview } from './format'
 import { partOf, whichPrs } from './gh-model'
-import { text } from './i18n'
-import { branchPrOf, githubRequests, openCreatedPr, openPullRequest } from './gh-worker'
+import { paramsOf, text } from './i18n'
+import { branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest } from './gh-worker'
 import { run } from './git'
-import { ghPrChecks, prOfHead } from './github'
+import { GhError, ghPrChecks, prOfHead } from './github'
 import { makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
 
@@ -660,6 +660,7 @@ return [0, JSON.stringify([7, 8].map((n) => ({ url: 'https://github.com/o/app/pu
   })
   const form = JSON.parse(await readFile(join(root, `.orca/reviews/open-pull-request${REVIEW_EXT}`), 'utf8')) as { verdict: string; which: string; workspacePath?: string }
   assert.deepEqual([form.verdict, form.workspacePath, whichPrs(form.which).map((x) => [x.number, x.title])], ['open-pull-request', root, [[7, 'Title 7'], [8, 'Title 8']]])
+  assert.equal(isPrForm(JSON.stringify(form)), true)
   assert.deepEqual(calls, [['editor.open', { workspaceId: 'w', path: `.orca/reviews/open-pull-request${REVIEW_EXT}` }]])
   await git('switch', '-q', 'two')
   type Open = (input: { url: string; picked: true; focused: true; workspacePath?: string }, context: { panel: { id: string } }) => Promise<{ file: string }>
@@ -667,7 +668,7 @@ return [0, JSON.stringify([7, 8].map((n) => ({ url: 'https://github.com/o/app/pu
   let focused = tmpdir()
   githubRequests({ log: () => {}, panels: { handle: (n: string, f: Open) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: focused }), openInEditor: async () => assert.fail('the stale choice opened a review'), tabWs: async () => assert.fail('not a bound review') })
   const pick = (number: number) => handlers['gh.openPr']!({ url: `o/app#${number}`, focused: true, picked: true, workspacePath: form.workspacePath }, { panel: { id: 'form' } })
-  await assert.rejects(pick(8), /handoff\.reopen/)
+  await assert.rejects(pick(8), (error) => error instanceof Error && error.message.includes('handoff.reopen') && paramsOf(error.message).files === join(root, '.orca', 'reviews'))
   focused = root
   await withGh(`if (args[0] === 'api') return api({ full_name: 'o/app' })
 return [0, JSON.stringify([{ url: 'https://github.com/o/app/pull/8', title: 'Title 8', state: 'OPEN', isCrossRepository: false }])]`, async () => {
@@ -675,6 +676,25 @@ return [0, JSON.stringify([{ url: 'https://github.com/o/app/pull/8', title: 'Tit
     assert.deepEqual(whichPrs(said).map((x) => x.number), [8])
   })
   await rm(root, { recursive: true, force: true })
+})
+
+test('changing PR choices reuses one picker file', async () => {
+  const { root } = await makeRepo()
+  try {
+    const ws = { id: 'w', name: 'w', path: root }
+    const orca = { log: () => {} } as unknown as OrcaWorkerApi
+    const dir = join(root, '.orca', 'reviews')
+    const name = `open-pull-request${REVIEW_EXT}`
+    for (const numbers of [[7, 8], [7, 8, 9], [9]]) {
+      const which = new GhError('whichPr', '', { prs: numbers.map((number) => ({ owner: 'o', repo: 'app', number, title: `PR ${number}`, state: 'OPEN' })) })
+      assert.equal(await openPrForm(orca, async () => {}, ws, which.message), join('.orca', 'reviews', name))
+      const form = JSON.parse(await readFile(join(dir, name), 'utf8'))
+      assert.deepEqual(whichPrs(form.which).map((pr) => pr.number), numbers)
+    }
+    assert.deepEqual(await readdir(dir), [name])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test("a PR read straddling an account change is discarded, during the pages or after them", async () => {

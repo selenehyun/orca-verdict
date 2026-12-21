@@ -332,6 +332,41 @@ test('skills: a session just opened is waited for; the workspace shows only once
   assert.equal(host.callsOf('workspace.open').length, 1)
 })
 
+test('skills and a question: a review that took the file while the session was looked up gets neither', async () => {
+  let agents: { terminalId: string; state: string }[] = []
+  const { root, bot, file, host, sent, where, bind } = await twoCopies(inBot, () => agents, () => ['t-1'])
+  worker = await mountWorker(main, { host })
+  await bind()
+  const was = await readFile(file(bot), 'utf8')
+  const next = JSON.stringify({ ...JSON.parse(was), id: 'next-round', title: 'Next' })
+  const asked = assert.rejects(worker.request('skills.run', { ...where, session: 't-1', names: ['code-review'] }), /handoff\.otherReview/)
+  await until(() => host.callsOf('terminal.list').length > 0, 'it looks for the session')
+  await writeFile(file(bot), next)
+  agents = [{ terminalId: 't-1', state: 'done' }]
+  await asked
+  assert.equal(await readFile(file(bot), 'utf8'), next)
+  // The same for a question: the PR's workspace is looked up after the tab's file was read. Both reviews have an f1.
+  const f1 = { id: 'f1', severity: 'major', file: 'a.ts', line: 1, title: 'T', message: 'M', thread: [] }
+  const mine = JSON.stringify({ ...JSON.parse(was), findings: [f1] })
+  const theirs = JSON.stringify({ ...JSON.parse(next), findings: [f1] })
+  await writeFile(file(bot), mine)
+  await bind()
+  const list = ['repo', 'bot'].map((n) => ({ id: `ws-${n}`, kind: 'worktree', name: n, path: n === 'bot' ? bot : root, branch: 'feature', hostId: 'local' }))
+  let lists = 0
+  let lands = ''
+  host.respond('workspace.list', () => {
+    if (++lists === 2) writeFileSync(file(bot), lands)
+    return { workspaces: list, truncated: false }
+  })
+  // Another review, then the same one whose f1 is another problem by now: elsewhere in the file, then of another file.
+  for (lands of [theirs, JSON.stringify({ ...JSON.parse(mine), files: [{ path: 'a.ts', hunks: [{ header: '@@ -0,0 +1,2 @@', lines: [1, 2].map((newNo) => ({ type: 'add', newNo, text: 'x' })) }] }], findings: [{ ...f1, line: 2, title: 'U' }] }), JSON.stringify({ ...JSON.parse(mine), files: [...JSON.parse(mine).files, { path: 'b.ts', hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }], findings: [{ ...f1, file: 'b.ts' }] })]) {
+    await writeFile(file(bot), mine)
+    lists = 0
+    await assert.rejects(worker.request('agent.ask', { github: where.github, prompt: 'why?', review: { tags: await tagsOf(file(bot)) }, findingId: 'f1', request: { id: 'q1', kind: 'question', text: 'why?', at: '2026-01-01T00:00:00Z' } }), lands === theirs ? /handoff\.otherReview/ : /agent\.findingGone/)
+    assert.deepEqual([await readFile(file(bot), 'utf8'), sent], [lands, []])
+  }
+})
+
 test('a question about a finding names the file its editor is bound to, not the copy beside the agent', async () => {
   const { bot, file, host, sent, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
   worker = await mountWorker(main, { host })

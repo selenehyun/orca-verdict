@@ -1,13 +1,14 @@
 // review_create's v4 checks (basis, quote, summary, edits, soft warnings), the decision ledger, imports
 // and explained fix hunks, against real throwaway git repos.
 import { REVIEW_EXT } from '../src/build.mjs'
-import { writeFileSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync, writeFileSync } from 'node:fs'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { afterEach, assert, test } from 'orca/testing'
 import { reduce, submissionKey } from '../src/decisions'
 import { parseReview, serializeReview, type Review } from '../src/format'
+import { checkout, ledgerPath } from '../src/ledger-io'
 import { makeRepo, strict } from '../src/test-repo'
 import { callTool } from './tools'
 import { importId, reportId } from '../src/import'
@@ -460,9 +461,9 @@ test('a ledger that cannot be read is never replaced; a review that cannot be wr
   const file = (await call(root, 'review_get_ledger', {})).path
   await writeFile(file, '{"schema": "orca-review-dec')
   assert.match((await call(root, 'review_get_decisions', { id: 'r1' })).warnings![0], /not added to the branch's ledger/)
-  await assert.rejects(call(root, 'review_get_ledger', {}), /decision ledger .* cannot be read/)
+  assert.match((await call(root, 'review_get_ledger', {})).warnings!.join(), /decision ledger .* cannot be read/)
   const out = await call(root, 'review_create', { id: 'r2', title: 'X', repo: REPO, findings: [caps()] })
-  assert.match(out.warnings![0], /decided before could not be left out: the decision ledger/)
+  assert.match(out.warnings![0], /decided before may not be left out: the decision ledger/)
   assert.equal(await readFile(file, 'utf8'), '{"schema": "orca-review-dec')
   await chmod(dirname(file), 0o500)
   const err = await call(root, 'review_create', { id: 'r3', title: 'X', repo: REPO, findings: [caps()] }).then(() => '', (e: Error) => e.message)
@@ -607,15 +608,15 @@ test('attach_fix: given hunks need no diff of the file; a finding named twice or
   assert.equal((await read(path)).findings[0].fix?.base, (await git('rev-parse', 'HEAD')).trim())
   // Deleted by another writer while this call reads git.
   const racing = call(root, 'review_attach_fix', { id: 'r1', read: now(), fixes: [{ ...caps1, get changes() { return writeFileSync(path, serializeReview({ ...sent, findings: [{ ...sent.findings[0], id: 'other' }] })), caps1.changes } }] })
-  await assert.rejects(racing, /no finding caps any more/)
+  await assert.rejects(racing, /finding caps is gone; nothing was written/)
   // Its id is another finding's by then, or the one its explanation names is gone.
   const two = { ...sent, findings: [...sent.findings, { ...sent.findings[0], id: 'why', title: 'another one' }] }
   const swap = async (findings: Review['findings']) => {
     await writeFile(path, serializeReview(two))
     return call(root, 'review_attach_fix', { id: 'r1', read: now(), fixes: [{ ...caps1, get changes() { return writeFileSync(path, serializeReview({ ...two, findings })), [{ line: 2, findingId: 'why' }] } }] })
   }
-  await assert.rejects(swap([{ ...two.findings[0], title: 'a new problem' }, two.findings[1]]), /no finding caps any more/)
-  await assert.rejects(swap([two.findings[0]]), /no finding why any more/)
+  await assert.rejects(swap([{ ...two.findings[0], title: 'a new problem' }, two.findings[1]]), /caps has another title now/)
+  await assert.rejects(swap([two.findings[0]]), /finding why is gone/)
   await writeFile(path, serializeReview(sent))
   const first = (await git('rev-list', '--max-parents=0', 'HEAD')).trim()
   await call(root, 'review_attach_fix', { id: 'r1', read: now(), commit: first, fixes: [{ findingId: 'caps', changes: [{ line: 1, findingId: 'caps' }] }] })
@@ -652,4 +653,258 @@ test('outside git, and into a review with no id of its own: an answer that chang
   // With no commit to be against, given hunks are against git's empty tree.
   await call(root, 'review_attach_fix', { id: 'p1', read: now(), fixes: [{ findingId: 'caps', hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'two' }] }], changes: [{ line: 1, findingId: 'caps' }] }] })
   assert.equal((await read(path)).findings[0].fix?.base, '4b825dc642cb6eb9a060e54bf8d69288fbee4904')
+  await writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'dismiss', ids: ['more'], reason: 'intended', at: now() }).review, { type: 'submit', at: now() }).review))
+  const ledger = await call(root, 'review_get_ledger', {})
+  const storedId = (await read(path)).id
+  assert.match(storedId ?? '', /^review-\d{14}-[a-f0-9]{6}$/)
+  assert.deepEqual((ledger.entries as { id: string }[]).map((e) => e.id), [`${storedId}/more`])
+  assert.equal((await call(root, 'review_get_decisions', { path })).warnings, undefined)
+})
+
+/** The review on disk, finished by the person with `caps` dismissed. */
+const finish = async (path: string, o: Partial<Review> = {}) => writeFile(path, serializeReview({ ...reduce(reduce(await read(path), { type: 'dismiss', ids: ['caps'], reason: 'intended', at: now() }).review, { type: 'submit', at: now() }).review, ...o }))
+
+test('findings checked against one review never join another that took its file meanwhile, nor another PR’s', async () => {
+  const { root } = await repo()
+  const { path } = await call(root, 'review_create', { id: 'a', title: 'X', repo: REPO, findings: [caps()] })
+  const a = await read(path)
+  // The file changes while the call checks its findings.
+  const into = (was: Review, next: Review) => {
+    writeFileSync(path, serializeReview(was))
+    return call(root, 'review_create', { into: path, findings: [{ ...caps({ id: 'late', message: 'another one' }), get title() { return writeFileSync(path, serializeReview(next)), 'late' } }] })
+  }
+  const b: Review = { ...a, id: 'b', title: 'Next round' }
+  await assert.rejects(into(a, b), /another review now \("b", not "a"/)
+  assert.deepEqual((await read(path)).findings.map((f) => f.id), ['caps'])
+  const pr = (number: number): Review => ({ ...a, repo: undefined, github: { url: `https://github.com/o/r/pull/${number}`, owner: 'o', repo: 'r', number, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) } })
+  await assert.rejects(into(pr(1), pr(2)), /another review now/)
+  assert.deepEqual((await read(path)).findings.map((f) => f.id), ['caps'])
+  await assert.rejects(into(a, { ...a, branch: 'release' }), /the review is of release now, not of feature/)
+  // A refresh that brought the checkout's PR: still the same review.
+  assert.deepEqual((await into(a, { ...a, github: pr(1).github })).added, ['late'])
+})
+
+test('an explanation is refused when its finding, its request or the review is not the one read; nothing is written then', async () => {
+  const { root } = await repo()
+  const { path } = await call(root, 'review_create', { id: 'a', title: 'X', repo: REPO, findings: [caps()] })
+  const a = reduce(await read(path), { type: 'request', id: 'caps', request: { id: 'q1', kind: 'more', at: now() } }).review
+  const [f] = a.findings
+  const answer = (next: Review, answers = ['q1']) => {
+    writeFileSync(path, serializeReview(a))
+    let reads = 0 // the first is the size check, before the review is read
+    return call(root, 'review_add_explain_steps', { path, findingId: 'caps', answers, steps: [{ kind: 'code', path: 'src/a.ts', ref: 'head', line: 2, get note() { return ++reads === 2 && writeFileSync(path, serializeReview(next)), 'here' } }] })
+  }
+  for (const [next, why] of [
+    [{ ...a, findings: [] }, /no finding caps any more/],
+    [{ ...a, id: 'b' }, /another review now/],
+    [{ ...a, findings: [{ ...f, explain: { steps: [], requests: [] } }] }, /no request q1 on caps/]
+  ] as [Review, RegExp][]) {
+    await assert.rejects(answer(next), why)
+    assert.equal(await readFile(path, 'utf8'), serializeReview(next))
+  }
+  // Retitled meanwhile: the request still says what it answers. Without one, the title is all there is.
+  const retitled = { ...a, findings: [{ ...f, title: 'a new title' }] }
+  await assert.rejects(answer(retitled, []), /caps has another title now \("a new title"\); nothing was written/)
+  assert.deepEqual((await answer(retitled)).answered, ['q1'])
+  // The answer to a question the file does not hold is another review's.
+  const was = await readFile(path, 'utf8')
+  await assert.rejects(call(root, 'review_answer', { path, findingId: 'caps', requestId: 'q2', text: 'yes' }), /no request q2 on caps; nothing was written/)
+  assert.equal(await readFile(path, 'utf8'), was)
+})
+
+test('attach_fix refuses a review replaced after the fix was read', async () => {
+  const { root } = await repo()
+  const { path } = await call(root, 'review_create', { id: 'a', title: 'X', repo: REPO, findings: [caps()] })
+  const a = reduce(reduce(await read(path), { type: 'accept', ids: ['caps'], at: now() }).review, { type: 'submit', at: now() }).review
+  await writeFile(path, serializeReview(a))
+  const b = serializeReview({ ...a, id: 'b' })
+  let checks = 0
+  const fixes = [{ findingId: 'caps', get noChange() { if (++checks === 2) writeFileSync(path, b); return 'No change needed.' } }]
+  await assert.rejects(call(root, 'review_attach_fix', { path, read: now(), fixes, status: 'done' }), /another review now/)
+  assert.equal(await readFile(path, 'utf8'), b)
+})
+
+test('a review’s dismissals stay with the branch it was made on, whatever is checked out when they are read; an older file that cannot say records nothing', async () => {
+  const { root, git } = await repo()
+  const sha = (await git('rev-parse', 'HEAD')).trim()
+  const files = [{ path: 'src/a.ts', hunks: [{ header: '@@ -2 +2 @@', lines: [{ type: 'add', newNo: 2, text: 'TWO' }] }] }]
+  const made = []
+  for (const [id, o] of [['head', { repo: { base: 'main', head: 'HEAD' } }], ['sha', { repo: { base: 'main', head: sha } }], ['plain', { files }]] as const) {
+    const { path } = await call(root, 'review_create', { id, title: id, ...o, findings: [caps({ id: 'caps', title: `${id} says` })] })
+    await finish(path)
+    made.push(path)
+  }
+  await git('checkout', '-q', '-b', 'other') // holds feature's commit too
+  const ledger = async (branch: string) => ((await call(root, 'review_get_ledger', { branch })).entries as { id: string }[]).map((e) => e.id).sort()
+  for (const path of made) assert.equal((await call(root, 'review_get_decisions', { path })).warnings, undefined)
+  assert.deepEqual([await ledger('feature'), await readFile(ledgerPath(root, 'other'), 'utf8').catch(() => 'none')], [['head/caps', 'plain/caps', 'sha/caps'], 'none'])
+  // Written before the branch was kept.
+  await rm(ledgerPath(root, 'feature'))
+  await finish(made[0]!, { branch: undefined })
+  assert.match((await call(root, 'review_get_decisions', { path: made[0]! })).warnings![0]!, /does not say which branch it was made on \(its head is HEAD\)/)
+  assert.deepEqual(await ledger('other'), [])
+  // A read does not assign an older review, even when there is now only one holder.
+  await git('checkout', '-q', '--detach', 'main')
+  await git('branch', '-D', 'other')
+  assert.ok(!(await ledger('feature')).includes('head/caps'))
+  assert.equal((await read(made[0]!)).branch, undefined)
+})
+
+test('a re-review follows the round it names, by its file wherever that is, else by its id; another review of the branch never stands in', async () => {
+  const { root } = await repo()
+  const id = '_round' // an older file’s id, which review_create refuses for a new review
+  const { path } = await call(root, 'review_create', { id: 'r1', title: 'X', repo: REPO, findings: [caps({ id: 'mine' })] })
+  const first = serializeReview({ ...(await read(path)), id })
+  await rm(path)
+  await mkdir(join(root, 'archive'))
+  const moved = join(root, 'archive', `renamed${REVIEW_EXT}`)
+  await writeFile(moved, first)
+  await call(root, 'review_create', { id: 'newer', title: 'Another', repo: REPO, findings: [caps({ id: 'theirs' })] })
+  const round = async (n: string, o: object) => {
+    const out = await call(root, 'review_create', { id: n, title: 'X', repo: REPO, findings: [caps({ id: 'new' })], ...o })
+    const r = await read(out.path)
+    return [r.previous, r.findings[0].id, out.warnings?.some((w) => /earlier round .* was not found/.test(w)) ?? false]
+  }
+  assert.deepEqual(await round('n1', { previous: id, previousPath: moved }), [id, 'mine', false])
+  assert.deepEqual(await round('n2', { previous: id }), [id, 'new', true])
+  // A link in the folder is not followed, wherever it leads.
+  const outside = join(await mkdtemp(join(tmpdir(), 'verdict-out-')), `x${REVIEW_EXT}`)
+  await writeFile(outside, first)
+  await symlink(outside, join(root, `.orca/reviews/link${REVIEW_EXT}`))
+  assert.deepEqual(await round('n2b', { previous: id }), [id, 'new', true])
+  // The file holds another review by now.
+  assert.deepEqual(await round('n3', { previous: id, previousPath: join(root, `.orca/reviews/newer${REVIEW_EXT}`) }), [id, 'new', true])
+  await writeFile(join(root, `.orca/reviews/renamed${REVIEW_EXT}`), first)
+  assert.deepEqual(await round('n4', { previous: id }), [id, 'mine', false])
+  const legacy = join(root, `.orca/reviews/legacy round${REVIEW_EXT}`)
+  await writeFile(legacy, serializeReview({ ...(await read(moved)), id: undefined }))
+  assert.deepEqual(await round('n5', { previousPath: legacy }), ['legacy round', 'mine', false])
+})
+
+test('reviews of HEAD on two branches are not rounds of each other', async () => {
+  const { root, git } = await repo()
+  const head = { base: 'main', head: 'HEAD' }
+  await call(root, 'review_create', { id: 'r1', title: 'X', repo: head, findings: [caps({ id: 'first' })] })
+  await git('checkout', '-q', '-b', 'other')
+  const id = async (n: string) => (await read((await call(root, 'review_create', { id: n, title: 'X', repo: head, findings: [caps({ id: n })] })).path)).findings[0].id
+  assert.equal(await id('second'), 'second')
+  await git('checkout', '-q', 'feature')
+  assert.equal(await id('third'), 'first')
+})
+
+test('a review made on a detached HEAD, or before the first commit, is kept in the ledger its next round reads', async () => {
+  const { root, git } = await repo()
+  const entries = async (args = {}) => ((await call(root, 'review_get_ledger', args)).entries as { id: string }[]).map((e) => e.id).sort()
+  await git('checkout', '-q', '--detach')
+  await git('commit', '-q', '--allow-empty', '-m', 'on no branch')
+  await finish((await call(root, 'review_create', { id: 'l', title: 'L', repo: { base: 'main', head: 'HEAD' }, findings: [caps()] })).path)
+  await git('checkout', '-q', '-b', 'later') // its commits get their branch only now
+  assert.equal((await call(root, 'review_get_decisions', { id: 'l' })).warnings, undefined)
+  assert.deepEqual([await entries(), await entries({ branch: 'HEAD' })], [[], ['l/caps']])
+  await git('checkout', '-q', 'HEAD~1')
+  await git('branch', 'other') // two branches hold the commit
+  const detached = await call(root, 'review_create', { id: 'd', title: 'D', repo: { base: 'main', head: 'HEAD' }, findings: [caps({ title: 'd says' })] })
+  await finish(detached.path)
+  assert.equal((await call(root, 'review_get_decisions', { id: 'd' })).warnings, undefined)
+  assert.deepEqual([await entries(), await entries({ branch: 'other' })], [['d/caps', 'l/caps'], []])
+  await git('checkout', '-q', '-b', 'fix;x')
+  await git('commit', '-q', '--allow-empty', '-m', 'only here')
+  await git('checkout', '-q', '--detach')
+  await finish((await call(root, 'review_create', { id: 's', title: 'S', repo: { base: 'main', head: 'HEAD' }, findings: [caps({ title: 's says' })] })).path)
+  await git('checkout', '-q', 'fix;x')
+  assert.equal((await call(root, 'review_get_decisions', { id: 's' })).warnings, undefined)
+  assert.deepEqual(await entries(), [])
+  await git('checkout', '-q', '--detach')
+  await git('commit', '-q', '--allow-empty', '-m', 'on no branch')
+  const named = await call(root, 'review_create', { id: 'n', title: 'N', repo: { base: 'main', head: 'origin/gone' }, files: [{ path: 'src/a.ts', hunks: [{ header: '@@ -2 +2 @@', lines: [{ type: 'add', newNo: 2, text: 'TWO' }] }] }], findings: [caps()] })
+  assert.equal((JSON.parse(await readFile(named.path as string, 'utf8')) as { branch?: string }).branch, 'origin/gone')
+  await git('checkout', '-q', '--orphan', 'unborn')
+  const files = [{ path: 'src/a.ts', hunks: [{ header: '@@ -2 +2 @@', lines: [{ type: 'add', newNo: 2, text: 'TWO' }] }] }]
+  await finish((await call(root, 'review_create', { id: 'u', title: 'U', files, findings: [caps()] })).path)
+  assert.equal((await call(root, 'review_get_decisions', { id: 'u' })).warnings, undefined)
+  assert.deepEqual(await entries(), ['u/caps'])
+})
+
+test('a review keeps one ledger for good: accepted once branches hold its commit, its dismissal comes back on none of them', async () => {
+  const { root, git } = await repo()
+  const entries = async () => ((await call(root, 'review_get_ledger', { branch: 'HEAD' })).entries as { id: string }[]).map((e) => e.id)
+  await git('checkout', '-q', '--detach')
+  await git('commit', '-q', '--allow-empty', '-m', 'on no branch')
+  const { path } = await call(root, 'review_create', { id: 'd', title: 'D', repo: { base: 'main', head: 'HEAD' }, findings: [caps()] })
+  await finish(path)
+  await call(root, 'review_get_decisions', { id: 'd' })
+  const dismissed = await readFile(path, 'utf8')
+  await git('checkout', '-q', '-b', 'later')
+  assert.deepEqual(await entries(), ['d/caps'])
+  const at = new Date(Date.now() + 1000).toISOString()
+  await writeFile(path, serializeReview(reduce(reduce(await read(path), { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review))
+  await call(root, 'review_get_decisions', { id: 'd' })
+  assert.deepEqual(await entries(), [])
+  // Only `second` holds the commit by now, and only an old copy of the review is left.
+  await git('branch', 'second')
+  await git('reset', '-q', '--hard', 'HEAD~1')
+  await writeFile(path, dismissed)
+  await call(root, 'review_get_decisions', { id: 'd' })
+  for (const to of ['second', 'later', '--detach']) {
+    await git('checkout', '-q', to)
+    assert.deepEqual(await entries(), [], to)
+  }
+  assert.deepEqual((await readdir(join(root, '.orca/reviews'))).filter((n) => n.endsWith('.decisions.json')), [basename(ledgerPath(root, 'HEAD'))])
+})
+
+test('a detached review and a named branch read only their own ledgers', async () => {
+  const { root, git } = await repo()
+  const head = { base: 'main', head: 'HEAD' }
+  const earlier = (await git('rev-parse', 'HEAD')).trim()
+  const dismiss = async (id: string, input: object) => {
+    const { path } = await call(root, 'review_create', { id, title: id, findings: [caps({ title: id })], ...input })
+    await finish(path)
+    await call(root, 'review_get_decisions', { id })
+    await rm(path)
+  }
+  await git('commit', '-q', '--allow-empty', '-m', 'later')
+  await dismiss('later', { repo: head })
+  await git('checkout', '-q', '--detach', earlier)
+  await dismiss('plain', { files: [{ path: 'src/a.ts', hunks: [{ header: '@@ -2 +2 @@', lines: [{ type: 'add', newNo: 2, text: 'TWO' }] }] }] })
+  const ids = async () => ((await call(root, 'review_get_ledger', {})).entries as { id: string }[]).map((e) => e.id)
+  assert.deepEqual(await ids(), ['plain/caps'])
+  const path = join(root, '.orca', 'reviews', `legacy${REVIEW_EXT}`)
+  await writeFile(path, JSON.stringify({ version: 4, id: 'legacy', title: 'Legacy', branch: 'HEAD', repo: { ...head, head: earlier }, status: 'open', files: [{ path: 'src/a.ts', hunks: [{ header: '@@ -2 +2 @@', lines: [{ type: 'add', newNo: 2, text: 'TWO' }] }] }], findings: [], notes: [] }))
+  await git('checkout', '-q', '--detach', 'feature')
+  assert.deepEqual((await call(root, 'review_create', { into: path, findings: [caps({ title: 'later' })] })).added, ['caps'])
+  await git('checkout', '-q', 'feature')
+  assert.deepEqual(await ids(), ['later/caps'])
+  const detachedOnly = await call(root, 'review_get_ledger', { branch: 'HEAD' })
+  assert.deepEqual((detachedOnly.entries as { id: string }[]).map((e) => e.id), ['plain/caps'])
+})
+
+test('a review is of the branch its commit was read on, also when the checkout moves between the two reads', async () => {
+  const { root, git } = await repo()
+  const feature = (await git('rev-parse', 'HEAD')).trim()
+  await git('branch', 'release', 'main')
+  const release = (await git('rev-parse', 'release')).trim()
+  const bin = await mkdtemp(join(tmpdir(), 'verdict-bin-'))
+  dirs.push(bin)
+  const path = process.env.PATH
+  const real = path!.split(':').map((d) => join(d, 'git')).find((f) => existsSync(f))
+  // Another program checks out `release` right after the branch was read.
+  await writeFile(join(bin, 'git'), `#!/bin/sh\n"${real}" "$@"\nrc=$?\ncase "$*" in *"symbolic-ref -q HEAD") [ -e "${bin}/moved" ] || { : > "${bin}/moved"; echo 'ref: refs/heads/release' > "${root}/.git/HEAD"; } ;; esac\nexit $rc\n`)
+  await chmod(join(bin, 'git'), 0o755)
+  process.env.PATH = `${bin}:${path}`
+  try {
+    const out = await call(root, 'review_create', { id: 'm', title: 'M', repo: { base: 'main', head: 'HEAD' }, findings: [caps()] })
+    const r = await read(out.path)
+    assert.deepEqual([existsSync(join(bin, 'moved')), r.branch, (out.ledger as { branch: string }).branch, r.repo?.headSha], [true, 'feature', 'feature', feature])
+    await git('checkout', '-q', '--detach', feature)
+    await rm(join(bin, 'moved'))
+    assert.deepEqual(await checkout(root), { branch: 'release', commit: release })
+    await finish(out.path)
+    await call(root, 'review_get_decisions', { id: 'm' })
+    await writeFile(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *"symbolic-ref -q HEAD") exit 128;; esac\nexec "${real}" "$@"\n`)
+    const fresh = await call(root, 'review_create', { id: 'fresh', title: 'Fresh', previous: 'm', repo: { base: 'main', head: feature }, findings: [caps()] })
+    assert.equal(fresh.findings, 1)
+    assert.match(fresh.warnings!.join(), /git symbolic-ref failed/)
+  } finally {
+    process.env.PATH = path
+  }
 })
