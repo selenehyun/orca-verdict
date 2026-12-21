@@ -3,7 +3,7 @@
 // `refresh` after it renders; everything else about the cursor lives here.
 import { anchorKey, BASIS_MAX, inHunk, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
-import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, shapeFor, type Beside, type Rect } from '../../src/cursor/geometry'
+import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, shapeFor, type Beside, type Rect, type Shape } from '../../src/cursor/geometry'
 import { guideFrame, isJumpKey } from '../../src/cursor/geometry'
 import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
@@ -188,9 +188,9 @@ export function mountCursor(host: CursorHost): CursorApi {
   const signals = new Signals(
     anchors,
     { evidence, codeInView, studying: (h) => prefetchHunk(h), cardInView: () => !host.blocked() && !host.walk() && !!anchors.element('card') && !anchors.offscreen({ kind: 'element', id: 'card' }), codeViews: () => host.codeViews(), selectionCleared: (gone) => {
-      clearSelection()
+      if (!answer) clearSelection()
       // Clicked away from the selection: its answer goes with it (a click alone no longer ends it, see CueEngine.user).
-      if (gone && (engine.current()?.priority ?? 0) >= PRIORITY.answer) {
+      if (!answer && gone && (engine.current()?.priority ?? 0) >= PRIORITY.answer) {
         engine.cancelActive()
         draw()
       }
@@ -283,6 +283,9 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; pending: boolean; warmWait?: number }
   let answer: SelectionAnswer | undefined
+  let fork: CursorRenderer | undefined
+  let answerRenderer: CursorRenderer | undefined
+  let answerDot: Shape | undefined
   const card = document.createElement('section')
   card.className = 'ac-selection'
   card.hidden = true
@@ -324,6 +327,14 @@ export function mountCursor(host: CursorHost): CursorApi {
     placeSelection()
   })
   // Keep the editor selection while using the card, and take Esc before the Monaco/review keys.
+  addEventListener('pointerdown', (e) => {
+    const target = e.target as Element
+    if (answer && !card.contains(target) && !target.closest('.monaco-editor')) {
+      clearSelection()
+      draw()
+    }
+  }, true)
+  card.addEventListener('click', (e) => e.stopPropagation())
   card.addEventListener('mousedown', (e) => { if ((e.target as HTMLElement).closest('button, summary')) e.preventDefault() })
   addEventListener('keydown', (e) => {
     if (!answer || e.key !== 'Escape' || e.repeat) return
@@ -337,18 +348,32 @@ export function mountCursor(host: CursorHost): CursorApi {
     clearTimeout(answer?.warmWait)
     answer = undefined
     card.hidden = true
+    if (answerRenderer) {
+      answerRenderer.el.style.visibility = ''
+      if (answerDot) answerRenderer.releaseSelection(answerDot, answerRenderer !== renderer)
+    }
+    if (answerRenderer === renderer) shown = null
+    answerRenderer = undefined
+    answerDot = undefined
   }
   function placeSelection() {
     if (!answer) return
     const at = selectionText()
     const view = anchors.view()
     const visible = at && !holdBack() && at.text.y + at.text.h >= view.y && at.text.y <= view.y + view.h
-    card.hidden = !visible
+    if (!answerRenderer) return
+    answerRenderer.el.style.visibility = visible ? '' : 'hidden'
     if (!visible || !at) return
+    answerRenderer.el.hidden = false
+    card.hidden = false
     const chips = [...document.querySelectorAll('.gh-sel button')].map((chip) => chip.getBoundingClientRect()).filter((r) => r.width).map(toRect)
     const avoid = [...keepClear(), ...chips]
-    const pos = placeBeside({ ...at, avoid }, card.offsetWidth, card.offsetHeight, view)
-    card.style.transform = `translate(${Math.round(pos.x)}px, ${Math.round(pos.y)}px)`
+    const w = card.offsetWidth + 3
+    const h = card.offsetHeight + 3
+    const pos = placeBeside({ ...at, avoid }, w, h, view)
+    const dot = shapeFor('pointer', { ...pos, w: 0, h: 6 }, windowRect())
+    answerDot = dot
+    answerRenderer.selection({ ...pos, w, h, r1: 3, r2: 12, r3: 12, r4: 12, fill: 1, op: 1 }, dot, answerRenderer === fork && renderer.visible ? renderer.box() : undefined)
   }
   function showSelection(e: Extract<CursorEvent, { kind: 'select' }>) {
     const { sel } = e
@@ -357,7 +382,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     const f = r?.files.find((f) => f.path === sel.path)
     const old = sel.side === 'old'
     const head = headNow()
-    closeSelectionAnswer()
+    clearTimeout(answer?.warmWait)
+    const busy = renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk())
+    answerRenderer ??= busy ? (fork ??= new CursorRenderer()) : renderer
+    if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
     const a = answer = { event: e, id: newId(), head, pending: false }
     question.textContent = t('select.ask')
     retry.textContent = t('select.retry')
@@ -453,7 +481,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     return selected && !offer.hidden ? quoteOf(selected) : undefined
   }
   /** A settled selection: the instant answer now (no model), the director's meaning a moment later. */
-  function onSelect(e: Extract<CursorEvent, { kind: 'select' }>): typeof e {
+  function onSelect(e: Extract<CursorEvent, { kind: 'select' }>, explain = false): typeof e {
     const t0 = performance.now()
     const r = host.review()
     const w = host.walk()
@@ -466,11 +494,11 @@ export function mountCursor(host: CursorHost): CursorApi {
     paintUses(inst.occurrences)
     const f = sel.findingId ? r?.findings.find((x) => x.id === sel.findingId) : undefined
     const near = f ? { finding: f, overlaps: true } : nearestFinding(ctx.findings, sel)
-    if (!again) engine.changeScreen(true)
-    if (inst.cues.length) engine.offer(inst.cues, 'rule')
+    if (!explain && !again) engine.changeScreen(true)
+    if (!explain && inst.cues.length) engine.offer(inst.cues, 'rule')
     // Code in the diff has the inline box (its selection button and gutter "+"); the offer is for the rest.
     if (level !== 'off' && (host.current() || w) && sel.where !== 'code') showOffer()
-    const shown = [inst.occurrences.length > 1 ? `${inst.occurrences.length} uses highlighted${inst.definition ? `, definition at ${inst.definition.path}:${inst.definition.line}` : ''}` : '', ...inst.cues.map((c) => c.text ?? '')].filter(Boolean).join('; ')
+    const shown = [inst.occurrences.length > 1 ? `${inst.occurrences.length} uses highlighted${inst.definition ? `, definition at ${inst.definition.path}:${inst.definition.line}` : ''}` : '', ...(explain ? [] : inst.cues.map((c) => c.text ?? ''))].filter(Boolean).join('; ')
     log({ ev: 'instant', kind: inst.kind, how: sel.how, uses: inst.occurrences.length, cues: inst.cues.map((c) => `${c.form}:${anchorKey(c.target)}`), tookMs: Math.round((performance.now() - t0) * 10) / 10 })
     return { ...e, sel, ...(near ? { near: { id: near.finding.id, overlaps: near.overlaps } } : {}), ...(shown ? { shown } : {}) }
   }
@@ -547,10 +575,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     clearTimeout(wake)
     const at = engine.nextWakeAt()
     if (at !== null) wake = window.setTimeout(draw, Math.max(0, at - performance.now()))
-    if (answer && !card.hidden && !holdBack()) {
-      const at = signals.selectionEnd()
-      if (at) return present(null, 'pointer', { ...at, w: 1 })
-    }
+    if (answer && answerRenderer === renderer && !card.hidden) return
     if (hidden || (level === 'off' && !cue) || tutorial === undefined) return hide()
     if (!cue) {
       if (host.blocked()) return hide()
@@ -799,11 +824,12 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (e.kind === 'select') {
       if (holdBack() || level === 'off') return
       if (answer && selKey(answer.event.sel) === selKey(e.sel)) {
-        onSelect(e)
         return
       }
-      e = onSelect(e)
-      if (e.sel.where === 'code' && e.sel.how !== 'click' && e.sel.text.trim()) {
+      const explain = e.sel.where === 'code' && e.sel.how !== 'click' && !!e.sel.text.trim()
+      if (!explain) closeSelectionAnswer()
+      e = onSelect(e, explain)
+      if (explain) {
         clearTimeout(askTimer)
         showSelection(e)
         draw()
@@ -881,6 +907,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
 
   function onUser(kind: UserKind) {
+    if (answer && (kind === 'click' || (kind === 'key' && document.activeElement?.closest('.monaco-editor')))) clearSelection()
     if (kind !== 'scroll') log({ ev: 'user', kind })
     engine.user(kind)
     draw()
