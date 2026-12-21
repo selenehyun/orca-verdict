@@ -425,7 +425,7 @@ export function partOf(token: string, offset: number): { text: string; next?: nu
 
 const inlineCommentCode = /(`+)[\s\S]*?(?<!`)\1(?!`)/g
 const commentCodeBlock = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*(?=\n|$)|(?![\s\S]))/gm
-const commentLink = /\[([^\]\n]+)\]\(([^)\s]+)\)/g
+const commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g
 const commentCodeOrLink = new RegExp(`${inlineCommentCode.source}|${commentLink.source}`, 'g')
 function commentSentences(text: string): string[] {
   // Keep offsets while skipping sentence punctuation inside code and link targets.
@@ -441,7 +441,7 @@ function commentSentences(text: string): string[] {
   }
   return [...parts, text.slice(start)].map((part) => part.trim()).filter(Boolean)
 }
-const privateCommentContext = /\b(?:findings?|severity|decisions?|codex|claude\s+code|review\s+(?:says|states|notes|agents?)|agents?\s+(?:confirmed|found|reviewed|said|reported)|step\s*#?\d+|p[0-4])\b|^agents?$|지적|심각도|에이전트|판정|(?:승인|수락|기각|보류)\s*결정|^결정\s*(?:[:—]|$)|리뷰\s*(?:에서|에선|에 따르면|단계|요약|결정)|단계별\s*설명|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
+const privateCommentContext = /\b(?:findings?|severity|decisions?|codex|claude\s+code|review\s+(?:says|states|notes|agents?)|agents?\s+(?:confirmed|found|reviewed|said|reported)|step\s*#?\d+|p[0-4])\b|^agents?$|지적|심각도|^에이전트$|에이전트(?:가|는|들이)?\s*(?:확인했|검토했|발견했|승인했|기각했|판단했)|판정|(?:승인|수락|기각|보류)\s*결정|^결정\s*(?:[:—]|$)|리뷰\s*(?:에서|에선|에 따르면|단계|요약|결정)|단계별\s*설명|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
 const privateCommentArtifact = /\bverdict\b|\.orca\/reviews\/|\b_workspace\/|\.decisions\.json\b|\b\d{2}_[\w-]+\.(?:md|json)\b|\b[\w./-]+\.[\w-]+:\d+/i
 const privateCommentLink = /https?:\/\/|\]\(/i
 const repoDocLink = /\[[^\]\n]+\]\((?:\.\/)?([\w./-]+\.(?:md|mdx|rst|txt))(?:#[\w.-]+)?\)/gi
@@ -992,7 +992,9 @@ export function inline(s: string): Inline[] {
     else if (x.text) out.push(x)
   }
   // A link's text stops at another `[` and its address at an unpaired `(`: scanning on from each one took seconds on a comment full of them.
-  const re = /`([^`]+)`|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*)\*|\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|(https:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g
+  const styles = /`([^`]+)`|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*)\*/
+  const bareLink = /(https:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/
+  const re = new RegExp(`${styles.source}|${commentLink.source}|${bareLink.source}`, 'g')
   let at = 0
   for (const m of s.matchAll(re)) {
     push({ t: 'text', text: s.slice(at, m.index) })

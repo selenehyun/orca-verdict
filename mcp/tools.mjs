@@ -6006,7 +6006,7 @@ var repoOfRemote = (url) => {
   return at2 && (at2.ssh ? ["github.com", "ssh.github.com"] : ["github.com", "www.github.com"]).includes(at2.host.toLowerCase()) ? at2.repo : void 0;
 };
 var inlineCommentCode = /(`+)[\s\S]*?(?<!`)\1(?!`)/g;
-var commentLink = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+var commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
 var commentCodeOrLink = new RegExp(`${inlineCommentCode.source}|${commentLink.source}`, "g");
 var reviewExtension = REVIEW_EXT8.replace(/^\.dev/, ".");
 var diffKey = (files) => JSON.stringify(files.map((f) => [f.path, f.previousPath ?? "", (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]));
