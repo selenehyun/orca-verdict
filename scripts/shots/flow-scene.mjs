@@ -37,8 +37,19 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
     throw new Error(message)
   }
   const query = (s) => `document.querySelector(${JSON.stringify(s)})`
-  const press = async (s) => {
-    const b = await until(() => ev(`(() => { const el = ${query(s)}; if (!el || el.disabled) return; el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return b.width && b.height && [b.x + b.width/2, b.y + b.height/2] })()`), 'button unavailable: ' + s)
+  const press = async (s, withinCard = false) => {
+    const b = await until(() => ev(`(() => {
+      const el = ${query(s)}
+      if (!el || el.disabled) return
+      const card = ${withinCard} && el.closest('.card-body')
+      if (card) {
+        // Monaco owns its scroll position. Scroll the card without moving the editor's DOM viewport.
+        const target = el.getBoundingClientRect(), box = card.getBoundingClientRect()
+        card.scrollTop += target.top + target.height / 2 - box.top - box.height / 2
+      } else el.scrollIntoView({ block: 'center' })
+      const b = el.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2
+      return b.width && b.height && el.contains(document.elementFromPoint(x, y)) && [x, y]
+    })()`), 'button unavailable: ' + s)
     await click(...b)
   }
   const keyboardFocus = async (selector) => ev(`(() => {
@@ -84,7 +95,8 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
     await press(`[data-anchor="row.${id}"]`)
     await until(() => ev(`!!${query(`[data-anchor="row.${id}"][aria-current="true"]`)}`), 'finding did not focus: ' + id)
   }
-  async function ask(phase, question) {
+  let traceSelector
+  async function ask(phase, question, panel = 'initial') {
     flow.phase(phase)
     await until(() => ev(`${query('[data-anchor="header.agent"]')}?.innerText.includes('codex')`), 'Codex session did not attach')
     const last = await ev('window.__review().findings[0].explain?.requests.at(-1)?.id')
@@ -109,8 +121,16 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
     }, 'the tab did not record a new question')
     const tool = phase === 'trace' ? 'review_add_explain_steps' : 'review_answer'
     assert.ok(answer.tools.includes(tool), 'agent did not answer through ' + tool + (answer.rejected?.length ? ' (failed MCP calls: ' + answer.rejected.join(', ') + ')' : ''))
-    const marker = phase === 'trace' ? 'FLOW-TRACE' : 'FLOW-ANSWER'
-    await until(() => ev(`${query('.question-response[data-question=' + JSON.stringify(id) + ']')}?.innerText.includes('${marker}')`), 'answer text did not appear on its question row')
+    const finding = flow.read(panel).findings[0]
+    const request = finding.explain?.requests.find((q) => q.id === id)
+    const trace = phase === 'trace'
+    const expected = trace
+      ? finding.explain?.steps.find((s) => s.kind === 'trace' && request?.stepIds?.includes(s.id))?.hops[0]?.note
+      : finding.thread.findLast((m) => m.from === 'agent' && m.requestId === id)?.text
+    assert.ok(expected?.trim(), 'the agent did not save a nonempty answer for ' + id)
+    const row = '.question-response[data-question=' + JSON.stringify(id) + ']'
+    await until(() => ev(`${query(row + (trace ? ' .answer-text > div' : ' .answer-text'))}?.textContent.includes(${JSON.stringify(expected)})`), 'the saved answer was not drawn on its question row')
+    if (trace) traceSelector = row
   }
   const expected = [null, null, null]
   const ids = ['negative-total', 'checkout', 'format']
@@ -144,7 +164,7 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
           return animate.apply(this, args)
         }
       })()`)
-      if (!motion) await press('.question-response:has(.answer-text) button')
+      if (!motion) await press(traceSelector + ' button', true)
       else await press('[data-anchor="walk.next"]')
       await until(() => ev(`${query('.walk-location')}?.innerText.includes('${path}') && !!${query('.walk-note:not(.unverified)')}`), 'walkthrough did not reach verified ' + path)
       const snippet = flow.steps.find((s) => s.path + ':' + s.line === path).snippet.trim()
@@ -201,7 +221,7 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
     await tab('self')
   })
   await step('Ask in self-review tab', async () => {
-    const result = await ask('plain', 'What does the self-review say about VIP?')
+    const result = await ask('plain', 'What does the self-review say about VIP?', 'self')
     if (result) return result
     assert.ok(flow.read('self').findings[0].thread.some((m) => m.from === 'agent'), 'self-review file did not receive the answer')
     assert.equal(flow.read('pr').findings[0].thread.length, 0, 'self-review answer reached the PR file')
@@ -221,7 +241,7 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
   })
   await step('Ask in PR tab', async () => {
     const selfThread = flow.read('self').findings[0].thread
-    const result = await ask('plain', 'What does the PR say about HALF?')
+    const result = await ask('plain', 'What does the PR say about HALF?', 'pr')
     if (result) return result
     assert.ok(flow.read('pr').findings[0].thread.some((m) => m.from === 'agent'), 'PR review file did not receive the answer')
     assert.deepEqual(flow.read('self').findings[0].thread, selfThread, 'PR answer reached the self-review file')
