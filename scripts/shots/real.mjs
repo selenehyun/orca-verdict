@@ -2071,6 +2071,23 @@ if (process.argv[5] === 'gh') {
     await key('Escape', 'Escape')
     await press('.file[aria-label="src/cart.ts"] button', '파일 코멘트')
     assert.equal(await ghost(), draft, 'file comment uses the finding’s draft')
+    await key('Escape', 'Escape')
+    await key('Escape', 'Escape')
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      review.findings.push({ ...review.findings[0], id: 'second-comment', line: 11, endLine: 11, title: 'Second finding', commentDraft: '두 번째 제안' })
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await press('[data-anchor="row.negative-total"]')
+    await press('[data-anchor="btn.toPr"]')
+    await key('Tab', 'Tab')
+    await press('[data-anchor="row.second-comment"]')
+    await press('[data-anchor="btn.toPr"]')
+    assert.equal(await value(), '', 'another finding on the same file starts empty')
+    assert.equal(await ghost(), '두 번째 제안', 'another finding shows its own suggestion')
+    await press('[data-anchor="row.negative-total"]')
+    await press('[data-anchor="btn.toPr"]')
+    assert.equal(await value(), draft, 'the first finding keeps its accepted draft')
     assert.equal(await ev('window.__gh.writes.length'), 0, 'no GitHub writes without submit')
   }
   // 리뷰 스킬 (editor/skills.ts): the session reports its skills, two run one after another, a chip filters.

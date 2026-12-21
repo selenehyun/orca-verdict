@@ -4,7 +4,7 @@
 import type { AgentChecks } from './checks'
 import { needsDecision } from './decisions'
 import { coded, codeOf, paramsOf } from './i18n'
-import { bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoSlug, MAX_REVIEW_BYTES, placeRef, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
+import { bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
 export type DiffSide = 'LEFT' | 'RIGHT'
@@ -426,11 +426,11 @@ export function partOf(token: string, offset: number): { text: string; next?: nu
 export function findingDraft(f: Finding, pr: Pick<PrMeta, 'url' | 'baseSha' | 'headSha' | 'mergeBase'>, side: DiffSide): string {
   if (f.commentDraft?.trim()) return f.commentDraft
   const ref = f.basis?.ref
-  const place = ref ? placeRef(ref) : undefined
-  const sha = !place && side === 'LEFT' ? pr.mergeBase ?? pr.baseSha : pr.headSha
-  const path = (place?.path ?? f.file).split('/').map(encodeURIComponent).join('/')
-  const line = place ? `#L${place.line}` : f.unconfirmed ? '' : `#L${f.line}${f.endLine && f.endLine !== f.line ? `-L${f.endLine}` : ''}`
-  const link = ref && /^https?:\/\/\S+$/.test(ref) ? ref : sha ? `${pr.url.replace(/\/pull\/\d+\/?$/, '')}/blob/${sha}/${path}${line}` : `${pr.url}/files`
+  const sha = side === 'LEFT' ? pr.mergeBase ?? pr.baseSha : pr.headSha
+  const path = f.file.split('/').map(encodeURIComponent).join('/')
+  const line = `#L${f.line}${f.endLine && f.endLine !== f.line ? `-L${f.endLine}` : ''}`
+  // A rule quoted from the working tree may sit on a different line in the PR commit.
+  const link = ref && /^https?:\/\/\S+$/.test(ref) ? ref : sha && !f.unconfirmed ? `${pr.url.replace(/\/pull\/\d+\/?$/, '')}/blob/${sha}/${path}${line}` : `${pr.url}/files`
   const title = (f.shortTitle?.trim() || f.title.trim()).replace(/[.!?]+$/, '')
   return `「${title}」 부분도 확인해 주실 수 있을까요?\n\n[근거](<${link}>)`
 }

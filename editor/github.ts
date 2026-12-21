@@ -1258,7 +1258,6 @@ function canComment(): string | undefined {
 function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Composer['quote'], action?: Composer['action']) {
   // Without GitHub (or with a moved head) the box still asks the agent about quoted lines.
   const why = canComment()
-  const finding = action === 'ask' && quote ? host.finding() : undefined
   if (why && !(action === 'ask' ? quote : r()?.github || loadHere())) return host.flash(why)
   const file = r()?.files.find((f) => f.path === path)
   // A place GitHub's diff does not show cannot take a line comment: it becomes a file comment.
@@ -1271,6 +1270,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const side = file && fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
   const matches = pr ? r()?.findings.filter((f) => f.file === path && (!anchor || (!f.unconfirmed && anchor.side === side && f.line <= anchor.line && (f.endLine ?? f.line) >= (anchor.startLine ?? anchor.line)))) ?? [] : []
   const found = source ?? matches.find((f) => f.id === host.finding()) ?? (matches.length === 1 ? matches[0] : undefined)
+  const finding = posts ? found?.id : quote ? host.finding() : undefined
   const shown = diffAt(r())
   const evidence = pr && (headMatches() ? pr : { url: pr.url, headSha: shown.head ?? '', baseSha: shown.baseSha, mergeBase: shown.mergeBase })
   const suggestion = evidence && found ? findingDraft(found, evidence, side) : undefined
@@ -1279,7 +1279,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
   // So does a comment when a question opens, and a question when a comment does: what the send key does is another thing there.
   const before = was && open.path === path && open.action === action && open.finding === finding && !!open.gh === posts && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
-  desk.composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(quote ? { quote, finding } : {}), ...(suggestion ? { suggestion } : {}) }
+  desk.composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(finding ? { finding } : {}), ...(quote ? { quote } : {}), ...(suggestion ? { suggestion } : {}) }
   const key = composerKey(desk.composer)
   // A new range for the open box (shift-press, another drag) keeps what was typed.
   if (before && !desk.drafts.get(key)) {
@@ -1354,7 +1354,8 @@ function lostTexts(): HTMLElement[] {
   const owner = desk
   return [...owner.drafts].flatMap(([key, text]) => {
     const box = boxOf(key)
-    const lost = box ? (gone(box.path) || (!!box.finding && box.finding !== host.finding())) : /^(?:reply|ask|edit):/.test(key) && active() && !threadOf(key)
+    const findingGone = box?.finding && (box.gh ? !r()?.findings.some((f) => f.id === box.finding) : box.finding !== host.finding())
+    const lost = box ? gone(box.path) || findingGone : /^(?:reply|ask|edit):/.test(key) && active() && !threadOf(key)
     if (!lost || !text.trim()) return []
     return h(
       'section',
