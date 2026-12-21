@@ -947,9 +947,13 @@ export function keepPopupFocus(): () => void {
     ? `anchor:${el.dataset.anchor}`
     : el.closest('li')?.querySelector('.skills-name')?.textContent ?? `button:${el.textContent || el.title}`
   return () => {
+    if (was.isConnected) return was.focus()
     const now = document.querySelector<HTMLElement>(`.${pop.classList[0]}`)
     const controls = summary ? 'button:not(:disabled), summary' : 'button, input'
-    ;(was.isConnected ? was : [...(now?.querySelectorAll<HTMLElement>(controls) ?? [])].find((x) => name(x) === name(was)) ?? now)?.focus()
+    const next = summary && was.matches('.primary')
+      ? now?.querySelector<HTMLElement>('button.primary:not(:disabled)')
+      : [...(now?.querySelectorAll<HTMLElement>(controls) ?? [])].find((x) => name(x) === name(was))
+    ;(next ?? now)?.focus()
   }
 }
 /** The bottom bar alone, by render()'s rules: it holds the dismiss note. */

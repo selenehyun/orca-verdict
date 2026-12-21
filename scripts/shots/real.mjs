@@ -404,7 +404,7 @@ if (process.argv[5] === 'finish-dialog') {
     const dialog = document.querySelector('.summary')
     const bounds = dialog.getBoundingClientRect()
     return [...dialog.querySelectorAll('button.primary')].length === 1 &&
-      document.activeElement.textContent === ${JSON.stringify(primary)} &&
+      document.activeElement.dataset.anchor === ${JSON.stringify(primary)} &&
       (dialog.innerText.match(/판정 전/g) ?? []).length === ${undecided} &&
       bounds.top >= 0 && bounds.bottom <= innerHeight && dialog.scrollWidth === dialog.clientWidth
   })()`)
@@ -414,7 +414,7 @@ if (process.argv[5] === 'finish-dialog') {
     return y >= 0 && y < innerHeight / 2
   })()`)
   if (!scenario || scenario === 'files') {
-    assert.equal(await layout('첫 지적으로 이동', 1), true, 'one focused next action and one undecided label')
+    assert.equal(await layout('finish.finding', 1), true, 'one focused next action and one undecided label')
     assert.equal(await ev("document.querySelector('.summary details > summary')?.textContent"), '파일 16개 보기')
     assert.equal(await ev("document.querySelector('.summary details').open"), false)
     assert.equal(await ev("document.querySelector('.summary').innerText.includes('src/fixtures')"), false)
@@ -506,13 +506,13 @@ if (process.argv[5] === 'finish-dialog') {
   }
   if (scenario === 'ready') {
     await ready(true)
-    assert.equal(await layout('다음 미확인 파일', 0), true)
+    assert.equal(await layout('finish.nextFile', 0), true)
     await key('Enter', 'Enter')
     await close()
     await jumped('src/fixtures/client/case-1.ts')
     await open()
     await ready()
-    assert.equal(await layout('에이전트에게 전달', 0), true)
+    assert.equal(await layout('finish.send', 0), true)
     const update = `const review = JSON.parse(window.__text)
       review.whatItDoes = (review.whatItDoes ?? '') + ' Updated.'
       window.__replace(JSON.stringify(review))`
@@ -523,14 +523,23 @@ if (process.argv[5] === 'finish-dialog') {
       ${update}
     })()`)
     await until("document.activeElement.matches('.summary .primary')")
+    const readyText = await ev('window.__text')
     await ev(`(() => {
-      const cancel = document.querySelector('[data-anchor="finish.cancel"]') ?? document.querySelector('.summary .actions button')
+      const review = JSON.parse(window.__text)
+      review.files.push({ ...review.files.at(-1), path: 'src/fixtures/pending.ts' })
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await until("document.activeElement.dataset.anchor === 'finish.nextFile'")
+    await ev(`window.__replace(${JSON.stringify(readyText)})`)
+    await until("document.activeElement.dataset.anchor === 'finish.send'")
+    await ev(`(() => {
+      const cancel = document.querySelector('[data-anchor="finish.cancel"]')
       cancel.focus()
       window.__previousCancel = cancel
       ${update}
     })()`)
     await until("!window.__previousCancel.isConnected")
-    assert.equal(await ev("document.activeElement.textContent === '취소'"), true, 'a redraw keeps focus on Cancel')
+    assert.equal(await ev("document.activeElement.dataset.anchor === 'finish.cancel'"), true, 'a redraw keeps focus on Cancel')
     await ev("window.__handlers['review.handoff'] = async () => { window.__readySent = true; return {} }")
     await ev('document.activeElement.blur()')
     await key('Enter', 'Enter')
