@@ -50,10 +50,10 @@ export function ghExec(cwd?: string, timeout = 60_000, beforeWrite?: () => void)
 
 /** GitHub's checks (`gh pr checks`) on the review's PR, with the commit they ran on. `github` names the PR of a review that
  *  is its diff already; else the PR of `head` (prOfHead). */
-export async function ghPrChecks(cwd: string, head: string, github?: PrRef): Promise<{ available: boolean; reason?: 'noGh' | 'noPr'; json?: string; sha?: string }> {
+export async function ghPrChecks(cwd: string, head: string, github?: PrRef, expected?: PrRef): Promise<{ available: boolean; reason?: 'noGh' | 'noPr'; json?: string; sha?: string }> {
   let ref = github
   try {
-    ref ??= await prOfHead(cwd, head)
+    ref ??= await prOfHead(cwd, head, { expected })
   } catch (e) {
     // A failed lookup is not "no PR": the editor keeps the last checks and reads again.
     if (e instanceof GhError && !e.extra.failed && ['noGh', 'noPr', 'whichPr', 'auth', 'sso'].includes(e.code)) return { available: false, reason: e.code === 'noGh' ? 'noGh' : 'noPr' }

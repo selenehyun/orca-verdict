@@ -1248,6 +1248,56 @@ if (process.argv[5] === 'gh') {
     await open('first-round')
     assert.equal(await ev("document.querySelector('.gh-submit textarea')?.value"), 'Verdict for the first review')
     assert.equal(await ev("document.querySelector('.gh-submit input:checked')?.value"), 'REQUEST_CHANGES')
+    await press('.gh-submit button', '취소')
+    const thread = '#ght-PRRT_kwDOWX9GK87F8EU-'
+    await press(thread + ' button', '질문')
+    await press(thread + ' .gh-ask textarea')
+    await type('Question for the same thread')
+    await ev(`window.__handlers['gh.load'] = async (input) => structuredClone(await window.__loadPr(input))`)
+    await press('.gh-pr button[aria-label="GitHub에서 새로고침"]')
+    await press(thread + ' .gh-ask button.primary')
+    assert.equal(await ev(`window.__asked?.at(-1).includes('Question for the same thread')`), true)
+    await open('second-round')
+    assert.equal(await ev("document.querySelector('.gh-asked')"), null)
+    await open('first-round')
+    assert.equal(await ev("document.querySelector('.gh-asked .gh-q')?.textContent"), 'Question for the same thread')
+    await ev(`window.__replies = { [window.__asked.at(-1).match(/review_reply \\{ id: "([^"]+)"/)[1]]: 'Seeded answer' }`)
+    await sleep(1200)
+    await press('.gh-asked textarea')
+    await type('Discard this follow-up')
+    if (await ev('!!document.querySelector(\'#gh-away .fold-toggle[aria-expanded="false"]\')')) await press('#gh-away .fold-toggle')
+    await ev(`[...document.querySelectorAll('#gh-away textarea')].find(box => box.value === 'Discard this follow-up').closest('section').setAttribute('data-discard-this', '')`)
+    await press('#gh-away [data-discard-this] button', '글 버리기')
+    assert.equal(await ev("document.querySelector('.gh-asked textarea')?.value"), '')
+  }
+  if (scene === 'draft-send') {
+    const assert = (await import('node:assert/strict')).default
+    const reply = '#ght-PRRT_kwDOWX9GK87F8EU- .gh-reply textarea'
+    const value = () => ev(`document.querySelector(${JSON.stringify(reply)}).value`)
+    await press(reply)
+    await type('one')
+    await ev(`(() => {
+      const send = window.__handlers['gh.mutate']
+      window.__handlers['gh.mutate'] = async (input) => {
+        await new Promise(resolve => { window.__finishSend = resolve })
+        return send(input)
+      }
+    })()`)
+    await key('Enter', 'Enter', 4)
+    await sleep(300)
+    await ev(`(() => { const box = document.querySelector(${JSON.stringify(reply)}); box.focus(); box.setSelectionRange(3, 3) })()`)
+    await key('ArrowLeft', 'ArrowLeft')
+    await key('ArrowRight', 'ArrowRight')
+    await type(' two')
+    for (const [command, expected] of [['Undo', 'one'], ['Redo', 'one two']]) {
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'z', code: 'KeyZ', commands: [command] })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'z', code: 'KeyZ' })
+      assert.equal(await value(), expected)
+    }
+    await ev('window.__finishSend()')
+    await sleep(900)
+    assert.equal(await value(), ' two')
+    assert.deepEqual(await ev('window.__gh.writes.map(write => write.body)'), ['one'])
   }
   if (scene === 'comment') {
     await comment(); await shot('select-comment')

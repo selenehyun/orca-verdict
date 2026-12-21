@@ -288,6 +288,7 @@ if (args[1] === 'view') return [0, JSON.stringify({ url: 'https://github.com/o/a
 if (args[1] !== 'checks') return api({ full_name: 'o/app' })
 return [0, JSON.stringify([{ name: 'ci of ' + at, bucket: n < 4 ? 'pass' : 'fail' }])]`, async () => {
     assert.deepEqual(await ghPrChecks(root, '2024'), { available: true, json: '[{"name":"ci of 7","bucket":"fail"}]', sha: 'b2' })
+    assert.deepEqual(await ghPrChecks(root, '2024', undefined, { owner: 'o', repo: 'app', number: 5 }), { available: false, reason: 'noPr' })
     assert.deepEqual(await ghPrChecks(root, 'pr-12'), { available: true, json: '[{"name":"ci of 12","bucket":"fail"}]', sha: 'b2' })
     assert.deepEqual(await ghPrChecks(root, 'feature', { owner: 'o', repo: 'app', number: 5 }), { available: true, json: '[{"name":"ci of 5","bucket":"fail"}]', sha: 'b2' })
   })
@@ -631,16 +632,20 @@ return [0, JSON.stringify([{ url: 'https://github.com/o/app/pull/8', title: 'Tit
   await rm(root, { recursive: true, force: true })
 })
 
-test("a page read as another account is discarded even if the final account matches the first", async () => {
+test("a PR read straddling an account change is discarded, during the pages or after them", async () => {
   const handlers: Record<string, (i: object, at: object) => Promise<{ pr: { viewer: string }; first: { viewed: { items: unknown[] } } }>> = {}
   githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => assert.fail('no workspace'), openInEditor: async () => {}, tabWs: async () => assert.fail('no tab') })
   const github = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha: 'a', baseSha: 'b' }
-  // Only the first Viewed page is read as bob. The last account read alone would see alice.
-  await withGh(`const body = JSON.parse(fs.readFileSync(0, 'utf8')), q = body.query, viewer = { login: q.includes('viewerViewedState') && n <= 3 ? 'bob' : 'alice' }
+  const read = `const body = JSON.parse(fs.readFileSync(0, 'utf8')), q = body.query
+const last = q === 'query { viewer { login } }'
+const viewer = { login: SWITCHED ? 'bob' : 'alice' }
+if (last) return api({ data: { viewer } })
 const pr = (x) => api({ data: { viewer, repository: { pullRequest: x } } }), none = { hasNextPage: false, endCursor: null }
 if (q.includes('reviewThreads')) return pr({ reviewThreads: { nodes: [], pageInfo: none } })
-if (q.includes('viewerViewedState')) return pr({ files: { nodes: [{ path: 'a.ts', viewerViewedState: viewer.login === 'bob' ? 'VIEWED' : 'UNVIEWED' }], pageInfo: none } })
-return pr({ id: 'P', number: 3, url: '', title: 'T', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: 'b', baseRefName: 'main', headRefOid: 'a', headRefName: 'f', reviews: { nodes: [] } })`, async () => {
+if (q.includes('viewerViewedState')) return pr({ files: { nodes: [{ path: 'a.ts', viewerViewedState: n <= 3 ? 'VIEWED' : 'UNVIEWED' }], pageInfo: none } })
+return pr({ id: 'P', number: 3, url: '', title: 'T', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: 'b', baseRefName: 'main', headRefOid: 'a', headRefName: 'f', reviews: { nodes: [] } })`
+  // The pages can disagree with the final account even when they agreed with the first one.
+  for (const changed of ["q.includes('viewerViewedState') && n <= 3", 'last && n === 4']) await withGh(read.replace('SWITCHED', changed), async () => {
     const got = await handlers['gh.load']!({ github }, { panel: { id: 'tab' } })
     assert.deepEqual([got.pr.viewer, got.first.viewed.items], ['alice', [['a.ts', 'UNVIEWED']]])
   })

@@ -101,7 +101,7 @@ declare module 'orca' {
     /** What changed in the working tree since that sha (tracked files, no context lines). */
     'delta.changes': { input: { snap: string; /** A later snapshot to diff to instead of the working tree. */ to?: string }; output: { files: ReviewFile[] } | Parts }
     /** GitHub's checks (`gh pr checks`) for the review's PR: `github` when it names one, else the PR of `head`; `available: false` without gh or a PR. */
-    'checks.pr': { input: { head: string; github?: GithubSource }; output: { available: boolean; reason?: 'noGh' | 'noPr'; /** The commit the checks ran on (the PR head). */ sha?: string; items: ProjectCheck[] } }
+    'checks.pr': { input: { head: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; expected?: Pick<GithubSource, 'owner' | 'repo' | 'number'> }; output: { available: boolean; reason?: 'noGh' | 'noPr'; /** The commit the checks ran on (the PR head). */ sha?: string; items: ProjectCheck[] } }
     /** GitHub PR sync (src/gh-worker.ts, through the person's gh). A review opened by URL names its PR
      *  (`github`); else `repo` (a checkout review's): the PR of its head branch in the review's workspace
      *  (`gh pr view`), its pinned head resolved there and its pinned merge base compared with GitHub's, to tell

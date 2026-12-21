@@ -205,14 +205,14 @@ const desks = new Set([desk])
 const pressContext = () => {
   const review = r()
   const pr = review && loadedHere(review) ? load?.pr : undefined
-  return JSON.stringify([review?.github?.url, pr?.url, pr?.headSha, pr?.pending?.id, pr?.viewer])
+  return JSON.stringify([review && prOf(review), pr?.url, pr?.headSha, pr?.pending?.id, pr?.viewer])
 }
 let focusKey = ''
 let openedOnce = false
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, adopted, boxPaths, active, pressContext, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+  return { sync, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
 }
 
 const r = () => host.review()
@@ -268,7 +268,8 @@ const diffShown = (sure = false) => {
 const headMatches = () => !!load && !diffDiffers(diffShown(), load.pr)
 
 /** Which PR a review is about: the one it names, else its checkout's branch's; with neither, only itself. */
-const prOf = (x: Review) => (x.github ? `${x.github.owner}/${x.github.repo}#${x.github.number}`.toLowerCase() : `ws:${x.repo?.head ?? x.id ?? x.title}`)
+const prOf = (x: Review, workspace = host.where().workspacePath ?? x.repo?.workspacePath ?? '') =>
+  x.github ? `${x.github.owner}/${x.github.repo}#${x.github.number}`.toLowerCase() : `ws:${workspace}:${x.repo?.head ?? x.id ?? x.title}`
 /** What the load was read for (prOf). */
 let loadedFor = ''
 /** The load is the PR of the review on screen: another one's keeps its own `load` until it is read. */
@@ -290,7 +291,7 @@ function seat() {
   if (same && was.of === of) return
   const known = [...desks].find((d) => d.of === of && d.on && sameReview(d.on, now))
   // Only this round's unnamed boxes can follow the PR the lookup found.
-  const unnamed = same && !was.named && was.of === prOf(now) && !!named
+  const unnamed = same && !was.named && (was.of === prOf(now) || was.of === prOf(now, '')) && !!named
   if (unnamed && !known) return void Object.assign(was, { of, named: true })
   const unsent = was.submitOpen || [...was.drafts.values()].some((x) => x.trim())
   was.discardArmed = ''
@@ -336,6 +337,7 @@ async function fromCache(key: string) {
   loadedFor = prOf(now)
   seat()
   status = 'ready'
+  host.picked()
   host.render()
 }
 function toCache() {
@@ -452,12 +454,14 @@ async function refresh(full: boolean) {
         ? await tab('gh.load', { github: review.github, repo: review.repo, pick: picked?.pr }, LONG)
         : { ...(await frameRequest('gh.reload', { key: load.key, since: diffAt(review) })), ...(load.unpushed ? { unpushed: load.unpushed } : {}) }
     const got = await pages(next)
+    if (!review.github && !late()) await frameRequest('gh.checkChoice', { key: next.key })
     if (late() || (review.github && !samePr(review.github, next.pr))) return
     if (picked === pick) pick = undefined
     shown = no
     if (all) wantFull = false
     delete next.first
     const now = r()!
+    const beforePr = active() ? loadHere()?.pr : undefined
     load = next
     if (all) loadedFor = prOf(now)
     if (all) snapshotHead = now.github?.headSha ?? next.pr.headSha
@@ -467,6 +471,7 @@ async function refresh(full: boolean) {
     if (!threads.some((x) => x.comments.some((c) => c.id === desk.editing))) desk.editing = undefined // deleted on GitHub: its text goes to lostTexts
     status = 'ready'
     error = ''
+    if (!samePr(beforePr, next.pr)) host.picked()
     if (!openedOnce) (openedOnce = true), host.openFiles([...new Set(threads.filter((x) => !x.isResolved).map((x) => x.path))])
     toCache()
   } catch (e) {
@@ -491,10 +496,11 @@ const freshen = () => {
   const pr = loadHere()?.pr
   const choice = choiceVersion
   const diff = diffSource(at)
+  const target = prOf(at)
   const here = () => {
     const now = r()
     const loaded = loadHere()?.pr
-    return !!now && choiceVersion === choice && (!pr || (!!loaded && samePr(pr, loaded))) && prOf(now) === prOf(at) && sameReview(at, now)
+    return !!now && choiceVersion === choice && (!pr || (!!loaded && samePr(pr, loaded))) && prOf(now) === target && sameReview(at, now)
   }
   return pending.run(freshKey(), async () => {
     if (!here() || diffSource(r()!) !== diff) return
@@ -1078,10 +1084,11 @@ function askBox(x: GhThread): HTMLElement {
   const on = desk
   const send = async () => {
     const text = draftOf(key)
-    if (!text || on !== desk || !active() || !threads.includes(x) || isAsking(key, on.drafts)) return
+    const thread = threads.find((y) => y.id === x.id)
+    if (!text || on !== desk || !active() || !thread || isAsking(key, on.drafts)) return
     const release = startAsk(key, on.drafts)
     // As the inline box does: a card in the thread at once, the answer in it; a refused send keeps the box.
-    const card: Asked = { review: nameOf(r()!), path: x.path, thread: x.id, title: t('ask.aboutThread'), context: threadContext(x), turns: [] }
+    const card: Asked = { review: nameOf(r()!), path: thread.path, thread: thread.id, title: t('ask.aboutThread'), context: threadContext(thread), turns: [] }
     on.asked.push(card)
     on.askOpen.delete(x.id)
     const sent = await askTurn(card, text).finally(release)
@@ -1108,14 +1115,15 @@ const placeOf = (x: { path: string; anchor?: LineAnchor }) => {
 }
 const askContext = (where: string, code: string) => `${where}:\n\`\`\`\n${code}\n\`\`\``
 const composerKey = (c: Pick<Composer, 'path' | 'anchor' | 'gh' | 'finding'>) => `${c.finding ? `finding:${encodeURIComponent(c.finding)}:` : ''}${c.gh ? 'new' : 'q'}:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
+const fileDiff = (review: Review, path: string) => diffSource({ ...review, files: review.files.filter((f) => f.path === path) })
 function composerEl(c: Composer): HTMLElement {
   const key = composerKey(c)
   const on = desk
   const drawnFor = r()!
-  const diff = diffSource(drawnFor)
+  const diff = fileDiff(drawnFor, c.path)
   const shape = JSON.stringify(c)
   const sameBox = () => JSON.stringify(on.composer) === shape
-  const here = () => on === desk && sameBox() && host.shows(drawnFor) && diffSource(r()!) === diff
+  const here = () => on === desk && sameBox() && host.shows(drawnFor) && fileDiff(r()!, c.path) === diff
   const posts = !!c.gh
   const gh = posts
   /** Why a comment cannot go now: the box stays one, with its text, and its send does nothing. */
@@ -1243,7 +1251,7 @@ function findingButton(f: Finding): HTMLElement | null {
   const side = fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
   // A line not confirmed since the diff changed may be other code: the draft goes on the file, for the person to place.
   return btn(t('gh.toPr'), { class: 'btn', title: t('gh.toPrTitle'), 'data-anchor': 'btn.toPr' }, () => {
-    if (on !== desk || !host.shows(drawnFor) || diffSource(r()!) !== diffSource(drawnFor)) return
+    if (on !== desk || !host.shows(drawnFor) || fileDiff(r()!, f.file) !== fileDiff(drawnFor, f.file)) return
     const now = r()!.findings.find((x) => x.id === f.id)
     if (!now || now.file !== f.file || now.line !== f.line || now.endLine !== f.endLine || now.unconfirmed !== f.unconfirmed || findingDraft(now) !== findingDraft(f)) return
     compose(f.file, f.unconfirmed ? undefined : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }, findingDraft(f))
