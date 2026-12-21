@@ -288,7 +288,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     return selected && !offer.hidden ? quoteOf(selected) : undefined
   }
   /** A settled selection: the instant answer now (no model), the director's meaning a moment later. */
-  function onSelect(e: Extract<CursorEvent, { kind: 'select' }>): CursorEvent {
+  function onSelect(e: Extract<CursorEvent, { kind: 'select' }>): typeof e {
     const t0 = performance.now()
     const r = host.review()
     const w = host.walk()
