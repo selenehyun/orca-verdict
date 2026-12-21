@@ -1420,6 +1420,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         // First open: the tutorial, once the page has settled. Skipped before: one pointer to the level control.
         window.setTimeout(function first() {
           if (tutorial === undefined) return void window.setTimeout(first, 100)
+          if (engine.has('tutorial')) return
           if (tutorial === null && level !== 'off') startTutorial(false)
           else if (tutorial === 'skipped' && level !== 'off') {
             engine.offer([{ id: 'rule:level', form: 'label', target: { kind: 'element', id: 'header.level' }, dim: { kind: 'element', id: 'header.level' }, text: t('cue.levelGuide'), durationMs: 6000, priority: 40 }], 'rule')
