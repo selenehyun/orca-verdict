@@ -18,7 +18,7 @@ import { css } from './style'
 import { inferLevel, isPrForm, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
-import { fillHunks, mergeReview, sameReview } from '../src/merge'
+import { fillHunks, mergeReview, nameOf, type Named, sameReview } from '../src/merge'
 import { anchorLine, diffSource, fitted } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, renderDiff, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
@@ -53,7 +53,7 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; tab?: 'findings' | 'files'; scroll?: Scroll; cardHeights?: Record<string, number> }
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; tab?: 'findings' | 'files'; scroll?: Scroll; cardHeights?: { of: Named; values: Record<string, number> } }
 const DIFF_MODE_KEY = 'diffMode'
 const markModes = ['dot', 'highlight', 'off'] as const
 const MARKS_KEY = 'selectionExplanationMarks'
@@ -80,28 +80,40 @@ const writePrefs = () => {
   if (!prefsKey) return // this review's own is still being read
   void orca.storage.set(prefsKey, prefs).catch((e: unknown) => console.warn('view state not saved', e))
 }
-export const savePrefs = () => {
+const savePrefs = () => {
   clearTimeout(prefsTimer)
   prefsTimer = window.setTimeout(writePrefs, 300)
 }
 // Best effort: a frame being torn down may not get the write out, hence the short wait above too.
 addEventListener('pagehide', () => prefsTimer && writePrefs())
 document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && prefsTimer && writePrefs())
-async function loadPrefs(r: Review, still: () => boolean) {
+async function loadPrefs(r: Review, still: () => boolean, named = false) {
   const key = viewKey(r)
   const get = (key: string) => orca.storage.get(key).catch(() => null)
   const [saved, focus, layout, marks] = (await Promise.all([get(key).then(async (value) => value ?? (r.id ? await get(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY)])) as [Partial<Prefs> | null, unknown, unknown, unknown]
   const split = asMode(layout) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
   if (!still()) return
   prefsKey = key
-  const { split: _v2, scroll: stored, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
+  const { split: _v2, scroll: stored, cardHeights, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
   const scroll = asScroll(stored)
+  const activeHeights = prefs.cardHeights
   // Never `scroll: undefined`: Orca refuses a stored value that holds an undefined key, and the prefs would never save.
   prefs = { overrides: {}, listCollapsed: false, opened: [], ...rest, ...(scroll ? { scroll } : {}) }
+  if (cardHeights && sameReview(cardHeights.of, r)) prefs.cardHeights = cardHeights
+  if (named && activeHeights && sameReview(activeHeights.of, r)) {
+    prefs.cardHeights = { of: nameOf(r), values: { ...prefs.cardHeights?.values, ...activeHeights.values } }
+    savePrefs()
+  }
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
   focusMode = focus !== false
   diffMode = split
   explanationMarks = markModes.find((m) => m === marks) ?? 'dot'
+}
+export function saveCardHeight(of: Review, id: string, height: number) {
+  if (!review || !drawn || (of !== review && !sameReview(of, review))) return
+  const heights = prefs.cardHeights ??= { of: nameOf(review), values: {} }
+  heights.values = { ...heights.values, [id]: height }
+  savePrefs()
 }
 export const viewState = (): ViewState => ({ mode: diffMode, overrides: prefs.overrides })
 export function setView(next: ViewState) {
@@ -1272,7 +1284,7 @@ async function keepNamed(r: Review) {
   await naming
   if (review?.id !== r.id || !drawn) return
   // Moved along, or the settings another tab kept under this id already: never written over.
-  await loadPrefs(r, () => review?.id === r.id && drawn)
+  await loadPrefs(r, () => review?.id === r.id && drawn, true)
   if (review?.id !== r.id || !drawn) return
   await loadCost(r)
   if (loaded) await loadSeen(r)
@@ -1421,6 +1433,9 @@ function show(result: ParseResult, same = false) {
     if (prefsTimer) writePrefs()
     naming = adoptKept(review, before)
     if (drawn && !firstLoad) void keepNamed(review)
+  } else if (!another && !review.id && prefsKey && prefs.cardHeights && prefsKey !== viewKey(review)) {
+    prefsKey = viewKey(review)
+    savePrefs()
   }
   if (firstLoad || another || (named && !drawn)) return void open(review, another)
   if (!drawn) return // the first draw is on its way, and shows this text

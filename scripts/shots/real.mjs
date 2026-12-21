@@ -631,7 +631,7 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
       { type: 'ctx', oldNo: 113, newNo: 113, text: '}' }
     ]
     window.__replace(JSON.stringify({
-      id: 'finding-range', title: 'Delivery review',
+      ...(${cardHeight} ? { branch: 'first-delivery' } : { id: 'finding-range' }), title: 'Delivery review',
       files: [{ path, hunks: [{ header: '@@ -100,14 +100,14 @@', lines }],
         ...(${cardHeight} ? { content: { head: '\\n'.repeat(99) + lines.filter(line => line.newNo).map(line => line.text).join('\\n') } } : {}) }],
       findings: [{ id: 'delivery', file: path, line: 101, endLine: 103, severity: 'blocking',
@@ -855,23 +855,32 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     await checkCompact()
     await ev(`document.querySelector('#card-delivery .card-resize').focus({ preventScroll: true })`)
     await key('ArrowDown', 'ArrowDown')
-    await ev(`(async () => {
-      const next = { ...JSON.parse(window.__text), title: 'Second delivery review' }
-      delete next.id
-      const get = orca.storage.get
-      let release
-      const opening = new Promise(resolve => { release = resolve })
-      orca.storage.get = async key => { await opening; return get(key) }
-      window.__replace(JSON.stringify(next))
-      await new Promise(requestAnimationFrame)
-      window.__replace(JSON.stringify({ ...next, id: 'second-delivery' }))
-      orca.storage.get = get
-      release()
-    })()`)
+    await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), branch: 'second-delivery' }))`)
     await sleep(500)
     await ev(`document.querySelector('[data-anchor="row.delivery"]').click()`)
     await sleep(500)
     assert.equal(await ev("document.querySelector('#card-delivery').classList.contains('finding-height-set')"), false)
+    await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 1100, deviceScaleFactor: 1, mobile: false })
+    await sleep(200)
+    await ev(`(() => {
+      const get = orca.storage.get
+      const cost = new Promise(resolve => { window.__releaseCost = resolve })
+      orca.storage.get = async key => {
+        if (key === 'cost:second-delivery') {
+          window.__loadingNamedCost = true
+          await cost
+        }
+        return get(key)
+      }
+      window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'second-delivery' }))
+    })()`)
+    for (let i = 0; i < 80 && !await ev('window.__loadingNamedCost'); i++) await sleep(50)
+    assert.equal(await ev('window.__loadingNamedCost'), true)
+    await ev(`document.querySelector('#card-delivery .card-resize').focus({ preventScroll: true })`)
+    await key('ArrowDown', 'ArrowDown')
+    await ev('window.__releaseCost()')
+    await sleep(500)
+    near((await read()).height, initial.height + 24)
     assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
     console.log(JSON.stringify({ default: initial.height, grown: grown.height, reopened: reopened.height }))
     process.exit(0)

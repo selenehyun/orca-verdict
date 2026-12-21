@@ -12,7 +12,7 @@ import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, savePrefs, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, saveCardHeight, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
@@ -486,8 +486,8 @@ function findingCard(f: Finding, where: string, status: string[], contents: (HTM
 }
 
 function resizeFindingCard(id: string, card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
-  const view = prefs
-  const saved = view.cardHeights?.[id]
+  const of = review
+  const saved = prefs.cardHeights?.values[id]
   let chosen = typeof saved === 'number' && Number.isFinite(saved) && saved > 0 ? Math.round(saved) : 0
   const applyHeight = (height: number) => {
     if (height) card.style.setProperty('--finding-card-height', `${height}px`)
@@ -521,8 +521,7 @@ function resizeFindingCard(id: string, card: HTMLElement, body: HTMLElement, han
   const resize = (height: number) => {
     endRestore()
     chosen = height
-    view.cardHeights = { ...view.cardHeights, [id]: height }
-    if (view === prefs) savePrefs()
+    if (of) saveCardHeight(of, id, height)
     applyHeight(height)
     sync()
     card.dispatchEvent(new Event('finding-card-resize', { bubbles: true }))
