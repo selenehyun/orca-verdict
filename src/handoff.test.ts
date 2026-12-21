@@ -529,7 +529,7 @@ test('a question from the card: its request is written, the prompt names it, and
   const { root, file } = await reviewFile()
   const typed: string[] = []
   let accepts = false
-  let agentOpen = true
+  let agentLookupsUntilExit = Infinity
   const agents = [{ terminalId: 't-1', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1 }]
   const host = mockHost({
     capabilities: CAPS,
@@ -537,7 +537,7 @@ test('a question from the card: its request is written, the prompt names it, and
       'workspace.list': workspaces(root),
       'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
       'workspace.open': { opened: true },
-      'agents.list': () => ({ agents: agentOpen ? agents : [] }),
+      'agents.list': () => ({ agents: agentLookupsUntilExit-- > 0 ? agents : [] }),
       'agent.listSessions': { sessions: [], truncated: false },
       'terminal.list': { terminals: [{ id: 't-1' }], truncated: false },
       'terminal.focus': { focused: true },
@@ -558,6 +558,10 @@ test('a question from the card: its request is written, the prompt names it, and
   await assert.rejects(ask('q-stale', 'closed-terminal'), /agent\.questionNoSession/)
   assert.deepEqual((await read(file)).findings[0].explain?.requests ?? [], [])
   assert.deepEqual(typed, [])
+  agentLookupsUntilExit = 2
+  await assert.rejects(ask('q-exited-before-send', 't-1'), /agent\.questionNoSession/)
+  assert.deepEqual(typed, [])
+  agentLookupsUntilExit = Infinity
   await assert.rejects(ask('q-rejected', 't-1'), /handoff\.notTyped/)
   assert.match(typed.pop()!, /requestId: "q-rejected"/)
   assert.match((await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q-rejected')?.error ?? '', /handoff\.notTyped/)
@@ -568,7 +572,7 @@ test('a question from the card: its request is written, the prompt names it, and
   await callTool('review_answer', { id: 'r1', findingId: 'caps', text: 'They are constants.', requestId: 'q1' }, { cwd: root })
   assert.equal(typeof (await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q1')?.answeredAt, 'string')
   await ask('q-exited', 't-1')
-  agentOpen = false
+  agentLookupsUntilExit = 0
   await worker.emit('agent.status.changed', { workspaceId: 'ws-1', paneKey: 'p', terminalId: 't-1', state: 'done', receivedAt: Date.now() })
   await until(async () => /agent\.questionNoSession/.test((await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q-exited')?.error ?? ''), 'the unanswered question says the agent left')
 })

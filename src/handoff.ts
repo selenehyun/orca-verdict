@@ -253,7 +253,7 @@ export async function typeInto(orca: OrcaWorkerApi, workspaceId: string, termina
   if (still && !(await still().catch(nothingTyped))) return nothingTyped(asksPerson({ terminalId, agent: null }))
   const { agents } = await orca.host.call('agents.list', { workspaceId }).catch(nothingTyped)
   const now = agents.find((a) => a.terminalId === terminalId)
-  if (!takes(now?.state)) return nothingTyped(asksPerson({ terminalId, agent: now?.agent ?? null }))
+  if (!takes(now?.state)) return nothingTyped(now ? asksPerson(now) : new Error(coded('skills.noSession')))
   // Orca's own words for a terminal it does not type into (its workspace lost the focus): thrown, not `accepted: false`.
   const sent = await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true }).catch((e: Error) => REFUSED.has(codeOfCall(e)) || /outside the active worktree|no active worktree/.test(e.message) ? nothingTyped(e) : Promise.reject(e))
   if (!sent.accepted) return nothingTyped(new Error(coded('handoff.notTyped')))
@@ -297,7 +297,8 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   const to = await reach(orca, ws, o).catch(nothingTyped)
   await o.before?.().catch(nothingTyped) // reach can wait minutes
   if (!to) return { path: 'launch', agent: o.fixAgent, terminalId: (await launch(orca, ws.id, o.fixAgent, prompt)).terminalId }
-  await typeInto(orca, ws.id, to.terminalId, prompt)
+  // A pinned agent can exit while before() saves the request, leaving a shell in the same panel.
+  await typeInto(orca, ws.id, to.terminalId, prompt, o.terminalId ? (state) => !!state && !ASKS.has(state) : undefined)
   return to
 }
 /** The session deliver types into, live or resumed, ready for it; undefined: a new agent is needed. */
