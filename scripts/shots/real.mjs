@@ -632,6 +632,13 @@ if (process.argv[5] === 'finding-range' || threadWidth) {
       await ev("document.querySelector('.diff').style.width = ''")
       for (let i = 0; i < 80 && !await ev("!!document.querySelector('.monaco-diff-editor.side-by-side')"); i++) await sleep(50)
       assert.ok(await ev("!!document.querySelector('.monaco-diff-editor.side-by-side')"))
+      await ev("Object.assign(document.querySelector('.diff').style, { width: '720px', overflowY: 'scroll' })")
+      await sleep(150)
+      assert.ok(await ev(`(() => {
+        const diff = document.querySelector('.diff')
+        return diff.offsetWidth === 720 && diff.clientWidth < 720 && !!diff.querySelector('.monaco-diff-editor.side-by-side')
+      })()`))
+      await ev("Object.assign(document.querySelector('.diff').style, { width: '', overflowY: '' })")
       await cdp('Emulation.setDeviceMetricsOverride', { width: 600, height: 900, deviceScaleFactor: 1, mobile: false })
       for (let i = 0; i < 80 && await ev("!!document.querySelector('.monaco-diff-editor.side-by-side')"); i++) await sleep(50)
       assert.ok(await ev("!document.querySelector('.monaco-diff-editor.side-by-side') && !!document.querySelector('.editor.modified #card-delivery')"))

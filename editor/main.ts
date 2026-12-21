@@ -597,8 +597,8 @@ export function toggleFileSplit(path = currentLine?.file ?? current()?.file) {
   if (path) setView(toggleFile(viewState(), path))
 }
 /** New and deleted files have one side only: always one full-width editor, whatever Unified/Split says. */
-// Reserve enough room for two code panes once the findings list and diff padding take their space.
-export const splitRoom = () => diffEl.clientWidth >= 720
+// Use the outer width so a scrollbar appearing in split view cannot flip the layout back.
+export const splitRoom = () => diffEl.offsetWidth >= 720
 export const isSplit = (path: string) => splitIn(viewState(), path) && !oneSided(path)
 const oneSided = (path: string) => { const f = review?.files.find((x) => x.path === path); return !!f && isOneSided(f) }
 // Split needs ~480px a side: with the list open on a narrow window, fold it (not saved) and say so.
