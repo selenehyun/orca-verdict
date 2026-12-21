@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- Line questions show answers beside the code, render Mermaid diagrams inline, and offer a Follow button to follow the agent's walkthrough.
+- Finding cards stay anchored to their code range as you scroll. Drag to resize a card and expand it to read long findings and replies.
+- When reviewing your own PR, ask Verdict to suggest a natural reply in the GitHub thread and edit it before posting. Import GitHub comments as findings to track them in Verdict.
+- Explain dots mark saved explanations, with names that help you tell them apart. Marks keep their place as the diff scrolls, and repeated selections reuse the saved explanation.
+- Unsent drafts return when the review editor remounts, with text restored to the review and target where it was written.
+- Review-loop fixes keep stored decisions tied to the right review, report MCP and submission errors, and keep question progress visible. The finish dialog makes remaining files easier to scan before sending.
+
 ## 0.4.2
 
 - Verdict ships CSS symbols for its Monaco controls and checks each committed release for binaries disallowed by Orca's community catalog.
