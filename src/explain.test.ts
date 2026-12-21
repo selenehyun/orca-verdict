@@ -1,7 +1,7 @@
 import { REVIEW_EXT } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { answerPlaces, citationPlace, citationRevision, liftLiveSteps, openRequests, questionLabel, repeatOf, verifyPlace, walkStops } from './explain'
+import { answerPlaces, citationPlace, citationRevision, liftLiveSteps, openRequests, questionLabel, questionOrigin, repeatOf, verifyPlace, walkStops } from './explain'
 import { parseReview, serializeReview, type Finding, type Step } from './format'
 import { setLocale, text as shown } from './i18n'
 
@@ -35,6 +35,20 @@ test('a short citation follows the full path and base side of its matching step'
   assert.deepEqual(citationPlace('cart.ts', 10, [], [{ id: 'step', kind: 'code', path: 'src/cart.ts', ref: 'base', line: 10, note: 'Before the change' }]), {
     path: 'src/cart.ts', line: 10, ref: 'base', note: 'Before the change', preferred: [{ path: 'cart.ts', ref: 'head' }]
   })
+})
+
+test('a diagram path hint uses the matching step’s base and verification', () => {
+  const path = 'src/my file.ts'
+  const steps: Step[] = [{ id: 'old', kind: 'code', path, ref: 'base', line: 4, snippet: 'before()', note: 'Before' }]
+  assert.deepEqual(citationPlace('file.ts', 4, [], steps, { path, ref: 'head', line: 4 }, path), {
+    path, ref: 'base', line: 4, note: 'Before', verification: { line: 4, endLine: undefined, snippet: 'before()' }
+  })
+})
+
+test('a saved base-side question recovers legacy quoted lines and ranges', () => {
+  const question = (location: string) => questionOrigin({ text: 'Why?\n' + location + '\n```diff\n-code\n```' })
+  assert.deepEqual(question('src/cart.ts:14 (base)'), { path: 'src/cart.ts', ref: 'base', line: 14 })
+  assert.deepEqual(question('"src/my file.ts":14 to 16 (base)'), { path: 'src/my file.ts', ref: 'base', line: 14, endLine: 16 })
 })
 
 test('a citation keeps the matching step’s unconfirmed state', () => {

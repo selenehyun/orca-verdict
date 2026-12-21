@@ -3,7 +3,7 @@
 import { type Answer, type AnswerChoice, type CitationOrigin, type CodePlace, type CodeRef, type ExplainRequest, type Finding, fileStatus, isRepoPath, placeRef, type Review, type ReviewFile, type Step } from './format'
 import { coded, t } from './i18n'
 import { parseMarkdown } from './markdown'
-import { codeLine } from './pr-digest'
+import { codeLine, realPath } from './pr-digest'
 
 /** One stop of the walkthrough: a claim, a code step, or one hop of a trace. */
 export type Stop = {
@@ -86,8 +86,11 @@ export function questionOrigin(q?: Pick<ExplainRequest, 'origin' | 'text'>): Cit
   const text = q?.text ?? ''
   const fence = text.indexOf('\n```')
   const line = fence >= 0 ? text.slice(0, fence).split('\n').at(-1) : undefined
-  const location = line?.endsWith(' base') ? placeRef(line.slice(0, -5)) : undefined
-  return location ? { ...location, ref: 'base' } : undefined
+  const base = line?.match(/^(.*) (?:base|\(base\))$/)?.[1]
+  const location = placeRef(base?.replace(/:(\d+) to (\d+)$/, ':$1-$2'))
+  if (!location) return
+  const path = realPath(location.path)
+  return isRepoPath(path) ? { ...location, path, ref: 'base' } : undefined
 }
 type CitationRead = { resolveSuffix?: true; deletedFallback?: string; preferred?: Pick<CodePlace, 'path' | 'ref'>[] }
 export type CitationPlace = CodePlace & CitationRead & { verification?: Pick<CodePlace, 'line' | 'endLine' | 'snippet'> }
@@ -111,6 +114,13 @@ export function citationRevision(r: Review, ref: CodeRef): string | undefined {
 }
 
 export function citationPlace(path: string, line: number, files: ReviewFile[], steps: Step[] = [], origin?: CitationOrigin, pathHint?: string): CitationPlace {
+  const covered = steps.flatMap((s) => s.kind === 'trace' ? s.hops : s.kind === 'code' ? [s] : [])
+    .filter((s) => s.line <= line && line <= (s.endLine ?? s.line))
+  const hinted = pathHint?.replace(/^\.\//, '')
+  if (hinted && covered.some((s) => s.path === hinted)) {
+    path = hinted
+    pathHint = undefined
+  }
   const exactPath = path.startsWith('./')
   path = path.replace(/^\.\//, '')
   const ref = origin?.ref ?? 'head'
@@ -120,8 +130,6 @@ export function citationPlace(path: string, line: number, files: ReviewFile[], s
     return exact.length ? { ...place, preferred: exact } : place
   }
   const file = files.find((f) => f.path === path)
-  const covered = steps.flatMap((s) => s.kind === 'trace' ? s.hops : s.kind === 'code' ? [s] : [])
-    .filter((s) => s.line <= line && line <= (s.endLine ?? s.line))
   const exact = covered.filter((s) => s.path === path)
   const matches = exact.length || file || exactPath ? exact : covered.filter((s) => s.path.endsWith('/' + path))
   const oneFile = new Set(matches.map((s) => s.path)).size === 1

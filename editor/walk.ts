@@ -47,7 +47,7 @@ let contentCount = 0
 /** `sourceOf` as a key: embedded text by its object (a review written again gets new ones: checked again, never stale). */
 function sourceKey(ref: CodeRef, path: string, source?: Review): string {
   const { content, where } = sourceOf(ref, path, source)
-  if (!content) return JSON.stringify(where ?? null)
+  if (!content) return JSON.stringify(where ?? [path, ref])
   if (!contentIds.has(content)) contentIds.set(content, ++contentCount)
   return `embedded ${contentIds.get(content)} ${ref}`
 }

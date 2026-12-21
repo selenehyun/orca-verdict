@@ -1962,6 +1962,10 @@ if (process.argv[5] === 'finding-answers') {
     await ev(`[...document.querySelectorAll('.answer-row button')].find(b => b.textContent === '따라가기').click()`)
     await sleep(700)
     assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/api\/client\.ts:8/, 'Follow resolves an embedded file without a checkout')
+    await key('ArrowRight', 'ArrowRight')
+    await sleep(700)
+    assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/api\/retry\.ts:10/, 'The next suffix resolves to its own embedded file')
+    assert.ok(await ev(`[...document.querySelectorAll('.walk-host .view-line')].some(row => row.textContent.includes('setTimeout'))`), 'The next hop displays retry.ts code')
   }
   assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
   process.exit(0)
