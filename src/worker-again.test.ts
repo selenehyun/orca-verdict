@@ -60,7 +60,7 @@ test('a finished round: the status item asks the same session for the next round
   })
   worker = await mountWorker(main, { host })
   // No editor open: the finished round opens and the item offers the next round.
-  assert.match(String(await worker.command('review.openLatest')), /다시 리뷰 요청/)
+  assert.match(String(await worker.command('review.openLatest')), /리뷰 다시 요청/)
   assert.equal(sent.length, 0)
   // Its editor reports; the next click asks the session that wrote it (not the newer codex one).
   await worker.request('review.bind', { title: 'X', findingIds: ['caps', 'four'], workspacePath: root, tags: await tagsOf(first.path) }, { panel: 'review-tour' })
@@ -86,7 +86,7 @@ test('a finished round: the status item asks the same session for the next round
   await worker.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-review', state: 'done', receivedAt: Date.now() })
   await until(() => (host.callsOf('editor.open').at(-1) as { path?: string } | undefined)?.path === rel, 'the next round opens on the status event', 5_000)
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: rel })
-  assert.deepEqual(host.callsOf('notifications.show'), [{ title: '에이전트의 새 리뷰 라운드가 준비됐어요', body: 'X · feature' }])
+  assert.deepEqual(host.callsOf('notifications.show'), [{ title: '에이전트가 새 리뷰를 작성했어요.', body: 'X · feature' }])
   assert.equal(sent.length, 1)
   assert.deepEqual(worker.refusals, [])
 })

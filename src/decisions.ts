@@ -562,8 +562,8 @@ export function softWarnings(f: Pick<Finding, 'id' | 'title' | 'message' | 'back
   const at = `finding ${f.id}`
   const out: string[] = []
   if (f.title.length > TITLE_SOFT_MAX) out.push(`${at}: title is ${f.title.length} characters; say in one short sentence what happens if it stays (≤ ${TITLE_SOFT_MAX}).`)
-  if (readsAsDefectName(f.title)) out.push(`${at}: title "${f.title}" names the defect; write the consequence instead ("이대로 두면 무슨 일": e.g. "재시도 때 결제가 두 번 나갑니다").`) // i18n-exempt: agent-facing warning
-  if (f.message.length > MESSAGE_SOFT_MAX) out.push(`${at}: message (무슨 일) is ${f.message.length} characters; keep it to the concrete situation in 1-3 sentences (≤ ${MESSAGE_SOFT_MAX}).`) // i18n-exempt: agent-facing warning
+  if (readsAsDefectName(f.title)) out.push(`${at}: title "${f.title}" names the defect; write the consequence instead ("발생 상황": e.g. "재시도하면 결제가 두 번 처리돼요").`) // i18n-exempt: agent-facing warning
+  if (f.message.length > MESSAGE_SOFT_MAX) out.push(`${at}: message (발생 상황) is ${f.message.length} characters; keep it to the concrete situation in 1-3 sentences (≤ ${MESSAGE_SOFT_MAX}).`) // i18n-exempt: agent-facing warning
   for (const k of ['title', 'background', 'message', 'consequence'] as const)
     if (hasLineRef(f[k])) out.push(`${at}: ${k} has a line number in a sentence; the card shows the place, so say "the flagged line" instead.`)
   const never = neverReview(f)

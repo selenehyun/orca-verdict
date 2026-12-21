@@ -134,7 +134,7 @@ test('the deadline keeps the steps that streamed and says it plainly', async () 
   const r = await asked
   assert.ok(r.answer, 'the answer that streamed is kept')
   assert.equal(r.steps.length, 0)
-  assert.match(text(r.error), /^응답이 끝나지 않음/)
+  assert.match(text(r.error), /^\d+초 안에 답변을 끝내지 못했어요\.$/)
 })
 
 test('no step in time is a timeout', async () => {
@@ -152,9 +152,9 @@ test('a missing CLI or a signed-out one is named', async () => {
   const missing = new Explainer({ command: ['/no/such/claude'], model: 'm', effort: 'low' })
   explainers.push(missing)
   const r = await missing.ask(ask, () => {})
-  assert.match(text(r.error), /claude CLI를 찾을 수 없음 \(\/no\/such\/claude\)/)
+  assert.match(text(r.error), /claude CLI를 찾을 수 없어요\. 검색 위치: \/no\/such\/claude/)
   const { e } = await make('signedout', 10)
-  assert.equal(text((await e.ask(ask, () => {})).error), 'claude CLI에 로그인되어 있지 않음')
+  assert.equal(text((await e.ask(ask, () => {})).error), 'claude CLI에 로그인하지 않았어요.')
 })
 
 test('a new question cancels the one still running', async () => {

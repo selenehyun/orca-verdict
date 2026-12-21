@@ -61,7 +61,7 @@ test('a runtime switch changes every message at once, including computed ones', 
   assert.deepEqual(statusLine(r.review.findings[0]), ['✓ Accepted'])
   assert.equal(setLocale('ko-KR'), true)
   assert.equal(locale(), 'ko')
-  assert.equal(progress(r.review).text, '판단 1/2 · blocking 1개 남음')
+  assert.equal(progress(r.review).text, '판정 1/2 · blocking 1개 남음')
   assert.deepEqual(statusLine(r.review.findings[0]), ['✓ 수락'])
   assert.equal(setLocale('ko'), false, 'same language: no redraw')
   setLocale('zh-CN')

@@ -28,14 +28,14 @@ test('an explicit scale sets order, labels, tone and the batch group', () => {
   assert.deepEqual(m.first.map((s) => s.level.label), ['꼭', '권장'])
   assert.deepEqual(m.batch.map((s) => s.sev), ['could'])
   assert.deepEqual(m.batch.flatMap(bulkIds), ['c'])
-  assert.equal(progress(r).text, '판단 0/3 · 꼭 1개 남음')
+  assert.equal(progress(r).text, '판정 0/3 · 꼭 1개 남음')
 })
 
 test('no scale: Claude code-review words are inferred (important first, nit and pre_existing batched)', () => {
   const r = review([finding('p', 'pre_existing'), finding('n', 'nit'), finding('i', 'important')])
   assert.deepEqual(scaleOf(r).map((l) => [l.id, l.tone, !!l.batch]), [['important', 'critical', false], ['nit', 'minor', true], ['pre_existing', 'info', true]])
   assert.deepEqual(ids(r), ['i', 'n', 'p'])
-  assert.equal(progress(r).text, '판단 0/3 · important 1개 남음')
+  assert.equal(progress(r).text, '판정 0/3 · important 1개 남음')
 })
 
 test('unknown words keep their text, go neutral, after known ones in order of first use', () => {
@@ -49,7 +49,7 @@ test('a single level: one section, and no "남음" count when it is not critical
   const m = panelModel(r)
   assert.equal(m.first.length, 1)
   assert.equal(m.batch.length, 0)
-  assert.equal(progress(r).text, '판단 0/2')
+  assert.equal(progress(r).text, '판정 0/2')
 })
 
 test('P0..P3 infer to critical, caution, minor, info (P3 batched)', () => {

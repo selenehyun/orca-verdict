@@ -147,8 +147,8 @@ test('the status item: back to the open review and its next finding; a review ou
   const empty = hostFor(root)
   worker = await mountWorker(main, { host: empty })
   await worker.request('review.status', { text: 'x', tone: 'neutral', locale: 'ko' })
-  assert.match(String(await worker.command('review.openLatest')), /열 리뷰가 없어요/)
-  assert.deepEqual(empty.callsOf('statusBar.update').at(-1), { id: 'review', text: '열 리뷰가 없어요', icon: 'info', tone: 'warning', tooltip: '이 워크스페이스의 에이전트에게 브랜치를 Verdict로 리뷰해 달라고 하세요.', visible: true })
+  assert.match(String(await worker.command('review.openLatest')), /열 수 있는 리뷰가 없어요/)
+  assert.deepEqual(empty.callsOf('statusBar.update').at(-1), { id: 'review', text: '열 수 있는 리뷰가 없어요', icon: 'info', tone: 'warning', tooltip: '이 워크스페이스의 에이전트에게 브랜치를 Verdict로 리뷰해 달라고 하세요.', visible: true })
   assert.deepEqual(worker.refusals, [])
 })
 
@@ -265,14 +265,14 @@ test('director: no CLI or signed out → the editor is told, plans fall back to 
   worker = (await withTab({ directorCliPath: '/nonexistent/claude' })).w
   const none = await worker.request('director.open', { brief })
   assert.equal(none.available, false)
-  assert.match(text(none.reason), /찾을 수 없음/)
+  assert.match(text(none.reason), /찾을 수 없어요/)
   await worker.deactivate()
   const bin = await fakeCli('signedout')
   worker = (await withTab({ directorCliPath: bin })).w
   const out = await worker.request('director.open', { brief })
-  assert.deepEqual([out.available, text(out.reason)], [false, 'claude CLI에 로그인되어 있지 않음'])
+  assert.deepEqual([out.available, text(out.reason)], [false, 'claude CLI에 로그인하지 않았어요.'])
   const plan = await worker.request('director.plan', { screen, key: 'k' })
-  assert.deepEqual([plan.source, plan.cues, text(plan.reason)], ['fallback', [], 'claude CLI에 로그인되어 있지 않음'])
+  assert.deepEqual([plan.source, plan.cues, text(plan.reason)], ['fallback', [], 'claude CLI에 로그인하지 않았어요.'])
   // Signed in since, the same CLI: opening again starts a new one.
   await writeFile(bin, (await readFile(bin, 'utf8')).replace(' signedout ', ' ok '), { mode: 0o755 })
   assert.equal((await worker.request('director.open', { brief })).available, true)

@@ -13,17 +13,17 @@ let selectionTimedOut = false
 // ?persist=1: storage outlives a reload, as orca.storage outlives an editor tab Orca tore down (scene tabswitch).
 const mem = (q.get('persist') && JSON.parse(sessionStorage.getItem('mem') ?? 'null')) || { 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, focusMode: false }
 // ?skillsCache=1: the list the last open reported for this workspace (shown at once, then refreshed).
-if (q.get('skillsCache')) mem['skills:/ws/sample'] = { claude: { at: '2026-12-17T10:00:00Z', list: [{ name: 'code-review', description: '변경의 정확성 버그를 찾아요' }, { name: 'simplify', description: '재사용·단순화 관점의 정리 제안' }] } }
+if (q.get('skillsCache')) mem['skills:/ws/sample'] = { claude: { at: '2026-12-17T10:00:00Z', list: [{ name: 'code-review', description: '변경한 코드에서 잘못된 동작을 찾아요.' }, { name: 'simplify', description: '코드를 재사용하거나 단순화할 방법을 제안해요.' }] } }
 const settings = { cursorColor: q.get('color') ?? 'purple', cursorLevel: q.get('level') ?? 'normal', defaultDiffMode: q.get('mode') ?? 'unified', directorTrace: true }
 const disposable = { dispose() {} }
 const stored = []
 const SKILLS = [
-    { name: 'code-review', description: '변경의 정확성 버그를 찾아요' },
+    { name: 'code-review', description: '변경한 코드에서 잘못된 동작을 찾아요.' },
     { name: 'security-review', description: '보안 취약점을 검토해요' },
     { name: 'ponytail:ponytail-review', description: '로직·안전·부하·테스트·필요성을 평가해요' },
-    { name: 'simplify', description: '재사용·단순화 관점의 정리 제안' },
+    { name: 'simplify', description: '코드를 재사용하거나 단순화할 방법을 제안해요.' },
     // The agent names self-review too; its SKILL.md (skills.scan) says user-only, and that wins.
-    { name: 'self-review', description: '에이전트가 실행할 수 있다고 보고' }]
+    { name: 'self-review', description: '에이전트가 실행할 수 있는 스킬이에요.' }]
 window.__log = []
 const handlers = {
   // PR mode: a fixture warm-up (start order and one summary for the recorded sandbox PR).
@@ -32,7 +32,7 @@ const handlers = {
       await new Promise((r) => setTimeout(r, 9000))
       window.__log.push({ directorReady: performance.now() })
     }
-    return ((window.__opens = (window.__opens ?? 0) + 1), q.get('director') === 'off' ? { available: false, model: '', effort: '', reason: 'harness' } : { available: true, model: 'stub', effort: 'low', trace: 'on', ...(brief.pr ? { prWarm: { start: [{ path: 'src/cart.ts', reason: '핵심 변경, 스레드 2' }, { path: 'src/checkout.ts', reason: 'cart 호출부 (새 파일)' }, { path: 'src/text.ts', reason: '금액 표시 형식' }], summaries: { 'src/cart.ts#0': '할인 코드에 하한과 VIP를 더해요' } } } : {}) })
+    return ((window.__opens = (window.__opens ?? 0) + 1), q.get('director') === 'off' ? { available: false, model: '', effort: '', reason: 'harness' } : { available: true, model: 'stub', effort: 'low', trace: 'on', ...(brief.pr ? { prWarm: { start: [{ path: 'src/cart.ts', reason: '핵심 변경 · 스레드 2개' }, { path: 'src/checkout.ts', reason: 'cart를 호출하는 새 파일' }, { path: 'src/text.ts', reason: '금액 표시 형식' }], summaries: { 'src/cart.ts#0': '할인 금액에 하한을 두고 VIP 할인을 추가해요' } } } : {}) })
   },
   'director.plan': async ({ screen, selectionId, key }) => {
     window.__log.push({ plan: screen.event.kind, at: performance.now(), sel: screen.event.sel, near: screen.event.near, shown: screen.event.shown, key, selectionId })
@@ -49,7 +49,7 @@ const handlers = {
       return { cues: [], dropped: [], source: 'fallback', reason: 'timeout', ms: 1300 }
     }
     if (selectionId) return { cues: [{ form: 'label', text: '수량을 0 이상으로 제한해요. 음수 수량으로 장바구니 소계가 줄지 않도록 한 거예요.' }], dropped: [], source: 'director', ms: 1300 }
-    if (q.get('pr')) return { cues: [{ id: 'director:sel:0', form: 'label', target: lines, text: '⚠ 경계값 · TEN 할인이 0 아래로 못 내려가게 바뀜', durationMs: 6000, priority: 40, kind: 'risk', hunk: `${sel.path}#0`, detail: { basis: "+  if (code === 'TEN') return Math.max(0, total - 10)", reason: 'VIP 분기(total * 0.8)에는 같은 clamp가 없어요. 이 PR에 그 경로를 다루는 테스트 변경도 없어요.' } }], dropped: [], source: 'director', ms: 1300 }
+    if (q.get('pr')) return { cues: [{ id: 'director:sel:0', form: 'label', target: lines, text: '⚠ 경계값 · TEN 할인 후 금액을 0 이상으로 유지해요', durationMs: 6000, priority: 40, kind: 'risk', hunk: `${sel.path}#0`, detail: { basis: "+  if (code === 'TEN') return Math.max(0, total - 10)", reason: 'VIP 분기(total * 0.8)에는 같은 하한을 적용하지 않아요. 이 PR에 그 경로를 다루는 테스트 변경도 없어요.' } }], dropped: [], source: 'director', ms: 1300 }
     return { cues: [{ id: 'director:sel:0', form: 'label', target: lines, text: q.get('say') ?? '이 값이 지적 8의 근거예요', durationMs: 4000, priority: 40 }], dropped: [], source: 'director', ms: 1300 }
   },
   'cursor.trace': async ({ entries }) => (window.__log.push(...entries), null),
@@ -66,7 +66,7 @@ const handlers = {
   // The background claude -p list (src/skills.ts listArgs), as slow as measured (about 6.5 s, shortened).
   'skills.list': async () => (await new Promise((r) => setTimeout(r, 2500)), { agent: 'claude', list: SKILLS }),
   // The skill folders' review skills (src/agent-session.ts): one only a person may start, typed as /name.
-  'skills.scan': async () => ({ list: [{ name: 'self-review', description: '브랜치를 PR 전에 스스로 리뷰해요', userOnly: true }, { name: 'code-review', description: '디스크의 설명 (에이전트 보고가 이김)' }] }),
+  'skills.scan': async () => ({ list: [{ name: 'self-review', description: 'PR을 열기 전에 브랜치를 직접 리뷰해요.', userOnly: true }, { name: 'code-review', description: '파일에 저장된 설명이에요. 에이전트의 설명이 우선이에요.' }] }),
   // The linked session reports through review_skills_report (an outside write) a while later.
   'skills.ask': async ({ session }) => (setTimeout(() => window.__replace?.(JSON.stringify({ ...JSON.parse(window.__text), skills: { session, at: '2026-12-18T10:00:00Z', list: SKILLS } })), Number(q.get('askMs') ?? 6000)), { agent: 'claude', terminalId: session }),
   'checks.pr': async () => ({ items: [] }),

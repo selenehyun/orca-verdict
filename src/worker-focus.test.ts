@@ -81,7 +81,7 @@ test('an open review keeps the workspace its file is in after the focus moves to
   const items = host.callsOf('statusBar.update').length
   await worker.request('review.status', { text: 'x', tone: 'neutral', review: where }, { panel: 'review-tour' })
   assert.equal(host.callsOf('statusBar.update').length, items)
-  assert.match(String(await worker.command('review.openLatest')), /열 리뷰가 없어요/)
+  assert.match(String(await worker.command('review.openLatest')), /열 수 있는 리뷰가 없어요/)
   assert.equal(host.callsOf('workspace.open').length, opens)
   // Back in the repo: the item goes back to the open review and its next finding.
   focus.ctx = inRepo
@@ -125,8 +125,8 @@ test('open latest with no workspace in focus says so on the status item', async 
   for (const ctx of [null, { workspaceId: 'gone', branch: '', displayName: 'nowhere', terminals: [] as [] }]) {
     const host = hostOn(root, bot, { ctx })
     worker = await mountWorker(main, { host })
-    assert.match(String(await worker.command('review.openLatest')), /작업 공간을 먼저 고르세요/)
-    assert.equal((host.callsOf('statusBar.update').at(-1) as { text: string }).text, '작업 공간을 먼저 고르세요')
+    assert.match(String(await worker.command('review.openLatest')), /워크스페이스를 먼저 선택하세요/)
+    assert.equal((host.callsOf('statusBar.update').at(-1) as { text: string }).text, '워크스페이스를 먼저 선택하세요')
     assert.deepEqual(host.callsOf('editor.open'), [])
     await worker.deactivate()
     worker = undefined
@@ -149,7 +149,7 @@ test('a remote workspace is named as unsupported (status item and editor bind); 
   await assert.rejects(worker.request('delta.snap', {}, { panel: 'p' }), /handoff\.rebind/)
   // A local folder (a bot chat) with nothing to open: the tooltip says what needs git.
   focus.ctx = inBot
-  assert.match(String(await worker.command('review.openLatest')), /git 워크트리가 아닌 폴더예요/)
+  assert.match(String(await worker.command('review.openLatest')), /Git 워크트리가 아니에요/)
   assert.deepEqual(host.callsOf('editor.open'), [])
 })
 

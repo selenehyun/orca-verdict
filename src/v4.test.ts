@@ -60,8 +60,8 @@ test('the list goes by action: fix, decide (with re-decide), note, the hypotheti
   const m = panelModel(r)
   assert.equal(m.mode, 'action')
   assert.deepEqual(m.first.map((s) => [s.level.label, s.groups.flatMap((g) => g.members.map((f) => f.id))]), [
-    ['고쳐야 할 것', ['fix2', 'fix1']],
-    ['결정이 필요한 것', ['dec', 'again']],
+    ['수정할 지적', ['fix2', 'fix1']],
+    ['판정할 지적', ['dec', 'again']],
     ['참고', ['imp']]
   ])
   assert.deepEqual(m.batch.map((s) => [s.level.batch, s.groups.map((g) => g.lead.id)]), [[true, ['maybe']]])

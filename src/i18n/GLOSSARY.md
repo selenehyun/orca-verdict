@@ -8,9 +8,9 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 |---|---|---|---|---|---|---|---|
 | product name (never translated) | Verdict | Verdict | Verdict | Verdict | Verdict | Verdict | Verdict |
 | finding | finding | 지적 | 指摘 | 意见 | observación | remarque | apontamento |
-| decide (the act) | decide / decision | 판단 | 判断 | 判断 | decidir / decisión | décider / décision | decidir / decisão |
-| undecided | Undecided | 판단 전 | 判断前 | 待判断 | Sin decidir | Non décidée | Não decidido |
-| decided | Decided | 판단 완료 | 判断済み | 已判断 | Decididas | Décidées | Decididos |
+| decide (the act) | decide / decision | 판정 | 判断 | 判断 | decidir / decisión | décider / décision | decidir / decisão |
+| undecided | Undecided | 판정 전 | 判断前 | 待判断 | Sin decidir | Non décidée | Não decidido |
+| decided | Decided | 판정 완료 | 判断済み | 已判断 | Decididas | Décidées | Decididos |
 | accept / dismiss | Accept / Dismiss | 수락 / 기각 | 承認 / 却下 | 接受 / 驳回 | Aceptar / Descartar | Accepter / Rejeter | Aceitar / Descartar |
 | dismiss reasons | False positive / Intended / Out of scope | 오탐 / 의도된 동작 / 범위 밖 | 誤検知 / 意図した動作 / 範囲外 | 误报 / 预期行为 / 超出范围 | Falso positivo / Intencionado / Fuera de alcance | Faux positif / Voulu / Hors périmètre | Falso positivo / Intencional / Fora do escopo |
 | comment (one box) | Comment | 댓글 | コメント | 评论 | Comentar / comentario | Commenter / commentaire | Comentar / comentário |
@@ -24,7 +24,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | step | step | 단계 | ステップ | 步骤 | paso | étape | etapa |
 | walkthrough | Step-by-step | 단계별 설명 | ステップ説明 | 分步讲解 | Paso a paso | Pas à pas | Passo a passo |
 | ask box (question or check) | Ask | 질문 | 質問 | 提问 | Preguntar | Demander | Perguntar |
-| ask about a selection (opens the ask box quoting it) | Ask about the selection | 선택한 코드로 질문 | 選択したコードで質問 | 就所选代码提问 | Preguntar sobre la selección | Demander sur la sélection | Perguntar sobre a seleção |
+| ask about a selection (opens the ask box quoting it) | Ask about the selection | 선택한 코드로 질문하기 | 選択したコードで質問 | 就所选代码提问 | Preguntar sobre la selección | Demander sur la sélection | Perguntar sobre a seleção |
 | check (investigate) | check | 확인 | 確認 | 核实 | comprobación | vérification | verificação |
 | verdict | True / Not true / Couldn't tell | 사실 / 사실 아님 / 확인 불가 | 事実 / 事実ではない / 判定不能 | 属实 / 不属实 / 无法判断 | Cierto / No es cierto / No se pudo saber | Vrai / Faux / Impossible à dire | Verdadeiro / Falso / Não deu para saber |
 | verification failed | Verification failed | 검증 실패 | 検証失敗 | 校验失败 | Verificación fallida | Vérification échouée | Falha na verificação |
@@ -37,21 +37,21 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | tutorial | Guide | 사용법 | 使い方 | 使用说明 | Guía | Guide | Guia |
 | agent | Agent | 에이전트 | エージェント | 智能体 | Agente | Agent | Agente |
 | estimated cost | Est. cost | 예상 비용 | 推定費用 | 预估费用 | Costo est. | Coût est. | Custo est. |
-| action sections | To fix / Needs a decision / For reference / Might happen | 고쳐야 할 것 / 결정이 필요한 것 / 참고 / 가능성만 있는 지적 | 直すべきもの / 判断が必要なもの / 参考 / 可能性だけの指摘 | 需要修复 / 需要决定 / 参考 / 仅为可能 | Por corregir / Requiere una decisión / Para tener en cuenta / Solo posible | À corriger / Décision nécessaire / Pour information / Seulement possible | A corrigir / Precisa de decisão / Para referência / Apenas possível |
-| pre-existing (outside the change) | Seen outside the change | 범위 밖에서 본 것 | 変更範囲外で見たもの | 变更范围外看到的 | Visto fuera del cambio | Vu hors du changement | Visto fora da mudança |
-| card parts | Background / What happens / Result / To fix | 배경 / 무슨 일 / 결과 / 고치려면 | 背景 / 何が起きるか / 結果 / 直すには | 背景 / 发生什么 / 结果 / 如何修复 | Contexto / Qué pasa / Resultado / Para corregirlo | Contexte / Ce qui se passe / Conséquence / Pour corriger | Contexto / O que acontece / Resultado / Para corrigir |
+| action sections | To fix / Needs a decision / For reference / Might happen | 수정할 지적 / 판정할 지적 / 참고 / 발생 가능성이 있는 지적 | 直すべきもの / 判断が必要なもの / 参考 / 可能性だけの指摘 | 需要修复 / 需要决定 / 参考 / 仅为可能 | Por corregir / Requiere una decisión / Para tener en cuenta / Solo posible | À corriger / Décision nécessaire / Pour information / Seulement possible | A corrigir / Precisa de decisão / Para referência / Apenas possível |
+| pre-existing (outside the change) | Seen outside the change | 변경 범위 밖 지적 | 変更範囲外で見たもの | 变更范围外看到的 | Visto fuera del cambio | Vu hors du changement | Visto fora da mudança |
+| card parts | Background / What happens / Result / To fix | 배경 / 발생 상황 / 결과 / 수정 방법 | 背景 / 何が起きるか / 結果 / 直すには | 背景 / 发生什么 / 结果 / 如何修复 | Contexto / Qué pasa / Resultado / Para corregirlo | Contexte / Ce qui se passe / Conséquence / Pour corriger | Contexto / O que acontece / Resultado / Para corrigir |
 | basis kinds | Rule / Requirement / Scenario | 규칙 / 요구사항 / 시나리오 | ルール / 要件 / シナリオ | 规则 / 需求 / 场景 | Regla / Requisito / Escenario | Règle / Exigence / Scénario | Regra / Requisito / Cenário |
 | plausible (not verified) | Unverified | 미검증 | 未検証 | 未核实 | Sin verificar | Non vérifiée | Não verificado |
-| decide again (ledger) | Decide again | 다시 정하기 | 判断し直す | 重新决定 | Decidir de nuevo | Décider à nouveau | Decidir de novo |
+| decide again (ledger) | Decide again | 다시 판정 | 判断し直す | 重新决定 | Decidir de nuevo | Décider à nouveau | Decidir de novo |
 | pick an option | Pick one | 하나를 고르세요 | 一つ選んでください | 请选择一项 | Elige una | Choisissez-en une | Escolha uma |
 | unexplained fix hunk | Not explained | 설명 없는 변경 | 説明のない変更 | 没有说明的改动 | Sin explicar | Non expliquée | Sem explicação |
-| review header | What this change does / Verdict / Not checked | 이 변경이 하는 일 / 판정 / 확인하지 못한 것 | この変更がすること / 判定 / 確認できなかったこと | 此变更做了什么 / 结论 / 未能核实 | Qué hace este cambio / Veredicto / Sin comprobar | Ce que fait ce changement / Verdict / Non vérifié | O que esta mudança faz / Veredito / Não verificado |
+| review header | What this change does / Verdict / Not checked | 변경 내용 요약 / 판정 / 확인하지 못한 항목 | この変更がすること / 判定 / 確認できなかったこと | 此变更做了什么 / 结论 / 未能核实 | Qué hace este cambio / Veredicto / Sin comprobar | Ce que fait ce changement / Verdict / Non vérifié | O que esta mudança faz / Veredito / Não verificado |
 | GitHub review thread | GitHub thread | GitHub 스레드 | GitHub スレッド | GitHub 讨论 | hilo de GitHub | fil GitHub | thread do GitHub |
 | pending review (comments only you see until submitted) | Pending | 보류 중 | 保留中 | 待提交 | Pendiente | En attente | Pendente |
 | submit a GitHub review | Submit review | 리뷰 제출 | レビューを送信 | 提交评审 | Enviar revisión | Envoyer la revue | Enviar revisão |
 | resolve / unresolve a thread | Resolve / Reopen | 해결 / 해결 취소 | 解決 / 解決を取り消す | 解决 / 取消解决 | Resolver / Reabrir | Résoudre / Rouvrir | Resolver / Reabrir |
 | outdated thread (its line is gone) | Outdated | 이전 코드 | 古いコード | 已过时 | Desactualizados | Obsolètes | Desatualizadas |
-| GitHub Viewed (the "seen file" check when a PR is linked) / changed since | Viewed / Changed since | 확인함 / 확인 후 변경됨 | 確認済み / 確認後に変更あり | 已查看 / 查看后有改动 | Visto / Cambió tras verlo | Vu / Modifié depuis | Visto / Mudou desde então |
+| GitHub Viewed (the "seen file" check when a PR is linked) / changed since | Viewed / Changed since | 확인 / 확인 후 변경됨 | 確認済み / 確認後に変更あり | 已查看 / 查看后有改动 | Visto / Cambió tras verlo | Vu / Modifié depuis | Visto / Mudou desde então |
 | agent session (the one questions go to) | Open agent | 에이전트 열기 | エージェントを開く | 打开智能体 | Abrir agente | Ouvrir l'agent | Abrir agente |
 
 Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; fr vous; pt você (Brazil).

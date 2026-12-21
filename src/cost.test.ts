@@ -41,7 +41,7 @@ test('calls add up per source and model; a check’s helper model counts once as
   assert.deepEqual([l.by.cursor!['claude-haiku-5-5'].calls, l.by.cursor!['claude-haiku-5-5'].warm, l.by.cursor!['claude-haiku-5-5'].warmUsd], [2, 1, 0.0005])
   const b = breakdown(l, { review: { costUsd: 1.5, inputTokens: 100, cacheReadTokens: 900, outputTokens: 50, model: 'claude-opus-5-5' } })
   assert.equal(usd(b.total), '$1.622')
-  assert.deepEqual(b.rows.map((r) => r.label), ['커서', '커서 · PR', '확인', '확인', '리뷰 에이전트'])
+  assert.deepEqual(b.rows.map((r) => r.label), ['커서 안내', '커서 안내 · PR', '확인', '확인', '리뷰 에이전트'])
   assert.equal(b.rows.find((r) => r.label === '리뷰 에이전트')!.cacheShare, 0.9)
   assert.equal(b.rows[0].cacheShare, 6000 / (4 + 6000 + 600))
 })

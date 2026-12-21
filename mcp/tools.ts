@@ -304,7 +304,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     if (f.kind === 'decide' && (!Array.isArray(f.options) || f.options.length < 2)) bad('options: a decide finding needs at least 2 options for the person to pick from')
     if (opts.strict) {
       if (typeof f.shortTitle !== 'string' || !(f.shortTitle as string).trim()) bad(`summary: required, at most ${SUMMARY_MAX} characters, in the user's language (the list row and the cursor label)`)
-      if (typeof f.suggestion !== 'string' || !(f.suggestion as string).trim()) bad('suggestion: required (고치려면): what to change and how')
+      if (typeof f.suggestion !== 'string' || !(f.suggestion as string).trim()) bad('suggestion: required (수정 방법): what to change and how')
       if (!(REACHES as readonly unknown[]).includes(f.reach)) bad('reach: required, observed (it happened), reachable (a real path leads there) or hypothetical (it only could)')
       if (typeof f.quote !== 'string' || !(f.quote as string).trim()) bad('quote: required, the flagged line copied verbatim from the file')
     }
@@ -1069,10 +1069,10 @@ export const TOOLS = [
     description:
       `Write a code review for a human to judge in Orca: findings on a diff, saved as <workspace>/.orca/reviews/<id>${EXT}. Call review_get_ledger first: findings the person already dismissed or decided on this branch are dropped here unless their place changed since (then they come back as "decide again"). ` +
       'Each finding needs a basis (a guide rule quoted verbatim with its path:line, a requirement quoted with its id, or a scenario: concrete input or state → wrong result), its reach, and the flagged line copied verbatim in quote: the server checks quote against the file at line (a small offset is corrected) and refuses the call with what to fix when it is not there. ' +
-      'Write the card in four parts: title = what happens if it stays (the consequence, not the defect\'s name), background (배경: what the changed code does and how this diff changed it), message (무슨 일: the concrete situation), consequence (결과: what breaks; leave out when message already says it), suggestion (고치려면, required). summary is the list row and cursor label (at most 60 characters). No line numbers inside sentences: the card shows the place. ' +
+      'Write the card in four parts: title = what happens if it stays (the consequence, not the defect\'s name), background (배경: what the changed code does and how this diff changed it), message (발생 상황: the concrete situation), consequence (결과: what breaks; leave out when message already says it), suggestion (수정 방법, required). summary is the list row and cursor label (at most 60 characters). No line numbers inside sentences: the card shows the place. ' +
       'kind says what the person does: defect (the diff made it wrong or left something out: fix it, whatever its severity), improvement (correct but could be better: the author\'s call), decide (needs the person\'s choice: give options), pre-existing (seen outside the change: listed, not decided). Severity only orders findings within those groups. ' +
       'Never Review (do not raise): type errors, formatting, lint violations a fixer fixes, import order: tools catch them. A shortcut: comment (or ponytail:) that names its limit is a decision, not a finding, unless the expected load already crosses it. No finding without a concrete case. ' +
-      'Header: whatItDoes (이 변경이 하는 일, 2-3 sentences), verdict (one line, e.g. "바로 머지 가능" or "1·3번 먼저"), notChecked (확인하지 못한 것, one line). ' +
+      'Header: whatItDoes (변경 내용 요약, 2-3 sentences), verdict (one line, e.g. "바로 병합할 수 있어요" or "1번과 3번을 먼저 수정하세요"), notChecked (확인하지 못한 항목, one line). ' +
       'Write everything the person reads in the user\'s language, the one they write to you in; Orca shows its own UI in the person\'s Orca language. Give repo {base, head} to read the diff from git, or files with hunks. Pass the severity scale your review skill uses as `scale`. The result lists warnings (soft limits you crossed: fix them next time), dropped (matched the ledger) and revisits. Returns the path.',
     inputSchema: {
       type: 'object',
@@ -1084,9 +1084,9 @@ export const TOOLS = [
         previous: { type: 'string', description: 'A re-review: the earlier round\'s review id, so Orca compares this round with it.' },
         title: { type: 'string' },
         summary: { type: 'string' },
-        whatItDoes: { type: 'string', description: '이 변경이 하는 일: what this change does, 2-3 sentences, in the user\'s language.' },
-        verdict: { type: 'string', description: 'One line: e.g. "바로 머지 가능" / "1·3번 먼저 고치기".' },
-        notChecked: { type: 'string', description: '확인하지 못한 것: one line on what mattered and could not be checked.' },
+        whatItDoes: { type: 'string', description: '변경 내용 요약: what this change does, 2-3 sentences, in the user\'s language.' },
+        verdict: { type: 'string', description: 'One line: e.g. "바로 병합할 수 있어요" / "1번과 3번을 먼저 수정하세요".' },
+        notChecked: { type: 'string', description: '확인하지 못한 항목: one line on what mattered and could not be checked.' },
         repo: { type: 'object', properties: { base: { type: 'string' }, head: { type: 'string' } }, required: ['base', 'head'] },
         usage: USAGE,
         scale: {
@@ -1144,12 +1144,12 @@ export const TOOLS = [
               quote: { type: 'string', description: 'The flagged line, copied verbatim from the file (several lines joined by \\n for a range). Checked.' },
               severity: { type: 'string', description: 'A level id from scale (or, without one, your skill\'s own word such as blocking, important, nit). Orders within a group only.' },
               kind: { enum: FINDING_KINDS, description: 'Default defect.' },
-              title: { type: 'string', description: 'What happens if it stays, one sentence: the consequence, not the defect\'s name ("재시도 때 결제가 두 번 나갑니다", not "멱등 키 누락").' },
+              title: { type: 'string', description: 'What happens if it stays, one sentence: the consequence, not the defect\'s name ("재시도하면 결제가 두 번 처리돼요", not "멱등 키 누락").' },
               summary: { type: 'string', description: 'At most 60 characters, in the user\'s language: the list row and the cursor label. Must not repeat the title word for word.' },
               background: { type: 'string', description: '배경: what the changed code does and how this diff changed it, 1-3 sentences.' },
-              message: { type: 'string', description: '무슨 일: the concrete situation where it shows, 1-3 sentences.' },
+              message: { type: 'string', description: '발생 상황: the concrete situation where it shows, 1-3 sentences.' },
               consequence: { type: 'string', description: '결과: what breaks. Leave out when message already says it.' },
-              suggestion: { type: 'string', description: '고치려면 (required): what to change and how; lines starting with + or - show as a diff.' },
+              suggestion: { type: 'string', description: '수정 방법 (required): what to change and how; lines starting with + or - show as a diff.' },
               edits: {
                 type: 'array',
                 description: 'Optional exact edits: before = the file\'s lines starting at line, verbatim (checked; a mismatch drops the edit with a warning). Shown, never applied.',
