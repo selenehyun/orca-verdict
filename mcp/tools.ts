@@ -7,7 +7,7 @@ import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseReview, placeRef, readHead, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
-import { decidedBefore, emptyLedger, excludeReviews, ledgerBranch, ledgerPath, onBranch, readLedger, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
+import { decidedBefore, emptyLedger, excludeReviews, ledgerBranch, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { isOwn, repoOfRemote, sideText } from '../src/gh-model'
 import { importReview } from '../src/import'
 import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run as gitRun, topPaths } from '../src/git'
@@ -71,7 +71,7 @@ async function locate(args: Obj, ctx: Context) {
   return {
     ...at,
     review: check(await load(at.file)),
-    update: (change: (r: Review) => Review | string) => updateReview(at.file, (r) => change(check(r)), at.root)
+    update: (change: (r: Review) => Review | string) => updateReview(at.file, (r) => change(check(r)))
   }
 }
 async function locateFile(args: Obj, ctx: Context): Promise<{ root: string; file: string; id: string }> {
@@ -543,7 +543,7 @@ const writing = new Map<string, Promise<unknown>>()
  *  file later is told apart (src/merge.ts sameReview). One submitted before has ledger entries
  *  under its file name: that is its id, or when the name is no id they go along to the new one.
  *  shortcut: a write from another process inside the last few ms (re-read to rename), or one that keeps changing the file past 5 retries, can still be lost; take a lock file if that is ever seen. */
-export function updateReview(file: string, change: (r: Review) => Review | string, workspace?: string, written?: (before: string, after: Review) => void): Promise<Review> {
+export function updateReview(file: string, change: (r: Review) => Review | string, written?: (before: string, after: Review) => void): Promise<Review> {
   const fresh = newReviewId()
   const run = async () => {
     for (let tries = 0; ; tries++) {
@@ -556,18 +556,8 @@ export function updateReview(file: string, change: (r: Review) => Review | strin
       const id = changed.id ?? (recorded && ID_RE.test(name) ? name : fresh)
       let ledgerFrom = changed.ledgerFrom
       if (recorded && id !== name) {
-        // A draft has a new timestamp while the ledger still holds the last submitted decision.
-        let ledger: Awaited<ReturnType<typeof readLedger>> | undefined
-        if (onBranch(was) && was.findings.some((f) => f.decision ? !f.decision.submitted : !!f.undoneAt && !f.undid)) {
-          const dir = dirname(file)
-          const owner = resolve(dir, '../..')
-          const root = workspace ?? (dir === reviewsDirOf(owner) ? owner : undefined)
-          if (root) ledger = await ledgerBranch(root, { head: was.repo?.head }).then((branch) => readLedger(root, branch)).catch(() => undefined)
-        }
         const marks = was.findings.map((f) => {
-          const before = f.decision ? (!f.decision.submitted ? f.decision.at : undefined) : (!f.undid ? f.undoneAt : undefined)
-          const previous = before ? ledger?.entries.find((e) => e.id === `${name}/${f.id}` && e.file === f.file && e.title === f.title && e.quote === f.quote && Date.parse(e.at) <= Date.parse(before))?.at : undefined
-          return [f.id, [f.decision?.at, f.undoneAt, previous, ...(f.undid ?? []).map((mark) => mark.split('|', 1)[0])].filter((mark): mark is string => !!mark)]
+          return [f.id, [f.decision?.at, f.undoneAt, ...(f.undid ?? []).map((mark) => mark.split('|', 1)[0])].filter((mark): mark is string => !!mark)]
         })
         ledgerFrom = { name, marks: Object.fromEntries(marks) }
       }

@@ -7,12 +7,11 @@ import { dirname, join, relative } from 'node:path'
 import { mock } from 'node:test'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { afterEach, assert, hostError, mockHost, mountWorker, test, type MockHost, type TestWorker } from 'orca/testing'
-import { callTool, updateReview } from '../mcp/tools'
+import { callTool } from '../mcp/tools'
 import { reduce, resend, sendBlocked } from './decisions'
 import { parseReview, serializeReview, textTag, type Review } from './format'
 import { deliver, findReviewFile, FIX_PROMPT, handOff, newestReviewFile, typeInto, WORKER_GEN, writeSubmitted } from './handoff'
 import { nameOf, sameReview } from './merge'
-import { readLedger, recordDecisions, syncedLedger } from './ledger-io'
 import { makeRepo, strict, tagsOf, until } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
@@ -37,12 +36,12 @@ const at = '2026-12-17T10:00:00Z'
 const later = '2026-12-17T11:00:00Z'
 /** A review in a throwaway repo; `submit` saves it as the editor does after ⌘S. */
 async function reviewFile(o: { createdBy?: { agent: string; sessionId: string }; submit?: boolean } = {}) {
-  const { root, git } = await makeRepo()
+  const { root } = await makeRepo()
   cleanup = root
   const finding = strict({ id: 'caps', file: 'src/a.ts', line: 2, severity: 'warning', title: 'Why caps?', message: 'TWO is shouting.' }, 'TWO')
   const out = (await callTool('review_create', { id: 'r1', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: [finding], ...(o.createdBy ? { createdBy: o.createdBy } : {}) }, { cwd: root })) as { path: string }
   if (o.submit !== false) await submit(out.path)
-  return { root, git, file: out.path, ws: { id: 'ws-1', name: 'feature', path: root } }
+  return { root, file: out.path, ws: { id: 'ws-1', name: 'feature', path: root } }
 }
 async function read(file: string): Promise<Review> {
   const r = parseReview(await readFile(file, 'utf8'))
@@ -526,26 +525,6 @@ test('a delivery this worker made but could not record is unknown too: the same 
   const host = mockHost({ capabilities: CAPS, results: { 'agents.list': { agents: [] }, 'agent.listSessions': { sessions: [], truncated: false }, 'agent.launch': { terminalId: 't-launch' } } })
   await assert.rejects(handOff(await orcaOn(host), ws, file, opts), /handoff\.unknown/)
   assert.equal(host.callsOf('agent.launch').length, 0)
-})
-
-test('a submitted dismissal for a tagged branch tip reaches its ledger when launch fails', async () => {
-  const { root, git, file, ws } = await reviewFile({ submit: false })
-  await git('tag', 'review-tip')
-  const base = { ...(await read(file)), repo: { base: 'main', head: 'refs/tags/review-tip' } }
-  const dismissed = reduce(base, { type: 'dismiss', ids: ['caps'], reason: 'intended', at }).review
-  const sent = reduce(dismissed, { type: 'submit', at }).review
-  await writeFile(file, serializeReview(sent))
-  const host = mockHost({
-    capabilities: CAPS,
-    results: { 'agents.list': { agents: [] }, 'agent.listSessions': { sessions: [], truncated: false }, 'agent.launch': () => { throw new Error('cannot launch this agent') } }
-  })
-  await assert.rejects(handOff(await orcaOn(host), ws, file, { ...opts, of: sent, record: (r, branch) => recordDecisions(root, r, branch) }), /handoff\.unknown/)
-  assert.deepEqual((await readLedger(root, 'feature')).entries.map((e) => [e.id, e.state]), [['r1/caps', 'dismissed']])
-  await git('checkout', 'main')
-  await callTool('review_get_decisions', { path: file }, { cwd: root })
-  assert.deepEqual((await readLedger(root, 'main')).entries, [])
-  await writeFile(file, serializeReview({ ...sent, findings: sent.findings.map((f) => ({ ...f, decision: undefined, undoneAt: later })) }))
-  assert.deepEqual((await syncedLedger(root, 'feature')).entries, [])
 })
 
 test('a question from the card: its request is written, the prompt names it, and review_answer with it marks it answered', async () => {
@@ -1146,12 +1125,12 @@ test('a submission written late carries only what it was sent with: undone and s
   const orca = await orcaOn(host)
   const recorded: Review[] = []
   const go = () => handOff(orca, ws, file, { ...opts, of: written, saveWaitMs: 50, record: async (r) => recorded.push(r) })
-  // Refused: no agent has the decisions, so nothing is recorded for the branch's ledger.
+  // The ledger records the submitted snapshot even when the agent launch fails.
   await assert.rejects(go(), /no such agent/)
-  assert.equal(recorded.length, 0)
+  assert.deepEqual(recorded.map(said), [[['caps', undefined, undefined], ['caps2', 'dismissed', undefined], ['caps3', 'accepted', true]]])
   launch.fail = false
   assert.equal((await go()).key, 'v6;caps3:accepted')
-  assert.equal(recorded.length, 1)
+  assert.equal(recorded.length, 2)
 })
 
 test('a fix verdict taken back and saved since is not written again by its late submission', async () => {
@@ -1218,14 +1197,12 @@ test('a hand-off marks, clears and records only its own submission, and what is 
       capabilities: CAPS,
       results: { 'agents.list': { agents: [] }, 'agent.listSessions': async () => (await meanwhile(), { sessions: [], truncated: false }), 'agent.launch': { terminalId: 't-new' } }
     })
-    const recorded: (string | undefined)[][] = []
-    const go = handOff(await orcaOn(host), ws, file, { ...opts, of: sent, send: 's1', record: async (r) => recorded.push(r.findings.map((f) => f.decision?.state)) })
+    const go = handOff(await orcaOn(host), ws, file, { ...opts, of: sent, send: 's1' })
     if (then === 'one undone') {
       assert.deepEqual([(await go).key, (await read(file)).handoff?.send, (await read(file)).delivering], ['v6;caps2:accepted', 's1', undefined])
-      assert.deepEqual(recorded, [[undefined, 'accepted']])
     } else {
       await assert.rejects(go, then === 'all undone' ? /handoff\.nothingLeft/ : /handoff\.unknown/)
-      assert.equal(host.callsOf('agent.launch').length + recorded.length, 0)
+      assert.equal(host.callsOf('agent.launch').length, 0)
       const now = await read(file)
       assert.deepEqual([now.handoff, now.delivering?.send], [undefined, then === 'all undone' ? undefined : 's2'])
     }
@@ -1254,28 +1231,6 @@ test('a removed finding cannot lose its submitted dismissal under a receipt', as
   await writeFile(file, disk)
   await assert.rejects(writeSubmitted(file, serializeReview(sent), serializeReview(b), 's1'), /handoff\.notSubmitted/)
   assert.equal(await readFile(file, 'utf8'), disk)
-})
-
-test('a first write without a workspace carries the prior decision for a legacy draft', async () => {
-  const { file, root } = await reviewFile({ submit: false })
-  const legacy = join(dirname(file), `legacy review${REVIEW_EXT}`)
-  const initial = { ...(await read(file)), id: undefined }
-  const dismissed = reduce(initial, { type: 'dismiss', ids: ['caps'], reason: 'false-positive', at }).review
-  const submitted = reduce(dismissed, { type: 'submit', at }).review
-  await writeFile(legacy, serializeReview(submitted))
-  assert.deepEqual((await syncedLedger(root, 'feature')).entries.map((e) => e.id), ['legacy review/caps'])
-  const draft = reduce(submitted, { type: 'accept', ids: ['caps'], at: later }).review
-  await writeFile(legacy, serializeReview(draft))
-  assert.deepEqual((await updateReview(legacy, (r) => r)).ledgerFrom?.marks.caps, ['2026-12-17T11:00:00Z', '2026-12-17T10:00:00Z'])
-  const examples = join(root, 'app', 'examples')
-  await mkdir(examples, { recursive: true })
-  const loose = join(examples, `legacy review${REVIEW_EXT}`)
-  await writeFile(loose, serializeReview(draft))
-  assert.deepEqual((await updateReview(loose, (r) => r)).ledgerFrom?.marks.caps, ['2026-12-17T11:00:00Z'])
-  const undone = { ...submitted, findings: submitted.findings.map((f) => ({ ...f, decision: undefined, undoneAt: later })) }
-  await writeFile(legacy, serializeReview(undone))
-  await updateReview(legacy, (r) => r)
-  assert.deepEqual((await syncedLedger(root, 'feature')).entries, [])
 })
 
 test('an undo an older build saved (no list of what it took back) holds against the submission that lands late', async () => {

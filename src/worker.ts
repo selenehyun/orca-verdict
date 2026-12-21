@@ -183,7 +183,7 @@ export default function activate(host: OrcaWorkerApi): void {
   // Only the exact bytes written by session bookkeeping can follow a known tag. An agent or editor
   // write breaks the chain even if it lands between the initial tab check and the worker's write.
   const sessionWrites = new Map<string, { current: string; previous: string[] }>()
-  const sessionWrite: typeof updateReview = (file, change, workspace) => updateReview(file, change, workspace, (raw, saved) => {
+  const sessionWrite: typeof updateReview = (file, change) => updateReview(file, change, (raw, saved) => {
     const before = textTag(raw)
     const current = textTag(serializeReview(saved))
     if (before === current) return
@@ -449,7 +449,7 @@ export default function activate(host: OrcaWorkerApi): void {
     const bind = async (file: string, real: string, ws: Workspace, diskTag?: string) => {
       if (bindTurns.late(panel.id, turn)) throw new Error(coded('handoff.rebind'))
       setBound(panel.id, file, real)
-      void adopt(file, ws.path) // a skill run nobody drives any more ends here
+      void adopt(file) // a skill run nobody drives any more ends here
       if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
       return { workspacePath: ws.path, gen: WORKER_GEN, file, ...(diskTag ? { diskTag } : {}) }
     }
@@ -533,7 +533,7 @@ export default function activate(host: OrcaWorkerApi): void {
       const disk = parseReview(await readFile(file, 'utf8').catch(() => ''))
       if (sub?.ok && disk.ok && sameReview(sub.review, disk.review) && disk.review.handoff && !resend(sub.review, disk.review.handoff.key).changed) throw new Error(coded('handoff.duplicate'))
       // Written here, so the agent reads the decisions without ⌘S; always, since the editor already put its tab back.
-      const written = submitted && (await writeSubmitted(file, submitted.text, submitted.base, send, ws.path))
+      const written = submitted && (await writeSubmitted(file, submitted.text, submitted.base, send))
       const fixAgent = await fixAgentSetting()
       const to = { panel: panel.id }
       const inFocus = () => resolveWorkspace(orca).then((w) => w.id === ws.id, () => false)
@@ -542,10 +542,10 @@ export default function activate(host: OrcaWorkerApi): void {
         orca.panels.post('handoff.progress', { text, ...(wait ? { terminalId: wait.terminalId } : {}) }, to)
         if (wait) void callFor(ws, (waitingOn = wait.terminalId), t('agent.blocked', { agent: wait.agent }), t('agent.blockedHow'), true)
       }
-      // Once an agent has them, the dismissals and choices handed over (this tab's merged submission, or what an older tab saved) go
+      // The submitted dismissals and choices (this tab's merged submission, or what an older tab saved) go
       // to the branch's decision ledger, with the branch's commit as the decision commit, keyed as review_get_decisions keys them: by the
       // file name when the review has no id. Not as an earlier delivery still marked had them: these go out now.
-      const record = (r: Review, branch: string) => recordDecisions(ws.path, { ...r, delivering: undefined, id: r.id ?? basename(file).slice(0, -REVIEW_EXT.length) }, branch).catch((e: Error) => orca.log(`ledger not written: ${e.message}`))
+      const record = (r: Review) => recordDecisions(ws.path, { ...r, delivering: undefined, id: r.id ?? basename(file).slice(0, -REVIEW_EXT.length) }).catch((e: Error) => orca.log(`ledger not written: ${e.message}`))
       const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say, record, ...(written ? { of: written } : of ? { of } : {}), ...(again ? { again } : submitted ? {} : { older: true }), ...(send ? { send } : {}), ...(resendUnknown ? { resend: true } : {}) })
       going = true // from here its end frees the file
       void job.catch(() => null).finally(() => release(waitingOn))
@@ -727,7 +727,7 @@ export default function activate(host: OrcaWorkerApi): void {
     let prev = parsed.review
     const name = basename(file).slice(0, -REVIEW_EXT.length)
     // Told to the agent by its id: one without gets it first.
-    if (!prev.id) prev = await updateReview(file, (now) => (sameReview(prev, now) ? now : coded('handoff.otherReview')), ws.path)
+    if (!prev.id) prev = await updateReview(file, (now) => (sameReview(prev, now) ? now : coded('handoff.otherReview')))
     const previous = prev.id!
     // Same base name, the new head: self-review-pr-2042-0118077b9695 → self-review-pr-2042-81dbea94f…, -2, -3 on the same head.
     // A file name (or an older id) may hold what review_create refuses in an id (ASK_ID_RE): replaced, and left out as `previous`.

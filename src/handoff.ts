@@ -5,14 +5,13 @@
 import { REVIEW_EXT, MCP_NAME } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { type Handoff, type HandoffResult, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
 import { coded, codeOf } from './i18n'
 import type { Grows, Uploaded } from './protocol'
 import { ASKS, IDLE, typable } from './skills'
 import { mergeReview, type Named, promptReview, sameFinding, sameReview } from './merge'
 import { canAskAgain, handedOver, needsDecision, newSend, resend, stillToSend, submissionKey } from './decisions'
-import { handoffLedgerBranch, ledgerHead, reviewsDirOf, scansLedgerHead } from './ledger-io'
 import { ToolError, updateReview } from '../mcp/tools'
 
 /** The one prompt every fixing agent gets. Short and stable: the review file says the rest. It names the review, not only the
@@ -106,7 +105,7 @@ export async function newestReviewFile(root: string, nested: string[] = []): Pro
  *  `base` is the file as the editor last loaded it: when the disk moved on since (an agent answered
  *  meanwhile), the two are merged by id as editor/sync.ts does, never overwritten. Once the file holds submission `send` it is
  *  written: asked again, nothing of it taken away since comes back. */
-export async function writeSubmitted(file: string, mine: string, base: string, send?: string, workspace?: string): Promise<Review> {
+export async function writeSubmitted(file: string, mine: string, base: string, send?: string): Promise<Review> {
   const [b, m] = [parseReview(base), parseReview(mine)]
   if (!b.ok || !m.ok) throw new Error(coded('handoff.notSubmitted'))
   const baseText = serializeReview(b.review)
@@ -130,7 +129,7 @@ export async function writeSubmitted(file: string, mine: string, base: string, s
     })
     if (lost || !kept(b.review.notes, m.review.notes, merged.notes)) throw new Error(coded('handoff.notSubmitted'))
     return send && !merged.sends?.includes(send) ? { ...merged, sends: [...(merged.sends ?? []), send].slice(-SENDS) } : merged
-  }, workspace).catch((e: unknown) => {
+  }).catch((e: unknown) => {
     if (e instanceof Error && (codeOf(e.message) === 'handoff.otherReview' || codeOf(e.message) === 'handoff.notSubmitted')) throw e
     const detail = e instanceof ToolError ? undefined : e instanceof Error ? e.message : String(e)
     throw new Error(coded('handoff.notSubmitted', detail ? { detail } : undefined))
@@ -175,7 +174,7 @@ export type HandoffOptions = {
   /** The person sends again a submission whose delivery is unknown (a worker went away mid-way), knowing the agent may have it. */
   resend?: boolean
   /** Writes the review's submitted decisions to the ledger. */
-  record?: (r: Review, branch: string) => Promise<unknown>
+  record?: (r: Review) => Promise<unknown>
 }
 export type { HandoffResult }
 
@@ -207,12 +206,8 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
   const update = (change: (now: Review) => Review) => updateReview(file, (now) => {
     if (!sameReview(handed, now)) throw new Error(coded('handoff.otherReview'))
     return change(now)
-  }, ws.path)
-  // Keep the hand-off's existing ledger write for reviews the ledger's folder scan cannot find.
-  const branch = o.record && await handoffLedgerBranch(ws.path, handed.repo?.head)
-  const head = ledgerHead(handed)
-  const recordBeforeSend = branch && (dirname(file) !== reviewsDirOf(ws.path) || !head || !await scansLedgerHead(ws.path, head, branch, `refs/heads/${branch}`))
-  if (branch && recordBeforeSend) await o.record?.(handed, branch)
+  })
+  await o.record?.(handed)
   const last = review.handoff
   let key = submissionKey(review) // also when it goes out again after an older build's hand-off: never that build's key
   if (last && got(review)) {
@@ -273,11 +268,10 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
   // Recorded on disk (the editor merges it in like any outside write), so a reopen shows it; an agent write
   // meanwhile (it may already be answering) is kept.
   // The prompt is already delivered: a file that cannot be written now (invalid, too large) only loses the record.
-  const recorded = await update((now) => {
+  await update((now) => {
     if (!own(now)) throw new Error(coded('handoff.unknown'))
     return { ...unmark(now), handoff }
   }).catch(() => undefined)
-  if (branch && !recordBeforeSend && recorded?.handoff?.send === send) await o.record?.(recorded, branch)
   return { ...handoff, file }
 }
 
