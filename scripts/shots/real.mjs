@@ -1951,7 +1951,118 @@ if (process.argv[5] === 'gh') {
     console.log('PASS: selection corners meet all five selection edges with no notch')
     process.exit(0)
   }
-  if (scene === 'selection' || scene === 'selection-marks' || scene === 'selection-mark-group') {
+  if (scene === 'selection-mark-group') {
+    const line = 'item.price * Math.max'
+    const card = '.ac-selection:not([hidden]) [aria-busy=false]'
+    const waitFor = async (step, ready) => {
+      const deadline = Date.now() + 15_000
+      while (Date.now() < deadline) {
+        const result = await ready()
+        if (result) return result
+        await sleep(40)
+      }
+      throw new Error(`Timed out waiting for ${step}: ${JSON.stringify(await ev('[window.__doc?.review?.selectionExplanations, window.__log.slice(-5)]'))}`)
+    }
+    const until = (expr) => waitFor(expr, () => ev(expr))
+    const entries = () => ev('window.__doc?.review?.selectionExplanations ?? []')
+    const savedAnswer = (code, text) => until(`window.__doc?.review?.selectionExplanations?.some(x =>
+      x.code === ${JSON.stringify(code)} && x.text === ${JSON.stringify(text)})`)
+    const select = async (start, end, code) => {
+      await key('Escape', 'Escape')
+      await until(`!document.querySelector('${card}')`)
+      await waitFor('cart diff', () => scrollTo('.editor.modified .view-line', 'Math.max'))
+      let previous
+      const points = await waitFor(`stable text layout for ${code}`, async () => {
+        const points = [await at(line, start), await at(line, end, true)]
+        const stable = points.every(Boolean) && JSON.stringify(points) === JSON.stringify(previous)
+        previous = points
+        return stable ? points : null
+      })
+      await drag(...points)
+      const answer = await until(`document.querySelector('${card}')?.textContent.match(/^Explanation \\d+: /) &&
+        document.querySelector('${card}').textContent.endsWith(${JSON.stringify(': ' + code)}) &&
+        document.querySelector('${card}').textContent`)
+      await savedAnswer(code, answer)
+    }
+    const activate = async (selector, text) => {
+      let previous
+      const point = await waitFor(`hit target for ${text ?? selector}`, async () => {
+        const point = await rectOf(selector, text)
+        const stable = point && JSON.stringify(point) === JSON.stringify(previous)
+        previous = point
+        if (!stable) return null
+        const hit = await ev(`(() => {
+          const target = document.elementFromPoint(${point[0]}, ${point[1]})?.closest(${JSON.stringify(selector)})
+          return !!target && (!${JSON.stringify(text ?? '')} || target.textContent.trim().startsWith(${JSON.stringify(text ?? '')}))
+        })()`)
+        return hit ? point : null
+      })
+      await click(...point)
+    }
+    await ev(`(() => {
+      const original = window.__handlers['director.plan']
+      window.__handlers['director.plan'] = async (input) => {
+        if (!input.selectionId) return original(input)
+        const code = input.screen.event.sel.text
+        const call = (window.__markCalls = (window.__markCalls ?? 0) + 1)
+        return { cues: [{ form: 'label', text: 'Explanation ' + call + ': ' + code }], dropped: [], source: 'director', ms: 0 }
+      }
+    })()`)
+    await select('Math', 'max', 'Math.max')
+    const test = process.env.MARK_TEST ?? 'both'
+    if (test !== 'row') {
+      const original = (await entries())[0]
+      await select('Math', 'max', 'Math.max')
+      if ((await entries()).length !== 1 || await ev('window.__markCalls') !== 1) throw new Error('The same code range must reopen one saved mark without a model call')
+      await activate('.ac-selection button', '다시 설명받기')
+      await until(`document.querySelector('${card}')?.textContent === 'Explanation 2: Math.max'`)
+      await savedAnswer('Math.max', 'Explanation 2: Math.max')
+      const saved = await entries()
+      if (saved.length !== 1 || saved[0].id !== original?.id || saved[0].text !== 'Explanation 2: Math.max') throw new Error('Explaining again must replace the same saved mark')
+      console.log('PASS selection-mark-reuse')
+    }
+    if (test !== 'reuse') {
+      await select('qty', 'qty', 'qty')
+      await key('Escape', 'Escape')
+      const dots = '.selection-mark-gutter .selection-mark-dot'
+      const count = '.selection-mark-stack[data-line="5"]'
+      const marks = await entries()
+      if (marks.length !== 2 || marks.some(x => x.line !== 5)) throw new Error('The document must keep both ranges on line 5')
+      await until(`document.querySelectorAll('${dots}').length === 1 &&
+        document.querySelector('${count}')?.getAttribute('aria-label') === '설명 2개'`)
+      await until(`(() => {
+        const button = document.querySelector('${count}')
+        const row = [...(button?.closest('.editor')?.querySelectorAll('.view-line') ?? [])]
+          .find(el => el.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(line)}))
+        if (!button || !row) return false
+        const gutter = button.getBoundingClientRect()
+        const code = row.getBoundingClientRect()
+        return gutter.height > 0 && code.height > 0 &&
+          Math.abs((gutter.top + gutter.bottom) - (code.top + code.bottom)) <= 4
+      })()`)
+      await activate(count)
+      const choices = '.selection-mark-picker:popover-open .selection-mark-choice'
+      const choicesText = await waitFor('both picker choices', async () => {
+        const codes = await ev(`[...document.querySelectorAll('${choices} code')].map(x => x.textContent)`)
+        return codes?.length === 2 ? codes : null
+      })
+      if (choicesText?.join('|') !== 'Math.max|qty') throw new Error('The line picker must offer both selected ranges: ' + JSON.stringify(choicesText))
+      await activate(choices + ':first-of-type')
+      await until(`document.querySelector('${card}')?.textContent.includes('Math.max')`)
+      await key('Escape', 'Escape')
+      await activate(count)
+      await activate(choices + ':nth-of-type(2)')
+      await until(`document.querySelector('${card}')?.textContent.includes('qty')`)
+      await key('Escape', 'Escape')
+      await key('m', 'KeyM')
+      await until(`[0, 1].map(i => [...document.querySelectorAll('.selection-mark-' + i)].map(x => x.textContent).join('')).join('|') === 'Math.max|qty'`)
+      await activate(count)
+      await shot('selection-mark-group')
+      console.log('PASS selection-mark-same-line')
+    }
+    process.exit(0)
+  }
+  if (scene === 'selection' || scene === 'selection-marks') {
     const line = 'item.price * Math.max'
     await scrollTo('.editor.modified .view-line', 'Math.max')
     await sleep(450)
@@ -1963,16 +2074,6 @@ if (process.argv[5] === 'gh') {
       await key('h', 'KeyH')
       await sleep(1000)
     }
-    if (scene === 'selection-mark-group') await ev(`(() => {
-      const original = window.__handlers['director.plan']
-      window.__handlers['director.plan'] = async (input) => {
-        if (!input.selectionId) return original(input)
-        const code = input.screen.event.sel.text
-        const call = (window.__markCalls = (window.__markCalls ?? 0) + 1)
-        await new Promise(resolve => setTimeout(resolve, 700))
-        return { cues: [{ form: 'label', text: 'Explanation ' + call + ': ' + code }], dropped: [], source: 'director', ms: 700 }
-      }
-    })()`)
     if (scene === 'selection-marks') await ev(`(() => {
       const original = window.__handlers['director.plan']
       window.__handlers['director.plan'] = (input) => {
@@ -2007,62 +2108,6 @@ if (process.argv[5] === 'gh') {
     await sleep(140)
     await shot('selection-reading')
     await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')", 24_000)
-    if (scene === 'selection-mark-group') {
-      const card = '.ac-selection:not([hidden]) [aria-busy=false]'
-      const entries = () => ev('JSON.parse(window.__ackBuffer()).selectionExplanations ?? []')
-      const select = async (start, end) => {
-        await key('Escape', 'Escape')
-        await drag(await at(line, start), await at(line, end, true))
-        await until(`document.querySelector('${card}')?.textContent.includes(${JSON.stringify(end)})`, 4500)
-      }
-      const test = process.env.MARK_TEST ?? 'both'
-      if (test !== 'row') {
-        const original = (await entries())[0]
-        await select('Math', 'max')
-        if ((await entries()).length !== 1 || await ev('window.__markCalls') !== 1) throw new Error('The same code range must reopen one saved mark without a model call')
-        await press('.ac-selection button', '다시 설명받기')
-        await until(`document.querySelector('${card}')?.textContent === 'Explanation 2: Math.max'`, 4500)
-        const saved = await entries()
-        if (saved.length !== 1 || saved[0].id !== original?.id || saved[0].text !== 'Explanation 2: Math.max') throw new Error('Explaining again must replace the same saved mark')
-        console.log('PASS selection-mark-reuse')
-      }
-      if (test !== 'reuse') {
-        await select('qty', 'qty')
-        await key('Escape', 'Escape')
-        const dots = '.selection-mark-gutter .selection-mark-dot'
-        const count = '.selection-mark-stack[data-line="5"]'
-        const marks = await entries()
-        if (marks.length !== 2 || marks.some(x => x.line !== 5) || await ev(`document.querySelectorAll('${dots}').length`) !== 1 ||
-          await ev(`document.querySelector('${count}')?.getAttribute('aria-label')`) !== '설명 2개') throw new Error('Two different ranges on line 5 must share one gutter marker anchored there')
-        await until(`(() => {
-          const button = document.querySelector('${count}')
-          const row = [...(button?.closest('.editor')?.querySelectorAll('.view-line') ?? [])]
-            .find(el => el.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(line)}))
-          if (!button || !row) return false
-          const gutter = button.getBoundingClientRect()
-          const code = row.getBoundingClientRect()
-          return gutter.height > 0 && code.height > 0 &&
-            Math.abs((gutter.top + gutter.bottom) - (code.top + code.bottom)) <= 4
-        })()`, 3000)
-        await press(count)
-        const choices = '.selection-mark-picker:popover-open .selection-mark-choice'
-        const choicesText = await ev(`[...document.querySelectorAll('${choices} code')].map(x => x.textContent)`)
-        if (choicesText?.join('|') !== 'Math.max|qty') throw new Error('The line picker must offer both selected ranges: ' + JSON.stringify(choicesText))
-        await press(choices + ':first-of-type')
-        await until(`document.querySelector('${card}')?.textContent.includes('Math.max')`, 3000)
-        await key('Escape', 'Escape')
-        await press(count)
-        await press(choices + ':nth-of-type(2)')
-        await until(`document.querySelector('${card}')?.textContent.includes('qty')`, 3000)
-        await key('Escape', 'Escape')
-        await key('m', 'KeyM')
-        await until(`[0, 1].map(i => [...document.querySelectorAll('.selection-mark-' + i)].map(x => x.textContent).join('')).join('|') === 'Math.max|qty'`, 3000)
-        await press(count)
-        await shot('selection-mark-group')
-        console.log('PASS selection-mark-same-line')
-      }
-      process.exit(0)
-    }
     if (scene === 'selection-marks') {
       const dot = '.selection-mark-gutter .selection-mark-dot[data-line="5"]'
       const ink = '.selection-mark-ink'
