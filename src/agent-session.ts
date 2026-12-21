@@ -242,7 +242,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       const text = args && request
         ? fitQuestion([
           `[Verdict] The reviewer asks about a finding. Call the ${MCP_NAME} MCP tool review_guide if you have not read it, then review_get_explain_requests with ${JSON.stringify(args)} for the full question and finding.`,
-          'Record your answer in Verdict with review_answer using the same arguments plus text.',
+          request.kind === 'trace'
+            ? `Record your walkthrough in Verdict with review_add_explain_steps using the same path, review, findingId, and workspace (if present), plus steps and answers: ${JSON.stringify([request.id])}. Copy that request ID exactly.`
+            : 'Record your answer in Verdict with review_answer using the same arguments plus text.',
           'If those tools are unavailable, answer in this terminal using the excerpt below and the code. Do not change code, commit, push or post to GitHub.',
           fitQuestion(prompt, 1024)
         ].join('\n\n'), 4096)

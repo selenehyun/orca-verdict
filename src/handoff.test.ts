@@ -567,8 +567,8 @@ test('a question from the card: its request is written, the prompt names it, and
   // A card whose finding is gone from the file (deleted meanwhile): its question is never saved, so nothing is shown or typed.
   await assert.rejects(worker.request('agent.ask', { prompt: 'Why?', review: { tags: await tagsOf(file) }, findingId: 'deleted', request: { ...request, id: 'q0' } }, { panel: 'review-tour' }), /agent\.findingGone/)
   assert.deepEqual([typed, host.callsOf('workspace.open')], [[], []])
-  const ask = async (id: string, terminalId: string, tags?: string[]) =>
-    worker!.request('agent.ask', { prompt: `${request.text}\n${message}`, review: { tags: tags ?? await tagsOf(file) }, findingId: 'caps', request: { ...request, id }, terminalId }, { panel: 'review-tour' })
+  const ask = async (id: string, terminalId: string, tags?: string[], kind: 'question' | 'trace' = 'question') =>
+    worker!.request('agent.ask', { prompt: `${request.text}\n${message}`, review: { tags: tags ?? await tagsOf(file) }, findingId: 'caps', request: { ...request, id, kind }, terminalId }, { panel: 'review-tour' })
   await assert.rejects(ask('q-stale', 'closed-terminal'), /agent\.questionNoSession/)
   assert.deepEqual((await read(file)).findings[0].explain?.requests, [legacy])
   assert.match(agentQuestionError(legacy) ?? '', /handoff\.notTyped/)
@@ -596,8 +596,9 @@ test('a question from the card: its request is written, the prompt names it, and
   const lookup = await callTool('review_get_explain_requests', { path: file, review: 'r1', findingId: 'caps', requestId: 'q1' }, { cwd: root }) as { requests: { requestId: string; text: string; finding: Review['findings'][number] }[] }
   assert.deepEqual(lookup.requests.map((q) => [q.requestId, q.text, q.finding.message, q.finding.suggestion]), [['q1', '문제가 생기는 경로', message, '저장된 문맥을 읽으세요.']])
   assert.equal((await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q1')?.answeredAt, undefined)
-  await ask('q2', 't-1', tabTags)
-  assert.match(typed.at(-1)!, /"requestId":"q2"/)
+  await ask('q2', 't-1', tabTags, 'trace')
+  assert.match(typed.at(-1)!, /review_add_explain_steps.*answers: \["q2"\]/)
+  assert.ok(!typed.at(-1)!.includes('review_answer'))
   await callTool('review_answer', { id: 'r1', findingId: 'caps', text: 'They are constants.', requestId: 'q1' }, { cwd: root })
   assert.equal(typeof (await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q1')?.answeredAt, 'string')
   await worker.emit('agent.status.changed', { workspaceId: 'ws-1', paneKey: 'p', terminalId: 't-1', state: 'done', receivedAt: Date.now() })

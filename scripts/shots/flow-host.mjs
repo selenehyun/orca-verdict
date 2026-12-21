@@ -5,8 +5,30 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { REVIEW_EXT, MCP_NAME } from '../../src/build.mjs'
+import { agentEvents } from './agent-events.mjs'
 
 const run = promisify(execFile)
+const verdictCall = (e) => e.type === 'item.completed' && e.item?.type === 'mcp_tool_call' && e.item.server === MCP_NAME
+const rejectedCall = (item) => item.status === 'failed' || item.error || item.result?.isError || item.result?.is_error
+const diagnostic = (text) => /authorization|bearer|(?:access|refresh|id)[_-]?token|api[_ -]?key|secret|password|credential|cookie|auth\.json/i.test(text)
+  ? '[redacted diagnostic]'
+  : text.replace(/https?:\/\/\S+/gi, '[redacted URL]').replace(/[A-Za-z0-9_+=.\/-]{24,}/g, (word) =>
+      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(word) ? word : '[redacted value]'
+    ).replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 900)
+
+function reportRejected(events, label, files) {
+  const trim = (value) => {
+    for (const [panel, file] of files) value = value.replaceAll(file, `<${panel} review>`)
+    return diagnostic(value)
+  }
+  return events.filter(verdictCall).map((e) => e.item).filter(rejectedCall).map((item) => {
+    const text = item.result?.content?.filter((part) => part.type === 'text').map((part) => part.text).join(' / ') || item.error?.message
+    const detail = `${item.tool} — args: ${trim(JSON.stringify(item.arguments) ?? '(unavailable)')}; error: ${trim(text || '(unavailable)')}`
+    console.log(`MCP CALL FAILED [${label}] ${detail}`)
+    return detail
+  })
+}
+
 export async function flowHost(root, temp, out) {
   assert.equal(process.env.HOME, join(temp, 'home'))
   const sandbox = join(temp, 'verdict-sandbox')
@@ -57,7 +79,7 @@ export async function flowHost(root, temp, out) {
     const instructions = phase === 'handoff'
       ? 'Call review_get_decisions with the path above and confirm in one short sentence. Do not apply findings or edit files.'
       : phase === 'trace'
-        ? 'Read the request with review_get_explain_requests, then answer this trace using only review_add_explain_steps. Pass the request ID in answers and one trace step with these hops in order: ' + JSON.stringify(steps) + '. Add one short note to each hop. Start the first note with FLOW-TRACE. Do not run shell commands.'
+        ? 'For the walkthrough above, supply one trace step with these hops in order: ' + JSON.stringify(steps) + '. Add one short note to each hop. Start the first note with FLOW-TRACE. Do not run shell commands.'
         : 'Use review_get_explain_requests as asked, then review_answer with one short sentence starting with FLOW-ANSWER. Do not run shell commands.'
     const config = {
       model_reasoning_effort: 'low', approval_policy: 'never', web_search: 'disabled', 'features.plugins': false, 'features.apps': false, 'features.hooks': false,
@@ -71,21 +93,25 @@ export async function flowHost(root, temp, out) {
       [`mcp_servers.${MCP_NAME}.enabled_tools`]: ['review_guide', 'review_get_decisions', 'review_get_explain_requests', 'review_answer', 'review_add_explain_steps']
     }
     const args = ['exec', '--ignore-user-config', '--ignore-rules', '--ephemeral', '--no-subagents', '--sandbox', 'read-only', '--json', '-m', 'gpt-6-luna', ...Object.entries(config).flatMap(([k, v]) => ['-c', k + '=' + (typeof v === 'object' && !Array.isArray(v) ? '{' + Object.entries(v).map(([a, b]) => a + '=' + JSON.stringify(b)).join(',') + '}' : JSON.stringify(v))]), '-']
+    const panel = phase === 'handoff' ? 'reopened' : [...files].find(([, path]) => path === receiving)?.[0] ?? 'unknown'
+    const label = `${phase}/${panel}`
     agent.state = 'working'
     try {
       const child = run('codex', args, { cwd: sandbox, env: agentEnv, timeout: 90_000, maxBuffer: 2 ** 20 })
       child.child.stdin?.on('error', () => {}) // A CLI that exits before reading stdin is reported by execFile.
       child.child.stdin?.end(prompt + '\n\n' + instructions)
       const { stdout } = await child
-      const events = stdout.trim().split('\n').map((line) => JSON.parse(line))
+      const events = agentEvents(stdout)
       usage.push(...events.filter((e) => e.type === 'turn.completed').map((e) => e.usage))
-      const calls = events.filter((e) => e.type === 'item.completed' && e.item.type === 'mcp_tool_call' && e.item.server === MCP_NAME && e.item.status === 'completed' && !e.item.error).map((e) => e.item)
+      const rejected = reportRejected(events, label, files)
+      const calls = events.filter(verdictCall).map((e) => e.item).filter((item) => item.status === 'completed' && !rejectedCall(item))
       const result = calls.findLast((call) => call.tool === 'review_get_decisions')?.result
       const decisions = result?.structured_content ?? result?.structuredContent
         ?? JSON.parse(result?.content?.find((part) => part.type === 'text')?.text ?? 'null')
-      const rejected = events.filter((e) => e.type === 'item.completed' && e.item.type === 'mcp_tool_call' && e.item.status === 'failed').map((e) => e.item.tool)
       return { tools: calls.map((call) => call.tool), decisions, rejected }
     } catch (e) {
+      // A failed CLI can still have delivered complete tool events before exiting.
+      reportRejected(agentEvents(e.stdout), label, files)
       const output = (e.stderr ?? '') + '\n' + (e.stdout ?? '')
       const stderr = (e.stderr ?? '').split(/\r?\n/).filter(Boolean).map((line) =>
         /authorization|bearer|(?:access|refresh|id)[_-]?token|api[_ -]?key|secret|password|credential|cookie|auth\.json/i.test(line)

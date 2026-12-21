@@ -332,6 +332,8 @@ test('review_attach_fix stores the checks the agent ran; a bad one is refused; t
 test('review_guide returns the full guide, and it names every other tool', async () => {
   const { guide } = (await callTool('review_guide', undefined, { cwd: '/' })) as { guide: string }
   for (const t of TOOLS) if (t.name !== 'review_guide') assert.match(guide, new RegExp(`\\b${t.name}\\b`), t.name)
+  const terminal = guide.split('\n').find((line) => line.startsWith('- A finding question sent to your terminal')) ?? ''
+  assert.match(terminal, /"trace"[^.]*review_add_explain_steps[^.]*requestId in answers/)
 })
 
 test('review_get_decisions shows only handed-over decisions: one made after the hand-off is not accepted yet', async () => {
