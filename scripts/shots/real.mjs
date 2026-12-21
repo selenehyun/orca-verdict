@@ -2167,18 +2167,34 @@ if (process.argv[5] === 'gh') {
     await key('Escape', 'Escape')
     await ev(`(() => {
       const review = JSON.parse(window.__text)
-      review.findings[0].line = 30
-      review.findings[0].endLine = 30
+      review.findings[0].line = 11
+      review.findings[0].endLine = 12
       window.__replace(JSON.stringify(review))
     })()`)
     await sleep(450)
     await press('[data-anchor="row.negative-total"]')
     await press('[data-anchor="btn.toPr"]')
-    assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /^\+30 /, 'a moved finding reopens on its current line')
+    assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /^\+11.*\+?12/, 'a finding with an overlapping move uses its new range')
     assert.equal(await value(), draft, 'the draft follows the moved finding')
     await key('Escape', 'Escape')
     await ev(`(() => {
       const review = JSON.parse(window.__text)
+      review.findings[0].file = 'src/checkout.ts'
+      review.findings[0].line = 7
+      review.findings[0].endLine = 7
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await sleep(450)
+    await press('[data-anchor="row.negative-total"]')
+    await press('[data-anchor="btn.toPr"]')
+    assert.equal(await ev(`${box}.dataset.key`), 'finding:negative-total:new:src/checkout.ts:RIGHT-7', 'the draft follows a finding to another file')
+    assert.equal(await value(), draft, 'moving a finding to another file preserves its text')
+    await key('Escape', 'Escape')
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      review.findings[0].file = 'src/cart.ts'
+      review.findings[0].line = 10
+      review.findings[0].endLine = 10
       review.findings[0].unconfirmed = true
       window.__replace(JSON.stringify(review))
     })()`)

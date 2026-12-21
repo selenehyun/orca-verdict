@@ -164,6 +164,8 @@ type Desk = {
   /** Unsent text by box: `new:<path>:<line>` (a question: `q:…`), `reply:<thread>`, `edit:<comment>`, `submit`. Kept across
    *  refreshes and refusals, cleared only when GitHub took it. */
   drafts: Map<string, string>
+  /** The finding's own location when its comment opened, independent of an extended comment range. */
+  findingLocations: Map<string, string>
   /** What each box typed in is about (a thread's line), for when its thread is not here to say it (awayTexts). */
   about: Map<string, string>
   composer?: Composer
@@ -188,7 +190,7 @@ type Desk = {
   into?: Desk
 }
 let deskNumber = 0
-const newDesk = (of: string): Desk => ({ of, scope: String(++deskNumber), drafts: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', submitRevision: 0, discardArmed: '', asked: [], askOpen: new Set(), notice: '', held: new Map() })
+const newDesk = (of: string): Desk => ({ of, scope: String(++deskNumber), drafts: new Map(), findingLocations: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', submitRevision: 0, discardArmed: '', asked: [], askOpen: new Set(), notice: '', held: new Map() })
 /** The question cards of the review on screen; those of another round of its PR wait for that one. */
 const cards = () => desk.asked.filter((a) => r() && sameReview(a.review, r()!))
 /** The files the person's boxes and cards are on: their lines are the last to be left out of a review too big for its file. */
@@ -1318,20 +1320,20 @@ function composeFinding(f: Finding): boolean {
   if (!active() || !file) return false
   const side = fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
   const saved = [...desk.drafts].reverse().map(([key, text]) => text ? boxOf(key) : undefined)
-    .find((box) => box?.gh && box.finding === f.id && box.path === f.file)
-  const current: LineAnchor | undefined = f.unconfirmed ? undefined : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }
-  const previousAnchor = saved?.anchor
-  const moved = previousAnchor && (!current || previousAnchor.side !== current.side
-    || previousAnchor.line < f.line || (previousAnchor.startLine ?? previousAnchor.line) > current.line)
-  if (saved && moved) {
-    const previous = composerKey(saved)
-    const target = composerKey({ ...saved, anchor: current })
-    if (desk.inflight?.key !== previous && !desk.drafts.get(target)) {
-      desk.drafts.set(target, desk.drafts.get(previous)!)
-      desk.drafts.delete(previous)
-    }
+    .find((box) => box?.gh && box.finding === f.id)
+  const line = f.endLine ?? f.line
+  const current: LineAnchor | undefined = !f.unconfirmed && anchorLine(file, side, f.line) && anchorLine(file, side, line)
+    ? { line, side, ...(line !== f.line ? { startLine: f.line, startSide: side } : {}) }
+    : undefined
+  const target = composerKey({ path: f.file, gh: true, finding: f.id, anchor: current })
+  const reopen = saved?.path === f.file && desk.findingLocations.get(f.id) === target
+  const previous = saved && composerKey(saved)
+  if (!reopen && previous && previous !== target && desk.inflight?.key !== previous && !desk.drafts.get(target)) {
+    desk.drafts.set(target, desk.drafts.get(previous)!)
+    desk.drafts.delete(previous)
   }
-  compose(f.file, saved && !moved ? saved.anchor : current, f)
+  if (reopen || !previous || previous === target || !desk.drafts.has(previous)) desk.findingLocations.set(f.id, target)
+  compose(f.file, reopen ? saved.anchor : current, f)
   return true
 }
 
