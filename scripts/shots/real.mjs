@@ -2135,7 +2135,8 @@ if (process.argv[5] === 'gh') {
       const review = JSON.parse(window.__text)
       review.findings[0].endLine = 11
       review.findings.push({ ...review.findings[0], id: 'second-comment', line: 11, endLine: 11, title: 'Second finding', commentDraft: ${JSON.stringify(secondDraft)} })
-      review.files.find(f => f.path === 'src/cart.ts').hunks.push({ header: '@@ -29,0 +30,1 @@', lines: [{ type: 'add', newNo: 30, text: 'if (later) return 0' }] })
+      const lines = ['const first = 1', 'const second = 2', '', 'if (later) return 0'].map((text, i) => ({ type: 'add', newNo: 30 + i, text }))
+      review.files.find(f => f.path === 'src/cart.ts').hunks.push({ header: '@@ -29,0 +30,4 @@', lines })
       window.__replace(JSON.stringify(review))
     })()`)
     await sleep(500)
@@ -2146,7 +2147,7 @@ if (process.argv[5] === 'gh') {
     await ev(`document.querySelector('main.diff').scrollBy(0, document.querySelector('.file[aria-label="src/cart.ts"]').getBoundingClientRect().top - 100)`)
     await sleep(500)
     await plusAt("if (code === 'HALF')", 8)
-    assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /\+30/, 'Shift does not move a comment into a different hunk')
+    assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /^\+33 /, 'Shift in another hunk leaves the original range unchanged')
     assert.equal(await value(), '두 번째 헝크의 댓글', 'cross-hunk extension keeps the draft in place')
     await key('Escape', 'Escape')
     await press('[data-anchor="row.negative-total"]')

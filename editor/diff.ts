@@ -505,6 +505,10 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     const to = previous ? nos().indexOf(previous.line) + 1 : 0
     const extend = from > 0 && to > 0
     if (pr && e.shiftKey && !extend) return
+    if (extend) {
+      const [lo, hi] = dragLines(nos(), from, at)
+      if (at < lo || at > hi) return
+    }
     const a = !extend && e.shiftKey && lastPlus?.path === path && lastPlus.view === view ? lastPlus.line : at
     let b = at
     dragging = true
