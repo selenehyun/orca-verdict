@@ -117,6 +117,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   let fast = false
   /** PR mode: no remark while the person writes or scrolls fast. */
   const holdBack = () => host.composing() || fast
+  const debug = (reason: string) => void tab('cursor.debug', { reason }).catch(() => null)
 
   // ---- the passive trace (directorTrace on): what showed, how long it stayed, what replaced it and why ----
   const trace: Record<string, unknown>[] = []
@@ -598,9 +599,9 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
 
   function onEvent(e: CursorEvent) {
-    start?.event(e, level)
     if (e.kind === 'fast-scroll') fast = true
     else if (e.kind === 'scroll-settled') fast = false
+    start?.event(e, level)
     if (e.kind === 'select') {
       e = onSelect(e)
       remember(e)
@@ -644,9 +645,13 @@ export function mountCursor(host: CursorHost): CursorApi {
         break
     }
     // PR mode: a remark while the person writes or scrolls fast would be in the way; the moment passes.
-    if (signals.prMode && holdBack() && (e.kind === 'hunk-dwell' || e.kind === 'rest')) return draw()
+    if (signals.prMode && holdBack() && (e.kind === 'hunk-dwell' || e.kind === 'rest')) {
+      if (e.kind === 'hunk-dwell') debug(fast ? 'hunk-dwell-fast-scroll' : 'hunk-dwell-composing')
+      return draw()
+    }
     const ctx = ruleContext(e)
     const cues = rulesFor(e, ctx)
+    if (e.kind === 'hunk-dwell' && !cues.length) debug(!atLeast(level, 'normal') ? `hunk-dwell-level-${level}` : 'hunk-dwell-no-prepared-summary')
     if (cues.length) engine.offer(cues, e.kind === 'walk-step' ? 'walk' : 'rule')
     draw()
     if (!ASK.has(e.kind)) return
@@ -884,7 +889,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   // ---- quietness and the header controls ----
   function setLevel(next: Level, save = true) {
     level = next
-    if (next === 'off') clearSelection()
+    if (next === 'off') {
+      clearSelection()
+      start?.suppress()
+    }
     engine.setLevel(next)
     lastKey = ''
     void openDirector()
@@ -1089,11 +1097,14 @@ export function mountCursor(host: CursorHost): CursorApi {
       reveal: (ref) => host.reveal(ref),
       // A modal or another key mode: the card's 1-3 and Esc step back.
       blocked: () => host.blocked() || host.composing(),
+      fast: () => fast,
+      debug,
       view: () => anchors.view()
     })
   }
   /** Findings arrived (an agent's review landed on this PR): a normal review from here on. */
   function leavePr() {
+    debug('start-card-findings-arrived')
     signals.prClose()
     start?.dispose()
     start = null
@@ -1109,6 +1120,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         if (opened) return
         opened = true
         if (e.pr) enterPr()
+        else debug(host.review()?.github ? 'start-card-findings-review' : 'start-card-no-pr')
         told = codeNow()
         void openDirector()
         // First open: the tutorial, once the page has settled. Skipped before: one pointer to where it lives.
@@ -1151,6 +1163,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         reopenDirector()
       }
       anchors.refresh()
+      start?.check()
       signals.watch(host.codeViews())
       follow()
       signals.check()

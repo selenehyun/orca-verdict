@@ -16,6 +16,8 @@ export type StartCardHost = {
   reveal(ref: AnchorRef): void
   /** A modal (the finish summary) or another key mode (ask, comment) is up: the card steps back for good. */
   blocked(): boolean
+  fast(): boolean
+  debug(reason: string): void
   /** The code view's box: the card sits at its top-right. */
   view(): Rect
 }
@@ -26,6 +28,8 @@ export type StartCardApi = {
   viewed(): void
   /** The start order came: the card shows if its moment passed without one. */
   ready(level: Level): void
+  suppress(): void
+  check(): void
   /** The review shows other code: the rows were about the one before. A card on screen goes, and is back with the new order. */
   renew(): void
   /** Removes the card and its listeners (the review closed). */
@@ -80,17 +84,26 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     const r = host.review()
     const mine = turn
     const order = host.order()
-    if (!order) return gate.wait()
+    if (host.blocked()) return suppress('blocked')
+    if (host.fast() || !order) {
+      host.debug(host.fast() ? 'start-card-fast-scroll' : 'start-card-no-order-yet')
+      return gate.wait()
+    }
     // Only files a row can jump to: a binary or rename-only file has no changed line.
     rows = r?.github ? startRows(order, r.files.filter((f) => fileStart(r, f.path)).map((f) => f.path)) : []
-    if (!r?.github || !rows.length || host.blocked()) return gate.close()
+    if (!r?.github || !rows.length) return suppress('no-jumpable-files')
     const key = startKey(r.github)
     const was = await orca.storage.get(key).catch(() => null)
     if (mine !== turn) return // other code since: renew() has it
-    if (was && !back) return gate.close()
-    void orca.storage.set(key, 'shown').catch(() => {})
     // A selection, a viewed file or a modal while storage answered: they started, so it stays away.
-    if (!gate.shown || host.blocked()) return gate.close()
+    if (!gate.shown) return
+    if (host.blocked()) return suppress('blocked')
+    if (host.fast()) {
+      host.debug('start-card-fast-scroll')
+      return gate.wait()
+    }
+    if (was && !back) return suppress('already-shown-for-head')
+    void orca.storage.set(key, 'shown').catch(() => {})
     const title = t('start.title')
     el.replaceChildren()
     const h = Object.assign(document.createElement('h3'), { textContent: title })
@@ -120,6 +133,13 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
   function hide() {
     gate.close()
     takeDown()
+  }
+  function suppress(reason: string) {
+    host.debug(`start-card-${reason}`)
+    hide()
+  }
+  function check() {
+    if (!el.hidden && host.blocked()) suppress('blocked')
   }
   function takeDown() {
     el.classList.remove('in')
@@ -155,14 +175,29 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
 
   return {
     event(e, level) {
+      check()
+      if (e.kind === 'fast-scroll' && !el.hidden) {
+        back = true
+        gate.wait()
+        takeDown()
+      }
       const d = gate.event(e, level)
       if (d === 'show') void show()
       else if (d === 'hide') hide()
+      else if (e.kind === 'scroll-settled' && gate.ready(level)) void show()
+      else if (e.kind === 'idle' && !gate.shown) {
+        const reason = level === 'off' ? 'off' : e.since === 'activity' ? 'already-reading' : level === 'quiet' && e.seconds < 90 ? 'minimal-waits-90s' : 'done-for-this-open'
+        host.debug(`start-card-${reason}`)
+      }
     },
     viewed() {
       if (gate.viewed()) hide()
     },
     ready: (level) => void (gate.ready(level) && show()),
+    suppress: () => {
+      if (gate.shown || back) suppress('off')
+    },
+    check,
     renew() {
       turn++
       back ||= gate.shown
@@ -170,6 +205,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
       takeDown()
     },
     dispose() {
+      turn++
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('resize', onResize)
       document.removeEventListener('scroll', onResize, { capture: true })

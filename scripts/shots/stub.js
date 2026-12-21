@@ -40,6 +40,7 @@ const handlers = {
     return { cues: [{ id: 'director:sel:0', form: 'label', target: lines, text: q.get('say') ?? '이 값이 지적 8의 근거예요', durationMs: 4000, priority: 40 }], dropped: [], source: 'director', ms: 1300 }
   },
   'cursor.trace': async ({ entries }) => (window.__log.push(...entries), null),
+  'cursor.debug': async ({ reason }) => (console.debug(`[debug] cursor: ${reason}`), { ok: true }),
   'review.status': async () => null,
   // ?home=1: the review's workspace is known (the 리뷰 스킬 cache and background list need it).
   // ?home=remote: the review's workspace is on an SSH host (the worker refuses it by name).
