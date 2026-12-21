@@ -1,7 +1,7 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
 import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step } from '../src/format'
-import { parseReview, readHead, textTag } from '../src/format'
+import { parseReview, readHead } from '../src/format'
 import { answerOf, answersOf, type Check, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings } from '../src/decisions'
 import { findingLines, splitAnchor, zoneAnchors } from '../src/diff-model'
@@ -18,7 +18,7 @@ import { act, bound, boundIn, endBatch, current, currentId, cursor, diffEl, disc
 import { addZone, button, fitHeight, h, newId, now, sections, syncScroll } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 
-import { diskTags, requestWasSaved } from './sync'
+import { caughtUp, diskTags, diskVersion, requestWasSaved } from './sync'
 import { sameReview } from '../src/merge'
 import { LONG } from './github'
 
@@ -262,12 +262,13 @@ export function sendMore(choice: ExplainChoice = 'more') {
 export const retryLive = (f: Finding, l: Live) => void (!discarded.has(l.requestId) && shows(l.asked) && askLive(f, l.choice, l.text, l.stepId, l.quote))
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
+const stagedChecks = new WeakMap<ExplainRequest, number>()
 /** The question without an answer, for the review agent: an open request on its finding, once. */
 const record = (l: Live, held = l.got > 0 && !openOrAnswered(l)) =>
   intoReview(l, () => {
     if (openOrAnswered(l)) return
     if (l.investigate && requestWasSaved(l.requestId)) return record(l, true)
-    act({ type: 'request', id: l.id, request: l.request })
+    if (act({ type: 'request', id: l.id, request: l.request }) && l.investigate) stagedChecks.set(l.request, diskVersion())
   }, true, held)
 const openOrAnswered = (l: Live, of = review) => of && sameReview(of, l.asked) && of.findings.some((f) => f.id === l.id && f.explain?.requests.some((q) => q.id === l.request.id))
 export const pendingAgentRequests = (f: Finding) => [...replaced.values()]
@@ -440,7 +441,7 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
   const r = started.started ? await done : { evidence: [], ms: 0, error: started.error ?? coded('live.notStarted') }
   stop?.()
   investigations.delete(requestId)
-  const store = async () => {
+  const store = async (retry = true) => {
     const shown = live?.requestId === requestId
     if (shown) cursor?.thinking(false)
     if (!r.verdict) {
@@ -449,14 +450,29 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
       live = { ...asked, state: 'error', error: r.error ?? coded('live.noVerdict') }
       return render()
     }
-    const diskText = await ofTab((tags) => whole('review.diskText', { tags })).then((out) => out.text).catch(() => undefined)
+    let version = diskVersion()
+    const tagsAtRead = diskTags()
+    const disk = await ofTab(async (tags) => {
+      version = diskVersion()
+      return parseReview((await whole('review.diskText', { tags })).text)
+    }).catch(() => undefined)
     if (discarded.has(requestId) || heldQuestion(requestId)) return
+    if (live?.requestId === requestId && live.cancelled) {
+      record(asked)
+      live = { ...asked, state: 'error', error: coded('live.cancelled') }
+      return render()
+    }
     if (!shows(asked.asked)) return intoReview(asked, store)
-    const disk = diskText && diskTags().includes(textTag(diskText)) ? parseReview(diskText) : undefined
+    if (!disk || version !== diskVersion()) {
+      if (retry) return void store(false)
+      return void caughtUp(tagsAtRead, null).then(() => intoReview(asked, store))
+    }
     if (live?.requestId === requestId) live = undefined
     // The file decides whether a saved request still owns this verdict.
-    if (!disk?.ok || !sameReview(asked.asked, disk.review) ||
-        (requestWasSaved(requestId) && !openOrAnswered(asked, disk.review)) ||
+    const stagedAt = stagedChecks.get(asked.request)
+    if (!disk.ok || !sameReview(asked.asked, disk.review) ||
+        (!openOrAnswered(asked, disk.review) && (requestWasSaved(requestId) ||
+          (stagedAt !== undefined && stagedAt !== version && !openOrAnswered(asked)))) ||
         !review!.findings.some((f) => f.id === asked.id)) {
       record(asked, true)
       return render()

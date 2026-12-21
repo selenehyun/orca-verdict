@@ -15,6 +15,8 @@ const acknowledged = new Set<string>()
 /** The last text from disk that parsed. */
 let onDisk: Review | undefined
 let observedDisk: Review | undefined
+let diskRevision = 0
+export const diskVersion = () => diskRevision
 const savedRequests = new Set<string>()
 export const requestWasSaved = (id: string) => savedRequests.has(id)
 const waiting = new Set<() => void>()
@@ -40,6 +42,7 @@ function observe(value: ParseResult) {
       acknowledged.clear()
     }
   }
+  if (decoded !== text) diskRevision++
   decoded = text
   onDisk = observedDisk = disk.review
   for (const f of onDisk.findings) for (const request of f.explain?.requests ?? []) savedRequests.add(request.id)
@@ -48,13 +51,13 @@ function observe(value: ParseResult) {
 
 /** Whether the tab moved on since it sent `tags` (diskTags): Orca handed it a text from disk meanwhile, or does within `ms`
  *  (an agent write it had not shown yet). False when none came (a re-attached tab started from its unsaved buffer never gets one). */
-export function caughtUp(tags: string[], ms = 2000): Promise<boolean> {
+export function caughtUp(tags: string[], ms: number | null = 2000): Promise<boolean> {
   // Only a text from disk counts: one the tab wrote itself meanwhile is not the write it waits for.
   if (decoded !== undefined && !tags.includes(textTag(decoded))) return Promise.resolve(true)
   return new Promise((ok) => {
     const end = (got: boolean) => (waiting.delete(done), clearTimeout(timer), setTimeout(() => ok(got))) // the merge runs first
     const done = () => end(true)
-    const timer = setTimeout(() => end(false), ms)
+    const timer = ms === null ? undefined : setTimeout(() => end(false), ms)
     waiting.add(done)
   })
 }
