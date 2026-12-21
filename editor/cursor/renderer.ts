@@ -8,6 +8,7 @@ import { t } from '../../src/i18n'
 
 export type ShowOptions = {
   target?: Rect
+  glide?: boolean
   text?: string
   /** Small trailing text in a label, e.g. `2/5`. */
   aside?: string
@@ -46,6 +47,7 @@ export class CursorRenderer {
   private timers: number[] = []
   private pendingShape: Shape | undefined
   private shown = false
+  private gliding = false
   private selectionTarget: Shape | null = null
   private selectionFlight = false
   private answerWidth = 0
@@ -89,6 +91,7 @@ export class CursorRenderer {
   /** Morphs to a form. `shape` comes from geometry.shapeFor. */
   show(form: Form, shape: Shape, o: ShowOptions = {}) {
     this.clearTimers()
+    this.gliding = !!o.glide && !this.reduced
     this.target = form === 'pointer' || form === 'label' ? o.target : undefined
     const wasLabel = (this.form === 'label' || this.form === 'scroll-hint') && this.txt.className.includes('ac-txt')
     const apply = () => {
@@ -121,7 +124,7 @@ export class CursorRenderer {
       }
     }
     // Words go first (90 ms), then the shape changes: text never rides a moving shape.
-    if (wasLabel && form !== 'label' && form !== 'scroll-hint' && !this.reduced) {
+    if (wasLabel && form !== 'label' && form !== 'scroll-hint' && !this.reduced && !this.gliding) {
       this.txt.classList.remove('in')
       this.pendingShape = shape
       this.later(90, () => {
@@ -176,6 +179,8 @@ export class CursorRenderer {
     if (!this.shown) return
     if (this.target && target) this.target = target
     if (!dx && !dy) return this.draw()
+    // During a step flight the scroll changes the destination, not the cursor's current position.
+    if (this.gliding) return this.set({ x: this.s.x.t + dx, y: this.s.y.t + dy })
     if (this.pendingShape) {
       this.pendingShape.x += dx
       this.pendingShape.y += dy
@@ -318,6 +323,8 @@ export class CursorRenderer {
     const dt = (now - this.last) / 1000
     this.last = now
     let moving = false
+    const { v: x } = this.s.x
+    const { v: y } = this.s.y
     for (const k of SHAPE_KEYS) {
       const s = this.s[k]
       if (isSettled(s)) {
@@ -327,6 +334,19 @@ export class CursorRenderer {
       }
       stepSpring(s, springOf(k), dt)
       moving = true
+    }
+    if (this.gliding) {
+      const dx = this.s.x.v - x
+      const dy = this.s.y.v - y
+      const distance = Math.hypot(dx, dy)
+      // A long reveal or a stalled frame should not turn one spring tick into a jump.
+      if (distance > 32) {
+        const scale = 32 / distance
+        this.s.x.v = x + dx * scale
+        this.s.y.v = y + dy * scale
+        this.s.x.vel *= scale
+        this.s.y.vel *= scale
+      }
     }
     this.draw()
     // Stop the loop once everything rests; the next show/shift/near change starts it again.

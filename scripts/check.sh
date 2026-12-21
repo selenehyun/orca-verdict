@@ -53,6 +53,7 @@ if [ "$(uname)" = Darwin ]; then
     node scripts/shots/real.mjs off sample unified "$scene"
   done
   node scripts/shots/real.mjs active sample unified walk-motion
+  node scripts/shots/real.mjs active sample unified walk-glide
   node scripts/shots/real.mjs active sample unified walk-anchor
   node scripts/shots/real.mjs active sample split walk-return
 fi

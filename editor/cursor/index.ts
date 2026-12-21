@@ -112,6 +112,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   let summaries = new Map<string, string>()
   let lastKey = ''
   const recent: string[] = []
+  let walkGlide = false
   let shown: { cue: Planned | null; rect: Rect | null; form: Cue['form']; at: { x: number; y: number }; label?: { w: number; h: number }; text?: string } | null = null
   /** Guides whose target was asked to be built (once each). */
   const ensured = new Set<string>()
@@ -645,6 +646,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   type Words = { text: string; aside?: string }
   type Resolved = { form: Cue['form']; rect: Rect; edge?: 'top' | 'bottom'; words?: Words }
 
+  const gliding = (cue: Planned | null) => walkGlide && cue?.source === 'walk' && cue.form === 'pointer'
+
   /** Where a cue lands: its target's box (a guide: the view's edge until its target is reached). */
   function resolve(cue: Planned): Resolved | null {
     if (cue.phase) return guide(cue)
@@ -653,7 +656,15 @@ export function mountCursor(host: CursorHost): CursorApi {
       return { form: 'scroll-hint', rect: anchors.view(), edge }
     }
     const rect = anchors.rect(cue.target)
-    return rect && (cue.source !== 'walk' || !edgeOf(rect, anchors.view())) ? { form: cue.form === 'label' && !fresh(cue) ? 'pointer' : cue.form, rect } : null
+    if (!rect) return null
+    const view = anchors.view()
+    const edge = cue.source === 'walk' && edgeOf(rect, view)
+    if (edge) {
+      if (!gliding(cue)) return null
+      // As Monaco scrolls the anchor into view, aim at the nearest visible edge first.
+      return { form: 'pointer', rect: { ...rect, y: edge === 'top' ? view.y : view.y + view.h - rect.h - 18 } }
+    }
+    return { form: cue.form === 'label' && !fresh(cue) ? 'pointer' : cue.form, rect }
   }
 
   /** A guide on screen (src/cursor/geometry.ts); its target is asked to be built once, and what stands
@@ -727,6 +738,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     renderer.show(form, held ? { ...shape, op: 0 } : shape, {
       text: words?.text,
       target: rect,
+      glide: gliding(cue),
       aside: words?.aside,
       arrow: edge === 'top' ? 'up' : 'down',
       tag,
@@ -883,6 +895,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         signals.resetDwell()
         break
       case 'walk-step':
+        walkGlide = !!e.swept && renderer.visible && !renderer.reduced
         // The walkthrough's editor is built after the render that refreshed the cursor: hook it now.
         anchors.refresh()
         signals.watch(host.codeViews())
@@ -890,6 +903,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         engine.changeScreen()
         break
       case 'walk-closed':
+        walkGlide = false
         engine.cancel('walk')
         engine.changeScreen()
         break
