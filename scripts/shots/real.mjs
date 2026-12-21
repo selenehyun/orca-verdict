@@ -2092,6 +2092,7 @@ if (process.argv[5] === 'gh') {
     await plusAt("if (code === 'TEN') return Math.max", 8)
     assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /\+9.*\+?10/, 'the line range includes the finding')
     assert.equal(await value(), '범위를 넓혀 확인할 내용', 'extending across a finding keeps the line draft')
+    assert.equal(await ev(`${box}.dataset.key`), 'new:src/cart.ts:RIGHT9-10', 'range extension keeps the unbound draft independent')
     await key('Escape', 'Escape')
     const secondDraft = '    두 번째 제안\r\n'
     await ev(`(() => {
@@ -2110,6 +2111,9 @@ if (process.argv[5] === 'gh') {
     await press('[data-anchor="row.negative-total"]')
     await press('[data-anchor="btn.toPr"]')
     assert.equal(await value(), draft, 'the first finding keeps its accepted draft')
+    await plusAt("if (code === 'HALF')", 8)
+    assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /\+9.*\+?11/, 'extending backward keeps the end of the open range')
+    assert.equal(await value(), draft, 'extending a finding comment keeps its accepted draft')
     assert.equal(await ev('window.__gh.writes.length'), 0, 'no GitHub writes without submit')
     await press('[data-anchor="row.second-comment"]')
     await plusAt("if (code === 'VIP')")

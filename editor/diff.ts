@@ -483,15 +483,13 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
   })
   const lineAt = (e: MouseEvent) => ed.getTargetAtClientPoint(e.clientX, e.clientY)?.position?.lineNumber
   const side = (): DiffSide => (view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT')
-  const paint = (a: number, b: number) => {
-    const [lo, hi] = dragLines(nos(), a, b)
+  const paint = (lo: number, hi: number) => {
     drag.set([{ range: new monaco.Range(lo, 1, hi, 1), options: { isWholeLine: true, className: 'gh-range ghr-composer', marginClassName: 'gh-range gh-range-edge ghr-composer' } }])
   }
-  const finish = (a: number, b: number, extend: boolean) => {
-    const [lo, hi] = dragLines(nos(), a, b)
+  const finish = (lo: number, hi: number, start: number, extend: boolean) => {
     const anchor = rangeAnchor(nos().slice(lo - 1, hi), side())
     if (typeof anchor === 'string') return flash(t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'), 3000)
-    lastPlus = { path, view, line: a }
+    lastPlus = { path, view, line: start }
     openBox(s, path, view, lo, hi, anchor, hub.active() ? undefined : 'ask', extend)
   }
   const press = (e: PointerEvent | MouseEvent) => {
@@ -501,14 +499,22 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     if (e.type !== 'pointerdown' || beforePress(e)) return
     const at = lineAt(e) ?? hovered
     if (!at) return
-    const start = e.shiftKey && lastPlus?.path === path && lastPlus.view === view ? lastPlus.line : undefined
-    const a = start ?? at
+    const pr = hub.active()
+    const previous = e.shiftKey && pr ? hub.commentRange(path, side()) : undefined
+    const from = previous ? nos().indexOf(previous.startLine ?? previous.line) + 1 : 0
+    const to = previous ? nos().indexOf(previous.line) + 1 : 0
+    const extend = from > 0 && to > 0
+    const a = !extend && e.shiftKey && lastPlus?.path === path && lastPlus.view === view ? lastPlus.line : at
     let b = at
     dragging = true
-    paint(a, b)
+    const span = () => extend ? dragLines(nos(), Math.min(a, b, from), Math.max(a, b, to)) : dragLines(nos(), a, b)
+    paint(...span())
     const move = (m: PointerEvent) => {
       const l = lineAt(m)
-      if (l && l !== b) paint(a, (b = l))
+      if (l && l !== b) {
+        b = l
+        paint(...span())
+      }
     }
     // `pointercancel`: the system took the pointer away; the drag ends and opens nothing.
     const up = (u: PointerEvent) => {
@@ -517,7 +523,7 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
       window.removeEventListener('pointercancel', up, true)
       dragging = false
       drag.clear()
-      if (u.type === 'pointerup' && !beforePress(u)) finish(a, b, start !== undefined)
+      if (u.type === 'pointerup' && !beforePress(u)) finish(...span(), a, extend)
     }
     window.addEventListener('pointermove', move, true)
     window.addEventListener('pointerup', up, true)

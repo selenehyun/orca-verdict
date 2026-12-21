@@ -211,7 +211,7 @@ let openedOnce = false
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+  return { sync, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
 }
 
 const r = () => host.review()
@@ -1257,6 +1257,11 @@ function canComment(): string | undefined {
   return undefined
 }
 
+function commentRange(path: string, side: LineAnchor['side']) {
+  const c = desk.composer
+  return c?.gh && c.path === path && c.anchor?.side === side ? c.anchor : undefined
+}
+
 function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Composer['quote'], action?: Composer['action'], extend = false) {
   // Without GitHub (or with a moved head) the box still asks the agent about quoted lines.
   const why = canComment()
@@ -1275,7 +1280,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const previous = open?.anchor
   const adjusted = extend && posts && open?.gh && open.path === path && anchor && previous?.side === anchor.side
     && (anchor.startLine ?? anchor.line) <= previous.line && (previous.startLine ?? previous.line) <= anchor.line
-  const found = adjusted && open.finding ? r()?.findings.find((f) => f.id === open.finding)
+  const found = adjusted ? r()?.findings.find((f) => f.id === open.finding)
     : source ?? matches.find((f) => f.id === host.finding()) ?? (matches.length === 1 ? matches[0] : undefined)
   const finding = posts ? found?.id : quote ? host.finding() : undefined
   const shown = diffShown(true)
