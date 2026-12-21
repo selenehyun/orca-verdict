@@ -739,6 +739,54 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     await key('Enter', 'Enter')
     await sleep(150)
     assert.ok(await ev(`document.querySelector('#card-delivery-brief.card').offsetHeight < innerHeight * .6`))
+
+    await ev(`document.querySelector('[data-anchor="row.delivery"]').click()`)
+    await sleep(500)
+    await position()
+    await ev(`document.querySelector('#card-delivery .card-resize').focus({ preventScroll: true })`)
+    for (let i = 0; i < 30; i++) await key('ArrowUp', 'ArrowUp')
+    assert.ok(await ev(`(() => {
+      const body = document.querySelector('#card-delivery .card-body')
+      body.scrollTop = 100
+      return body.clientHeight >= 48 && body.scrollTop > 0
+    })()`), 'the body stays readable and scrollable at the minimum')
+
+    const minimum = await read()
+    const { handle } = minimum
+    const x = handle.left + handle.width / 2, y = handle.top + handle.height / 2
+    await mouse('mousePressed', x, y)
+    await mouse('mouseMoved', x, y + 100)
+    const interrupted = await read()
+    near(interrupted.height - minimum.height, 100)
+    await ev(`(() => {
+      window.__oldResizeHandle = document.querySelector('#card-delivery .card-resize')
+      const review = JSON.parse(window.__text)
+      review.findings[0].thread.push({ id: 'late-answer', from: 'agent', at: '2026-12-18T12:02:00Z', text: 'Late reply' })
+      window.__replace(JSON.stringify(review))
+    })()`)
+    for (let i = 0; i < 40 && await ev('window.__oldResizeHandle.isConnected'); i++) await sleep(50)
+    assert.equal(await ev('window.__oldResizeHandle.isConnected'), false)
+    await mouse('mouseReleased', x, y + 100, 1, 0)
+    await sleep(150)
+    near(await ev("Number(sessionStorage.getItem('findingCardHeight'))"), interrupted.height)
+
+    await ev(`orca.settings.set('findingCardHeight', 860)`)
+    const openedBeforeClamp = await ev("sessionStorage.setItem('review-document', window.__text); performance.timeOrigin")
+    await cdp('Page.reload')
+    for (let i = 0; i < 80 && !await ev(`performance.timeOrigin !== ${openedBeforeClamp} && !!document.querySelector('#card-delivery.card')`); i++) await sleep(50)
+    await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 700, deviceScaleFactor: 1, mobile: false })
+    await position()
+    near((await read()).height, 595)
+    await ev(`(() => {
+      const bottom = document.querySelector('#card-delivery').getBoundingClientRect().bottom
+      document.querySelector('.diff').scrollTop += Math.max(0, bottom - innerHeight + 40)
+    })()`)
+    await sleep(150)
+    assert.ok((await read()).handle.bottom < 700, 'the handle can be dragged at the viewport cap')
+    await ev(`document.querySelector('#card-delivery .card-resize').focus()`)
+    await key('ArrowDown', 'ArrowDown')
+    await resize(30)
+    near(await ev("Number(sessionStorage.getItem('findingCardHeight'))"), 860)
     assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
     console.log(JSON.stringify({ default: initial.height, grown: grown.height, reopened: reopened.height }))
     process.exit(0)

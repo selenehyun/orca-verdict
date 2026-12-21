@@ -512,7 +512,7 @@ function saveCardHeight() {
 }
 
 function resizeFindingCard(card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
-  const min = () => card.offsetHeight - body.offsetHeight
+  const min = () => card.offsetHeight - body.offsetHeight + Math.min(48, body.scrollHeight)
   const max = () => Math.max(min(), Math.floor(innerHeight * .85))
   const sync = () => {
     card.style.setProperty('--finding-card-min', `${min()}px`)
@@ -532,23 +532,27 @@ function resizeFindingCard(card: HTMLElement, body: HTMLElement, handle: HTMLEle
     card.dispatchEvent(new Event('finding-card-resize', { bubbles: true }))
   }
   let drag: { pointer: number; y: number; height: number; previous: number } | undefined
+  const finishDrag = (e: PointerEvent) => {
+    if (drag?.pointer !== e.pointerId) return
+    if (chosenCardHeight !== drag.previous) saveCardHeight()
+    drag = undefined
+    document.removeEventListener('lostpointercapture', finishDrag, true)
+  }
   handle.addEventListener('pointerdown', (e) => {
     if (drag || !e.isPrimary || e.button !== 0) return
     e.preventDefault()
     handle.focus({ preventScroll: true })
     handle.setPointerCapture(e.pointerId)
     drag = { pointer: e.pointerId, y: e.clientY, height: card.offsetHeight, previous: chosenCardHeight }
+    // A card redrawn during the drag loses capture on the document.
+    document.addEventListener('lostpointercapture', finishDrag, true)
   })
   handle.addEventListener('pointermove', (e) => {
     if (drag?.pointer !== e.pointerId) return
     const delta = e.clientY - drag.y
-    const height = delta ? clamp(drag.height + delta) : drag.previous
-    if (height !== chosenCardHeight) resize(height)
-  })
-  handle.addEventListener('lostpointercapture', (e) => {
-    if (drag?.pointer !== e.pointerId) return
-    if (chosenCardHeight !== drag.previous) saveCardHeight()
-    drag = undefined
+    const height = clamp(drag.height + delta)
+    if (!delta && drag.previous !== chosenCardHeight) resize(drag.previous)
+    else if (delta && height !== card.offsetHeight) resize(height)
   })
   const reset = () => { resize(0); saveCardHeight() }
   handle.addEventListener('dblclick', reset)
@@ -557,7 +561,9 @@ function resizeFindingCard(card: HTMLElement, body: HTMLElement, handle: HTMLEle
     e.preventDefault()
     e.stopPropagation()
     if (e.key === 'Enter') return reset()
-    resize(clamp(card.offsetHeight + (e.key === 'ArrowDown' ? 24 : -24)))
+    const height = clamp(card.offsetHeight + (e.key === 'ArrowDown' ? 24 : -24))
+    if (height === card.offsetHeight) return
+    resize(height)
     saveCardHeight()
   })
 }
