@@ -2280,6 +2280,27 @@ if (process.argv[5] === 'gh') {
     await press('[data-anchor="row.gap-comment"]')
     await press('[data-anchor="btn.toPr"]')
     assert.match(await ghost(), /\[근거\]\(https:\/\/github\.com\/selenehyun\/verdict-sandbox\/pull\/1\/files\)$/, 'a finding across hidden lines links to PR Files')
+    await press('[data-anchor="row.second-comment"]')
+    await press('[data-anchor="btn.toPr"]')
+    await plusAt("if (code === 'TEN') return Math.max", 8)
+    assert.equal(await ev(`${box}.dataset.key`), 'finding:second-comment:new:src/cart.ts:RIGHT10-11', 'the draft covers an extended range')
+    await type('확장 범위에 저장한 댓글')
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      const file = review.files.find(f => f.path === 'src/cart.ts')
+      for (const hunk of file.hunks) hunk.lines = hunk.lines.filter(line => line.newNo !== 10)
+      review.findings = review.findings.filter(f => f.id === 'second-comment')
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await sleep(450)
+    assert.equal(await ev(`!!document.querySelector('[data-anchor="row.negative-total"]')`), false, 'the refreshed review is shown')
+    assert.equal(await ev(`${box}.dataset.key`), 'finding:second-comment:new:src/cart.ts:RIGHT-11', 'the open draft returns to the confirmed finding line')
+    assert.equal(await value(), '확장 범위에 저장한 댓글', 'the open draft keeps its text after refresh')
+    await key('Escape', 'Escape')
+    await press('[data-anchor="row.second-comment"]')
+    await press('[data-anchor="btn.toPr"]')
+    assert.equal(await ev(`${box}.dataset.key`), 'finding:second-comment:new:src/cart.ts:RIGHT-11', 'losing the extension restores the confirmed finding line')
+    assert.equal(await value(), '확장 범위에 저장한 댓글', 'losing the extension preserves the draft text')
   }
   // 리뷰 스킬 (editor/skills.ts): the session reports its skills, two run one after another, a chip filters.
   // 리뷰 스킬 preloaded (HOME_WS=1, no AGENT): the cached list at once marked refreshing (SKILLS_CACHE=1), or the

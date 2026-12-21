@@ -728,11 +728,20 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
     const path = here ? x.path : (next.files.find((f) => f.previousPath === x.path)?.path ?? x.path)
     return { ...x, path, anchor: here && x.anchor ? carryAnchor(was, next, x.path, x.anchor) : undefined }
   }
+  const moveBox = (box: Composer): Composer => {
+    const moved = move(box)
+    if (!box.gh || !box.anchor || moved.anchor || !box.finding) return moved
+    const finding = next.findings.find((f) => f.id === box.finding && f.file === moved.path)
+    if (!finding) return moved
+    const file = next.files.find((f) => f.path === finding.file)
+    const anchor = file && findingAnchor(file, finding)
+    return anchor ? { ...moved, anchor, suggestionPlace: suggestionPlace(finding) } : moved
+  }
   const moved = [...desk.drafts].flatMap(([key, text]) => {
     const box = boxOf(key)
     if (!box || !changed.includes(box.path)) return []
     const recorded = boxOf(desk.findingLocations.get(key) ?? '')
-    return [{ key, into: composerKey(move(box)), text, recorded: recorded && composerKey(move(recorded)) }]
+    return [{ key, into: composerKey(moveBox(box)), text, recorded: recorded && composerKey(move(recorded)) }]
   })
   // All out before any goes in: one box's new lines may be another's old ones.
   for (const x of moved) {
@@ -752,7 +761,7 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
     if (box) pending!.set(send, composerKey(move(box)))
   }
   if (desk.composer) {
-    const to = move(desk.composer)
+    const to = moveBox(desk.composer)
     const key = composerKey(desk.composer)
     if (focusKey === key) focusKey = composerKey(to)
     // The same box (a write or question on its way closes it by identity). Its quoted lines are the same code; their numbers may not be.
@@ -1332,19 +1341,23 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   setTimeout(() => document.querySelector('.gh-compose')?.scrollIntoView({ block: 'nearest' }), 150)
 }
 
+function findingAnchor(file: ReviewFile, f: Finding): LineAnchor | undefined {
+  const side = fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
+  const line = f.endLine ?? f.line
+  return !f.unconfirmed && anchorLine(file, side, f.line) && anchorLine(file, side, line)
+    ? { line, side, ...(line !== f.line ? { startLine: f.line, startSide: side } : {}) }
+    : undefined
+}
+
 function composeFinding(f: Finding): boolean {
   const file = r()?.files.find((x) => x.path === f.file)
   if (!active() || !file) return false
-  const side = fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
   const saved = [...desk.drafts].reverse().map(([key, text]) => text ? boxOf(key) : undefined)
     .find((box) => box?.gh && box.finding === f.id)
-  const line = f.endLine ?? f.line
-  const current: LineAnchor | undefined = !f.unconfirmed && anchorLine(file, side, f.line) && anchorLine(file, side, line)
-    ? { line, side, ...(line !== f.line ? { startLine: f.line, startSide: side } : {}) }
-    : undefined
+  const current = findingAnchor(file, f)
   const target = composerKey({ path: f.file, gh: true, finding: f.id, anchor: current })
   const previous = saved && composerKey(saved)
-  const reopen = saved?.path === f.file && !!previous && desk.findingLocations.get(previous) === target
+  const reopen = saved?.path === f.file && !!saved.anchor === !!current && !!previous && desk.findingLocations.get(previous) === target
   if (!reopen && previous && previous !== target && desk.inflight?.key !== previous && !desk.drafts.get(target)) {
     desk.drafts.set(target, desk.drafts.get(previous)!)
     desk.drafts.delete(previous)
