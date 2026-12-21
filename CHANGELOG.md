@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+- Lines you ask about show a waiting mark while the agent prepares an answer. Finding questions can recover when delivery fails, and long findings fit in the agent’s input.
+- The agent cursor helps you browse every review. Its guidance, skills and model costs stay with the review that requested them, and CLI errors say what went wrong.
+- Walkthrough steps stay in view as you move between them.
+- Open reviews keep working when their files change. You can keep asking questions, see answers, continue the walkthrough or open the latest review.
+- Headless Chrome checks use a mock keychain so they run without macOS keychain prompts.
+
 ## 0.4.0
 
 - Verdict Dev can run beside an installed Verdict, with a separate review extension, MCP server, decision ledger and shortcut.
