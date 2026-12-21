@@ -558,16 +558,16 @@ export function fitHeight(s: Section) {
   // Right after opening, card heights settle over a few frames: keep the current card (or, on a return, the
   // place the person left) in view meanwhile.
   if (restore) putBack()
-  else if (performance.now() < settleUntil && current()?.file && sections.get(current()!.file) === s) requestAnimationFrame(() => scrollToCurrent('auto'))
+  else if (performance.now() < settleUntil && current()?.file && sections.get(current()!.file) === s) requestAnimationFrame(() => { if (performance.now() < settleUntil) scrollToCurrent('auto') })
 }
 
 const DIFF_PAD = 16 // .diff's top padding; the sticky file head sits that far above the visible top
 /** The editor shows the part of its track that is under the sticky line, like the page had scrolled it. */
-export function syncScroll(s: Section, top = diffEl.getBoundingClientRect().top) {
+export function syncScroll(s: Section) {
   if (!s.editor || s.track.hidden) return
   const ed = s.editor.getModifiedEditor()
   const max = ed.getContentHeight() - s.host.offsetHeight
-  const want = max <= 0 ? 0 : Math.min(max, Math.max(0, top - DIFF_PAD + s.head.offsetHeight - s.track.getBoundingClientRect().top))
+  const want = max <= 0 ? 0 : Math.min(max, Math.max(0, s.host.getBoundingClientRect().top - s.track.getBoundingClientRect().top))
   if (ed.getScrollTop() !== want) ed.setScrollTop(want)
 }
 
@@ -860,15 +860,15 @@ export function addZone(
     zone.onDomNodeTop = (top) => (slot.style.top = `${top}px`)
   }
   const id = acc.addZone(zone)
-  new ResizeObserver(() =>
-    requestAnimationFrame(() => {
-      const px = inner.offsetHeight
-      if (!inner.isConnected || !px || px === zone.heightInPx) return
-      zone.heightInPx = px
-      ed.changeViewZones((a) => a.layoutZone(id))
-      measured?.(px)
-    })
-  ).observe(inner)
+  const resize = () => {
+    const px = inner.offsetHeight
+    if (!inner.isConnected || !px || px === zone.heightInPx) return
+    zone.heightInPx = px
+    ed.changeViewZones((a) => a.layoutZone(id))
+    measured?.(px)
+  }
+  inner.addEventListener('finding-card-resize', resize)
+  new ResizeObserver(() => requestAnimationFrame(resize)).observe(inner)
   return { id, zone }
 }
 
@@ -877,8 +877,7 @@ const probe = h('span', { style: 'display:none' })
 /** The diff's listeners and the theme probe, once the page skeleton is in place. */
 export function wireDiff() {
   diffEl.addEventListener('scroll', () => {
-    const top = diffEl.getBoundingClientRect().top
-    for (const s of sections.values()) syncScroll(s, top)
+    for (const s of sections.values()) syncScroll(s)
   }, { passive: true })
   document.body.append(probe)
 }

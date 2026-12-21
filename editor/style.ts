@@ -287,8 +287,15 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .row.add .sign { color: var(--add); } .row.del .sign { color: var(--del); }
 
 /* Cards: the current finding is the one open card, an inline zone of the editor (like a peek view): square, flush to the code column, hairlines top and bottom, the severity as a 3px rail and an accent top edge. */
-.card { display: flex; flex-direction: column; max-height: 40vh; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); white-space: normal; overflow-wrap: anywhere; border-top: 2px solid var(--focus); border-bottom: 1px solid var(--orca-border); box-shadow: inset 3px 0 0 var(--sev); overflow: hidden; }
-.card-body { padding: 14px 18px 12px 20px; overflow: auto; min-height: 0; }
+.card { display: flex; flex-direction: column; height: var(--finding-card-height, auto); min-height: var(--finding-card-min, 0px); max-height: 60vh; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); white-space: normal; overflow-wrap: anywhere; border-top: 2px solid var(--focus); border-bottom: 1px solid var(--orca-border); box-shadow: inset 3px 0 0 var(--sev); overflow: hidden; }
+.finding-height-set .card { max-height: 85vh; }
+.card-head { flex: none; padding: 14px 18px 0 20px; }
+.card-body { flex: 1 1 auto; padding: 0 18px 0 20px; overflow: auto; min-height: 0; }
+.card-body::after { content: ''; display: block; height: 12px; }
+.card-resize { display: grid; place-items: center; flex: 0 0 8px; border-top: 1px solid var(--line); cursor: row-resize; touch-action: none; user-select: none; }
+.card-resize::after { content: ''; width: 28px; height: 2px; border-radius: 2px; background: currentColor; opacity: 0; }
+.card-resize:is(:hover, :focus-visible)::after { opacity: .35; }
+.card-resize:focus-visible { outline-offset: -2px; }
 .card h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
 .card .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 10px; font-size: 12px; }
 .card .meta .st { white-space: normal; }

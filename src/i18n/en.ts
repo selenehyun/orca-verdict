@@ -218,6 +218,7 @@ export const en = {
   'reason.intended': 'Intended',
   'reason.out-of-scope': 'Out of scope',
   'card.openAria': 'Open {level} finding: {title}, {status}',
+  'card.resize': 'Resize finding card height',
   'card.aria': '{level} finding: {title}',
   'card.suggestion': 'Suggested change ({n, plural, one {# line} other {# lines}})',
   'card.less': 'Less',

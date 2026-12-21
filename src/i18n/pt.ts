@@ -212,6 +212,7 @@ export const pt: Catalog = {
   'reason.intended': 'Intencional',
   'reason.out-of-scope': 'Fora do escopo',
   'card.openAria': 'Abrir apontamento {level}: {title}, {status}',
+  'card.resize': 'Ajustar a altura do cartão de apontamento',
   'card.aria': 'Apontamento {level}: {title}',
   'card.suggestion': 'Alteração sugerida ({n, plural, one {# linha} other {# linhas}})',
   'card.less': 'Menos',

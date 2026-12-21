@@ -216,7 +216,7 @@ const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textCon
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 if (process.env.SELECTION_REDUCED) await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
+await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'finding-height' ? 1100 : process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
 // README images (scene readme): nothing may depend on when or where they are taken.
 if (process.argv[5] === 'readme') {
   await cdp('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
@@ -248,7 +248,7 @@ if (flow) {
   const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
   process.exit(status)
 }
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
 await sleep(4000)
 if (process.argv[5] === 'explanation-toggle-copy') {
   const assert = (await import('node:assert/strict')).default
@@ -602,7 +602,8 @@ if (process.argv[5] === 'finish-dialog') {
   process.exit(0)
 }
 const threadWidth = process.argv[5] === 'finding-thread-width'
-if (process.argv[5] === 'finding-range' || threadWidth) {
+const cardHeight = process.argv[5] === 'finding-height'
+if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
   const assert = (await import('node:assert/strict')).default
   const at = '2026-12-18T12:00:00Z'
   const longPath = 'src/delivery/' + 'ContractDocumentVerification'.repeat(8) + '/service.ts:101'
@@ -614,7 +615,7 @@ if (process.argv[5] === 'finding-range' || threadWidth) {
     },
     thread: [
       { id: 'answer', requestId: 'why', from: 'agent', at,
-        text: 'The handler can dispatch the same event again. The retry starts from ' + longPath + '. It invokes ' + inlineCode + ' before recording completion.' },
+        text: cardHeight ? 'The handler can dispatch the same event again before recording completion.\n'.repeat(22) : 'The handler can dispatch the same event again. The retry starts from ' + longPath + '. It invokes ' + inlineCode + ' before recording completion.' },
       { id: 'where', from: 'human', handoff: false, at: '2026-12-18T12:01:00Z', text: 'Does this call site also run from ' + longPath + '?' }
     ]
   }
@@ -631,14 +632,117 @@ if (process.argv[5] === 'finding-range' || threadWidth) {
     ]
     window.__replace(JSON.stringify({
       id: 'finding-range', title: 'Delivery review',
-      files: [{ path, hunks: [{ header: '@@ -100,14 +100,14 @@', lines }] }],
+      files: [{ path, hunks: [{ header: '@@ -100,14 +100,14 @@', lines }],
+        ...(${cardHeight} ? { content: { head: '\\n'.repeat(99) + lines.filter(line => line.newNo).map(line => line.text).join('\\n') } } : {}) }],
       findings: [{ id: 'delivery', file: path, line: 101, endLine: 103, severity: 'blocking',
-        title: 'Delivery can run three times', message: 'The dispatch calls can send duplicate deliveries.', ...${JSON.stringify(threadWidth ? conversation : {})} }]
+        title: 'Delivery can run three times', message: 'The dispatch calls can send duplicate deliveries.', ...${JSON.stringify(threadWidth || cardHeight ? conversation : {})} },
+        ...${JSON.stringify(cardHeight ? [{ id: 'delivery-brief', file: 'src/service.ts', line: 106,
+          severity: 'blocking', title: 'Delivery could be delayed', message: 'Check the retry limit.' }] : [])}]
     }))
   })()`)
   for (let i = 0; i < 80 && !await ev("!!document.querySelector('[data-anchor=\"row.delivery\"]')"); i++) await sleep(50)
   await ev(`document.querySelector('[data-anchor="row.delivery"]').click()`)
   await sleep(500)
+  if (cardHeight) {
+    const near = (actual, wanted) => assert.ok(Number.isFinite(actual) && Math.abs(actual - wanted) <= 1, `${actual} != ${wanted}`)
+    const read = () => ev(`(() => {
+      const card = document.querySelector('#card-delivery')
+      const body = card.querySelector('.card-body')
+      const next = [...document.querySelectorAll('.editor.modified .view-line')].find(row => row.textContent.includes('next3()'))
+      const handle = card.querySelector('[data-anchor="card.resize"]')
+      const range = [...document.querySelectorAll('.editor.modified .zone-link')].find(el => el.getBoundingClientRect().height)
+      return {
+        height: card.offsetHeight, content: card.offsetHeight + body.scrollHeight - body.clientHeight,
+        viewport: innerHeight, top: card.getBoundingClientRect().top,
+        zone: card.closest('.zone-inner')?.offsetHeight,
+        next: next?.getBoundingClientRect().top,
+        handle: handle?.getBoundingClientRect().toJSON(),
+        link: range?.getBoundingClientRect().top
+      }
+    })()`)
+    const shot = async name => {
+      if (!process.env.SHOT) return
+      const { writeFileSync } = await import('node:fs')
+      writeFileSync(`${process.env.SHOT}-${name}.png`, Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    }
+    const position = async () => {
+      await ev(`(() => {
+        const diff = document.querySelector('.diff')
+        const card = document.querySelector('#card-delivery')
+        diff.scrollTop += card.getBoundingClientRect().top - diff.getBoundingClientRect().top - 70
+      })()`)
+      await sleep(200)
+    }
+    await position()
+    const initial = await read()
+    assert.equal(await ev("!!document.querySelector('.monaco-diff-editor.side-by-side')"), mode === 'split')
+    const reviewText = await ev('window.__text')
+    near(initial.height, Math.min(initial.content, initial.viewport * .6))
+    assert.ok(initial.handle, 'the open finding has a resize handle')
+    near(initial.link + 8, initial.top)
+    await shot('default')
+    const resize = async (delta) => {
+      const { handle } = await read()
+      const x = handle.left + handle.width / 2, y = handle.top + handle.height / 2
+      await click(x, y)
+      await mouse('mousePressed', x, y)
+      await mouse('mouseMoved', x, y + delta / 2)
+      await sleep(150)
+      const halfway = await read()
+      await mouse('mouseMoved', x, y + delta)
+      await mouse('mouseReleased', x, y + delta, 1, 0)
+      await sleep(150)
+      return halfway
+    }
+    const halfway = await resize(200)
+    near(halfway.height - initial.height, 100)
+    near(halfway.zone - initial.zone, 100)
+    near(halfway.next - initial.next, 100)
+    const grown = await read()
+    near(grown.height - initial.height, 200)
+    near(grown.zone - initial.zone, 200)
+    near(grown.next - initial.next, 200)
+    near(grown.link, initial.link)
+    await shot('enlarged')
+    await resize(-260)
+    near((await read()).height, initial.height - 60)
+    await shot('shrunk')
+    assert.equal(await ev('window.__text'), reviewText)
+    const openedAt = await ev("sessionStorage.setItem('review-document', window.__text); performance.timeOrigin")
+    await cdp('Page.reload')
+    const reopenedRow = `performance.timeOrigin !== ${openedAt} && !!document.querySelector('[data-anchor="row.delivery"]')`
+    for (let i = 0; i < 80 && !await ev(reopenedRow); i++) await sleep(50)
+    assert.ok(await ev(reopenedRow), logs.join('\n'))
+    await ev(`if (!document.querySelector('#card-delivery.card')) document.querySelector('[data-anchor="row.delivery"]').click()`)
+    await sleep(500)
+    await position()
+    const reopened = await read()
+    near(reopened.height, initial.height - 60)
+    await click(reopened.handle.left + reopened.handle.width / 2, reopened.handle.top + reopened.handle.height / 2, 2)
+    await sleep(150)
+    near((await read()).height, initial.height)
+    await ev(`document.querySelector('[data-anchor="card.resize"]').focus()`)
+    await key('ArrowDown', 'ArrowDown')
+    near((await read()).height, initial.height + 24)
+    await key('ArrowUp', 'ArrowUp')
+    near((await read()).height, initial.height)
+    await ev(`document.querySelector('[data-anchor="row.delivery-brief"]').click()`)
+    await sleep(500)
+    const brief = await ev(`(() => {
+      const card = document.querySelector('#card-delivery-brief.card')
+      const handle = card.querySelector('[data-anchor="card.resize"]').getBoundingClientRect()
+      return { height: card.offsetHeight, bottom: card.getBoundingClientRect().bottom, handle: handle.toJSON() }
+    })()`)
+    near(brief.height, initial.height)
+    near(brief.bottom - brief.handle.bottom, 1)
+    await ev(`document.querySelector('#card-delivery-brief [data-anchor="card.resize"]').focus()`)
+    await key('Enter', 'Enter')
+    await sleep(150)
+    assert.ok(await ev(`document.querySelector('#card-delivery-brief.card').offsetHeight < innerHeight * .6`))
+    assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
+    console.log(JSON.stringify({ default: initial.height, grown: grown.height, reopened: reopened.height }))
+    process.exit(0)
+  }
   if (threadWidth) {
     const widths = await ev(`(() => {
       const card = document.querySelector('#card-delivery')
