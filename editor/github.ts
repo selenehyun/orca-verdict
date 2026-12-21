@@ -122,7 +122,7 @@ export function markdown(src: string): HTMLElement {
 // ---- state ----
 /** The one inline box under the selected lines (or a file comment). What it is stays as it opened, whatever the PR does
  *  meanwhile: with `gh` a GitHub comment (its send waits while none can go), else a question to the agent about `quote`. */
-type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; anchor?: LineAnchor; quote?: { text: string; where?: string } }
+type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; suggestionPlace?: string; anchor?: LineAnchor; quote?: { text: string; where?: string } }
 const textareaText = (text: string) => text.replace(/\r\n?/g, '\n')
 let host: HubHost
 let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
@@ -1174,11 +1174,13 @@ const placeOf = (x: { path: string; anchor?: LineAnchor }) => {
 const askContext = (where: string, code: string) => `${where}:\n\`\`\`\n${code}\n\`\`\``
 const composerKey = (c: Pick<Composer, 'path' | 'anchor' | 'gh' | 'finding'>) => `${c.finding ? `finding:${encodeURIComponent(c.finding)}:` : ''}${c.gh ? 'new' : 'q'}:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
 const dismissedSuggestions = new WeakSet<Composer>()
+const suggestionPlace = (f: Finding) => `${f.line}:${f.endLine ?? f.line}:${!!f.unconfirmed}`
 function suggestionOf(c: Composer): string | undefined {
   const pr = c.gh && loadHere()?.pr
   const id = c.finding ?? c.suggestedFinding
   const finding = id && r()?.findings.find((f) => f.id === id && f.file === c.path)
   if (!pr || !finding) return undefined
+  if (c.anchor && c.suggestionPlace !== suggestionPlace(finding)) return undefined
   return findingDraft(finding, pr.url)
 }
 const fileDiff = (review: Review, path: string) => diffSource({ ...review, files: review.files.filter((f) => f.path === path) })
@@ -1306,6 +1308,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   // So does a comment when a question opens, and a question when a comment does: what the send key does is another thing there.
   const before = was && open.path === path && open.action === action && !!open.gh === posts && (posts ? adjusted : open.finding === finding) && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
   const next: Composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(finding ? { finding } : {}), ...(!finding && found ? { suggestedFinding: found.id } : {}), ...(quote ? { quote } : {}) }
+  if (anchor && found) next.suggestionPlace = prior ? open?.suggestionPlace : suggestionPlace(found)
   const key = composerKey(next)
   if (adjusted && (was === key || desk.drafts.get(key))) return
   if (adjusted && dismissedSuggestions.has(open)) dismissedSuggestions.add(next)
