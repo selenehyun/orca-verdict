@@ -846,6 +846,25 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
       await sleep(200)
     }
     await checkCompact()
+    await ev(`document.querySelector('#card-delivery .card-resize').focus({ preventScroll: true })`)
+    await key('ArrowDown', 'ArrowDown')
+    await ev(`(async () => {
+      const next = { ...JSON.parse(window.__text), title: 'Second delivery review' }
+      delete next.id
+      const get = orca.storage.get
+      let release
+      const opening = new Promise(resolve => { release = resolve })
+      orca.storage.get = async key => { await opening; return get(key) }
+      window.__replace(JSON.stringify(next))
+      await new Promise(requestAnimationFrame)
+      window.__replace(JSON.stringify({ ...next, id: 'second-delivery' }))
+      orca.storage.get = get
+      release()
+    })()`)
+    await sleep(500)
+    await ev(`document.querySelector('[data-anchor="row.delivery"]').click()`)
+    await sleep(500)
+    assert.equal(await ev("document.querySelector('#card-delivery').classList.contains('finding-height-set')"), false)
     assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
     console.log(JSON.stringify({ default: initial.height, grown: grown.height, reopened: reopened.height }))
     process.exit(0)

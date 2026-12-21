@@ -485,15 +485,17 @@ function findingCard(f: Finding, where: string, status: string[], contents: (HTM
   return card
 }
 
-export const cardHeights = new Map<string, number>()
+let cardHeights = new Map<string, number>()
+export function resetCardHeights() { cardHeights = new Map() }
 
 function resizeFindingCard(id: string, card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
+  const heights = cardHeights
   const applyHeight = (height: number) => {
     if (height) card.style.setProperty('--finding-card-height', `${height}px`)
     else card.style.removeProperty('--finding-card-height')
     card.classList.toggle('finding-height-set', !!height)
   }
-  applyHeight(cardHeights.get(id) ?? 0)
+  applyHeight(heights.get(id) ?? 0)
   // Measure to the handle even if the card is already clipping its controls.
   const chromeHeight = () => Math.round(handle.getBoundingClientRect().bottom - card.getBoundingClientRect().top - body.getBoundingClientRect().height)
     + card.offsetHeight - card.clientHeight - card.clientTop
@@ -519,8 +521,8 @@ function resizeFindingCard(id: string, card: HTMLElement, body: HTMLElement, han
   }
   const resize = (height: number) => {
     endRestore()
-    if (height) cardHeights.set(id, height)
-    else cardHeights.delete(id)
+    if (height) heights.set(id, height)
+    else heights.delete(id)
     applyHeight(height)
     sync()
     card.dispatchEvent(new Event('finding-card-resize', { bubbles: true }))
@@ -534,13 +536,13 @@ function resizeFindingCard(id: string, card: HTMLElement, body: HTMLElement, han
     e.preventDefault()
     handle.focus({ preventScroll: true })
     handle.setPointerCapture(e.pointerId)
-    drag = { pointer: e.pointerId, y: e.clientY, height: card.offsetHeight, previous: cardHeights.get(id) ?? 0 }
+    drag = { pointer: e.pointerId, y: e.clientY, height: card.offsetHeight, previous: heights.get(id) ?? 0 }
   })
   handle.addEventListener('pointermove', (e) => {
     if (drag?.pointer !== e.pointerId) return
     const delta = e.clientY - drag.y
     const height = clamp(drag.height + delta)
-    if (!delta && drag.previous !== (cardHeights.get(id) ?? 0)) resize(drag.previous)
+    if (!delta && drag.previous !== (heights.get(id) ?? 0)) resize(drag.previous)
     else if (delta && height !== card.offsetHeight) resize(height)
   })
   const reset = () => resize(0)
