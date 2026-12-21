@@ -1099,7 +1099,7 @@ export function loadDiff(again = false) {
   const r = review
   if (!r?.repo || r.files.every((f) => f.hunks) || (diffAsked && !again)) return
   diffAsked = true
-  void diffLoad.run('diff', () => refreshDiff(r, r.repo!)).then((ok) => ok || !bound || flash(textOf(diffLoad.error('diff')))) // a refused tab's banner says it
+  return diffLoad.run('diff', () => refreshDiff(r, r.repo!)).then((ok) => ok || !bound || flash(textOf(diffLoad.error('diff')))) // a refused tab's banner says it
 }
 /** `still`: the read is one press's, and is dropped once the tab shows another review than the one pressed on. */
 async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>, still = () => true): Promise<void> {
@@ -1221,13 +1221,13 @@ async function loads() {
   loadedFrom = waits.now() ?? ''
   const no = opens
   const file = keptFile()
-  if (file) void recallSubmission(file, () => (no === opens && keptFile() === file ? review : undefined), (next) => (setReview(next), flash(textOf(coded('handoff.recalled')), 8000))).then(render)
+  const filling = loadDiff(true)
+  if (file) void recallSubmission(file, () => (no === opens && keptFile() === file ? review : undefined), (next) => (setReview(next), flash(textOf(coded('handoff.recalled')), 8000)), filling).then(render)
   statusSent = '' // the worker takes a report only from a bound tab
   dropFailedChecks()
   if (bound) cursor?.bound()
   skills.sessionLooked()
   if (bound || r.github) hub.sync(r, restarted ? 'all' : bound ? 'failed' : undefined) // a refused tab's banner says it once
-  loadDiff(true)
   checksSeenAt = r.checks?.at
   void refreshChecks()
   await loadSeen(r)

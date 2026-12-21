@@ -411,7 +411,7 @@ export const discardUnsent = (key: string) => (discard(key), (unsent = unsent.fi
  *  the fate of, is kept as text (`unsent`) instead.
  *  shortcut: one still on its way after ON_ITS_WAY_MS in another open tab comes back here too (the worker writes it once, by its id);
  *  name the sending frame in it if that is ever seen. */
-export async function recallSubmission(file: string, shown: () => Review | undefined, put: (r: Review) => void): Promise<void> {
+export async function recallSubmission(file: string, shown: () => Review | undefined, put: (r: Review) => void, filling?: Promise<unknown>): Promise<void> {
   unsent = []
   const opening = shown()
   if (opening) {
@@ -435,6 +435,11 @@ export async function recallSubmission(file: string, shown: () => Review | undef
     const wait = s && 'at' in s ? Date.parse(s.at) + ON_ITS_WAY_MS - Date.now() : 0
     if (wait > 0) s = (await new Promise((ok) => setTimeout(ok, Math.min(wait, ON_ITS_WAY_MS))), await read())
     if (submission || !mine(s)) continue
+    if (filling && !('text' in s) && s.notes[1].some((n) => shown()!.files.some((f) => f.path === n.file && !f.hunks))) {
+      await filling
+      s = await read()
+      if (submission || !mine(s)) continue
+    }
     const now = shown()!
     const asText = async (at: string, text: string) => {
       if (!text) return

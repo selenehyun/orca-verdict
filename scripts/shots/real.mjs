@@ -2260,10 +2260,40 @@ async function legacySubmission(check) {
   check(await recovery(), 'a broken disk write offers recovery')
   await ev(`window.__pon['handoff.done'].forEach((f) => f({ error: 'Delivery failed' }))`)
   for (let i = 0; i < 40 && !(await ev('window.__doc?.review?.sends?.length > 0')); i++) await sleep(250)
-  check((await recovery()) && (await ev('window.__doc?.review?.sends?.length === 1')), 'restoring a failed submission keeps the disk recovery action and the unsaved draft')
+  await ev(`(() => {
+    window.__handlers['review.reload'] = ({ draft }) => { window.__backedUp = JSON.parse(draft); return { text: draft } }
+    document.querySelector('.hintbar:has(code[title]) button')?.click()
+  })()`)
+  check(await ev(`window.__backedUp?.sends?.length === 1`), 'restoring a failed submission keeps the disk recovery action and the unsaved draft')
+}
+async function noteSubmission(check) {
+  bundle('src/format.ts', 'src/gh-model.ts')
+  const { parseReview, textTag } = await import(join(OUT, 'rd', 'format.mjs'))
+  const { diffSource } = await import(join(OUT, 'rd', 'gh-model.mjs'))
+  const parsed = parseReview(readFileSync(join(root, 'examples', `sample${REVIEW_EXT}`), 'utf8'))
+  if (!parsed.ok) throw new Error(parsed.errors.join('\n'))
+  const { review } = parsed
+  const note = { id: 'held-note', file: 'src/api/retry.ts', line: 1, text: 'Keep the first line of the retry options', at: '2026-12-17T10:00:00Z' }
+  const key = `sent:${JSON.stringify(['/ws/sample', `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`])}@${Date.now().toString(36)}-note`
+  const copy = { of: review, at: note.at, send: 'second-send', last: 'first-send', status: 'submitted', was: [], sent: [], notes: [[], [note]], notesTag: textTag(diffSource(review)) }
+  const seed = { 'cursor.tutorial': 'done', [key]: [key + '.p0-note'], [key + '.p0-note']: JSON.stringify(copy) }
+  const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    sessionStorage.setItem('mem', ${JSON.stringify(JSON.stringify(seed))})
+    const fetchPage = window.fetch
+    window.fetch = (url, ...args) => url === './sample${REVIEW_EXT}'
+      ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify({ ...review, sends: ['first-send'] }))}))
+      : fetchPage(url, ...args)
+  })()` })
+  await cdp('Page.navigate', { url: `${site}/index.html?file=sample${REVIEW_EXT}&level=off&mode=unified&home=1&persist=1&nohunks=1` })
+  const restored = () => ev(`!!window.__doc?.review?.notes?.some(n => n.file === 'src/api/retry.ts' && n.line === 1 && n.text === 'Keep the first line of the retry options')`)
+  for (let i = 0; i < 40 && !(await restored()); i++) await sleep(250)
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+  check(await restored(), 'a note on the same diff returns to its original line after hunks load')
 }
 if (process.argv[5] === 'legacy-submission') {
-  await legacySubmission((ok, what) => { if (!ok) throw new Error(what); console.log('ok  ', what) })
+  const check = (ok, what) => { if (!ok) throw new Error(what); console.log('ok  ', what) }
+  await legacySubmission(check)
+  await noteSubmission(check)
   process.exit(0)
 }
 // Popovers and late answers (node real.mjs quiet sample unified popup): with each popover and the cursor's menu open
@@ -2649,6 +2679,7 @@ if (process.argv[5] === 'popup') {
     check(brief?.url === github.url && brief.headSha === github.headSha && !brief.body && brief.files.every((f) => !f.viewed && f.threads === 0), `${id} opens without facts from the old snapshot`)
   }
   await legacySubmission(check)
+  await noteSubmission(check)
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's
