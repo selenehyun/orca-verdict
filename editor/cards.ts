@@ -511,7 +511,7 @@ function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
     ...visibleRequests(f, repliedHere).filter((q) => (repliedHere(q) || !sending.some((retry) => retry.retryOf === q.id)) &&
       (q.agent || (!q.answeredLive && (q.answeredAt || agentQuestionError(q))))),
     ...sending
-  ].filter((q) => q.id !== liveRequest?.id && (repliedHere(q) || q.id !== liveRequest?.retryOf) && (at === undefined || q.walkStop === at))
+  ].filter((q) => q.id !== liveRequest?.id && (repliedHere(q) || q.id !== liveRequest?.retryOf) && (at === undefined || q.walkStop === at || q.walkOrigin === at))
   if (!questions.length && (at !== undefined || !f.thread.length)) return null
   const message = (m: Finding['thread'][number]) =>
     h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.text)
@@ -763,8 +763,9 @@ function answerRows(f: Finding): HTMLElement[] {
 /** In the walkthrough, under the step on screen: its ask box, the question being answered, its answers. */
 export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
   const at = questionStop(f, stop, walk?.track)
-  const here = (q?: ExplainRequest) => !!at && q?.walkStop === at
-  const l = live?.id === f.id && here(live.request) && !f.explain?.requests.some((q) => q.id === live?.requestId && q.answeredAt) ? live : undefined
+  const here = (q?: ExplainRequest) => !!at && (q?.walkStop === at || q?.walkOrigin === at)
+  const saved = f.explain?.requests.find((q) => q.id === live?.requestId)
+  const l = live?.id === f.id && here(saved ?? live.request) && !saved?.answeredAt ? live : undefined
   const asking = mode.kind === 'more' && mode.id === f.id && !!mode.stop && mode.stop === stopKey(f, stop, walk?.track)
   return [
     asking ? askMoreRow(true) : null,

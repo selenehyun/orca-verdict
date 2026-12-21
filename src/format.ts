@@ -74,8 +74,9 @@ export type Step = (
   | { id: string; kind: 'trace'; hops: Hop[] }
 ) & { live?: true }
 /** Written by the editor when the human wants more; the agent marks it answered when it adds steps.
+ *  `walkOrigin`: transient coordinates, removed when the request and its hop id are saved together.
  *  `answeredLive`: when the editor's on-the-spot explainer answered it (live steps); the agent still sees it. */
-export type ExplainRequest = { id: string; kind: 'more' | 'trace' | 'question'; text?: string; at: string; answeredAt?: string; answeredLive?: string; stepIds?: string[]; retryOf?: string; walkStop?: string; agent?: true; error?: string }
+export type ExplainRequest = { id: string; kind: 'more' | 'trace' | 'question'; text?: string; at: string; answeredAt?: string; answeredLive?: string; stepIds?: string[]; retryOf?: string; walkStop?: string; walkOrigin?: string; agent?: true; error?: string }
 export type AnswerChoice = 'why' | 'path' | 'fix' | 'more'
 export type Verdict = 'confirmed' | 'refuted' | 'unknown'
 /** An on-the-spot answer to one "이해 안 됨" question: its own short track of steps beside the main
@@ -285,8 +286,10 @@ export const textTag = (text: string) => {
   for (let i = 0; i < text.length; i++) h = (h * 33) ^ text.charCodeAt(i)
   return `${text.length.toString(36)}.${(h >>> 0).toString(36)}`
 }
-const hopId = (h: Hop) => h.id ?? textTag(JSON.stringify([h.ref, h.path, h.line, h.endLine, h.symbol, h.snippet, h.note]))
-export const hopStopKey = (h: Hop, stepId: string, track?: string) => JSON.stringify([track ?? '', stepId, hopId(h)])
+export const hopStopKey = (h: Hop, stepId: string, track?: string) => JSON.stringify([
+  track ?? '', stepId,
+  h.id ? ['hop', h.id] : ['place', h.ref, h.path, h.line, h.endLine, h.symbol, textTag(JSON.stringify([h.snippet, h.note]))]
+])
 /** Where a finding may be: a positive line, on a line the diff shows in one of its files (`shown`: path → the lines
  *  shown, undefined when they cannot be checked), or for one found outside the change (`outside`) anywhere inside
  *  the repository; with `endLine`, the range ends on such a line too, not before `line`. The one rule: the parser, review_create and the imports that pick a location by it. */
@@ -786,9 +789,7 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     return id
   }
   const plainId = (o: Obj, fallback: string) => (typeof o.id === 'string' && o.id ? o.id : fallback)
-  const rawRequests = list('requests')
-  const questionStops = new Set(rawRequests.flatMap((q) => isObj(q) && typeof q.walkStop === 'string' ? [q.walkStop] : []))
-  const parseSteps = (raw: unknown[], sat0: string, prefix: string, track?: string): Step[] => {
+  const parseSteps = (raw: unknown[], sat0: string, prefix: string): Step[] => {
   const steps: Step[] = []
   raw.forEach((s, i) => {
     const sat = `${sat0}[${i}]`
@@ -805,22 +806,12 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     } else if (s.kind === 'trace') {
       if (!Array.isArray(s.hops) || s.hops.length === 0) return err(`${sat}.hops: expected a non-empty array`)
       const hops: Hop[] = []
-      const savedIds = new Set(s.hops.flatMap((h) => isObj(h) && typeof h.id === 'string' && h.id ? [h.id] : []))
       s.hops.forEach((h, hi) => {
         const hat = `${sat}.hops[${hi}]`
         if (!isObj(h)) return err(`${hat}: expected an object`)
         if (h.symbol !== undefined && typeof h.symbol !== 'string') return err(`${hat}.symbol: expected a string`)
         const p = place(h, hat)
-        if (!p) return
-        const hop: Hop = { ...p, ...(typeof h.id === 'string' && h.id ? { id: h.id } : {}), ...(typeof h.symbol === 'string' && h.symbol ? { symbol: h.symbol } : {}) }
-        if (!hop.id) {
-          const key = hopId(hop)
-          // A newly added hop cannot take the id of a saved hop whose code moved.
-          if (savedIds.has(key)) hop.id = freeId(key, (candidate) => savedIds.has(candidate))
-          else if (questionStops.has(hopStopKey(hop, id, track))) hop.id = key
-        }
-        if (hop.id) savedIds.add(hop.id)
-        hops.push(hop)
+        if (p) hops.push({ ...p, ...(typeof h.id === 'string' && h.id ? { id: h.id } : {}), ...(typeof h.symbol === 'string' && h.symbol ? { symbol: h.symbol } : {}) })
       })
       if (hops.length === s.hops.length) steps.push({ id, kind: 'trace', hops, ...live })
     } else err(`${sat}.kind: expected "claim", "code" or "trace"`)
@@ -839,7 +830,7 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     if (a.mode !== undefined && a.mode !== 'investigate') return err(`${aat}.mode: expected "investigate"`)
     if (a.verdict !== undefined && !oneOf(VERDICTS, a.verdict)) return err(`${aat}.verdict: expected one of ${VERDICTS.join(', ')}`)
     const evidence = Array.isArray(a.evidence) ? a.evidence.filter((e): e is Obj => isObj(e) && typeof e.text === 'string' && !!e.text.trim()).map((e) => ({ text: e.text as string, ...(typeof e.url === 'string' && /^https?:\/\//.test(e.url) ? { url: e.url } : {}) })) : []
-    const asteps = a.steps === undefined ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`, id) : (err(`${aat}.steps: expected an array`), [])
+    const asteps = a.steps === undefined ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`) : (err(`${aat}.steps: expected an array`), [])
     const opt = (k: 'requestId' | 'question' | 'answer' | 'stepId') => (typeof a[k] === 'string' && (a[k] as string).trim() ? { [k]: a[k] as string } : {})
     const next: Answer = {
       id, ...opt('requestId'), choice: a.choice, ...opt('question'), at: a.at, ...opt('answer'), steps: asteps, ...opt('stepId'),
@@ -851,7 +842,7 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     answers[k] = { ...answers[k], ...next, at: answers[k].at, steps: [...answers[k].steps, ...asteps] }
   })
   const requests: ExplainRequest[] = []
-  rawRequests.forEach((q, i) => {
+  list('requests').forEach((q, i) => {
     const qat = `${at}.requests[${i}]`
     if (!isObj(q)) return err(`${qat}: expected an object`)
     const id = plainId(q, `request-${i + 1}`)
@@ -879,8 +870,32 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
 export const MAX_REVIEW_BYTES = 8 * 1024 * 1024
 /** Indented, for the people and agents who read these files and their diffs, but each diff line on one line: spread over five, the
  *  indents alone took almost half of the 8 MiB cap. JSON text holds no raw newline, so only whole diff lines match. */
+// Persist the hop and its question atomically. The pre-save coordinates never reach the file.
+function pinQuestionHops(f: Finding): Finding {
+  const explain = f.explain
+  if (!explain?.requests.some((q) => q.walkOrigin)) return f
+  const pinned = new Map<string, string>()
+  const pin = (steps: Step[], track?: string) => steps.map((s): Step => s.kind !== 'trace' ? s : {
+    ...s,
+    hops: s.hops.map((hop) => {
+      if (hop.id) return hop
+      const origin = hopStopKey(hop, s.id, track)
+      const request = explain.requests.find((q) => q.walkOrigin === origin)
+      if (!request || s.hops.filter((h) => hopStopKey(h, s.id, track) === origin).length !== 1) return hop
+      const next = { ...hop, id: request.id }
+      pinned.set(origin, hopStopKey(next, s.id, track))
+      return next
+    })
+  })
+  const steps = pin(explain.steps)
+  const answers = explain.answers?.map((a) => ({ ...a, steps: pin(a.steps, a.id) }))
+  const requests = explain.requests.map(({ walkOrigin, ...q }) =>
+    walkOrigin && pinned.has(walkOrigin) ? { ...q, walkStop: pinned.get(walkOrigin) } : q)
+  return { ...f, explain: { ...explain, steps, requests, ...(answers ? { answers } : {}) } }
+}
+
 export const serializeReview = (review: Review): string =>
-  JSON.stringify(review, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line: string) => `{ ${line.trim().replace(/\n +/g, ' ')} }`) + '\n'
+  JSON.stringify({ ...review, findings: review.findings.map(pinQuestionHops) }, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line: string) => `{ ${line.trim().replace(/\n +/g, ' ')} }`) + '\n'
 
 // ---------- scale ----------
 /** The review's own severity scale: the levels its findings use, their order, colour and grouping.

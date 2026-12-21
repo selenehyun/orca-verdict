@@ -5240,8 +5240,11 @@ var textTag = (text2) => {
   for (let i = 0; i < text2.length; i++) h = h * 33 ^ text2.charCodeAt(i);
   return `${text2.length.toString(36)}.${(h >>> 0).toString(36)}`;
 };
-var hopId = (h) => h.id ?? textTag(JSON.stringify([h.ref, h.path, h.line, h.endLine, h.symbol, h.snippet, h.note]));
-var hopStopKey = (h, stepId, track) => JSON.stringify([track ?? "", stepId, hopId(h)]);
+var hopStopKey = (h, stepId, track) => JSON.stringify([
+  track ?? "",
+  stepId,
+  h.id ? ["hop", h.id] : ["place", h.ref, h.path, h.line, h.endLine, h.symbol, textTag(JSON.stringify([h.snippet, h.note]))]
+]);
 var isPlace = (shown, path, line, outside, endLine) => {
   const at2 = (n) => isLineNo(n) && typeof path === "string" && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true));
   return at2(line) && (endLine === void 0 || at2(endLine) && endLine >= line);
@@ -5701,9 +5704,7 @@ function parseExplain(raw, at2, err, fix = () => {
     return id;
   };
   const plainId = (o, fallback) => typeof o.id === "string" && o.id ? o.id : fallback;
-  const rawRequests = list("requests");
-  const questionStops = new Set(rawRequests.flatMap((q) => isObj3(q) && typeof q.walkStop === "string" ? [q.walkStop] : []));
-  const parseSteps = (raw2, sat0, prefix, track) => {
+  const parseSteps = (raw2, sat0, prefix) => {
     const steps2 = [];
     raw2.forEach((s, i) => {
       const sat = `${sat0}[${i}]`;
@@ -5720,21 +5721,12 @@ function parseExplain(raw, at2, err, fix = () => {
       } else if (s.kind === "trace") {
         if (!Array.isArray(s.hops) || s.hops.length === 0) return err(`${sat}.hops: expected a non-empty array`);
         const hops = [];
-        const savedIds = new Set(s.hops.flatMap((h) => isObj3(h) && typeof h.id === "string" && h.id ? [h.id] : []));
         s.hops.forEach((h, hi) => {
           const hat = `${sat}.hops[${hi}]`;
           if (!isObj3(h)) return err(`${hat}: expected an object`);
           if (h.symbol !== void 0 && typeof h.symbol !== "string") return err(`${hat}.symbol: expected a string`);
           const p = place(h, hat);
-          if (!p) return;
-          const hop = { ...p, ...typeof h.id === "string" && h.id ? { id: h.id } : {}, ...typeof h.symbol === "string" && h.symbol ? { symbol: h.symbol } : {} };
-          if (!hop.id) {
-            const key = hopId(hop);
-            if (savedIds.has(key)) hop.id = freeId(key, (candidate) => savedIds.has(candidate));
-            else if (questionStops.has(hopStopKey(hop, id, track))) hop.id = key;
-          }
-          if (hop.id) savedIds.add(hop.id);
-          hops.push(hop);
+          if (p) hops.push({ ...p, ...typeof h.id === "string" && h.id ? { id: h.id } : {}, ...typeof h.symbol === "string" && h.symbol ? { symbol: h.symbol } : {} });
         });
         if (hops.length === s.hops.length) steps2.push({ id, kind: "trace", hops, ...live });
       } else err(`${sat}.kind: expected "claim", "code" or "trace"`);
@@ -5753,7 +5745,7 @@ function parseExplain(raw, at2, err, fix = () => {
     if (a.mode !== void 0 && a.mode !== "investigate") return err(`${aat}.mode: expected "investigate"`);
     if (a.verdict !== void 0 && !oneOf(VERDICTS, a.verdict)) return err(`${aat}.verdict: expected one of ${VERDICTS.join(", ")}`);
     const evidence = Array.isArray(a.evidence) ? a.evidence.filter((e) => isObj3(e) && typeof e.text === "string" && !!e.text.trim()).map((e) => ({ text: e.text, ...typeof e.url === "string" && /^https?:\/\//.test(e.url) ? { url: e.url } : {} })) : [];
-    const asteps = a.steps === void 0 ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`, id) : (err(`${aat}.steps: expected an array`), []);
+    const asteps = a.steps === void 0 ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`) : (err(`${aat}.steps: expected an array`), []);
     const opt = (k2) => typeof a[k2] === "string" && a[k2].trim() ? { [k2]: a[k2] } : {};
     const next = {
       id,
@@ -5774,7 +5766,7 @@ function parseExplain(raw, at2, err, fix = () => {
     answers[k] = { ...answers[k], ...next, at: answers[k].at, steps: [...answers[k].steps, ...asteps] };
   });
   const requests = [];
-  rawRequests.forEach((q, i) => {
+  list("requests").forEach((q, i) => {
     const qat = `${at2}.requests[${i}]`;
     if (!isObj3(q)) return err(`${qat}: expected an object`);
     const id = plainId(q, `request-${i + 1}`);
@@ -5797,7 +5789,28 @@ function parseExplain(raw, at2, err, fix = () => {
   return { steps, requests, ...answers.length ? { answers } : {} };
 }
 var MAX_REVIEW_BYTES = 8 * 1024 * 1024;
-var serializeReview = (review) => JSON.stringify(review, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line) => `{ ${line.trim().replace(/\n +/g, " ")} }`) + "\n";
+function pinQuestionHops(f) {
+  const explain = f.explain;
+  if (!explain?.requests.some((q) => q.walkOrigin)) return f;
+  const pinned2 = /* @__PURE__ */ new Map();
+  const pin = (steps2, track) => steps2.map((s) => s.kind !== "trace" ? s : {
+    ...s,
+    hops: s.hops.map((hop) => {
+      if (hop.id) return hop;
+      const origin = hopStopKey(hop, s.id, track);
+      const request = explain.requests.find((q) => q.walkOrigin === origin);
+      if (!request || s.hops.filter((h) => hopStopKey(h, s.id, track) === origin).length !== 1) return hop;
+      const next = { ...hop, id: request.id };
+      pinned2.set(origin, hopStopKey(next, s.id, track));
+      return next;
+    })
+  });
+  const steps = pin(explain.steps);
+  const answers = explain.answers?.map((a) => ({ ...a, steps: pin(a.steps, a.id) }));
+  const requests = explain.requests.map(({ walkOrigin, ...q }) => walkOrigin && pinned2.has(walkOrigin) ? { ...q, walkStop: pinned2.get(walkOrigin) } : q);
+  return { ...f, explain: { ...explain, steps, requests, ...answers ? { answers } : {} } };
+}
+var serializeReview = (review) => JSON.stringify({ ...review, findings: review.findings.map(pinQuestionHops) }, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line) => `{ ${line.trim().replace(/\n +/g, " ")} }`) + "\n";
 var TONES = ["critical", "caution", "minor", "info", "neutral"];
 var KNOWN = [
   [/^(blocking|blocker|critical|important|p0|must|error|severe|high)$/, { rank: 0, tone: "critical" }],

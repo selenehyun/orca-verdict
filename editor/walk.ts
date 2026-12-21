@@ -86,10 +86,11 @@ const stopsOf = (f: Finding) => [walkStops(f), ...answersOf(f).map((a) => walkSt
 /** A step or hop by its answer, its id and what it says where: written again by the agent, it is another one (its line may move with the diff).
  *  Indistinguishable stops have no key: the question belongs on the card. */
 export const stopKey = (f: Finding, s: Stop | undefined, track?: string) => {
-  if (s?.kind === 'hop') return questionStop(f, s, track)
+  if (!s) return
+  if (s.kind === 'hop' && s.id) return questionStop(f, s, track)
   const says = (x: Stop) => JSON.stringify([x.kind === 'claim' ? '' : x.ref, x.path, x.symbol, x.note])
-  if (!s || walkStops(f, track).filter((x) => says(x) === says(s)).length !== 1) return
-  return JSON.stringify([track ?? '', s.key, says(s)])
+  if (walkStops(f, track).filter((x) => says(x) === says(s)).length === 1) return JSON.stringify([track ?? '', s.key, says(s)])
+  if (s.kind === 'hop') return questionStop(f, s, track)
 }
 /** The step or hop that owns a submitted question, even when a later step repeats its note. */
 export function questionStop(f: Finding, s: Stop | undefined, track?: string) {
@@ -277,14 +278,14 @@ export function sendMore(choice: ExplainChoice = 'more') {
   const text = draft.trim()
   const quote = mode.quote
   const { stepId } = mode
-  const origin = mode.stop ? questionStop(f, stopNow(), walk?.track) : undefined
+  const origin = mode.stop ? stopNow() : undefined
   setMode({ kind: 'none' })
   setDraft('')
   void askLive(f, choice, text, stepId, quote, origin)
   focusBox()
 }
 /** A failed question again, while the card it is pressed on is its review's: another one may have the tab already, not drawn yet. */
-export const retryLive = (f: Finding, l: Live) => void (!discarded.has(l.requestId) && shows(l.asked) && askLive(f, l.choice, l.text, l.stepId, l.quote, l.request.walkStop))
+export const retryLive = (f: Finding, l: Live) => void (!discarded.has(l.requestId) && shows(l.asked) && askLive(f, l.choice, l.text, l.stepId, l.quote, { walkStop: l.request.walkStop, walkOrigin: l.request.walkOrigin }))
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
 /** The question without an answer, for the review agent: an open request on its finding, once. */
@@ -325,7 +326,7 @@ export function leaveReview(was: Review) {
   gh = undefined
   clearTimeout(checksTimer)
 }
-export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, origin?: string, retry?: ExplainRequest) {
+export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, origin?: Stop | Pick<ExplainRequest, 'walkStop' | 'walkOrigin'>, retry?: ExplainRequest) {
   stepBack() // one answer shows at a time
   const investigate = !retry && choice === 'more' && routeMode(text) === 'investigate'
   const requestId = newId()
@@ -336,9 +337,14 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   // it; write it up front with a pending mark if that matters.
   const full = withQuote(text, quote)
   const said = [choice === 'more' ? undefined : choiceLabel(choice), full].filter(Boolean).join(': ')
-  const walkStop = retry?.walkStop ?? origin
+  const stop = origin && 'kind' in origin ? origin : undefined
+  const priorOrigin = origin && !('kind' in origin) ? origin : retry
+  const key = questionStop(f, stop, walk?.track)
+  const freshHop = stop?.kind === 'hop' && !stop.id && key ? stop : undefined
+  const walkOrigin = priorOrigin?.walkOrigin ?? (freshHop ? key : undefined)
+  const walkStop = priorOrigin?.walkStop ?? (freshHop ? hopStopKey({ ...freshHop, id: requestId }, freshHop.stepId, walk?.track) : key)
   if (walkStop && walk?.id === f.id) walkEl.querySelector('.thread')?.scrollTo(0, 0)
-  const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : full ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(walkStop ? { walkStop } : {}), ...(said ? { text: said } : {}), at: now() }
+  const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : full ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(walkStop ? { walkStop } : {}), ...(walkOrigin ? { walkOrigin } : {}), ...(said ? { text: said } : {}), at: now() }
   live = { id: f.id, asked: review!, requestId, answerId, choice, text, ...(quote ? { quote } : {}), request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
   render()
   cursor?.thinking(true, investigate ? t('ask.checking') : choice === 'more' ? undefined : choiceLabel(choice))
@@ -641,7 +647,8 @@ export function renderWalk() {
   const threadBox = previousThread?.getBoundingClientRect()
   const threadTop = threadBox?.top ?? 0
   const heldQuestion = held?.closest<HTMLElement>('[data-question]')?.dataset.question
-  const heldBox = heldQuestion && held ? held.getBoundingClientRect() : undefined
+  const heldInThread = !!held?.closest('[data-walk-thread]')
+  const heldBox = heldQuestion && heldInThread ? held?.getBoundingClientRect() : undefined
   const heldOffscreen = !!(heldBox && threadBox && (heldBox.bottom <= threadBox.top || heldBox.top >= threadBox.bottom))
   const heldId = heldQuestion && CSS.escape(heldQuestion)
   const arrived = heldId && held?.closest('.question-progress') && thread?.querySelector(`[data-question="${heldId}"] .answer-text`)
@@ -667,7 +674,7 @@ export function renderWalk() {
     const row = heldId ? head.querySelector<HTMLElement>(`[data-question="${heldId}"]`) ?? head.querySelector<HTMLElement>(`[data-retry-of="${heldId}"]`) : null
     // A newly arrived answer replaces Cancel. Focus its start without jumping to Follow.
     const focus = arrived || held.matches('[data-question]') ? row : same ?? row?.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? row
-    focus?.focus({ preventScroll: heldOffscreen || !!same || focus === row })
+    focus?.focus({ preventScroll: heldOffscreen || (!!same && (!heldQuestion || heldInThread)) || focus === row })
   }
   void showStop(f, stop, at, stops.length)
 }

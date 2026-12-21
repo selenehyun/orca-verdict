@@ -148,18 +148,21 @@ test('explain: bad steps and paths outside the repo are refused; missing ids get
 test('a question keeps its hop after the file moves it and an identical-looking hop is added', () => {
   const doc = JSON.parse(sample)
   const hop = { path: doc.findings[0].file, ref: 'head' as const, line: 10, note: 'Check the retry' }
-  const origin = hopStopKey(hop, 'trace')
-  doc.findings[0].explain = {
-    steps: [{ id: 'trace', kind: 'trace', hops: [hop] }],
-    requests: [{ id: 'question', kind: 'question', text: 'Why?', at: 't', walkStop: origin }]
-  }
+  const origin = hopStopKey({ ...hop, id: 'question' }, 'trace')
+  doc.findings[0].explain = { steps: [{ id: 'trace', kind: 'trace', hops: [hop] }], requests: [] }
   const parsed = parseReview(JSON.stringify(doc))
   assert.ok(parsed.ok)
-  const trace = parsed.review.findings[0].explain?.steps[0]
+  parsed.review.findings[0].explain!.requests.push({
+    id: 'question', kind: 'question', text: 'Why?', at: 't', walkStop: origin, walkOrigin: hopStopKey(hop, 'trace')
+  })
+  const firstSave = parseReview(serializeReview(parsed.review))
+  assert.ok(firstSave.ok)
+  const trace = firstSave.review.findings[0].explain?.steps[0]
   assert.ok(trace?.kind === 'trace')
+  assert.equal(trace.hops[0].id, 'question')
   trace.hops[0].line = 12
   trace.hops.push({ ...hop })
-  const moved = parseReview(serializeReview(parsed.review))
+  const moved = parseReview(serializeReview(firstSave.review))
   assert.ok(moved.ok)
   const step = moved.review.findings[0].explain?.steps[0]
   assert.ok(step?.kind === 'trace')
