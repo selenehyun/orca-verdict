@@ -220,7 +220,7 @@ test('GitHub suggestions use code context and exclude private review references'
   for (const commentDraft of [privateDraft, ...privateReferences, '가'.repeat(400), '첫 문장입니다. 둘째 문장입니다. 셋째 문장입니다. 넷째 문장입니다.', undefined]) {
     const draft = findingDraft({ ...f, commentDraft })
     assert.equal(draft, expected)
-    assert.doesNotMatch(draft, /Verdict|finding|지적|blocking|P1|①|단계|에이전트|agent|결정|decision|review\.md:4|retry-internal/i)
+    assert.ok(!/Verdict|finding|지적|blocking|P1|①|단계|에이전트|agent|결정|decision|review\.md:4|retry-internal/i.test(draft))
     assert.ok(draft.length <= 320)
     assert.equal(draft.split(/(?<=[.!?])\s+/).length, 3)
   }
