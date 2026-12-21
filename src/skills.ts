@@ -115,33 +115,33 @@ export function mergeSkills(reported: Skill[] | undefined, scanned: Skill[]): Sk
   return [...base, ...scanned.filter((s) => !base.some((x) => x.name === s.name))]
 }
 
-/** The review's place as the MCP tools take it; `workspace` when the review is not in the agent's own. */
-const at = (path: string, workspace?: string, key = 'path') => `${workspace ? `workspace: "${workspace}", ` : ''}${key}: "${path}"`
-const doneCall = (path: string, name: string, workspace?: string, run?: string) => `review_skill_done { ${at(path, workspace)}, name: "${name}"${run ? `, run: "${run}"` : ''}, status: "done" }`
+/** The review's place as the MCP tools take it, and its id, which they refuse another review by; `workspace` when the review is not in the agent's own. */
+const at = (path: string, review?: string, workspace?: string, key = 'path') => `${workspace ? `workspace: "${workspace}", ` : ''}${key}: "${path}"${review ? `, review: "${review}"` : ''}`
+const doneCall = (path: string, name: string, review?: string, workspace?: string, run?: string) => `review_skill_done { ${at(path, review, workspace)}, name: "${name}"${run ? `, run: "${run}"` : ''}, status: "done" }`
 
 /** Asks the session for its review skills (sent through deliver()). */
-export const askSkillsPrompt = (path: string, session: string, workspace?: string) =>
+export const askSkillsPrompt = (path: string, session: string, review?: string, workspace?: string) =>
   [
     '[Verdict] List the review skills you can invoke in this session: built-in, user, project and plugin skills that review code (code review, security review, simplify, ...), only ones you can actually run.',
-    `Report them with the ${MCP_NAME} MCP tool review_skills_report { ${at(path, workspace)}, session: "${session}", skills: [{ name, description }] } (name as you invoke it; description one line, in the user's language).`,
+    `Report them with the ${MCP_NAME} MCP tool review_skills_report { ${at(path, review, workspace)}, session: "${session}", skills: [{ name, description }] } (name as you invoke it; description one line, in the user's language).`,
     `If review_skills_report is missing, tell the user in their language: In Orca Settings → MCP Servers, enable ${MCP_NAME} for this agent and workspace. Start a fresh agent terminal from this Orca workspace. In Claude Code, confirm ${MCP_NAME} is connected with /mcp. Then return to Review skills and click Refresh. Use only the server named here for this file.`,
     'Do not run any skills. If the report succeeds, no chat reply is needed.'
   ].join(' ')
 
 /** After a typed /name finished: its report goes into the review, then review_skill_done. */
-export const importPrompt = (path: string, name: string, workspace?: string, run?: string) =>
+export const importPrompt = (path: string, name: string, review?: string, workspace?: string, run?: string) =>
   [
     `[Verdict] The /${name} skill you just ran has finished. Put the findings it reported into the review at ${path}:`,
-    `review_import { ${at(path, workspace, 'into')}, skill: "${name}", data (its findings or report), repo } or review_create { ${at(path, workspace, 'into')}, skill: "${name}", findings }.`,
-    `Then call ${doneCall(path, name, workspace, run)}. If it produced no report (it refused or stopped early), call it with the same name and run, status "failed" and a reason; never import an earlier report instead. Do not change code.`
+    `review_import { ${at(path, review, workspace, 'into')}, skill: "${name}", data (its findings or report), repo } or review_create { ${at(path, review, workspace, 'into')}, skill: "${name}", findings }.`,
+    `Then call ${doneCall(path, name, review, workspace, run)}. If it produced no report (it refused or stopped early), call it with the same name and run, status "failed" and a reason; never import an earlier report instead. Do not change code.`
   ].join(' ')
 
 /** Runs one skill and says how to report it; review_skill_done returns the next one's prompt. */
-export const runSkillPrompt = (path: string, name: string, workspace?: string, run?: string) =>
+export const runSkillPrompt = (path: string, name: string, review?: string, workspace?: string, run?: string) =>
   [
     `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base...head, or its files), reviewing only, without changing code.`,
-    `Put its findings into that review: review_import { ${at(path, workspace, 'into')}, skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${at(path, workspace, 'into')}, skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
-    `When it has finished, also with no findings, call ${doneCall(path, name, workspace, run)}.`,
+    `Put its findings into that review: review_import { ${at(path, review, workspace, 'into')}, skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${at(path, review, workspace, 'into')}, skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
+    `When it has finished, also with no findings, call ${doneCall(path, name, review, workspace, run)}.`,
     `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with the same name and run, status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
     'Its result names the next skill to run, if any; run nothing else.'
   ].join(' ')

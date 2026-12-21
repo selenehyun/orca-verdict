@@ -1,16 +1,37 @@
 // Three-way merge of a review by id: the editor's outside-write merge (editor/sync.ts) and the worker's
 // direct write at hand-off (src/handoff.ts) use the same rules.
-import { type Answer, type Finding, parseReview, type Review, type ReviewFile, serializeReview, type Step } from './format'
-import { carryReview, type Held, sized } from './gh-model'
-import { outlasts, putBack, time, unchanged } from './decisions'
+import { type Answer, type Finding, type Fix, type GithubSource, parseReview, type Review, type ReviewFile, SENDS, serializeReview, type Step, textTag } from './format'
+import { carryReview, type Held, samePr, sized } from './gh-model'
+import { judgedAs, outlasts, putBack, time, tookBack, unchanged } from './decisions'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
+/** One finding in two texts: its id alone is no proof, every review counts its findings from `f1`. */
+export const sameFinding = (f: Spot, g: Spot) => shareFinding([f], [g])
+/** A finding as it is told from another: a short hash of its id and file with its title, and one with its message. */
+export type Tags = [title: string, message: string]
+type Spot = Pick<Finding, 'id' | 'file' | 'title' | 'message'> | Tags
+export const spotOf = (f: Spot): Tags => (Array.isArray(f) ? f : [textTag(JSON.stringify([f.id, f.file, f.title])), textTag(JSON.stringify([f.id, f.file, f.message]))])
 /** What tells a review from another. */
-export type Named = Pick<Review, 'id' | 'title'> & { findings: { id: string }[] }
-/** Whether two texts of one file are the same review, by id. One written without an id can be retitled or get one: it is
- *  another review only with another title and none of the findings. */
-export const sameReview = (a: Named, b: Named) => (a.id && b.id ? a.id === b.id : a.title === b.title || a.findings.some((f) => b.findings.some((g) => g.id === f.id)))
+export type Named = { id?: string; title: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; findings: Spot[] }
+/** Enough of `r` for sameReview to say what it says of `r` itself, small enough for a message: its id, title and PR, and each finding's hashes. */
+export const nameOf = (r: Review): Named => ({ ...(r.id ? { id: r.id } : {}), title: r.title, ...(r.github ? { github: { owner: r.github.owner, repo: r.github.repo, number: r.github.number } } : {}), findings: r.findings.map(spotOf) })
+const shareFinding = (a: Spot[], b: Spot[]) => {
+  const [titles, messages] = [0, 1].map((i) => new Set(b.map((g) => spotOf(g)[i])))
+  return a.map(spotOf).some(([t, m]) => titles!.has(t) || messages!.has(m))
+}
+/** Whether two texts of one file are the same review, by id. One without an id (by hand, or an older build: every write of ours
+ *  gives it one, mcp/tools.ts updateReview) is told by its findings, or by its title when one text has none.
+ *  Of two different PRs they never are (a refresh gives a review its PR: one side without says nothing).
+ *  shortcut: two without ids that share a finding's id, file and title count as one; give them ids (our first write does).
+ *  shortcut: a hand edit that gives it an id and replaces all its findings at once counts as another review; nothing in the file links the two. */
+export const sameReview = (a: Named, b: Named) =>
+  !(a.github && b.github && !samePr(a.github, b.github)) &&
+  (a.id && b.id ? a.id === b.id : a.findings.length && b.findings.length ? shareFinding(a.findings, b.findings) : a.title === b.title)
+
+/** The review selector carried by a queued MCP prompt, scoped to its PR if it has one. */
+export const promptReview = ({ id, github }: Pick<Named, 'id' | 'github'>) =>
+  id && github ? `${id}@${encodeURIComponent(github.owner.toLowerCase())}/${encodeURIComponent(github.repo.toLowerCase())}#${github.number}` : id
 
 /** Union of two id-keyed lists, keeping `outside`'s order, then what only `mine` added; drops ids
  *  `mine` removed since `base`. */
@@ -165,10 +186,13 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean, 
     // Decided on both sides since: the newer decision stays (decisions.ts outlasts). One side only sent the decision they both
     // had: the other's new decision, or its undo of that one, stays.
     const [mineNew, diskNew] = [!unchanged(b?.decision, m.decision), !unchanged(b?.decision, o.decision)]
-    const mineDecides = mineNew !== diskNew ? mineNew : !same(b?.decision, m.decision) && (same(b?.decision, o.decision) || outlasts(m.decision, o.decision))
+    // Taken back on one side since: the other's copy of it (a submission that lands late) is no news.
+    const [mineBack, diskBack] = [tookBack(m, o, b), tookBack(o, m, b)]
+    const mineDecides = diskBack.decision ? false : mineBack.decision ? true : mineNew !== diskNew ? mineNew : !same(b?.decision, m.decision) && (same(b?.decision, o.decision) || outlasts(m.decision, o.decision))
     // The disk's was sent after the tab's: the agent has that one (putBack).
     const { decision, undoneAt: undone, ...rest } = !mineDecides ? o : time(m.decision?.sentAt) < time(o.decision?.sentAt) ? putBack(outside, o, m.decision, m.undoneAt) : { ...o, decision: m.decision, undoneAt: m.undoneAt }
     // The same decision, or none, on both sides: the newest undo says since when, whichever side it is on.
+    const undid = [...new Set([...(o.undid ?? []), ...(m.undid ?? [])])]
     const undoneAt = !unchanged(m.decision, o.decision) ? undone : time(m.undoneAt) > time(o.undoneAt) ? m.undoneAt : o.undoneAt
     // Steps are the agent's, requests the human's; both merge by id, and the agent's copy of a request
     // (with answeredAt) wins.
@@ -184,15 +208,21 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean, 
         : undefined
     // 수정 확인 / 다시 열기 is the human's, on the fix both sides hold (same `at`); a fix the agent attached since starts unjudged.
     // Judged on both sides: 다시 열기 is a decision too, so the verdict goes with the side whose decision stays.
-    const judged = b?.fix?.at === o.fix?.at ? b?.fix?.verdict : undefined
-    const fix = o.fix && m.fix && o.fix.at === m.fix.at && !same(judged, m.fix.verdict) && (mineDecides || same(judged, o.fix.verdict)) ? { ...o.fix, verdict: m.fix.verdict } : o.fix
-    return { ...rest, ...(fix ? { fix } : {}), ...(decision ? { decision } : {}), ...(undoneAt ? { undoneAt } : {}), thread: unionById(b?.thread ?? [], o.thread, m.thread), ...(explain ? { explain } : {}) }
+    const judged = judgedAs(b?.fix?.at === o.fix?.at ? b?.fix : undefined)
+    const mineJudged = judgedAs(m.fix)
+    const diskJudged = judgedAs(o.fix)
+    const myVerdict = !diskBack.verdict && (mineBack.verdict || (!same(judged, mineJudged) && (same(judged, diskJudged) || (m.fix?.verdict === o.fix?.verdict ? time(m.fix?.judgedAt) > time(o.fix?.judgedAt) : mineDecides))))
+    const { verdict: _v, judgedAt: _j, ...asFixed } = o.fix ?? ({} as Fix)
+    const fix = o.fix && m.fix && o.fix.at === m.fix.at && myVerdict ? { ...asFixed, ...judgedAs(m.fix) } : o.fix
+    return { ...rest, ...(fix ? { fix } : {}), ...(decision ? { decision } : {}), ...(undoneAt ? { undoneAt } : {}), ...(undid.length ? { undid } : {}), thread: unionById(b?.thread ?? [], o.thread, m.thread), ...(explain ? { explain } : {}) }
   })
   const beforeExplanations = base.selectionExplanations ?? []
   const tabExplanations = mine.selectionExplanations ?? []
   const selectionExplanations = preferChanged(unionById(beforeExplanations, outside.selectionExplanations ?? [], tabExplanations), tabExplanations, beforeExplanations)
+  const sends = [...(outside.sends ?? []), ...(mine.sends ?? []).filter((x) => !base.sends?.includes(x) && !outside.sends?.includes(x))].slice(-SENDS)
   const merged: Review = {
     ...outside,
+    ...(sends.length ? { sends } : {}),
     ...(checks ? { checks } : {}),
     ...(moved ? { files: mine.files, github: mine.github, ...(mine.repo && !same(mine.repo, base.repo) ? { repo: mine.repo } : {}), ...(mine.title !== base.title ? { title: mine.title } : {}), ...(mine.summary !== base.summary ? { summary: mine.summary } : {}) } : {}),
     status: mine.status !== base.status ? mine.status : outside.status,

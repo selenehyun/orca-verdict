@@ -1,10 +1,11 @@
 import { REVIEW_EXT } from '../src/build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, mockEditorHost, test } from 'orca/testing'
+import { ledgerKey } from '../src/cost'
 import { reduce } from '../src/decisions'
-import { parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
+import { type ExplainRequest, parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
 import { mergeReview, sameReview } from '../src/merge'
-import { acceptDiskUpdate, diskTags, dropSubmission, giveBack, hideShown, holdSubmission, mergesFor, revertToDisk, sameAsShown, start, submitOnto, submitting, withSubmission } from './sync'
+import { acceptDiskUpdate, adoptKept, discardUnsent, diskTags, dropSubmission, giveBack, hideShown, holdSubmission, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, storeSubmission, submitOnto, submitting, unsent, withSubmission } from './sync'
 
 const text = readFileSync(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8')
 const at = '2026-12-17T10:00:00Z'
@@ -81,6 +82,21 @@ test('a missed agent answer refreshes the visible review and keeps the tab decis
   assert.equal(value.review.findings.find((f) => f.id === 'magic-retries')?.thread.at(-1)?.text, '상수로 뺄게요')
   assert.ok(diskTags().includes(textTag(disk)))
   assert.equal(await acceptDiskUpdate(doc, serializeReview({ ...answered, summary: 'another change' }), value.review), undefined)
+  doc.dispose()
+  host.dispose()
+})
+
+test('the first agent answer can give the review an id while the tab has a draft', async () => {
+  const base = { ...parse(text), id: undefined }
+  const host = mockEditorHost({ text: serializeReview(base) })
+  const doc = await start()
+  const mine = reduce(base, { type: 'accept', ids: ['post-not-idempotent'], at }).review
+  doc.change({ ok: true, review: mine })
+  const value = await acceptDiskUpdate(doc, serializeReview({ ...agentAnswers(base), id: 'named-review' }), mine)
+  assert.ok(value?.ok)
+  assert.equal(value.review.id, 'named-review')
+  assert.equal(value.review.findings.find((f) => f.id === 'post-not-idempotent')?.decision?.state, 'accepted')
+  assert.equal(value.review.findings.find((f) => f.id === 'magic-retries')?.thread.at(-1)?.text, '상수로 뺄게요')
   doc.dispose()
   host.dispose()
 })
@@ -373,6 +389,7 @@ test('a submission that does not go keeps its decisions and what landed meanwhil
     const saved = parse(host.text)
     // Once a text holds all of it, the disk's own is shown.
     holdSubmission(saved)
+    submitOnto(saved, saved)
     const written = { ...saved, status: 'fixing' as const }
     assert.equal(withSubmission(written, saved), written)
     const f = (id: string) => saved.findings.find((x) => x.id === id)!
@@ -436,6 +453,10 @@ test('a fix verdict taken back while its submission is on the way stays taken ba
   const now = withSubmission(sent, reduce(sent, { ...reopened.undo!, at: '2026-12-17T12:00:00Z' }).review)
   const f = now.findings.find((x) => x.id === id)!
   assert.deepEqual([f.fix?.verdict, f.decision?.at], [undefined, at])
+  // The agent attached a new fix before the tab saw the write: the reopen taken back does not come back with it.
+  const refixed = { ...sent, findings: sent.findings.map((x) => (x.id === id ? { ...x, fix: { at: '2026-12-17T13:00:00Z', hunks: [], commit: 'def5678' } } : x)) }
+  const g = withSubmission(refixed, now).findings.find((x) => x.id === id)!
+  assert.deepEqual([g.fix?.commit, g.fix?.verdict, g.decision?.at], ['def5678', undefined, at])
   dropSubmission()
   doc.dispose()
   host.dispose()
@@ -444,6 +465,247 @@ test('a fix verdict taken back while its submission is on the way stays taken ba
 test('a review without an id stays the same one when it is retitled or gets an id', () => {
   const r = { ...parse(text), id: undefined }
   assert.deepEqual([sameReview(r, { ...r, title: 'T' }), sameReview(r, { ...r, title: 'T', id: 'r1' }), sameReview(r, { ...r, title: 'T', findings: [] })], [true, true, false])
+  // Another review counts its findings from the same ids: alike only in that, even under the same title.
+  const reuses = { ...r, findings: r.findings.map((f) => ({ ...f, title: `Other ${f.id}`, message: 'Something else' })) }
+  assert.deepEqual([sameReview(r, reuses), sameReview(r, { ...reuses, title: 'T' }), sameReview({ ...r, id: 'r1' }, reuses)], [false, false, false])
+})
+
+test('a held submission lasts until the hand-off ends: an answer before it goes, or a file broken after it landed, loses nothing', async () => {
+  const id = 'post-not-idempotent'
+  const saved = serializeReview(reduce(reduce(parse(text), { type: 'accept', ids: [id], at }).review, { type: 'submit', at }).review).replace('"status": "submitted"', '"status": "done"')
+  const host = mockEditorHost({ text: saved })
+  const doc = await start()
+  let shown: Review | undefined = reduce(parse(saved), { type: 'submit', at: '2026-12-17T11:00:00Z' }).review // only the status is new
+  doc.onReplace((v) => {
+    if (!v.ok) return hideShown(shown), void (shown = undefined)
+    shown = withSubmission(v.review, shown)
+  })
+  holdSubmission(shown)
+  const answered = serializeReview(agentAnswers(parse(saved)))
+  host.replace(answered)
+  await new Promise((ok) => setTimeout(ok))
+  const sent = submitOnto(parse(answered), shown)
+  assert.deepEqual([sent.status, sent.findings.find((f) => f.id === 'magic-retries')?.thread.at(-1)?.text], ['submitted', '상수로 뺄게요'])
+  await revertToDisk(doc, answered)
+  host.replace(serializeReview(sent)) // the worker's write
+  await new Promise((ok) => setTimeout(ok))
+  assert.equal(submitting(), false)
+  host.replace('{ "version": 4, ')
+  await new Promise((ok) => setTimeout(ok))
+  assert.equal(giveBack(doc, shown)?.findings.find((f) => f.id === id)?.decision?.state, 'accepted')
+  doc.dispose()
+  host.dispose()
+})
+
+/** `text` in a file's tab, with a storage that outlives it. */
+async function tabOn(text: string, store: Map<string, unknown>, set = async (k: string, v: unknown) => void store.set(k, v)) {
+  const host = mockEditorHost({ text })
+  const real = orca
+  const storage = { get: async (k: string) => store.get(k) ?? null, set, delete: async (k: string) => void store.delete(k), keys: async () => [...store.keys()] }
+  Object.defineProperty(globalThis, 'orca', { value: { ...real, document: real.document, storage }, configurable: true, writable: true })
+  const doc = await start()
+  return { doc, close: () => (doc.dispose(), Object.defineProperty(globalThis, 'orca', { value: real, configurable: true, writable: true }), host.dispose()) }
+}
+/** Sends `sent` from a tab of example file `/a/r` that goes at once, `ago` ms back; what it left in storage. */
+async function sentAndGone(base: Review, sent: Review, ago = 6000, file = `/a/r${REVIEW_EXT}`) {
+  const store = new Map<string, unknown>()
+  const { close } = await tabOn(serializeReview(base), store)
+  holdSubmission(sent)
+  await storeSubmission(file, sent)
+  const left = [...store].map(([k, v]) => [k, typeof v === 'string' ? v.replace(/^\{"at":"[^"]+/, `{"at":"${new Date(Date.now() - ago).toISOString()}`) : v] as const)
+  dropSubmission() // this frame is gone; what it stored is not
+  close()
+  return new Map<string, unknown>(left)
+}
+/** The next tab, of `file` holding `disk`: what came back, and what is shown as unsent text. */
+async function nextTab(store: Map<string, unknown>, disk: Review, file = `/a/r${REVIEW_EXT}`) {
+  const { doc, close } = await tabOn(serializeReview(disk), store)
+  const puts: Review[] = []
+  await recallSubmission(file, () => puts.at(-1) ?? (doc.value.ok ? doc.value.review : undefined), (r) => puts.push(r))
+  await new Promise((r) => setTimeout(r)) // what it deletes is gone
+  close()
+  return { back: puts.at(-1), texts: unsent.map((x) => x.text) }
+}
+
+test('a submission whose tab went before the worker wrote it comes back when its file is opened again, until the file has it', async () => {
+  const id = 'post-not-idempotent'
+  const base = { ...parse(text), sends: ['s0'] }
+  const accepted = reduce(base, { type: 'accept', ids: [id], at }).review
+  const sent = reduce({ ...accepted, notes: [...accepted.notes, { ...accepted.notes[0]!, id: 'n9', text: '메모' }] }, { type: 'submit', at, send: 's1' }).review
+  const f = (r: Review | undefined, x: string) => r?.findings.find((y) => y.id === x)
+  const store = await sentAndGone(base, sent)
+  // An agent answered meanwhile; another tab's hand-off was recorded since.
+  const disk = { ...agentAnswers(base), handoff: { at: '2099-01-01T00:00:00Z', path: 'live' as const, agent: 'claude', terminalId: 't', workspace: 'w', key: 'v6;other:accepted' } }
+  for (const _ of ['opened', 'opened again, not saved']) {
+    const { back } = await nextTab(store, disk)
+    assert.deepEqual([f(back, id)?.decision?.submitted, f(back, 'magic-retries')?.thread.at(-1)?.text, back?.notes.at(-1)?.text, back?.files[0]?.hunks?.length, back?.sends], [true, '상수로 뺄게요', '메모', 1, ['s0', 's1']])
+  }
+  // Another review in the file gets nothing, and the copy waits for its own.
+  assert.equal((await nextTab(store, { ...base, id: 'r9', findings: base.findings.map((x) => ({ ...x, title: 'Other', message: 'Other' })) })).back, undefined)
+  assert.notEqual(store.size, 0)
+  // Saved: the file names it.
+  assert.equal((await nextTab(store, { ...disk, sends: ['s1'] })).back, undefined)
+  assert.equal(store.size, 0)
+  // Still on its way: it lands in the frame that sent it.
+  const late = await sentAndGone(base, sent, 4800)
+  setTimeout(() => late.clear(), 50)
+  assert.equal((await nextTab(late, disk)).back, undefined)
+})
+
+test('a comment sent without a decision, written and then deleted elsewhere, does not come back: not to the next tab, nor to the one that sent it', async () => {
+  const base = parse(text)
+  const asked = reduce(base, { type: 'ask', id: 'magic-retries', entryId: 'q1', text: '왜 3번인가요?', at, handoff: true }).review
+  const sent = reduce(asked, { type: 'submit', at, send: 's1' }).review
+  const deleted: Review = { ...base, status: 'fixing', sends: ['s1'] }
+  const thread = (r: Review | undefined) => r?.findings.find((f) => f.id === 'magic-retries')?.thread.map((e) => e.text)
+  const stored = await sentAndGone(base, sent)
+  const next = await nextTab(stored, deleted)
+  assert.deepEqual([next.back, next.texts, [...stored.keys()]], [undefined, [], []])
+  const { doc, close } = await tabOn(text, new Map())
+  holdSubmission(sent)
+  submitOnto(base, sent)
+  await revertToDisk(doc, serializeReview(deleted))
+  assert.deepEqual(thread(withSubmission(deleted, sent)), [])
+  dropSubmission()
+  close()
+})
+
+test('what nobody can tell the fate of, and what has no place any more, is kept as text to copy', async () => {
+  const base: Review = { ...parse(text), findings: parse(text).findings.map(({ decision: _d, ...f }) => f) } // a decision this send changed would tell
+  const asked = reduce(base, { type: 'ask', id: 'magic-retries', entryId: 'q1', text: '왜 3번인가요?', at, handoff: true }).review
+  const words = 'src/api/client.ts · Retry count is hard-coded\n왜 3번인가요?'
+  const title = (r: Review): Review => ({ ...r, findings: r.findings.map((f) => (f.id === 'magic-retries' ? { ...f, file: 'src/api/client.ts', title: 'Retry count is hard-coded' } : f)) })
+  // An older build saved the file since, so it names no submission; the comment may have been in it and deleted.
+  const sent = title(reduce(asked, { type: 'submit', at, send: 's1' }).review)
+  const disk = { ...title(base), summary: 'saved by an older build' }
+  const liveStore = new Map<string, unknown>()
+  const tab = await tabOn(serializeReview(title(base)), liveStore)
+  holdSubmission(sent)
+  await storeSubmission(`/a/r${REVIEW_EXT}`, sent)
+  submitOnto(title(base), sent)
+  await revertToDisk(tab.doc, serializeReview(disk))
+  const visible = withSubmission(disk, sent)
+  const edited = reduce(visible, { type: 'ask', id: 'magic-retries', entryId: 'q2', text: 'New comment after Send', at, handoff: false }).review
+  hideShown(edited) // a text that does not parse takes the edited view's place
+  const back = giveBack(tab.doc, undefined)
+  assert.deepEqual([back?.findings.find((f) => f.id === 'magic-retries')?.thread.map((e) => e.text), unsent.map((x) => x.text)], [['New comment after Send'], [words]])
+  tab.close()
+  const store = await sentAndGone(title(base), sent)
+  for (const _ of ['opened', 'opened again']) {
+    const got = await nextTab(store, disk)
+    assert.deepEqual([got.back, got.texts], [undefined, [words]])
+  }
+  const { close } = await tabOn(text, store)
+  discardUnsent(unsent[0]!.key)
+  await new Promise((r) => setTimeout(r))
+  close()
+  assert.deepEqual([store.size, unsent], [0, []])
+  // The finding is gone, the other decision has its place.
+  const namedBase = { ...title(base), sends: ['s0'] }
+  const second = reduce({ ...asked, sends: ['s0'] }, { type: 'ask', id: 'post-not-idempotent', entryId: 'q2', text: 'Keep the second question', at, handoff: true }).review
+  const both = title(reduce(reduce(second, { type: 'accept', ids: ['post-not-idempotent'], at }).review, { type: 'submit', at, send: 's2' }).review)
+  const kept = await sentAndGone(namedBase, both)
+  const less = { ...namedBase, findings: title(base).findings.filter((f) => f.id !== 'magic-retries') }
+  const refused = new Map(kept)
+  const tabWithFullStorage = await tabOn(serializeReview(less), refused, async () => { throw new Error('too_large') })
+  const restored: Review[] = []
+  await recallSubmission(`/a/r${REVIEW_EXT}`, () => tabWithFullStorage.doc.value.ok ? tabWithFullStorage.doc.value.review : undefined, (r) => restored.push(r))
+  tabWithFullStorage.close()
+  assert.deepEqual([restored, [...refused]], [[], [...kept]])
+  const got = await nextTab(kept, less)
+  assert.deepEqual([got.back?.findings.find((f) => f.id === 'post-not-idempotent')?.decision?.state, got.texts], ['accepted', [words]])
+  const later = await nextTab(new Map(kept), { ...less, findings: less.findings.filter((f) => f.id !== 'post-not-idempotent') })
+  assert.deepEqual(later.texts.map((t) => t.split('\n').at(-1)).sort(), ['Keep the second question', '왜 3번인가요?'])
+  assert.deepEqual((await nextTab(kept, { ...less, sends: ['s2'] })).texts, [words]) // saved: the text stays
+})
+
+test('an unbound copy from an older frame is available as text on opening the review', async () => {
+  const base = { ...parse(text), id: 'r1' }
+  const before = base.findings.find((f) => f.id === 'magic-retries')!
+  const after = { ...before, thread: [...before.thread, { id: 'q1', from: 'human' as const, text: 'Keep this older question', at }] }
+  const store = new Map<string, unknown>([['sent:r1@older', { of: base, at, was: [before], sent: [after] }]])
+  const got = await nextTab(store, base)
+  assert.equal(got.back, undefined)
+  assert.equal(got.texts[0]?.split('\n').at(-1), 'Keep this older question')
+})
+
+test('an unsent note on a refreshed diff is kept as text when the tab reopens the old diff', async () => {
+  const base = parse(text)
+  const note = { id: 'n9', file: 'src/api/client.ts', line: 3, text: 'This is a different line after the refresh', at }
+  const updated = { ...base, repo: { ...base.repo!, head: 'updated-head' }, notes: [...base.notes, note] }
+  const sent = reduce(updated, { type: 'submit', at, send: 's1' }).review
+  const { back, texts } = await nextTab(await sentAndGone(base, sent), base)
+  assert.deepEqual(back?.notes.map((n) => n.id), ['n1'])
+  assert.deepEqual(texts, ['src/api/client.ts:3\nThis is a different line after the refresh'])
+})
+
+test('a submission that does not fit the reopened review remains copyable', async () => {
+  const original = parse(text)
+  const base = { ...original, sends: ['first-send'], findings: original.findings.map(({ decision: _decision, ...finding }) => finding) }
+  const note = (id: string, word: string) => ({ id, file: 'src/api/retry.ts', line: 1, text: word.repeat(4_500_000), at })
+  const sent = reduce({ ...base, notes: [...base.notes, note('kept', 'x')] }, { type: 'submit', at, send: 'second-send' }).review
+  const disk = { ...base, notes: [...base.notes, note('outside', 'y')] }
+  const store = await sentAndGone(base, sent)
+  const result = await nextTab(store, disk)
+  assert.equal(result.back, undefined)
+  assert.equal(result.texts.length, 1)
+  assert.ok(result.texts[0] === 'src/api/retry.ts:1\n' + 'x'.repeat(4_500_000))
+  const smaller = await nextTab(store, base)
+  assert.deepEqual([smaller.back?.notes.at(-1)?.id, smaller.texts], ['kept', []])
+})
+
+test('a kept submission goes back only to the file it was sent from, not to another copy of the review', async () => {
+  const base = { ...parse(text), id: 'r1' }
+  const file = JSON.stringify(['/workspace-a', `/a/r${REVIEW_EXT}`])
+  const store = await sentAndGone(base, reduce(reduce(base, { type: 'accept', ids: ['post-not-idempotent'], at }).review, { type: 'submit', at, send: 's1' }).review, 6000, file)
+  const other = await nextTab(store, base, JSON.stringify(['/workspace-b', `/a/r${REVIEW_EXT}`]))
+  assert.equal(other.back, undefined)
+  assert.deepEqual((await nextTab(store, base, file)).back?.sends, ['s1'])
+})
+
+test('a submission of many decisions is kept whole, each message under the 64 KiB a frame may send', async () => {
+  const one = parse(text).findings[0]!
+  const base: Review = { ...parse(text), findings: Array.from({ length: 200 }, (_, i) => ({ ...one, id: `f${i}`, title: `Finding ${i}`, decision: undefined })) }
+  const sent: Review = { ...base, sends: ['s1'], findings: base.findings.map((f) => ({ ...f, decision: { state: 'dismissed' as const, text: '아니요 👍'.repeat(40), at, submitted: true, sentAt: at } })) }
+  const store = await sentAndGone(base, sent)
+  assert.ok([...store.values()].every((v) => new TextEncoder().encode(JSON.stringify(v)).length < 60_000))
+  assert.equal((await nextTab(store, base)).back?.findings.filter((f) => f.decision?.text === '아니요 👍'.repeat(40)).length, 200)
+})
+
+test('a request without words that nobody can tell the fate of is shown too', async () => {
+  const asks = (requests: ExplainRequest[]): Review => ({ ...parse(text), findings: parse(text).findings.map(({ decision: _d, ...f }) => (f.id === 'magic-retries' ? { ...f, file: 'src/api/client.ts', title: 'T', explain: { steps: [], requests } } : f)) })
+  const got = await nextTab(await sentAndGone(asks([]), { ...asks([{ id: 'q', kind: 'more', at }]), sends: ['s1'] }), { ...asks([]), summary: 'saved by an older build' })
+  assert.deepEqual([got.back, got.texts], [undefined, ['src/api/client.ts · T\nMore detail']])
+})
+
+test('a submission that cannot be kept is refused, so the tab keeps it', async () => {
+  const store = new Map<string, unknown>()
+  const { close } = await tabOn(text, store, async (key, value) => {
+    if (!key.includes('.p')) throw new Error('too_large')
+    store.set(key, value)
+  })
+  holdSubmission(parse(text))
+  await assert.rejects(storeSubmission(`/a/r${REVIEW_EXT}`, parse(text)), /handoff\.notKept/)
+  assert.deepEqual([...store], [])
+  dropSubmission()
+  close()
+})
+
+test('what is kept of a review without an id goes along when it gets one, not over what that id has', async () => {
+  const host = mockEditorHost({ text })
+  const real = orca
+  const was = { ...parse(text), id: undefined }
+  const store = new Map<string, unknown>()
+  const storage = { get: async (k: string) => store.get(k) ?? null, set: async (k: string, v: unknown) => void store.set(k, v), delete: async (k: string) => void store.delete(k), keys: async () => [...store.keys()] }
+  Object.defineProperty(globalThis, 'orca', { value: { storage }, configurable: true, writable: true })
+  const old = ledgerKey(was).slice('cost:'.length)
+  for (const [k, v] of [[`cost:${old}`, 1], [`seen:${old}@/ws`, 2], [`view:${old}`, 3], ['view:r1', 4], ['cost:t-other', 5]] as const) store.set(k, v)
+  await adoptKept({ ...was, id: 'r1', findings: [] }, was)
+  storage.keys = async () => [`view:${old}`] // a second tab listed the key before the first removed it
+  await adoptKept({ ...was, id: 'r1', findings: [] }, was)
+  Object.defineProperty(globalThis, 'orca', { value: real, configurable: true, writable: true })
+  host.dispose()
+  assert.deepEqual(Object.fromEntries(store), { 'cost:r1': 1, 'seen:r1@/ws': 2, 'view:r1': 4, 'view-migrated:r1': 3, 'cost:t-other': 5 })
 })
 
 test('another review that takes the file while a submission is on its way gets nothing of it, before or after the tab gets the edits back', async () => {

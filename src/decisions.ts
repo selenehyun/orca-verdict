@@ -1,5 +1,5 @@
 /** What a human does to a review, as a pure reducer, plus the counts the UI and status bar show. */
-import { type Decision, type DiffLine, DISMISS_REASONS, type DismissReason, type ExplainRequest, type Finding, type FindingKind, type Fix, type FixVerdict, levelOf, mustLevels, type Note, type Review, type ReviewFile } from './format'
+import { SENDS, type Decision, type DiffLine, DISMISS_REASONS, type DismissReason, type ExplainRequest, type Finding, type FindingKind, type Fix, type FixVerdict, levelOf, mustLevels, type Note, type Review, type ReviewFile, textTag } from './format'
 import { visibleRequests } from './explain'
 import { t } from './i18n'
 
@@ -12,8 +12,8 @@ export type Action =
   /** "이해 안 됨" and friends: ask the agent to explain more. */
   | { type: 'requestError'; id: string; requestId: string; error: string }
   | { type: 'request'; id: string; request: ExplainRequest }
-  /** Finish: every decision is marked submitted and the review handed to the agent. */
-  | { type: 'submit'; at: string }
+  /** Finish: every decision is marked submitted and the review handed to the agent. `send`: this press's id (newSend). */
+  | { type: 'submit'; at: string; send?: string }
   /** The person looked at an attached fix: 수정 확인 (`ok`) or 다시 열기 (`reopened`: the decision is no
    *  longer submitted, so the next hand-off gives the finding back to the agent). */
   | { type: 'fixVerdict'; id: string; verdict: FixVerdict; at: string }
@@ -22,8 +22,8 @@ export type Action =
 export type Undo =
   /** Each finding's decision as it was (undefined = undecided). */
   | { type: 'restore'; entries: { id: string; made: Decision; decision?: Decision }[] }
-  /** A fix verdict: that fix's verdict and the decision as they were; nothing once another fix arrived. */
-  | { type: 'unjudge'; id: string; fixAt?: string; judged: FixVerdict; made?: Decision; verdict?: FixVerdict; decision?: Decision }
+  /** A fix verdict: that fix's verdict and the decision as they were; nothing once another fix arrived, or another press (`judgedAt`). */
+  | { type: 'unjudge'; id: string; fixAt?: string; judged: FixVerdict; judgedAt?: string; made?: Decision; was?: Pick<Fix, 'verdict' | 'judgedAt'>; decision?: Decision }
 
 /** `review` is the same object when nothing changed. */
 export type Result = { review: Review; undo?: Undo }
@@ -57,6 +57,22 @@ export const decidedAt = (f: Pick<Finding, 'decision' | 'undoneAt'>) => (time(f.
  *  with when each was made, not decidedAt: an undo took back another decision than `b`, so it never beats it, however late it was pressed. */
 export const outlasts = (a: Decision | undefined, b: Decision | undefined) => (compareSaid(a, b) || cmp(time(a?.sentAt), time(b?.sentAt))) >= 0
 export const unchanged = (now: Said | undefined, made: Said | undefined) => compareSaid(now, made) === 0
+const decisionMark = (d: Decision | undefined) => d ? `${d.at}|${textTag(JSON.stringify([d.state, d.choice, d.reason, d.text]))}` : ''
+/** The fix verdict `f` holds as Finding.undid names it: that one press. */
+const verdictMark = ({ fix }: Finding) => (fix?.verdict ? `${fix.verdict}@${fix.judgedAt ?? fix.at ?? ''}` : '')
+/** Whether undo took back, in `f`, the decision or the fix verdict `g` holds, and `g`'s side has not seen that: a submission
+ *  that lands late, or another tab's copy. The one rule for what arrives but is not news (merge.ts mergeReview, for the tab and
+ *  for the worker's write alike). An older build's undo says only when it was (undoneAt): a decision made before that, and not the
+ *  one it left, is the one it took back, with the 다시 열기 that made it. Not when the one both came from (`base`) is gone from `f`
+ *  and is not `g`'s: that is the one it took back. */
+export const tookBack = (f: Finding, g: Finding, base?: Finding) => {
+  const undone = (mark: string | undefined) => !!mark && !!f.undid?.includes(mark) && !g.undid?.includes(mark)
+  const another = !!base?.decision && !unchanged(f.decision, base.decision) && !unchanged(g.decision, base.decision)
+  const older = !another && !f.undid && !!g.decision && !unchanged(f.decision, g.decision) && time(f.undoneAt) > Math.max(time(g.decision.at), time(g.undoneAt))
+  return { decision: older || undone(decisionMark(g.decision)) || undone(g.decision?.at), verdict: (older && g.fix?.verdict === 'reopened' && time(g.fix.judgedAt ?? g.decision!.at) < time(f.undoneAt)) || undone(verdictMark(g)) }
+}
+/** `f` after an undo, remembering `marks` as taken back. The decision it holds now is not one of them. */
+const undid = (f: Finding, was: Finding, marks: string[]): Finding => ({ ...f, undid: [...new Set([...(was.undid ?? []), ...marks])].filter((x) => x && x !== decisionMark(f.decision) && x !== f.decision?.at) })
 /** `f` with decision `d` put back, and when. Where the one it replaces was sent since, the agent has that one: `d` is submitted
  *  only if the agent has it too, and keeps when the newest was sent (fixAnswers). */
 export const putBack = (r: Review, f: Finding, d: Decision | undefined, at?: string): Finding => {
@@ -78,6 +94,11 @@ export const fixAnswers = (fix: Fix, d: Decision) =>
 
 /** The newest send the file holds (review_get_decisions' `read`, which review_attach_fix compares against it). */
 export const newestSent = (r: Pick<Review, 'findings'>) => r.findings.reduce<string | undefined>((m, f) => (f.decision?.sentAt && (m === undefined || f.decision.sentAt > m) ? f.decision.sentAt : m), undefined)
+
+/** A fix's verdict with when it was pressed, or neither. */
+export const judgedAs = (fix: Pick<Fix, 'verdict' | 'judgedAt'> | undefined) => (fix?.verdict ? { verdict: fix.verdict, ...(fix.judgedAt ? { judgedAt: fix.judgedAt } : {}) } : {})
+/** The id one press of Send gets (Review.sends). */
+export const newSend = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
 export function reduce(review: Review, action: Action): Result {
   switch (action.type) {
@@ -105,7 +126,7 @@ export function reduce(review: Review, action: Action): Result {
     case 'restore': {
       const by = new Map(action.entries.map((e) => [e.id, e]))
       const ids = new Set(review.findings.filter((f) => by.has(f.id) && unchanged(f.decision, by.get(f.id)!.made)).map((f) => f.id))
-      return { review: ids.size ? withFindings(review, ids, (f) => (unchanged(by.get(f.id)!.decision, by.get(f.id)!.made) ? f : putBack(review, f, by.get(f.id)!.decision, action.at))) : review }
+      return { review: ids.size ? withFindings(review, ids, (f) => (unchanged(by.get(f.id)!.decision, by.get(f.id)!.made) ? f : undid(putBack(review, f, by.get(f.id)!.decision, action.at), f, [decisionMark(f.decision)]))) : review }
     }
     case 'ask': {
       const text = action.text.trim()
@@ -138,24 +159,26 @@ export function reduce(review: Review, action: Action): Result {
       // Only this finding: another one put back while a newer hand-off is on its way stays a draft (see choose above).
       const next = settled(withFindings(review, new Set([f.id]), (x) => ({
           ...x,
-          fix: { ...x.fix!, verdict: action.verdict },
+          fix: { ...x.fix!, verdict: action.verdict, judgedAt: action.at },
           ...(reopened && x.decision ? { decision: { state: x.decision.state, ...(x.decision.reason ? { reason: x.decision.reason } : {}), ...(x.decision.text ? { text: x.decision.text } : {}), ...(x.decision.choice ? { choice: x.decision.choice } : {}), at: action.at, ...(x.decision.sentAt ? { sentAt: x.decision.sentAt } : {}) } } : {})
       })), f.id)
-      return { review: next, undo: { type: 'unjudge', id: f.id, fixAt: f.fix.at, judged: action.verdict, made: next.findings.find((x) => x.id === f.id)?.decision, verdict: f.fix.verdict, decision: f.decision } }
+      return { review: next, undo: { type: 'unjudge', id: f.id, fixAt: f.fix.at, judged: action.verdict, judgedAt: action.at, made: next.findings.find((x) => x.id === f.id)?.decision, was: { verdict: f.fix.verdict, judgedAt: f.fix.judgedAt }, decision: f.decision } }
     }
     case 'unjudge': {
       const f = review.findings.find((x) => x.id === action.id)
-      if (!f?.fix || f.fix.at !== action.fixAt || f.fix.verdict !== action.judged || !unchanged(f.decision, action.made)) return { review }
-      const { verdict: _v, ...fix } = f.fix
-      const back = { ...f, fix: action.verdict ? { ...fix, verdict: action.verdict } : fix }
+      if (!f?.fix || f.fix.at !== action.fixAt || f.fix.verdict !== action.judged || (f.fix.judgedAt ?? action.judgedAt) !== action.judgedAt || !unchanged(f.decision, action.made)) return { review }
+      const { verdict: _v, judgedAt: _j, ...fix } = f.fix
+      const back = { ...f, fix: { ...fix, ...judgedAs(action.was) } }
       // An OK left the decision alone: only 다시 열기 made one to put back.
-      return { review: settled(withFindings(review, new Set([f.id]), () => (action.judged === 'reopened' ? putBack(review, back, action.decision, action.at) : back)), f.id) }
+      const next = action.judged === 'reopened' ? putBack(review, back, action.decision, action.at) : back
+      return { review: settled(withFindings(review, new Set([f.id]), () => undid(next, f, [verdictMark(f), action.judged === 'reopened' ? decisionMark(f.decision) : ''])), f.id) }
     }
     case 'submit':
       return {
         review: {
           ...review,
           status: 'submitted',
+          ...(action.send ? { sends: [...(review.sends ?? []), action.send].slice(-SENDS) } : {}),
           // A finding seen outside the change keeps no decision (one an older build let it take is dropped here).
           findings: review.findings.map((f) => {
             if (!f.decision) return f
@@ -163,7 +186,7 @@ export function reduce(review: Review, action: Action): Result {
             // Sent now (a new decision, or one whose fix was sent back, which 다시 열기 left unsubmitted): a fix that read the decisions before this does not answer it.
             const sentAt = !f.decision.submitted ? { sentAt: action.at } : {}
             const decision = { ...f.decision, submitted: true as const, ...sentAt }
-            if (needsDecision(f)) return { ...f, decision, ...(f.fix && !handedOver(review, f) && !fixAnswers(f.fix, decision) ? { fix: { ...f.fix, verdict: 'reopened' as const } } : {}) }
+            if (needsDecision(f)) return { ...f, decision, ...(f.fix && !handedOver(review, f) && !fixAnswers(f.fix, decision) ? { fix: f.fix.verdict === 'reopened' ? f.fix : { ...f.fix, verdict: 'reopened' as const, judgedAt: action.at } } : {}) }
             const { decision: _drop, ...rest } = f
             return rest
           })
@@ -289,6 +312,16 @@ export const submissionKey = (r: Review) =>
     .sort()
     .join(',')
 
+/** What a hand-off of `r` still tells an agent, once its submission's decisions may have been undone since the key `was`: the key
+ *  now, or undefined when nothing is left of it (no decision or comment, or no more than the last hand-off told; asked again: no
+ *  answer owed). */
+export function stillToSend(r: Review, was: string, again?: boolean): string | undefined {
+  const { delivering: _d, ...now } = r
+  const key = submissionKey(now)
+  const newNotes = now.notes.some((note) => !r.handoff || note.at > r.handoff.at)
+  return (again ? unfixed(now).length : newNotes || (key !== KEY_V && (key === was || !r.handoff || compareSubmission(now, r.handoff.key).changed))) ? key : undefined
+}
+
 /** The entries of a hand-off's key `sent`, or undefined when an older key reads more than one way. A reopened fix that
  *  was sent and has since been replaced by a newer one is served: only its mark is gone, nothing to send. */
 const sentEntries = (findings: Finding[], sent: string): Entry[] | undefined => {
@@ -360,13 +393,15 @@ export function settled(r: Review, only?: string): Review {
 /** What pressing send now would hand over, against the last hand-off's key (`sent`): `changed` counts the
  *  findings whose decision differs. The agent always gets the whole review file; the count is for the button. */
 export function resend(r: Review, sent: string | undefined): { key: string; changed: number } {
-  const next = reduce(r, { type: 'submit', at: '' }).review
+  return compareSubmission(reduce(r, { type: 'submit', at: '' }).review, sent)
+}
+function compareSubmission(next: Review, sent: string | undefined): { key: string; changed: number } {
   const key = submissionKey(next)
   if (sent === undefined) return { key, changed: 0 }
   // An older key held ids raw and values URI-encoded (v4), had no reasons nor notes on undecided findings (v3), no questions (v2), nor notes and, at first,
   // choices (unversioned, no `=`): rebuild ours the same way, keeping what the person changed after that hand-off.
   // No hand-off time to go by: nothing counts as later, as before (a duplicate is worse than a held send).
-  const after = (at: string) => !!r.handoff && at > r.handoff.at
+  const after = (at: string) => !!next.handoff && at > next.handoff.at
   const later = (f: Finding, handed: boolean) => f.thread.some((e) => e.from === 'human' && (e.handoff !== false) === handed && after(e.at))
   const [v2, v3] = [sent.startsWith('v2;'), sent.startsWith('v3;')]
   const [v4, v5] = [sent.startsWith('v4;'), structured(sent)]
@@ -377,7 +412,7 @@ export function resend(r: Review, sent: string | undefined): { key: string; chan
         .map((f) => entryOf(f, OLD, v2 || v3 || sent.includes('=') || after(f.decision?.at ?? ''), v2 || v3 || later(f, false), v3 || later(f, true), after(f.decision?.at ?? '')))
   // An older build let a finding outside the change keep a decision; submit now drops it, so its old entry is not a change.
   const outside = new Set(v5 || v4 ? [] : next.findings.filter((f) => !needsDecision(f)).map((f) => f.id))
-  const entries = sentEntries(r.findings, sent)
+  const entries = sentEntries(next.findings, sent)
   // An older key that reads more than one way: every finding counts as changed, so nothing goes out or ends on its own
   // (ask again, a finished round), and a press sends it all.
   if (!entries) return { key, changed: Math.max(1, new Set(ours.map((x) => x[0])).size) }

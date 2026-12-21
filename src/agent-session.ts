@@ -8,7 +8,7 @@ import { MCP_NAME } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies, tracesDir, writeAtomic } from './ask-reply'
-import { agentWaiter, asksPerson, deliver, inWorkspace, launch, nothingTyped, readiest, sessionIn, sessionReady, STARTING_MS, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
+import { agentWaiter, asksPerson, deliver, inWorkspace, launch, nothingTyped, readiest, sessionIn, sessionReady, STARTING_MS, stillHolds, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
 import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, IDLE, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun, typable } from './skills'
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
@@ -21,8 +21,8 @@ import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, ledgerKey, type CallUsage, type Source, usageOf } from './cost'
 import type { DirectorStatus, PrWhere, SelectionTrace, SkillsWhere } from './protocol'
 import { isLineNo, isTreePath, parseReview, type Review, textTag } from './format'
-import { sameReview } from './merge'
 import { AGENT_WAIT_S } from './explain'
+import { promptReview, sameReview } from './merge'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf, t } from './i18n'
@@ -128,12 +128,17 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     if (!ws) throw new Error(coded('agent.noWorkspace', { repo: `${github.owner}/${github.repo}`, remote: (await remoteFor(orca, github.repo).catch(() => undefined)) ?? 'none' }))
     return ws
   }
-  /** The review's file, for a prompt to the agent in `ws`: the one the tab is bound to, and only that one. `workspace` names
+  /** The review's file, for a prompt to the agent in `ws`: the one the tab is bound to, and only that one. `read`: the review in
+   *  it as the tab shows it, with the id every prompt names it by (given by a write when it has none), for the check right before
+   *  the prompt goes (stillHolds). One that does not parse cannot be checked then: refused. `workspace` names
    *  its workspace in the prompt when it is not the agent's own (the MCP tools look there by default). */
   const locate = async (panel: string, review: SkillsWhere['review'], github?: PrWhere) => {
     const at = await deps.tabFile(panel, review.tags)
     const ws = await place(panel, github, at.ws)
-    return { ws, file: at.file, text: at.text, workspace: at.ws.path !== ws.path ? at.ws.path : undefined }
+    const r = parseReview(at.text)
+    if (!r.ok) throw new Error(coded('handoff.unreadable'))
+    const { id } = r.review.id ? r.review : await deps.sessionWrite(at.file, (now) => (sameReview(r.review, now) ? now : coded('handoff.otherReview')))
+    return { ws, file: at.file, text: at.text, workspace: at.ws.path !== ws.path ? at.ws.path : undefined, read: { ...r.review, id } }
   }
   // The agent waits for an answer in its terminal (typing there would answer its prompt): the person is taken there.
   const unblock = async (e: unknown): Promise<never> => {
@@ -156,7 +161,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent: runner, state: 'working' }, launched: true }
   })
 
-  async function watchQuestion(ws: Ws, terminalId: string, file: string, findingId: string, requestId: string, panel: string) {
+  async function watchQuestion({ ws, file, read }: Awaited<ReturnType<typeof locate>>, terminalId: string, findingId: string, requestId: string, panel: string) {
     const tag = `agent.ask ${requestId}`
     const waiter = agentWaiter(orca, inWorkspace(ws.id, terminalId))
     const deadline = Date.now() + AGENT_WAIT_S * 1000
@@ -168,7 +173,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
         if (signal.aborted) return
         const disk = await readFile(file, 'utf8')
         const parsed = parseReview(disk)
-        if (!parsed.ok) throw new Error(coded('handoff.otherReview'))
+        if (!parsed.ok || !sameReview(read, parsed.review)) return
         const question = questionIn(parsed.review)
         if (!question) return
         if (question.answeredAt || question.answeredLive) {
@@ -184,6 +189,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
         if (!error || signal.aborted) continue
         const result = await deps.sessionWrite(file, (r) => {
           const now = questionIn(r)
+          if (!sameReview(read, r)) return coded('handoff.otherReview')
           if (!now || now.answeredAt || now.answeredLive || now.error) return r
           return reduce(r, { type: 'requestError', id: findingId, requestId, error }).review
         })
@@ -201,7 +207,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     const { github, prompt, review, findingId, request, terminalId } = unpack(input, panel.id, 'agent.ask')
     const tag = `agent.ask ${request?.id ?? panel.id}`
     let target = terminalId
-    let recorded: string | undefined
+    let recorded: Awaited<ReturnType<typeof locate>> | undefined
+    const holds = (r: Review) => r.findings.some((f) => f.id === findingId && f.explain?.requests.some((q) => q.id === request?.id))
     try {
       const at = review && findingId ? await locate(panel.id, review, github) : undefined
       const ws = at?.ws ?? (await place(panel.id, github))
@@ -213,24 +220,25 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
         if (!target || !agents.some((agent) => agent.terminalId === target)) throw new Error(coded('agent.questionNoSession'))
       }
       // Persist the request after resolving its recipient, before sending text that the agent can answer immediately.
-      const before = at && request ? async () => {
-        const holds = (r: Review) => r.findings.some((f) => f.id === findingId && f.explain?.requests.some((q) => q.id === request.id))
-        const was = parseReview(at.text)
+      const before = at ? async () => {
+        if (!request) return void await stillHolds(at.file, at.read)()
+        if (cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
         const saved = await deps.sessionWrite(at.file, (r) => {
           if (cancelled.has(request.id)) return coded('live.cancelled')
-          if (!was.ok || !sameReview(was.review, r) || !r.findings.some((f) => f.id === findingId)) return coded('agent.findingGone')
-          if (holds(r)) return r
-          return reduce(r, { type: 'request', id: findingId!, request }).review
+          if (!sameReview(at.read, r)) return coded('handoff.otherReview')
+          if (!r.findings.some((f) => f.id === findingId)) return coded('agent.findingGone')
+          return holds(r) ? r : reduce(r, { type: 'request', id: findingId!, request }).review
         })
         if (!holds(saved)) throw new Error(coded('agent.findingGone'))
-        recorded = at.file
+        recorded = at
+        await stillHolds(at.file, at.read, { holds, gone: coded('agent.findingGone') })()
         if (cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
       } : undefined
       const focused = async () => {
         if ((await deps.resolveWorkspace().catch(() => undefined))?.id !== ws.id) await orca.host.call('workspace.open', { workspaceId: ws.id })
         return true
       }
-      const args = at && { path: at.file, findingId, ...(request ? { requestId: request.id } : {}), ...(at.workspace ? { workspace: at.workspace } : {}) }
+      const args = at && { path: at.file, review: promptReview(at.read), findingId, ...(request ? { requestId: request.id } : {}), ...(at.workspace ? { workspace: at.workspace } : {}) }
       const text = args && request
         ? fitQuestion([
           `[Verdict] The reviewer asks about a finding. Call the ${MCP_NAME} MCP tool review_guide if you have not read it, then review_get_explain_requests with ${JSON.stringify(args)} for the full question and finding.`,
@@ -238,14 +246,14 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
           'If those tools are unavailable, answer in this terminal using the excerpt below and the code. Do not change code, commit, push or post to GitHub.',
           fitQuestion(prompt, 1024)
         ].join('\n\n'), 4096)
-        : fitQuestion(at ? `Record your answer with the ${MCP_NAME} MCP tool review_answer { path: ${JSON.stringify(at.file)}, findingId: ${JSON.stringify(findingId)}${at.workspace ? `, workspace: ${JSON.stringify(at.workspace)}` : ''}, text }.\n\n${prompt}` : prompt, 4096)
+        : fitQuestion(args ? `Record your answer with the ${MCP_NAME} MCP tool review_answer using ${JSON.stringify(args)} plus text.\n\n${prompt}` : prompt, 4096)
       const runner = target ? undefined : await orca.settings.get('agentRunner').catch(() => undefined)
       orca.log(`${tag}: delivering in ${ws.id}${target ? ` to ${target}` : ''}${at ? ` for ${at.file}#${findingId}` : ''}`)
       if (!target) await focused()
       const sent = await deliver(orca, ws, text, { anyLive: true, ...(target ? { terminalId: target } : {}), ...(before ? { before } : {}), fixAgent: resolveAgent(runner, 'explain').agent, focused, idleWaitMs: 0 })
       orca.log(`${tag}: accepted by ${sent.agent} ${sent.terminalId} (${sent.path}${sent.queued ? ', queued' : ''})`)
       if (at && findingId && request)
-        void watchQuestion(ws, sent.terminalId, at.file, findingId, request.id, panel.id).catch((e: unknown) => orca.log(`${tag}: watch failed: ${String(e)}`))
+        void watchQuestion(at, sent.terminalId, findingId, request.id, panel.id).catch((e: unknown) => orca.log(`${tag}: watch failed: ${String(e)}`))
       return { ...sent, workspace: { id: ws.id, name: ws.name } }
     } catch (e) {
       orca.log(`${tag}: failed${target ? ` in ${target}` : ''}: ${String(e)}`)
@@ -253,9 +261,10 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       const failure = request && codeOf((e as Error).message) === 'skills.noSession' ? new Error(coded('agent.questionNoSession'))
         : hostCode === 'invalid_params' || hostCode === 'too_large' ? new Error(coded('handoff.notTyped')) : e
       return unblock(failure).catch(async (err: unknown) => {
-        if (recorded && findingId && request) {
+        const at = recorded
+        if (at && findingId && request) {
           const error = cancelled.has(request.id) ? coded('live.cancelled') : err instanceof Error ? err.message : coded('live.noAnswer')
-          await deps.sessionWrite(recorded, (r) => reduce(r, { type: 'requestError', id: findingId, requestId: request.id, error }).review)
+          await deps.sessionWrite(at.file, (r) => sameReview(at.read, r) && holds(r) ? reduce(r, { type: 'requestError', id: findingId, requestId: request.id, error }).review : coded('handoff.otherReview'))
             .catch((writeError: unknown) => orca.log(`${tag}: failure not saved: ${String(writeError)}`))
         }
         throw err
@@ -281,7 +290,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
   // nobody knows whether an ask went (Infinity), only a press asks again.
   const askedAt = new Map<string, number>()
   orca.panels.handle('skills.ask', async (where, { panel }) => {
-    const { ws, file, text, workspace } = await reviewOf(where, panel.id)
+    const { ws, file, text, workspace, read } = await reviewOf(where, panel.id)
     void adopt(file)
     const p = parseReview(text)
     const key = `${where.session}\n${file}\n${p.ok ? ledgerKey(p.review) : ''}`
@@ -298,7 +307,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       if (quiet) await show().catch(nothingTyped)
       // `focused` is asked right before the text goes, so a press shows the workspace only once the session is known to be there.
       // fixAgent is never launched: a terminal is named.
-      const sent = await deliver(orca, ws, askSkillsPrompt(file, where.session, workspace), { terminalId: where.session, fixAgent: '', focused: show, idleWaitMs: 0 })
+      const sent = await deliver(orca, ws, askSkillsPrompt(file, where.session, promptReview(read), workspace), { terminalId: where.session, fixAgent: '', focused: show, idleWaitMs: 0, before: stillHolds(file, read) })
       return { agent: sent.agent, terminalId: sent.terminalId }
     } catch (e) {
       askedAt.set(key, (e as { untyped?: true }).untyped ? was : Infinity)
@@ -307,7 +316,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
   })
   /** The drivers at work, by review file (one each). Kept in Orca's storage too, so a restarted worker takes them over from
    *  the last text sent. `owed`: the untyped skill of run `run` whose prompt is the driver's to send. */
-  type Drive = { ws: Ws; workspace?: string; run?: string; sent?: Sent; owed?: string }
+  type Drive = { ws: Ws; workspace?: string; /** The review's id, for the prompts. */ review?: string; run?: string; sent?: Sent; owed?: string }
   const drives = new Map<string, Drive>()
   /** Runs saved before their file says they run: a worker gone in between leaves a record the next one takes over. */
   const pending = new Map<string, Drive>()
@@ -334,7 +343,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       const file = key.split('\n')[0]
       const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
       // Only the record of the run the file holds: one never written, or an earlier one, would send a skill again.
-      if (p.ok && d.run && p.review.skillRun?.id === d.run) found.push([file, d])
+      if (p.ok && d.run && p.review.skillRun?.id === d.run) found.push([file, { ...d, review: d.review ?? promptReview(p.review) }])
     }
     for (const [file, d] of found) if (!drives.has(file) && !pending.has(file) && !starting.has(file) && !driven.has(d.run!)) drive(file, d, true)
   }
@@ -345,7 +354,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     if (state.run) driven.add(state.run)
     drives.set(file, state)
     void save()
-    const { ws, workspace } = state
+    const { ws, workspace, review } = state
     // A status change in the workspace wakes the driver at once; its 2 s tick stays for the run file,
     // which the agent's MCP calls change mid-turn without a status change.
     const waiter = agentWaiter(orca, inWorkspace(ws.id))
@@ -398,8 +407,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       hold,
       // Each at the state the driver waited for, read again right before the keys; never for a run cancelled meanwhile.
       type: (session, text, still) => typeInto(orca, ws.id, session, text, wanted(idle), still),
-      followUp: (session, name, id, still) => typeInto(orca, ws.id, session, importPrompt(file, name, workspace, id), wanted(idle), still),
-      prompt: (session, name, id, still) => typeInto(orca, ws.id, session, runSkillPrompt(file, name, workspace, id), wanted((s) => idle(s) || s === 'working'), still),
+      followUp: (session, name, id, still) => typeInto(orca, ws.id, session, importPrompt(file, name, review, workspace, id), wanted(idle), still),
+      prompt: (session, name, id, still) => typeInto(orca, ws.id, session, runSkillPrompt(file, name, review, workspace, id), wanted((s) => idle(s) || s === 'working'), still),
       owes: (name, id) => state.owed === name && state.run === id,
       sent: () => state.sent,
       // Not saved: the text does not go (the skill fails), or a restart would send it again.
@@ -488,20 +497,20 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       starting.delete(at.file)
     }
   })
-  const startSkills = async (where: SkillsWhere & { session: string; names: string[]; typed?: string[] }, { ws, file, workspace }: Awaited<ReturnType<typeof reviewOf>>) => {
+  const startSkills = async (where: SkillsWhere & { session: string; names: string[]; typed?: string[] }, { ws, file, workspace, read }: Awaited<ReturnType<typeof reviewOf>>) => {
     // The session first: one still starting is waited for, one that is gone or asks the person is refused, with no run and no
     // change of focus. The run's driver sends everything from here on.
     const live = await sessionReady(orca, ws.id, where.session)
     if (ASKS.has(live.state)) return unblock(asksPerson(live))
     const [first] = where.names
     const typed = where.typed ?? []
-    const state: Drive = { ws, ...(workspace ? { workspace } : {}), run: newRunId(), ...(typed.includes(first) ? {} : { owed: first }) }
+    const state: Drive = { ws, ...(workspace ? { workspace } : {}), review: promptReview(read), run: newRunId(), ...(typed.includes(first) ? {} : { owed: first }) }
     // Saved under the id the file will hold before the file says it runs: a worker gone right after the write leaves a
     // record the next worker takes over (it goes on, or ends with the session gone), never a run nobody drives.
     pending.set(file, state)
     try {
       await store()
-      await deps.sessionWrite(file, (r) => startRun(r, where.session, where.names, typed, state.run))
+      await deps.sessionWrite(file, (r) => (sameReview(read, r) ? startRun(r, where.session, where.names, typed, state.run) : coded('handoff.otherReview')))
     } catch (e) {
       pending.delete(file)
       void save()

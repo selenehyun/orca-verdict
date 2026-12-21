@@ -67,7 +67,7 @@ const handlers = {
     if (q.get('home') === 'remote') throw new Error('\u2063i18n:workspace.remote{"name":"feature","host":"ssh:devbox"}')
     // Two workspaces hold the review (HOME_WS=ambiguous): the person picks this tab's file, and that one binds.
     if (q.get('home') === 'ambiguous' && !chosen) return { choose: ['sample', 'sample-fix'].map((ws) => ({ file: `/Users/me/work/${ws}/.orca/reviews/sample${REVIEW_EXT}`, rel: `.orca/reviews/sample${REVIEW_EXT}`, ws })) }
-    return q.get('home') ? { workspacePath: '/ws/sample' } : {}
+    return q.get('home') ? { file: `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`, workspacePath: '/ws/sample' } : {}
   },
   // The background claude -p list (src/skills.ts listArgs), as slow as measured (about 6.5 s, shortened).
   'skills.list': async () => (await new Promise((r) => setTimeout(r, 2500)), { agent: 'claude', list: SKILLS }),
@@ -145,7 +145,7 @@ globalThis.orca = {
   on: () => disposable,
   // ?wrap=on: Orca's editor typography with word wrap on (the owner's setting), through the real host call.
   host: { has: (n) => n === 'editor.readTypography' && q.get('wrap') === 'on', call: async () => ({ cssFontFamily: 'Menlo, monospace', fontSize: 13, lineHeight: 20, fontLigatures: false, wordWrap: 'on' }) },
-  storage: { get: async (k) => mem[k] ?? null, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), onDidChange: (fn) => (stored.push(fn), disposable) },
+  storage: { get: async (k) => mem[k] ?? null, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
   settings: { get: async (k) => settings[k], set: async (k, v) => void (settings[k] = v), onDidChange: () => disposable },
   plugin: { request: async (name, input) => (handlers[name] ? handlers[name](input) : null), on: (ev, fn) => (((window.__pon ??= {})[ev] ??= []).push(fn), disposable) },
   document: {

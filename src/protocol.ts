@@ -6,6 +6,7 @@ import type { Skill } from './skills'
 import type { ExplainAsk, ExplainResult } from './explain'
 import type { ExplainRequest } from './format'
 import type { InvestigateResult } from './investigator'
+import type { Named } from './merge'
 import type { Cue } from './cursor/cue'
 import type { ScreenState } from './cursor/screen'
 import type { PlanSource, ReviewBrief } from './director'
@@ -23,7 +24,7 @@ export type Uploaded = { upload: string }
 export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
  *  the handler joins them (unpack), whatever the input's declared type says. */
-export type Grows = 'review.reload' | 'review.handoff' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'director.open' | 'director.plan' | 'cursor.trace'
+export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'director.open' | 'director.plan' | 'cursor.trace'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
@@ -82,13 +83,13 @@ declare module 'orca' {
     /** Binds the tab to its review file: the one local file that holds the review with the tab's text. Several: `choose`. */
     'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[]; /** The file the tab was bound to before it lost the binding (handoff.rebind): that file or nothing. */ rebound?: string; /** The file the person picked from `choose`. */ chosen?: string; /** The tab's frame and the number of this bind in it. */ turn?: [string, number] }; output: { workspacePath?: string; /** The worker generation answering (worker.started). */ gen?: string; /** The file it bound (kept by the editor for a rebind). */ file?: string; diskTag?: string; /** Nothing bound: these files all hold the review, and the person picks one (`rel` in workspace `ws`). */ choose?: Candidate[] } }
     /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */
-    'review.again': { input: { tags?: string[] }; output: { ok: true; gen: string } }
+    'review.again': { input: { tags?: string[]; /** The review it was pressed on: refused when the file holds another by now. */ of?: Named } | Uploaded; output: { ok: true; gen: string } }
     /** The text of the tab's bound file on disk, once the tab has it (tags). */
     'review.diskText': { input: { tags?: string[] }; output: { text: string } | Parts }
     /** 에이전트에게 고치게 하기: in the tab's bound file, starts the handoff (it waits for the save, so
      *  it ends later as `handoff.done`): the session that wrote it, resumed, or a new agent. Once per submission. */
-    'review.handoff': { input: { /** Fingerprints of the texts the tab last had from disk (editor/sync.ts diskTags): which copy it is. */ tags?: string[]; submitted?: { text: string; base: string }; /** 수정 n건 다시 요청: the same decisions once more. */ again?: true; /** Sends a submission whose delivery is unknown again, on purpose. */ resend?: true } | Uploaded; output: { file: string; gen: string } }
     'review.reload': { input: { title: string; findingIds: string[]; id?: string; draft?: string } | Uploaded; output: { text: string; backup?: string } | Parts }
+    'review.handoff': { input: { /** This press of Send (Review.sends). */ send?: string; /** Fingerprints of the texts the tab last had from disk (editor/sync.ts diskTags): which copy it is. */ tags?: string[]; submitted?: { text: string; base: string }; /** 수정 n건 다시 요청: the same decisions once more. */ again?: true; /** With `again`: the review it was pressed on, as in review.again. */ of?: Named; /** Sends a submission whose delivery is unknown again, on purpose. */ resend?: true } | Uploaded; output: { file: string; gen: string } }
     /** One piece of a request input too big for one message (editor/pending.ts sent); the first gets its token back. */
     'upload.part': { input: { token?: string; name: Grows; text: string }; output: { token: string } }
     /** Shows the handoff agent's terminal. */

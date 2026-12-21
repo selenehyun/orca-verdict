@@ -6,19 +6,20 @@ import { REVIEW_EXT, MCP_NAME } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
-import { type Handoff, type HandoffResult, parseReview, type Review, serializeReview, textTag } from './format'
+import { type Handoff, type HandoffResult, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
 import { coded, codeOf } from './i18n'
 import type { Grows, Uploaded } from './protocol'
 import { ASKS, IDLE, typable } from './skills'
-import { mergeReview, sameReview } from './merge'
-import { canAskAgain, handedOver, needsDecision, reduce, resend, submissionKey } from './decisions'
+import { mergeReview, type Named, promptReview, sameFinding, sameReview } from './merge'
+import { canAskAgain, handedOver, needsDecision, newSend, resend, stillToSend, submissionKey } from './decisions'
 import { ToolError, updateReview } from '../mcp/tools'
 
-/** The one prompt every fixing agent gets. Short and stable: the review file says the rest. */
-export const FIX_PROMPT = (file: string) =>
+/** The one prompt every fixing agent gets. Short and stable: the review file says the rest. It names the review, not only the
+ *  file: a prompt may wait in the agent's queue, and review_get_decisions refuses when another review has the file by then. */
+export const FIX_PROMPT = (file: string, id?: string) =>
   [
     `The human finished judging the code review ${file}.`,
-    `Call the ${MCP_NAME} MCP tool review_get_decisions with { path } for that file.`,
+    `Call the ${MCP_NAME} MCP tool review_get_decisions with { path${id ? `, review: "${id}"` : ''} } for that file. ${id ? 'Pass the same path and review to every other Verdict tool you call for it. ' : ''}If one says the file holds another review now, stop and tell the human.`,
     'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones. Leave one that already has "fixed" alone, unless its fixVerdict is "reopened": the owner sent that fix back or changed the decision since, so answer it again.',
     'Read every comment: answer questions with review_answer; apply instructions and notes when you fix that finding.',
     'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). For a finding with decision.choice pass choice with the fix or the noChange: the option you applied, verbatim. Pass read: the read value review_get_decisions returned. Pass status "done" with the last one, or with fixes [] when nothing is accepted.',
@@ -102,19 +103,34 @@ export async function newestReviewFile(root: string, nested: string[] = []): Pro
 
 /** Puts the editor's submitted review on disk, so the agent reads it without the person pressing ⌘S.
  *  `base` is the file as the editor last loaded it: when the disk moved on since (an agent answered
- *  meanwhile), the two are merged by id as editor/sync.ts does, never overwritten. */
-export async function writeSubmitted(file: string, mine: string, base: string): Promise<Review> {
+ *  meanwhile), the two are merged by id as editor/sync.ts does, never overwritten. Once the file holds submission `send` it is
+ *  written: asked again, nothing of it taken away since comes back. */
+export async function writeSubmitted(file: string, mine: string, base: string, send?: string): Promise<Review> {
   const [b, m] = [parseReview(base), parseReview(mine)]
   if (!b.ok || !m.ok) throw new Error(coded('handoff.notSubmitted'))
   const baseText = serializeReview(b.review)
   // Through updateReview: an agent write landing while this one is made is merged too, not overwritten.
-  // Submitted, whatever the agent's status said meanwhile: its `done` answered the decisions before these. A decision another
-  // tab made meanwhile goes along (a draft left in the file would hold the hand-off: handOff's `ready`).
+  // Submitted, whatever the agent's status said meanwhile: its `done` answered the decisions before these. Only the decisions
+  // this submission carries go: one another tab saved meanwhile stays the draft it is, and one undone since stays undone (mergeReview).
   return updateReview(file, (disk) => {
     if (!sameReview(b.review, disk)) throw new Error(coded('handoff.otherReview')) // a new round took the file: nothing is written
-    return serializeReview(disk) === baseText ? m.review : reduce(mergeReview(b.review, disk, m.review), { type: 'submit', at: new Date().toISOString() }).review
+    if (send && disk.sends?.includes(send)) return disk
+    const merged: Review = serializeReview(disk) === baseText ? m.review : { ...mergeReview(b.review, disk, m.review), status: 'submitted' }
+    const kept = <T extends { id: string; text?: string }>(before: T[], sent: T[], written: T[]) =>
+      sent.every((x) => before.some((y) => y.id === x.id && y.text === x.text) || written.some((y) => y.id === x.id && y.text === x.text))
+    const lost = m.review.findings.some((f) => {
+      const was = b.review.findings.find((x) => sameFinding(x, f))
+      const now = merged.findings.find((x) => sameFinding(x, f))
+      return (!now && !!f.decision && JSON.stringify(f.decision) !== JSON.stringify(was?.decision)) ||
+        (!!f.fix?.verdict && f.fix.judgedAt !== was?.fix?.judgedAt && f.fix.at !== now?.fix?.at) ||
+        !kept(was?.thread ?? [], f.thread, now?.thread ?? []) ||
+        !kept(was?.explain?.requests ?? [], f.explain?.requests ?? [], now?.explain?.requests ?? []) ||
+        !kept(was?.explain?.answers ?? [], f.explain?.answers ?? [], now?.explain?.answers ?? [])
+    })
+    if (lost || !kept(b.review.notes, m.review.notes, merged.notes)) throw new Error(coded('handoff.notSubmitted'))
+    return send && !merged.sends?.includes(send) ? { ...merged, sends: [...(merged.sends ?? []), send].slice(-SENDS) } : merged
   }).catch((e: unknown) => {
-    if (e instanceof Error && codeOf(e.message) === 'handoff.otherReview') throw e
+    if (e instanceof Error && (codeOf(e.message) === 'handoff.otherReview' || codeOf(e.message) === 'handoff.notSubmitted')) throw e
     const detail = e instanceof ToolError ? undefined : e instanceof Error ? e.message : String(e)
     throw new Error(coded('handoff.notSubmitted', detail ? { detail } : undefined))
   })
@@ -124,6 +140,16 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function readReview(file: string): Promise<Review | undefined> {
   const r = parseReview(await readFile(file, 'utf8').catch(() => ''))
   return r.ok ? r.review : undefined
+}
+/** The check right before a prompt about a review goes out (deliver's `before`), for every such prompt: `file` still holds review
+ *  `of`, and what the prompt is about (`holds`, else `gone` says why not). Not confirmed is not sent. */
+export const stillHolds = (file: string, of: Named, o: { holds?: (r: Review) => boolean; gone?: string; pollMs?: number } = {}) => async () => {
+  // Read once more: another program may be half way through writing it.
+  const now = (await readReview(file)) ?? (await sleep(o.pollMs ?? 1000), await readReview(file))
+  if (!now) throw new Error(coded('handoff.unreadable'))
+  if (!sameReview(of, now)) throw new Error(coded('handoff.otherReview'))
+  if (o.holds && !o.holds(now)) throw new Error(o.gone)
+  return now
 }
 
 export type HandoffOptions = {
@@ -138,13 +164,16 @@ export type HandoffOptions = {
   /** Neither a submission nor `again` came with the request: a tab of an older build, whose ask-again and unsaved
    *  hand-off look the same. With nothing new on disk it is refused at once (handoff.olderTab) instead of waiting. */
   older?: boolean
-  /** The submission as written (writeSubmitted): another review in the file since is not handed over. */
-  of?: Review
+  /** The submission as written (writeSubmitted), so there is no save to wait for: a draft in the file is of a later press or
+   *  another tab. With `again`, the review it was pressed on. Another review in the file since is not handed over. */
+  of?: Named
   /** What it waits for; `terminalId` is the agent's terminal when it waits for the person there. */
   say?: (text: string, wait?: { terminalId: string; agent: string }) => void
+  /** This press of Send (Review.sends): whose the mark and the record are. An older tab names none. */
+  send?: string
   /** The person sends again a submission whose delivery is unknown (a worker went away mid-way), knowing the agent may have it. */
   resend?: boolean
-  /** Given the review as it is on disk once ready, the one about to be handed over (the worker writes its decisions to the ledger). */
+  /** Writes the review's submitted decisions to the ledger. */
   record?: (r: Review) => Promise<unknown>
 }
 export type { HandoffResult }
@@ -156,8 +185,9 @@ const RESUMABLE = new Set(['claude', 'codebuddy', 'codex', 'qoder', 'qoder-cn', 
  *  out once more only when the agent stopped with answers still owed (canAskAgain), never while it works on them. */
 export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: HandoffOptions): Promise<HandoffResult> {
   const poll = o.pollMs ?? 1000
-  // The worker wrote the submitted review first (writeSubmitted); an older editor still waits for ⌘S here.
+  // The worker wrote the submitted review first (writeSubmitted, `of`); an older editor still waits for ⌘S here.
   let review = await readReview(file)
+  if (!review) throw new Error(coded('handoff.unreadable'))
   // Asked again: the file holds nothing the agent did not get, so there is no save to wait for. Else it must hold a
   // submission the agent did not get: every decision submitted (a draft an older tab saved before its press is not one,
   // and its key would leave the draft out), and something new against the last hand-off.
@@ -166,24 +196,20 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
   const ready = (r: Review) => (o.again ? r.status === 'submitted' || got(r) : r.status !== 'open' && !drafts(r) && !got(r))
   if (o.older && review && got(review)) throw new Error(coded('handoff.olderTab'))
   const other = (r: Review | undefined) => !!o.of && !!r && !sameReview(o.of, r)
-  for (const end = Date.now() + (o.saveWaitMs ?? 10 * 60_000); !other(review) && (!review || !ready(review)); review = await readReview(file)) {
+  for (const end = Date.now() + (o.saveWaitMs ?? 10 * 60_000); !other(review) && (!review || !((o.of && !o.again) || ready(review))); review = await readReview(file)) {
     if (Date.now() > end) throw new Error(coded('handoff.notSubmitted'))
     await sleep(poll)
   }
   if (!review || other(review)) throw new Error(coded('handoff.otherReview'))
   // The file is written only while it holds the review handed over.
-  const handed = review
+  let handed = review
   const update = (change: (now: Review) => Review) => updateReview(file, (now) => {
     if (!sameReview(handed, now)) throw new Error(coded('handoff.otherReview'))
     return change(now)
   })
-  const before = async () => {
-    const now = await readReview(file)
-    if (now && !sameReview(handed, now)) throw new Error(coded('handoff.otherReview'))
-  }
   await o.record?.(handed)
   const last = review.handoff
-  const key = submissionKey(review) // also when it goes out again after an older build's hand-off: never that build's key
+  let key = submissionKey(review) // also when it goes out again after an older build's hand-off: never that build's key
   if (last && got(review)) {
     if (!canAskAgain(review, last, Date.now())) return { ...last, file, already: true }
     const { agents } = await orca.host.call('agents.list', { workspaceId: ws.id })
@@ -197,25 +223,55 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
   const was = review.delivering
   if (was && !resend(review, was.key).changed && !o.resend) throw new Error(coded('handoff.unknown'))
   // Marked first, so a worker gone mid-way leaves the file saying so: a mark that cannot be saved sends nothing.
-  await update((now) => ({ ...now, delivering: { key, gen: WORKER_GEN } }))
+  // The mark is this submission's from here on, and only while it is (looked at inside each write) is it changed, cleared or
+  // turned into the record: another window's submission, or another worker's, may have taken its place.
+  const send = o.send ?? newSend()
+  const same = (a: Review['delivering'], b: Review['delivering']) => JSON.stringify(a) === JSON.stringify(b)
+  const own = (r: Review) => !!r.delivering && r.delivering.gen === WORKER_GEN && r.delivering.send === send && r.delivering.key === key
+  const mark = (r: Review, k: string): Review => ({ ...r, delivering: { key: k, gen: WORKER_GEN, send } })
+  handed = await update((now) => {
+    if (!same(now.delivering, was)) throw new Error(coded('handoff.unknown'))
+    return mark(o.again && !now.sends?.includes(send) ? { ...now, sends: [...(now.sends ?? []), send].slice(-SENDS) } : now, key)
+  }) // given an id by this write at the latest: told by it from here on
+  const selector = promptReview(handed)
   const unmark = ({ delivering: _d, ...now }: Review) => now
-  const base = { at: new Date().toISOString(), workspace: ws.name, key }
-  const sent = await deliver(orca, ws, FIX_PROMPT(file), { ...o, before, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) }).catch(async (e: unknown) => {
+  /** The last look: the wait for the agent can be minutes, and what was undone meanwhile does not go as decided. */
+  const before = async () => {
+    const look = (now: Review) => {
+      if (!own(now)) throw new Error(coded('handoff.unknown'))
+      const left = stillToSend(now, key, o.again)
+      if (left === undefined) throw new Error(coded('handoff.nothingLeft'))
+      return left
+    }
+    const now = await stillHolds(file, handed, { pollMs: poll })()
+    let next = look(now)
+    handed = next === key ? now : await update((r) => mark(r, (next = look(r))))
+    key = next
+  }
+  const at = new Date().toISOString()
+  const sent = await deliver(orca, ws, FIX_PROMPT(file, selector), { ...o, before, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) }).catch(async (e: unknown) => {
     // Nobody knows whether it went (Orca's answer was lost): the mark stays, and the person confirms before it goes again.
     if (!(e as { untyped?: true }).untyped) {
       orca.log(`handoff: ${String(e)}`)
       throw new Error(coded('handoff.unknown'))
     }
     // Not delivered (refused, nobody to take it): an earlier unknown mark stays; this run's own goes.
-    await update((now) => (was ? { ...now, delivering: was } : unmark(now))).catch(() => undefined)
+    // A file that could not be read is tried a few times more: a mark left in it would say the agent may have this.
+    for (let tries = (e as Error).message === coded('handoff.unreadable') ? 5 : 1; tries--; ) {
+      if (await update((now) => (!own(now) ? now : was ? { ...now, delivering: was } : unmark(now))).then(() => true, () => false)) break
+      if (tries) await sleep(poll)
+    }
     throw e
   })
-  const handoff: Handoff = { ...base, ...sent }
+  const handoff: Handoff = { at, workspace: ws.name, key, send, ...sent }
 
   // Recorded on disk (the editor merges it in like any outside write), so a reopen shows it; an agent write
   // meanwhile (it may already be answering) is kept.
   // The prompt is already delivered: a file that cannot be written now (invalid, too large) only loses the record.
-  await update((now) => ({ ...unmark(now), handoff })).catch(() => undefined)
+  await update((now) => {
+    if (!own(now)) throw new Error(coded('handoff.unknown'))
+    return { ...unmark(now), handoff }
+  }).catch(() => undefined)
   return { ...handoff, file }
 }
 
@@ -224,7 +280,7 @@ export type DeliverOptions = Pick<HandoffOptions, 'fixAgent' | 'focused' | 'poll
   sessionId?: string
   agent?: string
   /** Asked once the agent is ready, right before it gets the prompt: a rejection sends nothing. */
-  before?: () => Promise<void>
+  before?: () => Promise<unknown>
   /** Without a sessionId: any agent live in the workspace's terminals first (the newest, an idle one preferred). */
   anyLive?: boolean
   /** Only the agent in this terminal (the session the person chose): waited for while it starts, refused when gone, never sent elsewhere. */
@@ -253,6 +309,8 @@ const codeOfCall = (e: Error) => String((e as { code?: unknown }).code)
  *  closed, the focus moved): handoff.notTyped. */
 export async function typeInto(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, text: string, takes = (state?: string) => !state || !ASKS.has(state), still?: () => Promise<boolean>): Promise<void> {
   if (still && !(await still().catch(nothingTyped))) return nothingTyped(asksPerson({ terminalId, agent: null }))
+  // shortcut: the file can still change between the last look at it (`still`, deliver's `before`) and the keys, while Orca lists the
+  // agents; the prompt names its review and the tools refuse another. Look again after the list if that is ever seen.
   const { agents } = await orca.host.call('agents.list', { workspaceId }).catch(nothingTyped)
   const now = agents.find((a) => a.terminalId === terminalId)
   if (!takes(now?.state)) return nothingTyped(now ? asksPerson(now) : new Error(coded('skills.noSession')))

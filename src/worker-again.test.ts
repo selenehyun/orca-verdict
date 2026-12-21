@@ -1,6 +1,7 @@
 // 다시 리뷰 요청: a finished round asks the agent session that wrote it for the next one, once, and the new
 // round (linked to the earlier one, decisions carried by the ledger) opens by itself.
 import { REVIEW_EXT } from './build.mjs'
+import { writeFileSync } from 'node:fs'
 import { mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
@@ -118,6 +119,7 @@ test('a re-review agent that waits for input, then exits without the review: the
   worker = await mountWorker(main, { host })
   const review = { title: 'Y', findingIds: ['caps'], tags: await tagsOf(first.path) }
   await worker.request('review.bind', review, { panel: 'review-tour' })
+  await assert.rejects(worker.request('review.again', { ...review, of: { id: 'round-0', title: 'Y', findings: [] } }, { panel: 'review-tour' }), /handoff\.otherReview/)
   await worker.request('review.again', review, { panel: 'review-tour' })
   type Item = { text: string; tone?: string; tooltip: string }
   const last = () => host.callsOf('statusBar.update').at(-1) as Item | undefined
@@ -301,7 +303,7 @@ test('a review with no id, in a file whose name is no id: the next round gets an
   const id = `1-${(await git('rev-parse', 'HEAD')).trim().slice(0, 12)}`
   const typed = host.callsOf('terminal.sendText') as { text: string }[]
   assert.equal(typed.length, 1)
-  assert.ok(typed[0]!.text.includes(`review_create with id "${id}", with the same`), typed[0]!.text)
+  assert.match(typed[0]!.text, new RegExp(`review_create with id "${id}" and previous "review-\\d{14}-[0-9a-f]{6}" \\(the earlier round\\), with the same`))
   const last = () => (host.callsOf('statusBar.update').at(-1) as { text: string }).text
   assert.match(last(), /다시 리뷰하는 중/)
   await call(root, 'review_create', { id, title: 'N2', repo: { base: 'main', head: 'feature' }, findings: [] })
@@ -340,15 +342,16 @@ test('rounds whose file names differ only in letter case write two files; one th
   }))
   // The test host has one panel: it is the tab of the file picked last.
   const press = async (n: number) => {
-    const { chosen: _chosen, ...tab } = tabs[n]!
-    await worker!.request('review.bind', tabs[n]!)
+    const { chosen, ...was } = tabs[n]!
+    const tab = { ...was, tags: await tagsOf(chosen) } // the first round gave the file its id
+    await worker!.request('review.bind', { ...tab, chosen })
     await worker!.request('review.again', tab)
   }
   const ids = () => (host.callsOf('terminal.sendText') as { text: string }[]).map((x) => /review_create with id "([^"]+)"/.exec(x.text)![1])
   const head = (await git('rev-parse', 'HEAD')).trim().slice(0, 12)
   await press(0)
   await until(() => ids().length === 1, 'the first prompt')
-  await worker.request('review.status', { text: 'progress', tone: 'neutral', review: { title: 'Foo one', findingIds: ['caps'], tags: tabs[0]!.tags } })
+  await worker.request('review.status', { text: 'progress', tone: 'neutral', review: { title: 'Foo one', findingIds: ['caps'], tags: await tagsOf(tabs[0]!.chosen) } })
   assert.match((host.callsOf('statusBar.update').at(-1) as { text: string }).text, /다시 리뷰하는 중/)
   await press(1)
   await until(() => ids().length === 2, 'the second prompt')
@@ -366,4 +369,30 @@ test('rounds whose file names differ only in letter case write two files; one th
   await press(0)
   await until(() => ids().length === 4, 'another round, not the one the other file waits for')
   assert.deepEqual(ids().slice(2), [`foo-one-${head}`, `Foo-one-${head}-2`])
+})
+
+test('another review that takes the file while the re-review looks for its session: no next round is asked for', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const first = await call(root, 'review_create', { id: 'self-review-pr-3-0118077b9695', title: 'Z', repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: 's-review' } })
+  const made = parseReview(await readFile(first.path, 'utf8'))
+  if (!made.ok) throw new Error(made.errors.join('\n'))
+  const round = finished(made.review, 's-review')
+  await writeFile(first.path, serializeReview(round))
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false },
+      'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
+      'statusBar.update': { ok: true },
+      'agents.list': () => (writeFileSync(first.path, serializeReview({ ...round, id: 'other' })), { agents: [{ terminalId: 't-review', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-review' }] }),
+      'terminal.sendText': { accepted: true }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  const review = { title: 'Z', findingIds: ['caps'], tags: await tagsOf(first.path) }
+  await worker.request('review.bind', review, { panel: 'review-tour' })
+  await worker.request('review.again', review, { panel: 'review-tour' })
+  await until(() => worker!.posts.some((p) => p.event === 'review.againEnded'), 'the job ends')
+  assert.match(JSON.stringify(worker.posts.filter((p) => p.event === 'review.againEnded')), /handoff\.otherReview/)
+  assert.equal(host.callsOf('terminal.sendText').length, 0)
 })

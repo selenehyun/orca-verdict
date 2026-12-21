@@ -248,7 +248,7 @@ if (flow) {
   const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
   process.exit(status)
 }
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
 await sleep(4000)
 if (process.argv[5] === 'finish-dialog') {
   const assert = (await import('node:assert/strict')).default
@@ -2223,6 +2223,124 @@ if (process.argv[5] === 'restart') {
   console.log(`PASS: a ${how} inside the sweeping highlight took over without a replay (${forms.join(' → ')}), one response (${inst.join(', ')})`)
   process.exit(0)
 }
+async function legacySubmission(check) {
+  // An old kept submission predates per-file storage. Display its words without adding a comment to the new tab.
+  const sample = `sample${REVIEW_EXT}`
+  const review = { ...JSON.parse(readFileSync(join(root, 'examples', sample), 'utf8')), id: 'legacy-copy' }
+  const before = review.findings.find((f) => f.id === 'magic-retries')
+  const after = { ...before, thread: [...before.thread, { id: 'old-question', from: 'human', text: 'Was the retry limit measured?', at: '2026-12-17T10:00:00Z' }] }
+  const seed = { 'cursor.tutorial': 'done', 'sent:legacy-copy@older': { of: review, was: [before], sent: [after] } }
+  const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    sessionStorage.setItem('mem', ${JSON.stringify(JSON.stringify(seed))})
+    const fetchPage = window.fetch
+    window.fetch = (url, ...args) => url === ${JSON.stringify('./' + sample)}
+      ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify(review))}))
+      : fetchPage(url, ...args)
+  })()` })
+  await cdp('Page.navigate', { url: `${site}/index.html?file=${sample}&level=off&mode=unified&home=1&persist=1` })
+  const boxes = () => ev(`[...document.querySelectorAll('.gh-lost textarea')].filter((box) => box.readOnly).map((box) => box.value)`).catch(() => [])
+  for (let i = 0; i < 40 && (await boxes()).length === 0; i++) await sleep(250)
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+  const text = await boxes()
+  check(text.some((value) => value.includes('Was the retry limit measured?')), `a legacy submission is available as copyable text (${JSON.stringify(text)})`)
+  check(await ev(`!JSON.stringify(window.__doc ?? window.__text).includes('old-question')`), 'a legacy submission never puts its comment back into the tab')
+  await ev(`(() => {
+    const original = window.__text
+    const handlers = window.__handlers
+    handlers['review.diskText'] = async () => ({ text: original })
+    handlers['review.handoff'] = async () => { window.__sending = true; return { gen: 'shot-worker' } }
+    document.querySelector('[data-anchor="bar.send"]').click()
+    document.querySelector('.summary button.primary').click()
+  })()`)
+  for (let i = 0; i < 40 && !(await ev('!!window.__sending')); i++) await sleep(250)
+  check(await ev('!!window.__sending'), 'the submission can be interrupted before its write')
+  await ev(`window.__replace('{')`)
+  const recovery = () => ev(`!!document.querySelector('.hintbar:has(code[title]) button')`)
+  for (let i = 0; i < 40 && !(await recovery()); i++) await sleep(250)
+  check(await recovery(), 'a broken disk write offers recovery')
+  await ev(`window.__pon['handoff.done'].forEach((f) => f({ error: 'Delivery failed' }))`)
+  for (let i = 0; i < 40 && !(await ev('window.__doc?.review?.sends?.length > 0')); i++) await sleep(250)
+  await ev(`(() => {
+    window.__handlers['review.reload'] = ({ draft }) => { window.__backedUp = JSON.parse(draft); return { text: draft } }
+    document.querySelector('.hintbar:has(code[title]) button')?.click()
+  })()`)
+  check(await ev(`window.__backedUp?.sends?.length === 1`), 'restoring a failed submission keeps the disk recovery action and the unsaved draft')
+}
+async function noteSubmission(check, stale) {
+  bundle('src/format.ts', 'src/gh-model.ts')
+  const { parseReview, textTag } = await import(join(OUT, 'rd', 'format.mjs'))
+  const { diffSource } = await import(join(OUT, 'rd', 'gh-model.mjs'))
+  const parsed = parseReview(readFileSync(join(root, 'examples', `sample${REVIEW_EXT}`), 'utf8'))
+  if (!parsed.ok) throw new Error(parsed.errors.join('\n'))
+  const review = stale === 'refused' ? { ...parsed.review, repo: { ...parsed.review.repo, mergeBase: '1'.repeat(40), headSha: '2'.repeat(40) } } : parsed.review
+  const note = { id: 'held-note', file: 'src/api/retry.ts', line: 1, text: 'Keep the first line of the retry options', at: '2026-12-17T10:00:00Z' }
+  const key = `sent:${JSON.stringify(['/ws/sample', `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`])}@${Date.now().toString(36)}-note`
+  const copy = { of: review, at: note.at, send: 'second-send', last: 'first-send', status: 'submitted', was: [], sent: [], notes: [[], [note]], notesTag: textTag(diffSource(review)) }
+  const seed = { 'cursor.tutorial': 'done', [key]: [key + '.p0-note'], [key + '.p0-note']: JSON.stringify(copy) }
+  const opened = JSON.stringify({ ...review, sends: ['first-send'] })
+  const files = stale === 'moving' ? review.files.map(({ hunks: _hunks, ...file }) => file) : review.files
+  const answer = { id: 'saved-answer', from: 'agent', text: 'The retry limit is five', at: '2026-12-17T10:10:00Z' }
+  const answered = (entry) => JSON.stringify({ ...review, sends: ['first-send'], files, findings: review.findings.map((f) => f.id === 'magic-retries' ? { ...f, thread: [...f.thread, entry] } : f) })
+  const disk = answered(answer)
+  const diskTag = textTag(stale === 'watch' ? disk : answered({ ...answer, text: 'The retry limit is four' }))
+  const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    sessionStorage.setItem('mem', ${JSON.stringify(JSON.stringify(seed))})
+    const fetchPage = window.fetch
+    window.fetch = (url, ...args) => url === './sample${REVIEW_EXT}'
+      ? Promise.resolve(new Response(${JSON.stringify(opened)}))
+      : fetchPage(url, ...args)
+    ${stale ? `Object.defineProperty(window, 'orca', { configurable: true, set(host) {
+      const request = host.plugin.request
+      host.plugin.request = async (name, args) => {
+        if (name === 'review.bind') return { ...await request(name, args), diskTag: ${JSON.stringify(diskTag)} }
+        if (name === 'review.reload') {
+          ${stale === 'refused' ? `return new Promise((_, reject) => { window.__denyReload = () => reject(new Error('Disk reload refused')) })` : `
+            await new Promise((done) => setTimeout(done, 750))
+            ${stale === 'watch' ? `window.__replace(${JSON.stringify(disk)})` : ''}
+            await new Promise((done) => setTimeout(done, 750))
+            window.__reloaded = true
+            return { text: ${JSON.stringify(disk)} }
+          `}
+        }
+        if (name === 'review.refreshDiff') {
+          if (!window.__reloaded) window.__diffBeforeReload = true
+          const result = await request(name, args)
+          window.__hunksRead = result.files.some(f => f.hunks?.length)
+          return result
+        }
+        return request(name, args)
+      }
+      Object.defineProperty(window, 'orca', { value: host, configurable: true, writable: true })
+    } })` : ''}
+  })()` })
+  await cdp('Page.navigate', { url: `${site}/index.html?file=sample${REVIEW_EXT}&level=off&mode=unified&home=1&persist=1${stale === 'moving' || stale === 'refused' || !stale ? '&nohunks=1' : ''}` })
+  const restored = () => ev(`!!window.__doc?.review?.notes?.some(n => n.file === 'src/api/retry.ts' && n.line === 1 && n.text === 'Keep the first line of the retry options')`)
+  if (stale === 'refused') {
+    const gotDiff = () => ev('!!window.__denyReload && !!window.__hunksRead')
+    for (let i = 0; i < 40 && !(await gotDiff()); i++) await sleep(250)
+    check(await gotDiff(), 'diff reading can finish while disk reload is pending')
+    await ev('window.__denyReload()')
+    await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+    for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('.hintbar:has(code[title]) button')`)); i++) await sleep(250)
+    check(!(await restored()) && await ev(`!!document.querySelector('.hintbar:has(code[title]) button') && orca.storage.get(${JSON.stringify(key)}).then(Boolean)`), 'a refused disk reload keeps the submission for later recovery')
+    return
+  }
+  for (let i = 0; i < 40 && !(await restored()); i++) await sleep(250)
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+  check(await restored(), stale === 'watch' ? 'a kept note returns after the watcher applies the disk snapshot' : 'a note on the same diff returns to its original line after hunks load')
+  if (stale) check(await ev(`window.__doc?.review?.findings.find(f => f.id === 'magic-retries')?.thread.at(-1)?.text === 'The retry limit is five'`), 'the saved answer survives restoring a kept note from a stale tab')
+  if (stale === 'moving') check(await ev('window.__hunksRead && !window.__diffBeforeReload'), 'hunks at a moving ref are read after the disk snapshot')
+}
+if (process.argv[5] === 'legacy-submission') {
+  const check = (ok, what) => { if (!ok) throw new Error(what); console.log('ok  ', what) }
+  await legacySubmission(check)
+  await noteSubmission(check)
+  await noteSubmission(check, 'answer')
+  await noteSubmission(check, 'refused')
+  await noteSubmission(check, 'moving')
+  await noteSubmission(check, 'watch')
+  process.exit(0)
+}
 // Popovers and late answers (node real.mjs quiet sample unified popup): with each popover and the cursor's menu open
 // and the focus dropped on the page, A decides nothing and Esc closes it; a redraw keeps the focus in it. Then an explanation that a
 // check on another finding replaced still lands on its own finding. Exits 1 on the first rule broken.
@@ -2361,7 +2479,20 @@ if (process.argv[5] === 'popup') {
     window.__handlers['review.diskText'] = async () => ({ text: window.__text })
     window.__handlers['review.handoff'] = async (p) => { window.__sent.push(p); throw Object.assign(new Error('Request timed out after 120000ms'), { code: 'timeout' }) }
   })()`)
-  await ev(`document.querySelector('.summary .warn[role="alert"] button').click()`)
+  const retry = () => ev(`document.querySelector('.summary .warn[role="alert"] button')?.click()`)
+  await ev(`(() => {
+    window.__put = orca.storage.set
+    orca.storage.set = (k, v) => k.startsWith('sent:') ? Promise.reject(new Error('too_large')) : window.__put(k, v)
+  })()`)
+  await retry()
+  await sleep(400)
+  check(await ev(`window.__sent.length === 0 && window.__doc?.review?.sends?.length > 0 && !!document.querySelector('.summary .warn[role="alert"]')`), 'a copy refused by storage leaves the submission in the tab')
+  const failedCopy = await cdp('Page.captureScreenshot')
+  ;(await import('node:fs')).writeFileSync(join(OUT, 'submission-not-kept.png'), Buffer.from(failedCopy.data, 'base64'))
+  await ev(`orca.storage.set = window.__put`)
+  await key('Escape', 'Escape')
+  await press('[data-anchor="bar.send"]')
+  await retry()
   await sleep(800)
   check(await ev(`window.__sent.length === 1 && window.__sent[0].resend === true && !!document.querySelector('.summary [data-anchor="handoff.check"]')`), 'a Retry with no answer: the tab offers 확인 first')
   await ev(restart('w9'))
@@ -2450,7 +2581,10 @@ if (process.argv[5] === 'popup') {
   check(after.filter((c) => c === planned).length === tries, `a refused plan ends with its director: ${after.join(', ')}`)
   const closes = after.filter((c) => c.startsWith('close'))
   check(closes.length === 2 && closes[0] === closes[1] && after.lastIndexOf('open') > after.indexOf(closes[0]) && after.lastIndexOf(closes[0]) > after.lastIndexOf('open'), `a refused close is sent again, as the older one: ${after.join(', ')}`)
-  // 리뷰 스킬: a list and its running mark belong to the workspace they were asked for.
+  // 리뷰 스킬: start a fresh tab before a workspace or file is known.
+  await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=normal&mode=${mode}` })
+  for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('.skills-btn')`).catch(() => false)); i++) await sleep(250)
+  // A list and its running mark belong to the workspace they were asked for.
   await ev(`(() => {
     const H = window.__handlers
     window.__lists = []
@@ -2546,8 +2680,6 @@ if (process.argv[5] === 'popup') {
   })()`)
   await sleep(1000)
   await ev(`(() => { const r = JSON.parse(window.__text); window.__costs.length = 0; window.__handlers['review.bind'] = async () => ({ workspacePath: '/ws/b', file: '/ws/b/r${REVIEW_EXT}' }); window.__replace(JSON.stringify({ ...r, id: 'other-review-3', title: 'Other 3', repo: { ...r.repo, headSha: 'f'.repeat(40) } })); document.activeElement.blur() })()`)
-  // The level changed while the new review still waits for storage opens its director; the draw after it opens no second one.
-  await key('l', 'KeyL')
   await sleep(10_000) // its brief crosses in pieces
   check((await ev('window.__costs.join()')) === 'cost:other-review-3', `the new review's director is booked on it: ${await ev('window.__costs.join()')}`)
   await ev(`(() => { const r = JSON.parse(window.__text); window.__costs.length = 0; window.__replace(JSON.stringify({ ...r, id: 'without-head', repo: undefined })) })()`)
@@ -2589,6 +2721,12 @@ if (process.argv[5] === 'popup') {
     const brief = await ev('window.__prBrief')
     check(brief?.url === github.url && brief.headSha === github.headSha && !brief.body && brief.files.every((f) => !f.viewed && f.threads === 0), `${id} opens without facts from the old snapshot`)
   }
+  await legacySubmission(check)
+  await noteSubmission(check)
+  await noteSubmission(check, 'answer')
+  await noteSubmission(check, 'refused')
+  await noteSubmission(check, 'moving')
+  await noteSubmission(check, 'watch')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's

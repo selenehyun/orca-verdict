@@ -574,6 +574,11 @@ test('an id of the previous review goes only to its own finding: a new finding t
   const four = caps({ id: 'n1', line: 4, title: 'An unrelated thing on four', shortTitle: 'four', quote: 'four' })
   const out = await call(root, 'review_create', { id: 'r2', previous: 'r1', title: 'X', repo: REPO, findings: [four] })
   assert.deepEqual((await read(out.path)).findings.map((f) => f.id), ['n1-2'])
+  // Named by the id in it, which its file name is not (updateReview gave it one), on another head.
+  const named = await read(out.path)
+  await writeFile(out.path, JSON.stringify({ ...named, id: 'gen-1', repo: { ...named.repo, head: 'main' } }))
+  const next = await call(root, 'review_create', { id: 'r3', previous: 'gen-1', title: 'X', repo: REPO, findings: [caps({ id: 'mine', line: 4, title: 'An unrelated thing on four', shortTitle: 'four', quote: 'four' })] })
+  assert.deepEqual((await read(next.path)).findings.map((f) => f.id), ['n1-2'])
 })
 
 test('import: a report header over review_create’s limits is cut, never half an emoji; another report or target is another review', async () => {

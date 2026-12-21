@@ -1,16 +1,17 @@
 // 에이전트에게 고치게 하기 over the testing kit's mock host: which agent gets the fix, once per submission.
 import { REVIEW_EXT } from './build.mjs'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { mock } from 'node:test'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { afterEach, assert, hostError, mockHost, mountWorker, test, type MockHost, type TestWorker } from 'orca/testing'
-import { callTool } from '../mcp/tools'
+import { callTool, updateReview } from '../mcp/tools'
 import { reduce, resend, sendBlocked } from './decisions'
 import { parseReview, serializeReview, textTag, type Review } from './format'
 import { deliver, findReviewFile, FIX_PROMPT, handOff, newestReviewFile, typeInto, WORKER_GEN, writeSubmitted } from './handoff'
+import { nameOf, sameReview } from './merge'
 import { makeRepo, strict, tagsOf, until } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
@@ -89,7 +90,7 @@ test('(1) the live session that wrote the review: a working agent gets the promp
     assert.equal(r.terminalId, 't-author')
     assert.equal(r.queued === true, queued, states.join())
     assert.equal((await read(file)).handoff?.queued === true, queued, 'recorded in the file')
-    assert.deepEqual(host.callsOf('terminal.sendText'), [{ terminalId: 't-author', text: FIX_PROMPT(file), enter: true }])
+    assert.deepEqual(host.callsOf('terminal.sendText'), [{ terminalId: 't-author', text: FIX_PROMPT(file, 'r1'), enter: true }])
     assert.equal(host.callsOf('agents.list').length, polls)
     assert.equal(said.length, says, 'says it waits (once) only while a prompt in the terminal waits for an answer')
     assert.equal(host.callsOf('agent.launch').length + host.callsOf('agent.resume').length, 0)
@@ -137,7 +138,7 @@ test('(2) no live terminal: the session that wrote it is resumed, then given the
   assert.equal(r.path, 'resume')
   assert.equal(r.sessionId, 's-author', 'the author, not the newer session')
   assert.deepEqual(host.callsOf('agent.resume'), [{ workspaceId: 'ws-1', agent: 'claude', sessionId: 's-author' }])
-  assert.deepEqual(host.callsOf('terminal.sendText'), [{ terminalId: 't-new', text: FIX_PROMPT(file), enter: true }])
+  assert.deepEqual(host.callsOf('terminal.sendText'), [{ terminalId: 't-new', text: FIX_PROMPT(file, 'r1'), enter: true }])
 })
 
 test('right before typing, the exact terminal\'s latest status decides, on the resumed and the live path', async () => {
@@ -249,7 +250,7 @@ test('(3) no session to reuse: a new agent in the review’s workspace, and the 
   })
   const r = await handOff(await orcaOn(host), ws, file, { ...opts, fixAgent: 'codex' })
   assert.equal(r.path, 'launch')
-  assert.deepEqual(host.callsOf('agent.launch'), [{ workspaceId: 'ws-1', agent: 'codex', prompt: FIX_PROMPT(file) }])
+  assert.deepEqual(host.callsOf('agent.launch'), [{ workspaceId: 'ws-1', agent: 'codex', prompt: FIX_PROMPT(file, 'r1') }])
   assert.equal(host.callsOf('agent.resume').length, 0, 'another session is not the author’s')
   const saved = await read(file)
   assert.equal(saved.handoff?.terminalId, 't-launch')
@@ -537,6 +538,7 @@ test('a question from the card: its request is written, the prompt names it, and
   let accepts = false
   let agentLookupsUntilExit = Infinity
   const agents = [{ terminalId: 't-1', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1 }]
+  let takes: string | undefined // what takes the file while the worker looks for the agent
   const host = mockHost({
     capabilities: CAPS,
     results: {
@@ -544,7 +546,7 @@ test('a question from the card: its request is written, the prompt names it, and
       'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
       'workspace.open': { opened: true },
       'editor.open': { opened: true },
-      'agents.list': () => ({ agents: agentLookupsUntilExit-- > 0 ? agents : [] }),
+      'agents.list': () => (takes && writeFileSync(file, takes), { agents: agentLookupsUntilExit-- > 0 ? agents : [] }),
       'agent.listSessions': { sessions: [], truncated: false },
       'terminal.list': { terminals: [{ id: 't-1' }], truncated: false },
       'terminal.focus': { focused: true },
@@ -579,13 +581,19 @@ test('a question from the card: its request is written, the prompt names it, and
   assert.match(typed.pop()!, /"requestId":"q-rejected"/)
   assert.match((await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q-rejected')?.error ?? '', /handoff\.notTyped/)
   accepts = true
+  const before = await readFile(file, 'utf8')
+  takes = serializeReview({ ...(await read(file)), id: 'r2' })
+  await assert.rejects(ask('q-swap', 't-1'), /handoff\.otherReview/)
+  assert.equal(typed.length, 0)
+  takes = undefined
+  await writeFile(file, before)
   // Orca missed the worker's outside write. Both questions still originate from the same tab version.
   const tabTags = await tagsOf(file)
   await ask('q1', 't-1', tabTags)
-  assert.match(typed.at(-1)!, /review_get_explain_requests with .*"findingId":"caps","requestId":"q1"/)
+  assert.match(typed.at(-1)!, /review_get_explain_requests with .*"review":"r1","findingId":"caps","requestId":"q1"/)
   assert.match(typed.at(-1)!, /문제가 생기는 경로\n지적 내용 🧭/)
   assert.ok(!typed.at(-1)!.includes(message))
-  const lookup = await callTool('review_get_explain_requests', { path: file, findingId: 'caps', requestId: 'q1' }, { cwd: root }) as { requests: { requestId: string; text: string; finding: Review['findings'][number] }[] }
+  const lookup = await callTool('review_get_explain_requests', { path: file, review: 'r1', findingId: 'caps', requestId: 'q1' }, { cwd: root }) as { requests: { requestId: string; text: string; finding: Review['findings'][number] }[] }
   assert.deepEqual(lookup.requests.map((q) => [q.requestId, q.text, q.finding.message, q.finding.suggestion]), [['q1', '문제가 생기는 경로', message, '저장된 문맥을 읽으세요.']])
   assert.equal((await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q1')?.answeredAt, undefined)
   await ask('q2', 't-1', tabTags)
@@ -619,6 +627,9 @@ test('a question from the card: its request is written, the prompt names it, and
   assert.equal(await worker.command('review.openLatest'), `Opened ${join('.orca', 'reviews', `r1${REVIEW_EXT}`)}`)
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: join('.orca', 'reviews', `r1${REVIEW_EXT}`) })
   assert.ok(worker.posts.slice(beforeOpen).some((post) => post.event === 'review.reloadDisk'), 'the stale editor is told to reopen the disk review')
+  await writeFile(file, '{')
+  await assert.rejects(ask('q-unreadable', 't-1'), /handoff\.unreadable/)
+  assert.ok(!typed.some((prompt) => prompt.includes('q-unreadable')))
 })
 
 test('an existing session outside the focused workspace: refused before anything starts', async () => {
@@ -630,7 +641,7 @@ test('an existing session outside the focused workspace: refused before anything
 })
 
 test('the prompt names the file and the loop, and forbids commit and push', async () => {
-  const p = FIX_PROMPT(`/w/.orca/reviews/r1${REVIEW_EXT}`)
+  const p = FIX_PROMPT(`/w/.orca/reviews/r1${REVIEW_EXT}`, 'r1')
   for (const s of [`/w/.orca/reviews/r1${REVIEW_EXT}`, 'review_get_decisions', '"accepted"', 'review_answer', 'review_attach_fix', 'checks', 'Do not commit, push']) assert.ok(p.includes(s), s)
 })
 
@@ -705,32 +716,62 @@ test('a submission of one review never goes into another that took its file: not
   const mine = reduce(reduce(r1, { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review
   // The next round has a finding of the same id, already submitted: only its identity tells it apart.
   const r2 = serializeReview({ ...mine, id: 'r2', title: 'Round two' })
+  // The same id on another PR is another review; one that only got its PR since is the same.
+  const pr = (number: number) => ({ url: `https://github.com/o/r/pull/${number}`, owner: 'o', repo: 'r', number, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) })
+  await writeFile(file, serializeReview({ ...r1, github: pr(2) }))
+  await assert.rejects(writeSubmitted(file, serializeReview({ ...mine, github: pr(1) }), serializeReview({ ...r1, github: pr(1) })), /handoff\.otherReview/)
+  assert.equal((await writeSubmitted(file, serializeReview(mine), base)).github?.number, 2)
   await writeFile(file, r2)
   await assert.rejects(writeSubmitted(file, serializeReview(mine), base), /handoff\.otherReview/)
   const sent: string[] = []
   const orca = { host: { call: async (name: string) => (sent.push(name), {}) } } as unknown as Parameters<typeof handOff>[0]
-  await assert.rejects(handOff(orca, { id: 'w', path: root, name: 'w' } as Parameters<typeof handOff>[1], file, { of: mine, pollMs: 1 } as Parameters<typeof handOff>[3]), /handoff\.otherReview/)
+  await assert.rejects(handOff(orca, { id: 'w', path: root, name: 'w' } as Parameters<typeof handOff>[1], file, { of: mine, pollMs: 1, focused: async () => true, fixAgent: 'claude' }), /handoff\.otherReview/)
   assert.deepEqual([await readFile(file, 'utf8'), sent], [r2, []])
+  // Asked again, on the right review: one whose decisions were not submitted is still not handed over.
+  await writeFile(file, base)
+  await assert.rejects(handOff(orca, { id: 'w', path: root, name: 'w' }, file, { of: r1, again: true, pollMs: 1, saveWaitMs: 20, focused: async () => true, fixAgent: 'claude' }), /handoff\.notSubmitted/)
+  assert.deepEqual(sent, [])
 })
 
-test('another review that takes the file while the hand-off waits for the agent is not handed over', async () => {
+test('another review that takes the file while the hand-off waits for the agent is not handed over, nor a file that cannot be read', async () => {
   const { root, file } = await reviewFile()
-  const r1 = serializeReview({ ...(await read(file)), id: 'r1' })
-  const r2 = serializeReview({ ...(await read(file)), id: 'r2', title: 'Round two' })
-  await writeFile(file, r1)
-  const calls: string[] = []
-  const orca = {
-    log: () => undefined,
-    host: {
-      call: async (name: string) => {
-        calls.push(name)
-        if (name === 'agents.list' || name === 'agent.listSessions') await writeFile(file, r2) // while it looks for the agent
-        return name === 'agents.list' ? { agents: [{ terminalId: 't1', state: 'done', stateStartedAt: 1, agent: 'claude', sessionId: 's1' }] } : { sessions: [], truncated: false, accepted: true, terminalId: 't1' }
+  const filled = serializeReview(await read(file))
+  const next = serializeReview({ ...(await read(file)), id: 'r2', title: 'Round two' })
+  // One without an id gets one as it is handed over: told by that, not by the findings the next round shares with it.
+  const bare = serializeReview({ ...(await read(file)), id: undefined })
+  for (const [handed, r2, why] of [[filled, next, /handoff\.otherReview/], [bare, next, /handoff\.otherReview/], [filled, filled.slice(0, 200), /handoff\.unreadable/]] as const) {
+    await writeFile(file, handed)
+    const calls: string[] = []
+    const orca = {
+      log: () => undefined,
+      host: {
+        call: async (name: string) => {
+          calls.push(name)
+          if (name === 'agents.list' || name === 'agent.listSessions') await writeFile(file, r2) // while it looks for the agent
+          return name === 'agents.list' ? { agents: [{ terminalId: 't1', state: 'done', stateStartedAt: 1, agent: 'claude', sessionId: 's1' }] } : { sessions: [], truncated: false, accepted: true, terminalId: 't1' }
+        }
       }
+    } as unknown as Parameters<typeof handOff>[0]
+    await assert.rejects(handOff(orca, { id: 'w', path: root, name: 'w' } as Parameters<typeof handOff>[1], file, { pollMs: 1, focused: async () => true, fixAgent: 'claude' } as Parameters<typeof handOff>[3]), why)
+    assert.deepEqual([calls.filter((c) => c === 'terminal.sendText' || c === 'agent.launch'), await readFile(file, 'utf8')], [[], r2])
+  }
+})
+
+test('a file unreadable right before the agent gets the prompt, and whole again soon after, does not stay marked as maybe delivered', async () => {
+  const { root, file } = await reviewFile()
+  let marked = ''
+  const call = async (name: string) => {
+    if (name === 'agent.listSessions') { // while it looks for an agent
+      marked = await readFile(file, 'utf8')
+      await writeFile(file, marked.slice(0, 200))
+      setTimeout(() => void writeFile(file, marked), 90)
     }
-  } as unknown as Parameters<typeof handOff>[0]
-  await assert.rejects(handOff(orca, { id: 'w', path: root, name: 'w' } as Parameters<typeof handOff>[1], file, { pollMs: 1, focused: async () => true, fixAgent: 'claude' } as Parameters<typeof handOff>[3]), /handoff\.otherReview/)
-  assert.deepEqual([calls.filter((c) => c === 'terminal.sendText' || c === 'agent.launch'), await readFile(file, 'utf8')], [[], r2])
+    return { agents: [], sessions: [], truncated: false }
+  }
+  const orca = { log: () => undefined, host: { call } } as unknown as Parameters<typeof handOff>[0]
+  await assert.rejects(handOff(orca, { id: 'w', path: root, name: 'w' } as Parameters<typeof handOff>[1], file, { pollMs: 40, focused: async () => true, fixAgent: 'claude' } as Parameters<typeof handOff>[3]), /handoff\.unreadable/)
+  assert.match(marked, /"delivering"/)
+  assert.equal((await read(file)).delivering, undefined)
 })
 
 test('the hand-off base is the exact text checked against the tab: an agent answer written right after the check is merged, not overwritten', async () => {
@@ -808,7 +849,7 @@ test('a review opened from outside .orca/reviews (examples/…): the hand-off fi
   const done = worker.posts.find((p) => p.event === 'handoff.done')?.payload as { result?: { path: string }; error?: string }
   assert.equal(done?.error, undefined)
   assert.equal(done?.result?.path, 'launch')
-  assert.deepEqual(host.callsOf('agent.launch')[0], { workspaceId: 'ws-1', agent: 'claude', prompt: FIX_PROMPT(file) })
+  assert.deepEqual(host.callsOf('agent.launch')[0], { workspaceId: 'ws-1', agent: 'claude', prompt: FIX_PROMPT(file, 'r1') })
   // The second press (or ⌘S then the button again) with the same decisions is refused: nothing is sent twice.
   await assert.rejects(worker.request('review.handoff', { ...where, tags: await tagsOf(file), submitted: { text: await readFile(file, 'utf8'), base: await readFile(file, 'utf8') } }, { panel: 'review-tour' }), /handoff\.duplicate/)
   // The fixing agent follows the prompt: review_get_decisions with that path.
@@ -1014,15 +1055,18 @@ test('asked again: the same decisions go out once more when the agent stopped wi
   worker = await mountWorker(main, { host })
   await bindTab(file)
   const ask = { title: 'Caps', findingIds: ['caps'], workspacePath: root, again: true as const, tags: await tagsOf(file) }
-  const press = async () => {
+  const press = async (id = 'r1') => {
     const n = worker!.posts.filter((p) => p.event === 'handoff.done').length
-    await worker!.request('review.handoff', { ...ask, tags: await tagsOf(file) }, { panel: 'review-tour' })
+    await worker!.request('review.handoff', { ...ask, of: { id, title: 'Caps', findings: [] }, tags: await tagsOf(file) }, { panel: 'review-tour' })
     await until(() => worker!.posts.filter((p) => p.event === 'handoff.done').length > n, 'handoff.done')
     return JSON.stringify(worker!.posts.filter((p) => p.event === 'handoff.done').at(-1))
   }
   assert.match(await press(), /handoff\.working/)
   assert.equal(host.callsOf('agent.launch').length, 0)
   agents = []
+  // Pressed on the review before this one: the tab's tags are already this one's.
+  assert.match(await press('r0'), /handoff\.otherReview/)
+  assert.equal(host.callsOf('agent.launch').length, 0)
   await press()
   assert.equal(host.callsOf('agent.launch').length, 1)
   // Recorded under today's key, not the older build's it was first sent with.
@@ -1053,4 +1097,232 @@ test('an older tab\'s hand-off (no `again`) while the agent may be asked again w
   const host = mockHost({ capabilities: CAPS, results: { 'agents.list': { agents: [] }, 'agent.listSessions': { sessions: [], truncated: false }, 'agent.launch': { terminalId: 't-launch' } } })
   await assert.rejects(handOff(await orcaOn(host), ws, file, { ...opts, saveWaitMs: 50 }), /handoff\.notSubmitted/)
   assert.equal(host.callsOf('agent.launch').length, 0)
+})
+
+test('a submission written late carries only what it was sent with: undone and saved since stays undone, another tab\'s draft stays a draft and holds nothing up', async () => {
+  const { file, ws } = await reviewFile({ submit: false })
+  const one = await read(file)
+  const two: Review = { ...one, findings: ['caps', 'caps2', 'caps3'].map((id) => ({ ...one.findings[0]!, id })) }
+  await writeFile(file, serializeReview(two))
+  const base = await readFile(file, 'utf8')
+  const gone = reduce(two, { type: 'accept', ids: ['caps'], at })
+  const sent = reduce(reduce(gone.review, { type: 'accept', ids: ['caps3'], at }).review, { type: 'submit', at }).review
+  // Orca gave up waiting: the person undid caps and saved. Another tab saved a draft on caps2.
+  const undone = reduce(sent, { ...gone.undo!, at: later }).review
+  await writeFile(file, serializeReview({ ...reduce(undone, { type: 'dismiss', ids: ['caps2'], reason: 'intended', at: later }).review, status: 'open' }))
+  const written = await writeSubmitted(file, serializeReview(sent), base)
+  const said = (r: Review) => r.findings.map((f) => [f.id, f.decision?.state, f.decision?.submitted])
+  assert.deepEqual(said(await read(file)), [['caps', undefined, undefined], ['caps2', 'dismissed', undefined], ['caps3', 'accepted', true]])
+  const launch: { fail: boolean } = { fail: true }
+  const host = mockHost({
+    capabilities: CAPS,
+    results: {
+      'agents.list': { agents: [] },
+      'agent.listSessions': { sessions: [], truncated: false },
+      'agent.launch': () => {
+        if (launch.fail) throw hostError('action_failed', 'no such agent')
+        return { terminalId: 't-new' }
+      }
+    }
+  })
+  const orca = await orcaOn(host)
+  const recorded: Review[] = []
+  const go = () => handOff(orca, ws, file, { ...opts, of: written, saveWaitMs: 50, record: async (r) => recorded.push(r) })
+  // The ledger records the submitted snapshot even when the agent launch fails.
+  await assert.rejects(go(), /no such agent/)
+  assert.deepEqual(recorded.map(said), [[['caps', undefined, undefined], ['caps2', 'dismissed', undefined], ['caps3', 'accepted', true]]])
+  launch.fail = false
+  assert.equal((await go()).key, 'v6;caps3:accepted')
+  assert.equal(recorded.length, 2)
+})
+
+test('a fix verdict taken back and saved since is not written again by its late submission', async () => {
+  const { file } = await reviewFile()
+  const r = await read(file)
+  const fixed: Review = { ...r, findings: [{ ...r.findings[0]!, fix: { commit: 'abc1234', hunks: [], at } }] }
+  await writeFile(file, serializeReview(fixed))
+  for (const verdict of ['ok', 'reopened'] as const) {
+    const base = serializeReview(fixed)
+    // Pressed, undone and pressed again: what undo took back first is not this press.
+    const first = reduce(fixed, { type: 'fixVerdict', id: 'caps', verdict, at })
+    const judged = reduce(reduce(first.review, { ...first.undo!, at }).review, { type: 'fixVerdict', id: 'caps', verdict, at: later })
+    const sent = reduce(judged.review, { type: 'submit', at: later }).review
+    await writeFile(file, serializeReview(reduce(sent, { ...judged.undo!, at: '2026-12-17T12:00:00Z' }).review))
+    await writeSubmitted(file, serializeReview(sent), base)
+    const f = (await read(file)).findings[0]!
+    assert.deepEqual([f.fix?.verdict, f.decision?.at], [undefined, at], verdict)
+    // Not undone since: the press that was sent lands on a file that has the first one's undo.
+    await writeFile(file, serializeReview(reduce(first.review, { ...first.undo!, at }).review))
+    await writeSubmitted(file, serializeReview(sent), base)
+    assert.equal((await read(file)).findings[0]!.fix?.verdict, verdict)
+  }
+})
+
+test('a prompt read after another review took the file is refused by review_get_decisions', async () => {
+  const { root, file } = await reviewFile()
+  const ask = (review: string) => callTool('review_get_decisions', { path: file, review }, { cwd: root })
+  assert.equal(((await ask('r1')) as { status: string }).status, 'submitted')
+  await writeFile(file, serializeReview({ ...(await read(file)), id: 'r2' }))
+  await assert.rejects(ask('r1'), /now holds another review \(r2\)/)
+  assert.match(FIX_PROMPT(file, 'r2'), /\{ path, review: "r2" \}/)
+})
+
+test('a first write gives id-less reviews distinct identities even at the same submitted path', async () => {
+  const { root, file } = await reviewFile({ submit: false })
+  const bare: Review = { ...(await read(file)), id: undefined }
+  await writeFile(file, serializeReview(bare))
+  await updateReview(file, () => undefined)
+  assert.equal((await read(file)).id, undefined)
+  const answer = async (r: Review) => {
+    await writeFile(file, serializeReview(r))
+    await callTool('review_answer', { path: file, findingId: 'caps', text: 'x' }, { cwd: root })
+    return (await read(file)).id
+  }
+  const [a, b] = [await answer(bare), await answer({ ...bare, status: 'submitted' })]
+  assert.match(a ?? '', /^review-\d{14}-[0-9a-f]{6}$/)
+  assert.notEqual(a, b)
+  const replacement = await answer({ ...bare, status: 'submitted', title: 'Replacement review' })
+  assert.notEqual(replacement, b)
+  await assert.rejects(callTool('review_answer', { path: file, review: b, findingId: 'caps', text: 'The old answer' }, { cwd: root }), /now holds another review/)
+  assert.deepEqual((await read(file)).findings[0]!.thread.map((entry) => entry.text), ['x'])
+})
+
+test('a hand-off marks, clears and records only its own submission, and what is undone while it waits for the agent does not go as decided', async () => {
+  for (const then of ['one undone', 'all undone', 'another window sends'] as const) {
+    const { file, ws } = await reviewFile({ submit: false })
+    const one = await read(file)
+    const two: Review = { ...one, findings: ['caps', 'caps2'].map((id) => ({ ...one.findings[0]!, id })) }
+    const pressed = then === 'all undone' ? ['caps'] : ['caps', 'caps2']
+    const said = reduce(two, { type: 'accept', ids: pressed, at })
+    const sent = reduce(said.review, { type: 'submit', at, send: 's1' }).review
+    await writeFile(file, serializeReview(sent))
+    const meanwhile = async () => {
+      const now = await read(file)
+      assert.equal(now.delivering?.send, 's1')
+      const gone = reduce(now, { type: 'restore', entries: [{ id: 'caps', made: now.findings[0]!.decision! }], at: later }).review
+      await writeFile(file, serializeReview(then === 'another window sends' ? { ...now, delivering: { ...now.delivering!, send: 's2' } } : gone))
+    }
+    const host = mockHost({
+      capabilities: CAPS,
+      results: { 'agents.list': { agents: [] }, 'agent.listSessions': async () => (await meanwhile(), { sessions: [], truncated: false }), 'agent.launch': { terminalId: 't-new' } }
+    })
+    const go = handOff(await orcaOn(host), ws, file, { ...opts, of: sent, send: 's1' })
+    if (then === 'one undone') {
+      assert.deepEqual([(await go).key, (await read(file)).handoff?.send, (await read(file)).delivering], ['v6;caps2:accepted', 's1', undefined])
+    } else {
+      await assert.rejects(go, then === 'all undone' ? /handoff\.nothingLeft/ : /handoff\.unknown/)
+      assert.equal(host.callsOf('agent.launch').length, 0)
+      const now = await read(file)
+      assert.deepEqual([now.handoff, now.delivering?.send], [undefined, then === 'all undone' ? undefined : 's2'])
+    }
+    await worker?.deactivate()
+    worker = undefined
+  }
+})
+
+test('a submission asked for again, once written, brings back nothing taken away since', async () => {
+  const { file } = await reviewFile({ submit: false })
+  const base = await readFile(file, 'utf8')
+  const sent = reduce(reduce(await read(file), { type: 'ask', id: 'caps', entryId: 'q1', text: 'why?', at, handoff: true }).review, { type: 'submit', at, send: 's1' }).review
+  await writeSubmitted(file, serializeReview(sent), base, 's1')
+  await writeFile(file, serializeReview({ ...(await read(file)), findings: (await read(file)).findings.map((f) => ({ ...f, thread: [] })) }))
+  await writeSubmitted(file, serializeReview(sent), base, 's1')
+  assert.deepEqual((await read(file)).findings[0]!.thread, [])
+})
+
+test('a removed finding cannot lose its submitted dismissal under a receipt', async () => {
+  const { file } = await reviewFile({ submit: false })
+  const first = await read(file)
+  const b = { ...first, findings: [...first.findings, { ...first.findings[0]!, id: 'caps2' }] }
+  const dismissed = reduce(b, { type: 'dismiss', ids: ['caps'], reason: 'false-positive', text: 'This constant is intentional', at }).review
+  const sent = reduce(reduce(dismissed, { type: 'accept', ids: ['caps2'], at }).review, { type: 'submit', at, send: 's1' }).review
+  const disk = serializeReview({ ...b, findings: b.findings.slice(1) })
+  await writeFile(file, disk)
+  await assert.rejects(writeSubmitted(file, serializeReview(sent), serializeReview(b), 's1'), /handoff\.notSubmitted/)
+  assert.equal(await readFile(file, 'utf8'), disk)
+})
+
+test('an undo an older build saved (no list of what it took back) holds against the submission that lands late', async () => {
+  const { file } = await reviewFile({ submit: false })
+  const base = await readFile(file, 'utf8')
+  const first = await read(file)
+  const sent = reduce(reduce(first, { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review
+  const land = async (undoneAt: string) => {
+    await writeFile(file, serializeReview({ ...first, findings: first.findings.map((f) => ({ ...f, undoneAt })) }))
+    await writeSubmitted(file, serializeReview(sent), base)
+    return (await read(file)).findings[0]!.decision?.state
+  }
+  assert.deepEqual([await land(later), await land('2026-12-17T09:00:00Z')], [undefined, 'accepted']) // the second undo was of an earlier one
+  // Both had the dismissal: that is what the undo took back, not the acceptance it never saw.
+  const dismissed = reduce(first, { type: 'dismiss', ids: ['caps'], reason: 'intended', at: '2026-12-17T08:00:00Z' }).review
+  await writeFile(file, serializeReview({ ...first, findings: first.findings.map((f) => ({ ...f, undoneAt: later })) }))
+  await writeSubmitted(file, serializeReview(reduce(reduce(dismissed, { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review), serializeReview(dismissed))
+  assert.equal((await read(file)).findings[0]!.decision?.state, 'accepted')
+})
+
+test('the same fix verdict pressed in two windows is two: an undo in one takes back only its own', async () => {
+  const { file } = await reviewFile()
+  const r = await read(file)
+  const fixed: Review = { ...r, findings: [{ ...r.findings[0]!, fix: { commit: 'abc1234', hunks: [], at } }] }
+  const a = reduce(fixed, { type: 'fixVerdict', id: 'caps', verdict: 'ok', at: later })
+  await writeFile(file, serializeReview(reduce(a.review, { ...a.undo!, at: '2026-12-17T11:30:00Z' }).review))
+  // B had not seen any of that.
+  const b = reduce(fixed, { type: 'fixVerdict', id: 'caps', verdict: 'ok', at: '2026-12-17T12:00:00Z' })
+  await writeSubmitted(file, serializeReview(reduce(b.review, { type: 'submit', at: '2026-12-17T12:00:00Z' }).review), serializeReview(fixed))
+  assert.equal((await read(file)).findings[0]!.fix?.verdict, 'ok')
+  // A's undo pressed on B's verdict does nothing.
+  const now = await read(file)
+  assert.equal(reduce(now, { ...a.undo!, at: '2026-12-17T13:00:00Z' }).review, now)
+  // A and B both reached disk before A undid its own press.
+  await writeFile(file, serializeReview(a.review))
+  const merged = await writeSubmitted(file, serializeReview(b.review), serializeReview(fixed))
+  const afterUndo = reduce(merged, { ...a.undo!, at: '2026-12-17T13:00:00Z' }).review
+  assert.equal(afterUndo.findings[0]!.fix?.judgedAt, '2026-12-17T12:00:00Z')
+})
+
+test('a submitted review whose file name is no id gets one and transfers the original decision', async () => {
+  const { root: top, file } = await reviewFile({ submit: false })
+  const r = await read(file)
+  await writeFile(file, 'not a review')
+  // Also where the workspace is a folder below the repository's top.
+  for (const root of [top, join(top, 'pkg')]) {
+    const named = join(root, '.orca', 'reviews', `리뷰${REVIEW_EXT}`)
+    await mkdir(dirname(named), { recursive: true })
+    await writeFile(named, serializeReview(reduce(reduce({ ...r, id: undefined }, { type: 'dismiss', ids: ['caps'], reason: 'intended', at }).review, { type: 'submit', at }).review))
+    const ledger = async () => ((await callTool('review_get_ledger', {}, { cwd: root })) as { entries: { id: string }[] }).entries.map((e) => e.id)
+    assert.deepEqual(await ledger(), ['리뷰/caps'])
+    await callTool('review_answer', { path: named, findingId: 'caps', text: 'x' }, { cwd: root })
+    const { id } = await read(named)
+    assert.match(id ?? '', /^review-\d{14}-[0-9a-f]{6}$/)
+    assert.deepEqual(await ledger(), [`${id}/caps`])
+    await writeFile(named, serializeReview(reduce(await read(named), { type: 'restore', entries: [{ id: 'caps', made: (await read(named)).findings[0]!.decision! }], at: later }).review))
+    await callTool('review_get_decisions', { path: named }, { cwd: root })
+    assert.deepEqual(await ledger(), [])
+  }
+})
+
+test('every tool a prompt names refuses a file that holds another review than the one named', async () => {
+  const { root, file } = await reviewFile()
+  for (const [name, args] of [['review_answer', { findingId: 'caps', text: 'x' }], ['review_attach_fix', { fixes: [] }], ['review_skills_report', { session: 't-1', skills: [] }], ['review_skill_done', { name: 'x' }]] as const)
+    await assert.rejects(callTool(name, { path: file, review: 'r0', ...args }, { cwd: root }), /now holds another review \(r1\)/)
+  await assert.rejects(callTool('review_create', { into: file, review: 'r0', findings: [] }, { cwd: root }), /now holds another review \(r1\)/)
+  const r = await read(file)
+  const running = { session: 'term-1', items: [{ name: 'code-review', status: 'running' as const }] }
+  await writeFile(file, serializeReview({ ...r, skillRun: running }))
+  await assert.rejects(callTool('review_import', { into: file, review: 'r0', skill: 'code-review', data: {} }, { cwd: root }), /now holds another review \(r1\)/)
+  assert.deepEqual((await read(file)).skillRun, running)
+  const github = { url: 'https://github.com/o/r/pull/2', owner: 'o', repo: 'r', number: 2, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
+  await writeFile(file, serializeReview({ ...r, github }))
+  await assert.rejects(callTool('review_get_decisions', { path: file, review: 'r1@o/r#1' }, { cwd: root }), /now holds another review/)
+  await callTool('review_get_decisions', { path: file, review: 'r1@o/r#2' }, { cwd: root })
+  await writeFile(file, serializeReview({ ...r, id: undefined }))
+  await assert.rejects(callTool('review_get_decisions', { path: file, review: 'r1' }, { cwd: root }), /now holds another review/)
+})
+
+test('a review\'s name says what the review itself says: told by any finding\'s message, with or without an id', () => {
+  const f = (n: number, title: string) => ({ id: `f${n}`, file: 'a.ts', line: 1, severity: 'nit', title, message: `m${n}`, thread: [] })
+  const r = (title: string, from: number, id?: string) => ({ version: 4, title: 'T', summary: '', status: 'open', files: [], notes: [], ...(id ? { id } : {}), findings: Array.from({ length: 150 }, (_, i) => f(i + from, title)) }) as unknown as Review
+  // Retitled since, and only the last one of the first is in the second.
+  const [a, b] = [r('old', 0, 'r1'), r('new', 149)]
+  assert.deepEqual([sameReview(a, b), sameReview(nameOf(a), b), sameReview(nameOf(a), r('new', 150))], [true, true, false])
 })

@@ -1,6 +1,7 @@
 // The focus moves away from the review (a bot chat, a folder without git) while its editor stays open,
 // and "open latest" never ends without something on the status item.
 import { REVIEW_EXT } from './build.mjs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import type { ReviewFile } from './format'
 import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -275,6 +276,14 @@ test('skills: the ask on open leaves the focus alone; a run goes to the chosen s
   await worker.request('skills.ask', { ...where, session: 't-1', force: true })
   assert.deepEqual(sent.map((x) => x.terminalId), ['t-1'])
   assert.ok(sent[0].text.includes(`workspace: "${bot}", path: "${file(bot)}"`), 'the file of the editor, not the copy beside the agent')
+  // Another review takes the file while the session is looked up: its prompt would name that one.
+  const own = readFileSync(file(bot), 'utf8')
+  const there = agents
+  host.respond('agents.list', () => (writeFileSync(file(bot), own.replace('rev-1', 'rev-2')), { agents: there.map((a) => ({ title: 'claude', agent: 'claude', stateStartedAt: 1, ...a })) }))
+  await assert.rejects(worker.request('skills.ask', { ...where, session: 't-1', force: true }), /handoff\.otherReview/)
+  assert.equal(sent.length, 1)
+  writeFileSync(file(bot), own)
+  host.respond('agents.list', () => ({ agents: agents.map((a) => ({ title: 'claude', agent: 'claude', stateStartedAt: 1, ...a })) }))
   // The chosen session closed: nothing is sent to the other one, resumed or launched, no run starts, and the focus stays.
   agents = [{ terminalId: 't-2', state: 'done' }]
   const opens = host.callsOf('workspace.open').length
@@ -328,7 +337,7 @@ test('a question about a finding names the file its editor is bound to, not the 
   worker = await mountWorker(main, { host })
   await bind()
   await worker.request('agent.ask', { github: { owner: 'o', repo: 'r' }, prompt: 'why?', review: { tags: await tagsOf(file(bot)) }, findingId: 'f1' })
-  assert.ok(sent[0].text.includes(`review_answer { path: "${file(bot)}", findingId: "f1", workspace: "${bot}"`), sent[0].text)
+  assert.ok(sent[0].text.includes(`review_answer using {"path":${JSON.stringify(file(bot))},"review":"rev-1","findingId":"f1","workspace":${JSON.stringify(bot)}} plus text.`), sent[0].text)
 })
 
 test('a restarted worker goes on with a run once its workspace is in focus, and never moves the focus itself', async () => {
