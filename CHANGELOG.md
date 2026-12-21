@@ -4,7 +4,8 @@
 
 - Lines you ask about show a waiting mark while the agent prepares an answer. Finding questions can recover when delivery fails, and long findings fit in the agent’s input.
 - The agent cursor helps you browse every review. Its guidance, skills and model costs stay with the review that requested them, and CLI errors say what went wrong.
-- Walkthrough steps stay in view as you move between them.
+- Walkthrough steps stay in view as you move between them, and each move plays once.
+- Select code to see an explanation and open its history, including Git blame, related pull requests and nearby review decisions.
 - Open reviews keep working when their files change. You can keep asking questions, see answers, continue the walkthrough or open the latest review.
 - Headless Chrome checks use a mock keychain so they run without macOS keychain prompts.
 
