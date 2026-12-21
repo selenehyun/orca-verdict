@@ -5,6 +5,17 @@ cd "$(dirname "$0")/.."
 # Orca refuses to load or install a plugin that holds a symlink or submodule; validate does not say so.
 files=$(git ls-files -s)
 if echo "$files" | grep -E '^1[26]0000 '; then echo 'a tracked symlink or submodule (above): Orca refuses the plugin, commit a real file' >&2; exit 1; fi
+# shortcut: this line-based check catches literal executable names and headless flags; use the launcher for indirect commands too.
+chrome=$(git grep -nIiE \
+  -e '/Contents/MacOS/Google Chrome|--headless' \
+  -e "(^|[;&|])[[:space:]]*(exec[[:space:]]+)?[\"']?([^[:space:]]*/)?(google-chrome(-stable)?|chromium(-browser)?|chrome(\.exe)?)[\"']?([[:space:]]|$)" \
+  -e "(spawn|exec(File)?)(Sync)?[[:space:]]*\([[:space:]]*((process\.env\.)?CHROME([^[:alnum:]_]|$)|[\"']([^'\" ]*/)?(google-chrome(-stable)?|chromium(-browser)?|chrome(\.exe)?)[\"'])" \
+  -e '\$\{?CHROME\}?"?[[:space:]]+-' \
+  -- . ':!scripts/check.sh' ':!scripts/shots/chrome.sh') || [ "$?" -eq 1 ]
+if printf '%s\n' "$chrome" | grep -vE "(^$|chrome\.sh|--use-mock-keychain([[:space:]\"']|$))"; then
+  echo 'Launch Chrome through scripts/shots/chrome.sh or pass --use-mock-keychain.' >&2
+  exit 1
+fi
 npx -y -p typescript@7.1.2 tsc -p .
 orca plugin test . --json
 orca plugin check . --json

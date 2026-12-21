@@ -7,7 +7,7 @@
 # Repo rules
 
 - **Never load the plugin.** No `orca plugin dev load|reload|unload|watch`, no `--approve`. Only the owner's main checkout is loaded in Orca; it is reloaded after merges ([why](docs/reference.md#parallel-development)).
-- **Shots:** use the headless harness in `scripts/shots/` with the seeded sample reviews only, never real repos' data. Never show, focus or activate the owner's Orca window.
+- **Shots:** use the headless harness in `scripts/shots/` with the seeded sample reviews only, never real repos' data. Never show, focus or activate the owner's Orca window. Launch any headless Chrome, in the harness or in a one-off probe script, with `--use-mock-keychain`: without it, Chrome under the agent sandbox cannot reach the login keychain and floods the owner's screen with "keychain not found" dialogs. Use `sh scripts/shots/chrome.sh` to pass the flag automatically.
 - **UI PRs:** review your shots with [docs/ux-review.md](docs/ux-review.md) and put its "Top fixes" in your report, not the PR conversation.
 - **README:** when a change alters what people see or can do, run `node scripts/docs.mjs`, then check the prose with the `readme-check` skill. Rerun the command after a rebase.
 - **Host APIs:** read `orca skills get orca-plugin-authoring` (and `--reference testing|workflow|recipes|host-api`) instead of guessing. Follow the official template and recipe patterns.
