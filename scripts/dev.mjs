@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import * as installed from '../src/build.mjs'
@@ -48,12 +48,11 @@ function devManifest() {
 
 function write(target, content) {
   const file = join(out, target)
-  if (lstatSync(file, { throwIfNoEntry: false })?.isFile() && readFileSync(file).equals(Buffer.from(content))) return false
+  if (lstatSync(file, { throwIfNoEntry: false })?.isFile() && readFileSync(file).equals(Buffer.from(content))) return
   mkdirSync(dirname(file), { recursive: true })
   const tmp = file + '.' + process.pid + '.tmp'
   writeFileSync(tmp, content, { flag: 'wx' })
   renameSync(tmp, file)
-  return true
 }
 
 function build() {
@@ -74,10 +73,8 @@ function build() {
   }
   write(constants, Object.entries(dev).map(([name, value]) => 'export const ' + name + ' = ' + JSON.stringify(value)).join('\n') + '\n')
   write(manifest, devManifest())
-  for (const entry of readdirSync(out, { recursive: true, withFileTypes: true })) {
-    if (entry.isDirectory()) continue
-    const file = relative(out, join(entry.parentPath, entry.name))
-    if (!keep.has(file) && !file.startsWith('.orca/')) rmSync(join(out, file))
+  for (const file of readdirSync(out, { recursive: true })) {
+    if (!keep.has(file) && !file.startsWith('.orca') && !lstatSync(join(out, file)).isDirectory()) rmSync(join(out, file))
   }
 }
 
