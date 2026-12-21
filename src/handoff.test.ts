@@ -579,7 +579,7 @@ test('a question from the card: its request is written, the prompt names it, and
   beforeAgentLookup = () => writeFile(file, clean)
   await assert.rejects(ask('q-removed', 't-1'), /agent\.findingGone/)
   assert.equal(await readFile(file, 'utf8'), clean)
-  assert.deepEqual(typed, [])
+  assert.equal(typed.length, 0)
   await assert.rejects(ask('q-stale', 'closed-terminal'), /agent\.questionNoSession/)
   assert.deepEqual((await read(file)).findings[0].explain?.requests, [legacy])
   assert.match(agentQuestionError(legacy) ?? '', /handoff\.notTyped/)

@@ -15,6 +15,8 @@ const acknowledged = new Set<string>()
 /** The last text from disk that parsed. */
 let onDisk: Review | undefined
 let observedDisk: Review | undefined
+const savedRequests = new Set<string>()
+export const requestWasSaved = (id: string) => savedRequests.has(id)
 const waiting = new Set<() => void>()
 const decodeText = (text: string): ParseResult => {
   const read = parseReview(text)
@@ -40,6 +42,7 @@ function observe(value: ParseResult) {
   }
   decoded = text
   onDisk = observedDisk = disk.review
+  for (const f of onDisk.findings) for (const request of f.explain?.requests ?? []) savedRequests.add(request.id)
   for (const done of waiting) done()
 }
 
