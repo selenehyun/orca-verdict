@@ -71,7 +71,7 @@ export async function flowHost(root, temp, out) {
   let job, opened, unavailable, receiving = file
   let phase = 'plain'
   let permitSend, permitAnswer, readGuide = false
-  let holdReload = false, permitReload
+  let holdReload = false, permitReload, wakeWatcher = false
   const agentEnv = { ...process.env, CODEX_HOME: process.env.VERDICT_FLOW_CODEX_HOME }
   delete process.env.VERDICT_FLOW_CODEX_HOME
   for (const key of ['VERDICT_FLOW_CODEX_HOME', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED']) delete agentEnv[key]
@@ -203,7 +203,11 @@ export async function flowHost(root, temp, out) {
       return {}
     }
     // Simulate an external file replacement whose host watcher has not notified the open editor.
-    if (name === 'host.events') return { text: progress ? undefined : text(path), posts: posts.get(panel).splice(0) }
+    if (name === 'host.events') {
+      const update = { text: !progress || wakeWatcher ? text(path) : undefined, posts: posts.get(panel).splice(0) }
+      wakeWatcher = false
+      return update
+    }
     const fn = requests.get(name)
     if (!fn || /^gh\./.test(name)) throw new Error('headless request unavailable: ' + name)
     if (name === 'agent.ask') receiving = path
@@ -219,6 +223,7 @@ export async function flowHost(root, temp, out) {
     holdReload: () => { holdReload = true },
     reloadHeld: () => !!permitReload,
     releaseReload: () => { permitReload?.(); permitReload = undefined },
+    wakeWatcher: () => { wakeWatcher = true },
     saveOtherTab: () => writeFileSync(file, JSON.stringify({ ...JSON.parse(text()), summary: 'A separate tab saved this review.' })),
     releaseSend: () => { if (permitSend) { const release = permitSend; permitSend = undefined; release(); return true } },
     releaseAnswer: () => { if (permitAnswer) { const release = permitAnswer; permitAnswer = undefined; release(); return true } },

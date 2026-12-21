@@ -119,8 +119,10 @@ test('a missed trace reply can pin the question hop and keep a decision draft wi
   const reply = serializeReview(answered)
   explanation.steps.push({ id: 'unrelated', kind: 'claim', text: '별도 지적' })
   const pending = (f: typeof finding) => f.id === finding.id ? [request] : []
-  assert.equal(await acceptDiskUpdate(doc, serializeReview(answered), mine, pending), undefined)
-  const updated = await acceptDiskUpdate(doc, reply, mine, pending)
+  assert.equal(await acceptDiskUpdate(doc, reply, mine, { pending, cleanOnly: true }), undefined)
+  assert.equal(parse(host.text).findings.find((f) => f.id === 'magic-retries')?.decision, undefined)
+  assert.equal(await acceptDiskUpdate(doc, serializeReview(answered), mine, { pending }), undefined)
+  const updated = await acceptDiskUpdate(doc, reply, mine, { pending })
   assert.ok(updated?.ok)
   assert.equal(updated.review.findings.find((f) => f.id === 'magic-retries')?.decision?.state, 'accepted')
   assert.deepEqual(updated.review.findings[0].explain?.requests[0].stepIds, ['after-total'])

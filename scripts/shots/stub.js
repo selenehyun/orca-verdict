@@ -137,6 +137,11 @@ if (q.get('live'))
 if (panel) {
   for (const name of ['review.status', 'review.bind', 'review.reload', 'review.diskText', 'review.handoff', 'review.refreshDiff', 'file.read', 'agent.attach', 'agent.ask', 'agent.cancel', 'upload.part', 'answer.part'])
     handlers[name] = (input) => rpc(name, input)
+  handlers['review.reload'] = async (input) => {
+    const data = await rpc('review.reload', input)
+    window.__flowReloads = (window.__flowReloads ?? 0) + 1
+    return data
+  }
   // Background skills and standalone explainers are outside the attached-agent flow.
   handlers['skills.list'] = handlers['skills.scan'] = async () => ({ list: [] })
 }

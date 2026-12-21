@@ -117,13 +117,13 @@ function mergeTab(base: ParseResult, outside: ParseResult, mine: ParseResult): P
 const sorted = (r: Review) => JSON.stringify(r, (_, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v))
 /** A missed watcher event may be recovered without replacing the person's draft. Verify that the
  *  snapshot only adds attached questions already shown in this tab and their agent's answers. */
-export async function acceptDiskUpdate(session: EditorSession<ParseResult>, text: string, mine: Review, pending: (f: Finding) => ExplainRequest[] = () => []): Promise<ParseResult | undefined> {
+export async function acceptDiskUpdate(session: EditorSession<ParseResult>, text: string, mine: Review, { pending = () => [], cleanOnly = false }: { pending?: (f: Finding) => ExplainRequest[]; cleanOnly?: boolean } = {}): Promise<ParseResult | undefined> {
   const base = observedDisk
   const parsed = parseReview(text)
   if (!base || !parsed.ok || text === decoded) return
   const outside = parsed.review
   const clean = sorted(base) === sorted(mine)
-  if (!clean && !sameReview(base, outside)) return
+  if (!clean && (cleanOnly || !sameReview(base, outside))) return
   const posted = new Map<string, ExplainRequest[]>()
   const findings = outside.findings.map((f) => {
     const old = find(base, f.id)

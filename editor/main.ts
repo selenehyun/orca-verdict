@@ -1,6 +1,6 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
-import { type Decision, DISMISS_REASONS, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
+import { type Decision, DISMISS_REASONS, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, serializeReview, textTag } from '../src/format'
 import { walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
@@ -1483,11 +1483,16 @@ export async function syncDisk(tag?: string, quiet = false): Promise<boolean> {
   syncingAnswers = true
   try {
     const shown = review
+    const before = diskTags()[0]
     const { text } = await whole('review.reload', { title: shown.title, findingIds: shown.findings.map((f) => f.id), ...(shown.id ? { id: shown.id } : {}) })
-    const current = review
-    if (!current || !sameReview(shown, current) || boundFile !== file || submitting()) return false
-    const updated = await acceptDiskUpdate(docApi, text, current, (f) => pendingAgentRequests(f).map(({ request }) => request))
-    if (updated && review === current) {
+    if (!review || !sameReview(shown, review) || boundFile !== file || submitting()) return false
+    if (review !== shown || diskTags()[0] !== before) {
+      if (tag && !diskTags().includes(tag)) queuedAnswer ??= { file, tag }
+      return false
+    }
+    if (queuedAnswer?.file === file && queuedAnswer.tag !== textTag(text)) return false
+    const updated = await acceptDiskUpdate(docApi, text, shown, { cleanOnly: quiet, pending: (f) => pendingAgentRequests(f).map(({ request }) => request) })
+    if (updated && review === shown) {
       show(updated)
       return true
     }

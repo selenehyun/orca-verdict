@@ -177,7 +177,7 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
       if (await step(`${name} sending`, async () => {
         await until(() => status(before, '에이전트에게 전달하는 중'), 'sending status is not visible')
       }) !== 'PASS') break
-      if (name === 'finding') flow.holdReload()
+      flow.holdReload()
       await until(flow.releaseSend, 'the worker did not dispatch the question')
       const request = flow.read('initial').findings[0].explain.requests.at(-1)
       if (name === 'walkthrough') assert.ok(request.walkStop, 'the worker did not save the question at its step')
@@ -192,19 +192,22 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
           return /^\d+:\d{2}$/.test(next) && next !== first
         }, 'waiting timer did not advance')
       }) !== 'PASS') break
-      if (name === 'finding') {
-        await until(flow.reloadHeld, 'the acknowledgement reload did not start')
-        flow.saveOtherTab()
-      }
+      await until(flow.reloadHeld, 'the acknowledgement reload did not start')
+      if (name === 'finding') flow.saveOtherTab()
       const notices = await ev('window.__answerNotices ?? 0')
+      const reloads = await ev('window.__flowReloads ?? 0')
       await until(flow.releaseAnswer, 'fake agent did not read the question over MCP')
       assert.ok(!(await flow.job())?.error, (await flow.job())?.error)
-      if (name === 'finding') {
-        try {
+      try {
+        if (name === 'finding') {
           await until(() => ev(`(window.__answerNotices ?? 0) > ${notices}`), 'answer notification did not arrive during the earlier reload', 9000)
-        } finally { flow.releaseReload() }
-      }
+        } else {
+          flow.wakeWatcher()
+          await until(() => ev(`window.__review().findings[0].explain.requests.find(q => q.id === ${JSON.stringify(request.id)})?.answeredAt`), 'file watcher did not deliver the newer answer')
+        }
+      } finally { flow.releaseReload() }
       if (await step(`${name} arrived`, async () => {
+        await until(() => ev(`(window.__flowReloads ?? 0) > ${reloads}`), 'earlier reload did not finish')
         await until(() => status(`${row} .answer-text`, '음수 합계가 결제에 전달되지 않도록 막습니다.'), 'MCP answer is not visible at its question')
         if (name === 'finding') assert.equal(await ev('window.__review().summary'), 'A separate tab saved this review.')
         if (name === 'walkthrough') assert.ok(await ev(`${query(`${row} button`)}?.textContent.includes('따라가기')`), 'trace answer lost its Follow action')
