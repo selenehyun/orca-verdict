@@ -653,7 +653,7 @@ export const es: Catalog = {
   'skills.waitFocus': "Continúa cuando abras el espacio de trabajo {workspace}",
   'skills.running': "Las habilidades siguen ejecutándose",
   'skills.otherReview': "La pestaña muestra ahora otra revisión u otro archivo, así que no se enviaron las habilidades",
-  'skills.askedBefore': "Ya se pidió la lista de habilidades al agente hace un momento. Actualiza para pedirla de nuevo.",
+  'skills.mcpHelp': "Si falta {server}, actívalo para este agente y espacio en los ajustes de servidores MCP de Orca. Abre una terminal nueva aquí, comprueba /mcp en Claude Code y pulsa Actualizar.",
   'skills.noSession': "No hay ninguna sesión de agente abierta. Abre el agente primero y enviará su lista de habilidades.",
   'skills.sent': "{name} enviado a {agent}",
   'skills.cancel': "Cancelar el resto",

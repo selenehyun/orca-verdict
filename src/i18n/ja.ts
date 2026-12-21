@@ -653,7 +653,7 @@ export const ja: Catalog = {
   'skills.waitFocus': "{workspace} ワークスペースを開くと続けます",
   'skills.running': "スキルを実行中です",
   'skills.otherReview': "タブには現在、別のレビューまたは別のファイルが表示されているため、スキルを送信していません",
-  'skills.askedBefore': "スキル一覧は少し前にエージェントに依頼済みです。更新するともう一度依頼します。",
+  'skills.mcpHelp': "{server} がなければ、Orca の MCP サーバー設定でこのエージェントとワークスペースに対して有効にします。ここで新しいターミナルを開き、Claude Code の /mcp で接続を確認してから更新します。",
   'skills.noSession': "開いているエージェントセッションがありません。先にエージェントを開くとスキル一覧が届きます。",
   'skills.sent': "{agent} に {name} を送りました",
   'skills.cancel': "残りを取り消す",

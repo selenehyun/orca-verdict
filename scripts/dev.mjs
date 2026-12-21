@@ -14,7 +14,7 @@ const dev = {
   REVIEW_EXT: '.devorcareview',
   MCP_NAME: 'verdict-dev',
   DATA_DIR: '.verdict-dev',
-  MCP_POINTER_PATH: '.verdict-dev/mcp-server',
+  MCP_POINTER_PATH: '',
   LEDGER_PREFIX: '.dev-',
   AUTO_OPEN_PR: false,
   STATUS_PREFIX: 'Dev '
@@ -35,7 +35,8 @@ function devManifest() {
   customEditors[0].title = json.name
   customEditors[0].extensions = [dev.REVIEW_EXT]
   mcpServers[0].name = dev.MCP_NAME
-  mcpServers[0].env = { VERDICT_MCP_NAME: dev.MCP_NAME, VERDICT_MCP_POINTER: dev.MCP_POINTER_PATH }
+  delete mcpServers[0].env
+  mcpServers[0].args = [join(out, 'mcp/server.mjs')]
   commands.forEach((command) => { command.title = dev.STATUS_PREFIX + command.title })
   keybindings[0].key = 'Mod+Alt+Shift+G'
   statusBarItems[0].text = dev.STATUS_PREFIX + statusBarItems[0].text
