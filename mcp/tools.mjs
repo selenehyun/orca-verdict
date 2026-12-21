@@ -2,9 +2,6 @@
 
 // mcp/tools.ts
 import { MCP_NAME as MCP_NAME7, REVIEW_EXT as EXT } from "../src/build.mjs";
-import { randomUUID as randomUUID2 } from "node:crypto";
-import { lstat as lstat4, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/format.ts
 import { MCP_NAME as MCP_NAME6 } from "../src/build.mjs";
@@ -46,6 +43,7 @@ var en = {
   "handoff.retryInWorkspace": "Open the review workspace, then press it again.",
   "handoff.notFocused": "The review workspace ({workspace}) isn't open, so it can't go to the earlier session. Open the review workspace, then press it again.",
   "handoff.otherReview": "The file now holds another review, so nothing was sent or written to it. The decisions you sent were for the review before it.",
+  "handoff.unreadable": "The review file couldn't be read right before sending, so nothing was sent",
   "handoff.notSubmitted": "Couldn't write the decisions into the review file{detail, select, undefined {} other { \u2014 {detail}}}",
   "handoff.notTyped": "Orca didn't take the text in the agent's terminal",
   "handoff.agentBusy": "The agent that wrote the review is waiting for an answer in its terminal, so it wasn't handed over",
@@ -64,6 +62,10 @@ var en = {
   "handoff.check": "Check",
   "handoff.stillGoing": "The decisions are in the review file; the agent hasn't picked them up yet. It shows here when it does.",
   "handoff.notLanded": "it never reached the review file. Your decisions are still in the tab; send it again",
+  "handoff.recalled": "The tab closed during a hand-off. Your decisions are back, unsaved: send them again.",
+  "handoff.nothingLeft": "Every decision in this hand-off was undone before the agent got it, so nothing was sent.",
+  "handoff.notKept": "Your decisions couldn't be kept for the hand-off, so nothing was sent. They are still in this tab, unsaved: save the tab, then send again.",
+  "handoff.unsentHint": "From a hand-off that didn't finish. Verdict can't put it back in the review: copy what you need, then discard it.",
   "handoff.sentChip": "Sent \xB7 {agent} working \xB7 {time}",
   "handoff.resend": "{n, plural, one {Resend # change} other {Resend # changes}}",
   "handoff.sent": "Sent",
@@ -756,6 +758,7 @@ var es = {
   "handoff.retryInWorkspace": "Abre el espacio de trabajo de la revisi\xF3n y vuelve a pulsarlo.",
   "handoff.notFocused": "El espacio de trabajo de la revisi\xF3n ({workspace}) no est\xE1 abierto, as\xED que no puede ir a la sesi\xF3n anterior. Abre el espacio de trabajo de la revisi\xF3n y vuelve a pulsarlo.",
   "handoff.otherReview": "El archivo contiene ahora otra revisi\xF3n, as\xED que no se envi\xF3 ni se escribi\xF3 nada. Las decisiones que enviaste eran de la revisi\xF3n anterior.",
+  "handoff.unreadable": "No se pudo leer el archivo de revisi\xF3n justo antes de enviar, as\xED que no se envi\xF3 nada",
   "handoff.notSubmitted": "No se pudieron escribir las decisiones en el archivo de la revisi\xF3n{detail, select, undefined {} other { \u2014 {detail}}}",
   "handoff.notTyped": "Orca no acept\xF3 el texto en la terminal del agente",
   "handoff.agentBusy": "El agente que escribi\xF3 la revisi\xF3n espera una respuesta en su terminal, as\xED que no se entreg\xF3",
@@ -774,6 +777,10 @@ var es = {
   "handoff.check": "Comprobar",
   "handoff.stillGoing": "Las decisiones est\xE1n en el archivo de revisi\xF3n; el agente a\xFAn no las ha recogido. Aparecer\xE1 aqu\xED cuando lo haga.",
   "handoff.notLanded": "nunca lleg\xF3 al archivo de revisi\xF3n. Tus decisiones siguen en la pesta\xF1a; env\xEDalo de nuevo",
+  "handoff.recalled": "La pesta\xF1a se cerr\xF3 durante la entrega. Tus decisiones han vuelto, sin guardar: env\xEDalas de nuevo.",
+  "handoff.nothingLeft": "Todas las decisiones de esta entrega se deshicieron antes de que el agente las recibiera, as\xED que no se envi\xF3 nada.",
+  "handoff.notKept": "No se pudo guardar una copia de tus decisiones para la entrega, as\xED que no se envi\xF3 nada. Siguen en esta pesta\xF1a, sin guardar: guarda la pesta\xF1a y vuelve a enviarlas.",
+  "handoff.unsentHint": "De una entrega que no termin\xF3. Verdict no puede devolverlo a la revisi\xF3n: copia lo que necesites y desc\xE1rtalo.",
   "handoff.sentChip": "Enviado \xB7 {agent} trabajando \xB7 {time}",
   "handoff.resend": "{n, plural, one {Reenviar # cambio} other {Reenviar # cambios}}",
   "handoff.sent": "Enviado",
@@ -1456,6 +1463,7 @@ var fr = {
   "handoff.retryInWorkspace": "Ouvrez l'espace de travail de la revue, puis appuyez de nouveau.",
   "handoff.notFocused": "L'espace de travail de la revue ({workspace}) n'est pas ouvert : impossible de transmettre \xE0 la session pr\xE9c\xE9dente. Ouvrez l'espace de travail de la revue, puis appuyez de nouveau.",
   "handoff.otherReview": "Le fichier contient maintenant une autre revue : rien n'a \xE9t\xE9 envoy\xE9 ni \xE9crit. Les d\xE9cisions envoy\xE9es concernaient la revue pr\xE9c\xE9dente.",
+  "handoff.unreadable": "Le fichier de revue n'a pas pu \xEAtre lu juste avant l'envoi, donc rien n'a \xE9t\xE9 envoy\xE9",
   "handoff.notSubmitted": "Impossible d'\xE9crire les d\xE9cisions dans le fichier de la revue{detail, select, undefined {} other { \u2014 {detail}}}",
   "handoff.notTyped": "Orca n'a pas accept\xE9 le texte dans le terminal de l'agent",
   "handoff.agentBusy": "L'agent qui a \xE9crit la revue attend une r\xE9ponse dans son terminal : rien n'a \xE9t\xE9 transmis",
@@ -1474,6 +1482,10 @@ var fr = {
   "handoff.check": "V\xE9rifier",
   "handoff.stillGoing": "Les d\xE9cisions sont dans le fichier de revue ; l'agent ne les a pas encore prises. Cela s'affichera ici.",
   "handoff.notLanded": "elle n'a jamais atteint le fichier de revue. Vos d\xE9cisions sont toujours dans l'onglet ; renvoyez-la",
+  "handoff.recalled": "L'onglet s'est ferm\xE9 pendant l'envoi. Vos d\xE9cisions sont de retour, non enregistr\xE9es : renvoyez-les.",
+  "handoff.nothingLeft": "Toutes les d\xE9cisions de cet envoi ont \xE9t\xE9 annul\xE9es avant que l'agent les re\xE7oive : rien n'a \xE9t\xE9 envoy\xE9.",
+  "handoff.notKept": "Impossible de garder une copie de vos d\xE9cisions pour l'envoi : rien n'a \xE9t\xE9 envoy\xE9. Elles sont toujours dans cet onglet, non enregistr\xE9es : enregistrez l'onglet, puis renvoyez-les.",
+  "handoff.unsentHint": "Vient d'un envoi qui ne s'est pas termin\xE9. Verdict ne peut pas le remettre dans la revue : copiez ce qu'il vous faut, puis supprimez-le.",
   "handoff.sentChip": "Envoy\xE9 \xB7 {agent} au travail \xB7 {time}",
   "handoff.resend": "{n, plural, one {Renvoyer # modification} other {Renvoyer # modifications}}",
   "handoff.sent": "Envoy\xE9",
@@ -2156,6 +2168,7 @@ var ja = {
   "handoff.retryInWorkspace": "\u30EC\u30D3\u30E5\u30FC\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u958B\u3044\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "handoff.notFocused": "\u30EC\u30D3\u30E5\u30FC\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\uFF08{workspace}\uFF09\u304C\u958B\u3044\u3066\u3044\u306A\u3044\u305F\u3081\u3001\u4EE5\u524D\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306B\u6E21\u305B\u307E\u305B\u3093\u3002\u30EC\u30D3\u30E5\u30FC\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u958B\u3044\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "handoff.otherReview": "\u30D5\u30A1\u30A4\u30EB\u306B\u306F\u73FE\u5728\u3001\u5225\u306E\u30EC\u30D3\u30E5\u30FC\u304C\u5165\u3063\u3066\u3044\u308B\u305F\u3081\u3001\u4F55\u3082\u9001\u4FE1\u3082\u66F8\u304D\u8FBC\u307F\u3082\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u9001\u3063\u305F\u5224\u65AD\u306F\u524D\u306E\u30EC\u30D3\u30E5\u30FC\u306E\u3082\u306E\u3067\u3059\u3002",
+  "handoff.unreadable": "\u9001\u308B\u76F4\u524D\u306B\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u3001\u4F55\u3082\u9001\u3063\u3066\u3044\u307E\u305B\u3093",
   "handoff.notSubmitted": "\u5224\u65AD\u3092\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u306B\u66F8\u304D\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F{detail, select, undefined {} other { \u2014 {detail}}}",
   "handoff.notTyped": "Orca \u304C\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u30BF\u30FC\u30DF\u30CA\u30EB\u3078\u306E\u5165\u529B\u3092\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3067\u3057\u305F",
   "handoff.agentBusy": "\u30EC\u30D3\u30E5\u30FC\u3092\u66F8\u3044\u305F\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u30BF\u30FC\u30DF\u30CA\u30EB\u3067\u56DE\u7B54\u3092\u5F85\u3063\u3066\u3044\u308B\u305F\u3081\u3001\u6E21\u305B\u307E\u305B\u3093\u3067\u3057\u305F",
@@ -2174,6 +2187,10 @@ var ja = {
   "handoff.check": "\u78BA\u8A8D",
   "handoff.stillGoing": "\u5224\u65AD\u306F\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u306B\u5165\u308A\u307E\u3057\u305F\u304C\u3001\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306F\u307E\u3060\u53D7\u3051\u53D6\u3063\u3066\u3044\u307E\u305B\u3093\u3002\u53D7\u3051\u53D6\u308B\u3068\u3053\u3053\u306B\u8868\u793A\u3055\u308C\u307E\u3059\u3002",
   "handoff.notLanded": "\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u306B\u5C4A\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u5224\u65AD\u306F\u30BF\u30D6\u306B\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002\u3082\u3046\u4E00\u5EA6\u9001\u3063\u3066\u304F\u3060\u3055\u3044",
+  "handoff.recalled": "\u5F15\u304D\u6E21\u3057\u4E2D\u306B\u30BF\u30D6\u304C\u9589\u3058\u307E\u3057\u305F\u3002\u672A\u4FDD\u5B58\u306E\u5224\u65AD\u3092\u623B\u3057\u305F\u306E\u3067\u3001\u3082\u3046\u4E00\u5EA6\u9001\u3063\u3066\u304F\u3060\u3055\u3044\u3002",
+  "handoff.nothingLeft": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u53D7\u3051\u53D6\u308B\u524D\u306B\u3001\u3053\u306E\u5F15\u304D\u6E21\u3057\u306E\u5224\u65AD\u304C\u3059\u3079\u3066\u53D6\u308A\u6D88\u3055\u308C\u305F\u305F\u3081\u3001\u4F55\u3082\u9001\u3063\u3066\u3044\u307E\u305B\u3093\u3002",
+  "handoff.notKept": "\u5F15\u304D\u6E21\u3057\u7528\u306B\u5224\u65AD\u306E\u63A7\u3048\u3092\u4FDD\u5B58\u3067\u304D\u306A\u304B\u3063\u305F\u305F\u3081\u3001\u9001\u3063\u3066\u3044\u307E\u305B\u3093\u3002\u5224\u65AD\u306F\u672A\u4FDD\u5B58\u306E\u307E\u307E\u3053\u306E\u30BF\u30D6\u306B\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002\u30BF\u30D6\u3092\u4FDD\u5B58\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u9001\u3063\u3066\u304F\u3060\u3055\u3044\u3002",
+  "handoff.unsentHint": "\u5B8C\u4E86\u3057\u306A\u304B\u3063\u305F\u5F15\u304D\u6E21\u3057\u306E\u5185\u5BB9\u3067\u3059\u3002\u30EC\u30D3\u30E5\u30FC\u306B\u306F\u623B\u305B\u307E\u305B\u3093\u3002\u5FC5\u8981\u306A\u90E8\u5206\u3092\u30B3\u30D4\u30FC\u3057\u3066\u304B\u3089\u7834\u68C4\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "handoff.sentChip": "\u9001\u4FE1\u6E08\u307F \xB7 {agent} \u4F5C\u696D\u4E2D \xB7 {time}",
   "handoff.resend": "\u5909\u66F4 {n} \u4EF6\u3092\u518D\u9001",
   "handoff.sent": "\u9001\u4FE1\u6E08\u307F",
@@ -2858,6 +2875,7 @@ var ko = {
   "handoff.otherReview": "\uD30C\uC77C\uC5D0 \uC774\uC81C \uB2E4\uB978 \uB9AC\uBDF0\uAC00 \uB4E4\uC5B4 \uC788\uC5B4\uC11C \uC544\uBB34\uAC83\uB3C4 \uC804\uB2EC\uD558\uAC70\uB098 \uC4F0\uC9C0 \uC54A\uC558\uC5B4\uC694. \uBCF4\uB0B8 \uD310\uC815\uC740 \uC774\uC804 \uB9AC\uBDF0\uC758 \uAC83\uC774\uC5D0\uC694.",
   "handoff.notSubmitted": "\uD310\uC815\uC744 \uB9AC\uBDF0 \uD30C\uC77C\uC5D0 \uAE30\uB85D\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694{detail, select, undefined {} other { \u2014 {detail}}}",
   "handoff.notTyped": "Orca\uAC00 \uC5D0\uC774\uC804\uD2B8 \uD130\uBBF8\uB110\uC5D0 \uC785\uB825\uC744 \uBCF4\uB0B4\uC9C0 \uBABB\uD588\uC5B4\uC694.",
+  "handoff.unreadable": "\uBCF4\uB0B4\uAE30 \uC9C1\uC804\uC5D0 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uC77D\uC9C0 \uBABB\uD574\uC11C \uC544\uBB34\uAC83\uB3C4 \uC804\uB2EC\uD558\uC9C0 \uC54A\uC558\uC5B4\uC694",
   "handoff.agentBusy": "\uB9AC\uBDF0\uB97C \uC4F4 \uC5D0\uC774\uC804\uD2B8\uAC00 \uD130\uBBF8\uB110\uC5D0\uC11C \uB2F5\uC744 \uAE30\uB2E4\uB9AC\uACE0 \uC788\uC5B4 \uC804\uB2EC\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694",
   "handoff.agentBusyWait": "\uB9AC\uBDF0\uB97C \uC4F4 \uC5D0\uC774\uC804\uD2B8\uAC00 \uD130\uBBF8\uB110\uC5D0\uC11C \uB2F5\uC744 \uAE30\uB2E4\uB9AC\uACE0 \uC788\uC5B4\uC694. \uB2F5\uD558\uBA74 \uC804\uB2EC\uD560\uAC8C\uC694",
   "handoff.noFile": `\uC5F4\uB9B0 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0\uC11C \uC774 \uB9AC\uBDF0\uC640 \uC81C\uBAA9\xB7\uC9C0\uC801\uC774 \uAC19\uC740 ${REVIEW_EXT5} \uD30C\uC77C\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694`,
@@ -2875,6 +2893,10 @@ var ko = {
   "handoff.stillGoing": "\uD310\uC815\uC740 \uB9AC\uBDF0 \uD30C\uC77C\uC5D0 \uC800\uC7A5\uD588\uC5B4\uC694. \uC5D0\uC774\uC804\uD2B8\uAC00 \uBC1B\uC73C\uBA74 \uC5EC\uAE30\uC5D0 \uD45C\uC2DC\uB3FC\uC694.",
   "handoff.notLanded": "\uD310\uC815\uC744 \uB9AC\uBDF0 \uD30C\uC77C\uC5D0 \uAE30\uB85D\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694. \uD0ED\uC5D0 \uB0A8\uC544 \uC788\uC73C\uB2C8 \uB2E4\uC2DC \uBCF4\uB0B4\uC138\uC694.",
   "handoff.sentChip": "\uC804\uB2EC \uC644\uB8CC \xB7 {agent} \uC791\uC5C5 \uC911 \xB7 {time}",
+  "handoff.recalled": "\uC804\uB2EC \uC911\uC5D0 \uD0ED\uC774 \uB2EB\uD614\uC5B4\uC694. \uD30C\uC77C\uC5D0 \uC5C6\uB358 \uD310\uB2E8\uC744 \uB418\uC0B4\uB838\uC73C\uB2C8 \uB2E4\uC2DC \uBCF4\uB0B4\uC138\uC694.",
+  "handoff.nothingLeft": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uBC1B\uAE30 \uC804\uC5D0 \uC774\uBC88 \uD310\uB2E8\uC774 \uBAA8\uB450 \uCDE8\uC18C\uB3FC\uC11C \uC544\uBB34\uAC83\uB3C4 \uC804\uB2EC\uD558\uC9C0 \uC54A\uC558\uC5B4\uC694.",
+  "handoff.notKept": "\uC804\uB2EC \uC911\uC5D0 \uC4F8 \uD310\uB2E8\uC758 \uC0AC\uBCF8\uC744 \uBCF4\uAD00\uD558\uC9C0 \uBABB\uD574\uC11C \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC5B4\uC694. \uD310\uB2E8\uC740 \uC800\uC7A5\uB418\uC9C0 \uC54A\uC740 \uCC44\uB85C \uD0ED\uC5D0 \uB0A8\uC544 \uC788\uC73C\uB2C8, \uD0ED\uC744 \uC800\uC7A5\uD55C \uB4A4 \uB2E4\uC2DC \uBCF4\uB0B4\uC138\uC694.",
+  "handoff.unsentHint": "\uB05D\uB098\uC9C0 \uC54A\uC740 \uC804\uB2EC\uC5D0 \uC788\uB358 \uB0B4\uC6A9\uC774\uC5D0\uC694. \uB9AC\uBDF0\uC5D0 \uB418\uB3CC\uB824 \uB123\uC744 \uC218 \uC5C6\uC73C\uB2C8, \uD544\uC694\uD55C \uB0B4\uC6A9\uC744 \uBCF5\uC0AC\uD55C \uB4A4 \uBC84\uB9AC\uC138\uC694.",
   "handoff.resend": "\uBCC0\uACBD {n}\uAC1C \uB2E4\uC2DC \uBCF4\uB0B4\uAE30",
   "handoff.sent": "\uC804\uB2EC \uC644\uB8CC",
   "handoff.again": "\uC218\uC815 {n}\uAC74 \uB2E4\uC2DC \uC694\uCCAD",
@@ -3556,6 +3578,7 @@ var pt = {
   "handoff.retryInWorkspace": "Abra o espa\xE7o de trabalho da revis\xE3o e pressione de novo.",
   "handoff.notFocused": "O espa\xE7o de trabalho da revis\xE3o ({workspace}) n\xE3o est\xE1 aberto, ent\xE3o n\xE3o d\xE1 para entregar \xE0 sess\xE3o anterior. Abra o espa\xE7o de trabalho da revis\xE3o e pressione de novo.",
   "handoff.otherReview": "O arquivo agora cont\xE9m outra revis\xE3o, ent\xE3o nada foi enviado nem gravado. As decis\xF5es enviadas eram da revis\xE3o anterior.",
+  "handoff.unreadable": "N\xE3o foi poss\xEDvel ler o arquivo de revis\xE3o logo antes do envio, ent\xE3o nada foi enviado",
   "handoff.notSubmitted": "N\xE3o foi poss\xEDvel gravar as decis\xF5es no arquivo da revis\xE3o{detail, select, undefined {} other { \u2014 {detail}}}",
   "handoff.notTyped": "O Orca n\xE3o aceitou o texto no terminal do agente",
   "handoff.agentBusy": "O agente que escreveu a revis\xE3o est\xE1 esperando uma resposta no terminal, ent\xE3o nada foi entregue",
@@ -3574,6 +3597,10 @@ var pt = {
   "handoff.check": "Verificar",
   "handoff.stillGoing": "As decis\xF5es est\xE3o no arquivo de revis\xE3o; o agente ainda n\xE3o as pegou. Aparece aqui quando pegar.",
   "handoff.notLanded": "n\xE3o chegou ao arquivo de revis\xE3o. Suas decis\xF5es continuam na aba; envie de novo",
+  "handoff.recalled": "A aba fechou durante a entrega. Suas decis\xF5es voltaram, sem salvar: envie de novo.",
+  "handoff.nothingLeft": "Todas as decis\xF5es desta entrega foram desfeitas antes de o agente receb\xEA-las, ent\xE3o nada foi enviado.",
+  "handoff.notKept": "N\xE3o foi poss\xEDvel guardar uma c\xF3pia das suas decis\xF5es para a entrega, ent\xE3o nada foi enviado. Elas continuam nesta aba, sem salvar: salve a aba e envie de novo.",
+  "handoff.unsentHint": "De uma entrega que n\xE3o terminou. O Verdict n\xE3o consegue devolver isto \xE0 revis\xE3o: copie o que precisar e descarte.",
   "handoff.sentChip": "Enviado \xB7 {agent} trabalhando \xB7 {time}",
   "handoff.resend": "{n, plural, one {Reenviar # altera\xE7\xE3o} other {Reenviar # altera\xE7\xF5es}}",
   "handoff.sent": "Enviado",
@@ -4256,6 +4283,7 @@ var zh = {
   "handoff.retryInWorkspace": "\u8BF7\u6253\u5F00\u8BC4\u5BA1\u5DE5\u4F5C\u533A\u540E\u518D\u6309\u4E00\u6B21\u3002",
   "handoff.notFocused": "\u8BC4\u5BA1\u5DE5\u4F5C\u533A\uFF08{workspace}\uFF09\u672A\u6253\u5F00\uFF0C\u65E0\u6CD5\u4EA4\u7ED9\u4E4B\u524D\u7684\u4F1A\u8BDD\u3002\u8BF7\u6253\u5F00\u8BC4\u5BA1\u5DE5\u4F5C\u533A\u540E\u518D\u6309\u4E00\u6B21\u3002",
   "handoff.otherReview": "\u6587\u4EF6\u4E2D\u73B0\u5728\u662F\u53E6\u4E00\u4EFD\u8BC4\u5BA1\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u6216\u5199\u5165\u4EFB\u4F55\u5185\u5BB9\u3002\u60A8\u53D1\u9001\u7684\u5224\u65AD\u5C5E\u4E8E\u4E4B\u524D\u7684\u8BC4\u5BA1\u3002",
+  "handoff.unreadable": "\u53D1\u9001\u524D\u672A\u80FD\u8BFB\u53D6\u5BA1\u67E5\u6587\u4EF6\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u4EFB\u4F55\u5185\u5BB9",
   "handoff.notSubmitted": "\u65E0\u6CD5\u628A\u5224\u65AD\u5199\u5165\u8BC4\u5BA1\u6587\u4EF6{detail, select, undefined {} other { \u2014 {detail}}}",
   "handoff.notTyped": "Orca \u6CA1\u6709\u63A5\u53D7\u53D1\u5F80\u4EE3\u7406\u7EC8\u7AEF\u7684\u8F93\u5165",
   "handoff.agentBusy": "\u64B0\u5199\u8BC4\u5BA1\u7684\u667A\u80FD\u4F53\u6B63\u5728\u7EC8\u7AEF\u4E2D\u7B49\u5F85\u56DE\u7B54\uFF0C\u672A\u80FD\u4EA4\u4ED8",
@@ -4274,6 +4302,10 @@ var zh = {
   "handoff.check": "\u68C0\u67E5",
   "handoff.stillGoing": "\u5224\u65AD\u5DF2\u5199\u5165\u5BA1\u67E5\u6587\u4EF6\uFF0C\u4EE3\u7406\u5C1A\u672A\u63A5\u6536\u3002\u63A5\u6536\u540E\u4F1A\u5728\u8FD9\u91CC\u663E\u793A\u3002",
   "handoff.notLanded": "\u6CA1\u6709\u5199\u5165\u5BA1\u67E5\u6587\u4EF6\u3002\u5224\u65AD\u4ECD\u5728\u6807\u7B7E\u9875\u4E2D\uFF1B\u8BF7\u91CD\u65B0\u53D1\u9001",
+  "handoff.recalled": "\u4EA4\u4ED8\u65F6\u6807\u7B7E\u9875\u88AB\u5173\u95ED\u3002\u672A\u4FDD\u5B58\u7684\u5224\u65AD\u5DF2\u6062\u590D\uFF0C\u8BF7\u91CD\u65B0\u53D1\u9001\u3002",
+  "handoff.nothingLeft": "\u4EE3\u7406\u6536\u5230\u4E4B\u524D\uFF0C\u8FD9\u6B21\u4EA4\u4ED8\u7684\u5224\u65AD\u5DF2\u5168\u90E8\u64A4\u9500\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u4EFB\u4F55\u5185\u5BB9\u3002",
+  "handoff.notKept": "\u65E0\u6CD5\u4E3A\u8FD9\u6B21\u4EA4\u4ED8\u4FDD\u7559\u5224\u65AD\u7684\u526F\u672C\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u3002\u5224\u65AD\u4ECD\u5728\u6B64\u6807\u7B7E\u9875\u4E2D\uFF0C\u5C1A\u672A\u4FDD\u5B58\uFF1A\u8BF7\u5148\u4FDD\u5B58\u6807\u7B7E\u9875\uFF0C\u518D\u91CD\u65B0\u53D1\u9001\u3002",
+  "handoff.unsentHint": "\u6765\u81EA\u4E00\u6B21\u672A\u5B8C\u6210\u7684\u4EA4\u4ED8\uFF0C\u65E0\u6CD5\u653E\u56DE\u8BC4\u5BA1\u4E2D\u3002\u8BF7\u590D\u5236\u9700\u8981\u7684\u5185\u5BB9\uFF0C\u7136\u540E\u4E22\u5F03\u3002",
   "handoff.sentChip": "\u5DF2\u53D1\u9001 \xB7 {agent} \u5904\u7406\u4E2D \xB7 {time}",
   "handoff.resend": "\u91CD\u65B0\u53D1\u9001 {n} \u5904\u66F4\u6539",
   "handoff.sent": "\u5DF2\u53D1\u9001",
@@ -5125,12 +5157,12 @@ function finishSkill(r, name, status, note, run2) {
   const next = items.map((x, i) => i === at2 ? { ...noted(x, note), status } : i === nextAt ? { ...x, status: "running" } : x);
   return { review: { ...r, skillRun: { ...r.skillRun, items: next } }, ...nextAt >= 0 ? { next: items[nextAt].name, ...items[nextAt].typed ? { nextTyped: true } : {} } : {} };
 }
-var at = (path, workspace, key = "path") => `${workspace ? `workspace: "${workspace}", ` : ""}${key}: "${path}"`;
-var doneCall = (path, name, workspace, run2) => `review_skill_done { ${at(path, workspace)}, name: "${name}"${run2 ? `, run: "${run2}"` : ""}, status: "done" }`;
-var runSkillPrompt = (path, name, workspace, run2) => [
+var at = (path, review, workspace, key = "path") => `${workspace ? `workspace: "${workspace}", ` : ""}${key}: "${path}"${review ? `, review: "${review}"` : ""}`;
+var doneCall = (path, name, review, workspace, run2) => `review_skill_done { ${at(path, review, workspace)}, name: "${name}"${run2 ? `, run: "${run2}"` : ""}, status: "done" }`;
+var runSkillPrompt = (path, name, review, workspace, run2) => [
   `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base...head, or its files), reviewing only, without changing code.`,
-  `Put its findings into that review: review_import { ${at(path, workspace, "into")}, skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${at(path, workspace, "into")}, skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
-  `When it has finished, also with no findings, call ${doneCall(path, name, workspace, run2)}.`,
+  `Put its findings into that review: review_import { ${at(path, review, workspace, "into")}, skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${at(path, review, workspace, "into")}, skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
+  `When it has finished, also with no findings, call ${doneCall(path, name, review, workspace, run2)}.`,
   `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with the same name and run, status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
   "Its result names the next skill to run, if any; run nothing else."
 ].join(" ");
@@ -5140,6 +5172,7 @@ var DRIVE = { pollMs: 2e3, startMs: 6e4, maxMs: 2 * 60 * 6e4 };
 var FILE_NOTES = ["binary", "missing", "rebuilt", "renamed", "emptied"];
 var VERDICTS = ["confirmed", "refuted", "unknown"];
 var readHead = (r) => r?.headSha ?? r?.readAt;
+var SENDS = 10;
 var FORMAT_VERSION = 4;
 var DISMISS_REASONS = ["false-positive", "intended", "out-of-scope"];
 var STATUSES2 = ["open", "submitted", "fixing", "done"];
@@ -5358,12 +5391,13 @@ function parseReview(text2) {
           if (!commit && !fbase && !(noChange && !hunks.length)) err(`${at2}.fix: expected a commit, or the base of an uncommitted fix`);
           else {
             const notes2 = f.fix.notes === void 0 ? void 0 : parseFixNotes(f.fix.notes, hunks.length, `${at2}.fix.notes`, err);
-            fix = { ...commit ? { commit } : fbase ? { base: fbase } : {}, hunks, ...fat ? { at: fat } : {}, ...verdict === "ok" || verdict === "reopened" ? { verdict } : {}, ...notes2 ? { notes: notes2 } : {}, ...noChange && !hunks.length ? { noChange } : {}, ...typeof f.fix.choice === "string" ? { choice: f.fix.choice } : {}, ...read ? { read } : {}, ...fpath && isRepoPath(fpath) ? { path: fpath } : {} };
+            fix = { ...commit ? { commit } : fbase ? { base: fbase } : {}, hunks, ...fat ? { at: fat } : {}, ...verdict === "ok" || verdict === "reopened" ? { verdict, ...typeof f.fix.judgedAt === "string" ? { judgedAt: f.fix.judgedAt } : {} } : {}, ...notes2 ? { notes: notes2 } : {}, ...noChange && !hunks.length ? { noChange } : {}, ...typeof f.fix.choice === "string" ? { choice: f.fix.choice } : {}, ...read ? { read } : {}, ...fpath && isRepoPath(fpath) ? { path: fpath } : {} };
           }
         }
       }
       const explain = f.explain === void 0 ? void 0 : parseExplain(f.explain, `${at2}.explain`, err, (m) => repaired.push(m), (path) => newLines.has(path));
       const undoneAt = str2(f, "undoneAt", at2, true);
+      const undid = Array.isArray(f.undid) ? f.undid.filter((x) => typeof x === "string") : [];
       const v4 = parseV4(f, at2, err);
       if (id && file && isLineNo(line) && ftitle && message !== void 0)
         findings.push({
@@ -5379,6 +5413,7 @@ function parseReview(text2) {
           ...suggestion ? { suggestion } : {},
           ...decision ? { decision } : {},
           ...undoneAt ? { undoneAt } : {},
+          ...undid.length ? { undid } : {},
           thread,
           ...v4,
           ...fix ? { fix } : {},
@@ -5438,6 +5473,7 @@ function parseReview(text2) {
       });
     }
   }
+  const ledgerFrom = isObj3(data.ledgerFrom) && typeof data.ledgerFrom.name === "string" && data.ledgerFrom.name && !data.ledgerFrom.name.includes("/") && isObj3(data.ledgerFrom.marks) ? { name: data.ledgerFrom.name, marks: Object.fromEntries(Object.entries(data.ledgerFrom.marks).flatMap(([id, marks]) => Array.isArray(marks) ? [[id, marks.filter((mark) => typeof mark === "string")]] : [])) } : void 0;
   const rid = typeof data.id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(data.id) ? data.id : void 0;
   if (data.id !== void 0 && !rid) err('$.id: letters, digits, "-" and "_" only (max 80)');
   const previous = typeof data.previous === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(data.previous) ? data.previous : void 0;
@@ -5476,10 +5512,11 @@ function parseReview(text2) {
     const o = data.handoff;
     if (!isObj3(o) || !["live", "resume", "launch"].includes(o.path) || ["at", "agent", "terminalId", "workspace", "key"].some((k) => typeof o[k] !== "string"))
       err("$.handoff: expected { at, path: live|resume|launch, agent, sessionId?, terminalId, workspace, key }");
-    else handoff = { at: o.at, path: o.path, agent: o.agent, ...opt(o, "sessionId"), terminalId: o.terminalId, workspace: o.workspace, key: o.key, ...o.queued === true ? { queued: true } : {} };
+    else handoff = { at: o.at, path: o.path, agent: o.agent, ...opt(o, "sessionId"), terminalId: o.terminalId, workspace: o.workspace, key: o.key, ...opt(o, "send"), ...o.queued === true ? { queued: true } : {} };
   }
   const d = data.delivering;
-  const delivering = isObj3(d) && typeof d.key === "string" && typeof d.gen === "string" ? { key: d.key, gen: d.gen } : void 0;
+  const delivering = isObj3(d) && typeof d.key === "string" && typeof d.gen === "string" ? { key: d.key, gen: d.gen, ...opt(d, "send") } : void 0;
+  const sends = Array.isArray(data.sends) ? data.sends.filter((x) => typeof x === "string").slice(-SENDS) : [];
   const head = {};
   for (const k of ["whatItDoes", "verdict", "notChecked"]) {
     const v = str2(data, k, "$", true);
@@ -5501,7 +5538,7 @@ function parseReview(text2) {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...selectionExplanations.size ? { selectionExplanations: [...selectionExplanations.values()] } : {}, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...delivering ? { delivering } : {}, ...rid ? { id: rid } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...selectionExplanations.size ? { selectionExplanations: [...selectionExplanations.values()] } : {}, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...delivering ? { delivering } : {}, ...sends.length ? { sends } : {}, ...rid ? { id: rid } : {}, ...ledgerFrom ? { ledgerFrom } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
     ...repaired.length ? { repaired } : {}
   };
 }
@@ -5860,6 +5897,48 @@ function softWarnings(f) {
   return out;
 }
 var needsDecision = (f) => f.kind !== "pre-existing";
+
+// src/gh-model.ts
+var givenTexts = (files) => files.flatMap(
+  (f) => ["base", "head"].flatMap((side) => {
+    const text2 = f.content?.[side];
+    if (text2 === void 0) return [];
+    const path = side === "base" ? f.previousPath ?? f.path : f.path;
+    return [{ key: `${side}:${path}`, side, path, text: text2 }];
+  })
+);
+var sideText = (read) => read.catch((e) => codeOf(String(e)) === "git.noPath" ? "" : Promise.reject(e));
+var ownFiles = (files, real, texts) => givenTexts(files).some((g) => g.text !== texts.get(g.key)) || changedFiles(files.map((f) => f.hunks ? f : real.find((x) => x.path === f.path) ?? f), real).length > 0;
+async function isOwn(files, repo, real, read) {
+  const at2 = { base: `${repo.mergeBase ?? repo.base}...${repo.headSha}`, head: repo.headSha };
+  const texts = new Map(await Promise.all(givenTexts(files).map(async (g) => [g.key, await read(at2[g.side], g.path)])));
+  return !ownFiles(files, real, texts);
+}
+function remoteAt(url) {
+  const m = /^(https?):\/\/(?:[^/@]*@)?([\w.-]+)(?::\d+)?\/([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url) ?? /^(ssh):\/\/(?:[^/@]*@)?([\w.-]+)(?::\d+)?\/([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url) ?? /^()(?:[^/@:]*@)?(\w[\w.-]+):\/?([^/:][^/]*\/[^/]+?)(?:\.git)?\/?$/.exec(url);
+  return m ? { host: m[2], repo: m[3].toLowerCase(), ssh: !/^http/i.test(m[1]) } : void 0;
+}
+var repoOfRemote = (url) => {
+  const at2 = remoteAt(url);
+  return at2 && (at2.ssh ? ["github.com", "ssh.github.com"] : ["github.com", "www.github.com"]).includes(at2.host.toLowerCase()) ? at2.repo : void 0;
+};
+var diffKey = (files) => JSON.stringify(files.map((f) => [f.path, f.previousPath ?? "", (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]));
+function changedFiles(before, after) {
+  const [was, now] = [before, after].map((l) => new Map(l.map((f) => [f.path, f])));
+  return [.../* @__PURE__ */ new Set([...was.keys(), ...now.keys()])].filter((p) => {
+    const [a, b] = [was.get(p), now.get(p)];
+    return !a || !b || diffKey([a]) !== diffKey([b]) || !!a.status && !!b.status && a.status !== b.status;
+  });
+}
+var FIT_BYTES = MAX_REVIEW_BYTES - 1024 * 1024;
+
+// src/merge.ts
+var promptReview = ({ id, github }) => id && github ? `${id}@${encodeURIComponent(github.owner.toLowerCase())}/${encodeURIComponent(github.repo.toLowerCase())}#${github.number}` : id;
+
+// mcp/tools.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { lstat as lstat4, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
+import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/ledger-io.ts
 import { REVIEW_EXT as REVIEW_EXT8, LEDGER_PREFIX } from "../src/build.mjs";
@@ -6286,7 +6365,7 @@ async function migrate(root, l) {
   return next;
 }
 function takenBack(copies, e) {
-  const same2 = copies.filter((r) => e.id === `${r.id}/${e.findingId}`);
+  const same2 = copies.filter((r) => e.id === entryId(r, { id: e.findingId }));
   const gone = same2.flatMap(settledOf).filter((x) => x.id === e.id);
   return gone.some((x) => dated(x.at) && compareSaid(x, said(e)) > 0) || gone.some((x) => !dated(x.at)) && !same2.some((r) => entriesOf(r, "").some((x) => x.id === e.id));
 }
@@ -6298,11 +6377,33 @@ async function reviewCopies(root) {
   });
   return (await Promise.all(read)).flat();
 }
-async function fold(root, branch, entries, settled) {
-  const ledger = await readLedger(root, branch);
+async function rekey(root, ledger, aliases) {
+  let next = ledger;
+  for (const { id, ledgerFrom } of aliases) {
+    if (!id || !ledgerFrom) continue;
+    for (const [finding, marks] of Object.entries(ledgerFrom.marks)) {
+      const from = `${ledgerFrom.name}/${finding}`;
+      const to = `${id}/${finding}`;
+      if (from === to) continue;
+      const entry = next.entries.find((e) => e.id === from && marks.includes(e.at));
+      const dropped = { ...next.dropped };
+      const at2 = dropped[from];
+      const drop = at2 !== void 0 && marks.includes(at2);
+      if (!entry && !drop) continue;
+      if (drop) delete dropped[from];
+      const moved = entry ? [{ ...entry, id: to }] : [];
+      const dates = await datesOf(root, [...next.entries.filter((e) => e.id === to), ...moved]);
+      next = addEntries({ ...next, entries: entry ? next.entries.filter((e) => e !== entry) : next.entries, dropped }, moved, drop ? [{ id: to, at: at2 }] : [], dates).ledger;
+    }
+  }
+  return next;
+}
+async function fold(root, branch, entries, settled, aliases = []) {
+  const original = await readLedger(root, branch);
+  const ledger = await rekey(root, original, aliases);
   const dates = await datesOf(root, [...ledger.entries, ...entries]);
   const next = addEntries(ledger, entries, settled, dates);
-  if (!next.added) return { ledger, added: 0 };
+  if (!next.added && ledger === original) return { ledger, added: 0 };
   const known2 = new Map(ledger.entries.map((e) => [e.id, e]));
   const left = new Set(next.ledger.entries.map((e) => e.id));
   const fresh = [];
@@ -6314,8 +6415,10 @@ async function fold(root, branch, entries, settled) {
   ];
   const dir = await realReviewsDir(root);
   await excludeReviews(root);
-  const out = addEntries(await readLedger(root, branch), fresh, gone, dates);
-  if (out.added) await writeAtomic(join3(dir, ledgerName(branch)), JSON.stringify(out.ledger, null, 2) + "\n");
+  const latest = await readLedger(root, branch);
+  const keyed = await rekey(root, latest, aliases);
+  const out = addEntries(keyed, fresh, gone, dates);
+  if (out.added || keyed !== latest) await writeAtomic(join3(dir, ledgerName(branch)), JSON.stringify(out.ledger, null, 2) + "\n");
   return out;
 }
 async function decisionCommit(root, branch, at2) {
@@ -6328,7 +6431,7 @@ var onBranch = (r) => !!r.repo || !r.github;
 async function recordDecisions(root, review) {
   const branch = await ledgerBranch(root, { head: review.repo?.head });
   if (!onBranch(review)) return { branch, added: 0 };
-  return { branch, added: (await fold(root, branch, entriesOf(review, pinned(review)), settledOf(review))).added };
+  return { branch, added: (await fold(root, branch, entriesOf(review, pinned(review)), settledOf(review), [review])).added };
 }
 var folded = /* @__PURE__ */ new Map();
 async function syncedLedger(root, branch) {
@@ -6351,12 +6454,12 @@ async function syncedLedger(root, branch) {
       const h = r.repo?.head;
       const mine = r.status === "open" || !h || h === "HEAD" ? false : await ledgerBranch(root, { ref: h }) === branch || /^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", h, tip]).then((b) => b.startsWith(h), () => void 0);
       if (mine === void 0) continue;
-      say = mine ? { entries: entriesOf(r, pinned(r)), settled: settledOf(r) } : { entries: [], settled: [] };
+      say = mine ? { entries: entriesOf(r, pinned(r)), settled: settledOf(r), ...r.ledgerFrom ? { alias: { id: r.id, ledgerFrom: r.ledgerFrom } } : {} } : { entries: [], settled: [] };
     }
     files.set(tag, say);
     known2.push(say);
   }
-  const { ledger } = await fold(root, branch, known2.flatMap((x) => x.entries), known2.flatMap((x) => x.settled));
+  const { ledger } = await fold(root, branch, known2.flatMap((x) => x.entries), known2.flatMap((x) => x.settled), known2.flatMap((x) => x.alias ? [x.alias] : []));
   folded.set(ledgerPath(root, branch), { at: at2, files });
   return ledger;
 }
@@ -6506,40 +6609,6 @@ function sameSymptom(e, f) {
   return theirs.some((x) => repeatsCard(x, mine)) || mine.some((x) => repeatsCard(x, theirs));
 }
 
-// src/gh-model.ts
-var givenTexts = (files) => files.flatMap(
-  (f) => ["base", "head"].flatMap((side) => {
-    const text2 = f.content?.[side];
-    if (text2 === void 0) return [];
-    const path = side === "base" ? f.previousPath ?? f.path : f.path;
-    return [{ key: `${side}:${path}`, side, path, text: text2 }];
-  })
-);
-var sideText = (read) => read.catch((e) => codeOf(String(e)) === "git.noPath" ? "" : Promise.reject(e));
-var ownFiles = (files, real, texts) => givenTexts(files).some((g) => g.text !== texts.get(g.key)) || changedFiles(files.map((f) => f.hunks ? f : real.find((x) => x.path === f.path) ?? f), real).length > 0;
-async function isOwn(files, repo, real, read) {
-  const at2 = { base: `${repo.mergeBase ?? repo.base}...${repo.headSha}`, head: repo.headSha };
-  const texts = new Map(await Promise.all(givenTexts(files).map(async (g) => [g.key, await read(at2[g.side], g.path)])));
-  return !ownFiles(files, real, texts);
-}
-function remoteAt(url) {
-  const m = /^(https?):\/\/(?:[^/@]*@)?([\w.-]+)(?::\d+)?\/([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url) ?? /^(ssh):\/\/(?:[^/@]*@)?([\w.-]+)(?::\d+)?\/([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url) ?? /^()(?:[^/@:]*@)?(\w[\w.-]+):\/?([^/:][^/]*\/[^/]+?)(?:\.git)?\/?$/.exec(url);
-  return m ? { host: m[2], repo: m[3].toLowerCase(), ssh: !/^http/i.test(m[1]) } : void 0;
-}
-var repoOfRemote = (url) => {
-  const at2 = remoteAt(url);
-  return at2 && (at2.ssh ? ["github.com", "ssh.github.com"] : ["github.com", "www.github.com"]).includes(at2.host.toLowerCase()) ? at2.repo : void 0;
-};
-var diffKey = (files) => JSON.stringify(files.map((f) => [f.path, f.previousPath ?? "", (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]));
-function changedFiles(before, after) {
-  const [was, now] = [before, after].map((l) => new Map(l.map((f) => [f.path, f])));
-  return [.../* @__PURE__ */ new Set([...was.keys(), ...now.keys()])].filter((p) => {
-    const [a, b] = [was.get(p), now.get(p)];
-    return !a || !b || diffKey([a]) !== diffKey([b]) || !!a.status && !!b.status && a.status !== b.status;
-  });
-}
-var FIT_BYTES = MAX_REVIEW_BYTES - 1024 * 1024;
-
 // src/import.ts
 var isObj4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var str = (v) => typeof v === "string" && v.trim() ? v : void 0;
@@ -6675,7 +6744,7 @@ async function workspaceRoot(args, ctx) {
   const ws = args.workspace ?? ctx.cwd;
   if (typeof ws !== "string" || !isAbsolute2(ws)) fail("workspace: expected an absolute path");
   const root = await realpath2(ws).catch(() => fail(`workspace: ${ws} does not exist`));
-  if (!(await stat2(root)).isDirectory()) fail("workspace: not a directory");
+  if (!(await stat3(root)).isDirectory()) fail("workspace: not a directory");
   return root;
 }
 async function reviewsDir(args, ctx, create) {
@@ -6687,6 +6756,18 @@ async function reviewsDir(args, ctx, create) {
   return { root, dir };
 }
 async function locate(args, ctx) {
+  const at2 = await locateFile(args, ctx);
+  const check = (r) => {
+    if (args.review !== void 0 && r.id !== args.review && promptReview(r) !== args.review) fail(`review: ${at2.file} now holds another review (${r.id}) than the one you were handed (${String(args.review)}). Do nothing with it; tell the person, and wait for a new prompt`);
+    return r;
+  };
+  return {
+    ...at2,
+    review: check(await load(at2.file)),
+    update: (change) => updateReview(at2.file, (r) => change(check(r)))
+  };
+}
+async function locateFile(args, ctx) {
   let id = args.id;
   if (args.path !== void 0) {
     if (typeof args.path !== "string" || !isAbsolute2(args.path) || !args.path.endsWith(EXT)) fail(`path: expected an absolute ${EXT} path`);
@@ -6789,9 +6870,10 @@ function decodePath(path) {
     return "";
   }
 }
+var newReviewId = () => `review-${(/* @__PURE__ */ new Date()).toISOString().replace(/[^0-9]/g, "").slice(0, 14)}-${randomUUID2().slice(0, 6)}`;
 async function createReview(args, ctx, opts = { strict: true }) {
-  const target = args.into === void 0 ? void 0 : await locate({ path: args.into, ...args.workspace !== void 0 ? { workspace: args.workspace } : {} }, ctx);
-  const into = target && await load(target.file);
+  const target = args.into === void 0 ? void 0 : await locate({ path: args.into, ...pick(args, ["workspace", "review"]) }, ctx);
+  const into = target?.review;
   if (into && into.status !== "open") fail(`into: the review is ${into.status}, no longer open for findings`);
   const skill = args.skill === void 0 ? void 0 : text(args, "skill", { max: 120 });
   const title = into ? into.title : text(args, "title", { max: 200 });
@@ -6801,7 +6883,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
     const v = text(args, k, { optional: true, max: k === "whatItDoes" ? 1e3 : 300 });
     if (v) head[k] = v;
   }
-  const id = into ? into.id ?? target.id : args.id ?? `review-${(/* @__PURE__ */ new Date()).toISOString().replace(/[^0-9]/g, "").slice(0, 14)}-${randomUUID2().slice(0, 6)}`;
+  const id = into ? into.id ?? target.id : args.id ?? newReviewId();
   if (!into && (typeof id !== "string" || !ASK_ID_RE.test(id))) fail('id: letters, digits, "-" and "_" only (max 80)');
   if (args.previous !== void 0 && (typeof args.previous !== "string" || !ASK_ID_RE.test(args.previous))) fail("previous: the earlier review's id");
   if (!Array.isArray(args.findings) || args.findings.length > 500) fail("findings: expected an array of at most 500");
@@ -6856,7 +6938,7 @@ ${shaped.errors.join("\n")}`);
   const basisPath = async (path, quotes = []) => {
     if (!isRepoPath(path) || path.includes("://")) return;
     const at2 = await pathOf(path, quotes);
-    if (shown.has(at2) || await stat2(join4(top, at2)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(at2)) return at2;
+    if (shown.has(at2) || await stat3(join4(top, at2)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(at2)) return at2;
   };
   const errors = [];
   const warnings = [...(opts.skipped ?? []).map((s) => `skipped ${s}`)];
@@ -7042,7 +7124,7 @@ ${errors.join("\n")}`);
     if (!linked.has(k) && typeof f.id === "string") taken.add(f.id);
     findings.push({ ...pick(f, FINDING_KEYS), ...skill ? { skill } : {}, thread: [], ...isObj5(f.revisit) ? { revisit: f.revisit } : {}, ...isObj5(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {} });
   });
-  if (into) return appendFindings(target.file, findings, { warnings, dropped }, into);
+  if (into) return appendFindings(target, findings, { warnings, dropped }, into);
   const sid = process.env.CLAUDE_CODE_SESSION_ID;
   const createdBy = isObj5(args.createdBy) ? pick(args.createdBy, ["agent", "sessionId"]) : sid ? { agent: "claude", sessionId: sid } : void 0;
   const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
@@ -7057,11 +7139,11 @@ ${parsed2.errors.join("\n")}`);
   return { id, path: file, files: parsed2.review.files.length, findings: parsed2.review.findings.length, ...warnings.length ? { warnings } : {}, ...dropped.length ? { dropped } : {}, ...revisits.length ? { revisits } : {}, ledger: { branch, entries: ledger.entries.length } };
 }
 var reviewCreate = (args, ctx) => createReview(args, ctx);
-async function appendFindings(file, batch, extra, checked) {
+async function appendFindings({ file, update }, batch, extra, checked) {
   let findings = [];
   let skipped = [];
   let renamed = [];
-  const next = await updateReview(file, (r) => {
+  const next = await update((r) => {
     if (r.status !== "open") return `into: the review is ${r.status}, no longer open for findings`;
     if (JSON.stringify([r.files, r.repo]) !== JSON.stringify([checked.files, checked.repo])) return "into: the review's diff changed while these findings were checked; call again to check them against the new diff";
     findings = batch.map((f) => ({ ...f }));
@@ -7089,15 +7171,28 @@ async function appendFindings(file, batch, extra, checked) {
 ${parsed2.errors.join("\n")}`;
   });
   const warnings = [...extra.warnings, ...renamed];
-  return { id: next.id, path: file, added: findings.map((f) => f.id), ...skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}, findings: next.findings.length, ...warnings.length ? { warnings } : {}, ...extra.dropped.length ? { dropped: extra.dropped } : {} };
+  return { id: basename2(file).slice(0, -EXT.length), path: file, added: findings.map((f) => f.id), ...skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}, findings: next.findings.length, ...warnings.length ? { warnings } : {}, ...extra.dropped.length ? { dropped: extra.dropped } : {} };
 }
 var writing = /* @__PURE__ */ new Map();
 function updateReview(file, change, written) {
+  const fresh = newReviewId();
   const run2 = async () => {
     for (let tries = 0; ; tries++) {
       const raw = await readRaw(file);
-      const next = change(parsed(raw));
-      if (typeof next === "string") return fail(next);
+      const was = parsed(raw);
+      const changed = change(was);
+      if (typeof changed === "string") return fail(changed);
+      const name = basename2(file).slice(0, -EXT.length);
+      const recorded = !changed.id && (was.status !== "open" || !!was.handoff);
+      const id = changed.id ?? fresh;
+      let ledgerFrom = changed.ledgerFrom;
+      if (recorded && id !== name) {
+        const marks = was.findings.map((f) => {
+          return [f.id, [f.decision?.at, f.undoneAt, ...(f.undid ?? []).map((mark) => mark.split("|", 1)[0])].filter((mark) => !!mark)];
+        });
+        ledgerFrom = { name, marks: Object.fromEntries(marks) };
+      }
+      const next = { ...changed, id, ...ledgerFrom ? { ledgerFrom } : {} };
       if (tries < 5 && await readRaw(file) !== raw) continue;
       await save(file, next);
       written?.(raw, next);
@@ -7111,16 +7206,16 @@ function updateReview(file, change, written) {
   return done;
 }
 async function reviewSkillsReport(args, ctx) {
-  const { file } = await locate(args, ctx);
+  const { file, update } = await locate(args, ctx);
   if (!isSession(args.session)) fail("session: the session string Verdict gave you");
   const list = skillsOf(args.skills);
   if (typeof list === "string") fail(`skills${list}`);
   const at2 = (/* @__PURE__ */ new Date()).toISOString();
-  await updateReview(file, (r) => ({ ...r, skills: { session: args.session, at: at2, list } }));
+  await update((r) => ({ ...r, skills: { session: args.session, at: at2, list } }));
   return { path: file, skills: list.length };
 }
 async function reviewSkillDone(args, ctx) {
-  const { file } = await locate(args, ctx);
+  const { file, update } = await locate(args, ctx);
   const name = text(args, "name", { max: 120 });
   const status = args.status ?? "done";
   if (status !== "done" && status !== "failed") fail('status: expected "done" or "failed"');
@@ -7128,7 +7223,7 @@ async function reviewSkillDone(args, ctx) {
   const run2 = text(args, "run", { optional: true, max: 20 });
   let next;
   let typed = false;
-  const { skillRun } = await updateReview(file, (r) => {
+  const saved = await update((r) => {
     const active = runningSkill(r);
     const note = status === "failed" && active?.name === name && codeOf(active.note) === "skills.importFailed" ? active.note : reason;
     const out = finishSkill(r, name, status, note, run2);
@@ -7138,19 +7233,23 @@ async function reviewSkillDone(args, ctx) {
     return out.review;
   });
   if (next && typed) return { next: { name: next, typed: true, instruction: `Verdict starts /${next} in this session itself. Stop here and do nothing more.` } };
-  return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === "string" ? args.workspace : void 0, skillRun?.id) } } : { next: null, message: "No skill left to run (the rest were cancelled or all finished). Stop here." };
+  return next ? { next: { name: next, instruction: runSkillPrompt(file, next, promptReview(saved), typeof args.workspace === "string" ? args.workspace : void 0, saved.skillRun?.id) } } : { next: null, message: "No skill left to run (the rest were cancelled or all finished). Stop here." };
 }
 async function previousFindings(dir, id, head, previous) {
   const named = previous ? parseReview(await readFile3(join4(dir, `${previous}${EXT}`), "utf8").catch(() => "")) : void 0;
   if (named?.ok) return named.review.findings;
-  if (head === void 0) return [];
+  if (head === void 0 && !previous) return [];
   const names = (await readdir3(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
-  const dated2 = await Promise.all(names.map(async (n) => ({ n, t: (await stat2(join4(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
+  const dated2 = await Promise.all(names.map(async (n) => ({ n, t: (await stat3(join4(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
+  let sameHead;
   for (const { n } of dated2.sort((a, b) => b.t - a.t)) {
     const p = parseReview(await readFile3(join4(dir, n), "utf8").catch(() => ""));
-    if (p.ok && p.review.repo?.head === head) return p.review.findings;
+    if (!p.ok) continue;
+    if (previous && p.review.id === previous) return p.review.findings;
+    if (head !== void 0 && p.review.repo?.head === head) sameHead ??= p.review.findings;
+    if (sameHead && !previous) break;
   }
-  return [];
+  return sameHead ?? [];
 }
 async function readReport(args, ctx) {
   const p = args.path;
@@ -7159,7 +7258,7 @@ async function readReport(args, ctx) {
   if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be inside the workspace ${root}`);
   const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));
   if (!real.startsWith(root + sep2)) fail(`path: must be inside the workspace ${root}`);
-  if ((await stat2(real)).size > MAX_REVIEW_BYTES) fail("report is too large");
+  if ((await stat3(real)).size > MAX_REVIEW_BYTES) fail("report is too large");
   const text2 = await readFile3(real, "utf8");
   try {
     return { text: text2, data: JSON.parse(text2) };
@@ -7177,7 +7276,7 @@ async function reviewImport(args, ctx) {
   }
   const repo = args.repo ?? imported.input.repo;
   if (!repo && args.into === void 0) fail("repo: code-review findings carry no base/head; give repo { base, head } (the branch the review read)");
-  const out = await createReview({ ...imported.input, ...pick(args, ["workspace", "id", "title", "whatItDoes", "verdict", "notChecked", "into", "skill"]), repo }, ctx, { strict: false, skipped: imported.skipped });
+  const out = await createReview({ ...imported.input, ...pick(args, ["workspace", "id", "title", "whatItDoes", "verdict", "notChecked", "into", "review", "skill"]), repo }, ctx, { strict: false, skipped: imported.skipped });
   return { source: imported.source, ...out };
 }
 async function reviewGetLedger(args, ctx) {
@@ -7188,8 +7287,7 @@ async function reviewGetLedger(args, ctx) {
   return { branch, path: ledgerPath(root, branch), entries: l.entries };
 }
 async function reviewGetDecisions(args, ctx) {
-  const { file, id, root } = await locate(args, ctx);
-  const r = await load(file);
+  const { file, id, root, review: r } = await locate(args, ctx);
   const read = newestSent(r) ?? "0";
   const unrecorded = r.status === "open" ? void 0 : await recordDecisions(root, { ...r, id: r.id ?? id }).then(() => void 0, (e) => e.message);
   const decided = r.findings.map((f) => {
@@ -7237,13 +7335,13 @@ async function reviewGetDecisions(args, ctx) {
   };
 }
 async function reviewAnswer(args, ctx) {
-  const { file } = await locate(args, ctx);
+  const { update } = await locate(args, ctx);
   const findingId = text(args, "findingId");
   const answer = text(args, "text");
   const requestId = text(args, "requestId", { optional: true, max: 80 });
   let unknown = false;
   const entry = { id: randomUUID2(), from: "agent", text: answer, at: (/* @__PURE__ */ new Date()).toISOString(), ...requestId ? { requestId } : {} };
-  const next = await updateReview(file, (r) => {
+  const next = await update((r) => {
     const f = r.findings.find((x) => x.id === findingId);
     if (!f) return `findingId: no finding ${findingId}`;
     unknown = requestId !== void 0 && !f.explain?.requests.some((q) => q.id === requestId);
@@ -7265,7 +7363,7 @@ async function commitFiles(root, commit) {
 var emptyTree = async (root) => (await run(root, ["hash-object", "-t", "tree", "/dev/null"])).trim();
 var fixedFile = (files, path) => files.find((d) => d.path === path && fileStatus(d) !== "deleted") ?? files.find((d) => d.previousPath === path) ?? files.find((d) => d.path === path);
 async function reviewAttachFix(args, ctx) {
-  const { file, root } = await locate(args, ctx);
+  const { file, root, review: r, update } = await locate(args, ctx);
   if (args.commit !== void 0 && !isSafeRef(args.commit)) fail("commit: expected a git ref");
   const resolved = args.commit === void 0 ? void 0 : (await run(root, ["rev-parse", "--verify", "--quiet", `${args.commit}^{commit}`]).catch(() => "")).trim();
   const complete = Array.isArray(args.fixes) && args.fixes.every((fx) => isObj5(fx) && (fx.hunks !== void 0 || fx.noChange !== void 0));
@@ -7275,7 +7373,6 @@ async function reviewAttachFix(args, ctx) {
   const read = args.read === void 0 ? void 0 : typeof args.read === "string" && /^(0|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)$/.test(args.read) ? args.read : fail("read: expected the read value review_get_decisions returned, unchanged");
   if (status !== "fixing" && status !== "done") fail('status: expected "fixing" or "done"');
   if (!Array.isArray(args.fixes) || args.fixes.length === 0 && status !== "done") fail('fixes: expected a non-empty array of { findingId, hunks? } (empty only with status "done", when every accepted finding has its answer)');
-  const r = await load(file);
   const asRead = r;
   let commitDiff;
   let wholeTree;
@@ -7338,7 +7435,7 @@ ${unexplained.join("\n")}`);
   let changed = [];
   let notRecorded = [];
   let stored = status;
-  await updateReview(file, (r2) => {
+  await update((r2) => {
     if (r2.status === "open") return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"';
     const fixed = r2.findings.filter((f) => byId.has(f.id));
     const named = new Set([...byId].flatMap(([id, fix]) => [id, ...(fix.notes ?? []).flatMap((n) => n?.findingId ?? [])]));
@@ -7414,8 +7511,7 @@ function explainHunks(f, hunks, raw, r, unexplained, unlinked) {
   });
 }
 async function reviewGetExplainRequests(args, ctx) {
-  const { file, id } = await locate(args, ctx);
-  const r = await load(file);
+  const { id, review: r } = await locate(args, ctx);
   const findingId = text(args, "findingId", { optional: true });
   const requestId = text(args, "requestId", { optional: true, max: 80 });
   return {
@@ -7435,13 +7531,12 @@ var stepsFromTop = (steps, toTop) => {
   return Promise.all(steps.map(async (s) => isObj5(s) && Array.isArray(s.hops) ? { ...s, hops: await Promise.all(s.hops.map(place)) } : place(s)));
 };
 async function reviewAddExplainSteps(args, ctx) {
-  const { file, root } = await locate(args, ctx);
+  const { file, root, review: r, update } = await locate(args, ctx);
   const findingId = text(args, "findingId");
   if (!Array.isArray(args.steps) || args.steps.length === 0 || args.steps.length > 50) fail("steps: expected an array of 1 to 50 steps");
   if (JSON.stringify(args.steps).length > 2e5) fail("steps: too large");
   const answers = args.answers ?? [];
   if (!Array.isArray(answers) || answers.some((a) => typeof a !== "string")) fail("answers: expected an array of request ids");
-  const r = await load(file);
   const f = r.findings.find((x) => x.id === findingId) ?? fail(`findingId: no finding ${findingId}`);
   const requests = f.explain?.requests ?? [];
   for (const a of answers) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`);
@@ -7450,7 +7545,7 @@ async function reviewAddExplainSteps(args, ctx) {
   if (input.some((s) => !isObj5(s))) fail("steps: expected step objects");
   const at2 = (/* @__PURE__ */ new Date()).toISOString();
   let total = 0;
-  await updateReview(file, (now) => ({
+  await update((now) => ({
     ...now,
     findings: now.findings.map((x) => {
       if (x.id !== f.id) return x;
@@ -7494,7 +7589,8 @@ var STEP = {
 var LOCATE = {
   workspace: { type: "string", description: "Absolute workspace path. Defaults to the server\u2019s working directory (the agent\u2019s workspace)." },
   id: { type: "string", description: `Review id (file name without ${EXT}, in <workspace>/.orca/reviews).` },
-  path: { type: "string", description: `Or the absolute path of the review file: the one review_create returned, or the one a hand-off prompt names (any ${EXT} inside the workspace).` }
+  path: { type: "string", description: `Or the absolute path of the review file: the one review_create returned, or the one a hand-off prompt names (any ${EXT} inside the workspace).` },
+  review: { type: "string", description: "The review selector a Verdict prompt names, unchanged: refused when the file holds another review by now." }
 };
 var HUNKS = {
   type: "array",
@@ -7544,7 +7640,7 @@ Poll review_get_decisions and review_get_explain_requests.
 Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones (an edit with unconfirmed: true may no longer fit at its line: find its before text in the file first), run the project's checks, and call review_attach_fix with the checks and the read value review_get_decisions returned, explaining every changed hunk (the finding it serves, or a one-line reason). An accepted finding that needs no change gets { findingId, noChange: one line why } instead; the person reads it on the card. For a finding with decision.choice, pass choice (that option, verbatim) with the fix or the noChange. One that already has "fixed" is answered, unless its fixVerdict is "reopened": the person sent the fix back or changed the decision since, so answer it again. Pass status "fixing" while some are left and "done" with the last; "done" is refused while an accepted finding has neither. Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
 
 ## When Verdict asks
-- A finding question sent to your terminal names a review file, findingId and requestId. Use review_get_explain_requests with those arguments to read it, then review_answer with the same arguments and your answer as text.
+- A finding question sent to your terminal names a review file, review selector, findingId and requestId. Use review_get_explain_requests with those arguments to read it, then review_answer with the same arguments and your answer as text.
 - A question from Verdict's inline box names an id: answer it with review_reply.
 - Asked for your review skills: report them with review_skills_report.
 - Asked to run one: put its findings into that review (review_import or review_create with into and skill), then call review_skill_done, which names the next one or says to stop.
@@ -7564,6 +7660,7 @@ var TOOLS = [
         workspace: LOCATE.workspace,
         id: { type: "string", description: "Optional id; default review-<timestamp>. Must not exist yet." },
         into: INTO,
+        review: LOCATE.review,
         skill: SKILL,
         previous: { type: "string", description: "A re-review: the earlier round's review id, so Orca compares this round with it." },
         title: { type: "string" },
@@ -7677,6 +7774,7 @@ var TOOLS = [
         workspace: LOCATE.workspace,
         path: { type: "string", description: "Absolute path of the .json report inside the workspace." },
         into: INTO,
+        review: LOCATE.review,
         skill: SKILL,
         data: { description: "Or the report itself (the 10_report.json object, or the code-review findings array)." },
         id: { type: "string" },

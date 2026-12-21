@@ -213,7 +213,7 @@ export function submitOnto(disk: Review, shown: Review | undefined): Review {
 export function hideShown(shown: Review | undefined) {
   if (!submission || submission.away || !shown) return
   const { masked, now } = submission
-  submission.now = !masked ? shown : masked === shown ? now : mergeReview(masked, now, shown, held)
+  submission.now = !masked ? shown : masked === shown ? now : merged(masked, now, shown)
   if (masked) submission.masked = shown
 }
 /** The review to show for a text from disk (`value`, with the tab's unsaved edits): with the submission it lacks merged in. */
@@ -241,7 +241,7 @@ export function withSubmission(value: Review, shown: Review | undefined): Review
   const before = refused
   const now = merged(named ? withParts(base, sent.findings.map(partOf), { status: sent.status, notes: sent.notes, sends: sent.sends }) : base, value, mine)
   // Without its name (an older build saved the file): the file holds all of it. Not before it is on its way: a saved decision sent again differs from the disk in the status alone.
-  if (!named && (!gone || !holds(merged(base, disk, sent), disk))) {
+  if (!named && ((send && !gone) || !holds(merged(base, disk, sent), disk))) {
     const out = refused !== before || refused?.outside === serializeReview(disk)
     return (submission = { ...submission, base: out ? base : disk, now }), now
   }
@@ -483,7 +483,9 @@ export async function recallSubmission(file: string, shown: () => Review | undef
     })
     const loose = notes[1].length && s.notesTag !== textTag(diffSource(now)) ? notes[1] : []
     const placed: Sent['notes'] = loose.length ? [[], []] : notes
-    const next = took === false ? mergeReview(withParts(now, prior, { status: now.status, notes: placed[0] }), now, withParts(now, parts, { status, notes: placed[1], ...(send ? { sends: [...(now.sends ?? []), send] } : {}) })) : undefined
+    const before = refused
+    const next = took === false ? merged(withParts(now, prior, { status: now.status, notes: placed[0] }), now, withParts(now, parts, { status, notes: placed[1], ...(send ? { sends: [...(now.sends ?? []), send] } : {}) })) : undefined
+    if (refused !== before) continue
     const back = !!next && parseReview(serializeReview(next)).ok
     const left = back ? unmatched : sent
     const none = back && !!(left.length || loose.length) && !parts.length && !placed.flat().length

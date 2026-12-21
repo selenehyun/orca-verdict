@@ -9,7 +9,7 @@ import { anchorLine, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffe
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
-import { sameReview, type Named } from '../src/merge'
+import { nameOf, sameReview, type Named } from '../src/merge'
 import { held } from './sync'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
 import { promptPath } from '../src/pr-digest'
@@ -188,7 +188,6 @@ type Desk = {
 }
 let deskNumber = 0
 const newDesk = (of: string): Desk => ({ of, scope: String(++deskNumber), drafts: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', submitRevision: 0, discardArmed: '', asked: [], askOpen: new Set(), notice: '', held: new Map() })
-const nameOf = (x: Review): Named => ({ ...(x.id ? { id: x.id } : {}), title: x.title, findings: x.findings.map((f) => ({ id: f.id })) })
 /** The question cards of the review on screen; those of another round of its PR wait for that one. */
 const cards = () => desk.asked.filter((a) => r() && sameReview(a.review, r()!))
 /** The files the person's boxes and cards are on: their lines are the last to be left out of a review too big for its file. */
