@@ -197,6 +197,7 @@ globalThis.orca = {
         return { get value() { return value }, readOnly: false, change(v) { value = v }, flush: window.__save, onReplace: (cb) => (listeners.add(cb), { dispose: () => listeners.delete(cb) }), dispose() { clearTimeout(timer); listeners.clear() } }
       }
       let value = decode({ kind: 'text', text })
+      let base = value
       // window.__replace(text): an outside write (what the MCP tools do to the file), as Orca sends it.
       window.__text = text
       const listeners = new Set()
@@ -206,8 +207,10 @@ globalThis.orca = {
         if (q.get('persist') === 'marks') sessionStorage.setItem('review-document', content.text)
         return content.text
       }
-      window.__replace = (t) => {
-        value = decode({ kind: 'text', text: (window.__text = t) })
+      window.__replace = (t, mergeBuffer = false) => {
+        const next = decode({ kind: 'text', text: (window.__text = t) })
+        value = mergeBuffer && value !== base ? merge(base, next, value) : next
+        base = next
         for (const cb of listeners) cb(value)
       }
       return { get value() { return value }, readOnly: false, change(v) { value = v; window.__doc = v }, flush: async () => {}, onReplace: (cb) => (listeners.add(cb), { dispose: () => listeners.delete(cb) }), dispose() { listeners.clear() } }

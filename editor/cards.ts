@@ -1,6 +1,6 @@
 // The finding cards, the comment and dismiss boxes and the bottom bar; 마치기 and the hand-off to an agent
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
-import { type Answer, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, serializeReview } from '../src/format'
+import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
 import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
@@ -14,7 +14,7 @@ import { busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openWalk, pendingAgentRequests, questionOf, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopStrip, unreadReply, walk, walkStep } from './walk'
+import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
 
 
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
@@ -503,20 +503,21 @@ function renderLegacyTail(f: Finding): (HTMLElement | null)[] {
   ]
 }
 
-function findingThread(f: Finding) {
+function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
   const sending = pendingAgentRequests(f)
+  const answers = new Map(f.thread.filter((m) => m.from === 'agent' && m.requestId).map((m) => [m.requestId, m]))
+  const repliedHere = (q: ExplainRequest) => at !== undefined && (answers.has(q.id) || !!q.stepIds?.some((id) => f.explain?.steps.some((s) => s.id === id)))
   const questions = [
-    ...visibleRequests(f).filter((q) => !sending.some((retry) => retry.retryOf === q.id) &&
+    ...visibleRequests(f, repliedHere).filter((q) => (repliedHere(q) || !sending.some((retry) => retry.retryOf === q.id)) &&
       (q.agent || (!q.answeredLive && (q.answeredAt || agentQuestionError(q))))),
     ...sending
-  ]
-  if (!f.thread.length && !questions.length) return null
+  ].filter((q) => q.id !== liveRequest?.id && (repliedHere(q) || q.id !== liveRequest?.retryOf) && (at === undefined || q.walkStop === at || q.walkOrigin === at))
+  if (!questions.length && (at !== undefined || !f.thread.length)) return null
   const message = (m: Finding['thread'][number]) =>
     h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.text)
-  const answers = new Map(f.thread.filter((m) => m.from === 'agent' && m.requestId).map((m) => [m.requestId, m]))
-  return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log' }), 'aria-label': t('aria.comments'), 'data-anchor': 'card.thread' },
+  return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log' }), 'aria-label': t('aria.comments'), 'data-anchor': at === undefined ? 'card.thread' : undefined, 'data-walk-thread': at === undefined ? undefined : '' },
     ...[
-      ...f.thread.filter((m) => !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
+      ...f.thread.filter((m) => at === undefined && !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
       ...questions.map((q) => {
         const answer = answers.get(q.id)?.text.trim()
         const steps = requestSteps(f, q)
@@ -526,7 +527,7 @@ function findingThread(f: Finding) {
         const since = Date.parse(q.at)
         const retry = () => {
           lookAt({ kind: 'finding', id: f.id })
-          void askLive(f, 'more', q.text ?? '', undefined, undefined, q)
+          void askLive(f, 'more', q.text ?? '', at === undefined ? undefined : stopNow()?.stepId, undefined, undefined, q)
         }
         const followAt = step ? walkStops(f).findIndex((s) => s.stepId === step.id) : -1
         const summary = step?.kind === 'trace'
@@ -535,11 +536,11 @@ ${step.hops[0].note}`
           : step?.kind === 'claim' ? step.text : step?.note
         return { at: q.at, rows: [
           message({ id: q.id, from: 'human', at: q.at, text: q.text || t('agent.explainFinding'), handoff: false }),
-          h('div', { class: 'msg agent question-response', 'data-question': q.id },
+          h('div', { class: 'msg agent question-response', 'data-question': q.id, 'data-retry-of': q.retryOf, tabindex: at === undefined ? undefined : '-1' },
             h('span', { class: 'who' }, t('who.agent')),
             unreadReply(f.id, q) ? h('span', { class: 'badge answered' }, t('row.answered')) : null,
             answer || summary ? h('div', { class: 'answer-text' }, answer, summary && (!answer || step?.kind === 'trace') ? h('div', {}, summary) : null)
-              : waiting ? h('span', { class: 'question-progress' }, t('ask.waitingReply'), ' · ',
+              : waiting ? h('span', { class: 'question-progress' }, t(sending.includes(q) ? 'handoff.sending' : 'ask.waitingReply'), ' · ',
                   h('span', { class: 'question-elapsed', 'data-since': String(since) }, elapsed(since)), ' · ',
                   button(t('action.cancel'), { class: 'link' }, () => cancelAgentQuestion(f.id, q.id)))
               : h('span', { class: 'question-progress' }, error ? textOf(error) : t('answer.missing'), ' · ',
@@ -550,7 +551,7 @@ ${step.hops[0].note}`
             }) : null)
         ] }
       })
-    ].sort((a, b) => a.at.localeCompare(b.at)).flatMap(({ rows }) => rows))
+    ].sort((a, b) => at === undefined ? a.at.localeCompare(b.at) : b.at.localeCompare(a.at)).flatMap(({ rows }) => rows))
 }
 
 const announcedQuestions = new Set<string>()
@@ -688,7 +689,7 @@ function liveRow(l: Live) {
   const doing = textOf(l.progress?.at(-1)) || t(l.investigate ? 'live.checkStart' : 'live.explaining')
   return h(
     'div',
-    { class: 'answer-row live' },
+    { class: 'answer-row live', 'data-question': l.request.id, 'data-retry-of': l.request.retryOf },
     h('div', { class: 'answer-head' }, questionOf(l) ? `“${questionOf(l)}”` : l.choice === 'more' ? t('answer.more') : choiceLabel(l.choice)),
     h('div', { class: 'progress', role: 'status', 'aria-live': 'polite' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', doing, button(t('action.cancel'), { class: 'link' }, cancelLive))
   )
@@ -761,12 +762,22 @@ function answerRows(f: Finding): HTMLElement[] {
 
 /** In the walkthrough, under the step on screen: its ask box, the question being answered, its answers. */
 export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
-  const l = live?.id === f.id && live.stepId === stop.stepId ? live : undefined
-  const asking = mode.kind === 'more' && mode.id === f.id && !!mode.stop && mode.stop === stopKey(f, stop, walk?.track)
+  const at = questionStop(f, stop, walk?.track)
+  const here = (q?: ExplainRequest) => !!at && (q?.walkStop === at || q?.walkOrigin === at)
+  const saved = f.explain?.requests.find((q) => q.id === live?.requestId)
+  const l = live?.id === f.id && here(saved ?? live.request) && !saved?.answeredAt ? live : undefined
+  const draftStop = stopKey(f, stop, walk?.track)
+  const asking = mode.kind === 'more' && mode.id === f.id && !!mode.stop && mode.stop === draftStop
+  const thread = at ? findingThread(f, at, l?.request) : null
+  if (thread) thread.dataset.walkThread = JSON.stringify([f.id, walk?.track, draftStop ?? at])
   return [
     asking ? askMoreRow(true) : null,
     l?.state === 'thinking' && !l.got ? liveRow(l) : l?.state === 'error' ? liveError(f, l) : null,
-    ...answersOf(f).filter((a) => a.stepId === stop.stepId).slice(-2).map((a) => answerRow(f, a))
+    ...answersOf(f).filter((a) => {
+      const q = f.explain?.requests.find((q) => q.id === a.requestId)
+      return q?.walkStop ? here(q) : a.stepId === stop.stepId
+    }).slice(-2).map((a) => answerRow(f, a)),
+    thread
   ].filter((x): x is HTMLElement => !!x)
 }
 
@@ -963,8 +974,18 @@ export function bindKeys() {
       return e.stopPropagation()
     }
     if (typing && t.closest('.gh')) return
+    // A cursor redraw can replace the focused reply button before the browser dispatches its click.
+    if (!mod && !e.altKey && (e.key === 'Enter' || e.key === ' ')) {
+      const replyButton = t.closest<HTMLButtonElement>('.walk .question-response button')
+      if (replyButton) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!replyButton.disabled) once(() => replyButton.click())
+        return
+      }
+    }
     // Space on a button presses it, as everywhere.
-    if (e.key === ' ' && t.closest('button, a, summary')) return
+    if (e.key === ' ' && t.closest('button, a, summary, .walk [data-question][tabindex]')) return
     const kind = keyMode()
     if (walk && kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
       if (e.key === 'Escape') once(closeWalk)

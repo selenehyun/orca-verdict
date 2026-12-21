@@ -1,12 +1,17 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, diffAt, dragLines, findingDraft, editSpan, hunkLines, hunkView, inline, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkView, inline, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 
 const [file] = parseUnifiedDiff(
   ['--- a/a.ts', '+++ b/a.ts', '@@ -1,4 +1,4 @@', ' one', '-two', '+TWO', '+two-b', ' three', '@@ -20,2 +21,3 @@', ' twenty', '-gone', '+x', '+y'].join('\n')
 )
+test('fitting a PR review preserves a small file with hunks', () => {
+  const review: Review = { version: 4, title: 'PR', summary: '', status: 'open', files: [file], findings: [], notes: [] }
+  assert.equal(fitted(review)?.files[0].hunks?.[0].lines[2].text, 'TWO')
+})
+
 const deleted = { path: 'd.ts', status: 'deleted' as const, hunks: [{ header: '@@ -1,2 +0,0 @@', lines: [{ type: 'del' as const, oldNo: 1, text: 'a' }, { type: 'del' as const, oldNo: 2, text: 'b' }] }] }
 const thread = (over: Partial<GhThread>): GhThread => ({ id: 'PRRT_1', path: 'a.ts', subjectType: 'LINE', line: 2, startLine: null, diffSide: 'RIGHT', startDiffSide: null, originalLine: 2, originalStartLine: null, isResolved: false, isOutdated: false, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: false, comments: [], ...over })
 

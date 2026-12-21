@@ -1,7 +1,7 @@
 import { REVIEW_EXT, MCP_NAME } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { parseReview, serializeReview } from './format'
+import { hopOrigin, hopStopKey, parseReview, serializeReview } from './format'
 
 const v1 = readFileSync(new URL(`./fixtures/v1${REVIEW_EXT}`, import.meta.url), 'utf8')
 const sample = readFileSync(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8')
@@ -143,6 +143,72 @@ test('explain: bad steps and paths outside the repo are refused; missing ids get
   const ok = parseReview(JSON.stringify(doc))
   assert.ok(ok.ok)
   if (ok.ok) assert.deepEqual([ok.review.findings[0].explain!.steps[0].id, ok.review.findings[0].explain!.requests[0].id], ['step-1', 'request-1'])
+})
+
+test('a question keeps its hop after the file moves it and an identical-looking hop is added', () => {
+  const doc = JSON.parse(sample)
+  const hop = { path: doc.findings[0].file, ref: 'head' as const, line: 10, note: 'Check the retry' }
+  const origin = hopStopKey({ ...hop, id: 'question' }, 'trace')
+  doc.findings[0].explain = { steps: [{ id: 'trace', kind: 'trace', hops: [hop] }], requests: [] }
+  const parsed = parseReview(JSON.stringify(doc))
+  assert.ok(parsed.ok)
+  parsed.review.findings[0].explain!.requests.push({
+    id: 'question', kind: 'question', text: 'Why?', at: 't', walkStop: origin, walkOrigin: hopOrigin(hop, [hop], 'trace')
+  })
+  const pending = parsed.review.findings[0].explain?.steps[0]
+  assert.ok(pending?.kind === 'trace')
+  pending.hops[0].line = 11
+  const firstSave = parseReview(serializeReview(parsed.review))
+  assert.ok(firstSave.ok)
+  const trace = firstSave.review.findings[0].explain?.steps[0]
+  assert.ok(trace?.kind === 'trace')
+  assert.equal(trace.hops[0].id, 'question')
+  trace.hops[0].line = 12
+  trace.hops.push({ ...hop })
+  const moved = parseReview(serializeReview(firstSave.review))
+  assert.ok(moved.ok)
+  const step = moved.review.findings[0].explain?.steps[0]
+  assert.ok(step?.kind === 'trace')
+  assert.equal(hopStopKey(step.hops[0], 'trace'), origin)
+  assert.notEqual(hopStopKey(step.hops[1], 'trace'), origin)
+})
+
+test('a retry cannot repin a saved question onto a new hop at its old place', () => {
+  const doc = JSON.parse(sample)
+  const old = { path: doc.findings[0].file, ref: 'head' as const, line: 10, note: 'Check retry' }
+  const anchored = { ...old, id: 'first-question', line: 12, note: 'Updated retry' }
+  const walkStop = hopStopKey(anchored, 'trace')
+  doc.findings[0].explain = { steps: [{ id: 'trace', kind: 'trace', hops: [anchored, old] }], requests: [] }
+  const parsed = parseReview(JSON.stringify(doc))
+  assert.ok(parsed.ok)
+  parsed.review.findings[0].explain!.requests.push({ id: 'retry', kind: 'question', at: 't', walkStop, walkOrigin: hopOrigin(old, [anchored, old], 'trace') })
+  parsed.review.findings[0].explain!.requests.push({ id: 'new', kind: 'question', at: 't', walkStop: hopStopKey({ ...old, id: 'new' }, 'trace'), walkOrigin: hopOrigin(old, [anchored, old], 'trace') })
+  const saved = parseReview(serializeReview(parsed.review))
+  assert.ok(saved.ok)
+  const explain = saved.review.findings[0].explain!
+  const trace = explain.steps[0]
+  assert.ok(trace?.kind === 'trace')
+  assert.deepEqual(trace.hops.map((h) => h.id), ['first-question', 'new'])
+  assert.equal(explain.requests[0].walkStop, walkStop)
+  assert.equal(explain.requests[1].walkStop, hopStopKey({ ...old, id: 'new' }, 'trace'))
+})
+
+test('the first save cannot bind an ambiguous question to a neighboring hop after both move', () => {
+  const doc = JSON.parse(sample)
+  const first = { path: doc.findings[0].file, ref: 'head' as const, line: 10, note: 'Check retry' }
+  const second = { ...first, line: 12 }
+  const target = hopStopKey({ ...second, id: 'question' }, 'trace')
+  doc.findings[0].explain = { steps: [{ id: 'trace', kind: 'trace', hops: [{ ...first, line: 12 }, { ...second, line: 14 }] }], requests: [] }
+  const parsed = parseReview(JSON.stringify(doc))
+  assert.ok(parsed.ok)
+  parsed.review.findings[0].explain!.requests.push({
+    id: 'question', kind: 'question', at: 't', walkStop: target, walkOrigin: hopOrigin(second, [first, second], 'trace')
+  })
+  const saved = parseReview(serializeReview(parsed.review))
+  assert.ok(saved.ok)
+  const trace = saved.review.findings[0].explain?.steps[0]
+  assert.ok(trace?.kind === 'trace')
+  assert.deepEqual(trace.hops.map((h) => h.id), [undefined, undefined])
 })
 
 test('duplicate explain ids never block opening: requests and answers merge, steps get a fresh id, and it says so', () => {

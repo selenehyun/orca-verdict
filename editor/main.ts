@@ -763,13 +763,14 @@ export const hub = mountGithub({
     for (const p of paths) if (review?.files.some((f) => f.path === p)) expanded.add(p)
     render()
   },
-  // The inline box's 질문: about the finding in view (walk or current), answered in its card.
+  // The inline box's 질문: about the finding in view, at the current stop when walking.
   finding: () => current()?.id,
   shows,
   ask: (id, quote, text) => {
     const f = current()
     if (f?.id !== id) return false
-    void askLive(f, 'more', text, walk && walkStop ? walkStop.stepId : undefined, quote)
+    const stop = stopNow()
+    void askLive(f, 'more', text, stop?.stepId, quote, stop)
     return true
   },
   snippet

@@ -5235,6 +5235,31 @@ var unconfirmedOf = (o) => o.unconfirmed === true ? { unconfirmed: true } : {};
 var MAX_ERRORS = 20;
 var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isLineNo = (v) => Number.isSafeInteger(v) && v > 0;
+var textTag = (text2) => {
+  let h = 5381;
+  for (let i = 0; i < text2.length; i++) h = h * 33 ^ text2.charCodeAt(i);
+  return `${text2.length.toString(36)}.${(h >>> 0).toString(36)}`;
+};
+var hopPlace = (h, step, track, lines = false) => JSON.stringify([
+  track ?? "",
+  step,
+  "place",
+  h.ref,
+  h.path,
+  h.symbol,
+  textTag(JSON.stringify([h.snippet, h.note])),
+  ...lines ? [h.line, h.endLine] : []
+]);
+var hopStopKey = (h, step, track) => h.id ? JSON.stringify([track ?? "", step, "hop", h.id]) : void 0;
+function hopOrigin(h, hops, step, track) {
+  const place = hopPlace(h, step, track);
+  const peers = hops.filter((x) => hopPlace(x, step, track) === place);
+  if (peers.length === 1) return place;
+  const exact = hopPlace(h, step, track, true);
+  if (peers.filter((x) => hopPlace(x, step, track, true) === exact).length === 1) {
+    return JSON.stringify([exact, peers.map((x) => [x.line, x.endLine]).sort((a, b) => a[0] - b[0] || (a[1] ?? 0) - (b[1] ?? 0))]);
+  }
+}
 var isPlace = (shown, path, line, outside, endLine) => {
   const at2 = (n) => isLineNo(n) && typeof path === "string" && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true));
   return at2(line) && (endLine === void 0 || at2(endLine) && endLine >= line);
@@ -5716,7 +5741,7 @@ function parseExplain(raw, at2, err, fix = () => {
           if (!isObj3(h)) return err(`${hat}: expected an object`);
           if (h.symbol !== void 0 && typeof h.symbol !== "string") return err(`${hat}.symbol: expected a string`);
           const p = place(h, hat);
-          if (p) hops.push({ ...p, ...typeof h.symbol === "string" && h.symbol ? { symbol: h.symbol } : {} });
+          if (p) hops.push({ ...p, ...typeof h.id === "string" && h.id ? { id: h.id } : {}, ...typeof h.symbol === "string" && h.symbol ? { symbol: h.symbol } : {} });
         });
         if (hops.length === s.hops.length) steps2.push({ id, kind: "trace", hops, ...live });
       } else err(`${sat}.kind: expected "claim", "code" or "trace"`);
@@ -5766,10 +5791,11 @@ function parseExplain(raw, at2, err, fix = () => {
     if (q.answeredAt !== void 0 && typeof q.answeredAt !== "string") return err(`${qat}.answeredAt: expected a string`);
     if (q.answeredLive !== void 0 && typeof q.answeredLive !== "string") return err(`${qat}.answeredLive: expected a string`);
     if (q.stepIds !== void 0 && (!Array.isArray(q.stepIds) || q.stepIds.some((id2) => typeof id2 !== "string"))) return err(`${qat}.stepIds: expected step ids`);
+    if (q.walkStop !== void 0 && typeof q.walkStop !== "string") return err(`${qat}.walkStop: expected a stop key`);
     if (q.retryOf !== void 0 && typeof q.retryOf !== "string") return err(`${qat}.retryOf: expected a request id`);
     if (q.agent !== void 0 && q.agent !== true) return err(`${qat}.agent: expected true`);
     if (q.error !== void 0 && typeof q.error !== "string") return err(`${qat}.error: expected a string`);
-    const next = { id, ...Array.isArray(q.stepIds) ? { stepIds: q.stepIds } : {}, ...typeof q.retryOf === "string" ? { retryOf: q.retryOf } : {}, ...q.agent === true ? { agent: true } : {}, ...typeof q.error === "string" ? { error: q.error } : {}, kind: q.kind, ...typeof q.text === "string" && q.text ? { text: q.text } : {}, at: q.at, ...typeof q.answeredAt === "string" ? { answeredAt: q.answeredAt } : {}, ...typeof q.answeredLive === "string" ? { answeredLive: q.answeredLive } : {} };
+    const next = { id, ...Array.isArray(q.stepIds) ? { stepIds: q.stepIds } : {}, ...typeof q.retryOf === "string" ? { retryOf: q.retryOf } : {}, ...typeof q.walkStop === "string" ? { walkStop: q.walkStop } : {}, ...q.agent === true ? { agent: true } : {}, ...typeof q.error === "string" ? { error: q.error } : {}, kind: q.kind, ...typeof q.text === "string" && q.text ? { text: q.text } : {}, at: q.at, ...typeof q.answeredAt === "string" ? { answeredAt: q.answeredAt } : {}, ...typeof q.answeredLive === "string" ? { answeredLive: q.answeredLive } : {} };
     const k = requests.findIndex((x) => x.id === id);
     if (k < 0) return requests.push(next);
     fix(`${qat}.id: "${id}" was used twice; merged into the first`);
@@ -5778,7 +5804,29 @@ function parseExplain(raw, at2, err, fix = () => {
   return { steps, requests, ...answers.length ? { answers } : {} };
 }
 var MAX_REVIEW_BYTES = 8 * 1024 * 1024;
-var serializeReview = (review) => JSON.stringify(review, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line) => `{ ${line.trim().replace(/\n +/g, " ")} }`) + "\n";
+function pinQuestionHops(f) {
+  const explain = f.explain;
+  if (!explain?.requests.some((q) => q.walkOrigin)) return f;
+  const pinned2 = /* @__PURE__ */ new Map();
+  const keys = (steps2, track) => steps2.flatMap((s) => s.kind === "trace" ? s.hops.map((h) => hopStopKey(h, s.id, track)) : []);
+  const saved = /* @__PURE__ */ new Set([...keys(explain.steps), ...(explain.answers ?? []).flatMap((a) => keys(a.steps, a.id))]);
+  const pin = (steps2, track) => steps2.map((s) => s.kind !== "trace" ? s : {
+    ...s,
+    hops: s.hops.map((hop) => {
+      const origin = hopOrigin(hop, s.hops, s.id, track);
+      const request = origin && explain.requests.find((q) => q.walkOrigin === origin && !saved.has(q.walkStop));
+      if (!request) return hop;
+      const next = hop.id ? hop : { ...hop, id: request.id };
+      pinned2.set(origin, hopStopKey(next, s.id, track));
+      return next;
+    })
+  });
+  const steps = pin(explain.steps);
+  const answers = explain.answers?.map((a) => ({ ...a, steps: pin(a.steps, a.id) }));
+  const requests = explain.requests.map(({ walkOrigin, ...q }) => walkOrigin && !saved.has(q.walkStop) && pinned2.has(walkOrigin) ? { ...q, walkStop: pinned2.get(walkOrigin) } : q);
+  return { ...f, explain: { ...explain, steps, requests, ...answers ? { answers } : {} } };
+}
+var serializeReview = (review) => JSON.stringify(review.findings?.some((f) => f.explain?.requests.some((q) => q.walkOrigin)) ? { ...review, findings: review.findings.map(pinQuestionHops) } : review, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line) => `{ ${line.trim().replace(/\n +/g, " ")} }`) + "\n";
 var TONES = ["critical", "caution", "minor", "info", "neutral"];
 var KNOWN = [
   [/^(blocking|blocker|critical|important|p0|must|error|severe|high)$/, { rank: 0, tone: "critical" }],

@@ -1,7 +1,7 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
 import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step } from '../src/format'
-import { readHead } from '../src/format'
+import { hopOrigin, hopStopKey, readHead } from '../src/format'
 import { answerOf, answersOf, type Check, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
@@ -86,9 +86,19 @@ const stopsOf = (f: Finding) => [walkStops(f), ...answersOf(f).map((a) => walkSt
 /** A step or hop by its answer, its id and what it says where: written again by the agent, it is another one (its line may move with the diff).
  *  Indistinguishable stops have no key: the question belongs on the card. */
 export const stopKey = (f: Finding, s: Stop | undefined, track?: string) => {
+  if (!s) return
+  if (s.kind === 'hop') return hopOrigin(s, walkStops(f, track).filter((x) => x.stepId === s.stepId), s.stepId, track)
   const says = (x: Stop) => JSON.stringify([x.kind === 'claim' ? '' : x.ref, x.path, x.symbol, x.note])
-  if (!s || walkStops(f, track).filter((x) => says(x) === says(s)).length !== 1) return
-  return JSON.stringify([track ?? '', s.key, says(s)])
+  if (walkStops(f, track).filter((x) => says(x) === says(s)).length === 1) return JSON.stringify([track ?? '', s.key, says(s)])
+}
+/** The step or hop that owns a submitted question, even when a later step repeats its note. */
+export function questionStop(f: Finding, s: Stop | undefined, track?: string) {
+  if (!s) return
+  if (s.kind !== 'hop') return JSON.stringify([track ?? '', s.stepId])
+  const peers = walkStops(f, track).filter((x) => x.stepId === s.stepId)
+  const key = hopStopKey(s, s.stepId, track)
+  if (!key) return hopOrigin(s, peers, s.stepId, track)
+  if (peers.filter((x) => hopStopKey(x, s.stepId, track) === key).length === 1) return key
 }
 /** Whether the finding still has that step, in its own chain or an answer's. */
 export const hasStop = (f: Finding, key: string) => [undefined, ...answersOf(f).map((a) => a.id)].some((track) => walkStops(f, track).some((s) => stopKey(f, s, track) === key))
@@ -268,14 +278,19 @@ export function sendMore(choice: ExplainChoice = 'more') {
   if (!f) return
   const text = draft.trim()
   const quote = mode.quote
-  const stepId = mode.stepId
+  const { stepId } = mode
+  const origin = mode.stop ? stopNow() : undefined
   setMode({ kind: 'none' })
   setDraft('')
-  void askLive(f, choice, text, stepId, quote)
+  void askLive(f, choice, text, stepId, quote, origin)
   focusBox()
 }
 /** A failed question again, while the card it is pressed on is its review's: another one may have the tab already, not drawn yet. */
-export const retryLive = (f: Finding, l: Live) => void (!discarded.has(l.requestId) && shows(l.asked) && askLive(f, l.choice, l.text, l.stepId, l.quote))
+export function retryLive(f: Finding, l: Live) {
+  if (discarded.has(l.requestId) || !shows(l.asked)) return
+  const source = f.explain?.requests.find((q) => q.id === l.requestId) ?? l.request
+  void askLive(f, l.choice, l.text, l.stepId, l.quote, { walkStop: source.walkStop, walkOrigin: source.walkOrigin })
+}
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
 /** The question without an answer, for the review agent: an open request on its finding, once. */
@@ -316,7 +331,7 @@ export function leaveReview(was: Review) {
   gh = undefined
   clearTimeout(checksTimer)
 }
-export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, retry?: ExplainRequest) {
+export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, origin?: Stop | Pick<ExplainRequest, 'walkStop' | 'walkOrigin'>, retry?: ExplainRequest) {
   stepBack() // one answer shows at a time
   const investigate = !retry && choice === 'more' && routeMode(text) === 'investigate'
   const requestId = newId()
@@ -327,7 +342,14 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   // it; write it up front with a pending mark if that matters.
   const full = withQuote(text, quote)
   const said = [choice === 'more' ? undefined : choiceLabel(choice), full].filter(Boolean).join(': ')
-  const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : full ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(said ? { text: said } : {}), at: now() }
+  const stop = origin && 'kind' in origin ? origin : undefined
+  const priorOrigin = origin && !('kind' in origin) ? origin : retry
+  const key = questionStop(f, stop, walk?.track)
+  const freshHop = stop?.kind === 'hop' && !stop.id && key ? stop : undefined
+  const walkOrigin = priorOrigin?.walkOrigin ?? (freshHop ? key : undefined)
+  const walkStop = priorOrigin?.walkStop ?? (freshHop ? hopStopKey({ ...freshHop, id: requestId }, freshHop.stepId, walk?.track) : key)
+  if (walkStop && walk?.id === f.id) walkEl.querySelector('.thread')?.scrollTo(0, 0)
+  const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : full ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(walkStop ? { walkStop } : {}), ...(walkOrigin ? { walkOrigin } : {}), ...(said ? { text: said } : {}), at: now() }
   live = { id: f.id, asked: review!, requestId, answerId, choice, text, ...(quote ? { quote } : {}), request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
   render()
   cursor?.thinking(true, investigate ? t('ask.checking') : choice === 'more' ? undefined : choiceLabel(choice))
@@ -592,8 +614,13 @@ export function renderWalk() {
   const last = at === stops.length - 1
   // A redraw makes new buttons: the one the keyboard is on keeps the focus (Space would step forward from the page).
   const buttons = () => [...walkEl.querySelectorAll<HTMLElement>('.narration button')]
-  const nameOf = (b: HTMLElement) => b.getAttribute('aria-keyshortcuts')?.split(' ')[0] ?? b.textContent // not its place: a streamed step adds one
-  const held = buttons().find((b) => b === document.activeElement && b.matches(':focus-visible'))
+  const nameOf = (b: HTMLElement) => JSON.stringify([
+    b.closest<HTMLElement>('[data-question]')?.dataset.question,
+    b.getAttribute('aria-keyshortcuts')?.split(' ')[0] ?? b.textContent
+  ])
+  const active = document.activeElement
+  const held = active instanceof HTMLElement && active.matches(':focus-visible') &&
+    (buttons().includes(active) || active.matches('.narration [data-question][tabindex="-1"]')) ? active : undefined
   const parts = [
     walkHeadline(f, walk!.track),
     stopStrip(f, stops, at, walk!.track),
@@ -619,6 +646,21 @@ export function renderWalk() {
   let head = walkEl.querySelector<HTMLElement>('.narration')
   if (!head) walkEl.replaceChildren((head = h('header', { class: 'narration' })), walkWait, walkPatch, walkHost)
   head.setAttribute('style', sevVar(f))
+  const previousThread = head.querySelector<HTMLElement>('[data-walk-thread]')
+  const thread = parts.find((p) => p.dataset.walkThread)
+  const threadScroll = thread?.dataset.walkThread === previousThread?.dataset.walkThread ? previousThread?.scrollTop : undefined
+  const threadBox = previousThread?.getBoundingClientRect()
+  const threadTop = threadBox?.top ?? 0
+  const heldQuestion = held?.closest<HTMLElement>('[data-question]')?.dataset.question
+  const heldInThread = !!held?.closest('[data-walk-thread]')
+  const heldBox = heldQuestion && heldInThread ? held?.getBoundingClientRect() : undefined
+  const heldOffscreen = !!(heldBox && threadBox && (heldBox.bottom <= threadBox.top || heldBox.top >= threadBox.bottom))
+  const heldId = heldQuestion && CSS.escape(heldQuestion)
+  const arrived = heldId && held?.closest('.question-progress') && thread?.querySelector(`[data-question="${heldId}"] .answer-text`)
+  const atBottom = previousThread && threadScroll && !arrived && previousThread.scrollHeight - previousThread.clientHeight - threadScroll < 1
+  const reading = previousThread && threadScroll && !atBottom ? [...previousThread.querySelectorAll<HTMLElement>('[data-question]')]
+    .find((row) => row.getBoundingClientRect().bottom > threadTop) : undefined
+  const readingOffset = reading ? reading.getBoundingClientRect().top - threadTop : 0
   const box = askDrawn?.mode === mode && askDrawn.locale === locale() ? head.querySelector('.ask-more') : null
   const boxAt = box ? parts.findIndex((p) => p.matches('.ask-more')) : -1
   if (box && boxAt >= 0) {
@@ -627,7 +669,18 @@ export function renderWalk() {
     box.after(...parts.slice(boxAt + 1))
   } else head.replaceChildren(...parts)
   askDrawn = { mode, locale: locale() }
-  if (held) buttons().find((b) => nameOf(b) === nameOf(held))?.focus()
+  if (thread && threadScroll) {
+    const row = reading && thread.querySelector(`[data-question="${CSS.escape(reading.dataset.question!)}"]`)
+    thread.scrollTop = atBottom ? thread.scrollHeight
+      : row ? row.getBoundingClientRect().top - thread.getBoundingClientRect().top - readingOffset : threadScroll
+  }
+  if (held) {
+    const same = buttons().find((b) => nameOf(b) === nameOf(held))
+    const row = heldId ? head.querySelector<HTMLElement>(`[data-question="${heldId}"]`) ?? head.querySelector<HTMLElement>(`[data-retry-of="${heldId}"]`) : null
+    // A newly arrived answer replaces Cancel. Focus its start without jumping to Follow.
+    const focus = arrived || held.matches('[data-question]') ? row : same ?? row?.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? row
+    focus?.focus({ preventScroll: heldOffscreen || (!!same && (!heldQuestion || heldInThread)) || focus === row })
+  }
   void showStop(f, stop, at, stops.length)
 }
 
@@ -713,10 +766,12 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     const saved = walkViews.get(uri.toString())
     if (saved) ed.restoreViewState(saved)
   }
-  ed.layout()
   const count = model.getLineCount()
   const from = Math.min(stop.line, count)
   const to = Math.min(stop.endLine ?? stop.line, count)
+  const oldHeight = ed.getDomNode()?.clientHeight ?? 0
+  const oldTop = ed.getTopForLineNumber(from) - ed.getScrollTop()
+  ed.layout()
   const c = checkOf(f, stop)
   walkDeco!.set([{ range: new monaco.Range(from, 1, to, 1), options: { isWholeLine: true, className: c && c !== 'pending' && !c.ok ? 'walk-line unverified' : 'walk-line', linesDecorationsClassName: 'hot-edge' } }])
   const kind = t(stop.kind === 'claim' ? 'step.claim' : stop.kind === 'code' ? 'step.code' : 'step.path')
@@ -750,6 +805,9 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   }
   // Replacing the model text drops its decorations. Keep the clock on the host, including during a reload.
   if (place === walkPlace) {
+    const height = ed.getDomNode()?.clientHeight ?? 0
+    if (height < oldHeight && oldTop >= 0 && oldTop < oldHeight &&
+        (oldTop >= height || note.getBoundingClientRect().bottom > walkHost.getBoundingClientRect().bottom)) ed.revealLinesInCenter(from, to, 1)
     if (reread && trailLine !== undefined) paintMotion(trailLine)
     if (left?.line !== stop.line || left?.endLine !== stop.endLine) {
       cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total, swept: true })

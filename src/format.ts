@@ -65,7 +65,7 @@ export type FixNote = { findingId?: string; reason?: string }
 export type FixVerdict = 'ok' | 'reopened'
 /** One place in the code, as the agent believes it is: `snippet` is the exact text it expects there. */
 export type CodePlace = { path: string; ref: CodeRef; line: number; endLine?: number; note: string; snippet?: string; unconfirmed?: true }
-export type Hop = CodePlace & { symbol?: string }
+export type Hop = CodePlace & { id?: string; symbol?: string }
 /** An explanation step, from a fixed catalog the editor knows how to draw. `live`: written by the
  *  editor's on-the-spot explainer (a model answering "이해 안 됨"), not by the review agent. */
 export type Step = (
@@ -74,8 +74,9 @@ export type Step = (
   | { id: string; kind: 'trace'; hops: Hop[] }
 ) & { live?: true }
 /** Written by the editor when the human wants more; the agent marks it answered when it adds steps.
+ *  `walkOrigin`: transient coordinates, removed when the request and its hop id are saved together.
  *  `answeredLive`: when the editor's on-the-spot explainer answered it (live steps); the agent still sees it. */
-export type ExplainRequest = { id: string; kind: 'more' | 'trace' | 'question'; text?: string; at: string; answeredAt?: string; answeredLive?: string; stepIds?: string[]; retryOf?: string; agent?: true; error?: string }
+export type ExplainRequest = { id: string; kind: 'more' | 'trace' | 'question'; text?: string; at: string; answeredAt?: string; answeredLive?: string; stepIds?: string[]; retryOf?: string; walkStop?: string; walkOrigin?: string; agent?: true; error?: string }
 export type AnswerChoice = 'why' | 'path' | 'fix' | 'more'
 export type Verdict = 'confirmed' | 'refuted' | 'unknown'
 /** An on-the-spot answer to one "이해 안 됨" question: its own short track of steps beside the main
@@ -284,6 +285,23 @@ export const textTag = (text: string) => {
   let h = 5381
   for (let i = 0; i < text.length; i++) h = (h * 33) ^ text.charCodeAt(i)
   return `${text.length.toString(36)}.${(h >>> 0).toString(36)}`
+}
+const hopPlace = (h: Hop, step: string, track?: string, lines = false) => JSON.stringify([
+  track ?? '', step, 'place', h.ref, h.path, h.symbol, textTag(JSON.stringify([h.snippet, h.note])),
+  ...(lines ? [h.line, h.endLine] : [])
+])
+export const hopStopKey = (h: Hop, step: string, track?: string) =>
+  h.id ? JSON.stringify([track ?? '', step, 'hop', h.id]) : undefined
+/** Until a hop has an id, its unique contents let an in-flight question follow a line move. */
+export function hopOrigin(h: Hop, hops: Hop[], step: string, track?: string): string | undefined {
+  const place = hopPlace(h, step, track)
+  const peers = hops.filter((x) => hopPlace(x, step, track) === place)
+  if (peers.length === 1) return place
+  const exact = hopPlace(h, step, track, true)
+  if (peers.filter((x) => hopPlace(x, step, track, true) === exact).length === 1) {
+    // A coordinate is trustworthy only while the set of indistinguishable places is unchanged.
+    return JSON.stringify([exact, peers.map((x) => [x.line, x.endLine]).sort((a, b) => a[0]! - b[0]! || (a[1] ?? 0) - (b[1] ?? 0))])
+  }
 }
 /** Where a finding may be: a positive line, on a line the diff shows in one of its files (`shown`: path → the lines
  *  shown, undefined when they cannot be checked), or for one found outside the change (`outside`) anywhere inside
@@ -806,7 +824,7 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
         if (!isObj(h)) return err(`${hat}: expected an object`)
         if (h.symbol !== undefined && typeof h.symbol !== 'string') return err(`${hat}.symbol: expected a string`)
         const p = place(h, hat)
-        if (p) hops.push({ ...p, ...(typeof h.symbol === 'string' && h.symbol ? { symbol: h.symbol } : {}) })
+        if (p) hops.push({ ...p, ...(typeof h.id === 'string' && h.id ? { id: h.id } : {}), ...(typeof h.symbol === 'string' && h.symbol ? { symbol: h.symbol } : {}) })
       })
       if (hops.length === s.hops.length) steps.push({ id, kind: 'trace', hops, ...live })
     } else err(`${sat}.kind: expected "claim", "code" or "trace"`)
@@ -847,10 +865,11 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     if (q.answeredAt !== undefined && typeof q.answeredAt !== 'string') return err(`${qat}.answeredAt: expected a string`)
     if (q.answeredLive !== undefined && typeof q.answeredLive !== 'string') return err(`${qat}.answeredLive: expected a string`)
     if (q.stepIds !== undefined && (!Array.isArray(q.stepIds) || q.stepIds.some((id) => typeof id !== 'string'))) return err(`${qat}.stepIds: expected step ids`)
+    if (q.walkStop !== undefined && typeof q.walkStop !== 'string') return err(`${qat}.walkStop: expected a stop key`)
     if (q.retryOf !== undefined && typeof q.retryOf !== 'string') return err(`${qat}.retryOf: expected a request id`)
     if (q.agent !== undefined && q.agent !== true) return err(`${qat}.agent: expected true`)
     if (q.error !== undefined && typeof q.error !== 'string') return err(`${qat}.error: expected a string`)
-    const next: ExplainRequest = { id, ...(Array.isArray(q.stepIds) ? { stepIds: q.stepIds as string[] } : {}), ...(typeof q.retryOf === 'string' ? { retryOf: q.retryOf } : {}), ...(q.agent === true ? { agent: true } : {}), ...(typeof q.error === 'string' ? { error: q.error } : {}), kind: q.kind, ...(typeof q.text === 'string' && q.text ? { text: q.text } : {}), at: q.at, ...(typeof q.answeredAt === 'string' ? { answeredAt: q.answeredAt } : {}), ...(typeof q.answeredLive === 'string' ? { answeredLive: q.answeredLive } : {}) }
+    const next: ExplainRequest = { id, ...(Array.isArray(q.stepIds) ? { stepIds: q.stepIds as string[] } : {}), ...(typeof q.retryOf === 'string' ? { retryOf: q.retryOf } : {}), ...(typeof q.walkStop === 'string' ? { walkStop: q.walkStop } : {}), ...(q.agent === true ? { agent: true } : {}), ...(typeof q.error === 'string' ? { error: q.error } : {}), kind: q.kind, ...(typeof q.text === 'string' && q.text ? { text: q.text } : {}), at: q.at, ...(typeof q.answeredAt === 'string' ? { answeredAt: q.answeredAt } : {}), ...(typeof q.answeredLive === 'string' ? { answeredLive: q.answeredLive } : {}) }
     const k = requests.findIndex((x) => x.id === id)
     if (k < 0) return requests.push(next)
     // The same request written twice: one copy, with every mark either copy has (answeredLive, answeredAt).
@@ -864,8 +883,33 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
 export const MAX_REVIEW_BYTES = 8 * 1024 * 1024
 /** Indented, for the people and agents who read these files and their diffs, but each diff line on one line: spread over five, the
  *  indents alone took almost half of the 8 MiB cap. JSON text holds no raw newline, so only whole diff lines match. */
+// Persist the hop and its question atomically. The pre-save coordinates never reach the file.
+function pinQuestionHops(f: Finding): Finding {
+  const explain = f.explain
+  if (!explain?.requests.some((q) => q.walkOrigin)) return f
+  const pinned = new Map<string, string>()
+  const keys = (steps: Step[], track?: string) => steps.flatMap((s) => s.kind === 'trace' ? s.hops.map((h) => hopStopKey(h, s.id, track)) : [])
+  const saved = new Set([...keys(explain.steps), ...(explain.answers ?? []).flatMap((a) => keys(a.steps, a.id))])
+  const pin = (steps: Step[], track?: string) => steps.map((s): Step => s.kind !== 'trace' ? s : {
+    ...s,
+    hops: s.hops.map((hop) => {
+      const origin = hopOrigin(hop, s.hops, s.id, track)
+      const request = origin && explain.requests.find((q) => q.walkOrigin === origin && !saved.has(q.walkStop))
+      if (!request) return hop
+      const next = hop.id ? hop : { ...hop, id: request.id }
+      pinned.set(origin, hopStopKey(next, s.id, track)!)
+      return next
+    })
+  })
+  const steps = pin(explain.steps)
+  const answers = explain.answers?.map((a) => ({ ...a, steps: pin(a.steps, a.id) }))
+  const requests = explain.requests.map(({ walkOrigin, ...q }) =>
+    walkOrigin && !saved.has(q.walkStop) && pinned.has(walkOrigin) ? { ...q, walkStop: pinned.get(walkOrigin) } : q)
+  return { ...f, explain: { ...explain, steps, requests, ...(answers ? { answers } : {}) } }
+}
+
 export const serializeReview = (review: Review): string =>
-  JSON.stringify(review, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line: string) => `{ ${line.trim().replace(/\n +/g, ' ')} }`) + '\n'
+  JSON.stringify(review.findings?.some((f) => f.explain?.requests.some((q) => q.walkOrigin)) ? { ...review, findings: review.findings.map(pinQuestionHops) } : review, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line: string) => `{ ${line.trim().replace(/\n +/g, ' ')} }`) + '\n'
 
 // ---------- scale ----------
 /** The review's own severity scale: the levels its findings use, their order, colour and grouping.
