@@ -1,7 +1,7 @@
 import { REVIEW_EXT, MCP_NAME } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { parseReview, serializeReview } from './format'
+import { hopStopKey, parseReview, serializeReview } from './format'
 
 const v1 = readFileSync(new URL(`./fixtures/v1${REVIEW_EXT}`, import.meta.url), 'utf8')
 const sample = readFileSync(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8')
@@ -143,6 +143,28 @@ test('explain: bad steps and paths outside the repo are refused; missing ids get
   const ok = parseReview(JSON.stringify(doc))
   assert.ok(ok.ok)
   if (ok.ok) assert.deepEqual([ok.review.findings[0].explain!.steps[0].id, ok.review.findings[0].explain!.requests[0].id], ['step-1', 'request-1'])
+})
+
+test('a question keeps its hop after the file moves it and an identical-looking hop is added', () => {
+  const doc = JSON.parse(sample)
+  const hop = { path: doc.findings[0].file, ref: 'head' as const, line: 10, note: 'Check the retry' }
+  const origin = hopStopKey(hop, 'trace')
+  doc.findings[0].explain = {
+    steps: [{ id: 'trace', kind: 'trace', hops: [hop] }],
+    requests: [{ id: 'question', kind: 'question', text: 'Why?', at: 't', walkStop: origin }]
+  }
+  const parsed = parseReview(JSON.stringify(doc))
+  assert.ok(parsed.ok)
+  const trace = parsed.review.findings[0].explain?.steps[0]
+  assert.ok(trace?.kind === 'trace')
+  trace.hops[0].line = 12
+  trace.hops.push({ ...hop, line: 14 })
+  const moved = parseReview(serializeReview(parsed.review))
+  assert.ok(moved.ok)
+  const step = moved.review.findings[0].explain?.steps[0]
+  assert.ok(step?.kind === 'trace')
+  assert.equal(hopStopKey(step.hops[0], 'trace'), origin)
+  assert.notEqual(hopStopKey(step.hops[1], 'trace'), origin)
 })
 
 test('duplicate explain ids never block opening: requests and answers merge, steps get a fresh id, and it says so', () => {

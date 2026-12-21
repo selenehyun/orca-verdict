@@ -1371,7 +1371,7 @@ if (process.argv[5] === 'walk-question') {
       window.__replace(JSON.stringify(doc))
     }
     const stop = (f) => ({ path: f.file, line: f.line, ref: 'head', note: '이미 취소된 호출은 타이머를 기다릴 필요가 없어요.' })
-    update((f) => f.explain.steps.push({ id: 'walk-question-origin', kind: 'trace', hops: [stop(f)] }))
+    update((f) => f.explain.steps.push({ id: 'walk-question-origin', kind: 'trace', hops: [{ ...stop(f), id: 'asked-hop' }] }))
     window.__handlers['agent.ask'] = async ({ request }) => {
       update((f) => f.explain.requests.push(request))
       window.__moveWalkHop = () => update((f) => {
@@ -1499,7 +1499,7 @@ if (process.argv[5] === 'walk-question') {
     const doc = JSON.parse(window.__text)
     const f = doc.findings.find((f) => f.id === 'sleep-already-aborted')
     const trace = f.explain.steps.find((s) => s.id === 'walk-question-origin')
-    trace.hops.push({ ...trace.hops[0], line: trace.hops[0].line + 1 })
+    trace.hops.push({ ...trace.hops[0], id: 'other-hop', line: trace.hops[0].line + 1 })
     window.__replace(JSON.stringify(doc))
     window.__answerWalkQuestion = undefined
   })()`)
@@ -1518,6 +1518,7 @@ if (process.argv[5] === 'walk-question') {
   })()`)
   await until(`document.querySelectorAll('.walk .step').length === 3`, 'removed hop remained in the walkthrough')
   await until(`!document.querySelector('.walk .thread')?.textContent.includes('이 홉에서만 보이는 질문')`, 'the surviving hop inherited the question')
+  await until(`!document.querySelector('.walk [data-question="${original}"]')`, 'the surviving hop inherited the earlier answer')
   if (logs.some((l) => l.startsWith('EXC'))) throw new Error(logs.join('\n'))
   console.log('ok walkthrough agent question waits and answers in place')
   process.exit(0)

@@ -11,6 +11,7 @@ export type Stop = {
   kind: 'claim' | 'code' | 'hop'
   /** Hop index inside its trace. */
   hop?: number
+  id?: string
   path: string
   ref: CodeRef
   line: number

@@ -65,7 +65,7 @@ export type FixNote = { findingId?: string; reason?: string }
 export type FixVerdict = 'ok' | 'reopened'
 /** One place in the code, as the agent believes it is: `snippet` is the exact text it expects there. */
 export type CodePlace = { path: string; ref: CodeRef; line: number; endLine?: number; note: string; snippet?: string; unconfirmed?: true }
-export type Hop = CodePlace & { symbol?: string }
+export type Hop = CodePlace & { id?: string; symbol?: string }
 /** An explanation step, from a fixed catalog the editor knows how to draw. `live`: written by the
  *  editor's on-the-spot explainer (a model answering "이해 안 됨"), not by the review agent. */
 export type Step = (
@@ -285,6 +285,8 @@ export const textTag = (text: string) => {
   for (let i = 0; i < text.length; i++) h = (h * 33) ^ text.charCodeAt(i)
   return `${text.length.toString(36)}.${(h >>> 0).toString(36)}`
 }
+const hopId = (h: Hop) => h.id ?? textTag(JSON.stringify([h.ref, h.path, h.line, h.endLine, h.symbol, h.snippet, h.note]))
+export const hopStopKey = (h: Hop, stepId: string, track?: string) => JSON.stringify([track ?? '', stepId, hopId(h)])
 /** Where a finding may be: a positive line, on a line the diff shows in one of its files (`shown`: path → the lines
  *  shown, undefined when they cannot be checked), or for one found outside the change (`outside`) anywhere inside
  *  the repository; with `endLine`, the range ends on such a line too, not before `line`. The one rule: the parser, review_create and the imports that pick a location by it. */
@@ -784,7 +786,9 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     return id
   }
   const plainId = (o: Obj, fallback: string) => (typeof o.id === 'string' && o.id ? o.id : fallback)
-  const parseSteps = (raw: unknown[], sat0: string, prefix: string): Step[] => {
+  const rawRequests = list('requests')
+  const questionStops = new Set(rawRequests.flatMap((q) => isObj(q) && typeof q.walkStop === 'string' ? [q.walkStop] : []))
+  const parseSteps = (raw: unknown[], sat0: string, prefix: string, track?: string): Step[] => {
   const steps: Step[] = []
   raw.forEach((s, i) => {
     const sat = `${sat0}[${i}]`
@@ -806,7 +810,11 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
         if (!isObj(h)) return err(`${hat}: expected an object`)
         if (h.symbol !== undefined && typeof h.symbol !== 'string') return err(`${hat}.symbol: expected a string`)
         const p = place(h, hat)
-        if (p) hops.push({ ...p, ...(typeof h.symbol === 'string' && h.symbol ? { symbol: h.symbol } : {}) })
+        if (!p) return
+        const hop: Hop = { ...p, ...(typeof h.id === 'string' && h.id ? { id: h.id } : {}), ...(typeof h.symbol === 'string' && h.symbol ? { symbol: h.symbol } : {}) }
+        // Once a question references this hop, keep its identity when a refresh moves the code.
+        if (!hop.id && questionStops.has(hopStopKey(hop, id, track))) hop.id = hopId(hop)
+        hops.push(hop)
       })
       if (hops.length === s.hops.length) steps.push({ id, kind: 'trace', hops, ...live })
     } else err(`${sat}.kind: expected "claim", "code" or "trace"`)
@@ -825,7 +833,7 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     if (a.mode !== undefined && a.mode !== 'investigate') return err(`${aat}.mode: expected "investigate"`)
     if (a.verdict !== undefined && !oneOf(VERDICTS, a.verdict)) return err(`${aat}.verdict: expected one of ${VERDICTS.join(', ')}`)
     const evidence = Array.isArray(a.evidence) ? a.evidence.filter((e): e is Obj => isObj(e) && typeof e.text === 'string' && !!e.text.trim()).map((e) => ({ text: e.text as string, ...(typeof e.url === 'string' && /^https?:\/\//.test(e.url) ? { url: e.url } : {}) })) : []
-    const asteps = a.steps === undefined ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`) : (err(`${aat}.steps: expected an array`), [])
+    const asteps = a.steps === undefined ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`, id) : (err(`${aat}.steps: expected an array`), [])
     const opt = (k: 'requestId' | 'question' | 'answer' | 'stepId') => (typeof a[k] === 'string' && (a[k] as string).trim() ? { [k]: a[k] as string } : {})
     const next: Answer = {
       id, ...opt('requestId'), choice: a.choice, ...opt('question'), at: a.at, ...opt('answer'), steps: asteps, ...opt('stepId'),
@@ -837,7 +845,7 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     answers[k] = { ...answers[k], ...next, at: answers[k].at, steps: [...answers[k].steps, ...asteps] }
   })
   const requests: ExplainRequest[] = []
-  list('requests').forEach((q, i) => {
+  rawRequests.forEach((q, i) => {
     const qat = `${at}.requests[${i}]`
     if (!isObj(q)) return err(`${qat}: expected an object`)
     const id = plainId(q, `request-${i + 1}`)

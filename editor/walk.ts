@@ -1,7 +1,7 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
 import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step } from '../src/format'
-import { readHead } from '../src/format'
+import { hopStopKey, readHead } from '../src/format'
 import { answerOf, answersOf, type Check, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
@@ -95,14 +95,8 @@ export const stopKey = (f: Finding, s: Stop | undefined, track?: string) => {
 export function questionStop(f: Finding, s: Stop | undefined, track?: string) {
   if (!s) return
   if (s.kind !== 'hop') return JSON.stringify([track ?? '', s.stepId])
-  const details = (x: Stop) => JSON.stringify([x.ref, x.path, x.symbol, x.snippet, x.note])
-  const match = details(s)
-  const peers = walkStops(f, track).filter((x) => x.stepId === s.stepId && details(x) === match)
-  if (peers.length === 1) return JSON.stringify([track ?? '', s.stepId, match])
-  // A coordinate key keeps an identical neighbor from inheriting a removed hop's question.
-  if (peers.filter((x) => x.line === s.line && x.endLine === s.endLine).length === 1) {
-    return JSON.stringify([track ?? '', s.stepId, match, s.line, s.endLine])
-  }
+  const key = hopStopKey(s, s.stepId, track)
+  if (walkStops(f, track).filter((x) => x.kind === 'hop' && hopStopKey(x, x.stepId, track) === key).length === 1) return key
 }
 /** Whether the finding still has that step, in its own chain or an answer's. */
 export const hasStop = (f: Finding, key: string) => [undefined, ...answersOf(f).map((a) => a.id)].some((track) => walkStops(f, track).some((s) => stopKey(f, s, track) === key))
@@ -649,7 +643,9 @@ export function renderWalk() {
   const heldQuestion = held?.closest<HTMLElement>('[data-question]')?.dataset.question
   const heldBox = heldQuestion && held ? held.getBoundingClientRect() : undefined
   const heldOffscreen = !!(heldBox && threadBox && (heldBox.bottom <= threadBox.top || heldBox.top >= threadBox.bottom))
-  const atBottom = previousThread && threadScroll && previousThread.scrollHeight - previousThread.clientHeight - threadScroll < 1
+  const heldId = heldQuestion && CSS.escape(heldQuestion)
+  const arrived = heldId && held?.closest('.question-progress') && thread?.querySelector(`[data-question="${heldId}"] .answer-text`)
+  const atBottom = previousThread && threadScroll && !arrived && previousThread.scrollHeight - previousThread.clientHeight - threadScroll < 1
   const reading = previousThread && threadScroll && !atBottom ? [...previousThread.querySelectorAll<HTMLElement>('[data-question]')]
     .find((row) => row.getBoundingClientRect().bottom > threadTop) : undefined
   const readingOffset = reading ? reading.getBoundingClientRect().top - threadTop : 0
@@ -668,12 +664,10 @@ export function renderWalk() {
   }
   if (held) {
     const same = buttons().find((b) => nameOf(b) === nameOf(held))
-    const id = heldQuestion && CSS.escape(heldQuestion)
-    const row = id ? head.querySelector<HTMLElement>(`[data-question="${id}"]`) ?? head.querySelector<HTMLElement>(`[data-retry-of="${id}"]`) : null
+    const row = heldId ? head.querySelector<HTMLElement>(`[data-question="${heldId}"]`) ?? head.querySelector<HTMLElement>(`[data-retry-of="${heldId}"]`) : null
     // A newly arrived answer replaces Cancel. Focus its start without jumping to Follow.
-    const arrived = held.closest('.question-progress') && row?.querySelector('.answer-text')
     const focus = arrived || held.matches('[data-question]') ? row : same ?? row?.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? row
-    focus?.focus({ preventScroll: heldOffscreen || !!arrived || focus === row })
+    focus?.focus({ preventScroll: heldOffscreen || !!same || focus === row })
   }
   void showStop(f, stop, at, stops.length)
 }

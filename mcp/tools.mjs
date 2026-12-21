@@ -5235,6 +5235,13 @@ var unconfirmedOf = (o) => o.unconfirmed === true ? { unconfirmed: true } : {};
 var MAX_ERRORS = 20;
 var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isLineNo = (v) => Number.isSafeInteger(v) && v > 0;
+var textTag = (text2) => {
+  let h = 5381;
+  for (let i = 0; i < text2.length; i++) h = h * 33 ^ text2.charCodeAt(i);
+  return `${text2.length.toString(36)}.${(h >>> 0).toString(36)}`;
+};
+var hopId = (h) => h.id ?? textTag(JSON.stringify([h.ref, h.path, h.line, h.endLine, h.symbol, h.snippet, h.note]));
+var hopStopKey = (h, stepId, track) => JSON.stringify([track ?? "", stepId, hopId(h)]);
 var isPlace = (shown, path, line, outside, endLine) => {
   const at2 = (n) => isLineNo(n) && typeof path === "string" && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true));
   return at2(line) && (endLine === void 0 || at2(endLine) && endLine >= line);
@@ -5694,7 +5701,9 @@ function parseExplain(raw, at2, err, fix = () => {
     return id;
   };
   const plainId = (o, fallback) => typeof o.id === "string" && o.id ? o.id : fallback;
-  const parseSteps = (raw2, sat0, prefix) => {
+  const rawRequests = list("requests");
+  const questionStops = new Set(rawRequests.flatMap((q) => isObj3(q) && typeof q.walkStop === "string" ? [q.walkStop] : []));
+  const parseSteps = (raw2, sat0, prefix, track) => {
     const steps2 = [];
     raw2.forEach((s, i) => {
       const sat = `${sat0}[${i}]`;
@@ -5716,7 +5725,10 @@ function parseExplain(raw, at2, err, fix = () => {
           if (!isObj3(h)) return err(`${hat}: expected an object`);
           if (h.symbol !== void 0 && typeof h.symbol !== "string") return err(`${hat}.symbol: expected a string`);
           const p = place(h, hat);
-          if (p) hops.push({ ...p, ...typeof h.symbol === "string" && h.symbol ? { symbol: h.symbol } : {} });
+          if (!p) return;
+          const hop = { ...p, ...typeof h.id === "string" && h.id ? { id: h.id } : {}, ...typeof h.symbol === "string" && h.symbol ? { symbol: h.symbol } : {} };
+          if (!hop.id && questionStops.has(hopStopKey(hop, id, track))) hop.id = hopId(hop);
+          hops.push(hop);
         });
         if (hops.length === s.hops.length) steps2.push({ id, kind: "trace", hops, ...live });
       } else err(`${sat}.kind: expected "claim", "code" or "trace"`);
@@ -5735,7 +5747,7 @@ function parseExplain(raw, at2, err, fix = () => {
     if (a.mode !== void 0 && a.mode !== "investigate") return err(`${aat}.mode: expected "investigate"`);
     if (a.verdict !== void 0 && !oneOf(VERDICTS, a.verdict)) return err(`${aat}.verdict: expected one of ${VERDICTS.join(", ")}`);
     const evidence = Array.isArray(a.evidence) ? a.evidence.filter((e) => isObj3(e) && typeof e.text === "string" && !!e.text.trim()).map((e) => ({ text: e.text, ...typeof e.url === "string" && /^https?:\/\//.test(e.url) ? { url: e.url } : {} })) : [];
-    const asteps = a.steps === void 0 ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`) : (err(`${aat}.steps: expected an array`), []);
+    const asteps = a.steps === void 0 ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`, id) : (err(`${aat}.steps: expected an array`), []);
     const opt = (k2) => typeof a[k2] === "string" && a[k2].trim() ? { [k2]: a[k2] } : {};
     const next = {
       id,
@@ -5756,7 +5768,7 @@ function parseExplain(raw, at2, err, fix = () => {
     answers[k] = { ...answers[k], ...next, at: answers[k].at, steps: [...answers[k].steps, ...asteps] };
   });
   const requests = [];
-  list("requests").forEach((q, i) => {
+  rawRequests.forEach((q, i) => {
     const qat = `${at2}.requests[${i}]`;
     if (!isObj3(q)) return err(`${qat}: expected an object`);
     const id = plainId(q, `request-${i + 1}`);
