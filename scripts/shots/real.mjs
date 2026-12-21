@@ -2094,6 +2094,11 @@ if (process.argv[5] === 'gh') {
     assert.equal(await value(), '범위를 넓혀 확인할 내용', 'extending across a finding keeps the line draft')
     assert.equal(await ev(`${box}.dataset.key`), 'new:src/cart.ts:RIGHT9-10', 'range extension keeps the unbound draft independent')
     await key('Escape', 'Escape')
+    await plusAt("if (code === 'HALF')")
+    await type('별도 범위의 초안')
+    await plusAt("if (code === 'TEN') return Math.max", 8)
+    assert.equal(await value(), '별도 범위의 초안', 'a saved draft on the wider range does not replace this draft')
+    await key('Escape', 'Escape')
     const secondDraft = '    두 번째 제안\r\n'
     await ev(`(() => {
       const review = JSON.parse(window.__text)
@@ -2136,6 +2141,15 @@ if (process.argv[5] === 'gh') {
     assert.equal(await value(), '', 'a new overlapping gutter comment keeps a separate draft')
     await key('Tab', 'Tab')
     assert.equal(await value(), '    두 번째 제안\n', 'Tab inserts the second draft')
+    await key('Escape', 'Escape')
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      review.findings.find(f => f.id === 'second-comment').commentDraft = '갱신된 제안'
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await press('[data-anchor="row.second-comment"]')
+    await press('[data-anchor="btn.toPr"]')
+    assert.equal(await value(), '    두 번째 제안\n', 'the new suggestion does not replace an accepted draft')
     await key('Enter', 'Enter', 4)
     await sleep(700)
     assert.equal(await ev('window.__gh.writes[0]?.body'), secondDraft, 'submitting keeps the draft’s whitespace')
