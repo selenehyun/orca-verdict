@@ -441,8 +441,8 @@ function commentSentences(text: string): string[] {
   }
   return [...parts, text.slice(start)].map((part) => part.trim()).filter(Boolean)
 }
-const privateCommentContext = /\b(?:findings?|severity|agents?|decisions?|codex|claude\s+code|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4])\b|지적|심각도|에이전트|판정|(?:승인|수락|기각|보류)\s*결정|^결정\s*(?:[:—]|$)|리뷰\s*(?:에서|에선|에 따르면|단계|요약|결정)|단계별\s*설명|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
-const privateCommentArtifact = /\bverdict\b|\.orca\/reviews\/|\b_workspace\/|\.decisions\.json\b|\b10_report\.json\b|\b[\w./-]+\.[\w-]+:\d+/i
+const privateCommentContext = /\b(?:findings?|severity|decisions?|codex|claude\s+code|review\s+(?:says|states|notes|agents?)|agents?\s+(?:confirmed|found|reviewed|said|reported)|step\s*#?\d+|p[0-4])\b|^agents?$|지적|심각도|에이전트|판정|(?:승인|수락|기각|보류)\s*결정|^결정\s*(?:[:—]|$)|리뷰\s*(?:에서|에선|에 따르면|단계|요약|결정)|단계별\s*설명|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
+const privateCommentArtifact = /\bverdict\b|\.orca\/reviews\/|\b_workspace\/|\.decisions\.json\b|\b\d{2}_[\w-]+\.(?:md|json)\b|\b[\w./-]+\.[\w-]+:\d+/i
 const privateCommentLink = /https?:\/\/|\]\(/i
 const repoDocLink = /\[[^\]\n]+\]\((?:\.\/)?([\w./-]+\.(?:md|mdx|rst|txt))(?:#[\w.-]+)?\)/gi
 const reviewExtension = REVIEW_EXT.replace(/^\.dev/, '.')
@@ -456,11 +456,14 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id],
   const quotedIdentifiers = new Set(f.quote?.match(/[\w$]+/g))
   const isReviewId = (word: string) => findingIds.includes(word) && !quotedIdentifiers.has(word)
   const labels = new Set(['blocking', 'critical', 'major', 'minor', 'nit', f.severity, ...severityLabels].map((label) => label.trim().toLowerCase()))
+  const withoutLinkTargets = (text: string, external = false) => text.replace(commentCodeOrLink, (part, _ticks, label?: string, url?: string) => {
+    if (!label || !url || privateCommentArtifact.test(part) || url.toLowerCase().includes(reviewExtension)) return part
+    const relativeDoc = [...part.matchAll(repoDocLink)][0]?.[1]
+    return (relativeDoc && isRepoPath(relativeDoc)) || (external && /^https?:\/\//i.test(url)) ? label : part
+  })
   const privateSource = (text: string) => {
-    const withUnsafeLinks = text.replace(repoDocLink, (link, path: string) =>
-      isRepoPath(path) && !path.split('/').some((segment) => segment.startsWith('.') || segment === '_workspace') ? '' : link)
     const lower = text.toLowerCase()
-    return privateCommentArtifact.test(text) || privateCommentLink.test(withUnsafeLinks) || lower.includes(reviewExtension) || lower.includes(`.dev${reviewExtension.slice(1)}`)
+    return privateCommentArtifact.test(text) || privateCommentLink.test(text) || lower.includes(reviewExtension) || lower.includes(`.dev${reviewExtension.slice(1)}`)
   }
   const publicText = (text: string) => {
     if (patchLine.test(text) || /^ {0,3}(?:`{3,}|~{3,})/m.test(text) || privateSource(text)) return false
@@ -476,13 +479,10 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id],
       .some((match) => labels.has((match[1] ?? match[2] ?? '').trim().toLowerCase()))
     return !privateCommentContext.test(prose) && !label && !(prose.match(/[\w-]+/g) ?? []).some(isReviewId)
   }
-  const draft = f.commentDraft && !privateCommentArtifact.test(f.commentDraft)
-    ? f.commentDraft.replace(commentCodeOrLink, (part, _ticks, label?: string, url?: string) =>
-      label && url && /^https?:\/\//i.test(url) && !url.toLowerCase().includes(reviewExtension) ? label : part)
-    : f.commentDraft
+  const draft = f.commentDraft && withoutLinkTargets(f.commentDraft, true)
   if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && publicText(draft)) return draft
   const firstPublicSentence = (field?: string) => {
-    const text = field?.replace(commentCodeBlock, '')
+    const text = field && withoutLinkTargets(field.replace(commentCodeBlock, ''))
     const sentence = text && !patchLine.test(text) && commentSentences(text).find(publicText)
     return sentence && (/[.!?。！？]$/.test(sentence) ? sentence : `${sentence}.`)
   }
@@ -492,9 +492,8 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id],
     if (sentence && fits(sentence)) result.push(sentence)
   }
   const suggestion = f.suggestion && !rawCodeSuggestion.test(f.suggestion.trim()) && firstPublicSentence(f.suggestion)
-  const question = result.length && !/[가-힣]/.test(result.join(' ')) ? 'Could we handle this case too?' : commentQuestion
-  const next = suggestion && fits(suggestion) ? suggestion : question
-  if (fits(next) && !result.includes(next)) result.push(next)
+  const next = suggestion && fits(suggestion) ? suggestion : /[가-힣]/.test(result.join(' ')) ? commentQuestion : undefined
+  if (next && fits(next) && !result.includes(next)) result.push(next)
   return result.join(' ') || commentQuestion
 }
 
