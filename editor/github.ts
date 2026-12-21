@@ -1171,9 +1171,11 @@ function suggestionOf(c: Composer): string | undefined {
   const finding = id && r()?.findings.find((f) => f.id === id && f.file === c.path)
   if (!pr || !finding) return undefined
   const shown = diffShown(true)
-  const evidence = !diffDiffers(shown, pr) ? { url: pr.url, headSha: pr.headSha, mergeBase: pr.mergeBaseError ? undefined : shown.mergeBase } : { url: pr.url, headSha: '' }
   const file = r()?.files.find((f) => f.path === c.path)
-  return findingDraft(finding, evidence, file && fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT')
+  const side = file && fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
+  const anchored = file && anchorLine(file, side, finding.line) && anchorLine(file, side, finding.endLine ?? finding.line)
+  const evidence = anchored && !diffDiffers(shown, pr) ? { url: pr.url, headSha: pr.headSha, mergeBase: pr.mergeBaseError ? undefined : shown.mergeBase } : { url: pr.url, headSha: '' }
+  return findingDraft(finding, evidence, side)
 }
 const fileDiff = (review: Review, path: string) => diffSource({ ...review, files: review.files.filter((f) => f.path === path) })
 function composerEl(c: Composer): HTMLElement {
