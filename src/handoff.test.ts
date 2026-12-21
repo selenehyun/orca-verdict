@@ -1304,6 +1304,10 @@ test('every tool a prompt names refuses a file that holds another review than th
     await assert.rejects(callTool(name, { path: file, review: 'r0', ...args }, { cwd: root }), /now holds another review \(r1\)/)
   await assert.rejects(callTool('review_create', { into: file, review: 'r0', findings: [] }, { cwd: root }), /now holds another review \(r1\)/)
   const r = await read(file)
+  const running = { session: 'term-1', items: [{ name: 'code-review', status: 'running' as const }] }
+  await writeFile(file, serializeReview({ ...r, skillRun: running }))
+  await assert.rejects(callTool('review_import', { into: file, review: 'r0', skill: 'code-review', data: {} }, { cwd: root }), /now holds another review \(r1\)/)
+  assert.deepEqual((await read(file)).skillRun, running)
   const github = { url: 'https://github.com/o/r/pull/2', owner: 'o', repo: 'r', number: 2, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
   await writeFile(file, serializeReview({ ...r, github }))
   await assert.rejects(callTool('review_get_decisions', { path: file, review: 'r1@o/r#1' }, { cwd: root }), /now holds another review/)

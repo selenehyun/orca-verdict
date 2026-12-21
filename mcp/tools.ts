@@ -1375,10 +1375,10 @@ export async function callTool(name: string, args: unknown, ctx: Context): Promi
   const input = (args ?? {}) as Obj
   if ((name !== 'review_create' && name !== 'review_import') || typeof input.into !== 'string' || typeof input.skill !== 'string') return handler(input, ctx)
   const skill = input.skill
-  const { file } = await locate({ ...pick(input, ['workspace']), path: input.into }, ctx)
-  if (runningSkill(await load(file))?.name !== skill) return handler(input, ctx)
+  const { review, update } = await locate({ ...pick(input, ['workspace', 'review']), path: input.into }, ctx)
+  if (runningSkill(review)?.name !== skill) return handler(input, ctx)
   let pending: string | undefined
-  await updateReview(file, (r) => {
+  await update((r) => {
     pending = undefined
     if (runningSkill(r)?.name !== skill) return r
     pending = coded('skills.importing', { name: skill, call: randomUUID() })
@@ -1392,6 +1392,6 @@ export async function callTool(name: string, args: unknown, ctx: Context): Promi
     failure = coded('skills.importFailed', { reason: (detail || first).trim().slice(0, 120) })
     throw e
   } finally {
-    if (pending) await updateReview(file, (r) => runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : r).catch(() => undefined)
+    if (pending) await update((r) => runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : r).catch(() => undefined)
   }
 }

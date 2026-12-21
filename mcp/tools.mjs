@@ -7907,10 +7907,10 @@ async function callTool(name, args, ctx) {
   const input = args ?? {};
   if (name !== "review_create" && name !== "review_import" || typeof input.into !== "string" || typeof input.skill !== "string") return handler(input, ctx);
   const skill = input.skill;
-  const { file } = await locate({ ...pick(input, ["workspace"]), path: input.into }, ctx);
-  if (runningSkill(await load(file))?.name !== skill) return handler(input, ctx);
+  const { review, update } = await locate({ ...pick(input, ["workspace", "review"]), path: input.into }, ctx);
+  if (runningSkill(review)?.name !== skill) return handler(input, ctx);
   let pending;
-  await updateReview(file, (r) => {
+  await update((r) => {
     pending = void 0;
     if (runningSkill(r)?.name !== skill) return r;
     pending = coded("skills.importing", { name: skill, call: randomUUID2() });
@@ -7924,7 +7924,7 @@ async function callTool(name, args, ctx) {
     failure = coded("skills.importFailed", { reason: (detail || first).trim().slice(0, 120) });
     throw e;
   } finally {
-    if (pending) await updateReview(file, (r) => runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : r).catch(() => void 0);
+    if (pending) await update((r) => runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : r).catch(() => void 0);
   }
 }
 export {
