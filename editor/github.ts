@@ -1170,19 +1170,7 @@ function suggestionOf(c: Composer): string | undefined {
   const id = c.finding ?? c.suggestedFinding
   const finding = id && r()?.findings.find((f) => f.id === id && f.file === c.path)
   if (!pr || !finding) return undefined
-  const shown = diffShown(true)
-  const file = r()?.files.find((f) => f.path === c.path)
-  const side = file && fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
-  const end = finding.endLine ?? finding.line
-  const anchored = file?.hunks?.some(({ lines }) => {
-    const shownLines = new Set(lines.map((line) => side === 'LEFT' ? line.oldNo : line.newNo)
-      .filter((n): n is number => n !== undefined && n >= finding.line && n <= end))
-    return shownLines.size === end - finding.line + 1
-  })
-  const evidence = r()?.github && !r()?.repo && shown.mergeBase && anchored && file?.note !== 'rebuilt' && !pr.mergeBaseError && !diffDiffers(shown, pr)
-    ? { url: pr.url, headSha: pr.headSha, mergeBase: shown.mergeBase }
-    : { url: pr.url, headSha: '' }
-  return findingDraft(finding, evidence, side)
+  return findingDraft(finding, pr.url)
 }
 const fileDiff = (review: Review, path: string) => diffSource({ ...review, files: review.files.filter((f) => f.path === path) })
 function composerEl(c: Composer): HTMLElement {
@@ -1331,8 +1319,16 @@ function composeFinding(f: Finding): boolean {
   const side = fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
   const saved = [...desk.drafts].reverse().map(([key, text]) => text ? boxOf(key) : undefined)
     .find((box) => box?.gh && box.finding === f.id && box.path === f.file)
-  // An unconfirmed line may be other code, so put the suggestion on the file.
-  const anchor: LineAnchor | undefined = saved ? saved.anchor : f.unconfirmed ? undefined : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }
+  // An unconfirmed line may be other code, so reopen the draft on the file.
+  if (f.unconfirmed && saved?.anchor) {
+    const previous = composerKey(saved)
+    const target = composerKey({ ...saved, anchor: undefined })
+    if (desk.inflight?.key !== previous && !desk.drafts.get(target)) {
+      desk.drafts.set(target, desk.drafts.get(previous)!)
+      desk.drafts.delete(previous)
+    }
+  }
+  const anchor: LineAnchor | undefined = f.unconfirmed ? undefined : saved ? saved.anchor : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }
   compose(f.file, anchor, f)
   return true
 }

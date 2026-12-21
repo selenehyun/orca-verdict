@@ -2172,8 +2172,8 @@ if (process.argv[5] === 'gh') {
     })()`)
     await sleep(450)
     await press('[data-anchor="btn.toPr"]')
-    assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /\+9.*\+?11/, 'reopening the finding restores its extended range')
-    assert.equal(await value(), draft, 'reopening the finding restores its draft')
+    assert.equal(await ev(`${box}.dataset.key`), 'finding:negative-total:new:src/cart.ts:file', 'reopening an unconfirmed finding uses a file comment')
+    assert.equal(await value(), draft, 'the file comment preserves the text of the earlier line draft')
     const checkoutClosed = '.file[aria-label="src/checkout.ts"] .name[aria-expanded="false"]'
     if (await ev(`!!document.querySelector(${JSON.stringify(checkoutClosed)})`)) await press(checkoutClosed)
     await ev(`document.querySelector('main.diff').scrollBy(0, document.querySelector('.file[aria-label="src/checkout.ts"]').getBoundingClientRect().top - 100)`)

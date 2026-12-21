@@ -422,17 +422,13 @@ export function partOf(token: string, offset: number): { text: string; next?: nu
   return { text: text.slice(offset, end), ...(end < text.length ? { next: end } : {}) }
 }
 
-/** A finding's draft, or a short question with a link pinned to its evidence. */
-export function findingDraft(f: Finding, pr: Pick<PrMeta, 'url' | 'headSha' | 'mergeBase'>, side: DiffSide): string {
+/** A finding's draft, or a short question linking to the PR's changes. */
+export function findingDraft(f: Finding, prUrl: string): string {
   if (f.commentDraft?.trim()) return f.commentDraft
-  const sha = side === 'LEFT' ? pr.mergeBase : pr.headSha
-  const path = f.file.split('/').map((part) => encodeURIComponent(part).replace(/\(/g, '%28').replace(/\)/g, '%29')).join('/')
-  const line = `#L${f.line}${f.endLine && f.endLine !== f.line ? `-L${f.endLine}` : ''}`
-  // The finding's code location is verified against the displayed commit; its rule reference may not be.
-  const link = sha && !f.unconfirmed ? `${pr.url.replace(/\/pull\/\d+\/?$/, '')}/blob/${sha}/${path}${line}` : `${pr.url}/files`
   const title = (f.shortTitle?.trim() || f.title.trim()).replace(/[.!?]+$/, '')
   const subject = /[`\[\]<>\\*_~@\r\n]|https?:\/\/|www\.|#\d/i.test(title) ? '이 부분' : `「${title}」 부분`
-  return `${subject}도 확인해 주실 수 있을까요?\n\n[근거](${link})`
+  // The loaded PR metadata does not attest to the displayed hunk's exact line range.
+  return `${subject}도 확인해 주실 수 있을까요?\n\n[근거](${prUrl}/files)`
 }
 
 // ---------- pr-refresh ----------

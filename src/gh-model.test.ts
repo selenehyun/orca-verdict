@@ -200,17 +200,13 @@ test('a review\'s files are its commit\'s diff only when every whole text given 
   assert.equal(ownFiles(moved, [{ ...file, previousPath: 'old.ts' }], new Map([['base:old.ts', 'other']])), true)
 })
 
-test('a finding without a comment draft suggests a question with its pinned evidence', () => {
-  const pr = { url: 'https://github.com/a/b/pull/1', headSha: 'head', baseSha: 'base' }
-  const f = { file: 'src/retry (worker).ts', line: 42, endLine: 44, id: 'retry', severity: 'major', title: '재시도가 끝나지 않음', message: '재시도 횟수에 상한이 없습니다.', basis: { kind: 'rule' as const, ref: 'AGENTS.md:12', quote: 'Limit retries.' }, thread: [] }
-  assert.equal(findingDraft(f, pr, 'RIGHT'), '「재시도가 끝나지 않음」 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/blob/head/src/retry%20%28worker%29.ts#L42-L44)')
-  assert.deepEqual(inline(findingDraft(f, pr, 'RIGHT')).at(-1), { t: 'link', text: '근거', href: 'https://github.com/a/b/blob/head/src/retry%20%28worker%29.ts#L42-L44' })
-  assert.equal(findingDraft(f, { ...pr, headSha: '' }, 'RIGHT'), '「재시도가 끝나지 않음」 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/pull/1/files)')
-  const url = { ...f, basis: { ...f.basis, ref: 'https://github.com/a/b/blob/main/AGENTS.md#L12' } }
-  assert.equal(findingDraft(url, { ...pr, mergeBase: 'merge-base' }, 'LEFT'), '「재시도가 끝나지 않음」 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/blob/merge-base/src/retry%20%28worker%29.ts#L42-L44)')
-  assert.equal(findingDraft(f, pr, 'LEFT'), '「재시도가 끝나지 않음」 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/pull/1/files)')
+test('a finding without a comment draft suggests a question linking to the PR changes', () => {
+  const pr = 'https://github.com/a/b/pull/1'
+  const f = { file: 'src/retry (worker).ts', line: 42, endLine: 44, id: 'retry', severity: 'major', title: '재시도가 끝나지 않음', message: '재시도 횟수에 상한이 없습니다.', basis: { kind: 'rule' as const, ref: 'https://github.com/a/b/blob/main/AGENTS.md#L12', quote: 'Limit retries.' }, thread: [] }
+  assert.equal(findingDraft(f, pr), '「재시도가 끝나지 않음」 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/pull/1/files)')
+  assert.deepEqual(inline(findingDraft(f, pr)).at(-1), { t: 'link', text: '근거', href: 'https://github.com/a/b/pull/1/files' })
   const markup = { ...f, title: '[API 문서](https://example.com/docs)와 동작이 다름' }
-  assert.equal(findingDraft(markup, pr, 'RIGHT'), '이 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/blob/head/src/retry%20%28worker%29.ts#L42-L44)')
+  assert.equal(findingDraft(markup, pr), '이 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/pull/1/files)')
 })
 
 test('a refresh moves a box or question card with its lines, on either side; lines not found again have no place', () => {
