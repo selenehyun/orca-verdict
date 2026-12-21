@@ -184,7 +184,7 @@ function findQuote(lines: Lines, line: number, quote: string, endLine?: number):
 const showLine = (lines: Lines, n: number) => JSON.stringify((lines.at(n) ?? '(no such line)').trim().slice(0, 120))
 
 /** Fields the agent may set on a finding; decisions, threads and fixes start empty. */
-const FINDING_KEYS = ['id', 'file', 'line', 'endLine', 'severity', 'title', 'shortTitle', 'groupId', 'message', 'suggestion', 'background', 'consequence', 'kind', 'basis', 'reach', 'quote', 'edits', 'options', 'confidence', 'agreedBy']
+const FINDING_KEYS = ['id', 'file', 'line', 'endLine', 'severity', 'title', 'shortTitle', 'groupId', 'message', 'suggestion', 'commentDraft', 'background', 'consequence', 'kind', 'basis', 'reach', 'quote', 'edits', 'options', 'confidence', 'agreedBy']
 
 function decodePath(path: string): string {
   try { return decodeURIComponent(path) } catch { return '' }
@@ -1187,6 +1187,7 @@ export const TOOLS = [
               message: { type: 'string', description: '발생 상황: the concrete situation where it shows, 1-3 sentences.' },
               consequence: { type: 'string', description: '결과: what breaks. Leave out when message already says it.' },
               suggestion: { type: 'string', description: '수정 방법 (required): what to change and how; lines starting with + or - show as a diff.' },
+              commentDraft: { type: 'string', description: 'Optional inline GitHub comment draft from the review skill, in the reviewer’s voice.' },
               edits: {
                 type: 'array',
                 description: 'Optional exact edits: before = the file\'s lines starting at line, verbatim (checked; a mismatch drops the edit with a warning). Shown, never applied.',

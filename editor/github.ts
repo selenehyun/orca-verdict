@@ -122,7 +122,8 @@ export function markdown(src: string): HTMLElement {
 // ---- state ----
 /** The one inline box under the selected lines (or a file comment). What it is stays as it opened, whatever the PR does
  *  meanwhile: with `gh` a GitHub comment (its send waits while none can go), else a question to the agent about `quote`. */
-type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; anchor?: LineAnchor; quote?: { text: string; where?: string } }
+type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; suggestionPlace?: string | null; anchor?: LineAnchor; quote?: { text: string; where?: string } }
+const textareaText = (text: string) => text.replace(/\r\n?/g, '\n')
 let host: HubHost
 let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
 let error = ''
@@ -163,6 +164,8 @@ type Desk = {
   /** Unsent text by box: `new:<path>:<line>` (a question: `q:…`), `reply:<thread>`, `edit:<comment>`, `submit`. Kept across
    *  refreshes and refusals, cleared only when GitHub took it. */
   drafts: Map<string, string>
+  /** By draft key, the finding's own location when its comment opened. */
+  findingLocations: Map<string, string>
   /** What each box typed in is about (a thread's line), for when its thread is not here to say it (awayTexts). */
   about: Map<string, string>
   composer?: Composer
@@ -187,7 +190,7 @@ type Desk = {
   into?: Desk
 }
 let deskNumber = 0
-const newDesk = (of: string): Desk => ({ of, scope: String(++deskNumber), drafts: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', submitRevision: 0, discardArmed: '', asked: [], askOpen: new Set(), notice: '', held: new Map() })
+const newDesk = (of: string): Desk => ({ of, scope: String(++deskNumber), drafts: new Map(), findingLocations: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', submitRevision: 0, discardArmed: '', asked: [], askOpen: new Set(), notice: '', held: new Map() })
 /** The question cards of the review on screen; those of another round of its PR wait for that one. */
 const cards = () => desk.asked.filter((a) => r() && sameReview(a.review, r()!))
 /** The files the person's boxes and cards are on: their lines are the last to be left out of a review too big for its file. */
@@ -211,7 +214,7 @@ let openedOnce = false
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+  return { sync, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
 }
 
 const r = () => host.review()
@@ -253,7 +256,7 @@ function ownCheck(): Promise<unknown> {
 }
 /** The commits the diff on screen was built from. No head while the check says the files are not that commit's, and,
  *  for a write (`sure`), until it says they are. */
-const diffShown = (sure = false) => {
+const diffShown = (sure = false): ReturnType<typeof diffAt> => {
   const d = diffAt(r())
   const review = r()
   if (!review || review.github || !d.head) return d
@@ -702,7 +705,7 @@ function keep(on: Desk, key: string, text: string): number {
   if (!text.trim()) return 0
   if (!was?.trim() || was === text) return on.drafts.set(key, text), 0
   on.drafts.set(key, `${was}\n\n${text}`)
-  return was.length + 2
+  return textareaText(was).length + 2
 }
 /** A `new:` or `q:` draft's box, from its key (composerKey). */
 function boxOf(key: string): Composer | undefined {
@@ -725,15 +728,45 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
     const path = here ? x.path : (next.files.find((f) => f.previousPath === x.path)?.path ?? x.path)
     return { ...x, path, anchor: here && x.anchor ? carryAnchor(was, next, x.path, x.anchor) : undefined }
   }
+  const moveBox = (box: Composer): Composer => {
+    const moved = move(box)
+    if (!box.gh || !box.anchor || moved === box) return moved
+    const id = box.finding ?? box.suggestedFinding
+    if (!id) return moved
+    const stale = { ...moved, suggestionPlace: null }
+    const finding = next.findings.find((f) => f.id === id && f.file === moved.path)
+    if (!finding) return stale
+    const file = next.files.find((f) => f.path === finding.file)
+    const anchor = file && findingAnchor(file, finding)
+    if (!anchor) return stale
+    const before = was.findings.find((f) => f.id === id && f.file === box.path)
+    const oldFile = was.files.find((f) => f.path === box.path)
+    if (!before || !oldFile || (box.suggestionPlace !== undefined && box.suggestionPlace !== suggestionPlace(before))) return stale
+    const oldAnchor = findingAnchor(oldFile, before)
+    if (!oldAnchor || box.anchor.side !== oldAnchor.side || (oldAnchor.startLine ?? oldAnchor.line) > box.anchor.line || oldAnchor.line < (box.anchor.startLine ?? box.anchor.line)) return stale
+    const carried = move({ path: box.path, anchor: oldAnchor }).anchor
+    if (!carried || carried.side !== anchor.side || carried.line !== anchor.line || carried.startLine !== anchor.startLine) return stale
+    return moved.anchor || box.finding ? { ...moved, anchor: moved.anchor ?? anchor, suggestionPlace: suggestionPlace(finding) } : stale
+  }
+  const open = desk.composer
+  const openKey = open && composerKey(open)
+  const movedOpen = open && moveBox(open)
   const moved = [...desk.drafts].flatMap(([key, text]) => {
     const box = boxOf(key)
-    return box && changed.includes(box.path) ? [{ key, into: composerKey(move(box)), text }] : []
+    if (!box || !changed.includes(box.path)) return []
+    const recorded = boxOf(desk.findingLocations.get(key) ?? '')
+    const into = key === openKey && movedOpen ? movedOpen : moveBox(box)
+    return [{ key, into: composerKey(into), text, recorded: recorded && composerKey(move(recorded)) }]
   })
   // All out before any goes in: one box's new lines may be another's old ones.
-  for (const x of moved) desk.drafts.delete(x.key)
+  for (const x of moved) {
+    desk.drafts.delete(x.key)
+    desk.findingLocations.delete(x.key)
+  }
   const on = desk.inflight?.key
   for (const x of moved) {
     const at = keep(desk, x.into, x.text)
+    if (!at && x.recorded) desk.findingLocations.set(x.into, x.recorded)
     if (desk.inflight && x.key === on && x.text.trim())
       desk.inflight = { key: x.into, sent: '0'.repeat(at) + desk.inflight.sent }
   }
@@ -742,13 +775,11 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
     const box = boxOf(key)
     if (box) pending!.set(send, composerKey(move(box)))
   }
-  if (desk.composer) {
-    const to = move(desk.composer)
-    const key = composerKey(desk.composer)
-    if (focusKey === key) focusKey = composerKey(to)
+  if (open && movedOpen) {
+    if (focusKey === openKey) focusKey = composerKey(movedOpen)
     // The same box (a write or question on its way closes it by identity). Its quoted lines are the same code; their numbers may not be.
-    if (to !== desk.composer) Object.assign(desk.composer, to, to.quote ? { quote: { text: to.quote.text, where: placeOf(to) } } : {})
-    if (gone(to.path)) desk.composer = undefined
+    if (movedOpen !== open) Object.assign(open, movedOpen, movedOpen.quote ? { quote: { text: movedOpen.quote.text, where: placeOf(movedOpen) } } : {})
+    if (gone(movedOpen.path)) desk.composer = undefined
   }
   for (const a of desk.asked) {
     if (!sameReview(was, next) || !sameReview(a.review, next)) continue
@@ -775,11 +806,12 @@ function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?:
   // Its line is of the diff before: on this one it may be other code.
   if ((m.op === 'thread' || m.op === 'single') && m.anchor && unreadHere(m.path)) return (desk.notice = coded('gh.linesUnread')), host.render()
   busy = label
-  desk.inflight = draftKey ? { key: draftKey, sent: '1'.repeat(desk.drafts.get(draftKey)?.length ?? 0) } : undefined
+  desk.inflight = draftKey ? { key: draftKey, sent: '1'.repeat(textareaText(desk.drafts.get(draftKey) ?? '').length) } : undefined
   return (sending = send(desk, m, draftKey, done))
 }
 const dropSent = (key: string, on = desk) => {
   on.drafts.delete(key)
+  on.findingLocations.delete(key)
   if (on === desk) host.sent?.(key, on.scope)
 }
 async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => void) {
@@ -815,7 +847,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       if (at) dropSent(at.key, from)
       if (!keepVerdict) done?.()
     } else if (m.op === 'edit') from.editFrom = m.body // an edit replaces the whole comment: the box keeps all of it
-    else if (now) from.drafts.set(at.key, now.split('').filter((_, i) => at.sent[i] !== '1').join(''))
+    else if (now && at.sent.includes('1')) from.drafts.set(at.key, textareaText(now).split('').filter((_, i) => at.sent[i] !== '1').join(''))
     // On GitHub now: the box is drawn without it at once (sig), or what is typed while the PR is read would go on from the old text.
     if (draftKey) {
       from.inflight = undefined
@@ -878,11 +910,20 @@ function sliceMarks(ranges: MarkRange[], start: number, end: number): MarkRange[
 }
 const markIds = (ranges: MarkRange[]) => ranges.flatMap(({ first, size }) => Array.from({ length: size }, (_, i) => first + i))
 
-function textBox(key: string, placeholder: string, onSubmit: () => void, initial = '', onEscape?: () => void, operation?: string) {
+function textBox(key: string, placeholder: string, onSubmit: () => void, initial = '', onEscape?: () => void, operation?: string, composer?: Composer) {
   const on = desk
   if (!on.drafts.has(key) && initial) on.drafts.set(key, initial)
   const ta = h('textarea', { class: 'gh-input', rows: '3', placeholder, 'aria-label': placeholder, 'data-key': key, 'data-box': operation, 'data-box-scope': on.scope }) as HTMLTextAreaElement
   ta.value = on.drafts.get(key) ?? ''
+  const ghost = () => !ta.value && composer && !dismissedSuggestions.has(composer) ? suggestionOf(composer) : undefined
+  const showGhost = () => {
+    const suggestion = ghost()
+    ta.placeholder = suggestion ?? placeholder
+    ta.toggleAttribute('data-suggestion', !!suggestion)
+    if (suggestion) ta.setAttribute('aria-keyshortcuts', 'Tab')
+    else ta.removeAttribute('aria-keyshortcuts')
+  }
+  showGhost()
   let nextMark = 0
   const marks = (n: number): MarkRange[] => {
     if (!n) return []
@@ -899,7 +940,7 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     edit = { start: ta.selectionStart, end: ta.selectionEnd, type: e.inputType }
   })
   ta.addEventListener('input', () => {
-    const was = on.drafts.get(key) ?? ''
+    const was = textareaText(on.drafts.get(key) ?? '')
     const value = ta.value
     if (history[cursor]!.text !== was) {
       history = [{ text: was, marks: marks(was.length) }]
@@ -932,7 +973,10 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     }
     if (inflight) inflight.sent = markIds(history[cursor]!.marks).map((mark) => sent.has(mark) ? '1' : '0').join('')
     edit = undefined
+    if (composer?.gh) on.drafts.delete(key) // reopening a finding uses its most recently edited range
     on.drafts.set(key, ta.value)
+    if (ta.value && composer) dismissedSuggestions.delete(composer)
+    showGhost()
     const x = threadOf(key)
     if (x) on.about.set(key, lineLabel(x))
   })
@@ -941,8 +985,25 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
   ta.addEventListener('keydown', (e) => {
     e.stopPropagation()
     if (on !== desk) return
+    const suggestion = ghost()
+    if (suggestion && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      if (e.key === 'Tab') {
+        e.preventDefault()
+        ta.setRangeText(suggestion, 0, 0, 'end')
+        ta.dispatchEvent(new Event('input', { bubbles: true }))
+        // Keep the accepted original even though textarea editing uses normalized line endings.
+        on.drafts.set(key, suggestion)
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        dismissedSuggestions.add(composer!)
+        showGhost()
+        return
+      }
+    }
     if (modKey(e) && e.key === 'Enter' && !e.repeat) onSubmit()
-    if (e.key === 'Escape') onEscape ? onEscape() : ta.blur()
+    if (e.key === 'Escape' && !e.repeat) onEscape ? onEscape() : ta.blur()
   })
   if (focusKey === key)
     // Given back already, its caret too (editor/main.ts keepTyping)? Then this does nothing.
@@ -1134,6 +1195,16 @@ const placeOf = (x: { path: string; anchor?: LineAnchor }) => {
 }
 const askContext = (where: string, code: string) => `${where}:\n\`\`\`\n${code}\n\`\`\``
 const composerKey = (c: Pick<Composer, 'path' | 'anchor' | 'gh' | 'finding'>) => `${c.finding ? `finding:${encodeURIComponent(c.finding)}:` : ''}${c.gh ? 'new' : 'q'}:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
+const dismissedSuggestions = new WeakSet<Composer>()
+const suggestionPlace = (f: Finding) => `${f.line}:${f.endLine ?? f.line}:${!!f.unconfirmed}`
+function suggestionOf(c: Composer): string | undefined {
+  const pr = c.gh && loadHere()?.pr
+  const id = c.finding ?? c.suggestedFinding
+  const finding = id && r()?.findings.find((f) => f.id === id && f.file === c.path)
+  if (!pr || !finding) return undefined
+  if (c.suggestionPlace !== (c.anchor ? suggestionPlace(finding) : undefined)) return undefined
+  return findingDraft(finding, pr.url)
+}
 const fileDiff = (review: Review, path: string) => diffSource({ ...review, files: review.files.filter((f) => f.path === path) })
 function composerEl(c: Composer): HTMLElement {
   const key = composerKey(c)
@@ -1153,8 +1224,8 @@ function composerEl(c: Composer): HTMLElement {
   const title = ends ? t(gh ? (ends.to ? 'gh.commentOnLines' : 'gh.commentOnLine') : ends.to ? 'gh.askOnLines' : 'gh.askOnLine', { from: ends.from, to: ends.to ?? '' }) : t('gh.newComment', { where })
   const close = () => sameBox() && ((on.composer = undefined), host.render())
   const post = (single: boolean) => {
-    const text = draftOf(key, on)
-    if (!text || !here() || canComment()) return
+    const text = on.drafts.get(key) ?? ''
+    if (!text.trim() || !here() || canComment()) return
     const m: Mutation = single && c.anchor ? { op: 'single', path: c.path, body: text, anchor: c.anchor } : { op: 'thread', path: c.path, body: text, ...(c.anchor ? { anchor: c.anchor } : {}) }
     void write(on, single ? 'single' : 'thread', m, key, () => sameBox() && (on.composer = undefined))
   }
@@ -1205,9 +1276,9 @@ function composerEl(c: Composer): HTMLElement {
   return h(
     'section',
     { class: 'gh gh-compose', 'aria-label': t('gh.composeAria', { where }) },
-    h('header', { class: 'gh-th-head' }, gh ? ghMark() : null, h('span', { class: 'gh-where' }, title)),
+    h('header', { class: 'gh-th-head' }, gh ? ghMark() : null, h('span', { class: 'gh-where' }, title), gh && (c.finding || c.suggestedFinding) ? h('kbd', { class: 'gh-suggestion-key', 'aria-hidden': 'true' }, 'Tab') : null),
     blocked ? h('p', { class: 'gh-banner warn', role: 'status' }, blocked) : null,
-    textBox(key, t(posts ? 'gh.composePlaceholder' : 'gh.askPlaceholder'), primary, '', close, JSON.stringify([posts ? 'post' : 'ask', c.finding, c.quote])),
+    textBox(key, t(posts ? 'gh.composePlaceholder' : 'gh.askPlaceholder'), primary, '', close, JSON.stringify([posts ? 'post' : 'ask', c.finding, c.quote]), c),
     h(
       'div',
       { class: 'gh-row' },
@@ -1228,10 +1299,14 @@ function canComment(): string | undefined {
   return undefined
 }
 
-function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Composer['quote'], action?: Composer['action']) {
+function commentRange(path: string, side: LineAnchor['side']) {
+  const c = desk.composer
+  return c?.gh && c.path === path && c.anchor?.side === side ? c.anchor : undefined
+}
+
+function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Composer['quote'], action?: Composer['action'], extend = false) {
   // Without GitHub (or with a moved head) the box still asks the agent about quoted lines.
   const why = canComment()
-  const finding = action === 'ask' && quote ? host.finding() : undefined
   if (why && !(action === 'ask' ? quote : r()?.github || loadHere())) return host.flash(why)
   const file = r()?.files.find((f) => f.path === path)
   // A place GitHub's diff does not show cannot take a line comment: it becomes a file comment.
@@ -1240,18 +1315,37 @@ function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Compo
     anchor = undefined
   }
   const posts = action !== 'ask'
+  const pr = posts ? loadHere()?.pr : undefined
+  const side = file && fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
+  const matches = pr ? r()?.findings.filter((f) => f.file === path && (!anchor || (!f.unconfirmed && anchor.side === side && f.line <= anchor.line && (f.endLine ?? f.line) >= (anchor.startLine ?? anchor.line)))) ?? [] : []
   const open = desk.composer
+  const previous = open?.anchor
+  const adjusted = extend && posts && open?.gh && open.path === path && anchor && previous?.side === anchor.side
+    && (anchor.startLine ?? anchor.line) <= previous.line && (previous.startLine ?? previous.line) <= anchor.line
+  const prior = adjusted ? r()?.findings.find((f) => f.id === (open.finding ?? open.suggestedFinding)) : undefined
+  const found = prior ?? source ?? matches.find((f) => f.id === host.finding()) ?? (matches.length === 1 ? matches[0] : undefined)
+  const finding = posts ? adjusted ? open.finding : source?.id : quote ? host.finding() : undefined
   const was = open && composerKey(open)
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
   // So does a comment when a question opens, and a question when a comment does: what the send key does is another thing there.
-  const before = was && open.path === path && open.action === action && open.finding === finding && !!open.gh === posts && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
-  desk.composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(quote ? { quote, finding } : {}) }
-  const key = composerKey(desk.composer)
+  const before = was && open.path === path && open.action === action && !!open.gh === posts && (posts ? adjusted : open.finding === finding) && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
+  const next: Composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(finding ? { finding } : {}), ...(!finding && found ? { suggestedFinding: found.id } : {}), ...(quote ? { quote } : {}) }
+  if (anchor && found) next.suggestionPlace = prior ? open?.suggestionPlace : suggestionPlace(found)
+  const key = composerKey(next)
+  if (adjusted && (was === key || desk.drafts.get(key))) return
+  if (adjusted && dismissedSuggestions.has(open)) dismissedSuggestions.add(next)
+  if (adjusted && was) {
+    const recorded = desk.findingLocations.get(was)
+    if (recorded) {
+      desk.findingLocations.set(key, recorded)
+      if (before || !desk.drafts.get(was)) desk.findingLocations.delete(was)
+    }
+  }
+  desk.composer = next
   // A new range for the open box (shift-press, another drag) keeps what was typed.
-  const carry = text ?? before
-  if (carry && !desk.drafts.get(key)) {
-    desk.drafts.set(key, carry)
-    if (!text && was && was !== key) desk.drafts.delete(was) // moved, not copied: one text is posted once
+  if (before && !desk.drafts.get(key)) {
+    desk.drafts.set(key, before)
+    if (was && was !== key) desk.drafts.delete(was) // moved, not copied: one text is posted once
   }
   focusKey = key
   host.openFiles([path])
@@ -1260,20 +1354,43 @@ function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Compo
   setTimeout(() => document.querySelector('.gh-compose')?.scrollIntoView({ block: 'nearest' }), 150)
 }
 
+function findingAnchor(file: ReviewFile, f: Finding): LineAnchor | undefined {
+  const side = fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
+  const line = f.endLine ?? f.line
+  return !f.unconfirmed && anchorLine(file, side, f.line) && anchorLine(file, side, line)
+    ? { line, side, ...(line !== f.line ? { startLine: f.line, startSide: side } : {}) }
+    : undefined
+}
+
+function composeFinding(f: Finding): boolean {
+  const file = r()?.files.find((x) => x.path === f.file)
+  if (!active() || !file) return false
+  const saved = [...desk.drafts].reverse().map(([key, text]) => text ? boxOf(key) : undefined)
+    .find((box) => box?.gh && box.finding === f.id)
+  const current = findingAnchor(file, f)
+  const target = composerKey({ path: f.file, gh: true, finding: f.id, anchor: current })
+  const previous = saved && composerKey(saved)
+  const reopen = saved?.path === f.file && !!saved.anchor === !!current && !!previous && desk.findingLocations.get(previous) === target
+  if (!reopen && previous && previous !== target && desk.inflight?.key !== previous && !desk.drafts.get(target)) {
+    desk.drafts.set(target, desk.drafts.get(previous)!)
+    desk.drafts.delete(previous)
+    desk.findingLocations.delete(previous)
+  }
+  desk.findingLocations.set(reopen ? previous : target, target)
+  compose(f.file, reopen ? saved.anchor : current, f)
+  return true
+}
+
 function findingButton(f: Finding): HTMLElement | null {
   const drawnFor = r()
   const on = desk
-  const file = drawnFor?.files.find((x) => x.path === f.file)
   // A finding outside the PR's files (a pre-existing one, or one at large): GitHub has no place there for a comment.
-  if (!active() || !drawnFor || !file) return null
-  // A deleted file's findings sit on its old lines, as the gutter's comments there do.
-  const side = fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
-  // A line not confirmed since the diff changed may be other code: the draft goes on the file, for the person to place.
-  return btn(t('gh.toPr'), { class: 'btn', title: t('gh.toPrTitle'), 'data-anchor': 'btn.toPr' }, () => {
+  if (!active() || !drawnFor?.files.some((x) => x.path === f.file)) return null
+  return btn([t('action.comment'), h('kbd', {}, 'C')], { class: 'btn', title: t('gh.toPr'), 'data-anchor': 'btn.toPr', 'aria-keyshortcuts': 'C' }, () => {
     if (on !== desk || !host.shows(drawnFor) || fileDiff(r()!, f.file) !== fileDiff(drawnFor, f.file)) return
     const now = r()!.findings.find((x) => x.id === f.id)
-    if (!now || now.file !== f.file || now.line !== f.line || now.endLine !== f.endLine || now.unconfirmed !== f.unconfirmed || findingDraft(now) !== findingDraft(f)) return
-    compose(f.file, f.unconfirmed ? undefined : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }, findingDraft(f))
+    if (!now || now.file !== f.file || now.line !== f.line || now.endLine !== f.endLine || now.unconfirmed !== f.unconfirmed) return
+    composeFinding(now)
   })
 }
 
@@ -1316,7 +1433,8 @@ function lostTexts(): HTMLElement[] {
   const owner = desk
   return [...owner.drafts].flatMap(([key, text]) => {
     const box = boxOf(key)
-    const lost = box ? (gone(box.path) || (!!box.finding && box.finding !== host.finding())) : /^(?:reply|ask|edit):/.test(key) && active() && !threadOf(key)
+    const findingGone = box?.finding && (box.gh ? !r()?.findings.some((f) => f.id === box.finding) : box.finding !== host.finding())
+    const lost = box ? gone(box.path) || findingGone : /^(?:reply|ask|edit):/.test(key) && active() && !threadOf(key)
     if (!lost || !text.trim()) return []
     return h(
       'section',
@@ -1572,7 +1690,8 @@ function sig(path: string): string {
   const sending = desk.composer?.path === path && !desk.composer.anchor && isAsking(composerKey(desk.composer))
   const cut = cuts.get(path)
   if (!active()) return desk.composer?.path === path || mine.length ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, sending, cut]) : ''
-  return JSON.stringify([desk.scope, mine, sending, cut, threads.filter((x) => x.path === path), desk.composer?.path === path && desk.composer, desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id])
+  const composer = desk.composer?.path === path ? desk.composer : undefined
+  return JSON.stringify([desk.scope, mine, sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id])
 }
 
 // ---- questions about selected lines, answered in place ----

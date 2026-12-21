@@ -320,6 +320,7 @@ test('rounds whose file names differ only in letter case write two files; one th
   const { id: _id, ...noId } = finished(p.review, 's-review')
   await rm(made.path)
   let agents = [{ terminalId: 't-review', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-review' }]
+  let observedAfterSend = false
   const host = mockHost({
     results: {
       'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false },
@@ -330,8 +331,14 @@ test('rounds whose file names differ only in letter case write two files; one th
       'statusBar.update': { ok: true },
       'terminal.focus': { focused: true },
       'terminal.read': { lines: ['bye'], truncated: false },
-      'agents.list': () => ({ agents }),
-      'terminal.sendText': { accepted: true }
+      'agents.list': () => {
+        observedAfterSend = true
+        return { agents }
+      },
+      'terminal.sendText': () => {
+        observedAfterSend = false
+        return { accepted: true }
+      }
     }
   })
   worker = await mountWorker(main, { host })
@@ -350,11 +357,11 @@ test('rounds whose file names differ only in letter case write two files; one th
   const ids = () => (host.callsOf('terminal.sendText') as { text: string }[]).map((x) => /review_create with id "([^"]+)"/.exec(x.text)![1])
   const head = (await git('rev-parse', 'HEAD')).trim().slice(0, 12)
   await press(0)
-  await until(() => ids().length === 1, 'the first prompt')
+  await until(() => ids().length === 1 && observedAfterSend, 'the first prompt and its agent check')
   await worker.request('review.status', { text: 'progress', tone: 'neutral', review: { title: 'Foo one', findingIds: ['caps'], tags: await tagsOf(tabs[0]!.chosen) } })
   assert.match((host.callsOf('statusBar.update').at(-1) as { text: string }).text, /다시 리뷰하는 중/)
   await press(1)
-  await until(() => ids().length === 2, 'the second prompt')
+  await until(() => ids().length === 2 && observedAfterSend, 'the second prompt and its agent check')
   assert.deepEqual(ids(), [`Foo-one-${head}`, `foo-one-${head}-2`])
   // The agent is gone without a file: both rounds end. The next press asks again, under the free name.
   const status = () => worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-review', state: 'done', receivedAt: Date.now() })

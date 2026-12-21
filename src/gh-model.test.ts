@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, diffAt, dragLines, findingDraft, editSpan, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, diffAt, dragLines, findingDraft, editSpan, hunkLines, hunkView, inline, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 
@@ -200,8 +200,13 @@ test('a review\'s files are its commit\'s diff only when every whole text given 
   assert.equal(ownFiles(moved, [{ ...file, previousPath: 'old.ts' }], new Map([['base:old.ts', 'other']])), true)
 })
 
-test('a finding becomes editable draft text, nothing more', () => {
-  assert.equal(findingDraft({ title: 'Retry loops forever', message: 'No cap.', suggestion: 'Cap at 3.' }), '**Retry loops forever**\n\nNo cap.\n\n\nCap at 3.')
+test('a finding without a comment draft suggests a question linking to the PR changes', () => {
+  const pr = 'https://github.com/a/b/pull/1'
+  const f = { file: 'src/retry (worker).ts', line: 42, endLine: 44, id: 'retry', severity: 'major', title: '재시도가 끝나지 않음', message: '재시도 횟수에 상한이 없습니다.', basis: { kind: 'rule' as const, ref: 'https://github.com/a/b/blob/main/AGENTS.md#L12', quote: 'Limit retries.' }, thread: [] }
+  assert.equal(findingDraft(f, pr), '「재시도가 끝나지 않음」 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/pull/1/files)')
+  assert.deepEqual(inline(findingDraft(f, pr)).at(-1), { t: 'link', text: '근거', href: 'https://github.com/a/b/pull/1/files' })
+  const markup = { ...f, title: '[API 문서](https://example.com/docs)와 동작이 다름' }
+  assert.equal(findingDraft(markup, pr), '이 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/pull/1/files)')
 })
 
 test('a refresh moves a box or question card with its lines, on either side; lines not found again have no place', () => {

@@ -92,6 +92,7 @@ function fromSelfReview(r: Obj): { input: CreateInput; skipped: string[] } {
       message: str(it.what) ?? title,
       ...(str(it.consequence) ? { consequence: it.consequence } : {}),
       ...(str(fix.text) ? { suggestion: fix.text } : {}),
+      ...(str(it.commentDraft) ? { commentDraft: it.commentDraft } : {}),
       ...(Array.isArray(fix.edits) && fix.edits.length ? { edits: fix.edits } : {}),
       ...(options.length ? { options } : {}),
       confidence: it.isVerified === false ? 'plausible' : 'confirmed',
@@ -132,6 +133,7 @@ function fromCodeReview(data: unknown): { input: CreateInput; skipped: string[] 
       title: summary,
       summary: clip(str(f.short_summary) ?? summary),
       message: scenario ?? summary,
+      ...(str(f.commentDraft) ? { commentDraft: f.commentDraft } : {}),
       ...(hasBasis(f.basis) ? { basis: f.basis } : scenario ? { basis: { kind: 'scenario', quote: scenario } } : {}),
       ...(f.verdict === 'CONFIRMED' ? { confidence: 'confirmed' } : f.verdict === 'PLAUSIBLE' ? { confidence: 'plausible' } : {}),
       ...(str(f.category) ? { category: f.category } : {})

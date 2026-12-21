@@ -68,6 +68,7 @@ if [ "$(uname)" = Darwin ]; then
   node scripts/shots/real.mjs active sample unified walk-glide
   node scripts/shots/real.mjs active sample unified walk-anchor
   node scripts/shots/real.mjs active sample split walk-return
+  GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified gh finding-ghost
 fi
 node scripts/flow.mjs
 node scripts/smoke.mjs

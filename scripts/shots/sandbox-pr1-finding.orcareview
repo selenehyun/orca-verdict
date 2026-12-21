@@ -269,6 +269,7 @@
    "endLine": 10,
    "severity": "blocking",
    "title": "TEN discount can still return a negative total for small carts",
+   "commentDraft": "할인액이 소계보다 클 때 결제 금액을 0원으로 제한하면 어떨까요?",
    "message": "Math.max(0, total - 10) clamps TEN, but VIP and HALF paths below never check total, and a refunded item with a negative price makes total negative before any code runs.",
    "suggestion": "Clamp once at the end of discount(): return Math.max(0, result).",
    "thread": []

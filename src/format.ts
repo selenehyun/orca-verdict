@@ -126,6 +126,8 @@ export type Finding = {
   message: string
   /** 고치려면. */
   suggestion?: string
+  /** Optional GitHub comment, ready for the reviewer to edit. */
+  commentDraft?: string
   /** 배경: what the changed code does and how this diff changed it. */
   background?: string
   /** 결과: what breaks. */
@@ -467,6 +469,7 @@ export function parseReview(text: string): ParseResult {
       const groupId = str(f, 'groupId', at, true)
       const message = str(f, 'message', at)
       const suggestion = str(f, 'suggestion', at, true)
+      const commentDraft = str(f, 'commentDraft', at, true)
       const decision = f.decision === undefined ? undefined : parseDecision(f.decision, `${at}.decision`, err)
       const thread = parseThread(f.thread, `${at}.thread`, err)
       let fix: Fix | undefined
@@ -507,6 +510,7 @@ export function parseReview(text: string): ParseResult {
           ...(groupId?.trim() ? { groupId: groupId.trim() } : {}),
           message,
           ...(suggestion ? { suggestion } : {}),
+          ...(commentDraft?.trim() ? { commentDraft } : {}),
           ...(decision ? { decision } : {}),
           ...(undoneAt ? { undoneAt } : {}),
           ...(undid.length ? { undid } : {}),

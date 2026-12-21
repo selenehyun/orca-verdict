@@ -422,9 +422,13 @@ export function partOf(token: string, offset: number): { text: string; next?: nu
   return { text: text.slice(offset, end), ...(end < text.length ? { next: end } : {}) }
 }
 
-/** A finding as the text a person edits before it goes to the pending review: nothing posts by itself. */
-export function findingDraft(f: { title: string; message: string; suggestion?: string; consequence?: string }): string {
-  return [`**${f.title}**`, f.message, f.consequence, f.suggestion ? `\n${f.suggestion}` : undefined].filter((x) => x && x.trim()).join('\n\n')
+/** A finding's draft, or a short question linking to the PR's changes. */
+export function findingDraft(f: Finding, prUrl: string): string {
+  if (f.commentDraft?.trim()) return f.commentDraft
+  const title = (f.shortTitle?.trim() || f.title.trim()).replace(/[.!?]+$/, '')
+  const subject = /[`\[\]<>\\*_~@\r\n]|https?:\/\/|www\.|#\d/i.test(title) ? '이 부분' : `「${title}」 부분`
+  // The loaded PR metadata does not attest to the displayed hunk's exact line range.
+  return `${subject}도 확인해 주실 수 있을까요?\n\n[근거](${prUrl}/files)`
 }
 
 // ---------- pr-refresh ----------
