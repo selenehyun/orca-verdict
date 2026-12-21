@@ -144,7 +144,7 @@ globalThis.orca = {
   locale: q.get('locale') ?? 'ko',
   on: () => disposable,
   // ?wrap=on: Orca's editor typography with word wrap on (the owner's setting), through the real host call.
-  host: { has: (n) => n === 'editor.readTypography' && q.get('wrap') === 'on', call: async () => ({ cssFontFamily: 'Menlo, monospace', fontSize: 13, lineHeight: 20, fontLigatures: false, wordWrap: 'on' }) },
+  host: { has: (n) => n === 'editor.readTypography' && (q.get('wrap') === 'on' || Boolean(q.get('explainLineHeight'))), call: async () => ({ cssFontFamily: 'Menlo, monospace', fontSize: 13, lineHeight: Number(q.get('explainLineHeight')) || 20, fontLigatures: false, wordWrap: q.get('wrap') === 'on' ? 'on' : 'off' }) },
   storage: { get: async (k) => mem[k] ?? null, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
   settings: { get: async (k) => settings[k], set: async (k, v) => void (settings[k] = v), onDidChange: () => disposable },
   plugin: { request: async (name, input) => (handlers[name] ? handlers[name](input) : null), on: (ev, fn) => (((window.__pon ??= {})[ev] ??= []).push(fn), disposable) },

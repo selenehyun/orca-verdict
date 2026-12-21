@@ -248,7 +248,7 @@ if (flow) {
   const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
   process.exit(status)
 }
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
 await sleep(4000)
 if (process.argv[5] === 'explanation-toggle-copy') {
   const assert = (await import('node:assert/strict')).default
@@ -285,7 +285,11 @@ if (process.argv[5] === 'explanation-dot-stack') {
     }
     assert.fail(expr)
   }
-  let numberLeft
+  const number = `[...document.querySelectorAll('.file[aria-label="src/cart.ts"] .editor.modified .line-numbers')]
+    .find(el => el.textContent.trim() === '5' && el.getBoundingClientRect().height)`
+  await until(`!!(${number})`)
+  const numberLeft = await ev(`(${number}).getBoundingClientRect().left`)
+  let center
   for (const count of [1, 2, 4]) {
     await ev(`(() => {
       const review = JSON.parse(window.__text)
@@ -308,33 +312,37 @@ if (process.argv[5] === 'explanation-dot-stack') {
       const b = document.querySelector('${mark}')
       const r = b.getBoundingClientRect()
       const dots = [...b.querySelectorAll('.selection-mark-point')]
+        .map(dot => dot.getBoundingClientRect()).filter(rect => rect.width)
+      const row = (${number}).getBoundingClientRect()
       return {
         count: dots.length, label: b.getAttribute('aria-label'), title: b.title, text: b.textContent,
-        fits: dots.every(dot => {
-          const d = dot.getBoundingClientRect()
-          return d.left >= r.left && d.right <= r.right && d.top >= r.top && d.bottom <= r.bottom
-        }),
-        numberLeft: b.closest('.editor').querySelector('.line-numbers').getBoundingClientRect().left,
+        centers: dots.map(d => d.x + d.width / 2),
+        tops: dots.map(d => d.top),
+        diameters: dots.map(d => Math.min(d.width, d.height)),
+        fits: dots.every(d => d.left >= r.left && d.right <= r.right && d.top >= row.top && d.bottom <= row.bottom),
+        numberLeft: row.left,
         point: [r.x + r.width / 2, r.y + r.height / 2],
         hittable: b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
         clip: { x: r.x - 12, y: r.y - 36, width: 240, height: r.height + 72, scale: 1 }
       }
     })()`)
-    assert.equal(actual.count, Math.min(count, 3))
+    const limit = process.env.EXPLAIN_LINE_HEIGHT ? 2 : 3
+    assert.equal(actual.count, Math.min(count, limit))
     const label = process.env.LOC === 'en' ? `${count} ${count === 1 ? 'explain' : 'explains'}` : `설명 ${count}개`
     if (count === 1) assert.ok(actual.label.startsWith(label + ' · '), actual.label)
     else assert.equal(actual.label, label)
     assert.equal(actual.text, '')
-    assert.ok(actual.fits, 'the dots fit inside the gutter button')
+    assert.ok(actual.diameters.every(d => d >= 10), 'all dot diameters are at least 10px: ' + actual.diameters)
+    center ??= actual.centers[0]
+    assert.ok(actual.centers.every(x => Math.abs(x - center) <= 0.5), 'the single dot and every layer share the same x center')
+    assert.ok(actual.tops.every((y, i) => i === 0 || y > actual.tops[i - 1]), 'rear layers sit lower')
+    assert.ok(actual.fits, 'the stack fits inside its line and lane')
     assert.ok(actual.hittable, 'the gutter button is reachable by pointer: ' + JSON.stringify(actual))
-    numberLeft ??= actual.numberLeft
     assert.equal(actual.numberLeft, numberLeft, 'stacking does not move the line numbers')
+    const shot = await cdp('Page.captureScreenshot', { clip: actual.clip })
+    writeFileSync(join(OUT, `explanation-dots-${count}-${mode}-${process.env.THEME ?? 'dark'}${limit === 2 ? '-compact' : ''}.png`), Buffer.from(shot.data, 'base64'))
     if (count > 1) {
       assert.equal(actual.title, label)
-      if (count === 4) {
-        const shot = await cdp('Page.captureScreenshot', { clip: actual.clip })
-        writeFileSync(join(OUT, `explanation-dots-${mode}-${process.env.THEME ?? 'dark'}.png`), Buffer.from(shot.data, 'base64'))
-      }
       await click(...actual.point)
       await until(`document.querySelectorAll('.selection-mark-picker:popover-open .selection-mark-choice').length === ${count}`)
       await key('Escape', 'Escape')
@@ -1943,7 +1951,118 @@ if (process.argv[5] === 'gh') {
     console.log('PASS: selection corners meet all five selection edges with no notch')
     process.exit(0)
   }
-  if (scene === 'selection' || scene === 'selection-marks' || scene === 'selection-mark-group') {
+  if (scene === 'selection-mark-group') {
+    const line = 'item.price * Math.max'
+    const card = '.ac-selection:not([hidden]) [aria-busy=false]'
+    const waitFor = async (step, ready) => {
+      const deadline = Date.now() + 15_000
+      while (Date.now() < deadline) {
+        const result = await ready()
+        if (result) return result
+        await sleep(40)
+      }
+      throw new Error(`Timed out waiting for ${step}: ${JSON.stringify(await ev('[window.__doc?.review?.selectionExplanations, window.__log.slice(-5)]'))}`)
+    }
+    const until = (expr) => waitFor(expr, () => ev(expr))
+    const entries = () => ev('window.__doc?.review?.selectionExplanations ?? []')
+    const savedAnswer = (code, text) => until(`window.__doc?.review?.selectionExplanations?.some(x =>
+      x.code === ${JSON.stringify(code)} && x.text === ${JSON.stringify(text)})`)
+    const select = async (start, end, code) => {
+      await key('Escape', 'Escape')
+      await until(`!document.querySelector('${card}')`)
+      await waitFor('cart diff', () => scrollTo('.editor.modified .view-line', 'Math.max'))
+      let previous
+      const points = await waitFor(`stable text layout for ${code}`, async () => {
+        const points = [await at(line, start), await at(line, end, true)]
+        const stable = points.every(Boolean) && JSON.stringify(points) === JSON.stringify(previous)
+        previous = points
+        return stable ? points : null
+      })
+      await drag(...points)
+      const answer = await until(`document.querySelector('${card}')?.textContent.match(/^Explanation \\d+: /) &&
+        document.querySelector('${card}').textContent.endsWith(${JSON.stringify(': ' + code)}) &&
+        document.querySelector('${card}').textContent`)
+      await savedAnswer(code, answer)
+    }
+    const activate = async (selector, text) => {
+      let previous
+      const point = await waitFor(`hit target for ${text ?? selector}`, async () => {
+        const point = await rectOf(selector, text)
+        const stable = point && JSON.stringify(point) === JSON.stringify(previous)
+        previous = point
+        if (!stable) return null
+        const hit = await ev(`(() => {
+          const target = document.elementFromPoint(${point[0]}, ${point[1]})?.closest(${JSON.stringify(selector)})
+          return !!target && (!${JSON.stringify(text ?? '')} || target.textContent.trim().startsWith(${JSON.stringify(text ?? '')}))
+        })()`)
+        return hit ? point : null
+      })
+      await click(...point)
+    }
+    await ev(`(() => {
+      const original = window.__handlers['director.plan']
+      window.__handlers['director.plan'] = async (input) => {
+        if (!input.selectionId) return original(input)
+        const code = input.screen.event.sel.text
+        const call = (window.__markCalls = (window.__markCalls ?? 0) + 1)
+        return { cues: [{ form: 'label', text: 'Explanation ' + call + ': ' + code }], dropped: [], source: 'director', ms: 0 }
+      }
+    })()`)
+    await select('Math', 'max', 'Math.max')
+    const test = process.env.MARK_TEST ?? 'both'
+    if (test !== 'row') {
+      const original = (await entries())[0]
+      await select('Math', 'max', 'Math.max')
+      if ((await entries()).length !== 1 || await ev('window.__markCalls') !== 1) throw new Error('The same code range must reopen one saved mark without a model call')
+      await activate('.ac-selection button', '다시 설명받기')
+      await until(`document.querySelector('${card}')?.textContent === 'Explanation 2: Math.max'`)
+      await savedAnswer('Math.max', 'Explanation 2: Math.max')
+      const saved = await entries()
+      if (saved.length !== 1 || saved[0].id !== original?.id || saved[0].text !== 'Explanation 2: Math.max') throw new Error('Explaining again must replace the same saved mark')
+      console.log('PASS selection-mark-reuse')
+    }
+    if (test !== 'reuse') {
+      await select('qty', 'qty', 'qty')
+      await key('Escape', 'Escape')
+      const dots = '.selection-mark-gutter .selection-mark-dot'
+      const count = '.selection-mark-stack[data-line="5"]'
+      const marks = await entries()
+      if (marks.length !== 2 || marks.some(x => x.line !== 5)) throw new Error('The document must keep both ranges on line 5')
+      await until(`document.querySelectorAll('${dots}').length === 1 &&
+        document.querySelector('${count}')?.getAttribute('aria-label') === '설명 2개'`)
+      await until(`(() => {
+        const button = document.querySelector('${count}')
+        const row = [...(button?.closest('.editor')?.querySelectorAll('.view-line') ?? [])]
+          .find(el => el.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(line)}))
+        if (!button || !row) return false
+        const gutter = button.getBoundingClientRect()
+        const code = row.getBoundingClientRect()
+        return gutter.height > 0 && code.height > 0 &&
+          Math.abs((gutter.top + gutter.bottom) - (code.top + code.bottom)) <= 4
+      })()`)
+      await activate(count)
+      const choices = '.selection-mark-picker:popover-open .selection-mark-choice'
+      const choicesText = await waitFor('both picker choices', async () => {
+        const codes = await ev(`[...document.querySelectorAll('${choices} code')].map(x => x.textContent)`)
+        return codes?.length === 2 ? codes : null
+      })
+      if (choicesText?.join('|') !== 'Math.max|qty') throw new Error('The line picker must offer both selected ranges: ' + JSON.stringify(choicesText))
+      await activate(choices + ':first-of-type')
+      await until(`document.querySelector('${card}')?.textContent.includes('Math.max')`)
+      await key('Escape', 'Escape')
+      await activate(count)
+      await activate(choices + ':nth-of-type(2)')
+      await until(`document.querySelector('${card}')?.textContent.includes('qty')`)
+      await key('Escape', 'Escape')
+      await key('m', 'KeyM')
+      await until(`[0, 1].map(i => [...document.querySelectorAll('.selection-mark-' + i)].map(x => x.textContent).join('')).join('|') === 'Math.max|qty'`)
+      await activate(count)
+      await shot('selection-mark-group')
+      console.log('PASS selection-mark-same-line')
+    }
+    process.exit(0)
+  }
+  if (scene === 'selection' || scene === 'selection-marks') {
     const line = 'item.price * Math.max'
     await scrollTo('.editor.modified .view-line', 'Math.max')
     await sleep(450)
@@ -1955,16 +2074,6 @@ if (process.argv[5] === 'gh') {
       await key('h', 'KeyH')
       await sleep(1000)
     }
-    if (scene === 'selection-mark-group') await ev(`(() => {
-      const original = window.__handlers['director.plan']
-      window.__handlers['director.plan'] = async (input) => {
-        if (!input.selectionId) return original(input)
-        const code = input.screen.event.sel.text
-        const call = (window.__markCalls = (window.__markCalls ?? 0) + 1)
-        await new Promise(resolve => setTimeout(resolve, 700))
-        return { cues: [{ form: 'label', text: 'Explanation ' + call + ': ' + code }], dropped: [], source: 'director', ms: 700 }
-      }
-    })()`)
     if (scene === 'selection-marks') await ev(`(() => {
       const original = window.__handlers['director.plan']
       window.__handlers['director.plan'] = (input) => {
@@ -1999,62 +2108,6 @@ if (process.argv[5] === 'gh') {
     await sleep(140)
     await shot('selection-reading')
     await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')", 24_000)
-    if (scene === 'selection-mark-group') {
-      const card = '.ac-selection:not([hidden]) [aria-busy=false]'
-      const entries = () => ev('JSON.parse(window.__ackBuffer()).selectionExplanations ?? []')
-      const select = async (start, end) => {
-        await key('Escape', 'Escape')
-        await drag(await at(line, start), await at(line, end, true))
-        await until(`document.querySelector('${card}')?.textContent.includes(${JSON.stringify(end)})`, 4500)
-      }
-      const test = process.env.MARK_TEST ?? 'both'
-      if (test !== 'row') {
-        const original = (await entries())[0]
-        await select('Math', 'max')
-        if ((await entries()).length !== 1 || await ev('window.__markCalls') !== 1) throw new Error('The same code range must reopen one saved mark without a model call')
-        await press('.ac-selection button', '다시 설명받기')
-        await until(`document.querySelector('${card}')?.textContent === 'Explanation 2: Math.max'`, 4500)
-        const saved = await entries()
-        if (saved.length !== 1 || saved[0].id !== original?.id || saved[0].text !== 'Explanation 2: Math.max') throw new Error('Explaining again must replace the same saved mark')
-        console.log('PASS selection-mark-reuse')
-      }
-      if (test !== 'reuse') {
-        await select('qty', 'qty')
-        await key('Escape', 'Escape')
-        const dots = '.selection-mark-gutter .selection-mark-dot'
-        const count = '.selection-mark-stack[data-line="5"]'
-        const marks = await entries()
-        if (marks.length !== 2 || marks.some(x => x.line !== 5) || await ev(`document.querySelectorAll('${dots}').length`) !== 1 ||
-          await ev(`document.querySelector('${count}')?.getAttribute('aria-label')`) !== '설명 2개') throw new Error('Two different ranges on line 5 must share one gutter marker anchored there')
-        await until(`(() => {
-          const button = document.querySelector('${count}')
-          const row = [...(button?.closest('.editor')?.querySelectorAll('.view-line') ?? [])]
-            .find(el => el.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(line)}))
-          if (!button || !row) return false
-          const gutter = button.getBoundingClientRect()
-          const code = row.getBoundingClientRect()
-          return gutter.height > 0 && code.height > 0 &&
-            Math.abs((gutter.top + gutter.bottom) - (code.top + code.bottom)) <= 4
-        })()`, 3000)
-        await press(count)
-        const choices = '.selection-mark-picker:popover-open .selection-mark-choice'
-        const choicesText = await ev(`[...document.querySelectorAll('${choices} code')].map(x => x.textContent)`)
-        if (choicesText?.join('|') !== 'Math.max|qty') throw new Error('The line picker must offer both selected ranges: ' + JSON.stringify(choicesText))
-        await press(choices + ':first-of-type')
-        await until(`document.querySelector('${card}')?.textContent.includes('Math.max')`, 3000)
-        await key('Escape', 'Escape')
-        await press(count)
-        await press(choices + ':nth-of-type(2)')
-        await until(`document.querySelector('${card}')?.textContent.includes('qty')`, 3000)
-        await key('Escape', 'Escape')
-        await key('m', 'KeyM')
-        await until(`[0, 1].map(i => [...document.querySelectorAll('.selection-mark-' + i)].map(x => x.textContent).join('')).join('|') === 'Math.max|qty'`, 3000)
-        await press(count)
-        await shot('selection-mark-group')
-        console.log('PASS selection-mark-same-line')
-      }
-      process.exit(0)
-    }
     if (scene === 'selection-marks') {
       const dot = '.selection-mark-gutter .selection-mark-dot[data-line="5"]'
       const ink = '.selection-mark-ink'
