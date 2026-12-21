@@ -750,6 +750,13 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     near(await briefHeight(), initial.otherHeight + 24)
     await ev(`document.querySelector('[data-anchor="row.delivery"]').click()`)
     await sleep(500)
+    const openedAt = await ev("sessionStorage.setItem('review-document', window.__text); performance.timeOrigin")
+    await cdp('Page.reload')
+    const returned = `performance.timeOrigin !== ${openedAt} && !!document.querySelector('[data-anchor="row.delivery"]')`
+    for (let i = 0; i < 80 && !await ev(returned); i++) await sleep(50)
+    assert.ok(await ev(returned), logs.join('\n'))
+    await ev(`if (!document.querySelector('#card-delivery.card')) document.querySelector('[data-anchor="row.delivery"]').click()`)
+    await sleep(500)
     await position()
     const reopened = await read()
     near(reopened.height, initial.height + 40)

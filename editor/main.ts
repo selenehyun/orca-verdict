@@ -25,7 +25,7 @@ import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, r
 import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, resetCardHeights, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
+import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
 
 const style = document.createElement('style')
@@ -53,7 +53,7 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; tab?: 'findings' | 'files'; scroll?: Scroll }
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; tab?: 'findings' | 'files'; scroll?: Scroll; cardHeights?: Record<string, number> }
 const DIFF_MODE_KEY = 'diffMode'
 const markModes = ['dot', 'highlight', 'off'] as const
 const MARKS_KEY = 'selectionExplanationMarks'
@@ -80,7 +80,7 @@ const writePrefs = () => {
   if (!prefsKey) return // this review's own is still being read
   void orca.storage.set(prefsKey, prefs).catch((e: unknown) => console.warn('view state not saved', e))
 }
-const savePrefs = () => {
+export const savePrefs = () => {
   clearTimeout(prefsTimer)
   prefsTimer = window.setTimeout(writePrefs, 300)
 }
@@ -1407,7 +1407,6 @@ function show(result: ParseResult, same = false) {
   const named = !!before && !before.id && !!review.id && sameReview(before, review)
   const another = !!before && !named && (before.id !== review.id || !sameReview(before, review))
   if (another) {
-    resetCardHeights()
     if (prefsTimer) writePrefs()
     prefsKey = ''
     drawn = loaded = false

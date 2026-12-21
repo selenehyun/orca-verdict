@@ -12,7 +12,7 @@ import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, savePrefs, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
@@ -485,17 +485,16 @@ function findingCard(f: Finding, where: string, status: string[], contents: (HTM
   return card
 }
 
-let cardHeights = new Map<string, number>()
-export function resetCardHeights() { cardHeights = new Map() }
-
 function resizeFindingCard(id: string, card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
-  const heights = cardHeights
+  const view = prefs
+  const saved = view.cardHeights?.[id]
+  let chosen = typeof saved === 'number' && Number.isFinite(saved) && saved > 0 ? Math.round(saved) : 0
   const applyHeight = (height: number) => {
     if (height) card.style.setProperty('--finding-card-height', `${height}px`)
     else card.style.removeProperty('--finding-card-height')
     card.classList.toggle('finding-height-set', !!height)
   }
-  applyHeight(heights.get(id) ?? 0)
+  applyHeight(chosen)
   // Measure to the handle even if the card is already clipping its controls.
   const chromeHeight = () => Math.round(handle.getBoundingClientRect().bottom - card.getBoundingClientRect().top - body.getBoundingClientRect().height)
     + card.offsetHeight - card.clientHeight - card.clientTop
@@ -521,8 +520,9 @@ function resizeFindingCard(id: string, card: HTMLElement, body: HTMLElement, han
   }
   const resize = (height: number) => {
     endRestore()
-    if (height) heights.set(id, height)
-    else heights.delete(id)
+    chosen = height
+    view.cardHeights = { ...view.cardHeights, [id]: height }
+    if (view === prefs) savePrefs()
     applyHeight(height)
     sync()
     card.dispatchEvent(new Event('finding-card-resize', { bubbles: true }))
@@ -536,13 +536,13 @@ function resizeFindingCard(id: string, card: HTMLElement, body: HTMLElement, han
     e.preventDefault()
     handle.focus({ preventScroll: true })
     handle.setPointerCapture(e.pointerId)
-    drag = { pointer: e.pointerId, y: e.clientY, height: card.offsetHeight, previous: heights.get(id) ?? 0 }
+    drag = { pointer: e.pointerId, y: e.clientY, height: card.offsetHeight, previous: chosen }
   })
   handle.addEventListener('pointermove', (e) => {
     if (drag?.pointer !== e.pointerId) return
     const delta = e.clientY - drag.y
     const height = clamp(drag.height + delta)
-    if (!delta && drag.previous !== (heights.get(id) ?? 0)) resize(drag.previous)
+    if (!delta && drag.previous !== chosen) resize(drag.previous)
     else if (delta && height !== card.offsetHeight) resize(height)
   })
   const reset = () => resize(0)
