@@ -665,6 +665,7 @@ var en = {
   "agent.send": "Send",
   "agent.sentCard": "Sent to {agent}. Its answer comes into this finding's thread.",
   "agent.sentTerminal": "Sent to {agent}. It answers in its terminal: press the agent button to read it.",
+  "ask.waitingReply": "Waiting for a reply",
   "ask.waiting": "The agent is answering\u2026 ",
   "ask.late": `No answer here yet. If its session has no ${MCP_NAME} MCP tools, the answer is in its terminal.`,
   "ask.lateRestart": "No answer here yet. This session may have started before Verdict had the tool that answers here (review_reply): its answer is then in the terminal, and a restarted session answers here.",
@@ -1319,6 +1320,7 @@ var es = {
   "agent.send": "Enviar",
   "agent.sentCard": "Enviado a {agent}. Su respuesta llega al hilo de esta observaci\xF3n.",
   "agent.sentTerminal": "Enviado a {agent}. Responde en su terminal: pulsa el bot\xF3n del agente para leerla.",
+  "ask.waitingReply": "Esperando una respuesta",
   "ask.waiting": "El agente est\xE1 respondiendo\u2026 ",
   "ask.late": "A\xFAn no lleg\xF3 la respuesta aqu\xED. Si su sesi\xF3n no tiene las herramientas MCP de Verdict, la respuesta est\xE1 en su terminal.",
   "ask.lateRestart": "A\xFAn no lleg\xF3 la respuesta aqu\xED. Puede que esta sesi\xF3n empezara antes de que Verdict tuviera la herramienta que responde aqu\xED (review_reply): entonces la respuesta est\xE1 en su terminal, y una sesi\xF3n reiniciada responde aqu\xED.",
@@ -1973,6 +1975,7 @@ var fr = {
   "agent.send": "Envoyer",
   "agent.sentCard": "Envoy\xE9 \xE0 {agent}. Sa r\xE9ponse arrive dans le fil de cette remarque.",
   "agent.sentTerminal": "Envoy\xE9 \xE0 {agent}. Il r\xE9pond dans son terminal : appuyez sur le bouton de l'agent pour la lire.",
+  "ask.waitingReply": "En attente d\u2019une r\xE9ponse",
   "ask.waiting": "L'agent r\xE9pond\u2026 ",
   "ask.late": "Pas encore de r\xE9ponse ici. Si sa session n'a pas les outils MCP de Verdict, la r\xE9ponse est dans son terminal.",
   "ask.lateRestart": "Pas encore de r\xE9ponse ici. Cette session a peut-\xEAtre d\xE9marr\xE9 avant que Verdict ait l'outil qui r\xE9pond ici (review_reply) : la r\xE9ponse est alors dans son terminal, et une session red\xE9marr\xE9e r\xE9pond ici.",
@@ -2627,6 +2630,7 @@ var ja = {
   "agent.send": "\u9001\u4FE1",
   "agent.sentCard": "{agent} \u306B\u9001\u308A\u307E\u3057\u305F\u3002\u56DE\u7B54\u306F\u3053\u306E\u6307\u6458\u306E\u30B9\u30EC\u30C3\u30C9\u306B\u5C4A\u304D\u307E\u3059\u3002",
   "agent.sentTerminal": "{agent} \u306B\u9001\u308A\u307E\u3057\u305F\u3002\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u5C4A\u304D\u307E\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30DC\u30BF\u30F3\u3092\u62BC\u3057\u3066\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044\u3002",
+  "ask.waitingReply": "\u56DE\u7B54\u3092\u5F85\u3063\u3066\u3044\u307E\u3059",
   "ask.waiting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u56DE\u7B54\u4E2D\u2026 ",
   "ask.late": `\u307E\u3060\u3053\u3053\u306B\u56DE\u7B54\u304C\u5C4A\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u306B ${MCP_NAME2} MCP \u30C4\u30FC\u30EB\u304C\u306A\u3044\u5834\u5408\u3001\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u3042\u308A\u307E\u3059\u3002`,
   "ask.lateRestart": "\u307E\u3060\u3053\u3053\u306B\u56DE\u7B54\u304C\u5C4A\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u3053\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306F\u3053\u3053\u306B\u56DE\u7B54\u3059\u308B Verdict \u30C4\u30FC\u30EB (review_reply) \u304C\u3067\u304D\u308B\u524D\u306B\u59CB\u307E\u3063\u305F\u306E\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002\u305D\u306E\u5834\u5408\u3001\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u3042\u308A\u3001\u30BB\u30C3\u30B7\u30E7\u30F3\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u6B21\u304B\u3089\u3053\u3053\u306B\u5C4A\u304D\u307E\u3059\u3002",
@@ -3281,6 +3285,7 @@ var ko = {
   "agent.send": "\uBCF4\uB0B4\uAE30",
   "agent.sentCard": "{agent}\uC5D0\uAC8C \uBCF4\uB0C8\uC2B5\uB2C8\uB2E4. \uB2F5\uC740 \uC774 \uC9C0\uC801\uC758 \uC2A4\uB808\uB4DC\uB85C \uC635\uB2C8\uB2E4.",
   "agent.sentTerminal": "{agent}\uC5D0\uAC8C \uBCF4\uB0C8\uC2B5\uB2C8\uB2E4. \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC635\uB2C8\uB2E4. \uC5D0\uC774\uC804\uD2B8 \uBC84\uD2BC\uC744 \uB20C\uB7EC \uBCF4\uC138\uC694.",
+  "ask.waitingReply": "\uB2F5\uBCC0 \uAE30\uB2E4\uB9AC\uB294 \uC911",
   "ask.waiting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uB2F5\uD558\uB294 \uC911\u2026 ",
   "ask.late": `\uC544\uC9C1 \uC5EC\uAE30\uB85C \uB2F5\uC774 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC138\uC158\uC5D0 ${MCP_NAME3} MCP \uB3C4\uAD6C\uAC00 \uC5C6\uC73C\uBA74 \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC788\uC5B4\uC694.`,
   "ask.lateRestart": "\uC544\uC9C1 \uC5EC\uAE30\uB85C \uB2F5\uC774 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC774 \uC138\uC158\uC740 \uC5EC\uAE30\uB85C \uB2F5\uD558\uB294 Verdict \uB3C4\uAD6C(review_reply)\uAC00 \uC0DD\uAE30\uAE30 \uC804\uC5D0 \uC2DC\uC791\uB410\uC744 \uC218 \uC788\uC5B4\uC694. \uADF8\uB807\uB2E4\uBA74 \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC788\uACE0, \uC138\uC158\uC744 \uB2E4\uC2DC \uC2DC\uC791\uD558\uBA74 \uB2E4\uC74C\uBD80\uD130 \uC5EC\uAE30\uB85C \uC640\uC694.",
@@ -3935,6 +3940,7 @@ var pt = {
   "agent.send": "Enviar",
   "agent.sentCard": "Enviado para {agent}. A resposta chega na thread deste apontamento.",
   "agent.sentTerminal": "Enviado para {agent}. A resposta sai no terminal dele: pressione o bot\xE3o do agente para ler.",
+  "ask.waitingReply": "Aguardando resposta",
   "ask.waiting": "O agente est\xE1 respondendo\u2026 ",
   "ask.late": "Ainda n\xE3o chegou resposta aqui. Se a sess\xE3o n\xE3o tiver as ferramentas MCP do Verdict, a resposta est\xE1 no terminal dela.",
   "ask.lateRestart": "Ainda n\xE3o chegou resposta aqui. Esta sess\xE3o pode ter come\xE7ado antes de o Verdict ter a ferramenta que responde aqui (review_reply): ent\xE3o a resposta est\xE1 no terminal, e uma sess\xE3o reiniciada responde aqui.",
@@ -4589,6 +4595,7 @@ var zh = {
   "agent.send": "\u53D1\u9001",
   "agent.sentCard": "\u5DF2\u53D1\u9001\u7ED9 {agent}\u3002\u56DE\u7B54\u4F1A\u51FA\u73B0\u5728\u6B64\u610F\u89C1\u7684\u8BA8\u8BBA\u4E2D\u3002",
   "agent.sentTerminal": "\u5DF2\u53D1\u9001\u7ED9 {agent}\u3002\u5B83\u5728\u7EC8\u7AEF\u4E2D\u56DE\u7B54\uFF1A\u70B9\u51FB\u667A\u80FD\u4F53\u6309\u94AE\u67E5\u770B\u3002",
+  "ask.waitingReply": "\u6B63\u5728\u7B49\u5F85\u56DE\u590D",
   "ask.waiting": "\u4EE3\u7406\u6B63\u5728\u56DE\u7B54\u2026 ",
   "ask.late": `\u8FD9\u91CC\u8FD8\u6CA1\u6709\u6536\u5230\u56DE\u7B54\u3002\u5982\u679C\u4F1A\u8BDD\u6CA1\u6709 ${MCP_NAME4} MCP \u5DE5\u5177\uFF0C\u56DE\u7B54\u5728\u5B83\u7684\u7EC8\u7AEF\u91CC\u3002`,
   "ask.lateRestart": "\u8FD9\u91CC\u8FD8\u6CA1\u6709\u6536\u5230\u56DE\u7B54\u3002\u6B64\u4F1A\u8BDD\u53EF\u80FD\u5728 Verdict \u6709\u5728\u6B64\u4F5C\u7B54\u7684\u5DE5\u5177 (review_reply) \u4E4B\u524D\u542F\u52A8\uFF1A\u90A3\u6837\u56DE\u7B54\u5728\u7EC8\u7AEF\u91CC\uFF0C\u91CD\u542F\u4F1A\u8BDD\u540E\u56DE\u7B54\u4F1A\u663E\u793A\u5728\u8FD9\u91CC\u3002",
@@ -5257,7 +5264,8 @@ function parseThread(raw, at2, err) {
     if (typeof e.at !== "string") return err(`${eat}.at: expected a string`);
     const id = typeof e.id === "string" && e.id ? e.id : `${e.from}-${e.at}-${i}`;
     if (e.handoff !== void 0 && typeof e.handoff !== "boolean") return err(`${eat}.handoff: expected a boolean`);
-    out.push({ id, from: e.from, text: e.text, at: e.at, ...typeof e.handoff === "boolean" ? { handoff: e.handoff } : {} });
+    if (e.requestId !== void 0 && typeof e.requestId !== "string") return err(`${eat}.requestId: expected a string`);
+    out.push({ id, ...typeof e.requestId === "string" ? { requestId: e.requestId } : {}, from: e.from, text: e.text, at: e.at, ...typeof e.handoff === "boolean" ? { handoff: e.handoff } : {} });
   });
   return out;
 }
@@ -5355,7 +5363,9 @@ function parseExplain(raw, at2, err, fix = () => {
     if (q.text !== void 0 && typeof q.text !== "string") return err(`${qat}.text: expected a string`);
     if (q.answeredAt !== void 0 && typeof q.answeredAt !== "string") return err(`${qat}.answeredAt: expected a string`);
     if (q.answeredLive !== void 0 && typeof q.answeredLive !== "string") return err(`${qat}.answeredLive: expected a string`);
-    const next = { id, kind: q.kind, ...typeof q.text === "string" && q.text ? { text: q.text } : {}, at: q.at, ...typeof q.answeredAt === "string" ? { answeredAt: q.answeredAt } : {}, ...typeof q.answeredLive === "string" ? { answeredLive: q.answeredLive } : {} };
+    if (q.agent !== void 0 && q.agent !== true) return err(`${qat}.agent: expected true`);
+    if (q.error !== void 0 && typeof q.error !== "string") return err(`${qat}.error: expected a string`);
+    const next = { id, ...q.agent === true ? { agent: true } : {}, ...typeof q.error === "string" ? { error: q.error } : {}, kind: q.kind, ...typeof q.text === "string" && q.text ? { text: q.text } : {}, at: q.at, ...typeof q.answeredAt === "string" ? { answeredAt: q.answeredAt } : {}, ...typeof q.answeredLive === "string" ? { answeredLive: q.answeredLive } : {} };
     const k = requests.findIndex((x) => x.id === id);
     if (k < 0) return requests.push(next);
     fix(`${qat}.id: "${id}" was used twice; merged into the first`);
@@ -6801,7 +6811,7 @@ async function reviewAnswer(args, ctx) {
   const answer = text(args, "text");
   const requestId = text(args, "requestId", { optional: true, max: 80 });
   let unknown = false;
-  const entry = { id: randomUUID2(), from: "agent", text: answer, at: (/* @__PURE__ */ new Date()).toISOString() };
+  const entry = { id: randomUUID2(), from: "agent", text: answer, at: (/* @__PURE__ */ new Date()).toISOString(), ...requestId ? { requestId } : {} };
   const next = await updateReview(file, (r) => {
     const f = r.findings.find((x) => x.id === findingId);
     if (!f) return `findingId: no finding ${findingId}`;

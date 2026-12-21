@@ -654,6 +654,7 @@ export const ja: Catalog = {
   'agent.send': "送信",
   'agent.sentCard': "{agent} に送りました。回答はこの指摘のスレッドに届きます。",
   'agent.sentTerminal': "{agent} に送りました。回答はターミナルに届きます。エージェントボタンを押して読んでください。",
+  'ask.waitingReply': '回答を待っています',
   'ask.waiting': "エージェントが回答中… ",
   'ask.late': `まだここに回答が届いていません。セッションに ${MCP_NAME} MCP ツールがない場合、回答はターミナルにあります。`,
   'ask.lateRestart': "まだここに回答が届いていません。このセッションはここに回答する Verdict ツール (review_reply) ができる前に始まったのかもしれません。その場合、回答はターミナルにあり、セッションを再起動すると次からここに届きます。",

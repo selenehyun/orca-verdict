@@ -646,7 +646,7 @@ async function reviewAnswer(args: Obj, ctx: Context) {
   const answer = text(args, 'text')!
   const requestId = text(args, 'requestId', { optional: true, max: 80 })
   let unknown = false
-  const entry = { id: randomUUID(), from: 'agent' as const, text: answer, at: new Date().toISOString() }
+  const entry = { id: randomUUID(), from: 'agent' as const, text: answer, at: new Date().toISOString(), ...(requestId ? { requestId } : {}) }
   const next = await updateReview(file, (r) => {
     const f = r.findings.find((x) => x.id === findingId)
     if (!f) return `findingId: no finding ${findingId}`

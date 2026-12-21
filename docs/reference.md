@@ -221,6 +221,8 @@ The real input path (measured with trusted CDP input in headless Chrome on the r
 
 `?` opens one ask box: in the card about the finding, in the walkthrough about the step on screen (the answer is saved with that step's `stepId` and shows under it, headed `② 단계 · …`). The request picks its own mode (`routeMode` in `src/explain.ts`): a line that asks to check something ("확인해 봐", "찾아봐", "실제로", "배포된", check/verify/search/run/fetch) is **investigated**; the quick choices and other questions are **explained** as below.
 
+With an attached agent, a finding question shows the elapsed time and **Cancel** in its card, with purple dots in the gutter. The reply takes the waiting row's place. A reply that arrives while you are on a different finding marks the gutter and list until you open it. After 60 seconds the waiting row offers **Try again**. Cancel clears the wait and can stop a send that is still being prepared. An agent that already received the question can still write its reply.
+
 **Investigate** (`src/investigator.ts`, `explain.investigate`): one `claude -p` in the review's workspace directory (`investigateModel`, default `claude-sonnet-5-5`, `investigateEffort` default `medium`) with read-only tools only: `--permission-mode dontAsk --permission-prompts none`, `--tools Read,Grep,Glob,WebFetch,WebSearch,Bash`, allowed `Read/Grep/Glob(./**)` (the workspace, no `.env*`), WebSearch, WebFetch only on the hosts the person's request links to (`fetchRules`; GitHub is read with `gh`), and Bash only for `gh run list/view`, `gh pr view/checks/diff`, `gh release view`, `gh repo view`, each on github.com or the workspace's own repository (`BASH_HOOK`, a `PreToolUse` hook, matches the whole command against each subcommand's own argument and flags and alone allows it: a repository is `OWNER/REPO` or its github.com URL, and another host, an unlisted flag such as `--web`, `env` in `--jq`, or other shell syntax than one `| grep` with a pattern and a closing `| head`/`| tail` is refused); `Edit`, `Write`, `gh api` and `gh auth` denied. Anything else is refused without a prompt (measured: `touch`, redirects, `&&` chains, reads outside the workspace). git, find, rg and curl are left out on purpose: their options can write files or run commands. The row streams what it checks (the model's own line before each tool call, else the tool: `웹 열기 …`, `실행: gh run list …`) with 취소, and ends in a verdict (`확인됨` / `아님` / `확인 못 함`), one or two sentences why, and up to 4 pieces of evidence (URLs open in the browser, file:line, command output excerpts). It stops after 3 minutes; when it needs a login or access it lacks it says so (`확인 못 함`). The answer is saved like any other (`mode: 'investigate', verdict, evidence`); the review agent sees it as `liveAnswer` on `review_get_explain_requests`.
 
 **Explain**:
@@ -306,7 +308,7 @@ The v3 shape below still holds for everything else.
                  reason?: 'false-positive' | 'intended' | 'out-of-scope',
                  text?: string, at: string, submitted?: true },
     undoneAt?: string,                 // when undo last put the decision back, to an earlier one or to none
-    thread: [{ id: string, from: 'human' | 'agent', text: string, at: string, handoff?: boolean }],  // human entries are comments; handoff false = left for the agent, true/absent = handed over (older files: every question)
+    thread: [{ id: string, from: 'human' | 'agent', text: string, at: string, handoff?: boolean, requestId?: string }],  // human entries are comments; handoff false = left for the agent, true/absent = handed over (older files: every question)
     fix?: { commit?: string, base?: string, hunks: Hunk[], at?: string },  // commit, or base (HEAD's sha) for an uncommitted fix
     explain?: {                        // how a reviewer would explain it; the agent writes steps, the editor requests
       steps: (                         // each has an id (merge key)
@@ -314,7 +316,7 @@ The v3 shape below still holds for everything else.
         | { id, kind: 'code', path, ref: 'base' | 'head', line, endLine?, note, snippet? }
         | { id, kind: 'trace', hops: [{ path, ref, line, endLine?, symbol?, note, snippet? }] }  // A → B → C
       )[],                             // any step may carry live: true (written by the editor's explainer)
-      requests: [{ id, kind: 'more' | 'trace' | 'question', text?, at, answeredAt?, answeredLive? }],
+      requests: [{ id, kind: 'more' | 'trace' | 'question', text?, at, answeredAt?, answeredLive?, agent?: true, error?: string }],
       answers?: [{ id, requestId?, choice: 'why' | 'path' | 'fix' | 'more', question?, at, answer?, steps,
                    stepId?, mode?: 'investigate', verdict?: 'confirmed' | 'refuted' | 'unknown', evidence?: [{ text, url? }] }]  // on-the-spot answers
     }                                  // steps, requests and answers each keep ids unique; a duplicate is merged or renamed on open and written back

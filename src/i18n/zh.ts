@@ -654,6 +654,7 @@ export const zh: Catalog = {
   'agent.send': "发送",
   'agent.sentCard': "已发送给 {agent}。回答会出现在此意见的讨论中。",
   'agent.sentTerminal': "已发送给 {agent}。它在终端中回答：点击智能体按钮查看。",
+  'ask.waitingReply': '正在等待回复',
   'ask.waiting': "代理正在回答… ",
   'ask.late': `这里还没有收到回答。如果会话没有 ${MCP_NAME} MCP 工具，回答在它的终端里。`,
   'ask.lateRestart': "这里还没有收到回答。此会话可能在 Verdict 有在此作答的工具 (review_reply) 之前启动：那样回答在终端里，重启会话后回答会显示在这里。",

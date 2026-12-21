@@ -67,7 +67,7 @@ declare module 'orca' {
     /** Which review's ledger this editor's model calls add to (`cost:<review id>`); the worker writes it. */
     'cost.bind': { input: { key: string }; output: { ok: boolean } }
     /** Cancels the question or check being answered for this editor. */
-    'explain.cancel': { input: { requestId: string }; output: { ok: boolean } }
+    'explain.cancel': { input: { requestId: string; finding?: { id: string; tags: string[] } }; output: { ok: boolean } }
     /** Binds the tab to its review file: the one local file that holds the review with the tab's text. Several: `choose`. */
     'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[]; /** The file the tab was bound to before it lost the binding (handoff.rebind): that file or nothing. */ rebound?: string; /** The file the person picked from `choose`. */ chosen?: string; /** The tab's frame and the number of this bind in it. */ turn?: [string, number] }; output: { workspacePath?: string; /** The worker generation answering (worker.started). */ gen?: string; /** The file it bound (kept by the editor for a rebind). */ file?: string; /** Nothing bound: these files all hold the review, and the person picks one (`rel` in workspace `ws`). */ choose?: Candidate[] } }
     /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */

@@ -216,6 +216,91 @@ if (process.argv[5] === 'look') {
   console.log('done')
   process.exit(0)
 }
+// The finding's persisted request and MCP reply, using only the sample review.
+if (process.argv[5] === 'finding-ask') {
+  const { writeFileSync } = await import('node:fs')
+  const baseline = process.env.BEFORE === '1'
+  const assert = (await import('node:assert/strict')).default
+  const shot = async (name) => {
+    const { data } = await cdp('Page.captureScreenshot')
+    const path = join(OUT, `${process.env.PREFIX ?? ''}${name}.png`)
+    writeFileSync(path, Buffer.from(data, 'base64'))
+    console.log('shot', path)
+  }
+  const id = 'post-not-idempotent'
+  const show = async (id) => {
+    const point = await ev(`(() => {
+      const row = document.querySelector('[data-anchor="row.' + ${JSON.stringify(id)} + '"]')
+      const b = row.getBoundingClientRect()
+      return [b.left + 30, b.top + b.height / 2]
+    })()`)
+    assert.ok(point, 'finding row')
+    await click(...point)
+    await sleep(650)
+  }
+  const replace = async (file) => {
+    await ev(`window.__replace(${JSON.stringify(JSON.stringify(file))})`)
+    await sleep(350)
+  }
+  const file = JSON.parse(await ev('window.__text'))
+  const f = file.findings.find((f) => f.id === id)
+  const other = file.findings.find((f) => f.id === 'retry-on-4xx')
+  delete other.decision
+  const q = { id: 'sample-question', kind: 'question', agent: true, at: new Date(Date.now() - 12000).toISOString(),
+    text: process.env.LOC === 'en' ? 'When can the POST be sent twice?' : 'POST가 두 번 전송되는 경우는 언제인가요?' }
+  f.explain = { steps: [], requests: [q] }
+  await show(id)
+  await replace(file)
+  if (!baseline) {
+    assert.ok(await ev("document.querySelector('.question-elapsed').textContent.startsWith('0:1')"), 'elapsed comes from sent time')
+    assert.ok(await ev("!!document.querySelector('.question-band') && !!document.querySelector('.question-wait')"), 'waiting gutter')
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    assert.equal(await ev("getComputedStyle(document.querySelector('.question-wait'), '::before').animationName"), 'none')
+    await ev("document.querySelector('.question-response button').focus()")
+    await key('Tab', 'Tab')
+    await key('Tab', 'Tab', 8)
+    assert.ok(await ev("document.activeElement.matches('.question-response button')"), 'Cancel is tabbable')
+    await ev('document.activeElement.blur()')
+  }
+  await shot('waiting')
+  const position = () => ev("document.querySelector('.diff').scrollTop")
+  const top = await position()
+  const cardPosition = () => ev("document.querySelector('#card-post-not-idempotent .card-body').scrollTop")
+  const cardTop = await cardPosition()
+  q.answeredAt = new Date().toISOString()
+  f.thread.push({ id: 'sample-answer', from: 'agent', requestId: q.id, at: q.answeredAt,
+    text: process.env.LOC === 'en' ? 'When the first POST succeeds but its response times out.' : '첫 POST는 성공했지만 응답이 타임아웃될 때입니다.' })
+  await replace(file)
+  if (!baseline) {
+    assert.equal(await position(), top, 'answer keeps the diff scroll position')
+    assert.equal(await cardPosition(), cardTop, 'answer keeps the card scroll position')
+    assert.equal(await ev("document.querySelector('.question-response').dataset.question"), q.id)
+    assert.ok(await ev("!document.querySelector('.question-wait, .question-new')"), 'read answer clears gutter')
+  }
+  await shot('answer-in-place')
+  const followup = { ...q, id: 'sample-followup', answeredAt: undefined }
+  f.explain.requests.push(followup)
+  await replace(file)
+  await show(other.id)
+  await ev("document.querySelector('.diff').scrollBy(0, 220)")
+  await sleep(400)
+  followup.answeredAt = new Date().toISOString()
+  f.thread.push({ ...f.thread[0], id: 'sample-followup-answer', requestId: followup.id, at: followup.answeredAt })
+  await replace(file)
+  if (!baseline) assert.ok(await ev("!!document.querySelector('.question-new') && !!document.querySelector('.badge.answered')"), 'unread gutter and list')
+  await shot('answer-elsewhere')
+  await show(id)
+  if (!baseline) {
+    assert.ok(await ev("!document.querySelector('.question-new')"), 'opening finding marks answer read')
+    f.thread.pop()
+    delete followup.answeredAt
+    followup.at = new Date(Date.now() - 61000).toISOString()
+    await replace(file)
+    assert.ok(await ev(`!!document.querySelector('.question-response button') && !document.querySelector('.question-wait, [data-anchor="row.post-not-idempotent"] .badge.waiting')`), 'expired request offers retry and clears waiting marks')
+  }
+  assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
+  process.exit(0)
+}
 if (process.argv[5] === 'gh') {
   const fs = await import('node:fs')
   const scene = process.argv[6]

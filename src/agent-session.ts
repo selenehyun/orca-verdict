@@ -91,6 +91,9 @@ export const SESSION_PROMPT = (pr: string) =>
     'Do not change code, commit, push or post anything to GitHub unless they ask in this terminal.'
   ].join(' ')
 
+/** Requests cancelled before they started (the cancel overtook the request getting ready). */
+const cancelled = new Set<string>()
+
 export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
   /** The agent's workspace: a PR review's own checkout of the PR, else the tab's file's (`home`, verified when given). */
   const place = async (panel: string, github?: PrWhere, home?: Ws): Promise<Ws> => {
@@ -144,16 +147,31 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     const holds = (r: Review) => r.findings.some((f) => f.id === findingId && f.explain?.requests.some((q) => q.id === request!.id))
     if (asked) {
       const saved = await updateReview(at.file, (r) =>
-        !r.findings.some((f) => f.id === findingId) ? coded('agent.findingGone') : holds(r) ? r : reduce(r, { type: 'request', id: findingId!, request }).review
+        !r.findings.some((f) => f.id === findingId) ? coded('agent.findingGone') : holds(r) ? r : reduce(r, { type: 'request', id: findingId!, request: cancelled.has(request!.id) ? { ...request!, error: coded('live.cancelled') } : request! }).review
       )
       if (!holds(saved)) throw new Error(coded('agent.findingGone'))
     }
-    // Orca types into terminals of the focused workspace only: shown now (the person pressed 질문); deliver comes after.
-    await orca.host.call('workspace.open', { workspaceId: ws.id })
+    const checkCancelled = async () => {
+      if (request && cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
+    }
     const text = at ? `${prompt} Then record your answer in Verdict with the ${MCP_NAME} MCP tool review_answer { path: "${at.file}", findingId: "${findingId}"${asked ? `, requestId: "${request!.id}"` : ''}${at.workspace ? `, workspace: "${at.workspace}"` : ''}, text }.` : prompt
     const fixAgent = resolveAgent(runner, 'explain').agent
-    const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0 }).catch(unblock)
-    return { ...sent, workspace: { id: ws.id, name: ws.name } }
+    try {
+      await checkCancelled()
+      // Orca types into terminals of the focused workspace only.
+      await orca.host.call('workspace.open', { workspaceId: ws.id })
+      const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0, before: checkCancelled })
+      return { ...sent, workspace: { id: ws.id, name: ws.name } }
+    } catch (e) {
+      return unblock(e).catch(async (failure: unknown) => {
+        if (asked) {
+          const error = cancelled.has(request!.id) ? coded('live.cancelled') : failure instanceof Error ? failure.message : coded('live.noAnswer')
+          await updateReview(at.file, (r) => reduce(r, { type: 'requestError', id: findingId!, requestId: request!.id, error }).review)
+            .catch((writeError: unknown) => orca.log(`question failure not saved: ${String(writeError)}`))
+        }
+        throw failure
+      })
+    }
   })
 
   void sweep(homedir()).catch(() => null)
@@ -443,7 +461,7 @@ const checks = new Map<string, Investigator>()
 let reaper: ReturnType<typeof setInterval> | undefined
 
 /** The agent cursor's director, the on-the-spot explainer and investigator, and the skills list, per review editor. */
-export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs'>) {
+export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' | 'tabFile'>) {
   /** Traces hold code: for the owner only, and outside every checkout, where no .gitignore or link of a branch reaches them. */
   const writeTrace = async (t: NonNullable<Session['trace']>) => {
     try {
@@ -632,8 +650,6 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs'>)
     return { ok: true }
   })
 
-  /** Requests cancelled before they started (the cancel overtook the request getting ready). */
-  const cancelled = new Set<string>()
   orca.panels.handle('explain.investigate', async (input, { panel }) => {
     const { ask } = unpack(input, panel.id, 'explain.investigate')
     // Not bound (or lost): the tab's refusal, which it shows; never another workspace.
@@ -661,11 +677,15 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs'>)
     return { ok: true }
   })
 
-  orca.panels.handle('explain.cancel', ({ requestId }, { panel }) => {
+  orca.panels.handle('explain.cancel', async ({ requestId, finding }, { panel }) => {
     const hit = checks.get(requestId)?.cancel(requestId) ?? false
     if (!hit) explainers.get(panel.id)?.explainer.cancel(requestId)
     // It may still be getting ready (settings, workspace): it stops before it starts.
     if (!hit) (cancelled.add(requestId), setTimeout(() => cancelled.delete(requestId), 60_000))
+    if (finding) {
+      const at = await deps.tabFile(panel.id, finding.tags)
+      await updateReview(at.file, (r) => reduce(r, { type: 'requestError', id: finding.id, requestId, error: coded('live.cancelled') }).review)
+    }
     return { ok: true }
   })
 

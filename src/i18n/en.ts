@@ -666,6 +666,7 @@ export const en = {
   'agent.send': "Send",
   'agent.sentCard': "Sent to {agent}. Its answer comes into this finding's thread.",
   'agent.sentTerminal': "Sent to {agent}. It answers in its terminal: press the agent button to read it.",
+  'ask.waitingReply': 'Waiting for a reply',
   'ask.waiting': "The agent is answering… ",
   'ask.late': `No answer here yet. If its session has no ${MCP_NAME} MCP tools, the answer is in its terminal.`,
   'ask.lateRestart': "No answer here yet. This session may have started before Verdict had the tool that answers here (review_reply): its answer is then in the terminal, and a restarted session answers here.",

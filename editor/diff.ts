@@ -3,6 +3,7 @@
 import { fileStatus, type FileStatus, type Hunk, isOneSided, type Review, type ReviewFile } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
+import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { failNote, type HubHost } from './github'
 import { type DiffSide, dragLines, type LineAnchor, rangeAnchor } from '../src/gh-model'
@@ -82,7 +83,9 @@ export function renderDiff(r: Review) {
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
   const files = filesShown(r)
-  const fixed = new Set(delta().fixed)
+  const changes = delta()
+  const fixed = new Set(changes.fixed)
+  const news = new Set(changes.answered)
   files.forEach((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
@@ -110,8 +113,8 @@ export function renderDiff(r: Review) {
     )
     if (!collapsed && file.hunks && !note) {
       // A file's editor is only redone when something it shows changed (each redo relays its zones).
-      const sig = sectionSig(file, r, fixed)
-      if (s.sig !== sig || !s.editor || s.drawn !== file.hunks) updateEditor(s, file, r)
+      const sig = sectionSig(file, r, fixed, news)
+      if (s.sig !== sig || !s.editor || s.drawn !== file.hunks) updateEditor(s, file, r, news)
       s.sig = sig
       s.drawn = file.hunks
     }
@@ -135,7 +138,7 @@ function linesNote() {
 }
 /** Everything a file's editor, cards and notes depend on. The current card also depends on the open
  *  mode, its expanded parts and its step checks. */
-function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>): string {
+function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>): string {
   const cur = current()
   const mine = cur?.file === file.path
   return JSON.stringify([
@@ -143,6 +146,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>): string {
     r.notes.filter((n) => n.file === file.path),
     // A fix's "new" mark: the seen state loads after the first draw, and goes once looked at.
     r.findings.filter((f) => f.file === file.path && fixed.has(f.id)).map((f) => f.id),
+    r.findings.filter((f) => f.file === file.path).map((f) => [f.explain?.requests.filter((q) => q.agent).map(agentQuestionError), news.has(f.id)]),
     hub.sig(file.path),
     isSplit(file.path),
     focusMode,
@@ -203,7 +207,7 @@ const editorOptions = (): monaco.editor.IDiffEditorOptions => ({
   hideUnchangedRegions: { enabled: focusMode, contextLineCount: 2, minimumLineCount: 3, revealLineCount: 20 }
 })
 
-function updateEditor(s: Section, file: ReviewFile, r: Review) {
+function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>) {
   const key = JSON.stringify(file.hunks)
   const split = isSplit(file.path)
   if (!s.editor) {
@@ -260,7 +264,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review) {
   ed.getOriginalEditor().updateOptions({ lineNumbers: (n) => String(sides.oldNos[n - 1] ?? '') })
   ed.getModifiedEditor().updateOptions({ lineNumbers: (n) => String(sides.newNos[n - 1] ?? '') })
   s.split = split
-  decorate(s, file.path, r)
+  decorate(s, file.path, r, news)
   placeZones(s, file.path, r)
   fitHeight(s)
 }
@@ -512,7 +516,7 @@ function syncScroll(s: Section, top = diffEl.getBoundingClientRect().top) {
 }
 
 const wholeLines = (model: monaco.editor.ITextModel, from: number, to: number) => new monaco.Range(from, 1, to, model.getLineMaxColumn(to))
-function decorate(s: Section, path: string, r: Review) {
+function decorate(s: Section, path: string, r: Review, news: Set<string>) {
   const { sides, deco, models } = s
   if (!deco || !models) return
   const cur = current()
@@ -530,7 +534,14 @@ function decorate(s: Section, path: string, r: Review) {
     const at = modelLine(sides, f.line)
     if (!at) continue
     const cls = `gm tone-${lvl(f).tone}${f.id === currentId ? ' current' : ''}${f.decision ? ' decided' : ''}`
-    mod.push({ range: new monaco.Range(at, 1, at, 1), options: { glyphMarginClassName: cls, glyphMarginHoverMessage: { value: `${lvl(f).label}: ${f.title}` } } })
+    const pending = turnOf(f) === 'agent' && f.explain?.requests.some((q) => q.agent && waitingForAgent(q))
+    const answer = latestAgentAnswer(f)
+    const unread = !pending && answer && answer.requestId && news.has(f.id)
+    const mark = pending ? ' question-wait' : unread ? ' question-new' : ''
+    const label = pending ? t('ask.waitingReply') : unread ? t('row.answered') : `${lvl(f).label}: ${f.title}`
+    mod.push({ range: new monaco.Range(at, 1, at, 1), options: { glyphMarginClassName: cls + mark, glyphMarginHoverMessage: { value: label } } })
+    const lines = pending && findingLines(sides, f)
+    if (lines) mod.push({ range: wholeLines(models.modified, ...lines), options: { isWholeLine: true, marginClassName: 'question-band' } })
   }
   // The current finding's lines, and (focus view) every other hunk dimmed.
   const lines = cur?.file === path ? findingLines(sides, cur) : undefined
@@ -570,6 +581,8 @@ const zoneHeights = new Map<string, number>()
 function placeZones(s: Section, path: string, r: Review) {
   const mod = s.editor!.getModifiedEditor()
   const findings = orderFindings(r).filter((f) => f.file === path)
+  const cardId = current()?.file === path ? `card-${currentId}` : undefined
+  const cardScroll = cardId ? document.getElementById(cardId)?.querySelector('.card-body')?.scrollTop : undefined
   const byLine = new Map<number, HTMLElement[]>()
   const put = (line: number, el: HTMLElement) => byLine.set(line, [...(byLine.get(line) ?? []), el])
   for (const { id, afterLine } of zoneAnchors(s.sides, findings)) put(afterLine, renderCard(findings.find((f) => f.id === id)!))
@@ -635,6 +648,10 @@ function placeZones(s: Section, path: string, r: Review) {
       return id
     })
     for (const c of leftCards) s.twins.push(addZone(orig, acc, c.oldLine, c.els, zoneHeights.get(c.key) ?? c.els.length * 40, (px) => (zoneHeights.set(c.key, px), c.twin()), { layer: s.layer, ordinal: 1 }).id)
+  })
+  if (cardId && cardScroll) requestAnimationFrame(() => {
+    const body = document.getElementById(cardId)?.querySelector('.card-body')
+    if (body) body.scrollTop = cardScroll
   })
 }
 

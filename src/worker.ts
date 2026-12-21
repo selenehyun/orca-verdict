@@ -153,9 +153,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string) => tabWs(panel) }
   // Editors left open across a restart still wait for events of jobs this worker never had.
   orca.panels.post('worker.started', { gen: WORKER_GEN })
-  directorRequests(orca, ghDeps)
+  const sessionDeps = { ...ghDeps, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags) }
+  directorRequests(orca, sessionDeps)
   githubRequests(orca, ghDeps)
-  const { adopt } = sessionRequests(orca, { ...ghDeps, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags) })
+  const { adopt } = sessionRequests(orca, sessionDeps)
 
   orca.panels.handle('review.openFile', async ({ path }, { panel }) => {
     if (!isRepoPath(path)) throw new Error('path must be relative to the workspace')

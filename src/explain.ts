@@ -41,7 +41,7 @@ export const answerOf = (f: Finding, id: string) => answersOf(f).find((a) => a.i
 
 export const claimOf = (f: Finding) => f.explain?.steps.find((s) => s.kind === 'claim')
 /** Requests the agent has not answered yet. */
-export const openRequests = (f: Finding) => (f.explain?.requests ?? []).filter((r) => !r.answeredAt)
+export const openRequests = (f: Finding) => (f.explain?.requests ?? []).filter((r) => !r.answeredAt && !r.error)
 
 /** `reason` is coded text (src/i18n): show it with `text`. */
 export type Check = { ok: true } | { ok: false; reason: string }

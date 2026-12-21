@@ -5,16 +5,16 @@ import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, que
 import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
 import { isStructured, looseHunks } from '../src/decisions'
-import { listTitle } from '../src/panel-model'
+import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
 import { sameReview } from '../src/merge'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { dropSubmission, holdSubmission, revertToDisk, submissionAway, submitOnto } from './sync'
 import { focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
-import { busyBtn, failNote, LONG } from './github'
+import { busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, draft, flash, focusBox, focusFinding, hub, inBox, keyMode, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { askLive, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
+import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
 
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
 let handoff: { text?: string; terminalId?: string; result?: HandoffResult; error?: string } | undefined
@@ -409,9 +409,7 @@ export function renderCard(f: Finding) {
       ...explainParts(f),
       sugg,
       fixBlock(f),
-      f.thread.length
-        ? h('div', { class: 'thread', role: 'log', 'aria-label': t('aria.comments'), 'data-anchor': 'card.thread' }, ...f.thread.map((m) => h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? (m.handoff === false ? t('who.me') : t('who.meHanded')) : t('who.agent')), m.text)))
-        : null
+      findingThread(f)
     ),
     mode.kind === 'comment' && mode.id === f.id ? renderComment() : null,
     cardFoot(f)
@@ -451,10 +449,66 @@ function renderLegacyTail(f: Finding): (HTMLElement | null)[] {
   return [
     ...explainParts(f),
     fixBlock(f),
-    f.thread.length
-      ? h('div', { class: 'thread', role: 'log', 'aria-label': t('aria.comments'), 'data-anchor': 'card.thread' }, ...f.thread.map((m) => h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? (m.handoff === false ? t('who.me') : t('who.meHanded')) : t('who.agent')), m.text)))
-      : null
+    findingThread(f)
   ]
+}
+
+function findingThread(f: Finding) {
+  const questions = f.explain?.requests.filter((q) => q.agent) ?? []
+  if (!f.thread.length && !questions.length) return null
+  const message = (m: Finding['thread'][number]) =>
+    h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.text)
+  const answers = new Map(f.thread.filter((m) => m.from === 'agent' && m.requestId).map((m) => [m.requestId, m]))
+  return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log' }), 'aria-label': t('aria.comments'), 'data-anchor': 'card.thread' },
+    ...[
+      ...f.thread.filter((m) => !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
+      ...questions.map((q) => {
+        const answer = answers.get(q.id)
+        const waiting = waitingForAgent(q)
+        const error = !q.answeredAt && !q.answeredLive ? agentQuestionError(q) : undefined
+        const since = Date.parse(q.at)
+        return { at: q.at, rows: [
+          message({ id: q.id, from: 'human', at: q.at, text: q.text || t('agent.explainFinding'), handoff: false }),
+          h('div', { class: 'msg agent question-response', 'data-question': q.id },
+            h('span', { class: 'who' }, t('who.agent')),
+            answer?.text ?? (waiting
+              ? h('span', { class: 'question-progress' }, t('ask.waitingReply'), ' · ',
+                  h('span', { class: 'question-elapsed', 'data-since': String(since) }, elapsed(since)), ' · ',
+                  button(t('action.cancel'), { class: 'link' }, () => cancelAgentQuestion(f.id, q.id)))
+              : error ? h('span', { class: 'question-progress' }, textOf(error), ' · ',
+                  button(t('action.retry'), { class: 'link' }, () => void askLive(f, 'more', q.text ?? ''))) : t('row.answered')))
+        ] }
+      })
+    ].sort((a, b) => a.at.localeCompare(b.at)).flatMap(({ rows }) => rows))
+}
+
+const announcedQuestions = new Set<string>()
+let questionClock: number | undefined
+let waitingStatus: HTMLElement | undefined
+export function updateQuestionFeedback() {
+  window.clearTimeout(questionClock)
+  const waiting = review?.findings.flatMap((f) => f.explain?.requests.filter((q) => q.agent && waitingForAgent(q)) ?? []) ?? []
+  if (!waiting.length) {
+    if (waitingStatus) waitingStatus.textContent = ''
+    return
+  }
+  const next = [...document.querySelectorAll<HTMLElement>('.question-response:has([data-since])')].reverse()
+    .find((row) => !announcedQuestions.has(row.dataset.question!))?.dataset.question
+  if (next) {
+    if (!waitingStatus) {
+      waitingStatus = h('div', { class: 'question-status', role: 'status', 'aria-live': 'polite' })
+      document.body.append(waitingStatus)
+    }
+    announcedQuestions.add(next)
+    waitingStatus.textContent = ''
+    const status = waitingStatus
+    requestAnimationFrame(() => { status.textContent = `${t('who.agent')} · ${t('ask.waitingReply')}` })
+  }
+  questionClock = window.setTimeout(() => {
+    if (waiting.some((q) => !waitingForAgent(q))) return render()
+    for (const el of document.querySelectorAll<HTMLElement>('.question-elapsed')) el.textContent = elapsed(Number(el.dataset.since))
+    updateQuestionFeedback()
+  }, 1000)
 }
 
 /** The card's last row: what to do in one sentence, then the buttons, all the same weight. */
@@ -515,7 +569,7 @@ function explainParts(f: Finding): HTMLElement[] {
   const stops = walkStops(f)
   checkStops(f)
   const bad = stops.map((s) => checkOf(f, s)).filter((c): c is Extract<Check, { ok: false }> => !!c && c !== 'pending' && !c.ok)
-  const asked = openRequests(f).length > 0
+  const asked = openRequests(f).some((q) => !q.agent)
   const l = live?.id === f.id ? live : undefined
   const choosing = mode.kind === 'more' && mode.id === f.id && !mode.stepId
   const parts: (HTMLElement | null)[] = [
