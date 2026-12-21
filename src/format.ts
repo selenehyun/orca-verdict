@@ -805,6 +805,7 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     } else if (s.kind === 'trace') {
       if (!Array.isArray(s.hops) || s.hops.length === 0) return err(`${sat}.hops: expected a non-empty array`)
       const hops: Hop[] = []
+      const savedIds = new Set(s.hops.flatMap((h) => isObj(h) && typeof h.id === 'string' && h.id ? [h.id] : []))
       s.hops.forEach((h, hi) => {
         const hat = `${sat}.hops[${hi}]`
         if (!isObj(h)) return err(`${hat}: expected an object`)
@@ -812,8 +813,13 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
         const p = place(h, hat)
         if (!p) return
         const hop: Hop = { ...p, ...(typeof h.id === 'string' && h.id ? { id: h.id } : {}), ...(typeof h.symbol === 'string' && h.symbol ? { symbol: h.symbol } : {}) }
-        // Once a question references this hop, keep its identity when a refresh moves the code.
-        if (!hop.id && questionStops.has(hopStopKey(hop, id, track))) hop.id = hopId(hop)
+        if (!hop.id) {
+          const key = hopId(hop)
+          // A newly added hop cannot take the id of a saved hop whose code moved.
+          if (savedIds.has(key)) hop.id = freeId(key, (candidate) => savedIds.has(candidate))
+          else if (questionStops.has(hopStopKey(hop, id, track))) hop.id = key
+        }
+        if (hop.id) savedIds.add(hop.id)
         hops.push(hop)
       })
       if (hops.length === s.hops.length) steps.push({ id, kind: 'trace', hops, ...live })

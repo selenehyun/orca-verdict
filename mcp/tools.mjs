@@ -5720,6 +5720,7 @@ function parseExplain(raw, at2, err, fix = () => {
       } else if (s.kind === "trace") {
         if (!Array.isArray(s.hops) || s.hops.length === 0) return err(`${sat}.hops: expected a non-empty array`);
         const hops = [];
+        const savedIds = new Set(s.hops.flatMap((h) => isObj3(h) && typeof h.id === "string" && h.id ? [h.id] : []));
         s.hops.forEach((h, hi) => {
           const hat = `${sat}.hops[${hi}]`;
           if (!isObj3(h)) return err(`${hat}: expected an object`);
@@ -5727,7 +5728,12 @@ function parseExplain(raw, at2, err, fix = () => {
           const p = place(h, hat);
           if (!p) return;
           const hop = { ...p, ...typeof h.id === "string" && h.id ? { id: h.id } : {}, ...typeof h.symbol === "string" && h.symbol ? { symbol: h.symbol } : {} };
-          if (!hop.id && questionStops.has(hopStopKey(hop, id, track))) hop.id = hopId(hop);
+          if (!hop.id) {
+            const key = hopId(hop);
+            if (savedIds.has(key)) hop.id = freeId(key, (candidate) => savedIds.has(candidate));
+            else if (questionStops.has(hopStopKey(hop, id, track))) hop.id = key;
+          }
+          if (hop.id) savedIds.add(hop.id);
           hops.push(hop);
         });
         if (hops.length === s.hops.length) steps2.push({ id, kind: "trace", hops, ...live });

@@ -158,7 +158,7 @@ test('a question keeps its hop after the file moves it and an identical-looking 
   const trace = parsed.review.findings[0].explain?.steps[0]
   assert.ok(trace?.kind === 'trace')
   trace.hops[0].line = 12
-  trace.hops.push({ ...hop, line: 14 })
+  trace.hops.push({ ...hop })
   const moved = parseReview(serializeReview(parsed.review))
   assert.ok(moved.ok)
   const step = moved.review.findings[0].explain?.steps[0]
