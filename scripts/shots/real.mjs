@@ -1160,7 +1160,7 @@ if (process.argv[5] === 'popup') {
   await sleep(500)
   await ev(`window.__head('b'.repeat(40))`)
   await sleep(5000)
-  const calls = async () => (await ev('window.__calls')).map((c) => c.replace(/(\w)\1{39}/, '$1')).join(', ')
+  const calls = async () => (await ev('window.__calls')).map((c) => c.replace(/^(open ).*@(\w)\2{39}#.*$/, '$1$2')).join(', ')
   check((await calls()) === 'close, open b', `only the new code's director opens, after the close: ${await calls()}`)
   // A plan asked of the director before the change answers late: it says nothing about the one there now.
   await press('[data-anchor="row.post-not-idempotent"]')
