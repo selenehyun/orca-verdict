@@ -690,6 +690,9 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     const reviewText = await ev('window.__text')
     near(initial.height, Math.min(initial.content, initial.viewport * .6))
     assert.ok(initial.handle, 'the open finding has a resize handle')
+    const staleView = await ev(`Object.entries(JSON.parse(sessionStorage.getItem('mem')))
+      .find(([key, value]) => key.startsWith('view:') && value.lastFocused === 'delivery')`)
+    assert.ok(staleView, 'a second editor could have read these view preferences before the resize')
     await shot('default')
     const resize = async (delta, scroll = 0) => {
       const { handle } = await read()
@@ -750,6 +753,7 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     near(await briefHeight(), initial.otherHeight + 24)
     await ev(`document.querySelector('[data-anchor="row.delivery"]').click()`)
     await sleep(500)
+    await ev(`orca.storage.set(...${JSON.stringify(staleView)})`)
     const openedAt = await ev("sessionStorage.setItem('review-document', window.__text); performance.timeOrigin")
     await cdp('Page.reload')
     const returned = `performance.timeOrigin !== ${openedAt} && !!document.querySelector('[data-anchor="row.delivery"]')`
@@ -853,6 +857,8 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
       await sleep(200)
     }
     await checkCompact()
+    await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 1100, deviceScaleFactor: 1, mobile: false })
+    await sleep(200)
     await ev(`document.querySelector('#card-delivery .card-resize').focus({ preventScroll: true })`)
     await key('ArrowDown', 'ArrowDown')
     await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), branch: 'second-delivery' }))`)
@@ -860,8 +866,6 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     await ev(`document.querySelector('[data-anchor="row.delivery"]').click()`)
     await sleep(500)
     assert.equal(await ev("document.querySelector('#card-delivery').classList.contains('finding-height-set')"), false)
-    await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 1100, deviceScaleFactor: 1, mobile: false })
-    await sleep(200)
     await ev(`(() => {
       const get = orca.storage.get
       const cost = new Promise(resolve => { window.__releaseCost = resolve })
@@ -889,7 +893,7 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     await sleep(500)
     await ev(`if (!document.querySelector('#card-delivery.card')) document.querySelector('[data-anchor="row.delivery"]').click()`)
     await sleep(500)
-    assert.equal(await ev("document.querySelector('#card-delivery').classList.contains('finding-height-set')"), true)
+    near((await read()).height, initial.height + 24)
     assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
     console.log(JSON.stringify({ default: initial.height, grown: grown.height, reopened: reopened.height }))
     process.exit(0)

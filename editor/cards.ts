@@ -485,10 +485,12 @@ function findingCard(f: Finding, where: string, status: string[], contents: (HTM
   return card
 }
 
-const heightKey = (r: Review, f: Finding) => `card-height:${JSON.stringify(r.id
-  ? [r.id, f.id]
-  : [r.title, r.branch, r.github?.owner.toLowerCase(), r.github?.repo.toLowerCase(), r.github?.number, ...spotOf(f)])}`
-const heights = new Map<string, { value?: number; ready?: Promise<void> }>()
+const heightScope = (r: Review) => JSON.stringify([
+  r.id ?? null, r.id ? null : r.title, r.branch, r.github?.owner.toLowerCase(), r.github?.repo.toLowerCase(), r.github?.number
+])
+const heightKey = (r: Review, f: Finding, scope = heightScope(r)) => `card-height:${scope}:${JSON.stringify(r.id ? f.id : spotOf(f))}`
+type CardHeight = { value?: number; ready?: Promise<void>; read?: boolean }
+const heights = new Map<string, CardHeight>()
 const heightWrites = new Map<string, number>()
 let heightTimer = 0
 function flushHeights() {
@@ -501,14 +503,21 @@ function flushHeights() {
 addEventListener('pagehide', flushHeights)
 document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flushHeights())
 
+const storedHeight = async (key: string) => {
+  const value = await orca.storage.get(key).catch(() => null)
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined
+}
+
 function readHeight(key: string) {
-  const existing = heights.get(key)
-  if (existing) return existing
-  const height: { value?: number; ready?: Promise<void> } = {}
+  const height = heights.get(key) ?? {}
+  if (height.read || height.value !== undefined) return height
+  height.read = true
+  height.ready = Promise.resolve(height.ready).then(async () => {
+    if (height.value !== undefined) return
+    const value = await storedHeight(key)
+    height.value ??= value
+  })
   heights.set(key, height)
-  height.ready = orca.storage.get(key).then(value => {
-    if (height.value === undefined && typeof value === 'number' && Number.isFinite(value) && value >= 0) height.value = Math.round(value)
-  }).catch(() => {})
   return height
 }
 
@@ -522,21 +531,28 @@ function rememberHeight(key: string, value: number) {
 }
 
 export function carryCardHeights(was: Review, next: Review) {
-  if (!heights.size || (was.id && next.id)) return
+  const fromScope = heightScope(was), toScope = heightScope(next)
+  if (was.id && next.id && fromScope === toScope) return
   const previous = new Map(was.findings.map(f => [f.id, f]))
+  let storedKeys: Promise<Set<string>> | undefined
   for (const f of next.findings) {
     const from = previous.get(f.id)
     if (!from) continue
-    const oldKey = heightKey(was, from)
-    const newKey = heightKey(next, f)
-    const height = heights.get(oldKey)
-    if (oldKey === newKey || !height) continue
-    const target = readHeight(newKey)
-    const carry = () => {
-      if (height.value !== undefined && target.value === undefined) rememberHeight(newKey, height.value)
-    }
-    if (height.ready || target.ready) target.ready = Promise.all([height.ready, target.ready]).then(carry)
-    else carry()
+    const oldKey = heightKey(was, from, fromScope)
+    const newKey = heightKey(next, f, toScope)
+    if (oldKey === newKey) continue
+    const source = heights.get(oldKey)
+    const target = heights.get(newKey) ?? {}
+    const waiting = [source?.ready, target.ready]
+    const keys = source ? undefined : storedKeys ??= orca.storage.keys().catch(() => []).then(keys => new Set(keys))
+    target.ready = Promise.all(waiting).then(async () => {
+      const old = source?.value ?? ((await keys)?.has(oldKey) ? await storedHeight(oldKey) : undefined)
+      if (old === undefined || target.value !== undefined) return
+      const saved = await storedHeight(newKey)
+      target.value ??= saved
+      if (target.value === undefined) rememberHeight(newKey, old)
+    })
+    heights.set(newKey, target)
   }
 }
 
@@ -544,6 +560,7 @@ function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLElement, han
   const of = review
   const remembered = of ? readHeight(heightKey(of, f)) : undefined
   let chosen = remembered?.value ?? 0
+  let edited = false
   const applyHeight = (height: number) => {
     if (height) card.style.setProperty('--finding-card-height', `${height}px`)
     else card.style.removeProperty('--finding-card-height')
@@ -580,17 +597,21 @@ function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLElement, han
     card.dispatchEvent(new Event('finding-card-resize', { bubbles: true }))
   }
   let drag: { pointer: number; y: number; height: number; previous: number } | undefined
-  void remembered?.ready?.then(() => {
-    if (card.isConnected && !drag && remembered.value !== undefined && remembered.value !== chosen) showHeight(remembered.value)
-  })
+  const restoreHeight = () => {
+    if (card.isConnected && !edited && !drag && remembered?.value !== undefined && remembered.value !== chosen) showHeight(remembered.value)
+  }
+  void remembered?.ready?.then(restoreHeight)
   const resize = (height: number) => {
     endRestore()
+    edited = true
     const finding = of === review ? f : review?.findings.find(next => next.id === f.id)
     if (of && review && finding && (of === review || sameReview(of, review))) rememberHeight(heightKey(review, finding), height)
     showHeight(height)
   }
   handle.addEventListener('lostpointercapture', (e) => {
-    if (drag?.pointer === e.pointerId) drag = undefined
+    if (drag?.pointer !== e.pointerId) return
+    drag = undefined
+    restoreHeight()
   })
   handle.addEventListener('pointerdown', (e) => {
     if (drag || !e.isPrimary || e.button !== 0) return
