@@ -1,1 +1,3 @@
 * -text
+vendor/mermaid/mermaid.js -diff linguist-generated=true
+vendor/mermaid/mermaid.js.LEGAL.txt whitespace=-trailing-space

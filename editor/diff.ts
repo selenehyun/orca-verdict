@@ -36,7 +36,7 @@ export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.no
 // Each file's `track` is as tall as its content, so the page scrolls as before; the editor inside is
 // at most one screen tall and sticks to the top while its track passes, scrolled in step with the page
 // (syncScroll). Monaco then draws only the lines on screen instead of every line of every file.
-type Section = {
+export type Section = {
   section: HTMLElement
   head: HTMLElement
   track: HTMLElement
@@ -409,7 +409,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     const nos = view === 'new' ? s.sides.newNos : s.sides.oldNos
     const end = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
     setCurrentLine({ file: path, line: nos[end - 1] ?? currentLine?.line ?? 1 })
-    if (!(hub.active() || hub_canAsk()) || sel.isEmpty()) return
+    if (!review || walk || sel.isEmpty()) return
     const side: DiffSide = view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT'
     const anchor = rangeAnchor(nos.slice(sel.startLineNumber - 1, end), side)
     if (typeof anchor !== 'string') codeSel = { ed, at: currentId, path, open: () => openBox(s, path, view, sel.startLineNumber, end, anchor, 'ask') }

@@ -68,7 +68,7 @@ Run **Verdict: open pull request…** and paste a PR's URL or number. You can vi
 
 - Comment on lines or files, reply to and resolve threads, and mark files as viewed. On a finding, `C` opens a GitHub comment with a short suggestion written for the PR author. Accept it with `Tab` and edit it before posting.
 - A comment stays pending until you submit the review, unless you choose to post it now. You submit as a comment, an approval or a request for changes.
-- Select lines to ask an agent about them; the answer shows under the lines.
+- Select lines to ask an agent about them; the answer shows under the lines, with clickable citations, a walkthrough for multiple locations, and inline Mermaid diagrams.
 - When the PR gets new commits, **Refresh** moves the review to the new head, keeps your decisions and text, and marks any suggested edit or note whose place it could not confirm.
 
 The **agent cursor** shows where to look without moving your pointer. It can suggest where to start and summarize the diff as you browse. Drag across code to get an **Explain**, a saved answer attached to that range. Select the code again or click its dot to reopen the Explain. When a line has several explains, click the horizontally overlapping dots to choose one. Use **Explains** in the toolbar or press `M` to cycle through dots, highlight and off. The cursor uses **Detailed** by default. Choose **Minimal** or **Off** from **Cursor guide** in the header, or press `L` to cycle levels.
@@ -136,7 +136,7 @@ Run `node scripts/dev.mjs` and then `orca plugin dev reload <repo>/.dev-plugin`.
 
 Verdict Dev runs alongside Verdict with `.devorcareview` files, the `verdict-dev` MCP server, and `Mod+Alt+Shift+G`. It keeps a separate decision ledger and leaves PR auto-open off by default.
 
-There is no build step for the worker or the editor. Two bundles are committed: the MCP server (`scripts/build-mcp.sh`) and Monaco (`scripts/vendor-monaco.sh`).
+There is no build step for the worker or the editor. The MCP server, Monaco and Mermaid bundles are committed. Their build scripts are in `scripts/`.
 
 ```sh
 orca plugin types .     # once in a new clone: the types tsc needs
@@ -148,4 +148,4 @@ The single steps are in the [reference](docs/reference.md#develop), and the rule
 
 ## License
 
-[MIT](LICENSE). Monaco Editor in `vendor/monaco` is under its own MIT license (`vendor/monaco/LICENSE`).
+[MIT](LICENSE). [Monaco Editor](vendor/monaco/LICENSE) and [Mermaid](vendor/mermaid/LICENSE) carry their own MIT licenses.

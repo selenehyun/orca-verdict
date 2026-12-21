@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { inline, parseMarkdown, safeHref } from './gh-model'
+import { inline, parseMarkdown, safeHref } from './markdown'
 
 test('raw HTML stays text and only https links become links', () => {
   assert.deepEqual(inline('<img src=x onerror=alert(1)> hi'), [{ t: 'text', text: '<img src=x onerror=alert(1)> hi' }])

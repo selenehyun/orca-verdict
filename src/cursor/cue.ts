@@ -1,3 +1,5 @@
+import { hasMermaidFence } from '../markdown'
+
 // The agent cursor's cue language: what the cursor may show, where, and for how long. Declarative
 // JSON from a fixed catalog, so the rules table, the tutorial script and the LLM director all speak
 // it and one validator guards it. Pure: shared by the editor, the worker and the tests.
@@ -145,6 +147,7 @@ export function uncaptioned(cues: Pick<Cue, 'form' | 'target' | 'text'>[], i: nu
 export const PRIORITY = { answer: 90, tutorial: 80, walk: 70, offscreen: 60, done: 50, hint: 40, rest: 30, recap: 20, move: 10, idle: 0 } as const
 
 export const TEXT_MAX = 90
+export const SELECTION_DIAGRAM_MAX = 4096
 const DURATION = { min: 300, max: 12_000 }
 /** How long a form holds when the cue gives no duration. 0 = until its `until` event. */
 export const DEFAULT_MS: Record<Form, number> = { pointer: 1200, label: 4000, ring: 1200, spotlight: 1600, highlight: 1800, 'scroll-hint': 10_000, idle: 1500 }
@@ -187,7 +190,7 @@ export function parseTarget(s: string, path: string | undefined, side: Side = 'n
 }
 
 /** One cue, checked against the catalog. Text on a silent form is dropped, not an error. */
-export function validateCue(v: unknown): Cue | string {
+export function validateCue(v: unknown, selectionDiagram = false): Cue | string {
   if (!isObj(v)) return 'cue is not an object'
   if (typeof v.id !== 'string' || !v.id) return 'cue needs an id'
   if (!FORMS.includes(v.form as Form)) return `unknown form ${JSON.stringify(v.form)}`
@@ -196,10 +199,13 @@ export function validateCue(v: unknown): Cue | string {
   if (typeof target === 'string') return target
   if (v.until !== undefined && !UNTILS.includes(v.until as Until)) return `unknown until ${JSON.stringify(v.until)}`
   if (typeof v.priority !== 'number' || !Number.isFinite(v.priority) || v.priority < 0 || v.priority > 100) return 'priority must be 0-100'
-  const text = typeof v.text === 'string' ? v.text.replace(/\s+/g, ' ').trim() : ''
+  const raw = typeof v.text === 'string' ? v.text : ''
+  const diagram = selectionDiagram && form === 'label' && hasMermaidFence(raw)
+  const text = (diagram ? raw : raw.replace(/\s+/g, ' ')).trim()
+  const max = diagram ? SELECTION_DIAGRAM_MAX : TEXT_MAX
   if (form === 'label' && !text) return 'a label needs text'
   if (v.arrive !== undefined && !ARRIVES.includes(v.arrive as Arrive)) return `unknown arrive ${JSON.stringify(v.arrive)}`
-  if (text.length > TEXT_MAX) return `text longer than ${TEXT_MAX}`
+  if (text.length > max) return `text longer than ${max}`
   if (v.durationMs !== undefined && (typeof v.durationMs !== 'number' || !Number.isFinite(v.durationMs))) return 'durationMs must be a number'
   let dim: AnchorRef | undefined
   if (v.dim !== undefined) {
@@ -225,7 +231,7 @@ const DIRECTOR_PRIORITY: Record<Form, number> = { pointer: PRIORITY.move, label:
 export const PLAN_MAX = 4
 
 /** The director's plan, validated: what survives, and one line per cue dropped. */
-export function validatePlan(raw: unknown, path: string | undefined, idPrefix: string, side: Side = 'new', hunk?: PlanHunk): { cues: Cue[]; dropped: string[] } {
+export function validatePlan(raw: unknown, path: string | undefined, idPrefix: string, side: Side = 'new', hunk?: PlanHunk, selectionDiagram = false): { cues: Cue[]; dropped: string[] } {
   const list = isObj(raw) && Array.isArray(raw.cues) ? raw.cues : Array.isArray(raw) ? raw : null
   if (!list) return { cues: [], dropped: ['plan has no cues array'] }
   const cues: Cue[] = []
@@ -246,7 +252,7 @@ export function validatePlan(raw: unknown, path: string | undefined, idPrefix: s
       until,
       ...(typeof c.arrive === 'string' && c.arrive ? { arrive: c.arrive } : {}),
       priority: DIRECTOR_PRIORITY[form] ?? 0
-    })
+    }, selectionDiagram)
     if (typeof cue === 'string') return void dropped.push(`#${i}: ${cue}`)
     const pr = hunk && prPart(c, hunk)
     if (typeof pr === 'string') return void dropped.push(`#${i}: ${pr}`)

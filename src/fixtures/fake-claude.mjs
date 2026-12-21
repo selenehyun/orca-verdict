@@ -53,7 +53,7 @@ async function answer(n, user) {
   const plan = warm && user.includes('fill "start"')
     ? { cues: [], start: [{ path: 'src/api/client.ts', reason: '핵심 변경' }, { path: 'src/nope.ts', reason: '없는 파일' }, { path: 'src/api/client.test.ts', reason: '그 테스트' }], summaries: [{ hunk: 'src/api/client.ts#0', text: '재시도 횟수를 설정값으로 바꿔요' }, { hunk: 'src/nope.ts#0', text: 'x' }] }
     : user.startsWith('Explicit code explanation request.')
-    ? { cues: [{ form: 'label', target: 'L5', text: '수량을 0 이상으로 제한해요. 음수 수량 때문에 소계가 줄어들지 않아요.', durationMs: 4000, until: 'time', arrive: '', kind: '', basis: '', reason: '' }] }
+    ? { cues: [{ form: 'label', target: 'L5', text: mode === 'diagram' ? '선택의 흐름이에요.\n\n```mermaid\nflowchart LR\n  A[Read checkout configuration] --> B[Compare value against default]\n  B --> C[Use the selected value]\n```' : '수량을 0 이상으로 제한해요. 음수 수량 때문에 소계가 줄어들지 않아요.', durationMs: 4000, until: 'time', arrive: '', kind: '', basis: '', reason: '' }] }
     : user.includes('hunk lines:')
     ? // PR mode: one risk remark quoting the hunk, one quoting a line it does not have.
       { cues: [{ form: 'label', target: 'L2', text: '에러 · catch가 에러를 삼켜요', durationMs: 4000, until: 'time', arrive: '', kind: 'risk', basis: '} catch { return null }', reason: '실패가 null로 바뀌는지 보세요' }, { form: 'label', target: 'L3', text: '보안 · 지어낸 근거', durationMs: 4000, until: 'time', arrive: '', kind: 'risk', basis: 'eval(userInput) // not in the hunk', reason: 'x' }] }

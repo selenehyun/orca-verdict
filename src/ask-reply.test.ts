@@ -1,8 +1,9 @@
 import { mkdir, mkdtemp, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { assert, test } from 'orca/testing'
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { callTool } from '../mcp/tools'
+import * as main from './worker'
 import { recordSession, repliesDir, sessionHasReply, sessionsDir, sweep, takeReplies, tracesDir } from './ask-reply'
 
 test('review_reply routes each answer to its question id; taking one leaves the others', async () => {
@@ -23,6 +24,50 @@ test('review_reply routes each answer to its question id; taking one leaves the 
     await assert.rejects(callTool('review_reply', { id: 'q-d', text: '' }, ctx), /text/)
   } finally {
     for (const [k, v] of Object.entries(real)) v === undefined ? delete process.env[k] : (process.env[k] = v)
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('review_reply carries ordered trace hops to the line question', async () => {
+  const homedir = process.platform === 'win32' ? 'USERPROFILE' : 'HOME'
+  const previous = process.env[homedir]
+  const home = await mkdtemp(join(tmpdir(), 'verdict-trace-reply-'))
+  process.env[homedir] = home
+  try {
+    await callTool('review_reply', { id: 'q-trace', text: 'Call path', steps: [{ kind: 'trace', hops: [
+      { path: 'src/checkout.ts', ref: 'head', line: 3, note: 'Calls discount' },
+      { path: 'src/cart.ts', ref: 'head', line: 10, note: 'Applies discount' }
+    ] }] }, { cwd: home })
+    assert.deepEqual((await takeReplies(home, ['q-trace']))['q-trace'].steps, [{
+      id: 'step-1', kind: 'trace', hops: [
+        { path: 'src/checkout.ts', ref: 'head', line: 3, note: 'Calls discount' },
+        { path: 'src/cart.ts', ref: 'head', line: 10, note: 'Applies discount' }
+      ]
+    }])
+  } finally {
+    if (previous === undefined) delete process.env[homedir]
+    else process.env[homedir] = previous
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('a large trace reply crosses the worker bridge in JSON parts', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'verdict-large-reply-'))
+  const original = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
+  process.env.HOME = process.env.USERPROFILE = home
+  const worker = await mountWorker(main, { host: mockHost({}) })
+  try {
+    const hops = Array.from({ length: 2100 }, (_, i) => ({ path: 'src/cart.ts', ref: 'head', line: i + 1, note: 'Read' }))
+    await callTool('review_reply', { id: 'q-large', text: 'Call path', steps: [{ kind: 'trace', hops }] }, { cwd: home })
+    const response = await worker.request('ask.replies', { ids: ['q-large'] })
+    assert.ok('parts' in response)
+    const chunk = await worker.request('answer.part', { token: response.parts, offset: 0 })
+    const { replies } = JSON.parse(chunk.text)
+    assert.equal(replies['q-large'].steps[0].hops.length, 2100)
+    assert.deepEqual(replies['q-large'].steps[0].hops.at(-1), { path: 'src/cart.ts', ref: 'head', line: 2100, note: 'Read' })
+  } finally {
+    await worker.deactivate()
+    for (const [k, v] of Object.entries(original)) v === undefined ? delete process.env[k] : (process.env[k] = v)
     await rm(home, { recursive: true, force: true })
   }
 })

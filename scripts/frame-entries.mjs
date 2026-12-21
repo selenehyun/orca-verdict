@@ -21,8 +21,11 @@ try {
       throw new Error(`${entry}: frame entry must be source that Orca transpiles to a JavaScript module`)
     }
     // esbuild drops type-only imports as Orca's transpiler does, so the metafile lists what the frame requests.
-    execFileSync('npx', ['-y', 'esbuild@0.28.2', entry, '--bundle', '--format=esm', `--outfile=${join(out, 'out.js')}`, `--metafile=${join(out, 'meta.json')}`, '--log-level=error'], { stdio: 'inherit' })
+    execFileSync('npx', ['-y', 'esbuild@0.28.2', entry, '--bundle', '--format=esm', '--external:../vendor/mermaid/mermaid.js', `--outfile=${join(out, 'out.js')}`, `--metafile=${join(out, 'meta.json')}`, '--log-level=error'], { stdio: 'inherit' })
     const { inputs } = JSON.parse(readFileSync(join(out, 'meta.json'), 'utf8'))
+    // A standalone Markdown parser cannot close an import cycle through review data.
+    const markdown = inputs['src/markdown.ts']
+    if (markdown?.imports.length) throw new Error(`src/markdown.ts must have no runtime dependencies: ${markdown.imports.map((i) => i.path).join(', ')}`)
     for (const [file, { imports }] of Object.entries(inputs)) {
       const imported = imports.find((i) => entries.includes(i.path))
       if (imported) throw new Error(`${file} imports ${imported.path}, a frame entry: Orca answers it with the frame's HTML page`)

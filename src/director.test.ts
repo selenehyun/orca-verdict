@@ -144,6 +144,16 @@ test('a walkthrough explanation waits for a busy director before spending its de
   assert.equal((await explain).cues[0]?.form, 'label')
 })
 
+test('the selection uses the review commit and preserves the diagram in streamed and final labels', async () => {
+  const { d, lines } = await make('diagram', 0)
+  const seen: string[] = []
+  const answer = await d.plan({ ...screen({ kind: 'select', sel: { where: 'code', how: 'drag', path: 'src/api/client.ts', side: 'old', line: 5, text: 'value' } }), head: 'b'.repeat(40), selectionRevision: `commit ${'a'.repeat(40)}` }, 'selection-diagram', false, undefined, { onText: (text) => seen.push(text) })
+  const expected = '선택의 흐름이에요.\n\n```mermaid\nflowchart LR\n  A[Read checkout configuration] --> B[Compare value against default]\n  B --> C[Use the selected value]\n```'
+  assert.equal(answer.cues[0]?.text, expected)
+  assert.ok(seen.includes(expected))
+  assert.match((await lines()).at(-1)?.user ?? '', /Use commit a{40}/)
+})
+
 test('nothing streamed by the deadline: a fallback with no cues (the rules stay)', async () => {
   const { d } = await make('ok', 400, { turnTimeoutMs: 100 })
   const s = screen({ kind: 'dwell', seconds: 8 })

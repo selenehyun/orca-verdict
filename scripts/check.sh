@@ -83,6 +83,10 @@ if [ "$(uname)" = Darwin ]; then
   node scripts/shots/real.mjs active sample unified walk-anchor
   node scripts/shots/real.mjs active sample split walk-return
   GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified gh finding-ghost
+  ANSWER_BOX=1 node scripts/shots/real.mjs quiet sample-ex unified step-selection
+  GH=remote AGENT=working node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
+  GH=remote AGENT=working ANSWER_SELF=1 PREFIX=self- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
+  GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh threadask
 fi
 for theme in dark light; do
   THEME="$theme" node scripts/flow.mjs --question-progress

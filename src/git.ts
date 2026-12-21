@@ -301,16 +301,30 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
 
 /** One file's text at a ref (`git show ref:path`), or at the merge base for `base...head` (the old side
  *  gitDiff shows); rejects when the file is not there. */
-export async function gitShow(cwd: string, ref: string, path: string): Promise<string> {
+export const gitShow = (cwd: string, ref: string, path: string, resolveSuffix = false) =>
+  gitFileAt(cwd, ref, path, resolveSuffix).then((file) => file.text)
+
+export async function gitFileAt(cwd: string, ref: string, path: string, resolveSuffix = false): Promise<{ path: string; text: string }> {
   const refs = ref.split('...')
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error('ref must be a plain git ref')
   if (!isTreePath(path)) throw new Error('path must be inside the repository')
   const at = refs.length === 2 ? (await run(cwd, ['merge-base', ...refs])).trim() : ref
-  const { error, text } = await new Promise<{ error: Error | null; text: string }>((resolve) => execProgram('git', ['-C', cwd, 'show', `${at}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, text) => resolve({ error, text })))
-  if (!error) return text
+  const { error, text } = await new Promise<{ error: Error | null; text: string }>((resolve) => execProgram('git', ['-C', cwd, 'cat-file', 'blob', `${at}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, text) => resolve({ error, text })))
+  if (!error) return { path, text }
   // Not at that commit (an added file's base, a deleted file's head) has its own code; anything else is git failing.
-  const listed = await run(cwd, ['ls-tree', '--name-only', at, '--', literal(path)]).catch(() => undefined)
-  throw new Error(listed?.trim() === '' ? coded('git.noPath', { path, ref }) : `git show failed: ${error.message}`)
+  const listed = await run(cwd, ['ls-tree', '-z', at, '--', literal(path)]).catch(() => undefined)
+  const isDir = listed?.startsWith('040000 tree ')
+  if (resolveSuffix && (listed === '' || isDir)) {
+    const tree = await run(cwd, ['ls-tree', '-r', '-z', '--full-tree', at])
+    const matches = tree.split('\0').flatMap((item) => {
+      const tab = item.indexOf('\t')
+      return /^\d+ blob /.test(item) && item.endsWith('/' + path) ? [item.slice(tab + 1)] : []
+    })
+    if (matches.length === 1) return gitFileAt(cwd, at, matches[0])
+    if (matches.length > 1) throw new Error(`More than one file matches ${path}`)
+  }
+  if (isDir && !resolveSuffix) throw new Error(coded('git.notFile', { path }))
+  throw new Error(listed === '' || isDir ? coded('git.noPath', { path, ref }) : `git cat-file failed: ${error.message}`)
 }
 
 /** The branch's own changes: from the merge base, so commits that landed on base since are not shown as reverted. */

@@ -4,9 +4,10 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import { MCP_NAME } from '../src/build.mjs'
-import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile } from '../src/format'
+import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, Step } from '../src/format'
 import { anchorLine, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
+import { answerPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview, type Named } from '../src/merge'
@@ -15,7 +16,7 @@ import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, 
 import { promptPath } from '../src/pr-digest'
 import { carryReview, changedFiles, diffSource, editSpan, samePr, unread } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
-import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
+import { fileStatus, parseExplain, parseReview, readHead, serializeReview } from '../src/format'
 
 export type HubHost = {
   review(): Review | undefined
@@ -34,6 +35,8 @@ export type HubHost = {
   openFiles(paths: string[]): void
   /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
   ask(id: string, quote: { text: string; where?: string }, text: string): boolean
+  follow(id: string, title: string, steps: Step[], source: Review): void
+  jump(place: CitationPlace, source: Review): void
   finding(): string | undefined
   /** The tab shows this review, drawn: what is pressed is about it. */
   shows(of: Review): boolean
@@ -94,28 +97,135 @@ export function failNote(p: Pending, key: string, retry: () => void): HTMLElemen
 }
 
 // ---- Markdown, built from text nodes only (src/gh-model.ts): no raw HTML; links open outside, https only ----
-function inlineNodes(parts: Inline[]): Node[] {
-  return parts.map((p) => {
-    if (p.t === 'text') return document.createTextNode(p.text)
-    if (p.t === 'code') return h('code', {}, p.text)
-    if (p.t === 'b') return h('strong', {}, p.text)
-    if (p.t === 'i') return h('em', {}, p.text)
+type Jump = (path: string, line: number, pathHint?: string) => void
+function refNodes(text: string, jump?: Jump, code = false, refs?: ReturnType<typeof diagramRefs>): (Node | string)[] {
+  if (!jump) return [text]
+  const nodes: (Node | string)[] = []
+  let at = 0
+  const citations: ReturnType<typeof diagramRefs> = refs ?? answerRefs(text, code)
+  for (const ref of citations) {
+    nodes.push(text.slice(at, ref.at), btn(ref.text, { class: 'link answer-ref' }, () => jump(ref.path, ref.line, ref.pathHint)))
+    at = ref.at + ref.text.length
+  }
+  return [...nodes, text.slice(at)]
+}
+function inlineNodes(parts: Inline[], jump?: Jump): (Node | string)[] {
+  return parts.flatMap((p): (Node | string)[] => {
+    const contents = refNodes(p.text, p.t === 'link' ? undefined : jump, p.t === 'code')
+    if (p.t === 'text') return contents
+    if (p.t === 'code') return [h('code', {}, ...contents)]
+    if (p.t === 'b') return [h('strong', {}, ...contents)]
+    if (p.t === 'i') return [h('em', {}, ...contents)]
     const href = (p as Extract<Inline, { t: 'link' }>).href
     const a = h('a', { href, title: href, rel: 'noreferrer' }, p.text)
     a.addEventListener('click', (e) => {
       e.preventDefault()
       void orca.shell?.openExternal(href).catch(() => null)
     })
-    return a
+    return [a]
   })
 }
-export function markdown(src: string): HTMLElement {
+export function markdown(src: string, jump?: Jump, diagrams = false): HTMLElement {
   const box = h('div', { class: 'md' })
   for (const b of parseMarkdown(src)) {
-    if (b.kind === 'code') box.append(h('pre', { class: b.lang === 'suggestion' ? 'suggestion' : undefined }, b.lang === 'suggestion' ? h('span', { class: 'lang' }, t('gh.suggestion')) : null, h('code', {}, b.text)))
-    else if (b.kind === 'list') box.append(h(b.ordered ? 'ol' : 'ul', {}, ...b.items.map((it) => h('li', {}, ...inlineNodes(it)))))
-    else box.append(h(b.kind === 'h' ? 'h4' : b.kind === 'quote' ? 'blockquote' : 'p', {}, ...inlineNodes(b.inline)))
+    if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) box.append(renderDiagram(b.text, jump))
+    else if (b.kind === 'code') box.append(h('pre', { class: b.lang === 'suggestion' ? 'suggestion' : undefined }, b.lang === 'suggestion' ? h('span', { class: 'lang' }, t('gh.suggestion')) : null, h('code', {}, ...refNodes(b.text, jump))))
+    else if (b.kind === 'list') box.append(h(b.ordered ? 'ol' : 'ul', {}, ...b.items.map((it) => h('li', {}, ...inlineNodes(it, jump)))))
+    else box.append(h(b.kind === 'h' ? 'h4' : b.kind === 'quote' ? 'blockquote' : 'p', {}, ...inlineNodes(b.inline, jump)))
   }
+  return box
+}
+export function answerMarkdown(src: string, steps: Step[] = [], source: Review | null | undefined = r(), origin?: CitationOrigin) {
+  return markdown(src, source ? (path, line, pathHint) => host.jump(citationPlace(path, line, source.files, steps, origin, pathHint), source) : undefined, true)
+}
+
+let nextId = 0
+let queue: Promise<unknown> = Promise.resolve()
+const redrawDiagrams = new WeakMap<HTMLElement, () => void>()
+orca.on('theme', () => {
+  for (const figure of document.querySelectorAll<HTMLElement>('.answer-diagram')) redrawDiagrams.get(figure)?.()
+})
+
+function renderDiagram(source: string, jump?: Jump) {
+  const code = h('pre', {}, h('code', {}, ...refNodes(source, jump, false, mermaidSourceRefs(source))))
+  const image = h('div', { class: 'diagram-image', hidden: true })
+  const toggle = h('button', { type: 'button', class: 'btn sm', hidden: true }, t('diagram.source'))
+  const box = h('figure', { class: 'answer-diagram' }, image, code, toggle)
+  const error = h('figcaption', { role: 'status', hidden: true }, t('diagram.error'))
+  box.append(error)
+  let showSource = false
+  const display = () => {
+    image.hidden = showSource || toggle.hidden
+    code.hidden = !image.hidden
+    toggle.textContent = t(showSource ? 'diagram.picture' : 'diagram.source')
+  }
+  toggle.onclick = () => {
+    showSource = !showSource
+    display()
+  }
+
+  // Mermaid's site configuration is shared by all renders.
+  async function draw() {
+    if (!box.isConnected) return
+    const { default: mermaid } = await import('../vendor/mermaid/mermaid.js')
+    // Config and external resources are controlled by the editor.
+    if (/^\s*---|%%\s*\{|\burl\s*\(|\bimg\s*[:=]|<\s*img\b/i.test(source)) throw new Error('Unsupported diagram source')
+    const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'default'
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, suppressErrorRendering: true, theme })
+    const { svg } = await mermaid.render(`verdict-diagram-${nextId++}`, source)
+    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
+    const graphic = doc.documentElement
+    if (graphic.localName !== 'svg') throw new Error('Missing diagram')
+    for (const el of graphic.querySelectorAll('[href], [*|href]')) {
+      for (const attr of [...el.attributes]) {
+        if (attr.localName === 'href' && !attr.value.startsWith('#')) el.removeAttributeNode(attr)
+      }
+    }
+    if (jump) {
+      const link = (label: Element, { path, line, pathHint }: ReturnType<typeof diagramRefs>[number]) => {
+        label.classList.add('diagram-ref')
+        label.setAttribute('role', 'link')
+        label.setAttribute('tabindex', '0')
+        label.addEventListener('click', () => jump(path, line, pathHint))
+        label.addEventListener('keydown', (event) => {
+          if ((event as KeyboardEvent).key === 'Enter') jump(path, line, pathHint)
+        })
+      }
+      for (const label of graphic.querySelectorAll('.node text, text.nodeLabel, text.messageText, text.actor, .label text')) {
+        const rows = [...label.querySelectorAll('tspan.text-outer-tspan')]
+        const cited = (rows.length ? rows : [label]).map((row) => ({ row, refs: diagramRefs(row.textContent ?? '') }))
+        const refs = cited.flatMap((entry) => entry.refs)
+        if (refs.length === 1) link(label, refs[0])
+        else if (refs.length > 1) for (const { row, refs } of cited) {
+          const text = row.textContent ?? ''
+          let end = 0
+          const spans = refs.flatMap((ref) => {
+            const start = text.indexOf(ref.text, end)
+            const before = text.slice(end, start)
+            end = start + ref.text.length
+            const target = doc.createElementNS(graphic.namespaceURI, 'tspan')
+            target.textContent = ref.text
+            link(target, ref)
+            return [before, target]
+          })
+          row.replaceChildren(...spans, text.slice(end))
+        }
+      }
+    }
+    image.replaceChildren(graphic)
+    error.hidden = true
+    toggle.hidden = false
+    display()
+  }
+  const redraw = () => {
+    queue = queue.then(draw).catch(() => {
+      error.hidden = false
+      toggle.hidden = true
+      display()
+    })
+  }
+  redrawDiagrams.set(box, redraw)
+  redraw()
   return box
 }
 
@@ -148,7 +258,8 @@ function startAsk(key: string, owner = desk.drafts) {
 }
 /** Questions about selected lines, each a card under those lines: asked, then answered there (review_reply)
  *  or, after REPLY_WAIT_MS, a hint to look in the session (its answer still lands if it comes later). */
-type Turn = { id: string; q: string; since: number; sent?: boolean; answer?: string; late?: boolean }
+type Turn = { id: string; q: string; since: number; sent?: boolean; answer?: string; steps?: Step[]; late?: boolean }
+const turnSources = new WeakMap<Turn, { review: Review | null; origin?: CitationOrigin; context: string }>()
 /** Under its lines (`anchor`), or inside a GitHub thread's card (`thread`). `stale`: the session's Verdict
  *  tools predate review_reply, so its answers go to the terminal until it is restarted. */
 type Asked = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; context: string; turns: Turn[]; terminalId?: string; stale?: boolean }
@@ -1708,15 +1819,32 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
     host.flash(t('gh.lostTextHint'))
     return false
   }
-  if (!stays()) return false
+  const source = r()
+  if (!source || !stays()) return false
+  const first = card.turns[0] && turnSources.get(card.turns[0])
   const turn: Turn = { id: `q-${crypto.randomUUID()}`, q, since: Date.now() }
+  // Thread questions use the thread's place at the time of asking, including its diff side.
+  const live = card.thread ? threads.find((x) => x.id === card.thread) : undefined
+  const anchor = card.anchor
+  const endLine = anchor?.line ?? live?.line ?? live?.originalLine
+  const start = anchor?.startLine ?? live?.startLine ?? live?.originalStartLine
+  const side = anchor?.side ?? live?.diffSide
+  const startSide = anchor?.startSide ?? live?.startDiffSide ?? side
+  const origin: CitationOrigin | undefined = side === 'LEFT' && endLine ? {
+    path: live?.path ?? card.path, ref: 'base',
+    line: startSide === side ? start ?? endLine : endLine, endLine
+  } : undefined
+  // The reply can quote a historical patch that has no verified position in the current review.
+  const detached = live ? placementOf(live).kind === 'apart' : !anchor || desk.held.has(card.path)
+  const pinned = first ?? { review: detached ? null : source, origin, context: live ? threadContext(live) : card.context }
+  turnSources.set(turn, pinned)
   card.turns.push(turn)
   host.render()
   const before = card.turns.slice(0, -1).map((x) => `Q: ${x.q}\nA: ${x.answer ?? '(no answer yet)'}`).join('\n\n')
-  // A thread card asks with the thread as it is now (replies may have come in since).
-  const live = card.thread ? threads.find((x) => x.id === card.thread) : undefined
-  const context = `${live ? threadContext(live) : card.context}${before ? `\n\nEarlier questions here:\n${before}` : ''}`
-  const out = await askAgent(q, context, undefined, turn.id, stays)
+  const revision = pinned.review && citationRevision(pinned.review, pinned.origin?.ref ?? 'head')
+  const comments = live?.comments.map((c) => `- ${c.author ?? 'ghost'}: ${c.body}`).join('\n')
+  const context = `${pinned.context}${comments ? `\n\nCurrent GitHub comments:\n${comments}` : ''}${before ? `\n\nEarlier questions here:\n${before}` : ''}`
+  const out = await askAgent(q, context, undefined, turn.id, stays, revision || undefined)
   if (!out) {
     card.turns.splice(card.turns.indexOf(turn), 1)
     host.render()
@@ -1761,10 +1889,17 @@ function poll() {
     const ids = new Set(open.map((x) => x.id))
     toLook = toLook.filter((id) => ids.has(id))
     if (!toLook.length) toLook = [...ids]
-    void frameRequest('ask.replies', { ids: toLook.splice(0, 50) })
+    void whole('ask.replies', { ids: toLook.splice(0, 50) })
       .then(({ replies }) => {
         let got = false
-        for (const x of open) if (replies[x.id]) (x.answer = replies[x.id].text), (got = true)
+        for (const x of open) {
+          const reply = replies[x.id]
+          if (!reply) continue
+          x.answer = reply.text
+          x.steps = reply.steps === undefined ? undefined
+            : parseExplain({ steps: reply.steps }, 'reply', () => {})?.steps.filter((step) => step.kind !== 'claim')
+          got = true
+        }
         if (got) host.render()
       })
       .catch(() => null)
@@ -1793,17 +1928,23 @@ function askedEl(a: Asked): HTMLElement {
       host.render()
     }
   }
-  const turnEl = (x: Turn) =>
-    h(
+  const turnEl = (x: Turn) => {
+    const { review: source, origin } = turnSources.get(x)!
+    const steps = !source || x.answer === undefined ? [] : answerPlaces(x.answer, source.files, x.steps, origin)
+    return h(
       'div',
       { class: 'gh-turn' },
       h('p', { class: 'gh-q' }, x.q),
       x.answer !== undefined
-        ? markdown(x.answer)
+        ? h('div', {}, answerMarkdown(x.answer, x.steps, source, origin),
+            source && (x.steps?.length || steps.length >= 2)
+              ? btn(t('answer.follow'), { class: 'btn sm' }, () => host.follow(x.id, x.q, steps, source))
+              : null)
         : x.late
           ? h('div', { class: 'gh-late', role: 'status' }, h('span', {}, t(a.stale ? 'ask.lateRestart' : 'ask.late')), a.terminalId ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null)
           : h('div', { class: 'gh-waiting', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waiting'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since)))
     )
+  }
   return h(
     'section',
     { class: 'gh gh-asked', 'aria-label': a.thread ? a.title : t('ask.cardAria') },
@@ -1884,7 +2025,7 @@ function sessionChip(): HTMLElement | null {
   return busyBtn(opening ? label : [h('span', { class: `agent-dot ${a ? a.state : 'none'}`, 'aria-hidden': 'true' }), label], { class: 'btn agent-chip', title, 'data-anchor': 'header.agent' }, opening, () => void openSession())
 }
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
-async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }, replyId?: string, stays = () => true): Promise<{ terminalId: string } | undefined> {
+async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }, replyId?: string, stays = () => true, revision?: string): Promise<{ terminalId: string } | undefined> {
   const review = r()
   const on = desk
   const owner = on.drafts
@@ -1892,13 +2033,13 @@ async function askAgent(question: string, context: string, finding?: { id: strin
   const contextAtPress = pressContext()
   const terminalId = finding?.request ? session.agent?.terminalId : undefined
   const prAtPress = review?.github?.url ?? (review && loadedHere(review) ? load?.pr.url : undefined)
-  const pr = review && loadedHere(review) && load ? `${load.pr.url} (head ${shortSha(load.pr.headSha)})` : review?.title ?? ''
+  const pr = review && loadedHere(review) && load ? `${load.pr.url}${revision ? '' : ` (head ${shortSha(load.pr.headSha)})`}` : review?.title ?? ''
   const how = finding
     ? ''
     : replyId
-      ? `Answer with the ${MCP_NAME} MCP tool review_reply { id: "${replyId}", text } (Markdown, brief, citing file:line): the reviewer reads it in the review, under the code. Only if you do not have that tool, answer here in the terminal.`
+      ? `Answer with the ${MCP_NAME} MCP tool review_reply { id: "${replyId}", text, steps? } (brief Markdown with repository-relative file:line citations and optional code or trace steps when supported): the reviewer reads it in the review, under the code. Only if you do not have that tool, answer here in the terminal.`
       : 'Answer here in the terminal.'
-  const prompt = [`[Verdict] The reviewer asks about ${pr}:`, how, 'Do not change code, commit, push or post to GitHub.', question, context ? `Context:\n${context}` : ''].filter(Boolean).join('\n\n')
+  const prompt = [`[Verdict] The reviewer asks about ${pr}:`, how, 'Do not change code, commit, push or post to GitHub.', revision ? `Use ${revision} for this question, the earlier answers, and any code citations.` : '', question, context ? `Context:\n${context}` : ''].filter(Boolean).join('\n\n')
   const here = () => {
     const now = r()
     const prNow = now?.github?.url ?? (now && loadedHere(now) ? load?.pr.url : undefined)
@@ -1933,9 +2074,9 @@ async function askAgent(question: string, context: string, finding?: { id: strin
   }
 }
 function threadContext(x: GhThread): string {
-  const lines = [`GitHub review thread on ${lineLabel({ ...x, path: promptPath(x.path) })}${x.isOutdated ? ' (outdated)' : ''}:`, ...x.comments.map((c) => `- ${c.author ?? 'ghost'}: ${c.body}`)]
+  const where = `GitHub review thread on ${lineLabel({ ...x, path: promptPath(x.path) })}${x.isOutdated ? ' (outdated)' : ''}.`
   const hunk = x.comments[0]?.diffHunk
-  return lines.join('\n') + (hunk ? `\nCode:\n\`\`\`diff\n${hunk}\n\`\`\`` : '')
+  return where + (hunk ? `\nCode:\n\`\`\`diff\n${hunk}\n\`\`\`` : '')
 }
 
 // ---- the PR-by-URL form: "Verdict: open pull request…" opens a launcher file that shows only this ----

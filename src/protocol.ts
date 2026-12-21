@@ -57,8 +57,8 @@ declare module 'orca' {
     'answer.part': { input: { token: string; offset: number }; output: { text: string; next?: number } }
     /** One file's whole text at a git ref, for the walkthrough. A pinned PR can also read from GitHub. */
     'file.read': {
-      input: { ref: string; path: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'> }
-      output: { text: string } | Parts
+      input: { ref: string; path: string; resolveSuffix?: boolean; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'> }
+      output: { text: string; path?: string } | Parts
     }
     /** Starts (or keeps) this editor's director process and warms it up. Answers once it is warm. */
     'director.open': { input: { brief: ReviewBrief; /** The tab's frame and the cursor's generation in it: an older one is refused. */ turn?: [string, number]; /** The review's ledger key: what the call costs is booked there. */ cost?: string }; output: DirectorStatus }
@@ -139,7 +139,7 @@ declare module 'orca' {
       output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } }
     }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */
-    'ask.replies': { input: { ids: string[] }; output: { replies: Record<string, { text: string; at: string }> } }
+    'ask.replies': { input: { ids: string[] }; output: { replies: Record<string, { text: string; at: string; steps?: unknown }> } | Parts }
     /** 리뷰 스킬 (src/skills.ts): asks the session (`session`, its terminal) for its review skills; the answer
      *  comes back into the review file through review_skills_report. `home`: the review's own workspace. */
     'skills.ask': { input: SkillsWhere & { session: string; force?: boolean; /** The person just opened this session. Without it or `force`, Orca's focus stays put and a session in an unfocused workspace is not asked. */ pressed?: boolean }; output: { agent?: string; terminalId?: string; skipped?: true } }

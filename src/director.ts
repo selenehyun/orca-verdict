@@ -8,7 +8,7 @@ import type { spawn } from 'node:child_process'
 import { usageOf, type CallUsage } from './cost'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, TEXT_MAX, validatePlan, type Cue } from './cursor/cue'
+import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, SELECTION_DIAGRAM_MAX, TEXT_MAX, validatePlan, type Cue } from './cursor/cue'
 import { summarize, type ScreenState } from './cursor/screen'
 import { findPrograms, onEnd, pathOr, spawnCli, starts, usable } from './git'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale } from './i18n'
@@ -217,7 +217,9 @@ An explicit code explanation request (marked below): even at quiet, return exact
  In one or two short sentences, say what the selected code does here and its likely purpose,
  grounded in the selection and nearby code. Use the language configured above. Qualify uncertain intent.
  Do not invent history or judge a finding. Use the selected lines or walk.note as the target. This is a direct
- answer, exempt from the passive cue and repetition rules above. Keep it within 90 characters.
+ answer, exempt from the passive cue and repetition rules above. Keep prose-only answers within 90 characters.
+ If a diagram clarifies the selected code, put it in a fenced mermaid block within the label text, preserving
+ line breaks. Limit that answer to ${SELECTION_DIAGRAM_MAX} characters.
  In PR mode use empty kind, basis
  and reason for this label.`
 
@@ -502,13 +504,18 @@ export class Director {
     const explicit = sel && selection
     const deadline = explicit ? 8500 : this.opts.turnTimeoutMs
     const snapshot = summarize(screen)
-    const user = explicit ? `Explicit code explanation request.\n${snapshot}${explicit.context ? `\nLines near the selection:\n${explicit.context}` : ''}` : snapshot
+    const user = explicit ? [
+      'Explicit code explanation request.',
+      screen.selectionRevision ? `Use ${codeLine(screen.selectionRevision)} for the selection and code citations.` : '',
+      snapshot,
+      explicit.context ? `Lines near the selection:\n${explicit.context}` : ''
+    ].filter(Boolean).join('\n') : snapshot
     const path = sel?.path ?? h?.path ?? screen.walk?.path ?? screen.finding?.file
     const side = sel?.side ?? screen.walk?.side ?? 'new'
     // PR mode: a remark's basis is checked against the hunk the person is studying, as the turn shows it.
     const hunk = !explicit && this.opts.brief.pr && h?.diff ? { key: h.key, diff: h.diff } : undefined
     const validate = (raw: unknown, source: PlanSource, extra: Partial<PlanResult> = {}): PlanResult => {
-      const v = validatePlan(raw, path, `director:${key}:`, side, hunk)
+      const v = validatePlan(raw, path, `director:${key}:`, side, hunk, !!explicit)
       return { cues: v.cues, dropped: v.dropped, source, ms: Math.round(performance.now() - t0), raw, ...extra }
     }
     const fallback = (reason: string, extra: Partial<PlanResult> = {}): PlanResult => ({ cues: [], dropped: [], source: 'fallback', ms: Math.round(performance.now() - t0), reason, ...extra })
@@ -527,7 +534,7 @@ export class Director {
           if (!prefetch) pending.job.real--
         })
       : await this.enqueue(key, user, prefetch, onUsage, deadline, explicit ? (piece) => {
-        const label = validatePlan({ cues: completeCues(piece) }, path, 'selection:', side).cues.find((c) => c.form === 'label')
+        const label = validatePlan({ cues: completeCues(piece) }, path, 'selection:', side, undefined, true).cues.find((c) => c.form === 'label')
         if (label?.text) explicit.onText(label.text)
       } : undefined)
     // Never a key with `undefined`: Orca rejects the whole answer as non-JSON (an empty plan has no first cue).

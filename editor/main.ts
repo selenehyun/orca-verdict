@@ -1,7 +1,7 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
 import { type Decision, DISMISS_REASONS, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, serializeReview, textTag } from '../src/format'
-import { walkStops } from '../src/explain'
+import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
@@ -19,11 +19,11 @@ import { inferLevel, isPrForm, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, sameReview } from '../src/merge'
-import { diffSource, fitted } from '../src/gh-model'
+import { anchorLine, diffSource, fitted } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
-import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
+import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, renderDiff, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
 import { latestAgentAnswer } from '../src/panel-model'
-import { addLive, askLive, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { addLive, askLive, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { againBusy, againButton, bindKeys, listenHandoff, loadCardHeight, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
@@ -280,8 +280,12 @@ export const targets = () =>
 const canDismiss = (f: Finding) => !f.options?.length && needsDecision(f)
 
 // ---- actions ----
+let answerJump = 0
+export const cancelAnswerJump = () => { answerJump++ }
 export function focusFinding(id: string | undefined, scroll = true) {
   if (!id || !review) return
+  cancelAnswerJump()
+  if (walk?.answer) leaveWalk()
   // The reason buttons are drawn on the open card: a dismiss begun on other findings ends when J/K or a click moves on.
   if (mode.kind === 'dismiss' && !mode.ids.includes(id)) putAside()
   if (id !== currentId) justDecided = undefined
@@ -317,6 +321,7 @@ export function stepFile(delta: number) {
 /** A file's first finding, or the file itself (opened) when it has none. */
 export function showFile(path: string) {
   if (!review) return
+  cancelAnswerJump()
   const first = orderFindings(review).filter((f) => f.file === path && !f.decision).sort((a, b) => a.line - b.line)[0]
   if (first) return focusFinding(first.id)
   if (mode.kind === 'dismiss') putAside() // its reason buttons were on a card this file does not show
@@ -766,6 +771,8 @@ export const hub = mountGithub({
   // The inline box's 질문: about the finding in view, at the current stop when walking.
   finding: () => current()?.id,
   shows,
+  follow: openAnswerWalk,
+  jump: jumpToAnswerRef,
   ask: (id, quote, text) => {
     const f = current()
     if (f?.id !== id) return false
@@ -971,7 +978,7 @@ export function render() {
   if (!review || !drawn || waitsForText(render)) return
   // Keys act on the current finding, so a walkthrough is always that one's: whatever moved on (a decision, J/K, N, a row) leaves it. So does one whose
   // steps are gone: before the boxes settle, as its question goes to the card.
-  if (walk?.id !== currentId || !stopNow()) leaveWalk()
+  if ((!walk?.answer && walk?.id !== currentId) || !stopNow()) leaveWalk()
   settleBox()
   counts.renders++
   const refocus = keepPopupFocus()
@@ -1545,13 +1552,6 @@ const diffResize = new ResizeObserver(() => {
 diffResize.observe(document.body)
 diffResize.observe(diffEl)
 
-/** The requested step can change before its file has been read into the walkthrough editor. */
-function walkAtShownStop() {
-  const stop = stopNow()
-  return stop && walkStop && stop.key === walkStop.key && stop.path === walkStop.path && stop.ref === walkStop.ref &&
-    stop.line === walkStop.line && stop.endLine === walkStop.endLine
-}
-
 /** What the cursor may point at in code: each file's diff sides, or the walkthrough's file. */
 function codeViews(): CodeView[] {
   const views: CodeView[] = []
@@ -1575,6 +1575,13 @@ function codeViews(): CodeView[] {
   }
   return views
 }
+function diffModelLine(section: Section, ref: Extract<AnchorRef, { kind: 'lines' }>) {
+  if (ref.side === 'new') return modelLine(section.sides, ref.line)
+  if (section.split) return section.sides.oldNos.indexOf(ref.line) + 1 || undefined
+  const file = review?.files.find((f) => f.path === ref.path)
+  return file && anchorLine(file, 'LEFT', ref.line)
+}
+
 /** The cursor's lazy targets: a file with no findings starts collapsed (no editor) and focus mode
  *  folds unchanged lines; a guide to such lines opens or unfolds them first. Render is deferred a
  *  frame so this is safe to call while the cursor draws. Returns the file's section meanwhile. */
@@ -1587,12 +1594,56 @@ function ensureTarget(ref: AnchorRef): HTMLElement | null {
       openFileSection(ref.path)
       requestAnimationFrame(() => render())
     }
-  } else if (focusMode && ref.side === 'new') {
+  } else if (focusMode) {
     // Moving Monaco's caret onto a folded line makes the diff editor unfold it.
-    const m = modelLine(s.sides, ref.line)
-    if (m) s.editor.getModifiedEditor().setPosition({ lineNumber: m, column: 1 })
+    const old = ref.side === 'old' && s.split
+    const m = diffModelLine(s, ref)
+    if (m) (old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()).setPosition({ lineNumber: m, column: 1 })
   }
   return s.section
+}
+for (const event of ['pointerdown', 'keydown', 'wheel'] as const) {
+  addEventListener(event, cancelAnswerJump, { capture: true, passive: true })
+}
+async function jumpToAnswerRef(place: CitationPlace, source: Review) {
+  if (!review || !shows(source)) return
+  const jump = ++answerJump
+  const read = () => {
+    const id = `${place.path}:${place.line}`
+    openAnswerWalk(id, id, [{ ...place, id, kind: 'code' }], source)
+  }
+  if (place.preferred) {
+    const exact = await readCitation(place, source)
+    if (jump !== answerJump || !shows(source)) return
+    if (exact.preferred && exact.path && exact.ref) place = { path: exact.path, ref: exact.ref, line: place.line, note: place.note }
+  }
+  if (place.unconfirmed) return read()
+  const unchanged = () => review && diffSource(source) === diffSource(review)
+  if (!unchanged()) return read()
+  if (place.verification) {
+    const { text } = await readCitation(place, source)
+    if (jump !== answerJump || !shows(source)) return
+    if (!unchanged() || !verifyPlace({ ...place, ...place.verification }, text).ok) return read()
+  }
+  let file = review.files.find((f) => f.path === place.path)
+  if (!file) {
+    const { path, ref } = await readCitation(place, source)
+    if (jump !== answerJump || !shows(source)) return
+    if (!unchanged()) return read()
+    if (path) place = { ...place, path, ref: ref ?? place.ref, resolveSuffix: undefined, deletedFallback: undefined }
+    file = review?.files.find((f) => f.path === path)
+  }
+  const side = place.ref === 'base' ? 'LEFT' : 'RIGHT'
+  if (!file || anchorLine(file, side, place.line) === undefined) return read()
+  // Unified diff anchors a removed block before the deletion, not at its requested row.
+  if (side === 'LEFT' && !isOneSided(file) && !isSplit(file.path) &&
+      file.hunks?.some((hunk) => hunk.lines.some((line) => line.type === 'del' && line.oldNo === place.line))) return read()
+  leaveWalk()
+  folded.delete(file.path)
+  openFileSection(file.path)
+  currentLine = { file: file.path, line: place.line }
+  render()
+  revealTarget({ kind: 'lines', path: file.path, side: side === 'LEFT' ? 'old' : 'new', line: place.line, endLine: place.line })
 }
 function revealTarget(ref: AnchorRef) {
   const behavior = scrollBehavior()
@@ -1606,7 +1657,7 @@ function revealTarget(ref: AnchorRef) {
     const s = sections.get(ref.path)
     if (!s?.editor || s.host.hidden) return s?.section.scrollIntoView({ block: 'start', behavior })
     const old = ref.side === 'old' && s.split
-    const m = old ? s.sides.oldNos.indexOf(ref.line) + 1 : modelLine(s.sides, ref.line)
+    const m = diffModelLine(s, ref)
     if (!m) return
     const ed = old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()
     const y = s.track.getBoundingClientRect().top - diffEl.getBoundingClientRect().top + diffEl.scrollTop + ed.getTopForLineNumber(m)
@@ -1619,7 +1670,7 @@ cursor = mountCursor({
     if (!review || !sameReview(source, review) || docApi.readOnly) return
     const entries = review.selectionExplanations ?? []
     const previous = entries.find((x) => selectionMarkKey(x) === selectionMarkKey(entry))
-    if (previous?.text === entry.text) return
+    if (previous?.text === entry.text && previous.baseRevision === entry.baseRevision) return
     const next = { ...review, selectionExplanations: previous ? entries.map((x) => x.id === previous.id ? { ...entry, id: previous.id } : x) : [...entries, entry] }
     if (new TextEncoder().encode(serializeReview(next)).length > MAX_REVIEW_BYTES) return flash(t('error.tooBig'), 4000)
     setReview(next)
@@ -1629,8 +1680,8 @@ cursor = mountCursor({
   current,
   walking: () => !!walk,
   walk: () => {
-    const f = walk && review?.findings.find((x) => x.id === walk!.id)
-    return f && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop } : undefined
+    const f = walkFinding()
+    return f && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
   },
   blocked: () => mode.kind === 'finish',
   // A key mode (dismiss, comment, ask) or the inline GitHub box: the person is writing, not reading.

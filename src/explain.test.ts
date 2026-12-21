@@ -1,7 +1,7 @@
 import { REVIEW_EXT } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { liftLiveSteps, openRequests, questionLabel, repeatOf, verifyPlace, walkStops } from './explain'
+import { answerPlaces, citationPlace, citationRevision, liftLiveSteps, openRequests, questionLabel, repeatOf, verifyPlace, walkStops } from './explain'
 import { parseReview, serializeReview, type Finding, type Step } from './format'
 import { setLocale, text as shown } from './i18n'
 
@@ -14,6 +14,57 @@ if (!parsed.ok) throw new Error(parsed.errors.join('\n'))
 const review = parsed.review
 const finding = (id: string) => review.findings.find((f) => f.id === id)!
 const head = (path: string) => review.files.find((f) => f.path === path)?.content?.head
+
+test('citations in a base-side answer use the base, including outside the selected range', () => {
+  assert.deepEqual(answerPlaces('See `cart.ts:4` and `src/cart.ts:20`.', [], [], { path: 'src/cart.ts', ref: 'base', line: 3, endLine: 5 }), [
+    { id: 'base:src/cart.ts:4', kind: 'code', path: 'src/cart.ts', ref: 'base', line: 4, note: 'cart.ts:4', preferred: [{ path: 'cart.ts', ref: 'base' }] },
+    { id: 'base:src/cart.ts:20', kind: 'code', path: 'src/cart.ts', ref: 'base', line: 20, note: 'src/cart.ts:20', resolveSuffix: true }
+  ])
+  const github = { url: 'https://github.com/o/r/pull/1', owner: 'o', repo: 'r', number: 1, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
+  assert.equal(citationRevision({ ...review, github }, 'base'), `the merge base of ${'b'.repeat(40)} and ${'a'.repeat(40)}`)
+  assert.equal(citationRevision({ ...review, github: { ...github, mergeBase: 'c'.repeat(40) } }, 'base'), `commit ${'c'.repeat(40)}`)
+})
+
+test('a short citation follows the full path and base side of its matching step', () => {
+  assert.deepEqual(citationPlace('cart.ts', 10, [], [{ id: 'step', kind: 'code', path: 'src/cart.ts', ref: 'base', line: 10, note: 'Before the change' }]), {
+    path: 'src/cart.ts', line: 10, ref: 'base', note: 'Before the change', preferred: [{ path: 'cart.ts', ref: 'head' }]
+  })
+})
+
+test('a citation keeps the matching step’s unconfirmed state', () => {
+  const steps: Step[] = [{ id: 'step', kind: 'code', path: 'src/cart.ts', ref: 'head', line: 10, note: 'Earlier revision', unconfirmed: true }]
+  assert.deepEqual(citationPlace('src/cart.ts', 10, [{ path: 'src/cart.ts' }], steps), {
+    path: 'src/cart.ts', ref: 'head', line: 10, note: 'Earlier revision', unconfirmed: true
+  })
+})
+
+test('a base citation can use the selected renamed file’s previous path', () => {
+  assert.deepEqual(citationPlace('src/old.ts', 10, [{ path: 'src/new.ts', previousPath: 'src/old.ts' }], [],
+    { path: 'src/new.ts', ref: 'base', line: 9, endLine: 11 }), {
+    path: 'src/new.ts', line: 10, ref: 'base', note: 'src/old.ts:10'
+  })
+})
+
+test('diagram citations keep spaces within the same path used in the walkthrough', () => {
+  const diagram = '```mermaid\nflowchart LR\n A["src/my file.ts:4"] --> B["Read from src/cart.ts:10"]\n```'
+  assert.deepEqual(answerPlaces(diagram, []).map((s) => s.kind === 'code' && [s.path, s.preferred?.[0]?.path]), [
+    ['file.ts', 'src/my file.ts'], ['src/cart.ts', 'Read from src/cart.ts']
+  ])
+})
+
+test('diagram labels with a shared suffix keep both full paths in order', () => {
+  const text = '```mermaid\nflowchart LR\n A["src/my dir/file.ts:5"] --> B["src/other dir/file.ts:5"]\n```'
+  assert.deepEqual(answerPlaces(text, []).map((step) => step.id), ['head:src/my dir/file.ts:5', 'head:src/other dir/file.ts:5'])
+})
+
+test('a unique short citation of a deleted file tries the exact head path before the deleted base path', () => {
+  assert.deepEqual(citationPlace('cart.ts', 10, [{ path: 'src/cart.ts', status: 'deleted' }]), {
+    path: 'cart.ts', line: 10, ref: 'head', note: 'cart.ts:10', resolveSuffix: true, deletedFallback: 'src/cart.ts'
+  })
+  assert.deepEqual(citationPlace('./cart.ts', 10, [{ path: 'src/cart.ts', status: 'deleted' }]), {
+    path: 'cart.ts', line: 10, ref: 'head', note: 'cart.ts:10'
+  })
+})
 
 test('stops: claim on the finding, then the code step, then each trace hop', () => {
   const stops = walkStops(finding('post-not-idempotent'))

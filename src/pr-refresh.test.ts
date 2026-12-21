@@ -88,12 +88,16 @@ test('an explanation and an exact edit move with the code they name; where it ch
     code('changed', 1)
   ]
   // On another file than the finding's: each place follows its own.
-  const f = finding({ file: 'b.ts', line: 1, quote: 'same', edits: [{ path: 'a.ts', line: 2, before: 'bad()', after: 'good()' }, { path: 'a.ts', line: 1, before: 'x', after: 'y' }], explain: { steps, requests: [], answers: [{ id: 'a1', choice: 'why', at: 't', steps: [code('live', 2)] }] } })
+  const f = finding({ file: 'b.ts', line: 1, quote: 'same', edits: [{ path: 'a.ts', line: 2, before: 'bad()', after: 'good()' }, { path: 'a.ts', line: 1, before: 'x', after: 'y' }], explain: { steps, requests: [], answers: [{ id: 'a1', choice: 'why', at: 't', answer: 'Read `a.ts:2`', steps: [code('live', 2)] }] } })
   const next = { ...fresh, files: [file('a.ts', ['new', 'X', 'bad()']), file('b.ts', ['same'])] } as Review
   // `bad()`'s line above changed with it here, so its place is taken from a diff that keeps both.
-  const kept = carryReview({ ...old, findings: [f] }, fresh).review.findings[0]!
+  const carried = parseReview(serializeReview(carryReview({ ...old, findings: [f] }, fresh).review))
+  if (!carried.ok) throw new Error(carried.errors.join('\n'))
+  const kept = carried.review.findings[0]!
   assert.deepEqual(kept.explain!.steps.map((s) => (s.kind === 'code' ? s.line : s.kind === 'trace' ? s.hops.map((h) => [h.line, h.endLine]) : 0)), [3, [[3, undefined], [201, 203], [2, undefined], [2, undefined]], 2])
   assert.equal((kept.explain!.answers![0]!.steps[0] as { line: number }).line, 3)
+  assert.equal(kept.explain!.answers![0]!.citationsStale, true)
+  assert.equal(kept.explain!.answers![0]!.answer, 'Read `a.ts:2`')
   assert.deepEqual(kept.edits!.map((e) => e.line), [3, 2])
   const gone = carryReview({ ...old, findings: [f] }, next).review.findings[0]!
   assert.deepEqual(gone.edits!.map((e) => [e.line, e.unconfirmed]), [[2, true], [1, true]])

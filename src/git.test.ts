@@ -104,8 +104,29 @@ test('git show tells a file that is not at the ref from one git could not read; 
     await git('commit', '-qm', 'odd names')
     assert.equal(await gitShow(root, 'HEAD', '\\odd.ts'), 'odd\n')
     await assert.rejects(gitShow(root, 'HEAD', 'nope.ts'), /git\.noPath/)
-    await assert.rejects(gitShow(root, 'HEAD', 'big.txt'), /git show failed: .*maxBuffer/)
+    await assert.rejects(gitShow(root, 'HEAD', 'big.txt'), /git cat-file failed: .*maxBuffer/)
     await assert.rejects(gitShow(root, 'HEAD', '\\..\\x'), /inside the repository/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a shorthand citation resolves only a unique path at the reviewed ref', async () => {
+  const { root, git } = await makeRepo()
+  try {
+    await writeFile(join(root, 'src', 'read.ts'), 'reviewed\n')
+    await mkdir(join(root, 'read.ts'))
+    await writeFile(join(root, 'read.ts', 'unrelated'), 'other text\n')
+    await git('add', '-A')
+    await git('commit', '-qm', 'first citation')
+    const ref = (await git('rev-parse', 'HEAD')).trim()
+    await mkdir(join(root, 'test'))
+    await writeFile(join(root, 'test', 'read.ts'), 'other\n')
+    await git('add', '-A')
+    await git('commit', '-qm', 'second match')
+    assert.equal(await gitShow(root, ref, 'read.ts', true), 'reviewed\n')
+    await assert.rejects(gitShow(root, ref, 'read.ts'), /git\.notFile.*read\.ts/)
+    await assert.rejects(gitShow(root, 'HEAD', 'read.ts', true), /More than one file matches read\.ts/)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

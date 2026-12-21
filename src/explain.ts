@@ -1,7 +1,8 @@
 /** Walkthrough of a finding's explanation, and the check that keeps it honest. Pure: shared by the
  *  editor and its tests. */
-import { type Answer, type AnswerChoice, type CodePlace, type CodeRef, type ExplainRequest, type Finding, fileStatus, type ReviewFile, type Step } from './format'
+import { type Answer, type AnswerChoice, type CitationOrigin, type CodePlace, type CodeRef, type ExplainRequest, type Finding, fileStatus, isRepoPath, placeRef, readHead, type Review, type ReviewFile, type Step } from './format'
 import { coded, t } from './i18n'
+import { parseMarkdown } from './markdown'
 import { codeLine } from './pr-digest'
 
 /** One stop of the walkthrough: a claim, a code step, or one hop of a trace. */
@@ -20,7 +21,7 @@ export type Stop = {
   snippet?: string
   unconfirmed?: true
   symbol?: string
-}
+} & CitationRead & Pick<CitationPlace, 'verification'>
 
 /** The stops in order: the claim points at the finding's own lines, on the old side for a deleted
  *  `file` (its findings sit on its old lines), else the new side.
@@ -31,10 +32,112 @@ export function walkStops(f: Finding, track?: string, file?: Pick<ReviewFile, 's
   const steps = track ? (answerOf(f, track)?.steps ?? []) : (f.explain?.steps ?? [])
   for (const s of steps) {
     if (s.kind === 'claim') stops.push({ key: s.id, stepId: s.id, kind: 'claim', path: f.file, ref: claimRef, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}), note: s.text })
-    else if (s.kind === 'code') stops.push({ key: s.id, stepId: s.id, kind: 'code', path: s.path, ref: s.ref, line: s.line, ...(s.endLine ? { endLine: s.endLine } : {}), note: s.note, ...(s.snippet !== undefined ? { snippet: s.snippet } : {}), ...(s.unconfirmed ? { unconfirmed: true } : {}) })
+    else if (s.kind === 'code') stops.push({ ...s, key: s.id, stepId: s.id })
     else s.hops.forEach((h, i) => stops.push({ ...h, key: `${s.id}#${i}`, stepId: s.id, kind: 'hop', hop: i }))
   }
   return stops
+}
+
+export function answerRefs(text: string, code = false) {
+  const quoted = code && /^([^:\r\n]+?):(\d+)(?=\s*$|[-–]\d+$)/u.exec(text)
+  const matches = quoted ? [quoted] : [...text.matchAll(/(?<![\p{L}\p{N}_./:-])(?:\.\/)?((?:[\p{L}\p{N}_.-]|\[[\p{L}\p{N}_.-]+\])+(?:\/(?:[\p{L}\p{N}_.-]|\[[\p{L}\p{N}_.-]+\])+)*):(\d+)(?![\p{L}\p{N}_])/gu)]
+  return matches
+    .filter((m) => isRepoPath(m[1]) && Number(m[2]) > 0 && Number.isSafeInteger(Number(m[2])))
+    .map((m) => ({ text: m[0], at: m.index!, path: m[0].startsWith('./') && !m[1].startsWith('./') ? './' + m[1] : m[1], line: Number(m[2]) }))
+}
+
+/** A label can contain prose and citations. A path-shaped label keeps spaces inside the path. */
+export function diagramRefs(label: string): (ReturnType<typeof answerRefs>[number] & { pathHint?: string })[] {
+  let offset = 0
+  return label.split(/(<br\s*\/?\s*>|\r?\n)/gi).flatMap((row, i) => {
+    const start = offset
+    offset += row.length
+    if (i % 2) return []
+    const [whole] = answerRefs(row.trim(), true)
+    const refs = answerRefs(row)
+    if (whole && refs.length === 1 && refs[0].path !== whole.path) {
+      return [{ ...refs[0], text: whole.text, at: start + row.indexOf(whole.text), pathHint: whole.path }]
+    }
+    return refs.map((ref) => ({ ...ref, at: start + ref.at }))
+  })
+}
+
+export function mermaidSourceRefs(source: string) {
+  let offset = 0
+  return source.split('"').flatMap((part, i) => {
+    const start = offset
+    offset += part.length + 1
+    return (i % 2 ? diagramRefs(part) : answerRefs(part)).map((ref) => ({ ...ref, at: start + ref.at }))
+  })
+}
+
+export type { CitationOrigin } from './format'
+export function questionOrigin(q?: Pick<ExplainRequest, 'origin' | 'text'>): CitationOrigin | undefined {
+  if (q?.origin) return q.origin
+  const text = q?.text ?? ''
+  const fence = text.indexOf('\n```')
+  const line = fence >= 0 ? text.slice(0, fence).split('\n').at(-1) : undefined
+  const location = line?.endsWith(' base') ? placeRef(line.slice(0, -5)) : undefined
+  return location ? { ...location, ref: 'base' } : undefined
+}
+type CitationRead = { resolveSuffix?: true; deletedFallback?: string; preferred?: Pick<CodePlace, 'path' | 'ref'>[] }
+export type CitationPlace = CodePlace & CitationRead & { verification?: Pick<CodePlace, 'line' | 'endLine' | 'snippet'> }
+
+/** The commit whose line numbers the agent should use for an answer. */
+export function citationRevision(r: Review, ref: CodeRef): string | undefined {
+  const head = r.github?.headSha ?? readHead(r.repo)
+  if (ref === 'head') return head ? `commit ${head}` : undefined
+  const merge = r.github?.mergeBase ?? r.repo?.mergeBase
+  if (merge) return `commit ${merge}`
+  const base = r.github?.baseSha ?? r.repo?.base
+  return base && head ? `the merge base of ${base} and ${head}` : undefined
+}
+
+export function citationPlace(path: string, line: number, files: ReviewFile[], steps: Step[] = [], origin?: CitationOrigin, pathHint?: string): CitationPlace {
+  const exactPath = path.startsWith('./')
+  path = path.replace(/^\.\//, '')
+  const ref = origin?.ref ?? 'head'
+  const prefer = (place: CitationPlace) => {
+    const exact = [pathHint, !file && !exactPath && place.path.endsWith('/' + path) ? path : undefined]
+      .flatMap((path) => path ? [{ path, ref }] : [])
+    return exact.length ? { ...place, preferred: exact } : place
+  }
+  const file = files.find((f) => f.path === path)
+  const covered = steps.flatMap((s) => s.kind === 'trace' ? s.hops : s.kind === 'code' ? [s] : [])
+    .filter((s) => s.line <= line && line <= (s.endLine ?? s.line))
+  const matches = file || exactPath ? [] : covered.filter((s) => s.path.endsWith('/' + path))
+  const place = covered.find((s) => s.path === path) ?? (matches.length === 1 ? matches[0] : undefined)
+  if (place) return prefer({
+    path: place.path, line, ref: place.ref, note: place.note,
+    ...(place.unconfirmed ? { unconfirmed: true } : {}),
+    ...(place.snippet !== undefined || place.endLine !== undefined ? { verification: { line: place.line, endLine: place.endLine, snippet: place.snippet } } : {})
+  })
+  const previousPath = origin?.ref === 'base' ? files.find((f) => f.path === origin.path)?.previousPath : undefined
+  if (origin && (origin.path === path || previousPath === path || (!file && !exactPath && origin.path.endsWith('/' + path))) &&
+      origin.line <= line && line <= (origin.endLine ?? origin.line)) {
+    return prefer({ path: origin.path, ref: origin.ref, line, note: `${path}:${line}` })
+  }
+  const suffix = file || exactPath ? [] : files.filter((f) => f.path.endsWith('/' + path))
+  if (file && fileStatus(file) === 'deleted') return prefer({ path, line, ref: 'base', note: `${path}:${line}` })
+  const deleted = suffix.length === 1 && fileStatus(suffix[0]) === 'deleted' ? suffix[0].path : undefined
+  return prefer({ path, line, ref, note: `${path}:${line}`, ...(!file && !exactPath ? { resolveSuffix: true } : {}), ...(deleted && ref === 'head' ? { deletedFallback: deleted } : {}) })
+}
+
+export function answerPlaces(text: string, files: ReviewFile[], steps: Step[] = [], origin?: CitationOrigin): (Step & CitationRead)[] {
+  if (steps.length) return steps
+  const places = new Map<string, Step & CitationRead>()
+  for (const block of parseMarkdown(text)) {
+    const refs: ReturnType<typeof diagramRefs> = block.kind === 'code' ? block.lang.toLowerCase() === 'mermaid'
+      ? mermaidSourceRefs(block.text)
+      : answerRefs(block.text)
+      : (block.kind === 'list' ? block.items.flat() : block.inline).flatMap((p) => p.t === 'link' ? [] : answerRefs(p.text, p.t === 'code'))
+    for (const ref of refs) {
+      const place = citationPlace(ref.path, ref.line, files, [], origin, ref.pathHint)
+      const id = `${place.ref}:${ref.pathHint ?? place.path}:${place.line}`
+      if (!places.has(id)) places.set(id, { ...place, id, kind: 'code' })
+    }
+  }
+  return [...places.values()]
 }
 
 export const answersOf = (f: Finding): Answer[] => f.explain?.answers ?? []
