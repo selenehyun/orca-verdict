@@ -452,6 +452,11 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
     const shown = live?.requestId === requestId
     if (shown) cursor?.thinking(false)
     const l = shown ? live! : asked
+    if (l.recorded && !openOrAnswered(l)) {
+      if (shown) live = undefined
+      record(l, true)
+      return render()
+    }
     if (!r.verdict) {
       if (!shown) return
       record(l)
@@ -461,11 +466,6 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
     if (!review!.findings.some((x) => x.id === l.id)) {
       record(l)
       if (shown) live = undefined
-      return render()
-    }
-    if (l.recorded && !openOrAnswered(l)) {
-      if (shown) live = undefined
-      record(l, true)
       return render()
     }
     const answer: Answer = { ...newAnswer(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
