@@ -431,7 +431,7 @@ function commentSentences(text: string): string[] {
     .replace(/\b(?:e\.g\.|i\.e\.)/gi, (abbreviation) => 'x'.repeat(abbreviation.length))
   const parts: string[] = []
   let start = 0
-  for (const boundary of prose.matchAll(/(?<=[!?。！？])|(?<=\.)(?=\s|[가-힣])|\n+/g)) {
+  for (const boundary of prose.matchAll(/(?<=[!?。！？])|(?<=\.)(?=\s|[가-힣])|\n[ \t\r]*\n/g)) {
     parts.push(text.slice(start, boundary.index))
     start = boundary.index + boundary[0].length
   }
@@ -447,6 +447,8 @@ const commentQuestion = '이 경우도 처리할 수 있을까요?'
 
 /** Give the PR author the case, impact and next step. Card titles and basis links may require private review context. */
 export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id]): string {
+  const quotedIdentifiers = new Set(f.quote?.match(/[\w$]+/g))
+  const isReviewId = (word: string) => findingIds.includes(word) && !quotedIdentifiers.has(word)
   const privateSource = (text: string) => privateCommentSource.test(text) || text.toLowerCase().includes(reviewExtension) || text.toLowerCase().includes(`.dev${reviewExtension.slice(1)}`)
   const publicText = (text: string) => {
     if (patchLine.test(text) || /^ {0,3}(?:`{3,}|~{3,})/m.test(text) || privateSource(text)) return false
@@ -455,16 +457,16 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id])
       .replace(inlineCommentCode, (code) => {
         const identifier = code.replace(/^`+|`+$/g, '')
         const source = /^[\w$.]+$/.test(identifier) || /[(){}[\]=<>+*?&|]/.test(identifier)
-        return source && !(identifier.match(/[\w-]+/g) ?? []).some((word) => findingIds.includes(word)) ? ' '.repeat(code.length) : code
+        return source && !(identifier.match(/[\w-]+/g) ?? []).some(isReviewId) ? ' '.repeat(code.length) : code
       })
-      .replace(/\b(?:\w+(?:\.\w+)+\b(?![.:/\w-])|\w+(?=\())/g, (token, at, source) => source[at - 1] === '/' || findingIds.includes(token) ? token : ' ')
-    return !privateCommentContext.test(prose) && !(prose.match(/[\w-]+/g) ?? []).some((word) => findingIds.includes(word))
+      .replace(/\b(?:\w+(?:\.\w+)+\b(?![.:/\w-])|\w+(?=\())/g, (token, at, source) => source[at - 1] === '/' || isReviewId(token) ? token : ' ')
+    return !privateCommentContext.test(prose) && !(prose.match(/[\w-]+/g) ?? []).some(isReviewId)
   }
   const draft = f.commentDraft
   if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && publicText(draft)) return draft
   const firstPublicSentence = (field?: string) => {
-    const text = field?.replace(commentCodeBlock, '').split('\n').filter((line) => !patchLine.test(line)).join('\n')
-    const sentence = text && !privateSource(text) && commentSentences(text).find(publicText)
+    const text = field?.replace(commentCodeBlock, '')
+    const sentence = text && !patchLine.test(text) && !privateSource(text) && commentSentences(text).find(publicText)
     return sentence && (/[.!?。！？]$/.test(sentence) ? sentence : `${sentence}.`)
   }
   const result: string[] = []
