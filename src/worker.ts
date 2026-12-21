@@ -6,7 +6,7 @@ import type { OrcaWorkerApi, PanelRequestContext, PanelsApi } from 'orca/worker'
 import type { JsonValue } from 'orca/host'
 import { sameReview } from './merge'
 import { createHash, randomUUID } from 'node:crypto'
-import { access, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { access, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { constants } from 'node:fs'
 import { homedir } from 'node:os'
@@ -143,6 +143,8 @@ async function importReport(ws: Workspace, file: string): Promise<{ rel: string;
 /** Orca starts the manifest's MCP server without a plugin path, so its launcher reads this file to find mcp/server.mjs. */
 export const MCP_POINTER = join(homedir(), MCP_POINTER_PATH)
 async function recordMcpServer(): Promise<void> {
+  // A source checkout never redirects the installed MCP server, including a linked Git worktree.
+  if (await lstat(fileURLToPath(new URL('../.git', import.meta.url))).catch(() => undefined)) return
   await mkdir(join(homedir(), DATA_DIR), { recursive: true })
   await writeAtomic(MCP_POINTER, fileURLToPath(new URL('../mcp/server.mjs', import.meta.url)))
 }
@@ -168,7 +170,8 @@ function editorPanels(panels: PanelsApi): PanelsApi {
 
 export default function activate(host: OrcaWorkerApi): void {
   const orca = { ...host, panels: editorPanels(host.panels) }
-  recordMcpServer().catch((e: Error) => console.warn(`${MCP_NAME}: could not write ${MCP_POINTER}: ${e.message}`))
+  // Orca's plugin host supplies the profile path on Node and Bun. Its test runner sets ORCA_PLUGIN_TEST_ROOT.
+  if (process.env.ORCA_USER_DATA_PATH && !process.env.ORCA_PLUGIN_TEST_ROOT && !process.env.VERDICT_SKIP_MCP_POINTER && MCP_POINTER_PATH) void recordMcpServer().catch((e: Error) => console.warn(`${MCP_NAME}: could not write ${MCP_POINTER}: ${e.message}`))
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
   const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string) => tabWs(panel) }

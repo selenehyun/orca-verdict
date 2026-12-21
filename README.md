@@ -19,7 +19,7 @@ orca plugin install selenehyun/orca-verdict
 
 Orca selects the newest release tag. Verdict runs a worker, a custom editor and an MCP server, so Orca shows the access it would grant and prints the command to run with `--approve`. Review that access before running the printed command. The fingerprint belongs to the selected release and changes with each version.
 
-After you approve it, leave the plugin enabled. Then start a new agent session, or restart one, so that the agent gets the `verdict` MCP server.
+After you approve it, leave the plugin enabled. Then start a fresh agent terminal in that workspace so the agent gets the `verdict` MCP server.
 
 ## Requirements
 
@@ -124,7 +124,7 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 
 ## How the MCP server is found
 
-Orca starts a plugin's MCP server with the manifest's `command` and `args`, unchanged, in the agent's working directory. It does not fill in the plugin's folder. So each time Verdict's worker starts, it writes the absolute path of its `mcp/server.mjs` to `~/.verdict/mcp-server`. The manifest's `node -e` launcher reads that file. If the file is missing, the launcher exits with a message that tells you to enable the plugin once. Verdict Dev uses its own pointer at `~/.verdict-dev/mcp-server`.
+The installed Verdict worker writes its server path to `~/.verdict/mcp-server` when Orca starts it. Verdict Dev's generated manifest points straight to its own server. If a Claude session is missing the server, enable it for Claude and the workspace in Orca's MCP Servers settings, start a fresh Claude terminal there, and check `/mcp` before refreshing **Review skills**.
 
 ## Developing Verdict
 

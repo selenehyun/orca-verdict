@@ -653,7 +653,7 @@ export const ko: Catalog = {
   'skills.waitFocus': "{workspace} 워크스페이스를 열면 이어서 해요",
   'skills.running': "스킬을 실행하는 중이에요",
   'skills.otherReview': "탭에 이제 다른 리뷰나 파일이 있어서 스킬을 보내지 않았어요",
-  'skills.askedBefore': "조금 전에 에이전트에게 스킬 목록을 요청했어요. 새로고침하면 다시 요청해요.",
+  'skills.mcpHelp': "{server}가 없다면 Orca의 MCP 서버 설정에서 이 에이전트와 워크스페이스에 켜세요. 여기서 새 터미널을 열고 Claude Code의 /mcp에서 연결을 확인한 뒤 새로고침하세요.",
   'skills.noSession': "열린 에이전트 세션이 없어요. 에이전트를 먼저 열면 스킬 목록을 보내요.",
   'skills.sent': "{agent}에게 {name}을(를) 보냈어요",
   'skills.cancel': "남은 스킬 취소",

@@ -124,7 +124,8 @@ export const askSkillsPrompt = (path: string, session: string, workspace?: strin
   [
     '[Verdict] List the review skills you can invoke in this session: built-in, user, project and plugin skills that review code (code review, security review, simplify, ...), only ones you can actually run.',
     `Report them with the ${MCP_NAME} MCP tool review_skills_report { ${at(path, workspace)}, session: "${session}", skills: [{ name, description }] } (name as you invoke it; description one line, in the user's language).`,
-    'Do not run any of them now and do not reply otherwise.'
+    `If review_skills_report is missing, tell the user in their language: In Orca Settings → MCP Servers, enable ${MCP_NAME} for this agent and workspace. Start a fresh agent terminal from this Orca workspace. In Claude Code, confirm ${MCP_NAME} is connected with /mcp. Then return to Review skills and click Refresh. Use only the server named here for this file.`,
+    'Do not run any skills. If the report succeeds, no chat reply is needed.'
   ].join(' ')
 
 /** After a typed /name finished: its report goes into the review, then review_skill_done. */

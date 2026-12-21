@@ -653,7 +653,7 @@ export const zh: Catalog = {
   'skills.waitFocus': "打开 {workspace} 工作区后继续",
   'skills.running': "技能仍在运行",
   'skills.otherReview': "标签页现在显示的是另一份评审或文件，因此没有发送技能",
-  'skills.askedBefore': "刚刚已向智能体请求技能列表。刷新可再次请求。",
+  'skills.mcpHelp': "如果缺少 {server}，请在 Orca 的 MCP 服务器设置中为此代理和工作区启用它。在此打开新终端，在 Claude Code 中用 /mcp 检查连接，然后点击刷新。",
   'skills.noSession': "没有打开的智能体会话。先打开智能体，它会发送技能列表。",
   'skills.sent': "已将 {name} 发送给 {agent}",
   'skills.cancel': "取消其余",
