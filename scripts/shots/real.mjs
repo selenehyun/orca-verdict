@@ -206,6 +206,33 @@ if (process.argv[5] === 'readme') {
 }
 await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
 await sleep(4000)
+if (process.argv[5] === 'step-selection') {
+  await key('e', 'KeyE')
+  await sleep(2200)
+  const selectedAt = await ev(`(() => {
+    const claim = document.querySelector('.claim-line[data-anchor=\"walk.claim\"]')
+    const text = claim && [...claim.childNodes].find(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())
+    if (!text) throw new Error('Walkthrough note missing')
+    document.activeElement.blur()
+    getSelection().setBaseAndExtent(text, 0, text, text.length)
+    return performance.now()
+  })()`)
+  if (!selectedAt) throw new Error('Could not select walkthrough text')
+  for (let i = 0; i < 80; i++) {
+    if (await ev("!!document.querySelector('.ac-selection [aria-busy=false]')")) break
+    await sleep(200)
+  }
+  const proof = await ev(`({
+    ready: window.__log.find(e => e.directorReady)?.directorReady,
+    calls: window.__log.filter(e => e.plan === 'select'),
+    text: document.querySelector('.ac-selection [aria-busy=false]')?.textContent
+  })`)
+  if (!proof?.ready || proof.ready <= selectedAt || proof.calls.length !== 1 || !proof.calls[0].selectionId || proof.calls[0].at < proof.ready || !proof.text?.startsWith('수량을 0 이상으로')) {
+    throw new Error('Walkthrough selection did not get one answer after warm-up: ' + JSON.stringify(proof) + '\n' + JSON.stringify(await ev('window.__log.slice(-14)')))
+  }
+  console.log('PASS: one walkthrough explanation after a 9 s warm-up and 3 s answer')
+  process.exit(0)
+}
 if (process.argv[5] === 'direction') {
   const { writeFileSync } = await import('node:fs')
   execFileSync('npx', ['-y', 'esbuild@0.28.2', 'editor/cursor/renderer.ts', '--bundle', '--format=esm', `--outfile=${join(OUT, 'direction.mjs')}`], { cwd: root, stdio: 'inherit' })
