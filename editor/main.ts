@@ -1,6 +1,6 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
-import { type Decision, DISMISS_REASONS, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, readHead, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
+import { type Decision, DISMISS_REASONS, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
@@ -1587,9 +1587,9 @@ cursor = mountCursor({
   saveExplanation(entry, source) {
     if (!review || !sameReview(source, review) || docApi.readOnly) return
     const entries = review.selectionExplanations ?? []
-    const previous = entries.find((x) => x.id === entry.id)
+    const previous = entries.find((x) => selectionMarkKey(x) === selectionMarkKey(entry))
     if (previous?.text === entry.text) return
-    const next = { ...review, selectionExplanations: previous ? entries.map((x) => x.id === entry.id ? entry : x) : [...entries, entry] }
+    const next = { ...review, selectionExplanations: previous ? entries.map((x) => x.id === previous.id ? { ...entry, id: previous.id } : x) : [...entries, entry] }
     if (new TextEncoder().encode(serializeReview(next)).length > MAX_REVIEW_BYTES) return flash(t('error.tooBig'), 4000)
     setReview(next)
   },

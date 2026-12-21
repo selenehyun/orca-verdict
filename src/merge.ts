@@ -1,6 +1,6 @@
 // Three-way merge of a review by id: the editor's outside-write merge (editor/sync.ts) and the worker's
 // direct write at hand-off (src/handoff.ts) use the same rules.
-import { type Answer, type Finding, type Fix, type GithubSource, parseReview, type Review, type ReviewFile, SENDS, serializeReview, type Step, textTag } from './format'
+import { type Answer, type Finding, type Fix, type GithubSource, parseReview, type Review, type ReviewFile, SENDS, serializeReview, type Step, textTag, uniqueSelectionMarks } from './format'
 import { carryReview, type Held, samePr, sized } from './gh-model'
 import { judgedAs, outlasts, putBack, time, tookBack, unchanged } from './decisions'
 
@@ -227,7 +227,7 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean, 
     ...(moved ? { files: mine.files, github: mine.github, ...(mine.repo && !same(mine.repo, base.repo) ? { repo: mine.repo } : {}), ...(mine.title !== base.title ? { title: mine.title } : {}), ...(mine.summary !== base.summary ? { summary: mine.summary } : {}) } : {}),
     status: mine.status !== base.status ? mine.status : outside.status,
     notes: unionById(base.notes, outside.notes, mine.notes),
-    ...(selectionExplanations.length ? { selectionExplanations } : {}),
+    ...(selectionExplanations.length ? { selectionExplanations: uniqueSelectionMarks(selectionExplanations) } : {}),
     findings
   }
   // Read at the commits the disk's review names still; else they are read again (editor/main.ts show).

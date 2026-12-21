@@ -379,6 +379,7 @@ export const ja: Catalog = {
   'cue.ref': '言及箇所: {place}',
   'select.explanation': '選択範囲の説明',
   'select.reading': '読み取り中…',
+  'select.explainAgain': 'もう一度説明',
   'select.retry': '再試行',
   'select.trace': 'なぜここにある？',
   'select.noHistory': '履歴が見つかりませんでした',

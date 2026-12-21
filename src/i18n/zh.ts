@@ -379,6 +379,7 @@ export const zh: Catalog = {
   'cue.ref': '提到的位置：{place}',
   'select.explanation': '选区说明',
   'select.reading': '读取中…',
+  'select.explainAgain': '重新解释',
   'select.retry': '重试',
   'select.trace': '为什么在这里？',
   'select.noHistory': '未找到历史记录',
