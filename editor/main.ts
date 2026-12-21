@@ -1005,9 +1005,11 @@ export function render() {
   slots.hint.replaceChildren(...renderBrief(r), ...banners, ...lostBoxes(r), ...(changed ? [...recovery, ...(choices.length ? refused : [])] : refused), ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
   const side = panel.render(r)
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
-  renderDiff(r)
-  updateQuestionFeedback()
+  const returningFromWalk = !!diffEl.hidden
   renderWalk()
+  // Monaco needs the visible diff width before swapping models or laying out its zones.
+  if (!diffEl.hidden) renderDiff(r, returningFromWalk)
+  updateQuestionFeedback()
   slots.bar.replaceChildren(renderBar())
   slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
@@ -1425,7 +1427,7 @@ new ResizeObserver(() => {
     if (!innerWidth) return void ((wasHidden = true), composed(), released())
     if (review && listState().collapsed !== document.body.classList.contains('list-collapsed')) render()
     for (const s of sections.values()) fitHeight(s)
-    walkEditor?.layout()
+    if (!walkEl.hidden) walkEditor?.layout()
     if (wasHidden && !restore) putBack(shownAt)
     wasHidden = false
   })

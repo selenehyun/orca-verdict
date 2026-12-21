@@ -79,7 +79,7 @@ const opensItself = (r: Review, path: string) => autoOpen(r) || !r.files.some((f
 export const fileFolded = (r: Review, path: string) =>
   autoOpen(r) ? folded.has(path) : !r.findings.some((f) => f.file === path) && (opensItself(r, path) ? folded.has(path) : !expanded.has(path))
 
-export function renderDiff(r: Review) {
+export function renderDiff(r: Review, returning = false) {
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
   const files = filesShown(r)
@@ -117,6 +117,10 @@ export function renderDiff(r: Review) {
       if (s.sig !== sig || !s.editor || s.drawn !== file.hunks) updateEditor(s, file, r, news)
       s.sig = sig
       s.drawn = file.hunks
+      if (returning) {
+        revealAnchors(s, file.path)
+        fitHeight(s)
+      }
     }
   })
   for (const [path, s] of sections)
@@ -498,7 +502,8 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
 
 export function fitHeight(s: Section) {
   const ed = s.editor
-  if (!ed || !innerWidth) return // 0 wide: Orca hides the tab (display:none); laid out again when shown
+  const width = s.host.clientWidth
+  if (!ed || !width) return // Preserve the last layout while the diff or tab is hidden.
   const mod = ed.getModifiedEditor().getContentHeight()
   const content = s.split ? Math.max(mod, ed.getOriginalEditor().getContentHeight()) : mod
   const stick = Math.max(0, s.head.offsetHeight - DIFF_PAD)
@@ -506,7 +511,7 @@ export function fitHeight(s: Section) {
   if (s.track.style.height !== `${content}px`) s.track.style.height = `${content}px`
   if (s.host.style.height !== `${height}px`) s.host.style.height = `${height}px`
   s.host.style.top = `${stick}px`
-  ed.layout({ width: s.host.clientWidth, height })
+  ed.layout({ width, height })
   syncScroll(s)
   // Right after opening, card heights settle over a few frames: keep the current card (or, on a return, the
   // place the person left) in view meanwhile.
@@ -577,7 +582,7 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
 /** Focus view hides unchanged stretches; a cursor on a line keeps it shown, so put one on every line
  *  a finding or note points at (cursors are hidden by CSS). */
 function revealAnchors(s: Section, path: string) {
-  if (!focusMode || !s.editor || !review) return
+  if (!focusMode || !s.editor || !review || !s.host.clientWidth) return
   const lines = [...review.findings.filter((f) => f.file === path).flatMap((f) => [f.line, f.endLine ?? f.line]), ...review.notes.filter((n) => n.file === path).map((n) => n.line)]
     .map((no) => modelLine(s.sides, no))
     .filter((x): x is number => !!x)
