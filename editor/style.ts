@@ -389,20 +389,18 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 /* Finish summary */
 .overlay { position: fixed; inset: 0; background: color-mix(in srgb, var(--orca-background) 70%, transparent); display: grid; place-items: center; z-index: 10; }
 .summary { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); }
-.summary h2 { margin: 0 0 16px; font-size: 13px; }
-.summary-counts { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; font-variant-numeric: tabular-nums; }
-.summary-counts > span { white-space: nowrap; }
-.summary-counts .separator { color: var(--orca-muted-foreground); margin-right: 8px; }
-.summary-counts .caution { color: var(--tone-caution); font-weight: 600; }
-.summary-warnings { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }
-.summary-warnings summary, .summary .undecided-jump { padding: 4px 0; cursor: pointer; }
-.summary .undecided-jump { color: var(--tone-caution); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
-.summary .undecided-jump:hover { color: var(--orca-foreground); }
-.summary-warnings .hint { margin: 4px 0 0; }
-.summary-files { max-height: min(180px, 32dvh); overflow: auto; overscroll-behavior: contain; padding: 2px 4px; }
-.summary-files fieldset { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; border: 0; padding: 3px 0 8px; margin: 0; }
+.summary h2 { margin: 0 0 8px; font-size: 15px; }
+.summary-counts { display: flex; align-items: baseline; gap: 8px; color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; }
+.summary-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--orca-primary); }
+.summary-remaining { display: grid; gap: 8px; border-top: 1px solid var(--orca-border); margin-top: 16px; padding-top: 16px; }
+.summary-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-variant-numeric: tabular-nums; }
+.summary details > summary { width: fit-content; color: var(--orca-muted-foreground); font-size: 12px; cursor: pointer; }
+.summary details > summary:hover { color: var(--orca-foreground); }
+.summary-files { max-height: 160px; overflow: auto; overscroll-behavior: contain; margin-top: 8px; padding: 8px; background: var(--orca-card); border-radius: var(--orca-radius); }
+.summary-files fieldset { display: grid; justify-items: start; gap: 4px; min-width: 0; border: 0; padding: 4px 0 8px; margin: 0; }
 .summary-files legend { font-size: 11px; color: var(--orca-muted-foreground); overflow-wrap: anywhere; }
-.summary-files .btn { max-width: 100%; height: auto; min-height: var(--ctl-h-sm); white-space: normal; overflow-wrap: anywhere; }
+.summary-files .btn { max-width: 100%; height: auto; min-height: var(--ctl-h-sm); white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.summary .warn { background: var(--orca-card); margin: 8px 0 0; }
 @media (max-width: 520px) {
   .summary { padding: 16px; }
   .bar:has([data-anchor="bar.nextUnchecked"]) .st { display: none; }
@@ -430,7 +428,9 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .cost-pop td.model { color: var(--orca-muted-foreground); } .cost-pop td.usd { font-weight: 600; }
 .cost-pop .warm { font-size: 11px; color: var(--orca-muted-foreground); }
 .cost-pop .hint { margin: 8px 0 0; font-size: 11px; color: var(--orca-muted-foreground); max-width: 46ch; }
-.summary .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.summary .actions { display: flex; flex-wrap: wrap; gap: 16px; justify-content: flex-end; margin-top: 16px; }
+.summary .primary { min-height: 32px; }
+.summary .send-review:disabled { opacity: .45; }
 .error { padding: 24px; overflow: auto; } .error li { font-family: var(--code-font); }
 /* GitHub PR sync (editor/github.ts). Threads are people's comments, not agent findings: a neutral rail, no
    severity colour, the author first. */

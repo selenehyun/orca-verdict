@@ -558,7 +558,7 @@ export function openMode(next: Mode) {
   // Asking or noting counts as acting on the card (the tutorial's "press one now" step passes).
   if (next.kind === 'comment') cursor?.user('decision')
   render()
-  focusBox()
+  if (next.kind !== 'finish') focusBox()
 }
 /** The keyboard goes to the open box, also to one that is back because the box over it closed. */
 export function focusBox() {
@@ -937,16 +937,23 @@ function keepTyping() {
   }
   give(30)
 }
-/** A redraw replaces an open popover and its controls: gives the focus back to the same control (by its skill, its words or
- *  its title), else to the popover itself, never to another one that Space would press. */
+/** Return focus to the same control after a redraw, or to its container if the control disappeared. */
 export function keepPopupFocus(): () => void {
   const was = document.activeElement as HTMLElement | null
-  const pop = was?.closest<HTMLElement>('[role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *)')
+  const pop = was?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *)')
   if (!was || !pop) return () => {}
-  const name = (el: HTMLElement) => el.closest('li')?.querySelector('.skills-name')?.textContent ?? `button:${el.textContent || el.title}`
+  const summary = pop.matches('.summary')
+  const name = (el: HTMLElement) => summary && el.dataset.anchor
+    ? `anchor:${el.dataset.anchor}`
+    : el.closest('li')?.querySelector('.skills-name')?.textContent ?? `button:${el.textContent || el.title}`
   return () => {
+    if (was.isConnected) return was.focus()
     const now = document.querySelector<HTMLElement>(`.${pop.classList[0]}`)
-    ;(was.isConnected ? was : [...(now?.querySelectorAll<HTMLElement>('button, input') ?? [])].find((x) => name(x) === name(was)) ?? now)?.focus()
+    const controls = summary ? 'button:not(:disabled), summary' : 'button, input'
+    const next = summary && was.matches('.primary')
+      ? now?.querySelector<HTMLElement>('button.primary:not(:disabled)')
+      : [...(now?.querySelectorAll<HTMLElement>(controls) ?? [])].find((x) => name(x) === name(was))
+    ;(next ?? now)?.focus()
   }
 }
 /** The bottom bar alone, by render()'s rules: it holds the dismiss note. */
@@ -1032,11 +1039,13 @@ export function render() {
   if (!diffEl.hidden) renderDiff(r, returningFromWalk)
   updateQuestionFeedback()
   slots.bar.replaceChildren(renderBar())
+  const openingFinish = mode.kind === 'finish' && !slots.overlay.querySelector('.summary')
   slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
   for (const el of document.body.children) if (el !== slots.overlay) (el as HTMLElement).inert = modal
   refocus()
+  if (openingFinish) slots.overlay.querySelector<HTMLElement>('.summary [data-autofocus]')?.focus()
   keepTyping()
   pushStatus(r)
   cursor?.refresh()

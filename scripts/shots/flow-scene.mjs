@@ -209,7 +209,7 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
   await step('Finish and agent reads handoff', async () => {
     flow.phase('handoff')
     await flow.finish()
-    await press('.summary .actions .primary')
+    await press('.summary .send-review')
     await until(() => !!flow.job(), 'worker never delivered the handoff')
     const answer = await flow.job()
     if (answer.unavailable) return 'not run: ' + answer.unavailable

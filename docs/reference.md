@@ -179,7 +179,7 @@ Unsent text, open boxes, question cards and the chosen verdict belong to one rev
 
 ### 에이전트에게 고치게 하기
 
-**리뷰 완료** shows the decision counts. Jump to the first undecided finding or expand the unchecked files and select a file chip to open its diff. **다음 미확인 파일** continues through the remaining files from the bottom bar. Enter confirms the hand-off when its button has focus, and Esc closes the dialog.
+**리뷰 완료** shows the decision counts. Enter starts with the first undecided finding, then opens the next unchecked file, then sends when both counts are clear. Expand **파일 N개 보기** to choose a specific file. **다음 미확인 파일** continues through the remaining files from the bottom bar. You can also choose **에이전트에게 전달** while items remain. Esc closes the dialog.
 
 **에이전트에게 전달** saves the submitted review before handing the fix to an agent in its workspace, once per submission (and once more on **수정 n건 다시 요청**, below). A save failure appears in the dialog and stops delivery.
 

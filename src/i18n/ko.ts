@@ -281,9 +281,9 @@ export const ko: Catalog = {
   'summary.comments': '댓글',
   'summary.undecided': '판정 전',
   'summary.unseen': '확인하지 않은 파일 {n}개',
-  'summary.canFinish': '확인하지 않아도 완료할 수 있어요',
   'summary.suggested': '제안된 변경 포함 {n}개',
-  'summary.undecidedJump': '판정 전 지적 {n}개 — 첫 지적으로 이동',
+  'summary.undecidedJump': '첫 지적으로 이동',
+  'summary.showFiles': '파일 {n}개 보기',
   'summary.nextUnchecked': '다음 미확인 파일',
 
   'panel.aria': '지적 목록',

@@ -833,6 +833,13 @@ function renderDismiss() {
   return h('div', { class: 'compose' }, input)
 }
 
+function nextUncheckedFile(r: Review, unchecked: string[], after?: string) {
+  if (unchecked.length <= 1) return unchecked[0]
+  const remaining = new Set(unchecked)
+  const at = r.files.findIndex((f) => f.path === after)
+  return r.files.slice(at + 1).find((f) => remaining.has(f.path))?.path ?? unchecked[0]
+}
+
 export function renderBar() {
   const k = (key: string) => h('kbd', {}, key)
   const p = review ? progress(review) : undefined
@@ -840,12 +847,7 @@ export function renderBar() {
   const left = p ? p.total - p.decided : 0
   const opened = currentLine?.file
   const unchecked = review && !currentId && opened && prefs.opened.includes(opened) ? finishSummary(review, new Set(prefs.opened)).unopenedFiles : []
-  let nextUnchecked = unchecked[0]
-  if (review && unchecked.length > 1) {
-    const remaining = new Set(unchecked)
-    const at = review.files.findIndex((f) => f.path === opened)
-    nextUnchecked = review.files.slice(at + 1).find((f) => remaining.has(f.path))?.path ?? nextUnchecked
-  }
+  const nextUnchecked = review && nextUncheckedFile(review, unchecked, opened)
   return h(
     'footer',
     { class: 'bar-wrap', 'data-anchor': 'bar' },
@@ -888,34 +890,51 @@ export function renderSummary(r: Review) {
     else byFolder.set(folder, [path])
   }
   const first = s.undecided ? orderFindings(r).find((f) => !f.decision && needsDecision(f)) : undefined
-  const handOff = button(sendLabel(t('summary.handOff')), { class: 'btn primary', 'data-autofocus': true, disabled: !!blocked() && !again() }, () => finish())
-  const counts = [['accepted', s.accepted], ['dismissed', s.dismissed], ['comments', s.comments], ['undecided', s.undecided]] as const
+  const nextFile = nextUncheckedFile(r, s.unopenedFiles, currentLine?.file ?? current()?.file)
+  const jumpFile = (path: string) => { cancel(); showFile(path) }
+  const hasWork = !!(first || nextFile)
+  const handOff = button(sendLabel(t('summary.handOff')), {
+    class: hasWork ? 'link send-review' : 'btn primary send-review',
+    'data-autofocus': !hasWork,
+    'data-anchor': 'finish.send',
+    disabled: !!blocked() && !again()
+  }, () => finish())
+  const counts = [['accepted', s.accepted], ['dismissed', s.dismissed], ['comments', s.comments]] as const
   return h(
     'div',
     { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sum-title' },
     h(
       'div',
-      { class: 'summary' },
+      { class: 'summary', tabindex: '-1' },
       h('h2', { id: 'sum-title' }, t('finish')),
-      h('div', { class: 'summary-counts' }, ...counts.map(([kind, n], i) =>
-        h('span', { class: kind === 'undecided' && n > 0 ? 'caution' : undefined },
-          i ? h('span', { class: 'separator', 'aria-hidden': 'true' }, '·') : null, `${t(`summary.${kind}`)} ${n}`)
-      )),
-      s.acceptedWithSuggestion > 0 ? h('p', { class: 'hint' }, t('summary.suggested', { n: s.acceptedWithSuggestion })) : null,
-      first || byFolder.size ? h('div', { class: 'summary-warnings' },
-        first ? button(t('summary.undecidedJump', { n: s.undecided }), { class: 'undecided-jump link' }, () => { cancel(); focusFinding(first.id) }) : null,
-        byFolder.size ? h('details', { open: !!document.querySelector('.summary details[open]') },
-          h('summary', {}, t('summary.unseen', { n: s.unopenedFiles.length })),
+      h('div', { class: 'summary-counts' },
+        h('span', { class: 'summary-dot', 'aria-hidden': 'true' }),
+        [...counts.map(([kind, n]) => `${t(`summary.${kind}`)} ${n}`),
+          ...(s.acceptedWithSuggestion ? [t('summary.suggested', { n: s.acceptedWithSuggestion })] : [])].join(' · ')
+      ),
+      hasWork ? h('div', { class: 'summary-remaining' },
+        first ? h('div', { class: 'summary-row' },
+          `${t('summary.undecided')} ${s.undecided}`,
+          button(t('summary.undecidedJump'), { class: 'btn primary', 'data-autofocus': true, 'data-anchor': 'finish.finding' }, () => { cancel(); focusFinding(first.id) })
+        ) : null,
+        nextFile ? h('div', { class: 'summary-row' },
+          t('summary.unseen', { n: s.unopenedFiles.length }),
+          button(t('summary.nextUnchecked'), { class: first ? 'link' : 'btn primary', 'data-autofocus': !first, 'data-anchor': 'finish.nextFile' }, () => jumpFile(nextFile))
+        ) : null,
+        nextFile ? h('details', { open: !!document.querySelector('.summary details[open]') },
+          h('summary', { 'data-anchor': 'finish.files' }, t('summary.showFiles', { n: s.unopenedFiles.length })),
           h('div', { class: 'summary-files' }, ...Array.from(byFolder, ([folder, paths]) =>
             h('fieldset', {}, h('legend', {}, folder), ...paths.map((path) =>
-              button(path.slice(path.lastIndexOf('/') + 1), { class: 'btn sm', title: path }, () => { cancel(); showFile(path) })
+              button(path.slice(path.lastIndexOf('/') + 1), { class: 'btn sm', title: path, 'data-anchor': `finish.file:${path}` }, () => jumpFile(path))
             ))
           ))
-        ) : null,
-        h('p', { class: 'hint' }, t('summary.canFinish'))
+        ) : null
       ) : null,
       renderHandoff(r),
-      h('div', { class: 'actions' }, button(t('action.cancel'), { class: 'btn' }, cancel), handOff)
+      h('div', { class: 'actions' },
+        button(t('action.cancel'), { class: 'link', 'data-anchor': 'finish.cancel' }, cancel),
+        handOff
+      )
     )
   )
 }
@@ -954,7 +973,8 @@ export function bindKeys() {
       if (kind === 'none' && !selected.size) return
       once(kind === 'none' ? clearSelected : cancel)
     } else if (modKey(e) && e.key === 'Enter') {
-      once(() => (kind === 'comment' ? send(e.shiftKey) : kind === 'more' ? sendMore() : kind !== 'finish' ? openFinish() : finish()))
+      if (kind === 'finish' && !t.closest('.summary')) return
+      once(() => (kind === 'comment' ? send(e.shiftKey) : kind === 'more' ? sendMore() : kind !== 'finish' ? openFinish() : document.querySelector<HTMLButtonElement>('.summary .primary')?.click()))
     } else if (typing) {
       if (mode.kind === 'dismiss' && t.closest('.compose') && e.key === 'Enter' && !e.isComposing) once(() => mode.kind === 'dismiss' && dismiss(mode.reason, draft))
       else if (mode.kind === 'more' && inBox(t) && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim()) once(sendMore)
@@ -966,7 +986,7 @@ export function bindKeys() {
     else if (mode.kind === 'more' && /^[123]$/.test(e.key)) once(() => kind === 'more' && sendMore(CHOICES[Number(e.key) - 1].choice))
     else if (mode.kind === 'finish') {
       if (e.key !== 'Enter' || !t.matches('.summary .primary')) return
-      once(() => finish())
+      once(() => t.click())
     }
     else {
       const key = e.key

@@ -381,16 +381,51 @@ if (process.argv[5] === 'finish-dialog') {
   }
   const close = () => until("!document.querySelector('.summary')")
   await open()
-  if (scenario === 'before') {
-    await shot('before')
+  const ready = async (keepFiles = false) => {
+    await key('Escape', 'Escape')
+    await close()
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      if (!${keepFiles}) review.files = review.files.filter(f => !f.path.startsWith('src/fixtures/'))
+      for (const f of review.findings) f.decision ??= { state: 'accepted', at: '2026-12-18T10:00:00Z' }
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await open()
+  }
+  if (scenario === 'before' || scenario === 'after') {
+    await shot(scenario)
+    await press('.summary details > summary')
+    await shot(`${scenario}-expanded`)
+    await ready()
+    await shot(`${scenario}-ready`)
     process.exit(0)
   }
+  const layout = (primary, undecided) => ev(`(() => {
+    const dialog = document.querySelector('.summary')
+    const bounds = dialog.getBoundingClientRect()
+    return [...dialog.querySelectorAll('button.primary')].length === 1 &&
+      document.activeElement.dataset.anchor === ${JSON.stringify(primary)} &&
+      (dialog.innerText.match(/판정 전/g) ?? []).length === ${undecided} &&
+      bounds.top >= 0 && bounds.bottom <= innerHeight && dialog.scrollWidth === dialog.clientWidth
+  })()`)
+  const jumped = (path) => until(`(() => {
+    const file = document.querySelector(${JSON.stringify(`.file[aria-label="${path}"]:not(.collapsed)`)})
+    const y = file?.getBoundingClientRect().top
+    return y >= 0 && y < innerHeight / 2
+  })()`)
   if (!scenario || scenario === 'files') {
-    assert.equal(await ev("document.querySelector('.summary details > summary')?.textContent"), '확인하지 않은 파일 16개')
+    assert.equal(await layout('finish.finding', 1), true, 'one focused next action and one undecided label')
+    assert.equal(await ev("document.querySelector('.summary details > summary')?.textContent"), '파일 16개 보기')
     assert.equal(await ev("document.querySelector('.summary details').open"), false)
     assert.equal(await ev("document.querySelector('.summary').innerText.includes('src/fixtures')"), false)
     await shot('after')
     await press('.summary details > summary')
+    assert.equal(await ev(`(() => {
+      const files = document.querySelector('.summary-files')
+      return files.clientHeight > 0 && files.clientHeight <= 160 &&
+        files.scrollHeight > files.clientHeight && files.scrollWidth === files.clientWidth
+    })()`), true, 'expanded files scroll inside a height-capped list')
+    assert.equal(await ev("document.querySelector('.summary').scrollWidth === document.querySelector('.summary').clientWidth && document.querySelector('.summary').getBoundingClientRect().bottom <= innerHeight"), true)
     const chips = () => ev(`[...document.querySelectorAll('.summary details button')].map(b => [b.textContent, b.title])`)
     const names = await chips()
     assert.equal(names.length, 16)
@@ -399,22 +434,20 @@ if (process.argv[5] === 'finish-dialog') {
     await shot('expanded')
     await press('.summary details button')
     await close()
-    const jumped = (path) => until(`(() => {
-      const file = document.querySelector(${JSON.stringify(`.file[aria-label="${path}"]:not(.collapsed)`)})
-      const y = file?.getBoundingClientRect().top
-      return y >= 0 && y < innerHeight / 2
-    })()`)
     await jumped('src/fixtures/client/case-1.ts')
     await press('[data-anchor="bar.nextUnchecked"]')
     await jumped('src/fixtures/client/case-2.ts')
     await open()
-    assert.equal(await ev("document.querySelector('.summary details > summary')?.textContent"), '확인하지 않은 파일 14개')
+    assert.equal(await ev("document.querySelector('.summary details > summary')?.textContent"), '파일 14개 보기')
     await press('.summary details > summary')
     assert.equal((await chips())[0][0], 'case-3.ts')
     console.log('PASS: collapsed file count, grouped chips, file jumps and shrinking list')
   }
   if (!scenario || scenario === 'finding') {
-    await press('.summary .undecided-jump')
+    await key('Escape', 'Escape')
+    await close()
+    await open()
+    await key('Enter', 'Enter')
     await close()
     await until(`(() => {
       const card = document.querySelector('article#card-post-not-idempotent')
@@ -448,7 +481,7 @@ if (process.argv[5] === 'finish-dialog') {
       }
     })()`)
     await open()
-    await key('Enter', 'Enter')
+    await press('.summary .send-review')
     await until('!!window.__submitted')
     const { text, base } = await ev('window.__submitted')
     const failure = await writeSubmitted(join(profile, `missing${REVIEW_EXT}`), text, base).then(() => null, (error) => error.message)
@@ -458,7 +491,7 @@ if (process.argv[5] === 'finish-dialog') {
     const alert = await ev("document.querySelector('.summary [role=alert]').textContent")
     assert.doesNotMatch(alert, /review_get_decisions/)
     assert.equal(JSON.parse(readFileSync(path, 'utf8')).status, 'open')
-    await press('.summary .primary')
+    await press('.summary .send-review')
     await until('!!window.__submitted')
     const retry = await ev('window.__submitted')
     await writeSubmitted(path, retry.text, retry.base)
@@ -469,7 +502,53 @@ if (process.argv[5] === 'finish-dialog') {
     await ev(`window.__finishSend({ file: ${JSON.stringify(path)} })
       window.__pon['handoff.done'].forEach(fn => fn({ result: { agent: 'claude', at: '2026-12-18T10:00:00Z', path: 'live', workspace: 'sample', terminalId: 't-1', key: 'v6;' } }))`)
     await close()
-    console.log('PASS: Enter submits unsaved decisions, save failure is shown, retry persists before delivery')
+    console.log('PASS: Sending submits unsaved decisions, save failure is shown, retry persists before delivery')
+  }
+  if (scenario === 'ready') {
+    await ready(true)
+    assert.equal(await layout('finish.nextFile', 0), true)
+    await key('Enter', 'Enter')
+    await close()
+    await jumped('src/fixtures/client/case-1.ts')
+    await open()
+    await ready()
+    assert.equal(await layout('finish.send', 0), true)
+    const update = `const review = JSON.parse(window.__text)
+      review.whatItDoes = (review.whatItDoes ?? '') + ' Updated.'
+      window.__replace(JSON.stringify(review))`
+    await key('Escape', 'Escape')
+    await close()
+    await ev(`(() => {
+      document.querySelector('[data-anchor="bar.send"]').click()
+      ${update}
+    })()`)
+    await until("document.activeElement.matches('.summary .primary')")
+    const readyText = await ev('window.__text')
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      review.files.push({ ...review.files.at(-1), path: 'src/fixtures/pending.ts' })
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await until("document.activeElement.dataset.anchor === 'finish.nextFile'")
+    await ev(`window.__replace(${JSON.stringify(readyText)})`)
+    await until("document.activeElement.dataset.anchor === 'finish.send'")
+    await ev(`(() => {
+      const cancel = document.querySelector('[data-anchor="finish.cancel"]')
+      cancel.focus()
+      window.__previousCancel = cancel
+      ${update}
+    })()`)
+    await until("!window.__previousCancel.isConnected")
+    assert.equal(await ev("document.activeElement.dataset.anchor === 'finish.cancel'"), true, 'a redraw keeps focus on Cancel')
+    await ev("window.__handlers['review.handoff'] = async () => { window.__readySent = true; return {} }")
+    await ev('document.activeElement.blur()')
+    await key('Enter', 'Enter')
+    assert.equal(await ev("JSON.parse(window.__ackBuffer()).status"), 'open', 'Enter outside the dialog cannot send the review')
+    await key('Escape', 'Escape')
+    await close()
+    await open()
+    await key('Enter', 'Enter')
+    await until('window.__readySent')
   }
   assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
   process.exit(0)
@@ -2098,7 +2177,7 @@ if (process.argv[5] === 'gh') {
   if (scene === 'handoffwait') {
     await ev(`window.__handlers['review.diskText'] = async () => ({ text: window.__text }); window.__handlers['review.handoff'] = async () => ({ file: 'x' }); window.__pon['review.finish'].forEach((f) => f({}))`)
     await sleep(600)
-    await press('.summary .btn.primary')
+    await press('.summary .send-review')
     await ev(`window.__pon['handoff.progress'].forEach((f) => f({ text: '\\u2063i18n:handoff.agentBusyWait', terminalId: 't-1' }))`)
     await sleep(400); await shot('handoff-wait')
   }
@@ -2800,7 +2879,7 @@ async function legacySubmission(check) {
     handlers['review.diskText'] = async () => ({ text: original })
     handlers['review.handoff'] = async () => { window.__sending = true; return { gen: 'shot-worker' } }
     document.querySelector('[data-anchor="bar.send"]').click()
-    document.querySelector('.summary button.primary').click()
+    document.querySelector('.summary .send-review').click()
   })()`)
   for (let i = 0; i < 40 && !(await ev('!!window.__sending')); i++) await sleep(250)
   check(await ev('!!window.__sending'), 'the submission can be interrupted before its write')
@@ -3060,7 +3139,7 @@ if (process.argv[5] === 'popup') {
   await sleep(500)
   await ev(`window.__sent = []; document.querySelector('[data-anchor="bar.send"]').click()`)
   await sleep(500)
-  await ev(`[...document.querySelectorAll('.summary button')].at(-1)?.click()`)
+  await ev(`document.querySelector('.summary .send-review')?.click()`)
   await sleep(800)
   await ev(`document.querySelector('.summary [data-anchor="handoff.check"]')?.click()`)
   await sleep(800)

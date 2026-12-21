@@ -281,9 +281,9 @@ export const ja: Catalog = {
   'summary.comments': 'コメント',
   'summary.undecided': '判断前',
   'summary.unseen': '確認していないファイル {n} 件',
-  'summary.canFinish': '確認しなくても完了できます。',
   'summary.suggested': '提案された変更つき {n} 件',
-  'summary.undecidedJump': '判断前の指摘 {n} 件 — 最初へ移動',
+  'summary.undecidedJump': '最初の指摘へ移動',
+  'summary.showFiles': 'ファイル {n} 件を表示',
   'summary.nextUnchecked': '次の未確認ファイル',
 
   'panel.aria': '指摘一覧',
