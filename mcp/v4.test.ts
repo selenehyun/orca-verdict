@@ -67,13 +67,14 @@ test('ildukm-review imports all three findings with mixed basis refs on the firs
   const foreign = `https://github.com/example/other/blob/${sha}/AGENTS.md#L1`
   await mkdir(join(root, 'docs'))
   await writeFile(join(root, 'docs/C#-guide.md'), 'A rule.\n')
-  const citations = [foreign, 'RFC 9110: 3', 'RFC 9110:3', 'docs/C#-guide.md']
+  const citations = [foreign, 'RFC 9110: 3', 'RFC 9110:3', 'AGENTS.md: 3 exceptions apply', 'docs/C#-guide.md']
   const findings = citations.map((ref, i) => caps({ id: `basis-${i}`, basis: { kind: 'rule', quote: 'A rule.', ref } }))
   const created = await call(root, 'review_create', { repo: REPO, title: 'Other', findings })
   assert.deepEqual((await read(created.path)).findings.map((f) => f.basis), [
     { kind: 'rule', quote: 'A rule.', ref: foreign },
     { kind: 'rule', quote: 'A rule.', ref: 'RFC 9110: 3' },
     { kind: 'rule', quote: 'A rule.', ref: 'RFC 9110:3', file: false },
+    { kind: 'rule', quote: 'A rule.', ref: 'AGENTS.md: 3 exceptions apply' },
     { kind: 'rule', quote: 'A rule.', ref: 'docs/C#-guide.md', file: true }
   ])
 })

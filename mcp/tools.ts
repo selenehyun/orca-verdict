@@ -351,7 +351,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
       const blob = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/([a-f0-9]{7,40})\/([^?#]+)#L(\d+)(?:-L(\d+))?$/i.exec(ref)
       const blobPlace = blob && placeRef(`${decodePath(blob[3])}:${blob[4]}${blob[5] ? `-${blob[5]}` : ''}`)
       const place = placeRef(rawRef) ?? placeRef(ref)
-      const candidate = place?.path ?? /^(.+):\s*-?\d/.exec(ref)?.[1]
+      const candidate = place?.path ?? /^(.+):-?\d+(?:-\S*)?$/.exec(ref)?.[1]
       const gpath = candidate && await basisPath(candidate, place && quote ? [{ line: place.line, quote }] : [])
       if (opts.strict ? !knownKind || !quote : !quote && !ref) bad('basis: required; give { kind: rule|requirement|scenario, quote: non-empty text, ref? }; ref accepts path:line[-end], a GitHub blob URL, a file path, or a text citation')
       else if (blob && blobPlace && (await githubRepoOf()) === blob[1].toLowerCase()) {
