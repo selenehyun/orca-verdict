@@ -129,7 +129,7 @@ span.unverified-why { margin-left: 8px; }
 .more-row { display: inline-flex; align-items: center; gap: 10px; }
 .more-row .asked { font-size: 11px; color: var(--orca-muted-foreground); }
 .live-error { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
-.ask-more { display: grid; gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--orca-radius); }
+.ask-more { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--orca-radius); }
 .ask-more .say { font-weight: 600; }
 .ask-more .hint { margin-top: -4px; font-size: 11px; color: var(--orca-muted-foreground); }
 .ask-more .choices { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -286,10 +286,11 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .row.add .sign { color: var(--add); } .row.del .sign { color: var(--del); }
 
 /* Cards: the current finding is the one open card, an inline zone of the editor (like a peek view): square, flush to the code column, hairlines top and bottom, the severity as a 3px rail and an accent top edge. */
-.card { display: flex; flex-direction: column; max-height: 40vh; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); white-space: normal; border-top: 2px solid var(--focus); border-bottom: 1px solid var(--orca-border); box-shadow: inset 3px 0 0 var(--sev); overflow: hidden; }
+.card { display: flex; flex-direction: column; max-height: 40vh; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); white-space: normal; overflow-wrap: anywhere; border-top: 2px solid var(--focus); border-bottom: 1px solid var(--orca-border); box-shadow: inset 3px 0 0 var(--sev); overflow: hidden; }
 .card-body { padding: 14px 18px 12px 20px; overflow: auto; min-height: 0; }
 .card h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
 .card .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 10px; font-size: 12px; }
+.card .meta .st { white-space: normal; }
 .claim { margin: 0; font-size: 14px; line-height: 1.55; max-width: 960px; }
 .claim.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .claim-more { margin: 8px 0 0; color: var(--orca-muted-foreground); max-width: 960px; }
@@ -310,7 +311,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .basis { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 10px; font-size: 12.5px; color: var(--orca-muted-foreground); max-width: 960px; }
 .basis .k { font-weight: 600; color: var(--orca-foreground); white-space: nowrap; }
 .basis q { quotes: '“' '”'; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; flex: 1 1 240px; }
-.basis .ref { font: 11px var(--code-font); white-space: nowrap; }
+.basis .ref { font: 11px var(--code-font); }
 .basis .link.ref { color: var(--focus); text-decoration: underline; text-underline-offset: 2px; }
 .parts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; max-width: 960px; }
 .parts dt { font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); line-height: 1.55; padding-top: 1px; }
@@ -338,7 +339,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .msg { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); }
 .msg.agent { background: color-mix(in srgb, var(--tone-info) 8%, var(--surface)); }
 .question-response { min-height: 36px; }
-.question-response .answer-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.question-response .answer-text { white-space: pre-wrap; }
 .question-response .btn { margin-top: 6px; }
 .question-progress { color: var(--orca-muted-foreground); font-size: 12px; }
 .question-elapsed { display: inline-block; min-width: 4ch; font-variant-numeric: tabular-nums; }

@@ -597,6 +597,8 @@ export function toggleFileSplit(path = currentLine?.file ?? current()?.file) {
   if (path) setView(toggleFile(viewState(), path))
 }
 /** New and deleted files have one side only: always one full-width editor, whatever Unified/Split says. */
+// Use the outer width so a scrollbar appearing in split view cannot flip the layout back.
+export const splitRoom = () => diffEl.offsetWidth >= 720
 export const isSplit = (path: string) => splitIn(viewState(), path) && !oneSided(path)
 const oneSided = (path: string) => { const f = review?.files.find((x) => x.path === path); return !!f && isOneSided(f) }
 // Split needs ~480px a side: with the list open on a narrow window, fold it (not saved) and say so.
@@ -1511,18 +1513,22 @@ onFrame('explain.live', ({ requestId, answer, step, progress }) => {
 // Width changes (window, list toggled) re-lay the editors; done a frame later so layout never loops.
 let resizeFrame = 0
 let wasHidden = false
-new ResizeObserver(() => {
+const diffResize = new ResizeObserver(() => {
   cancelAnimationFrame(resizeFrame)
   resizeFrame = requestAnimationFrame(() => {
     // Orca hid the tab (display:none, 0 wide): keep the last layout, and the place, for when it shows again.
     if (!innerWidth) return void ((wasHidden = true), composed(), released())
-    if (review && listState().collapsed !== document.body.classList.contains('list-collapsed')) render()
+    const roomy = splitRoom()
+    if (review && (listState().collapsed !== document.body.classList.contains('list-collapsed') ||
+      [...sections].some(([path, s]) => s.editor && !s.host.hidden && s.split !== (roomy && isSplit(path))))) render()
     for (const s of sections.values()) fitHeight(s)
     if (!walkEl.hidden) walkEditor?.layout()
     if (wasHidden && !restore) putBack(shownAt)
     wasHidden = false
   })
-}).observe(document.body)
+})
+diffResize.observe(document.body)
+diffResize.observe(diffEl)
 
 /** The requested step can change before its file has been read into the walkthrough editor. */
 function walkAtShownStop() {
