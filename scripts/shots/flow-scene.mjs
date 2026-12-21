@@ -41,6 +41,21 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
     const b = await until(() => ev(`(() => { const el = ${query(s)}; if (!el || el.disabled) return; el.scrollIntoView({ block: 'nearest' }); const b = el.getBoundingClientRect(); return b.width && b.height && [b.x + b.width/2, b.y + b.height/2] })()`), 'button unavailable: ' + s)
     await click(...b)
   }
+  const keyboardFocus = async (selector) => ev(`(() => {
+    const el = ${query(selector)}
+    if (!el || el.disabled) return false
+    el.focus()
+    return document.activeElement === el
+  })()`)
+  async function typeIn(selector, text, replace = false) {
+    await until(async () => {
+      if (await ev(`${query(selector)}?.value === ${JSON.stringify(text)}`)) return true
+      if (await keyboardFocus(selector)) {
+        if (replace) await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', commands: ['selectAll'] })
+        await cdp('Input.insertText', { text })
+      }
+    }, 'typed text did not reach ' + selector)
+  }
   async function open(panel) {
     await flow.open()
     await cdp('Page.navigate', { url: `${site}/index.html?flow=${panel}&gh=checkout&locale=en&level=normal&director=off` })
@@ -66,9 +81,8 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
     await key('?', 'Slash', 8)
     if (phase === 'trace') await press('.choices [aria-keyshortcuts="2"]')
     else {
-      await press('.ask-more textarea')
-      await cdp('Input.insertText', { text: question })
-      assert.equal(await ev(`${query('.ask-more textarea')}?.value`), question, 'typed question did not reach the box')
+      await typeIn('.ask-more textarea', question)
+      await keyboardFocus('.ask-more textarea')
       await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
     }
     await until(() => !!flow.job(), 'worker never delivered the question', 7000)
@@ -174,10 +188,12 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
   await step('Draft a PR line comment', async () => {
     await tab('pr')
     await focus('negative-total')
-    await press('[data-anchor="btn.toPr"]')
-    await press('.gh-compose textarea')
-    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', commands: ['selectAll'] })
-    await cdp('Input.insertText', { text: 'Check the VIP discount in this draft.' })
+    await until(async () => {
+      if (await ev(`!!${query('.gh-compose textarea')}`)) return true
+      if (await keyboardFocus('[data-anchor="btn.toPr"]')) await key('Enter', 'Enter')
+    }, 'the PR line composer did not open')
+    await typeIn('.gh-compose textarea', 'Check the VIP discount in this draft.', true)
+    await keyboardFocus('.gh-compose textarea')
     await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
     await until(() => ev("window.__gh.threads().some(t => t.path === 'src/cart.ts' && t.line === 10 && t.comments.some(c => c.state === 'PENDING' && c.body === 'Check the VIP discount in this draft.'))"), 'the PR stub did not receive a draft for src/cart.ts:10')
     assert.equal(flow.read('pr').findings[0].thread.length, 0, 'the PR line draft modified the Verdict thread')
