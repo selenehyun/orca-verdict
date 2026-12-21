@@ -60,14 +60,20 @@ export const modelLine = (s: Sides, no: number): number | undefined => {
  *  show goes under the file's last line, in review order. */
 export function zoneAnchors(s: Sides, findings: Pick<Finding, 'id' | 'line' | 'endLine'>[]): { id: string; afterLine: number }[] {
   const last = Math.max(s.newNos.length, 1)
-  return findings.map((f) => ({ id: f.id, afterLine: modelLine(s, f.endLine ?? f.line) ?? last }))
+  return findings.map((f) => ({ id: f.id, afterLine: modelLine(s, f.endLine ?? f.line) ?? findingLines(s, f).at(-1)?.[1] ?? last }))
 }
 
-/** Model lines a finding covers, start..end, clipped to what the diff shows; undefined when none shows. */
-export function findingLines(s: Sides, f: Pick<Finding, 'line' | 'endLine'>): [number, number] | undefined {
+/** Contiguous runs of shown model lines covered by a finding. Hunk headers are outside the range. */
+export function findingLines(s: Sides, f: Pick<Finding, 'line' | 'endLine'>): [number, number][] {
   const end = f.endLine ?? f.line
-  const shown = s.newNos.map((n, i) => (n !== undefined && n >= f.line && n <= end ? i + 1 : 0)).filter(Boolean)
-  return shown.length ? [shown[0], shown[shown.length - 1]] : undefined
+  const ranges: [number, number][] = []
+  s.newNos.forEach((no, i) => {
+    if (no === undefined || no < f.line || no > end) return
+    const last = ranges.at(-1)
+    if (last?.[1] === i) last[1] = i + 1
+    else ranges.push([i + 1, i + 1])
+  })
+  return ranges
 }
 
 /** Each hunk's model lines (header included) on both sides, in order. */

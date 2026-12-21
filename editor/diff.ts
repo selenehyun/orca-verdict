@@ -580,16 +580,19 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
     const mark = pending ? ' question-wait' : unread ? ' question-new' : ''
     const label = pending ? t('ask.waitingReply') : unread ? t('row.answered') : `${lvl(f).label}: ${f.title}`
     mod.push({ range: new monaco.Range(at, 1, at, 1), options: { glyphMarginClassName: cls + mark, glyphMarginHoverMessage: { value: label } } })
-    const lines = pending && findingLines(sides, f)
-    if (lines) mod.push({ range: wholeLines(models.modified, ...lines), options: { isWholeLine: true, marginClassName: 'question-band' } })
+    if (pending) for (const lines of findingLines(sides, f)) {
+      mod.push({ range: wholeLines(models.modified, ...lines), options: { isWholeLine: true, marginClassName: 'question-band' } })
+    }
   }
   // The current finding's lines, and (focus view) every other hunk dimmed.
-  const lines = cur?.file === path ? findingLines(sides, cur) : undefined
-  if (lines) mod.push({ range: new monaco.Range(lines[0], 1, lines[1], 1), options: { isWholeLine: true, className: `hot-line tone-${lvl(cur!).tone}`, linesDecorationsClassName: `hot-edge tone-${lvl(cur!).tone}` } })
+  const ranges = cur?.file === path ? findingLines(sides, cur) : []
+  if (cur) for (const lines of ranges) {
+    mod.push({ range: wholeLines(models.modified, ...lines), options: { isWholeLine: true, className: `hot-line tone-${lvl(cur).tone}`, linesDecorationsClassName: `hot-edge tone-${lvl(cur).tone}` } })
+  }
   if (focusMode && sides.newNos.length) {
-    const live = lines ? hunkOf(sides, lines[0]) : -1
+    const live = new Set(ranges.map(([line]) => hunkOf(sides, line)))
     hunkRanges(sides).forEach((hr, k) => {
-      if (k === live) return
+      if (live.has(k)) return
       mod.push({ range: wholeLines(models.modified, hr.new[0], hr.new[1]), options: { inlineClassName: 'dim' } })
       orig.push({ range: wholeLines(models.original, hr.old[0], hr.old[1]), options: { inlineClassName: 'dim' } })
     })
@@ -691,7 +694,15 @@ function placeZones(s: Section, path: string, r: Review) {
   const cardScroll = cardId ? document.getElementById(cardId)?.querySelector('.card-body')?.scrollTop : undefined
   const byLine = new Map<number, HTMLElement[]>()
   const put = (line: number, el: HTMLElement) => byLine.set(line, [...(byLine.get(line) ?? []), el])
-  for (const { id, afterLine } of zoneAnchors(s.sides, findings)) put(afterLine, renderCard(findings.find((f) => f.id === id)!))
+  const inline = new Map<number, HTMLElement[]>()
+  for (const { id, afterLine } of zoneAnchors(s.sides, findings)) {
+    const f = findings.find((f) => f.id === id)!
+    const card = renderCard(f)
+    // Between shared rows the other pane can still have code here. Keep the card in its own pane.
+    if (s.split && ((f.endLine ?? f.line) > f.line || splitAnchor(s.sides, afterLine).mod !== afterLine)) {
+      inline.set(afterLine, [...(inline.get(afterLine) ?? []), card])
+    } else put(afterLine, card)
+  }
   for (const n of r.notes.filter((x) => x.file === path)) put(modelLine(s.sides, n.line) ?? Math.max(s.sides.newNos.length, 1), renderNote(n))
   const ghFile = r.files.find((f) => f.path === path)
   // Split: a thread on deleted (LEFT) rows goes under its last deleted row on the left editor, with a twin on
@@ -705,6 +716,11 @@ function placeZones(s: Section, path: string, r: Review) {
       else put(z.afterLine, z.el)
   const cur = current()
   const lay = mod.getLayoutInfo()
+  const ranged = cur && (cur.endLine ?? cur.line) > cur.line
+  const link = (y: number) => cur && h('div', {
+    class: 'zone-link',
+    style: `${sevVar(cur)}; --x: ${lay.decorationsLeft + 2}px; --w: ${lay.contentLeft - lay.decorationsLeft - 2}px; --y: ${y}px`
+  })
   s.layer.replaceChildren()
   s.layer.style.setProperty('--code-left', `${s.editor!.getOriginalEditor().getLayoutInfo().contentLeft}px`)
   const orig = s.editor!.getOriginalEditor()
@@ -714,6 +730,13 @@ function placeZones(s: Section, path: string, r: Review) {
   mod.changeViewZones((acc) => {
     for (const id of s.zones) acc.removeZone(id)
     s.zones = []
+    const bringCardFirst = (els: HTMLElement[]) => els.sort((a, b) => Number(b.id === cardId) - Number(a.id === cardId))
+    for (const [afterLine, els] of inline) {
+      bringCardFirst(els)
+      const key = `${path}:inline:${afterLine}:${els.map((e) => e.className).join()}`
+      const margin = ranged && els[0]?.id === cardId ? link(11) : undefined
+      s.zones.push(addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => zoneHeights.set(key, px), { margin, ordinal: 0 }).id)
+    }
     const placed = new Map<number, { orig: number; els: HTMLElement[] }>()
     for (const [afterLine, els] of byLine) {
       const at = s.split ? splitAnchor(s.sides, afterLine) : { orig: 0, mod: afterLine }
@@ -722,10 +745,10 @@ function placeZones(s: Section, path: string, r: Review) {
     // Split, the box being written: under its own last line, its twin on the same row on the left.
     for (const [afterLine, els] of own) placed.set(afterLine, { orig: splitRow(s.sides, afterLine, 'new'), els: [...(placed.get(afterLine)?.els ?? []), ...els] })
     for (const [afterLine, { orig: origLine, els }] of placed) {
+      bringCardFirst(els)
       const key = `${path}:${s.split}:${afterLine}:${els.map((e) => e.className).join()}`
       // Unified: the evidence lines' left edge runs on down the margin into the open card's rail.
-      const holdsCard = !s.split && cur && els.some((e) => e.id === `card-${cur.id}`)
-      const margin = holdsCard ? h('div', { class: 'zone-link', style: `${sevVar(cur)}; --x: ${lay.decorationsLeft + 2}px; --w: ${lay.contentLeft - lay.decorationsLeft - 2}px; --y: ${els.findIndex((e) => e.id === `card-${cur.id}`) * 36 + 30}px` }) : undefined
+      const margin = !s.split && els[0]?.id === cardId ? link(ranged ? 11 : 30) : undefined
       const twin = s.split ? { domNode: h('div', { class: 'zone' }), afterLineNumber: origLine, heightInPx: 0, ordinal: 1, showInHiddenAreas: true } : undefined
       const placedZone = addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => {
         zoneHeights.set(key, px)

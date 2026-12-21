@@ -57,6 +57,9 @@ if [ "$(uname)" = Darwin ]; then
   done
   for theme in dark light; do
     THEME="$theme" node scripts/shots/real.mjs off sample split monaco-icons
+    for mode in split unified; do
+      THEME="$theme" WRAP=on node scripts/shots/real.mjs off sample "$mode" finding-range
+    done
   done
   node scripts/shots/real.mjs off sandbox-pr1-finding unified walk-pr-import
   GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks

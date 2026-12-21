@@ -381,6 +381,64 @@ if (process.argv[5] === 'finish-dialog') {
   assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
   process.exit(0)
 }
+if (process.argv[5] === 'finding-range') {
+  const assert = (await import('node:assert/strict')).default
+  await ev(`(() => {
+    const review = JSON.parse(window.__text)
+    const path = 'src/service.ts'
+    const lines = [
+      { type: 'ctx', oldNo: 100, newNo: 100, text: 'export function send() {' },
+      ...Array.from({ length: 12 }, (_, i) => ({ type: 'del', oldNo: 101 + i, text: '  previous' + i + '()' })),
+      ...Array.from({ length: 12 }, (_, i) => ({
+        type: 'add', newNo: 101 + i,
+        text: i < 3 ? '  dispatch' + i + '("' + 'delivery '.repeat(18) + '")' : '  next' + i + '()'
+      })),
+      { type: 'ctx', oldNo: 113, newNo: 113, text: '}' }
+    ]
+    window.__replace(JSON.stringify({
+      id: 'finding-range', title: 'Delivery review',
+      files: [{ path, hunks: [{ header: '@@ -100,14 +100,14 @@', lines }] }],
+      findings: [{ id: 'delivery', file: path, line: 101, endLine: 103, severity: 'blocking',
+        title: 'Delivery can run three times', message: 'The dispatch calls can send duplicate deliveries.' }]
+    }))
+  })()`)
+  for (let i = 0; i < 80 && !await ev("!!document.querySelector('[data-anchor=\"row.delivery\"]')"); i++) await sleep(50)
+  await ev(`document.querySelector('[data-anchor="row.delivery"]').click()`)
+  await sleep(500)
+  const result = await ev(`(() => {
+    const card = document.querySelector('#card-delivery')
+    const editor = document.querySelector('.editor.modified')
+    const rows = [...editor.querySelectorAll('.view-line')]
+    const bounds = (line) => {
+      const start = rows.findIndex(row => row.textContent.includes('dispatch' + (line - 101)))
+      const end = rows.findIndex((row, i) => i > start && /dispatch[12]|next3/.test(row.textContent))
+      return rows.slice(start, end).map(row => row.getBoundingClientRect())
+    }
+    const range = [101, 102, 103].map(bounds)
+    const decorated = (selector, row) => [...editor.querySelectorAll(selector)].some(el => {
+      const r = el.getBoundingClientRect()
+      return r.top <= row.top && r.bottom >= row.bottom
+    })
+    return {
+      wrapped: range.map(rows => rows.length),
+      gap: card.getBoundingClientRect().top - range.at(-1).at(-1)?.bottom,
+      lineHeight: range[0][0]?.height,
+      painted: range.flatMap((rows, i) => rows.length && rows.every(row => decorated('.hot-line', row) && decorated('.hot-edge', row)) ? [101 + i] : []),
+      header: card.querySelector('.meta').textContent
+    }
+  })()`)
+  if (process.env.SHOT) {
+    const { writeFileSync } = await import('node:fs')
+    writeFileSync(process.env.SHOT, Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  }
+  assert.ok(result, logs.join('\n'))
+  if (mode === 'split') assert.ok(result.wrapped.every(n => n > 1), JSON.stringify(result))
+  assert.ok(result.gap >= 0 && result.gap <= result.lineHeight, JSON.stringify(result))
+  assert.deepEqual(result.painted, [101, 102, 103])
+  assert.match(result.header, /service\.ts:101–103/)
+  console.log(JSON.stringify(result))
+  process.exit(0)
+}
 if (process.argv[5] === 'monaco-icons') {
   const { writeFileSync } = await import('node:fs')
   const theme = process.env.THEME ?? 'dark'
