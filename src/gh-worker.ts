@@ -320,6 +320,11 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     }
   })
 
+  orca.panels.handle('gh.readFailed', ({ request, code }) => {
+    orca.log(`${request} failed (${code})`)
+    return { ok: true as const }
+  })
+
   orca.panels.handle('gh.page', ({ snap, kind, offset }) => {
     const e = snaps.get(snap)
     if (!e) throw new Error(coded('gh.err.notFound', { detail: 'refresh the PR first' }))

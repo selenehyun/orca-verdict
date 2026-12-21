@@ -371,11 +371,26 @@ const allRead = (which: string) => {
   const { full, unread, shown } = paramsOf(which)
   return full === 'none' && !unread && !shown
 }
+async function readGithub<T>(request: 'gh.load' | 'gh.reload' | 'gh.page' | 'gh.checkChoice', read: () => Promise<T>): Promise<T> {
+  try {
+    return await read()
+  } catch (e) {
+    const message = why(e)
+    const key = codeOf(message)
+    if (key === 'gh.err.noPr' || key === 'gh.err.whichPr') throw e
+    const hostCode = (e as { code?: unknown } | null)?.code
+    const code = key ?? (typeof hostCode === 'string' ? hostCode : 'unknown')
+    // The request may have failed before reaching the worker.
+    void frameRequest('gh.readFailed', { request, code }).catch(() => {})
+    throw new Error(key && !['gh.err.invalid', 'gh.err.network', 'gh.err.graphql'].includes(key) ? message : coded('gh.readFailed'))
+  }
+}
 const changePr = () =>
   pending.run(chooseKey(), async () => {
     const review = r()!
     const of = prOf(review)
-    const which = await tab('gh.load', { repo: review.repo, ask: true }, LONG).then(() => '', why)
+    const repo = review.repo
+    const which = await readGithub('gh.load', () => tab('gh.load', { ...(repo ? { repo } : {}), ask: true }, LONG)).then(() => '', why)
     const prs = whichPrs(which)
     if (!prs.length) throw new Error(which)
     if (!r() || prOf(r()!) !== of) return
@@ -385,13 +400,14 @@ const changePr = () =>
 async function takePr({ owner, repo, number }: PrName) {
   if (pending.busy(chooseKey())) return
   const review = r()!
+  const checkout = review.repo
   const pr = { owner, repo, number }
   const choice = ++choiceVersion
   choosing = undefined
-  if (review.github && review.repo && !samePr(review.github, pr)) {
+  if (review.github && checkout && !samePr(review.github, pr)) {
     await pending.run(chooseKey(), async () => {
       try {
-        await tab('gh.load', { repo: review.repo, pick: pr }, LONG)
+        await readGithub('gh.load', () => tab('gh.load', { repo: checkout, pick: pr }, LONG))
         if (choice !== choiceVersion || !r() || !sameReview(review, r()!)) return
         await tab('gh.openPr', { url: `${owner}/${repo}#${number}` }, LONG)
         host.picked()
@@ -419,7 +435,8 @@ async function pages(l: GhLoad) {
   const all: { threads: GhThread[]; viewed: [string, ViewedState][] } = { threads: [...(l.first?.threads.items ?? [])], viewed: [...(l.first?.viewed.items ?? [])] }
   for (const kind of ['threads', 'viewed'] as const) {
     for (let offset: number | undefined = l.first ? l.first[kind].next : 0; offset !== undefined; ) {
-      const p: { items: unknown[]; next?: number } = await frameRequest('gh.page', { snap: l.snap, kind, offset })
+      const input = { snap: l.snap, kind, offset }
+      const p: { items: unknown[]; next?: number } = await readGithub('gh.page', () => frameRequest('gh.page', input))
       ;(all[kind] as unknown[]).push(...p.items)
       offset = p.next
     }
@@ -449,12 +466,15 @@ async function refresh(full: boolean) {
   status = loadHere() ? status : 'loading'
   host.render()
   try {
+    const { github, repo } = review
+    const pr = picked?.pr
+    const previous = load
     const next: GhLoad =
-      all || !load
-        ? await tab('gh.load', { github: review.github, repo: review.repo, pick: picked?.pr }, LONG)
-        : { ...(await frameRequest('gh.reload', { key: load.key, since: diffAt(review) })), ...(load.unpushed ? { unpushed: load.unpushed } : {}) }
+      all || !previous
+        ? await readGithub('gh.load', () => tab('gh.load', { ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
+        : { ...(await readGithub('gh.reload', () => frameRequest('gh.reload', { key: previous.key, since: diffAt(review) }))), ...(previous.unpushed ? { unpushed: previous.unpushed } : {}) }
     const got = await pages(next)
-    if (!review.github && !late()) await frameRequest('gh.checkChoice', { key: next.key })
+    if (!github && !late()) await readGithub('gh.checkChoice', () => frameRequest('gh.checkChoice', { key: next.key }))
     if (late() || (review.github && !samePr(review.github, next.pr))) return
     if (picked === pick) pick = undefined
     shown = no
@@ -481,7 +501,7 @@ async function refresh(full: boolean) {
     const msg = why(e)
     // No PR for the branch is not a failure: the review is simply not linked.
     status = codeOf(msg) === 'gh.err.noPr' ? 'off' : 'error'
-    error = msg
+    error = status === 'off' ? '' : msg
   }
   host.render()
 }

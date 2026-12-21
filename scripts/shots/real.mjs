@@ -206,6 +206,59 @@ if (process.argv[5] === 'readme') {
 }
 await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
 await sleep(4000)
+if (process.argv[5] === 'self-review-github') {
+  const { writeFileSync } = await import('node:fs')
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    const later = window.setTimeout
+    window.setTimeout = (fn, ms, ...args) => later(fn, ms === 30000 ? 400 : ms, ...args)
+    Object.defineProperty(window, 'orca', { configurable: true, set(v) {
+      Object.defineProperty(window, 'orca', { value: v })
+      const scenario = new URLSearchParams(location.search).get('scenario')
+      const handlers = window.__handlers
+      const load = handlers['gh.load']
+      window.__reads = { loads: 0, checks: 0, failures: [], beforePoll: null }
+      const invalid = () => Object.assign(new Error('input: Invalid input'), { code: 'invalid_params' })
+      handlers['gh.load'] = async (input) => {
+        window.__reads.loads++
+        if (scenario === 'failure') throw invalid()
+        if (scenario === 'no-pr') throw new Error('\\u2063i18n:gh.err.noPr')
+        return load(input)
+      }
+      handlers['gh.readFailed'] = async ({ request, code }) => window.__reads.failures.push([request, code])
+      handlers['checks.pr'] = async () => {
+        if (++window.__reads.checks === 1) throw new Error('offline')
+        window.__reads.beforePoll = document.querySelector('.gh-banner.err > span')?.textContent ?? null
+        return { available: scenario === 'with-pr', items: [] }
+      }
+      const request = v.plugin.request
+      v.plugin.request = async (name, input, options) => {
+        // The Orca bridge validates JSON before dispatch, so undefined is rejected.
+        if (name === 'gh.load') JSON.stringify(input, (key, value) => {
+          if (value === undefined) throw invalid()
+          return value
+        })
+        return request(name, input, options)
+      }
+    } })
+  ` })
+  const actual = []
+  for (const scenario of ['with-pr', 'no-pr', 'failure']) {
+    await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&mode=${mode}&level=${level}&gh=checkout&scenario=${scenario}` })
+    await sleep(2200)
+    actual.push(await ev(`({ ...window.__reads, pr: document.querySelector('[data-anchor="header.github"] .link')?.textContent ?? null,
+      banner: document.querySelector('.gh-banner.err > span')?.textContent ?? null })`))
+    const { data } = await cdp('Page.captureScreenshot')
+    writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}self-review-github-${scenario}.png`), Buffer.from(data, 'base64'))
+  }
+  const expected = [
+    { loads: 1, checks: 2, failures: [], beforePoll: null, pr: '#1', banner: null },
+    { loads: 1, checks: 2, failures: [], beforePoll: null, pr: null, banner: null },
+    { loads: 1, checks: 2, failures: [['gh.load', 'invalid_params']], beforePoll: 'PR 정보를 불러오지 못했습니다.', pr: null, banner: 'PR 정보를 불러오지 못했습니다.' }
+  ]
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('Unexpected self-review GitHub state: ' + JSON.stringify(actual))
+  console.log('PASS: self-review GitHub state after opening and polling checks')
+  process.exit(0)
+}
 if (process.argv[5] === 'step-selection') {
   await key('e', 'KeyE')
   await sleep(2200)
