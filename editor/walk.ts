@@ -50,10 +50,10 @@ function sourceKey(ref: CodeRef, path: string, source?: Review): string {
   if (!contentIds.has(content)) contentIds.set(content, ++contentCount)
   return `embedded ${contentIds.get(content)} ${ref}`
 }
-function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Review): Promise<FileText> {
+function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Review, attachedOnly = false): Promise<FileText> {
   const { text, where } = sourceOf(ref, path, source)
   if (text !== undefined) return Promise.resolve({ text })
-  if (!where) {
+  if (!where || attachedOnly) {
     const files = source?.files ?? []
     const matches = resolveSuffix && !files.some((file) => file.path === path) ? files.filter((file) => file.path.endsWith('/' + path)) : []
     const match = matches.length === 1 ? matches[0] : undefined
@@ -90,11 +90,13 @@ function missingFile(found: FileText) {
   return key === 'git.noPath' || key === 'gh.err.notFound' || key === 'git.notFile' || key === 'error.noSource'
 }
 export async function readCitation({ path, ref, resolveSuffix, deletedFallback, preferred }: Pick<CitationPlace, 'path' | 'ref' | 'resolveSuffix' | 'deletedFallback' | 'preferred'>, source: Review): Promise<FileText> {
+  const attachedOnly = (at: CodeRef) => !!(at === 'head' && source.repo?.readAt && !source.repo.headSha)
   for (const exact of preferred ?? []) {
-    const found = await fileText(exact.ref, exact.path, false, source)
-    if (!missingFile(found)) return { ...found, ...exact, preferred: true }
+    const found = await fileText(exact.ref, exact.path, false, source, attachedOnly(exact.ref))
+    if (found.text !== undefined) return { ...found, ...exact, preferred: true }
+    if (!missingFile(found)) return found
   }
-  const found = await fileText(ref, path, resolveSuffix, source)
+  const found = await fileText(ref, path, resolveSuffix, source, attachedOnly(ref))
   if (!deletedFallback || !missingFile(found)) return found
   const deleted = await fileText('base', deletedFallback, false, source)
   return deleted.text === undefined ? found : { ...deleted, path: deletedFallback, ref: 'base' }
@@ -229,13 +231,17 @@ export function openWalk(id: string, at = 0, track?: string) {
   render()
 }
 /** The line-question track lives in this frame and never becomes a review finding. */
-export function openAnswerWalk(id: string, title: string, steps: Step[], source = review) {
+export function openAnswerWalk(id: string, title: string, steps: Step[], source = review, error?: string) {
   if (!source || !shows(source) || !steps.length) return
   cancelAnswerJump()
   const first = steps[0]
   const path = first.kind === 'trace' ? first.hops[0].path : first.kind === 'code' ? first.path : ''
   const finding: Finding = { id, file: path, line: 1, severity: 'info', title, message: '', thread: [], explain: { steps, requests: [] } }
   walk = { id, at: 0, answer: { finding, review: source, scrollTop: walk?.answer?.scrollTop ?? diffEl.scrollTop } }
+  if (error !== undefined) {
+    const key = checkKey(finding, walkStops(finding)[0])
+    walkFailed = { key: JSON.stringify({ at: 0, key }), error }
+  }
   endBatch()
   render()
 }

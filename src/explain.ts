@@ -86,7 +86,7 @@ export type CitationPlace = CodePlace & CitationRead & { verification?: Pick<Cod
 /** The commit whose line numbers the agent should use for an answer. */
 export function citationRevision(r: Review, ref: CodeRef): string | undefined {
   const head = r.github?.headSha ?? readHead(r.repo)
-  if (ref === 'head') return head ? `commit ${head}` : undefined
+  if (ref === 'head') return head && !(r.repo?.readAt && !r.repo.headSha) ? `commit ${head}` : undefined
   const merge = r.github?.mergeBase ?? r.repo?.mergeBase
   if (merge) return `commit ${merge}`
   const base = r.github?.baseSha ?? r.repo?.base
@@ -105,8 +105,11 @@ export function citationPlace(path: string, line: number, files: ReviewFile[], s
   const file = files.find((f) => f.path === path)
   const covered = steps.flatMap((s) => s.kind === 'trace' ? s.hops : s.kind === 'code' ? [s] : [])
     .filter((s) => s.line <= line && line <= (s.endLine ?? s.line))
-  const matches = file || exactPath ? [] : covered.filter((s) => s.path.endsWith('/' + path))
-  const place = covered.find((s) => s.path === path) ?? (matches.length === 1 ? matches[0] : undefined)
+  const exact = covered.filter((s) => s.path === path)
+  const matches = exact.length || file || exactPath ? exact : covered.filter((s) => s.path.endsWith('/' + path))
+  const oneFile = new Set(matches.map((s) => s.path)).size === 1
+  const oneSide = new Set(matches.map((s) => s.ref)).size === 1
+  const place = oneFile ? (origin && matches.find((s) => s.ref === origin.ref)) ?? (oneSide ? matches[0] : undefined) : undefined
   if (place) return prefer({
     path: place.path, line, ref: place.ref, note: place.note,
     ...(place.unconfirmed ? { unconfirmed: true } : {}),
@@ -120,7 +123,7 @@ export function citationPlace(path: string, line: number, files: ReviewFile[], s
   const suffix = file || exactPath ? [] : files.filter((f) => f.path.endsWith('/' + path))
   if (file && fileStatus(file) === 'deleted') return prefer({ path, line, ref: 'base', note: `${path}:${line}` })
   const deleted = suffix.length === 1 && fileStatus(suffix[0]) === 'deleted' ? suffix[0].path : undefined
-  return prefer({ path, line, ref, note: `${path}:${line}`, ...(!file && !exactPath ? { resolveSuffix: true } : {}), ...(deleted && ref === 'head' ? { deletedFallback: deleted } : {}) })
+  return prefer({ path, line, ref, note: `${path}:${line}`, ...(oneFile && !oneSide ? { unconfirmed: true } : {}), ...(!file && !exactPath ? { resolveSuffix: true } : {}), ...(deleted && ref === 'head' ? { deletedFallback: deleted } : {}) })
 }
 
 export function answerPlaces(text: string, files: ReviewFile[], steps: Step[] = [], origin?: CitationOrigin): (Step & CitationRead)[] {

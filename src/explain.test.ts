@@ -38,6 +38,19 @@ test('a citation keeps the matching step’s unconfirmed state', () => {
   })
 })
 
+test('an answer citing both sides of the same line follows the selected side', () => {
+  const steps: Step[] = [
+    { id: 'head', kind: 'code', path: 'src/cart.ts', ref: 'head', line: 10, note: 'After' },
+    { id: 'base', kind: 'code', path: 'src/cart.ts', ref: 'base', line: 10, note: 'Before' }
+  ]
+  assert.equal(citationPlace('src/cart.ts', 10, [], steps, { path: 'src/cart.ts', ref: 'base', line: 10 }).note, 'Before')
+  assert.equal(citationPlace('src/cart.ts', 10, [], steps).unconfirmed, true)
+})
+
+test('a commit recorded before uncommitted edits is not the head of the shown diff', () => {
+  assert.equal(citationRevision({ ...review, repo: { base: 'main', head: 'topic', readAt: 'a'.repeat(40) } }, 'head'), undefined)
+})
+
 test('a base citation can use the selected renamed file’s previous path', () => {
   assert.deepEqual(citationPlace('src/old.ts', 10, [{ path: 'src/new.ts', previousPath: 'src/old.ts' }], [],
     { path: 'src/new.ts', ref: 'base', line: 9, endLine: 11 }), {

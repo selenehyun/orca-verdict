@@ -2554,10 +2554,18 @@ if (process.argv[5] === 'gh') {
   // Ask in place (gh asked): select, 질문, the card waits (spinner, elapsed); the stubbed review_reply answers it
   // by the id in the prompt; a second question gets no answer and, a minute later, the hint with 세션에서 보기.
   if (scene === 'asked' || scene === 'line-answers') {
+    const test = process.env.ANSWER_TEST
     if (scene === 'line-answers') {
       await ev(`(() => {
         const next = JSON.parse(window.__text)
         next.files.push({ ...next.files.find(f => f.path === 'src/legacy.ts'), path: 'old/cart.ts' })
+        if (${test === 'edited'}) {
+          next.repo.readAt = next.repo.head
+          for (const h of next.files.find(f => f.path === 'src/cart.ts').hunks) {
+            h.header = h.header.replace(/\\+(\\d+)/, (_, n) => '+' + (Number(n) + 1))
+            for (const line of h.lines) if (line.newNo) line.newNo++
+          }
+        }
         window.__replace(JSON.stringify(next))
       })()`)
       await sleep(500)
@@ -2577,11 +2585,24 @@ if (process.argv[5] === 'gh') {
     if (scene === 'line-answers') {
       const assert = (await import('node:assert/strict')).default
       const id = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
+      if (test === 'edited') {
+        assert.doesNotMatch(await ev('window.__asked.at(-1)'), /Use commit [a-f0-9]{40}/, 'A pre-edit commit does not identify uncommitted lines')
+        await ev(`window.__replies = { ${JSON.stringify(id)}: 'See src/cart.ts:10 and src/cart.ts:100.' }`)
+        await sleep(1600)
+        await show('이 세 줄')
+        await press('.gh-asked .answer-ref', 'src/cart.ts:10')
+        assert.equal(await ev(`document.querySelector('.walk').hidden`), true, 'A shown uncommitted line opens in the attached diff')
+        await show('이 세 줄')
+        await press('.gh-asked .answer-ref', 'src/cart.ts:100')
+        assert.ok(await ev(`!!document.querySelector('.walk:not([hidden]) .hintbar:not([hidden])')`), 'An unattached line does not open the pre-edit commit')
+        process.exit(0)
+      }
       const answer = '시작: `cart.ts:10`, 다음: `src/checkout.ts:3`.\n\n```mermaid\nflowchart LR\n A["cart.ts:10"] --> B["src/checkout.ts:3"]\n B --> C["src/my file.ts:4"]\n C --> D["src/one.ts:2 and src/two.ts:3"]\n C --> E["my dir/file.ts:5"]\n C --> F["src/api.ts calls src/checkout.ts:3"]\n```\n\n```mermaid\ninvalid diagram\n```\n\n`src/[id]/my file.ts:4` · [src/cart.ts:8](https://example.com/old) · `legacy.ts:2` · `./missing.ts:5`'
       assert.equal(await ev(`performance.getEntriesByType('resource').some(e => e.name.includes('/vendor/mermaid/'))`), false, 'Mermaid waits for an answer')
       await ev(`window.__handlers['file.read'] = async ({ path, ref, resolveSuffix }) => {
         (window.__reads ??= []).push({ path, ref, resolveSuffix })
         if (path === 'missing.ts' && !resolveSuffix) throw new Error('Missing at the exact path')
+        if (path === 'src/my file.ts' && window.__citationTimedOut) throw new Error('Timed out reading the candidate path')
         if ((path === 'cart.ts' && !resolveSuffix) || path.startsWith('src/api.ts calls ')) throw new Error('\u2063i18n:git.noPath{}')
         if (path === 'config') throw new Error('\u2063i18n:git.notFile{}')
         const canonical = path === 'cart.ts' ? 'src/cart.ts' : path === 'missing.ts' ? 'src/missing.ts' : path
@@ -2592,7 +2613,6 @@ if (process.argv[5] === 'gh') {
       for (let i = 0; i < 50 && !(await ev(`!!document.querySelector('.gh-asked .diagram-image svg')`)); i++) await sleep(100)
       await show('이 세 줄')
       await shot('line-answer-before-actions')
-      const test = process.env.ANSWER_TEST
       if (!test || test === 'diagram') {
         assert.equal(await ev(`document.querySelectorAll('.gh-asked .diagram-image svg').length`), 1, 'Mermaid renders SVG inline')
         assert.match(await ev(`document.querySelector('.gh-asked figcaption:not([hidden])')?.textContent ?? ''`), /표시할 수 없어요/, 'Invalid Mermaid shows its source and an error')
@@ -2609,6 +2629,15 @@ if (process.argv[5] === 'gh') {
         for (let i = 0; i < 20 && await fill() !== originalTheme; i++) await sleep(100)
         await press('.gh-asked .answer-diagram button', '다이어그램 보기')
         assert.equal(await ev(`document.querySelector('.gh-asked .answer-diagram pre').hidden`), true, 'Mermaid toggles back to SVG')
+        await ev('window.__citationTimedOut = true')
+        await press('.gh-asked .diagram-ref', 'src/my file.ts:4')
+        const failedRead = () => ev(`document.querySelector('.walk .hintbar:not([hidden])')?.textContent ?? ''`)
+        for (let i = 0; i < 30 && !(await failedRead()).includes('Timed out reading'); i++) await sleep(100)
+        assert.match(await failedRead(), /Timed out reading the candidate path/, 'A failed preferred read displays its error')
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /(?:^|\s)file\.ts:4/, 'An unread candidate does not replace the citation path')
+        await ev('window.__citationTimedOut = false')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
         await press('.gh-asked .diagram-ref', 'src/api.ts calls')
         assert.equal(await ev(`document.querySelector('.walk').hidden`), true, 'A Mermaid node opens its file in the diff')
         await show('이 세 줄')

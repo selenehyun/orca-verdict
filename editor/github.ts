@@ -1830,8 +1830,8 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const start = anchor?.startLine ?? live?.startLine ?? live?.originalStartLine
   const side = anchor?.side ?? live?.diffSide
   const startSide = anchor?.startSide ?? live?.startDiffSide ?? side
-  const origin: CitationOrigin | undefined = side === 'LEFT' && endLine ? {
-    path: live?.path ?? card.path, ref: 'base',
+  const origin: CitationOrigin | undefined = side && endLine ? {
+    path: live?.path ?? card.path, ref: side === 'LEFT' ? 'base' : 'head',
     line: startSide === side ? start ?? endLine : endLine, endLine
   } : undefined
   // The reply can quote a historical patch that has no verified position in the current review.

@@ -1608,13 +1608,14 @@ for (const event of ['pointerdown', 'keydown', 'wheel'] as const) {
 async function jumpToAnswerRef(place: CitationPlace, source: Review) {
   if (!review || !shows(source)) return
   const jump = ++answerJump
-  const read = () => {
+  const read = (error?: string) => {
     const id = `${place.path}:${place.line}`
-    openAnswerWalk(id, id, [{ ...place, id, kind: 'code' }], source)
+    openAnswerWalk(id, id, [{ ...place, id, kind: 'code' }], source, error)
   }
   if (place.preferred) {
     const exact = await readCitation(place, source)
     if (jump !== answerJump || !shows(source)) return
+    if (exact.error) return read(exact.error)
     if (exact.preferred && exact.path && exact.ref) place = { path: exact.path, ref: exact.ref, line: place.line, note: place.note }
   }
   if (place.unconfirmed) return read()

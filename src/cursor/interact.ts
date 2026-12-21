@@ -77,7 +77,7 @@ export function quoteOf(s: Selected, max = 1200): Quote {
   let text = [lines[0].trimStart(), ...lines.slice(1).map((l) => l.slice(indent))].join('\n')
   if (text.length > max) text = text.slice(0, max - 1) + '…'
   const where = s.path && s.line ? `${promptPath(s.path)}:${s.line}${s.endLine && s.endLine !== s.line ? `-${s.endLine}` : ''}${s.side === 'old' ? ' base' : ''}` : undefined
-  const origin = s.side === 'old' && s.path && s.line ? { path: s.path, ref: 'base' as const, line: s.line, ...(s.endLine ? { endLine: s.endLine } : {}) } : undefined
+  const origin: CitationOrigin | undefined = s.side && s.path && s.line ? { path: s.path, ref: s.side === 'old' ? 'base' : 'head', line: s.line, ...(s.endLine ? { endLine: s.endLine } : {}) } : undefined
   return { text, ...(where ? { where } : {}), ...(origin ? { origin } : {}) }
 }
 /** What the request says: the person's words, then the quoted code as a fenced block. */
