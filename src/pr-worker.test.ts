@@ -550,10 +550,14 @@ return [0, JSON.stringify([7, 8].map((n) => ({ url: 'https://github.com/o/app/pu
   await git('switch', '-q', 'two')
   type Open = (input: { url: string; picked: true; focused: true; workspacePath?: string }, context: { panel: { id: string } }) => Promise<{ file: string }>
   const handlers: Record<string, Open> = {}
-  githubRequests({ log: () => {}, panels: { handle: (n: string, f: Open) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async (path) => ({ id: 'w', name: 'w', path: path ?? tmpdir() }), openInEditor: async () => assert.fail('the stale choice opened a review'), tabWs: async () => assert.fail('not a bound review') })
+  let focused = tmpdir()
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: Open) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: focused }), openInEditor: async () => assert.fail('the stale choice opened a review'), tabWs: async () => assert.fail('not a bound review') })
+  const pick = (number: number) => handlers['gh.openPr']!({ url: `o/app#${number}`, focused: true, picked: true, workspacePath: form.workspacePath }, { panel: { id: 'form' } })
+  await assert.rejects(pick(8), /handoff\.reopen/)
+  focused = root
   await withGh(`if (args[0] === 'api') return api({ full_name: 'o/app' })
 return [0, JSON.stringify([{ url: 'https://github.com/o/app/pull/8', title: 'Title 8', state: 'OPEN', isCrossRepository: false }])]`, async () => {
-    const said = await handlers['gh.openPr']!({ url: 'o/app#7', focused: true, picked: true, workspacePath: form.workspacePath }, { panel: { id: 'form' } }).then(() => '', (e: Error) => e.message)
+    const said = await pick(7).then(() => '', (e: Error) => e.message)
     assert.deepEqual(whichPrs(said).map((x) => x.number), [8])
   })
   await rm(root, { recursive: true, force: true })

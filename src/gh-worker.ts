@@ -310,10 +310,11 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     }
   }
 
-  // A branch choice opens where it was offered. A typed URL in the standalone form uses the focused workspace.
+  // The launcher names where choices were offered; only the host's focused workspace can be their destination.
   orca.panels.handle('gh.openPr', async ({ url, focused, picked, workspacePath }, { panel }) => {
     const offeredIn = picked && typeof workspacePath === 'string' ? workspacePath : undefined
-    const ws = focused || offeredIn ? await deps.resolveWorkspace(offeredIn) : await deps.tabWs(panel.id)
+    const ws = focused ? await deps.resolveWorkspace() : await deps.tabWs(panel.id)
+    if (offeredIn && ws.path !== offeredIn) throw new Error(coded('handoff.reopen', { files: join(offeredIn, '.orca', 'reviews', 'open-pull-request.orcareview') }))
     const ref = await resolvePrInput(url, async () => ws.path)
     try {
       if (picked) await prOfHead(ws.path, undefined, { pick: ref })
