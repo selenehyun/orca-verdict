@@ -137,6 +137,8 @@ export const ko: Catalog = {
   'answer.choice': '답변: {choice}',
   'answer.check': '확인 결과: “{q}”',
   'answer.step': '{n} 단계 · ',
+  'answer.follow': '따라가기',
+  'answer.missing': '답변을 기록했지만 표시할 수 없어요.',
   'answer.steps': '{n}단계',
   'answer.coming': '답변 생성 중',
   'answer.partial': '일부 답변 ({n}단계) · {error}',

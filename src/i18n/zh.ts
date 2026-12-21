@@ -137,6 +137,8 @@ export const zh: Catalog = {
   'answer.choice': '回答：{choice}',
   'answer.check': '核实结果：“{q}”',
   'answer.step': '步骤 {n} · ',
+  'answer.follow': '跟随讲解',
+  'answer.missing': '回答已记录，但无法显示。',
   'answer.steps': '{n} 步',
   'answer.coming': '正在生成回答',
   'answer.partial': '部分回答（{n} 步） · {error}',

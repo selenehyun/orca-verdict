@@ -362,6 +362,66 @@ if (process.argv[5] === 'readme') {
   console.log('DIFFER', differ)
   process.exit(0)
 }
+// Agent-written replies in each request format, including the old failed trace and its free-text retry.
+if (process.argv[5] === 'finding-answers') {
+  const { writeFileSync } = await import('node:fs')
+  const assert = (await import('node:assert/strict')).default
+  const baseline = process.env.BEFORE === '1'
+  const shot = async (name) => {
+    const { data } = await cdp('Page.captureScreenshot')
+    writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}${name}.png`), Buffer.from(data, 'base64'))
+  }
+  const file = JSON.parse(await ev('window.__text'))
+  const f = file.findings.find((f) => f.id === 'post-not-idempotent')
+  const at = new Date(Date.now() - 20000).toISOString()
+  const question = { id: 'retry', agent: true, kind: 'question', text: '문제가 생기는 경로', at }
+  const requests = [
+    { ...question, id: 'old', kind: 'trace', error: 'text: Too big: expected string to have <=4096 characters', at: new Date(Date.now() - 30000).toISOString() },
+    question,
+    { ...question, id: 'why', text: '왜 문제인지' },
+    { ...question, id: 'more', kind: 'more', text: '어떻게 고치는지' },
+    { ...question, id: 'missing', kind: 'more', text: '추가 설명' },
+    { ...question, id: 'trace', kind: 'trace', text: '호출 경로' }
+  ]
+  f.explain = { steps: [], requests }
+  const row = await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]').getBoundingClientRect().toJSON()`)
+  await click(row.left + 30, row.top + row.height / 2)
+  const replace = async () => {
+    await ev(`window.__replace(${JSON.stringify(JSON.stringify(file))})`)
+    await sleep(600)
+  }
+  await replace()
+  const place = { path: f.file, ref: 'head', line: f.line, note: '첫 POST는 성공했지만 응답이 돌아오지 않습니다.' }
+  f.explain.steps.push({ id: 'fix-step', kind: 'code', ...place, note: '재시도해도 같은 멱등성 키를 사용합니다.' },
+    { id: 'path-step', kind: 'trace', hops: [{ ...place, symbol: 'post' }, { ...place, symbol: 'fetch' }, { ...place, symbol: 'retry' }] },
+    { id: 'new-step', kind: 'trace', hops: [{ ...place, symbol: 'send' }, { ...place, symbol: 'timeout' }] })
+  const answeredAt = new Date().toISOString()
+  for (const q of requests) q.answeredAt = answeredAt
+  requests[3].stepIds = ['fix-step']
+  requests[4].stepIds = ['missing-step']
+  requests[5].stepIds = ['new-step']
+  f.thread = [{ id: 'why-answer', requestId: 'why', from: 'agent', at: answeredAt, text: 'POST가 성공한 뒤 응답이 끊기면 같은 작업이 반복됩니다.' }]
+  await replace()
+  await ev(`document.querySelector('[data-question="retry"]').previousElementSibling.scrollIntoView({ block: 'start' })`)
+  await sleep(250)
+  await shot('answer-card')
+  if (!baseline) {
+    assert.deepEqual(await ev("[...document.querySelectorAll('.question-response')].map((row) => row.dataset.question)"), ['retry', 'why', 'more', 'missing', 'trace'])
+    for (const [id, text] of [['retry', 'post → fetch → retry'], ['why', '같은 작업이 반복됩니다'], ['more', '같은 멱등성 키'], ['missing', '표시할 수 없어요'], ['trace', 'send → timeout']]) {
+      const content = await ev(`document.querySelector('[data-question="${id}"]').textContent`)
+      assert.ok(content.includes(text), content)
+    }
+    assert.ok(await ev("!document.querySelector('.walk-note')"))
+    const follow = await ev(`document.querySelector('[data-question="retry"] button').getBoundingClientRect().toJSON()`)
+    await click(follow.left + follow.width / 2, follow.top + follow.height / 2)
+    await sleep(700)
+    assert.ok(await ev("document.querySelector('.walk-note')?.textContent.includes('첫 POST는 성공했지만')"))
+    assert.ok(await ev(`!document.querySelector('[data-anchor="row.post-not-idempotent"] .badge.answered, #card-post-not-idempotent .badge.answered, .question-new')`), 'following clears the unread mark')
+    await shot('answer-walkthrough')
+  }
+  assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
+  process.exit(0)
+}
 // GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
 // Evidence label (node real.mjs quiet sample-ex unified look <name>): the first finding's lines go

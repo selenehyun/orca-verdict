@@ -900,14 +900,29 @@ async function reviewAddExplainSteps(args: Obj, ctx: Context) {
   for (const a of answers as string[]) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`)
   // Ids are the merge key: give each new step a fresh one unless the agent chose its own.
   const toTop = await reviewPaths(root, r)
-  const steps = (await stepsFromTop(args.steps as unknown[], toTop)).map((s) => (isObj(s) ? { ...s, id: typeof s.id === 'string' && ID_RE.test(s.id) ? s.id : randomUUID() } : s)) as Step[]
+  const input = await stepsFromTop(args.steps as unknown[], toTop)
+  if (input.some((s) => !isObj(s))) fail('steps: expected step objects')
   const at = new Date().toISOString()
   let total = 0
   await updateReview(file, (now) => ({
     ...now,
     findings: now.findings.map((x) => {
       if (x.id !== f.id) return x
-      const explain = { ...x.explain, steps: [...(x.explain?.steps ?? []), ...steps], requests: (x.explain?.requests ?? []).map((q) => ((answers as string[]).includes(q.id) ? { ...q, answeredAt: at } : q)) }
+      const existing = x.explain?.steps ?? []
+      const used = new Set([...existing, ...(x.explain?.answers ?? []).flatMap((a) => a.steps)].map((s) => s.id))
+      const steps = (input as Obj[]).map((s) => {
+        const id = freeId(typeof s.id === 'string' && ID_RE.test(s.id) ? s.id : randomUUID(), (id) => used.has(id))
+        used.add(id)
+        return { ...s, id } as Step
+      })
+      const stepIds = steps.map((s) => s.id)
+      const explain = {
+        ...x.explain,
+        steps: [...existing, ...steps],
+        requests: (x.explain?.requests ?? []).map((q) => (answers as string[]).includes(q.id)
+          ? { ...q, answeredAt: at, stepIds: [...new Set([...(q.stepIds ?? []), ...stepIds])] }
+          : q)
+      }
       total = explain.steps.length
       return { ...x, explain }
     })

@@ -214,6 +214,7 @@ test('explain loop: claim at create, the human asks, the agent appends checked s
     const ex = after.review.findings[0].explain!
     assert.match(ex.requests[0].answeredAt ?? '', /^\d{4}-\d\d-\d\dT/)
     assert.equal(ex.steps[1].kind, 'code')
+    assert.deepEqual(ex.requests[0].stepIds, [ex.steps[1].id])
     assert.ok(ex.steps[1].id.length > 8, 'new steps get an id')
   }
 

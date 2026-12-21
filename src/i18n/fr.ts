@@ -137,6 +137,8 @@ export const fr: Catalog = {
   'answer.choice': 'Réponse : {choice}',
   'answer.check': 'Vérification : « {q} »',
   'answer.step': 'Étape {n} · ',
+  'answer.follow': 'Suivre le parcours',
+  'answer.missing': 'La réponse a été enregistrée, mais elle ne peut pas être affichée.',
   'answer.steps': '{n, plural, one {# étape} other {# étapes}}',
   'answer.coming': 'réponse en cours',
   'answer.partial': 'Réponse partielle ({n, plural, one {# étape} other {# étapes}}) · {error}',

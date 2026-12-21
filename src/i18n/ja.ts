@@ -137,6 +137,8 @@ export const ja: Catalog = {
   'answer.choice': '回答: {choice}',
   'answer.check': '確認結果: 「{q}」',
   'answer.step': 'ステップ {n} · ',
+  'answer.follow': '手順をたどる',
+  'answer.missing': '回答は記録されましたが、表示できません。',
   'answer.steps': '{n} ステップ',
   'answer.coming': '回答を生成中',
   'answer.partial': '途中までの回答（{n} ステップ） · {error}',
