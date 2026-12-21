@@ -173,6 +173,24 @@ test('a question keeps its hop after the file moves it and an identical-looking 
   assert.notEqual(hopStopKey(step.hops[1], 'trace'), origin)
 })
 
+test('the first save cannot bind an ambiguous question to a neighboring hop after both move', () => {
+  const doc = JSON.parse(sample)
+  const first = { path: doc.findings[0].file, ref: 'head' as const, line: 10, note: 'Check retry' }
+  const second = { ...first, line: 12 }
+  const target = hopStopKey({ ...second, id: 'question' }, 'trace')
+  doc.findings[0].explain = { steps: [{ id: 'trace', kind: 'trace', hops: [{ ...first, line: 12 }, { ...second, line: 14 }] }], requests: [] }
+  const parsed = parseReview(JSON.stringify(doc))
+  assert.ok(parsed.ok)
+  parsed.review.findings[0].explain!.requests.push({
+    id: 'question', kind: 'question', at: 't', walkStop: target, walkOrigin: hopOrigin(second, [first, second], 'trace')
+  })
+  const saved = parseReview(serializeReview(parsed.review))
+  assert.ok(saved.ok)
+  const trace = saved.review.findings[0].explain?.steps[0]
+  assert.ok(trace?.kind === 'trace')
+  assert.deepEqual(trace.hops.map((h) => h.id), [undefined, undefined])
+})
+
 test('duplicate explain ids never block opening: requests and answers merge, steps get a fresh id, and it says so', () => {
   const doc = JSON.parse(sample)
   const X = '87ad1b20-c131-4d73-9d65-efe75aadf689'

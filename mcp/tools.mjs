@@ -5256,7 +5256,9 @@ function hopOrigin(h, hops, step, track) {
   const peers = hops.filter((x) => hopPlace(x, step, track) === place);
   if (peers.length === 1) return place;
   const exact = hopPlace(h, step, track, true);
-  if (peers.filter((x) => hopPlace(x, step, track, true) === exact).length === 1) return exact;
+  if (peers.filter((x) => hopPlace(x, step, track, true) === exact).length === 1) {
+    return JSON.stringify([exact, peers.map((x) => [x.line, x.endLine]).sort((a, b) => a[0] - b[0] || (a[1] ?? 0) - (b[1] ?? 0))]);
+  }
 }
 var isPlace = (shown, path, line, outside, endLine) => {
   const at2 = (n) => isLineNo(n) && typeof path === "string" && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true));

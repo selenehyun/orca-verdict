@@ -298,7 +298,10 @@ export function hopOrigin(h: Hop, hops: Hop[], step: string, track?: string): st
   const peers = hops.filter((x) => hopPlace(x, step, track) === place)
   if (peers.length === 1) return place
   const exact = hopPlace(h, step, track, true)
-  if (peers.filter((x) => hopPlace(x, step, track, true) === exact).length === 1) return exact
+  if (peers.filter((x) => hopPlace(x, step, track, true) === exact).length === 1) {
+    // A coordinate is trustworthy only while the set of indistinguishable places is unchanged.
+    return JSON.stringify([exact, peers.map((x) => [x.line, x.endLine]).sort((a, b) => a[0]! - b[0]! || (a[1] ?? 0) - (b[1] ?? 0))])
+  }
 }
 /** Where a finding may be: a positive line, on a line the diff shows in one of its files (`shown`: path → the lines
  *  shown, undefined when they cannot be checked), or for one found outside the change (`outside`) anywhere inside
