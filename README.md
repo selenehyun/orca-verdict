@@ -50,6 +50,8 @@ Save with `⌘S` while you review and the agent can answer your comments, in the
 
 **Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. If a run stops, it says why.
 
+If an open review gets behind the file on disk, **Reload from disk** opens the current version and keeps the previous tab contents in a draft file when they differ.
+
 To try the editor without an agent, open `examples/sample-en.orcareview` in Orca.
 
 ## Review a pull request

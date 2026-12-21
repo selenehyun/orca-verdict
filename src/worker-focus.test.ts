@@ -90,6 +90,36 @@ test('an open review keeps the workspace its file is in after the focus moves to
   assert.deepEqual(worker.refusals, [])
 })
 
+test('a stale open review does not block the newest file and reload keeps its draft', async () => {
+  const { root, bot } = await setup()
+  const dir = join(root, '.orca', 'reviews')
+  const file = join(dir, `first${REVIEW_EXT}`)
+  const newer = `newer${REVIEW_EXT}`
+  const first = { version: 4, id: 'first', title: 'First', files: [{ path: 'src/a.ts', hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }], findings: [] }
+  const draft = JSON.stringify({ ...first, summary: 'My unsaved edits' })
+  const disk = JSON.stringify({ ...first, summary: 'Saved by another writer' })
+  await mkdir(dir, { recursive: true })
+  await writeFile(file, JSON.stringify(first))
+  const host = hostOn(root, bot, { ctx: inRepo })
+  worker = await mountWorker(main, { host })
+  const where = { id: 'first', title: 'First', findingIds: [], tags: await tagsOf(file) }
+  await worker.request('review.bind', where)
+  await worker.request('review.status', { text: '1', tone: 'neutral', review: where })
+  await writeFile(file, disk)
+  await utimes(file, new Date(0), new Date(0))
+  // The editor closed after its last status report. The worker still has the old report.
+  assert.equal(await worker.command('review.openLatest'), `Opened ${join('.orca', 'reviews', `first${REVIEW_EXT}`)}`)
+  assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-repo', path: join('.orca', 'reviews', `first${REVIEW_EXT}`) })
+  await writeFile(join(dir, newer), JSON.stringify({ ...first, id: 'newer', title: 'Newer' }))
+  assert.equal(await worker.command('review.openLatest'), `Opened ${join('.orca', 'reviews', newer)}`)
+  assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-repo', path: join('.orca', 'reviews', newer) })
+  const got = await worker.request('review.reload', { ...where, draft })
+  assert.ok('text' in got && got.backup)
+  assert.equal(got.text, disk)
+  assert.equal(await readFile(got.backup, 'utf8'), draft)
+  assert.equal(await readFile(file, 'utf8'), disk)
+})
+
 test('open latest with no workspace in focus says so on the status item', async () => {
   const { root, bot } = await setup()
   for (const ctx of [null, { workspaceId: 'gone', branch: '', displayName: 'nowhere', terminals: [] as [] }]) {

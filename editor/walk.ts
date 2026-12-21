@@ -517,6 +517,11 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const prev = ed.getModel()
   const left = walkStop
   if (prev !== model) {
+    if (walkZone) {
+      const { id } = walkZone
+      ed.changeViewZones((acc) => acc.removeZone(id))
+      walkZone = undefined
+    }
     if (prev) walkViews.set(prev.uri.toString(), ed.saveViewState())
     ed.setModel(model)
     const saved = walkViews.get(uri.toString())
@@ -540,10 +545,15 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   )
   const place = JSON.stringify([f.id, walk?.track, at, uri.toString(), from, to])
   const same = place === walkPlace && !reread
-  ed.changeViewZones((acc) => {
-    if (walkZone) acc.removeZone(walkZone.id)
-    walkZone = addZone(ed, acc, to, [note], (same && walkZone?.zone.heightInPx) || 96)
-  })
+  // Keep the zone the viewport is rendering. Step and answer updates replace its contents in place.
+  if (walkZone) {
+    const { id, zone } = walkZone
+    zone.domNode.firstElementChild?.replaceChildren(note)
+    if (zone.afterLineNumber !== to) {
+      zone.afterLineNumber = to
+      ed.changeViewZones((acc) => acc.layoutZone(id))
+    }
+  } else ed.changeViewZones((acc) => { walkZone = addZone(ed, acc, to, [note], 96) })
   walkStop = stop
   // Drawn again on the same step (the checks poll, a flash): the person may have scrolled, and the cursor has pointed already.
   if (same) return

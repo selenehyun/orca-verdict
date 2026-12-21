@@ -17,7 +17,7 @@ import { bindSettles, ofTab, pendingActions, sent, tab, waits, whole, why } from
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
-import { diskTags, giveBack, held, hideShown, mergedHere, replaced, sameAsShown, start, submitting, withSubmission } from './sync'
+import { acceptAnswers, diskTags, giveBack, held, mergedHere, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, sameReview } from '../src/merge'
 import { diffSource } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
@@ -119,8 +119,6 @@ let undoStack: Undo[] = []
 export let mode: Mode = { kind: 'none' }
 export let draft = ''
 export let expanded = new Set<string>()
-/** The last review shown before a file that did not parse: the boxes are on its lines. */
-let lastShown: Review | undefined
 export let openTexts = new Set<string>() // cards whose long text the person expanded
 export let message = ''
 /** Whether the last bind that settled gave this tab its file. */
@@ -192,7 +190,12 @@ function checkLocale() {
   }
 }
 document.documentElement.lang = locale()
-export const docApi = await start()
+let diskChanged = false
+const markDiskChanged = () => {
+  diskChanged = true
+  queueMicrotask(() => review && render())
+}
+export const docApi = await start(markDiskChanged)
 /** The agent cursor; mounted once the page skeleton exists (bottom of this file). */
 export let cursor: CursorApi | undefined
 
@@ -680,7 +683,11 @@ export function render() {
   sweepSnips()
   // A refused bind says what to do, and its 다시 시도 binds again (the kept file only) once the person did it.
   const refused = refusal ? [h('div', { class: 'hintbar', role: 'status' }, textOf(refusal), ' ', ...choices.map((c) => button(`${c.ws}: ${c.rel}`, { class: 'btn sm', title: c.file, disabled: !!binding }, () => ((chosen = c.file), void rebind()))), button(t('action.retry'), { class: 'btn sm', disabled: !!binding }, () => void rebind()))] : []
-  slots.hint.replaceChildren(...renderBrief(r), ...banners, ...refused, ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
+  const changed = diskChanged || codeOf(refusal) === 'handoff.notThisFile'
+  const recovery = changed ? [h('div', { class: 'hintbar', role: 'status' }, t('sync.changed'), ' ',
+    button(t('sync.reload'), { class: 'btn sm', disabled: reload.busy('disk') || submitting() }, reloadDisk),
+    reload.error('disk'))] : []
+  slots.hint.replaceChildren(...renderBrief(r), ...banners, ...(changed ? [...recovery, ...(choices.length ? refused : [])] : refused), ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
   const side = panel.render(r)
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   renderDiff(r)
@@ -906,10 +913,21 @@ function draw() {
 /** A text from Orca: the tab's first, or an outside write. Taken at once, so texts are shown in the order they came and the
  *  person's next action never goes on an older one. `same`: the text already on screen (a write that changed nothing):
  *  everything but the redraw. */
+const reload = pendingActions(render)
+function reloadDisk() {
+  if (!review || submitting()) return
+  void reload.run('disk', async () => {
+    const shown = review!
+    const { text, backup } = await whole('review.reload', { title: shown.title, findingIds: shown.findings.map((f) => f.id), ...(shown.id ? { id: shown.id } : {}), draft: serializeReview(shown) })
+    if (review !== shown || submitting()) return
+    await revertToDisk(docApi, text)
+    if (review === shown) show(docApi.value)
+    if (backup) flash(t('sync.backup', { path: backup }), 10000)
+  })
+}
 function show(result: ParseResult, same = false) {
   if (!result.ok) {
-    lastShown = review ?? lastShown
-    hideShown(review)
+    if (review) return markDiskChanged()
     cursor?.left()
     review = undefined
     drawn = loaded = false
@@ -921,6 +939,7 @@ function show(result: ParseResult, same = false) {
     }
     return renderError(result.errors)
   }
+  diskChanged = false
   const firstLoad = !review
   // An outside write took the place of lines this tab had read in (merge.ts keeps the file's diff when the tab's cannot hold its findings): read again.
   const had = new Set(review?.files.flatMap((f) => (f.hunks ? [f.path] : [])))
@@ -936,20 +955,17 @@ function show(result: ParseResult, same = false) {
   // Only a carry that moved something makes the tab differ from the file.
   if (next !== result.review && serializeReview(next) === serializeReview(result.review)) next = result.review
   review = next
-  const before = was ?? lastShown
+  const before = was
   if (before) followReview(before, review)
   settleBox()
   if (next !== result.review && !(merged && submitting())) docApi.change({ ok: true, review: next })
   // The places the tab alone holds (GitHub drafts, question cards) follow the new diff, as merge.ts moved the saved ones.
-  // A first load after a file that did not parse too: the boxes are still on the review shown before it.
   hub.adopted(before ?? review, review)
-  lastShown = undefined
   // Reading repaired the file (duplicate ids merged or renamed, live steps lifted): write the repaired review back, once.
   if (result.repaired?.length) console.warn(`review-tour: repaired the review file: ${result.repaired.join('; ')}`)
   if (result.repaired?.length) docApi.change({ ok: true, review })
   // Another review in the file (a new round): the old one's view state is saved, its own is read.
   const another = !!before && (before.id !== review.id || !sameReview(before, review))
-  if (replaced.has(result)) flash(t('toast.otherReview'), 6000, false)
   if (another) {
     if (prefsTimer) writePrefs()
     prefsKey = ''
@@ -1015,6 +1031,25 @@ orca.plugin.on('review.rebind', () => {
   bound = false // the worker just refused a request of this tab: `loads` again once it is bound
   void rebind()
 })
+let syncingAnswers = false
+orca.plugin.on('review.diskChanged', async ({ tag }) => {
+  if (tag && diskTags().includes(tag)) return
+  markDiskChanged()
+  if (syncingAnswers || !boundFile || !review || submitting()) return
+  syncingAnswers = true
+  try {
+    const shown = review
+    const { text } = await whole('review.reload', { title: shown.title, findingIds: shown.findings.map((f) => f.id), ...(shown.id ? { id: shown.id } : {}) })
+    if (review !== shown || submitting()) return
+    const updated = await acceptAnswers(docApi, text, shown)
+    if (updated && review === shown) show(updated)
+  } catch {
+    // A changed review that cannot be merged stays open with the explicit recovery action.
+  } finally {
+    syncingAnswers = false
+  }
+})
+orca.plugin.on('review.reloadDisk', () => { markDiskChanged(); reloadDisk() })
 orca.plugin.on('review.focusNext', () => {
   const f = current()
   const next = f && !f.decision ? f : panel.after(currentId)[0]
