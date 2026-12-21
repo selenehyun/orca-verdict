@@ -36,7 +36,7 @@ export const es: Catalog = {
   'handoff.retryInWorkspace': 'Abre el espacio de trabajo de la revisión y vuelve a pulsarlo.',
   'handoff.notFocused': 'El espacio de trabajo de la revisión ({workspace}) no está abierto, así que no puede ir a la sesión anterior. Abre el espacio de trabajo de la revisión y vuelve a pulsarlo.',
   'handoff.otherReview': 'El archivo contiene ahora otra revisión, así que no se envió ni se escribió nada. Las decisiones que enviaste eran de la revisión anterior.',
-  'handoff.notSubmitted': 'No se pudieron escribir las decisiones en el archivo de la revisión',
+  'handoff.notSubmitted': 'No se pudieron escribir las decisiones en el archivo de la revisión{detail, select, undefined {} other { — {detail}}}',
   'handoff.notTyped': 'Orca no aceptó el texto en la terminal del agente',
   'handoff.agentBusy': "El agente que escribió la revisión espera una respuesta en su terminal, así que no se entregó",
   'handoff.agentBusyWait': "El agente que escribió la revisión espera una respuesta en su terminal. Se entregará cuando se responda",

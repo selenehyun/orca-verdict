@@ -36,7 +36,7 @@ export const zh: Catalog = {
   'handoff.retryInWorkspace': '请打开评审工作区后再按一次。',
   'handoff.notFocused': '评审工作区（{workspace}）未打开，无法交给之前的会话。请打开评审工作区后再按一次。',
   'handoff.otherReview': '文件中现在是另一份评审，因此没有发送或写入任何内容。您发送的判断属于之前的评审。',
-  'handoff.notSubmitted': '无法把判断写入评审文件',
+  'handoff.notSubmitted': '无法把判断写入评审文件{detail, select, undefined {} other { — {detail}}}',
   'handoff.notTyped': 'Orca 没有接受发往代理终端的输入',
   'handoff.agentBusy': "撰写评审的智能体正在终端中等待回答，未能交付",
   'handoff.agentBusyWait': "撰写评审的智能体正在终端中等待回答。回答后会交付",

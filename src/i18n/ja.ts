@@ -36,7 +36,7 @@ export const ja: Catalog = {
   'handoff.retryInWorkspace': 'レビューのワークスペースを開いてから、もう一度押してください。',
   'handoff.notFocused': 'レビューのワークスペース（{workspace}）が開いていないため、以前のセッションに渡せません。レビューのワークスペースを開いてから、もう一度押してください。',
   'handoff.otherReview': 'ファイルには現在、別のレビューが入っているため、何も送信も書き込みもしていません。送った判断は前のレビューのものです。',
-  'handoff.notSubmitted': '判断をレビューファイルに書き込めませんでした',
+  'handoff.notSubmitted': '判断をレビューファイルに書き込めませんでした{detail, select, undefined {} other { — {detail}}}',
   'handoff.notTyped': 'Orca がエージェントのターミナルへの入力を受け付けませんでした',
   'handoff.agentBusy': "レビューを書いたエージェントがターミナルで回答を待っているため、渡せませんでした",
   'handoff.agentBusyWait': "レビューを書いたエージェントがターミナルで回答を待っています。回答したら渡します",

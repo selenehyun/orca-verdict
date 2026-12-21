@@ -36,7 +36,7 @@ export const fr: Catalog = {
   'handoff.retryInWorkspace': "Ouvrez l'espace de travail de la revue, puis appuyez de nouveau.",
   'handoff.notFocused': "L'espace de travail de la revue ({workspace}) n'est pas ouvert : impossible de transmettre à la session précédente. Ouvrez l'espace de travail de la revue, puis appuyez de nouveau.",
   'handoff.otherReview': "Le fichier contient maintenant une autre revue : rien n'a été envoyé ni écrit. Les décisions envoyées concernaient la revue précédente.",
-  'handoff.notSubmitted': "Impossible d'écrire les décisions dans le fichier de la revue",
+  'handoff.notSubmitted': "Impossible d'écrire les décisions dans le fichier de la revue{detail, select, undefined {} other { — {detail}}}",
   'handoff.notTyped': "Orca n'a pas accepté le texte dans le terminal de l'agent",
   'handoff.agentBusy': "L'agent qui a écrit la revue attend une réponse dans son terminal : rien n'a été transmis",
   'handoff.agentBusyWait': "L'agent qui a écrit la revue attend une réponse dans son terminal. Ce sera transmis une fois la réponse donnée",

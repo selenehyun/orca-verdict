@@ -36,7 +36,7 @@ export const pt: Catalog = {
   'handoff.retryInWorkspace': 'Abra o espaço de trabalho da revisão e pressione de novo.',
   'handoff.notFocused': 'O espaço de trabalho da revisão ({workspace}) não está aberto, então não dá para entregar à sessão anterior. Abra o espaço de trabalho da revisão e pressione de novo.',
   'handoff.otherReview': 'O arquivo agora contém outra revisão, então nada foi enviado nem gravado. As decisões enviadas eram da revisão anterior.',
-  'handoff.notSubmitted': 'Não foi possível gravar as decisões no arquivo da revisão',
+  'handoff.notSubmitted': 'Não foi possível gravar as decisões no arquivo da revisão{detail, select, undefined {} other { — {detail}}}',
   'handoff.notTyped': 'O Orca não aceitou o texto no terminal do agente',
   'handoff.agentBusy': "O agente que escreveu a revisão está esperando uma resposta no terminal, então nada foi entregue",
   'handoff.agentBusyWait': "O agente que escreveu a revisão está esperando uma resposta no terminal. A entrega acontece depois da resposta",

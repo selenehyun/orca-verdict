@@ -37,7 +37,7 @@ export const en = {
   'handoff.retryInWorkspace': 'Open the review workspace, then press it again.',
   'handoff.notFocused': "The review workspace ({workspace}) isn't open, so it can't go to the earlier session. Open the review workspace, then press it again.",
   'handoff.otherReview': "The file now holds another review, so nothing was sent or written to it. The decisions you sent were for the review before it.",
-  'handoff.notSubmitted': "Couldn't write the decisions into the review file",
+  'handoff.notSubmitted': "Couldn't write the decisions into the review file{detail, select, undefined {} other { — {detail}}}",
   'handoff.notTyped': "Orca didn't take the text in the agent's terminal",
   'handoff.agentBusy': "The agent that wrote the review is waiting for an answer in its terminal, so it wasn't handed over",
   'handoff.agentBusyWait': "The agent that wrote the review is waiting for an answer in its terminal. It's handed over once that's answered",

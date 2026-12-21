@@ -247,7 +247,7 @@ function renderHandoff(r: Review) {
   const code = codeOf(handoff?.error)
   // Only the focus was wrong, or nobody knows whether the agent got it: said as it is, not as a failed hand-off.
   // Another review took the file: telling the agent to read this file's decisions would not hand over the ones sent.
-  if (code && (code === 'handoff.otherReview' || RETRY_IN_WORKSPACE.includes(code))) return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error))
+  if (code && (code === 'handoff.otherReview' || code === 'handoff.notSubmitted' || RETRY_IN_WORKSPACE.includes(code))) return h('div', { class: 'warn', role: 'alert' }, textOf(handoff!.error))
   // Decisions changed since: they can go, but what the agent may already have is still said.
   // (Or the tab has not merged the file's mark yet: Retry is offered here too, so 확인 never ends without a way on.)
   if (code === 'handoff.unknown') return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(handoff!.error)), ' ', button(t('action.retry'), { class: 'btn sm' }, () => ((handoff = undefined), finish(true))))
@@ -911,7 +911,7 @@ export function bindKeys() {
     // With a question box on screen a number is its choice, never the card's: in one nobody is in, it does nothing.
     else if (mode.kind === 'more' && /^[123]$/.test(e.key)) once(() => kind === 'more' && sendMore(CHOICES[Number(e.key) - 1].choice))
     else if (mode.kind === 'finish') {
-      if (e.key !== 'Enter' || (t.closest('button, a, summary') && !t.matches('.summary .primary'))) return
+      if (e.key !== 'Enter' || !t.matches('.summary .primary')) return
       once(() => finish())
     }
     else {

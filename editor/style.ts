@@ -396,6 +396,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
   .summary { padding: 16px; }
   .bar:has([data-anchor="bar.nextUnchecked"]) .st { display: none; }
 }
+.summary [role="alert"] { overflow-wrap: anywhere; }
 .summary .hint { font-size: 11px; color: var(--orca-muted-foreground); }
 /* A wait on an agent that asks for input: the text, then the way to its terminal at the right. */
 .summary .hint:has(.btn) { display: flex; align-items: center; gap: 8px; } .summary .hint:has(.btn) .btn { margin-left: auto; flex: none; }

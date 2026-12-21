@@ -36,7 +36,7 @@ export const ko: Catalog = {
   'handoff.retryInWorkspace': '리뷰 워크스페이스를 연 뒤 다시 눌러 주세요.',
   'handoff.notFocused': '리뷰 워크스페이스({workspace})가 열려 있지 않아 이전 세션에 전달할 수 없어요. 리뷰 워크스페이스를 연 뒤 다시 눌러 주세요.',
   'handoff.otherReview': '파일에 이제 다른 리뷰가 들어 있어서 아무것도 전달하거나 쓰지 않았어요. 보낸 판단은 이전 리뷰의 것이에요.',
-  'handoff.notSubmitted': '판단을 리뷰 파일에 기록하지 못했어요',
+  'handoff.notSubmitted': '판단을 리뷰 파일에 기록하지 못했어요{detail, select, undefined {} other { — {detail}}}',
   'handoff.notTyped': 'Orca가 에이전트 터미널에 입력을 받지 않았어요',
   'handoff.agentBusy': "리뷰를 쓴 에이전트가 터미널에서 답을 기다리고 있어 전달하지 못했어요",
   'handoff.agentBusyWait': "리뷰를 쓴 에이전트가 터미널에서 답을 기다리고 있어요. 답하면 전달할게요",
