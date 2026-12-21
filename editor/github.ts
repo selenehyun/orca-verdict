@@ -10,7 +10,7 @@ import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../src/i18n'
 import { held } from './sync'
-import { answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
+import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { carryReview, changedFiles, diffSource, followPiece, samePr, unread } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
@@ -258,7 +258,7 @@ async function pages(l: GhLoad) {
   const all: { threads: GhThread[]; viewed: [string, ViewedState][] } = { threads: [...(l.first?.threads.items ?? [])], viewed: [...(l.first?.viewed.items ?? [])] }
   for (const kind of ['threads', 'viewed'] as const) {
     for (let offset: number | undefined = l.first ? l.first[kind].next : 0; offset !== undefined; ) {
-      const p: { items: unknown[]; next?: number } = await orca.plugin.request('gh.page', { snap: l.snap, kind, offset })
+      const p: { items: unknown[]; next?: number } = await frameRequest('gh.page', { snap: l.snap, kind, offset })
       ;(all[kind] as unknown[]).push(...p.items)
       offset = p.next
     }
@@ -285,7 +285,7 @@ async function refresh(full: boolean) {
     const next: GhLoad =
       all || !load
         ? await tab('gh.load', review.github ? { github: review.github } : review.repo ? { repo: review.repo } : {}, LONG)
-        : { ...(await orca.plugin.request('gh.reload', { key: load.key, since: diffAt(review) })), ...(load.unpushed ? { unpushed: load.unpushed } : {}) }
+        : { ...(await frameRequest('gh.reload', { key: load.key, since: diffAt(review) })), ...(load.unpushed ? { unpushed: load.unpushed } : {}) }
     const got = await pages(next)
     if (late()) return
     shown = no
@@ -547,7 +547,7 @@ function avatarEl(login: string | undefined, url: string | undefined): HTMLEleme
   const el = h('span', { class: 'gh-avatar', role: 'img', 'aria-label': name }, name.slice(0, 1).toUpperCase())
   if (!url) return el
   if (!avatars.has(url)) {
-    avatars.set(url, orca.plugin.request('gh.avatar', { url }).then((r) => r.data, () => undefined))
+    avatars.set(url, frameRequest('gh.avatar', { url }).then((r) => r.data, () => undefined))
     // One that failed is asked for again by a draw a minute later, not by every draw.
     void avatars.get(url)!.then((data) => data || setTimeout(() => avatars.delete(url), 60_000))
   }
@@ -1119,7 +1119,7 @@ function poll() {
 }
 /** Whether the session was started before its Verdict tools had review_reply (the worker knows by session id). */
 async function lookStale(a: Asked) {
-  const out = await orca.plugin.request('ask.session', { terminalId: a.terminalId! }).catch(() => undefined)
+  const out = await frameRequest('ask.session', { terminalId: a.terminalId! }).catch(() => undefined)
   if (out?.stale === undefined) return
   a.stale = out.stale
   host.render()
@@ -1257,9 +1257,9 @@ const isLauncher = (text: string) => {
 let formBusy = false
 /** The dialog's status line, for gh.localStep (the worker's progress while a local worktree is made). */
 let formStatus: HTMLElement | undefined
-orca.plugin.on('gh.localStep', ({ step }) => formBusy && formStatus && (formStatus.textContent = t(`gh.local.step.${step}`)))
+onFrame('gh.localStep', ({ step }) => formBusy && formStatus && (formStatus.textContent = t(`gh.local.step.${step}`)))
 type PrInfo = Awaited<ReturnType<typeof lookUp>>
-const lookUp = (url: string) => orca.plugin.request('gh.prInfo', { url })
+const lookUp = (url: string) => frameRequest('gh.prInfo', { url })
 /** "Verdict: open pull request…" (Mod+Alt+G): a dialog, as close to Orca's own as a tab allows. As they
  *  type, the PR it means (title, head branch) and where it would open; Enter does the last choice. */
 function openForm(): HTMLElement {
@@ -1324,8 +1324,8 @@ function openForm(): HTMLElement {
     status.setAttribute('role', 'status')
     status.textContent = which === 'local' ? t('gh.local.looking') : t('gh.opening')
     try {
-      if (which === 'local') await orca.plugin.request('gh.openLocal', { github: info!.github, ...(pickRow.hidden ? {} : { projectId: pick.value }) }, LONG)
-      else await orca.plugin.request('gh.openPr', { url: v, focused: true }, LONG)
+      if (which === 'local') await frameRequest('gh.openLocal', { github: info!.github, ...(pickRow.hidden ? {} : { projectId: pick.value }) }, LONG)
+      else await frameRequest('gh.openPr', { url: v, focused: true }, LONG)
       status.textContent = which === 'local' ? t('gh.local.done') : t('gh.opened')
     } catch (e) {
       status.setAttribute('role', 'alert')

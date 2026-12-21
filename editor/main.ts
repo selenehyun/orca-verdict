@@ -13,7 +13,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
 import { mountGithub } from './github'
 import { mountSkills } from './skills'
-import { bindSettles, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
+import { onFrame, bindSettles, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
@@ -449,7 +449,7 @@ export function openInOrca(path = currentLine?.file ?? current()?.file) {
 }
 listenHandoff()
 // A restarted worker has no binding for this tab: bound again at once, where it was bound before.
-orca.plugin.on('worker.started', ({ gen }) => (waits.started(gen), (refusal || (boundGen !== undefined && gen !== boundGen)) && void rebind()))
+onFrame('worker.started', ({ gen }) => (waits.started(gen), (refusal || (boundGen !== undefined && gen !== boundGen)) && void rebind()))
 
 // ---- rendering ----
 /** A finding's level in the open review's scale (its label and tone colour). */
@@ -683,7 +683,7 @@ export function render() {
   // A refused bind says what to do, and its 다시 시도 binds again (the kept file only) once the person did it.
   const refused = refusal ? [h('div', { class: 'hintbar', role: 'status' }, textOf(refusal), ' ', ...choices.map((c) => button(`${c.ws}: ${c.rel}`, { class: 'btn sm', title: c.file, disabled: !!binding }, () => ((chosen = c.file), void rebind()))), button(t('action.retry'), { class: 'btn sm', disabled: !!binding }, () => void rebind()))] : []
   const changed = diskChanged || codeOf(refusal) === 'handoff.notThisFile'
-  const recovery = changed ? [h('div', { class: 'hintbar', role: 'status' }, t('sync.changed'), ' ',
+  const recovery = changed ? [h('div', { class: 'hintbar', role: 'status' }, t('sync.changed'), ' ', boundFile ? h('code', { title: boundFile }, boundFile.split(/[/\\]/).at(-1)) : null, ' ',
     button(t('sync.reload'), { class: 'btn sm', disabled: reload.busy('disk') || submitting() }, reloadDisk),
     reload.error('disk'))] : []
   slots.hint.replaceChildren(...renderBrief(r), ...banners, ...(changed ? [...recovery, ...(choices.length ? refused : [])] : refused), ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
@@ -1025,13 +1025,13 @@ addEventListener('focus', checkLocale)
 setInterval(checkLocale, 2000)
 if (orca.host.has('editor.readTypography')) await orca.host.call('editor.readTypography').then(applyTypography).catch((e: unknown) => console.warn('editor typography unavailable', e))
 orca.on('editor.typography.changed', applyTypography)
-orca.plugin.on('review.finish', () => review && openFinish())
-orca.plugin.on('review.rebind', () => {
+onFrame('review.finish', () => review && openFinish())
+onFrame('review.rebind', () => {
   bound = false // the worker just refused a request of this tab: `loads` again once it is bound
   void rebind()
 })
 let syncingAnswers = false
-orca.plugin.on('review.diskChanged', async ({ tag }) => {
+onFrame('review.diskChanged', async ({ tag }) => {
   if (tag && diskTags().includes(tag)) return
   if (syncingAnswers) return
   if (!boundFile || !review || submitting()) return markDiskChanged()
@@ -1049,13 +1049,13 @@ orca.plugin.on('review.diskChanged', async ({ tag }) => {
     syncingAnswers = false
   }
 })
-orca.plugin.on('review.reloadDisk', () => { markDiskChanged(); reloadDisk() })
-orca.plugin.on('review.focusNext', () => {
+onFrame('review.reloadDisk', () => { markDiskChanged(); reloadDisk() })
+onFrame('review.focusNext', () => {
   const f = current()
   const next = f && !f.decision ? f : panel.after(currentId)[0]
   if (next) focusFinding(next.id)
 })
-orca.plugin.on('explain.live', ({ requestId, answer, step, progress }) => {
+onFrame('explain.live', ({ requestId, answer, step, progress }) => {
   if (progress) {
     if (live?.requestId === requestId) setLive({ ...live, progress: [...(live.progress ?? []), progress].slice(-4) }), render()
     return

@@ -9,7 +9,7 @@ import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-mod
 import { sameReview } from '../src/merge'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { dropSubmission, holdSubmission, revertToDisk, submissionAway, submitOnto } from './sync'
-import { focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
+import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, draft, flash, focusBox, focusFinding, hub, inBox, keyMode, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
@@ -217,12 +217,12 @@ export function sentChip(r: Review) {
   return h('span', { class: 'progress', role: 'status', 'data-anchor': 'header.status' }, sentText(last))
 }
 export function listenHandoff() {
-  orca.plugin.on('handoff.progress', ({ text, terminalId }) => {
+  onFrame('handoff.progress', ({ text, terminalId }) => {
     if (handoffBusy()) (handoff = { text, terminalId }), render()
   })
   // A re-review the worker gave up on (or finished): the button comes back, with why it stopped.
-  orca.plugin.on('review.againEnded', ({ error }) => againEnded(error))
-  orca.plugin.on('handoff.done', handoffEnded)
+  onFrame('review.againEnded', ({ error }) => againEnded(error))
+  onFrame('handoff.done', handoffEnded)
 }
 function renderHandoff(r: Review) {
   // Nobody knows whether the agent got these decisions: said before any earlier hand-off's record. Send of them stays off

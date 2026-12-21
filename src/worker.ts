@@ -2,7 +2,8 @@
 // palette commands and waits on agent jobs. The director, explainer and agent sessions' requests are in
 // agent-session.ts; everything else is in the request, Orca or the review file.
 import { REVIEW_EXT, DATA_DIR, MCP_NAME, MCP_POINTER_PATH, STATUS_PREFIX } from './build.mjs'
-import type { OrcaWorkerApi } from 'orca/worker'
+import type { OrcaWorkerApi, PanelRequestContext, PanelsApi } from 'orca/worker'
+import type { JsonValue } from 'orca/host'
 import { sameReview } from './merge'
 import { createHash, randomUUID } from 'node:crypto'
 import { access, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
@@ -15,7 +16,7 @@ import { ghChecks } from './checks'
 import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, newestReviewFile, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
 import { ASKS } from './skills'
 import { isRepoPath, parseReview, serializeReview, type Review, type ReviewFile, textTag } from './format'
-import './protocol'
+import { FRAME_KEY } from './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { excludeReviews, realReviewsDir, recordDecisions } from './ledger-io'
 import { ASK_ID_RE, writeAtomic } from './ask-reply'
@@ -146,7 +147,27 @@ async function recordMcpServer(): Promise<void> {
   await writeAtomic(MCP_POINTER, fileURLToPath(new URL('../mcp/server.mjs', import.meta.url)))
 }
 
-export default function activate(orca: OrcaWorkerApi): void {
+/** Orca routes requests and pushes by contribution within a window. Keep review state per frame. */
+function editorPanels(panels: PanelsApi): PanelsApi {
+  const handle = (name: string, next: (input: unknown, context: PanelRequestContext) => unknown) =>
+    panels.handle(name, (input, context) => {
+      const data = input as { [FRAME_KEY]?: string } | undefined
+      const frame = data?.[FRAME_KEY]
+      if (typeof frame !== 'string' || !/^[A-Za-z0-9-]{8,80}$/.test(frame)) return next(input, context)
+      const { [FRAME_KEY]: _, ...body } = data!
+      return next(body, { ...context, panel: { ...context.panel, id: `${context.panel.id}/${frame}` } })
+    })
+  const post = (name: string, payload?: JsonValue, options?: { panel?: string }) => {
+    const split = options?.panel?.indexOf('/') ?? -1
+    if (split < 0) return panels.post(name, payload, options)
+    const panel = options!.panel!
+    panels.post(name, { ...(payload as object), [FRAME_KEY]: panel.slice(split + 1) }, { panel: panel.slice(0, split) })
+  }
+  return { handle: handle as PanelsApi['handle'], post: post as PanelsApi['post'] }
+}
+
+export default function activate(host: OrcaWorkerApi): void {
+  const orca = { ...host, panels: editorPanels(host.panels) }
   recordMcpServer().catch((e: Error) => console.warn(`${MCP_NAME}: could not write ${MCP_POINTER}: ${e.message}`))
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
