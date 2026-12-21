@@ -904,7 +904,7 @@ function pinQuestionHops(f: Finding): Finding {
 }
 
 export const serializeReview = (review: Review): string =>
-  JSON.stringify({ ...review, findings: review.findings.map(pinQuestionHops) }, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line: string) => `{ ${line.trim().replace(/\n +/g, ' ')} }`) + '\n'
+  JSON.stringify(review.findings?.some((f) => f.explain?.requests.some((q) => q.walkOrigin)) ? { ...review, findings: review.findings.map(pinQuestionHops) } : review, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line: string) => `{ ${line.trim().replace(/\n +/g, ' ')} }`) + '\n'
 
 // ---------- scale ----------
 /** The review's own severity scale: the levels its findings use, their order, colour and grouping.

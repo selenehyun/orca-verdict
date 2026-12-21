@@ -5822,7 +5822,7 @@ function pinQuestionHops(f) {
   const requests = explain.requests.map(({ walkOrigin, ...q }) => walkOrigin && pinned2.has(walkOrigin) ? { ...q, walkStop: pinned2.get(walkOrigin) } : q);
   return { ...f, explain: { ...explain, steps, requests, ...answers ? { answers } : {} } };
 }
-var serializeReview = (review) => JSON.stringify({ ...review, findings: review.findings.map(pinQuestionHops) }, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line) => `{ ${line.trim().replace(/\n +/g, " ")} }`) + "\n";
+var serializeReview = (review) => JSON.stringify(review.findings?.some((f) => f.explain?.requests.some((q) => q.walkOrigin)) ? { ...review, findings: review.findings.map(pinQuestionHops) } : review, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line) => `{ ${line.trim().replace(/\n +/g, " ")} }`) + "\n";
 var TONES = ["critical", "caution", "minor", "info", "neutral"];
 var KNOWN = [
   [/^(blocking|blocker|critical|important|p0|must|error|severe|high)$/, { rank: 0, tone: "critical" }],
