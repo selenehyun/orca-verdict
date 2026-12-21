@@ -1,5 +1,5 @@
 #!/bin/sh
-# No symlinks, tsc, plugin test/check/validate/release-entry, a stale MCP bundle check, the README check, then smoke; stops at the first failure. Run once before pushing.
+# No symlinks, tsc, plugin test/check, frame entries, validate/release-entry, a stale MCP bundle check, the README check, then smoke; stops at the first failure. Run once before pushing.
 set -e
 cd "$(dirname "$0")/.."
 # Orca refuses to load or install a plugin that holds a symlink or submodule; validate does not say so.
@@ -8,6 +8,8 @@ if echo "$files" | grep -E '^1[26]0000 '; then echo 'a tracked symlink or submod
 npx -p typescript tsc -p .
 orca plugin test . --json
 orca plugin check . --json
+# A frame entry that is missing, or that a module imports (Orca answers that import with HTML: a blank editor); check does not say so.
+node scripts/frame-entries.mjs
 orca plugin validate . --json
 # Reads HEAD's files as an install does, so commit first: file names, name collisions, the 2,000-file and 50 MiB limits.
 orca plugin release-entry . --json
