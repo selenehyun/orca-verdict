@@ -598,7 +598,7 @@ test('a question from the card: its request is written, the prompt names it, and
   assert.equal((await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q1')?.answeredAt, undefined)
   await ask('q2', 't-1', tabTags, 'trace')
   assert.match(typed.at(-1)!, /review_add_explain_steps.*answers: \["q2"\]/)
-  assert.doesNotMatch(typed.at(-1)!, /review_answer/)
+  assert.ok(!typed.at(-1)!.includes('review_answer'))
   await callTool('review_answer', { id: 'r1', findingId: 'caps', text: 'They are constants.', requestId: 'q1' }, { cwd: root })
   assert.equal(typeof (await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q1')?.answeredAt, 'string')
   await worker.emit('agent.status.changed', { workspaceId: 'ws-1', paneKey: 'p', terminalId: 't-1', state: 'done', receivedAt: Date.now() })
