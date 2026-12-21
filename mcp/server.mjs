@@ -40,7 +40,7 @@ async function tools() {
   }
   return loaded.mod;
 }
-var VERSION = "0.3.0";
+var VERSION = "0.4.0";
 var send = (msg) => void process.stdout.write(JSON.stringify(msg) + "\n");
 var reply = (id, result) => send({ jsonrpc: "2.0", id, result });
 var error = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });
