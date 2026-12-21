@@ -737,16 +737,13 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
     const file = next.files.find((f) => f.path === finding.file)
     const anchor = file && findingAnchor(file, finding)
     if (!anchor) return moved
-    const place = suggestionPlace(finding)
-    if (!moved.anchor) return box.finding ? { ...moved, anchor, suggestionPlace: place } : moved
     const before = was.findings.find((f) => f.id === id && f.file === box.path)
     const oldFile = was.files.find((f) => f.path === box.path)
-    if (!before || !oldFile || box.suggestionPlace !== suggestionPlace(before)) return moved
+    if (!before || !oldFile || (box.suggestionPlace && box.suggestionPlace !== suggestionPlace(before))) return moved
     const oldAnchor = findingAnchor(oldFile, before)
     const carried = oldAnchor && move({ path: box.path, anchor: oldAnchor }).anchor
-    return carried && carried.side === anchor.side && carried.line === anchor.line && carried.startLine === anchor.startLine
-      ? { ...moved, suggestionPlace: place }
-      : moved
+    if (!carried || carried.side !== anchor.side || carried.line !== anchor.line || carried.startLine !== anchor.startLine) return moved
+    return moved.anchor || box.finding ? { ...moved, anchor: moved.anchor ?? anchor, suggestionPlace: suggestionPlace(finding) } : moved
   }
   const moved = [...desk.drafts].flatMap(([key, text]) => {
     const box = boxOf(key)
@@ -1200,7 +1197,7 @@ function suggestionOf(c: Composer): string | undefined {
   const id = c.finding ?? c.suggestedFinding
   const finding = id && r()?.findings.find((f) => f.id === id && f.file === c.path)
   if (!pr || !finding) return undefined
-  if (c.anchor && c.suggestionPlace !== suggestionPlace(finding)) return undefined
+  if (c.suggestionPlace !== (c.anchor ? suggestionPlace(finding) : undefined)) return undefined
   return findingDraft(finding, pr.url)
 }
 const fileDiff = (review: Review, path: string) => diffSource({ ...review, files: review.files.filter((f) => f.path === path) })

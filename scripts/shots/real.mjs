@@ -2320,6 +2320,26 @@ if (process.argv[5] === 'gh') {
     assert.equal(await ghost(), nextDraft, 'the suggestion follows the finding and composer together')
     await key('Tab', 'Tab')
     assert.equal(await value(), '갱신된 제안\n', 'Tab accepts the suggestion at the new line')
+    await clear()
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      review.github.headSha = '2'.repeat(40)
+      Object.assign(review.findings[0], { line: 13, endLine: 13 })
+      const file = review.files.find(f => f.path === 'src/cart.ts')
+      for (const hunk of file.hunks) hunk.lines = hunk.lines.filter(line => line.newNo !== 12)
+      const load = window.__handlers['gh.load']
+      window.__handlers['gh.load'] = async (input) => {
+        const result = await load(input)
+        return { ...result, pr: { ...result.pr, headSha: review.github.headSha } }
+      }
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await sleep(450)
+    assert.equal(await ev(`${box}.dataset.key`), 'finding:second-comment:new:src/cart.ts:file', 'a replaced line does not follow the finding to different code')
+    assert.equal(await ev(`${box}.hasAttribute('data-suggestion')`), false, 'a lost line suggestion does not move into a file comment')
+    await press('[data-anchor="btn.toPr"]')
+    assert.equal(await ev(`${box}.dataset.key`), 'finding:second-comment:new:src/cart.ts:RIGHT-13', 'explicitly reopening uses the current confirmed line')
+    assert.equal(await ghost(), nextDraft, 'the newly opened line comment shows its suggestion')
   }
   // 리뷰 스킬 (editor/skills.ts): the session reports its skills, two run one after another, a chip filters.
   // 리뷰 스킬 preloaded (HOME_WS=1, no AGENT): the cached list at once marked refreshing (SKILLS_CACHE=1), or the
