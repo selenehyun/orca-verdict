@@ -441,7 +441,13 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
   const r = started.started ? await done : { evidence: [], ms: 0, error: started.error ?? coded('live.notStarted') }
   stop?.()
   investigations.delete(requestId)
-  const store = async (retry = true) => {
+  if (r.verdict && live?.requestId === requestId) {
+    if (live.cancelled) return
+    live = undefined
+    cursor?.thinking(false)
+    render()
+  }
+  const store = async (retries = 2) => {
     const shown = live?.requestId === requestId
     if (shown) cursor?.thinking(false)
     if (!r.verdict) {
@@ -457,17 +463,13 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
       return parseReview((await whole('review.diskText', { tags })).text)
     }).catch(() => undefined)
     if (discarded.has(requestId) || heldQuestion(requestId)) return
-    if (live?.requestId === requestId && live.cancelled) {
-      record(asked)
-      live = { ...asked, state: 'error', error: coded('live.cancelled') }
-      return render()
-    }
     if (!shows(asked.asked)) return intoReview(asked, store)
     if (!disk || version !== diskVersion()) {
-      if (retry) return void store(false)
-      return void caughtUp(tagsAtRead, null).then(() => intoReview(asked, store))
+      if (retries) return void setTimeout(() => intoReview(asked, () => store(retries - 1)), 400)
+      flash(t('error.host.timeout'))
+      const focus = new Promise<void>((resolve) => window.addEventListener('focus', () => resolve(), { once: true }))
+      return void Promise.race([caughtUp(tagsAtRead, null), focus]).then(() => intoReview(asked, store))
     }
-    if (live?.requestId === requestId) live = undefined
     // The file decides whether a saved request still owns this verdict.
     const stagedAt = stagedChecks.get(asked.request)
     if (!disk.ok || !sameReview(asked.asked, disk.review) ||

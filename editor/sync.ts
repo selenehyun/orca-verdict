@@ -45,7 +45,7 @@ function observe(value: ParseResult) {
   if (decoded !== text) diskRevision++
   decoded = text
   onDisk = observedDisk = disk.review
-  for (const f of onDisk.findings) for (const request of f.explain?.requests ?? []) savedRequests.add(request.id)
+  if (text !== encoded) for (const f of onDisk.findings) for (const request of f.explain?.requests ?? []) savedRequests.add(request.id)
   for (const done of waiting) done()
 }
 
