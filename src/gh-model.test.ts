@@ -206,6 +206,37 @@ test('a review\'s files are its commit\'s diff only when every whole text given 
   assert.equal(ownFiles(moved, [{ ...file, previousPath: 'old.ts' }], new Map([['base:old.ts', 'other']])), true)
 })
 
+test('GitHub suggestions turn a scenario and inline fix into a PR comment', () => {
+  const finding = {
+    file: 'contract.ts', line: 12, id: 'duplicate-ticket', severity: 'blocking', title: '중복 이슈',
+    message: '한 장짜리 Contract를 커밋했다 → OnePageContract 이슈 생성 성공 → 같은 이벤트의 AccountContractParsingService가 OpenAI 타임아웃으로 throw → Kafka가 메시지를 재시도 → OnePageContract 이슈가 재시도 횟수만큼 중복 생성된다.',
+    thread: [],
+  }
+  const fix = '티켓 ID(`customfield_10201`)로 이미 있는 Jira 이슈를 찾아 생성을 건너뛴다.'
+  const expected = '한 장짜리 Contract를 커밋한 뒤 OnePageContract 이슈 생성에 성공하고, 같은 이벤트의 AccountContractParsingService가 OpenAI 타임아웃으로 throw하고, Kafka가 메시지를 재시도하면 OnePageContract 이슈가 재시도 횟수만큼 중복 생성됩니다. 티켓 ID(`customfield_10201`)로 이미 있는 Jira 이슈를 찾아 생성을 건너뛰면 어떨까요?'
+  for (const label of ['Fix:', '**수정:**', 'Suggestion:']) {
+    assert.equal(findingDraft({ ...finding, message: `${finding.message}\n\n${label} ${fix}`, commentDraft: finding.message }), expected)
+  }
+  assert.equal(findingDraft({ ...finding, suggestion: fix }), expected)
+})
+
+test('GitHub suggestions preserve literals, authored fixes, impact, and language', () => {
+  const finding = { file: 'src/request.ts', line: 12, id: 'invalid-request', severity: 'blocking', title: 'Invalid requests', thread: [] }
+  const literal = 'The documented `a → b` separator produces `Error. Fix: unavailable`.'
+  assert.equal(findingDraft({ ...finding, message: literal }), literal)
+  const drafted = 'The parser rejects `a → b`. Could we accept that separator?'
+  assert.equal(findingDraft({ ...finding, message: literal, commentDraft: drafted }), drafted)
+  assert.equal(findingDraft({ ...finding, message: literal, commentDraft: 'A missing token produces a 500. Fix: Return 401 before querying the database.' }), 'A missing token produces a 500. Could we return 401 before querying the database?')
+  assert.equal(findingDraft({ ...finding, message: literal, commentDraft: 'The handler accepts the request → the job retries → the worker stalls.' }), 'The handler accepts the request, then the job retries, then the worker stalls.')
+  assert.equal(findingDraft({ ...finding, message: 'The state cannot transition from pending → failed.' }), 'The state cannot transition from pending → failed.')
+  assert.equal(findingDraft({ ...finding, message: literal, suggestion: '~~~\nFix: Use the legacy parser.\n~~~\nReturn the default value.' }), `${literal} Could we return the default value?`)
+  assert.equal(findingDraft({ ...finding, message: '空入力では処理が失敗します。', suggestion: '既定値を使用してください。' }), '空入力では処理が失敗します。 既定値を使用してください。')
+  assert.equal(findingDraft({ ...finding, message: 'The handler accepts an empty request.', consequence: 'The worker retries indefinitely and blocks valid requests behind it.', suggestion: 'Return an error before the handler enqueues the job and include the missing field in the response so callers can identify the invalid request and safely retry with the corrected payload instead of blindly retrying the original operation.' }), 'The handler accepts an empty request. The worker retries indefinitely and blocks valid requests behind it.')
+  const longFix = 'Return an error before the handler enqueues the job and include the missing field in the response so callers can identify the invalid request and safely retry with the corrected payload.'
+  const impact = 'The worker retries indefinitely and blocks valid requests behind it until a human removes the job.'
+  assert.equal(findingDraft({ ...finding, message: 'Empty requests pass validation.', consequence: impact, suggestion: longFix }), `Empty requests pass validation. ${impact} ${longFix}`)
+})
+
 test('GitHub suggestions use code context and exclude private review references', () => {
   const privateDraft = 'Verdict 지적 finding [P1] blocking. ① 2단계에서 에이전트가 승인 결정을 내렸습니다. [리뷰 단계](review.md:4) finding-id: retry-internal. agent decision.'
   const f = {

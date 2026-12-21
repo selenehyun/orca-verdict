@@ -3530,6 +3530,17 @@ if (process.argv[5] === 'gh') {
     await ev(`(() => {
       const review = JSON.parse(window.__text)
       Object.assign(review.findings.find(f => f.id === 'gap-comment'), {
+        commentDraft: undefined, consequence: undefined, suggestion: undefined,
+        message: '결제가 승인됐다 → 같은 주문의 영수증 저장 실패 → 큐가 메시지를 재시도 → 결제가 중복 승인된다.\\n\\nFix: 주문 ID로 이미 승인된 결제를 찾아 재승인을 건너뛴다.',
+      })
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await sleep(450)
+    await shot('scenario-comment')
+    assert.equal(await ghost(), '결제가 승인된 뒤 같은 주문의 영수증 저장에 실패하고, 큐가 메시지를 재시도하면 결제가 중복 승인됩니다. 주문 ID로 이미 승인된 결제를 찾아 재승인을 건너뛰면 어떨까요?')
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      Object.assign(review.findings.find(f => f.id === 'gap-comment'), {
         commentDraft: undefined, message: 'Verdict에서 설명합니다.', consequence: undefined, suggestion: '가'.repeat(400),
       })
       window.__replace(JSON.stringify(review))
