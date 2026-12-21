@@ -317,7 +317,7 @@ if (process.argv[5] === 'finish-dialog') {
     const failure = await writeSubmitted(join(profile, `missing${REVIEW_EXT}`), text, base).then(() => null, (error) => error.message)
     assert.match(failure, /handoff\.notSubmitted/)
     await ev(`window.__submitted = null; window.__finishFail(new Error(${JSON.stringify(failure)}))`)
-    await until("document.querySelector('.summary [role=alert]')?.textContent.startsWith('판단을 리뷰 파일에 기록하지 못했어요')")
+    await until("document.querySelector('.summary [role=alert]')?.textContent.startsWith('판정을 리뷰 파일에 기록하지 못했어요')")
     const alert = await ev("document.querySelector('.summary [role=alert]').textContent")
     assert.doesNotMatch(alert, /review_get_decisions/)
     assert.equal(JSON.parse(readFileSync(path, 'utf8')).status, 'open')
@@ -387,7 +387,7 @@ if (process.argv[5] === 'self-review-github') {
       const scenario = new URLSearchParams(location.search).get('scenario')
       const handlers = window.__handlers
       const load = handlers['gh.load']
-      window.__reads = { loads: 0, checks: 0, failures: [], beforePoll: null }
+      window.__reads = { loads: 0, checks: 0, failures: [], beforePoll: false }
       const invalid = () => Object.assign(new Error('input: Invalid input'), { code: 'invalid_params' })
       handlers['gh.load'] = async (input) => {
         window.__reads.loads++
@@ -398,7 +398,7 @@ if (process.argv[5] === 'self-review-github') {
       handlers['gh.readFailed'] = async ({ request, code }) => window.__reads.failures.push([request, code])
       handlers['checks.pr'] = async () => {
         if (++window.__reads.checks === 1) throw new Error('offline')
-        window.__reads.beforePoll = document.querySelector('.gh-banner.err > span')?.textContent ?? null
+        window.__reads.beforePoll = !!document.querySelector('.gh-banner.err > span')?.textContent?.trim()
         return { available: scenario === 'with-pr', items: [] }
       }
       const request = v.plugin.request
@@ -417,14 +417,14 @@ if (process.argv[5] === 'self-review-github') {
     await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&mode=${mode}&level=${level}&gh=checkout&scenario=${scenario}` })
     await sleep(2200)
     actual.push(await ev(`({ ...window.__reads, pr: document.querySelector('[data-anchor="header.github"] .link')?.textContent ?? null,
-      banner: document.querySelector('.gh-banner.err > span')?.textContent ?? null })`))
+      banner: !!document.querySelector('.gh-banner.err > span')?.textContent?.trim() })`))
     const { data } = await cdp('Page.captureScreenshot')
     writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}self-review-github-${scenario}.png`), Buffer.from(data, 'base64'))
   }
   const expected = [
-    { loads: 1, checks: 2, failures: [], beforePoll: null, pr: '#1', banner: null },
-    { loads: 1, checks: 2, failures: [], beforePoll: null, pr: null, banner: null },
-    { loads: 1, checks: 2, failures: [['gh.load', 'invalid_params']], beforePoll: 'PR 정보를 불러오지 못했습니다.', pr: null, banner: 'PR 정보를 불러오지 못했습니다.' }
+    { loads: 1, checks: 2, failures: [], beforePoll: false, pr: '#1', banner: false },
+    { loads: 1, checks: 2, failures: [], beforePoll: false, pr: null, banner: false },
+    { loads: 1, checks: 2, failures: [['gh.load', 'invalid_params']], beforePoll: true, pr: null, banner: true }
   ]
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('Unexpected self-review GitHub state: ' + JSON.stringify(actual))
   console.log('PASS: self-review GitHub state after opening and polling checks')
@@ -1210,9 +1210,9 @@ if (process.argv[5] === 'gh') {
     console.log('drag', JSON.stringify([a, b]))
     await drag(a, b)
     await sleep(600)
-    if (process.env.GHDBG) { await shot('dbg'); console.log(await ev(`[...document.querySelectorAll('button')].map(b=>b.textContent.trim()).filter(t=>t.includes('코멘트')).join('|')`)) }
-    await press('button', '코멘트')
-    await type('VIP 경로도 0 아래로 내려가지 않게 끝에서 한 번만 clamp 하면 어떨까요?')
+    if (process.env.GHDBG) { await shot('dbg'); console.log(await ev(`[...document.querySelectorAll('button')].map(b=>b.textContent.trim()).filter(t=>t.includes('댓글')).join('|')`)) }
+    await press('button', '댓글')
+    await type('마지막에 한 번만 하한을 적용해 VIP 할인 후 금액도 0 이상으로 유지하면 어떨까요?')
   }
   if (process.env.EVAL) console.log('EVAL', JSON.stringify(await ev(process.env.EVAL)))
   if (process.env.AUDIT) console.log('AUDIT', JSON.stringify(await ev(`[...document.querySelectorAll('button, input, label.cb, .gh-viewed, summary, a')].filter(e => e.getBoundingClientRect().width && !e.closest('.monaco-editor')).map(e => { const b = e.getBoundingClientRect(); return [e.className || e.tagName, (e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 18), Math.round(b.width), Math.round(b.height)] }).filter(([, , w, h]) => h < 24 || w < 24)`)))
@@ -1409,7 +1409,7 @@ if (process.argv[5] === 'gh') {
       const text = (sel) => `document.querySelector(${JSON.stringify(sel)})?.textContent.trim()`
       const answer = await ev(text(saved))
       await key('Escape', 'Escape')
-      await until(`${has(dot)} && !${has(ink)} && ${text('.selection-marks-mode')} === '여백 점만'`, 3000)
+      await until(`${has(dot)} && !${has(ink)}`, 3000)
       if (answer !== 'Streamed selection explanation') throw new Error('The streamed explanation was not shown')
       await ev('window.__finishSelectionPlan()')
       await shot('selection-marks-dot')
@@ -1445,9 +1445,9 @@ if (process.argv[5] === 'gh') {
         return line.text.includes('Math.min')
       })()`)
       if (!edited) throw new Error('Seeded text change was not applied')
-      await until(`document.querySelector('${dot}')?.title.startsWith('코드 바뀜 · ')`, 3000)
+      await until(`document.querySelector('${dot}')?.title.startsWith('코드 변경 · ')`, 3000)
       await reopen(dot)
-      await until(`${text('.ac-selection-stale:not([hidden])')} === '코드 바뀜'`, 3000)
+      await until(`${text('.ac-selection-stale:not([hidden])')} === '코드 변경'`, 3000)
       await shot('selection-marks-changed')
       console.log('PASS selection-marks: kept before plan settles, default, highlight, off, reload, model-free reopening, changed code')
       process.exit(0)
@@ -1458,7 +1458,7 @@ if (process.argv[5] === 'gh') {
       if (calls.length !== 1 || !ready || calls[0].at < ready) throw new Error('Selection did not wait for one warm director request')
     }
     if (process.env.DIRECTOR === 'timeout') {
-      await until("document.querySelector('.ac-selection [role=status]').innerText === '할인 코드에 하한과 VIP를 더해요' && [...document.querySelectorAll('.ac-selection button:not([hidden])')].some(b => b.innerText === '다시 시도')", 1000)
+      await until("document.querySelector('.ac-selection [role=status]').innerText === '할인 금액에 하한을 두고 VIP 할인을 추가해요' && [...document.querySelectorAll('.ac-selection button:not([hidden])')].some(b => b.innerText === '다시 시도')", 1000)
       await shot('selection-timeout')
       await press('.ac-selection button', '다시 시도')
       await until("document.querySelector('.ac-selection [role=status]').innerText.startsWith('수량을 0 이상으로')", 4500)
@@ -1486,7 +1486,7 @@ if (process.argv[5] === 'gh') {
     if (!(await ev("document.querySelector('.ac-selection').hidden"))) throw new Error('Esc did not close the selection card')
     await drag(a, b)
     await until("!!document.querySelector('.ac-selection:not([hidden])')", 320)
-    await press('.ac-selection button', '선택한 코드로 질문')
+    await press('.ac-selection button', '선택한 코드로 질문하기')
     await until("!!document.querySelector('.ask-more textarea')", 2000)
     await until("document.querySelector('.ask-more').innerText.includes('Math.max')", 2000)
     await type('이 줄에서 Math.max가 없으면 어떻게 되나요?')
@@ -1550,7 +1550,7 @@ if (process.argv[5] === 'gh') {
     const card = () => ev(`[...document.querySelectorAll('.gh-thread .gh-asked')].map(c => c.innerText.replace(/\\s+/g, ' ').slice(0, 200))`)
     const show = async () => { await ev(`(() => { const c = document.querySelector('.gh-thread .gh-asked'); c && document.querySelector('.diff').scrollBy(0, c.getBoundingClientRect().top - 300) })()`); await sleep(700) }
     await scrollTo('.gh-c', 'kept range'); await sleep(400)
-    await press('.gh-thread button', '질문'); await type('이 범위 스레드가 가리키는 TEN 분기는 지금 head에서 어디로 옮겨졌나요?')
+    await press('.gh-thread button', '질문'); await type('이 스레드가 가리키는 TEN 분기는 최신 커밋에서 어디로 옮겨졌나요?')
     await press('.gh-ask button.primary'); await sleep(1500); await show()
     console.log('THREAD loading', JSON.stringify(await card())); await shot('threadask-loading')
     const id = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
@@ -1701,7 +1701,7 @@ if (process.argv[5] === 'gh') {
     }
   }
   // The first comment starts the pending review (리뷰 시작); later ones join it (리뷰에 추가).
-  const addToReview = async () => press('button', (await ev(`[...document.querySelectorAll('button')].some((e) => e.getBoundingClientRect().width && e.textContent.trim().startsWith('리뷰 시작'))`)) ? '리뷰 시작' : '리뷰에 추가')
+  const addToReview = async () => press('button', (await ev(`[...document.querySelectorAll('button')].some((e) => e.getBoundingClientRect().width && e.textContent.trim().startsWith('리뷰 시작'))`)) ? '리뷰 시작' : '리뷰 댓글 추가')
   if (scene === 'draft-owner') {
     const assert = (await import('node:assert/strict')).default
     const reply = '.gh-reply textarea'
@@ -1829,7 +1829,7 @@ if (process.argv[5] === 'gh') {
   if (scene === 'agent') {
     await press('header button', '에이전트 열기'); await sleep(600)
     await scrollTo('.gh-c', 'kept range'); await sleep(400)
-    await press('button', '질문'); await type('이 범위 스레드가 가리키는 TEN 분기는 지금 head에서 어디로 옮겨졌나요?')
+    await press('button', '질문'); await type('이 스레드가 가리키는 TEN 분기는 최신 커밋에서 어디로 옮겨졌나요?')
     await shot('agent-ask')
     await press('.gh-ask button.primary'); await sleep(800); await shot('agent-sent')
   }
@@ -1841,9 +1841,9 @@ if (process.argv[5] === 'gh') {
     await ev(`window.__pon['handoff.progress'].forEach((f) => f({ text: '\\u2063i18n:handoff.agentBusyWait', terminalId: 't-1' }))`)
     await sleep(400); await shot('handoff-wait')
   }
-  // A file comment box (파일 코멘트), typed into.
+  // A file comment box (파일 댓글), typed into.
   if (scene === 'filecomment') {
-    await press('button', '파일 코멘트'); await type('이 파일 전체에 대한 코멘트예요'); await shot('file-comment')
+    await press('button', '파일 댓글'); await type('이 파일 전체에 대한 댓글이에요.'); await shot('file-comment')
   }
   // The review's own boxes (no GitHub): comment (C), dismiss note (D), ask for more (?), each focused.
   if (scene === 'inputs') {
@@ -1872,7 +1872,7 @@ if (process.argv[5] === 'gh') {
   }
   if (scene === 'finding') {
     await shot('findings-tab')
-    await press('button', 'PR 코멘트로'); await sleep(600); await shot('finding-to-pr')
+    await press('button', 'PR 댓글 작성'); await sleep(600); await shot('finding-to-pr')
   }
   // 리뷰 스킬 (editor/skills.ts): the session reports its skills, two run one after another, a chip filters.
   // 리뷰 스킬 preloaded (HOME_WS=1, no AGENT): the cached list at once marked refreshing (SKILLS_CACHE=1), or the

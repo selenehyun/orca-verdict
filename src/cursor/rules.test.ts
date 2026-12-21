@@ -53,14 +53,14 @@ test('resting on a button says its key; on anything else, nothing', () => {
 
 test('after a decision: the end points at send, otherwise the cursor goes along (pointer from normal up), recaps at active', () => {
   const d = (decided: number, remaining: number) => ({ kind: 'decision' as const, id: 'f1', state: 'accepted' as const, decided, remaining })
-  assert.deepEqual(plan(rulesFor(d(7, 0), ctx('quiet'))), ['pointer@bar.send', 'label@bar.send "모두 판단했어요. ⌘↵로 리뷰를 완료하세요"'])
+  assert.deepEqual(plan(rulesFor(d(7, 0), ctx('quiet'))), ['pointer@bar.send', 'label@bar.send "모두 판정했어요. ⌘↵로 리뷰를 완료하세요"'])
   assert.deepEqual(rulesFor(d(1, 6), ctx('quiet')), [])
   assert.deepEqual(plan(rulesFor(d(1, 6), ctx('normal'))), ['pointer@card.title'])
   assert.deepEqual(plan(rulesFor(d(3, 4), ctx('active'))), ['label@header.status "4개 남았어요"'])
 })
 
 test('hesitation: 8 s highlights the evidence with its words beside it; 20 s suggests Q from normal up', () => {
-  assert.deepEqual(plan(rulesFor({ kind: 'dwell', seconds: 8 }, ctx('quiet'))), ['highlight@L8-10 "근거 줄은 여기예요. 맞으면 A, 아니면 D"'])
+  assert.deepEqual(plan(rulesFor({ kind: 'dwell', seconds: 8 }, ctx('quiet'))), ['highlight@L8-10 "이 줄이 근거예요. 수락은 A, 기각은 D를 누르세요."'])
   assert.deepEqual(rulesFor({ kind: 'dwell', seconds: 20 }, ctx('quiet')), [])
   assert.deepEqual(plan(rulesFor({ kind: 'dwell', seconds: 20 }, ctx('normal'))), ['pointer@btn.ask', 'label@card.actions "확실하지 않으면 C로 댓글을 남겨 물어보세요"'])
   assert.deepEqual(rulesFor({ kind: 'dwell', seconds: 8 }, { level: 'quiet' }), [])
@@ -70,8 +70,8 @@ test('opening and focusing: nothing on return (a bare ring on the status would s
   for (const level of ['quiet', 'normal', 'active'] as const) assert.deepEqual(rulesFor({ kind: 'review-opened', returning: true }, ctx(level)), [])
   assert.deepEqual(rulesFor({ kind: 'review-opened', returning: false }, ctx('active')), [])
   assert.deepEqual(rulesFor({ kind: 'finding-focused', id: 'f1' }, ctx('quiet')), [])
-  assert.deepEqual(plan(rulesFor({ kind: 'finding-focused', id: 'f1' }, ctx('normal'))), ['highlight@L8-10 "이 범위가 지적 대상"'])
-  assert.deepEqual(plan(rulesFor({ kind: 'finding-focused', id: 'f1' }, ctx('active'))), ['highlight@L8-10 "이 범위가 지적 대상"'])
+  assert.deepEqual(plan(rulesFor({ kind: 'finding-focused', id: 'f1' }, ctx('normal'))), ['highlight@L8-10 "이 범위가 지적의 대상이에요."'])
+  assert.deepEqual(plan(rulesFor({ kind: 'finding-focused', id: 'f1' }, ctx('active'))), ['highlight@L8-10 "이 범위가 지적의 대상이에요."'])
 })
 
 test('a walkthrough step: pointer to its lines, highlighter, then the note in one line', () => {

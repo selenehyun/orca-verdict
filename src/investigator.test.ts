@@ -52,7 +52,7 @@ test('a link or a word in the code they quoted allows no host and starts no chec
   const quote = { text: "const r = await fetch('https://evil.example/x')", where: 'src/a.ts:3' }
   const { inv, lines } = await make('ok', 5)
   const no = await inv.run({ ...ask, text: '이 줄은 왜 필요해요?', quote }, dir, () => {})
-  assert.equal(text(no.error), '확인을 시작하지 못함')
+  assert.equal(text(no.error), '확인을 시작하지 못했어요.')
   assert.deepEqual(await lines(), [])
   const asked = { ...ask, text: '배포된 번들에 있는지 확인해 봐 https://docs.example.com/x', quote }
   assert.equal((await inv.run(asked, dir, () => {})).verdict, 'confirmed')
@@ -188,7 +188,7 @@ test('runs in the workspace, streams what it checks, ends in a verdict with evid
 
 test('no verdict, the time limit and cancel each end with a reason', async () => {
   const none = await make('noverdict', 5)
-  assert.equal(text((await none.inv.run(ask, dir, () => {})).error), '결론 없이 끝남')
+  assert.equal(text((await none.inv.run(ask, dir, () => {})).error), '판정이 나오기 전에 응답이 끝났어요.')
   await rm(dir, { recursive: true, force: true })
   const slow = await make('slow', 5, 300)
   assert.match(text((await slow.inv.run(ask, dir, () => {})).error), /시간 초과/)
@@ -203,7 +203,7 @@ test('no verdict, the time limit and cancel each end with a reason', async () =>
 })
 
 test('verdict parsing: bad verdicts, non-http urls and long evidence', () => {
-  assert.equal(text(toVerdict({ verdict: 'maybe', answer: 'x', evidence: [] }).error), '결론 없이 끝남')
+  assert.equal(text(toVerdict({ verdict: 'maybe', answer: 'x', evidence: [] }).error), '판정이 나오기 전에 응답이 끝났어요.')
   const v = toVerdict({ verdict: 'unknown', answer: '로그인이 필요해서 확인 못 했어요.', evidence: [{ text: 'a', url: 'javascript:alert(1)' }, ...Array(6).fill({ text: 'b' })] })
   assert.equal(v.verdict, 'unknown')
   assert.deepEqual(v.evidence[0], { text: 'a' })

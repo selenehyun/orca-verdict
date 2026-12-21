@@ -29,20 +29,20 @@ test('the sample: every step of the blocking finding checks out; the wrong snipp
   for (const s of walkStops(finding('post-not-idempotent')).filter((x) => x.kind !== 'claim'))
     assert.deepEqual(verifyPlace(s, head(s.path)), { ok: true }, s.key)
   const wrong = walkStops(finding('magic-retries')).find((s) => s.kind === 'code')!
-  assert.equal(reasonOf(verifyPlace(wrong, head(wrong.path))), '27행 코드가 인용과 다름')
+  assert.equal(reasonOf(verifyPlace(wrong, head(wrong.path))), '27행의 코드가 인용한 내용과 달라요.')
 })
 
 test('verify: missing file, lines past the end, a snippet as written (only line endings set aside)', () => {
   const text = 'a\n  b\nc\n'
   assert.equal(reasonOf(verifyPlace({ path: 'x.ts', ref: 'base', line: 1 }, undefined)), '파일 없음 (base:x.ts)')
-  assert.equal(reasonOf(verifyPlace({ path: 'x.ts', ref: 'head', line: 3, endLine: 4 }, text)), '3–4행 없음 (파일 3행)')
+  assert.equal(reasonOf(verifyPlace({ path: 'x.ts', ref: 'head', line: 3, endLine: 4 }, text)), '3–4행이 없어요. 파일은 3행이에요.')
   assert.deepEqual(verifyPlace({ path: 'x.ts', ref: 'head', line: 2, endLine: 3, snippet: '  b\r\nc\n' }, text), { ok: true })
   // A control character the prompt showed escaped may be quoted either way.
   for (const snippet of ['a\u001bb', 'a\\u001bb']) assert.deepEqual(verifyPlace({ path: 'x.ts', ref: 'head', line: 1, snippet }, 'a\u001bb\n'), { ok: true })
-  assert.equal(reasonOf(verifyPlace({ path: 'x.ts', ref: 'head', line: 1, snippet: 'a\u001bb' }, 'a\\u001bb\n')), '1행 코드가 인용과 다름') // the file spells it out
+  assert.equal(reasonOf(verifyPlace({ path: 'x.ts', ref: 'head', line: 1, snippet: 'a\u001bb' }, 'a\\u001bb\n')), '1행의 코드가 인용한 내용과 달라요.') // the file spells it out
   // Indentation is code: a snippet that only matches without it does not confirm the place.
-  assert.equal(reasonOf(verifyPlace({ path: 'x.ts', ref: 'head', line: 2, endLine: 3, snippet: 'b\nc' }, text)), '2행 코드가 인용과 다름')
-  assert.equal(reasonOf(verifyPlace({ path: 'x.ts', ref: 'head', line: 2, snippet: 'b\nd' }, text)), '2행 코드가 인용과 다름')
+  assert.equal(reasonOf(verifyPlace({ path: 'x.ts', ref: 'head', line: 2, endLine: 3, snippet: 'b\nc' }, text)), '2행의 코드가 인용한 내용과 달라요.')
+  assert.equal(reasonOf(verifyPlace({ path: 'x.ts', ref: 'head', line: 2, snippet: 'b\nd' }, text)), '2행의 코드가 인용한 내용과 달라요.')
 })
 
 test('open requests are the unanswered ones', () => {

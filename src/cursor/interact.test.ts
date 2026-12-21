@@ -161,21 +161,21 @@ test('nearest finding: the one whose lines the selection overlaps, else the clos
 
 // ---------- the instant answer, per rule ----------
 
-test('rule: an identifier paints its uses and guides to its definition ("사용처 n곳 · 정의로")', () => {
+test('rule: an identifier paints its uses and guides to its definition ("사용처 n곳 · 정의로 이동")', () => {
   const r = instantFor(code('src/api/client.ts', 2, 'withRetry'), ctx())
   assert.equal(r.kind, 'symbol')
   assert.equal(r.occurrences.length, 5)
-  assert.deepEqual(shape(r.cues), ['scroll-hint@retry.ts:16 "사용처 5곳 · 정의로"'])
+  assert.deepEqual(shape(r.cues), ['scroll-hint@retry.ts:16 "사용처 5곳 · 정의로 이동"'])
   assert.equal(r.cues[0].arrive, 'pointer')
   const onDef = instantFor(code('src/api/retry.ts', 16, 'withRetry'), ctx())
   assert.deepEqual(shape(onDef.cues), ['label@retry.ts:16 "사용처 5곳"'], 'on the definition itself: just the count')
 })
 
 test('rule: a changed value shows its old → new from the other side, from either side', () => {
-  assert.deepEqual(shape(instantFor(code('src/config.ts', 2, '5'), ctx()).cues), ['label@config.ts:2 "이전 3 → 지금 5"'])
-  assert.deepEqual(shape(instantFor(code('src/config.ts', 2, 'retries'), ctx()).cues), ['label@config.ts:2 "retries: 이전 3 → 지금 5"'])
-  assert.deepEqual(shape(instantFor(code('src/config.ts', 3, "'10s'", { side: 'old' }), ctx()).cues), ["label@config.ts:3 \"이전 '10s' → 지금 '30s'\""], 'on the old side: still old → new')
-  assert.deepEqual(shape(instantFor(code('src/config.ts', 5, '4', { how: 'click' }), ctx()).cues), ['label@config.ts:5 "이전 3 → 지금 4"'], 'a click on a value is enough')
+  assert.deepEqual(shape(instantFor(code('src/config.ts', 2, '5'), ctx()).cues), ['label@config.ts:2 "변경 전 3 → 변경 후 5"'])
+  assert.deepEqual(shape(instantFor(code('src/config.ts', 2, 'retries'), ctx()).cues), ['label@config.ts:2 "retries: 변경 전 3 → 변경 후 5"'])
+  assert.deepEqual(shape(instantFor(code('src/config.ts', 3, "'10s'", { side: 'old' }), ctx()).cues), ["label@config.ts:3 \"변경 전 '10s' → 변경 후 '30s'\""], 'on the old side: still old → new')
+  assert.deepEqual(shape(instantFor(code('src/config.ts', 5, '4', { how: 'click' }), ctx()).cues), ['label@config.ts:5 "변경 전 3 → 변경 후 4"'], 'a click on a value is enough')
 })
 
 test("rule: a selection on a finding's lines points at that finding's card (the open one, or its closed chip)", () => {
@@ -231,10 +231,10 @@ test('engine: a settled selection shows at once (no second coalescing); the dire
   e.changeScreen(true)
   const inst = instantFor(code('src/config.ts', 2, '5'), ctx())
   e.offer(inst.cues, 'rule')
-  assert.equal(e.update().cue?.text, '이전 3 → 지금 5', 'shown at t=0')
+  assert.equal(e.update().cue?.text, '변경 전 3 → 변경 후 5', 'shown at t=0')
   t = 1300
   e.offer([{ id: 'd', form: 'label', target: inst.cues[0].target, text: '이 값이 지적 6의 근거예요', durationMs: 3000, priority: 40 }], 'director', e.screen, 50, true)
-  assert.equal(e.update().cue?.text, '이전 3 → 지금 5', 'the instant answer stays')
+  assert.equal(e.update().cue?.text, '변경 전 3 → 변경 후 5', 'the instant answer stays')
   t = 4100
   assert.equal(e.update().cue?.text, '이 값이 지적 6의 근거예요', 'then the meaning, without waiting for the speak budget')
   // An automatic label just spoke: the answer to a selection still shows (it was asked for), a dwell label would not.
@@ -244,7 +244,7 @@ test('engine: a settled selection shows at once (no second coalescing); the dire
   e.changeScreen(true)
   e.offer(instantFor(code('src/config.ts', 2, 'retries'), ctx()).cues, 'rule')
   t += 2000
-  assert.equal(e.update().cue?.text, 'retries: 이전 3 → 지금 5', 'not dropped by the speak budget')
+  assert.equal(e.update().cue?.text, 'retries: 변경 전 3 → 변경 후 5', 'not dropped by the speak budget')
   // A plan for a selection the person has since replaced is dropped.
   e.changeScreen(true)
   const stale = e.screen - 1
@@ -256,7 +256,7 @@ test('engine: a settled selection shows at once (no second coalescing); the dire
 test('the director gets the selection, its place, the nearest finding and what was already shown; each selection is its own key', () => {
   const sel = code('src/config.ts', 2, '5')
   const s: ScreenState = {
-    event: { kind: 'select', sel, near: { id: 'magic-retries', overlaps: false }, shown: '이전 3 → 지금 5' },
+    event: { kind: 'select', sel, near: { id: 'magic-retries', overlaps: false }, shown: '변경 전 3 → 변경 후 5' },
     level: 'normal',
     visible: [],
     recent: [],
@@ -267,7 +267,7 @@ test('the director gets the selection, its place, the nearest finding and what w
   assert.match(text, /event: double-clicked "5" in src\/config.ts L2/)
   assert.match(text, /selection: double in code at src\/config.ts L2: "5"/)
   assert.match(text, /nearest finding: magic-retries\n/)
-  assert.match(text, /already shown by the app: 이전 3 → 지금 5/)
+  assert.match(text, /already shown by the app: 변경 전 3 → 변경 후 5/)
   const other = { ...s, event: { ...s.event, sel: { ...sel, text: 'retries' } } } as ScreenState
   assert.notEqual(screenKey(s), screenKey(other))
 })
@@ -337,8 +337,8 @@ test('replay of the PR 5108 trace: before, selections, clicks and copies got not
   assert.equal(events, 6)
   assert.deepEqual(seen.map((s) => s.what), [
     'scroll-hint@card "이 줄을 짚은 지적: 멈춘 CLI 턴이 끊기지 않음"',
-    'uses×2 scroll-hint@director.ts:44 "사용처 2곳 · 정의로"',
-    'uses×2 scroll-hint@director.ts:44 "사용처 2곳 · 정의로"', // the copy: nothing new is said; the guide it was showing stays
+    'uses×2 scroll-hint@director.ts:44 "사용처 2곳 · 정의로 이동"',
+    'uses×2 scroll-hint@director.ts:44 "사용처 2곳 · 정의로 이동"', // the copy: nothing new is said; the guide it was showing stays
     'uses×2', // a click: painted only
     'scroll-hint@director.ts:430 "언급한 곳: director.ts:430"'
   ])
