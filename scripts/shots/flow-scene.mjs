@@ -50,6 +50,14 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
         card.scrollTop += target.top + target.height / 2 - box.top - box.height / 2
       } else el.scrollIntoView({ block: 'center' })
       const b = el.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2
+      if (card) {
+        const diff = card.closest('.diff')
+        const viewport = diff.getBoundingClientRect()
+        if (y < viewport.top || y >= viewport.bottom) {
+          diff.scrollTop += y - viewport.top - viewport.height / 2
+          return
+        }
+      }
       return b.width && b.height && el.contains(document.elementFromPoint(x, y)) && [x, y]
     })()`), 'button unavailable: ' + s)
     await click(...b)
