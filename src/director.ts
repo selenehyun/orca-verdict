@@ -12,7 +12,7 @@ import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, TEXT_MAX, validatePlan, type Cu
 import { summarize, type ScreenState } from './cursor/screen'
 import { findPrograms, onEnd, pathOr, spawnCli, starts, usable } from './git'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale } from './i18n'
-import { codeLine, codeLines, promptPath } from './pr-digest'
+import { codeLine, promptPath } from './pr-digest'
 import { PR_SCHEMA, prWarmTurn, systemPromptPr, validateWarm, type PrBrief, type PrWarm } from './pr-prompt'
 
 export type ReviewBrief = {
@@ -488,10 +488,10 @@ export class Director {
     const t0 = performance.now()
     const sel = screen.event.kind === 'select' && screen.event.sel.where === 'code' ? screen.event.sel : undefined
     const h = screen.hunk
-    const path = sel?.path ?? screen.walk?.path ?? screen.finding?.file ?? h?.path
+    const path = sel?.path ?? h?.path ?? screen.walk?.path ?? screen.finding?.file
     const side = sel?.side ?? screen.walk?.side ?? 'new'
     // PR mode: a remark's basis is checked against the hunk the person is studying, as the turn shows it.
-    const hunk = this.opts.brief.pr && h?.diff ? { key: h.key, diff: codeLines(h.diff) } : undefined
+    const hunk = this.opts.brief.pr && h?.diff ? { key: h.key, diff: h.diff } : undefined
     const validate = (raw: unknown, source: PlanSource, extra: Partial<PlanResult> = {}): PlanResult => {
       const v = validatePlan(raw, path, `director:${key}:`, side, hunk)
       return { cues: v.cues, dropped: v.dropped, source, ms: Math.round(performance.now() - t0), raw, ...extra }

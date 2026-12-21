@@ -1,19 +1,20 @@
-// PR mode's start card (design §4, mock D): up to three files to start with, top-right of the code view,
-// for someone who opened a PR and is not reviewing. Click or 1-3 reveals a file, Esc hides it; once per
-// PR head (orca.storage `pr-start:<url@head>`). When it shows is src/cursor/pr-signals.ts.
+// The browsing start card suggests evidence in a review with findings or up to three files in a diff.
 import type { AnchorRef } from '../../src/cursor/cue'
 import { inPopup, placeClear, type Rect } from '../../src/cursor/geometry'
 import type { CursorEvent, Level } from '../../src/cursor/screen'
 import { startKey, startRows, StartGate } from '../../src/cursor/pr-signals'
 import type { StartRow } from '../../src/pr-prompt'
-import type { Review } from '../../src/format'
+import { ledgerKey } from '../../src/cost'
+import { findingState, orderFindings } from '../../src/decisions'
+import { fileStatus, levelOf, type Finding, type Review } from '../../src/format'
 import { t } from '../../src/i18n'
 
 export type StartCardHost = {
   review(): Review | undefined
-  /** The start order from the PR warm-up (`DirectorStatus.prWarm.start`); undefined while it has none. */
+  /** The start order from the browsing warm-up (`DirectorStatus.prWarm.start`); undefined while it has none. */
   order(): readonly StartRow[] | undefined
   reveal(ref: AnchorRef): void
+  point(ref: AnchorRef): void
   /** A modal (the finish summary) or another key mode (ask, comment) is up: the card steps back for good. */
   blocked(): boolean
   fast(): boolean
@@ -22,7 +23,7 @@ export type StartCardHost = {
   view(): Rect
 }
 export type StartCardApi = {
-  /** Every cursor event, with the level now (PR mode only: the caller checks). */
+  /** Every cursor event, with the current level. */
   event(e: CursorEvent, level: Level): void
   /** A file was marked viewed. */
   viewed(): void
@@ -52,6 +53,13 @@ export function fileStart(review: Review, path: string): AnchorRef | null {
   return { kind: 'lines', path, side, line, endLine: line }
 }
 
+function findingHasLine(review: Review, finding: Finding): boolean {
+  const file = review.files.find((f) => f.path === finding.file)
+  if (!file) return false
+  const side = fileStatus(file) === 'deleted' ? 'oldNo' : 'newNo'
+  return !!file.hunks?.some((h) => h.lines.some((l) => l[side] === finding.line))
+}
+
 export function mountStartCard(host: StartCardHost): StartCardApi {
   const gate = new StartGate()
   // Not a dialog: it never takes focus (the person may be about to type), the keys work from anywhere.
@@ -60,7 +68,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
   el.hidden = true
   el.setAttribute('aria-live', 'polite')
   document.body.append(el)
-  let rows: StartRow[] = []
+  let targets: AnchorRef[] = []
   let turn = 0 // counts renew()
   let back = false // it was on screen when the code changed: not a second showing
 
@@ -82,37 +90,51 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
 
   async function show() {
     const r = host.review()
+    if (!r) return suppress('no-review')
     const mine = turn
+    const withFindings = r.findings.length > 0
+    if (host.blocked()) {
+      if (!withFindings) return suppress('blocked')
+      host.debug('start-card-finding-blocked')
+      return gate.wait()
+    }
     const order = host.order()
-    if (host.blocked()) return suppress('blocked')
-    if (host.fast() || !order) {
+    if (host.fast() || (!withFindings && !order)) {
       host.debug(host.fast() ? 'start-card-fast-scroll' : 'start-card-no-order-yet')
       return gate.wait()
     }
-    // Only files a row can jump to: a binary or rename-only file has no changed line.
-    rows = r?.github ? startRows(order, r.files.filter((f) => fileStart(r, f.path)).map((f) => f.path)) : []
-    if (!r?.github || !rows.length) return suppress('no-jumpable-files')
-    const key = startKey(r.github)
+    const key = r.github && !withFindings ? startKey(r.github) : `cursor-start:${withFindings ? 'finding' : 'files'}:${ledgerKey(r)}`
     const was = await orca.storage.get(key).catch(() => null)
-    if (mine !== turn) return // other code since: renew() has it
-    // A selection, a viewed file or a modal while storage answered: they started, so it stays away.
-    if (!gate.shown) return
-    if (host.blocked()) return suppress('blocked')
+    if (mine !== turn || !gate.shown) return
+    if (host.blocked()) {
+      if (!withFindings) return suppress('blocked')
+      host.debug('start-card-finding-blocked')
+      return gate.wait()
+    }
     if (host.fast()) {
       host.debug('start-card-fast-scroll')
       return gate.wait()
     }
-    if (was && !back) return suppress('already-shown-for-head')
+    const now = host.review()
+    if (!now || withFindings !== !!now.findings.length) return gate.wait()
+    const finding = withFindings ? orderFindings(now).find((f) => findingState(f) === 'undecided' && findingHasLine(now, f)) : undefined
+    if (withFindings && !finding) return suppress('no-undecided-finding')
+    const rows = finding
+      ? [{ path: finding.file, name: levelOf(now, finding.severity).label, reason: finding.title, target: { kind: 'lines', path: finding.file, side: 'new', line: finding.line, endLine: finding.line } as const }]
+      : startRows(order, now.files.filter((f) => fileStart(now, f.path)).map((f) => f.path)).map((f) => ({ ...f, name: f.path.split('/').pop()!, target: fileStart(now, f.path)! }))
+    if (!rows.length) return suppress('no-jumpable-files')
+    if (was && !back) return suppress(r.github && !withFindings ? 'already-shown-for-head' : 'already-shown-for-review')
     void orca.storage.set(key, 'shown').catch(() => {})
-    const title = t('start.title')
+    targets = rows.map((f) => f.target)
+    const title = finding ? t('start.finding') : t('start.title')
     el.replaceChildren()
     const h = Object.assign(document.createElement('h3'), { textContent: title })
     const ol = document.createElement('ol')
     rows.forEach((f, i) => {
       const b = document.createElement('button')
       b.type = 'button'
-      const name = Object.assign(document.createElement('b'), { textContent: f.path.split('/').pop()! })
-      b.title = f.path
+      const name = Object.assign(document.createElement('b'), { textContent: f.name })
+      b.title = finding ? `${finding.title} · ${finding.file}:${finding.line}` : f.path
       b.append(Object.assign(document.createElement('kbd'), { textContent: String(i + 1) }), name)
       if (f.reason) b.append(Object.assign(document.createElement('span'), { textContent: ` — ${f.reason}` }))
       b.addEventListener('click', () => pick(i))
@@ -126,6 +148,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     // Shown (still transparent) first: place() measures it.
     el.hidden = false
     place()
+    if (finding) host.point(targets[0])
     // Next frame: the entrance transition starts from the hidden state.
     requestAnimationFrame(() => el.classList.add('in'))
   }
@@ -147,8 +170,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
   }
 
   function pick(i: number) {
-    const r = host.review()
-    const ref = r && rows[i] && fileStart(r, rows[i].path)
+    const ref = targets[i]
     hide()
     if (ref) host.reveal(ref)
   }
@@ -161,7 +183,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     if ((tg.matches?.('textarea, input') && !tg.classList.contains('inputarea')) || tg.isContentEditable) return
     const n = Number(e.key)
     if (e.key === 'Escape') hide()
-    else if (n >= 1 && n <= rows.length) pick(n - 1)
+    else if (n >= 1 && n <= targets.length) pick(n - 1)
     else return
     e.preventDefault()
     e.stopPropagation()
@@ -177,11 +199,12 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     event(e, level) {
       check()
       if (e.kind === 'fast-scroll' && !el.hidden) {
+        if (host.review()?.findings.length) return suppress('finding-fast-scroll')
         back = true
         gate.wait()
         takeDown()
       }
-      const d = gate.event(e, level)
+      const d = gate.event(e, level, !!host.review()?.findings.length)
       if (d === 'show') void show()
       else if (d === 'hide') hide()
       else if (e.kind === 'scroll-settled' && gate.ready(level)) void show()
@@ -200,6 +223,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     check,
     renew() {
       turn++
+      if (host.review()?.findings.length && !el.hidden) return hide()
       back ||= gate.shown
       gate.wait()
       takeDown()

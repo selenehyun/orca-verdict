@@ -133,14 +133,16 @@ test('an answer about a hunk belongs to the head and the hunk, not to its index'
 
 test('two diffs of one head with the same digest are two codes; the hunks in another order too', () => {
   const file = (path: string, was: string) => ({ path, hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'del' as const, oldNo: 1, text: was }, { type: 'add' as const, newNo: 1, text: 'new' }] }] })
-  const on = (url: string, ...files: ReturnType<typeof file>[]) => codeKey({ github: { url } as GithubSource, files }, 'head')
+  const on = (url: string, ...files: ReturnType<typeof file>[]) => codeKey({ id: 'review-1', title: 'Review', findings: [], github: { url } as GithubSource, files }, 'head')
   const [a, b] = [file('x.txt', 'old A'), file('x.txt', 'old B')]
   assert.equal(prDigest([a]).text, prDigest([b]).text)
   assert.notEqual(on('pr/1', a), on('pr/1', b))
   assert.equal(on('pr/1', a), on('pr/1', file('x.txt', 'old A')))
   assert.notEqual(on('pr/1', a), on('pr/2', a))
   assert.notEqual(on('pr/1', a, file('y.txt', 'y')), on('pr/1', file('y.txt', 'y'), a))
-  assert.equal(codeKey({ files: [a] }, 'head'), codeKey({ files: [b] }, 'head'), 'a checkout: its head')
+  const local = { id: 'review-1', title: 'Review', findings: [], files: [a] }
+  assert.notEqual(codeKey(local, 'head'), codeKey({ ...local, files: [b] }, 'head'), 'local edits at the same head')
+  assert.notEqual(codeKey(local, 'head'), codeKey({ ...local, id: 'review-2' }, 'head'), 'same diff in another review')
 })
 
 test('one line number in two files is two screens', () => {

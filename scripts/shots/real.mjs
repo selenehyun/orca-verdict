@@ -558,7 +558,7 @@ if (process.argv[5] === 'gh') {
     await shot('start-card')
     const act = process.env.ACT
     if (act === 'click') await press('.ac-start button')
-    if (act === 'key') await key('2', 'Digit2')
+    if (act === 'key') await key('1', 'Digit1')
     if (act === 'esc') await key('Escape', 'Escape')
     if (act) {
       await sleep(900)
@@ -567,6 +567,23 @@ if (process.argv[5] === 'gh') {
     }
   }
   if (scene === 'dwell') {
+    const centreFile = async (name) => {
+      const path = JSON.stringify(name)
+      const file = `[...document.querySelectorAll('.file-head .name')].find((b) => b.textContent === ${path})`
+      const open = await ev(`(() => { const b = ${file}; if (!b) return null; if (b.getAttribute('aria-expanded') === 'false') b.click(); return true })()`)
+      if (!open) throw new Error(`Missing dwell file: ${name}`)
+      await sleep(700)
+      await ev(`(() => { const d = document.querySelector('main.diff'); const b = ${file}; const section = b.closest('section'); const line = section.querySelector('.editor.modified .view-line'); if (!line) throw new Error('No diff lines'); d.style.paddingBottom = '50vh'; d.scrollTop += line.getBoundingClientRect().top - d.getBoundingClientRect().top - d.clientHeight / 2 + 16 })()`)
+    }
+    if (process.env.DWELL_FILE) await centreFile(process.env.DWELL_FILE)
+    if (process.env.LEAVE_FILE) {
+      await sleep(15_000)
+      await centreFile(process.env.LEAVE_FILE)
+      await sleep(1300)
+      console.log('TEST GAP', await label(), await ev(`document.querySelector('.ac')?.textContent ?? ''`))
+      await shot('test-gap')
+      process.exit(0)
+    }
     // cart.ts's hunk is centred from the start: its 8 s dwell comes without a scroll. Frames every 500 ms until
     // the remark shows its ⇥, then Tab.
     for (let i = 0; i < 40; i++) {
@@ -1143,7 +1160,7 @@ if (process.argv[5] === 'popup') {
   await sleep(500)
   await ev(`window.__head('b'.repeat(40))`)
   await sleep(5000)
-  const calls = async () => (await ev('window.__calls')).map((c) => c.replace(/(\w)\1{39}/, '$1')).join(', ')
+  const calls = async () => (await ev('window.__calls')).map((c) => c.replace(/^(open ).*@(\w)\2{39}#.*$/, '$1$2')).join(', ')
   check((await calls()) === 'close, open b', `only the new code's director opens, after the close: ${await calls()}`)
   // A plan asked of the director before the change answers late: it says nothing about the one there now.
   await press('[data-anchor="row.post-not-idempotent"]')

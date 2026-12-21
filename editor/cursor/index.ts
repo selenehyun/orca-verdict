@@ -1,14 +1,14 @@
 // The agent cursor, wired: signals → rules (instant) + director (a moment later) → engine → renderer.
 // editor/main.ts only reports what happened (`signal`), places the header controls and calls
 // `refresh` after it renders; everything else about the cursor lives here.
-import { anchorKey, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
+import { anchorKey, BASIS_MAX, inHunk, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
 import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, shapeFor, type Beside, type Rect } from '../../src/cursor/geometry'
 import { guideFrame, isJumpKey } from '../../src/cursor/geometry'
 import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep } from '../../src/cursor/rules'
-import { codeKey, firstChange, hunkAt, hunkDiff, hunkKey, type HunkInView } from '../../src/cursor/pr-signals'
+import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, type HunkInView } from '../../src/cursor/pr-signals'
 import { prDigest, type PrDigest } from '../../src/pr-digest'
 import { prBriefOf, type PrFacts } from '../../src/pr-prompt'
 import { asLevel, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
@@ -94,8 +94,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   const anchors = new Anchors(host)
   const renderer = new CursorRenderer()
   let level: Level = 'quiet'
+  let savedLevel: Level = level
   const engine = new CueEngine(() => performance.now(), level, (c, why) => {
     if (why !== 'stale' && why !== 'replaced') console.debug(`cursor: ${c.source} cue ${c.id} dropped (${why})`)
+    if (c.kind && why !== 'replaced') debug(`remark-${c.kind}-${why}`)
     log({ ev: 'drop', id: c.id, source: c.source, form: c.form, reason: why })
   })
   let tutorial: string | null | undefined // undefined until loaded
@@ -114,14 +116,15 @@ export function mountCursor(host: CursorHost): CursorApi {
   let askTimer = 0
   /** The PR remark whose detail Tab opened (it stays until the person acts). */
   let expanded: Planned | null = null
-  /** PR mode: the start card, the static scan (risk tags), and a fast scroll in progress. */
+  /** Browsing: the start card, the static scan (risk tags), and a fast scroll in progress. */
   let start: StartCardApi | null = null
   let digest: { files: ReviewFile[]; digest: PrDigest } | null = null
   /** The static scan of these files, made once for them (it reads every changed line). */
   const digestOf = (files: ReviewFile[]) => (digest?.files === files ? digest : (digest = { files, digest: prDigest(files) })).digest
   let fast = false
-  /** PR mode: no remark while the person writes or scrolls fast. */
-  const holdBack = () => host.composing() || fast
+  /** Browsing: no remark while the person writes or scrolls fast. */
+  const holdBack = () => host.blocked() || host.composing() || engine.typing || fast
+  let lastStudied: HunkInView | undefined
   const debug = (reason: string) => void tab('cursor.debug', { reason }).catch(() => null)
 
   // ---- the passive trace (directorTrace on): what showed, how long it stayed, what replaced it and why ----
@@ -145,24 +148,30 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   /** The hunk at the middle of the code view, unless a modal or the walkthrough is in front of it. */
   const codeInView = (): HunkInView | undefined => {
-    const v = host.blocked() || host.walk() ? undefined : anchors.centre()
-    const hunks = v && host.review()?.files.find((f) => f.path === v.path)?.hunks
-    const index = v && hunks ? hunkAt(hunks, v.side, v.line) : -1
-    return v && hunks && index >= 0 ? { path: v.path, index, key: hunkKey(headNow(), v.path, hunks[index]) } : undefined
+    if (host.blocked() || host.walk()) return
+    const f = evidence()
+    const middle = anchors.centre()
+    for (const v of [middle, f?.kind === 'lines' && anchors.rect(f) && !anchors.offscreen(f) ? f : undefined]) {
+      if (!v) continue
+      const hunks = host.review()?.files.find((file) => file.path === v.path)?.hunks
+      const index = hunks ? hunkAt(hunks, v.side, v.line) : -1
+      if (hunks && index >= 0) return { path: v.path, index, key: hunkKey(headNow(), v.path, hunks[index]) }
+    }
   }
   /** The commit the review shows. */
   const headOf = (r: Review) => r.github?.headSha ?? readHead(r.repo) ?? ''
   const headNow = () => ((r) => (r ? headOf(r) : ''))(host.review())
-  /** PR mode: hunk `index` of `path` as the director and the rules see it. */
+  /** Browsing: hunk `index` of `path` as the director and the rules see it. */
   function prHunk(path: string, index: number) {
     const r = host.review()
     const h = r?.files.find((f) => f.path === path)?.hunks?.[index]
-    if (!r || !h) return undefined
+    if (!r || !h || digestOf(r.files).skipped.includes(path)) return undefined
     const key = hunkKey(headOf(r), path, h)
     return { path, header: h.header, index, diff: hunkDiff(h), key, target: firstChange(path, h), summary: summaries.get(key), tagged: digestOf(r.files).hunks.some((d) => d.path === path && d.index === index && d.risks.length) }
   }
   /** The hunk the person is studying: the dwelled one, a selection's, else the one at the middle of the view. */
   function studied(e: CursorEvent) {
+    if (host.walk()) return undefined
     if (e.kind === 'hunk-dwell') return prHunk(e.path, e.hunk)
     if (e.kind === 'rest') {
       const at = e.at
@@ -172,7 +181,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     const sel = e.kind === 'select' && e.sel.where === 'code' && e.sel.path && e.sel.side && e.sel.line ? e.sel : undefined
     const hunks = sel && host.review()?.files.find((f) => f.path === sel.path)?.hunks
-    const v = sel ? (hunks ? { path: sel.path!, index: hunkAt(hunks, sel.side!, sel.line!) } : undefined) : codeInView()
+    const v = e.kind === 'select' ? (sel && hunks ? { path: sel.path!, index: hunkAt(hunks, sel.side!, sel.line!) } : undefined) : codeInView()
     return v && v.index >= 0 ? prHunk(v.path, v.index) : undefined
   }
   const signals = new Signals(
@@ -279,7 +288,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     return selected && !offer.hidden ? quoteOf(selected) : undefined
   }
   /** A settled selection: the instant answer now (no model), the director's meaning a moment later. */
-  function onSelect(e: Extract<CursorEvent, { kind: 'select' }>): CursorEvent {
+  function onSelect(e: Extract<CursorEvent, { kind: 'select' }>): typeof e {
     const t0 = performance.now()
     const r = host.review()
     const w = host.walk()
@@ -370,8 +379,9 @@ export function mountCursor(host: CursorHost): CursorApi {
     clearTimeout(wake)
     const at = engine.nextWakeAt()
     if (at !== null) wake = window.setTimeout(draw, Math.max(0, at - performance.now()))
-    if (hidden || host.blocked() || (level === 'off' && !cue) || tutorial === undefined) return hide()
+    if (hidden || (level === 'off' && !cue) || tutorial === undefined) return hide()
     if (!cue) {
+      if (host.blocked()) return hide()
       // The next cue is about to start: stay where we are rather than going home and straight back.
       if (shown?.cue && engine.waiting && at !== null && at - performance.now() <= RESPONSE_GAP_MS) return
       const r = home()
@@ -380,11 +390,13 @@ export function mountCursor(host: CursorHost): CursorApi {
       present(null, 'idle', r)
       return
     }
-    if (signals.prMode && holdBack() && !cue.phase && (cue.source === 'rule' || cue.source === 'director')) {
-      // PR mode: the composer, the ask box or a fast scroll came up under a cue: it goes.
+    if (holdBack() && (cue.source === 'rule' || cue.source === 'director') && (cue.kind || !cue.phase)) {
+      // The composer, the ask box or a fast scroll came up under a cue: it goes.
+      if (cue.kind) debug(fast ? 'remark-fast-scroll' : 'remark-blocked')
       engine.cancelActive()
       return draw()
     }
+    if (host.blocked()) return hide()
     if (!cue.phase && offscreenLines(cue)) {
       // Off-screen code is never pointed at blindly: the cue becomes a guide there.
       engine.toGuide()
@@ -616,8 +628,8 @@ export function mountCursor(host: CursorHost): CursorApi {
       remember(e)
       draw()
       clearTimeout(askTimer)
-      // Quiet stays quiet: the uses are painted, nobody speaks.
-      if (atLeast(level, 'normal')) askTimer = window.setTimeout(() => void ask(e), 0)
+      // Diff selections can be answered at Minimal too.
+      if (level !== 'off' && (e.sel.where === 'code' || atLeast(level, 'normal'))) askTimer = window.setTimeout(() => void ask(e), 0)
       return
     }
     remember(e)
@@ -653,10 +665,20 @@ export function mountCursor(host: CursorHost): CursorApi {
         engine.cancel('director', true)
         break
     }
-    // PR mode: a remark while the person writes or scrolls fast would be in the way; the moment passes.
-    if (signals.prMode && holdBack() && (e.kind === 'hunk-dwell' || e.kind === 'rest')) {
+    // A remark while the person writes or scrolls fast would be in the way; the moment passes.
+    if (holdBack() && (e.kind === 'hunk-dwell' || e.kind === 'rest')) {
       if (e.kind === 'hunk-dwell') debug(fast ? 'hunk-dwell-fast-scroll' : 'hunk-dwell-composing')
       return draw()
+    }
+    if (e.kind === 'scroll-settled' || e.kind === 'finding-focused') testGapOnLeave()
+    if (e.kind === 'hunk-dwell' || e.kind === 'rest') {
+      const h = studied(e)
+      if (h && h.key === codeInView()?.key) lastStudied = h
+    }
+    // The prepared hunk summary takes the first finding hint's slot.
+    if (e.kind === 'dwell' && e.seconds === DWELL_S[0] && atLeast(level, 'normal')) {
+      const h = codeInView()
+      if (h && summaries.has(h.key) && engine.budget().speak) return draw()
     }
     const ctx = ruleContext(e)
     const cues = rulesFor(e, ctx)
@@ -694,7 +716,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const r = host.review()
     const f = host.current()
     const w = host.walk()
-    const h = signals.prMode ? studied(e) : undefined
+    const h = studied(e)
     const hunk = h && { key: h.key, path: h.path, header: h.header, index: h.index, diff: h.diff }
     const p = r ? progress(r) : { decided: 0, total: 0, blockingLeft: 0 }
     const step = engine.current()?.source === 'tutorial' ? tutorialStep(engine.current()!.id) : 0
@@ -721,7 +743,7 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   async function ask(e: CursorEvent) {
     if (!director?.available || level === 'off' || !ASK.has(e.kind) || engine.has('tutorial') || engine.typing) return
-    if (signals.prMode && !prWorthAsking(e)) return
+    if (director.prWarm && !prWorthAsking(e)) return
     const b = engine.budget()
     // A selection's meaning rides on its instant answer's slot (the engine still rate-limits a lone label).
     // A studied hunk's plan takes the warm-up summary's slot in place (the engine still spaces remarks by PR_GAP_MS).
@@ -753,12 +775,15 @@ export function mountCursor(host: CursorHost): CursorApi {
     const current = lastKey === key
     log({ ev: 'plan', event: e.kind, cues: r.cues.map((c) => `${c.form}:${anchorKey(c.target)}`), source: r.source, ms: r.ms, current })
     // For a selection only one label, after the instant answer (not instead of it).
-    const cues = e.kind === 'select' ? r.cues.filter((c) => c.form === 'label').slice(0, 1).map((c) => ({ ...c, priority: PRIORITY.answer })) : r.cues
-    if (cues.length && current && !(signals.prMode && holdBack())) {
+    const h = studied(e)
+    const matching = s.hunk ? r.cues.filter((c) => c.hunk === s.hunk!.key && c.target.kind === 'lines' && c.kind !== 'test-gap' && (c.kind !== 'risk' || h?.tagged)) : r.cues
+    const cues = e.kind === 'select' ? matching.filter((c) => c.form === 'label').slice(0, 1).map((c) => ({ ...c, priority: PRIORITY.answer })) : matching
+    const hunkHere = !s.hunk || (e.kind === 'hunk-dwell' ? s.hunk.key === codeInView()?.key : s.hunk.key === h?.key)
+    if (cues.length && current && hunkHere && !holdBack()) {
       engine.offer(cues, 'director', version, askedAt, e.kind === 'select')
       draw()
-    }
-    if (e.kind === 'finding-focused') {
+    } else if (s.hunk) debug(!current || !hunkHere ? 'remark-hunk-changed' : holdBack() ? 'remark-blocked' : 'remark-no-director-cue')
+    if (e.kind === 'finding-focused' && !director?.prWarm) {
       // The likely next state is hesitation on this card: ask for it now, answer from cache later.
       const next: ScreenState = { ...s, event: { kind: 'dwell', seconds: 8 }, recent: [...s.recent.slice(-4), describeEvent({ kind: 'dwell', seconds: 8 })] }
       window.setTimeout(() => {
@@ -769,20 +794,39 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
   }
 
-  /** PR mode asks the director only where the PR prompt can say something: a hunk studied for the first
+  /** The browsing prompt answers: a hunk studied for the first
    *  threshold (normal+), the pointer resting on code in a hunk the scan tagged (normal+), a selection. */
   function prWorthAsking(e: CursorEvent): boolean {
     if (holdBack()) return false
     if (e.kind === 'hunk-dwell') return atLeast(level, 'normal') && e.seconds === DWELL_S[0]
     if (e.kind === 'rest') return atLeast(level, 'normal') && !!studied(e)?.tagged
-    return e.kind === 'select'
+    return e.kind === 'select' && (e.sel.where === 'code' ? !!studied(e) || (!!host.walk() && atLeast(level, 'normal')) : atLeast(level, 'normal'))
   }
 
-  /** PR mode: a hunk centred and still for a moment: its 8 s dwell plan is asked now (it takes a few seconds
+  function testGapOnLeave() {
+    const left = lastStudied
+    if (!left || host.walk() || left.key === codeInView()?.key) return
+    lastStudied = undefined
+    if (level !== 'active') return debug(`test-gap-level-${level}`)
+    if (holdBack()) return debug('test-gap-blocked')
+    const r = host.review()
+    if (!r) return
+    const gap = digestOf(r.files).gaps.find((g) => g.path === left.path && g.index === left.index)
+    const h = prHunk(left.path, left.index)
+    if (!gap || !h || h.key !== left.key) return debug('test-gap-no-matching-change')
+    const changed = r.files.find((f) => f.path === h.path)?.hunks?.[h.index]?.lines.slice(0, HUNK_LINES).filter((l) => l.type !== 'ctx' && l.text.length <= BASIS_MAX && inHunk(l.text, h.diff)) ?? []
+    const line = changed.find((l) => l.text.includes(gap.symbol)) ?? changed[0]
+    const target = line && firstChange(h.path, { lines: [line] })
+    if (!line || !target) return debug('test-gap-no-quoted-basis')
+    const text = t('cursor.testGap', { symbol: gap.symbol })
+    engine.offer([{ id: `test-gap:${h.key}`, form: 'label', target, text, hint: text, durationMs: 4000, priority: PRIORITY.offscreen + 1, kind: 'test-gap', hunk: h.key, detail: { basis: line.text.trim(), reason: t('cursor.testGapReason') } }], 'rule')
+  }
+
+  /** A hunk centred and still for a moment: its 8 s dwell plan is asked now (it takes a few seconds
    *  cold), so the remark at 8 s comes from the cache. */
   function prefetchHunk(h: HunkInView): boolean {
     const e: CursorEvent = { kind: 'hunk-dwell', path: h.path, hunk: h.index, seconds: DWELL_S[0] }
-    if (!director?.available || !signals.prMode || !prWorthAsking(e)) return false
+    if (!director?.available || !prWorthAsking(e)) return false
     const s = screen(e)
     void plan(s, screenKey(s), opening, true).catch(() => null)
     return true
@@ -838,16 +882,15 @@ export function mountCursor(host: CursorHost): CursorApi {
     const { signal } = sending
     told = codeOfReview(r)
     director = { available: false, model: '', effort: '', reason: coded('cursor.preparing') }
-    let pr
-    if (signals.prMode && r.github) {
+    let facts: PrFacts | undefined
+    if (r.github) {
       // The description and Viewed boxes come with GitHub's load (at once from its cache on a revisit).
       const github = r.github
-      let facts = host.pr(github)
+      facts = host.pr(github)
       for (const t0 = performance.now(); !facts && gen === opening && performance.now() - t0 < PR_FACTS_WAIT_MS; facts = host.pr(github)) {
         await new Promise((ok) => setTimeout(ok, 200))
       }
       if (gen !== opening) return
-      pr = prBriefOf(github, r.files, facts ?? { viewed: () => false, threads: () => 0 }, digestOf(r.files).text)
     }
     const brief = {
       title: r.title,
@@ -855,7 +898,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       locale: locale(),
       ...(r.createdBy?.agent ? { agent: r.createdBy.agent } : {}),
       findings: r.findings.map((f) => ({ id: f.id, severity: levelOf(r, f.severity).label, title: f.title, claim: claimOf(f)?.text ?? f.message, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}) })),
-      ...(pr ? { pr } : {})
+      pr: prBriefOf(r.github, r.files, facts ?? { viewed: () => false, threads: () => 0 }, digestOf(r.files).text)
     }
     const open = (timeoutMs: number) =>
       sent('director.open', { brief, turn: [frame, gen], cost }, { timeoutMs, signal }).catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }) as DirectorStatus)
@@ -864,9 +907,9 @@ export function mountCursor(host: CursorHost): CursorApi {
     setDirector(got, r)
     if (!got.available) console.warn(`cursor: director unavailable (${got.reason}); rules only`)
     renderControls()
-    // PR mode: the hunk already in view had its moment to prefetch before the director was there.
-    if (signals.prMode) signals.prefetch()
-    // PR mode: the cursor works now with the static start order; the model's order and summaries follow.
+    // The hunk already in view had its moment to prefetch before the director was there.
+    signals.prefetch()
+    // The cursor works now with the static start order; the model's order and summaries follow.
     if (!got.warming) return
     const warm = await open(PR_WARM_WAIT_MS)
     if (gen === opening && warm.available === got.available) setDirector(warm, r)
@@ -927,7 +970,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     lastKey = ''
     if (next === 'off' && director) endDirector()
     void openDirector()
-    if (save) void orca.settings.set(LEVEL_KEY, next).catch((e: unknown) => console.warn('cursor level not saved', e))
+    if (save) {
+      savedLevel = next
+      void orca.settings.set(LEVEL_KEY, next).catch((e: unknown) => console.warn('cursor level not saved', e))
+    }
     renderControls()
     draw()
   }
@@ -1054,7 +1100,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       // Only from the page or the (read-only) code: Tab on a control moves focus as usual.
       if (el !== document.body && !el.closest?.('.monaco-editor, .ac-det')) return
       const c = engine.current()
-      if (!c?.kind || c.phase) return
+      if (!c?.kind || (c.phase && c.kind !== 'test-gap')) return
       if (e.key === 'Tab') {
         if (c === expanded || !engine.expand()) return
         expanded = c
@@ -1108,40 +1154,41 @@ export function mountCursor(host: CursorHost): CursorApi {
     setColor(asColor(col), false)
     tagSeen = typeof tags === 'number' ? tags : 0
     tutorial = typeof tut === 'string' ? tut : null
-    setLevel(asLevel(lv) ?? 'quiet', false)
+    savedLevel = asLevel(lv) ?? 'quiet'
+    setLevel(savedLevel, false)
   })()
   orca.settings.onDidChange(({ key }) => {
     if (key === COLOR_KEY) void orca.settings.get(COLOR_KEY).then((v) => asColor(v) !== color && setColor(asColor(v), false))
     if (key !== LEVEL_KEY) return
-    void orca.settings.get(LEVEL_KEY).then((v) => asLevel(v) && asLevel(v) !== level && setLevel(asLevel(v)!, false))
+    void orca.settings.get(LEVEL_KEY).then((v) => {
+      const next = asLevel(v)
+      if (!next) return
+      savedLevel = next
+      if (next !== level) setLevel(next, false)
+    })
   })
 
-  /** PR mode (a GitHub PR with no findings): the idle clock, the static scan, the start card. */
-  function enterPr() {
+  /** Start the browsing clock, static scan and start card together. */
+  function enterReview() {
     const r = host.review()
     if (!r) return
-    signals.prOpen()
+    signals.open(!r.github || !!r.findings.length)
     digestOf(r.files)
     start = mountStartCard({
       review: () => host.review(),
       order: () => director?.prWarm?.start,
       reveal: (ref) => host.reveal(ref),
+      point: (ref) => {
+        if (!anchors.rect(ref) || anchors.offscreen(ref)) return debug('start-card-finding-offscreen')
+        engine.offer([{ id: 'start-finding', form: 'pointer', target: ref, durationMs: 3500, priority: PRIORITY.offscreen + 1 }], 'rule')
+        draw()
+      },
       // A modal or another key mode: the card's 1-3 and Esc step back.
-      blocked: () => host.blocked() || host.composing(),
+      blocked: () => host.blocked() || host.composing() || engine.typing || !!host.walk(),
       fast: () => fast,
       debug,
       view: () => anchors.view()
     })
-  }
-  /** Findings arrived (an agent's review landed on this PR): a normal review from here on. */
-  function leavePr() {
-    debug('start-card-findings-arrived')
-    signals.prClose()
-    start?.dispose()
-    start = null
-    digest = null
-    fast = false
-    reopenDirector()
   }
   addEventListener('pagehide', () => start?.dispose())
 
@@ -1150,8 +1197,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (e.kind === 'review-opened') {
         if (opened) return
         opened = true
-        if (e.pr) enterPr()
-        else debug(host.review()?.github ? 'start-card-findings-review' : 'start-card-no-pr')
+        enterReview()
         told = codeNow()
         void openDirector()
         // First open: the tutorial, once the page has settled. Skipped before: one pointer to where it lives.
@@ -1186,13 +1232,21 @@ export function mountCursor(host: CursorHost): CursorApi {
     viewed: () => start?.viewed(),
     bound: () => void (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' && reopenDirector()),
     left: () => {
+      start?.dispose()
+      start = null
+      signals.close()
+      lastStudied = undefined
+      fast = false
+      engine.resetReview()
+      opened = false
       told = undefined // the next draw opens one, also for a review without a head
       if (director) endDirector()
+      if (level !== savedLevel) setLevel(savedLevel, false)
     },
     refresh() {
-      if (signals.prMode && host.review()?.findings.length) leavePr()
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
-      else if (opened && told !== codeNow()) {
+      if (opened && told !== codeNow()) {
+        lastStudied = undefined
         engine.changeScreen()
         start?.renew()
         reopenDirector()

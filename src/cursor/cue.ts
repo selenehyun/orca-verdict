@@ -262,14 +262,14 @@ export function validatePlan(raw: unknown, path: string | undefined, idPrefix: s
 }
 
 /** A PR remark's kind, hunk and detail, or why it goes. A risk or test gap must quote its basis from
- *  the hunk verbatim (the model phrases, it does not claim); a summary just loses a detail that does not. */
+ *  the hunk verbatim (the model phrases, it does not claim); a summary may omit the detail entirely. */
 function prPart(c: Record<string, unknown>, hunk: PlanHunk): Pick<Cue, 'kind' | 'hunk' | 'detail'> | string | undefined {
   if (!PR_KINDS.includes(c.kind as PrKind)) return undefined
   const kind = c.kind as PrKind
   const basis = typeof c.basis === 'string' ? c.basis.trim() : ''
   const reason = typeof c.reason === 'string' ? c.reason.replace(/\s+/g, ' ').trim() : ''
   const ok = basis.length <= BASIS_MAX && reason.length <= REASON_MAX && !!reason && inHunk(basis, hunk.diff)
-  if (!ok && kind !== 'summary') return `${kind} basis is not quoted from the hunk`
+  if (!ok && (kind !== 'summary' || basis || reason)) return `${kind} basis is not quoted from the hunk`
   return { kind, hunk: hunk.key, ...(ok ? { detail: { basis, reason } } : {}) }
 }
 
