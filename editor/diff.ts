@@ -229,12 +229,19 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     const ed = s.editor
     const mod = ed.getModifiedEditor()
     s.deco = { original: ed.getOriginalEditor().createDecorationsCollection(), modified: mod.createDecorationsCollection() }
-    const fit = () => fitHeight(s)
+    let fitFrame = 0
+    const fit = () => {
+      // Content-size changes can fire inside Monaco's zone and decoration transactions.
+      fitFrame ||= requestAnimationFrame(() => {
+        fitFrame = 0
+        if (s.editor === ed) fitHeight(s)
+      })
+    }
     ed.getOriginalEditor().onDidContentSizeChange(fit)
     mod.onDidContentSizeChange(fit)
     ed.onDidUpdateDiff(() => {
       s.diffed = true
-      revealAnchors(s, file.path)
+      requestAnimationFrame(() => { if (s.editor === ed) revealAnchors(s, file.path) })
       fit()
     })
     mod.onMouseDown((e) => {

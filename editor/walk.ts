@@ -10,7 +10,7 @@ import * as monaco from '../vendor/monaco/monaco.js'
 import { withQuote } from '../src/cursor/interact'
 import { promptPath } from '../src/pr-digest'
 import { coded, locale, t, text as textOf } from '../src/i18n'
-import { ofTab, sent, tab, waits, whole, why } from './pending'
+import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
@@ -352,19 +352,19 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
 }
 export function cancelAgentQuestion(id: string, requestId: string) {
   act({ type: 'requestError', id, requestId, error: coded('live.cancelled') })
-  void ofTab((tags) => orca.plugin.request('explain.cancel', { requestId, finding: { id, tags } }))
+  void ofTab((tags) => frameRequest('explain.cancel', { requestId, finding: { id, tags } }))
     .catch((e) => flash(textOf(why(e))))
 }
 export function cancelLive() {
   const l = live
   if (!l || l.state !== 'thinking') return
   live = { ...l, cancelled: true } // askLive reads it once the code is read, before anything is sent
-  void orca.plugin.request('explain.cancel', { requestId: l.requestId }).catch(() => null)
+  void frameRequest('explain.cancel', { requestId: l.requestId }).catch(() => null)
   // A check ends here: its explain.done may never come (a restarted worker does not know it), and a later one finds no waiter.
   investigations.get(l.requestId)?.({ evidence: [], ms: 0, error: coded('live.cancelled') })
 }
 export function listenExplain() {
-  orca.plugin.on('explain.done', ({ requestId, result }) => investigations.get(requestId)?.(result))
+  onFrame('explain.done', ({ requestId, result }) => investigations.get(requestId)?.(result))
 }
 
 /** One streamed piece of the answer (its sentence or a step): code checked against the real files,

@@ -4,8 +4,18 @@
 import type { PluginRequestInput, PluginRequestOptions, PluginRequestOutput } from 'orca'
 import { jsonSize, type Parts } from '../src/gh-model'
 import { codeOf, coded, t, text as textOf } from '../src/i18n'
-import type { Grows, Uploaded } from '../src/protocol'
+import { FRAME_KEY, type Grows, type Uploaded } from '../src/protocol'
 import { caughtUp, diskTags } from './sync'
+
+const frame = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+export const frameRequest = ((name: string, input?: object, options?: PluginRequestOptions) =>
+  orca.plugin.request(name, { ...input, [FRAME_KEY]: frame }, options)) as typeof orca.plugin.request
+
+export const onFrame = ((event: string, receive: (payload: unknown) => void) =>
+  orca.plugin.on(event, (payload) => {
+    const target = (payload as { [FRAME_KEY]?: string } | undefined)?.[FRAME_KEY]
+    if (target === undefined || target === frame) receive(payload)
+  })) as typeof orca.plugin.on
 
 let bindGate: Promise<string | undefined> = Promise.resolve(undefined)
 /** The tab's bind (editor/main.ts bindHome), settling to why it was refused, or nothing once bound: every request about the
@@ -28,18 +38,18 @@ async function bound(name: string, input: unknown) {
   if (refused && needsFile(name, input)) throw Object.assign(new Error(refused), { code: UNSENT })
 }
 /** A request that starts from the review tab, sent once its bind settles. */
-export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bound(a[0], a[1]), orca.plugin.request(...a))) as typeof orca.plugin.request
+export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bound(a[0], a[1]), frameRequest(...a))) as typeof orca.plugin.request
 
 type Big = 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
 /** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
 export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
   await bound(name, input)
   // gh.lines' asks can grow past a message: its input crosses in pieces too.
-  const got = (await (name === 'gh.lines' || name === 'review.reload' ? sent(name, input as never, options) : orca.plugin.request(name as Big, input as never, options))) as Partial<Parts>
+  const got = (await (name === 'gh.lines' || name === 'review.reload' ? sent(name, input as never, options) : frameRequest(name as Big, input as never, options))) as Partial<Parts>
   if (typeof got.parts !== 'string') return got as Exclude<PluginRequestOutput<K>, Parts>
   let text = ''
   for (let offset: number | undefined = 0; offset !== undefined; ) {
-    const p: { text: string; next?: number } = await orca.plugin.request('answer.part', { token: got.parts, offset })
+    const p: { text: string; next?: number } = await frameRequest('answer.part', { token: got.parts, offset })
     text += p.text
     offset = p.next
   }
@@ -77,11 +87,11 @@ export async function sent<K extends Grows>(name: K, input: Exclude<PluginReques
       while (jsonSize(text.slice(i, i + n)).bytes > PIECE) n = Math.floor(n / 2)
       if (/[\uD800-\uDBFF]/.test(text[i + n - 1] ?? '')) n-- // a surrogate pair stays whole
       const piece = text.slice(i, i + n)
-      token = (await paced(() => orca.plugin.request('upload.part', { ...(token ? { token } : {}), name, text: piece }), options?.signal)).token
+      token = (await paced(() => frameRequest('upload.part', { ...(token ? { token } : {}), name, text: piece }), options?.signal)).token
       i += n
     }
   asking?.()
-  return paced(() => orca.plugin.request(name as Grows, (token ? { upload: token } : input) as never, options), options?.signal) as Promise<PluginRequestOutput<K>>
+  return paced(() => frameRequest(name as Grows, (token ? { upload: token } : input) as never, options), options?.signal) as Promise<PluginRequestOutput<K>>
 }
 
 /** A request about the tab's file, with the tab's tags (which file it is). Refused because the file holds a write the tab has
@@ -106,7 +116,7 @@ export function why(e: unknown): string {
 
 /** Shows an agent's terminal, or says why it can't. */
 export const focusTerminal = (terminalId: string, flash: (text: string) => void) =>
-  void orca.plugin.request('review.focusTerminal', { terminalId }).catch((e: unknown) => flash(t('error.openTerminal', { error: textOf(why(e)) })))
+  void frameRequest('review.focusTerminal', { terminalId }).catch((e: unknown) => flash(t('error.openTerminal', { error: textOf(why(e)) })))
 
 /** A write's outcome, however long it takes: Orca gives up on a request after 2 minutes at most while the worker goes
  *  on, so the same write is asked about again (`again`: the worker answers by its id, never sends it twice) until it

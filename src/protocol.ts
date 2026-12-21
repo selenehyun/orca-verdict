@@ -14,6 +14,9 @@ import type { GithubSource } from './format'
 import type { GhLoad, Maps, Parts, Versions } from './gh-model'
 import type { Applied, Mutation, Seen } from './github'
 
+// Orca may assign one panel id to every editor of this contribution in a window.
+export const FRAME_KEY = 'verdictFrame'
+
 /** A request input too big for one frame message, sent in pieces (editor/pending.ts sent, src/handoff.ts unpack). */
 export type Uploaded = { upload: string }
 /** A file that holds a tab's review: its full path, its path in its workspace, and the workspace's name. */

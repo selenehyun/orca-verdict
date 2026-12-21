@@ -1,16 +1,18 @@
 // The worker's PR requests over a real git clone and a fake `gh` on PATH: which PR, which commit, which workspace.
 import { REVIEW_EXT } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { assert, test } from 'orca/testing'
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { workspaceForPr } from './agent-session'
-import { parseReview } from './format'
+import { parseReview, serializeReview } from './format'
 import { githubRequests, openCreatedPr, openPullRequest } from './gh-worker'
 import { run } from './git'
 import { ghPrChecks, prOfHead } from './github'
-import { makeRepo } from './test-repo'
+import { makeRepo, tagsOf } from './test-repo'
+import * as main from './worker'
 
 /** Runs `body` with an `ssh` that knows `gh-work` as github.com and `corp` as another host, and a `gh` whose answer is the JS `reply` (args, cwd, n = how often it ran) → [exit code, stdout, stderr]. */
 async function withGh(reply: string, body: () => Promise<void>) {
@@ -40,6 +42,75 @@ return api(path.includes('/files') ? [{ filename: 'src/a.ts', status: 'modified'
   : path.includes('/compare/') ? { merge_base_commit: { sha: '${base}' } }
   : { title: 'T', body: null, html_url: 'https://github.com/${owner}/app/pull/3', changed_files: 1, head: { sha: '${head}' }, base: { sha: '${base}', ref: 'main' } })`
 const sha = async (root: string, ref: string) => (await run(root, ['rev-parse', ref])).trim()
+
+test('two editors sharing an Orca panel id keep the self-review question and PR line comment on their own files', async () => {
+  const { root } = await makeRepo()
+  const fixture = parseReview(await readFile(fileURLToPath(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url)), 'utf8'))
+  assert.ok(fixture.ok)
+  const gitHub = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
+  const dir = join(root, '.orca', 'reviews')
+  await mkdir(dir, { recursive: true })
+  const self = { ...fixture.review, id: 'self-round', title: 'Self-review' }
+  const pr = { ...fixture.review, id: 'gh-o-app-3', title: 'Pull request', findings: [], github: gitHub }
+  const selfFile = join(dir, `self${REVIEW_EXT}`)
+  const prFile = join(dir, `gh-o-app-3${REVIEW_EXT}`)
+  await writeFile(selfFile, serializeReview(self))
+  await writeFile(prFile, serializeReview(pr))
+  const { headSha, baseSha, url } = gitHub
+  try {
+    await withGh(`const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8'))
+if (query.includes('addPullRequestReviewThread')) {
+  const { body, path, line, side, pullRequestReviewId } = variables.input
+  return body === 'PR comment' && path === 'src/a.ts' && line === 2 && side === 'RIGHT' && pullRequestReviewId === 'DRAFT'
+    ? api({ data: { addPullRequestReviewThread: { thread: { id: 'PR-LINE-2' } } } })
+    : [1, '', 'unexpected thread location']
+}
+const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
+return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
+  id: 'PR', number: 3, title: 'Pull request', body: '', url: '${url}', state: 'OPEN', isDraft: false,
+  baseRefOid: '${baseSha}', headRefOid: '${headSha}', reviews: { nodes: [{ id: 'DRAFT', body: '', commit: { oid: '${headSha}' }, comments: { totalCount: 0, nodes: [] } }] },
+  reviewThreads: empty, files: empty
+} } } })`, async () => {
+      const workspace = { id: 'same-workspace', kind: 'worktree', name: 'fixture', path: root, branch: 'feature', hostId: 'local' }
+      const host = mockHost({ results: {
+        'workspace.list': { workspaces: [workspace], truncated: false },
+        'workspace.readContext': { workspaceId: workspace.id, branch: 'feature', displayName: 'fixture', terminals: [] },
+        'agents.list': { agents: [{ terminalId: 'fixture-terminal', title: 'Claude', agent: 'claude', state: 'done', stateStartedAt: 1 }] },
+        'terminal.list': { terminals: [{ id: 'fixture-terminal' }], truncated: false },
+        'terminal.focus': { focused: true },
+        'terminal.sendText': { accepted: true }
+      } })
+      const worker = await mountWorker(main, { host })
+      try {
+        const editor = { panel: 'shared-orca-id' }
+        const selfFrame = { verdictFrame: 'self-review-frame' }
+        const prFrame = { verdictFrame: 'pull-request-frame' }
+        const selfTags = await tagsOf(selfFile)
+        const prTags = await tagsOf(prFile)
+        const findingId = 'post-not-idempotent'
+        assert.equal((await worker.request('review.bind', { ...selfFrame, id: self.id, title: self.title, findingIds: self.findings.map((f) => f.id), tags: selfTags }, editor)).file, selfFile)
+        assert.equal((await worker.request('review.bind', { ...prFrame, id: pr.id, title: pr.title, findingIds: [], tags: prTags }, editor)).file, prFile)
+        const ask = { ...selfFrame, prompt: 'Why?', terminalId: 'fixture-terminal', review: { tags: selfTags }, findingId, request: { id: 'self-question', kind: 'question' as const, text: 'Why?', at: '2026-12-21T01:52:14Z' } }
+        await worker.request('agent.ask', ask, editor)
+        assert.match(await readFile(selfFile, 'utf8'), /self-question/)
+        assert.equal(await readFile(prFile, 'utf8'), serializeReview(pr))
+        await assert.rejects(worker.request('review.diskText', { ...prFrame, tags: selfTags }, editor), (error: unknown) => error instanceof Error && error.message.includes(prFile) && !error.message.includes(selfFile))
+        assert.ok(worker.posts.some((event) => event.event === 'review.diskChanged' && event.panel === 'test-panel' && (event.payload as { verdictFrame: string }).verdictFrame === prFrame.verdictFrame), JSON.stringify(worker.posts))
+        const load = { ...prFrame, github: gitHub }
+        const { key, pr: meta } = await worker.request('gh.load', load, editor)
+        const comment = {
+          ...prFrame, key, id: 'fixture-comment', expectedHead: headSha, diff: { head: headSha, baseSha }, pending: meta.pending ?? null, viewer: meta.viewer,
+          mutation: { op: 'thread' as const, path: 'src/a.ts', body: 'PR comment', anchor: { line: 2, side: 'RIGHT' as const } }
+        }
+        assert.deepEqual(await worker.request('gh.mutate', comment, editor), { pendingId: 'DRAFT' })
+      } finally {
+        await worker.deactivate()
+      }
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
 test('an Enterprise Managed User PR (owner with _) opens: its review file is written and reads back', async () => {
   const { root } = await makeRepo()
