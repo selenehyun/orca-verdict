@@ -52,11 +52,11 @@ test('zones: a card sits under its last line; one the diff does not show goes to
   )
 })
 
-test('finding lines clip to what the diff shows', () => {
+test('finding decoration ranges include shown code lines and skip hunk headers', () => {
   const s = buildSides(file)
-  assert.deepEqual(findingLines(s, { line: 2, endLine: 21 }), [3, 7])
-  assert.deepEqual(findingLines(s, { line: 21 }), [7, 7])
-  assert.equal(findingLines(s, { line: 10, endLine: 12 }), undefined)
+  assert.deepEqual(findingLines(s, { line: 2, endLine: 21 }), [[3, 4], [6, 7]])
+  assert.deepEqual(findingLines(s, { line: 21 }), [[7, 7]])
+  assert.deepEqual(findingLines(s, { line: 10, endLine: 12 }), [])
 })
 
 test('hunk ranges on both sides, for focus dimming', () => {
@@ -82,7 +82,7 @@ test('new and deleted files are one side: a deleted file shows its old lines, nu
   assert.equal(s.original, '@@ -1,3 +0,0 @@')
   assert.equal(s.modified, '@@ -1,3 +0,0 @@\nl1\nl2\nl3')
   assert.deepEqual(s.newNos, [undefined, 1, 2, 3])
-  assert.deepEqual(findingLines(s, { line: 2, endLine: 3 }), [3, 4])
+  assert.deepEqual(findingLines(s, { line: 2, endLine: 3 }), [[3, 4]])
   assert.deepEqual(zoneAnchors(s, [{ id: 'f', line: 2 }]), [{ id: 'f', afterLine: 3 }])
   const added: ReviewFile = { path: 'new.ts', hunks: [{ header: '@@ -0,0 +1,2 @@', lines: [1, 2].map((n) => ({ type: 'add' as const, newNo: n, text: `n${n}` })) }] }
   assert.equal(fileStatus(added), 'added')

@@ -4,7 +4,7 @@ import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step
 import { readHead } from '../src/format'
 import { answerOf, answersOf, type Check, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings } from '../src/decisions'
-import { findingLines, splitAnchor, zoneAnchors } from '../src/diff-model'
+import { zoneAnchors } from '../src/diff-model'
 import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { type Quote, withQuote } from '../src/cursor/interact'
@@ -825,8 +825,8 @@ export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), car
   const ed = s.editor.getModifiedEditor()
   // A card outside Monaco's viewport has no usable DOM position. Scroll to its view zone.
   const offset = card
-    ? ed.getBottomForLineNumber(s.split ? splitAnchor(s.sides, after).mod : after)
-    : ed.getTopForLineNumber(findingLines(s.sides, f)?.[1] ?? after)
+    ? ed.getBottomForLineNumber(after)
+    : ed.getTopForLineNumber(after)
   scrollFrom(s.track.getBoundingClientRect().top + offset)
   if (card) {
     syncScroll(s)

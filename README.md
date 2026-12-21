@@ -42,7 +42,7 @@ Start it with a prompt like this:
 > Review this branch with the verdict MCP tools, then tell me to open it in Orca.
 
 1. The agent reads what you already decided on this branch (`review_get_ledger`), so it does not raise it again. Then it writes the review with `review_create`, or brings in an existing self-review report or Claude Code review with `review_import`.
-2. Open the review from the status bar, the command below, or the `.orcareview` file in `.orca/reviews/`. Accept (`A`), dismiss (`D`) or comment (`C`) on each finding. Press `E` to follow the finding through its code. The agent cursor moves to the lines for each step, and the step's explanation appears beside them. Press `?` to ask about the finding or have it checked on the spot.
+2. Open the review from the status bar, the command below, or the `.orcareview` file in `.orca/reviews/`. The selected finding opens below its code, with the affected lines highlighted and the range in the card header. Accept (`A`), dismiss (`D`) or comment (`C`) on each finding. Press `E` to follow the finding through its code. The agent cursor moves to the lines for each step, and the step's explanation appears beside them. Press `?` to ask about the finding or have it checked on the spot.
 3. Press `⌘↵` to see the review summary. Jump to an undecided finding or open an unchecked file, then hand the review to the agent. Verdict saves your decisions before it sends them.
 4. The agent fixes the accepted findings and calls `review_attach_fix`, explaining every changed hunk, or saying in one line why a finding needs no change. Its answer shows up in the same review for you to confirm or send back. If the agent stops part way, the send button asks it again.
 
