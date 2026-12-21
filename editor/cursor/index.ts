@@ -13,7 +13,6 @@ import { prDigest, type PrDigest } from '../../src/pr-digest'
 import { prBriefOf, type PrFacts } from '../../src/pr-prompt'
 import { asLevel, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { findingState, progress } from '../../src/decisions'
-import { ledgerKey } from '../../src/cost'
 import { claimOf, type Stop } from '../../src/explain'
 import { looseHunks } from '../../src/decisions'
 import { levelOf, readHead } from '../../src/format'
@@ -796,7 +795,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   let opened = false // the review is on screen
   const atOff = () => level === 'off' // read after a wait: the person may have turned it off
   /** The code the director was told about (codeKey), and what is on screen now (made once for these files and head). */
-  let told = ''
+  let told: string | undefined
   let code: { files: ReviewFile[]; head: string; key: string } | undefined
   const codeOfReview = (r: Review) => {
     const head = headOf(r)
@@ -835,7 +834,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!r || director || !opened || tutorial === undefined || level === 'off') return
     // Taken with the review, before any wait: what is paid for it is booked on it, and endDirector() ends it.
     const gen = ++opening
-    const cost = ledgerKey(r)
+    const cost = host.cost()
     const { signal } = sending
     told = codeOfReview(r)
     director = { available: false, model: '', effort: '', reason: coded('cursor.preparing') }
@@ -1183,7 +1182,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     viewed: () => start?.viewed(),
     bound: () => void (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' && reopenDirector()),
     left: () => {
-      told = '' // the next draw opens one for the review there then, also when its code is the same
+      told = undefined // the next draw opens one, also for a review without a head
       if (director) endDirector()
     },
     refresh() {

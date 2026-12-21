@@ -1283,6 +1283,9 @@ if (process.argv[5] === 'popup') {
   await key('l', 'KeyL')
   await sleep(10_000) // its brief crosses in pieces
   check((await ev('window.__costs.join()')) === 'cost:other-review-3', `the new review's director is booked on it: ${await ev('window.__costs.join()')}`)
+  await ev(`(() => { const r = JSON.parse(window.__text); window.__costs.length = 0; window.__replace(JSON.stringify({ ...r, id: 'without-head', repo: undefined })) })()`)
+  for (let i = 0; i < 40 && !(await ev('window.__costs.length')); i++) await sleep(250)
+  check((await ev('window.__costs.join()')) === 'cost:without-head', `a review without a head opens its director: ${await ev('window.__costs.join()')}`)
   // Another review takes a PR's tab while its director waits for GitHub's facts, and storage is slow: the first one's never opens.
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'orca', { configurable: true, set(v) {
     Object.defineProperty(window, 'orca', { value: v, writable: true })
