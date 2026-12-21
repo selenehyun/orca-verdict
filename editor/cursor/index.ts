@@ -3,7 +3,7 @@
 // `refresh` after it renders; everything else about the cursor lives here.
 import { anchorKey, BASIS_MAX, inHunk, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
-import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, shapeFor, type Beside, type Rect, type Shape } from '../../src/cursor/geometry'
+import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape } from '../../src/cursor/geometry'
 import { guideFrame, isJumpKey } from '../../src/cursor/geometry'
 import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
@@ -368,16 +368,34 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!visible || !at) return
     answerRenderer.el.hidden = false
     card.hidden = false
+    const { first, last } = signals.selectionEdges() ?? { first: at.text, last: at.text }
+    const center = (row: Rect) => Math.max(view.x, Math.min(view.x + view.w, row.x + row.w / 2))
+    // Leave room to grow inward from the selected point even in a narrow diff pane.
+    const inwardWidth = (row: Rect) => Math.max(center(row) - view.x, view.x + view.w - center(row))
+    card.style.maxWidth = `${Math.max(0, Math.min(inwardWidth(first), inwardWidth(last)) - 3)}px`
+    const verticalRoom = Math.max(first.y - view.y, view.y + view.h - last.y - last.h) - 6
+    card.style.maxHeight = verticalRoom >= 96 ? `min(337px, 55vh, ${verticalRoom}px)` : ''
     const chips = [...document.querySelectorAll('.gh-sel button')].map((chip) => chip.getBoundingClientRect()).filter((r) => r.width).map(toRect)
     const avoid = [...keepClear(), ...chips]
     const w = card.offsetWidth + 3
     const h = card.offsetHeight + 3
-    const pos = placeBeside({ ...at, avoid }, w, h, view)
-    const dot = shapeFor('pointer', { ...pos, w: 0, h: 6 }, windowRect())
+    const candidates = [first, last].flatMap((row, i) => [false, true].map((right) => {
+      const above = i === 0
+      const tx = center(row)
+      const ty = row.y + (above ? 0 : row.h)
+      const x = Math.max(view.x, Math.min(view.x + view.w - w, tx - (right ? w : 0)))
+      const idealY = ty + (above ? -h - 3 : 3)
+      const y = Math.max(view.y, Math.min(view.y + view.h - h, idealY))
+      return { x, y, w, h, right, above, tx, ty, movedY: Math.abs(y - idealY), movedX: Math.abs(x + (right ? w : 0) - tx) }
+    })).sort((a, b) => a.movedY - b.movedY || a.movedX - b.movedX)
+    // Keep the selected rows clear before trying to avoid neighbouring code and cards.
+    const best = candidates[0]!
+    const { x, y, right, above, tx, ty } = candidates.find((p) => p.movedY === best.movedY && p.movedX === best.movedX && !avoid.some((r) => overlaps(p, r))) ?? best
+    const corner = { x: x + (right ? w : 0), y: y + (above ? h : 0) }
+    const dot = shapeFor('pointer', { x: corner.x - (right ? POINTER : 0), y: corner.y - (above ? POINTER : 0), w: 0, h: 6 }, windowRect())
     answerDot = dot
-    const end = signals.selectionEnd()
-    const target = end ? { ...end, w: 0 } : at.text
-    answerRenderer.selection({ ...pos, w, h, r1: 3, r2: 12, r3: 12, r4: 12, fill: 1, op: 1 }, dot, target, answerRenderer === fork && renderer.visible ? renderer.box() : undefined)
+    const shape = { x, y, w, h, r1: !above && !right ? 0 : 12, r2: !above && right ? 0 : 12, r3: above && right ? 0 : 12, r4: above && !right ? 0 : 12, fill: 1, op: 1 }
+    answerRenderer.selection(shape, dot, { x: tx, y: ty, w: 0, h: 0 }, answerRenderer === fork && renderer.visible ? renderer.box() : undefined)
   }
   function showSelection(e: Extract<CursorEvent, { kind: 'select' }>) {
     const { sel } = e
