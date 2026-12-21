@@ -1,7 +1,7 @@
 import { REVIEW_EXT, MCP_NAME } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { hopStopKey, parseReview, serializeReview } from './format'
+import { hopOrigin, hopStopKey, parseReview, serializeReview } from './format'
 
 const v1 = readFileSync(new URL(`./fixtures/v1${REVIEW_EXT}`, import.meta.url), 'utf8')
 const sample = readFileSync(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8')
@@ -153,8 +153,11 @@ test('a question keeps its hop after the file moves it and an identical-looking 
   const parsed = parseReview(JSON.stringify(doc))
   assert.ok(parsed.ok)
   parsed.review.findings[0].explain!.requests.push({
-    id: 'question', kind: 'question', text: 'Why?', at: 't', walkStop: origin, walkOrigin: hopStopKey(hop, 'trace')
+    id: 'question', kind: 'question', text: 'Why?', at: 't', walkStop: origin, walkOrigin: hopOrigin(hop, [hop], 'trace')
   })
+  const pending = parsed.review.findings[0].explain?.steps[0]
+  assert.ok(pending?.kind === 'trace')
+  pending.hops[0].line = 11
   const firstSave = parseReview(serializeReview(parsed.review))
   assert.ok(firstSave.ok)
   const trace = firstSave.review.findings[0].explain?.steps[0]

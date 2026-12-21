@@ -1,7 +1,7 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
 import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step } from '../src/format'
-import { hopStopKey, readHead } from '../src/format'
+import { hopOrigin, hopStopKey, readHead } from '../src/format'
 import { answerOf, answersOf, type Check, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
@@ -87,17 +87,18 @@ const stopsOf = (f: Finding) => [walkStops(f), ...answersOf(f).map((a) => walkSt
  *  Indistinguishable stops have no key: the question belongs on the card. */
 export const stopKey = (f: Finding, s: Stop | undefined, track?: string) => {
   if (!s) return
-  if (s.kind === 'hop' && s.id) return questionStop(f, s, track)
+  if (s.kind === 'hop') return hopOrigin(s, walkStops(f, track).filter((x) => x.stepId === s.stepId), s.stepId, track)
   const says = (x: Stop) => JSON.stringify([x.kind === 'claim' ? '' : x.ref, x.path, x.symbol, x.note])
   if (walkStops(f, track).filter((x) => says(x) === says(s)).length === 1) return JSON.stringify([track ?? '', s.key, says(s)])
-  if (s.kind === 'hop') return questionStop(f, s, track)
 }
 /** The step or hop that owns a submitted question, even when a later step repeats its note. */
 export function questionStop(f: Finding, s: Stop | undefined, track?: string) {
   if (!s) return
   if (s.kind !== 'hop') return JSON.stringify([track ?? '', s.stepId])
+  const peers = walkStops(f, track).filter((x) => x.stepId === s.stepId)
   const key = hopStopKey(s, s.stepId, track)
-  if (walkStops(f, track).filter((x) => x.kind === 'hop' && hopStopKey(x, x.stepId, track) === key).length === 1) return key
+  if (!key) return hopOrigin(s, peers, s.stepId, track)
+  if (peers.filter((x) => hopStopKey(x, s.stepId, track) === key).length === 1) return key
 }
 /** Whether the finding still has that step, in its own chain or an answer's. */
 export const hasStop = (f: Finding, key: string) => [undefined, ...answersOf(f).map((a) => a.id)].some((track) => walkStops(f, track).some((s) => stopKey(f, s, track) === key))

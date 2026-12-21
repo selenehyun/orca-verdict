@@ -286,10 +286,20 @@ export const textTag = (text: string) => {
   for (let i = 0; i < text.length; i++) h = (h * 33) ^ text.charCodeAt(i)
   return `${text.length.toString(36)}.${(h >>> 0).toString(36)}`
 }
-export const hopStopKey = (h: Hop, stepId: string, track?: string) => JSON.stringify([
-  track ?? '', stepId,
-  h.id ? ['hop', h.id] : ['place', h.ref, h.path, h.line, h.endLine, h.symbol, textTag(JSON.stringify([h.snippet, h.note]))]
+const hopPlace = (h: Hop, step: string, track?: string, lines = false) => JSON.stringify([
+  track ?? '', step, 'place', h.ref, h.path, h.symbol, textTag(JSON.stringify([h.snippet, h.note])),
+  ...(lines ? [h.line, h.endLine] : [])
 ])
+export const hopStopKey = (h: Hop, step: string, track?: string) =>
+  h.id ? JSON.stringify([track ?? '', step, 'hop', h.id]) : undefined
+/** Until a hop has an id, its unique contents let an in-flight question follow a line move. */
+export function hopOrigin(h: Hop, hops: Hop[], step: string, track?: string): string | undefined {
+  const place = hopPlace(h, step, track)
+  const peers = hops.filter((x) => hopPlace(x, step, track) === place)
+  if (peers.length === 1) return place
+  const exact = hopPlace(h, step, track, true)
+  if (peers.filter((x) => hopPlace(x, step, track, true) === exact).length === 1) return exact
+}
 /** Where a finding may be: a positive line, on a line the diff shows in one of its files (`shown`: path → the lines
  *  shown, undefined when they cannot be checked), or for one found outside the change (`outside`) anywhere inside
  *  the repository; with `endLine`, the range ends on such a line too, not before `line`. The one rule: the parser, review_create and the imports that pick a location by it. */
@@ -878,12 +888,11 @@ function pinQuestionHops(f: Finding): Finding {
   const pin = (steps: Step[], track?: string) => steps.map((s): Step => s.kind !== 'trace' ? s : {
     ...s,
     hops: s.hops.map((hop) => {
-      if (hop.id) return hop
-      const origin = hopStopKey(hop, s.id, track)
-      const request = explain.requests.find((q) => q.walkOrigin === origin)
-      if (!request || s.hops.filter((h) => hopStopKey(h, s.id, track) === origin).length !== 1) return hop
-      const next = { ...hop, id: request.id }
-      pinned.set(origin, hopStopKey(next, s.id, track))
+      const origin = hopOrigin(hop, s.hops, s.id, track)
+      const request = origin && explain.requests.find((q) => q.walkOrigin === origin)
+      if (!request) return hop
+      const next = hop.id ? hop : { ...hop, id: request.id }
+      pinned.set(origin, hopStopKey(next, s.id, track)!)
       return next
     })
   })

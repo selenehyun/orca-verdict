@@ -5240,11 +5240,24 @@ var textTag = (text2) => {
   for (let i = 0; i < text2.length; i++) h = h * 33 ^ text2.charCodeAt(i);
   return `${text2.length.toString(36)}.${(h >>> 0).toString(36)}`;
 };
-var hopStopKey = (h, stepId, track) => JSON.stringify([
+var hopPlace = (h, step, track, lines = false) => JSON.stringify([
   track ?? "",
-  stepId,
-  h.id ? ["hop", h.id] : ["place", h.ref, h.path, h.line, h.endLine, h.symbol, textTag(JSON.stringify([h.snippet, h.note]))]
+  step,
+  "place",
+  h.ref,
+  h.path,
+  h.symbol,
+  textTag(JSON.stringify([h.snippet, h.note])),
+  ...lines ? [h.line, h.endLine] : []
 ]);
+var hopStopKey = (h, step, track) => h.id ? JSON.stringify([track ?? "", step, "hop", h.id]) : void 0;
+function hopOrigin(h, hops, step, track) {
+  const place = hopPlace(h, step, track);
+  const peers = hops.filter((x) => hopPlace(x, step, track) === place);
+  if (peers.length === 1) return place;
+  const exact = hopPlace(h, step, track, true);
+  if (peers.filter((x) => hopPlace(x, step, track, true) === exact).length === 1) return exact;
+}
 var isPlace = (shown, path, line, outside, endLine) => {
   const at2 = (n) => isLineNo(n) && typeof path === "string" && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true));
   return at2(line) && (endLine === void 0 || at2(endLine) && endLine >= line);
@@ -5796,11 +5809,10 @@ function pinQuestionHops(f) {
   const pin = (steps2, track) => steps2.map((s) => s.kind !== "trace" ? s : {
     ...s,
     hops: s.hops.map((hop) => {
-      if (hop.id) return hop;
-      const origin = hopStopKey(hop, s.id, track);
-      const request = explain.requests.find((q) => q.walkOrigin === origin);
-      if (!request || s.hops.filter((h) => hopStopKey(h, s.id, track) === origin).length !== 1) return hop;
-      const next = { ...hop, id: request.id };
+      const origin = hopOrigin(hop, s.hops, s.id, track);
+      const request = origin && explain.requests.find((q) => q.walkOrigin === origin);
+      if (!request) return hop;
+      const next = hop.id ? hop : { ...hop, id: request.id };
       pinned2.set(origin, hopStopKey(next, s.id, track));
       return next;
     })

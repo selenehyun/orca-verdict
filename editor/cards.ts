@@ -515,7 +515,7 @@ function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
   if (!questions.length && (at !== undefined || !f.thread.length)) return null
   const message = (m: Finding['thread'][number]) =>
     h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.text)
-  return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log' }), 'aria-label': t('aria.comments'), 'data-anchor': at === undefined ? 'card.thread' : undefined, 'data-walk-thread': at === undefined ? undefined : JSON.stringify([f.id, at]) },
+  return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log' }), 'aria-label': t('aria.comments'), 'data-anchor': at === undefined ? 'card.thread' : undefined, 'data-walk-thread': at === undefined ? undefined : '' },
     ...[
       ...f.thread.filter((m) => at === undefined && !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
       ...questions.map((q) => {
@@ -766,7 +766,10 @@ export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
   const here = (q?: ExplainRequest) => !!at && (q?.walkStop === at || q?.walkOrigin === at)
   const saved = f.explain?.requests.find((q) => q.id === live?.requestId)
   const l = live?.id === f.id && here(saved ?? live.request) && !saved?.answeredAt ? live : undefined
-  const asking = mode.kind === 'more' && mode.id === f.id && !!mode.stop && mode.stop === stopKey(f, stop, walk?.track)
+  const draftStop = stopKey(f, stop, walk?.track)
+  const asking = mode.kind === 'more' && mode.id === f.id && !!mode.stop && mode.stop === draftStop
+  const thread = at ? findingThread(f, at, l?.request) : null
+  if (thread) thread.dataset.walkThread = JSON.stringify([f.id, walk?.track, draftStop ?? at])
   return [
     asking ? askMoreRow(true) : null,
     l?.state === 'thinking' && !l.got ? liveRow(l) : l?.state === 'error' ? liveError(f, l) : null,
@@ -774,7 +777,7 @@ export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
       const q = f.explain?.requests.find((q) => q.id === a.requestId)
       return q?.walkStop ? here(q) : a.stepId === stop.stepId
     }).slice(-2).map((a) => answerRow(f, a)),
-    at ? findingThread(f, at, l?.request) : null
+    thread
   ].filter((x): x is HTMLElement => !!x)
 }
 
