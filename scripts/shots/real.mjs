@@ -801,9 +801,17 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     assert.equal(await ev("sessionStorage.getItem('findingCardHeight')"), '0')
     await cdp('Emulation.setDeviceMetricsOverride', { width: 900, height: 140, deviceScaleFactor: 1, mobile: false })
     await sleep(200)
-    const compact = await read()
-    assert.ok(compact.height > 84, 'auto height leaves room for controls when 60% of the viewport is too short')
-    near(compact.top + compact.height - compact.handle.bottom, 1)
+    const checkCompact = async () => {
+      const compact = await read()
+      assert.ok(compact.height > 84, 'auto height leaves room for controls when 60% of the viewport is too short')
+      near(compact.top + compact.height - compact.handle.bottom, 1)
+    }
+    await checkCompact()
+    for (const id of ['delivery-brief', 'delivery']) {
+      await ev(`document.querySelector('[data-anchor="row.${id}"]').click()`)
+      await sleep(200)
+    }
+    await checkCompact()
     assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
     console.log(JSON.stringify({ default: initial.height, grown: grown.height, reopened: reopened.height }))
     process.exit(0)

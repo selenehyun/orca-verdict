@@ -512,22 +512,29 @@ function saveCardHeight() {
 }
 
 function resizeFindingCard(card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
-  const chromeHeight = () => card.offsetHeight - body.offsetHeight
+  // Measure to the handle even if the card is already clipping its controls.
+  const chromeHeight = () => Math.round(handle.getBoundingClientRect().bottom - card.getBoundingClientRect().top - body.getBoundingClientRect().height)
+    + card.offsetHeight - card.clientHeight - card.clientTop
   const bodyMin = () => Math.min(48, body.scrollHeight)
   const min = () => chromeHeight() + bodyMin()
-  const max = () => Math.max(min(), Math.round(innerHeight * .85))
+  const max = (minimum: number) => Math.max(minimum, Math.round(innerHeight * .85))
   const sync = () => {
-    card.style.setProperty('--finding-card-controls', `${chromeHeight()}px`)
-    card.style.setProperty('--finding-card-body-min', `${bodyMin()}px`)
-    handle.setAttribute('aria-valuemin', String(min()))
-    handle.setAttribute('aria-valuemax', String(max()))
+    const chrome = chromeHeight()
+    const bodyHeight = bodyMin()
+    card.style.setProperty('--finding-card-controls', `${chrome}px`)
+    card.style.setProperty('--finding-card-body-min', `${bodyHeight}px`)
+    handle.setAttribute('aria-valuemin', String(chrome + bodyHeight))
+    handle.setAttribute('aria-valuemax', String(max(chrome + bodyHeight)))
     handle.setAttribute('aria-valuenow', String(card.offsetHeight))
   }
   const observer = new ResizeObserver(() => card.isConnected ? sync() : observer.disconnect())
   observer.observe(card)
   for (const child of card.children) if (child !== body) observer.observe(child)
 
-  const clamp = (height: number) => Math.min(max(), Math.max(min(), Math.round(height)))
+  const clamp = (height: number) => {
+    const minimum = min()
+    return Math.min(max(minimum), Math.max(minimum, Math.round(height)))
+  }
   const resize = (height: number) => {
     endRestore()
     applyCardHeight(height)
