@@ -17,7 +17,7 @@ import { bindSettles, ofTab, pendingActions, sent, tab, waits, whole, why } from
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
-import { acceptAnswers, diskTags, giveBack, held, mergedHere, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
+import { acceptDiskUpdate, diskTags, giveBack, held, mergedHere, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, sameReview } from '../src/merge'
 import { diffSource } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
@@ -1033,17 +1033,18 @@ orca.plugin.on('review.rebind', () => {
 let syncingAnswers = false
 orca.plugin.on('review.diskChanged', async ({ tag }) => {
   if (tag && diskTags().includes(tag)) return
-  markDiskChanged()
-  if (syncingAnswers || !boundFile || !review || submitting()) return
+  if (syncingAnswers) return
+  if (!boundFile || !review || submitting()) return markDiskChanged()
   syncingAnswers = true
   try {
     const shown = review
     const { text } = await whole('review.reload', { title: shown.title, findingIds: shown.findings.map((f) => f.id), ...(shown.id ? { id: shown.id } : {}) })
     if (review !== shown || submitting()) return
-    const updated = await acceptAnswers(docApi, text, shown)
+    const updated = await acceptDiskUpdate(docApi, text, shown)
     if (updated && review === shown) show(updated)
+    else if (!tag || !diskTags().includes(tag)) markDiskChanged()
   } catch {
-    // A changed review that cannot be merged stays open with the explicit recovery action.
+    markDiskChanged()
   } finally {
     syncingAnswers = false
   }

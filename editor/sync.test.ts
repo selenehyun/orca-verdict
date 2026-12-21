@@ -4,7 +4,7 @@ import { assert, mockEditorHost, test } from 'orca/testing'
 import { reduce } from '../src/decisions'
 import { parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
 import { mergeReview, sameReview } from '../src/merge'
-import { acceptAnswers, diskTags, dropSubmission, giveBack, hideShown, holdSubmission, revertToDisk, sameAsShown, start, submitOnto, submitting, withSubmission } from './sync'
+import { acceptDiskUpdate, diskTags, dropSubmission, giveBack, hideShown, holdSubmission, revertToDisk, sameAsShown, start, submitOnto, submitting, withSubmission } from './sync'
 
 const text = readFileSync(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8')
 const at = '2026-12-17T10:00:00Z'
@@ -36,14 +36,24 @@ test('an agent answer landing while a decision waits keeps both', async () => {
   host.dispose()
 })
 
-test('Orca acknowledging an unsaved decision keeps the actual disk version recognizable', async () => {
+test('an intermediate autosave still matches after accepting, dismissing and accepting in one tab', async () => {
   const host = mockEditorHost({ text })
   const doc = await start()
-  const mine = reduce(parse(text), { type: 'accept', ids: ['post-not-idempotent'], at }).review
-  doc.change({ ok: true, review: mine })
+  const first = reduce(parse(text), { type: 'accept', ids: ['post-not-idempotent'], at }).review
+  doc.change({ ok: true, review: first })
   await doc.flush()
-  assert.notEqual(host.text, text)
+  const autosaved = host.text
+  assert.ok(autosaved)
+  const second = reduce(first, { type: 'dismiss', ids: ['abort-listener-leak'], reason: 'intended', at }).review
+  doc.change({ ok: true, review: second })
+  await doc.flush()
+  const third = reduce(second, { type: 'accept', ids: ['magic-retries'], at }).review
+  doc.change({ ok: true, review: third })
+  await doc.flush()
+  assert.deepEqual(parse(host.text).findings.filter((f) => ['post-not-idempotent', 'abort-listener-leak', 'magic-retries'].includes(f.id)).map((f) => f.decision?.state), ['accepted', 'dismissed', 'accepted'])
+  assert.notEqual(autosaved, host.text)
   assert.ok(diskTags().includes(textTag(text)))
+  assert.ok(diskTags().includes(textTag(autosaved)))
   doc.dispose()
   host.dispose()
 })
@@ -65,12 +75,12 @@ test('a missed agent answer refreshes the visible review and keeps the tab decis
     })
   }
   const disk = serializeReview(answered)
-  const value = await acceptAnswers(doc, disk, mine)
+  const value = await acceptDiskUpdate(doc, disk, mine)
   assert.ok(value?.ok)
   assert.equal(value.review.findings.find((f) => f.id === 'post-not-idempotent')?.decision?.state, 'accepted')
   assert.equal(value.review.findings.find((f) => f.id === 'magic-retries')?.thread.at(-1)?.text, '상수로 뺄게요')
   assert.ok(diskTags().includes(textTag(disk)))
-  assert.equal(await acceptAnswers(doc, serializeReview({ ...answered, summary: 'another change' }), value.review), undefined)
+  assert.equal(await acceptDiskUpdate(doc, serializeReview({ ...answered, summary: 'another change' }), value.review), undefined)
   doc.dispose()
   host.dispose()
 })

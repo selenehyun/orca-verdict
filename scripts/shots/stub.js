@@ -131,11 +131,16 @@ globalThis.orca = {
       cb({ content: { kind: 'text', text } })
       return disposable
     },
-    async session({ decode }) {
+    async session({ decode, encode }) {
       let value = decode({ kind: 'text', text })
       // window.__replace(text): an outside write (what the MCP tools do to the file), as Orca sends it.
       window.__text = text
       const listeners = new Set()
+      window.__ackBuffer = () => {
+        const content = encode(value)
+        decode(content)
+        return content.text
+      }
       window.__replace = (t) => {
         value = decode({ kind: 'text', text: (window.__text = t) })
         for (const cb of listeners) cb(value)
