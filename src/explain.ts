@@ -46,9 +46,9 @@ export const AGENT_WAIT_S = 60
 export const openRequests = (f: Finding) => (f.explain?.requests ?? []).filter((r) => !r.answeredAt && !r.error)
 
 /** Earlier failed deliveries stay in the review history. Older retries only recorded their text. */
-export function visibleRequests(f: Finding): ExplainRequest[] {
+export function visibleRequests(f: Finding, keep?: (q: ExplainRequest) => boolean): ExplainRequest[] {
   const requests = f.explain?.requests ?? []
-  return requests.filter((q) => q.answeredAt || !requests.some((r) => r.retryOf === q.id ||
+  return requests.filter((q) => keep?.(q) || !requests.some((r) => r.retryOf === q.id ||
     (q.error && r.at > q.at && r.walkStop === q.walkStop && r.text === q.text && r.agent === q.agent && (q.text || r.kind === q.kind))))
 }
 

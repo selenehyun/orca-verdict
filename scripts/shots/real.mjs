@@ -1438,10 +1438,11 @@ if (process.argv[5] === 'walk-question') {
   await ev(`document.querySelector('.walk [data-question="${first}"] button').focus()`)
   await ev('window.__failWalkQuestion()')
   await until(`document.activeElement.matches('.walk [data-question="${first}"] button:focus-visible') && document.activeElement.textContent === '다시 시도'`, 'retry did not get the failed question’s focus')
-  await key(' ', 'Space')
-  await until(`document.querySelector('.walk .question-response')?.dataset.question !== ${JSON.stringify(first)} && !!document.querySelector('.walk .question-elapsed')`, 'Space did not retry the failed question')
-  await until('!!window.__lateWalkReply', 'fake agent did not receive the retry')
-  const original = await ev(`document.querySelector('.walk .question-response').dataset.question`)
+  await key('Enter', 'Enter')
+  await until('!!window.__lateWalkReply', 'the keyboard retry did not reach the fake agent')
+  const retried = `[data-retry-of="${first}"]`
+  await until(visible(`${retried} .question-progress`, '답변 대기 중'), 'the retried question did not show its waiting row')
+  const original = await ev(`document.querySelector('.walk ${retried}').dataset.question`)
   const cancel = `.walk [data-question="${original}"] button`
   await until(`document.activeElement.matches(${JSON.stringify(cancel)})`, 'the retried request did not keep keyboard focus')
   await ev('window.__lateWalkReply()')

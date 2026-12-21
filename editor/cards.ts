@@ -505,15 +505,16 @@ function renderLegacyTail(f: Finding): (HTMLElement | null)[] {
 
 function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
   const sending = pendingAgentRequests(f)
+  const answers = new Map(f.thread.filter((m) => m.from === 'agent' && m.requestId).map((m) => [m.requestId, m]))
+  const repliedHere = (q: ExplainRequest) => at !== undefined && (answers.has(q.id) || !!q.stepIds?.some((id) => f.explain?.steps.some((s) => s.id === id)))
   const questions = [
-    ...visibleRequests(f).filter((q) => (q.answeredAt || !sending.some((retry) => retry.retryOf === q.id)) &&
+    ...visibleRequests(f, repliedHere).filter((q) => (repliedHere(q) || !sending.some((retry) => retry.retryOf === q.id)) &&
       (q.agent || (!q.answeredLive && (q.answeredAt || agentQuestionError(q))))),
     ...sending
-  ].filter((q) => q.id !== liveRequest?.id && (q.answeredAt || q.id !== liveRequest?.retryOf) && (at === undefined || q.walkStop === at))
+  ].filter((q) => q.id !== liveRequest?.id && (repliedHere(q) || q.id !== liveRequest?.retryOf) && (at === undefined || q.walkStop === at))
   if (!questions.length && (at !== undefined || !f.thread.length)) return null
   const message = (m: Finding['thread'][number]) =>
     h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.text)
-  const answers = new Map(f.thread.filter((m) => m.from === 'agent' && m.requestId).map((m) => [m.requestId, m]))
   return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log' }), 'aria-label': t('aria.comments'), 'data-anchor': at === undefined ? 'card.thread' : undefined, 'data-walk-thread': at === undefined ? undefined : JSON.stringify([f.id, at]) },
     ...[
       ...f.thread.filter((m) => at === undefined && !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
@@ -969,6 +970,16 @@ export function bindKeys() {
       return e.stopPropagation()
     }
     if (typing && t.closest('.gh')) return
+    // A cursor redraw can replace the focused reply button before the browser dispatches its click.
+    if (!mod && !e.altKey && (e.key === 'Enter' || e.key === ' ')) {
+      const replyButton = t.closest<HTMLButtonElement>('.walk .question-response button')
+      if (replyButton) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!replyButton.disabled) once(() => replyButton.click())
+        return
+      }
+    }
     // Space on a button presses it, as everywhere.
     if (e.key === ' ' && t.closest('button, a, summary, .walk [data-question][tabindex]')) return
     const kind = keyMode()
