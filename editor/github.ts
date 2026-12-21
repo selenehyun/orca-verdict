@@ -565,13 +565,11 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
     const fits = next && parseReview(serializeReview(next)).ok
     const nextDiff = fits && next ? diffSource(next) : ''
     const hold = key && crypto.randomUUID()
-    const release = () => {
-      if (key && hold) void orca.plugin.request('gh.checkChoice', { key, release: hold }).catch(() => undefined)
-    }
+    const release = () => key && hold ? orca.plugin.request('gh.checkChoice', { key, release: hold }) : undefined
     let closed = false
     const close = () => {
       closed = true
-      release()
+      void release()?.catch(() => undefined)
     }
     if (hold) addEventListener('pagehide', close, { once: true })
     try {
@@ -594,6 +592,8 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
       if (!next && !lost) throw new Error(coded('gh.refreshedBig'))
       // A round whose finding lost its line opens separately, leaving this one readable.
       if (lost || !next || !fits) {
+        await release() // Opening another file can unmount this frame and never replaces its review.
+        if (closed || !same()) return false
         const apart = await tab('gh.openPr', { url: fresh.github!.url }, LONG).catch(late)
         return !!apart && (host.flash(t('gh.refreshedApart')), true)
       }
@@ -606,7 +606,7 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
       return true
     } finally {
       if (hold) removeEventListener('pagehide', close)
-      release()
+      void release()?.catch(() => undefined)
     }
   }
 }
