@@ -536,7 +536,6 @@ test('a question from the card: its request is written, the prompt names it, and
   const typed: string[] = []
   let accepts = false
   let agentLookupsUntilExit = Infinity
-  let beforeAgentLookup: (() => Promise<void>) | undefined
   const agents = [{ terminalId: 't-1', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1 }]
   const host = mockHost({
     capabilities: CAPS,
@@ -545,12 +544,7 @@ test('a question from the card: its request is written, the prompt names it, and
       'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
       'workspace.open': { opened: true },
       'editor.open': { opened: true },
-      'agents.list': async () => {
-        const before = beforeAgentLookup
-        beforeAgentLookup = undefined
-        await before?.()
-        return { agents: agentLookupsUntilExit-- > 0 ? agents : [] }
-      },
+      'agents.list': () => ({ agents: agentLookupsUntilExit-- > 0 ? agents : [] }),
       'agent.listSessions': { sessions: [], truncated: false },
       'terminal.list': { terminals: [{ id: 't-1' }], truncated: false },
       'terminal.focus': { focused: true },
@@ -573,13 +567,6 @@ test('a question from the card: its request is written, the prompt names it, and
   assert.deepEqual([typed, host.callsOf('workspace.open')], [[], []])
   const ask = async (id: string, terminalId: string, tags?: string[]) =>
     worker!.request('agent.ask', { prompt: `${request.text}\n${message}`, review: { tags: tags ?? await tagsOf(file) }, findingId: 'caps', request: { ...request, id }, terminalId }, { panel: 'review-tour' })
-  const clean = await readFile(file, 'utf8')
-  const pending = reduce(await read(file), { type: 'request', id: 'caps', request: { ...request, id: 'q-removed' } }).review
-  await writeFile(file, serializeReview(pending))
-  beforeAgentLookup = () => writeFile(file, clean)
-  await assert.rejects(ask('q-removed', 't-1'), /agent\.findingGone/)
-  assert.equal(await readFile(file, 'utf8'), clean)
-  assert.equal(typed.length, 0)
   await assert.rejects(ask('q-stale', 'closed-terminal'), /agent\.questionNoSession/)
   assert.deepEqual((await read(file)).findings[0].explain?.requests, [legacy])
   assert.match(agentQuestionError(legacy) ?? '', /handoff\.notTyped/)

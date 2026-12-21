@@ -206,7 +206,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
           if (cancelled.has(request.id)) return coded('live.cancelled')
           if (!was.ok || !sameReview(was.review, r) || !r.findings.some((f) => f.id === findingId)) return coded('agent.findingGone')
           if (holds(r)) return r
-          return holds(was.review) ? coded('agent.findingGone') : reduce(r, { type: 'request', id: findingId!, request }).review
+          return reduce(r, { type: 'request', id: findingId!, request }).review
         })
         if (!holds(saved)) throw new Error(coded('agent.findingGone'))
         recorded = at.file

@@ -1,7 +1,7 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
 import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step } from '../src/format'
-import { parseReview, readHead } from '../src/format'
+import { readHead } from '../src/format'
 import { answerOf, answersOf, type Check, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings } from '../src/decisions'
 import { findingLines, splitAnchor, zoneAnchors } from '../src/diff-model'
@@ -18,7 +18,6 @@ import { act, bound, boundIn, endBatch, current, currentId, cursor, diffEl, disc
 import { addZone, button, fitHeight, h, newId, now, sections, syncScroll } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 
-import { diskVersion, onDiskOrFocus, requestWasSaved } from './sync'
 import { sameReview } from '../src/merge'
 import { LONG } from './github'
 
@@ -262,26 +261,20 @@ export function sendMore(choice: ExplainChoice = 'more') {
 export const retryLive = (f: Finding, l: Live) => void (!discarded.has(l.requestId) && shows(l.asked) && askLive(f, l.choice, l.text, l.stepId, l.quote))
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
-const stagedChecks = new WeakMap<ExplainRequest, number>()
 /** The question without an answer, for the review agent: an open request on its finding, once. */
-const record = (l: Live, held = l.got > 0 && !openOrAnswered(l)) =>
+const record = (l: Live, held = false) =>
   intoReview(l, () => {
-    if (openOrAnswered(l)) return
-    if (l.investigate && requestWasSaved(l.requestId)) return record(l, true)
-    if (act({ type: 'request', id: l.id, request: l.request }) && l.investigate) stagedChecks.set(l.request, diskVersion())
+    if (!openOrAnswered(l)) act({ type: 'request', id: l.id, request: l.request })
   }, true, held)
 const openOrAnswered = (l: Live, of = review) => of && sameReview(of, l.asked) && of.findings.some((f) => f.id === l.id && f.explain?.requests.some((q) => q.id === l.request.id))
 export const pendingAgentRequests = (f: Finding) => [...replaced.values()]
   .filter((l) => l.id === f.id && l.request.agent && shows(l.asked) && !heldQuestion(l.requestId) && !openOrAnswered(l))
   .map((l) => l.request)
-export function keepRemovedQuestions(was: Review, next: Review) {
-  for (const l of [live, ...replaced.values()]) {
-    if (!l || l.investigate || !sameReview(l.asked, was)) continue
-    const lostTarget = l.request.agent && !next.findings.some((f) => f.id === l.id)
-    if (lostTarget || (openOrAnswered(l, was) && !openOrAnswered(l, next))) {
-      record(l, true)
-      if (l.request.agent) void frameRequest('explain.cancel', { requestId: l.requestId }).catch(() => null)
-    }
+export function keepRemovedAgentQuestions(was: Review, next: Review) {
+  for (const l of replaced.values()) {
+    if (!l.request.agent || !sameReview(l.asked, was) || next.findings.some((f) => f.id === l.id)) continue
+    record(l, true)
+    void frameRequest('explain.cancel', { requestId: l.requestId }).catch(() => null)
   }
 }
 /** The answer being written leaves the card (another question, another review): the question goes to the agent as an open request. A
@@ -440,66 +433,28 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
   const stop = started.started ? waits.watch(started.gen, () => investigations.get(requestId)?.({ evidence: [], ms: 0, error: coded('worker.restarted') })) : undefined
   const r = started.started ? await done : { evidence: [], ms: 0, error: started.error ?? coded('live.notStarted') }
   stop?.()
-  const finishing = new AbortController()
-  const finish = () => {
-    finishing.abort()
-    investigations.delete(requestId)
-  }
-  if (r.verdict) investigations.set(requestId, (result) => {
-    if (codeOf(result.error ?? '') !== 'live.cancelled') return
-    finish()
-    if (live?.requestId === requestId) {
-      record(asked)
-      live = { ...asked, state: 'error', error: result.error }
-      cursor?.thinking(false)
-      render()
-    }
-  })
-  else finish()
-  const store = async (retries = 2) => {
+  investigations.delete(requestId)
+  intoReview(asked, () => {
+    // Another question took its place on the card: its request is recorded already (askLive), a verdict still lands.
     const shown = live?.requestId === requestId
-    if (r.verdict && finishing.signal.aborted) return
     if (shown) cursor?.thinking(false)
+    const l = shown ? live! : asked
     if (!r.verdict) {
       if (!shown) return
-      record(asked)
-      live = { ...asked, state: 'error', error: r.error ?? coded('live.noVerdict') }
+      record(l)
+      live = { ...l, state: 'error', error: r.error ?? coded('live.noVerdict') }
       return render()
     }
-    let version = diskVersion()
-    const disk = await ofTab(async (tags) => {
-      version = diskVersion()
-      return parseReview((await whole('review.diskText', { tags })).text)
-    }).catch(() => undefined)
-    if (finishing.signal.aborted || discarded.has(requestId) || heldQuestion(requestId)) return finish()
-    if (!shows(asked.asked)) return intoReview(asked, store)
-    if (!disk || version !== diskVersion()) {
-      if (disk || retries) return void setTimeout(() => intoReview(asked, () => store(disk ? 2 : retries - 1)), 400)
-      flash(t('error.host.timeout'), 4000)
-      onDiskOrFocus(() => intoReview(asked, store), finishing.signal)
-      return
-    }
-    finish()
-    if (live?.requestId === requestId) live = undefined
-    // The file decides whether a saved request still owns this verdict.
-    const stagedAt = stagedChecks.get(asked.request)
-    if (!disk.ok || !sameReview(asked.asked, disk.review) ||
-        (!openOrAnswered(asked, disk.review) && (requestWasSaved(requestId) ||
-          (stagedAt !== undefined && stagedAt !== version && !openOrAnswered(asked)))) ||
-        !review!.findings.some((f) => f.id === asked.id)) {
-      record(asked, true)
-      return render()
-    }
-    const answer: Answer = { ...newAnswer(asked), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
-    const request = { ...asked.request, answeredLive: now() }
+    const answer: Answer = { ...newAnswer(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
+    const request = { ...l.request, answeredLive: now() }
+    if (shown) live = undefined // before setReview, which draws
     setReview({
       ...review!,
       findings: review!.findings.map((x) =>
-        x.id === asked.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
+        x.id === l.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
       )
     })
-  }
-  intoReview(asked, store)
+  })
 }
 export function cancelAgentQuestion(id: string, requestId: string) {
   const sending = replaced.get(requestId)
@@ -527,12 +482,12 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
   liveChain = liveChain.then(async () => {
     const asked = () => (live?.requestId === requestId ? live : (replaced.get(requestId) ?? from))
     const to = asked()
-    if (!to || heldQuestion(requestId)) return
+    if (!to) return
     const wait = () => intoReview(to, () => addLive(requestId, piece, to))
     if (!shows(to.asked)) return wait()
     const f = review?.findings.find((x) => x.id === to.id)
     const unsaved = (l: Live) => { if (!openOrAnswered(l)) record(l), render() }
-    if (!f || (to.got && !openOrAnswered(to))) return unsaved(to)
+    if (!f) return unsaved(to)
     let { step } = piece
     const already = (finding: Finding) => {
       const had = answerOf(finding, to.answerId)
@@ -559,9 +514,9 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
       if (moved) step = step.kind === 'code' ? unsure(step) : step.kind === 'trace' ? { ...step, hops: step.hops.map(unsure) } : step
     }
     const l = asked()
-    if (!l || !review || discarded.has(requestId) || heldQuestion(requestId)) return
+    if (!l || !review || discarded.has(requestId)) return
     const latest = review.findings.find((x) => x.id === f.id)
-    if (!latest || (l.got && !openOrAnswered(l))) return unsaved(l)
+    if (!latest) return unsaved(l)
     if (already(latest)) return
     const had = answerOf(latest, l.answerId)
     const shown = l === live

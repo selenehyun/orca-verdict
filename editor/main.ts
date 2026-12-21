@@ -17,13 +17,13 @@ import { onFrame, bindSettles, ofTab, pendingActions, sent, tab, waits, whole, w
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
-import { acceptDiskUpdate, diskTags, giveBack, held, invalidateDiskRead, mergedHere, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
+import { acceptDiskUpdate, diskTags, giveBack, held, mergedHere, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, sameReview } from '../src/merge'
 import { diffSource } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
 import { latestAgentAnswer } from '../src/panel-model'
-import { addLive, askLive, checksPill, costKey, keepRemovedQuestions, hasStop, leaveReview, leaveWalk, delta, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { addLive, askLive, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback } from './cards'
 
@@ -196,7 +196,6 @@ function checkLocale() {
 document.documentElement.lang = locale()
 let diskChanged = false
 const markDiskChanged = () => {
-  invalidateDiskRead()
   diskChanged = true
   queueMicrotask(() => review && render())
 }
@@ -419,7 +418,7 @@ const reviewKey = (r: Review) => r.id ?? r.title
 function followReview(was: Review, now: Review) {
   const [from, to] = [reviewKey(was), reviewKey(now)]
   if (sameReview(was, now)) {
-    keepRemovedQuestions(was, now)
+    keepRemovedAgentQuestions(was, now)
     // In place: the open box on screen is kept by its `mode` (renderWalk).
     for (const m of [mode, ...asideBoxes.map((x) => x.mode)]) if ('review' in m && m.review === from) m.review = to
     for (const id of selected) if (!now.findings.some((f) => f.id === id)) selected.delete(id) // a pick that went is none

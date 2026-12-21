@@ -15,11 +15,6 @@ const acknowledged = new Set<string>()
 /** The last text from disk that parsed. */
 let onDisk: Review | undefined
 let observedDisk: Review | undefined
-let diskRevision = 0
-export const diskVersion = () => diskRevision
-export const invalidateDiskRead = () => { diskRevision++ }
-const savedRequests = new Set<string>()
-export const requestWasSaved = (id: string) => savedRequests.has(id)
 const waiting = new Set<() => void>()
 const decodeText = (text: string): ParseResult => {
   const read = parseReview(text)
@@ -43,10 +38,8 @@ function observe(value: ParseResult) {
       acknowledged.clear()
     }
   }
-  if (decoded !== text) diskRevision++
   decoded = text
   onDisk = observedDisk = disk.review
-  if (text !== encoded) for (const f of onDisk.findings) for (const request of f.explain?.requests ?? []) savedRequests.add(request.id)
   for (const done of waiting) done()
 }
 
@@ -61,19 +54,6 @@ export function caughtUp(tags: string[], ms = 2000): Promise<boolean> {
     const timer = setTimeout(() => end(false), ms)
     waiting.add(done)
   })
-}
-
-/** Retry a read when Orca shows a new file text or the person returns to the window. */
-export function onDiskOrFocus(run: () => void, signal: AbortSignal) {
-  const clean = () => {
-    waiting.delete(resume)
-    window.removeEventListener('focus', resume)
-    signal.removeEventListener('abort', clean)
-  }
-  const resume = () => (clean(), run())
-  waiting.add(resume)
-  window.addEventListener('focus', resume)
-  signal.addEventListener('abort', clean, { once: true })
 }
 
 /** Which file the tab has open, for the worker to tell copies of one review apart (Orca gives the editor no path): the
