@@ -816,11 +816,14 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
       const unsaid = remotes.length === 1 ? remotes[0]! : 'origin' // git's own, when no config names one
       const specs = (await git('config', '--get-all', `remote.${goes || unsaid}.push`)).split('\n').map((l) => l.replace(/^\+/, '').split(':'))
       const atHead = specs.some(([src]) => src === 'HEAD') && (await git('symbolic-ref', '-q', 'HEAD')) === full
+      let wildcard = false
       const targets = specs.flatMap(([src, dest]) => {
         if (src === full || src === rest || (src === 'HEAD' && atHead)) return [dest || full]
-        if (!src?.includes('*') || !dest?.includes('*')) return []
-        const [before, after = ''] = src.split('*')
-        return full.startsWith(before!) && full.endsWith(after) ? [dest.replace('*', full.slice(before!.length, full.length - after.length))] : []
+        if (wildcard || !src?.includes('*') || !dest?.includes('*')) return []
+        const [before = '', after = ''] = src.split('*')
+        if (full.length < before.length + after.length || !full.startsWith(before) || !full.endsWith(after)) return []
+        wildcard = true
+        return [dest.replace('*', full.slice(before.length, full.length - after.length))]
       })
       if (ref) targets.unshift(ref)
       const dst = targets[0]
@@ -882,8 +885,9 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
   const key = `${cwd}\0${full}`
   const picked = o.pick ?? picks.get(key)?.ref
   // One picked of those it only may be is looked for there again.
-  const may = sure.prs.length && !o.ask && (!picked || sure.prs.some((p) => samePr(picked, p))) ? undefined : await fits(maybe)
-  const prs = uniq([...sure.prs, ...(may?.prs.filter((p) => may.open || samePr(picked, p)) ?? [])])
+  const wanted = o.about ?? picked
+  const may = sure.prs.length && !o.ask && (!wanted || sure.prs.some((p) => samePr(wanted, p))) ? undefined : await fits(maybe)
+  const prs = uniq([...sure.prs, ...(may?.prs.filter((p) => may.open || samePr(wanted, p)) ?? [])])
   if (!prs.length) throw failed ?? (crowded ? new GhError('network', `${crowded} has ${LIST_OPEN}+ open PRs from a branch of this name, and not all were read`) : none())
   const one = (x?: PrRef) => x && prs.find((p) => samePr(x, p))
   // Another place could not be read, or not to the end: the one found is not known to be the only one.

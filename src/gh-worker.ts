@@ -27,7 +27,7 @@ type Deps = {
   /** The verified workspace of the file a review tab is bound to (worker.ts): a tab's requests run there only. */
   tabWs: (panel: string) => Promise<Workspace>
 }
-type Entry = { ref: PrRef; cwd?: string; head?: string }
+type Entry = { ref: PrRef; cwd?: string; head?: string; pinned?: boolean }
 type Lists = { threads: GhThread[]; viewed: [string, ViewedState][] }
 
 const revParse = (cwd: string, ref: string) =>
@@ -253,23 +253,22 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   const toError = (e: unknown) => (e instanceof GhError ? new Error(e.message) : e)
 
-  const recheck = (e: Entry) => e.cwd && prOfHead(e.cwd, e.head, { expected: e.ref })
+  const recheck = (e: Entry) => e.cwd && prOfHead(e.cwd, e.head, { expected: e.ref, about: e.pinned ? e.ref : undefined })
 
   orca.panels.handle('gh.load', async ({ github, repo, pick, ask }, { panel }) => {
     const t0 = Date.now()
     try {
       let ref: PrRef | undefined = github ? { owner: github.owner, repo: github.repo, number: github.number } : undefined
       let cwd: string | undefined
-      if (repo || !ref) {
-        cwd = (await deps.tabWs(panel.id)).path
-        ref = await prOfHead(cwd, repo?.head, { pick, ask, expected: pick ? undefined : ref })
-      }
+      if (repo || !ref || pick || ask) cwd = (await deps.tabWs(panel.id)).path
+      if (!ref || pick || ask) ref = await prOfHead(cwd!, repo?.head, { pick, ask })
       const gh = new GitHub(ghExec(cwd))
       const { meta, threads, viewed } = await readPr(gh, ref)
       const pr = await movedBase(gh, ref, meta, github ?? checkoutBase(repo))
       // Per checkout too: a URL review of the same PR must not drop this one's cwd.
-      const key = JSON.stringify([pr.viewer, ref.owner, ref.repo, ref.number, cwd, repo?.head])
-      cache.set(key, { ref, cwd, head: repo?.head })
+      const pinned = !!github
+      const key = JSON.stringify([pr.viewer, ref.owner, ref.repo, ref.number, cwd, repo?.head, pinned])
+      cache.set(key, { ref, cwd, head: repo?.head, pinned })
       const lists = { threads: splitThreads(threads), viewed: Object.entries(viewed) }
       const localHead = cwd && repo ? await revParse(cwd, readHead(repo) ?? repo.head) : undefined
       // Counted on the branch, not the pinned head: after a force-push the pinned commits are on no remote, yet nothing is unpushed.
@@ -404,7 +403,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   orca.panels.handle('gh.reload', async ({ key, since }) => {
     const e = entry(key)
     try {
-      await recheck(e)
+      if (!e.pinned) await recheck(e)
       const gh = new GitHub(ghExec(e.cwd))
       // With the description in the same query: a new head may come with a new one, and one query beats a second round trip.
       const { meta, threads, viewed } = await readPr(gh, e.ref)

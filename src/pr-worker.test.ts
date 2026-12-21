@@ -507,6 +507,12 @@ return [0, JSON.stringify(repo === 'o/app' ? [{ url: 'https://github.com/o/app/p
     assert.deepEqual([await of({ pick }), await of()], ['? 4 OPEN,true', '? 4 OPEN,true'])
     assert.deepEqual([await of({ pick: { owner: 'me', repo: 'app', number: 4 } }), await of()], ['me/app#4', 'me/app#4'])
   })
+  await withGh(open(true), async () => {
+    const github = { ...pick, url: 'https://github.com/o/app/pull/9', headSha: sha, baseSha: 'b' }
+    const pinned = await handlers['gh.load']!({ github, repo: { head: 'fix', base: 'main' } }, tab)
+    assert.deepEqual(await handlers['gh.mutate']!({ key: pinned.key, id: 'pinned', viewer: 'me', expectedHead: sha, diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, tab), {})
+    assert.equal(await of(), 'me/app#4')
+  })
   await rm(root, { recursive: true, force: true })
 })
 
@@ -530,7 +536,7 @@ test("a branch's PR is looked for where git pushes it: the remote's push URL and
   await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
   await git('branch', 'fix', 'main')
   for (const [k, v] of [['branch.fix.remote', 'origin'], ['branch.fix.merge', 'refs/heads/main']]) await git('config', k!, v!)
-  const lists = { 'o/app fix': 1, 'me/app fix': 2, 'me/app review/fix': 3, 'me/app tim/fix': 4 }
+  const lists = { 'o/app fix': 1, 'me/app fix': 2, 'me/app review/fix': 3, 'me/app tim/fix': 4, 'me/app ignored/fix': 5 }
   await withGh(`if (args[0] === 'api') return api({ full_name: args.at(-1).replace('repos/', '') })
 const repo = args[args.indexOf('--repo') + 1], n = ${JSON.stringify(lists)}[repo + ' ' + args[3]]
 return [0, JSON.stringify(n ? [{ url: 'https://github.com/' + repo + '/pull/' + n, state: 'OPEN', isCrossRepository: false }] : [])]`, async () => {
@@ -547,6 +553,7 @@ return [0, JSON.stringify(n ? [{ url: 'https://github.com/' + repo + '/pull/' + 
     await git('config', 'remote.origin.push', 'HEAD:review/fix')
     assert.equal(await of(), 3)
     await git('config', '--add', 'remote.origin.push', '+refs/heads/*:refs/heads/tim/*')
+    await git('config', '--add', 'remote.origin.push', '+refs/heads/*:refs/heads/ignored/*')
     const said = await prOfHead(root, 'fix').then(() => '', (e: Error) => e.message)
     assert.deepEqual(whichPrs(said).map((p) => p.number).sort(), [3, 4])
     await git('config', 'branch.fix.merge', 'refs/heads/fix')

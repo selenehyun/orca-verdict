@@ -377,6 +377,7 @@ const changePr = () =>
     choosing = { of, which }
   })
 async function takePr({ owner, repo, number }: PrName) {
+  if (pending.busy(chooseKey())) return
   const review = r()!
   const pr = { owner, repo, number }
   const choice = ++choiceVersion
@@ -669,6 +670,11 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
 let sending: Promise<void> | undefined
 /** Redraw only the file whose draft changed when a send landed. */
 const cuts = new Map<string, number>()
+function redrawDraft(on: Desk, key: string) {
+  if (on !== desk) return
+  const path = boxOf(key)?.path ?? threadOf(key)?.path
+  if (path) cuts.set(path, (cuts.get(path) ?? 0) + 1)
+}
 /** The one place a write leaves from. `from`: the desk its button was drawn for. */
 function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?: () => void) {
   const review = r()
@@ -721,8 +727,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     // On GitHub now: the box is drawn without it at once (sig), or what is typed while the PR is read would go on from the old text.
     if (draftKey) {
       from.inflight = undefined
-      const path = at && from === desk ? (boxOf(at.key)?.path ?? threadOf(at.key)?.path) : undefined
-      if (path) cuts.set(path, (cuts.get(path) ?? 0) + 1)
+      if (at) redrawDraft(from, at.key)
     }
     // The review went out with its verdict: the next one starts at Comment, whatever was typed meanwhile.
     if (m.op === 'submit') from.submitEvent = 'COMMENT'
@@ -735,7 +740,12 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     tell(why(e))
     // Refused for what GitHub holds now: show that, so the next press is about it.
     const code = codeOf(from.notice)
-    if (from === desk && ['gh.err.whichPr', 'gh.err.noPr'].includes(code ?? '')) await refresh(true)
+    if (from === desk && ['gh.err.whichPr', 'gh.err.noPr'].includes(code ?? '')) {
+      shown = ++started
+      status = 'error'
+      error = from.notice
+      from.notice = ''
+    }
     else if (['gh.err.changed', 'gh.err.account', 'gh.err.notApplied'].includes(code ?? '')) await refresh(false)
     if (code === 'gh.err.account' && from !== desk && from.of.split('@')[0] === desk.of.split('@')[0]) (desk.notice = from.notice), (from.notice = '') // the other account's desk is here now
   }
@@ -1189,13 +1199,19 @@ function awayEl(list: Away[]): HTMLElement {
     ta.value = text
     ta.addEventListener('keydown', (e) => e.stopPropagation())
     const copy = () => (ta.select(), document.execCommand('copy') && host.flash(t('gh.copied')))
-    const discard = () => (on.drafts.delete(key), key === 'submit' && Object.assign(on, { submitEvent: 'COMMENT', submitOpen: false }), host.render())
+    const discard = () => {
+      on.drafts.delete(key)
+      if (key === 'submit') Object.assign(on, { submitEvent: 'COMMENT', submitOpen: false })
+      if (key === `edit:${on.editing}`) on.editing = undefined
+      redrawDraft(on, key)
+      host.render()
+    }
     return h(
       'section',
       { class: 'gh gh-thread gh-lost', 'aria-label': what },
       h('header', { class: 'gh-th-head' }, h('b', {}, whose(on)), h('span', { class: 'gh-where' }, what)),
       text.trim() ? ta : null,
-      h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), text.trim() ? btn(t('gh.copy'), { class: 'btn sm' }, copy) : null, btn(t('gh.lostTextDiscard'), { class: 'btn sm' }, discard))
+      h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), text.trim() ? btn(t('gh.copy'), { class: 'btn sm' }, copy) : null, btn(t('gh.lostTextDiscard'), { class: 'btn sm', disabled: !!busy && on.inflight?.key === key }, discard))
     )
   }
   const title = t('gh.away', { n: list.length })
