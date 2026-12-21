@@ -78,7 +78,8 @@ test('every declared editor request crosses the frame gate', async () => {
 })
 
 test('two editors sharing an Orca panel id keep the self-review question and PR line comment on their own files', async () => {
-  const { root } = await makeRepo()
+  const { root, git } = await makeRepo()
+  const { root: selfRoot } = await makeRepo()
   const fixture = parseReview(await readFile(fileURLToPath(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url)), 'utf8'))
   assert.ok(fixture.ok)
   const gitHub = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
@@ -86,11 +87,17 @@ test('two editors sharing an Orca panel id keep the self-review question and PR 
   await mkdir(dir, { recursive: true })
   const self = { ...fixture.review, id: 'self-round', title: 'Self-review' }
   const pr = { ...fixture.review, id: 'gh-o-app-3', title: 'Pull request', findings: [], github: gitHub }
-  const selfFile = join(dir, `self${REVIEW_EXT}`)
+  const selfDir = join(selfRoot, '.orca', 'reviews')
+  await mkdir(selfDir, { recursive: true })
+  const selfFile = join(selfDir, `self${REVIEW_EXT}`)
   const prFile = join(dir, `gh-o-app-3${REVIEW_EXT}`)
   await writeFile(selfFile, serializeReview(self))
   await writeFile(prFile, serializeReview(pr))
   const { headSha, baseSha, url } = gitHub
+  const cli = join(selfRoot, 'claude')
+  const cliLog = join(selfRoot, 'director-log.jsonl')
+  const stub = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url))
+  await writeFile(cli, `#!/bin/sh\nexec "${process.execPath}" "${stub}" ok 20 "${cliLog}" "$@"\n`, { mode: 0o755 })
   try {
     await withGh(`const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8'))
 if (query.includes('addPullRequestReviewThread')) {
@@ -106,9 +113,9 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
   reviewThreads: empty, files: empty
 } } } })`, async () => {
       const workspace = { id: 'same-workspace', kind: 'worktree', name: 'fixture', path: root, branch: 'feature', hostId: 'local' }
-      const host = mockHost({ results: {
-        'workspace.list': { workspaces: [workspace], truncated: false },
-        'workspace.readContext': { workspaceId: workspace.id, branch: 'feature', displayName: 'fixture', terminals: [] },
+      const host = mockHost({ settings: { directorCliPath: cli, agentRunner: 'claude' }, results: {
+        'workspace.list': { workspaces: [workspace, { ...workspace, id: 'self-workspace', path: selfRoot }], truncated: false },
+        'workspace.readContext': { workspaceId: 'self-workspace', branch: 'feature', displayName: 'self fixture', terminals: [] },
         'agents.list': { agents: [{ terminalId: 'fixture-terminal', title: 'Claude', agent: 'claude', state: 'done', stateStartedAt: 1 }] },
         'terminal.list': { terminals: [{ id: 'fixture-terminal' }], truncated: false },
         'terminal.focus': { focused: true },
@@ -135,7 +142,16 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
         assert.equal(bound.diskTag, (await tagsOf(selfFile))[0])
         await assert.rejects(worker.request('review.diskText', { ...reopened, tags: prTags }, editor), (error: unknown) => error instanceof Error && error.message.includes(selfFile))
         const { snap } = await worker.request('delta.snap', prFrame as never, editor)
-        assert.deepEqual(await worker.request('delta.changes', { ...prFrame, snap }, editor), { files: [] })
+        await writeFile(join(root, 'src', 'a.ts'), 'one\nTWO\nthree\nfour\nPR only\n')
+        const changes = await worker.request('delta.changes', { ...prFrame, snap }, editor)
+        assert.deepEqual('files' in changes && changes.files.map((file) => file.path), ['src/a.ts'])
+        const selfDirector = await worker.request('director.open', { ...selfFrame, brief: { title: 'Self-review', findings: [] } }, editor)
+        assert.match(selfDirector.reason ?? '', /cli\.inCheckout/)
+        const director = await worker.request('director.open', { ...prFrame, brief: { title: 'Pull request', findings: [] } }, editor)
+        assert.equal(director.available, true, director.reason)
+        const trace = await worker.request('cursor.selectionTrace', { ...prFrame, path: 'src/a.ts', side: 'new', line: 2, endLine: 2, ref: 'HEAD' }, editor)
+        assert.equal(trace.commits[0]?.sha, (await git('rev-parse', 'HEAD')).trim())
+        await worker.request('director.close', { ...prFrame } as never, editor)
         await assert.rejects(worker.request('review.diskText', { ...prFrame, tags: selfTags }, editor), (error: unknown) => error instanceof Error && error.message.includes(prFile) && !error.message.includes(selfFile))
         assert.ok(worker.posts.some((event) => event.event === 'review.diskChanged' && event.panel === 'test-panel' && (event.payload as { verdictFrame: string }).verdictFrame === prFrame.verdictFrame), JSON.stringify(worker.posts))
         const load = { ...prFrame, github: gitHub }
@@ -150,7 +166,7 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
       }
     })
   } finally {
-    await rm(root, { recursive: true, force: true })
+    await Promise.all([root, selfRoot].map((path) => rm(path, { recursive: true, force: true })))
   }
 })
 
