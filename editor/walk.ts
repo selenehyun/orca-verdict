@@ -286,7 +286,11 @@ export function sendMore(choice: ExplainChoice = 'more') {
   focusBox()
 }
 /** A failed question again, while the card it is pressed on is its review's: another one may have the tab already, not drawn yet. */
-export const retryLive = (f: Finding, l: Live) => void (!discarded.has(l.requestId) && shows(l.asked) && askLive(f, l.choice, l.text, l.stepId, l.quote, { walkStop: l.request.walkStop, walkOrigin: l.request.walkOrigin }))
+export function retryLive(f: Finding, l: Live) {
+  if (discarded.has(l.requestId) || !shows(l.asked)) return
+  const source = f.explain?.requests.find((q) => q.id === l.requestId) ?? l.request
+  void askLive(f, l.choice, l.text, l.stepId, l.quote, { walkStop: source.walkStop, walkOrigin: source.walkOrigin })
+}
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
 /** The question without an answer, for the review agent: an open request on its finding, once. */

@@ -5808,11 +5808,13 @@ function pinQuestionHops(f) {
   const explain = f.explain;
   if (!explain?.requests.some((q) => q.walkOrigin)) return f;
   const pinned2 = /* @__PURE__ */ new Map();
+  const keys = (steps2, track) => steps2.flatMap((s) => s.kind === "trace" ? s.hops.map((h) => hopStopKey(h, s.id, track)) : []);
+  const saved = /* @__PURE__ */ new Set([...keys(explain.steps), ...(explain.answers ?? []).flatMap((a) => keys(a.steps, a.id))]);
   const pin = (steps2, track) => steps2.map((s) => s.kind !== "trace" ? s : {
     ...s,
     hops: s.hops.map((hop) => {
       const origin = hopOrigin(hop, s.hops, s.id, track);
-      const request = origin && explain.requests.find((q) => q.walkOrigin === origin);
+      const request = origin && explain.requests.find((q) => q.walkOrigin === origin && !saved.has(q.walkStop));
       if (!request) return hop;
       const next = hop.id ? hop : { ...hop, id: request.id };
       pinned2.set(origin, hopStopKey(next, s.id, track));

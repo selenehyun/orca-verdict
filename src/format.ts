@@ -888,11 +888,13 @@ function pinQuestionHops(f: Finding): Finding {
   const explain = f.explain
   if (!explain?.requests.some((q) => q.walkOrigin)) return f
   const pinned = new Map<string, string>()
+  const keys = (steps: Step[], track?: string) => steps.flatMap((s) => s.kind === 'trace' ? s.hops.map((h) => hopStopKey(h, s.id, track)) : [])
+  const saved = new Set([...keys(explain.steps), ...(explain.answers ?? []).flatMap((a) => keys(a.steps, a.id))])
   const pin = (steps: Step[], track?: string) => steps.map((s): Step => s.kind !== 'trace' ? s : {
     ...s,
     hops: s.hops.map((hop) => {
       const origin = hopOrigin(hop, s.hops, s.id, track)
-      const request = origin && explain.requests.find((q) => q.walkOrigin === origin)
+      const request = origin && explain.requests.find((q) => q.walkOrigin === origin && !saved.has(q.walkStop))
       if (!request) return hop
       const next = hop.id ? hop : { ...hop, id: request.id }
       pinned.set(origin, hopStopKey(next, s.id, track)!)

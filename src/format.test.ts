@@ -173,6 +173,24 @@ test('a question keeps its hop after the file moves it and an identical-looking 
   assert.notEqual(hopStopKey(step.hops[1], 'trace'), origin)
 })
 
+test('a retry cannot repin a saved question onto a new hop at its old place', () => {
+  const doc = JSON.parse(sample)
+  const old = { path: doc.findings[0].file, ref: 'head' as const, line: 10, note: 'Check retry' }
+  const anchored = { ...old, id: 'first-question', line: 12, note: 'Updated retry' }
+  const walkStop = hopStopKey(anchored, 'trace')
+  doc.findings[0].explain = { steps: [{ id: 'trace', kind: 'trace', hops: [anchored, old] }], requests: [] }
+  const parsed = parseReview(JSON.stringify(doc))
+  assert.ok(parsed.ok)
+  parsed.review.findings[0].explain!.requests.push({ id: 'retry', kind: 'question', at: 't', walkStop, walkOrigin: hopOrigin(old, [anchored, old], 'trace') })
+  const saved = parseReview(serializeReview(parsed.review))
+  assert.ok(saved.ok)
+  const explain = saved.review.findings[0].explain!
+  const trace = explain.steps[0]
+  assert.ok(trace?.kind === 'trace')
+  assert.deepEqual(trace.hops.map((h) => h.id), ['first-question', undefined])
+  assert.equal(explain.requests[0].walkStop, walkStop)
+})
+
 test('the first save cannot bind an ambiguous question to a neighboring hop after both move', () => {
   const doc = JSON.parse(sample)
   const first = { path: doc.findings[0].file, ref: 'head' as const, line: 10, note: 'Check retry' }
