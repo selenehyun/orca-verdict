@@ -41,7 +41,60 @@ test('create requires basis, reach, quote, summary and suggestion, and says exac
   for (const want of ['findings[0] (caps).summary: required', '.suggestion: required', '.basis: required', '.reach: required', '.quote: required']) assert.ok(err.includes(want), `${want} in ${err}`)
   await assert.rejects(call(root, 'review_create', { id: 'r', title: 'X', repo: REPO, findings: [caps({ summary: 'x'.repeat(61) })] }), /summary: at most 60 characters/)
   await assert.rejects(call(root, 'review_create', { id: 'r', title: 'X', repo: REPO, findings: [caps({ kind: 'decide', options: ['only one'] })] }), /options: a decide finding needs at least 2/)
-  await assert.rejects(call(root, 'review_create', { id: 'r', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: 'q' } })] }), /basis.ref: a rule needs the guide's place as path:line/)
+  await assert.rejects(call(root, 'review_create', { id: 'r', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: ' ', ref: 'AGENTS.md:42' } })] }), /findings\[0\] \(caps\)\.basis: .*path:line.*GitHub blob URL.*text citation/)
+})
+
+test('ildukm-review imports all three findings with mixed basis refs on the first call', async () => {
+  const { root, git } = await repo()
+  await git('remote', 'add', 'origin', 'git@github.com:example/app.git')
+  await git('remote', 'add', 'upstream', 'git@github.com:example/other.git')
+  const sha = '1234567890abcdef1234567890abcdef12345678'
+  const refs = [
+    `https://github.com/Example/app/blob/${sha}/apps/core-api/src/config/index.ts#L207-L219`,
+    'persona §3.9',
+    'AGENTS.md'
+  ]
+  const data = { findings: refs.map((ref, i) => ({
+    file: 'src/a.ts', line: 2, summary: `Finding ${i + 1}`, failure_scenario: 'a → b',
+    severity: 'important', basis: { kind: 'rule', quote: 'Use the configured default.', ref }
+  })) }
+  const { path } = await call(root, 'review_import', { repo: REPO, data })
+  assert.deepEqual((await read(path)).findings.map((f) => [f.line, f.basis]), [
+    [2, { kind: 'rule', quote: 'Use the configured default.', ref: 'apps/core-api/src/config/index.ts:207-219', sha }],
+    [2, { kind: 'rule', quote: 'Use the configured default.', ref: 'persona §3.9' }],
+    [2, { kind: 'rule', quote: 'Use the configured default.', ref: 'AGENTS.md', file: true }]
+  ])
+  const foreign = `https://github.com/example/other/blob/${sha}/AGENTS.md#L1`
+  await mkdir(join(root, 'docs'))
+  await writeFile(join(root, 'docs/C#-guide.md'), 'A rule.\n')
+  const citations = [foreign, 'RFC 9110: 3', 'RFC 9110:3', 'AGENTS.md: 3 exceptions apply', 'docs/C#-guide.md']
+  const findings = citations.map((ref, i) => caps({ id: `basis-${i}`, basis: { kind: 'rule', quote: 'A rule.', ref } }))
+  const created = await call(root, 'review_create', { repo: REPO, title: 'Other', findings })
+  assert.deepEqual((await read(created.path)).findings.map((f) => f.basis), [
+    { kind: 'rule', quote: 'A rule.', ref: foreign },
+    { kind: 'rule', quote: 'A rule.', ref: 'RFC 9110: 3' },
+    { kind: 'rule', quote: 'A rule.', ref: 'RFC 9110:3', file: false },
+    { kind: 'rule', quote: 'A rule.', ref: 'AGENTS.md: 3 exceptions apply' },
+    { kind: 'rule', quote: 'A rule.', ref: 'docs/C#-guide.md', file: true }
+  ])
+})
+
+test('a skill import records the failure in its review and clears it on a successful retry', async () => {
+  const { root } = await repo()
+  const { path } = await call(root, 'review_create', { id: 'run', title: 'X', repo: REPO, findings: [] })
+  const review = await read(path)
+  const skill = 'ildukm-review'
+  await writeFile(path, serializeReview({ ...review, skillRun: { session: 'term-1', items: [{ name: skill, status: 'running' }] } }))
+  const into = { into: path, skill }
+  await assert.rejects(call(root, 'review_import', { ...into, data: {} }), /not a self-review/)
+  assert.match((await read(path)).skillRun?.items[0]?.note ?? '', /skills.importFailed.*not a self-review/)
+  await call(root, 'review_create', { ...into, findings: [caps({ basis: { kind: 'rule', quote: 'Use the agreed default.', ref: '#5127' } })] })
+  const updated = await read(path)
+  assert.equal(updated.skillRun?.items[0]?.note, undefined)
+  assert.equal(updated.findings[0]?.basis?.ref, '#5127')
+  await assert.rejects(call(root, 'review_import', { ...into, data: {} }), /not a self-review/)
+  await call(root, 'review_skill_done', { path, name: skill, status: 'failed' })
+  assert.match((await read(path)).skillRun?.items[0]?.note ?? '', /skills.importFailed.*not a self-review/)
 })
 
 test('the flagged line is checked against the file: an offset is corrected, a wrong quote is refused with the real line', async () => {
@@ -73,6 +126,11 @@ test('a rule basis is checked in the guide and its place corrected; edits whose 
   assert.deepEqual(f.edits, [{ path: 'src/a.ts', line: 2, before: 'TWO', after: 'two' }])
   assert.ok(out.warnings?.some((w) => /edits\[1\]: before does not match src\/a.ts:3 \(that line is "three"\); edit dropped/.test(w)), JSON.stringify(out.warnings))
   await assert.rejects(call(root, 'review_create', { id: 'r2', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: 'Use tabs.', ref: 'AGENTS.md:3' } })] }), /basis.quote: not found at AGENTS.md:3/)
+  const range = (quote: string) => call(root, 'review_create', { id: 'range', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote, ref: 'AGENTS.md:1-3' } })] })
+  await assert.rejects(range('Use tabs.'), /basis.quote: not found at AGENTS.md:1-3/)
+  for (const ref of ['AGENTS.md:3-1', 'AGENTS.md:3-', 'AGENTS.md:3-foo'])
+    await assert.rejects(call(root, 'review_create', { title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: 'Use tabs.', ref } })] }), /basis.ref: use positive, ordered lines/)
+  assert.equal((await read((await range('Write constants in lower case.')).path)).findings[0].basis?.ref, 'AGENTS.md:1-3')
 })
 
 test('soft warnings come back but the review is written: defect-name title, Never Review, line numbers in sentences', async () => {
@@ -432,7 +490,7 @@ test('import: a self-review 10_report.json maps into the fields, outside-the-dif
     summary: '대문자 상수를 추가한 변경입니다. 하나만 고치면 됩니다.',
     items: [
       {
-        n: 7, section: 'fix', severity: 'yellow', title: 'TWO가 대문자로 나갑니다', isVerified: true, agreement: { codex: true, claudeCode: false, isFocusArea: false },
+        n: 7, section: 'fix', basis: null, severity: 'yellow', title: 'TWO가 대문자로 나갑니다', isVerified: true, agreement: { codex: true, claudeCode: false, isFocusArea: false },
         locations: [{ path: 'src/a.ts', line: 2 }], background: '배경', what: '무슨 일', consequence: '결과',
         fix: { text: '소문자로', edits: [{ path: 'src/a.ts', line: 2, before: 'TWO', after: 'two' }] }, ids: ['VF-1']
       },
@@ -462,7 +520,7 @@ test('import: a self-review 10_report.json maps into the fields, outside-the-dif
 test('import: Claude Code code-review findings map severity, verdict and the scenario; refs are required', async () => {
   const { root } = await repo()
   const data = [
-    { file: 'src/a.ts', line: 2, summary: 'TWO is shouted', failure_scenario: 'rendering → TWO in caps', severity: 'important', verdict: 'CONFIRMED', category: 'correctness' },
+    { file: 'src/a.ts', line: 2, summary: 'TWO is shouted', basis: null, failure_scenario: 'rendering → TWO in caps', severity: 'important', verdict: 'CONFIRMED', category: 'correctness' },
     { file: 'src/a.ts', line: 4, summary: 'four is new', failure_scenario: 'x → y', severity: 'nit', verdict: 'PLAUSIBLE', category: 'style' },
     { file: 'src/a.ts', line: 1, summary: 'one was odd', failure_scenario: 'a → b', severity: 'pre_existing', verdict: 'CONFIRMED', category: 'correctness' }
   ]

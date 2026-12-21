@@ -9,6 +9,7 @@ import type { Level } from './format'
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined)
+const hasBasis = (v: unknown) => isObj(v) && !!(str(v.quote) || str(v.ref))
 const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : s) // never half an emoji
 const clip = (s: string, n = SUMMARY_MAX) => cut(s.replace(/\s+/g, ' ').trim(), n)
 
@@ -86,6 +87,7 @@ function fromSelfReview(r: Obj): { input: CreateInput; skipped: string[] } {
       kind,
       title,
       summary: clip(title),
+      ...(hasBasis(it.basis) ? { basis: it.basis } : {}),
       ...(str(it.background) ? { background: it.background } : {}),
       message: str(it.what) ?? title,
       ...(str(it.consequence) ? { consequence: it.consequence } : {}),
@@ -130,7 +132,7 @@ function fromCodeReview(data: unknown): { input: CreateInput; skipped: string[] 
       title: summary,
       summary: clip(str(f.short_summary) ?? summary),
       message: scenario ?? summary,
-      ...(scenario ? { basis: { kind: 'scenario', quote: scenario } } : {}),
+      ...(hasBasis(f.basis) ? { basis: f.basis } : scenario ? { basis: { kind: 'scenario', quote: scenario } } : {}),
       ...(f.verdict === 'CONFIRMED' ? { confidence: 'confirmed' } : f.verdict === 'PLAUSIBLE' ? { confidence: 'plausible' } : {}),
       ...(str(f.category) ? { category: f.category } : {})
     })

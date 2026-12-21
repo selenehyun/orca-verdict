@@ -98,7 +98,7 @@ export type Explain = { steps: Step[]; requests: ExplainRequest[]; answers?: Ans
 /** Why a finding holds: a guide `rule` (verbatim quote, `ref` path:line), a `requirement` (quote, `ref` its id)
  *  or a `scenario` (concrete input or state → wrong result). */
 export type BasisKind = 'rule' | 'requirement' | 'scenario'
-export type Basis = { kind: BasisKind; quote: string; ref?: string }
+export type Basis = { kind: BasisKind; quote: string; ref?: string; sha?: string; file?: boolean }
 /** How far the agent saw it: it happened, a real path leads there, or it only could. */
 export type Reach = 'observed' | 'reachable' | 'hypothetical'
 /** What the person does with it: fix a defect, weigh an improvement, pick an option, or only note what was there before. */
@@ -274,11 +274,14 @@ export const isPlace = (shown: ReadonlyMap<string, ReadonlySet<number> | undefin
   const at = (n: unknown) => isLineNo(n) && typeof path === 'string' && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true))
   return at(line) && (endLine === undefined || (at(endLine) && (endLine as number) >= (line as number)))
 }
-/** A rule's place (`basis.ref`), path:line split at the last `:` (a path may hold spaces and `:`); undefined for any other text. The
- *  one rule: review_create takes only such a ref, and the card opens its path; a file holding another still opens. */
-export const placeRef = (ref: unknown): { path: string; line: number } | undefined => {
-  const [, path, line] = (typeof ref === 'string' && /^(.+):(\d+)$/.exec(ref)) || []
-  return isRepoPath(path) && isLineNo(Number(line)) ? { path, line: Number(line) } : undefined
+/** A basis citation's repository path and optional range end. */
+export const placeRef = (ref: unknown): { path: string; line: number; endLine?: number } | undefined => {
+  const [, path, first, last] = (typeof ref === 'string' && /^(.+):(\d+)(?:-(\d+))?$/.exec(ref)) || []
+  const line = Number(first)
+  const endLine = last === undefined ? undefined : Number(last)
+  return isRepoPath(path) && !path.includes('://') && isLineNo(line) && (endLine === undefined || (isLineNo(endLine) && endLine >= line))
+    ? { path, line, ...(endLine === undefined ? {} : { endLine }) }
+    : undefined
 }
 /** `want`, or with the first free suffix (-2, -3 …) when it is used. */
 export const freeId = (want: string, used: (id: string) => boolean): string => {
@@ -643,7 +646,7 @@ function parseV4(f: Obj, at: string, err: (m: string) => void): Partial<Finding>
     const b = f.basis
     if (!isObj(b) || !oneOf(BASIS_KINDS, b.kind) || typeof b.quote !== 'string' || !b.quote.trim() || (b.ref !== undefined && typeof b.ref !== 'string'))
       err(`${at}.basis: expected { kind: ${BASIS_KINDS.join('|')}, quote, ref? }`)
-    else out.basis = { kind: b.kind, quote: b.quote, ...(typeof b.ref === 'string' && b.ref.trim() ? { ref: b.ref } : {}) }
+    else out.basis = { kind: b.kind, quote: b.quote, ...(typeof b.ref === 'string' && b.ref.trim() ? { ref: b.ref } : {}), ...(/^[a-f0-9]{7,40}$/i.test(typeof b.sha === 'string' ? b.sha : '') ? { sha: b.sha as string } : {}), ...(b.file === false || (b.file === true && isRepoPath(b.ref)) ? { file: b.file } : {}) }
   }
   const strings = (k: 'options' | 'agreedBy') => {
     if (f[k] === undefined) return

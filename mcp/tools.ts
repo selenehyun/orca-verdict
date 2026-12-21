@@ -7,14 +7,16 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseReview, placeRef, readHead, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
 import { decidedBefore, emptyLedger, excludeReviews, ledgerBranch, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
-import { isOwn, sideText } from '../src/gh-model'
+import { isOwn, repoOfRemote, sideText } from '../src/gh-model'
 import { importReview } from '../src/import'
 import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run as gitRun, topPaths } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
 import { checksOf } from '../src/checks'
 import { ASK_ID_RE as ID_RE, writeAtomic, writeReply } from '../src/ask-reply'
 import { homedir } from 'node:os'
-import { finishSkill, isSession, runSkillPrompt, skillsOf } from '../src/skills'
+import { finishSkill, holdSkill, isSession, runningSkill, runSkillPrompt, skillsOf } from '../src/skills'
+
+import { coded, codeOf } from '../src/i18n'
 
 export class ToolError extends Error {
   override name = "ToolError"
@@ -149,8 +151,8 @@ async function linesOf(top: string, repo: Review['repo'], files: ReviewFile[], p
 }
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 /** Where `quote` (one or more lines, each the whole line or a long enough part of it) starts, searching
- *  outward from `line`; undefined when it is not within QUOTE_SEARCH lines. */
-function findQuote(lines: Lines, line: number, quote: string): number | undefined {
+ *  within a cited range, or outward from `line` by at most QUOTE_SEARCH lines. */
+function findQuote(lines: Lines, line: number, quote: string, endLine?: number): number | undefined {
   // Blank lines inside the quote stay: they are lines of the file too.
   const want = quote.trim().split('\n').map(squash)
   if (!want[0]) return undefined
@@ -158,6 +160,10 @@ function findQuote(lines: Lines, line: number, quote: string): number | undefine
     const got = squash(lines.at(at + i) ?? '')
     return q.length < 8 ? got === q : got.includes(q)
   })
+  if (endLine !== undefined) {
+    for (let at = line; at <= endLine - want.length + 1 && lines.at(at) !== undefined; at++) if (hit(at)) return at
+    return undefined
+  }
   for (let d = 0; d <= QUOTE_SEARCH; d++) for (const at of d ? [line - d, line + d] : [line]) if (at >= 1 && hit(at)) return at
   return undefined
 }
@@ -165,6 +171,10 @@ const showLine = (lines: Lines, n: number) => JSON.stringify((lines.at(n) ?? '(n
 
 /** Fields the agent may set on a finding; decisions, threads and fixes start empty. */
 const FINDING_KEYS = ['id', 'file', 'line', 'endLine', 'severity', 'title', 'shortTitle', 'groupId', 'message', 'suggestion', 'background', 'consequence', 'kind', 'basis', 'reach', 'quote', 'edits', 'options', 'confidence', 'agreedBy']
+
+function decodePath(path: string): string {
+  try { return decodeURIComponent(path) } catch { return '' }
+}
 
 /** review_create, and review_import with `strict: false` (an imported report has no basis or quote to give). */
 async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; skipped?: string[] } = { strict: true }) {
@@ -242,6 +252,12 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : undefined]))
   /** A path a finding, its locations or its edits name, by one rule: the files' own path, a path the diff shows, else from the top. */
   const pathOf = async (p: string, quotes: { line: number; quote: string }[] = []) => given.get(p) ?? (shown.has(p) ? p : fromTop(p, quotes))
+  const basisPath = async (path: string, quotes: { line: number; quote: string }[] = []) => {
+    if (!isRepoPath(path) || path.includes('://')) return
+    const at = await pathOf(path, quotes)
+    if (shown.has(at) || await stat(join(top, at)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(at)) return at
+  }
+
 
   const errors: string[] = []
   const warnings: string[] = [...(opts.skipped ?? []).map((s) => `skipped ${s}`)]
@@ -262,6 +278,14 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   // One read per file and side for the whole batch (git show per finding otherwise).
   const read = new Map<string, Promise<Lines | undefined>>()
   const linesAt = (path: string, side: 'base' | 'head') => read.get(`${side}:${path}`) ?? read.set(`${side}:${path}`, linesOf(top, repo, reviewFiles, path, side)).get(`${side}:${path}`)!
+  let githubRepo: Promise<string | undefined> | undefined
+  const githubRepoOf = () => (githubRepo ??= (async () => {
+    if (into?.github) return `${into.github.owner}/${into.github.repo}`.toLowerCase()
+    const out = await gitRun(top, ['remote', '-v']).catch(() => '')
+    const fetch = new Map(out.split('\n').map((line) => line.split(/\s+/)).filter((r) => r[2] === '(fetch)').map(([name, url]) => [name, url]))
+    const baseRemote = /^(?:refs\/remotes\/)?([^/]+)\//.exec(repo?.base ?? '')?.[1]
+    return repoOfRemote(fetch.get(baseRemote ?? '') ?? fetch.get('origin') ?? (fetch.size === 1 ? [...fetch.values()][0] : '') ?? '')
+  })())
   const guides = new Map<string, Promise<string | undefined>>()
   const guideText = (path: string) => guides.get(path) ?? guides.set(path, readFile(join(top, path), 'utf8').catch(() => undefined)).get(path)!
   type Probe = Parameters<typeof decidedBefore>[2]
@@ -277,14 +301,10 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     const bad = (m: string) => void errors.push(`${at}.${m}`)
     if (f.summary !== undefined || f.shortTitle !== undefined) f.shortTitle = f.summary ?? f.shortTitle
     if (f.shortTitle !== undefined && (typeof f.shortTitle !== 'string' || (f.shortTitle as string).length > SUMMARY_MAX)) bad(`summary: at most ${SUMMARY_MAX} characters (it is the list row and the cursor label); it has ${String(f.shortTitle).length}`)
-    if (typeof f.basis === 'object' && isObj(f.basis) && f.basis.kind === 'rule' && !placeRef(f.basis.ref))
-      bad('basis.ref: a rule needs the guide\'s place as path:line, e.g. "AGENTS.md:42"')
     if (f.kind === 'decide' && (!Array.isArray(f.options) || f.options.length < 2)) bad('options: a decide finding needs at least 2 options for the person to pick from')
     if (opts.strict) {
       if (typeof f.shortTitle !== 'string' || !(f.shortTitle as string).trim()) bad(`summary: required, at most ${SUMMARY_MAX} characters, in the user's language (the list row and the cursor label)`)
       if (typeof f.suggestion !== 'string' || !(f.suggestion as string).trim()) bad('suggestion: required (고치려면): what to change and how')
-      if (!isObj(f.basis) || !(BASIS_KINDS as readonly unknown[]).includes(f.basis.kind) || typeof f.basis.quote !== 'string' || !(f.basis.quote as string).trim())
-        bad('basis: required, { kind: rule|requirement|scenario, quote, ref? }: a guide rule quoted verbatim with ref path:line, a requirement quoted with its id, or a scenario "this input or state → this wrong result"')
       if (!(REACHES as readonly unknown[]).includes(f.reach)) bad('reach: required, observed (it happened), reachable (a real path leads there) or hypothetical (it only could)')
       if (typeof f.quote !== 'string' || !(f.quote as string).trim()) bad('quote: required, the flagged line copied verbatim from the file')
     }
@@ -321,17 +341,40 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
         warnings.push(`${at}: line ${line} corrected to ${found}, where the quote is`)
       }
     }
-    // A rule's quote, checked in the guide at ref (working tree); a small offset is corrected.
-    const place = isObj(f.basis) && f.basis.kind === 'rule' ? placeRef(f.basis.ref) : undefined
-    if (place && isObj(f.basis) && typeof f.basis.quote === 'string') {
-      const gline = place.line
-      const gpath = await fromTop(place.path, [{ line: gline, quote: f.basis.quote }])
-      const gtext = isRepoPath(gpath) ? await guideText(gpath) : undefined
-      const gl = gtext === undefined ? undefined : linesIn(gtext, gpath)
-      const found = gl && findQuote(gl, gline, f.basis.quote)
-      if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace`)
-      else if (found === undefined) bad(`basis.quote: not found at ${f.basis.ref} (that line is ${showLine(gl, gline)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`)
-      else f.basis = { ...f.basis, ref: `${gpath}:${found}` }
+    if (opts.strict || f.basis !== undefined) {
+      const basis = isObj(f.basis) ? f.basis : {}
+      const rawRef = typeof basis.ref === 'string' ? basis.ref : ''
+      const ref = rawRef.trim()
+      const quote = typeof basis.quote === 'string' ? basis.quote.trim() : ''
+      const knownKind = (BASIS_KINDS as readonly unknown[]).includes(basis.kind)
+      const kind = knownKind ? basis.kind : 'requirement'
+      const blob = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/([a-f0-9]{7,40})\/([^?#]+)#L(\d+)(?:-L(\d+))?$/i.exec(ref)
+      const blobPlace = blob && placeRef(`${decodePath(blob[3])}:${blob[4]}${blob[5] ? `-${blob[5]}` : ''}`)
+      const place = placeRef(rawRef) ?? placeRef(ref)
+      const candidate = place?.path ?? /^(.+):-?\d+(?:-\S*)?$/.exec(ref)?.[1]
+      const gpath = candidate && await basisPath(candidate, place && quote ? [{ line: place.line, quote }] : [])
+      if (opts.strict ? !knownKind || !quote : !quote && !ref) bad('basis: required; give { kind: rule|requirement|scenario, quote: non-empty text, ref? }; ref accepts path:line[-end], a GitHub blob URL, a file path, or a text citation')
+      else if (blob && blobPlace && (await githubRepoOf()) === blob[1].toLowerCase()) {
+        const { path, line, endLine } = blobPlace
+        f.basis = { kind, quote: quote || ref, ref: `${path}:${line}${endLine === undefined ? '' : `-${endLine}`}`, sha: blob[2] }
+      } else if (place && gpath) {
+        let line = place.line
+        if (opts.strict && kind === 'rule') {
+          const gtext = await guideText(gpath)
+          const gl = gtext === undefined ? undefined : linesIn(gtext, gpath)
+          const found = gl && findQuote(gl, line, quote, place.endLine)
+          if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace; use path:line[-end], a GitHub blob URL, a file path, or a text citation`)
+          else if (place.endLine !== undefined && gl.at(place.endLine) === undefined) bad(`basis.ref: ${ref} ends past the file; cite lines in ${gpath}`)
+          else if (found === undefined) bad(`basis.quote: not found at ${ref} (that line is ${showLine(gl, line)})${place.endLine === undefined ? ` nor within ${QUOTE_SEARCH} lines` : ''}. Quote the rule verbatim from the guide.`)
+          else if (place.endLine === undefined) line = found
+        }
+        f.basis = { kind, quote: quote || ref, ref: `${gpath}:${line}${place.endLine === undefined ? '' : `-${place.endLine}`}` }
+      } else if (!place && gpath && opts.strict && kind === 'rule') {
+        bad('basis.ref: use positive, ordered lines in path:line[-end], a GitHub blob URL, a file path, or a text citation')
+      } else {
+        const file = ref && (await basisPath(rawRef) ?? (rawRef === ref ? undefined : await basisPath(ref)))
+        f.basis = { kind, quote: quote || ref, ...(ref ? { ref: file || ref } : {}), ...(file ? { file: true } : place ? { file: false } : {}) }
+      }
     }
     // Exact edits: before must match the file at line, else the edit is dropped (nothing is applied).
     if (Array.isArray(f.edits)) {
@@ -519,7 +562,9 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
   let next: string | undefined
   let typed = false
   const { skillRun } = await updateReview(file, (r) => {
-    const out = finishSkill(r, name, status as 'done' | 'failed', reason, run)
+    const active = runningSkill(r)
+    const note = status === 'failed' && active?.name === name && codeOf(active.note) === 'skills.importFailed' ? active.note : reason
+    const out = finishSkill(r, name, status as 'done' | 'failed', note, run)
     if (typeof out === 'string') return out
     next = out.next
     typed = !!out.nextTyped
@@ -991,7 +1036,7 @@ Verdict is a code review inbox in Orca. Use the ${MCP_NAME} MCP server for this 
 ## 1. Write the review
 - Call review_get_ledger first: what the person already dismissed or decided on this branch. Do not raise those again; review_create drops a match anyway unless its place changed since (then it comes back as "decide again").
 - review_create the review. Each finding needs:
-  - basis: a guide rule quoted verbatim with its path:line, a requirement quoted with its id, or a scenario (concrete input or state → wrong result);
+  - basis: a guide rule quoted verbatim, a requirement with its id, or a scenario (concrete input or state → wrong result); ref accepts a file path, path:line[-end], a same-repo GitHub blob URL with line anchors, or a text citation;
   - reach (observed / reachable / hypothetical), and the flagged line copied verbatim in quote (checked against the file);
   - the card: title = what happens if it stays (the consequence, not the defect's name), background, message, consequence (leave out when message says it), suggestion (required), summary (at most 60 characters);
   - a claim step: one sentence a reviewer would say first.
@@ -1112,7 +1157,7 @@ export const TOOLS = [
               },
               basis: {
                 type: 'object',
-                description: 'Why it holds. rule: quote the guide verbatim (AGENTS.md, CLAUDE.md, docs) with ref "path:line" (checked). requirement: quote it, ref its id (R1, AC-2). scenario: "this input or state → this wrong result".',
+                description: 'Why it holds. rule: quote the guide verbatim (AGENTS.md, CLAUDE.md, docs) with ref "path:line" (checked), a same-repo GitHub blob URL with line anchors, a file path, or a text citation. requirement: quote it, ref its id (R1, AC-2). scenario: "this input or state → this wrong result".',
                 properties: { kind: { enum: BASIS_KINDS }, quote: { type: 'string' }, ref: { type: 'string' } },
                 required: ['kind', 'quote']
               },
@@ -1291,5 +1336,26 @@ const HANDLERS: Record<string, (args: Obj, ctx: Context) => Promise<unknown>> = 
 export async function callTool(name: string, args: unknown, ctx: Context): Promise<unknown> {
   const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : fail(`unknown tool ${name}`)
   if (args !== undefined && !isObj(args)) fail('arguments: expected an object')
-  return handler((args ?? {}) as Obj, ctx)
+  const input = (args ?? {}) as Obj
+  if ((name !== 'review_create' && name !== 'review_import') || typeof input.into !== 'string' || typeof input.skill !== 'string') return handler(input, ctx)
+  const skill = input.skill
+  const { file } = await locate({ ...pick(input, ['workspace']), path: input.into }, ctx)
+  if (runningSkill(await load(file))?.name !== skill) return handler(input, ctx)
+  let pending: string | undefined
+  await updateReview(file, (r) => {
+    pending = undefined
+    if (runningSkill(r)?.name !== skill) return r
+    pending = coded('skills.importing', { name: skill, call: randomUUID() })
+    return holdSkill(r, skill, pending)
+  })
+  let failure: string | undefined
+  try {
+    return await handler(input, ctx)
+  } catch (e) {
+    const [first, detail] = String((e as Error).message).split('\n')
+    failure = coded('skills.importFailed', { reason: (detail || first).trim().slice(0, 120) })
+    throw e
+  } finally {
+    if (pending) await updateReview(file, (r) => runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : r).catch(() => undefined)
+  }
 }

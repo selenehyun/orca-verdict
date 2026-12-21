@@ -674,6 +674,8 @@ export const ko: Catalog = {
   'skills.refresh': "새로고침",
   'skills.empty': "이 세션이 알려준 리뷰 스킬이 없어요",
   'skills.run': "실행 ({n}개)",
+  'skills.importing': '{name} 결과 가져오는 중',
+  'skills.importFailed': '가져오기 실패: {reason}',
   'skills.waitFocus': "{workspace} 워크스페이스를 열면 이어서 해요",
   'skills.running': "스킬을 실행하는 중이에요",
   'skills.otherReview': "탭에 이제 다른 리뷰나 파일이 있어서 스킬을 보내지 않았어요",

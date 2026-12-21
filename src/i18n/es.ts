@@ -674,6 +674,8 @@ export const es: Catalog = {
   'skills.refresh': "Actualizar",
   'skills.empty': "Esta sesión no informó habilidades de revisión",
   'skills.run': "Ejecutar ({n})",
+  'skills.importing': 'Importando los hallazgos de {name}',
+  'skills.importFailed': 'Error de importación: {reason}',
   'skills.waitFocus': "Continúa cuando abras el espacio de trabajo {workspace}",
   'skills.running': "Las habilidades siguen ejecutándose",
   'skills.otherReview': "La pestaña muestra ahora otra revisión u otro archivo, así que no se enviaron las habilidades",

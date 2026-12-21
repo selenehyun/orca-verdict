@@ -674,6 +674,8 @@ export const ja: Catalog = {
   'skills.refresh': "更新",
   'skills.empty': "このセッションが報告したレビュースキルはありません",
   'skills.run': "実行 ({n}件)",
+  'skills.importing': '{name} の結果を取り込み中',
+  'skills.importFailed': '取り込みに失敗しました: {reason}',
   'skills.waitFocus': "{workspace} ワークスペースを開くと続けます",
   'skills.running': "スキルを実行中です",
   'skills.otherReview': "タブには現在、別のレビューまたは別のファイルが表示されているため、スキルを送信していません",

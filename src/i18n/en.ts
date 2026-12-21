@@ -686,6 +686,8 @@ export const en = {
   'skills.refresh': "Refresh",
   'skills.empty': "This session reported no review skills",
   'skills.run': "Run ({n})",
+  'skills.importing': 'Importing {name} findings',
+  'skills.importFailed': 'Import failed: {reason}',
   'skills.waitFocus': "Goes on once you open the {workspace} workspace",
   'skills.running': "Skills are still running",
   'skills.otherReview': "The tab shows another review or file now, so the skills were not sent",

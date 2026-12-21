@@ -346,11 +346,11 @@ function cardParts(f: Finding) {
 function basisLine(f: Finding) {
   const b = f.basis
   if (!b) return null
-  const ref = b.ref
-    ? b.kind === 'rule'
-      ? button(b.ref, { class: 'link ref', title: t('basis.open') }, () => openInOrca(placeRef(b.ref)?.path ?? b.ref!))
-      : h('span', { class: 'ref' }, b.ref)
-    : null
+  const path = b.file === false ? undefined : b.file ? b.ref : placeRef(b.ref)?.path
+  const label = b.sha ? `${b.ref} · ${b.sha.slice(0, 7)}` : b.ref
+  const ref = path && !b.sha
+    ? button(label!, { class: 'link ref', title: t('basis.open') }, () => openInOrca(path))
+    : label ? h('span', { class: 'ref', ...(b.sha ? { title: b.sha } : {}) }, label) : null
   return h('div', { class: 'basis', 'data-anchor': 'card.basis' }, h('span', { class: 'k' }, t(`basis.${b.kind}`)), h('q', {}, b.quote.replace(/\s+/g, ' ').trim()), ref)
 }
 function revisitLine(f: Finding) {
