@@ -513,20 +513,28 @@ if (process.argv[5] === 'finish-dialog') {
     await open()
     await ready()
     assert.equal(await layout('에이전트에게 전달', 0), true)
+    const update = `const review = JSON.parse(window.__text)
+      review.whatItDoes = (review.whatItDoes ?? '') + ' Updated.'
+      window.__replace(JSON.stringify(review))`
+    await key('Escape', 'Escape')
+    await close()
     await ev(`(() => {
-      const cancel = document.querySelector('.summary .actions button')
+      document.querySelector('[data-anchor="bar.send"]').click()
+      ${update}
+    })()`)
+    await until("document.activeElement.matches('.summary .primary')")
+    await ev(`(() => {
+      const cancel = document.querySelector('[data-anchor="finish.cancel"]') ?? document.querySelector('.summary .actions button')
       cancel.focus()
       window.__previousCancel = cancel
-      const review = JSON.parse(window.__text)
-      review.whatItDoes = 'A seeded frame update'
-      window.__replace(JSON.stringify(review))
+      ${update}
     })()`)
     await until("!window.__previousCancel.isConnected")
     assert.equal(await ev("document.activeElement.textContent === '취소'"), true, 'a redraw keeps focus on Cancel')
     await ev("window.__handlers['review.handoff'] = async () => { window.__readySent = true; return {} }")
     await ev('document.activeElement.blur()')
     await key('Enter', 'Enter')
-    assert.equal(await ev("window.__doc.review.status"), 'open', 'Enter outside the dialog cannot send the review')
+    assert.equal(await ev("JSON.parse(window.__ackBuffer()).status"), 'open', 'Enter outside the dialog cannot send the review')
     await key('Escape', 'Escape')
     await close()
     await open()

@@ -558,7 +558,7 @@ export function openMode(next: Mode) {
   // Asking or noting counts as acting on the card (the tutorial's "press one now" step passes).
   if (next.kind === 'comment') cursor?.user('decision')
   render()
-  focusBox()
+  if (next.kind !== 'finish') focusBox()
 }
 /** The keyboard goes to the open box, also to one that is back because the box over it closed. */
 export function focusBox() {
@@ -943,8 +943,9 @@ export function keepPopupFocus(): () => void {
   const pop = was?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *)')
   if (!was || !pop) return () => {}
   const summary = pop.matches('.summary')
-  const name = (el: HTMLElement) => el.closest('li')?.querySelector('.skills-name')?.textContent
-    ?? (summary ? el.title || el.textContent : el.textContent || el.title)
+  const name = (el: HTMLElement) => summary && el.dataset.anchor
+    ? `anchor:${el.dataset.anchor}`
+    : el.closest('li')?.querySelector('.skills-name')?.textContent ?? `button:${el.textContent || el.title}`
   return () => {
     const now = document.querySelector<HTMLElement>(`.${pop.classList[0]}`)
     const controls = summary ? 'button:not(:disabled), summary' : 'button, input'
@@ -1034,11 +1035,13 @@ export function render() {
   if (!diffEl.hidden) renderDiff(r, returningFromWalk)
   updateQuestionFeedback()
   slots.bar.replaceChildren(renderBar())
+  const openingFinish = mode.kind === 'finish' && !slots.overlay.querySelector('.summary')
   slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
   for (const el of document.body.children) if (el !== slots.overlay) (el as HTMLElement).inert = modal
   refocus()
+  if (openingFinish) slots.overlay.querySelector<HTMLElement>('.summary [data-autofocus]')?.focus()
   keepTyping()
   pushStatus(r)
   cursor?.refresh()

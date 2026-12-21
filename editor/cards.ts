@@ -896,6 +896,7 @@ export function renderSummary(r: Review) {
   const handOff = button(sendLabel(t('summary.handOff')), {
     class: hasWork ? 'link send-review' : 'btn primary send-review',
     'data-autofocus': !hasWork,
+    'data-anchor': 'finish.send',
     disabled: !!blocked() && !again()
   }, () => finish())
   const counts = [['accepted', s.accepted], ['dismissed', s.dismissed], ['comments', s.comments]] as const
@@ -914,24 +915,24 @@ export function renderSummary(r: Review) {
       hasWork ? h('div', { class: 'summary-remaining' },
         first ? h('div', { class: 'summary-row' },
           `${t('summary.undecided')} ${s.undecided}`,
-          button(t('summary.undecidedJump'), { class: 'btn primary', 'data-autofocus': true }, () => { cancel(); focusFinding(first.id) })
+          button(t('summary.undecidedJump'), { class: 'btn primary', 'data-autofocus': true, 'data-anchor': 'finish.finding' }, () => { cancel(); focusFinding(first.id) })
         ) : null,
         nextFile ? h('div', { class: 'summary-row' },
           t('summary.unseen', { n: s.unopenedFiles.length }),
-          button(t('summary.nextUnchecked'), { class: first ? 'link' : 'btn primary', 'data-autofocus': !first }, () => jumpFile(nextFile))
+          button(t('summary.nextUnchecked'), { class: first ? 'link' : 'btn primary', 'data-autofocus': !first, 'data-anchor': 'finish.nextFile' }, () => jumpFile(nextFile))
         ) : null,
         nextFile ? h('details', { open: !!document.querySelector('.summary details[open]') },
-          h('summary', {}, t('summary.showFiles', { n: s.unopenedFiles.length })),
+          h('summary', { 'data-anchor': 'finish.files' }, t('summary.showFiles', { n: s.unopenedFiles.length })),
           h('div', { class: 'summary-files' }, ...Array.from(byFolder, ([folder, paths]) =>
             h('fieldset', {}, h('legend', {}, folder), ...paths.map((path) =>
-              button(path.slice(path.lastIndexOf('/') + 1), { class: 'btn sm', title: path }, () => jumpFile(path))
+              button(path.slice(path.lastIndexOf('/') + 1), { class: 'btn sm', title: path, 'data-anchor': `finish.file:${path}` }, () => jumpFile(path))
             ))
           ))
         ) : null
       ) : null,
       renderHandoff(r),
       h('div', { class: 'actions' },
-        button(t('action.cancel'), { class: 'link' }, cancel),
+        button(t('action.cancel'), { class: 'link', 'data-anchor': 'finish.cancel' }, cancel),
         handOff
       )
     )
