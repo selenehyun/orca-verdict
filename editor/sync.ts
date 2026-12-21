@@ -166,6 +166,7 @@ let lastSent: Review | undefined
 const asSaid = (a?: Finding, b?: Finding) => unchanged(a?.decision, b?.decision) && a?.fix?.verdict === b?.fix?.verdict
 /** `base` with what was `sent` and arrives in `disk` after the person took it back in `mine`: what they took back, not news. */
 function sinceSent(base: Review, disk: Review, mine: Review, sent = lastSent): Review {
+  if (!sent || !sameReview(base, sent)) return base
   return {
     ...base,
     findings: base.findings.map((f) => {
@@ -215,6 +216,9 @@ export function hideShown(shown: Review | undefined) {
 }
 /** The review to show for a text from disk (`value`, with the tab's unsaved edits): with the submission it lacks merged in. */
 export function withSubmission(value: Review, shown: Review | undefined): Review {
+  if (lastSent && onDisk && sameReview(lastSent, onDisk)) {
+    lastSent = { ...lastSent, findings: lastSent.findings.filter((f) => !asSaid(find(onDisk, f.id), f)) }
+  }
   if (!submission) return value
   hideShown(shown)
   const { send, base, sent, now: mine, gone, landed } = submission
