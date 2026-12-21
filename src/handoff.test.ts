@@ -627,6 +627,9 @@ test('a question from the card: its request is written, the prompt names it, and
   assert.equal(await worker.command('review.openLatest'), `Opened ${join('.orca', 'reviews', `r1${REVIEW_EXT}`)}`)
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: join('.orca', 'reviews', `r1${REVIEW_EXT}`) })
   assert.ok(worker.posts.slice(beforeOpen).some((post) => post.event === 'review.reloadDisk'), 'the stale editor is told to reopen the disk review')
+  await writeFile(file, '{')
+  await assert.rejects(ask('q-unreadable', 't-1'), /handoff\.unreadable/)
+  assert.ok(!typed.some((prompt) => prompt.includes('q-unreadable')))
 })
 
 test('an existing session outside the focused workspace: refused before anything starts', async () => {
@@ -1191,7 +1194,7 @@ test('a hand-off marks, clears and records only its own submission, and what is 
       const now = await read(file)
       assert.equal(now.delivering?.send, 's1')
       const gone = reduce(now, { type: 'restore', entries: [{ id: 'caps', made: now.findings[0]!.decision! }], at: later }).review
-      await writeFile(file, serializeReview(then === 'another window sends' ? { ...now, delivering: { key: 'v6;caps:dismissed', gen: 'other', send: 's2' } } : gone))
+      await writeFile(file, serializeReview(then === 'another window sends' ? { ...now, delivering: { ...now.delivering!, send: 's2' } } : gone))
     }
     const host = mockHost({
       capabilities: CAPS,

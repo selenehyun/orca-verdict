@@ -2397,7 +2397,22 @@ if (process.argv[5] === 'popup') {
   await ev(`document.querySelector('.summary [data-anchor="handoff.check"]')?.click()`)
   await sleep(800)
   check(await ev(`window.__sent.length === 1 && window.__sent[0].again === true && !!document.querySelector('.summary [data-anchor="handoff.check"]')`), 'asked again with no answer: 확인 still waits, the old record is not this delivery')
+  await ev(restart('w11'))
+  await ev(`document.querySelector('.summary [data-anchor="handoff.check"]').click()`)
   await key('Escape', 'Escape')
+  // An old kept submission predates per-file storage. Display its words without adding a comment to the new tab.
+  await ev(`(async () => {
+    const r = { ...JSON.parse(window.__text), id: 'legacy-copy' }
+    const before = r.findings.find((f) => f.id === 'magic-retries')
+    const phrase = 'Was the retry limit measured?'
+    const after = { ...before, thread: [...before.thread, { id: 'old-question', from: 'human', text: phrase, at: '2026-12-17T10:00:00Z' }] }
+    await orca.storage.set('sent:legacy-copy@older', { of: r, was: [before], sent: [after] })
+    window.__replace(JSON.stringify(r))
+  })()`)
+  const legacyShown = () => ev(`[...document.querySelectorAll('.gh-lost textarea')].some((box) => box.readOnly && box.value.endsWith('Was the retry limit measured?'))`)
+  for (let i = 0; i < 20 && !(await legacyShown()); i++) await sleep(250)
+  check(await legacyShown(), 'a legacy submission is available as copyable text')
+  check(await ev(`!JSON.stringify(window.__doc ?? window.__text).includes('old-question')`), 'a legacy submission never puts its comment back into the tab')
   // The cursor off (check.sh runs this scene so): no paid director call, whatever happened above.
   if (level === 'off') check(!(await ev('window.__opens ?? 0')), 'with the cursor off no director opens')
   // The code changes while a big brief still crosses in pieces: that opening ends, so nothing of it comes after the close.
