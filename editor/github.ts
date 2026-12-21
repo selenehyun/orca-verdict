@@ -1179,7 +1179,9 @@ function suggestionOf(c: Composer): string | undefined {
       .filter((n): n is number => n !== undefined && n >= finding.line && n <= end))
     return shownLines.size === end - finding.line + 1
   })
-  const evidence = anchored && !diffDiffers(shown, pr) ? { url: pr.url, headSha: pr.headSha, mergeBase: pr.mergeBaseError ? undefined : shown.mergeBase } : { url: pr.url, headSha: '' }
+  const evidence = anchored && file?.note !== 'rebuilt' && !pr.mergeBaseError && !diffDiffers(shown, pr)
+    ? { url: pr.url, headSha: pr.headSha, mergeBase: shown.mergeBase }
+    : { url: pr.url, headSha: '' }
   return findingDraft(finding, evidence, side)
 }
 const fileDiff = (review: Review, path: string) => diffSource({ ...review, files: review.files.filter((f) => f.path === path) })

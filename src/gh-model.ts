@@ -431,7 +431,8 @@ export function findingDraft(f: Finding, pr: Pick<PrMeta, 'url' | 'headSha' | 'm
   // The finding's code location is verified against the displayed commit; its rule reference may not be.
   const link = sha && !f.unconfirmed ? `${pr.url.replace(/\/pull\/\d+\/?$/, '')}/blob/${sha}/${path}${line}` : `${pr.url}/files`
   const title = (f.shortTitle?.trim() || f.title.trim()).replace(/[.!?]+$/, '')
-  return `「${title}」 부분도 확인해 주실 수 있을까요?\n\n[근거](${link})`
+  const subject = /[`\[\]<>\\*_~@\r\n]|https?:\/\/|www\.|#\d/i.test(title) ? '이 부분' : `「${title}」 부분`
+  return `${subject}도 확인해 주실 수 있을까요?\n\n[근거](${link})`
 }
 
 // ---------- pr-refresh ----------

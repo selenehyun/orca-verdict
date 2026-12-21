@@ -209,6 +209,8 @@ test('a finding without a comment draft suggests a question with its pinned evid
   const url = { ...f, basis: { ...f.basis, ref: 'https://github.com/a/b/blob/main/AGENTS.md#L12' } }
   assert.equal(findingDraft(url, { ...pr, mergeBase: 'merge-base' }, 'LEFT'), '「재시도가 끝나지 않음」 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/blob/merge-base/src/retry%20%28worker%29.ts#L42-L44)')
   assert.equal(findingDraft(f, pr, 'LEFT'), '「재시도가 끝나지 않음」 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/pull/1/files)')
+  const markup = { ...f, title: '[API 문서](https://example.com/docs)와 동작이 다름' }
+  assert.equal(findingDraft(markup, pr, 'RIGHT'), '이 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/blob/head/src/retry%20%28worker%29.ts#L42-L44)')
 })
 
 test('a refresh moves a box or question card with its lines, on either side; lines not found again have no place', () => {
