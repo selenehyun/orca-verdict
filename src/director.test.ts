@@ -212,7 +212,7 @@ test('a CLI that dies or is missing: fallback with the reason, no hang', async (
 test('the answer a wrapper script\'s CLI writes after the script is gone is read; one that only holds the pipe does not hang', async () => {
   dir = await mkdtemp(join(tmpdir(), 'director-'))
   const turn = (script: string) => new Promise<{ raw?: unknown; error?: string }>((done) => {
-    const p = new CliProcess(['/bin/sh', '-c', script], [], () => {})
+    const p = new CliProcess(['/bin/sh', '-c', `read -r request; ${script}`], [], () => {})
     p.send('x', (r) => done({ raw: r.raw, error: r.error }))
   })
   assert.deepEqual((await turn(`(sleep 0.3; echo '{"type":"result","result":"{\\"cues\\":[]}"}') & exit 0`)).raw, { cues: [] })

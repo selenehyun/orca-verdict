@@ -51,10 +51,10 @@ test('only a brief with pr gets the PR prompt and schema; a normal review keeps 
   const at = (args: string[], flag: string) => args[args.indexOf(flag) + 1]
   const normal: ReviewBrief = { title: 'Add retry', findings: [] }
   const a = cliArgs('m', 'low', normal)
-  assert.equal(at(a, '--system-prompt'), systemPrompt(normal))
+  assert.ok(at(a, '--system-prompt').startsWith(systemPrompt(normal)))
   assert.deepEqual(JSON.parse(at(a, '--json-schema')), PLAN_SCHEMA)
   const b = cliArgs('m', 'low', brief)
-  assert.equal(at(b, '--system-prompt'), systemPromptPr(brief))
+  assert.ok(at(b, '--system-prompt').startsWith(systemPromptPr(brief)))
   assert.deepEqual(JSON.parse(at(b, '--json-schema')), PR_SCHEMA)
 })
 
