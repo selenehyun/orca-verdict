@@ -493,6 +493,7 @@ export const ko: Catalog = {
   'file.note.rebuiltTitle': "GitHub가 패치를 보내지 않아 base와 head 파일로 diff를 다시 만들었습니다. GitHub의 diff 밖 줄에는 코멘트가 거부될 수 있습니다.",
   'gh.loading': "GitHub: PR 불러오는 중…",
   'gh.failed': "GitHub: 연결 안 됨",
+  'gh.readFailed': "PR 정보를 불러오지 못했습니다.",
   'gh.retry': "다시 시도",
   'gh.refresh': "GitHub에서 새로고침",
   'gh.changePr': "PR 변경",

@@ -505,6 +505,7 @@ export const en = {
   'file.note.rebuiltTitle': "GitHub sent no patch; this diff was rebuilt from the base and head files. GitHub may refuse comments on lines outside its own diff.",
   'gh.loading': "GitHub: loading the PR…",
   'gh.failed': "GitHub: not connected",
+  'gh.readFailed': "Could not load pull request information.",
   'gh.retry': "Try again",
   'gh.refresh': "Refresh from GitHub",
   'gh.changePr': "Change PR",
