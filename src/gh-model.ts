@@ -431,7 +431,7 @@ function commentSentences(text: string): string[] {
   // Keep offsets while skipping sentence punctuation inside code and link targets.
   const prose = text.replace(inlineCommentCode, (code) => 'x'.repeat(code.length))
     .replace(commentLink, (link) => 'x'.repeat(link.length))
-    .replace(/(?:https?:\/\/|\bwww\.)\S+/gi, (url) => 'x'.repeat(url.length))
+    .replace(/(?:https?:\/\/|\bwww\.)\S+/gi, (url) => url.replace(/^.*[^.!?。！？]/, (address) => 'x'.repeat(address.length)))
     .replace(/\b(?:[a-z]\.){2,}/gi, (abbreviation) => 'x'.repeat(abbreviation.length))
   const parts: string[] = []
   let start = 0
@@ -441,7 +441,7 @@ function commentSentences(text: string): string[] {
   }
   return [...parts, text.slice(start)].map((part) => part.trim()).filter(Boolean)
 }
-const privateCommentContext = /\b(?:findings?|severity|decisions?|codex|claude\s+code|review\s+(?:says|states|notes|agents?)|step\s*#?\d+|p[0-4])\b|^agents?$|지적|심각도|^에이전트$|(?:리뷰|검토)\s*에이전트|판정|(?:승인|수락|기각|보류)\s*결정|^결정\s*(?:[:—]|$)|리뷰\s*(?:에서|에선|에 따르면|단계|요약|결정)|단계별\s*설명|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
+const privateCommentContext = /\b(?:findings?|severity|codex|claude\s+code|review\s+(?:says|states|notes|agents?|decisions?)|agent\s+decisions?|step\s*#?\d+|p[0-4])\b|^decisions?\s*(?:[:—]|$)|^agents?$|지적|심각도|^에이전트$|(?:리뷰|검토)\s*에이전트|판정|(?:승인|수락|기각|보류)\s*결정|^결정\s*(?:[:—]|$)|리뷰\s*(?:에서|에선|에 따르면|단계|요약|결정)|단계별\s*설명|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
 const privateCommentArtifact = /\bverdict\b|\.orca\/reviews\/|\b_workspace\/|\.decisions\.json\b|\b\d{2}_[\w-]+\.(?:md|json)\b|\b[\w./-]+\.[\w-]+:\d+/i
 const privateCommentLink = /https?:\/\/|\bwww\.|\]\(/i
 const reviewExtension = REVIEW_EXT.replace(/^\.dev/, '.')

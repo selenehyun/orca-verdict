@@ -254,6 +254,7 @@ test('GitHub suggestions use code context and exclude private review references'
   assert.equal(findingDraft({ ...f, commentDraft: 'Codex와 Claude Code가 확인했습니다.' }), expected)
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '[재현 로그](https://review.internal/run?runId=private)에서 재현됩니다.', consequence: undefined }), '재시도를 세 번으로 제한해 주실 수 있을까요?')
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '빈 입력이면 워커가 멈춥니다. [재현 로그](https://review.internal/run?runId=private)를 확인해 주세요.', consequence: undefined }), '빈 입력이면 워커가 멈춥니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: 'See https://review.internal/run?runId=private. Empty requests crash the worker.', consequence: undefined, suggestion: undefined }), 'Empty requests crash the worker.')
   assert.equal(findingDraft({ ...f, commentDraft: undefined, suggestion: 'signal?.addEventListener("abort", listener);' }), withoutFix)
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '-1이면 마지막 배열 요소를 반환합니다.', consequence: undefined, suggestion: '-1이면 기본값을 반환하면 어떨까요?' }), '-1이면 마지막 배열 요소를 반환합니다. -1이면 기본값을 반환하면 어떨까요?')
   assert.equal(findingDraft({ ...f, commentDraft: undefined, suggestion: '  const timer = setTimeout(resolve, ms)\n+ if (signal?.aborted) cancel(timer)' }), withoutFix)
@@ -264,6 +265,8 @@ test('GitHub suggestions use code context and exclude private review references'
   assert.equal(findingDraft({ ...f, commentDraft: technical }), technical)
   const englishDraft = 'If the worker agent receives an empty input, it crashes. Could we use a default?'
   assert.equal(findingDraft({ ...f, commentDraft: englishDraft }), englishDraft)
+  const decisionDraft = 'When the decision is missing, the worker deletes the queued job. Could we keep the job queued?'
+  assert.equal(findingDraft({ ...f, commentDraft: decisionDraft }), decisionDraft)
   const koreanDraft = '런타임 에이전트가 확인했다는 응답을 보내면 작업이 중단됩니다. 기본값을 추가하면 어떨까요?'
   assert.equal(findingDraft({ ...f, commentDraft: koreanDraft }), koreanDraft)
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: 'The blocking read stalls in the U.S. region.', consequence: undefined, suggestion: undefined }), 'The blocking read stalls in the U.S. region.')
