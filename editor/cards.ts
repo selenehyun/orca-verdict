@@ -913,7 +913,7 @@ function uncheckedFiles(r: Review, paths: string[], jump: (path: string) => void
         h('h3', { class: 'dir', title: folder }, folder),
         ...group.map((file) => {
           const { path } = file
-          const counts = unread(file) ? undefined : lineCounts(file)
+          const counts = unread(file) || file.note === 'binary' ? undefined : lineCounts(file)
           return h('div', { class: 'frow' },
             button([
               h('span', { class: 't' }, path.slice(path.lastIndexOf('/') + 1)),
