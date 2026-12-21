@@ -1170,7 +1170,7 @@ function suggestionOf(c: Composer): string | undefined {
   const finding = c.finding && r()?.findings.find((f) => f.id === c.finding && f.file === c.path)
   if (!pr || !finding) return undefined
   const shown = diffShown(true)
-  const evidence = !diffDiffers(shown, pr) ? { url: pr.url, headSha: pr.headSha, mergeBase: shown.mergeBase } : { url: pr.url, headSha: '' }
+  const evidence = !diffDiffers(shown, pr) ? { url: pr.url, headSha: pr.headSha, mergeBase: pr.mergeBaseError ? undefined : shown.mergeBase } : { url: pr.url, headSha: '' }
   const file = r()?.files.find((f) => f.path === c.path)
   return findingDraft(finding, evidence, file && fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT')
 }
@@ -1321,7 +1321,7 @@ function composeFinding(f: Finding): boolean {
   const saved = [...desk.drafts].reverse().map(([key, text]) => text ? boxOf(key) : undefined)
     .find((box) => box?.gh && box.finding === f.id && box.path === f.file)
   // An unconfirmed line may be other code, so put the suggestion on the file.
-  const anchor: LineAnchor | undefined = f.unconfirmed ? undefined : saved ? saved.anchor : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }
+  const anchor: LineAnchor | undefined = saved ? saved.anchor : f.unconfirmed ? undefined : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }
   compose(f.file, anchor, f)
   return true
 }

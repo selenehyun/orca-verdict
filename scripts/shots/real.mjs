@@ -2132,6 +2132,12 @@ if (process.argv[5] === 'gh') {
     assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /\+9.*\+?11/, 'extending backward keeps the end of the open range')
     assert.equal(await value(), draft, 'extending a finding comment keeps its accepted draft')
     await key('Escape', 'Escape')
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      review.findings[0].unconfirmed = true
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await sleep(450)
     await press('[data-anchor="btn.toPr"]')
     assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /\+9.*\+?11/, 'reopening the finding restores its extended range')
     assert.equal(await value(), draft, 'reopening the finding restores its draft')
