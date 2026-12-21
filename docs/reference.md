@@ -423,7 +423,7 @@ Verdict Dev uses the key `local.verdict-dev` and can run next to an installed Ve
 
 ## Releasing
 
-After you tag a new version, run `orca plugin install selenehyun/orca-verdict --json` without `--approve`. Put the fingerprint it prints into the install command in the README.
+After you tag a new version, run `orca plugin install selenehyun/orca-verdict --json` without `--approve`. Confirm it selects the new version and prints an approval prompt.
 
 ## Known limits
 
