@@ -280,6 +280,57 @@ const step = async (name, fn) => {
   await sleep(900)
   results[name] = { at: Math.round((await ev('performance.now()')) - t0), label: await shown(), offer: await ev(`!document.querySelector('.ac-ask').hidden`) }
 }
+// SHOTS_DIR=.shots/walk-first node scripts/shots/real.mjs quiet sample unified walk-first
+if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
+  const retry = process.argv[5] === 'walk-first-retry'
+  await ev(`(() => {
+    const r = JSON.parse(window.__text)
+    const f = r.findings.find(x => x.id === 'post-not-idempotent')
+    const file = r.files.find(x => x.path === f.file)
+    const text = file.content.head
+    delete file.content.head
+    window.walkReads = 0
+    const read = new Promise((resolve, reject) => {
+      window.settleWalkRead = () => ${retry} ? reject(new Error('Seeded file read failed')) : resolve({text})
+    })
+    window.__handlers['file.read'] = ({path}) => {
+      if (path !== f.file) return {text: ''}
+      return ++window.walkReads === 1 ? read : {text}
+    }
+    window.__replace(JSON.stringify(r))
+    document.querySelector('[data-anchor="row.post-not-idempotent"]').click()
+    document.activeElement.blur()
+  })()`)
+  await key('e', 'KeyE')
+  const { writeFileSync } = await import('node:fs')
+  const shot = async (name) => writeFileSync(join(OUT, process.argv[5] + '-' + name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const patch = await ev(`(() => {
+    const rows = document.querySelector('.walk .rows')
+    return {
+      first: document.querySelector('.walk .step[aria-current="true"]')?.textContent.includes('①'),
+      visible: !!rows?.getBoundingClientRect().height,
+      code: !!rows?.textContent.includes("method: 'POST'")
+    }
+  })()`)
+  await shot('pending')
+  await ev('settleWalkRead()')
+  let failed = false
+  if (retry) {
+    await sleep(100)
+    failed = await ev(`window.walkReads === 1 && !!document.querySelector('.walk .hintbar button') &&
+      !document.querySelector('.walk-patch')?.hidden && document.querySelector('.walk .hintbar')?.textContent.includes('Seeded file read failed')`)
+    await shot('failed')
+    await ev(`document.querySelector('.walk .hintbar button')?.click()`)
+  }
+  for (let i = 0; i < 30 && !await ev(`!!document.querySelector('.walk-host .walk-line')`); i++) await sleep(50)
+  const full = await ev(`!!document.querySelector('.walk-host .walk-line') &&
+    getComputedStyle(document.querySelector('.walk-host')).visibility === 'visible' &&
+    [...document.querySelectorAll('.walk-host .view-line')].some(e => /method:.*POST/.test(e.textContent))`)
+  await shot('loaded')
+  const reads = await ev('window.walkReads')
+  console.log(JSON.stringify({ patch, ...(retry ? { failed } : {}), full, reads }))
+  process.exit(!patch?.first || !patch.visible || !patch.code || (retry && !failed) || !full || reads !== (retry ? 2 : 1) || logs.some(l => l.startsWith('EXC')) ? 1 : 0)
+}
 // sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
 // node scripts/shots/real.mjs active sample unified walk-motion
 if (process.argv[5] === 'walk-motion') {

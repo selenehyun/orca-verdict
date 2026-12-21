@@ -20,7 +20,7 @@ import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { Finding, GithubSource, Review, ReviewFile } from '../../src/format'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import { newId } from '../diff'
-import { paced, sent, tab } from '../pending'
+import { onFrame, paced, sent, tab } from '../pending'
 import { Anchors, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer } from './renderer'
 import { DWELL_S, Signals } from './signals'
@@ -323,7 +323,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     closeSelectionAnswer()
     host.ask(q, sel)
   }
-  orca.plugin.on('cursor.selectionAnswer', ({ id, text }) => {
+  onFrame('cursor.selectionAnswer', ({ id, text }) => {
     if (answer?.id !== id || card.hidden || holdBack()) return
     meaning.textContent = text
     meaning.setAttribute('aria-busy', 'false')
