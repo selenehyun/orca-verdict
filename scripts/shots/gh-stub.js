@@ -1,3 +1,4 @@
+import { REVIEW_EXT } from '../../src/build.mjs'
 // Harness only: replays the recorded verdict-sandbox PR#1 (sandbox-pr1.rec.json, recorded through gh) as the
 // worker's gh.* answers, with an in-memory GitHub that applies writes, so clicks show their real outcome.
 // ?gh=remote (PR-URL review) | ?gh=checkout ; ?moved=1 makes the PR head move past the review's snapshot.
@@ -57,9 +58,9 @@ Object.assign(window.__handlers, {
     if (m.op === 'discard') { threads = threads.map((t) => ({ ...t, comments: t.comments.filter((c) => c.state !== 'PENDING') })).filter((t) => t.comments.length); pendingId = undefined }
     return m.op === 'thread' || m.op === 'reply' ? { pendingId } : {}
   },
-  'gh.openPr': async () => ({ file: 'sandbox-pr1.orcareview' }),
+  'gh.openPr': async () => ({ file: `sandbox-pr1${REVIEW_EXT}` }),
   'agent.attach': async ({ start }) => (await slow(200), { workspace: { id: 'ws1', name: 'verdict-sandbox' }, ...(start || q.get('agent') ? { agent: { terminalId: 't1', agent: 'claude', state: q.get('agent') ?? 'working' }, ...(start ? { launched: true } : {}) } : {}) }),
-  'agent.ask': async ({ prompt }) => (await slow(200), window.__asked = [...(window.__asked ?? []), prompt], { path: 'sandbox-pr1.orcareview', agent: 'claude', terminalId: 't1', workspace: { id: 'ws1', name: 'verdict-sandbox' } }),
+  'agent.ask': async ({ prompt }) => (await slow(200), window.__asked = [...(window.__asked ?? []), prompt], { path: `sandbox-pr1${REVIEW_EXT}`, agent: 'claude', terminalId: 't1', workspace: { id: 'ws1', name: 'verdict-sandbox' } }),
   // ?stale=1: the session's Verdict tools predate review_reply (the late hint asks for a restart).
   'ask.session': async () => (q.get('stale') ? { stale: true } : { stale: false }),
   // review_reply's answers: the harness puts { [id]: text } in window.__replies; each is handed over once.

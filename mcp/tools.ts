@@ -1,5 +1,6 @@
-/** MCP tool handlers for the reviewing agent. They create reviews in `<workspace>/.orca/reviews/<id>.orcareview`
+/** MCP tool handlers for the reviewing agent. They create reviews in `<workspace>/.orca/reviews/<id>` plus the review extension
  *  and read or update a review by id there, or by `path` anywhere in the workspace; every input is validated before touching disk. */
+import { MCP_NAME, REVIEW_EXT as EXT } from '../src/build.mjs'
 import { randomUUID } from 'node:crypto'
 import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
@@ -24,7 +25,6 @@ const fail = (message: string): never => {
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
-const EXT = '.orcareview'
 const MAX_TEXT = 10_000
 
 export type Context = { cwd: string }
@@ -934,8 +934,8 @@ const STEP = {
 
 const LOCATE = {
   workspace: { type: 'string', description: 'Absolute workspace path. Defaults to the server’s working directory (the agent’s workspace).' },
-  id: { type: 'string', description: 'Review id (file name without .orcareview, in <workspace>/.orca/reviews).' },
-  path: { type: 'string', description: 'Or the absolute path of the review file: the one review_create returned, or the one a hand-off prompt names (any .orcareview inside the workspace).' }
+  id: { type: 'string', description: `Review id (file name without ${EXT}, in <workspace>/.orca/reviews).` },
+  path: { type: 'string', description: `Or the absolute path of the review file: the one review_create returned, or the one a hand-off prompt names (any ${EXT} inside the workspace).` }
 }
 const HUNKS = {
   type: 'array',
@@ -968,7 +968,7 @@ const SKILL = { type: 'string', description: 'Optional: the review skill that pr
 /** The full agent guide. The server's instructions stay short and point here, so a session pays for it only when it works with Verdict. */
 export const GUIDE = `# Verdict: the review loop
 
-Verdict is a code review inbox in Orca. You write findings on a diff, the person decides on each one in Orca, and you answer their questions and fix what they accepted. The tools that read or change a review take it as id (in <workspace>/.orca/reviews) or path (any .orcareview inside the workspace); review_reply's id is the question's id instead. workspace defaults to your working directory.
+Verdict is a code review inbox in Orca. Use the ${MCP_NAME} MCP server for this review. You write findings on a diff, the person decides on each one in Orca, and you answer their questions and fix what they accepted. The tools that read or change a review take it as id (in <workspace>/.orca/reviews) or path (any ${EXT} inside the workspace); review_reply's id is the question's id instead. workspace defaults to your working directory.
 
 ## 1. Write the review
 - Call review_get_ledger first: what the person already dismissed or decided on this branch. Do not raise those again; review_create drops a match anyway unless its place changed since (then it comes back as "decide again").
@@ -1003,7 +1003,7 @@ export const TOOLS = [
   {
     name: 'review_create',
     description:
-      'Write a code review for a human to judge in Orca: findings on a diff, saved as <workspace>/.orca/reviews/<id>.orcareview. Call review_get_ledger first: findings the person already dismissed or decided on this branch are dropped here unless their place changed since (then they come back as "decide again"). ' +
+      `Write a code review for a human to judge in Orca: findings on a diff, saved as <workspace>/.orca/reviews/<id>${EXT}. Call review_get_ledger first: findings the person already dismissed or decided on this branch are dropped here unless their place changed since (then they come back as "decide again"). ` +
       'Each finding needs a basis (a guide rule quoted verbatim with its path:line, a requirement quoted with its id, or a scenario: concrete input or state → wrong result), its reach, and the flagged line copied verbatim in quote: the server checks quote against the file at line (a small offset is corrected) and refuses the call with what to fix when it is not there. ' +
       'Write the card in four parts: title = what happens if it stays (the consequence, not the defect\'s name), background (배경: what the changed code does and how this diff changed it), message (무슨 일: the concrete situation), consequence (결과: what breaks; leave out when message already says it), suggestion (고치려면, required). summary is the list row and cursor label (at most 60 characters). No line numbers inside sentences: the card shows the place. ' +
       'kind says what the person does: defect (the diff made it wrong or left something out: fix it, whatever its severity), improvement (correct but could be better: the author\'s call), decide (needs the person\'s choice: give options), pre-existing (seen outside the change: listed, not decided). Severity only orders findings within those groups. ' +

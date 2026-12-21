@@ -1,3 +1,4 @@
+import { REVIEW_EXT, MCP_NAME } from '../build.mjs'
 import type { Catalog } from '../i18n'
 
 /** Japanese: machine-drafted from en.ts (README), polite です/ます, terms in GLOSSARY.md. */
@@ -36,7 +37,7 @@ export const ja: Catalog = {
   'handoff.notTyped': 'Orca がエージェントのターミナルへの入力を受け付けませんでした',
   'handoff.agentBusy': "レビューを書いたエージェントがターミナルで回答を待っているため、渡せませんでした",
   'handoff.agentBusyWait': "レビューを書いたエージェントがターミナルで回答を待っています。回答したら渡します",
-  'handoff.noFile': 'このレビューと同じタイトルと指摘を持つ .orcareview ファイルが、開いているワークスペースに見つかりません',
+  'handoff.noFile': `このレビューと同じタイトルと指摘を持つ ${REVIEW_EXT} ファイルが、開いているワークスペースに見つかりません`,
   'handoff.choose': "このレビューは {n} 個のファイルにあります。このタブで開いているファイルを選んでください。Verdict はそのファイルだけを読み書きします",
   'handoff.olderTab': 'このタブは古い Verdict のもので、依頼を新しい引き渡しと区別できません。タブを再読み込みしてから、送信または再依頼してください',
   'handoff.notThisFile': 'ディスク上のレビューファイルがこのタブで開いている内容と一致しません。変更または移動されています（{files}）。タブを保存するか、少し待ってからもう一度試してください',
@@ -654,7 +655,7 @@ export const ja: Catalog = {
   'agent.sentCard': "{agent} に送りました。回答はこの指摘のスレッドに届きます。",
   'agent.sentTerminal': "{agent} に送りました。回答はターミナルに届きます。エージェントボタンを押して読んでください。",
   'ask.waiting': "エージェントが回答中… ",
-  'ask.late': "まだここに回答が届いていません。セッションに Verdict MCP ツールがない場合、回答はターミナルにあります。",
+  'ask.late': `まだここに回答が届いていません。セッションに ${MCP_NAME} MCP ツールがない場合、回答はターミナルにあります。`,
   'ask.lateRestart': "まだここに回答が届いていません。このセッションはここに回答する Verdict ツール (review_reply) ができる前に始まったのかもしれません。その場合、回答はターミナルにあり、セッションを再起動すると次からここに届きます。",
   'ask.aboutThread': "このスレッドについての質問",
   'ask.toSession': "セッションで見る",

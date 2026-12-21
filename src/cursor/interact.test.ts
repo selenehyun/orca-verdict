@@ -1,3 +1,4 @@
+import { REVIEW_EXT } from '../build.mjs'
 import { assert, test } from 'orca/testing'
 import { readFileSync } from 'node:fs'
 import { uncaptioned, validateCue, type Cue } from './cue'
@@ -11,7 +12,7 @@ import { setLocale } from '../i18n'
 setLocale('ko')
 
 const sample = (() => {
-  const r = parseReview(readFileSync(new URL('../../examples/sample.orcareview', import.meta.url), 'utf8'))
+  const r = parseReview(readFileSync(new URL(`../../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8'))
   if (!r.ok) throw new Error(r.errors.join('\n'))
   return r.review
 })()

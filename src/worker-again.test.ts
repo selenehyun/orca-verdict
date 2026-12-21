@@ -1,5 +1,6 @@
 // 다시 리뷰 요청: a finished round asks the agent session that wrote it for the next one, once, and the new
 // round (linked to the earlier one, decisions carried by the ledger) opens by itself.
+import { REVIEW_EXT } from './build.mjs'
 import { mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
@@ -78,7 +79,7 @@ test('a finished round: the status item asks the same session for the next round
   assert.deepEqual(next.dropped?.map((d) => d.id), ['upper'])
   const round2 = parseReview(await readFile(next.path, 'utf8'))
   assert.ok(round2.ok && round2.review.previous === 'self-review-pr-1-0118077b9695')
-  const rel = join('.orca', 'reviews', `${id}.orcareview`)
+  const rel = join('.orca', 'reviews', `${id}${REVIEW_EXT}`)
   // Its turn ends while the person is in another workspace: the round opens at once (no 15 s fallback
   // tick), and they are told, once.
   focused = 'ws-x'
@@ -276,7 +277,7 @@ test('a review with no id, in a file whose name is no id: the next round gets an
   const p = parseReview(await readFile(made.path, 'utf8'))
   if (!p.ok) throw new Error(p.errors.join('\n'))
   const { id: _id, ...noId } = finished(p.review, 's-review')
-  const file = join(root, '.orca', 'reviews', '_리뷰 1차.orcareview')
+  const file = join(root, '.orca', 'reviews', `_리뷰 1차${REVIEW_EXT}`)
   await writeFile(file, serializeReview(noId))
   await rm(made.path)
   const host = mockHost({
@@ -333,7 +334,7 @@ test('rounds whose file names differ only in letter case write two files; one th
   })
   worker = await mountWorker(main, { host })
   const tabs = await Promise.all(['Foo one', 'foo@one'].map(async (name) => {
-    const file = join(root, '.orca', 'reviews', `${name}.orcareview`)
+    const file = join(root, '.orca', 'reviews', `${name}${REVIEW_EXT}`)
     await writeFile(file, serializeReview({ ...noId, title: name }))
     return { title: name, findingIds: ['caps'], tags: await tagsOf(file), chosen: file }
   }))

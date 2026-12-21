@@ -1,5 +1,6 @@
 // "Verdict: open latest review" picks up a self-review report (10_report.json) newer than every
 // review: imported once, again as its own review when the report changed, then opened.
+import { REVIEW_EXT } from './build.mjs'
 import { mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
@@ -29,7 +30,7 @@ test('open latest imports a newer self-review report once and opens it; a change
   cleanup = root
   const reviews = join(root, '.orca', 'reviews')
   await mkdir(reviews, { recursive: true })
-  await writeFile(join(reviews, 'older.orcareview'), '{}')
+  await writeFile(join(reviews, `older${REVIEW_EXT}`), '{}')
   const head = (await git('rev-parse', 'feature')).trim()
   const report = join(root, '_workspace', 'code-review', 'feature', '10_report.json')
   await mkdir(join(root, '_workspace', 'code-review', 'feature_prev'), { recursive: true })
@@ -43,7 +44,7 @@ test('open latest imports a newer self-review report once and opens it; a change
   worker = await mountWorker(main, { host })
   const first = String(await worker.command('review.openLatest'))
   const rel = first.replace('Imported and opened ', '')
-  assert.match(first, new RegExp(`^Imported and opened .*self-review-feature-[0-9a-z-]+-${head.slice(0, 12)}\\.orcareview$`))
+  assert.match(first, new RegExp(`^Imported and opened .*self-review-feature-[0-9a-z-]+-${head.slice(0, 12)}${REVIEW_EXT.replace('.', '\\.')}$`))
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: rel })
   const r = parseReview(await readFile(join(root, rel), 'utf8'))
   assert.ok(r.ok && r.review.findings[0].id === 'n1' && r.review.findings[0].suggestion === '소문자로')
@@ -51,7 +52,7 @@ test('open latest imports a newer self-review report once and opens it; a change
   const touch = (s: number) => utimes(report, new Date(Date.now() + s * 1000), new Date(Date.now() + s * 1000))
   await touch(10)
   assert.equal(await worker.command('review.openLatest'), `Opened ${rel}`)
-  const files = async () => (await readdir(reviews)).filter((n) => n.endsWith('.orcareview')).length
+  const files = async () => (await readdir(reviews)).filter((n) => n.endsWith(REVIEW_EXT)).length
   assert.equal(await files(), 2)
   // Run again on the same head with another finding: its own review; the first one stays as it was.
   const before = await readFile(join(root, rel), 'utf8')

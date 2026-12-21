@@ -3,6 +3,7 @@
 // with review_skill_done, whose result names the next one. Both live in the review file, written only by
 // the MCP tools and the worker, so every open editor sees them through its outside-write merge.
 
+import { MCP_NAME } from './build.mjs'
 import { coded, codeOf } from './i18n'
 /** `userOnly`: found in a skill folder with disable-model-invocation (scanSkills in src/agent-session.ts): the model cannot
  *  call it, so Verdict types /name into the session as a person would. */
@@ -122,7 +123,7 @@ const doneCall = (path: string, name: string, workspace?: string, run?: string) 
 export const askSkillsPrompt = (path: string, session: string, workspace?: string) =>
   [
     '[Verdict] List the review skills you can invoke in this session: built-in, user, project and plugin skills that review code (code review, security review, simplify, ...), only ones you can actually run.',
-    `Report them with the verdict MCP tool review_skills_report { ${at(path, workspace)}, session: "${session}", skills: [{ name, description }] } (name as you invoke it; description one line, in the user's language).`,
+    `Report them with the ${MCP_NAME} MCP tool review_skills_report { ${at(path, workspace)}, session: "${session}", skills: [{ name, description }] } (name as you invoke it; description one line, in the user's language).`,
     'Do not run any of them now and do not reply otherwise.'
   ].join(' ')
 

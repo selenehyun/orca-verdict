@@ -3,6 +3,7 @@
 // threads in the file header, the comment composer, and the Viewed checkbox. State is this editor
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
+import { MCP_NAME } from '../src/build.mjs'
 import type { ExplainRequest, Finding, Review, ReviewFile } from '../src/format'
 import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
@@ -1216,7 +1217,7 @@ async function askAgent(question: string, context: string, finding?: { id: strin
   const how = finding
     ? ''
     : replyId
-      ? `Answer with the verdict MCP tool review_reply { id: "${replyId}", text } (Markdown, brief, citing file:line): the reviewer reads it in the review, under the code. Only if you do not have that tool, answer here in the terminal.`
+      ? `Answer with the ${MCP_NAME} MCP tool review_reply { id: "${replyId}", text } (Markdown, brief, citing file:line): the reviewer reads it in the review, under the code. Only if you do not have that tool, answer here in the terminal.`
       : 'Answer here in the terminal.'
   const prompt = [`[Verdict] The reviewer asks about ${pr}:`, question, context ? `Context:\n${context}` : '', how, 'Do not change code, commit, push or post to GitHub.'].filter(Boolean).join('\n\n')
   try {

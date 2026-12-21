@@ -2,6 +2,7 @@
 // review's workspace: (1) the live agent session that wrote the review, at once (queued if it works); (2) else that
 // session (or the workspace's newest one) resumed; (3) else a new agent. Recorded in the review file
 // once per submission, so a second press or a reopen shows the same handoff.
+import { REVIEW_EXT, MCP_NAME } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
@@ -17,7 +18,7 @@ import { ToolError, updateReview } from '../mcp/tools'
 export const FIX_PROMPT = (file: string) =>
   [
     `The human finished judging the code review ${file}.`,
-    'Call the verdict MCP tool review_get_decisions with { path } for that file.',
+    `Call the ${MCP_NAME} MCP tool review_get_decisions with { path } for that file.`,
     'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones. Leave one that already has "fixed" alone, unless its fixVerdict is "reopened": the owner sent that fix back or changed the decision since, so answer it again.',
     'Read every comment: answer questions with review_answer; apply instructions and notes when you fix that finding.',
     'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). For a finding with decision.choice pass choice with the fix or the noChange: the option you applied, verbatim. Pass read: the read value review_get_decisions returned. Pass status "done" with the last one, or with fixes [] when nothing is accepted.',
@@ -28,7 +29,7 @@ export const FIX_PROMPT = (file: string) =>
 export const CONVERT_PROMPT = (dir: string, files: string[], id: string) =>
   [
     `A self-review of this branch is in ${dir} (${files.join(', ')}); it has no 10_report.json, so Verdict cannot import it.`,
-    `Turn it into a Verdict review with the verdict MCP tool review_create, id "${id}".`,
+    `Turn it into a Verdict review with the ${MCP_NAME} MCP tool review_create, id "${id}".`,
     '06_verified_findings.md is the verified findings; 07/08 cross reviews are unverified (confidence lower, agreedBy names who raised them); use the decisions and requirements files, if present, for background.',
     'Give each finding its v4 fields: basis, reach, quote (the flagged line verbatim), kind, confidence, agreedBy, written as consequence title / background / message / consequence / suggestion.',
     'Do not change code, commit or post anything: Verdict opens the review by itself once it exists.'
@@ -38,21 +39,21 @@ export const CONVERT_PROMPT = (dir: string, files: string[], id: string) =>
 export const AGAIN_PROMPT = (file: string, id: string, previous: string | undefined) =>
   [
     `The human judged the code review ${file} and the fixes are in. Review this branch again, as it is now (HEAD and the working tree), as a new round.`,
-    'Call the verdict MCP tool review_get_ledger first: the decisions the person already made on this branch carry over, and review_create drops findings they already dismissed or decided unless their place changed.',
+    `Call the ${MCP_NAME} MCP tool review_get_ledger first: the decisions the person already made on this branch carry over, and review_create drops findings they already dismissed or decided unless their place changed.`,
     `Then call review_create with id "${id}"${previous ? ` and previous "${previous}" (the earlier round)` : ''}, with the same v4 fields as before (basis, reach, quote, kind, confidence, agreedBy).`,
     'Do not change code, commit or post anything: Verdict opens the new round by itself once it exists.'
   ].join(' ')
 
 /** Folders a review file is not looked for in: dependencies, build output, VCS. */
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 'coverage', '.next'])
-/** Every .orcareview file under `root` (hidden folders but .orca, SKIP, and names with control characters left out).
+/** Every review file under `root` (hidden folders but .orca, SKIP, and names with control characters left out).
  *  shortcut: stops after 20 000 entries per workspace; a review deeper in a huge tree is not found, raise it then. */
 async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, found: string[] = []): Promise<string[]> {
   for (const e of await readdir(root, { withFileTypes: true }).catch(() => [])) {
     if (--budget.n < 0) break
     if (typable(e.name) !== e.name) continue // prompts name the file by its path
-    // open-pull-request.orcareview is the open-PR form (review.openPr), not a review.
-    if (e.isFile() && e.name.endsWith('.orcareview') && e.name !== 'open-pull-request.orcareview') found.push(join(root, e.name))
+    // open-pull-request is the open-PR form (review.openPr), not a review.
+    if (e.isFile() && e.name.endsWith(REVIEW_EXT) && e.name !== `open-pull-request${REVIEW_EXT}`) found.push(join(root, e.name))
     else if (e.isDirectory() && depth > 0 && !SKIP.has(e.name) && (!e.name.startsWith('.') || e.name === '.orca')) await reviewFiles(join(root, e.name), depth - 1, budget, found)
   }
   return found

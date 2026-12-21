@@ -1,10 +1,11 @@
 // The plugin's worker: answers the review editor (open a file, status bar, git diff, hand-off), runs the
 // palette commands and waits on agent jobs. The director, explainer and agent sessions' requests are in
 // agent-session.ts; everything else is in the request, Orca or the review file.
+import { REVIEW_EXT, DATA_DIR, MCP_NAME, MCP_POINTER_PATH, STATUS_PREFIX } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { sameReview } from './merge'
 import { createHash } from 'node:crypto'
-import { access, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { access, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { constants } from 'node:fs'
 import { homedir } from 'node:os'
@@ -132,21 +133,21 @@ export async function latestSelfMarkdown(root: string): Promise<{ dir: string; t
 async function importReport(ws: Workspace, file: string): Promise<{ rel: string; have: boolean }> {
   const { text, data } = await readReport({ workspace: ws.path, path: file }, { cwd: ws.path })
   const id = importId(data, text)
-  const rel = join(REVIEWS, `${id}.orcareview`)
+  const rel = join(REVIEWS, `${id}${REVIEW_EXT}`)
   const have = await stat(join(ws.path, rel)).then(() => true, () => false)
   if (!have) await callTool('review_import', { workspace: ws.path, data, id }, { cwd: ws.path })
   return { rel, have }
 }
 
 /** Orca starts the manifest's MCP server without a plugin path, so its launcher reads this file to find mcp/server.mjs. */
-export const MCP_POINTER = join(homedir(), '.verdict', 'mcp-server')
+export const MCP_POINTER = join(homedir(), MCP_POINTER_PATH)
 async function recordMcpServer(): Promise<void> {
-  await mkdir(join(homedir(), '.verdict'), { recursive: true })
-  await writeFile(MCP_POINTER, fileURLToPath(new URL('../mcp/server.mjs', import.meta.url)))
+  await mkdir(join(homedir(), DATA_DIR), { recursive: true })
+  await writeAtomic(MCP_POINTER, fileURLToPath(new URL('../mcp/server.mjs', import.meta.url)))
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
-  recordMcpServer().catch((e: Error) => console.warn(`verdict: could not write ${MCP_POINTER}: ${e.message}`))
+  recordMcpServer().catch((e: Error) => console.warn(`${MCP_NAME}: could not write ${MCP_POINTER}: ${e.message}`))
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
   const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string) => tabWs(panel) }
@@ -173,7 +174,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const fresh = () => [...reports.values()].filter((r) => Date.now() - r.at < STATUS_TTL_MS).sort((a, b) => b.at - a.at)
   let expiry: ReturnType<typeof setTimeout> | undefined
   life.signal.addEventListener('abort', () => clearTimeout(expiry), { once: true })
-  const plain = () => orca.host.call('statusBar.update', { id: STATUS_ITEM, text: 'Review', icon: 'check', tone: 'neutral', tooltip: 'Verdict: open the latest review', visible: true }).catch(() => null)
+  const plain = () => orca.host.call('statusBar.update', { id: STATUS_ITEM, text: STATUS_PREFIX + 'Review', icon: 'check', tone: 'neutral', tooltip: STATUS_PREFIX + 'Verdict: open the latest review', visible: true }).catch(() => null)
   /** Agent terminals that need the person (waiting for input, or stopped without their review), by terminal.
    *  The item shows the most urgent (blocked first, then the newest) and how many more; editors' reports don't
    *  cover it, and each click opens one of them, the most urgent first. */
@@ -207,7 +208,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       const [home, ws] = await Promise.all([tabWs(panel.id, false).catch(() => undefined), resolveWorkspace(orca).catch(() => undefined)])
       if (!home || home.id !== ws?.id) return { ok: true as const }
     }
-    painted = () => orca.host.call('statusBar.update', { id: STATUS_ITEM, text, tone, tooltip: tooltip ?? text, visible: true })
+    painted = () => orca.host.call('statusBar.update', { id: STATUS_ITEM, text: STATUS_PREFIX + text, tone, tooltip: STATUS_PREFIX + (tooltip ?? text), visible: true })
     // Its editor stops reporting (closed, hidden, worker reloaded): the item goes back to a running agent job, or its plain self.
     if (expiry) clearTimeout(expiry)
     expiry = setTimeout(() => ((painted = undefined), void paint().catch(notPainted)), STATUS_TTL_MS)
@@ -340,10 +341,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** `file` as a tab's file: a local workspace holds it, it is a regular file that can be read, and its real path is inside that workspace's real
    *  path (and the one bound, given `real`). Otherwise handoff.reopen. */
   async function reach(file: string, real?: string) {
-    const ws = isAbsolute(file) && resolve(file) === file && file.endsWith('.orcareview') ? await ownerOf(file) : undefined
+    const ws = isAbsolute(file) && resolve(file) === file && file.endsWith(REVIEW_EXT) ? await ownerOf(file) : undefined
     const now = ws && (await realpath(file).catch(() => undefined))
     const home = ws && (await realpath(ws.path).catch(() => undefined))
-    if (!ws || !now || !home || !isInside(home, now) || (real !== undefined && now !== real)) throw reopen(file)
+    if (!ws || !now || !now.endsWith(REVIEW_EXT) || !home || !isInside(home, now) || (real !== undefined && now !== real)) throw reopen(file)
     await access(now, constants.R_OK).catch(() => Promise.reject(reopen(file)))
     if (!(await stat(now).catch(() => undefined))?.isFile()) throw reopen(file)
     return { ws, real: now }
@@ -470,7 +471,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       // The dismissals and choices of the file as handed over (this tab's merged submission, or what an older tab saved) go to the
       // branch's decision ledger, with the branch's commit as the decision commit, keyed as review_get_decisions keys them: by the
       // file name when the review has no id. Not as an earlier delivery still marked had them: these go out now.
-      const record = (r: Review) => recordDecisions(ws.path, { ...r, delivering: undefined, id: r.id ?? basename(file).replace(/\.orcareview$/, '') }).catch((e: Error) => orca.log(`ledger not written: ${e.message}`))
+      const record = (r: Review) => recordDecisions(ws.path, { ...r, delivering: undefined, id: r.id ?? basename(file).slice(0, -REVIEW_EXT.length) }).catch((e: Error) => orca.log(`ledger not written: ${e.message}`))
       const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say, record, ...(written ? { of: written } : {}), ...(again ? { again } : submitted ? {} : { older: true }), ...(resendUnknown ? { resend: true } : {}) })
       going = true // from here its end frees the file
       void job.catch(() => null).finally(() => release(waitingOn))
@@ -489,7 +490,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** Says it on the status item: the command's return text is not shown to the person. */
   const notice = async (text: string, tooltip: string, icon: 'info' | 'bot' | 'warning' | 'refresh', tone: 'neutral' | 'warning' = 'warning') => {
     // Orca refuses a longer tooltip, and the notice with it.
-    await orca.host.call('statusBar.update', { id: STATUS_ITEM, text, icon, tone, tooltip: tooltip.slice(0, 256), visible: true }).catch((e: Error) => orca.log(`status item not updated: ${e.message}`))
+    await orca.host.call('statusBar.update', { id: STATUS_ITEM, text: STATUS_PREFIX + text, icon, tone, tooltip: (STATUS_PREFIX + tooltip).slice(0, 256), visible: true }).catch((e: Error) => orca.log(`status item not updated: ${e.message}`))
     return `${text}. ${tooltip}`
   }
   /** An agent needs the person: the item says so until its click opens the terminal, and a desktop
@@ -504,12 +505,12 @@ export default function activate(orca: OrcaWorkerApi): void {
    *  path: two worktrees at the same head ask for the same review id, each in its own folder. A disk may take names that
    *  differ only in letter case as one file, so they are one here. */
   const jobs = new Map<string, Promise<void>>()
-  const jobOf = (ws: Workspace, id: string) => join(ws.path, REVIEWS, `${id}.orcareview`.toLowerCase())
+  const jobOf = (ws: Workspace, id: string) => join(ws.path, REVIEWS, `${id}${REVIEW_EXT}`.toLowerCase())
   const exists = (path: string) => stat(path).then(() => true, () => false)
   const fixAgentSetting = () => orca.settings.get('fixAgent').then((v) => (typeof v === 'string' && v.trim() ? v.trim() : 'claude'), () => 'claude')
   /** Gets `prompt` to the agent (deliver's rules), then opens `rel` once the agent has written it. Once per id. */
   async function agentJob(ws: Workspace, id: string, prompt: string, who: Pick<DeliverOptions, 'sessionId' | 'agent' | 'anyLive'>, what: string, o: { busy: () => Promise<string>; opened?: { head: string; review: string }; ended?: (error?: string) => void }) {
-    const rel = join(REVIEWS, `${id}.orcareview`)
+    const rel = join(REVIEWS, `${id}${REVIEW_EXT}`)
     const key = jobOf(ws, id)
     // Checked and set with no await between: a second click while the first is still starting adds no second job.
     // The second asker is told when the one job ends, too.
@@ -622,7 +623,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   /** Hands a Markdown-only self-review to an agent in `ws` (once per `id`: its target, text and head) and opens the review it creates. */
   async function convert(ws: Workspace, md: SelfMarkdown, id: string): Promise<string> {
-    const rel = join(REVIEWS, `${id}.orcareview`)
+    const rel = join(REVIEWS, `${id}${REVIEW_EXT}`)
     const busy = () => notice(t('statusbar.converting'), t('statusbar.convertingHow', { target: md.target }), 'bot', 'neutral')
     if (jobs.has(jobOf(ws, id))) return busy()
     if (await exists(join(ws.path, rel))) {
@@ -649,13 +650,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     // The one condition the tab's button and the status item share, on the text checked against the tab.
     if (!roundDone(parsed.review)) throw new Error(coded('again.notDone'))
     const prev = parsed.review
-    const previous = prev.id ?? basename(file).replace(/\.orcareview$/, '')
+    const previous = prev.id ?? basename(file).slice(0, -REVIEW_EXT.length)
     // Same base name, the new head: self-review-pr-2042-0118077b9695 → self-review-pr-2042-81dbea94f…, -2, -3 on the same head.
     // A file name (or an older id) may hold what review_create refuses in an id (ASK_ID_RE): replaced, and left out as `previous`.
     const stem = previous.replace(/-r\d+$/, '').replace(/-[0-9a-f]{12}$/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 60) || 'review'
     const head = (await gitHead(ws.path)).slice(0, 12)
     let id = head ? `${stem}-${head}` : `${stem}-r2`
-    const out = () => join(ws.path, REVIEWS, `${id}.orcareview`)
+    const out = () => join(ws.path, REVIEWS, `${id}${REVIEW_EXT}`)
     // Two files can come to one stem: an id another re-review waits for is taken too.
     for (let n = 2; id === previous || (await exists(out())) || jobs.has(jobOf(ws, id)); n++) id = `${stem}-${head || 'r'}-${n}`
     // A second press that came while this one read git: one round. No await from here until the job is set.
@@ -779,9 +780,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       const ref = url ? await resolvePrInput(url, async () => ws.path).catch((e: Error) => e) : undefined
       if (ref instanceof Error) return notice(textOf(ref.message), url, 'warning')
       if (ref) return `Opened ${await openPullRequest(orca, ghDeps, ref, ws.path)}`
-      const rel = join(REVIEWS, 'open-pull-request.orcareview')
+      const rel = join(REVIEWS, `open-pull-request${REVIEW_EXT}`)
       // A checkout may link .orca, reviews or the form itself elsewhere: write in the real folder only, and replace a link, never follow it.
-      await writeAtomic(join(await realReviewsDir(ws.path), 'open-pull-request.orcareview'), JSON.stringify({ verdict: 'open-pull-request' }) + '\n')
+      await writeAtomic(join(await realReviewsDir(ws.path), `open-pull-request${REVIEW_EXT}`), JSON.stringify({ verdict: 'open-pull-request' }) + '\n')
       await openInEditor(orca, ws, rel)
       return `Opened ${rel}`
     } catch (e) {

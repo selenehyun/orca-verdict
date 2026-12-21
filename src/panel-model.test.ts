@@ -1,3 +1,4 @@
+import { REVIEW_EXT } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { reduce } from './decisions'
@@ -23,7 +24,7 @@ const at = '2026-12-17T10:00:00Z'
 const decide = (r: Review, ids: string[]) => reduce(r, { type: 'accept', ids, at }).review
 
 test('sections: blocking and warning first, nit and info folded; handed-over findings stay in place; decided last', () => {
-  const m = panelModel(load('sample-30.orcareview'))
+  const m = panelModel(load(`sample-30${REVIEW_EXT}`))
   assert.deepEqual(m.counts, { open: 30, agent: 2, done: 0, total: 30, left: { blocking: 2, warning: 8, nit: 15, info: 5 } })
   assert.deepEqual(m.first.map((s) => [s.sev, s.open]), [['blocking', 2], ['warning', 8]])
   assert.deepEqual(m.batch.map((s) => [s.sev, s.open]), [['nit', 15], ['info', 5]]) // scale rank order: nit (3) before info (4)
@@ -35,7 +36,7 @@ test('sections: blocking and warning first, nit and info folded; handed-over fin
 })
 
 test('an answered finding goes to the top of its section; a waiting one keeps its place', () => {
-  const r = load('sample-30.orcareview')
+  const r = load(`sample-30${REVIEW_EXT}`)
   const last = (s: { groups: { lead: { id: string } }[] }) => s.groups.at(-1)!.lead.id
   const before = panelModel(r).first[1]
   const tail = last(before)
@@ -47,7 +48,7 @@ test('an answered finding goes to the top of its section; a waiting one keeps it
 })
 
 test('a request answered on the spot keeps the finding mine; an open one waits on the agent', () => {
-  const r = load('sample-30.orcareview')
+  const r = load(`sample-30${REVIEW_EXT}`)
   const f = r.findings.find((x) => x.id === 'b1')!
   const ask = { id: 'q1', kind: 'more' as const, at }
   assert.equal(turnOf({ ...f, explain: { steps: [], requests: [ask] } }), 'agent')
@@ -55,7 +56,7 @@ test('a request answered on the spot keeps the finding mine; an open one waits o
 })
 
 test('deciding a finding moves it out; a fully decided severity is empty', () => {
-  let r = load('sample-30.orcareview')
+  let r = load(`sample-30${REVIEW_EXT}`)
   r = decide(r, ['b1', 'b2', 'w2'])
   const m = panelModel(r)
   assert.equal(m.counts.open, 27)
@@ -66,7 +67,7 @@ test('deciding a finding moves it out; a fully decided severity is empty', () =>
 })
 
 test('same title in one severity is one group; A/D take the whole group', () => {
-  const m = panelModel(load('sample-30.orcareview'))
+  const m = panelModel(load(`sample-30${REVIEW_EXT}`))
   const leak = m.first[1].groups.find((g) => g.members.length > 1)!
   assert.deepEqual(leak.members.map((f) => f.id), ['w3', 'w5', 'w4']) // file order, then line
   assert.deepEqual(groupTargets(m, 'w5'), ['w3', 'w5', 'w4'])
@@ -79,7 +80,7 @@ test('same title in one severity is one group; A/D take the whole group', () => 
 })
 
 test('groupId groups first: different titles join, and a same-titled finding with another groupId stays apart', () => {
-  const r = load('sample-30.orcareview')
+  const r = load(`sample-30${REVIEW_EXT}`)
   const ids = new Map([['w1', 'retry'], ['w2', 'retry'], ['w3', 'other']])
   const m = panelModel({ ...r, findings: r.findings.map((f) => (ids.has(f.id) ? { ...f, groupId: ids.get(f.id) } : f)) })
   const of = (id: string) => m.first[1].groups.find((g) => g.members.some((f) => f.id === id))!.members.map((f) => f.id).sort()
@@ -89,7 +90,7 @@ test('groupId groups first: different titles join, and a same-titled finding wit
 })
 
 test('a batch level offers its remaining findings at once: every member of each row, not those waiting on the agent; one undo', () => {
-  let r = load('sample-30.orcareview')
+  let r = load(`sample-30${REVIEW_EXT}`)
   const m = panelModel(r)
   const nit = m.batch.find((s) => s.sev === 'nit')!
   const info = m.batch.find((s) => s.sev === 'info')!
@@ -104,7 +105,7 @@ test('a batch level offers its remaining findings at once: every member of each 
 })
 
 test('finding-free files: listed last in review order; seen means opened', () => {
-  const r = load('sample-30.orcareview')
+  const r = load(`sample-30${REVIEW_EXT}`)
   const none = cleanFiles(r, [])
   assert.ok(none.total > 0 && none.seen === 0)
   assert.ok(none.files.every((f) => !r.findings.some((x) => x.file === f.path)))
@@ -113,11 +114,11 @@ test('finding-free files: listed last in review order; seen means opened', () =>
 })
 
 test('shortTitle: shown in the list when present, title otherwise; old files still load', () => {
-  const r = load('sample-30.orcareview')
+  const r = load(`sample-30${REVIEW_EXT}`)
   const b1 = r.findings.find((f) => f.id === 'b1')!
   assert.equal(listTitle(b1), 'POST 재시도에 멱등 키 없음')
   assert.equal(b1.title, 'POST is retried without an idempotency key')
-  const old = load('../src/fixtures/v3.orcareview')
+  const old = load(`../src/fixtures/v3${REVIEW_EXT}`)
   assert.ok(old.findings.every((f) => f.shortTitle === undefined && listTitle(f) === f.title))
   // Round trip keeps it.
   const again = parseReview(serializeReview(r))
@@ -130,7 +131,7 @@ test('shortTitle: shown in the list when present, title otherwise; old files sti
 })
 
 test('a comment alone keeps the finding mine; only a handed-over one (or an older question) moves it to the agent', () => {
-  const r = load('sample-30.orcareview')
+  const r = load(`sample-30${REVIEW_EXT}`)
   const f = r.findings.find((x) => !x.decision && !x.fix && !x.thread.length && !x.explain?.requests.length)!
   const said = (handoff?: boolean) => turnOf({ ...f, thread: [{ id: 'c', from: 'human', text: '음', at: 't', ...(handoff === undefined ? {} : { handoff }) }] })
   assert.equal(turnOf(f), 'todo')

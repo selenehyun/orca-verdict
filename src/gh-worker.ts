@@ -1,5 +1,6 @@
 // The worker's GitHub requests (src/github.ts over the person's gh). One write per PR at a time (a double
 // press is refused, not queued); every write re-reads the PR first so the head check uses GitHub's state now.
+import { REVIEW_EXT, AUTO_OPEN_PR } from './build.mjs'
 import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { lstat } from 'node:fs/promises'
@@ -87,8 +88,8 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   let wrote = false
   for (let n = 0; n < 50 && !wrote && !newer(); n++) {
     const fresh = n ? { ...review, id: `${review.id!.slice(0, 69)}-${review.github!.headSha.slice(0, 7)}${n > 1 ? `-${n}` : ''}` } : review
-    rel = join('.orca', 'reviews', `${fresh.id}.orcareview`)
-    const file = join(dir, `${fresh.id}.orcareview`)
+    rel = join('.orca', 'reviews', `${fresh.id}${REVIEW_EXT}`)
+    const file = join(dir, `${fresh.id}${REVIEW_EXT}`)
     // Only a missing file is free; a link or folder there is not, and any other read error stops.
     const statOf = () => lstat(file).catch((e: { code?: string }) => (e.code === 'ENOENT' ? undefined : Promise.reject(e)))
     let st = await statOf()
@@ -167,7 +168,7 @@ export async function openCreatedPr(
   // A create of "로컬 워크트리로 열기" may be in flight: once it settles, its workspace is in `seen` (it opens its own).
   await Promise.allSettled(holdAutoOpen)
   if (seen.has(e.workspaceId)) return undefined
-  if ((await orca.settings.get('autoOpenPr').catch(() => true)) === false) return undefined
+  if (!(await orca.settings.get('autoOpenPr').catch(() => undefined) ?? AUTO_OPEN_PR)) return undefined
   seen.add(e.workspaceId)
   const ref = await prOf(e.path, e.branch)
   return ref ? open(ref, e.path) : undefined

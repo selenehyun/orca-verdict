@@ -382,8 +382,8 @@ orca plugin release-entry . --json  # what an install of HEAD would refuse: syml
 scripts/build-mcp.sh               # mcp/server.mjs (stable entry) + mcp/tools.mjs (reloaded by a running server on change)
 node scripts/smoke.mjs             # the bundled server over stdio, against a temp git repo
 node scripts/docs.mjs              # after a change people can see: the README's and this file's generated blocks, and the images
-orca plugin dev watch . --check --shot ./.orca/shots --json   # needs approval the first time
-orca plugin shot local.verdict --editor examples/sample.orcareview --theme dark --json
+node scripts/dev.mjs --watch       # sync files into .dev-plugin/
+orca plugin dev reload .dev-plugin --json   # owner only, for live checks
 ```
 
 There is no build step for the editor and the worker. Two things are bundled and committed: the MCP server, and Monaco (`scripts/vendor-monaco.sh`, run in a `mktemp -d` npm folder). The plugin ships no `node_modules`.
@@ -394,7 +394,7 @@ The diff view is Monaco's `DiffEditor`, one per file. Each file keeps a track as
 
 ### Screenshots without Orca
 
-`scripts/shots/` (dev only, not part of the plugin) runs the real editor bundle in headless Chrome against a stubbed frame API and a recorded PR (`gh-stub.js`, `sandbox-pr1.rec.json`), driven with trusted CDP input. Output goes to `.shots/` in the checkout (gitignored). It serves only the page's files (`scripts/shots/`, `.shots/`, `vendor/`, `examples/`) on a free loopback port and Chrome picks its own debugging port, so several worktrees can run it at once.
+`scripts/shots/` (dev only, not part of the plugin) runs the real editor bundle in headless Chrome against a stubbed frame API and a recorded PR (`gh-stub.js`, `sandbox-pr1.rec.json`), driven with trusted CDP input. Output goes to `.shots/` in the checkout (gitignored). It serves only the page's files (`scripts/shots/`, `.shots/`, `vendor/`, `examples/` and `src/build.mjs`) on a free loopback port and Chrome picks its own debugging port, so several worktrees can run it at once.
 
 ```sh
 sh scripts/shots/build.sh                          # bundles editor/frame.ts into .shots/main.js; rerun after editor changes
@@ -415,9 +415,9 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 ## Parallel development
 
-The agent rules (checks, rebasing, PRs, shots) are in [AGENTS.md](../AGENTS.md). One worktree per task, each on its own branch with a PR into `main`. A new worktree runs `orca plugin types .` from `orca.yaml` and agents wait for it (`setupAgentStartupPolicy: wait-for-setup`), so `sh scripts/check.sh` works at once; use `scripts/shots/` for anything visual.
+The agent rules (checks, rebasing, PRs, shots) are in [AGENTS.md](../AGENTS.md). One worktree per task, each on its own branch with a PR into `main`. A new worktree generates Orca types and the dev copy from `orca.yaml` and agents wait for it (`setupAgentStartupPolicy: wait-for-setup`), so `sh scripts/check.sh` works at once; use `scripts/shots/` for anything visual.
 
-Only the main checkout is loaded in Orca. The dev plugin key `local.verdict` is the same for every folder, so the last folder loaded wins, and `~/.verdict/mcp-server` (the path every agent's MCP entry reads) is one per machine. Never run `orca plugin dev load` (or `dev watch`) from a task worktree: it would swap the plugin and MCP server everyone is using to that branch. Live checks in Orca happen on `main` after the PR is merged.
+Verdict Dev uses the key `local.verdict-dev` and can run next to an installed Verdict. All development copies share that key and the pointer at `~/.verdict-dev/mcp-server`, so load only the owner’s copy. Live checks in Orca happen on `main` after the PR is merged.
 
 `orca plugin validate` checks host calls only in the first 64 files the entries load (it does not follow a folder import such as `./cursor`), and the repo is at that limit: `src/validate.test.ts` fails on the warning. A change that adds a loaded file folds a small helper into its neighbour instead.
 

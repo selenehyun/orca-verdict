@@ -1,9 +1,10 @@
+import { REVIEW_EXT, MCP_NAME } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { parseReview, serializeReview } from './format'
 
-const v1 = readFileSync(new URL('./fixtures/v1.orcareview', import.meta.url), 'utf8')
-const sample = readFileSync(new URL('../examples/sample.orcareview', import.meta.url), 'utf8')
+const v1 = readFileSync(new URL(`./fixtures/v1${REVIEW_EXT}`, import.meta.url), 'utf8')
+const sample = readFileSync(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8')
 
 test('loads a v1 file as v4: open, undecided, empty threads and notes', () => {
   const r = parseReview(v1)
@@ -47,7 +48,7 @@ test('points at each invalid field, including v2 ones', () => {
   assert.equal(r.ok, false)
   if (r.ok) return
   for (const e of [
-    '$.version: this file was written by a newer Verdict (format 5); this one reads up to 4. Update the plugin, then restart the agent session (or reconnect its verdict MCP server) to load the current tools.',
+    `$.version: this file was written by a newer Verdict (format 5); this one reads up to 4. Update the plugin, then restart the agent session (or reconnect its ${MCP_NAME} MCP server) to load the current tools.`,
     '$.status: expected one of open, submitted, fixing, done',
     "findings[0].severity: expected a level id (a short word, such as one of the review's scale)",
     'findings[1].file: "nope.ts" is not one of files[].path',

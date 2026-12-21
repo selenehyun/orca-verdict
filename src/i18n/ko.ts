@@ -1,3 +1,4 @@
+import { REVIEW_EXT, MCP_NAME } from '../build.mjs'
 import type { Catalog } from '../i18n'
 
 /** Korean: design/copy-v1.md (해요체, 명사형 버튼, no -ㅁ endings), except severity labels (the review's scale). */
@@ -36,7 +37,7 @@ export const ko: Catalog = {
   'handoff.notTyped': 'Orca가 에이전트 터미널에 입력을 받지 않았어요',
   'handoff.agentBusy': "리뷰를 쓴 에이전트가 터미널에서 답을 기다리고 있어 전달하지 못했어요",
   'handoff.agentBusyWait': "리뷰를 쓴 에이전트가 터미널에서 답을 기다리고 있어요. 답하면 전달할게요",
-  'handoff.noFile': '열린 워크스페이스에서 이 리뷰와 제목·지적이 같은 .orcareview 파일을 찾지 못했어요',
+  'handoff.noFile': `열린 워크스페이스에서 이 리뷰와 제목·지적이 같은 ${REVIEW_EXT} 파일을 찾지 못했어요`,
   'handoff.choose': "이 리뷰가 파일 {n}개에 있어요. 이 탭이 연 파일을 고르세요. Verdict는 고른 파일만 읽고 써요",
   'handoff.olderTab': '이 탭은 이전 버전의 Verdict라 요청을 새 인계와 구별할 수 없어요. 탭을 다시 불러온 뒤 보내거나 다시 요청하세요',
   'handoff.notThisFile': '디스크의 리뷰 파일이 이 탭에 열린 내용과 달라요. 그사이 바뀌었거나 옮겨졌어요({files}). 탭을 저장하거나 잠시 뒤 다시 시도하세요',
@@ -654,7 +655,7 @@ export const ko: Catalog = {
   'agent.sentCard': "{agent}에게 보냈습니다. 답은 이 지적의 스레드로 옵니다.",
   'agent.sentTerminal': "{agent}에게 보냈습니다. 답은 터미널에 옵니다. 에이전트 버튼을 눌러 보세요.",
   'ask.waiting': "에이전트가 답하는 중… ",
-  'ask.late': "아직 여기로 답이 오지 않았어요. 세션에 Verdict MCP 도구가 없으면 답은 터미널에 있어요.",
+  'ask.late': `아직 여기로 답이 오지 않았어요. 세션에 ${MCP_NAME} MCP 도구가 없으면 답은 터미널에 있어요.`,
   'ask.lateRestart': "아직 여기로 답이 오지 않았어요. 이 세션은 여기로 답하는 Verdict 도구(review_reply)가 생기기 전에 시작됐을 수 있어요. 그렇다면 답은 터미널에 있고, 세션을 다시 시작하면 다음부터 여기로 와요.",
   'ask.aboutThread': "이 스레드에 대한 질문",
   'ask.toSession': "세션에서 보기",

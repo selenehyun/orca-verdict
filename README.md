@@ -124,9 +124,13 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 
 ## How the MCP server is found
 
-Orca starts a plugin's MCP server with the manifest's `command` and `args`, unchanged, in the agent's working directory. It does not fill in the plugin's folder. So each time Verdict's worker starts, it writes the absolute path of its `mcp/server.mjs` to `~/.verdict/mcp-server`. The manifest's `node -e` launcher reads that file. If the file is missing, the launcher exits with a message that tells you to enable the plugin once. If you install Verdict in more than one place, the copy that started last is the one used.
+Orca starts a plugin's MCP server with the manifest's `command` and `args`, unchanged, in the agent's working directory. It does not fill in the plugin's folder. So each time Verdict's worker starts, it writes the absolute path of its `mcp/server.mjs` to `~/.verdict/mcp-server`. The manifest's `node -e` launcher reads that file. If the file is missing, the launcher exits with a message that tells you to enable the plugin once. Verdict Dev uses its own pointer at `~/.verdict-dev/mcp-server`.
 
-## Develop
+## Developing Verdict
+
+Run `node scripts/dev.mjs` and then `orca plugin dev reload <repo>/.dev-plugin`. Workspace setup builds the copy once. Use `node scripts/dev.mjs --watch` to mirror edits into it.
+
+Verdict Dev runs alongside Verdict with `.devorcareview` files, the `verdict-dev` MCP server, and `Mod+Alt+Shift+G`. It keeps a separate decision ledger and leaves PR auto-open off by default.
 
 There is no build step for the worker or the editor. Two bundles are committed: the MCP server (`scripts/build-mcp.sh`) and Monaco (`scripts/vendor-monaco.sh`).
 

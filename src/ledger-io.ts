@@ -1,6 +1,7 @@
 /** The decision ledger on disk and the git questions it asks. Node only: the worker and the MCP server. */
+import { REVIEW_EXT, LEDGER_PREFIX } from './build.mjs'
 import { createHash } from 'node:crypto'
-import { appendFile, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { appendFile, lstat, mkdir, readdir, readFile, realpath } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { writeAtomic } from './ask-reply'
 import { compareSaid, decidedAt, handedOver, type Said, time, unchanged } from './decisions'
@@ -40,7 +41,7 @@ export function excludeReviews(root: string, log: (m: string) => void = (m) => c
 async function addExclude(root: string): Promise<void> {
   const [out, prefix] = await Promise.all([git(root, ['rev-parse', '--git-path', 'info/exclude']), git(root, ['rev-parse', '--show-prefix'])].map((p) => p.then((s) => s.replace(/\r?\n$/, ''), () => undefined)))
   if (!out || prefix === undefined) return
-  // The folder itself already ignored by any rule (.orca/, a .gitignore, an earlier run): nothing to add. `*.orcareview` is not enough: the ledger sits there too.
+  // The folder itself already ignored by any rule (.orca/, a .gitignore, an earlier run): nothing to add. Ignoring the review files alone is not enough: the ledger sits there too.
   if (await git(root, ['check-ignore', '-q', '--no-index', '.orca/reviews/']).then(() => true, () => false)) return
   const file = resolve(root, out)
   const text = await readFile(file, 'utf8').catch(() => '')
@@ -82,7 +83,7 @@ export const ledgerPath = (root: string, branch: string) => join(reviewsDirOf(ro
 export async function readLedger(root: string, branch: string): Promise<Ledger> {
   // Before names were one-to-one, `feature/x` and `feature__x` shared a file: the old name is read only when it holds this branch.
   const own = ledgerPath(root, branch)
-  for (const file of [own, join(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, '__').replace(/^\.+/, '_')}.decisions.json`)]) {
+  for (const file of LEDGER_PREFIX ? [own] : [own, join(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, '__').replace(/^\.+/, '_')}.decisions.json`)]) {
     const l = await ledgerFile(file)
     if (l?.branch === branch) return migrate(root, l)
     if (l && file === own) throw unreadable(file, `it is not the ledger of ${branch}`)
@@ -135,9 +136,9 @@ function takenBack(copies: Review[], e: LedgerEntry): boolean {
 /** Every review in the reviews folder, with its id or else its file name, as a ledger keys it. */
 async function reviewCopies(root: string): Promise<Review[]> {
   const dir = reviewsDirOf(root)
-  const read = (await readdir(dir).catch(() => [] as string[])).filter((n) => n.endsWith('.orcareview')).map(async (name) => {
+  const read = (await readdir(dir, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile() && entry.name.endsWith(REVIEW_EXT)).map(async ({ name }) => {
     const p = parseReview(await readFile(join(dir, name), 'utf8').catch(() => ''))
-    return p.ok ? [{ ...p.review, id: p.review.id ?? name.slice(0, -'.orcareview'.length) }] : []
+    return p.ok ? [{ ...p.review, id: p.review.id ?? name.slice(0, -REVIEW_EXT.length) }] : []
   })
   return (await Promise.all(read)).flat()
 }
@@ -205,15 +206,15 @@ export async function syncedLedger(root: string, branch: string): Promise<Ledger
   const was = folded.get(ledgerPath(root, branch))
   const files = new Map<string, Say>()
   const known: Say[] = []
-  for (const name of (await readdir(dir).catch(() => [])).filter((n) => n.endsWith('.orcareview'))) {
-    const st = await stat(join(dir, name)).catch(() => undefined)
-    const tag = `${name}:${st?.mtimeMs}`
-    if (!st) continue
+  for (const name of (await readdir(dir).catch(() => [])).filter((n) => n.endsWith(REVIEW_EXT))) {
+    const st = await lstat(join(dir, name)).catch(() => undefined)
+    if (!st?.isFile()) continue
+    const tag = `${name}:${st.mtimeMs}`
     let say = was?.at === at ? was.files.get(tag) : undefined
     if (!say) {
       const parsed = parseReview(await readFile(join(dir, name), 'utf8').catch(() => ''))
       if (!parsed.ok) continue
-      const r = { ...parsed.review, id: parsed.review.id ?? name.slice(0, -'.orcareview'.length) }
+      const r = { ...parsed.review, id: parsed.review.id ?? name.slice(0, -REVIEW_EXT.length) }
       const h = r.repo?.head
       // undefined: git could not say (not kept, so the next sync asks again).
       const mine = r.status === 'open' || !h || h === 'HEAD' ? false : (await ledgerBranch(root, { ref: h })) === branch || (/^[0-9a-f]{7,64}$/.test(h) && (await git(root, ['merge-base', h, tip]).then((b) => b.startsWith(h), () => undefined)))
@@ -332,7 +333,7 @@ export const emptyLedger = (branch: string): Ledger => ({ schema: 'orca-review-d
 
 /** A file name for the branch, one per branch (case and length safe): `feature/x` → `feature__x.<hash>.decisions.json`. */
 export const ledgerName = (branch: string) =>
-  `${branch.replace(/[^A-Za-z0-9._-]+/g, '__').replace(/^\.+/, '_').slice(0, 80)}.${createHash('sha256').update(branch).digest('hex').slice(0, 12)}.decisions.json`
+  `${LEDGER_PREFIX}${branch.replace(/[^A-Za-z0-9._-]+/g, '__').replace(/^\.+/, '_').slice(0, 80)}.${createHash('sha256').update(branch).digest('hex').slice(0, 12)}.decisions.json`
 
 type Decided = Pick<Review, 'id' | 'title' | 'findings' | 'handoff' | 'delivering'>
 /** The decisions handed over (handedOver, as the agent is told them) that a ledger keeps: dismissals and options picked (accepting is not a decision to remember). */

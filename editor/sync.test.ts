@@ -1,3 +1,4 @@
+import { REVIEW_EXT } from '../src/build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, mockEditorHost, test } from 'orca/testing'
 import { reduce } from '../src/decisions'
@@ -5,7 +6,7 @@ import { parseReview, serializeReview, type ParseResult, type Review } from '../
 import { mergeReview, sameReview } from '../src/merge'
 import { dropSubmission, giveBack, hideShown, holdSubmission, revertToDisk, sameAsShown, start, submitOnto, submitting, withSubmission } from './sync'
 
-const text = readFileSync(new URL('../examples/sample.orcareview', import.meta.url), 'utf8')
+const text = readFileSync(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8')
 const at = '2026-12-17T10:00:00Z'
 const parse = (t: string | undefined): Review => {
   const r = parseReview(t ?? '')

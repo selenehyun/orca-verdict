@@ -1,13 +1,14 @@
 // Answers to the inline box's 질문, by question id: the agent writes one with the MCP tool review_reply, the
 // editor takes it through the worker (ask.replies) and shows it under the selected lines. A plugin cannot
 // read a session's output, so the answer comes back through a file, one per question, per machine.
+import { DATA_DIR } from './build.mjs'
 import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 export type Reply = { text: string; at: string }
 export const ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
-export const repliesDir = (home: string) => join(home, '.verdict', 'replies')
+export const repliesDir = (home: string) => join(home, DATA_DIR, 'replies')
 
 // Here, not in ledger-io: the MCP server's entry imports this file and stays free of the rest.
 /** A tmp file of its own, renamed over `file`: a reader never sees half a file, two writers never move each other's
@@ -53,7 +54,7 @@ export async function takeReplies(home: string, ids: string[]): Promise<Record<s
 }
 
 /** The director's traces (directorTrace), outside every checkout. */
-export const tracesDir = (home: string) => join(home, '.verdict', 'traces')
+export const tracesDir = (home: string) => join(home, DATA_DIR, 'traces')
 /** A trace as directorTrace names it, or one writeAtomic never finished. */
 const TRACE = /^\.?director-.+-[0-9a-f]{8}-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.json(\.[0-9a-f-]{36}\.tmp)?$/
 /** Replies (taken or not: takeReplies leaves them) older than `maxAgeMs` go, session records and traces after 30 times that.
@@ -73,7 +74,7 @@ export async function sweep(home: string, now = Date.now(), maxAgeMs = 24 * 3600
 
 // Which Verdict tools each agent session's MCP server listed (by its session id). A server started before
 // review_reply existed never writes one, so its session cannot answer in place until it is restarted.
-export const sessionsDir = (home: string) => join(home, '.verdict', 'sessions')
+export const sessionsDir = (home: string) => join(home, DATA_DIR, 'sessions')
 export async function recordSession(home: string, sessionId: string, tools: string[]): Promise<void> {
   if (!ASK_ID_RE.test(sessionId)) return
   await mkdir(sessionsDir(home), { recursive: true })

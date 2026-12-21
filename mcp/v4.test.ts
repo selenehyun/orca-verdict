@@ -1,5 +1,6 @@
 // review_create's v4 checks (basis, quote, summary, edits, soft warnings), the decision ledger, imports
 // and explained fix hunks, against real throwaway git repos.
+import { REVIEW_EXT } from '../src/build.mjs'
 import { writeFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -408,7 +409,7 @@ test('a ledger that cannot be read is never replaced; a review that cannot be wr
   await chmod(dirname(file), 0o500)
   const err = await call(root, 'review_create', { id: 'r3', title: 'X', repo: REPO, findings: [caps()] }).then(() => '', (e: Error) => e.message)
   await chmod(dirname(file), 0o700)
-  assert.match(err, /r3\.orcareview could not be written: EACCES/)
+  assert.match(err, new RegExp(`r3${REVIEW_EXT.replace('.', '\\.')} could not be written: EACCES`))
 })
 
 test('a re-review keeps the previous review’s id for the same finding', async () => {
@@ -502,7 +503,7 @@ test('attach_fix: every hunk needs the finding it serves or a reason; a reason a
   assert.match(err, /fix of caps: src\/a.ts @@ -4,0 \+5 @@ \(new lines 5-5\)/)
   const out = await call(root, 'review_attach_fix', { read: now(), id: 'r1', fixes: [{ findingId: 'caps', hunks, changes: [{ line: 2, findingId: 'caps' }, { line: 5, reason: 'ten을 미리 추가' }] }] })
   assert.match(out.warnings![0], /serves no finding/)
-  const fix = (await read(join(root, '.orca/reviews/r1.orcareview'))).findings[0].fix!
+  const fix = (await read(join(root, `.orca/reviews/r1${REVIEW_EXT}`))).findings[0].fix!
   assert.deepEqual(fix.notes, [{ findingId: 'caps' }, { reason: 'ten을 미리 추가' }])
   const { looseHunks } = await import('../src/decisions')
   assert.deepEqual(looseHunks(fix), [1])
