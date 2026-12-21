@@ -1,3 +1,4 @@
+import { REVIEW_EXT, MCP_NAME } from '../build.mjs'
 /** The source catalog: every UI string, in English. Other locales translate these keys one to one
  *  (src/i18n/i18n.test.ts checks keys and placeholders). Terms: src/i18n/GLOSSARY.md. */
 export const en = {
@@ -37,7 +38,7 @@ export const en = {
   'handoff.notTyped': "Orca didn't take the text in the agent's terminal",
   'handoff.agentBusy': "The agent that wrote the review is waiting for an answer in its terminal, so it wasn't handed over",
   'handoff.agentBusyWait': "The agent that wrote the review is waiting for an answer in its terminal. It's handed over once that's answered",
-  'handoff.noFile': "No .orcareview file with this review's title and findings was found in the open workspaces",
+  'handoff.noFile': `No ${REVIEW_EXT} file with this review's title and findings was found in the open workspaces`,
   'handoff.choose': "{n, plural, one {This review is in # file} other {This review is in # files}}. Choose the one this tab has open; Verdict reads and writes only that file",
   'handoff.olderTab': 'This tab is from an older Verdict, so its request cannot be told apart from a new hand-off. Reload the tab, then send or ask again',
   'handoff.notThisFile': 'The review file on disk is not the text this tab has open: it changed or moved since ({files}). Save the tab, or wait a moment, then try again',
@@ -666,7 +667,7 @@ export const en = {
   'agent.sentCard': "Sent to {agent}. Its answer comes into this finding's thread.",
   'agent.sentTerminal': "Sent to {agent}. It answers in its terminal: press the agent button to read it.",
   'ask.waiting': "The agent is answering… ",
-  'ask.late': "No answer here yet. If its session has no Verdict MCP tools, the answer is in its terminal.",
+  'ask.late': `No answer here yet. If its session has no ${MCP_NAME} MCP tools, the answer is in its terminal.`,
   'ask.lateRestart': "No answer here yet. This session may have started before Verdict had the tool that answers here (review_reply): its answer is then in the terminal, and a restarted session answers here.",
   'ask.aboutThread': "Question about this thread",
   'ask.toSession': "View in session",

@@ -2,6 +2,7 @@
  *  Built into mcp/server.mjs with esbuild (see README); Orca starts that file with `node`.
  *  An agent session keeps this process for hours: the tools live in mcp/tools.mjs (its own bundle) and are
  *  imported again whenever that file changes, so a long session always runs the current tools and format. */
+import { MCP_NAME } from '../src/build.mjs'
 import { createInterface } from 'node:readline'
 import { stat } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
@@ -38,7 +39,7 @@ async function handle(msg: Msg): Promise<void> {
       return reply(id, {
         protocolVersion: typeof params?.protocolVersion === 'string' ? params.protocolVersion : '2025-06-18',
         capabilities: { tools: {} },
-        serverInfo: { name: 'verdict', version: VERSION },
+        serverInfo: { name: MCP_NAME, version: VERSION },
         // Short on purpose: every session pays for these; the full guide is the review_guide tool.
         instructions:
           'Verdict is a code review inbox in Orca: you write findings on a diff, the person decides on each in Orca, you answer and fix. Call review_guide before your first Verdict step, even when a prompt names another tool, and again when its text is no longer in your context. Order: review_get_ledger, then review_create or review_import, tell the person to open it in Orca, poll review_get_decisions and review_get_explain_requests, and once submitted fix accepted findings and call review_attach_fix. When a Verdict prompt names a tool, call that tool.'

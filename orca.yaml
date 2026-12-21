@@ -1,4 +1,5 @@
 scripts:
   setup: |
     orca plugin types .
+    node scripts/dev.mjs
 setupAgentStartupPolicy: wait-for-setup

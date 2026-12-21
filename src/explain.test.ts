@@ -1,3 +1,4 @@
+import { REVIEW_EXT } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { liftLiveSteps, openRequests, questionLabel, repeatOf, verifyPlace, walkStops } from './explain'
@@ -8,7 +9,7 @@ import { setLocale, text as shown } from './i18n'
 setLocale('ko')
 const reasonOf = (c: { ok: boolean; reason?: string }) => (c.ok ? 'ok' : shown(c.reason))
 
-const parsed = parseReview(readFileSync(new URL('../examples/sample.orcareview', import.meta.url), 'utf8'))
+const parsed = parseReview(readFileSync(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8'))
 if (!parsed.ok) throw new Error(parsed.errors.join('\n'))
 const review = parsed.review
 const finding = (id: string) => review.findings.find((f) => f.id === id)!

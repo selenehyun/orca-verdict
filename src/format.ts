@@ -1,5 +1,6 @@
-/** The `.orcareview` document format (v4, reads v1 to v3) and its validator. Pure: no DOM, no `orca`, no Node.
+/** The review document format (v4, reads v1 to v3) and its validator. Pure: no DOM, no `orca`, no Node.
  *  Shared by the editor, the worker and the MCP server. */
+import { MCP_NAME } from './build.mjs'
 import { type AgentUsage, agentUsageOf } from './cost'
 import { type AgentChecks, checksOf } from './checks'
 import { liftLiveSteps } from './explain'
@@ -329,7 +330,7 @@ export function parseReview(text: string): ParseResult {
   if (!isObj(data)) return { ok: false, errors: ['The document must be a JSON object.'], text }
   const version = data.version ?? 1
   if (typeof version === 'number' && version > FORMAT_VERSION)
-    err(`$.version: this file was written by a newer Verdict (format ${version}); this one reads up to ${FORMAT_VERSION}. Update the plugin, then restart the agent session (or reconnect its verdict MCP server) to load the current tools.`)
+    err(`$.version: this file was written by a newer Verdict (format ${version}); this one reads up to ${FORMAT_VERSION}. Update the plugin, then restart the agent session (or reconnect its ${MCP_NAME} MCP server) to load the current tools.`)
   else if (![1, 2, 3, FORMAT_VERSION].includes(version as number)) err(`$.version: expected 1 to ${FORMAT_VERSION}, got ${JSON.stringify(version)}`)
   const title = str(data, 'title', '$')
   const summary = str(data, 'summary', '$', true) ?? ''

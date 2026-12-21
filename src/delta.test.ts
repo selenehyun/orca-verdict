@@ -1,4 +1,5 @@
 // "마지막으로 본 이후" and fix verdicts (src/decisions.ts) and the header checks (src/checks.ts).
+import { REVIEW_EXT } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { checkSummary, checksOf, ghChecks } from './checks'
@@ -8,7 +9,7 @@ import { parseReview, serializeReview, type Review, type ReviewFile } from './fo
 import { resend, roundDone, submissionKey, unfixed } from './decisions'
 
 const load = (): Review => {
-  const r = parseReview(readFileSync(new URL('../examples/sample-30.orcareview', import.meta.url), 'utf8'))
+  const r = parseReview(readFileSync(new URL(`../examples/sample-30${REVIEW_EXT}`, import.meta.url), 'utf8'))
   if (!r.ok) throw new Error(r.errors.join('\n'))
   return r.review
 }

@@ -1,3 +1,4 @@
+import { REVIEW_EXT } from './build.mjs'
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -23,7 +24,7 @@ const exclude = (root: string) => readFile(join(root, '.git', 'info', 'exclude')
 /** What `git status` lists once a review file is written in `ws`. */
 const statusWithReview = async (ws: string) => {
   await mkdir(join(ws, '.orca', 'reviews'), { recursive: true })
-  await writeFile(join(ws, '.orca', 'reviews', 'a.orcareview'), '{}')
+  await writeFile(join(ws, '.orca', 'reviews', `a${REVIEW_EXT}`), '{}')
   return (await git(ws, 'status', '--porcelain', '-uall')).trim()
 }
 const cleanup = () => Promise.all(temps.splice(0).map((d) => rm(d, { recursive: true, force: true })))
@@ -60,9 +61,9 @@ test('excludeReviews: keeps other content, adds a trailing newline, and adds not
 test('excludeReviews: a rule for review files only does not cover the ledger beside them', async () => {
   try {
     const root = await repo()
-    await writeFile(join(root, '.git', 'info', 'exclude'), '*.orcareview\n')
+    await writeFile(join(root, '.git', 'info', 'exclude'), `*${REVIEW_EXT}\n`)
     await excludeReviews(root)
-    assert.equal(await exclude(root), '*.orcareview\n.orca/reviews/\n')
+    assert.equal(await exclude(root), `*${REVIEW_EXT}\n.orca/reviews/\n`)
   } finally {
     await cleanup()
   }
@@ -76,13 +77,13 @@ test('excludeReviews: a linked worktree writes the shared exclude; a subfolder g
     await git(root, 'worktree', 'add', '-q', wt)
     await excludeReviews(wt)
     assert.ok((await exclude(root)).split('\n').includes('.orca/reviews/'))
-    await writeFile(join(wt, 'x.orcareview'), '{}')
-    assert.equal(await statusWithReview(wt), '?? x.orcareview')
+    await writeFile(join(wt, `x${REVIEW_EXT}`), '{}')
+    assert.equal(await statusWithReview(wt), `?? x${REVIEW_EXT}`)
     const sub = join(wt, 'packages', 'app')
     await mkdir(sub, { recursive: true })
     await excludeReviews(sub)
     assert.ok((await exclude(root)).endsWith('\npackages/app/.orca/reviews/\n'))
-    assert.equal(await statusWithReview(sub), '?? x.orcareview')
+    assert.equal(await statusWithReview(sub), `?? x${REVIEW_EXT}`)
     await git(root, 'worktree', 'remove', '--force', wt)
     const plain = await temp('plain')
     await excludeReviews(plain, () => assert.fail('a plain folder logs nothing'))
@@ -100,7 +101,7 @@ test('a review of refs/heads/feature uses the feature ledger, also for a review 
     const dir = join(root, '.orca', 'reviews')
     await mkdir(dir, { recursive: true })
     const review = { version: 4, id: 'r1', title: 'R', status: 'submitted', repo: { base: 'main', head: 'refs/heads/feature' }, files: [{ path: 'a.ts' }], notes: [], findings: [{ id: 'f1', severity: 'major', file: 'a.ts', line: 1, title: 'T', message: 'M', thread: [], decision: { state: 'dismissed', reason: 'false-positive', at: '2026-01-01T00:00:00.000Z', submitted: true } }] }
-    await writeFile(join(dir, 'r1.orcareview'), JSON.stringify(review))
+    await writeFile(join(dir, `r1${REVIEW_EXT}`), JSON.stringify(review))
     assert.deepEqual((await syncedLedger(root, 'feature')).entries.map((e) => e.id), ['r1/f1'])
   } finally {
     await cleanup()
@@ -121,13 +122,13 @@ test('an older full-name and doubled-prefix ledger merge into the branch’s own
     await ledger('refs/heads/refs/heads/feature', [entry('r4/f4', '2026-01-01T00:00:00Z', 'doubled')])
     // r3's review was since accepted and sent: its dismissal was taken back.
     const r3 = { version: 4, id: 'r3', title: 'R', status: 'submitted', repo: { base: 'main', head: 'feature' }, files: [{ path: 'a.ts' }], notes: [], findings: [{ id: 'f3', severity: 'major', file: 'a.ts', line: 1, title: 'T', message: 'M', thread: [], decision: { state: 'accepted', at: '2026-01-02T00:00:00.000Z', submitted: true } }] }
-    await writeFile(join(dir, 'r3.orcareview'), JSON.stringify(r3))
+    await writeFile(join(dir, `r3${REVIEW_EXT}`), JSON.stringify(r3))
     const l = await readLedger(root, 'feature')
     assert.deepEqual(l.entries.map((e) => `${e.id} ${e.text}`), ['r1/f1 old newer', 'r5/f5 own', 'r2/f2 old', 'r4/f4 doubled'])
     assert.deepEqual(l.migrated, ['refs/heads/feature', 'refs/heads/refs/heads/feature'])
     // Its take-back is kept with the merge: once only an older copy of r3 is left, the dismissal stays out.
     const old = parseReview(JSON.stringify({ ...r3, findings: [{ ...r3.findings[0], decision: { state: 'dismissed', reason: 'intended', at: '2026-01-01T00:00:00Z', submitted: true } }] }))
-    await rm(join(dir, 'r3.orcareview'))
+    await rm(join(dir, `r3${REVIEW_EXT}`))
     assert.ok(old.ok && (await recordDecisions(root, old.review)).added === 0)
     // Merged once: an entry dropped from the branch's ledger since does not come back from the old file.
     await writeFile(ledgerPath(root, 'feature'), JSON.stringify({ ...l, entries: l.entries.filter((e) => e.id !== 'r2/f2') }))
@@ -148,8 +149,8 @@ test('a stale copy of a review never brings back a dismissal the person took bac
     const dismissed = (day: number) => ({ decision: { state: 'dismissed', reason: 'intended', at: `2026-01-0${day}T00:00:00Z`, submitted: true } })
     const accepted = (day: number) => ({ decision: { state: 'accepted', at: `2026-01-0${day}T00:00:00Z`, submitted: true } })
     const put = async (now: object, copy: object) => {
-      await writeFile(join(dir, 'r1.orcareview'), review(now))
-      await writeFile(join(dir, 'a-copy.orcareview'), review(copy))
+      await writeFile(join(dir, `r1${REVIEW_EXT}`), review(now))
+      await writeFile(join(dir, `a-copy${REVIEW_EXT}`), review(copy))
     }
     const ids = async () => (await syncedLedger(root, 'feature')).entries.map((e) => `${e.id} ${e.at.slice(8, 10)}`)
     await put(dismissed(1), dismissed(1))
@@ -157,23 +158,23 @@ test('a stale copy of a review never brings back a dismissal the person took bac
     await put(accepted(2), dismissed(1))
     assert.deepEqual(await ids(), [])
     assert.deepEqual(await ids(), [], 'nor on the next sync, with both files already read')
-    await rm(join(dir, 'r1.orcareview'))
+    await rm(join(dir, `r1${REVIEW_EXT}`))
     assert.deepEqual(await ids(), [], 'nor once only the old copy is left')
     // The first sync ever already keeps the take-back, with no entry of it to drop.
     await put(accepted(2), dismissed(1))
     await rm(ledgerPath(root, 'feature'))
     assert.deepEqual(await ids(), [])
-    await rm(join(dir, 'r1.orcareview'))
+    await rm(join(dir, `r1${REVIEW_EXT}`))
     assert.deepEqual(await ids(), [])
     // Three copies: one never decided does not hide when the decision was taken back.
     await rm(ledgerPath(root, 'feature'))
     assert.deepEqual(await ids(), ['r1/f1 01'])
     await put({}, accepted(2))
-    await writeFile(join(dir, 'z-old.orcareview'), review(dismissed(1)))
+    await writeFile(join(dir, `z-old${REVIEW_EXT}`), review(dismissed(1)))
     assert.deepEqual(await ids(), [])
-    await rm(join(dir, 'a-copy.orcareview'))
+    await rm(join(dir, `a-copy${REVIEW_EXT}`))
     assert.deepEqual(await ids(), [])
-    await rm(join(dir, 'z-old.orcareview'))
+    await rm(join(dir, `z-old${REVIEW_EXT}`))
     // Put back to undecided by undo: the time of the undo counts.
     await put({ undoneAt: '2026-01-04T00:00:00Z' }, dismissed(3))
     assert.deepEqual(await ids(), [])

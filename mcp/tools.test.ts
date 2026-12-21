@@ -1,3 +1,4 @@
+import { REVIEW_EXT } from '../src/build.mjs'
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -34,7 +35,7 @@ const FINDINGS = [
 test('the whole loop: create from git, human decides, read back, answer, attach fix', async () => {
   const { root, git } = await repo()
   const created = await call(root, 'review_create', { id: 'r1', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: FINDINGS })
-  assert.equal(created.path, join(root, '.orca/reviews/r1.orcareview'))
+  assert.equal(created.path, join(root, `.orca/reviews/r1${REVIEW_EXT}`))
   const file = created.path as string
   let r = parseReview(await readFile(file, 'utf8'))
   assert.ok(r.ok)
@@ -148,23 +149,23 @@ test('rejects path traversal, links and bad input', async () => {
   for (const id of ['../evil', 'a/b', '.hidden', '', 'x'.repeat(81)])
     await assert.rejects(call(root, 'review_create', { ...base, id }), /id:/)
   await assert.rejects(call(root, 'review_get_decisions', { id: '../../etc/passwd' }), /id:/)
-  await assert.rejects(call(root, 'review_get_decisions', { path: join(outside, 'ok.orcareview') }), /inside the workspace/)
+  await assert.rejects(call(root, 'review_get_decisions', { path: join(outside, `ok${REVIEW_EXT}`) }), /inside the workspace/)
   // A review file elsewhere in the workspace is fine by path; a link there to outside is not.
   await mkdir(join(root, 'examples'))
-  await writeFile(join(root, 'examples/ok.orcareview'), await readFile(join(root, '.orca/reviews/ok.orcareview'), 'utf8'))
-  assert.equal((await call(root, 'review_get_decisions', { path: join(root, 'examples/ok.orcareview') })).path, join(root, 'examples/ok.orcareview'))
-  await writeFile(join(outside, 'ok.orcareview'), await readFile(join(root, '.orca/reviews/ok.orcareview'), 'utf8'))
-  await symlink(join(outside, 'ok.orcareview'), join(root, 'examples/out.orcareview'))
-  await assert.rejects(call(root, 'review_get_decisions', { path: join(root, 'examples/out.orcareview') }), /not a link/)
+  await writeFile(join(root, `examples/ok${REVIEW_EXT}`), await readFile(join(root, `.orca/reviews/ok${REVIEW_EXT}`), 'utf8'))
+  assert.equal((await call(root, 'review_get_decisions', { path: join(root, `examples/ok${REVIEW_EXT}`) })).path, join(root, `examples/ok${REVIEW_EXT}`))
+  await writeFile(join(outside, `ok${REVIEW_EXT}`), await readFile(join(root, `.orca/reviews/ok${REVIEW_EXT}`), 'utf8'))
+  await symlink(join(outside, `ok${REVIEW_EXT}`), join(root, `examples/out${REVIEW_EXT}`))
+  await assert.rejects(call(root, 'review_get_decisions', { path: join(root, `examples/out${REVIEW_EXT}`) }), /not a link/)
   await symlink(outside, join(root, 'linked'))
-  await assert.rejects(call(root, 'review_get_decisions', { path: join(root, 'linked/ok.orcareview') }), /inside the workspace/)
-  await assert.rejects(call(root, 'review_get_decisions', { path: join(root, '.orca/reviews/../../ok.orcareview') }), /must be a file in|does not exist/)
-  await assert.rejects(call(root, 'review_get_decisions', { path: 'relative/ok.orcareview' }), /absolute/)
+  await assert.rejects(call(root, 'review_get_decisions', { path: join(root, `linked/ok${REVIEW_EXT}`) }), /inside the workspace/)
+  await assert.rejects(call(root, 'review_get_decisions', { path: join(root, `.orca/reviews/../../ok${REVIEW_EXT}`) }), /must be a file in|does not exist/)
+  await assert.rejects(call(root, 'review_get_decisions', { path: `relative/ok${REVIEW_EXT}` }), /absolute/)
   await assert.rejects(call(root, 'review_get_decisions', { workspace: 'relative', id: 'ok' }), /absolute path/)
   await assert.rejects(call(root, 'review_get_decisions', { id: 'missing' }), /not found/)
   // A review file that is a link to somewhere else is refused.
-  await writeFile(join(outside, 'secret.orcareview'), 'secret')
-  await symlink(join(outside, 'secret.orcareview'), join(root, '.orca/reviews/link.orcareview'))
+  await writeFile(join(outside, `secret${REVIEW_EXT}`), 'secret')
+  await symlink(join(outside, `secret${REVIEW_EXT}`), join(root, `.orca/reviews/link${REVIEW_EXT}`))
   await assert.rejects(call(root, 'review_get_decisions', { id: 'link' }), /not a link/)
   // A reviews folder that is a link out of the workspace is refused, for reads and creates.
   const ws2 = await realpath(await mkdtemp(join(tmpdir(), 'review-ws2-')))
@@ -183,7 +184,7 @@ test('parallel writes to one review (an agent’s parallel tool calls) keep ever
   const { root } = await repo()
   await call(root, 'review_create', { id: 'p', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: FINDINGS })
   await Promise.all([call(root, 'review_answer', { id: 'p', findingId: 'caps', text: 'one' }), call(root, 'review_answer', { id: 'p', findingId: 'four', text: 'two' })])
-  const r = parseReview(await readFile(join(root, '.orca/reviews/p.orcareview'), 'utf8'))
+  const r = parseReview(await readFile(join(root, `.orca/reviews/p${REVIEW_EXT}`), 'utf8'))
   assert.ok(r.ok)
   if (r.ok) assert.deepEqual(r.review.findings.map((f) => f.thread.map((e) => e.text)), [['one'], ['two']])
 })
@@ -245,10 +246,10 @@ test('review_attach_fix without a commit records the uncommitted diff against HE
   await writeFile(join(root, 'src/a.ts'), 'one\ntwo\nthree\nfour\n')
   await writeFile(join(root, 'src/b.ts'), 'b\n')
   await assert.rejects(call(root, 'review_attach_fix', { read: now(), id: 'u1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }] }), /not submitted this review yet/)
-  await judge(join(root, '.orca/reviews/u1.orcareview'))
+  await judge(join(root, `.orca/reviews/u1${REVIEW_EXT}`))
   const out = await call(root, 'review_attach_fix', { read: now(), id: 'u1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], status: 'fixing' })
   assert.deepEqual(out.fixed, ['caps'])
-  const r = parseReview(await readFile(join(root, '.orca/reviews/u1.orcareview'), 'utf8'))
+  const r = parseReview(await readFile(join(root, `.orca/reviews/u1${REVIEW_EXT}`), 'utf8'))
   assert.ok(r.ok)
   if (!r.ok) return
   const fix = r.review.findings[0].fix!
@@ -307,10 +308,10 @@ test('review_attach_fix stores the checks the agent ran; a bad one is refused; t
   const { root, git } = await repo()
   await call(root, 'review_create', { id: 'k1', title: 'K', repo: { base: 'main', head: 'feature' }, findings: [FINDINGS[0]] })
   await writeFile(join(root, 'src/a.ts'), 'one\ntwo\nthree\nfour\n')
-  await judge(join(root, '.orca/reviews/k1.orcareview'))
+  await judge(join(root, `.orca/reviews/k1${REVIEW_EXT}`))
   await assert.rejects(call(root, 'review_attach_fix', { read: now(), id: 'k1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], checks: [{ name: 'tsc', status: 'ok' }] }), /checks\[0\]\.status/)
   await call(root, 'review_attach_fix', { read: now(), id: 'k1', fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], checks: [{ name: 'tsc', status: 'pass' }, { name: 'unit', status: 'fail' }] })
-  const r = parseReview(await readFile(join(root, '.orca/reviews/k1.orcareview'), 'utf8'))
+  const r = parseReview(await readFile(join(root, `.orca/reviews/k1${REVIEW_EXT}`), 'utf8'))
   assert.ok(r.ok && r.ok)
   if (!r.ok) return
   assert.match(r.review.checks?.at ?? '', /^\d{4}-\d\d-\d\dT/)

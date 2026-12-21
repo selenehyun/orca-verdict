@@ -1,3 +1,4 @@
+import { REVIEW_EXT } from '../../src/build.mjs'
 // Every image in README.md and orca-plugin.json (the icon aside), drawn from seeded samples in headless Chrome.
 // Run through scripts/docs.mjs: it writes them, or with --check compares them.
 import { execFile, execFileSync } from 'node:child_process'
@@ -15,8 +16,8 @@ const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/M
 const MAX_PIXELS = 10
 
 const SCENES = [
-  { name: 'screenshot', file: 'examples/sample-en.orcareview', ready: 'article.card' },
-  { name: 'pr', file: 'scripts/shots/readme-pr.orcareview', ready: '.gh-thread', env: { GH: 'remote', REC: 'readme-pr.rec.json' } }
+  { name: 'screenshot', file: `examples/sample-en${REVIEW_EXT}`, ready: 'article.card' },
+  { name: 'pr', file: `scripts/shots/readme-pr${REVIEW_EXT}`, ready: '.gh-thread', env: { GH: 'remote', REC: 'readme-pr.rec.json' } }
 ]
 const SHOTS = SCENES.flatMap((s) => ['dark', 'light'].map((theme) => ({ ...s, theme, path: `assets/${s.name}-${theme}.png` })))
 export const IMAGES = SHOTS.map((s) => s.path)

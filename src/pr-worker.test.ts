@@ -1,4 +1,5 @@
 // The worker's PR requests over a real git clone and a fake `gh` on PATH: which PR, which commit, which workspace.
+import { REVIEW_EXT } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { assert, test } from 'orca/testing'
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -45,7 +46,7 @@ test('an Enterprise Managed User PR (owner with _) opens: its review file is wri
   await withGh(prApi('jdoe_acme', '1'.repeat(40), '2'.repeat(40)), async () => {
     const opened: string[] = []
     const rel = await openPullRequest({ log: () => {} } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: root }), openInEditor: async (_ws, r) => void opened.push(r), tabWs: async () => assert.fail('no tab') }, { owner: 'jdoe_acme', repo: 'app', number: 3 }, root)
-    assert.deepEqual(opened, ['.orca/reviews/gh-jdoe_acme-app-3.orcareview'])
+    assert.deepEqual(opened, [`.orca/reviews/gh-jdoe_acme-app-3${REVIEW_EXT}`])
     const read = parseReview(await readFile(join(root, rel), 'utf8'))
     assert.equal(read.ok && read.review.github?.owner, 'jdoe_acme')
   })

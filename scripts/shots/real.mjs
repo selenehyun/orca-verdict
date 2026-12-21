@@ -1,3 +1,4 @@
+import { REVIEW_EXT } from '../../src/build.mjs'
 // Harness only: drives the real editor bundle (real Monaco) in headless Chrome with trusted input
 // (CDP Input.dispatchMouseEvent / dispatchKeyEvent, the same path a person's mouse takes), not synthetic DOM events.
 // node scripts/shots/real.mjs [level] [file] [mode] [scene]   (after scripts/shots/build.sh)
@@ -77,7 +78,7 @@ const server = createServer(async (req, res) => {
   try {
     path = join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname))
     if (path.startsWith(SHOTS + sep)) path = join(OUT, path.slice(SHOTS.length))
-    if (!SERVED.some((d) => path.startsWith(d)) || !statSync(path).isFile()) throw new Error('not a file')
+    if (!(path === join(root, 'src/build.mjs') || SERVED.some((d) => path.startsWith(d))) || !statSync(path).isFile()) throw new Error('not a file')
     body = readFileSync(path)
   } catch {
     return res.writeHead(404).end()
@@ -89,7 +90,8 @@ server.unref()
 const site = `http://127.0.0.1:${server.address().port}/scripts/shots`
 
 const level = process.argv[2] ?? 'quiet'
-const file = process.argv[3] ?? 'sample.orcareview'
+const input = process.argv[3] ?? 'sample'
+const file = extname(input) ? input : input + REVIEW_EXT
 const mode = process.argv[4] ?? 'unified'
 const profile = mkdtempSync(join(tmpdir(), 'rt-'))
 const chrome = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', ...(process.argv[5] === 'readme' ? ['--force-color-profile=srgb', '--disable-lcd-text', '--hide-scrollbars'] : []), '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`, 'about:blank'], { stdio: 'ignore' })
@@ -194,9 +196,9 @@ if (process.argv[5] === 'readme') {
   console.log('DIFFER', differ)
   process.exit(0)
 }
-// GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1.orcareview unified gh <scene>): the recorded
+// GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
-// Evidence label (node real.mjs quiet sample-ex.orcareview unified look <name>): the first finding's lines go
+// Evidence label (node real.mjs quiet sample-ex unified look <name>): the first finding's lines go
 // off screen, the guide waits at the edge, Enter brings them back and the arrival speaks (or does not).
 if (process.argv[5] === 'look') {
   const fs = await import('node:fs')
@@ -432,7 +434,7 @@ if (process.argv[5] === 'gh') {
       await key('ArrowDown', 'ArrowDown'); await sleep(1300) // any input ends an until:input step
     }
   }
-  // PR mode, wired (node real.mjs normal sandbox-pr1.orcareview unified gh start|dwell|compose; REAL_DIRECTOR=1 runs
+  // PR mode, wired (node real.mjs normal sandbox-pr1 unified gh start|dwell|compose; REAL_DIRECTOR=1 runs
   // the real director and claude CLI). start: the idle clock runs on real time, the card comes up 45 s after open
   // (quiet: 90 s); FRAMES=1 saves the idle-to-card moment frame by frame; ACT=click|key|esc then picks row 1,
   // presses 2, or hides it. dwell: cart.ts's hunk held centred for 9 s, then Tab on the remark. compose: the same
@@ -648,7 +650,7 @@ if (process.argv[5] === 'gh') {
     await press('.skills-pop button.primary'); await sleep(600); await shot('waits-timeout')
     console.log('timeout note:', await ev(`[...document.querySelectorAll('.fail-note, .msg-line')].map(e => e.textContent).join(' | ')`))
   }
-  // The diff read after open fails once (NOHUNKS=fail node real.mjs quiet sample.orcareview unified gh diff).
+  // The diff read after open fails once (NOHUNKS=fail node real.mjs quiet sample unified gh diff).
   if (scene === 'diff') {
     await sleep(400); await shot('diff-failed')
     console.log('alerts in file heads at the failure:', await ev(`document.querySelectorAll('.hunk-head [role=alert], .hunk-head[role=alert]').length`))
@@ -659,7 +661,7 @@ if (process.argv[5] === 'gh') {
   }
   // No repo and no hunks: the parser refuses the file, and the error screen says why.
   if (scene === 'norepo') { await sleep(400); await shot('diff-norepo'); console.log('error screen:', await ev(`document.querySelector('.error')?.textContent.trim()`)) }
-  // A hand-off Orca gave up waiting on (node real.mjs quiet sample.orcareview unified gh handoff): what the
+  // A hand-off Orca gave up waiting on (node real.mjs quiet sample unified gh handoff): what the
   // dialog says, and what 확인 finds when nothing landed (the decisions back in the tab).
   if (scene === 'handoff') {
     await ev(`(() => {
@@ -684,7 +686,7 @@ if (process.argv[5] === 'gh') {
   console.log(JSON.stringify(await ev('window.__gh?.writes')), logs.filter((l) => /EXC|rror/.test(l)).join('\n'))
   process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0) // shots.sh and the others go by this status
 }
-// Split-view blank space (node real.mjs active split-wrap.orcareview split stress [rounds]): the owner's case. Toggle
+// Split-view blank space (node real.mjs active split-wrap split stress [rounds]): the owner's case. Toggle
 // unified/split and move with J a few rounds, open the finding on a wrapped line in a mixed hunk, then check that
 // no exception was thrown, the padding does not grow round after round, both sides' shared lines line up, the
 // finding's line and the hunk above it are painted, and the cursor does not say the line is out of view.
@@ -722,7 +724,7 @@ if (process.argv[5] === 'stress') {
   console.log(bad.length ? `FAIL: ${bad.join('; ')}` : `PASS: after ${rounds} rounds of 통합↔분할 and J, the file stayed ${seen.at(-1).height}px tall with ${seen.at(-1).pads} pads, both sides painted and aligned, no exceptions`)
   process.exit(bad.length ? 1 : 0)
 }
-// Explain playback (node real.mjs active sample.orcareview unified explain): the owner's case. The
+// Explain playback (node real.mjs active sample unified explain): the owner's case. The
 // walkthrough's step label is playing; a double-click on code in it must win at once, and the step
 // label must not repeat the step card / claim on screen word for word.
 if (process.argv[5] === 'explain') {
@@ -782,7 +784,7 @@ if (process.argv[5] === 'focus') {
   console.log(`PASS: after ${process.argv[6]} the finding's lines were highlighted at ${first} ms and stayed ${best} ms`)
   process.exit(0)
 }
-// Caption check (node real.mjs active sample.orcareview unified caption): a box marks an area with its
+// Caption check (node real.mjs active sample unified caption): a box marks an area with its
 // reason beside it. Focusing a finding at active highlights its lines with "this range is the finding"; the
 // caption must show, be at most 4 lines, and cover none of the code on screen.
 if (process.argv[5] === 'caption') {
@@ -806,7 +808,7 @@ if (process.argv[5] === 'caption') {
   console.log(`PASS: the box says "${got.text}" beside it (${got.lines} line, ${got.painted} painted lines, no code covered)`)
   process.exit(0)
 }
-// Restart check (node real.mjs active sample.orcareview unified restart [double|drag]): the owner's case. The
+// Restart check (node real.mjs active sample unified restart [double|drag]): the owner's case. The
 // walkthrough's highlight is sweeping over the step's lines; the person double-clicks (or drags) inside that
 // range. Their selection must take over without the highlight (or the step's pointer → highlight) replaying
 // from the start, and one gesture must yield one select response.
@@ -866,7 +868,7 @@ if (process.argv[5] === 'restart') {
   console.log(`PASS: a ${how} inside the sweeping highlight took over without a replay (${forms.join(' → ')}), one response (${inst.join(', ')})`)
   process.exit(0)
 }
-// Popovers and late answers (node real.mjs quiet sample.orcareview unified popup): with each popover and the cursor's menu open
+// Popovers and late answers (node real.mjs quiet sample unified popup): with each popover and the cursor's menu open
 // and the focus dropped on the page, A decides nothing and Esc closes it; a redraw keeps the focus in it. Then an explanation that a
 // check on another finding replaced still lands on its own finding. Exits 1 on the first rule broken.
 if (process.argv[5] === 'popup') {
@@ -1031,7 +1033,7 @@ if (process.argv[5] === 'popup') {
   if (level === 'off') check(!(await ev('window.__opens ?? 0')), 'with the cursor off no director opens')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
-// Tab switch (PERSIST=1 node real.mjs quiet sample.orcareview unified tabswitch <prefix> [outdir]): the owner's
+// Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's
 // case. Orca unmounts a custom editor's frame when another file tab is shown, so coming back is a fresh load
 // with only orca.storage kept: here a reload with the stub's storage kept. The person scrolls the diff and the
 // list, switches away and back; logs each frame's layout until it holds still, and saves frames to outdir.

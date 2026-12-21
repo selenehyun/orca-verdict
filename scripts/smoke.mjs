@@ -1,5 +1,6 @@
 // End-to-end smoke: talks to the bundled MCP server over stdio the way an agent does.
 // node scripts/smoke.mjs   (makes and removes a temp git repo; exits non-zero on failure)
+import { REVIEW_EXT as installedExt } from '../src/build.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,7 +8,10 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 
-const server = fileURLToPath(new URL('../mcp/server.mjs', import.meta.url))
+const dev = process.argv.includes('--dev')
+const plugin = new URL(dev ? '../.dev-plugin/' : '../', import.meta.url)
+const { MCP_NAME, REVIEW_EXT } = await import(new URL('src/build.mjs', plugin))
+const server = fileURLToPath(new URL('mcp/server.mjs', plugin))
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'review-smoke-')))
 const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd: root, encoding: 'utf8' })
 git('init', '-q', '-b', 'main')
@@ -53,7 +57,7 @@ const tool = async (name, args) => {
 
 try {
   const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '0' } })
-  assert.equal(init.result.serverInfo.name, 'verdict')
+  assert.equal(init.result.serverInfo.name, MCP_NAME)
   child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
   const { tools } = (await rpc('tools/list', {})).result
   console.log('tools:', tools.map((t) => t.name).join(', '))
@@ -66,6 +70,12 @@ try {
       { id: 'three', file: 'src/a.ts', line: 3, quote: 'three', severity: 'nit', title: 'A new line nobody asked for ships', summary: 'three', message: 'New line?', suggestion: 'Drop it.', basis: { kind: 'scenario', quote: 'diff → extra line' }, reach: 'observed' }
     ]
   })
+  assert.ok(created.path.endsWith(REVIEW_EXT))
+  if (dev) {
+    const installedPath = join(root, '.orca', 'reviews', created.id + installedExt)
+    writeFileSync(installedPath, readFileSync(created.path))
+    await assert.rejects(tool('review_get_decisions', { path: installedPath }), /expected an absolute .* path/)
+  }
   console.log('created:', created.path)
 
   // Write a handed-over decision and a question into the file exactly as the editor's session would.

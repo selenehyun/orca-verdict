@@ -1,6 +1,6 @@
 // Harness only: the worker's real gh.* requests (src/gh-worker.ts, through the person's gh) on a local port, so
 // the shot page (?live=<port>) reads GitHub itself instead of the recording (writes are not served). Dev use on a sandbox PR only.
-//   sh scripts/shots/live.sh build owner/repo#n out.orcareview   # the PR's review as the remote open builds it
+//   sh scripts/shots/live.sh build owner/repo#n out review file   # the PR's review as the remote open builds it
 //   WS=<clone> sh scripts/shots/live.sh serve 7357              # gh.* for the page; WS: the checkout review's folder
 import { createServer } from 'node:http'
 import { writeFileSync } from 'node:fs'

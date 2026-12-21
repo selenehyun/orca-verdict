@@ -1,4 +1,5 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
+import { REVIEW_EXT, DATA_DIR } from './build.mjs'
 import { textTag, type ReviewFile } from './format'
 import { mkdir, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
@@ -42,7 +43,7 @@ const hostFor = (path: string) =>
 async function bindIn(w: TestWorker, dir: string) {
   const text = JSON.stringify({ version: 4, id: 't', title: 'T', files: [{ path: 'a.ts', hunks: [] }], findings: [] })
   await mkdir(join(dir, '.orca', 'reviews'), { recursive: true })
-  await writeFile(join(dir, '.orca', 'reviews', 't.orcareview'), text)
+  await writeFile(join(dir, '.orca', 'reviews', `t${REVIEW_EXT}`), text)
   await w.request('review.bind', { title: 'T', findingIds: [], id: 't', tags: [textTag(text)] })
 }
 
@@ -110,34 +111,34 @@ test('"open latest review" opens the newest file in the focused workspace', asyn
   cleanup = root
   const dir = join(root, '.orca', 'reviews')
   await mkdir(dir, { recursive: true })
-  await writeFile(join(dir, 'old.orcareview'), '{}')
+  await writeFile(join(dir, `old${REVIEW_EXT}`), '{}')
   const old = new Date(Date.now() - 60_000)
-  await utimes(join(dir, 'old.orcareview'), old, old)
-  await writeFile(join(dir, 'new.orcareview'), '{}')
+  await utimes(join(dir, `old${REVIEW_EXT}`), old, old)
+  await writeFile(join(dir, `new${REVIEW_EXT}`), '{}')
   await writeFile(join(dir, 'notes.txt'), 'x')
   const host = hostFor(root)
   worker = await mountWorker(main, { host })
-  assert.equal(await worker.command('review.openLatest'), `Opened ${join('.orca', 'reviews', 'new.orcareview')}`)
-  assert.deepEqual(host.callsOf('editor.open'), [{ workspaceId: 'ws-1', path: join('.orca', 'reviews', 'new.orcareview') }])
+  assert.equal(await worker.command('review.openLatest'), `Opened ${join('.orca', 'reviews', 'new${REVIEW_EXT}')}`)
+  assert.deepEqual(host.callsOf('editor.open'), [{ workspaceId: 'ws-1', path: join('.orca', 'reviews', `new${REVIEW_EXT}`) }])
   assert.deepEqual(worker.refusals, [])
 })
 
 test('the status item: back to the open review and its next finding; a review outside .orca/reviews; a notice when there is none', async () => {
   const { root } = await makeRepo()
   cleanup = root
-  const sample = await readFile(fileURLToPath(new URL('../examples/sample.orcareview', import.meta.url)), 'utf8')
+  const sample = await readFile(fileURLToPath(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url)), 'utf8')
   const r = JSON.parse(sample)
   await mkdir(join(root, 'examples'), { recursive: true })
-  await writeFile(join(root, 'examples', 'sample.orcareview'), sample)
+  await writeFile(join(root, 'examples', `sample${REVIEW_EXT}`), sample)
   const host = hostFor(root)
   worker = await mountWorker(main, { host })
   // No editor open yet: the newest review anywhere in the focused workspace (examples/ here).
-  assert.equal(await worker.command('review.openLatest'), `Opened ${join('examples', 'sample.orcareview')}`)
+  assert.equal(await worker.command('review.openLatest'), `Opened ${join('examples', 'sample${REVIEW_EXT}')}`)
   // An open editor reported its review: the click goes back to its tab and the next finding.
   await worker.request('review.bind', { title: r.title, findingIds: r.findings.map((f: { id: string }) => f.id), tags: [textTag(sample)] })
   await worker.request('review.status', { text: '리뷰 · 판단 0/7', tone: 'warning', locale: 'ko', review: { title: r.title, findingIds: r.findings.map((f: { id: string }) => f.id), tags: [textTag(sample)] } })
-  assert.equal(await worker.command('review.openLatest'), `Showing ${join('examples', 'sample.orcareview')}`)
-  assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: join('examples', 'sample.orcareview') })
+  assert.equal(await worker.command('review.openLatest'), `Showing ${join('examples', 'sample${REVIEW_EXT}')}`)
+  assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: join('examples', `sample${REVIEW_EXT}`) })
   assert.equal(worker.posts.at(-1)?.event, 'review.focusNext')
   await worker.deactivate()
   // No review anywhere: a visible notice, in the editor's language, saying how to get one.
@@ -351,8 +352,8 @@ test('director: with tracing on, every call is written for the owner only, outsi
     worker = await mountWorker(main, { host })
     await bindIn(worker, root)
     const status = await worker.request('director.open', { brief })
-    const name = status.trace!.slice(join(process.env.HOME, '.verdict', 'traces').length + 1)
-    assert.ok(status.trace!.startsWith(join(process.env.HOME, '.verdict', 'traces')) && name.startsWith(`director-${basename(root)}-`), status.trace)
+    const name = status.trace!.slice(join(process.env.HOME, DATA_DIR, 'traces').length + 1)
+    assert.ok(status.trace!.startsWith(join(process.env.HOME, DATA_DIR, 'traces')) && name.startsWith(`director-${basename(root)}-`), status.trace)
     await worker.request('director.plan', { screen, key: 'k1' })
     const trace = JSON.parse(await readFile(status.trace!, 'utf8'))
     assert.deepEqual([trace.workspace, trace.calls.length, trace.calls[0].event.kind, trace.calls[0].out.cues.length], [root, 1, 'dwell', 2])
@@ -360,8 +361,8 @@ test('director: with tracing on, every call is written for the owner only, outsi
     assert.equal((await stat(status.trace!)).mode & 0o777, 0o600)
     assert.ok(!(await git('status', '--porcelain', '-uall')).includes('director-'))
     // The folder turned into a link to a checkout: nothing is written through it.
-    await rm(join(process.env.HOME, '.verdict', 'traces'), { recursive: true })
-    await symlink(root, join(process.env.HOME, '.verdict', 'traces'))
+    await rm(join(process.env.HOME, DATA_DIR, 'traces'), { recursive: true })
+    await symlink(root, join(process.env.HOME, DATA_DIR, 'traces'))
     await worker.request('director.plan', { screen, key: 'k2' })
     assert.ok(!(await readdir(root)).some((n) => n.includes('director-')))
   } finally {
@@ -386,11 +387,11 @@ test('the open-PR form replaces a checked-in link at its path, never the file it
   cleanup = root
   await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
   await writeFile(join(root, 'outside.txt'), 'keep\n')
-  await symlink(join(root, 'outside.txt'), join(root, '.orca', 'reviews', 'open-pull-request.orcareview'))
+  await symlink(join(root, 'outside.txt'), join(root, '.orca', 'reviews', `open-pull-request${REVIEW_EXT}`))
   worker = await mountWorker(main, { host: hostFor(root) })
-  assert.equal(await worker.command('review.openPr'), `Opened ${join('.orca', 'reviews', 'open-pull-request.orcareview')}`)
+  assert.equal(await worker.command('review.openPr'), `Opened ${join('.orca', 'reviews', 'open-pull-request${REVIEW_EXT}')}`)
   assert.equal(await readFile(join(root, 'outside.txt'), 'utf8'), 'keep\n')
-  assert.equal(await readFile(join(root, '.orca', 'reviews', 'open-pull-request.orcareview'), 'utf8'), '{"verdict":"open-pull-request"}\n')
+  assert.equal(await readFile(join(root, '.orca', 'reviews', `open-pull-request${REVIEW_EXT}`), 'utf8'), '{"verdict":"open-pull-request"}\n')
 })
 
 test('every request that may cross in pieces is joined by its handler before anything else', async () => {

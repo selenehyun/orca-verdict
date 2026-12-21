@@ -1,7 +1,8 @@
+import { REVIEW_EXT } from '../../src/build.mjs'
 // Harness only (not shipped): a stand-in for Orca's frame API so the real editor bundle runs in a plain
 // browser tab, away from the owner's Orca window. The director is stubbed (see ?director=).
 const q = new URLSearchParams(location.search)
-const file = q.get('file') ?? 'interact-demo.orcareview'
+const file = q.get('file') ?? `interact-demo${REVIEW_EXT}`
 let text = await (await fetch('./' + file)).text()
 // ?nohunks=1: the diff is read from the workspace after open (review.refreshDiff), as for a review the agent wrote
 // without hunks; =fail: that read fails the first time.
@@ -45,7 +46,7 @@ const handlers = {
   'review.bind': async ({ chosen }) => {
     if (q.get('home') === 'remote') throw new Error('\u2063i18n:workspace.remote{"name":"feature","host":"ssh:devbox"}')
     // Two workspaces hold the review (HOME_WS=ambiguous): the person picks this tab's file, and that one binds.
-    if (q.get('home') === 'ambiguous' && !chosen) return { choose: ['sample', 'sample-fix'].map((ws) => ({ file: `/Users/me/work/${ws}/.orca/reviews/sample.orcareview`, rel: '.orca/reviews/sample.orcareview', ws })) }
+    if (q.get('home') === 'ambiguous' && !chosen) return { choose: ['sample', 'sample-fix'].map((ws) => ({ file: `/Users/me/work/${ws}/.orca/reviews/sample${REVIEW_EXT}`, rel: `.orca/reviews/sample${REVIEW_EXT}`, ws })) }
     return q.get('home') ? { workspacePath: '/ws/sample' } : {}
   },
   // The background claude -p list (src/skills.ts listArgs), as slow as measured (about 6.5 s, shortened).

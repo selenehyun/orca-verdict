@@ -1,5 +1,6 @@
 // The focus moves away from the review (a bot chat, a folder without git) while its editor stays open,
 // and "open latest" never ends without something on the status item.
+import { REVIEW_EXT } from './build.mjs'
 import type { ReviewFile } from './format'
 import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -54,14 +55,14 @@ async function setup() {
 
 test('an open review keeps the workspace its file is in after the focus moves to a folder without git', async () => {
   const { root, bot } = await setup()
-  const sample = JSON.parse(await readFile(fileURLToPath(new URL('../examples/sample.orcareview', import.meta.url)), 'utf8'))
-  // Like examples/sample.orcareview: no repo.workspacePath, so only the file's place says where it belongs.
+  const sample = JSON.parse(await readFile(fileURLToPath(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url)), 'utf8'))
+  // Like examples/sample review file: no repo.workspacePath, so only the file's place says where it belongs.
   await mkdir(join(root, 'examples'), { recursive: true })
-  await writeFile(join(root, 'examples', 'sample.orcareview'), JSON.stringify({ ...sample, repo: { base: 'main', head: 'feature' } }))
+  await writeFile(join(root, 'examples', `sample${REVIEW_EXT}`), JSON.stringify({ ...sample, repo: { base: 'main', head: 'feature' } }))
   const focus = { ctx: inRepo }
   const host = hostOn(root, bot, focus)
   worker = await mountWorker(main, { host })
-  const where = { title: sample.title, findingIds: sample.findings.map((f: { id: string }) => f.id), tags: await tagsOf(join(root, 'examples', 'sample.orcareview')) }
+  const where = { title: sample.title, findingIds: sample.findings.map((f: { id: string }) => f.id), tags: await tagsOf(join(root, 'examples', `sample${REVIEW_EXT}`)) }
   // The editor binds once, while the repo still has the focus...
   const { workspacePath } = await worker.request('review.bind', where, { panel: 'review-tour' })
   assert.equal(workspacePath, root)
@@ -84,7 +85,7 @@ test('an open review keeps the workspace its file is in after the focus moves to
   assert.equal(host.callsOf('workspace.open').length, opens)
   // Back in the repo: the item goes back to the open review and its next finding.
   focus.ctx = inRepo
-  assert.equal(await worker.command('review.openLatest'), `Showing ${join('examples', 'sample.orcareview')}`)
+  assert.equal(await worker.command('review.openLatest'), `Showing ${join('examples', 'sample${REVIEW_EXT}')}`)
   assert.deepEqual(host.callsOf('workspace.open').at(-1), { workspaceId: 'ws-repo' })
   assert.deepEqual(worker.refusals, [])
 })
@@ -128,9 +129,9 @@ test('a Markdown-only self-review goes to the agent once, shows progress, and op
   await mkdir(dir, { recursive: true })
   for (const n of ['01_requirements.md', '06_verified_findings.md', '07_codex_review.md']) await writeFile(join(dir, n), '# x\n')
   await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
-  await writeFile(join(root, '.orca', 'reviews', 'older.orcareview'), '{}')
+  await writeFile(join(root, '.orca', 'reviews', `older${REVIEW_EXT}`), '{}')
   const old = new Date(Date.now() - 60_000)
-  await utimes(join(root, '.orca', 'reviews', 'older.orcareview'), old, old)
+  await utimes(join(root, '.orca', 'reviews', `older${REVIEW_EXT}`), old, old)
   const sent: { terminalId: string; text: string }[] = []
   const host = hostOn(root, bot, { ctx: inRepo }, {
     'agents.list': { agents: [{ terminalId: 't-1', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-1' }] },
@@ -150,7 +151,7 @@ test('a Markdown-only self-review goes to the agent once, shows progress, and op
   assert.match(id, /^self-review-pr-2042-1a137766bdab4c45-[0-9a-f]{12}$/)
   assert.equal((host.callsOf('statusBar.update').at(-1) as { text: string }).text, '에이전트가 리뷰를 Verdict로 옮기는 중')
   // The agent writes the review: it opens by itself.
-  const rel = join('.orca', 'reviews', `${id}.orcareview`)
+  const rel = join('.orca', 'reviews', `${id}${REVIEW_EXT}`)
   await writeFile(join(root, rel), '{}')
   // Its turn ends: that status change opens the review at once (no 15 s fallback tick).
   await worker.emit('agent.status.changed', { workspaceId: 'ws-repo', workspaceListId: 'ws-repo', paneKey: 'p', terminalId: 't-1', state: 'done', receivedAt: Date.now() })
@@ -171,8 +172,8 @@ test('a review editor in another (hidden) workspace never wins over the focused 
   const { root, bot: other } = await setup()
   // B: a mounted review editor (a restored tab) keeps reporting its status.
   await mkdir(join(other, '.orca', 'reviews'), { recursive: true })
-  const sample = JSON.parse(await readFile(fileURLToPath(new URL('../examples/sample.orcareview', import.meta.url)), 'utf8'))
-  await writeFile(join(other, '.orca', 'reviews', 'scratch.orcareview'), JSON.stringify(sample))
+  const sample = JSON.parse(await readFile(fileURLToPath(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url)), 'utf8'))
+  await writeFile(join(other, '.orca', 'reviews', `scratch${REVIEW_EXT}`), JSON.stringify(sample))
   // A (focused): a fresh Markdown-only self-review, no reviews.
   const dir = join(root, '_workspace', 'code-review', 'pr-2042')
   await mkdir(dir, { recursive: true })
@@ -204,7 +205,7 @@ async function twoCopies(ctx: Ctx, agents: () => { terminalId: string; state: st
   // The PR's repo: its agents run in the workspace that has it checked out (the editor sends the PR, never a workspace).
   await git('remote', 'add', 'origin', 'https://github.com/o/r.git')
   const review = { version: 4, id: 'rev-1', title: 'PR', files: [{ path: 'a.ts', hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }], findings: [] }
-  const file = (dir: string) => join(dir, '.orca', 'reviews', 'pr.orcareview')
+  const file = (dir: string) => join(dir, '.orca', 'reviews', `pr${REVIEW_EXT}`)
   // Not the same text: the editor's tab is one of them (its tags), as a real copy has drifted.
   for (const dir of [root, bot]) {
     await mkdir(join(dir, '.orca', 'reviews'), { recursive: true })
@@ -409,7 +410,7 @@ test('records read after a failed first read are all kept: another review’s ru
 
 test('a run in a workspace Orca no longer lists is still cancelled, from the editor’s own copy', async () => {
   const { root, bot } = await setup()
-  const file = join(bot, '.orca', 'reviews', 'pr.orcareview')
+  const file = join(bot, '.orca', 'reviews', `pr${REVIEW_EXT}`)
   await mkdir(join(bot, '.orca', 'reviews'), { recursive: true })
   await writeFile(file, JSON.stringify({ version: 4, id: 'rev-1', title: 'PR', files: [{ path: 'a.ts', hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }], findings: [], skillRun: { session: 't-1', id: 'run00001', items: [{ name: 'code-review', status: 'running' }] } }))
   const host = hostOn(root, bot, { ctx: inBot }, { 'workspace.list': { workspaces: [{ id: 'ws-bot', kind: 'folder', name: '올치', path: bot, branch: null, hostId: 'local' }], truncated: false } }, { 'skills.drives': { [`${file}\nrun00001`]: { ws: { id: 'ws-repo', name: 'feature', path: root }, run: 'run00001', sent: { name: 'code-review', run: 'run00001', what: 'prompt', at: Date.now() } } } })
@@ -419,7 +420,7 @@ test('a run in a workspace Orca no longer lists is still cancelled, from the edi
   assert.equal(JSON.parse(await readFile(file, 'utf8')).skillRun.items[0].status, 'cancelled')
   // The tab's text is now the original's, which no listed workspace holds: to the bound file (the same review) that is a
   // tab behind its file, so its bind and cancel are refused for now, and neither the bound file's run nor the original's is touched.
-  const original = join(root, '.orca', 'reviews', 'pr.orcareview')
+  const original = join(root, '.orca', 'reviews', `pr${REVIEW_EXT}`)
   await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
   await writeFile(original, (await readFile(file, 'utf8')).replace('"cancelled"', '"running"'))
   await assert.rejects(worker.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(original) }), /handoff\.notThisFile/)

@@ -1,4 +1,5 @@
 // A long agent session keeps one MCP server process: it must pick up changed tools without a restart.
+import { DATA_DIR } from '../src/build.mjs'
 import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -40,7 +41,7 @@ export async function callTool(name) { if (name === 'bad') throw new ToolError('
     assert.deepEqual((await rpc('tools/call', { name: 'x' })).result.structuredContent, { v: 2 })
     assert.deepEqual((await rpc('tools/list')).result.tools?.map((t) => t.name), ['v2'])
     // What it listed is recorded for its session, so the editor can tell a session that lacks a tool.
-    assert.deepEqual(JSON.parse(await readFile(join(dir, '.verdict', 'sessions', 's1.json'), 'utf8')), { tools: ['v2'] })
+    assert.deepEqual(JSON.parse(await readFile(join(dir, DATA_DIR, 'sessions', 's1.json'), 'utf8')), { tools: ['v2'] })
     const bad = (await rpc('tools/call', { name: 'bad' })).result
     assert.equal(bad.isError, true)
     assert.equal(bad.content[0].text, 'bad v2')

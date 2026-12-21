@@ -4,6 +4,7 @@
 // the live session first (queued while it works, held while it is blocked), then resume, then launch.
 // Also the review editor's other agent-run requests: the agent cursor's director, the on-the-spot explainer
 // and investigator (one CLI process per editor, closed when idle), the skills list and the cost ledger.
+import { MCP_NAME } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies, tracesDir, writeAtomic } from './ask-reply'
@@ -149,7 +150,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     }
     // Orca types into terminals of the focused workspace only: shown now (the person pressed 질문); deliver comes after.
     await orca.host.call('workspace.open', { workspaceId: ws.id })
-    const text = at ? `${prompt} Then record your answer in Verdict with the verdict MCP tool review_answer { path: "${at.file}", findingId: "${findingId}"${asked ? `, requestId: "${request!.id}"` : ''}${at.workspace ? `, workspace: "${at.workspace}"` : ''}, text }.` : prompt
+    const text = at ? `${prompt} Then record your answer in Verdict with the ${MCP_NAME} MCP tool review_answer { path: "${at.file}", findingId: "${findingId}"${asked ? `, requestId: "${request!.id}"` : ''}${at.workspace ? `, workspace: "${at.workspace}"` : ''}, text }.` : prompt
     const fixAgent = resolveAgent(runner, 'explain').agent
     const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0 }).catch(unblock)
     return { ...sent, workspace: { id: ws.id, name: ws.name } }

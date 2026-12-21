@@ -1,12 +1,14 @@
 // Generated from mcp/server.ts by esbuild (scripts/build-mcp.sh). Do not edit.
 
 // mcp/server.ts
+import { MCP_NAME } from "../src/build.mjs";
 import { createInterface } from "node:readline";
 import { stat as stat2 } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 
 // src/ask-reply.ts
+import { DATA_DIR } from "../src/build.mjs";
 import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -18,7 +20,7 @@ async function writeAtomic(file, text, mode) {
     throw e;
   });
 }
-var sessionsDir = (home) => join(home, ".verdict", "sessions");
+var sessionsDir = (home) => join(home, DATA_DIR, "sessions");
 async function recordSession(home, sessionId, tools2) {
   if (!ASK_ID_RE.test(sessionId)) return;
   await mkdir(sessionsDir(home), { recursive: true });
@@ -50,7 +52,7 @@ async function handle(msg) {
       return reply(id, {
         protocolVersion: typeof params?.protocolVersion === "string" ? params.protocolVersion : "2025-06-18",
         capabilities: { tools: {} },
-        serverInfo: { name: "verdict", version: VERSION },
+        serverInfo: { name: MCP_NAME, version: VERSION },
         // Short on purpose: every session pays for these; the full guide is the review_guide tool.
         instructions: "Verdict is a code review inbox in Orca: you write findings on a diff, the person decides on each in Orca, you answer and fix. Call review_guide before your first Verdict step, even when a prompt names another tool, and again when its text is no longer in your context. Order: review_get_ledger, then review_create or review_import, tell the person to open it in Orca, poll review_get_decisions and review_get_explain_requests, and once submitted fix accepted findings and call review_attach_fix. When a Verdict prompt names a tool, call that tool."
       });

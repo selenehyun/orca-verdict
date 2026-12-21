@@ -1,11 +1,16 @@
 // Generated from mcp/tools.ts by esbuild (scripts/build-mcp.sh). Do not edit.
 
 // mcp/tools.ts
+import { MCP_NAME as MCP_NAME7, REVIEW_EXT as EXT } from "../src/build.mjs";
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { lstat as lstat4, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
+import { lstat as lstat4, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
 import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
 
+// src/format.ts
+import { MCP_NAME as MCP_NAME6 } from "../src/build.mjs";
+
 // src/i18n/en.ts
+import { REVIEW_EXT, MCP_NAME } from "../src/build.mjs";
 var en = {
   // Toasts and plain errors
   "toast.accepted": "{n, plural, one {Accepted} other {Accepted #}} \xB7 U to undo",
@@ -42,7 +47,7 @@ var en = {
   "handoff.notTyped": "Orca didn't take the text in the agent's terminal",
   "handoff.agentBusy": "The agent that wrote the review is waiting for an answer in its terminal, so it wasn't handed over",
   "handoff.agentBusyWait": "The agent that wrote the review is waiting for an answer in its terminal. It's handed over once that's answered",
-  "handoff.noFile": "No .orcareview file with this review's title and findings was found in the open workspaces",
+  "handoff.noFile": `No ${REVIEW_EXT} file with this review's title and findings was found in the open workspaces`,
   "handoff.choose": "{n, plural, one {This review is in # file} other {This review is in # files}}. Choose the one this tab has open; Verdict reads and writes only that file",
   "handoff.olderTab": "This tab is from an older Verdict, so its request cannot be told apart from a new hand-off. Reload the tab, then send or ask again",
   "handoff.notThisFile": "The review file on disk is not the text this tab has open: it changed or moved since ({files}). Save the tab, or wait a moment, then try again",
@@ -661,7 +666,7 @@ var en = {
   "agent.sentCard": "Sent to {agent}. Its answer comes into this finding's thread.",
   "agent.sentTerminal": "Sent to {agent}. It answers in its terminal: press the agent button to read it.",
   "ask.waiting": "The agent is answering\u2026 ",
-  "ask.late": "No answer here yet. If its session has no Verdict MCP tools, the answer is in its terminal.",
+  "ask.late": `No answer here yet. If its session has no ${MCP_NAME} MCP tools, the answer is in its terminal.`,
   "ask.lateRestart": "No answer here yet. This session may have started before Verdict had the tool that answers here (review_reply): its answer is then in the terminal, and a restarted session answers here.",
   "ask.aboutThread": "Question about this thread",
   "ask.toSession": "View in session",
@@ -671,6 +676,7 @@ var en = {
 };
 
 // src/i18n/es.ts
+import { REVIEW_EXT as REVIEW_EXT2 } from "../src/build.mjs";
 var es = {
   "toast.accepted": "{n, plural, one {Aceptado} other {# aceptados}} \xB7 U para deshacer",
   "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 U para deshacer",
@@ -705,7 +711,7 @@ var es = {
   "handoff.notTyped": "Orca no acept\xF3 el texto en la terminal del agente",
   "handoff.agentBusy": "El agente que escribi\xF3 la revisi\xF3n espera una respuesta en su terminal, as\xED que no se entreg\xF3",
   "handoff.agentBusyWait": "El agente que escribi\xF3 la revisi\xF3n espera una respuesta en su terminal. Se entregar\xE1 cuando se responda",
-  "handoff.noFile": "No se encontr\xF3 en los espacios de trabajo abiertos ning\xFAn archivo .orcareview con el t\xEDtulo y las observaciones de esta revisi\xF3n",
+  "handoff.noFile": `No se encontr\xF3 en los espacios de trabajo abiertos ning\xFAn archivo ${REVIEW_EXT2} con el t\xEDtulo y las observaciones de esta revisi\xF3n`,
   "handoff.choose": "{n, plural, one {Esta revisi\xF3n est\xE1 en # archivo} other {Esta revisi\xF3n est\xE1 en # archivos}}. Elige el que tiene abierto esta pesta\xF1a; Verdict solo lee y escribe ese archivo",
   "handoff.olderTab": "Esta pesta\xF1a es de una versi\xF3n anterior de Verdict y su solicitud no se distingue de una entrega nueva. Recarga la pesta\xF1a y vuelve a enviar o a pedir",
   "handoff.notThisFile": "El archivo de revisi\xF3n en disco no es el texto que tiene abierto esta pesta\xF1a: cambi\xF3 o se movi\xF3 ({files}). Guarda la pesta\xF1a o espera un momento y vuelve a intentarlo",
@@ -1324,6 +1330,7 @@ var es = {
 };
 
 // src/i18n/fr.ts
+import { REVIEW_EXT as REVIEW_EXT3 } from "../src/build.mjs";
 var fr = {
   "toast.accepted": "{n, plural, one {Accept\xE9e} other {# accept\xE9es}} \xB7 U pour annuler",
   "toast.dismissed": "{n, plural, one {Rejet\xE9e} other {# rejet\xE9es}} ({reason}) \xB7 U pour annuler",
@@ -1358,7 +1365,7 @@ var fr = {
   "handoff.notTyped": "Orca n'a pas accept\xE9 le texte dans le terminal de l'agent",
   "handoff.agentBusy": "L'agent qui a \xE9crit la revue attend une r\xE9ponse dans son terminal : rien n'a \xE9t\xE9 transmis",
   "handoff.agentBusyWait": "L'agent qui a \xE9crit la revue attend une r\xE9ponse dans son terminal. Ce sera transmis une fois la r\xE9ponse donn\xE9e",
-  "handoff.noFile": "Aucun fichier .orcareview avec le titre et les remarques de cette revue dans les espaces de travail ouverts",
+  "handoff.noFile": `Aucun fichier ${REVIEW_EXT3} avec le titre et les remarques de cette revue dans les espaces de travail ouverts`,
   "handoff.choose": "{n, plural, one {Cette revue se trouve dans # fichier} other {Cette revue se trouve dans # fichiers}}. Choisissez celui que cet onglet a ouvert ; Verdict ne lit et n'\xE9crit que ce fichier",
   "handoff.olderTab": "Cet onglet vient d'une ancienne version de Verdict : sa demande ne se distingue pas d'une nouvelle transmission. Rechargez l'onglet, puis envoyez ou redemandez",
   "handoff.notThisFile": "Le fichier de revue sur le disque n'est pas le texte ouvert dans cet onglet : il a chang\xE9 ou a \xE9t\xE9 d\xE9plac\xE9 ({files}). Enregistrez l'onglet ou attendez un instant, puis r\xE9essayez",
@@ -1977,6 +1984,7 @@ var fr = {
 };
 
 // src/i18n/ja.ts
+import { REVIEW_EXT as REVIEW_EXT4, MCP_NAME as MCP_NAME2 } from "../src/build.mjs";
 var ja = {
   "toast.accepted": "{n, plural, =1 {\u627F\u8A8D\u3057\u307E\u3057\u305F} other {#\u4EF6\u627F\u8A8D\u3057\u307E\u3057\u305F}} \xB7 U \u3067\u5143\u306B\u623B\u3059",
   "toast.dismissed": "{n, plural, =1 {\u5374\u4E0B\u3057\u307E\u3057\u305F} other {#\u4EF6\u5374\u4E0B\u3057\u307E\u3057\u305F}}\uFF08{reason}\uFF09 \xB7 U \u3067\u5143\u306B\u623B\u3059",
@@ -2011,7 +2019,7 @@ var ja = {
   "handoff.notTyped": "Orca \u304C\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u30BF\u30FC\u30DF\u30CA\u30EB\u3078\u306E\u5165\u529B\u3092\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3067\u3057\u305F",
   "handoff.agentBusy": "\u30EC\u30D3\u30E5\u30FC\u3092\u66F8\u3044\u305F\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u30BF\u30FC\u30DF\u30CA\u30EB\u3067\u56DE\u7B54\u3092\u5F85\u3063\u3066\u3044\u308B\u305F\u3081\u3001\u6E21\u305B\u307E\u305B\u3093\u3067\u3057\u305F",
   "handoff.agentBusyWait": "\u30EC\u30D3\u30E5\u30FC\u3092\u66F8\u3044\u305F\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u30BF\u30FC\u30DF\u30CA\u30EB\u3067\u56DE\u7B54\u3092\u5F85\u3063\u3066\u3044\u307E\u3059\u3002\u56DE\u7B54\u3057\u305F\u3089\u6E21\u3057\u307E\u3059",
-  "handoff.noFile": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u3068\u540C\u3058\u30BF\u30A4\u30C8\u30EB\u3068\u6307\u6458\u3092\u6301\u3064 .orcareview \u30D5\u30A1\u30A4\u30EB\u304C\u3001\u958B\u3044\u3066\u3044\u308B\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306B\u898B\u3064\u304B\u308A\u307E\u305B\u3093",
+  "handoff.noFile": `\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u3068\u540C\u3058\u30BF\u30A4\u30C8\u30EB\u3068\u6307\u6458\u3092\u6301\u3064 ${REVIEW_EXT4} \u30D5\u30A1\u30A4\u30EB\u304C\u3001\u958B\u3044\u3066\u3044\u308B\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306B\u898B\u3064\u304B\u308A\u307E\u305B\u3093`,
   "handoff.choose": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306F {n} \u500B\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u3042\u308A\u307E\u3059\u3002\u3053\u306E\u30BF\u30D6\u3067\u958B\u3044\u3066\u3044\u308B\u30D5\u30A1\u30A4\u30EB\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044\u3002Verdict \u306F\u305D\u306E\u30D5\u30A1\u30A4\u30EB\u3060\u3051\u3092\u8AAD\u307F\u66F8\u304D\u3057\u307E\u3059",
   "handoff.olderTab": "\u3053\u306E\u30BF\u30D6\u306F\u53E4\u3044 Verdict \u306E\u3082\u306E\u3067\u3001\u4F9D\u983C\u3092\u65B0\u3057\u3044\u5F15\u304D\u6E21\u3057\u3068\u533A\u5225\u3067\u304D\u307E\u305B\u3093\u3002\u30BF\u30D6\u3092\u518D\u8AAD\u307F\u8FBC\u307F\u3057\u3066\u304B\u3089\u3001\u9001\u4FE1\u307E\u305F\u306F\u518D\u4F9D\u983C\u3057\u3066\u304F\u3060\u3055\u3044",
   "handoff.notThisFile": "\u30C7\u30A3\u30B9\u30AF\u4E0A\u306E\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u304C\u3053\u306E\u30BF\u30D6\u3067\u958B\u3044\u3066\u3044\u308B\u5185\u5BB9\u3068\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002\u5909\u66F4\u307E\u305F\u306F\u79FB\u52D5\u3055\u308C\u3066\u3044\u307E\u3059\uFF08{files}\uFF09\u3002\u30BF\u30D6\u3092\u4FDD\u5B58\u3059\u308B\u304B\u3001\u5C11\u3057\u5F85\u3063\u3066\u304B\u3089\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044",
@@ -2620,7 +2628,7 @@ var ja = {
   "agent.sentCard": "{agent} \u306B\u9001\u308A\u307E\u3057\u305F\u3002\u56DE\u7B54\u306F\u3053\u306E\u6307\u6458\u306E\u30B9\u30EC\u30C3\u30C9\u306B\u5C4A\u304D\u307E\u3059\u3002",
   "agent.sentTerminal": "{agent} \u306B\u9001\u308A\u307E\u3057\u305F\u3002\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u5C4A\u304D\u307E\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30DC\u30BF\u30F3\u3092\u62BC\u3057\u3066\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044\u3002",
   "ask.waiting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u56DE\u7B54\u4E2D\u2026 ",
-  "ask.late": "\u307E\u3060\u3053\u3053\u306B\u56DE\u7B54\u304C\u5C4A\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u306B Verdict MCP \u30C4\u30FC\u30EB\u304C\u306A\u3044\u5834\u5408\u3001\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u3042\u308A\u307E\u3059\u3002",
+  "ask.late": `\u307E\u3060\u3053\u3053\u306B\u56DE\u7B54\u304C\u5C4A\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u306B ${MCP_NAME2} MCP \u30C4\u30FC\u30EB\u304C\u306A\u3044\u5834\u5408\u3001\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u3042\u308A\u307E\u3059\u3002`,
   "ask.lateRestart": "\u307E\u3060\u3053\u3053\u306B\u56DE\u7B54\u304C\u5C4A\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u3053\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306F\u3053\u3053\u306B\u56DE\u7B54\u3059\u308B Verdict \u30C4\u30FC\u30EB (review_reply) \u304C\u3067\u304D\u308B\u524D\u306B\u59CB\u307E\u3063\u305F\u306E\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002\u305D\u306E\u5834\u5408\u3001\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u3042\u308A\u3001\u30BB\u30C3\u30B7\u30E7\u30F3\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u6B21\u304B\u3089\u3053\u3053\u306B\u5C4A\u304D\u307E\u3059\u3002",
   "ask.aboutThread": "\u3053\u306E\u30B9\u30EC\u30C3\u30C9\u306B\u3064\u3044\u3066\u306E\u8CEA\u554F",
   "ask.toSession": "\u30BB\u30C3\u30B7\u30E7\u30F3\u3067\u898B\u308B",
@@ -2630,6 +2638,7 @@ var ja = {
 };
 
 // src/i18n/ko.ts
+import { REVIEW_EXT as REVIEW_EXT5, MCP_NAME as MCP_NAME3 } from "../src/build.mjs";
 var ko = {
   "toast.accepted": "{n, plural, =1 {\uC218\uB77D\uD588\uC5B4\uC694} other {#\uAC1C \uC218\uB77D\uD588\uC5B4\uC694}} \xB7 U \uB418\uB3CC\uB9AC\uAE30",
   "toast.dismissed": "{n, plural, =1 {\uAE30\uAC01\uD588\uC5B4\uC694} other {#\uAC1C \uAE30\uAC01\uD588\uC5B4\uC694}} ({reason}) \xB7 U \uB418\uB3CC\uB9AC\uAE30",
@@ -2664,7 +2673,7 @@ var ko = {
   "handoff.notTyped": "Orca\uAC00 \uC5D0\uC774\uC804\uD2B8 \uD130\uBBF8\uB110\uC5D0 \uC785\uB825\uC744 \uBC1B\uC9C0 \uC54A\uC558\uC5B4\uC694",
   "handoff.agentBusy": "\uB9AC\uBDF0\uB97C \uC4F4 \uC5D0\uC774\uC804\uD2B8\uAC00 \uD130\uBBF8\uB110\uC5D0\uC11C \uB2F5\uC744 \uAE30\uB2E4\uB9AC\uACE0 \uC788\uC5B4 \uC804\uB2EC\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694",
   "handoff.agentBusyWait": "\uB9AC\uBDF0\uB97C \uC4F4 \uC5D0\uC774\uC804\uD2B8\uAC00 \uD130\uBBF8\uB110\uC5D0\uC11C \uB2F5\uC744 \uAE30\uB2E4\uB9AC\uACE0 \uC788\uC5B4\uC694. \uB2F5\uD558\uBA74 \uC804\uB2EC\uD560\uAC8C\uC694",
-  "handoff.noFile": "\uC5F4\uB9B0 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0\uC11C \uC774 \uB9AC\uBDF0\uC640 \uC81C\uBAA9\xB7\uC9C0\uC801\uC774 \uAC19\uC740 .orcareview \uD30C\uC77C\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694",
+  "handoff.noFile": `\uC5F4\uB9B0 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0\uC11C \uC774 \uB9AC\uBDF0\uC640 \uC81C\uBAA9\xB7\uC9C0\uC801\uC774 \uAC19\uC740 ${REVIEW_EXT5} \uD30C\uC77C\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694`,
   "handoff.choose": "\uC774 \uB9AC\uBDF0\uAC00 \uD30C\uC77C {n}\uAC1C\uC5D0 \uC788\uC5B4\uC694. \uC774 \uD0ED\uC774 \uC5F0 \uD30C\uC77C\uC744 \uACE0\uB974\uC138\uC694. Verdict\uB294 \uACE0\uB978 \uD30C\uC77C\uB9CC \uC77D\uACE0 \uC368\uC694",
   "handoff.olderTab": "\uC774 \uD0ED\uC740 \uC774\uC804 \uBC84\uC804\uC758 Verdict\uB77C \uC694\uCCAD\uC744 \uC0C8 \uC778\uACC4\uC640 \uAD6C\uBCC4\uD560 \uC218 \uC5C6\uC5B4\uC694. \uD0ED\uC744 \uB2E4\uC2DC \uBD88\uB7EC\uC628 \uB4A4 \uBCF4\uB0B4\uAC70\uB098 \uB2E4\uC2DC \uC694\uCCAD\uD558\uC138\uC694",
   "handoff.notThisFile": "\uB514\uC2A4\uD06C\uC758 \uB9AC\uBDF0 \uD30C\uC77C\uC774 \uC774 \uD0ED\uC5D0 \uC5F4\uB9B0 \uB0B4\uC6A9\uACFC \uB2EC\uB77C\uC694. \uADF8\uC0AC\uC774 \uBC14\uB00C\uC5C8\uAC70\uB098 \uC62E\uACA8\uC84C\uC5B4\uC694({files}). \uD0ED\uC744 \uC800\uC7A5\uD558\uAC70\uB098 \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694",
@@ -3273,7 +3282,7 @@ var ko = {
   "agent.sentCard": "{agent}\uC5D0\uAC8C \uBCF4\uB0C8\uC2B5\uB2C8\uB2E4. \uB2F5\uC740 \uC774 \uC9C0\uC801\uC758 \uC2A4\uB808\uB4DC\uB85C \uC635\uB2C8\uB2E4.",
   "agent.sentTerminal": "{agent}\uC5D0\uAC8C \uBCF4\uB0C8\uC2B5\uB2C8\uB2E4. \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC635\uB2C8\uB2E4. \uC5D0\uC774\uC804\uD2B8 \uBC84\uD2BC\uC744 \uB20C\uB7EC \uBCF4\uC138\uC694.",
   "ask.waiting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uB2F5\uD558\uB294 \uC911\u2026 ",
-  "ask.late": "\uC544\uC9C1 \uC5EC\uAE30\uB85C \uB2F5\uC774 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC138\uC158\uC5D0 Verdict MCP \uB3C4\uAD6C\uAC00 \uC5C6\uC73C\uBA74 \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC788\uC5B4\uC694.",
+  "ask.late": `\uC544\uC9C1 \uC5EC\uAE30\uB85C \uB2F5\uC774 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC138\uC158\uC5D0 ${MCP_NAME3} MCP \uB3C4\uAD6C\uAC00 \uC5C6\uC73C\uBA74 \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC788\uC5B4\uC694.`,
   "ask.lateRestart": "\uC544\uC9C1 \uC5EC\uAE30\uB85C \uB2F5\uC774 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC774 \uC138\uC158\uC740 \uC5EC\uAE30\uB85C \uB2F5\uD558\uB294 Verdict \uB3C4\uAD6C(review_reply)\uAC00 \uC0DD\uAE30\uAE30 \uC804\uC5D0 \uC2DC\uC791\uB410\uC744 \uC218 \uC788\uC5B4\uC694. \uADF8\uB807\uB2E4\uBA74 \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC788\uACE0, \uC138\uC158\uC744 \uB2E4\uC2DC \uC2DC\uC791\uD558\uBA74 \uB2E4\uC74C\uBD80\uD130 \uC5EC\uAE30\uB85C \uC640\uC694.",
   "ask.aboutThread": "\uC774 \uC2A4\uB808\uB4DC\uC5D0 \uB300\uD55C \uC9C8\uBB38",
   "ask.toSession": "\uC138\uC158\uC5D0\uC11C \uBCF4\uAE30",
@@ -3283,6 +3292,7 @@ var ko = {
 };
 
 // src/i18n/pt.ts
+import { REVIEW_EXT as REVIEW_EXT6 } from "../src/build.mjs";
 var pt = {
   "toast.accepted": "{n, plural, one {Aceito} other {# aceitos}} \xB7 U para desfazer",
   "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 U para desfazer",
@@ -3317,7 +3327,7 @@ var pt = {
   "handoff.notTyped": "O Orca n\xE3o aceitou o texto no terminal do agente",
   "handoff.agentBusy": "O agente que escreveu a revis\xE3o est\xE1 esperando uma resposta no terminal, ent\xE3o nada foi entregue",
   "handoff.agentBusyWait": "O agente que escreveu a revis\xE3o est\xE1 esperando uma resposta no terminal. A entrega acontece depois da resposta",
-  "handoff.noFile": "Nenhum arquivo .orcareview com o t\xEDtulo e os apontamentos desta revis\xE3o foi encontrado nos espa\xE7os de trabalho abertos",
+  "handoff.noFile": `Nenhum arquivo ${REVIEW_EXT6} com o t\xEDtulo e os apontamentos desta revis\xE3o foi encontrado nos espa\xE7os de trabalho abertos`,
   "handoff.choose": "{n, plural, one {Esta revis\xE3o est\xE1 em # arquivo} other {Esta revis\xE3o est\xE1 em # arquivos}}. Escolha o que esta aba tem aberto; o Verdict l\xEA e grava s\xF3 esse arquivo",
   "handoff.olderTab": "Esta aba \xE9 de uma vers\xE3o anterior do Verdict, ent\xE3o o pedido n\xE3o se distingue de uma nova entrega. Recarregue a aba e envie ou pe\xE7a de novo",
   "handoff.notThisFile": "O arquivo de revis\xE3o no disco n\xE3o \xE9 o texto aberto nesta aba: ele mudou ou foi movido ({files}). Salve a aba ou aguarde um momento e tente de novo",
@@ -3936,6 +3946,7 @@ var pt = {
 };
 
 // src/i18n/zh.ts
+import { REVIEW_EXT as REVIEW_EXT7, MCP_NAME as MCP_NAME4 } from "../src/build.mjs";
 var zh = {
   "toast.accepted": "{n, plural, =1 {\u5DF2\u63A5\u53D7} other {\u5DF2\u63A5\u53D7 # \u6761}} \xB7 \u6309 U \u64A4\u9500",
   "toast.dismissed": "{n, plural, =1 {\u5DF2\u9A73\u56DE} other {\u5DF2\u9A73\u56DE # \u6761}}\uFF08{reason}\uFF09 \xB7 \u6309 U \u64A4\u9500",
@@ -3970,7 +3981,7 @@ var zh = {
   "handoff.notTyped": "Orca \u6CA1\u6709\u63A5\u53D7\u53D1\u5F80\u4EE3\u7406\u7EC8\u7AEF\u7684\u8F93\u5165",
   "handoff.agentBusy": "\u64B0\u5199\u8BC4\u5BA1\u7684\u667A\u80FD\u4F53\u6B63\u5728\u7EC8\u7AEF\u4E2D\u7B49\u5F85\u56DE\u7B54\uFF0C\u672A\u80FD\u4EA4\u4ED8",
   "handoff.agentBusyWait": "\u64B0\u5199\u8BC4\u5BA1\u7684\u667A\u80FD\u4F53\u6B63\u5728\u7EC8\u7AEF\u4E2D\u7B49\u5F85\u56DE\u7B54\u3002\u56DE\u7B54\u540E\u4F1A\u4EA4\u4ED8",
-  "handoff.noFile": "\u5728\u6253\u5F00\u7684\u5DE5\u4F5C\u533A\u4E2D\u627E\u4E0D\u5230\u6807\u9898\u548C\u610F\u89C1\u4E0E\u6B64\u8BC4\u5BA1\u76F8\u540C\u7684 .orcareview \u6587\u4EF6",
+  "handoff.noFile": `\u5728\u6253\u5F00\u7684\u5DE5\u4F5C\u533A\u4E2D\u627E\u4E0D\u5230\u6807\u9898\u548C\u610F\u89C1\u4E0E\u6B64\u8BC4\u5BA1\u76F8\u540C\u7684 ${REVIEW_EXT7} \u6587\u4EF6`,
   "handoff.choose": "\u6B64\u8BC4\u5BA1\u5728 {n} \u4E2A\u6587\u4EF6\u4E2D\u3002\u8BF7\u9009\u62E9\u6B64\u6807\u7B7E\u9875\u6253\u5F00\u7684\u90A3\u4E2A\uFF1BVerdict \u53EA\u8BFB\u5199\u8BE5\u6587\u4EF6",
   "handoff.olderTab": "\u6B64\u6807\u7B7E\u9875\u6765\u81EA\u65E7\u7248 Verdict\uFF0C\u65E0\u6CD5\u533A\u5206\u5176\u8BF7\u6C42\u4E0E\u65B0\u7684\u79FB\u4EA4\u3002\u8BF7\u91CD\u65B0\u52A0\u8F7D\u6807\u7B7E\u9875\uFF0C\u7136\u540E\u518D\u53D1\u9001\u6216\u91CD\u65B0\u8BF7\u6C42",
   "handoff.notThisFile": "\u78C1\u76D8\u4E0A\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E0E\u6B64\u6807\u7B7E\u9875\u6253\u5F00\u7684\u5185\u5BB9\u4E0D\u4E00\u81F4\uFF1A\u5B83\u5DF2\u66F4\u6539\u6216\u79FB\u52A8\uFF08{files}\uFF09\u3002\u8BF7\u4FDD\u5B58\u6807\u7B7E\u9875\u6216\u7A0D\u5019\uFF0C\u7136\u540E\u91CD\u8BD5",
@@ -4579,7 +4590,7 @@ var zh = {
   "agent.sentCard": "\u5DF2\u53D1\u9001\u7ED9 {agent}\u3002\u56DE\u7B54\u4F1A\u51FA\u73B0\u5728\u6B64\u610F\u89C1\u7684\u8BA8\u8BBA\u4E2D\u3002",
   "agent.sentTerminal": "\u5DF2\u53D1\u9001\u7ED9 {agent}\u3002\u5B83\u5728\u7EC8\u7AEF\u4E2D\u56DE\u7B54\uFF1A\u70B9\u51FB\u667A\u80FD\u4F53\u6309\u94AE\u67E5\u770B\u3002",
   "ask.waiting": "\u4EE3\u7406\u6B63\u5728\u56DE\u7B54\u2026 ",
-  "ask.late": "\u8FD9\u91CC\u8FD8\u6CA1\u6709\u6536\u5230\u56DE\u7B54\u3002\u5982\u679C\u4F1A\u8BDD\u6CA1\u6709 Verdict MCP \u5DE5\u5177\uFF0C\u56DE\u7B54\u5728\u5B83\u7684\u7EC8\u7AEF\u91CC\u3002",
+  "ask.late": `\u8FD9\u91CC\u8FD8\u6CA1\u6709\u6536\u5230\u56DE\u7B54\u3002\u5982\u679C\u4F1A\u8BDD\u6CA1\u6709 ${MCP_NAME4} MCP \u5DE5\u5177\uFF0C\u56DE\u7B54\u5728\u5B83\u7684\u7EC8\u7AEF\u91CC\u3002`,
   "ask.lateRestart": "\u8FD9\u91CC\u8FD8\u6CA1\u6709\u6536\u5230\u56DE\u7B54\u3002\u6B64\u4F1A\u8BDD\u53EF\u80FD\u5728 Verdict \u6709\u5728\u6B64\u4F5C\u7B54\u7684\u5DE5\u5177 (review_reply) \u4E4B\u524D\u542F\u52A8\uFF1A\u90A3\u6837\u56DE\u7B54\u5728\u7EC8\u7AEF\u91CC\uFF0C\u91CD\u542F\u4F1A\u8BDD\u540E\u56DE\u7B54\u4F1A\u663E\u793A\u5728\u8FD9\u91CC\u3002",
   "ask.aboutThread": "\u5173\u4E8E\u6B64\u8BA8\u8BBA\u7684\u63D0\u95EE",
   "ask.toSession": "\u5728\u4F1A\u8BDD\u4E2D\u67E5\u770B",
@@ -4745,6 +4756,7 @@ function liftLiveSteps(f) {
 }
 
 // src/skills.ts
+import { MCP_NAME as MCP_NAME5 } from "../src/build.mjs";
 var isObj2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var STATUSES = ["queued", "running", "done", "failed", "cancelled"];
 var NAME_MAX = 120;
@@ -4907,7 +4919,7 @@ function parseReview(text2) {
   if (!isObj3(data)) return { ok: false, errors: ["The document must be a JSON object."], text: text2 };
   const version = data.version ?? 1;
   if (typeof version === "number" && version > FORMAT_VERSION)
-    err(`$.version: this file was written by a newer Verdict (format ${version}); this one reads up to ${FORMAT_VERSION}. Update the plugin, then restart the agent session (or reconnect its verdict MCP server) to load the current tools.`);
+    err(`$.version: this file was written by a newer Verdict (format ${version}); this one reads up to ${FORMAT_VERSION}. Update the plugin, then restart the agent session (or reconnect its ${MCP_NAME6} MCP server) to load the current tools.`);
   else if (![1, 2, 3, FORMAT_VERSION].includes(version)) err(`$.version: expected 1 to ${FORMAT_VERSION}, got ${JSON.stringify(version)}`);
   const title = str2(data, "title", "$");
   const summary = str2(data, "summary", "$", true) ?? "";
@@ -5505,16 +5517,18 @@ function softWarnings(f) {
 var needsDecision = (f) => f.kind !== "pre-existing";
 
 // src/ledger-io.ts
+import { REVIEW_EXT as REVIEW_EXT8, LEDGER_PREFIX } from "../src/build.mjs";
 import { createHash } from "node:crypto";
-import { appendFile, lstat as lstat3, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath, stat as stat2 } from "node:fs/promises";
+import { appendFile, lstat as lstat3, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath } from "node:fs/promises";
 import { dirname as dirname3, join as join3, resolve } from "node:path";
 
 // src/ask-reply.ts
+import { DATA_DIR } from "../src/build.mjs";
 import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
-var repliesDir = (home) => join(home, ".verdict", "replies");
+var repliesDir = (home) => join(home, DATA_DIR, "replies");
 async function writeAtomic(file, text2, mode) {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
   await writeFile(tmp, text2, { flag: "wx", ...mode === void 0 ? {} : { mode } }).then(() => rename(tmp, file)).catch(async (e) => {
@@ -5883,7 +5897,7 @@ async function ledgerBranch(root, o = {}) {
 var ledgerPath = (root, branch) => join3(reviewsDirOf(root), ledgerName(branch));
 async function readLedger(root, branch) {
   const own2 = ledgerPath(root, branch);
-  for (const file of [own2, join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)]) {
+  for (const file of LEDGER_PREFIX ? [own2] : [own2, join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)]) {
     const l = await ledgerFile(file);
     if (l?.branch === branch) return migrate(root, l);
     if (l && file === own2) throw unreadable(file, `it is not the ledger of ${branch}`);
@@ -5928,9 +5942,9 @@ function takenBack(copies, e) {
 }
 async function reviewCopies(root) {
   const dir = reviewsDirOf(root);
-  const read = (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(".orcareview")).map(async (name) => {
+  const read = (await readdir2(dir, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile() && entry.name.endsWith(REVIEW_EXT8)).map(async ({ name }) => {
     const p = parseReview(await readFile2(join3(dir, name), "utf8").catch(() => ""));
-    return p.ok ? [{ ...p.review, id: p.review.id ?? name.slice(0, -".orcareview".length) }] : [];
+    return p.ok ? [{ ...p.review, id: p.review.id ?? name.slice(0, -REVIEW_EXT8.length) }] : [];
   });
   return (await Promise.all(read)).flat();
 }
@@ -5974,15 +5988,15 @@ async function syncedLedger(root, branch) {
   const was = folded.get(ledgerPath(root, branch));
   const files = /* @__PURE__ */ new Map();
   const known2 = [];
-  for (const name of (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(".orcareview"))) {
-    const st = await stat2(join3(dir, name)).catch(() => void 0);
-    const tag = `${name}:${st?.mtimeMs}`;
-    if (!st) continue;
+  for (const name of (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(REVIEW_EXT8))) {
+    const st = await lstat3(join3(dir, name)).catch(() => void 0);
+    if (!st?.isFile()) continue;
+    const tag = `${name}:${st.mtimeMs}`;
     let say = was?.at === at2 ? was.files.get(tag) : void 0;
     if (!say) {
       const parsed2 = parseReview(await readFile2(join3(dir, name), "utf8").catch(() => ""));
       if (!parsed2.ok) continue;
-      const r = { ...parsed2.review, id: parsed2.review.id ?? name.slice(0, -".orcareview".length) };
+      const r = { ...parsed2.review, id: parsed2.review.id ?? name.slice(0, -REVIEW_EXT8.length) };
       const h = r.repo?.head;
       const mine = r.status === "open" || !h || h === "HEAD" ? false : await ledgerBranch(root, { ref: h }) === branch || /^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", h, tip]).then((b) => b.startsWith(h), () => void 0);
       if (mine === void 0) continue;
@@ -6043,7 +6057,7 @@ async function decidedBefore(root, l, f, heads, diffs = /* @__PURE__ */ new Map(
 var since = (e) => e.undoneAt ?? e.at;
 var said = (e) => ({ ...e, at: since(e) });
 var emptyLedger = (branch) => ({ schema: "orca-review-decisions/1", branch, entries: [] });
-var ledgerName = (branch) => `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_").slice(0, 80)}.${createHash("sha256").update(branch).digest("hex").slice(0, 12)}.decisions.json`;
+var ledgerName = (branch) => `${LEDGER_PREFIX}${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_").slice(0, 80)}.${createHash("sha256").update(branch).digest("hex").slice(0, 12)}.decisions.json`;
 function entriesOf(r, commit) {
   return r.findings.flatMap((f) => {
     const d = f.decision;
@@ -6255,7 +6269,6 @@ var fail = (message) => {
   throw new ToolError(message);
 };
 var isObj5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var EXT = ".orcareview";
 var MAX_TEXT = 1e4;
 function text(args, key, { optional = false, max = MAX_TEXT } = {}) {
   const v = args[key];
@@ -6268,7 +6281,7 @@ async function workspaceRoot(args, ctx) {
   const ws = args.workspace ?? ctx.cwd;
   if (typeof ws !== "string" || !isAbsolute2(ws)) fail("workspace: expected an absolute path");
   const root = await realpath2(ws).catch(() => fail(`workspace: ${ws} does not exist`));
-  if (!(await stat3(root)).isDirectory()) fail("workspace: not a directory");
+  if (!(await stat2(root)).isDirectory()) fail("workspace: not a directory");
   return root;
 }
 async function reviewsDir(args, ctx, create) {
@@ -6691,7 +6704,7 @@ async function previousFindings(dir, id, head, previous) {
   if (named?.ok) return named.review.findings;
   if (head === void 0) return [];
   const names = (await readdir3(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`);
-  const dated2 = await Promise.all(names.map(async (n) => ({ n, t: (await stat3(join4(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
+  const dated2 = await Promise.all(names.map(async (n) => ({ n, t: (await stat2(join4(dir, n)).catch(() => void 0))?.mtimeMs ?? 0 })));
   for (const { n } of dated2.sort((a, b) => b.t - a.t)) {
     const p = parseReview(await readFile3(join4(dir, n), "utf8").catch(() => ""));
     if (p.ok && p.review.repo?.head === head) return p.review.findings;
@@ -6705,7 +6718,7 @@ async function readReport(args, ctx) {
   if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be inside the workspace ${root}`);
   const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));
   if (!real.startsWith(root + sep2)) fail(`path: must be inside the workspace ${root}`);
-  if ((await stat3(real)).size > MAX_REVIEW_BYTES) fail("report is too large");
+  if ((await stat2(real)).size > MAX_REVIEW_BYTES) fail("report is too large");
   const text2 = await readFile3(real, "utf8");
   try {
     return { text: text2, data: JSON.parse(text2) };
@@ -7024,8 +7037,8 @@ var STEP = {
 };
 var LOCATE = {
   workspace: { type: "string", description: "Absolute workspace path. Defaults to the server\u2019s working directory (the agent\u2019s workspace)." },
-  id: { type: "string", description: "Review id (file name without .orcareview, in <workspace>/.orca/reviews)." },
-  path: { type: "string", description: "Or the absolute path of the review file: the one review_create returned, or the one a hand-off prompt names (any .orcareview inside the workspace)." }
+  id: { type: "string", description: `Review id (file name without ${EXT}, in <workspace>/.orca/reviews).` },
+  path: { type: "string", description: `Or the absolute path of the review file: the one review_create returned, or the one a hand-off prompt names (any ${EXT} inside the workspace).` }
 };
 var HUNKS = {
   type: "array",
@@ -7054,7 +7067,7 @@ var INTO = { type: "string", description: "Optional: the absolute path of an exi
 var SKILL = { type: "string", description: "Optional: the review skill that produced these findings (as Verdict named it); every finding is tagged with it." };
 var GUIDE = `# Verdict: the review loop
 
-Verdict is a code review inbox in Orca. You write findings on a diff, the person decides on each one in Orca, and you answer their questions and fix what they accepted. The tools that read or change a review take it as id (in <workspace>/.orca/reviews) or path (any .orcareview inside the workspace); review_reply's id is the question's id instead. workspace defaults to your working directory.
+Verdict is a code review inbox in Orca. Use the ${MCP_NAME7} MCP server for this review. You write findings on a diff, the person decides on each one in Orca, and you answer their questions and fix what they accepted. The tools that read or change a review take it as id (in <workspace>/.orca/reviews) or path (any ${EXT} inside the workspace); review_reply's id is the question's id instead. workspace defaults to your working directory.
 
 ## 1. Write the review
 - Call review_get_ledger first: what the person already dismissed or decided on this branch. Do not raise those again; review_create drops a match anyway unless its place changed since (then it comes back as "decide again").
@@ -7087,7 +7100,7 @@ var TOOLS = [
   },
   {
     name: "review_create",
-    description: `Write a code review for a human to judge in Orca: findings on a diff, saved as <workspace>/.orca/reviews/<id>.orcareview. Call review_get_ledger first: findings the person already dismissed or decided on this branch are dropped here unless their place changed since (then they come back as "decide again"). Each finding needs a basis (a guide rule quoted verbatim with its path:line, a requirement quoted with its id, or a scenario: concrete input or state \u2192 wrong result), its reach, and the flagged line copied verbatim in quote: the server checks quote against the file at line (a small offset is corrected) and refuses the call with what to fix when it is not there. Write the card in four parts: title = what happens if it stays (the consequence, not the defect's name), background (\uBC30\uACBD: what the changed code does and how this diff changed it), message (\uBB34\uC2A8 \uC77C: the concrete situation), consequence (\uACB0\uACFC: what breaks; leave out when message already says it), suggestion (\uACE0\uCE58\uB824\uBA74, required). summary is the list row and cursor label (at most 60 characters). No line numbers inside sentences: the card shows the place. kind says what the person does: defect (the diff made it wrong or left something out: fix it, whatever its severity), improvement (correct but could be better: the author's call), decide (needs the person's choice: give options), pre-existing (seen outside the change: listed, not decided). Severity only orders findings within those groups. Never Review (do not raise): type errors, formatting, lint violations a fixer fixes, import order: tools catch them. A shortcut: comment (or ponytail:) that names its limit is a decision, not a finding, unless the expected load already crosses it. No finding without a concrete case. Header: whatItDoes (\uC774 \uBCC0\uACBD\uC774 \uD558\uB294 \uC77C, 2-3 sentences), verdict (one line, e.g. "\uBC14\uB85C \uBA38\uC9C0 \uAC00\uB2A5" or "1\xB73\uBC88 \uBA3C\uC800"), notChecked (\uD655\uC778\uD558\uC9C0 \uBABB\uD55C \uAC83, one line). Write everything the person reads in the user's language, the one they write to you in; Orca shows its own UI in the person's Orca language. Give repo {base, head} to read the diff from git, or files with hunks. Pass the severity scale your review skill uses as \`scale\`. The result lists warnings (soft limits you crossed: fix them next time), dropped (matched the ledger) and revisits. Returns the path.`,
+    description: `Write a code review for a human to judge in Orca: findings on a diff, saved as <workspace>/.orca/reviews/<id>${EXT}. Call review_get_ledger first: findings the person already dismissed or decided on this branch are dropped here unless their place changed since (then they come back as "decide again"). Each finding needs a basis (a guide rule quoted verbatim with its path:line, a requirement quoted with its id, or a scenario: concrete input or state \u2192 wrong result), its reach, and the flagged line copied verbatim in quote: the server checks quote against the file at line (a small offset is corrected) and refuses the call with what to fix when it is not there. Write the card in four parts: title = what happens if it stays (the consequence, not the defect's name), background (\uBC30\uACBD: what the changed code does and how this diff changed it), message (\uBB34\uC2A8 \uC77C: the concrete situation), consequence (\uACB0\uACFC: what breaks; leave out when message already says it), suggestion (\uACE0\uCE58\uB824\uBA74, required). summary is the list row and cursor label (at most 60 characters). No line numbers inside sentences: the card shows the place. kind says what the person does: defect (the diff made it wrong or left something out: fix it, whatever its severity), improvement (correct but could be better: the author's call), decide (needs the person's choice: give options), pre-existing (seen outside the change: listed, not decided). Severity only orders findings within those groups. Never Review (do not raise): type errors, formatting, lint violations a fixer fixes, import order: tools catch them. A shortcut: comment (or ponytail:) that names its limit is a decision, not a finding, unless the expected load already crosses it. No finding without a concrete case. Header: whatItDoes (\uC774 \uBCC0\uACBD\uC774 \uD558\uB294 \uC77C, 2-3 sentences), verdict (one line, e.g. "\uBC14\uB85C \uBA38\uC9C0 \uAC00\uB2A5" or "1\xB73\uBC88 \uBA3C\uC800"), notChecked (\uD655\uC778\uD558\uC9C0 \uBABB\uD55C \uAC83, one line). Write everything the person reads in the user's language, the one they write to you in; Orca shows its own UI in the person's Orca language. Give repo {base, head} to read the diff from git, or files with hunks. Pass the severity scale your review skill uses as \`scale\`. The result lists warnings (soft limits you crossed: fix them next time), dropped (matched the ledger) and revisits. Returns the path.`,
     inputSchema: {
       type: "object",
       properties: {

@@ -1,3 +1,4 @@
+import { REVIEW_EXT } from '../build.mjs'
 import type { Catalog } from '../i18n'
 
 /** Spanish: machine-drafted from en.ts (README), tú form, terms in GLOSSARY.md. */
@@ -36,7 +37,7 @@ export const es: Catalog = {
   'handoff.notTyped': 'Orca no aceptó el texto en la terminal del agente',
   'handoff.agentBusy': "El agente que escribió la revisión espera una respuesta en su terminal, así que no se entregó",
   'handoff.agentBusyWait': "El agente que escribió la revisión espera una respuesta en su terminal. Se entregará cuando se responda",
-  'handoff.noFile': 'No se encontró en los espacios de trabajo abiertos ningún archivo .orcareview con el título y las observaciones de esta revisión',
+  'handoff.noFile': `No se encontró en los espacios de trabajo abiertos ningún archivo ${REVIEW_EXT} con el título y las observaciones de esta revisión`,
   'handoff.choose': "{n, plural, one {Esta revisión está en # archivo} other {Esta revisión está en # archivos}}. Elige el que tiene abierto esta pestaña; Verdict solo lee y escribe ese archivo",
   'handoff.olderTab': 'Esta pestaña es de una versión anterior de Verdict y su solicitud no se distingue de una entrega nueva. Recarga la pestaña y vuelve a enviar o a pedir',
   'handoff.notThisFile': 'El archivo de revisión en disco no es el texto que tiene abierto esta pestaña: cambió o se movió ({files}). Guarda la pestaña o espera un momento y vuelve a intentarlo',

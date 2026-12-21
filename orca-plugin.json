@@ -179,7 +179,8 @@
       {
         "name": "verdict",
         "command": "node",
-        "args": ["-e", "const{join}=require('path'),f=join(require('os').homedir(),'.verdict','mcp-server');let p;try{p=require('fs').readFileSync(f,'utf8').trim()}catch{console.error('verdict: '+f+' is missing. Enable the Verdict plugin in Orca once so it records where its MCP server is, then restart this agent session.');process.exit(1)}import(require('url').pathToFileURL(p).href)"]
+        "env": { "VERDICT_MCP_POINTER": ".verdict/mcp-server", "VERDICT_MCP_NAME": "verdict" },
+        "args": ["-e", "const{join}=require('path'),f=join(require('os').homedir(),process.env.VERDICT_MCP_POINTER);let p;try{p=require('fs').readFileSync(f,'utf8').trim()}catch{console.error(process.env.VERDICT_MCP_NAME+': '+f+' is missing. Enable the Verdict plugin in Orca once so it records where its MCP server is, then restart this agent session.');process.exit(1)}import(require('url').pathToFileURL(p).href)"]
       }
     ]
   }

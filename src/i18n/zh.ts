@@ -1,3 +1,4 @@
+import { REVIEW_EXT, MCP_NAME } from '../build.mjs'
 import type { Catalog } from '../i18n'
 
 /** Simplified Chinese: machine-drafted from en.ts (README), terms in GLOSSARY.md. */
@@ -36,7 +37,7 @@ export const zh: Catalog = {
   'handoff.notTyped': 'Orca 没有接受发往代理终端的输入',
   'handoff.agentBusy': "撰写评审的智能体正在终端中等待回答，未能交付",
   'handoff.agentBusyWait': "撰写评审的智能体正在终端中等待回答。回答后会交付",
-  'handoff.noFile': '在打开的工作区中找不到标题和意见与此评审相同的 .orcareview 文件',
+  'handoff.noFile': `在打开的工作区中找不到标题和意见与此评审相同的 ${REVIEW_EXT} 文件`,
   'handoff.choose': "此评审在 {n} 个文件中。请选择此标签页打开的那个；Verdict 只读写该文件",
   'handoff.olderTab': '此标签页来自旧版 Verdict，无法区分其请求与新的移交。请重新加载标签页，然后再发送或重新请求',
   'handoff.notThisFile': '磁盘上的评审文件与此标签页打开的内容不一致：它已更改或移动（{files}）。请保存标签页或稍候，然后重试',
@@ -654,7 +655,7 @@ export const zh: Catalog = {
   'agent.sentCard': "已发送给 {agent}。回答会出现在此意见的讨论中。",
   'agent.sentTerminal': "已发送给 {agent}。它在终端中回答：点击智能体按钮查看。",
   'ask.waiting': "代理正在回答… ",
-  'ask.late': "这里还没有收到回答。如果会话没有 Verdict MCP 工具，回答在它的终端里。",
+  'ask.late': `这里还没有收到回答。如果会话没有 ${MCP_NAME} MCP 工具，回答在它的终端里。`,
   'ask.lateRestart': "这里还没有收到回答。此会话可能在 Verdict 有在此作答的工具 (review_reply) 之前启动：那样回答在终端里，重启会话后回答会显示在这里。",
   'ask.aboutThread': "关于此讨论的提问",
   'ask.toSession': "在会话中查看",

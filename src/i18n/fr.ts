@@ -1,3 +1,4 @@
+import { REVIEW_EXT } from '../build.mjs'
 import type { Catalog } from '../i18n'
 
 /** French: machine-drafted from en.ts (README), vous form, terms in GLOSSARY.md. */
@@ -36,7 +37,7 @@ export const fr: Catalog = {
   'handoff.notTyped': "Orca n'a pas accepté le texte dans le terminal de l'agent",
   'handoff.agentBusy': "L'agent qui a écrit la revue attend une réponse dans son terminal : rien n'a été transmis",
   'handoff.agentBusyWait': "L'agent qui a écrit la revue attend une réponse dans son terminal. Ce sera transmis une fois la réponse donnée",
-  'handoff.noFile': "Aucun fichier .orcareview avec le titre et les remarques de cette revue dans les espaces de travail ouverts",
+  'handoff.noFile': `Aucun fichier ${REVIEW_EXT} avec le titre et les remarques de cette revue dans les espaces de travail ouverts`,
   'handoff.choose': "{n, plural, one {Cette revue se trouve dans # fichier} other {Cette revue se trouve dans # fichiers}}. Choisissez celui que cet onglet a ouvert ; Verdict ne lit et n'écrit que ce fichier",
   'handoff.olderTab': "Cet onglet vient d'une ancienne version de Verdict : sa demande ne se distingue pas d'une nouvelle transmission. Rechargez l'onglet, puis envoyez ou redemandez",
   'handoff.notThisFile': "Le fichier de revue sur le disque n'est pas le texte ouvert dans cet onglet : il a changé ou a été déplacé ({files}). Enregistrez l'onglet ou attendez un instant, puis réessayez",
