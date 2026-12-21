@@ -14,8 +14,10 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       changed: ${{ steps.images.outputs.changed }}
+      stale: ${{ steps.scope.outputs.stale }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,9 +25,16 @@ jobs:
           persist-credentials: false
       - name: Check what changed since the last capture
         id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           refresh=$(sh scripts/shots/needs-refresh.sh)
           echo "refresh=$refresh" >> "$GITHUB_OUTPUT"
+          if [ "$refresh" = false ]; then
+            pr=$(gh pr list --base main --head bot/refresh-readme-images --state open --json isCrossRepository,number \
+              --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
+            if [ -n "$pr" ]; then echo 'stale=true' >> "$GITHUB_OUTPUT"; fi
+          fi
       - uses: actions/setup-node@v4
         if: steps.scope.outputs.refresh == 'true'
         with:
@@ -63,7 +72,7 @@ jobs:
 
   publish:
     needs: render
-    if: needs.render.outputs.changed != ''
+    if: needs.render.outputs.changed != '' || needs.render.outputs.stale == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -81,5 +90,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          IMAGES_CHANGED: ${{ needs.render.outputs.changed }}
+          IMAGES_CHANGED: ${{ needs.render.outputs.changed || 'skip' }}
         run: sh scripts/shots/publish-refresh.sh

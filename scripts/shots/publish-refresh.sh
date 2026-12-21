@@ -9,10 +9,10 @@ if [ "$(git rev-parse FETCH_HEAD)" != "$base" ]; then
 fi
 pr=$(gh pr list --base main --head "$branch" --state open --json isCrossRepository,number \
   --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
-if [ "${IMAGES_CHANGED:-true}" = false ]; then
-  # Store the checked main commit without creating an image commit or PR.
+if [ "${IMAGES_CHANGED:-true}" != true ]; then
   if [ -n "$pr" ]; then gh pr close "$pr"; fi
-  git push origin "$base:refs/heads/bot/readme-images-checked"
+  # A completed no-change capture advances the baseline without an image commit.
+  if [ "$IMAGES_CHANGED" = false ]; then git push origin "$base:refs/heads/bot/readme-images-checked"; fi
   exit 0
 fi
 [ "$(cat assets/shots.sha)" = "$base" ]

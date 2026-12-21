@@ -38,6 +38,7 @@ test('README exceptions and screenshot skip use the committed diff', (t) => {
   assert.equal(policy(base).status, 1)
   assert.match(policy(base).stderr, /Update README\.md/)
   assert.equal(policy(base, 'README: no change needed').status, 1)
+  assert.equal(policy(base, 'README: no change needed — <reason>').status, 1)
   assert.equal(policy(base, 'README: no change needed — Already describes the control').status, 0)
   git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.test', 'commit', '--no-gpg-sign', '--allow-empty', '-m', 'README: no change needed — Already describes the control')
   assert.equal(policy(base).status, 0)
