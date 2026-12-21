@@ -428,7 +428,7 @@ const commentCodeBlock = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*
 function commentSentences(text: string): string[] {
   // Mask inline code without changing offsets so the slices keep the original code.
   const prose = text.replace(inlineCommentCode, (code) => 'x'.repeat(code.length))
-    .replace(/\b(?:e\.g\.|i\.e\.)/gi, (abbreviation) => 'x'.repeat(abbreviation.length))
+    .replace(/\b(?:[a-z]\.){2,}/gi, (abbreviation) => 'x'.repeat(abbreviation.length))
   const parts: string[] = []
   let start = 0
   for (const boundary of prose.matchAll(/(?<=[!?。！？])|(?<=\.)(?=\s|[가-힣])|\n[ \t\r]*\n/g)) {
@@ -437,7 +437,8 @@ function commentSentences(text: string): string[] {
   }
   return [...parts, text.slice(start)].map((part) => part.trim()).filter(Boolean)
 }
-const privateCommentContext = /\b(?:findings?|severity|agents?|decisions?|codex|claude\s+code|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4]|blocking|critical|major|minor|nit)\b|지적|심각도|에이전트|결정|판정|리뷰\s*(?:에서|에선|에 따르면|단계)|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
+const privateCommentContext = /\b(?:findings?|severity|agents?|decisions?|codex|claude\s+code|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4])\b|지적|심각도|에이전트|결정|판정|리뷰\s*(?:에서|에선|에 따르면|단계)|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
+const severityLabel = /\[(?:blocking|critical|major|minor|nit)\]|^\s*(?:blocking|critical|major|minor|nit)\s*(?:[:—]|$)/im
 const privateCommentSource = /\bverdict\b|\.orca\/reviews\/|\.decisions\.json\b|\b10_report\.json\b|\b[\w./-]+\.[\w-]+:\d+|https?:\/\/|\]\(/i
 const reviewExtension = REVIEW_EXT.replace(/^\.dev/, '.')
 const patchLine = /^[ \t]*[+-](?!\d)[ \t]*\S/m
@@ -460,7 +461,7 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id])
         return source && !(identifier.match(/[\w-]+/g) ?? []).some(isReviewId) ? ' '.repeat(code.length) : code
       })
       .replace(/\b(?:\w+(?:\.\w+)+\b(?![.:/\w-])|\w+(?=\())/g, (token, at, source) => source[at - 1] === '/' || isReviewId(token) ? token : ' ')
-    return !privateCommentContext.test(prose) && !(prose.match(/[\w-]+/g) ?? []).some(isReviewId)
+    return !privateCommentContext.test(prose) && !severityLabel.test(prose) && !(prose.match(/[\w-]+/g) ?? []).some(isReviewId)
   }
   const draft = f.commentDraft
   if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && publicText(draft)) return draft
@@ -475,7 +476,8 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id])
     if (sentence && fits(sentence)) result.push(sentence)
   }
   const suggestion = f.suggestion && !rawCodeSuggestion.test(f.suggestion.trim()) && firstPublicSentence(f.suggestion)
-  const next = suggestion && fits(suggestion) ? suggestion : commentQuestion
+  const question = result.length && !/[가-힣]/.test(result.join(' ')) ? 'Could we handle this case too?' : commentQuestion
+  const next = suggestion && fits(suggestion) ? suggestion : question
   if (fits(next) && !result.includes(next)) result.push(next)
   return result.join(' ') || commentQuestion
 }

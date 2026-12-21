@@ -259,6 +259,9 @@ test('GitHub suggestions use code context and exclude private review references'
   const option = '`timeout`이 없으면 요청이 끝나지 않습니다. 기본값을 적용하면 어떨까요?'
   assert.equal(findingDraft({ ...f, id: 'timeout', quote: 'send({ timeout })', commentDraft: option }), option)
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '서버가 계속 503을 반환하면,\n요청이 끝나지 않습니다.', consequence: undefined }), '서버가 계속 503을 반환하면,\n요청이 끝나지 않습니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
+  const technical = 'This blocking read stalls the worker when the filesystem is slow. Could we use the async API?'
+  assert.equal(findingDraft({ ...f, commentDraft: technical }), technical)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: 'The blocking read stalls in the U.S. region.', consequence: undefined, suggestion: undefined }), 'The blocking read stalls in the U.S. region. Could we handle this case too?')
 })
 
 test('a refresh moves a box or question card with its lines, on either side; lines not found again have no place', () => {
