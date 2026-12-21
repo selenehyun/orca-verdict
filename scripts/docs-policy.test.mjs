@@ -59,6 +59,8 @@ test('README exceptions and screenshot skip use the committed diff', (t) => {
   const png = readFileSync(join(import.meta.dirname, '../assets/icon.png'))
   for (const image of ['screenshot-dark', 'screenshot-light', 'pr-dark', 'pr-light']) put(`assets/${image}.png`, png)
   put('assets/shots.sha', sample)
+  git('add', '--', 'assets')
+  const testedTree = git('write-tree')
   put('bin/gh', `#!/bin/sh
 case "$1 $2" in
   'pr list') printf '%s\n' 27 ;;
@@ -70,8 +72,8 @@ esac
 `)
   chmodSync(join(cwd, 'bin/gh'), 0o755)
   const mergeLog = join(cwd, 'merge.log')
-  const publish = (error) => spawnSync('sh', [join(import.meta.dirname, 'shots/publish-refresh.sh')], {
-    cwd, encoding: 'utf8', env: { ...process.env, IMAGES_CHANGED: 'true', PATH: `${join(cwd, 'bin')}:${process.env.PATH}`, MERGE_ERROR: error, MERGE_LOG: mergeLog }
+  const publish = (error, tree = testedTree) => spawnSync('sh', [join(import.meta.dirname, 'shots/publish-refresh.sh')], {
+    cwd, encoding: 'utf8', env: { ...process.env, IMAGES_CHANGED: 'true', TESTED_TREE: tree, PATH: `${join(cwd, 'bin')}:${process.env.PATH}`, MERGE_ERROR: error, MERGE_LOG: mergeLog }
   })
   const unprotected = 'GraphQL: Pull request Protected branch rules not configured for this branch (enablePullRequestAutoMerge)'
   const result = publish(unprotected)
@@ -85,4 +87,7 @@ esac
   writeFileSync(mergeLog, '')
   assert.equal(publish(`${unprotected}\nGraphQL: the head commit changed`).status, 1)
   assert.equal(readFileSync(mergeLog, 'utf8').trim(), `pr merge 27 --auto --merge --match-head-commit ${candidate}`)
+  const mismatched = publish(unprotected, sample)
+  assert.equal(mismatched.status, 1)
+  assert.match(mismatched.stderr, /differs from the tree tested/)
 })

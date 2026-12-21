@@ -36,6 +36,10 @@ else
 fi
 git add -- assets/screenshot-dark.png assets/screenshot-light.png assets/pr-dark.png assets/pr-light.png assets/shots.sha
 tree=$(git write-tree)
+if [ "$tree" != "${TESTED_TREE:-}" ]; then
+  echo 'The image candidate differs from the tree tested by the render job.' >&2
+  exit 1
+fi
 if [ -n "$previous" ] && [ "$tree" = "$(git rev-parse "$previous^{tree}")" ]; then
   commit=$previous
 else
