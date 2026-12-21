@@ -61,6 +61,11 @@ if [ "$(uname)" = Darwin ]; then
       THEME="$theme" WRAP=on node scripts/shots/real.mjs off sample "$mode" finding-range
     done
   done
+  for locale in ko en; do
+    LOC="$locale" node scripts/shots/real.mjs off sample unified explanation-toggle-copy
+  done
+  GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified explanation-dot-stack
+  GH=remote THEME=light LOC=en node scripts/shots/real.mjs off sandbox-pr1 split explanation-dot-stack
   node scripts/shots/real.mjs off sandbox-pr1-finding unified walk-pr-import
   GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks
   GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-mark-group

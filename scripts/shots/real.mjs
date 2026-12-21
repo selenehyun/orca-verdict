@@ -250,6 +250,99 @@ if (flow) {
 }
 await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
 await sleep(4000)
+if (process.argv[5] === 'explanation-toggle-copy') {
+  const assert = (await import('node:assert/strict')).default
+  const { writeFileSync } = await import('node:fs')
+  const en = process.env.LOC === 'en'
+  const labels = en ? ['Explains: dots', 'Explains: highlight', 'Explains: off'] : ['설명: 점', '설명: 형광펜', '설명: 끔']
+  const title = en ? 'Choose how to show explains on code you dragged (M)' : '드래그해서 받은 설명을 코드에 어떻게 표시할지 (M)'
+  for (const label of labels) {
+    const actual = await ev(`(() => {
+      const button = document.querySelector('.selection-marks-mode')
+      return [button?.textContent, button?.title]
+    })()`)
+    assert.deepEqual(actual, [label, title])
+    await key('m', 'KeyM')
+  }
+  const bounds = await ev(`(() => {
+    const {left, top, width, height} = document.querySelector('.selection-marks-mode').closest('header').getBoundingClientRect()
+    return { x: left, y: top, width, height, scale: 1 }
+  })()`)
+  const shot = await cdp('Page.captureScreenshot', { clip: bounds })
+  writeFileSync(join(OUT, `explanation-toggle-${en ? 'en' : 'ko'}-${process.env.THEME ?? 'dark'}.png`), Buffer.from(shot.data, 'base64'))
+  console.log(`PASS explanation-toggle-copy (${en ? 'en' : 'ko'})`)
+  process.exit(0)
+}
+if (process.argv[5] === 'explanation-dot-stack') {
+  const assert = (await import('node:assert/strict')).default
+  const { writeFileSync } = await import('node:fs')
+  const mark = '.editor.modified .selection-mark-gutter .selection-mark-dot[data-line="5"]'
+  const until = async (expr) => {
+    for (let i = 0; i < 60; i++) {
+      const result = await ev(expr)
+      if (result) return result
+      await sleep(50)
+    }
+    assert.fail(expr)
+  }
+  let numberLeft
+  for (const count of [1, 2, 4]) {
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      const path = 'src/cart.ts'
+      const line = review.files.find(f => f.path === path).hunks.flatMap(h => h.lines).find(x => x.newNo === 5).text
+      review.selectionExplanations = Array.from({length: ${count}}, (_, i) => ({
+        id: 'dot-' + i, path, side: 'new', line: 5, endLine: 5, col: 3 + i, endCol: 4 + i,
+        head: review.github?.headSha ?? '', code: line[2 + i], summary: 'Saved ' + i, text: 'Explanation ' + i
+      }))
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await until(`document.querySelectorAll('${mark}').length === 1`)
+    await ev(`document.querySelector('${mark}').scrollIntoView({ block: 'center' })`)
+    await until(`(() => {
+      const b = document.querySelector('${mark}')
+      const r = b?.getBoundingClientRect()
+      return r?.width > 0 && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    })()`)
+    const actual = await ev(`(() => {
+      const b = document.querySelector('${mark}')
+      const r = b.getBoundingClientRect()
+      const dots = [...b.querySelectorAll('.selection-mark-point')]
+      return {
+        count: dots.length, label: b.getAttribute('aria-label'), title: b.title, text: b.textContent,
+        fits: dots.every(dot => {
+          const d = dot.getBoundingClientRect()
+          return d.left >= r.left && d.right <= r.right && d.top >= r.top && d.bottom <= r.bottom
+        }),
+        numberLeft: b.closest('.editor').querySelector('.line-numbers').getBoundingClientRect().left,
+        point: [r.x + r.width / 2, r.y + r.height / 2],
+        hittable: b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
+        clip: { x: r.x - 12, y: r.y - 36, width: 240, height: r.height + 72, scale: 1 }
+      }
+    })()`)
+    assert.equal(actual.count, Math.min(count, 3))
+    const label = process.env.LOC === 'en' ? `${count} ${count === 1 ? 'explain' : 'explains'}` : `설명 ${count}개`
+    if (count === 1) assert.ok(actual.label.startsWith(label + ' · '), actual.label)
+    else assert.equal(actual.label, label)
+    assert.equal(actual.text, '')
+    assert.ok(actual.fits, 'the dots fit inside the gutter button')
+    assert.ok(actual.hittable, 'the gutter button is reachable by pointer: ' + JSON.stringify(actual))
+    numberLeft ??= actual.numberLeft
+    assert.equal(actual.numberLeft, numberLeft, 'stacking does not move the line numbers')
+    if (count > 1) {
+      assert.equal(actual.title, label)
+      if (count === 4) {
+        const shot = await cdp('Page.captureScreenshot', { clip: actual.clip })
+        writeFileSync(join(OUT, `explanation-dots-${mode}-${process.env.THEME ?? 'dark'}.png`), Buffer.from(shot.data, 'base64'))
+      }
+      await click(...actual.point)
+      await until(`document.querySelectorAll('.selection-mark-picker:popover-open .selection-mark-choice').length === ${count}`)
+      await key('Escape', 'Escape')
+    }
+  }
+  console.log(`PASS explanation-dot-stack (${mode}, ${process.env.THEME ?? 'dark'})`)
+  process.exit(0)
+}
 if (process.argv[5] === 'finish-dialog') {
   const assert = (await import('node:assert/strict')).default
   const { writeFileSync } = await import('node:fs')
@@ -1536,22 +1629,29 @@ if (process.argv[5] === 'gh') {
         await select('qty', 'qty')
         await key('Escape', 'Escape')
         const dots = '.selection-mark-gutter .selection-mark-dot'
-        const count = '.selection-mark-count[data-line="5"]'
+        const count = '.selection-mark-stack[data-line="5"]'
         const marks = await entries()
         if (marks.length !== 2 || marks.some(x => x.line !== 5) || await ev(`document.querySelectorAll('${dots}').length`) !== 1 ||
-          await ev(`document.querySelector('${count}')?.textContent`) !== '2') throw new Error('Two different ranges on line 5 must share one gutter marker anchored there')
-        const buttonCenter = await rectOf(count)
-        const codeCenter = await at(line, 'Math')
-        if (!buttonCenter || !codeCenter || Math.abs(buttonCenter[1] - codeCenter[1]) > 2) throw new Error('The count button must align with line 5')
+          await ev(`document.querySelector('${count}')?.getAttribute('aria-label')`) !== '설명 2개') throw new Error('Two different ranges on line 5 must share one gutter marker anchored there')
+        await until(`(() => {
+          const button = document.querySelector('${count}')
+          const row = [...(button?.closest('.editor')?.querySelectorAll('.view-line') ?? [])]
+            .find(el => el.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(line)}))
+          if (!button || !row) return false
+          const gutter = button.getBoundingClientRect()
+          const code = row.getBoundingClientRect()
+          return gutter.height > 0 && code.height > 0 &&
+            Math.abs((gutter.top + gutter.bottom) - (code.top + code.bottom)) <= 4
+        })()`, 3000)
         await press(count)
         const choices = '.selection-mark-picker:popover-open .selection-mark-choice'
         const choicesText = await ev(`[...document.querySelectorAll('${choices} code')].map(x => x.textContent)`)
         if (choicesText?.join('|') !== 'Math.max|qty') throw new Error('The line picker must offer both selected ranges: ' + JSON.stringify(choicesText))
-        await press(choices + ':first-child')
+        await press(choices + ':first-of-type')
         await until(`document.querySelector('${card}')?.textContent.includes('Math.max')`, 3000)
         await key('Escape', 'Escape')
         await press(count)
-        await press(choices + ':nth-child(2)')
+        await press(choices + ':nth-of-type(2)')
         await until(`document.querySelector('${card}')?.textContent.includes('qty')`, 3000)
         await key('Escape', 'Escape')
         await key('m', 'KeyM')
@@ -1575,18 +1675,18 @@ if (process.argv[5] === 'gh') {
       await ev('window.__finishSelectionPlan()')
       await shot('selection-marks-dot')
       await key('m', 'KeyM')
-      await until(`${has(ink)} && ${text('.selection-marks-mode')} === '형광펜'`, 3000)
+      await until(`${has(ink)} && ${text('.selection-marks-mode')} === '설명: 형광펜'`, 3000)
       await until(`[...document.querySelectorAll('${ink}')].map(x => x.textContent).join('') === 'Math.max'`, 1000)
       await shot('selection-marks-highlight')
       await key('m', 'KeyM')
-      await until(`!document.querySelector('.selection-mark-dot, ${ink}') && ${text('.selection-marks-mode')} === '끔'`, 3000)
+      await until(`!document.querySelector('.selection-mark-dot, ${ink}') && ${text('.selection-marks-mode')} === '설명: 끔'`, 3000)
       await press('.selection-marks-mode')
       await until(has(dot), 3000)
       await key('m', 'KeyM')
       await until(has(ink), 3000)
       await ev('window.__ackBuffer()')
       await cdp('Page.reload')
-      await until(`${has(dot)} && ${has(ink)} && ${text('.selection-marks-mode')} === '형광펜'`, 12000)
+      await until(`${has(dot)} && ${has(ink)} && ${text('.selection-marks-mode')} === '설명: 형광펜'`, 12000)
       const calls = () => ev('window.__log.filter(e => e.selectionId).length')
       const reopen = async (sel) => {
         await press(sel)

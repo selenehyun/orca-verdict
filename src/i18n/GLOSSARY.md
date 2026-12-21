@@ -7,6 +7,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | Concept | en | ko | ja | zh | es | fr | pt |
 |---|---|---|---|---|---|---|---|
 | product name (never translated) | Verdict | Verdict | Verdict | Verdict | Verdict | Verdict | Verdict |
+| saved answer attached to dragged code | Explain (plural explains) | 설명 | 説明 | 解释 | explicación | explication | explicação |
 | finding | finding | 지적 | 指摘 | 意见 | observación | remarque | apontamento |
 | decide (the act) | decide / decision | 판정 | 判断 | 判断 | decidir / decisión | décider / décision | decidir / decisão |
 | undecided | Undecided | 판정 전 | 判断前 | 待判断 | Sin decidir | Non décidée | Não decidido |

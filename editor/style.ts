@@ -6,17 +6,21 @@
 export const css = String.raw`
 .selection-mark-gutter { display: flex; align-items: center; justify-content: center; }
 .selection-mark-dot { position: relative; border: 0; border-radius: 3px; background: transparent; color: var(--orca-primary); cursor: pointer; }
-.selection-mark-gutter .selection-mark-dot { min-width: 5px; width: 100%; height: 100%; padding: 0; }
-.selection-mark-gutter .selection-mark-dot::after { content: ''; display: block; width: 5px; height: 5px; margin: auto; border-radius: 50%; background: currentColor; }
+.selection-mark-gutter .selection-mark-dot { display: grid; place-items: center; width: 100%; height: 100%; padding: 0; }
+.selection-mark-point { pointer-events: none; display: block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .selection-mark-group { width: 100%; height: 100%; }
-.selection-mark-gutter .selection-mark-count { display: block; font-size: 10px; font-weight: 700; line-height: 1; overflow: hidden; }
-.selection-mark-gutter .selection-mark-count::after { content: none; }
+.selection-mark-points { pointer-events: none; display: flex; }
+.selection-mark-points .selection-mark-point { box-sizing: content-box; border: 1px solid var(--orca-background); }
+.selection-mark-points .selection-mark-point + .selection-mark-point { margin-inline-start: -3px; }
+.selection-mark-points .selection-mark-point:nth-child(2) { transform: translateY(1px); }
+.selection-mark-points .selection-mark-point:nth-child(3) { transform: translateY(2px); }
 .selection-mark-picker { position: fixed; inset: auto; margin: 0; max-width: min(360px, calc(100vw - 16px)); max-height: min(320px, calc(100vh - 16px)); overflow: auto; padding: 4px; border: 1px solid var(--orca-border); border-radius: 6px; color: var(--orca-popover-foreground); background: var(--orca-popover); }
+.selection-mark-picker > strong { display: block; padding: 4px 6px; }
 .selection-mark-choice { display: grid; gap: 3px; width: 100%; text-align: start; padding: 6px; background: transparent; border: 0; color: inherit; cursor: pointer; }
 .selection-mark-choice:hover, .selection-mark-choice:focus-visible { background: var(--orca-accent); }
 .selection-mark-choice code { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--orca-muted-foreground); }
 .selection-mark-dot.changed { color: var(--orca-muted-foreground); }
-.selection-mark-gutter .selection-mark-dot.changed::after { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
+.selection-mark-dot.changed .selection-mark-point { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
 .selection-mark-dot.in-file { padding: 0 4px; font-size: .85em; }
 .selection-mark-dot:focus-visible { outline: 1px solid var(--orca-ring); outline-offset: -1px; }
 .selection-mark-ink { cursor: pointer; background: color-mix(in srgb, var(--orca-primary) 16%, transparent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--orca-primary) 58%, transparent); text-underline-offset: 2px; }
