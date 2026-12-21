@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 # Orca refuses to load or install a plugin that holds a symlink or submodule; validate does not say so.
 files=$(git ls-files -s)
 if echo "$files" | grep -E '^1[26]0000 '; then echo 'a tracked symlink or submodule (above): Orca refuses the plugin, commit a real file' >&2; exit 1; fi
+node scripts/catalog-files.mjs
 # shortcut: this line-based check catches literal executable names and headless flags; use the launcher for indirect commands too.
 chrome=$(git grep -nIiE \
   -e '/Contents/MacOS/Google Chrome|--headless' \
@@ -51,6 +52,9 @@ if [ "$(uname)" = Darwin ]; then
   sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
   for scene in popup finish-dialog decision-autosave answer-recovery disk-recovery review-frames finding-answers self-review-github; do
     node scripts/shots/real.mjs off sample unified "$scene"
+  done
+  for theme in dark light; do
+    THEME="$theme" node scripts/shots/real.mjs off sample split monaco-icons
   done
   node scripts/shots/real.mjs off sandbox-pr1-finding unified walk-pr-import
   GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks

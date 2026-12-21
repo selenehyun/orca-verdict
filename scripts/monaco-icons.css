@@ -1,0 +1,22 @@
+/* Monaco injects private-use characters at runtime. Use font-independent symbols on its existing controls. */
+.codicon[class*='codicon-']::before { content: var(--verdict-icon, '') !important; font-family: sans-serif; }
+.codicon-diff-insert, .codicon-diff-review-insert, .codicon-add { --verdict-icon: '+'; }
+.codicon-diff-remove, .codicon-diff-review-remove, .codicon-remove { --verdict-icon: '−'; }
+.codicon-find-previous-match, .codicon-arrow-up { --verdict-icon: '↑'; }
+.codicon-find-next-match, .codicon-arrow-down { --verdict-icon: '↓'; }
+.codicon-find-collapsed, .codicon-chevron-right { --verdict-icon: '›'; }
+.codicon-find-expanded, .codicon-chevron-down { --verdict-icon: '⌄'; }
+.codicon-close, .codicon-widget-close, .codicon-diff-review-close { --verdict-icon: '×'; }
+.codicon-find-selection, .codicon-selection { --verdict-icon: '▣'; }
+.codicon-case-sensitive { --verdict-icon: 'Aa'; }
+.codicon-whole-word { --verdict-icon: 'ab'; text-decoration: underline; }
+.codicon-regex { --verdict-icon: '.*'; }
+.codicon-case-sensitive::before, .codicon-whole-word::before, .codicon-regex::before { font-size: 12px; }
+.codicon-fold { --verdict-icon: '⤒'; }
+.codicon-unfold { --verdict-icon: '↕'; }
+.codicon-light-bulb { --verdict-icon: '⋯'; }
+.codicon-check { --verdict-icon: '✓'; }
+.codicon-settings-gear { --verdict-icon: '⚙︎'; }
+.codicon-info { --verdict-icon: 'ⓘ'; }
+.codicon-warning { --verdict-icon: '⚠︎'; }
+.codicon-error { --verdict-icon: '⊗'; }

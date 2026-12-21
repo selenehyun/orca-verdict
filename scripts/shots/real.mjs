@@ -18,7 +18,7 @@ const SHOTS = join(root, '.shots')
 const OUT = resolve(root, process.env.SHOTS_DIR || SHOTS) // relative: the checkout's, as build.sh reads it
 mkdirSync(OUT, { recursive: true })
 process.chdir(here)
-const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.ttf': 'font/ttf' }
+const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json' }
 // REAL_DIRECTOR=1: director.open / director.plan go to the real director (src/director.ts, bundled for node) and
 // the `claude` CLI on PATH, as the worker runs them (stub.js forwards them here with ?real=1). Costs model calls.
 const real = process.env.REAL_DIRECTOR ? await realDirector() : null
@@ -335,6 +335,28 @@ if (process.argv[5] === 'finish-dialog') {
     console.log('PASS: Enter submits unsaved decisions, save failure is shown, retry persists before delivery')
   }
   assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
+  process.exit(0)
+}
+if (process.argv[5] === 'monaco-icons') {
+  const { writeFileSync } = await import('node:fs')
+  const theme = process.env.THEME ?? 'dark'
+  const shot = async (name) => writeFileSync(join(OUT, `monaco-${theme}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const read = (selectors) => ev(`(${JSON.stringify(selectors)}).map(selector => {
+    const icon = [...document.querySelectorAll(selector)].find(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+    return icon ? JSON.parse(getComputedStyle(icon, '::before').content) : null
+  })`)
+  const markers = await read(['.codicon-diff-insert', '.codicon-diff-remove'])
+  await shot('diff')
+  await ev(`(async () => {
+    const { editor } = await import('../../vendor/monaco/monaco.js')
+    const visible = editor.getEditors().find(e => e.getDomNode().checkVisibility() && e.getLayoutInfo().width > 0)
+    await visible.getAction('actions.find').run()
+  })()`)
+  await sleep(500)
+  const find = await read(['.find-widget .codicon-case-sensitive', '.find-widget .codicon-whole-word', '.find-widget .codicon-regex', '.find-widget .codicon-find-previous-match', '.find-widget .codicon-find-next-match', '.find-widget .codicon-widget-close'])
+  await shot('find')
+  const actual = JSON.stringify({ markers, find })
+  if (actual !== JSON.stringify({ markers: ['+', '−'], find: ['Aa', 'ab', '.*', '↑', '↓', '×'] })) throw new Error(actual)
   process.exit(0)
 }
 if (process.argv[5] === 'self-review-github') {

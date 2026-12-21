@@ -24,6 +24,8 @@ jobs:
           if echo "$files" | grep -E '^1[26]0000 '; then exit 1; fi
       - name: The committed MCP bundle matches its source
         run: sh scripts/build-mcp.sh && git diff --exit-code -- mcp
+      - name: Community catalog file policy
+        run: node scripts/catalog-files.mjs
       - name: README blocks, links and images in use
         run: node scripts/docs.mjs --check
       - name: The bundled MCP server works
