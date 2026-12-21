@@ -2138,7 +2138,7 @@ if (process.argv[5] === 'gh') {
   if (scene === 'handoffwait') {
     await ev(`window.__handlers['review.diskText'] = async () => ({ text: window.__text }); window.__handlers['review.handoff'] = async () => ({ file: 'x' }); window.__pon['review.finish'].forEach((f) => f({}))`)
     await sleep(600)
-    await press('.summary .btn.primary')
+    await press('.summary .send-review')
     await ev(`window.__pon['handoff.progress'].forEach((f) => f({ text: '\\u2063i18n:handoff.agentBusyWait', terminalId: 't-1' }))`)
     await sleep(400); await shot('handoff-wait')
   }
@@ -2840,7 +2840,7 @@ async function legacySubmission(check) {
     handlers['review.diskText'] = async () => ({ text: original })
     handlers['review.handoff'] = async () => { window.__sending = true; return { gen: 'shot-worker' } }
     document.querySelector('[data-anchor="bar.send"]').click()
-    document.querySelector('.summary button.primary').click()
+    document.querySelector('.summary .send-review').click()
   })()`)
   for (let i = 0; i < 40 && !(await ev('!!window.__sending')); i++) await sleep(250)
   check(await ev('!!window.__sending'), 'the submission can be interrupted before its write')
@@ -3100,7 +3100,7 @@ if (process.argv[5] === 'popup') {
   await sleep(500)
   await ev(`window.__sent = []; document.querySelector('[data-anchor="bar.send"]').click()`)
   await sleep(500)
-  await ev(`[...document.querySelectorAll('.summary button')].at(-1)?.click()`)
+  await ev(`document.querySelector('.summary .send-review')?.click()`)
   await sleep(800)
   await ev(`document.querySelector('.summary [data-anchor="handoff.check"]')?.click()`)
   await sleep(800)
