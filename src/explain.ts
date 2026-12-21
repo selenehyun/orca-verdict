@@ -154,7 +154,7 @@ export function answerPlaces(text: string, files: ReviewFile[], steps: Step[] = 
       : (block.kind === 'list' ? block.items.flat() : block.inline).flatMap((p) => p.t === 'link' ? [] : answerRefs(p.text, p.t === 'code', paths))
     for (const ref of refs) {
       const place = citationPlace(ref.path, ref.line, files, [], origin, ref.pathHint)
-      const id = `${place.ref}:${ref.pathHint ?? place.path}:${place.line}`
+      const id = `${place.ref}:${ref.pathHint ?? (place.preferred ? ref.path : place.path)}:${place.line}`
       if (!places.has(id)) places.set(id, { ...place, id, kind: 'code' })
     }
   }

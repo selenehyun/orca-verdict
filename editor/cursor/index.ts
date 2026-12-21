@@ -319,11 +319,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   document.body.append(card)
   details.addEventListener('toggle', placeSelection)
   const diagramSize = new ResizeObserver(placeSelection)
-  const showMeaning = (text: string) => {
+  const showMeaning = (text: string, saved?: SelectionExplanation) => {
     diagramSize.disconnect()
     if (hasMermaidFence(text)) {
       const current = host.review()
-      const saved = answer?.saved
       // A saved diagram can outlive its line numbers. A live answer still has its original review.
       const source = saved
         ? current && (saved.side === 'new' || saved.baseRevision) && !selectionChanged(current, saved) ? current : null
@@ -456,7 +455,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     details.hidden = !sel.path || !sel.side || !sel.line
     history.textContent = t('select.reading')
     if (saved) {
-      showMeaning(saved.text)
+      showMeaning(saved.text, saved)
       meaning.setAttribute('aria-busy', 'false')
       retry.hidden = !stale.hidden
       placeSelection()

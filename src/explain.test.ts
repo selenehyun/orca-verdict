@@ -17,12 +17,18 @@ const head = (path: string) => review.files.find((f) => f.path === path)?.conten
 
 test('citations in a base-side answer use the base, including outside the selected range', () => {
   assert.deepEqual(answerPlaces('See `cart.ts:4` and `src/cart.ts:20`.', [], [], { path: 'src/cart.ts', ref: 'base', line: 3, endLine: 5 }), [
-    { id: 'base:src/cart.ts:4', kind: 'code', path: 'src/cart.ts', ref: 'base', line: 4, note: 'cart.ts:4', preferred: [{ path: 'cart.ts', ref: 'base' }] },
+    { id: 'base:cart.ts:4', kind: 'code', path: 'src/cart.ts', ref: 'base', line: 4, note: 'cart.ts:4', preferred: [{ path: 'cart.ts', ref: 'base' }] },
     { id: 'base:src/cart.ts:20', kind: 'code', path: 'src/cart.ts', ref: 'base', line: 20, note: 'src/cart.ts:20', resolveSuffix: true }
   ])
   const github = { url: 'https://github.com/o/r/pull/1', owner: 'o', repo: 'r', number: 1, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
   assert.equal(citationRevision({ ...review, github }, 'base'), `the merge base of ${'b'.repeat(40)} and ${'a'.repeat(40)}`)
   assert.equal(citationRevision({ ...review, github: { ...github, mergeBase: 'c'.repeat(40) } }, 'base'), `commit ${'c'.repeat(40)}`)
+})
+
+test('the root candidate and a known full path are distinct answer stops', () => {
+  const origin = { path: 'src/cart.ts', ref: 'head' as const, line: 10 }
+  assert.deepEqual(answerPlaces('`cart.ts:10` then `src/cart.ts:10`.', [{ path: 'src/cart.ts' }], [], origin).map((s) => s.id),
+    ['head:cart.ts:10', 'head:src/cart.ts:10'])
 })
 
 test('a short citation follows the full path and base side of its matching step', () => {

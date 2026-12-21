@@ -16,6 +16,7 @@ import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, 
 import { promptPath } from '../src/pr-digest'
 import { carryReview, changedFiles, diffSource, editSpan, samePr, unread } from '../src/gh-model'
 import type { Quote } from '../src/cursor/interact'
+import { hunkDiff } from '../src/cursor/pr-signals'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseExplain, parseReview, readHead, serializeReview } from '../src/format'
 
@@ -191,7 +192,7 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>)
           if ((event as KeyboardEvent).key === 'Enter') jump(path, line, pathHint)
         })
       }
-      for (const label of graphic.querySelectorAll('.node text, text.nodeLabel, text.messageText, text.actor, .label text')) {
+      for (const label of graphic.querySelectorAll('.node text, text.nodeLabel, text.messageText, text.noteText, text.actor, .label text')) {
         const rows = [...label.querySelectorAll('tspan.text-outer-tspan')]
         const cited = (rows.length ? rows : [label]).map((row) => ({ row, refs: diagramRefs(row.textContent ?? '', paths) }))
         const refs = cited.flatMap((entry) => entry.refs)
@@ -1838,7 +1839,7 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const origin = lineOrigin(live?.path ?? card.path, side && endLine ? { side, startSide: startSide ?? side, startLine: start ?? undefined, line: endLine } : undefined)
   // The reply can quote a historical patch that has no verified position in the current review.
   const detached = live ? placementOf(live).kind === 'apart' : !anchor || desk.held.has(card.path)
-  const pinned = first ?? { review: detached ? null : source, origin, context: live ? threadContext(live) : card.context }
+  const pinned = first ?? { review: detached ? null : source, origin, context: live ? threadContext(live, detached ? undefined : source) : card.context }
   turnSources.set(turn, pinned)
   card.turns.push(turn)
   host.render()
@@ -2075,9 +2076,11 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     return undefined
   }
 }
-function threadContext(x: GhThread): string {
+function threadContext(x: GhThread, source?: Review): string {
   const where = `GitHub review thread on ${lineLabel({ ...x, path: promptPath(x.path) })}${x.isOutdated ? ' (outdated)' : ''}.`
-  const hunk = x.comments[0]?.diffHunk
+  const side = x.diffSide === 'LEFT' ? 'oldNo' : 'newNo'
+  const patch = source?.files.find((f) => f.path === x.path)?.hunks?.find((h) => h.lines.some((line) => line[side] === x.line))
+  const hunk = source ? patch && `${patch.header}\n${hunkDiff(patch, patch.lines.length)}` : x.comments[0]?.diffHunk
   return where + (hunk ? `\nCode:\n\`\`\`diff\n${hunk}\n\`\`\`` : '')
 }
 

@@ -349,7 +349,7 @@ export function sendMore(choice: ExplainChoice = 'more') {
 export function retryLive(f: Finding, l: Live) {
   if (discarded.has(l.requestId) || !shows(l.asked)) return
   const source = f.explain?.requests.find((q) => q.id === l.requestId) ?? l.request
-  void askLive(f, l.choice, l.text, l.stepId, l.quote, { walkStop: source.walkStop, walkOrigin: source.walkOrigin })
+  void askLive(f, l.choice, l.text, l.stepId, l.quote, { walkStop: source.walkStop, walkOrigin: source.walkOrigin, origin: source.origin })
 }
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
@@ -398,7 +398,7 @@ export function leaveReview(was: Review) {
   gh = undefined
   clearTimeout(checksTimer)
 }
-export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, origin?: Stop | Pick<ExplainRequest, 'walkStop' | 'walkOrigin'>, retry?: ExplainRequest) {
+export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, origin?: Stop | Pick<ExplainRequest, 'walkStop' | 'walkOrigin' | 'origin'>, retry?: ExplainRequest) {
   stepBack() // one answer shows at a time
   const investigate = !retry && choice === 'more' && routeMode(text) === 'investigate'
   const requestId = newId()
@@ -416,7 +416,9 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   const walkOrigin = priorOrigin?.walkOrigin ?? (freshHop ? key : undefined)
   const walkStop = priorOrigin?.walkStop ?? (freshHop ? hopStopKey({ ...freshHop, id: requestId }, freshHop.stepId, walk?.track) : key)
   if (walkStop && walk?.id === f.id) walkEl.querySelector('.thread')?.scrollTo(0, 0)
-  const citationOrigin = quote?.origin ?? questionOrigin(retry)
+  const citationOrigin = quote?.origin ?? priorOrigin?.origin ?? questionOrigin(retry) ?? (stop && stop.kind !== 'claim'
+    ? { path: stop.path, ref: stop.ref, line: stop.line, ...(stop.endLine ? { endLine: stop.endLine } : {}) }
+    : undefined)
   const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : full ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(walkStop ? { walkStop } : {}), ...(walkOrigin ? { walkOrigin } : {}), ...(said ? { text: said } : {}), ...(citationOrigin ? { origin: citationOrigin } : {}), ...(retry?.citationsStale ? { citationsStale: true } : {}), at: now() }
   live = { id: f.id, asked: review!, requestId, answerId, choice, text, ...(quote ? { quote } : {}), request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
   render()

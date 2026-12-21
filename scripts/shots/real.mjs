@@ -1615,7 +1615,7 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     await ev(`(() => {
       const doc = JSON.parse(window.__text)
       const f = doc.findings.find((f) => f.id === 'sleep-already-aborted')
-      const hop = { path: f.file, line: f.line, ref: 'head', note: '처음 선택한 코드를 확인합니다.' }
+      const hop = { path: f.file, line: f.line, ref: 'base', note: '처음 선택한 코드를 확인합니다.' }
       f.explain.steps.push({ id: 'local-trace', kind: 'trace', hops: [hop] })
       window.__replace(JSON.stringify(doc))
       let first = true
@@ -1636,6 +1636,9 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     await cdp('Input.insertText', { text: '이 홉의 의미는 무엇인가요?' })
     await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
     await until(`!!document.querySelector('.walk .live-error button.btn')`, 'the failed local question did not offer Retry')
+    if (await ev(`JSON.parse(window.__ackBuffer()).findings.find((f) => f.id === 'sleep-already-aborted').explain.requests.at(-1).origin?.ref`) !== 'base') {
+      throw new Error('A question on a base hop keeps the base without a code selection')
+    }
     await ev(`(() => {
       const doc = JSON.parse(window.__ackBuffer())
       const f = doc.findings.find((f) => f.id === 'sleep-already-aborted')
@@ -2481,6 +2484,17 @@ if (process.argv[5] === 'gh') {
       await until(has(oldMark), 3000)
       await reopen(oldMark)
       if (await ev(has(`${diagram} .diagram-ref`))) throw new Error('An unchanged saved selection cannot link to a different merge base')
+      await key('Escape', 'Escape')
+      await ev(`(() => {
+        const r = JSON.parse(window.__ackBuffer())
+        delete r.selectionExplanations[0].baseRevision
+        window.__replace(JSON.stringify(r))
+        window.__handlers['director.plan'] = async () => ({ cues: [{ form: 'label', text: ${JSON.stringify(savedDiagram)} }], dropped: [], source: 'director', ms: 30 })
+      })()`)
+      await reopen(oldMark)
+      if (await ev(has(`${diagram} .diagram-ref`))) throw new Error('A saved base diagram with no revision stays unlinked')
+      await press('.ac-selection-actions button', '다시 설명받기')
+      await until(has(`${diagram} .diagram-ref`), 3000)
       console.log('PASS selection-marks: kept before plan settles, default, highlight, off, reload, model-free reopening, changed code')
       process.exit(0)
     }
@@ -2602,7 +2616,7 @@ if (process.argv[5] === 'gh') {
         assert.equal(await ev('!!window.__floatingRead'), false, 'An unattached line never reads from a mutable branch')
         process.exit(0)
       }
-      const answer = test === 'sequence' ? '시각은 12:30, 비율은 1:1.\n\n```mermaid\nsequenceDiagram\n A->>B: src/my file.ts:4\n B-->>A: src/cart.ts:10\n```' : '시작: `cart.ts:10`, 다음: `src/checkout.ts:3`.\n\n```mermaid\nflowchart LR\n A["cart.ts:10"] --> B["src/checkout.ts:3"]\n B --> C["src/my file.ts:4"]\n C --> D["src/one.ts:2 and src/two.ts:3"]\n C --> E["my dir/file.ts:5"]\n C --> F["src/api.ts calls src/checkout.ts:3"]\n```\n\n```mermaid\ninvalid diagram\n```\n\n`src/[id]/my file.ts:4` · [src/cart.ts:8](https://example.com/old) · `legacy.ts:2` · `./missing.ts:5`'
+      const answer = test === 'sequence' ? '시각은 12:30, 비율은 1:1.\n\n```mermaid\nsequenceDiagram\n A->>B: src/my file.ts:4\n Note over A: src/audit.ts:2\n B-->>A: src/cart.ts:10\n```' : '시작: `cart.ts:10`, 다음: `src/checkout.ts:3`.\n\n```mermaid\nflowchart LR\n A["cart.ts:10"] --> B["src/checkout.ts:3"]\n B --> C["src/my file.ts:4"]\n C --> D["src/one.ts:2 and src/two.ts:3"]\n C --> E["my dir/file.ts:5"]\n C --> F["src/api.ts calls src/checkout.ts:3"]\n```\n\n```mermaid\ninvalid diagram\n```\n\n`src/[id]/my file.ts:4` · [src/cart.ts:8](https://example.com/old) · `legacy.ts:2` · `./missing.ts:5`'
       assert.equal(await ev(`performance.getEntriesByType('resource').some(e => e.name.includes('/vendor/mermaid/'))`), false, 'Mermaid waits for an answer')
       await ev(`window.__handlers['file.read'] = async ({ path, ref, resolveSuffix }) => {
         (window.__reads ??= []).push({ path, ref, resolveSuffix })
@@ -2623,6 +2637,10 @@ if (process.argv[5] === 'gh') {
         assert.equal(await ev(`document.querySelectorAll('.gh-asked p .answer-ref').length`), 0, 'A time and ratio in prose do not become links')
         await press('.gh-asked .diagram-ref', 'src/my file.ts:4')
         assert.match(await location(), /src\/my file\.ts:4/, 'The sequence picture opens the spaced path')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+        await press('.gh-asked .diagram-ref', 'src/audit.ts:2')
+        assert.match(await location(), /src\/audit\.ts:2/, 'The sequence note opens the cited file')
         await key('Escape', 'Escape')
         await show('이 세 줄')
         await press('.gh-asked .answer-diagram button', '소스 보기')
@@ -2811,6 +2829,7 @@ if (process.argv[5] === 'gh') {
     await scrollTo('.gh-c', 'kept range'); await sleep(400)
     await press('.gh-thread button', '질문'); await type('이 스레드가 가리키는 TEN 분기는 최신 커밋에서 어디로 옮겨졌나요?')
     await press('.gh-ask button.primary'); await sleep(1500); await show()
+    if (!(await ev(`window.__asked.at(-1).includes('@@ -1,16 +1,14 @@')`))) throw new Error('A placed thread uses the current patch, including its current line numbers')
     console.log('THREAD loading', JSON.stringify(await card())); await shot('threadask-loading')
     const id = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
     await ev(`window.__replies = { ${JSON.stringify(id)}: 'TEN 분기는 \`cart.ts:10\` 으로 옮겨졌고, 이제 \`Math.max(0, total - 10)\` 로 0 아래로 내려가지 않아요.' }`)
