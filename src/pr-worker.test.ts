@@ -45,6 +45,25 @@ return api(path.includes('/files') ? [{ filename: 'src/a.ts', status: 'modified'
   : { title: 'T', body: null, html_url: 'https://github.com/${owner}/app/pull/3', changed_files: 1, head: { sha: '${head}' }, base: { sha: '${base}', ref: 'main' } })`
 const sha = async (root: string, ref: string) => (await run(root, ['rev-parse', ref])).trim()
 
+test('file.read uses GitHub for a pinned PR without a bound checkout', async () => {
+  const head = 'a'.repeat(40), base = 'b'.repeat(40), mergeBase = 'c'.repeat(40)
+  await withGh(`switch (args.at(-1)) {
+    case 'repos/o/app/compare/${base}...${head}?per_page=1': return api({ merge_base_commit: { sha: '${mergeBase}' } })
+    case 'repos/o/app/contents/src/a.ts?ref=${head}': return [0, 'HTTP/2.0 200 OK\\n\\npinned head']
+    case 'repos/o/app/contents/src/old.ts?ref=${mergeBase}': return [0, 'HTTP/2.0 200 OK\\n\\nold file at merge base']
+    default: return [1, '', 'unexpected endpoint: ' + args.at(-1)]
+  }`, async () => {
+    const worker = await mountWorker(main)
+    try {
+      const github = { owner: 'o', repo: 'app', number: 3 }
+      assert.deepEqual(await worker.request('file.read', { github, ref: head, path: 'src/a.ts' }), { text: 'pinned head' })
+      assert.deepEqual(await worker.request('file.read', { github, ref: `${base}...${head}`, path: 'src/old.ts' }), { text: 'old file at merge base' })
+    } finally {
+      await worker.deactivate()
+    }
+  })
+})
+
 test('every declared editor request crosses the frame gate', async () => {
   const protocol = await readFile(fileURLToPath(new URL('./protocol.ts', import.meta.url)), 'utf8')
   const names = [...protocol.split('interface PluginPanelEvents')[0].matchAll(/^    '([\w.]+)': \{/gm)].map((m) => m[1])

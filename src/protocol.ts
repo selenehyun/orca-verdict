@@ -54,9 +54,9 @@ declare module 'orca' {
     }
     /** The next part of an answer too big for one (Parts); the editor joins them (editor/pending.ts whole). */
     'answer.part': { input: { token: string; offset: number }; output: { text: string; next?: number } }
-    /** One file's whole text at a git ref, for the walkthrough (`git show ref:path` in the workspace). */
+    /** One file's whole text at a git ref, for the walkthrough. A pinned PR can also read from GitHub. */
     'file.read': {
-      input: { ref: string; path: string }
+      input: { ref: string; path: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'> }
       output: { text: string } | Parts
     }
     /** Starts (or keeps) this editor's director process and warms it up. Answers once it is warm. */

@@ -15,14 +15,14 @@ import { gitChangedSince, gitDiff, gitHead, gitShow, gitSnapshot, workspacePath 
 import { ghChecks } from './checks'
 import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, newestReviewFile, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
 import { ASKS } from './skills'
-import { isRepoPath, parseReview, serializeReview, type Review, type ReviewFile, textTag } from './format'
+import { isRepoPath, isRepoSlug, isTreePath, parseReview, serializeReview, type Review, type ReviewFile, textTag } from './format'
 import { FRAME_KEY } from './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { excludeReviews, realReviewsDir, recordDecisions } from './ledger-io'
 import { ASK_ID_RE, writeAtomic } from './ask-reply'
 import { importId, reportId } from './import'
 import { callTool, readReport, updateReview } from '../mcp/tools'
-import { GhError, ghPrChecks } from './github'
+import { fileAt, GhError, ghExec, ghPrChecks, GitHub, mergeBaseOf } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, resolvePrInput } from './gh-worker'
 import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
@@ -329,10 +329,17 @@ export default function activate(host: OrcaWorkerApi): void {
     return { available: r.available, ...(r.reason ? { reason: r.reason } : {}), ...(r.sha ? { sha: r.sha } : {}), items: r.json ? ghChecks(r.json) : [] }
   })
 
-  orca.panels.handle('file.read', async ({ ref, path }, { panel }) => {
-    const ws = await tabWs(panel.id)
-    // gitShow reads up to 8 MiB; Orca refuses an answer over 1 MiB: a big file crosses in parts.
-    return partsOf({ text: await gitShow(ws.path, ref, path) })
+  orca.panels.handle('file.read', async ({ ref, path, github }, { panel }) => {
+    if (!github) return partsOf({ text: await gitShow((await tabWs(panel.id)).path, ref, path) })
+    if (!isRepoSlug(github.owner, github.repo) || !isTreePath(path) || typeof ref !== 'string' || !/^[0-9a-f]{40}(?:\.\.\.[0-9a-f]{40})?$/.test(ref)) {
+      throw new Error(coded('gh.err.invalid', { detail: 'expected a PR repository, commit and file path' }))
+    }
+    const local = await tabWs(panel.id, false).then((ws) => gitShow(ws.path, ref, path)).catch(() => undefined)
+    if (local !== undefined) return partsOf({ text: local })
+    const gh = new GitHub(ghExec())
+    const [base, head] = ref.split('...')
+    const at = head ? await mergeBaseOf(gh, github, base!, head) : ref
+    return partsOf({ text: await fileAt(gh, github, path, at) })
   })
 
   // The review files being handed over, one hand-off each at a time: a second press is refused. It ends as `handoff.done`,
