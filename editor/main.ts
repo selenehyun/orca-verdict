@@ -1,6 +1,6 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
-import { type Decision, DISMISS_REASONS, isOneSided, parseReview, readHead, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
+import { type Decision, DISMISS_REASONS, type Finding, isOneSided, parseReview, readHead, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
@@ -11,7 +11,7 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { mountGithub } from './github'
+import { focusSoon, mountGithub } from './github'
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css } from './style'
@@ -23,9 +23,10 @@ import { diffSource } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
 import { latestAgentAnswer } from '../src/panel-model'
-import { addLive, askLive, checksPill, costKey, delta, dropFailedChecks, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
-import { keyLabel, modEnter } from '../src/cursor/geometry'
+import { addLive, askLive, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback } from './cards'
+
 
 const style = document.createElement('style')
 style.textContent = css
@@ -104,14 +105,14 @@ export function setView(next: ViewState) {
 // ---- session state ----
 type Mode =
   | { kind: 'none' }
-  | { kind: 'dismiss'; ids: string[]; reason: number; /** The targets' decisions when it opened. */ seen?: (Decision | undefined)[] }
+  | { kind: 'dismiss'; ids: string[]; reason: number; review?: string; /** The targets' decisions when it opened. */ seen?: (Decision | undefined)[] }
   /** `review`: the one a box was written in (reviewKey; openMode fills it in): another review can have the same finding ids. */
   | { kind: 'comment'; id: string; review?: string }
-  | { kind: 'more'; id: string; review?: string; stepId?: string; quote?: Quote }
+  | { kind: 'more'; id: string; review?: string; stepId?: string; /** Which step (stopKey): a step without an id of its own takes the next one's when one before it goes. */ stop?: string; quote?: Quote }
   | { kind: 'finish' }
 export let review: Review | undefined
 /** Its view state is read (open); until then nothing draws it. */
-let drawn = false
+export let drawn = false
 export let currentId: string | undefined
 export let currentLine: { file: string; line: number } | undefined
 export let selected = new Set<string>()
@@ -122,7 +123,7 @@ export let expanded = new Set<string>()
 export let openTexts = new Set<string>() // cards whose long text the person expanded
 export let message = ''
 /** Whether the last bind that settled gave this tab its file. */
-let bound = false
+export let bound = false
 /** Why it did not (a remote workspace, a file moved or gone, several files that hold it, a write it has not shown yet, no
  *  answer), with what to do, shown above the list until a bind succeeds. Coded text (src/i18n.ts). */
 let refusal = ''
@@ -152,11 +153,14 @@ export const inWorkspace = (r: Review | undefined) => {
   const at = home ?? r?.repo?.workspacePath
   return at ? { workspacePath: at } : {}
 }
+/** The workspace the tab's file is known to be in: bound there once. Until then `repo.workspacePath` is only the file's word. */
+export const boundIn = (r: Review) => home ?? (bound ? r.repo?.workspacePath : undefined)
 // For the editor's other modules, which cannot assign these.
 export function setMode(next: Mode) {
   mode = next
 }
 export function setDraft(next: string) {
+  if (leftBox) return void (leftBox.draft = next)
   draft = next
   cameBack = false // the person typed in it
 }
@@ -200,17 +204,49 @@ export const docApi = await start(markDiskChanged)
 export let cursor: CursorApi | undefined
 
 export function setReview(next: Review) {
-  if (review) followReview(review, next)
+  const was = review
   review = next
+  if (was) followReview(was, next)
   docApi.change({ ok: true, review: next })
   render()
 }
-export function act(action: Action) {
-  if (!review || !drawn) return // not on screen yet: the person saw the review before it
+/** Whether the action was taken: what the person wrote for it is cleared only then. */
+export function act(action: Action): boolean {
+  if (!review || !drawn) return false // not on screen yet: the person saw the review before it
+  // Nor for findings that went, while the redraw that says so waits for a composed text.
+  const on = 'ids' in action ? action.ids : 'id' in action ? [action.id] : []
+  if (on.length && !review.findings.some((f) => on.includes(f.id))) return false
   const { review: next, undo } = reduce(review, action)
   if (undo) undoStack.push(undo)
+  // Any decision ends the X picks, also the ones that waited behind a walkthrough: the next key is for the card it moves to.
+  if (['accept', 'dismiss', 'choose', 'fixVerdict'].includes(action.type)) selected = new Set()
   setReview(next)
+  return true
 }
+/** The tab shows review `of` (a text of it), so what came for it can land. */
+export const shows = (of: Review) => !!review && drawn && sameReview(of, review)
+/** What came for a review while the tab showed another one, or none. */
+const later: Late[] = []
+export const heldQuestion = (id: string) => later.some((x) => x.held && x.asked?.request === id)
+/** `asked`: the person's question (record in editor/walk.ts) when that is what came: with its finding gone too it waits, and shows as unsent meanwhile (lostBoxes). */
+type Late = { of: Review; write: () => unknown; held?: boolean; unknown?: boolean; asked?: { id: string; request: string; text: string } }
+/** How everything that arrives on its own (an answer, a check's verdict, a question nobody answered) goes into the review it is
+ *  of: now when the tab shows that one, else once it does again (open). Never into another: that one can have the same finding ids.
+ *  Nothing of a question the person discarded, before or while it waits. `unsent`: the question itself, shown while it waits. */
+export function intoReview(l: Live, write: () => void, unsent = false, held = false, unknown = false) {
+  if (discarded.has(l.requestId) || heldQuestion(l.requestId)) return
+  const asked = unsent ? { id: l.id, request: l.requestId, text: questionOf(l) || l.request.text || t('agent.explainFinding') } : undefined
+  const x: Late = { of: l.asked, held, unknown, write: () => discarded.has(l.requestId) || heldQuestion(l.requestId) || write(), ...(asked ? { asked } : {}) }
+  if (lands(x)) x.write()
+  else {
+    const prior = asked && later.find((y) => y.asked?.request === asked.request)
+    if (!prior) later.push(x)
+    else if (held) (prior.held = true, prior.unknown ||= unknown)
+  }
+}
+/** Questions the person discarded, by request id: nothing that still comes for one is written. */
+export const discarded = new Set<string>()
+const lands = ({ of, asked, held }: Late) => !held && shows(of) && (!asked || review!.findings.some((f) => f.id === asked.id))
 /** A submission that did not go is the tab's unsaved edit again, shown again if a text that does not parse took its place. */
 export function submissionBack() {
   const shown = review
@@ -221,17 +257,20 @@ export const current = () => review?.findings.find((f) => f.id === currentId)
 /** A/D act on the X selection, else the current finding's whole same-cause group (the panel's ×N row).
  *  A decide finding is left out: only picking one of its options decides it. So is one seen outside the change: it is never decided. */
 export const targets = () =>
-  (selected.size ? [...selected] : currentId ? panel.targets(currentId) : []).filter((id) => {
+  // In a walkthrough only the finding it shows, and on a file without a current one none: the picks wait.
+  (walk ? [walk.id] : !currentId ? [] : selected.size ? [...selected] : panel.targets(currentId)).filter((id) => {
     const f = review?.findings.find((x) => x.id === id)
-    return !f?.options?.length && (!f || needsDecision(f))
+    return !!f && canDismiss(f)
   })
+const canDismiss = (f: Finding) => !f.options?.length && needsDecision(f)
 
 // ---- actions ----
 export function focusFinding(id: string | undefined, scroll = true) {
   if (!id || !review) return
   // The reason buttons are drawn on the open card: a dismiss begun on other findings ends when J/K or a click moves on.
-  if (mode.kind === 'dismiss' && !mode.ids.includes(id)) mode = { kind: 'none' }
+  if (mode.kind === 'dismiss' && !mode.ids.includes(id)) putAside()
   if (id !== currentId) justDecided = undefined
+  onFile = false
   currentId = id
   const f = current()
   if (f) currentLine = { file: f.file, line: f.endLine ?? f.line }
@@ -246,8 +285,12 @@ export function focusFinding(id: string | undefined, scroll = true) {
   }
   cursor?.signal({ kind: 'finding-focused', id })
 }
+/** A file is shown that has nothing undecided (showFile): no finding is current, so no key decides or undoes one out of sight. */
+let onFile = false
+/** Where J, K and the next one go on from: on such a file, the finding shown before it. */
+const lastId = () => currentId ?? prefs.lastFocused
 export function stepFinding(by: 1 | -1) {
-  const id = panel.step(currentId, by)
+  const id = panel.step(lastId(), by)
   if (id) focusFinding(id)
 }
 export function stepFile(delta: number) {
@@ -261,36 +304,43 @@ function showFile(path: string) {
   if (!review) return
   const first = orderFindings(review).filter((f) => f.file === path && !f.decision).sort((a, b) => a.line - b.line)[0]
   if (first) return focusFinding(first.id)
-  if (mode.kind === 'dismiss') mode = { kind: 'none' } // its reason buttons were on a card this file does not show
+  if (mode.kind === 'dismiss') putAside() // its reason buttons were on a card this file does not show
+  leaveWalk() // it covers the file
+  onFile = true
+  if (currentId) prefs.lastFocused = currentId // also the one the tab opened on (lastId)
+  currentId = justDecided = undefined
   currentLine = { file: path, line: 1 }
   folded.delete(path)
   openFileSection(path)
   render()
   sections.get(path)?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
 }
-/** Decides, then moves on to the next undecided row of the list as it was drawn. */
-function decide(action: Action) {
+/** Decides and says so (`said`), then moves on to the next undecided row of the list as it was drawn. False: not taken, nothing changed. */
+function decide(action: Action, said: string): boolean {
   const rows = panel.after(currentId)
-  act(action)
-  selected = new Set()
+  if (!act(action)) return false
+  flash(said, 2000, false)
+  if (action.type === 'dismiss') mode = { kind: 'none' } // its note went with it
   putAside()
   justDecided = currentId
   const next = rows.find((x) => !review?.findings.find((f) => f.id === x.id)?.decision)
   if (next) focusFinding(next.id)
   else render()
+  return true
 }
 export function accept() {
   const ids = targets()
   if (!ids.length) return
-  flash(t('toast.accepted', { n: ids.length }), 2000, false)
-  decide({ type: 'accept', ids, at: now() })
-  decided(ids, 'accepted')
+  if (decide({ type: 'accept', ids, at: now() }, t('toast.accepted', { n: ids.length }))) decided(ids, 'accepted')
 }
 /** A decide finding: the option the person picked is its decision, handed over like any other. */
 export function choose(id: string, choice: string) {
-  flash(t('toast.chosen', { choice }), 2000, false)
-  decide({ type: 'choose', ids: [id], choice, at: now() })
-  decided([id], 'accepted')
+  if (decide({ type: 'choose', ids: [id], choice, at: now() }, t('toast.chosen', { choice }))) decided([id], 'accepted')
+}
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id))
+/** A dismiss begun on other findings than the keys act on now ends (a walkthrough opened over it). */
+export function endBatch() {
+  if (mode.kind === 'dismiss' && !sameIds(mode.ids, targets())) putAside()
 }
 /** Tells the cursor (after the next card is focused, so its cue is about the new screen). */
 function decided(ids: string[], state: 'accepted' | 'dismissed') {
@@ -303,80 +353,177 @@ const decisionsOf = (ids: string[]) => ids.map((id) => review?.findings.find((x)
 export function dismiss(reasonIndex: number, text: string) {
   if (mode.kind !== 'dismiss') return
   const seen = mode.seen
-  if (!seen || decisionsOf(mode.ids).some((d, i) => !sameDecision(d, seen[i]))) return cancel()
+  // Not dismissed: the note waits for the next D there (openMode).
+  const stop = () => (putAside(), render(), focusBox())
+  if (!seen || decisionsOf(mode.ids).some((d, i) => !sameDecision(d, seen[i]))) return stop()
   // Only what is still on the screen it was opened on and still undecided: an outside update may have decided or removed some.
-  const ids = mode.ids.filter((id) => { const f = review?.findings.find((x) => x.id === id); return !!f && !f.options?.length && needsDecision(f) })
-  if (!ids.length) return cancel()
+  const ids = mode.ids.filter((id) => { const f = review?.findings.find((x) => x.id === id); return !!f && canDismiss(f) })
+  // A note was written for all of them: with one gone it is not used for the rest.
+  if (!ids.length || (text.trim() && ids.length < mode.ids.length)) return stop()
   const n = ids.length
-  flash(t('toast.dismissed', { n, reason: reasonLabel(DISMISS_REASONS[reasonIndex]) }), 2000, false)
-  decide({ type: 'dismiss', ids, reason: DISMISS_REASONS[reasonIndex], text: text.trim() || undefined, at: now() })
-  decided(ids, 'dismissed')
+  const said = t('toast.dismissed', { n, reason: reasonLabel(DISMISS_REASONS[reasonIndex]) })
+  if (decide({ type: 'dismiss', ids, reason: DISMISS_REASONS[reasonIndex], text: text.trim() || undefined, at: now() }, said)) decided(ids, 'dismissed')
 }
 export function undo() {
   if (!review || !drawn) return
-  const last = undoStack.pop()
+  const last = undoStack.at(-1)
   if (!last) return
-  const { review: next } = reduce(review, { ...last, at: now() })
+  // Open a hidden finding before undoing its decision.
+  const ids = last.type === 'restore' ? last.entries.map((x) => x.id) : [last.id]
+  const findings = ids.flatMap((id) => review!.findings.filter((f) => f.id === id))
+  const visible = (f: Finding) => {
+    if (walk) return walk.id === f.id
+    const section = sections.get(f.file)
+    const card = (section?.host.hidden ? section.loose : section?.host)?.querySelector(`#card-${CSS.escape(f.id)}`)
+    if (!card?.matches('.card')) return false
+    const { top, bottom, left, right } = card.getBoundingClientRect()
+    const viewport = diffEl.getBoundingClientRect()
+    const headerBottom = card.closest('.file')?.querySelector(':scope > .file-head')?.getBoundingClientRect().bottom ?? 0
+    const clip = card.closest('.host')?.getBoundingClientRect() ?? viewport
+    return Math.max(top, viewport.top, clip.top, headerBottom, 0) < Math.min(bottom, viewport.bottom, clip.bottom, innerHeight)
+      && Math.max(left, viewport.left, clip.left, 0) < Math.min(right, viewport.right, clip.right, innerWidth)
+  }
+  const shown = new Set(findings.filter(visible).map((f) => f.id))
+  if (findings.length && (!currentId || !shown.size)) {
+    const f = findings[0]
+    folded.delete(f.file)
+    focusFinding(f.id, false)
+    return scrollToCard(f.id)
+  }
+  undoStack.pop()
+  const hidden = last.type === 'restore' ? last.entries.filter((e) => findings.some((f) => f.id === e.id) && !shown.has(e.id)) : []
+  if (hidden.length) undoStack.push({ type: 'restore', entries: hidden })
+  const action = last.type === 'restore' ? { ...last, entries: last.entries.filter((e) => shown.has(e.id)) } : last
+  const { review: next } = reduce(review, { ...action, at: now() })
   // Decided again in another tab, or answered by the agent since: that stays.
   if (next === review) return flash(t('toast.undoStale'), 4000)
+  const undone = next.findings.filter((f) => !review!.findings.includes(f)).map((f) => f.id)
   setReview(next)
+  if (walk && !undone.includes(walk.id)) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
   flash(t('toast.undone'), 2000)
+}
+function scrollToCard(id: string) {
+  requestAnimationFrame(() => {
+    if (currentId !== id || walk) return
+    settleUntil = 0
+    scrollToCurrent('auto', true)
+  })
 }
 /** Which review: its id, else its title (as the ledger names one without an id). */
 const reviewKey = (r: Review) => r.id ?? r.title
 /** The tab goes from one text to another. The same review under another key (retitled without an id, or given one): its boxes go
- *  along. Another review: what was begun on the one before (a dismiss, a finish, the X picks, undo) ends, and its boxes wait for it. */
+ *  along. Another review: all the tab holds for the person belongs to the one before, so its boxes and notes wait for it, and what was
+ *  begun on it ends (the finding in view, the X picks, undo, a finish, the scroll being put back; the walkthrough, the question being
+ *  answered, the seen state and GitHub's checks: leaveReview in editor/walk.ts). The one place for that: `show` and `setReview` call it. */
 function followReview(was: Review, now: Review) {
   const [from, to] = [reviewKey(was), reviewKey(now)]
   if (sameReview(was, now)) {
-    const moved = (m: Mode): Mode => ((m.kind === 'comment' || m.kind === 'more') && m.review === from ? { ...m, review: to } : m)
-    mode = moved(mode)
-    for (const x of asideBoxes) x.mode = moved(x.mode)
+    keepRemovedAgentQuestions(was, now)
+    // In place: the open box on screen is kept by its `mode` (renderWalk).
+    for (const m of [mode, ...asideBoxes.map((x) => x.mode)]) if ('review' in m && m.review === from) m.review = to
+    for (const id of selected) if (!now.findings.some((f) => f.id === id)) selected.delete(id) // a pick that went is none
     return
   }
-  if (mode.kind === 'dismiss' || mode.kind === 'finish') mode = { kind: 'none' }
+  leftBox ??= { mode, draft }
+  mode = { kind: 'none' }
+  draft = ''
+  currentId = currentLine = justDecided = undefined
+  onFile = false
   selected = new Set()
   undoStack = []
-  justDecided = undefined
+  if (restore) endRestore()
+  shownAt = undefined
+  leaveReview(was)
 }
 /** Whether a comment or ask box is drawn now: on the open card (its file not folded), or on the walkthrough's step it was opened at. */
 function boxShown(m: Mode) {
   if (m.kind !== 'comment' && m.kind !== 'more') return true
   if (!review || m.review !== reviewKey(review)) return false
-  const stepId = m.kind === 'more' ? m.stepId : undefined
-  if (walk) return m.kind === 'more' && m.id === walk.id && stepId === stopNow()?.stepId
-  const f = current()
-  return m.id === currentId && !stepId && !(f && fileFolded(review, f.file))
+  const stop = m.kind === 'more' ? m.stop : undefined
+  const f = current() // in a walkthrough its finding (render)
+  if (walk) return m.kind === 'more' && m.id === walk.id && !!stop && !!f && stop === stopKey(f, stopNow(), walk.track)
+  return m.id === currentId && !stop && !(f && fileFolded(review, f.file))
 }
 /** Boxes the person left with text or quoted code in them, the last first: moved on to another finding or step, opened another box, or decided. */
 const asideBoxes: { mode: Mode; draft: string }[] = []
+/** The box open when another review took the tab: still on screen, and typed in, until that one is drawn (open), then put aside. */
+let leftBox: (typeof asideBoxes)[number] | undefined
 /** The card just decided while it stays open: its box waits for its key or for the person's return, so ⌘↵ there finishes the review. */
 let justDecided: string | undefined
 /** The open box came back by itself and the person has not gone to it yet. */
 let cameBack = false
+/** The open box as its element names it: an empty one on another finding is not the same box (keepTyping). */
+export const boxKey = () => JSON.stringify([mode.kind, 'review' in mode && mode.review, 'ids' in mode ? mode.ids : 'id' in mode ? mode.id : '', mode.kind === 'more' && [mode.stop, mode.quote]])
 export const inBox = (el: Element | null) => !!el?.closest('.ask-more, .compose.in-card') // its buttons too
 document.addEventListener('focusin', (e) => void (inBox(e.target as Element) && (cameBack = false)))
 /** The mode as keys see it: a box that came back by itself takes none until the person is in it, so Esc does not drop it and ⌘↵ does not send it. */
 export const keyMode = (): Mode['kind'] => (cameBack && !inBox(document.activeElement) ? 'none' : mode.kind)
-/** Ends the mode; a question or comment neither sent nor cancelled (those clear `mode` themselves) is kept, its text with its quote. */
+/** Ends the mode; a question, comment or dismiss note neither sent nor cancelled (those clear `mode` themselves) is kept, its text with its quote. */
 function putAside() {
-  if ((mode.kind === 'comment' && draft.trim()) || (mode.kind === 'more' && (draft.trim() || mode.quote))) asideBoxes.unshift({ mode, draft })
+  if (((mode.kind === 'comment' || mode.kind === 'dismiss') && draft.trim()) || (mode.kind === 'more' && (draft.trim() || mode.quote))) asideBoxes.unshift({ mode, draft })
   mode = { kind: 'none' }
   draft = ''
 }
-/** The last box put aside that belongs on screen now, if `fits`. */
+/** The last box put aside that belongs on screen now, if `fits`. A dismiss never opens by itself: D there has its note (openMode). */
 function bringBack(fits: (m: Mode) => boolean = () => true) {
-  const at = asideBoxes.findIndex((x) => boxShown(x.mode) && fits(x.mode))
+  const at = asideBoxes.findIndex((x) => x.mode.kind !== 'dismiss' && boxShown(x.mode) && fits(x.mode))
   if (at >= 0) ({ mode, draft } = asideBoxes.splice(at, 1)[0])
   return at >= 0
+}
+/** A question at a walkthrough step that is gone (the agent rewrote the steps) is about the finding: in its card, where it can be reached. */
+function onStep(m: Mode): Mode {
+  if (m.kind !== 'more' || !m.stop || !review || m.review !== reviewKey(review)) return m
+  const f = review.findings.find((x) => x.id === m.id)
+  if (!f || hasStop(f, m.stop)) return m
+  const { stepId: _step, stop: _stop, ...rest } = m
+  return rest
+}
+/** Texts no key opens here, to copy or discard: their finding is gone, a note's findings are not the ones D acts on, or they are of another
+ *  review, where they go once it is back. With them the questions that are sent nowhere yet (`later`). */
+function lostBoxes(r: Review): HTMLElement[] {
+  const takes = (m: Mode) => (m.kind === 'dismiss' ? m.ids.every((id) => r.findings.some((f) => f.id === id && canDismiss(f))) : 'id' in m && r.findings.some((f) => f.id === m.id))
+  /** A note D just passed over: it was written for other findings than these together. */
+  const passed = (m: Mode) => m.kind === 'dismiss' && mode.kind === 'dismiss' && mode.ids.some((id) => m.ids.includes(id))
+  const drop = <T>(list: T[], x: T) => list.includes(x) && list.splice(list.indexOf(x), 1)
+  const lost = (text: string, why: Key, drop: () => unknown) => {
+    const box = h('textarea', { class: 'gh-input', rows: '2', readonly: true, 'aria-label': t('gh.lostText') })
+    box.value = text
+    return h(
+      'section',
+      { class: 'gh gh-thread gh-lost', 'aria-label': t('gh.lostText') },
+      h('header', { class: 'gh-th-head' }, h('b', {}, t('gh.lostText'))),
+      box,
+      h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, t(why)), h('span', { class: 'spacer' }), button(t('gh.lostTextDiscard'), { class: 'btn sm' }, () => (drop(), render())))
+    )
+  }
+  return [
+    ...asideBoxes.flatMap((x) => {
+      const here = 'review' in x.mode && x.mode.review === reviewKey(r)
+      if (here ? takes(x.mode) && !passed(x.mode) : !x.draft.trim()) return []
+      return [lost(withQuote(x.draft.trim(), x.mode.kind === 'more' ? x.mode.quote : undefined), !here ? 'box.otherHint' : takes(x.mode) ? 'box.noteHint' : 'box.lostHint', () => drop(asideBoxes, x))]
+    }),
+    ...later.flatMap((x) => (x.asked?.text ? [lost(x.asked.text, x.unknown ? 'box.unknownHint' : sameReview(x.of, r) ? 'box.lostHint' : 'box.otherHint', () => (discarded.add(x.asked!.request), drop(later, x)))] : []))
+  ]
 }
 /** Keys act on `mode`, so a box that is not on screen is not the mode: it is put aside with its text, and is back when the
  *  person is, or when the box opened over it closes. Every move ends in render(), which calls this first. */
 function settleBox() {
+  if (composing?.isConnected) return // what is still composed goes into the open box: settled by the redraw after it
+  const before = mode
+  mode = onStep(mode)
+  if (before !== mode && mode.kind === 'more' && currentId === mode.id) {
+    leaveWalk()
+    const f = current()
+    if (f) folded.delete(f.file)
+    if (typed?.isConnected && inBox(typed)) typed.dataset.box = boxKey()
+    scrollToCard(mode.id)
+  }
+  for (const x of asideBoxes) x.mode = onStep(x.mode)
   if (!boxShown(mode)) putAside()
   if (mode.kind === 'none' && (!currentId || justDecided !== currentId) && bringBack()) cameBack = true
 }
 export function openMode(next: Mode) {
+  if (!drawn) return // pressed on the review before (act)
   const box = review && (next.kind === 'comment' || next.kind === 'more') ? { ...next, review: reviewKey(review) } : undefined
   const f = box && current()
   if (f && !walk) folded.delete(f.file) // the box is in the card: its file opens
@@ -385,8 +532,13 @@ export function openMode(next: Mode) {
   if (quote && !draft.trim() && mode.kind === 'more') mode = { kind: 'none' } // only another quote was picked: nothing typed to keep
   putAside()
   // The same kind of box put aside here comes back as it was. A new quote is a new question: never under another one's text.
-  if (!f || !bringBack((m) => m.kind === next.kind && (!quote || (m.kind === 'more' && JSON.stringify(m.quote) === quote))))
-    mode = next.kind === 'dismiss' ? { ...next, seen: decisionsOf(next.ids) } : (box ?? next)
+  if (next.kind === 'dismiss') {
+    // On the targets as they are now; only a note typed for exactly these comes back (else it shows as unsent: lostBoxes).
+    mode = { ...next, seen: decisionsOf(next.ids), ...(review ? { review: reviewKey(review) } : {}) }
+    const of = mode.review
+    const at = asideBoxes.findIndex(({ mode: m }) => m.kind === 'dismiss' && m.review === of && sameIds(m.ids, next.ids))
+    if (at >= 0) draft = asideBoxes.splice(at, 1)[0].draft
+  } else if (!f || !bringBack((m) => m.kind === next.kind && (!quote || (m.kind === 'more' && JSON.stringify(m.quote) === quote)))) mode = box ?? next
   cameBack = false
   // Asking or noting counts as acting on the card (the tutorial's "press one now" step passes).
   if (next.kind === 'comment') cursor?.user('decision')
@@ -394,23 +546,28 @@ export function openMode(next: Mode) {
   focusBox()
 }
 /** The keyboard goes to the open box, also to one that is back because the box over it closed. */
-export const focusBox = () =>
-  void requestAnimationFrame(() => {
-    if (mode.kind === 'none') return
+export function focusBox() {
+  const box = [...document.querySelectorAll<HTMLElement>('[data-autofocus]')].find((x) => x.offsetParent)
+  if (!box) return
+  const of = review
+  focusSoon(() => {
+    if (review !== of || !box.isConnected) return
     const was = cameBack // this is not the person going to it
-    ;[...document.querySelectorAll<HTMLElement>('[data-autofocus]')].find((x) => x.offsetParent)?.focus()
+    box.focus()
     cameBack = was
   })
+}
 /** `handoff`: hand the finding to the agent (it waits on the agent's reply); else the comment is left for the agent to read. */
 export function send(handoff = false) {
   if (mode.kind === 'more') return sendMore()
-  if (mode.kind === 'comment') act({ type: 'ask', id: mode.id, entryId: newId(), text: draft, at: now(), handoff })
+  if (mode.kind === 'comment' && !act({ type: 'ask', id: mode.id, entryId: newId(), text: draft, at: now(), handoff })) return // not taken: the text stays
   mode = { kind: 'none' }
   draft = ''
   render()
   focusBox()
 }
 export function cancel() {
+  if (leftBox) return void (leftBox = { mode: { kind: 'none' }, draft: '' })
   if (mode.kind === 'none') return clearSelected()
   mode = { kind: 'none' }
   draft = ''
@@ -505,7 +662,7 @@ function restoreScroll(saved: Scroll) {
   let still = stillness(150, 1500)
   let ready = diffsIn()
   const tick = () => {
-    if (!restore) return
+    if (restore !== saved) return // ended, or another review's since
     putBack()
     const now = performance.now()
     // Lines still loading: shown after the cap anyway (with their placeholders), and put back again once in.
@@ -523,7 +680,7 @@ const panel = mountPanel({
   review: () => review,
   currentId: () => currentId,
   selected: () => selected,
-  setSelected: (ids) => ((selected = ids), render()),
+  setSelected: (ids) => (leaveWalk(), (selected = ids), render()), // a batch button: on all it names
   focus: (id) => focusFinding(id),
   newAnswer: (id) => delta().answered.includes(id),
   showFile,
@@ -561,10 +718,12 @@ export function lineCounts(file: ReviewFile) {
 export const hub = mountGithub({
   sessionLooked: (pressed) => skills.sessionLooked(pressed),
   viewed: () => cursor?.viewed(),
+  sent: (key) => void (typed?.dataset.key === key && (typed.dataset.sent = '')),
   review: () => review,
   // Another place once a refused tab is bound: its PR and session are looked up again.
   where: () => (refusal ? {} : inWorkspace(review)),
   render: () => render(),
+  afterText: (draw) => { if (!waitsForText(() => { draw(); render() })) draw() },
   flash: (text) => flash(text, 4000),
   replace: (next, changed) => {
     // The view state follows the new file list (its key hashes the paths); a changed file is not seen any more.
@@ -586,10 +745,12 @@ export const hub = mountGithub({
     render()
   },
   // The inline box's 질문: about the finding in view (walk or current), answered in its card.
-  ask: (quote, text) => {
-    const f = walk ? review?.findings.find((x) => x.id === walk!.id) : current()
-    if (!f) return false
-    void askLive(f, 'more', withQuote(text, quote), walk && walkStop ? walkStop.stepId : undefined)
+  finding: () => current()?.id,
+  shows,
+  ask: (id, quote, text) => {
+    const f = current()
+    if (f?.id !== id) return false
+    void askLive(f, 'more', text, walk && walkStop ? walkStop.stepId : undefined, quote)
     return true
   },
   snippet
@@ -616,6 +777,148 @@ const skills = mountSkills({
 export const RETRY_IN_WORKSPACE: readonly Key[] = ['handoff.retryInWorkspace', 'handoff.notFocused']
 /** How often the screen was drawn and editors made: read by the shots harness (scene tabswitch); plain counts. */
 export const counts = ((globalThis as unknown as { __verdict: { renders: number; editors: number } }).__verdict = { renders: 0, editors: 0 })
+/** The text box the person is typing in, until they leave it: a click elsewhere, a key that can close it, the focus somewhere else. A redraw
+ *  that replaces or moves it is not that: the focus goes to the same text (keepTyping), and while that is nowhere the next letters they type
+ *  are no shortcuts (a would accept a finding) until a click, Esc, Tab or an arrow. One rule for every box in the page. */
+let typed: HTMLTextAreaElement | HTMLInputElement | undefined
+const BOX = 'textarea:not(.inputarea), input[type="text"]'
+const typing = (e: Event) => void (typed = (e.target as Element).matches(BOX) ? (e.target as HTMLTextAreaElement) : undefined)
+addEventListener('focusin', typing)
+addEventListener('input', (e) => (typing(e), delete typed?.dataset.sent)) // written in since: not what went out
+addEventListener('pointerdown', (e) => void (e.target !== typed && (typed = undefined)), true)
+addEventListener('keydown', (e) => {
+  const alone = ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)
+  const ime = e.isComposing || e.keyCode === 229
+  const target = e.target as HTMLElement
+  const box = target.matches(BOX) && !target.closest('.find-widget, .gh-lost') ? target as HTMLTextAreaElement : undefined
+  const send = !e.repeat && modKey(e) && e.key === 'Enter' && box && box.closest('.ask-more, .compose.in-card, .gh')
+  if (ime && !send) {
+    if (!alone && !e.repeat) released()
+    if (typed && document.activeElement !== typed) e.preventDefault(), flash(t('box.keysHeld'), 4000)
+    return e.stopImmediatePropagation()
+  }
+  if (!alone && (send || !box || /^(Enter|Escape|Tab|[123])$/.test(e.key))) {
+    if (beforePress(e, send && !box.closest('.gh-submit, .gh-edit') ? (same, text) => {
+      const next = same && onScreen(box)
+      if (!next || next.value !== text) return false
+      next.focus()
+      next.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, bubbles: true, cancelable: true }))
+      return true
+    } : undefined, box)) return
+    if (ime) endComposing()
+    if (e.repeat && heldKey === e.code) return e.preventDefault(), e.stopImmediatePropagation()
+  }
+  if (!typed) return
+  // One of these may send or close the box. Typed into it, it is an `input` right after.
+  if (document.activeElement === typed) return void (/^(Enter|Escape|Tab|[123])$/.test(e.key) && (typed = undefined))
+  if (alone || ((e.metaKey || e.ctrlKey) && e.key !== 'Enter')) return
+  if (/^(Escape|Tab|Arrow.*)$/.test(e.key)) typed = undefined
+  else flash(t('box.keysHeld'), 4000)
+  if (e.key === 'Escape' || typed) e.preventDefault(), e.stopImmediatePropagation()
+}, true)
+addEventListener('focus', keepTyping)
+// Keep the DOM in place through composition and the click that can end it.
+let composing: HTMLElement | undefined
+let pressed = false
+let documentPending = false
+let shownReview: Review | undefined
+let shownPressContext = ''
+let heldKey = ''
+const waiting = new Set<() => void>()
+function waitsForText(draw: () => void) {
+  if (composing && !composing.isConnected) composed()
+  if (!composing && !waiting.size) return false
+  waiting.add(draw)
+  return true
+}
+function composed() {
+  composing = undefined
+  setTimeout(drawWaiting)
+}
+function drawWaiting() {
+  if (composing || pressed) return
+  const draws = [...waiting]
+  waiting.clear()
+  for (const draw of draws) draw()
+}
+function released() {
+  pressed = false
+  setTimeout(drawWaiting)
+}
+addEventListener('pointerdown', () => void (pressed = true), true)
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, released, true)
+addEventListener('pointermove', (e) => { if (pressed && !e.buttons) released() }, true)
+addEventListener('compositionstart', (e) => void (composing = e.target as HTMLElement), true)
+addEventListener('focusin', (e) => { if (composing && composing !== e.target) composed() }, true)
+for (const type of ['compositionend', 'focusout']) addEventListener(type, (e) => { if (e.target === composing) composed() }, true)
+addEventListener('blur', () => { composed(); released(); heldKey = '' })
+addEventListener('focus', () => {
+  if (composing !== document.activeElement) composed()
+  released()
+})
+new MutationObserver(() => {
+  if (composing && (!composing.isConnected || composing.closest('[hidden]'))) composed()
+}).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] })
+addEventListener('keyup', (e) => { if (e.code === heldKey) heldKey = '' }, true)
+function endComposing() {
+  const box = composing
+  if (box) {
+    box.blur()
+    box.focus()
+    composing = undefined
+  }
+}
+// A press on the old DOM redraws first. Only a send to the same box can be replayed on the new DOM.
+const pressContext = () => JSON.stringify([currentId, hub.pressContext()])
+export function beforePress(event?: Event, replay?: (same: boolean, text?: string) => boolean, box?: HTMLTextAreaElement) {
+  if (!waiting.size && !documentPending) return false
+  const before = shownReview
+  const context = shownPressContext
+  event?.preventDefault()
+  event?.stopImmediatePropagation()
+  if (event instanceof KeyboardEvent) heldKey = event.code
+  endComposing()
+  const text = box?.value
+  if (event?.target instanceof Element && !event.target.matches(BOX)) typed = undefined
+  pressed = false
+  drawWaiting()
+  if (replay?.(!documentPending && !!before && !!review && sameReview(before, review) && context === pressContext(), text)) return true
+  flash(t('toast.pressAgain'), 4000)
+  return true
+}
+const sendBox = (el: Element) => el.closest('.ask-more, .compose.in-card, .gh-reply, .gh-ask, .gh-compose')?.querySelector('textarea')
+addEventListener('click', (e) => {
+  const button = (e.target as Element).closest<HTMLElement>('[data-send]')
+  const key = button?.dataset.send
+  const box = button && sendBox(button)
+  beforePress(e, key && box ? (same, text) => {
+    const next = same && [...document.querySelectorAll<HTMLButtonElement>('button[data-send]')].find((b) => b.dataset.send === key && b.getClientRects().length && !b.disabled && !b.closest('[inert]'))
+    if (!next) return false
+    const after = sendBox(next)
+    if (!after || after !== onScreen(box) || after.value !== text) return false
+    next.click()
+    return true
+  } : undefined, box ?? undefined)
+}, true)
+const seen = (x: Element) => x.isConnected && !x.closest('[hidden], [inert], .find-widget') // Monaco's find box is never where it went
+/** A text box as it is on the page now: itself, or the one a redraw made for the same text (emptied once it was sent: `data-sent`). */
+const onScreen = (was: HTMLTextAreaElement | HTMLInputElement) =>
+  seen(was) ? was : [...document.querySelectorAll<HTMLTextAreaElement>(BOX)].find((x) => seen(x) && x.readOnly === was.readOnly && (x.value === was.value || (was.dataset.sent === '' && !x.value)) && x.dataset.key === was.dataset.key && x.dataset.box === was.dataset.box)
+function keepTyping() {
+  const was = typed
+  if (!was || !document.hasFocus()) return // the person is in another pane: when they are back (focus)
+  if (document.activeElement === was && (seen(was) || was.closest('.find-widget'))) return // hidden just now, it still has the focus until the next frame
+  const now = onScreen(was)
+  if (!now) return void (was.dataset.sent === '' && (typed = undefined)) // sent and closed: nothing is missing
+  const [from, to] = [was.selectionStart, was.selectionEnd]
+  const give = (tries: number) => {
+    if (typed !== was || !document.hasFocus()) return
+    now.focus({ preventScroll: true })
+    if (document.activeElement === now) now.setSelectionRange(from, to)
+    else if (tries) requestAnimationFrame(() => give(tries - 1)) // Monaco lays a card out some frames later, once it is scrolled to
+  }
+  give(30)
+}
 /** A redraw replaces an open popover and its controls: gives the focus back to the same control (by its skill, its words or
  *  its title), else to the popover itself, never to another one that Space would press. */
 export function keepPopupFocus(): () => void {
@@ -628,12 +931,25 @@ export function keepPopupFocus(): () => void {
     ;(was.isConnected ? was : [...(now?.querySelectorAll<HTMLElement>('button, input') ?? [])].find((x) => name(x) === name(was)) ?? now)?.focus()
   }
 }
+/** The bottom bar alone, by render()'s rules: it holds the dismiss note. */
+export function drawBar() {
+  if (waitsForText(render)) return
+  const refocus = keepPopupFocus()
+  slots.bar.replaceChildren(renderBar())
+  refocus()
+  keepTyping()
+}
 export function render() {
-  if (!review || !drawn) return
+  if (!review || !drawn || waitsForText(render)) return
+  // Keys act on the current finding, so a walkthrough is always that one's: whatever moved on (a decision, J/K, N, a row) leaves it. So does one whose
+  // steps are gone: before the boxes settle, as its question goes to the card.
+  if (walk?.id !== currentId || !stopNow()) leaveWalk()
   settleBox()
   counts.renders++
   const refocus = keepPopupFocus()
   const r = review
+  shownReview = r
+  shownPressContext = pressContext()
   diffEl.setAttribute('aria-label', t('aria.changes'))
   walkEl.setAttribute('aria-label', t('aria.walk'))
   const list = listState()
@@ -686,7 +1002,7 @@ export function render() {
   const recovery = changed ? [h('div', { class: 'hintbar', role: 'status' }, t('sync.changed'), ' ', boundFile ? h('code', { title: boundFile }, boundFile.split(/[/\\]/).at(-1)) : null, ' ',
     button(t('sync.reload'), { class: 'btn sm', disabled: reload.busy('disk') || submitting() }, reloadDisk),
     reload.error('disk'))] : []
-  slots.hint.replaceChildren(...renderBrief(r), ...banners, ...(changed ? [...recovery, ...(choices.length ? refused : [])] : refused), ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
+  slots.hint.replaceChildren(...renderBrief(r), ...banners, ...lostBoxes(r), ...(changed ? [...recovery, ...(choices.length ? refused : [])] : refused), ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
   const side = panel.render(r)
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   renderDiff(r)
@@ -698,6 +1014,7 @@ export function render() {
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
   for (const el of document.body.children) if (el !== slots.overlay) (el as HTMLElement).inert = modal
   refocus()
+  keepTyping()
   pushStatus(r)
   cursor?.refresh()
 }
@@ -884,16 +1201,30 @@ let shownOnce = false
 /** The first draw (again after a text that did not parse, or when the file holds `another` review): the person's view state
  *  first, then the newest text that came. */
 async function open(r: Review, another = false) {
+  documentPending = true
   const no = ++opens
   await Promise.all([loadPrefs(r, () => no === opens), loadCost(r)])
-  if (no !== opens || !review) return
+  const ready = () => {
+    if (no !== opens || !review) return
+    documentPending = false
+    drawOpen(another)
+  }
+  if (no === opens && !waitsForText(ready)) ready()
+}
+function drawOpen(another: boolean) {
+  if (!review) return
   drawn = true
+  if (leftBox) {
+    ;({ mode, draft } = leftBox)
+    leftBox = undefined
+    putAside()
+  }
   const first = !shownOnce
   shownOnce = true
   const returning = !!prefs.lastFocused
   if (first || another) {
-    if (!current() && mode.kind === 'dismiss') mode = { kind: 'none' }
-    currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id
+    // The same review under another id keeps the finding in view.
+    if (!current() && !onFile) currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id
     settleUntil = performance.now() + 1500
   }
   draw()
@@ -905,9 +1236,17 @@ async function open(r: Review, another = false) {
   void loads() // or when the bind ends
 }
 function draw() {
+  if (!review || !drawn || waitsForText(draw)) return
   // An outside update took the current finding away: a dismiss begun on it ends, like moving on with J/K.
-  if (!current()) (currentId = orderFindings(review!)[0]?.id), mode.kind === 'dismiss' && (mode = { kind: 'none' })
+  if (!current() && !onFile) (currentId = orderFindings(review)[0]?.id), mode.kind === 'dismiss' && putAside()
+  const walked = walk
   render()
+  // It took the walkthrough's finding or its steps: the diff is back, at the card the keys act on.
+  if (walked && !walk && currentId) scrollToCard(currentId)
+  // The others stay as they are: their Discard buttons are on screen.
+  const now = later.filter(lands)
+  for (const x of now) later.splice(later.indexOf(x), 1), x.write()
+  if (now.some((x) => x.asked)) render() // no longer unsent
 }
 /** A text from Orca: the tab's first, or an outside write. Taken at once, so texts are shown in the order they came and the
  *  person's next action never goes on an older one. `same`: the text already on screen (a write that changed nothing):
@@ -930,13 +1269,25 @@ function show(result: ParseResult, same = false) {
     cursor?.left()
     review = undefined
     drawn = loaded = false
-    opens++ // a first draw on its way shows nothing
-    if (hub.isLauncher(result.text)) {
+    const no = ++opens // a first draw on its way shows nothing
+    documentPending = true
+    const { text, errors } = result
+    const error = () => {
+      if (no !== opens) return
+      documentPending = false
+      shownReview = undefined
+      if (!hub.isLauncher(text)) return renderError(errors)
       slots.top.replaceChildren()
       slots.bar.replaceChildren()
-      return slots.overlay.replaceChildren(hub.openForm())
+      slots.overlay.replaceChildren(hub.openForm())
     }
-    return renderError(result.errors)
+    return void (waitsForText(error) || error())
+  }
+  for (let i = later.length - 1; i >= 0; i--) {
+    const x = later[i]
+    if (x.unknown && sameReview(x.of, result.review) && result.review.findings.some((f) =>
+      f.id === x.asked?.id && f.explain?.requests.some((q) => q.id === x.asked?.request)
+    )) later.splice(i, 1)
   }
   diskChanged = false
   const firstLoad = !review
@@ -956,7 +1307,6 @@ function show(result: ParseResult, same = false) {
   review = next
   const before = was
   if (before) followReview(before, review)
-  settleBox()
   if (next !== result.review && !(merged && submitting())) docApi.change({ ok: true, review: next })
   // The places the tab alone holds (GitHub drafts, question cards) follow the new diff, as merge.ts moved the saved ones.
   hub.adopted(before ?? review, review)
@@ -1025,7 +1375,7 @@ addEventListener('focus', checkLocale)
 setInterval(checkLocale, 2000)
 if (orca.host.has('editor.readTypography')) await orca.host.call('editor.readTypography').then(applyTypography).catch((e: unknown) => console.warn('editor typography unavailable', e))
 orca.on('editor.typography.changed', applyTypography)
-onFrame('review.finish', () => review && openFinish())
+onFrame('review.finish', () => { if (!beforePress()) endComposing(), review && openFinish() })
 onFrame('review.rebind', () => {
   bound = false // the worker just refused a request of this tab: `loads` again once it is bound
   void rebind()
@@ -1051,8 +1401,11 @@ onFrame('review.diskChanged', async ({ tag }) => {
 })
 onFrame('review.reloadDisk', () => { markDiskChanged(); reloadDisk() })
 onFrame('review.focusNext', () => {
+  if (beforePress()) return
+  endComposing()
+  typed = undefined // the person's own command
   const f = current()
-  const next = f && !f.decision ? f : panel.after(currentId)[0]
+  const next = f && !f.decision ? f : panel.after(lastId())[0]
   if (next) focusFinding(next.id)
 })
 onFrame('explain.live', ({ requestId, answer, step, progress }) => {
@@ -1069,7 +1422,7 @@ new ResizeObserver(() => {
   cancelAnimationFrame(resizeFrame)
   resizeFrame = requestAnimationFrame(() => {
     // Orca hid the tab (display:none, 0 wide): keep the last layout, and the place, for when it shows again.
-    if (!innerWidth) return void (wasHidden = true)
+    if (!innerWidth) return void ((wasHidden = true), composed(), released())
     if (review && listState().collapsed !== document.body.classList.contains('list-collapsed')) render()
     for (const s of sections.values()) fitHeight(s)
     walkEditor?.layout()
@@ -1164,7 +1517,7 @@ cursor = mountCursor({
     if (walk || current() || !sel?.path || !sel.line) return requestMore(quote)
     const side = sel.side === 'old' ? 'LEFT' as const : 'RIGHT' as const
     const line = sel.endLine ?? sel.line
-    hub.compose(sel.path, { side, line, ...(line === sel.line ? {} : { startLine: sel.line, startSide: side }) }, undefined, quote)
+    hub.compose(sel.path, { side, line, ...(line === sel.line ? {} : { startLine: sel.line, startSide: side }) }, undefined, quote, 'ask')
   },
   flash: (text) => flash(text, 3000),
   codeViews,

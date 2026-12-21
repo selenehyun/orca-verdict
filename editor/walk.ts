@@ -4,19 +4,20 @@ import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step
 import { readHead } from '../src/format'
 import { answerOf, answersOf, type Check, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings } from '../src/decisions'
-import { findingLines, zoneAnchors } from '../src/diff-model'
+import { findingLines, splitAnchor, zoneAnchors } from '../src/diff-model'
 import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { withQuote } from '../src/cursor/interact'
+import { type Quote, withQuote } from '../src/cursor/interact'
 import { promptPath } from '../src/pr-digest'
-import { coded, locale, t, text as textOf } from '../src/i18n'
+import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
-import { act, current, currentId, cursor, diffEl, draft, flash, focusBox, focusFinding, hub, inWorkspace, keepPopupFocus, mode, openMode, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
-import { addZone, button, h, newId, now, sections } from './diff'
+import { act, bound, boundIn, endBatch, current, currentId, cursor, diffEl, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, typography, walkEl } from './main'
+import { addZone, button, fitHeight, h, newId, now, sections, syncScroll } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
+
 import { sameReview } from '../src/merge'
 import { LONG } from './github'
 
@@ -69,6 +70,15 @@ let checksFor = ''
 const checkKey = (f: Finding, s: Stop) => JSON.stringify([sourceKey(s.ref, s.path), f.id, s.key, s.path, s.ref, s.line, s.endLine, s.snippet, s.unconfirmed])
 export const checkOf = (f: Finding, s: Stop) => (s.kind === 'claim' ? undefined : checks.get(checkKey(f, s)))
 const stopsOf = (f: Finding) => [walkStops(f), ...answersOf(f).map((a) => walkStops(f, a.id))].flat()
+/** A step or hop by its answer, its id and what it says where: written again by the agent, it is another one (its line may move with the diff).
+ *  Indistinguishable stops have no key: the question belongs on the card. */
+export const stopKey = (f: Finding, s: Stop | undefined, track?: string) => {
+  const says = (x: Stop) => JSON.stringify([x.kind === 'claim' ? '' : x.ref, x.path, x.symbol, x.note])
+  if (!s || walkStops(f, track).filter((x) => says(x) === says(s)).length !== 1) return
+  return JSON.stringify([track ?? '', s.key, says(s)])
+}
+/** Whether the finding still has that step, in its own chain or an answer's. */
+export const hasStop = (f: Finding, key: string) => [undefined, ...answersOf(f).map((a) => a.id)].some((track) => walkStops(f, track).some((s) => stopKey(f, s, track) === key))
 /** A card's step checks as they stand, for its redraw key (editor/diff.ts sectionSig). */
 export const checksOf = (f: Finding) => stopsOf(f).map((s) => checkOf(f, s))
 /** One redraw for a burst of checks landing together (a card's stops resolve in the same few ms on open). */
@@ -154,18 +164,43 @@ function clearWalkMotion() {
   rowMotion?.cancel()
 }
 
+const walkWait = h('p', { class: 'hintbar', role: 'status' })
+/** The step whose code the editor shows. */
+let walkShown = ''
+let lastWalkStop: Stop | undefined
+
 export function openWalk(id: string, at = 0, track?: string) {
   const f = review?.findings.find((x) => x.id === id)
   if (!f || !walkStops(f, track).length) return
   if (currentId !== id) focusFinding(id, false)
   walk = { id, at, ...(track ? { track } : {}) }
+  endBatch()
   render()
 }
-export function closeWalk(understood = false) {
+/** Another step, or none: what was selected in this one's code or text is not on screen any more, so no question quotes it. */
+function dropSelection() {
+  const at = walkEditor?.getSelection()
+  if (at) walkEditor!.setPosition({ lineNumber: at.startLineNumber, column: at.startColumn })
+  cursor?.dropSelection()
+}
+function endWalk() {
+  if (walk) dropSelection()
+  clearWalkMotion()
+  clearTimeout(chipTimer)
+  fileChip.hidden = true
   walk = undefined
-  walkStop = undefined
-  walkPlace = ''
+  walkStop = lastWalkStop = undefined
+  walkPlace = walkShown = ''
+  walkToken++ // a step whose file is still being read is not shown any more
+}
+/** The person goes elsewhere: the walkthrough ends, the cursor's word on it too. */
+export function leaveWalk() {
+  if (!walk) return
+  endWalk()
   cursor?.signal({ kind: 'walk-closed' })
+}
+export function closeWalk(understood = false) {
+  leaveWalk()
   if (understood) flash(t('walk.done'), 2000, false)
   render()
   requestAnimationFrame(() => scrollToCurrent('auto'))
@@ -188,7 +223,7 @@ export function walkStep(delta: number) {
 // ---- 묻기 (?): asked in the card or at a walkthrough step, answered on the spot (explained, or checked) ----
 // The answer is its own track (explain.answers): the finding's chain is never changed by it.
 /** `asked`: the review as the question was sent: the code the model reads is that one's (sourceOf). */
-export type Live = { id: string; asked: Review; requestId: string; answerId: string; choice: ExplainChoice; text: string; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean }
+export type Live = { id: string; asked: Review; requestId: string; answerId: string; choice: ExplainChoice; /** The person's words; the code they quoted apart (routeMode). */ text: string; quote?: Quote; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean }
 /** The one answer being written (or that failed), for its card. */
 export let live: Live | undefined
 export function setLive(next: Live | undefined) {
@@ -203,30 +238,69 @@ let liveChain = Promise.resolve()
 export function requestMore(quote = cursor?.selectionQuote()) {
   const f = walk ? review?.findings.find((x) => x.id === walk!.id) : current()
   if (!f) return
-  const stepId = stopNow()?.stepId
-  openMode({ kind: 'more', id: f.id, ...(stepId ? { stepId } : {}), ...(quote ? { quote } : {}) })
+  const at = stopNow()
+  const stop = stopKey(f, at, walk?.track)
+  if (at && !stop) closeWalk()
+  openMode({ kind: 'more', id: f.id, ...(stop && at ? { stepId: at.stepId, stop } : {}), ...(quote ? { quote } : {}) })
   // The CLI starts while the person picks: the answer meets a process that is already up.
   void tab('explain.warm', { cost: costKey }).catch(() => null)
 }
 export function sendMore(choice: ExplainChoice = 'more') {
-  if (mode.kind !== 'more') return
+  if (mode.kind !== 'more' || !drawn) return // not on screen yet (act): the text stays
   const f = review?.findings.find((x) => x.id === (mode as { id: string }).id)
-  const text = withQuote(draft.trim(), mode.quote)
+  if (!f) return
+  const text = draft.trim()
+  const quote = mode.quote
   const stepId = mode.stepId
   setMode({ kind: 'none' })
   setDraft('')
-  if (f) void askLive(f, choice, text, stepId)
+  void askLive(f, choice, text, stepId, quote)
   focusBox()
 }
+/** A failed question again, while the card it is pressed on is its review's: another one may have the tab already, not drawn yet. */
+export const retryLive = (f: Finding, l: Live) => void (!discarded.has(l.requestId) && shows(l.asked) && askLive(f, l.choice, l.text, l.stepId, l.quote))
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
-export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, retry?: ExplainRequest) {
-  // One answer shows at a time: the one still being written goes to the agent as an open request. A check runs on, and so
-  // does an explanation until the next one (one process per editor): what they bring still lands on their own finding.
-  if (live?.state === 'thinking') {
-    if (!live.got) act({ type: 'request', id: live.id, request: live.request })
-    if (!live.investigate) replaced.set(live.requestId, live)
+/** The question without an answer, for the review agent: an open request on its finding, once. */
+const record = (l: Live, held = false) =>
+  intoReview(l, () => {
+    if (!openOrAnswered(l)) act({ type: 'request', id: l.id, request: l.request })
+  }, true, held)
+const openOrAnswered = (l: Live, of = review) => of && sameReview(of, l.asked) && of.findings.some((f) => f.id === l.id && f.explain?.requests.some((q) => q.id === l.request.id))
+export const pendingAgentRequests = (f: Finding) => [...replaced.values()]
+  .filter((l) => l.id === f.id && l.request.agent && shows(l.asked) && !heldQuestion(l.requestId) && !openOrAnswered(l))
+  .map((l) => l.request)
+export function keepRemovedAgentQuestions(was: Review, next: Review) {
+  for (const l of replaced.values()) {
+    if (!l.request.agent || !sameReview(l.asked, was) || next.findings.some((f) => f.id === l.id)) continue
+    record(l, true)
+    void frameRequest('explain.cancel', { requestId: l.requestId }).catch(() => null)
   }
+}
+/** The answer being written leaves the card (another question, another review): the question goes to the agent as an open request. A
+ *  check runs on, and so does an explanation until the next one (one process per editor): what they bring still lands on their own finding. */
+function stepBack(of = review) {
+  if (live?.state !== 'thinking') return
+  if (!openOrAnswered(live, of)) record(live)
+  if (!live.investigate) replaced.set(live.requestId, live)
+}
+/** Another review took the tab (editor/main.ts followReview): what this file holds for the one before. */
+export function leaveReview(was: Review) {
+  endWalk()
+  if (live?.state === 'thinking') cursor?.thinking(false)
+  stepBack(was)
+  live = undefined
+  gen++
+  seen = outsideOpen = undefined
+  changed = []
+  seenKey = ''
+  clearTimeout(changesTimer)
+  changesTimer = 0
+  gh = undefined
+  clearTimeout(checksTimer)
+}
+export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, retry?: ExplainRequest) {
+  stepBack() // one answer shows at a time
   const investigate = !retry && choice === 'more' && routeMode(text) === 'investigate'
   const requestId = newId()
   const cost = costKey // of the review asked about, also once another is on screen
@@ -234,9 +308,10 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   // The review agent still gets the request, as before: with the answer (answeredLive, so the finding
   // stays the person's), or alone when no answer came. shortcut: closing the editor mid-answer drops
   // it; write it up front with a pending mark if that matters.
-  const said = [choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ')
-  const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : text ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(said ? { text: said } : {}), at: now() }
-  live = { id: f.id, asked: review!, requestId, answerId, choice, text, request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
+  const full = withQuote(text, quote)
+  const said = [choice === 'more' ? undefined : choiceLabel(choice), full].filter(Boolean).join(': ')
+  const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : full ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(said ? { text: said } : {}), at: now() }
+  live = { id: f.id, asked: review!, requestId, answerId, choice, text, ...(quote ? { quote } : {}), request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
   render()
   cursor?.thinking(true, investigate ? t('ask.checking') : choice === 'more' ? undefined : choiceLabel(choice))
 
@@ -256,12 +331,18 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   const files: ExplainFile[] = (
     await Promise.all(read.map(async (p) => ((text) => (text === undefined ? [] : fileWindows(text, p.focus).map((w) => ({ path: p.path, ref: p.ref, ...w }))))((await fileText(p.ref, p.path)).text)))
   ).flat()
-  // Cancelled (or replaced) while the code was read: nothing was sent yet, so nothing starts.
+  // Cancelled, or replaced (also by another review in the tab), while the code was read: nothing was sent yet, so nothing starts.
   if (live?.requestId !== requestId) return void replaced.delete(requestId)
   if (live.cancelled) {
     cursor?.thinking(false)
-    act({ type: 'request', id: live.id, request: live.request })
+    record(live)
     live = { ...live, state: 'error', error: coded('live.cancelled') }
+    return render()
+  }
+  if (discarded.has(requestId) || !review?.findings.some((x) => x.id === f.id)) {
+    record(live)
+    live = undefined
+    cursor?.thinking(false)
     return render()
   }
   const earlier = answersOf(f).flatMap((a) => a.steps)
@@ -269,6 +350,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     requestId,
     choice,
     ...(text ? { text } : {}),
+    ...(quote ? { quote } : {}),
     finding: { id: f.id, title: f.title, severity: f.severity, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}), message: f.message, ...(f.suggestion ? { suggestion: f.suggestion } : {}), claim: claimOf(f)?.text ?? f.message },
     steps: f.explain?.steps ?? [],
     ...(earlier.length ? { earlier } : {}),
@@ -281,24 +363,36 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   // An agent session is attached: the question goes to it, with the finding and the code; it answers in
   // the finding's thread (review_answer). The on-the-spot CLI answer stays the fallback without one.
   if (session) {
+    const l = { ...live, request: { ...request, agent: true as const, at: now() } }
     live = undefined
     cursor?.thinking(false)
-    const asked = review!
-    const agentRequest = { ...request, agent: true as const, at: now() }
-    act({ type: 'request', id: f.id, request: agentRequest })
+    replaced.set(requestId, l)
     const where = `${promptPath(f.file)}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`
     const context = [`Finding "${f.title}" (id ${f.id}) at ${where}: ${f.message}`, ...files.map((x) => `\`\`\` (from line ${x.from})\n${x.text}\n\`\`\``)].join('\n')
-    void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, {
+    void hub.askAgent(said || t('agent.explainFinding'), context, {
       id: f.id,
-      request: agentRequest,
-      failed: (error) => {
-        if (review && sameReview(asked, review) && !review.findings.find((x) => x.id === f.id)?.explain?.requests.find((q) => q.id === requestId)?.error)
-          act({ type: 'requestError', id: f.id, requestId, error })
+      request: l.request,
+      check: () => checkQuestion(l),
+      failed: (error, dispatched) => {
+        const code = codeOf(error)
+        if (code === 'agent.findingGone') return record(l, true)
+        if (dispatched && code === 'error.host.timeout') {
+          if (!openOrAnswered(l)) intoReview(l, () => {}, true, true, true)
+          return flash(textOf(error))
+        }
+        intoReview(l, () => {
+          const finding = review?.findings.find((x) => x.id === f.id)
+          if (!finding) return record(l, true)
+          const pending = finding.explain?.requests.find((q) => q.id === requestId)
+          if (!pending) act({ type: 'request', id: f.id, request: { ...l.request, error } })
+          else if (!pending.error) act({ type: 'requestError', id: f.id, requestId, error })
+        })
       }
-    })
+    }).finally(() => (replaced.delete(requestId), render()))
     return render()
   }
-  const r: { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask, cost }, { timeoutMs: 60_000 })
+  const asked = live
+  const r: { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask, cost }, { timeoutMs: 60_000 }, undefined, () => checkQuestion(asked))
     .catch((e: Error) => ({ steps: [] as Step[], error: /timeout/i.test(e.message) ? coded('live.timeout', { s: 60 }) : e.message }))
   // What a lost event did not bring still lands, once.
   if (r.answer) addLive(requestId, { answer: r.answer })
@@ -306,51 +400,70 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   await liveChain
   if (live?.requestId !== requestId) return void replaced.delete(requestId)
   cursor?.thinking(false)
-  if (!live.got) {
-    act({ type: 'request', id: live.id, request: live.request })
+  // An answer that came while its review was not on screen lands with it (addLive).
+  if (!live.got && !r.answer && !r.steps.length) {
+    record(live)
     live = { ...live, state: 'error', error: r.error ?? coded('live.noAnswer') }
     return render()
   }
+  if (!openOrAnswered(live)) record(live)
   // Stopped after some steps: the row says how far it got and offers a retry; else it is simply done.
   live = r.error ? { ...live, state: 'partial', error: r.error } : undefined
   render()
 }
-const newAnswer = (l: Live): Answer => ({ id: l.answerId, requestId: l.requestId, choice: l.choice, ...(l.text ? { question: l.text } : {}), at: now(), steps: [], ...(l.stepId ? { stepId: l.stepId } : {}), ...(l.investigate ? { mode: 'investigate' as const } : {}) })
+function checkQuestion(l: Live) {
+  if (l.cancelled) throw new Error(coded('live.cancelled'))
+  if (discarded.has(l.requestId) || heldQuestion(l.requestId) || !review || !sameReview(review, l.asked) || !review.findings.some((f) => f.id === l.id)) {
+    throw new Error(coded('agent.findingGone'))
+  }
+}
+
+/** The question as the card shows it: the words with the code they quoted. */
+export const questionOf = (l: Live) => withQuote(l.text, l.quote)
+const newAnswer = (l: Live): Answer => ({ id: l.answerId, requestId: l.requestId, choice: l.choice, ...(questionOf(l) ? { question: questionOf(l) } : {}), at: now(), steps: [], ...(l.stepId ? { stepId: l.stepId } : {}), ...(l.investigate ? { mode: 'investigate' as const } : {}) })
 
 /** 확인을 맡기기: the worker checks in the review's workspace; progress lines show in the answer row
  *  until the verdict lands in the answer track. */
 async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
   const { requestId } = ask
   const done = new Promise<InvestigateResult>((resolve) => investigations.set(requestId, resolve))
-  const started = await sent('explain.investigate', { ask, cost })
+  const started = await sent('explain.investigate', { ask, cost }, undefined, undefined, () => checkQuestion(asked))
     .catch((e: Error): { started: boolean; error?: string; gen?: string } => ({ started: false, error: why(e) }))
   // Done, cancelled or its worker restarted: each resolves the one waiter, so the check ends once.
   const stop = started.started ? waits.watch(started.gen, () => investigations.get(requestId)?.({ evidence: [], ms: 0, error: coded('worker.restarted') })) : undefined
   const r = started.started ? await done : { evidence: [], ms: 0, error: started.error ?? coded('live.notStarted') }
   stop?.()
   investigations.delete(requestId)
-  if (!review) return
-  // Another question took its place on the card: its request is recorded already (askLive), a verdict still lands.
-  const shown = live?.requestId === requestId
-  if (shown) cursor?.thinking(false)
-  const l = shown ? live! : asked
-  if (!r.verdict) {
-    if (!shown) return
-    act({ type: 'request', id: l.id, request: l.request })
-    live = { ...l, state: 'error', error: r.error ?? coded('live.noVerdict') }
-    return render()
-  }
-  const answer: Answer = { ...newAnswer(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
-  const request = { ...l.request, answeredLive: now() }
-  if (shown) live = undefined // before setReview, which draws
-  setReview({
-    ...review,
-    findings: review.findings.map((x) =>
-      x.id === l.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
-    )
+  intoReview(asked, () => {
+    // Another question took its place on the card: its request is recorded already (askLive), a verdict still lands.
+    const shown = live?.requestId === requestId
+    if (shown) cursor?.thinking(false)
+    const l = shown ? live! : asked
+    if (!r.verdict) {
+      if (!shown) return
+      record(l)
+      live = { ...l, state: 'error', error: r.error ?? coded('live.noVerdict') }
+      return render()
+    }
+    if (!review!.findings.some((f) => f.id === l.id)) {
+      if (shown) live = undefined
+      record(l)
+      return render()
+    }
+    const answer: Answer = { ...newAnswer(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
+    const request = { ...l.request, answeredLive: now() }
+    if (shown) live = undefined // before setReview, which draws
+    setReview({
+      ...review!,
+      findings: review!.findings.map((x) =>
+        x.id === l.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
+      )
+    })
   })
 }
 export function cancelAgentQuestion(id: string, requestId: string) {
+  const sending = replaced.get(requestId)
+  if (sending) sending.cancelled = true
   act({ type: 'requestError', id, requestId, error: coded('live.cancelled') })
   void ofTab((tags) => frameRequest('explain.cancel', { requestId, finding: { id, tags } }))
     .catch((e) => flash(textOf(why(e))))
@@ -369,17 +482,23 @@ export function listenExplain() {
 
 /** One streamed piece of the answer (its sentence or a step): code checked against the real files,
  *  saved into the answer's own track, and on the first step the walkthrough starts on that track.
- *  In arrival order. */
-export function addLive(requestId: string, piece: { answer?: string; step?: Step }) {
+ *  In arrival order. `from`: its question, for a piece that waited for its review (intoReview). */
+export function addLive(requestId: string, piece: { answer?: string; step?: Step }, from?: Live) {
   liveChain = liveChain.then(async () => {
-    const asked = () => (live?.requestId === requestId ? live : replaced.get(requestId))
+    const asked = () => (live?.requestId === requestId ? live : (replaced.get(requestId) ?? from))
     const to = asked()
-    const f = to && review?.findings.find((x) => x.id === to.id)
-    if (!f || !review) return
-    const had = answerOf(f, to.answerId)
+    if (!to) return
+    const wait = () => intoReview(to, () => addLive(requestId, piece, to))
+    if (!shows(to.asked)) return wait()
+    const f = review?.findings.find((x) => x.id === to.id)
+    const unsaved = (l: Live) => { if (!openOrAnswered(l)) record(l), render() }
+    if (!f) return unsaved(to)
     let { step } = piece
-    if (step && had?.steps.some((s) => s.id === step!.id)) return
-    if (!step && (!piece.answer || had?.answer)) return
+    const already = (finding: Finding) => {
+      const had = answerOf(finding, to.answerId)
+      return step ? had?.steps.some((s) => s.id === step!.id) : !piece.answer || had?.answer
+    }
+    if (already(f)) return
     if (step) {
       // Checked before it shows, like the agent's steps: an unverified one says so from the first frame.
       const probe: Finding = { ...f, explain: { steps: [], requests: [], answers: [{ id: to.answerId, choice: to.choice, at: now(), steps: [step] }] } }
@@ -388,11 +507,10 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
       for (const s of stops) {
         const key = checkKey(f, s)
         const { text } = await fileText(s.ref, s.path)
-        if (!review) return
+        if (!shows(to.asked)) return wait()
         if (checkKey(f, s) === key) checks.set(key, verifyPlace(s, text))
         else moved = true
       }
-      if (!review) return
       // Right before it is stored, every hop against the code the question was asked about: a source that changed since (새로고침,
       // a new diff, other embedded text) makes its lines the old code's, so it says so.
       const sourceText = (s: Stop, r: Review) => ((x) => x.text ?? JSON.stringify(x.where ?? null))(sourceOf(s.ref, s.path, r))
@@ -401,11 +519,15 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
       if (moved) step = step.kind === 'code' ? unsure(step) : step.kind === 'trace' ? { ...step, hops: step.hops.map(unsure) } : step
     }
     const l = asked()
-    if (!l || !review) return
+    if (!l || !review || discarded.has(requestId)) return
+    const latest = review.findings.find((x) => x.id === f.id)
+    if (!latest) return unsaved(l)
+    if (already(latest)) return
+    const had = answerOf(latest, l.answerId)
     const shown = l === live
     const first = !l.got
     const firstStep = !!step && !had?.steps.length
-    if (shown) live = { ...l, got: l.got + 1 }
+    l.got++
     const update = (x: Finding): Finding => {
       const answers = answersOf(x)
       const cur = answers.find((a) => a.id === l.answerId) ?? newAnswer(l)
@@ -438,17 +560,11 @@ export function renderWalk() {
   const f = walk && review?.findings.find((x) => x.id === walk!.id)
   const stops = f ? walkStops(f, walk!.track, review!.files.find((x) => x.path === f.file)) : []
   if (!f || !stops.length) {
-    if (!walkEl.hidden) {
-      walkToken++
-      clearWalkMotion()
-      clearTimeout(chipTimer)
-      fileChip.hidden = true
-      walkStop = undefined
-    }
-    walk = undefined
-    walkPlace = ''
+    endWalk()
     walkEl.hidden = true
+    if (!diffEl.hidden) return
     diffEl.hidden = false
+    for (const s of sections.values()) fitHeight(s) // drawn while it was hidden (an outside write): laid out at no size
     return
   }
   diffEl.hidden = true
@@ -484,7 +600,7 @@ export function renderWalk() {
   // The code and an open ask box stay where they are: taken out of the page, even to be put back, they lose the focus and
   // what is being composed.
   let head = walkEl.querySelector<HTMLElement>('.narration')
-  if (!head) walkEl.replaceChildren((head = h('header', { class: 'narration' })), walkHost)
+  if (!head) walkEl.replaceChildren((head = h('header', { class: 'narration' })), walkWait, walkHost)
   head.setAttribute('style', sevVar(f))
   const box = askDrawn?.mode === mode && askDrawn.locale === locale() ? head.querySelector('.ask-more') : null
   const boxAt = box ? parts.findIndex((p) => p.matches('.ask-more')) : -1
@@ -498,11 +614,28 @@ export function renderWalk() {
   void showStop(f, stop, at, stops.length)
 }
 
+function showCode(on: boolean) {
+  walkHost.style.visibility = on ? '' : 'hidden'
+  walkHost.inert = !on
+  walkHost.style.opacity = on ? '' : '0' // Monaco's layers set their own visibility
+  walkWait.hidden = on
+  walkWait.textContent = on ? '' : t('diff.loading')
+}
 async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const token = ++walkToken
   const key = checkKey(f, stop)
+  const shown = JSON.stringify([walk!.track, at, key])
+  if (shown !== walkShown) {
+    // Another step's code, note and lines are not this one's: gone until its file is read.
+    walkStop = undefined
+    walkShown = ''
+    dropSelection()
+    showCode(false)
+  }
   const ft = await fileText(stop.ref, stop.path)
   if (token !== walkToken) return
+  walkShown = shown
+  showCode(true)
   if (!walkEditor) {
     walkEditor = monaco.editor.create(walkHost, { ...typography, readOnly: true, domReadOnly: true, minimap: { enabled: false }, glyphMargin: false, folding: false, scrollBeyondLastLine: false, renderLineHighlight: 'none', contextmenu: false, stickyScroll: { enabled: false }, occurrencesHighlight: 'off', lineDecorationsWidth: 8, padding: { top: 8, bottom: 8 } })
     walkDeco = walkEditor.createDecorationsCollection()
@@ -523,7 +656,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const check = stop.kind !== 'claim' && ft.text !== undefined ? verifyPlace(stop, ft.text) : undefined
   if (check && review && checkKey(f, stop) === key && JSON.stringify(check) !== JSON.stringify(checks.get(key))) (checks.set(key, check), renderSoon())
   const prev = ed.getModel()
-  const left = walkStop
+  const left = lastWalkStop
   if (prev !== model) {
     if (walkZone) {
       const { id } = walkZone
@@ -561,7 +694,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
       ed.changeViewZones((acc) => acc.layoutZone(id))
     }
   } else ed.changeViewZones((acc) => { walkZone = addZone(ed, acc, to, [note], 96) })
-  walkStop = stop
+  walkStop = lastWalkStop = stop
   fileCount.textContent = `${at + 1}/${total}`
   const paintMotion = (leftLine: number) => {
     const line = Math.min(leftLine, count)
@@ -624,14 +757,44 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total, swept })
 }
 
-export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior()) {
+export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), card = false) {
   const f = current()
   const s = f && sections.get(f.file)
   if (!f || !s) return
-  if (!s.editor || s.host.hidden) return s.loose.querySelector(`#card-${CSS.escape(f.id)}`)?.scrollIntoView({ block: 'center', behavior })
-  const line = findingLines(s.sides, f)?.[1] ?? zoneAnchors(s.sides, [f])[0].afterLine
-  const y = s.track.getBoundingClientRect().top - diffEl.getBoundingClientRect().top + diffEl.scrollTop + s.editor.getModifiedEditor().getTopForLineNumber(line)
-  diffEl.scrollTo({ top: Math.max(0, y - diffEl.clientHeight / 3), behavior })
+  const scrollFrom = (target: number, cardHeight = 0) => {
+    const viewport = diffEl.getBoundingClientRect()
+    const top = viewport.top + (card || s.host.hidden ? s.head.offsetHeight : 0)
+    const height = Math.max(0, Math.min(viewport.top + diffEl.clientHeight, innerHeight) - top)
+    const margin = Math.max(0, Math.min(height / 3, height - cardHeight))
+    diffEl.scrollTo({ top: Math.max(0, diffEl.scrollTop + target - top - margin), behavior })
+  }
+  if (!s.editor || s.host.hidden) {
+    const box = s.loose.querySelector(`#card-${CSS.escape(f.id)}`)
+    if (box) {
+      const { top, height } = box.getBoundingClientRect()
+      scrollFrom(top, height)
+    }
+    return
+  }
+  const after = zoneAnchors(s.sides, [f])[0].afterLine
+  const ed = s.editor.getModifiedEditor()
+  // A card outside Monaco's viewport has no usable DOM position. Scroll to its view zone.
+  const offset = card
+    ? ed.getBottomForLineNumber(s.split ? splitAnchor(s.sides, after).mod : after)
+    : ed.getTopForLineNumber(findingLines(s.sides, f)?.[1] ?? after)
+  scrollFrom(s.track.getBoundingClientRect().top + offset)
+  if (card) {
+    syncScroll(s)
+    ed.render(true)
+    const target = document.getElementById(`card-${f.id}`)
+    const zone = target?.parentElement?.getBoundingClientRect()
+    const host = s.host.getBoundingClientRect()
+    // The view zone can hold several cards. Once Monaco draws it, use the one we opened.
+    if (target && zone && zone.top < host.bottom && zone.bottom > host.top) {
+      const { top, height } = target.getBoundingClientRect()
+      scrollFrom(top, height)
+    }
+  }
 }
 
 // ---- 예상 비용: what this review's model calls cost, per person, kept in orca.storage by review ----
@@ -646,11 +809,6 @@ export async function loadCost(r: Review) {
   ledger = asLedger(await orca.storage.get(costKey).catch(() => null))
 }
 
-const drawBar = () => {
-  const refocus = keepPopupFocus()
-  slots.bar.replaceChildren(renderBar())
-  refocus()
-}
 export function wireIndicators() {
   orca.storage.onDidChange(({ key }) => {
     if (key !== costKey) return
@@ -719,13 +877,13 @@ export let gh: { head: string; /** The commit they ran on. */ sha?: string; item
 let checksOpen = false
 let checksTimer = 0
 /** GitHub's checks while they are this code's: the PR may be past the commit the review is pinned to, and 새로고침 moves the pin. */
-const ghItems = (r?: Review): ProjectCheck[] => (gh && !(gh.sha && readHead(r?.repo) && gh.sha !== readHead(r?.repo)) ? gh.items : [])
+const ghItems = (r?: Review): ProjectCheck[] => (gh && gh.head === r?.repo?.head && !(gh.sha && readHead(r?.repo) && gh.sha !== readHead(r?.repo)) ? gh.items : [])
 export async function refreshChecks() {
   const r = review
   if (!r?.repo?.head) return
   clearTimeout(checksTimer)
   const out = await tab('checks.pr', { head: r.repo.head, ...(r.github ? { github: r.github } : {}) }, LONG).catch((e: unknown) => (console.warn('checks not read', e), undefined))
-  if (review?.repo?.head !== r.repo.head) return
+  if (!review || !sameReview(r, review) || review.repo?.head !== r.repo.head) return
   // A failed read (offline, a rate limit) keeps the last checks and reads again in 30 s, as while they still run.
   if (out) {
     gh = { head: r.repo.head, ...(out.sha ? { sha: out.sha } : {}), items: out.items, ...(out.reason ? { reason: out.reason } : {}), at: Date.now() }
@@ -788,7 +946,9 @@ let seen: Seen | undefined
 let seenKey = ''
 /** The workspace the seen state is of: its snapshot is that working tree. */
 let seenAt: string | undefined
-const wsNow = (r: Review) => inWorkspace(r).workspacePath
+const wsNow = (r: Review) => boundIn(r) ?? (bound ? '' : undefined) // undefined: not bound yet
+/** Saved only for a bound tab: until then nobody knows whose working tree it is, and it stays in this frame. */
+const saveSeen = () => void (seen && seenAt !== undefined && orca.storage.set(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e)))
 /** Whether the seen state is of the workspace the tab is bound to now. Not (bound to another since): nothing reads, marks or
  *  clears it, and the one of that workspace is loaded. */
 const seenHere = () => !!review && wsNow(review) === seenAt
@@ -807,7 +967,7 @@ export async function loadSeen(r: Review) {
   const at = (id: string) => `seen:${id}${ws ? `@${ws}` : ''}`
   const id = ledgerKey(r).slice('cost:'.length)
   // Bound again to the same file: the state stays, with the outside change the person is reading.
-  if (seen && seenKey === at(id)) return
+  if (seen && seenKey === at(id) && seenAt === ws) return
   const g = ++gen
   // Nothing read for the state before this one may land on it, nor start while it loads (refreshChanges needs `seen`).
   seen = undefined
@@ -815,15 +975,14 @@ export async function loadSeen(r: Review) {
   outsideOpen = undefined
   seenAt = ws
   seenKey = at(id)
-  // A state kept without its workspace (an older version) may hold another checkout's snapshot: only its findings count.
-  const load = async (id: string): Promise<Seen | undefined> => {
-    const v = await orca.storage.get(at(id)).catch(() => null)
-    if (isSeen(v)) return v
-    const old = seenAt ? await orca.storage.get(`seen:${id}`).catch(() => null) : null
-    return isSeen(old) ? { at: old.at, findings: old.findings, hunks: [] } : undefined
-  }
+  const read = async (key: string) => ((v) => (isSeen(v) ? v : undefined))(await orca.storage.get(key).catch(() => null))
   // A new round starts from what the person last saw of the earlier one, so the bar shows what changed between rounds.
-  const got = (await load(id)) ?? (r.previous ? await load(r.previous) : undefined)
+  const rounds = [id, ...(r.previous ? [r.previous] : [])]
+  let got: Seen | undefined
+  if (ws !== undefined) for (const x of rounds) got ??= await read(at(x))
+  // One kept without its workspace (a tab with no file yet, an older version) comes after both: it may be of another checkout, so
+  // only its findings count.
+  if (ws) for (const x of rounds) got ??= await read(`seen:${x}`).then((old) => old && { at: old.at, findings: old.findings, hunks: [] })
   if (g !== gen || !seenHere()) return
   seen = got
   if (!seen) await renewSeen(r)
@@ -849,7 +1008,7 @@ async function renewSeen(r: Review) {
       seen = { ...snapshot(r, now(), was.snap), hunks: [...(seen?.hunks ?? []), ...deltaOf(r, was, shown).outside.map((o) => o.id)] }
       if (read) changed = read
     }
-    await orca.storage.set(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e))
+    saveSeen()
   } finally {
     if (renewing === g) renewing = 0
   }
@@ -877,7 +1036,7 @@ export async function refreshChanges() {
     if (g !== gen || !seen || !seenHere()) return
     if (!snap) return void (changesAt = Date.now() + 60_000)
     seen = { ...seen, snap }
-    return void orca.storage.set(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e))
+    return saveSeen()
   }
   const got = await whole('delta.changes', { snap: seen.snap }).catch((e: Error) => void console.warn('changes not read', e))
   if (g !== gen || !seenHere()) return
@@ -891,7 +1050,7 @@ export function lookAt(item: DeltaItem) {
   if (!review || !seen || !seenHere()) return
   seen = markSeen(seen, review, item)
   if (isEmpty(delta())) void renewSeen(review).then(render)
-  else void orca.storage.set(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e))
+  else saveSeen()
 }
 /** N: the next new thing. A finding opens as its card; a change outside every finding shows in the bar. */
 export function stepDelta() {
@@ -940,8 +1099,8 @@ export function renderDelta(): HTMLElement[] {
 /** An accepted finding whose fix, made for the decision as it is now, the person has not judged yet. */
 export const fixPending = (f: Finding) => !!f.fix && f.decision?.state === 'accepted' && !!f.decision.submitted && fixAnswers(f.fix, f.decision) && !f.fix.verdict
 export function fixVerdict(id: string, verdict: 'ok' | 'reopened') {
+  if (!act({ type: 'fixVerdict', id, verdict, at: now() })) return
   flash(t(verdict === 'ok' ? 'fix.okToast' : 'fix.reopenToast'), 2500, false)
-  act({ type: 'fixVerdict', id, verdict, at: now() })
   if (delta().fixed.includes(id)) lookAt({ kind: 'finding', id })
   const next = review && deltaItems(delta(), orderFindings(review).map((f) => f.id)).find((x) => x.kind === 'finding')
   next ? focusFinding(next.id) : render()

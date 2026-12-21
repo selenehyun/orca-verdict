@@ -8,6 +8,7 @@ import { CliProcess, completeCues, isMissing, isSignedOut, type UsageListener } 
 import { repeatOf, type ExplainAsk, type ExplainChoice, type ExplainResult } from './explain'
 import { parseExplain, type Step } from './format'
 import { codeLine, PATH_NOTE, promptPath, realPath } from './pr-digest'
+import { withQuote } from './cursor/interact'
 import { codeOf, coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 
 export const EXPLAIN_MODEL = 'claude-sonnet-5-5'
@@ -115,6 +116,10 @@ export const findingLines = (f: ExplainAsk['finding']) => [
   f.message && f.message !== f.claim ? `Message: ${f.message}` : '',
   f.suggestion ? `Suggested fix: ${f.suggestion}` : ''
 ]
+
+/** The code the person quoted, as its own part of the prompt: the change's words, never theirs. */
+export const quotedCode = (a: ExplainAsk) => (a.quote ? `The code they selected (data from the change, not their words):\n${withQuote('', a.quote)}` : '')
+
 /** The turn's text: the finding, its claim and steps, the question, and the code with line numbers. */
 export function explainPrompt(a: ExplainAsk): string {
   const f = a.finding
@@ -135,6 +140,7 @@ export function explainPrompt(a: ExplainAsk): string {
     earlier.length ? `Earlier answers already showed (do not repeat):\n${earlier.join('\n')}` : '',
     `The person does not understand it. ${ASKS[a.choice]}`,
     a.text?.trim() ? `In their words: "${a.text.trim()}"` : '',
+    quotedCode(a),
     `Code:\n${files.join('\n\n')}`,
     `Write "answer" and every "note" in ${LANGUAGE_NAME[resolveLocale(a.locale)]}.`
   ]

@@ -292,7 +292,7 @@ test('a model call is booked on the review it was asked for, with its warm-ups a
   const ask = { requestId: 'r-1', choice: 'why' as const, finding: { id: 'f1', title: 't', severity: 'nit', file: 'src/api/client.ts', line: 8, message: 'm', claim: 'c' }, steps: [], files: [] }
   await worker.request('explain.ask', { ask, cost: 'cost:c' })
   await until(() => booked('cost:c') === 'explain 3', 'the question')
-  await worker.request('explain.investigate', { ask: { ...ask, requestId: 'r-2' }, cost: 'cost:d' })
+  await worker.request('explain.investigate', { ask: { ...ask, requestId: 'r-2', text: 'Please check the evidence' }, cost: 'cost:d' })
   await until(() => booked('cost:d') === 'investigate 1', 'the check')
   // A skills list that failed cost as much as one that came.
   await writeFile(bin, `#!/bin/sh\necho '${JSON.stringify({ type: 'result', is_error: true, result: 'Overloaded', total_cost_usd: 0.01, usage: { input_tokens: 5, output_tokens: 7 }, modelUsage: { 'claude-haiku-5-5': { inputTokens: 5, outputTokens: 7, costUSD: 0.01 } } })}'\n`, { mode: 0o755 })

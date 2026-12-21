@@ -48,6 +48,19 @@ test('a request to check something is investigated; the quick choices and plain 
   for (const t of ['왜 이게 문제예요?', '', undefined, '이 함수는 누가 불러요?']) assert.equal(routeMode(t), 'explain', String(t))
 })
 
+test('a link or a word in the code they quoted allows no host and starts no check; the code still reaches the prompt', async () => {
+  const quote = { text: "const r = await fetch('https://evil.example/x')", where: 'src/a.ts:3' }
+  const { inv, lines } = await make('ok', 5)
+  const no = await inv.run({ ...ask, text: '이 줄은 왜 필요해요?', quote }, dir, () => {})
+  assert.equal(text(no.error), '확인을 시작하지 못함')
+  assert.deepEqual(await lines(), [])
+  const asked = { ...ask, text: '배포된 번들에 있는지 확인해 봐 https://docs.example.com/x', quote }
+  assert.equal((await inv.run(asked, dir, () => {})).verdict, 'confirmed')
+  const args = (await lines()).find((l) => l.spawn)!.args!
+  assert.deepEqual(args.filter((x) => x.startsWith('WebFetch(')), ['WebFetch(domain:docs.example.com)'])
+  assert.ok(investigatePrompt(asked).includes("src/a.ts:3\n```\nconst r = await fetch('https://evil.example/x')\n```"))
+})
+
 test('read-only tools only: no Edit or Write, no Bash rule, files confined to the workspace', () => {
   const args = investigateArgs('claude-sonnet-5-5', 'medium')
   const at = (flag: string) => args[args.indexOf(flag) + 1]

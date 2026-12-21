@@ -116,14 +116,14 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | Key | Action |
 | --- | --- |
 | `J` / `K` | Next / previous finding (list order: the review's scale by rank, e.g. blocking > warning > nit > info, then file order) |
-| `⇧J` / `⇧K` | Next / previous file |
-| `A` | Accept, then jump to the next undecided finding |
+| `⇧J` / `⇧K` | Next / previous file. On one with nothing undecided no finding is current, so `A`, `D`, `X` and `C` do nothing there; `J` / `K` go on from the finding before it |
+| `A` | Accept, then jump to the next undecided finding. On a `×N` row it takes the whole group, in a walkthrough only its finding (`D` too) |
 | `D` then `1` / `2` / `3` | Dismiss: the card's footer turns into the reasons (false positive / intended behaviour / out of scope). Optional text goes in the field in the bottom bar |
 | `C` | 댓글: one box in the card for a question or a note (the agent tells which). `⌘↵` 남기기: left for the agent, the finding stays yours. `⇧⌘↵` 에이전트에게 전달: the finding stays in its place with a `⋯ 에이전트 답변 대기` badge (still counted as not decided); when the agent answers it gets `새 답변` and moves to the top of its section. `Esc` cancels. Written at once |
-| `U` | Undo the last decision (a fix verdict too) |
+| `U` | Undo the last decision or fix verdict. If its card is hidden, the first press opens the card. For a group, each press undoes the findings shown. |
 | `N` | Next thing new since you last looked (the bar below the header) |
 | `A` / `R` on a new fix | 수정 확인 (the fix is right) / 다시 수정 요청 (the finding goes back to the agent with the next hand-off) |
-| `X` | Add the current finding to a selection; `A` / `D` then apply to all of it |
+| `X` | Add the current finding to a selection; `A` / `D` then apply to all of it, or in a walkthrough to its finding only |
 | `S` | Unified / split for the whole review (also the `Unified | Split` control in the header) |
 | `⇧S` | Override just the current file (key only; the header control is the one button) |
 | `F` | Focus view on/off: dims other hunks and folds unchanged stretches with Monaco's hidden regions; lines with a finding or note stay shown (on by default) |
@@ -138,7 +138,9 @@ The open card reads top to bottom: title, a muted meta line (severity dot, `file
 
 In the walkthrough, the previous line briefly stays marked while the next step lights up. The editor scrolls when the next line is outside the viewport. When the step opens another file, the header shows both file names and the step number, and the Files tab highlights the new file. With reduced motion, the marks and file names still appear.
 
-The list on the left shows the big count of findings not decided (handed-over ones included) with `에이전트 답변 대기 n · 판단 완료 n` under it, then one section per scale level in rank order (e.g. blocking, warning, then nit and info). A `batch` level (e.g. nit, info) lists its rows like the others and is headed by one line that says what it does and for how many: `15개 모두 수락` / `15개 모두 기각…` (the dismiss asks for one reason for all of them in the card; `U` undoes either at once; findings waiting on the agent are left out). Then one collapsed 판단 완료 line, and last 지적 없는 파일 k개 (folded, one row per file). Opening such a file (its row, or expanding its section in the diff) marks it seen; the bottom line counts them: `지적 없는 파일 2/6 봄`.
+If an update waits while you compose text, your next decision or undo draws the update and asks you to press again. A send can continue when the same box is still there. Text whose box is gone stays under **Unsent text**. An agent question with an unknown send result stays there until the saved question appears. On selected code, **Comment** opens a GitHub comment and `?` opens a question. Each keeps its own draft and `⌘↵` sends the action that opened it.
+
+The list on the left shows the big count of findings not decided (handed-over ones included) with `에이전트 답변 대기 n · 판단 완료 n` under it, then one section per scale level in rank order (e.g. blocking, warning, then nit and info). A `batch` level (e.g. nit, info) lists its rows like the others and is headed by one line that says what it does and for how many: `15개 모두 수락` / `15개 모두 기각…` (the dismiss asks for one reason for all of them in the card; `U` undoes the findings shown; findings waiting on the agent are left out). Then one collapsed 판단 완료 line, and last 지적 없는 파일 k개 (folded, one row per file). Opening such a file (its row, or expanding its section in the diff) marks it seen; the bottom line counts them: `지적 없는 파일 2/6 봄`.
 
 Decisions are written to the document as you make them. Orca keeps custom-editor edits in the tab until it is saved, so save (`⌘S`) for the agent to read them.
 

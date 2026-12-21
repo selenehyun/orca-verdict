@@ -100,8 +100,10 @@ export type ExplainFile = { path: string; ref: CodeRef; from: number; text: stri
 export type ExplainAsk = {
   requestId: string
   choice: ExplainChoice
-  /** The person's own words, if any. */
+  /** The person's own words, if any. Only these say what they ask for (routeMode, the investigator's fetchRules): the code they
+   *  quoted is the change's, so it stays in `quote` until the prompt is written (src/explainer.ts quotedCode). */
   text?: string
+  quote?: { text: string; where?: string }
   finding: { id: string; title: string; severity: string; file: string; line: number; endLine?: number; message: string; suggestion?: string; claim: string }
   /** The finding's chain (numbered ①… in the prompt, as on the card) and earlier answers' steps: the
    *  answer refers to these instead of repeating them. */
@@ -117,7 +119,7 @@ export type ExplainAsk = {
 }
 
 /** A request that asks to check something (run, search, fetch, look at what is deployed) is investigated;
- *  anything else is explained from the review's files. The three quick choices always explain. */
+ *  anything else is explained from the review's files. The three quick choices always explain. `text`: the person's words only. */
 const CHECK = /確認して|調べて|検索して|実行して|检查|确认|搜索|运行|查一下|verifica|comprueba|busca|ejecuta|vérifie|cherche|exécute|confere|procura|executa|roda|확인해|확인 ?좀|체크|검사해|찾아|검색|조회|실행|돌려|열어 ?봐|가져와|받아 ?봐|배포된|실제로|들어 ?있는지|있는지 ?봐|맞는지 ?봐|\b(check|verify|search|look ?up|run|fetch|grep|find out|confirm)\b/i // i18n-exempt: words people type
 export const routeMode = (text: string | undefined): 'explain' | 'investigate' => (text && CHECK.test(text) ? 'investigate' : 'explain')
 export const verdictLabel = (v: 'confirmed' | 'refuted' | 'unknown') => t(`verdict.${v}`)

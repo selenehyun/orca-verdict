@@ -4,9 +4,9 @@
 import { CliProcess, type UsageListener } from './director'
 import { CodexProcess } from './agents'
 import type { Agent } from './agents'
-import { cliProblem, findingLines, numbersOf, placeText, range } from './explainer'
+import { cliProblem, findingLines, numbersOf, placeText, quotedCode, range } from './explainer'
 import { coded, LANGUAGE_NAME, resolveLocale } from './i18n'
-import type { ExplainAsk } from './explain'
+import { type ExplainAsk, routeMode } from './explain'
 import { promptPath } from './pr-digest'
 import { VERDICTS, type Verdict } from './format'
 
@@ -96,7 +96,8 @@ Output: {"verdict": "confirmed" | "refuted" | "unknown", "answer": "...", "evide
 - "evidence": 1 to 4 items, each what you saw: a URL (also in "url"), file:line, or a short excerpt of command output (a few lines at most).`
 
 /** WebFetch only to the hosts the person's own request links to: the workspace and the PR text the check reads
- *  may carry injected steps, and an open WebFetch would let them send workspace files anywhere. GitHub is read with gh. */
+ *  may carry injected steps, and an open WebFetch would let them send workspace files anywhere. GitHub is read with gh.
+ *  `request`: their words only, never the code they quoted (ExplainAsk). */
 export const fetchRules = (request = '') => [...new Set([...request.matchAll(/https?:\/\/\S+/gi)].map((m) => linkedHost(m[0])).filter(Boolean))].map((h) => `WebFetch(domain:${h})`)
 const PUNCT = /[.,;:!?)\]}"'”’»>]+$/u
 const PARTICLE = /(?:에서|에게|으로|부터|까지|이랑|에|을|를|이|가|은|는|와|과|도|로|의|만)$/u
@@ -147,6 +148,7 @@ export function investigatePrompt(a: ExplainAsk): string {
     ...findingLines(a.finding),
     step ? `They asked at walkthrough step ${numbersOf(a.steps, at).join('')}: ${where}` : '',
     `Their request: "${a.text?.trim() ?? ''}"`,
+    quotedCode(a),
     `Write the progress lines and "answer" in ${LANGUAGE_NAME[resolveLocale(a.locale)]}.`
   ]
     .filter(Boolean)
@@ -202,6 +204,8 @@ export class Investigator {
   constructor(readonly opts: InvestigatorOptions) {}
 
   run(a: ExplainAsk, cwd: string, onProgress: (line: string) => void): Promise<InvestigateResult> {
+    // The editor's rule, held here too: only the person's own words start a check.
+    if (routeMode(a.text) !== 'investigate') return Promise.resolve({ evidence: [], ms: 0, error: coded('live.notStarted') })
     const t0 = performance.now()
     const since = () => Math.round(performance.now() - t0)
     return new Promise((resolve) => {

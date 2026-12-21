@@ -133,6 +133,28 @@ test('a request input over Orca\'s 64 KiB message limit crosses in pieces, each 
   assert.deepEqual(unpack({ upload: token }, 'tab', 'review.handoff'), {})
 })
 
+test('a question discarded during a rate limit stays unsent', async () => {
+  const { sent } = await import('./pending')
+  let discarded = false
+  const delivered: string[] = []
+  ;(globalThis as { orca?: unknown }).orca = {
+    plugin: {
+      request: async (_name: string, input: { prompt: string }) => {
+        if (!discarded) {
+          discarded = true
+          throw Object.assign(new Error('rate limited'), { code: 'rate_limited', retryAfterMs: 1 })
+        }
+        delivered.push(input.prompt)
+        return {}
+      }
+    }
+  }
+  await assert.rejects(sent('agent.ask', { prompt: 'why A' }, undefined, undefined, () => {
+    if (discarded) throw new Error('discarded')
+  }), /discarded/)
+  assert.deepEqual(delivered, [])
+})
+
 test('a tab whose bind was refused sends nothing that needs its file, so no request asks for another bind; bound again, it does', async () => {
   const { bindSettles, sent, tab, whole } = await import('./pending')
   const asked: string[] = []

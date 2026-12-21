@@ -21,6 +21,7 @@ import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, ledgerKey, type CallUsage, type Source, usageOf } from './cost'
 import type { DirectorStatus, PrWhere, SelectionTrace, SkillsWhere } from './protocol'
 import { isLineNo, isTreePath, parseReview, type Review, textTag } from './format'
+import { sameReview } from './merge'
 import { AGENT_WAIT_S } from './explain'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
@@ -200,9 +201,13 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       // Persist the request after resolving its recipient, before sending text that the agent can answer immediately.
       const before = at && request ? async () => {
         const holds = (r: Review) => r.findings.some((f) => f.id === findingId && f.explain?.requests.some((q) => q.id === request.id))
-        const saved = await deps.sessionWrite(at.file, (r) =>
-          !r.findings.some((f) => f.id === findingId) ? coded('agent.findingGone') : holds(r) ? r : reduce(r, { type: 'request', id: findingId!, request }).review
-        )
+        const was = parseReview(at.text)
+        const saved = await deps.sessionWrite(at.file, (r) => {
+          if (cancelled.has(request.id)) return coded('live.cancelled')
+          if (!was.ok || !sameReview(was.review, r) || !r.findings.some((f) => f.id === findingId)) return coded('agent.findingGone')
+          if (holds(r)) return r
+          return reduce(r, { type: 'request', id: findingId!, request }).review
+        })
         if (!holds(saved)) throw new Error(coded('agent.findingGone'))
         recorded = at.file
         if (cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
