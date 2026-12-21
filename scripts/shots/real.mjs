@@ -2301,6 +2301,25 @@ if (process.argv[5] === 'gh') {
     await press('[data-anchor="btn.toPr"]')
     assert.equal(await ev(`${box}.dataset.key`), 'finding:second-comment:new:src/cart.ts:RIGHT-11', 'losing the extension restores the confirmed finding line')
     assert.equal(await value(), '확장 범위에 저장한 댓글', 'losing the extension preserves the draft text')
+    await clear()
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      review.github.headSha = '1'.repeat(40)
+      const file = review.files.find(f => f.path === 'src/cart.ts')
+      for (const hunk of file.hunks) for (const line of hunk.lines) if (line.newNo) line.newNo++
+      Object.assign(review.findings[0], { line: 12, endLine: 12 })
+      const load = window.__handlers['gh.load']
+      window.__handlers['gh.load'] = async (input) => {
+        const result = await load(input)
+        return { ...result, pr: { ...result.pr, headSha: review.github.headSha } }
+      }
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await sleep(700)
+    assert.equal(await ev(`${box}.dataset.key`), 'finding:second-comment:new:src/cart.ts:RIGHT-12', 'the open composer follows its unchanged code')
+    assert.equal(await ghost(), nextDraft, 'the suggestion follows the finding and composer together')
+    await key('Tab', 'Tab')
+    assert.equal(await value(), '갱신된 제안\n', 'Tab accepts the suggestion at the new line')
   }
   // 리뷰 스킬 (editor/skills.ts): the session reports its skills, two run one after another, a chip filters.
   // 리뷰 스킬 preloaded (HOME_WS=1, no AGENT): the cached list at once marked refreshing (SKILLS_CACHE=1), or the

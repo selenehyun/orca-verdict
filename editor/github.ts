@@ -730,12 +730,23 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
   }
   const moveBox = (box: Composer): Composer => {
     const moved = move(box)
-    if (!box.gh || !box.anchor || moved.anchor || !box.finding) return moved
-    const finding = next.findings.find((f) => f.id === box.finding && f.file === moved.path)
+    if (!box.gh || !box.anchor || moved === box) return moved
+    const id = box.finding ?? box.suggestedFinding
+    const finding = next.findings.find((f) => f.id === id && f.file === moved.path)
     if (!finding) return moved
     const file = next.files.find((f) => f.path === finding.file)
     const anchor = file && findingAnchor(file, finding)
-    return anchor ? { ...moved, anchor, suggestionPlace: suggestionPlace(finding) } : moved
+    if (!anchor) return moved
+    const place = suggestionPlace(finding)
+    if (!moved.anchor) return box.finding ? { ...moved, anchor, suggestionPlace: place } : moved
+    const before = was.findings.find((f) => f.id === id && f.file === box.path)
+    const oldFile = was.files.find((f) => f.path === box.path)
+    if (!before || !oldFile || box.suggestionPlace !== suggestionPlace(before)) return moved
+    const oldAnchor = findingAnchor(oldFile, before)
+    const carried = oldAnchor && move({ path: box.path, anchor: oldAnchor }).anchor
+    return carried && carried.side === anchor.side && carried.line === anchor.line && carried.startLine === anchor.startLine
+      ? { ...moved, suggestionPlace: place }
+      : moved
   }
   const moved = [...desk.drafts].flatMap(([key, text]) => {
     const box = boxOf(key)
