@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { MCP_NAME } from '../../src/build.mjs'
 
 export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab }) {
-  const strip = join(root, '.shots', 'flow')
+  const progress = process.env.VERDICT_FLOW_PROGRESS === '1'
+  const strip = join(root, '.shots', progress ? `question-progress-${process.env.THEME ?? 'dark'}` : 'flow')
   mkdirSync(strip, { recursive: true })
   const rows = [], frames = []
   const failure = /EXC |handoff\.notThisFile|disk file differs|review file changed on disk|review file on disk is not the text/i
@@ -70,7 +71,8 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
   }
   async function open(panel) {
     await flow.open()
-    await cdp('Page.navigate', { url: `${site}/index.html?flow=${panel}&gh=checkout&locale=en&level=normal&director=off#${flowPath}` })
+    const appearance = progress ? `locale=ko&theme=${process.env.THEME ?? 'dark'}` : 'locale=en'
+    await cdp('Page.navigate', { url: `${site}/index.html?flow=${panel}&gh=checkout&${appearance}&level=normal&director=off#${flowPath}` })
     await until(() => ev('window.__review?.()?.id'), 'seeded review is missing')
     await showFindings()
   }
@@ -144,6 +146,55 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
     assert.deepEqual(await ev(`${JSON.stringify(ids)}.map(id => !!document.querySelector('[data-anchor="row.' + id + '"].mute'))`), expected.map(Boolean), 'screen decision marks')
   }
   async function persist() { assert.equal(await save(), true, 'host save failed'); await sameDecisions() }
+
+  if (progress) {
+    await open('initial')
+    await focus('negative-total')
+    await until(() => ev(`${query('[data-anchor="header.agent"]')}?.innerText.includes('codex')`), 'attached agent is missing')
+    for (const [name, selector] of [['finding', '.card'], ['walkthrough', '.walk:not([hidden])']]) {
+      await ev('document.activeElement.blur()')
+      if (name === 'walkthrough') {
+        await key('e', 'KeyE')
+        await until(() => ev(`!!${query('.walk:not([hidden]) .walk-note')}`), 'walkthrough did not open')
+        await ev('document.activeElement.blur()')
+      }
+      await key('?', 'Slash', 8)
+      if (name === 'walkthrough') {
+        await until(() => keyboardFocus(`${selector} .ask-more textarea`), 'walkthrough question box did not open')
+        await key('2', 'Digit2')
+      } else {
+        await typeIn(`${selector} .ask-more textarea`, '할인을 적용하는 이유가 무엇인가요?')
+        await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+      }
+      const status = async (row, text) => ev(`(() => {
+        const el = ${query(row)}
+        if (!el?.textContent.includes(${JSON.stringify(text)})) return false
+        const { x, y, width, height } = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(x + width / 2, y + Math.min(10, height / 2)))
+      })()`)
+      const scope = `${selector} .question-response`
+      const before = `${scope}:last-child .question-progress`
+      if (await step(`${name} sending`, async () => {
+        await until(() => status(before, '에이전트에게 전달하는 중'), 'sending status is not visible')
+      }) !== 'PASS') break
+      await until(flow.releaseSend, 'the worker did not dispatch the question')
+      const request = flow.read('initial').findings[0].explain.requests.at(-1)
+      if (name === 'walkthrough') assert.ok(request.walkStop, 'the worker did not save the question at its step')
+      const row = `${scope}[data-question="${request.id}"]`
+      if (await step(`${name} waiting`, async () => {
+        await until(() => status(`${row} .question-progress`, '답변 대기'), 'waiting status vanished after terminal acceptance')
+        await until(() => ev(`!!${query(`${row} .question-elapsed`)}?.textContent.match(/^0:0[1-9]$/)`), 'waiting timer did not advance')
+      }) !== 'PASS') break
+      await until(flow.releaseAnswer, 'fake agent did not read the question over MCP')
+      assert.ok(!(await flow.job())?.error, (await flow.job())?.error)
+      if (await step(`${name} arrived`, async () => {
+        await until(() => status(`${row} .answer-text`, '음수 합계가 결제에 전달되지 않도록 막습니다.'), 'MCP answer is not visible at its question')
+        if (name === 'walkthrough') assert.ok(await ev(`${query(`${row} button`)}?.textContent.includes('따라가기')`), 'trace answer lost its Follow action')
+      }) !== 'PASS') break
+    }
+    for (const row of rows) console.log(row.join(' | '))
+    return rows.length === 6 && rows.every((row) => row[1] === 'PASS') ? 0 : 1
+  }
 
   await step('Open latest', async () => {
     const origin = new URL(site).origin

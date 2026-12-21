@@ -736,7 +736,10 @@ function placeZones(s: Section, path: string, r: Review) {
   const mod = s.editor!.getModifiedEditor()
   const findings = orderFindings(r).filter((f) => f.file === path)
   const cardId = current()?.file === path ? `card-${currentId}` : undefined
-  const cardScroll = cardId ? document.getElementById(cardId)?.querySelector('.card-body')?.scrollTop : undefined
+  const oldBody = cardId ? document.getElementById(cardId)?.querySelector('.card-body') : undefined
+  const cardScroll = oldBody?.scrollTop ?? 0
+  // Keep the answer visible when the reviewer is already reading the waiting row at the bottom.
+  const keepQuestionInView = oldBody && oldBody.scrollHeight - oldBody.clientHeight - cardScroll < 2 && !!oldBody.querySelector('.thread .question-response:last-child .question-elapsed')
   const byLine = new Map<number, HTMLElement[]>()
   const put = (line: number, el: HTMLElement) => byLine.set(line, [...(byLine.get(line) ?? []), el])
   const inline = new Map<number, HTMLElement[]>()
@@ -823,9 +826,9 @@ function placeZones(s: Section, path: string, r: Review) {
     })
     for (const c of leftCards) s.twins.push(addZone(orig, acc, c.oldLine, c.els, zoneHeights.get(c.key) ?? c.els.length * 40, (px) => (zoneHeights.set(c.key, px), c.twin()), { layer: s.layer, ordinal: 1 }).id)
   })
-  if (cardId && cardScroll) requestAnimationFrame(() => {
+  if (cardId && (cardScroll || keepQuestionInView)) requestAnimationFrame(() => {
     const body = document.getElementById(cardId)?.querySelector('.card-body')
-    if (body) body.scrollTop = cardScroll
+    if (body) body.scrollTop = keepQuestionInView ? body.scrollHeight : cardScroll
   })
 }
 

@@ -82,6 +82,9 @@ if [ "$(uname)" = Darwin ]; then
   node scripts/shots/real.mjs active sample split walk-return
   GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified gh finding-ghost
 fi
+for theme in dark light; do
+  THEME="$theme" node scripts/flow.mjs --question-progress
+done
 node scripts/flow.mjs
 node scripts/smoke.mjs
 node scripts/smoke.mjs --dev

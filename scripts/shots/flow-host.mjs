@@ -31,6 +31,7 @@ function reportRejected(events, label, files) {
 
 export async function flowHost(root, temp, out) {
   assert.equal(process.env.HOME, join(temp, 'home'))
+  const progress = process.env.VERDICT_FLOW_PROGRESS === '1'
   const sandbox = join(temp, 'verdict-sandbox')
   const fixture = (name) => JSON.parse(readFileSync(join(root, 'scripts/shots', name), 'utf8'))
   const rev = (ref) => execFileSync('git', ['rev-parse', ref], { cwd: sandbox, encoding: 'utf8' }).trim()
@@ -42,6 +43,7 @@ export async function flowHost(root, temp, out) {
   review.createdBy = { agent: 'codex', sessionId: 'flow-session' }
   const first = review.findings[0]
   first.message += '\n\n' + 'Recorded review context for the discount branches. '.repeat(95)
+  if (progress) first.explain = { steps: [{ id: 'discount-trace', kind: 'trace', hops: [{ path: first.file, ref: 'head', line: first.line, note: '할인 적용 후 합계를 확인합니다.' }] }], requests: [] }
   review.findings.push(
     { ...first, id: 'checkout', file: 'src/checkout.ts', line: 5, endLine: 5, title: 'Checkout discount input', message: 'Inspect the checkout call to discount.' },
     { ...first, id: 'format', file: 'src/text.ts', line: 2, endLine: 2, title: 'Amount formatting', message: 'Inspect displayed currency precision.' }
@@ -68,11 +70,19 @@ export async function flowHost(root, temp, out) {
   const requests = new Map(), commands = new Map(), storage = new Map(), posts = new Map(), logs = [], usage = [], listeners = new Set()
   let job, opened, unavailable, receiving = file
   let phase = 'plain'
+  let permitSend, permitAnswer, readGuide = false
   const agentEnv = { ...process.env, CODEX_HOME: process.env.VERDICT_FLOW_CODEX_HOME }
   delete process.env.VERDICT_FLOW_CODEX_HOME
   for (const key of ['VERDICT_FLOW_CODEX_HOME', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED']) delete agentEnv[key]
   const decide = () => JSON.parse(text()).findings.map((f) => f.decision?.state ?? null)
   const steps = [['src/cart.ts', 10], ['src/cart.ts', 11], ['src/checkout.ts', 5]].map(([path, line]) => ({ path, line, ref: 'head', snippet: readFileSync(join(sandbox, path), 'utf8').split('\n')[line - 1] }))
+  async function askMcp(name, args) {
+    const child = run(process.execPath, launcher.args, { cwd: sandbox, env: { ...process.env, ...launcher.env }, timeout: 5000 })
+    child.child.stdin.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) + '\n')
+    const reply = JSON.parse((await child).stdout)
+    assert.ok(!reply.error && !reply.result.isError, JSON.stringify(reply))
+    return reply.result.structuredContent
+  }
   async function agentTurn(prompt) {
     assert.ok(prompt.includes(receiving), 'agent prompt did not name its own tab file: ' + receiving)
     if (unavailable) return { unavailable }
@@ -154,7 +164,22 @@ export async function flowHost(root, temp, out) {
         case 'terminal.sendText': case 'agent.launch': {
           const prompt = input.text ?? input.prompt
           if (prompt.length > 4096) throw Object.assign(new Error('terminal input exceeds 4096 characters'), { code: 'too_large' })
-          job = agentTurn(prompt).catch((e) => ({ error: e.message }))
+          if (progress) {
+            const args = JSON.parse(prompt.split('review_get_explain_requests with ')[1].split(' for the full question')[0])
+            await new Promise((resolve) => { permitSend = resolve })
+            job = (async () => {
+              if (!readGuide) { await askMcp('review_guide', {}); readGuide = true }
+              const { requests } = await askMcp('review_get_explain_requests', args)
+              assert.equal(requests[0].requestId, args.requestId)
+              await new Promise((resolve) => { permitAnswer = resolve })
+              const answer = '음수 합계가 결제에 전달되지 않도록 막습니다.'
+              if (requests[0].kind === 'trace') await askMcp('review_add_explain_steps', {
+                ...args, answers: [args.requestId], steps: [{ kind: 'trace', hops: [{ ...steps[0], note: answer }] }]
+              })
+              else await askMcp('review_answer', { ...args, text: answer })
+              for (const fn of listeners) fn({ ...agent, state: 'idle' })
+            })().catch((e) => ({ error: e.message }))
+          } else job = agentTurn(prompt).catch((e) => ({ error: e.message }))
           return { accepted: true, terminalId: agent.terminalId }
         }
         default: throw new Error('headless host: ' + name)
@@ -176,13 +201,17 @@ export async function flowHost(root, temp, out) {
       renameSync(path + '.tmp', path)
       return {}
     }
-    if (name === 'host.events') return { text: text(path), posts: posts.get(panel).splice(0) }
+    // Simulate an external file replacement whose host watcher has not notified the open editor.
+    if (name === 'host.events') return { text: progress ? undefined : text(path), posts: posts.get(panel).splice(0) }
     const fn = requests.get(name)
     if (!fn || /^gh\./.test(name)) throw new Error('headless request unavailable: ' + name)
     if (name === 'agent.ask') receiving = path
     try { return await fn(input, { panel: { id: contribution } }) } catch (e) { log(name + ': ' + e.message); throw e }
   }
-  return { rpc, logs, usage, decide, steps, read: (panel) => JSON.parse(text(files.get(panel))), seedTabs() {
+  return { rpc, logs, usage, decide, steps, read: (panel) => JSON.parse(text(files.get(panel))),
+    releaseSend: () => { if (permitSend) { const release = permitSend; permitSend = undefined; release(); return true } },
+    releaseAnswer: () => { if (permitAnswer) { const release = permitAnswer; permitAnswer = undefined; release(); return true } },
+    seedTabs() {
     writeFileSync(self, JSON.stringify({ ...review, id: 'flow-self', title: 'Sandbox self-review' }))
     writeFileSync(prFile, JSON.stringify({ ...review, id: 'flow-pr', title: 'Sandbox PR review', github }))
   }, job: () => job, phase: (value) => { phase = value; job = undefined; receiving = file },

@@ -191,7 +191,7 @@ globalThis.orca = {
         const poll = () => serial(async () => {
           const update = await rpc('host.events')
           for (const { name, input } of update.posts) window.__pon?.[name]?.forEach((fn) => fn(input))
-          if (update.text !== disk) replace(update.text)
+          if (update.text !== undefined && update.text !== disk) replace(update.text)
         }).then(() => { timer = setTimeout(poll, 100) }, (e) => { throw e })
         let timer = setTimeout(poll, 100)
         return { get value() { return value }, readOnly: false, change(v) { value = v }, flush: window.__save, onReplace: (cb) => (listeners.add(cb), { dispose: () => listeners.delete(cb) }), dispose() { clearTimeout(timer); listeners.clear() } }

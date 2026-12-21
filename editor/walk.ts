@@ -427,8 +427,17 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
           else if (!pending.error) act({ type: 'requestError', id: f.id, requestId, error })
         })
       }
+    }).then((delivered) => {
+      // The worker persisted this before sending, but a late file watcher can leave this frame behind.
+      if (delivered && !l.cancelled) record(l)
     }).finally(() => (replaced.delete(requestId), render()))
-    return render()
+    render()
+    if (!walk) requestAnimationFrame(() => {
+      const row = document.getElementById(`card-${f.id}`)?.querySelector<HTMLElement>(`.question-response[data-question="${requestId}"]`)
+      const body = row?.closest<HTMLElement>('.card-body')
+      if (body) body.scrollTop = body.scrollHeight
+    })
+    return
   }
   const asked = live
   const r: { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask, cost }, { timeoutMs: 60_000 }, undefined, () => checkQuestion(asked))
