@@ -5766,10 +5766,11 @@ function parseExplain(raw, at2, err, fix = () => {
     if (q.answeredAt !== void 0 && typeof q.answeredAt !== "string") return err(`${qat}.answeredAt: expected a string`);
     if (q.answeredLive !== void 0 && typeof q.answeredLive !== "string") return err(`${qat}.answeredLive: expected a string`);
     if (q.stepIds !== void 0 && (!Array.isArray(q.stepIds) || q.stepIds.some((id2) => typeof id2 !== "string"))) return err(`${qat}.stepIds: expected step ids`);
+    if (q.walkStop !== void 0 && typeof q.walkStop !== "string") return err(`${qat}.walkStop: expected a stop key`);
     if (q.retryOf !== void 0 && typeof q.retryOf !== "string") return err(`${qat}.retryOf: expected a request id`);
     if (q.agent !== void 0 && q.agent !== true) return err(`${qat}.agent: expected true`);
     if (q.error !== void 0 && typeof q.error !== "string") return err(`${qat}.error: expected a string`);
-    const next = { id, ...Array.isArray(q.stepIds) ? { stepIds: q.stepIds } : {}, ...typeof q.retryOf === "string" ? { retryOf: q.retryOf } : {}, ...q.agent === true ? { agent: true } : {}, ...typeof q.error === "string" ? { error: q.error } : {}, kind: q.kind, ...typeof q.text === "string" && q.text ? { text: q.text } : {}, at: q.at, ...typeof q.answeredAt === "string" ? { answeredAt: q.answeredAt } : {}, ...typeof q.answeredLive === "string" ? { answeredLive: q.answeredLive } : {} };
+    const next = { id, ...Array.isArray(q.stepIds) ? { stepIds: q.stepIds } : {}, ...typeof q.retryOf === "string" ? { retryOf: q.retryOf } : {}, ...typeof q.walkStop === "string" ? { walkStop: q.walkStop } : {}, ...q.agent === true ? { agent: true } : {}, ...typeof q.error === "string" ? { error: q.error } : {}, kind: q.kind, ...typeof q.text === "string" && q.text ? { text: q.text } : {}, at: q.at, ...typeof q.answeredAt === "string" ? { answeredAt: q.answeredAt } : {}, ...typeof q.answeredLive === "string" ? { answeredLive: q.answeredLive } : {} };
     const k = requests.findIndex((x) => x.id === id);
     if (k < 0) return requests.push(next);
     fix(`${qat}.id: "${id}" was used twice; merged into the first`);

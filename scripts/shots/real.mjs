@@ -1344,6 +1344,77 @@ if (process.argv[5] === 'readme') {
   console.log('DIFFER', differ)
   process.exit(0)
 }
+// A delayed attached agent replies to a question asked from a walkthrough step.
+if (process.argv[5] === 'walk-question') {
+  const { writeFileSync } = await import('node:fs')
+  const press = async (selector) => {
+    const rect = await ev(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`)
+    await click(rect.x + rect.width / 2, rect.y + rect.height / 2)
+  }
+  const until = async (condition, message) => {
+    for (let i = 0; i < 40; i++) {
+      if (await ev(condition)) return
+      await sleep(100)
+    }
+    throw new Error(message)
+  }
+  const shot = async (name) => {
+    const { data } = await cdp('Page.captureScreenshot')
+    writeFileSync(join(OUT, `walk-question-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from(data, 'base64'))
+  }
+  await ev(`(() => {
+    const workspace = { id: 'ws1', name: 'sample' }
+    window.__handlers['agent.attach'] = async () => ({ workspace, agent: { terminalId: 't-1', agent: 'claude', state: 'done' } })
+    const update = (change) => {
+      const doc = JSON.parse(window.__text)
+      change(doc.findings.find((f) => f.id === 'sleep-already-aborted'))
+      window.__replace(JSON.stringify(doc))
+    }
+    window.__handlers['agent.ask'] = async ({ request }) => {
+      update((f) => f.explain.requests.push(request))
+      window.__answerWalkQuestion = () => setTimeout(() => update((f) => {
+        const at = new Date().toISOString()
+        const q = f.explain.requests.find((q) => q.id === request.id)
+        q.answeredAt = at
+        q.stepIds = ['walk-question-answer']
+        f.explain.steps.push({ id: 'walk-question-answer', kind: 'trace', hops: [
+          { path: f.file, line: f.line, ref: 'head', symbol: 'sleep', note: '이미 취소된 호출은 타이머를 기다릴 필요가 없어요.' }
+        ] })
+      }), 350)
+      return { workspace, terminalId: 't-1', agent: 'claude' }
+    }
+  })()`)
+  await press('[data-anchor="header.agent"]')
+  await until(`document.querySelector('[data-anchor="header.agent"]').textContent.includes('claude')`, 'fake agent did not attach')
+  await press('[data-anchor="row.sleep-already-aborted"]')
+  await ev('document.activeElement.blur()')
+  await key('e', 'KeyE')
+  await until(`!!document.querySelector('.walk:not([hidden]) .walk-note')`, 'walkthrough did not open')
+  const place = await ev(`document.querySelector('.walk .step[aria-current="true"]').textContent`)
+  await shot('before')
+  await key('?', 'Slash', 8)
+  await until(`document.activeElement.matches('.walk .ask-more textarea')`, 'walkthrough question box did not open')
+  await cdp('Input.insertText', { text: '이미 취소된 호출은 어떻게 처리하나요?' })
+  await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+  await until('!!window.__answerWalkQuestion', 'the question was not delivered')
+  const visible = (selector, text) => `[...document.querySelectorAll('.walk:not([hidden]) ${selector}')].some(e => {
+    const r = e.getBoundingClientRect()
+    return r.width && r.height && e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) && e.textContent.includes(${JSON.stringify(text)})
+  })`
+  try {
+    await until(visible('.question-response .question-progress', '답변 대기 중'), 'waiting indicator missing from walkthrough')
+  } finally {
+    await shot('waiting')
+  }
+  await ev('window.__answerWalkQuestion()')
+  await until(visible('.question-response .answer-text', '이미 취소된 호출은 타이머를 기다릴 필요가 없어요.'), 'answer missing from its walkthrough step')
+  await until(visible('.question-response button', '따라가기'), 'answer is missing its walkthrough action')
+  await until(`document.querySelector('.walk .step[aria-current="true"]').textContent === ${JSON.stringify(place)}`, 'answer moved the walkthrough to another step')
+  await shot('answered')
+  if (logs.some((l) => l.startsWith('EXC'))) throw new Error(logs.join('\n'))
+  console.log('ok walkthrough agent question waits and answers in place')
+  process.exit(0)
+}
 // Agent-written replies in each request format, including the old failed trace and its free-text retry.
 if (process.argv[5] === 'finding-answers') {
   const { writeFileSync } = await import('node:fs')

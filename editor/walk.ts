@@ -268,14 +268,14 @@ export function sendMore(choice: ExplainChoice = 'more') {
   if (!f) return
   const text = draft.trim()
   const quote = mode.quote
-  const stepId = mode.stepId
+  const { stepId, stop } = mode
   setMode({ kind: 'none' })
   setDraft('')
-  void askLive(f, choice, text, stepId, quote)
+  void askLive(f, choice, text, stepId, quote, stop)
   focusBox()
 }
 /** A failed question again, while the card it is pressed on is its review's: another one may have the tab already, not drawn yet. */
-export const retryLive = (f: Finding, l: Live) => void (!discarded.has(l.requestId) && shows(l.asked) && askLive(f, l.choice, l.text, l.stepId, l.quote))
+export const retryLive = (f: Finding, l: Live) => void (!discarded.has(l.requestId) && shows(l.asked) && askLive(f, l.choice, l.text, l.stepId, l.quote, l.request.walkStop))
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
 /** The question without an answer, for the review agent: an open request on its finding, once. */
@@ -316,7 +316,7 @@ export function leaveReview(was: Review) {
   gh = undefined
   clearTimeout(checksTimer)
 }
-export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, retry?: ExplainRequest) {
+export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, origin?: string, retry?: ExplainRequest) {
   stepBack() // one answer shows at a time
   const investigate = !retry && choice === 'more' && routeMode(text) === 'investigate'
   const requestId = newId()
@@ -327,7 +327,8 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   // it; write it up front with a pending mark if that matters.
   const full = withQuote(text, quote)
   const said = [choice === 'more' ? undefined : choiceLabel(choice), full].filter(Boolean).join(': ')
-  const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : full ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(said ? { text: said } : {}), at: now() }
+  const walkStop = retry?.walkStop ?? origin
+  const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : full ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(walkStop ? { walkStop } : {}), ...(said ? { text: said } : {}), at: now() }
   live = { id: f.id, asked: review!, requestId, answerId, choice, text, ...(quote ? { quote } : {}), request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
   render()
   cursor?.thinking(true, investigate ? t('ask.checking') : choice === 'more' ? undefined : choiceLabel(choice))

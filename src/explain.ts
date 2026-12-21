@@ -49,7 +49,7 @@ export const openRequests = (f: Finding) => (f.explain?.requests ?? []).filter((
 export function visibleRequests(f: Finding): ExplainRequest[] {
   const requests = f.explain?.requests ?? []
   return requests.filter((q) => !requests.some((r) => r.retryOf === q.id ||
-    (q.error && r.at > q.at && r.text === q.text && r.agent === q.agent && (q.text || r.kind === q.kind))))
+    (q.error && r.at > q.at && r.walkStop === q.walkStop && r.text === q.text && r.agent === q.agent && (q.text || r.kind === q.kind))))
 }
 
 export function requestSteps(f: Finding, q: ExplainRequest): Step[] {

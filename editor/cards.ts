@@ -1,6 +1,6 @@
 // The finding cards, the comment and dismiss boxes and the bottom bar; 마치기 and the hand-off to an agent
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
-import { type Answer, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, serializeReview } from '../src/format'
+import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
 import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
@@ -14,7 +14,7 @@ import { busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openWalk, pendingAgentRequests, questionOf, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopStrip, unreadReply, walk, walkStep } from './walk'
+import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openWalk, pendingAgentRequests, questionOf, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
 
 
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
@@ -503,20 +503,20 @@ function renderLegacyTail(f: Finding): (HTMLElement | null)[] {
   ]
 }
 
-function findingThread(f: Finding) {
+function findingThread(f: Finding, at?: string) {
   const sending = pendingAgentRequests(f)
   const questions = [
     ...visibleRequests(f).filter((q) => !sending.some((retry) => retry.retryOf === q.id) &&
       (q.agent || (!q.answeredLive && (q.answeredAt || agentQuestionError(q))))),
     ...sending
-  ]
-  if (!f.thread.length && !questions.length) return null
+  ].filter((q) => at === undefined || q.walkStop === at)
+  if (!questions.length && (at !== undefined || !f.thread.length)) return null
   const message = (m: Finding['thread'][number]) =>
     h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.text)
   const answers = new Map(f.thread.filter((m) => m.from === 'agent' && m.requestId).map((m) => [m.requestId, m]))
-  return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log' }), 'aria-label': t('aria.comments'), 'data-anchor': 'card.thread' },
+  return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log' }), 'aria-label': t('aria.comments'), 'data-anchor': at === undefined ? 'card.thread' : undefined },
     ...[
-      ...f.thread.filter((m) => !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
+      ...f.thread.filter((m) => at === undefined && !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
       ...questions.map((q) => {
         const answer = answers.get(q.id)?.text.trim()
         const steps = requestSteps(f, q)
@@ -526,7 +526,7 @@ function findingThread(f: Finding) {
         const since = Date.parse(q.at)
         const retry = () => {
           lookAt({ kind: 'finding', id: f.id })
-          void askLive(f, 'more', q.text ?? '', undefined, undefined, q)
+          void askLive(f, 'more', q.text ?? '', at === undefined ? undefined : stopNow()?.stepId, undefined, undefined, q)
         }
         const followAt = step ? walkStops(f).findIndex((s) => s.stepId === step.id) : -1
         const summary = step?.kind === 'trace'
@@ -539,7 +539,7 @@ ${step.hops[0].note}`
             h('span', { class: 'who' }, t('who.agent')),
             unreadReply(f.id, q) ? h('span', { class: 'badge answered' }, t('row.answered')) : null,
             answer || summary ? h('div', { class: 'answer-text' }, answer, summary && (!answer || step?.kind === 'trace') ? h('div', {}, summary) : null)
-              : waiting ? h('span', { class: 'question-progress' }, t('ask.waitingReply'), ' · ',
+              : waiting ? h('span', { class: 'question-progress' }, t(sending.includes(q) ? 'handoff.sending' : 'ask.waitingReply'), ' · ',
                   h('span', { class: 'question-elapsed', 'data-since': String(since) }, elapsed(since)), ' · ',
                   button(t('action.cancel'), { class: 'link' }, () => cancelAgentQuestion(f.id, q.id)))
               : h('span', { class: 'question-progress' }, error ? textOf(error) : t('answer.missing'), ' · ',
@@ -550,7 +550,7 @@ ${step.hops[0].note}`
             }) : null)
         ] }
       })
-    ].sort((a, b) => a.at.localeCompare(b.at)).flatMap(({ rows }) => rows))
+    ].sort((a, b) => at === undefined ? a.at.localeCompare(b.at) : b.at.localeCompare(a.at)).flatMap(({ rows }) => rows))
 }
 
 const announcedQuestions = new Set<string>()
@@ -761,12 +761,18 @@ function answerRows(f: Finding): HTMLElement[] {
 
 /** In the walkthrough, under the step on screen: its ask box, the question being answered, its answers. */
 export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
-  const l = live?.id === f.id && live.stepId === stop.stepId ? live : undefined
-  const asking = mode.kind === 'more' && mode.id === f.id && !!mode.stop && mode.stop === stopKey(f, stop, walk?.track)
+  const at = stopKey(f, stop, walk?.track)
+  const here = (q?: ExplainRequest) => !!at && q?.walkStop === at
+  const l = live?.id === f.id && here(live.request) ? live : undefined
+  const asking = mode.kind === 'more' && mode.id === f.id && !!at && mode.stop === at
   return [
     asking ? askMoreRow(true) : null,
     l?.state === 'thinking' && !l.got ? liveRow(l) : l?.state === 'error' ? liveError(f, l) : null,
-    ...answersOf(f).filter((a) => a.stepId === stop.stepId).slice(-2).map((a) => answerRow(f, a))
+    ...answersOf(f).filter((a) => {
+      const q = f.explain?.requests.find((q) => q.id === a.requestId)
+      return q?.walkStop ? here(q) : a.stepId === stop.stepId
+    }).slice(-2).map((a) => answerRow(f, a)),
+    at ? findingThread(f, at) : null
   ].filter((x): x is HTMLElement => !!x)
 }
 

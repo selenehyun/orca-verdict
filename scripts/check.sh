@@ -58,6 +58,7 @@ if [ "$(uname)" = Darwin ]; then
     node scripts/shots/real.mjs off sample unified "$scene"
   done
   for theme in dark light; do
+    THEME="$theme" node scripts/shots/real.mjs off sample unified walk-question
     THEME="$theme" node scripts/shots/real.mjs off sample split monaco-icons
     for mode in split unified; do
       THEME="$theme" WRAP=on node scripts/shots/real.mjs off sample "$mode" finding-range
