@@ -461,6 +461,8 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-waiting, .gh-late { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--orca-muted-foreground); font-size: 12px; }
 .gh-elapsed { font-variant-numeric: tabular-nums; }
 .gh-compose .gh-where { font-family: var(--orca-font-sans); }
+.gh-suggestion-key { display: none; }
+.gh-compose:has(textarea[data-suggestion]:placeholder-shown) .gh-suggestion-key { display: inline-flex; }
 .gh-thread.resolved { opacity: .8; }
 .gh-thread.folded { padding: 4px 12px; }
 .gh-th-head, .gh-meta, .gh-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }

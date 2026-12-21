@@ -4,7 +4,7 @@
 import type { AgentChecks } from './checks'
 import { needsDecision } from './decisions'
 import { coded, codeOf, paramsOf } from './i18n'
-import { bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
+import { bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoSlug, MAX_REVIEW_BYTES, placeRef, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
 export type DiffSide = 'LEFT' | 'RIGHT'
@@ -422,9 +422,17 @@ export function partOf(token: string, offset: number): { text: string; next?: nu
   return { text: text.slice(offset, end), ...(end < text.length ? { next: end } : {}) }
 }
 
-/** A finding as the text a person edits before it goes to the pending review: nothing posts by itself. */
-export function findingDraft(f: { title: string; message: string; suggestion?: string; consequence?: string }): string {
-  return [`**${f.title}**`, f.message, f.consequence, f.suggestion ? `\n${f.suggestion}` : undefined].filter((x) => x && x.trim()).join('\n\n')
+/** A finding's draft, or a short question with a link pinned to its evidence. */
+export function findingDraft(f: Finding, pr: Pick<PrMeta, 'url' | 'baseSha' | 'headSha' | 'mergeBase'>, side: DiffSide): string {
+  if (f.commentDraft?.trim()) return f.commentDraft
+  const ref = f.basis?.ref
+  const place = ref ? placeRef(ref) : undefined
+  const sha = !place && side === 'LEFT' ? pr.mergeBase ?? pr.baseSha : pr.headSha
+  const path = (place?.path ?? f.file).split('/').map(encodeURIComponent).join('/')
+  const line = place ? `#L${place.line}` : f.unconfirmed ? '' : `#L${f.line}${f.endLine && f.endLine !== f.line ? `-L${f.endLine}` : ''}`
+  const link = ref && /^https?:\/\/\S+$/.test(ref) ? ref : `${pr.url.replace(/\/pull\/\d+\/?$/, '')}/blob/${sha}/${path}${line}`
+  const title = (f.shortTitle?.trim() || f.title.trim()).replace(/[.!?]+$/, '')
+  return `「${title}」 부분도 확인해 주실 수 있을까요?\n\n[근거](<${link}>)`
 }
 
 // ---------- pr-refresh ----------

@@ -5381,6 +5381,7 @@ function parseReview(text2) {
       const groupId = str2(f, "groupId", at2, true);
       const message = str2(f, "message", at2);
       const suggestion = str2(f, "suggestion", at2, true);
+      const commentDraft = str2(f, "commentDraft", at2, true);
       const decision = f.decision === void 0 ? void 0 : parseDecision(f.decision, `${at2}.decision`, err);
       const thread = parseThread(f.thread, `${at2}.thread`, err);
       let fix;
@@ -5420,6 +5421,7 @@ function parseReview(text2) {
           ...groupId?.trim() ? { groupId: groupId.trim() } : {},
           message,
           ...suggestion ? { suggestion } : {},
+          ...commentDraft?.trim() ? { commentDraft } : {},
           ...decision ? { decision } : {},
           ...undoneAt ? { undoneAt } : {},
           ...undid.length ? { undid } : {},
@@ -6685,6 +6687,7 @@ function fromSelfReview(r) {
       message: str(it.what) ?? title,
       ...str(it.consequence) ? { consequence: it.consequence } : {},
       ...str(fix.text) ? { suggestion: fix.text } : {},
+      ...str(it.commentDraft) ? { commentDraft: it.commentDraft } : {},
       ...Array.isArray(fix.edits) && fix.edits.length ? { edits: fix.edits } : {},
       ...options.length ? { options } : {},
       confidence: it.isVerified === false ? "plausible" : "confirmed",
@@ -6724,6 +6727,7 @@ function fromCodeReview(data) {
       title: summary,
       summary: clip(str(f.short_summary) ?? summary),
       message: scenario ?? summary,
+      ...str(f.commentDraft) ? { commentDraft: f.commentDraft } : {},
       ...hasBasis(f.basis) ? { basis: f.basis } : scenario ? { basis: { kind: "scenario", quote: scenario } } : {},
       ...f.verdict === "CONFIRMED" ? { confidence: "confirmed" } : f.verdict === "PLAUSIBLE" ? { confidence: "plausible" } : {},
       ...str(f.category) ? { category: f.category } : {}
@@ -6871,7 +6875,7 @@ function findQuote(lines, line, quote, endLine) {
   return void 0;
 }
 var showLine = (lines, n) => JSON.stringify((lines.at(n) ?? "(no such line)").trim().slice(0, 120));
-var FINDING_KEYS = ["id", "file", "line", "endLine", "severity", "title", "shortTitle", "groupId", "message", "suggestion", "background", "consequence", "kind", "basis", "reach", "quote", "edits", "options", "confidence", "agreedBy"];
+var FINDING_KEYS = ["id", "file", "line", "endLine", "severity", "title", "shortTitle", "groupId", "message", "suggestion", "commentDraft", "background", "consequence", "kind", "basis", "reach", "quote", "edits", "options", "confidence", "agreedBy"];
 function decodePath(path) {
   try {
     return decodeURIComponent(path);
@@ -7738,6 +7742,7 @@ var TOOLS = [
               message: { type: "string", description: "\uBC1C\uC0DD \uC0C1\uD669: the concrete situation where it shows, 1-3 sentences." },
               consequence: { type: "string", description: "\uACB0\uACFC: what breaks. Leave out when message already says it." },
               suggestion: { type: "string", description: "\uC218\uC815 \uBC29\uBC95 (required): what to change and how; lines starting with + or - show as a diff." },
+              commentDraft: { type: "string", description: "Optional inline GitHub comment draft from the review skill, in the reviewer\u2019s voice." },
               edits: {
                 type: "array",
                 description: "Optional exact edits: before = the file's lines starting at line, verbatim (checked; a mismatch drops the edit with a warning). Shown, never applied.",

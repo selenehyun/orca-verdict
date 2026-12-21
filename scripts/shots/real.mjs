@@ -2033,7 +2033,45 @@ if (process.argv[5] === 'gh') {
   }
   if (scene === 'finding') {
     await shot('findings-tab')
-    await press('button', 'PR 댓글 작성'); await sleep(600); await shot('finding-to-pr')
+    await press('[data-anchor="btn.toPr"]'); await sleep(600); await shot('finding-to-pr')
+  }
+  if (scene === 'finding-ghost') {
+    const assert = (await import('node:assert/strict')).default
+    const draft = '할인액이 소계보다 클 때 결제 금액을 0원으로 제한하면 어떨까요?'
+    const box = `document.querySelector('.gh-compose textarea')`
+    const value = () => ev(`${box}?.value`)
+    const ghost = () => ev(`${box}?.matches(':placeholder-shown') && ${box}.placeholder`)
+    const clear = async () => {
+      await ev(`${box}.select()`)
+      await cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 })
+    }
+    await press('[data-anchor="btn.toPr"]')
+    assert.equal(await ghost(), draft, 'stored draft is visible as a placeholder')
+    assert.equal(await value(), '', 'suggestion leaves the input empty')
+    await shot('finding-ghost')
+    await key('Tab', 'Tab')
+    assert.equal(await value(), draft, 'Tab inserts the whole draft')
+    await type('!')
+    assert.equal(await value(), draft + '!', 'accepted draft is editable')
+    await clear()
+    assert.equal(await ghost(), draft, 'clearing the input restores the suggestion')
+    await type('직접 작성')
+    assert.equal(await ghost(), false, 'typing hides the suggestion')
+    assert.equal(await value(), '직접 작성', 'typed text stays on its own')
+    await clear()
+    await key('Escape', 'Escape')
+    assert.equal(await value(), '', 'Escape keeps the composer open')
+    assert.notEqual(await ghost(), draft, 'Escape dismisses the suggestion')
+    await key('Escape', 'Escape')
+    await key('c', 'KeyC')
+    await sleep(300)
+    assert.equal(await ghost(), draft, 'C opens the finding’s GitHub comment')
+    await key('Escape', 'Escape')
+    await key('Escape', 'Escape')
+    await press('.file[aria-label="src/cart.ts"] button', '파일 코멘트')
+    assert.equal(await ghost(), draft, 'file comment uses the finding’s draft')
+    assert.equal(await ev('window.__gh.writes.length'), 0, 'no GitHub writes without submit')
   }
   // 리뷰 스킬 (editor/skills.ts): the session reports its skills, two run one after another, a chip filters.
   // 리뷰 스킬 preloaded (HOME_WS=1, no AGENT): the cached list at once marked refreshing (SKILLS_CACHE=1), or the

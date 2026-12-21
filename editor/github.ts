@@ -122,7 +122,7 @@ export function markdown(src: string): HTMLElement {
 // ---- state ----
 /** The one inline box under the selected lines (or a file comment). What it is stays as it opened, whatever the PR does
  *  meanwhile: with `gh` a GitHub comment (its send waits while none can go), else a question to the agent about `quote`. */
-type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; anchor?: LineAnchor; quote?: { text: string; where?: string } }
+type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestion?: string; anchor?: LineAnchor; quote?: { text: string; where?: string } }
 let host: HubHost
 let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
 let error = ''
@@ -211,7 +211,7 @@ let openedOnce = false
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+  return { sync, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
 }
 
 const r = () => host.review()
@@ -878,11 +878,20 @@ function sliceMarks(ranges: MarkRange[], start: number, end: number): MarkRange[
 }
 const markIds = (ranges: MarkRange[]) => ranges.flatMap(({ first, size }) => Array.from({ length: size }, (_, i) => first + i))
 
-function textBox(key: string, placeholder: string, onSubmit: () => void, initial = '', onEscape?: () => void, operation?: string) {
+function textBox(key: string, placeholder: string, onSubmit: () => void, initial = '', onEscape?: () => void, operation?: string, composer?: Composer) {
   const on = desk
   if (!on.drafts.has(key) && initial) on.drafts.set(key, initial)
   const ta = h('textarea', { class: 'gh-input', rows: '3', placeholder, 'aria-label': placeholder, 'data-key': key, 'data-box': operation, 'data-box-scope': on.scope }) as HTMLTextAreaElement
   ta.value = on.drafts.get(key) ?? ''
+  const ghost = () => !ta.value && composer && !dismissedSuggestions.has(composer) ? composer.suggestion : undefined
+  const showGhost = () => {
+    const suggestion = ghost()
+    ta.placeholder = suggestion ?? placeholder
+    ta.toggleAttribute('data-suggestion', !!suggestion)
+    if (suggestion) ta.setAttribute('aria-keyshortcuts', 'Tab')
+    else ta.removeAttribute('aria-keyshortcuts')
+  }
+  showGhost()
   let nextMark = 0
   const marks = (n: number): MarkRange[] => {
     if (!n) return []
@@ -933,6 +942,8 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     if (inflight) inflight.sent = markIds(history[cursor]!.marks).map((mark) => sent.has(mark) ? '1' : '0').join('')
     edit = undefined
     on.drafts.set(key, ta.value)
+    if (ta.value && composer) dismissedSuggestions.delete(composer)
+    showGhost()
     const x = threadOf(key)
     if (x) on.about.set(key, lineLabel(x))
   })
@@ -941,8 +952,23 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
   ta.addEventListener('keydown', (e) => {
     e.stopPropagation()
     if (on !== desk) return
+    const suggestion = ghost()
+    if (suggestion && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      if (e.key === 'Tab') {
+        e.preventDefault()
+        ta.setRangeText(suggestion, 0, 0, 'end')
+        ta.dispatchEvent(new Event('input', { bubbles: true }))
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        dismissedSuggestions.add(composer!)
+        showGhost()
+        return
+      }
+    }
     if (modKey(e) && e.key === 'Enter' && !e.repeat) onSubmit()
-    if (e.key === 'Escape') onEscape ? onEscape() : ta.blur()
+    if (e.key === 'Escape' && !e.repeat) onEscape ? onEscape() : ta.blur()
   })
   if (focusKey === key)
     // Given back already, its caret too (editor/main.ts keepTyping)? Then this does nothing.
@@ -1134,6 +1160,7 @@ const placeOf = (x: { path: string; anchor?: LineAnchor }) => {
 }
 const askContext = (where: string, code: string) => `${where}:\n\`\`\`\n${code}\n\`\`\``
 const composerKey = (c: Pick<Composer, 'path' | 'anchor' | 'gh' | 'finding'>) => `${c.finding ? `finding:${encodeURIComponent(c.finding)}:` : ''}${c.gh ? 'new' : 'q'}:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
+const dismissedSuggestions = new WeakSet<Composer>()
 const fileDiff = (review: Review, path: string) => diffSource({ ...review, files: review.files.filter((f) => f.path === path) })
 function composerEl(c: Composer): HTMLElement {
   const key = composerKey(c)
@@ -1205,9 +1232,9 @@ function composerEl(c: Composer): HTMLElement {
   return h(
     'section',
     { class: 'gh gh-compose', 'aria-label': t('gh.composeAria', { where }) },
-    h('header', { class: 'gh-th-head' }, gh ? ghMark() : null, h('span', { class: 'gh-where' }, title)),
+    h('header', { class: 'gh-th-head' }, gh ? ghMark() : null, h('span', { class: 'gh-where' }, title), c.suggestion ? h('kbd', { class: 'gh-suggestion-key', 'aria-hidden': 'true' }, 'Tab') : null),
     blocked ? h('p', { class: 'gh-banner warn', role: 'status' }, blocked) : null,
-    textBox(key, t(posts ? 'gh.composePlaceholder' : 'gh.askPlaceholder'), primary, '', close, JSON.stringify([posts ? 'post' : 'ask', c.finding, c.quote])),
+    textBox(key, t(posts ? 'gh.composePlaceholder' : 'gh.askPlaceholder'), primary, '', close, JSON.stringify([posts ? 'post' : 'ask', c.finding, c.quote]), c),
     h(
       'div',
       { class: 'gh-row' },
@@ -1228,7 +1255,7 @@ function canComment(): string | undefined {
   return undefined
 }
 
-function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Composer['quote'], action?: Composer['action']) {
+function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Composer['quote'], action?: Composer['action']) {
   // Without GitHub (or with a moved head) the box still asks the agent about quoted lines.
   const why = canComment()
   const finding = action === 'ask' && quote ? host.finding() : undefined
@@ -1240,18 +1267,22 @@ function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Compo
     anchor = undefined
   }
   const posts = action !== 'ask'
+  const pr = posts ? loadHere()?.pr : undefined
+  const side = file && fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
+  const matches = pr ? r()?.findings.filter((f) => f.file === path && (!anchor || (!f.unconfirmed && anchor.side === side && f.line <= anchor.line && (f.endLine ?? f.line) >= (anchor.startLine ?? anchor.line)))) ?? [] : []
+  const found = source ?? matches.find((f) => f.id === host.finding()) ?? (matches.length === 1 ? matches[0] : undefined)
+  const suggestion = pr && found ? findingDraft(found, pr, side) : undefined
   const open = desk.composer
   const was = open && composerKey(open)
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
   // So does a comment when a question opens, and a question when a comment does: what the send key does is another thing there.
   const before = was && open.path === path && open.action === action && open.finding === finding && !!open.gh === posts && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
-  desk.composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(quote ? { quote, finding } : {}) }
+  desk.composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(quote ? { quote, finding } : {}), ...(suggestion ? { suggestion } : {}) }
   const key = composerKey(desk.composer)
   // A new range for the open box (shift-press, another drag) keeps what was typed.
-  const carry = text ?? before
-  if (carry && !desk.drafts.get(key)) {
-    desk.drafts.set(key, carry)
-    if (!text && was && was !== key) desk.drafts.delete(was) // moved, not copied: one text is posted once
+  if (before && !desk.drafts.get(key)) {
+    desk.drafts.set(key, before)
+    if (was && was !== key) desk.drafts.delete(was) // moved, not copied: one text is posted once
   }
   focusKey = key
   host.openFiles([path])
@@ -1260,20 +1291,25 @@ function compose(path: string, anchor?: LineAnchor, text?: string, quote?: Compo
   setTimeout(() => document.querySelector('.gh-compose')?.scrollIntoView({ block: 'nearest' }), 150)
 }
 
+function composeFinding(f: Finding): boolean {
+  const file = r()?.files.find((x) => x.path === f.file)
+  if (!active() || !file) return false
+  const side = fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
+  // An unconfirmed line may be other code, so put the suggestion on the file.
+  compose(f.file, f.unconfirmed ? undefined : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }, f)
+  return true
+}
+
 function findingButton(f: Finding): HTMLElement | null {
   const drawnFor = r()
   const on = desk
-  const file = drawnFor?.files.find((x) => x.path === f.file)
   // A finding outside the PR's files (a pre-existing one, or one at large): GitHub has no place there for a comment.
-  if (!active() || !drawnFor || !file) return null
-  // A deleted file's findings sit on its old lines, as the gutter's comments there do.
-  const side = fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
-  // A line not confirmed since the diff changed may be other code: the draft goes on the file, for the person to place.
-  return btn(t('gh.toPr'), { class: 'btn', title: t('gh.toPrTitle'), 'data-anchor': 'btn.toPr' }, () => {
+  if (!active() || !drawnFor?.files.some((x) => x.path === f.file)) return null
+  return btn([t('action.comment'), h('kbd', {}, 'C')], { class: 'btn', title: t('gh.toPr'), 'data-anchor': 'btn.toPr', 'aria-keyshortcuts': 'C' }, () => {
     if (on !== desk || !host.shows(drawnFor) || fileDiff(r()!, f.file) !== fileDiff(drawnFor, f.file)) return
     const now = r()!.findings.find((x) => x.id === f.id)
-    if (!now || now.file !== f.file || now.line !== f.line || now.endLine !== f.endLine || now.unconfirmed !== f.unconfirmed || findingDraft(now) !== findingDraft(f)) return
-    compose(f.file, f.unconfirmed ? undefined : { line: f.endLine ?? f.line, side, ...(f.endLine && f.endLine !== f.line ? { startLine: f.line, startSide: side } : {}) }, findingDraft(f))
+    if (!now || now.file !== f.file || now.line !== f.line || now.endLine !== f.endLine || now.unconfirmed !== f.unconfirmed) return
+    composeFinding(now)
   })
 }
 

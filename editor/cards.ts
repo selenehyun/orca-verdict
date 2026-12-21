@@ -604,7 +604,7 @@ function cardFoot(f: Finding) {
       h('span', { class: 'spacer' }),
       kbtn(t('fix.ok'), 'A', { 'aria-keyshortcuts': 'A', 'data-anchor': 'btn.fixOk' }, () => fixVerdict(f.id, 'ok')),
       kbtn(t('fix.reopen'), 'R', { 'aria-keyshortcuts': 'R', 'data-anchor': 'btn.reopen' }, () => fixVerdict(f.id, 'reopened')),
-      kbtn(t('action.comment'), 'C', { 'aria-keyshortcuts': 'C', 'data-anchor': 'btn.ask' }, startComment)
+      ...findingComments(f)
     )
   if (f.options?.length && needsDecision(f))
     return h(
@@ -619,7 +619,7 @@ function cardFoot(f: Finding) {
       ),
       h('span', { class: 'spacer' }),
       stops.length ? kbtn(t('action.explain'), 'E', { 'aria-keyshortcuts': 'E', 'data-anchor': 'btn.explain' }, () => openWalk(f.id)) : null,
-      kbtn(t('action.comment'), 'C', { 'aria-keyshortcuts': 'C', 'data-anchor': 'btn.ask' }, startComment)
+      ...findingComments(f)
     )
   return h(
     'div',
@@ -630,9 +630,15 @@ function cardFoot(f: Finding) {
     // Seen outside the change: listed, not decided (decisions.ts needsDecision).
     needsDecision(f) ? kbtn(t('action.accept'), 'A', { 'aria-keyshortcuts': 'A', 'data-anchor': 'btn.accept' }, accept) : null,
     needsDecision(f) ? kbtn(t('action.dismiss'), 'D', { 'aria-keyshortcuts': 'D', 'aria-haspopup': 'true', 'data-anchor': 'btn.dismiss' }, () => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 })) : null,
-    kbtn(t('action.comment'), 'C', { 'aria-keyshortcuts': 'C', 'data-anchor': 'btn.ask' }, startComment),
-    hub.findingButton(f)
+    ...findingComments(f)
   )
+}
+
+function findingComments(f: Finding) {
+  const pr = hub.findingButton(f)
+  return pr
+    ? [button(t('agent.ask'), { class: 'btn', title: t('comment.postTitle'), 'data-anchor': 'btn.ask' }, startComment), pr]
+    : [kbtn(t('action.comment'), 'C', { 'aria-keyshortcuts': 'C', 'data-anchor': 'btn.ask' }, startComment)]
 }
 
 /** The steps as a compact numbered chain, unverified reasons, and the way to ask for more. */
@@ -980,7 +986,11 @@ export function bindKeys() {
       else if ('aAdD'.includes(key) && current()?.options?.length) return
       else if (key === 'a' || key === 'A') once(accept)
       else if (key === 'd' || key === 'D') once(() => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 }))
-      else if (key === 'c' || key === 'C') once(startComment)
+      else if (key === 'c' || key === 'C') once(() => {
+        const f = current()
+        if (f && hub.active() && walk) closeWalk()
+        if (!f || !hub.composeFinding(f)) startComment()
+      })
       else if (key === 'u' || key === 'U') once(undo)
       else if (key === 'x' || key === 'X') {
         if (!currentId) return

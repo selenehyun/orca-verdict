@@ -36,7 +36,7 @@ test('open latest imports a newer self-review report once and opens it; a change
   await mkdir(join(root, '_workspace', 'code-review', 'feature_prev'), { recursive: true })
   await mkdir(join(root, '_workspace', 'code-review', 'feature'), { recursive: true })
   const item = { n: 1, section: 'fix', severity: 'yellow', title: 'TWO가 대문자로 나갑니다', isVerified: true, agreement: { codex: false, claudeCode: false, isFocusArea: false }, locations: [{ path: 'src/a.ts', line: 2 }], what: '무슨 일', fix: { text: '소문자로', edits: [] }, ids: [] }
-  const write = (o: object) => writeFile(report, JSON.stringify({ schema: 'self-review-report/1', target: 'feature', root: 'r', base: 'main', head, summary: 's', items: [item], ...o }))
+  const write = (o: object) => writeFile(report, JSON.stringify({ schema: 'self-review-report/1', target: 'feature', root: 'r', base: 'main', head, summary: 's', items: [{ ...item, commentDraft: '소문자로 바꿔야 하지 않을까요?' }], ...o }))
   await write({})
   const later = new Date(Date.now() + 5000)
   await utimes(report, later, later)
@@ -48,6 +48,7 @@ test('open latest imports a newer self-review report once and opens it; a change
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: rel })
   const r = parseReview(await readFile(join(root, rel), 'utf8'))
   assert.ok(r.ok && r.review.findings[0].id === 'n1' && r.review.findings[0].suggestion === '소문자로')
+  assert.equal(r.review.findings[0].commentDraft, '소문자로 바꿔야 하지 않을까요?')
   // The same report written later: the earlier import is opened, not duplicated.
   const touch = (s: number) => utimes(report, new Date(Date.now() + s * 1000), new Date(Date.now() + s * 1000))
   await touch(10)
