@@ -1462,11 +1462,12 @@ async function syncDisk(tag?: string): Promise<boolean> {
   if (tag && diskTags().includes(tag)) return true
   if (syncingAnswers) return false
   if (!boundFile || !review || submitting()) return markDiskChanged(), false
+  const file = boundFile
   syncingAnswers = true
   try {
     const shown = review
     const { text } = await whole('review.reload', { title: shown.title, findingIds: shown.findings.map((f) => f.id), ...(shown.id ? { id: shown.id } : {}) })
-    if (review !== shown || submitting()) return false
+    if (review !== shown || submitting()) return !submitting() && boundFile === file && !!tag && diskTags().includes(tag)
     const updated = await acceptDiskUpdate(docApi, text, shown)
     if (updated && review === shown) {
       show(updated)

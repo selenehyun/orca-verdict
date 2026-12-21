@@ -639,6 +639,18 @@ test('an unsent note on a refreshed diff is kept as text when the tab reopens th
   assert.deepEqual(texts, ['src/api/client.ts:3\nThis is a different line after the refresh'])
 })
 
+test('a submission that does not fit the reopened review remains copyable', async () => {
+  const original = parse(text)
+  const base = { ...original, sends: ['first-send'], findings: original.findings.map(({ decision: _decision, ...finding }) => finding) }
+  const note = (id: string, word: string) => ({ id, file: 'src/api/retry.ts', line: 1, text: word.repeat(4_500_000), at })
+  const sent = reduce({ ...base, notes: [...base.notes, note('kept', 'x')] }, { type: 'submit', at, send: 'second-send' }).review
+  const disk = { ...base, notes: [...base.notes, note('outside', 'y')] }
+  const result = await nextTab(await sentAndGone(base, sent), disk)
+  assert.equal(result.back, undefined)
+  assert.equal(result.texts.length, 1)
+  assert.ok(result.texts[0] === 'src/api/retry.ts:1\n' + 'x'.repeat(4_500_000))
+})
+
 test('a kept submission goes back only to the file it was sent from, not to another copy of the review', async () => {
   const base = { ...parse(text), id: 'r1' }
   const file = JSON.stringify(['/workspace-a', `/a/r${REVIEW_EXT}`])

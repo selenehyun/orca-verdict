@@ -240,10 +240,10 @@ export function withSubmission(value: Review, shown: Review | undefined): Review
   // Landed by its name: the file has had all of it, so what it lacks of it was taken away since and is no news.
   const before = refused
   const now = merged(named ? withParts(base, sent.findings.map(partOf), { status: sent.status, notes: sent.notes, sends: sent.sends }) : base, value, mine)
+  const keptOut = () => refused !== before || refused?.outside === serializeReview(disk)
   // Without its name (an older build saved the file): the file holds all of it. Not before it is on its way: a saved decision sent again differs from the disk in the status alone.
-  if (!named && ((send && !gone) || !holds(merged(base, disk, sent), disk))) {
-    const out = refused !== before || refused?.outside === serializeReview(disk)
-    return (submission = { ...submission, base: out ? base : disk, now }), now
+  if (!named && (!(gone || (!send && keptOut())) || !holds(merged(base, disk, sent), disk))) {
+    return (submission = { ...submission, base: keptOut() ? base : disk, now }), now
   }
   const next = holds(now, value) ? value : { ...now, status: value.status } // what the person did since is an unsaved edit again
   if (storedAt) unsent = unsent.filter((x) => x.key !== storedAt)
@@ -483,9 +483,14 @@ export async function recallSubmission(file: string, shown: () => Review | undef
     })
     const loose = notes[1].length && s.notesTag !== textTag(diffSource(now)) ? notes[1] : []
     const placed: Sent['notes'] = loose.length ? [[], []] : notes
-    const before = refused
-    const next = took === false ? merged(withParts(now, prior, { status: now.status, notes: placed[0] }), now, withParts(now, parts, { status, notes: placed[1], ...(send ? { sends: [...(now.sends ?? []), send] } : {}) })) : undefined
-    if (refused !== before) continue
+    let next: Review | undefined
+    if (took === false) {
+      try {
+        next = mergeReview(withParts(now, prior, { status: now.status, notes: placed[0] }), now, withParts(now, parts, { status, notes: placed[1], ...(send ? { sends: [...(now.sends ?? []), send] } : {}) }), held, tab.boxes())
+      } catch (e) {
+        if (codeOf((e as Error).message) !== 'error.tooBig') throw e
+      }
+    }
     const back = !!next && parseReview(serializeReview(next)).ok
     const left = back ? unmatched : sent
     const none = back && !!(left.length || loose.length) && !parts.length && !placed.flat().length
