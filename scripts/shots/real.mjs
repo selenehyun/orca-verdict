@@ -428,17 +428,34 @@ if (process.argv[5] === 'finish-dialog') {
     assert.equal(await ev("document.querySelector('.summary').innerText.includes('src/fixtures')"), false)
     await shot('after')
     await press('.summary details > summary')
-    assert.equal(await ev(`(() => {
+    const expanded = await ev(`(() => {
       const files = document.querySelector('.summary-files')
-      return files.clientHeight > 0 && files.clientHeight <= 160 &&
-        files.scrollHeight > files.clientHeight && files.scrollWidth === files.clientWidth
-    })()`), true, 'expanded files scroll inside a height-capped list')
-    assert.equal(await ev("document.querySelector('.summary').scrollWidth === document.querySelector('.summary').clientWidth && document.querySelector('.summary').getBoundingClientRect().bottom <= innerHeight"), true)
-    const chips = () => ev(`[...document.querySelectorAll('.summary details button')].map(b => [b.textContent, b.title])`)
-    const names = await chips()
-    assert.equal(names.length, 16)
-    assert.deepEqual([names[0], names[8]], [['case-1.ts', 'src/fixtures/client/case-1.ts'], ['case-9.ts', 'src/fixtures/server/case-9.ts']])
-    assert.deepEqual(await ev("[...document.querySelectorAll('.summary details legend')].map(e => e.textContent)"), ['src/fixtures/client', 'src/fixtures/server'])
+      const dialog = files.closest('.summary')
+      const bounds = files.getBoundingClientRect()
+      const rows = [...files.querySelectorAll('button')]
+      return {
+        borderless: rows.every(row => getComputedStyle(row).borderWidth === '0px'),
+        sameSurface: ['rgba(0, 0, 0, 0)', getComputedStyle(dialog).backgroundColor].includes(getComputedStyle(files).backgroundColor),
+        visible: rows.filter(row => {
+          const rect = row.getBoundingClientRect()
+          return rect.top >= bounds.top && rect.bottom <= bounds.bottom
+        }).length,
+        scrolls: files.scrollHeight > files.clientHeight,
+        fits: files.scrollWidth === files.clientWidth && dialog.scrollWidth === dialog.clientWidth &&
+          dialog.getBoundingClientRect().top >= 0 && dialog.getBoundingClientRect().bottom <= innerHeight,
+        stats: rows.map(row => [row.querySelector('.plus')?.textContent, row.querySelector('.minus')?.textContent])
+      }
+    })()`)
+    assert.equal(expanded.borderless, true, 'file rows have no borders')
+    assert.equal(expanded.sameSurface, true, 'the scroll area shares the dialog surface')
+    assert.ok(expanded.visible >= 8, 'at least eight complete file rows fit')
+    assert.ok(expanded.scrolls && expanded.fits, 'expanded files scroll inside the dialog without overflow')
+    assert.deepEqual(expanded.stats, Array.from({ length: 16 }, () => ['+1', '−0']))
+    const names = () => ev(`[...document.querySelectorAll('.summary-files button')].map(b => [b.querySelector('.t')?.textContent, b.title])`)
+    const files = await names()
+    assert.equal(files.length, 16)
+    assert.deepEqual([files[0], files[8]], [['case-1.ts', 'src/fixtures/client/case-1.ts'], ['case-9.ts', 'src/fixtures/server/case-9.ts']])
+    assert.deepEqual(await ev("[...document.querySelectorAll('.summary-files .dir')].map(e => e.textContent)"), ['src/fixtures/client', 'src/fixtures/server'])
     await shot('expanded')
     await press('.summary details button')
     await close()
@@ -448,8 +465,18 @@ if (process.argv[5] === 'finish-dialog') {
     await open()
     assert.equal(await ev("document.querySelector('.summary details > summary')?.textContent"), '파일 14개 보기')
     await press('.summary details > summary')
-    assert.equal((await chips())[0][0], 'case-3.ts')
-    console.log('PASS: collapsed file count, grouped chips, file jumps and shrinking list')
+    assert.equal((await names())[0][0], 'case-3.ts')
+    await key('ArrowDown', 'ArrowDown')
+    await key('ArrowDown', 'ArrowDown')
+    await until("document.activeElement.dataset.anchor === 'finish.file:src/fixtures/client/case-4.ts'")
+    await key('ArrowUp', 'ArrowUp')
+    await until("document.activeElement.dataset.anchor === 'finish.file:src/fixtures/client/case-3.ts'")
+    await key('Enter', 'Enter')
+    await close()
+    await jumped('src/fixtures/client/case-3.ts')
+    await open()
+    assert.equal(await ev("document.querySelectorAll('.summary-files button').length"), 13)
+    console.log('PASS: compact grouped file rows, diff stats, pointer and keyboard jumps, shrinking list')
   }
   if (!scenario || scenario === 'finding') {
     await key('Escape', 'Escape')

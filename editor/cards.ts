@@ -1,6 +1,6 @@
 // The finding cards, the comment and dismiss boxes and the bottom bar; 마치기 and the hand-off to an agent
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
-import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, serializeReview } from '../src/format'
+import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
 import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
@@ -11,7 +11,7 @@ import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
@@ -895,15 +895,57 @@ function startComment() {
   openMode({ kind: 'comment', id: currentId })
 }
 
+function uncheckedFiles(r: Review, paths: string[], jump: (path: string) => void) {
+  const unopened = new Set(paths)
+  const folders = new Map<string, ReviewFile[]>()
+  for (const file of r.files) {
+    if (!unopened.has(file.path)) continue
+    const folder = file.path.slice(0, Math.max(0, file.path.lastIndexOf('/'))) || '.'
+    const group = folders.get(folder)
+    if (group) group.push(file)
+    else folders.set(folder, [file])
+  }
+  const list = h('details', { open: !!document.querySelector('.summary details[open]') },
+    h('summary', { 'data-anchor': 'finish.files' }, t('summary.showFiles', { n: paths.length })),
+    h('div', { class: 'summary-files files' }, ...Array.from(folders, ([folder, group]) =>
+      h('section', {},
+        h('h3', { class: 'dir', title: folder }, folder),
+        ...group.map((file) => {
+          const { path } = file
+          const { plus, minus } = lineCounts(file)
+          return h('div', { class: 'frow' },
+            button([
+              h('span', { class: 't' }, path.slice(path.lastIndexOf('/') + 1)),
+              h('span', { class: 'sp' }),
+              h('span', { class: 'plus' }, `+${plus}`),
+              h('span', { class: 'minus' }, `−${minus}`),
+              h('span', { class: 'file-open', 'aria-hidden': 'true' }, '↗')
+            ], { class: 'fname', title: path, 'data-anchor': `finish.file:${path}` }, () => jump(path))
+          )
+        })
+      )
+    ))
+  )
+  list.addEventListener('keydown', (e) => {
+    if (!list.open || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+    const row = (e.target as HTMLElement).closest<HTMLButtonElement>('.fname')
+    if (e.key === 'Enter' && row) {
+      e.preventDefault()
+      row.click()
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const rows = [...list.querySelectorAll<HTMLButtonElement>('.fname')]
+      const at = row ? rows.indexOf(row) : -1
+      const next = rows[at + (e.key === 'ArrowDown' ? 1 : -1)]
+      next?.focus({ preventScroll: true })
+      next?.scrollIntoView({ block: 'nearest' })
+    }
+  })
+  return list
+}
+
 export function renderSummary(r: Review) {
   const s = finishSummary(r, new Set(prefs.opened))
-  const byFolder = new Map<string, string[]>()
-  for (const path of s.unopenedFiles) {
-    const folder = path.slice(0, Math.max(0, path.lastIndexOf('/'))) || '.'
-    const files = byFolder.get(folder)
-    if (files) files.push(path)
-    else byFolder.set(folder, [path])
-  }
   const first = s.undecided ? orderFindings(r).find((f) => !f.decision && needsDecision(f)) : undefined
   const nextFile = nextUncheckedFile(r, s.unopenedFiles, currentLine?.file ?? current()?.file)
   const jumpFile = (path: string) => { cancel(); showFile(path) }
@@ -936,14 +978,7 @@ export function renderSummary(r: Review) {
           t('summary.unseen', { n: s.unopenedFiles.length }),
           button(t('summary.nextUnchecked'), { class: first ? 'link' : 'btn primary', 'data-autofocus': !first, 'data-anchor': 'finish.nextFile' }, () => jumpFile(nextFile))
         ) : null,
-        nextFile ? h('details', { open: !!document.querySelector('.summary details[open]') },
-          h('summary', { 'data-anchor': 'finish.files' }, t('summary.showFiles', { n: s.unopenedFiles.length })),
-          h('div', { class: 'summary-files' }, ...Array.from(byFolder, ([folder, paths]) =>
-            h('fieldset', {}, h('legend', {}, folder), ...paths.map((path) =>
-              button(path.slice(path.lastIndexOf('/') + 1), { class: 'btn sm', title: path, 'data-anchor': `finish.file:${path}` }, () => jumpFile(path))
-            ))
-          ))
-        ) : null
+        nextFile ? uncheckedFiles(r, s.unopenedFiles, jumpFile) : null
       ) : null,
       renderHandoff(r),
       h('div', { class: 'actions' },
