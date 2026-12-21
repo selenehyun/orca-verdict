@@ -39,7 +39,7 @@
         "id": "review-tour",
         "title": "Verdict",
         "extensions": [".orcareview"],
-        "entry": "editor/main.ts",
+        "entry": "editor/frame.ts",
         "frame": "isolated"
       }
     ],

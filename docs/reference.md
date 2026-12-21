@@ -43,7 +43,8 @@ sequenceDiagram
 | `src/director.ts` | The director: one `claude -p --input-format stream-json` process per open review, prompt, deadline, cache, prefetch |
 | `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer), `anchors.ts` (targets → screen rects), `signals.ts` (discrete events), `index.ts` (wiring, header controls), `style.ts` |
 | `editor/sync.ts` | The only code that talks to the document: `session({ decode, encode, merge })`, merge by id |
-| `editor/main.ts` | The editor's entry: session state, actions, `render()` and the Orca wiring. The other editor modules import from it and assign its state only through its setters |
+| `editor/frame.ts` | The editor's entry, only `import './main'`: Orca answers a request for an entry with the frame's HTML page, so no module may import it (`scripts/frame-entries.mjs` checks) |
+| `editor/main.ts` | The editor's core: session state, actions, `render()` and the Orca wiring. The other editor modules import from it and assign its state only through its setters |
 | `editor/diff.ts` | The DOM helpers (`h`, `button`) and the diff: one Monaco diff editor per file, with cards, threads and outdated snippets as zones; the Monaco theme |
 | `editor/cards.ts` | The finding cards, comment and dismiss boxes, the bottom bar, 마치기 and the hand-off, and the editor's keys |
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기) and the indicators: 예상 비용, 검사, 마지막으로 본 이후 |
@@ -396,7 +397,7 @@ The diff view is Monaco's `DiffEditor`, one per file. Each file keeps a track as
 `scripts/shots/` (dev only, not part of the plugin) runs the real editor bundle in headless Chrome against a stubbed frame API and a recorded PR (`gh-stub.js`, `sandbox-pr1.rec.json`), driven with trusted CDP input. Output goes to `.shots/` in the checkout (gitignored). It serves only the page's files (`scripts/shots/`, `.shots/`, `vendor/`, `examples/`) on a free loopback port and Chrome picks its own debugging port, so several worktrees can run it at once.
 
 ```sh
-sh scripts/shots/build.sh                          # bundles editor/main.ts into .shots/main.js; rerun after editor changes
+sh scripts/shots/build.sh                          # bundles editor/frame.ts into .shots/main.js; rerun after editor changes
 sh scripts/shots/shots.sh before-                  # every GitHub surface: .shots/before-<scene>-*.png (dark, narrow, light)
 sh scripts/shots/align.sh align-before             # row alignment probe and 2x row shots
 sh scripts/shots/inputs.sh before-                 # every text input and textarea, dark and light
