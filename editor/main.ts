@@ -371,9 +371,10 @@ export function undo() {
   // Open a hidden finding before undoing its decision.
   const ids = last.type === 'restore' ? last.entries.map((x) => x.id) : [last.id]
   const findings = ids.flatMap((id) => review!.findings.filter((f) => f.id === id))
-  const visible = (id: string) => {
-    if (walk) return walk.id === id
-    const card = document.getElementById(`card-${id}`)
+  const visible = (f: Finding) => {
+    if (walk) return walk.id === f.id
+    const section = sections.get(f.file)
+    const card = (section?.host.hidden ? section.loose : section?.host)?.querySelector(`#card-${CSS.escape(f.id)}`)
     if (!card?.matches('.card')) return false
     const { top, bottom, left, right } = card.getBoundingClientRect()
     const viewport = diffEl.getBoundingClientRect()
@@ -382,16 +383,17 @@ export function undo() {
     return Math.max(top, viewport.top, clip.top, headerBottom, 0) < Math.min(bottom, viewport.bottom, clip.bottom, innerHeight)
       && Math.max(left, viewport.left, clip.left, 0) < Math.min(right, viewport.right, clip.right, innerWidth)
   }
-  if (findings.length && (!currentId || !findings.some((f) => visible(f.id)))) {
+  const shown = new Set(findings.filter(visible).map((f) => f.id))
+  if (findings.length && (!currentId || !shown.size)) {
     const f = findings[0]
     folded.delete(f.file)
     focusFinding(f.id, false)
     return scrollToCard(f.id)
   }
   undoStack.pop()
-  const hidden = last.type === 'restore' ? last.entries.filter((e) => findings.some((f) => f.id === e.id) && !visible(e.id)) : []
+  const hidden = last.type === 'restore' ? last.entries.filter((e) => findings.some((f) => f.id === e.id) && !shown.has(e.id)) : []
   if (hidden.length) undoStack.push({ type: 'restore', entries: hidden })
-  const action = last.type === 'restore' ? { ...last, entries: last.entries.filter((e) => visible(e.id)) } : last
+  const action = last.type === 'restore' ? { ...last, entries: last.entries.filter((e) => shown.has(e.id)) } : last
   const { review: next } = reduce(review, { ...action, at: now() })
   // Decided again in another tab, or answered by the agent since: that stays.
   if (next === review) return flash(t('toast.undoStale'), 4000)
