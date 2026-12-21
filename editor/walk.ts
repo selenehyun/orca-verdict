@@ -445,6 +445,11 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
       live = { ...l, state: 'error', error: r.error ?? coded('live.noVerdict') }
       return render()
     }
+    if (!review!.findings.some((f) => f.id === l.id)) {
+      if (shown) live = undefined
+      record(l)
+      return render()
+    }
     const answer: Answer = { ...newAnswer(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
     const request = { ...l.request, answeredLive: now() }
     if (shown) live = undefined // before setReview, which draws
