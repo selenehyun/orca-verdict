@@ -4,7 +4,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { REVIEW_EXT } from '../src/build.mjs'
 
 test('README exceptions and screenshot skip use the committed diff', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'verdict-docs-policy-'))
@@ -47,7 +46,7 @@ test('README exceptions and screenshot skip use the committed diff', (t) => {
   put('README.md', '# Current example')
   commit('Describe the new UI')
   assert.equal(policy(base).status, 0)
-  put(`examples/sample-en${REVIEW_EXT}`, '{}')
+  put('examples/alternate-format.review', '{}')
   const sample = commit('Update the screenshot fixture')
   assert.equal(refresh(sample, ui), 'true')
   git('update-ref', 'refs/remotes/origin/bot/readme-images-checked', sample)
