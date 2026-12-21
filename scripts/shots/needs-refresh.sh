@@ -10,6 +10,7 @@ fi
 if [ -z "$baseline" ] || ! git merge-base --is-ancestor "$baseline" "$head" 2>/dev/null; then
   echo true
 elif git diff --quiet "$baseline" "$head" -- editor/ src/ vendor/monaco/ scripts/shots/ examples/sample-en.orcareview assets/ orca-plugin.json \
+    scripts/docs.mjs tsconfig.json .github/workflows/refresh-readme-images.yml \
     ':(exclude)assets/shots.sha' ':(exclude)assets/screenshot-dark.png' ':(exclude)assets/screenshot-light.png' \
     ':(exclude)assets/pr-dark.png' ':(exclude)assets/pr-light.png'; then
   echo false

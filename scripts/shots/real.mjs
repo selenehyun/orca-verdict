@@ -961,12 +961,13 @@ if (process.argv[5] === 'disk-recovery') {
 if (process.argv[5] === 'readme') {
   const fs = await import('node:fs')
   const [ready, out, committed, action] = process.argv.slice(6)
+  const secondStep = `document.querySelector('.walk-note .loc')?.textContent.split('·').at(-1).trim().split('/')[0] === '2'`
   for (let i = 0; i < 80 && !(await ev(`!!document.querySelector(${JSON.stringify(ready)})`)); i++) await sleep(250)
   if (action === 'walk') {
     await key('e', 'KeyE')
     for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('[data-anchor="walk.next"]')`)); i++) await sleep(100)
     await key('ArrowRight', 'ArrowRight')
-    for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('.walk-note')`)); i++) await sleep(100)
+    for (let i = 0; i < 40 && !(await ev(secondStep)); i++) await sleep(100)
   }
   let last, same = 0
   for (let i = 0; i < 60 && same < 4; i++) {
@@ -976,7 +977,7 @@ if (process.argv[5] === 'readme') {
     await sleep(200)
   }
   const visible = action === 'walk'
-    ? await ev(`!!document.querySelector('.walk-note')?.checkVisibility() &&
+    ? await ev(`${secondStep} && !!document.querySelector('.walk-note')?.checkVisibility() &&
         !!document.querySelector('.ac')?.checkVisibility({ opacityProperty: true, visibilityProperty: true })`)
     : await ev(`!!document.querySelector(${JSON.stringify(ready)})`)
   const bad = logs.find((l) => l.startsWith('EXC')) ?? (same < 4 ? 'the screen never held still' : !visible && 'the expected review scene is missing')
