@@ -43,6 +43,40 @@ return api(path.includes('/files') ? [{ filename: 'src/a.ts', status: 'modified'
   : { title: 'T', body: null, html_url: 'https://github.com/${owner}/app/pull/3', changed_files: 1, head: { sha: '${head}' }, base: { sha: '${base}', ref: 'main' } })`
 const sha = async (root: string, ref: string) => (await run(root, ['rev-parse', ref])).trim()
 
+test('every declared editor request crosses the frame gate', async () => {
+  const protocol = await readFile(fileURLToPath(new URL('./protocol.ts', import.meta.url)), 'utf8')
+  const names = [...protocol.split('interface PluginPanelEvents')[0].matchAll(/^    '([\w.]+)': \{/gm)].map((m) => m[1])
+  const registered = new Map<string, (input: object) => unknown>()
+  const worker = await mountWorker({ ...main, default: (host: OrcaWorkerApi) => main.default({
+    ...host,
+    panels: {
+      ...host.panels,
+      handle: (name: string, handler: (input: object, context: import('orca/worker').PanelRequestContext) => unknown) => {
+        registered.set(name, (input) => handler(input, {
+          panel: { id: 'same-host-panel', surface: 'editor', contributionId: 'review' },
+          signal: new AbortController().signal
+        }))
+      }
+    } as OrcaWorkerApi['panels']
+  }) })
+  const { frameRequest } = await import('../editor/pending')
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'orca')
+  try {
+    assert.deepEqual([...registered.keys()].sort(), names.sort())
+    Object.defineProperty(globalThis, 'orca', { configurable: true, value: { plugin: { request: async (name: string, input: { verdictFrame?: string }) => {
+      assert.match(input.verdictFrame ?? '', /^[A-Za-z0-9-]{8,80}$/)
+      const handle = registered.get(name)!
+      assert.throws(() => handle({}), new RegExp('handoff\\.olderTab'))
+      assert.throws(() => handle({ verdictFrame: '/' }), new RegExp('handoff\\.olderTab'))
+    } } } })
+    for (const name of names) await frameRequest(name as 'delta.snap', {})
+  } finally {
+    if (old) Object.defineProperty(globalThis, 'orca', old)
+    else Reflect.deleteProperty(globalThis, 'orca')
+    await worker.deactivate()
+  }
+})
+
 test('two editors sharing an Orca panel id keep the self-review question and PR line comment on their own files', async () => {
   const { root } = await makeRepo()
   const fixture = parseReview(await readFile(fileURLToPath(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url)), 'utf8'))
@@ -94,6 +128,14 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
         await worker.request('agent.ask', ask, editor)
         assert.match(await readFile(selfFile, 'utf8'), /self-question/)
         assert.equal(await readFile(prFile, 'utf8'), serializeReview(pr))
+        // A new iframe can initially get the buffer from before a write by the other frame.
+        const reopened = { verdictFrame: 'reopened-self-frame' }
+        const bound = await worker.request('review.bind', { ...reopened, id: self.id, title: self.title, findingIds: self.findings.map((f) => f.id), tags: selfTags }, editor)
+        assert.equal(bound.file, selfFile)
+        assert.equal(bound.diskTag, (await tagsOf(selfFile))[0])
+        await assert.rejects(worker.request('review.diskText', { ...reopened, tags: prTags }, editor), (error: unknown) => error instanceof Error && error.message.includes(selfFile))
+        const { snap } = await worker.request('delta.snap', prFrame as never, editor)
+        assert.deepEqual(await worker.request('delta.changes', { ...prFrame, snap }, editor), { files: [] })
         await assert.rejects(worker.request('review.diskText', { ...prFrame, tags: selfTags }, editor), (error: unknown) => error instanceof Error && error.message.includes(prFile) && !error.message.includes(selfFile))
         assert.ok(worker.posts.some((event) => event.event === 'review.diskChanged' && event.panel === 'test-panel' && (event.payload as { verdictFrame: string }).verdictFrame === prFrame.verdictFrame), JSON.stringify(worker.posts))
         const load = { ...prFrame, github: gitHub }
