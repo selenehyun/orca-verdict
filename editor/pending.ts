@@ -15,7 +15,7 @@ export const bindSettles = (bind: Promise<string | undefined>) => void (bindGate
  *  what names its PR itself (a read; or how a write already sent ended). */
 function needsFile(name: string, input: unknown): boolean {
   const x = input as { github?: unknown; checkout?: unknown; again?: unknown }
-  if (['review.bind', 'review.status', 'director.plan', 'cursor.trace'].includes(name)) return false
+  if (['review.bind', 'review.status', 'director.plan', 'director.close', 'cursor.trace'].includes(name)) return false
   return name === 'gh.load' ? !x.github : name === 'gh.fresh' || name === 'gh.lines' ? !!x.checkout : name === 'gh.mutate' ? !x.again : true
 }
 /** The code of a request that ended here, never sent (its message may be an uncoded host failure). */
@@ -49,7 +49,7 @@ export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>
 /** Orca refuses a frame message over 64 KiB (66,560 bytes with its envelope): an input past this crosses in pieces. */
 const PIECE = 48_000
 /** Orca allows 600 messages in 10 s: a call it refused before running (rate_limited) waits out the limit and goes again. */
-async function paced<T>(call: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+export async function paced<T>(call: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   for (;;) {
     signal?.throwIfAborted()
     try {

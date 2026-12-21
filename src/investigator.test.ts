@@ -9,6 +9,7 @@ import { afterEach, assert, test } from 'orca/testing'
 import { routeMode, type ExplainAsk } from './explain'
 import { ALLOWED_TOOLS, fetchRules, investigateArgs, investigatePrompt, Investigator, progressLines, toVerdict } from './investigator'
 import { setLocale, text } from './i18n'
+import { cliGone } from './test-repo'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
 setLocale('ko')
@@ -26,6 +27,7 @@ const ask: ExplainAsk = {
 }
 let dir = ''
 afterEach(async () => {
+  await cliGone()
   if (dir) await rm(dir, { recursive: true, force: true })
   dir = ''
 })
@@ -183,9 +185,8 @@ test('no verdict, the time limit and cancel each end with a reason', async () =>
   const running = new Promise<void>((done) => (progressed = done))
   const p = c.inv.run(ask, dir, () => progressed())
   await running // it is checking something: cancel it mid-run
-  assert.equal(c.inv.cancel('req-inv-1'), true)
+  c.inv.cancel()
   assert.equal(text((await p).error), '취소')
-  assert.equal(c.inv.cancel('req-inv-1'), false)
 })
 
 test('verdict parsing: bad verdicts, non-http urls and long evidence', () => {

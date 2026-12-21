@@ -26,7 +26,7 @@ export const IMAGES = SHOTS.map((s) => s.path)
 function inputsKey() {
   const hash = createHash('sha256').update(release()).update(execFileSync(CHROME, ['--version']))
   const vendor = readdirSync(join(root, 'vendor'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).sort()
-  const harness = ['index.html', 'stub.js', 'gh-stub.js', 'drive.js', 'check.js', 'real.mjs', 'readme.mjs', 'readme-pr.rec.json'].map((f) => join(root, 'scripts/shots', f))
+  const harness = ['index.html', 'stub.js', 'gh-stub.js', 'real.mjs', 'readme.mjs', 'readme-pr.rec.json'].map((f) => join(root, 'scripts/shots', f))
   for (const f of [join(out, 'main.js'), ...harness, ...SCENES.map((s) => join(root, s.file)), ...vendor]) hash.update(readFileSync(f))
   for (const p of IMAGES) try { hash.update(readFileSync(join(root, p))) } catch { hash.update('missing') }
   return hash.digest('hex')

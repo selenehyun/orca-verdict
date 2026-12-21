@@ -164,18 +164,19 @@ export const listArgs = (model: string, effort: string, locale: string) => [
   '--json-schema', JSON.stringify(LIST_SCHEMA),
   `List the review skills you can invoke: skills in your Skill tool list that review code (code review, security review, simplify, quality or PR review). Do not invoke any. description: one line in the language of the locale ${locale}.`
 ]
-/** The CLI's json result: the skills and the call's raw result (for its usage), or why there is none. */
-export function parseListOutput(stdout: string): { list: Skill[]; result: Record<string, unknown> } | string {
-  let result: Record<string, unknown>
+/** The CLI's json result: the skills, or why there are none, and the call's raw result (a failed one costs too). */
+export function parseListOutput(stdout: string): { list: Skill[] | string; result?: Record<string, unknown> } {
+  let result: unknown
   try {
     result = JSON.parse(stdout)
   } catch {
-    return `not JSON: ${stdout.slice(0, 120)}`
+    // not JSON: said below
   }
-  if (result.is_error) return String(result.result ?? 'the call failed').slice(0, 200)
+  if (!isObj(result)) return { list: `not JSON: ${stdout.slice(0, 120)}` }
+  if (result.is_error) return { list: String(result.result ?? 'the call failed').slice(0, 200), result }
   const out = result.structured_output
   const list = skillsOf(isObj(out) ? out.skills : undefined)
-  return typeof list === 'string' ? `skills${list}` : { list, result }
+  return { list: typeof list === 'string' ? `skills${list}` : list, result }
 }
 
 // ---------- skill-driver ----------

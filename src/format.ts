@@ -234,6 +234,8 @@ export const ANSWER_CHOICES: readonly AnswerChoice[] = ['why', 'path', 'fix', 'm
 /** A path inside the repository: relative, no `..`. A leading `-` is a file name (`-legacy.ts`): git gets every path as `ref:path` or after `--`. */
 export const isRepoPath = (v: unknown): v is string =>
   typeof v === 'string' && v.trim() !== '' && !/^[\\/]|^[A-Za-z]:/.test(v) && !v.split(/[\\/]/).includes('..') && !v.includes('\0')
+/** A path in git's tree, read as `ref:path`: there a leading `\` is a letter of the name. Never for a path on disk. */
+export const isTreePath = (v: unknown): v is string => typeof v === 'string' && isRepoPath(v.replace(/^\\+/, ''))
 /** A GitHub owner and repository name (`_`: an Enterprise Managed User's login): the one rule for the PR input and the review file. */
 export const isRepoSlug = (owner: unknown, repo: unknown): boolean =>
   typeof owner === 'string' && /^[A-Za-z0-9_-]+$/.test(owner) && typeof repo === 'string' && /^[A-Za-z0-9._-]+$/.test(repo) && repo !== '.' && repo !== '..'
@@ -455,7 +457,7 @@ export function parseReview(text: string): ParseResult {
           }
         }
       }
-      const explain = f.explain === undefined ? undefined : parseExplain(f.explain, `${at}.explain`, err, (m) => repaired.push(m))
+      const explain = f.explain === undefined ? undefined : parseExplain(f.explain, `${at}.explain`, err, (m) => repaired.push(m), (path) => newLines.has(path))
       const undoneAt = str(f, 'undoneAt', at, true)
       const v4 = parseV4(f, at, err)
       if (id && file && isLineNo(line) && ftitle && message !== undefined)
@@ -696,13 +698,14 @@ function parseThread(raw: unknown, at: string, err: (m: string) => void): Thread
   return out
 }
 
-/** `fix` hears each repair made while reading (duplicate ids), so the caller can write the fixed document back. */
-export function parseExplain(raw: unknown, at: string, err: (m: string) => void, fix: (m: string) => void = () => {}): Explain | undefined {
+/** `fix` hears each repair made while reading (duplicate ids), so the caller can write the fixed document back. `shown`: a file the
+ *  review has, whose name may start with a `\`. */
+export function parseExplain(raw: unknown, at: string, err: (m: string) => void, fix: (m: string) => void = () => {}, shown: (path: string) => boolean = () => false): Explain | undefined {
   if (!isObj(raw)) return err(`${at}: expected { steps, requests }`), undefined
   const list = (key: string) => (raw[key] === undefined ? [] : Array.isArray(raw[key]) ? (raw[key] as unknown[]) : (err(`${at}.${key}: expected an array`), []))
   const place = (o: Obj, pat: string): CodePlace | undefined => {
     const bad = (m: string) => (err(`${pat}${m}`), undefined)
-    if (!isRepoPath(o.path)) return bad('.path: expected a path inside the repository')
+    if (!isRepoPath(o.path) && !(isTreePath(o.path) && shown(o.path))) return bad('.path: expected a path inside the repository')
     if (!oneOf(REFS, o.ref)) return bad('.ref: expected "base" or "head"')
     if (!isLineNo(o.line)) return bad('.line: expected a positive integer')
     if (o.endLine !== undefined && (!isLineNo(o.endLine) || o.endLine < o.line)) return bad('.endLine: expected an integer >= line')

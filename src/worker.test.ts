@@ -5,7 +5,7 @@ import { mkdir, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFil
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
-import { makeRepo, until } from './test-repo'
+import { cliGone, makeRepo, until } from './test-repo'
 import * as main from './worker'
 import { codeOf, setLocale, text } from './i18n'
 
@@ -17,6 +17,7 @@ let cleanup: string | undefined
 const roots: string[] = []
 afterEach(async () => {
   await worker?.deactivate()
+  await cliGone()
   if (cleanup) await rm(cleanup, { recursive: true, force: true })
   for (const r of roots.splice(0)) await rm(r, { recursive: true, force: true })
 })
@@ -239,18 +240,20 @@ test('director: other code is another session, with findings too, and a late ans
   const bin = await fakeCli('slow') // holds each plan until the go file
   const { w } = await withTab({ directorCliPath: bin })
   worker = w
-  const spawns = async () => (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').filter((l) => JSON.parse(l).spawn).length
   const at = (code: string) => w.request('director.open', { brief: { ...brief, code } })
+  const go = join(cleanup!, 'log.jsonl.go')
+  const plan = async (key: string) => (await w.request('director.plan', { screen, key })).source
   await at('head-a')
+  await writeFile(go, '')
+  assert.equal(await plan('a'), 'director')
   await at('head-a')
-  assert.equal(await spawns(), 1, 'the same code keeps its session')
-  const late = worker.request('director.plan', { screen, key: 'a' })
-  const next = await at('head-b')
-  assert.equal(await spawns(), 2)
+  assert.equal(await plan('a'), 'cache', 'the same code keeps its session')
+  await rm(go)
+  const late = plan('late')
+  assert.equal((await at('head-b')).available, true)
   await late // answered or not: the editor drops it
-  assert.equal(next.available, true)
-  await writeFile(join(cleanup!, 'log.jsonl.go'), '')
-  assert.equal((await worker.request('director.plan', { screen, key: 'b' })).source, 'director', 'the new one answers')
+  await writeFile(go, '')
+  assert.equal(await plan('a'), 'director', 'the new one answers, with nothing of the old')
   // With the cursor off the editor only closes it: an open still on its way ends with it.
   const opening = at('head-c')
   await worker.request('director.close', {})
@@ -270,6 +273,72 @@ test('director: no CLI or signed out → the editor is told, plans fall back to 
   assert.deepEqual([out.available, text(out.reason)], [false, 'claude CLI에 로그인되어 있지 않음'])
   const plan = await worker.request('director.plan', { screen, key: 'k' })
   assert.deepEqual([plan.source, plan.cues, text(plan.reason)], ['fallback', [], 'claude CLI에 로그인되어 있지 않음'])
+  // Signed in since, the same CLI: opening again starts a new one.
+  await writeFile(bin, (await readFile(bin, 'utf8')).replace(' signedout ', ' ok '), { mode: 0o755 })
+  assert.equal((await worker.request('director.open', { brief })).available, true)
+  assert.equal((await worker.request('director.plan', { screen, key: 'k' })).source, 'director')
+})
+
+test('a model call is booked on the review it was asked for, with its warm-ups and when it fails', async () => {
+  const bin = await fakeCli('ok')
+  const { host, w } = await withTab({ directorCliPath: bin })
+  worker = w
+  type Saved = { by: Record<string, Record<string, { calls: number }>> } | undefined
+  const booked = (key: string) => Object.entries((host.data().storage[key] as Saved)?.by ?? {}).map(([source, models]) => `${source} ${Object.values(models).reduce((n, m) => n + m.calls, 0)}`).join()
+  await worker.request('director.open', { brief, cost: 'cost:a' })
+  await worker.request('director.plan', { screen, key: 'k', cost: 'cost:b' })
+  await until(() => booked('cost:a') === 'cursor 1' && booked('cost:b') === 'cursor 1', 'the warm-up and the plan, each on its own review')
+  // The answer, the warm-up before it and the one it leads to.
+  const ask = { requestId: 'r-1', choice: 'why' as const, finding: { id: 'f1', title: 't', severity: 'nit', file: 'src/api/client.ts', line: 8, message: 'm', claim: 'c' }, steps: [], files: [] }
+  await worker.request('explain.ask', { ask, cost: 'cost:c' })
+  await until(() => booked('cost:c') === 'explain 3', 'the question')
+  await worker.request('explain.investigate', { ask: { ...ask, requestId: 'r-2' }, cost: 'cost:d' })
+  await until(() => booked('cost:d') === 'investigate 1', 'the check')
+  // A skills list that failed cost as much as one that came.
+  await writeFile(bin, `#!/bin/sh\necho '${JSON.stringify({ type: 'result', is_error: true, result: 'Overloaded', total_cost_usd: 0.01, usage: { input_tokens: 5, output_tokens: 7 }, modelUsage: { 'claude-haiku-5-5': { inputTokens: 5, outputTokens: 7, costUSD: 0.01 } } })}'\n`, { mode: 0o755 })
+  await assert.rejects(worker.request('skills.list', { locale: 'ko', cost: 'cost:e' }), /Overloaded/)
+  await until(() => booked('cost:e') === 'skills 1', 'the failed list')
+})
+
+test('director: what an ended generation still sends opens, plans and closes nothing', async () => {
+  const bin = await fakeCli('ok')
+  worker = (await withTab({ directorCliPath: bin })).w
+  const open = (turn: [string, number]) => worker!.request('director.open', { brief, turn })
+  const plan = async (turn: [string, number], key: string) => ((r) => [r.source, r.reason])(await worker!.request('director.plan', { screen, key, turn }))
+  assert.equal((await open(['tab', 2])).available, true)
+  await worker.request('director.close', { turn: ['tab', 1] }) // refused for a while, then sent after the open that followed it
+  assert.deepEqual(await plan(['tab', 2], 'a'), ['director', undefined], 'a late close leaves the newer director')
+  for (const other of [['tab', 1], ['tab', 3], ['elsewhere', 2]] as [string, number][]) assert.deepEqual(await plan(other, 'b'), ['fallback', 'superseded'], `a plan of ${other}`)
+  const asked = (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').filter((l) => JSON.parse(l).user)
+  assert.equal(asked.length, 2, 'the warm-up and the one plan: the others never reached the model')
+  await worker.request('director.close', { turn: ['tab', 3] })
+  assert.equal((await open(['tab', 2])).available, false)
+  assert.deepEqual(await plan(['tab', 3], 'c'), ['fallback', 'director not open'], 'a late open starts none')
+  // A reloaded tab counts from the start again.
+  assert.equal((await open(['reloaded', 1])).available, true)
+  assert.equal((await open(['tab', 9])).available, false)
+  await worker.request('director.close', { turn: ['elsewhere', 2] })
+  assert.equal((await open(['elsewhere', 1])).available, false)
+  assert.equal((await open(['reloaded', 1])).available, true)
+  assert.deepEqual(await plan(['reloaded', 1], 'd'), ['director', undefined], 'a close from another frame leaves this session open')
+})
+
+test('director: a close that comes after a newer open failed still ends the session it was sent for', async () => {
+  const bin = await fakeCli('ok')
+  const { host, w } = await withTab({ directorCliPath: bin })
+  worker = w
+  const open = (turn: [string, number]) => w.request('director.open', { brief, turn })
+  const plan = async (turn: [string, number]) => (await w.request('director.plan', { screen, key: 'k', turn })).source
+  await open(['tab', 2])
+  assert.equal(await plan(['tab', 2]), 'director')
+  const list = { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: roots.at(-1)!, branch: 'feature', hostId: 'local' }], truncated: false }
+  host.respond('workspace.list', { workspaces: [], truncated: false })
+  await assert.rejects(open(['tab', 4]))
+  await w.request('director.close', { turn: ['tab', 3] })
+  host.respond('workspace.list', list)
+  // The same tab reloaded would take a session left open over, with its answers.
+  await open(['reloaded', 1])
+  assert.equal(await plan(['reloaded', 1]), 'director')
 })
 
 test('a CLI path set inside the review’s checkout starts for no role: the director and the explainer refuse it too', async () => {

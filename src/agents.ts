@@ -214,16 +214,11 @@ export class CodexProcess {
   private done: Done | null = null
   stderr = ''
   exit: { code: number | null; error?: string } | null = null
-  turns = 0
   private asking = new Set<ReturnType<typeof spawn>>()
 
   constructor(private command: string[], private o: CodexOptions) {}
 
-  get busy() {
-    return this.done !== null
-  }
-
-  send(user: string, done: Done, onPiece?: (text: string) => void, onAssistant?: (content: unknown[]) => void, warm = false): { partial(): unknown[] } {
+  send(user: string, done: Done, onPiece?: (text: string) => void, onAssistant?: (content: unknown[]) => void, warm = false, onUsage = this.o.onUsage): { partial(): unknown[] } {
     if (warm) {
       done({ resultMs: 0, partial: [] })
       return { partial: () => [] }
@@ -232,7 +227,6 @@ export class CodexProcess {
     let shown = ''
     const piece = (text: string) => ((shown = text), onPiece?.(text))
     this.stderr = ''
-    this.turns++
     this.done = (r) => done(r) // its own function each time: it tells this turn from the next one
     this.child = null
     // A turn that cannot start ends here, with its own reason.
@@ -258,7 +252,7 @@ export class CodexProcess {
         } catch {
           return refuse(coded('worker.noWorkspace')) // the folder went while the servers were read
         }
-        this.start(args, list, servers, user, t0, piece, onAssistant)
+        this.start(args, list, servers, user, t0, piece, onAssistant, onUsage)
       }, refuse)
     }, refuse)
     return { partial: () => completeCues(shown) }
@@ -308,7 +302,7 @@ export class CodexProcess {
     onEnd(child, (code) => over(() => (code === 127 ? refuse('codex exited 127') : then(code, out))))
   }
 
-  private start(args: string[], list: string[], servers: string[], user: string, t0: number, onPiece: (text: string) => void, onAssistant?: (content: unknown[]) => void) {
+  private start(args: string[], list: string[], servers: string[], user: string, t0: number, onPiece: (text: string) => void, onAssistant?: (content: unknown[]) => void, onUsage?: UsageListener) {
     const turn = this.done
     const since = () => performance.now() - t0
     let problem = ''
@@ -366,7 +360,7 @@ export class CodexProcess {
       }
       if (ev.type === 'turn.completed') {
         const u = codexUsage(ev, this.o.model ?? 'codex', since())
-        if (u) this.o.onUsage?.(u, false) // also when the turn was stopped meanwhile: the tokens are spent
+        if (u) onUsage?.(u, false) // also when the turn was stopped meanwhile: the tokens are spent
       }
       if (this.done !== turn) return // cancelled or stopped: what it still says is not the next turn's
       if (ev.type) look()

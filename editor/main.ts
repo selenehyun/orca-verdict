@@ -23,7 +23,7 @@ import { diffSource } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
 import { latestAgentAnswer } from '../src/panel-model'
-import { addLive, askLive, checksPill, delta, dropFailedChecks, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { addLive, askLive, checksPill, costKey, delta, dropFailedChecks, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter } from '../src/cursor/geometry'
 import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback } from './cards'
 
@@ -595,6 +595,8 @@ export const hub = mountGithub({
 // 리뷰 스킬 ▾ (editor/skills.ts): the attached session's review skills, run one after another.
 const skills = mountSkills({
   review: () => review,
+  cost: () => costKey,
+  file: () => boundFile,
   rebind,
   session: () => hub.sessionAgent(),
   openAgent: () => hub.openSession(),
@@ -897,6 +899,7 @@ function show(result: ParseResult, same = false) {
   if (!result.ok) {
     lastShown = review ?? lastShown
     hideShown(review)
+    cursor?.left()
     review = undefined
     drawn = loaded = false
     opens++ // a first draw on its way shows nothing
@@ -933,9 +936,6 @@ function show(result: ParseResult, same = false) {
   // Reading repaired the file (duplicate ids merged or renamed, live steps lifted): write the repaired review back, once.
   if (result.repaired?.length) console.warn(`review-tour: repaired the review file: ${result.repaired.join('; ')}`)
   if (result.repaired?.length) docApi.change({ ok: true, review })
-  // Found while the first frame draws (it can scan every workspace). A refused tab, or one whose bind is on its way with an
-  // older text, is bound with this one: the write it had not shown, or the person's fix.
-  if (!bound) void bindHome(review, !!(refusal || binding))
   // Another review in the file (a new round): the old one's view state is saved, its own is read.
   const another = !!before && (before.id !== review.id || !sameReview(before, review))
   if (replaced.has(result)) flash(t('toast.otherReview'), 6000, false)
@@ -944,7 +944,12 @@ function show(result: ParseResult, same = false) {
     prefsKey = ''
     drawn = loaded = false
     selected = new Set()
+    cursor?.left()
   }
+  // Found while the first frame draws (it can scan every workspace). A refused tab, or one whose bind is on its way with an
+  // older text, is bound with this one: the write it had not shown, or the person's fix. After `drawn`: a refused tab draws
+  // here, and another review is drawn only once its ledger and view state are (open).
+  if (!bound) void bindHome(review, !!(refusal || binding))
   if (firstLoad || another) return void open(review, another)
   if (!drawn) return // the first draw is on its way, and shows this text
   if (!same) {
@@ -1087,6 +1092,7 @@ function revealTarget(ref: AnchorRef) {
 }
 cursor = mountCursor({
   review: () => review,
+  cost: () => costKey,
   current,
   walk: () => {
     const f = walk && review?.findings.find((x) => x.id === walk!.id)
@@ -1096,7 +1102,7 @@ cursor = mountCursor({
   // A key mode (dismiss, comment, ask) or the inline GitHub box: the person is writing, not reading.
   // A focused text box counts too: a thread reply or any box the person is writing in.
   composing: () => (mode.kind !== 'none' && mode.kind !== 'finish') || hub.composing() || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]'),
-  pr: () => (hub.active() ? { body: hub.prBody(), viewed: (p) => hub.viewedOf(p) === 'VIEWED', threads: hub.threadCount } : undefined),
+  pr: hub.prFacts,
   ensure: ensureTarget,
   reveal: revealTarget,
   ask: (text) => requestMore(text),

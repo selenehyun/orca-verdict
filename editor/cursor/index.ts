@@ -3,7 +3,7 @@
 // `refresh` after it renders; everything else about the cursor lives here.
 import { anchorKey, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
-import { inPopup, edgeOf, followStep, labelBox, overlaps, placeBeside, placeClear, shapeFor, type Beside, type Rect } from '../../src/cursor/geometry'
+import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, shapeFor, type Beside, type Rect } from '../../src/cursor/geometry'
 import { guideFrame, isJumpKey } from '../../src/cursor/geometry'
 import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, nearestFinding, quoteOf, repeatsCard, selKey, type Place, type Quote, type Selected } from '../../src/cursor/interact'
@@ -17,9 +17,10 @@ import { claimOf, type Stop } from '../../src/explain'
 import { looseHunks } from '../../src/decisions'
 import { levelOf, readHead } from '../../src/format'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
-import type { Finding, Review, ReviewFile } from '../../src/format'
+import type { Finding, GithubSource, Review, ReviewFile } from '../../src/format'
 import type { DirectorStatus } from '../../src/protocol'
-import { sent, tab } from '../pending'
+import { newId } from '../diff'
+import { paced, sent, tab } from '../pending'
 import { Anchors, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer } from './renderer'
 import { DWELL_S, Signals } from './signals'
@@ -29,6 +30,8 @@ import * as monaco from '../../vendor/monaco/monaco.js'
 
 export type CursorHost = AnchorHost & {
   review(): Review | undefined
+  /** Its ledger key: what the director costs is booked there. */
+  cost(): string
   current(): Finding | undefined
   walk(): { finding: Finding; at: number; total: number; stop: Stop } | undefined
   /** A modal (the finish summary) is open: the cursor steps back. */
@@ -36,7 +39,7 @@ export type CursorHost = AnchorHost & {
   /** A key mode (comment, ask, dismiss) or a comment box is open: in PR mode no remark steps in. */
   composing(): boolean
   /** PR mode: what GitHub says beyond the diff (description, Viewed boxes, threads), once it answered. */
-  pr(): PrFacts | undefined
+  pr(github: GithubSource): PrFacts | undefined
   /** Makes a target renderable (opens its collapsed file, unfolds hidden unchanged lines; editors are
    *  built lazily) and returns the element that stands for it until it is: its file's section. */
   ensure(ref: AnchorRef): HTMLElement | null
@@ -63,6 +66,8 @@ export type CursorApi = {
   viewed(): void
   /** The tab got its file after it had none: a director refused meanwhile is asked for again. */
   bound(): void
+  /** Another review takes the tab: the director of the one before ends now, not with the next draw (it waits for storage). */
+  left(): void
 }
 const THINKING = 'explain:thinking'
 let asks = 0
@@ -333,6 +338,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** A cue's words, unless they repeat the visible card (rules and the director alike). A walkthrough
    *  step's label keeps only its counter (`1/6`): the step card beside it already says the rest. */
   function fresh(cue: Planned): string | undefined {
+    const own = freshText(cue)
+    return own && keyLabel(own) // the rules, the tutorial and the director all write macOS's keys
+  }
+  function freshText(cue: Planned): string | undefined {
     if (!cue.text || cue.source === 'tutorial') return cue.text
     const step = cue.source === 'walk' ? /^(\d+\/\d+) · (.+)$/s.exec(cue.text) : null
     if (cue.source === 'walk' && !step) return cue.text
@@ -460,7 +469,7 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   function present(cue: Planned | null, form: Cue['form'], rect: Rect, edge?: 'top' | 'bottom', override?: Words) {
     const appearing = !renderer.visible
-    const own = cue && !cue.phase ? fresh(cue) : cue?.text
+    const own = cue && !cue.phase ? fresh(cue) : keyLabel(cue?.text ?? '')
     let words = override ?? (cue && own ? wordsOf(cue, own) : undefined)
     // A label that only repeats the card shows as the pointer alone.
     if (form === 'label' && !words) form = 'pointer'
@@ -706,6 +715,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
   }
 
+  /** Every plan is asked here: it ends with the director it is asked of (endDirector). */
+  const plan = (screen: ScreenState, key: string, gen: number, prefetch = false) =>
+    sent('director.plan', { screen, key, ...(prefetch ? { prefetch } : {}), turn: [frame, gen], cost: host.cost() }, { timeoutMs: prefetch ? 30_000 : 10_000, signal: sending.signal })
+
   async function ask(e: CursorEvent) {
     if (!director?.available || level === 'off' || !ASK.has(e.kind) || engine.has('tutorial') || engine.typing) return
     if (signals.prMode && !prWorthAsking(e)) return
@@ -720,9 +733,9 @@ export function mountCursor(host: CursorHost): CursorApi {
     const version = engine.screen
     const gen = opening
     const askedAt = performance.now()
-    const r = await sent('director.plan', { screen: s, key }, { timeoutMs: 10_000 }).catch((err: Error) => {
+    const r = await plan(s, key, gen).catch((err: Error) => {
       // A worker reload drops calls in flight; the next event asks again, so that is not worth a warning.
-      if (!/worker disconnected/.test(err.message)) console.warn('director.plan failed', err)
+      if (gen === opening && !/worker disconnected/.test(err.message)) console.warn('director.plan failed', err)
       return null
     })
     // For a director dropped since: neither its cues nor its failure is about the one there now.
@@ -749,8 +762,9 @@ export function mountCursor(host: CursorHost): CursorApi {
       // The likely next state is hesitation on this card: ask for it now, answer from cache later.
       const next: ScreenState = { ...s, event: { kind: 'dwell', seconds: 8 }, recent: [...s.recent.slice(-4), describeEvent({ kind: 'dwell', seconds: 8 })] }
       window.setTimeout(() => {
-        if (lastKey !== key || !director?.available || atOff()) return
-        void sent('director.plan', { screen: next, key: screenKey(next), prefetch: true }, { timeoutMs: 30_000 }).catch(() => null)
+        // `gen`: never a director opened since, also for the same card and screen.
+        if (gen !== opening || lastKey !== key || !director?.available || atOff()) return
+        void plan(next, screenKey(next), gen, true).catch(() => null)
       }, PREFETCH_AFTER_MS)
     }
   }
@@ -770,32 +784,41 @@ export function mountCursor(host: CursorHost): CursorApi {
     const e: CursorEvent = { kind: 'hunk-dwell', path: h.path, hunk: h.index, seconds: DWELL_S[0] }
     if (!director?.available || !signals.prMode || !prWorthAsking(e)) return false
     const s = screen(e)
-    void sent('director.plan', { screen: s, key: screenKey(s), prefetch: true }, { timeoutMs: 30_000 }).catch(() => null)
+    void plan(s, screenKey(s), opening, true).catch(() => null)
     return true
   }
 
   /** Bumped whenever the director is dropped or opened: an older open's answer is for a brief that is gone. (The worker keeps a
    *  PR warm-up's result for that head, so it is not lost.) */
   let opening = 0
+  const frame = newId()
   let opened = false // the review is on screen
   const atOff = () => level === 'off' // read after a wait: the person may have turned it off
   /** The code the director was told about (codeKey), and what is on screen now (made once for these files and head). */
-  let told = ''
+  let told: string | undefined
   let code: { files: ReviewFile[]; head: string; key: string } | undefined
   const codeOfReview = (r: Review) => {
     const head = headOf(r)
     return (code?.files === r.files && code.head === head ? code : (code = { files: r.files, head, key: codeKey(r, head) })).key
   }
   const codeNow = () => ((r) => (r ? codeOfReview(r) : told))(host.review())
-  function reopenDirector() {
-    opening++
+  let sending = new AbortController()
+  /** The one end of a director: the code changed or the cursor is off. What an open or a plan still sends (pieces, rate limits)
+   *  stops here, and the worker refuses what left before the close and comes after it, by `turn`. */
+  function endDirector() {
+    const turn: [string, number] = [frame, ++opening]
+    sending.abort()
+    sending = new AbortController()
     director = null
     summaries = new Map()
     lastKey = ''
     clearTimeout(askTimer) // asked about the code before
+    // Ended here and not by the next open: with the cursor off there is none. Late, after that open, it closes nothing.
+    void paced(() => tab('director.close', { turn })).catch(() => null)
+  }
+  function reopenDirector() {
+    endDirector()
     told = codeNow()
-    // Ended here and not by the next open: with the cursor off there is none.
-    void tab('director.close', {}).catch(() => null)
     void openDirector()
   }
   function setDirector(next: DirectorStatus, r: Review) {
@@ -809,15 +832,22 @@ export function mountCursor(host: CursorHost): CursorApi {
     const r = host.review()
     // Off (or its setting not read yet): no paid call. setLevel opens it once the cursor is on.
     if (!r || director || !opened || tutorial === undefined || level === 'off') return
+    // Taken with the review, before any wait: what is paid for it is booked on it, and endDirector() ends it.
     const gen = ++opening
+    const cost = host.cost()
+    const { signal } = sending
+    told = codeOfReview(r)
     director = { available: false, model: '', effort: '', reason: coded('cursor.preparing') }
     let pr
     if (signals.prMode && r.github) {
       // The description and Viewed boxes come with GitHub's load (at once from its cache on a revisit).
-      for (const t0 = performance.now(); !host.pr() && performance.now() - t0 < PR_FACTS_WAIT_MS; ) await new Promise((ok) => setTimeout(ok, 200))
+      const github = r.github
+      let facts = host.pr(github)
+      for (const t0 = performance.now(); !facts && gen === opening && performance.now() - t0 < PR_FACTS_WAIT_MS; facts = host.pr(github)) {
+        await new Promise((ok) => setTimeout(ok, 200))
+      }
       if (gen !== opening) return
-      if (atOff()) return void (director = null)
-      pr = prBriefOf(r.github, r.files, host.pr() ?? { viewed: () => false, threads: () => 0 }, digestOf(r.files).text)
+      pr = prBriefOf(github, r.files, facts ?? { viewed: () => false, threads: () => 0 }, digestOf(r.files).text)
     }
     const brief = {
       title: r.title,
@@ -828,7 +858,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       ...(pr ? { pr } : {})
     }
     const open = (timeoutMs: number) =>
-      sent('director.open', { brief }, { timeoutMs }).catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }) as DirectorStatus)
+      sent('director.open', { brief, turn: [frame, gen], cost }, { timeoutMs, signal }).catch((e: Error) => ({ available: false, model: '', effort: '', reason: e.message }) as DirectorStatus)
     const got = await open(60_000)
     if (gen !== opening) return
     setDirector(got, r)
@@ -895,6 +925,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     engine.setLevel(next)
     lastKey = ''
+    if (next === 'off' && director) endDirector()
     void openDirector()
     if (save) void orca.settings.set(LEVEL_KEY, next).catch((e: unknown) => console.warn('cursor level not saved', e))
     renderControls()
@@ -1154,6 +1185,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     },
     viewed: () => start?.viewed(),
     bound: () => void (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' && reopenDirector()),
+    left: () => {
+      told = undefined // the next draw opens one, also for a review without a head
+      if (director) endDirector()
+    },
     refresh() {
       if (signals.prMode && host.review()?.findings.length) leavePr()
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.

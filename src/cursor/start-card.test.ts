@@ -45,6 +45,10 @@ test('gate: a skim shows it only before anything was read', () => {
   const r = new StartGate()
   r.event({ kind: 'rest', target: 'old:L12' }, 'quiet')
   assert.equal(r.event({ kind: 'skim' }, 'quiet'), null)
+  const waited = new StartGate()
+  waited.event({ kind: 'idle', seconds: 45, since: 'open' }, 'quiet')
+  waited.event({ kind: 'rest', target: 'L12' }, 'quiet')
+  assert.equal(waited.event({ kind: 'skim' }, 'normal'), null, 'nor for an idle from before the reading')
 })
 
 test('gate: a selection or a viewed file cancels it, and hides it when up', () => {
@@ -89,6 +93,15 @@ test('gate: due before there was an order, it shows when the order comes, unless
   const up = new StartGate()
   assert.equal(up.event({ kind: 'idle', seconds: 45, since: 'open' }, 'quiet'), null)
   assert.equal(up.event({ kind: 'idle', seconds: 90, since: 'open' }, 'normal'), 'show', 'turned up in between')
+  // The level changed before the order came: its own bar counts, for what was already waited.
+  const down = new StartGate()
+  assert.equal(down.event({ kind: 'idle', seconds: 45, since: 'open' }, 'normal'), 'show')
+  down.wait()
+  assert.equal(down.ready('quiet'), false)
+  assert.equal(down.event({ kind: 'idle', seconds: 90, since: 'open' }, 'quiet'), 'show')
+  const later = new StartGate()
+  assert.equal(later.event({ kind: 'idle', seconds: 45, since: 'open' }, 'quiet'), null)
+  assert.equal(later.ready('normal'), true)
   const r = due()
   r.event({ kind: 'rest', target: 'L3' }, 'quiet')
   assert.equal(r.ready('quiet'), false)

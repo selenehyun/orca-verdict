@@ -51,21 +51,19 @@ declare module 'orca' {
       output: { text: string } | Parts
     }
     /** Starts (or keeps) this editor's director process and warms it up. Answers once it is warm. */
-    'director.open': { input: { brief: ReviewBrief }; output: DirectorStatus }
+    'director.open': { input: { brief: ReviewBrief; /** The tab's frame and the cursor's generation in it: an older one is refused. */ turn?: [string, number]; /** The review's ledger key: what the call costs is booked there. */ cost?: string }; output: DirectorStatus }
     /** A cue plan for the screen within the turn deadline; `fallback` (no cues) when there is none. */
     'director.plan': {
-      input: { screen: ScreenState; key: string; prefetch?: boolean }
+      input: { screen: ScreenState; key: string; prefetch?: boolean; turn?: [string, number]; cost?: string }
       output: { cues: Cue[]; source: PlanSource; ms: number; firstCueMs?: number; dropped: string[]; reason?: string }
     }
     /** Starts this editor's explainer process early (the person opened the "이해 안 됨" question). */
-    'explain.warm': { input: Record<string, never>; output: { ok: boolean; reason?: string } }
+    'explain.warm': { input: { cost?: string }; output: { ok: boolean; reason?: string } }
     /** Answers "이해 안 됨" on the spot; the answer and each step also arrive as `explain.live` while they stream. */
-    'explain.ask': { input: { ask: ExplainAsk } | Uploaded; output: ExplainResult & { model: string } }
+    'explain.ask': { input: { ask: ExplainAsk; cost?: string } | Uploaded; output: ExplainResult & { model: string } }
     /** 확인을 맡기기: starts a read-only check in the review's workspace. It can outlast a request, so it
      *  streams `explain.live` progress lines and ends as `explain.done`. */
-    'explain.investigate': { input: { ask: ExplainAsk } | Uploaded; output: { started: boolean; error?: string; /** The worker generation running it (worker.started). */ gen?: string } }
-    /** Which review's ledger this editor's model calls add to (`cost:<review id>`); the worker writes it. */
-    'cost.bind': { input: { key: string }; output: { ok: boolean } }
+    'explain.investigate': { input: { ask: ExplainAsk; cost?: string } | Uploaded; output: { started: boolean; error?: string; /** The worker generation running it (worker.started). */ gen?: string } }
     /** Cancels the question or check being answered for this editor. */
     'explain.cancel': { input: { requestId: string; finding?: { id: string; tags: string[] } }; output: { ok: boolean } }
     /** Binds the tab to its review file: the one local file that holds the review with the tab's text. Several: `choose`. */
@@ -133,14 +131,14 @@ declare module 'orca' {
     /** The review skills in the folders `agent` reads for the workspace (src/agent-session.ts), user-only ones marked. */
     'skills.scan': { input: { agent: string }; output: { list: Skill[] } }
     /** Before a session reports: one claude -p in the review's workspace lists the review skills it can invoke. */
-    'skills.list': { input: { locale: string }; output: { list: Skill[]; agent: string } }
+    'skills.list': { input: { locale: string; cost?: string }; output: { list: Skill[]; agent: string } }
     /** Cancels run `run` ('' for one written before runs had ids) in the editor's bound file (`bound`) only: its queued skills are
      *  dropped, the running one finishes. */
     'skills.cancel': { input: SkillsWhere & { run: string }; output: { ok: true } }
     /** Whether that terminal's session started before its Verdict tools had review_reply (needs a restart). */
     'ask.session': { input: { terminalId: string }; output: { stale?: boolean } }
     /** Ends this editor's director process. */
-    'director.close': { input: Record<string, never>; output: { ok: true } }
+    'director.close': { input: { turn?: [string, number] }; output: { ok: true } }
   }
   interface PluginPanelEvents {
     /** The "Review: finish" palette command: open review editors show their finish screen. */

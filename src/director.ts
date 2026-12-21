@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, TEXT_MAX, validatePlan, type Cue } from './cursor/cue'
 import { summarize, type ScreenState } from './cursor/screen'
-import { findProgram, onEnd, pathOr, spawnCli, usable } from './git'
+import { findPrograms, onEnd, pathOr, spawnCli, starts, usable } from './git'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale } from './i18n'
 import { codeLine, codeLines, promptPath } from './pr-digest'
 import { PR_SCHEMA, prWarmTurn, systemPromptPr, validateWarm, type PrBrief, type PrWarm } from './pr-prompt'
@@ -36,13 +36,12 @@ export type DirectorOptions = {
   turnTimeoutMs?: number
   /** Fresh process after this many turns: the session's history grows with each one. */
   maxTurns?: number
-  /** Each turn's usage (cost, tokens, time); `warm` for the warm-up turn. */
-  onUsage?: UsageListener
   /** PR mode: the warm-up already stored for this head; the warm-up turn then only warms the cache. */
   prWarm?: PrWarm
   /** The review's checkout: the CLI runs elsewhere, but its PATH keeps none of this folder's. */
   checkout?: string
 }
+/** A turn's usage (cost, tokens, time); `warm` for the warm-up turn. */
 export type UsageListener = (u: CallUsage, warm: boolean) => void
 export type PlanSource = 'director' | 'cache' | 'partial' | 'fallback'
 export type PlanResult = {
@@ -140,9 +139,8 @@ ${anchorList}
 ## Fields
 - durationMs: how long the cue holds, 300 to 8000. Pointer and ring 600-1500, highlight 1200-2000,
   label 2500-5000, idle 400-1500.
-- until: "time" (default; ends after durationMs), "click", "key", "input" (click or key), "scroll",
-  "dwell" (the person's pointer rests on the target). Every cue also ends after durationMs, and any
-  click or key press ends a label at once. A scroll-hint guide ignores until; its durationMs is how
+- until: "time" (default; ends after durationMs), "click", "key", "input" (click or key) or "scroll".
+  Every cue also ends after durationMs, and any click or key press ends a label at once. A scroll-hint guide ignores until; its durationMs is how
   long its label speaks after arrival.
 - arrive: scroll-hint only, the form on arrival: "highlight" (lines), "pointer" or "ring"
   (elements). "" for every other form.
@@ -260,23 +258,33 @@ export function completeCues(text: string): unknown[] {
   return out
 }
 
-/** Sign-in problems read differently from a crash: the header says so instead of retrying. Whole words (`authentication_error`
- *  has them too), so an `author` or a `catalog in` is not one. */
-export const isSignedOut = (text: string) => /(?<![a-z])(log ?in|(not )?logged (in|out)|sign(ed)? ?in|auth|(un)?authenticat[a-z]*|authori[sz]ation(error)?|unauthori[sz]ed(error)?|credentials?|api[ _]key|oauth)(?![a-z])/i.test(text)
-/** The CLI is not there: spawn's own error, or a wrapper's shell that found nothing to run (127). Anything else "not found" (a
- *  model, a file) is an error of a CLI that runs. */
-export const isMissing = (error: string) => /^spawn .*\bENOENT\b|^(claude|codex) exited 127\b/.test(error)
+/** Sign-in problems read differently from a crash: the header says so instead of retrying. What says that nobody is signed in or
+ *  the key is refused, not any text about signing in (a sign-in service that is down, a credentials helper). */
+const SIGNED_OUT = [
+  /\b(not|no longer) (logged|signed) ?in\b|\b(logged|signed) out\b/i,
+  /\b(please|must|need to|have to)( be| run)? ['"`/]*((claude|codex|auth) )*(log|logged|sign|signed) ?in\b|\/login\b|\b(log|sign) ?in (again|required)\b/i,
+  /\bnot authenticated\b|\bauthenticate\b.*\b401\b/i,
+  /authentication[_ ]?error|\bunauthenticated\b|\bunauthori[sz]ed(error)?\b|\bauthentication (is )?(required|failed)\b/i,
+  /\b(invalid|missing|expired|incorrect|revoked|no) ((oauth|access|refresh|auth|authentication|bearer|your) )*((x-)?api[ _-]key|credentials?|(oauth|access|refresh|auth|authentication|bearer) token|authori[sz]ation)\b/i,
+  /\b(api[ _-]key|credentials?|(oauth|access|refresh|auth|bearer) token)( is| are| has| have)?( been)? (expired|revoked|invalid|not valid|missing|required)\b/i
+]
+export const isSignedOut = (text: string) => SIGNED_OUT.some((re) => re.test(text))
+/** The CLI is not there: spawn's own error, or a wrapper's shell that did not find it (127 and the CLI's name). Anything else
+ *  "not found" (a model, a file, a program the CLI runs) is an error of a CLI that runs. */
+export const isMissing = (error: string) =>
+  /^spawn .*\bENOENT\b/.test(error) ||
+  (/^(claude|codex) exited 127\b/.test(error) && /(^|[\s/'"`])(claude|codex)['"`]?: (command not found|not found|no such file or directory)|(not found|no such file or directory): (\S*\/)?(claude|codex)$/im.test(error))
 
 // ---------- one CLI process ----------
 
 type Turn = {
-  user: string
   t0: number
   partial: string
   firstCueMs?: number
   /** Called with the whole streamed text after each piece (the explainer streams steps from it). */
   onPiece?: (text: string) => void
   warm?: boolean
+  onUsage?: UsageListener
   /** Each whole assistant message's content blocks (text, tool_use): the investigator's progress. */
   onAssistant?: (content: unknown[]) => void
   done: (r: { raw?: unknown; error?: string; firstCueMs?: number; resultMs: number; partial: unknown[] }) => void
@@ -345,8 +353,8 @@ export class CliProcess {
     return this.turn !== null
   }
 
-  send(user: string, done: Turn['done'], onPiece?: Turn['onPiece'], onAssistant?: Turn['onAssistant'], warm = false): { partial(): unknown[] } {
-    const turn: Turn = { user, t0: performance.now(), partial: '', done, warm, ...(onPiece ? { onPiece } : {}), ...(onAssistant ? { onAssistant } : {}) }
+  send(user: string, done: Turn['done'], onPiece?: Turn['onPiece'], onAssistant?: Turn['onAssistant'], warm = false, onUsage = this.onUsage): { partial(): unknown[] } {
+    const turn: Turn = { t0: performance.now(), partial: '', done, warm, onUsage, ...(onPiece ? { onPiece } : {}), ...(onAssistant ? { onAssistant } : {}) }
     this.turn = turn
     this.turns++
     this.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: user } }) + '\n')
@@ -372,7 +380,7 @@ export class CliProcess {
       const u = usageOf(msg as Record<string, unknown>, this.spent)
       const total = (msg as { total_cost_usd?: unknown }).total_cost_usd
       if (typeof total === 'number') this.spent = total
-      if (u) this.onUsage?.(u, !!t.warm)
+      if (u) t.onUsage?.(u, !!t.warm)
       if (msg.is_error) this.finish({ error: String(msg.result ?? msg.subtype ?? 'error').slice(0, 300) })
       else this.finish({ raw: msg.structured_output ?? safeParse(msg.result) })
     }
@@ -432,19 +440,19 @@ export class Director {
   private side: CliProcess | null = null
 
   constructor({ prWarm, ...opts }: DirectorOptions) {
-    this.opts = { turnTimeoutMs: TURN_TIMEOUT_MS, maxTurns: MAX_TURNS, onUsage: () => {}, ...opts }
+    this.opts = { turnTimeoutMs: TURN_TIMEOUT_MS, maxTurns: MAX_TURNS, ...opts }
     this.prWarm = prWarm ?? null
   }
 
   /** Starts the process and spends one turn on a warm-up, so the first real plan meets a warm cache. */
-  start(): Promise<void> {
+  start(onUsage?: UsageListener): Promise<void> {
     if (this.unavailable) return Promise.resolve()
     this.ensure()
     const pr = this.opts.brief.pr
     // PR mode: the long structured warm-up runs beside, so the first plan never queues behind it.
-    if (pr && !this.prWarm) this.prReady ??= this.warmPr(pr)
+    if (pr && !this.prWarm) this.prReady ??= this.warmPr(pr, onUsage)
     const user = pr ? prWarmTurn(true) : 'event: opened the review\nlevel: quiet\nfinding: none\n(warm-up turn: answer {"cues": []})'
-    this.warm ??= this.enqueue('warm-up', user, false).then((o) => {
+    this.warm ??= this.enqueue('warm-up', user, false, onUsage).then((o) => {
       this.warm = null
       if (o.error && o.error !== 'killed') this.noteError(o.error)
     })
@@ -453,9 +461,9 @@ export class Director {
 
   /** PR mode: the start order and summaries from a one-turn process of its own (it also fills the prompt
    *  cache for the same system prompt). Resolves when it answered, failed or ran out of PR_WARM_TIMEOUT_MS. */
-  private warmPr(pr: PrBrief): Promise<void> {
+  private warmPr(pr: PrBrief, onUsage?: UsageListener): Promise<void> {
     return new Promise((resolve) => {
-      const side = new CliProcess(this.opts.command, cliArgs(this.opts.model, this.opts.effort, this.opts.brief), () => {}, { onUsage: this.opts.onUsage, checkout: this.opts.checkout })
+      const side = new CliProcess(this.opts.command, cliArgs(this.opts.model, this.opts.effort, this.opts.brief), () => {}, { checkout: this.opts.checkout })
       this.side = side
       const timer = setTimeout(() => side.kill(), PR_WARM_TIMEOUT_MS)
       side.send(prWarmTurn(false), (r) => {
@@ -466,7 +474,7 @@ export class Director {
         // Only a real answer: the worker stores this by head, and a failed one must be asked again next open.
         else if (!r.error && r.raw !== undefined) this.prWarm = validateWarm(r.raw, pr)
         resolve()
-      }, undefined, undefined, true)
+      }, undefined, undefined, true, onUsage)
     })
   }
 
@@ -475,8 +483,8 @@ export class Director {
     this.opts.brief = brief
   }
 
-  /** A cue plan for this screen, within the turn deadline. */
-  async plan(screen: ScreenState, key: string, prefetch = false): Promise<PlanResult> {
+  /** A cue plan for this screen, within the turn deadline; `onUsage` hears the turn it asks, if it asks one. */
+  async plan(screen: ScreenState, key: string, prefetch = false, onUsage?: UsageListener): Promise<PlanResult> {
     const t0 = performance.now()
     const sel = screen.event.kind === 'select' && screen.event.sel.where === 'code' ? screen.event.sel : undefined
     const h = screen.hunk
@@ -488,8 +496,9 @@ export class Director {
       const v = validatePlan(raw, path, `director:${key}:`, side, hunk)
       return { cues: v.cues, dropped: v.dropped, source, ms: Math.round(performance.now() - t0), raw, ...extra }
     }
+    const fallback = (reason: string, extra: Partial<PlanResult> = {}): PlanResult => ({ cues: [], dropped: [], source: 'fallback', ms: Math.round(performance.now() - t0), reason, ...extra })
     if (this.cache.has(key)) return validate(this.cache.get(key), 'cache')
-    if (this.unavailable) return { cues: [], dropped: [], source: 'fallback', ms: 0, reason: this.unavailable }
+    if (this.unavailable) return fallback(this.unavailable)
     // The same screen already asked (a prefetch still running): wait for that turn, within this request's deadline.
     const pending = this.inflight.get(key)
     // A real request makes a prefetch it joins real: a later prefetch does not displace it, until the last one gave up.
@@ -502,18 +511,18 @@ export class Director {
           clearTimeout(timer)
           if (!prefetch) pending.job.real--
         })
-      : await this.enqueue(key, summarize(screen), prefetch)
-    if (outcome.superseded) return { cues: [], dropped: [], source: 'fallback', ms: Math.round(performance.now() - t0), reason: 'superseded' }
-    if (outcome.error) {
-      this.noteError(outcome.error)
-      return { cues: [], dropped: [], source: 'fallback', ms: Math.round(performance.now() - t0), reason: outcome.error, ...(outcome.firstCueMs !== undefined ? { firstCueMs: Math.round(outcome.firstCueMs) } : {}) }
-    }
-    this.failures = 0
+      : await this.enqueue(key, summarize(screen), prefetch, onUsage)
     // Never a key with `undefined`: Orca rejects the whole answer as non-JSON (an empty plan has no first cue).
     const firstCueMs = outcome.firstCueMs !== undefined ? { firstCueMs: Math.round(outcome.firstCueMs) } : {}
+    if (outcome.superseded) return fallback('superseded')
+    if (outcome.error) {
+      this.noteError(outcome.error)
+      return fallback(outcome.error, firstCueMs)
+    }
+    this.failures = 0
     if (outcome.raw === undefined) {
       // Deadline: play the cues that already streamed, if any.
-      return outcome.partial.length ? validate({ cues: outcome.partial }, 'partial', { reason: 'timeout', ...firstCueMs }) : { cues: [], dropped: [], source: 'fallback', ms: Math.round(performance.now() - t0), reason: 'timeout', ...firstCueMs }
+      return outcome.partial.length ? validate({ cues: outcome.partial }, 'partial', { reason: 'timeout', ...firstCueMs }) : fallback('timeout', firstCueMs)
     }
     return validate(outcome.raw, 'director', firstCueMs)
   }
@@ -547,7 +556,7 @@ export class Director {
       () => {
         if (this.proc === proc) this.proc = null
       },
-      { onUsage: this.opts.onUsage, checkout: this.opts.checkout }
+      { checkout: this.opts.checkout }
     )
     this.proc = proc
     return proc
@@ -555,7 +564,7 @@ export class Director {
 
   /** One turn through the process, resolved by the deadline (raw undefined, with the cues streamed
    *  so far) or by the answer. The answer, even a late one, lands in the cache under its key. */
-  private enqueue(key: string, user: string, prefetch: boolean): Promise<TurnOutcome> {
+  private enqueue(key: string, user: string, prefetch: boolean, onUsage?: UsageListener): Promise<TurnOutcome> {
     let job!: Job
     const outcome = new Promise<TurnOutcome>((resolve) => {
       const warmUp = key === 'warm-up'
@@ -581,7 +590,7 @@ export class Director {
             // Used up: start the next process now, so its start-up overlaps the person's reading.
             if (this.proc && this.proc.turns >= this.opts.maxTurns && !this.waiting) this.ensure()
             this.pump()
-          }, undefined, undefined, warmUp)
+          }, undefined, undefined, warmUp, onUsage)
         }
       }
       const deadline = prefetch ? PREFETCH_TIMEOUT_MS : this.opts.turnTimeoutMs
@@ -604,6 +613,8 @@ export class Director {
     this.waiting = null
     // A request whose deadline already passed is not worth a turn.
     if (job.settled) return this.pump()
+    // Nor one the late answer of an earlier turn for the same screen has answered since.
+    if (this.cache.has(job.key)) return job.settle({ raw: this.cache.get(job.key), resultMs: 0, partial: [] }), this.pump()
     job.run()
   }
 
@@ -616,11 +627,16 @@ export class Director {
 
 // ---------- finding the CLI ----------
 
-/** The `claude` binary: the setting when given, else PATH, else the installer's usual places. Always a full path: it is
+/** The `claude` binary: the setting when given, else the first that starts on PATH, then in the installer's usual places. Always a full path: it is
  *  started in a checkout, which a relative one would be read from; runnerFor (src/agent-session.ts) refuses a set one inside it. */
 export async function findCli(setting: string | undefined, env: Record<string, string | undefined> = process.env, name: 'claude' | 'codex' = 'claude', checkout?: string): Promise<string | null> {
   const set = setting?.trim()
   if (set) return usable(set) ? set : null // one inside the checkout is refused by runnerFor, with its own message
   const more = [join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local'), ...(process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])]
-  return findProgram(name, pathOr(env.PATH), more, checkout ? [checkout] : []) ?? null
+  const found = findPrograms(name, pathOr(env.PATH), more, checkout ? [checkout] : [])
+  // Any absolute folder on the person's own PATH is their choice, another checkout's too: it would be run from there anyway, so the
+  // look at `--version` runs nothing they did not name. Only the checkout under review is left out.
+  // One that cannot start gives way to the next, as for git and gh; the last is taken as it is, and says why when it is used.
+  while (found.length > 1 && !(await starts(found[0]!, checkout))) found.shift()
+  return found[0] ?? null
 }

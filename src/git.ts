@@ -4,7 +4,7 @@ import { accessSync, constants, realpathSync, statSync } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve as fullPath, sep } from 'node:path'
-import { bothSides, isRepoPath, type DiffLine, type Hunk, type ReviewFile } from './format'
+import { bothSides, isRepoPath, isTreePath, type DiffLine, type Hunk, type ReviewFile } from './format'
 import { coded } from './i18n'
 
 const WIN = process.platform === 'win32'
@@ -89,11 +89,10 @@ if (process.env.PATH) {
 }
 if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = '1'
 
-/** The full path `name` has on PATH, then in `more`: only folders named in full, and never a file that really lies inside
- *  one of `avoid` (the checkout it is about to run in, also through a link). On Windows only .com and .exe, as Node starts
- *  without a shell. The folder is not normalised: `a/../b` goes through the link `a` as the system's own search does. */
-export const findProgram = (name: string, path: string, more: string[] = [], avoid: string[] = []): string | undefined => programs(name, path, more, checkoutsOf(avoid)).next().value || undefined
-/** Every file findProgram may take, in its order. */
+/** The full paths `name` has on PATH, then in `more`, in that order: only folders named in full, and never a file that really
+ *  lies inside one of `avoid` (the checkout it is about to run in, also through a link). On Windows only .com and .exe, as Node
+ *  starts without a shell. The folder is not normalised: `a/../b` goes through the link `a` as the system's own search does. */
+export const findPrograms = (name: string, path: string, more: string[] = [], avoid: string[] = []): string[] => [...new Set(programs(name, path, more, checkoutsOf(avoid)))]
 function* programs(name: string, path: string, more: string[], tops: string[]) {
   for (const dir of [...pathDirs(path), ...more]) {
     if (!isFullPath(dir)) continue
@@ -104,29 +103,29 @@ function* programs(name: string, path: string, more: string[], tops: string[]) {
   }
 }
 
+/** The file itself would not start: not a program that ran and failed, nor a machine out of processes or memory. */
+const unstartable = (e: Error | null): e is Error => !!e && !!(e as { syscall?: string }).syscall?.startsWith('spawn') && !['EAGAIN', 'EMFILE', 'ENFILE', 'ENOMEM', 'E2BIG'].includes(String((e as { code?: unknown }).code))
 /** Where a bare name is looked up with no PATH, as Node does. */
 export const pathOr = (path: string | undefined) => path ?? (WIN ? '' : '/usr/bin:/bin')
-/** execFile for git and gh; every call of them goes through here. A bare name is looked up as findProgram does, away from
+/** execFile for git and gh; every call of them goes through here. A bare name is looked up as findPrograms does, away from
  *  the folders the call works in (its cwd, else this process's, and git's -C), and the full path is started; a program not
  *  found is the ENOENT it always was. PATH unset searches /usr/bin:/bin, as Node does. Looked up on each call (a few stats),
  *  so a PATH folder that gains the program wins at once; one that cannot start (a script whose interpreter is gone, a binary
- *  for another machine) gives way to the next, as execvp does; none starts: ENOENT. A full path given (gh's Homebrew ones) passes the same rule. `stdin` goes to each. */
+ *  for another machine) gives way to the next, as execvp does; none starts: why the first did not. A full path given (gh's Homebrew ones) passes the same rule. `stdin` goes to each. */
 export function execProgram(name: string, args: string[], options: Parameters<typeof execFile>[2], done: Parameters<typeof execFile>[3], stdin?: string) {
   const avoid = [fullPath(options.cwd ?? '.'), ...(args[0] === '-C' && args[1] ? [fullPath(options.cwd ?? '.', args[1])] : [])]
   const tops = checkoutsOf(avoid)
   const files = isAbsolute(name) ? [name].filter((f) => fits(f, tops)).values() : programs(name, pathOr((options.env ?? process.env).PATH), [], tops)
   const env = envFor(tops, options.env)
-  // The file itself would not start: not a program that ran and failed, nor a machine out of processes or memory.
-  const unstartable = (e: Error | null): e is Error => !!e && !!(e as { syscall?: string }).syscall?.startsWith('spawn') && !['EAGAIN', 'EMFILE', 'ENFILE', 'ENOMEM', 'E2BIG'].includes(String((e as { code?: unknown }).code))
   const start = (failed?: Error): ReturnType<typeof execFile> | undefined => {
     const file = files.next().value
-    if (!file) return void done(Object.assign(failed ?? new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
+    if (!file) return void done(failed ?? Object.assign(new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
     let child: ReturnType<typeof execFile>
     try {
-      child = execFile(file, args, { ...options, env }, (e, out, err) => (unstartable(e) ? start(e) : done(e, out, err)))
+      child = execFile(file, args, { ...options, env }, (e, out, err) => (unstartable(e) ? start(failed ?? e) : done(e, out, err)))
     } catch (e) {
       // Node reports some of them (a bad executable format) by throwing.
-      return unstartable(e as Error) ? start(e as Error) : void done(e as Error, '', '')
+      return unstartable(e as Error) ? start(failed ?? (e as Error)) : void done(e as Error, '', '')
     }
     if (stdin !== undefined) {
       child.stdin?.on('error', () => {}) // EPIPE when it exits first: the callback reports it
@@ -182,6 +181,13 @@ export function spawnCli(command: string[], args: string[], o: { cwd?: string; c
   const refused = { stdin: pipe, stdout: pipe, stderr: pipe, kill: () => true, on: (event: string, f: (e: Error) => void) => (event === 'error' && setTimeout(() => f(why)), refused) }
   return refused as unknown as ReturnType<typeof spawn>
 }
+/** Whether the agent CLI `file` starts at all, by the rule execProgram goes on to the next file by; it is ended as it starts. */
+export const starts = (file: string, checkout?: string) =>
+  new Promise<boolean>((ok) => {
+    const child = spawnCli([file], ['--version'], { checkout })
+    child.on('spawn', () => (child.kill('SIGKILL'), ok(true)))
+    child.on('error', (e: Error) => ok(!unstartable(e)))
+  })
 /** `done` once an agent CLI has ended and all it wrote is read: at `close`. `exit` can come before the last output, when what
  *  still writes is a process a wrapper script left behind. One that holds the pipe open without ending gets EXIT_GRACE_MS
  *  from the exit, then it is ended and the pipes are closed here, so `close` always comes. */
@@ -206,7 +212,7 @@ function gitPath(s: string, prefix = ''): string {
   const q = /^"((?:[^"\\]|\\.)*)"/.exec(s)
   const bytes: number[] = []
   for (const [seg, e] of q?.[1].matchAll(/\\([0-7]{3}|.)|[^\\]+/g) ?? []) bytes.push(...(e === undefined ? new TextEncoder().encode(seg) : [/^[0-7]/.test(e) ? parseInt(e, 8) : (C_ESC[e] ?? e).charCodeAt(0)]))
-  const path = q ? new TextDecoder().decode(new Uint8Array(bytes)) : s.replace(/\t$/, '')
+  const path = q ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(new Uint8Array(bytes)) : s.replace(/\t$/, '')
   return prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path
 }
 /** The new path on a `diff --git a/x b/x` line: the quoted last name, else the bare one when both sides
@@ -293,13 +299,13 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
 export async function gitShow(cwd: string, ref: string, path: string): Promise<string> {
   const refs = ref.split('...')
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error('ref must be a plain git ref')
-  if (!isRepoPath(path)) throw new Error('path must be inside the repository')
+  if (!isTreePath(path)) throw new Error('path must be inside the repository')
   const at = refs.length === 2 ? (await run(cwd, ['merge-base', ...refs])).trim() : ref
-  const text = await new Promise<string | undefined>((resolve) => execProgram('git', ['-C', cwd, 'show', `${at}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => resolve(error ? undefined : stdout)))
-  if (text !== undefined) return text
+  const { error, text } = await new Promise<{ error: Error | null; text: string }>((resolve) => execProgram('git', ['-C', cwd, 'show', `${at}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, text) => resolve({ error, text })))
+  if (!error) return text
   // Not at that commit (an added file's base, a deleted file's head) has its own code; anything else is git failing.
   const listed = await run(cwd, ['ls-tree', '--name-only', at, '--', literal(path)]).catch(() => undefined)
-  throw new Error(listed?.trim() === '' ? coded('git.noPath', { path, ref }) : `${path} is not in ${ref}`)
+  throw new Error(listed?.trim() === '' ? coded('git.noPath', { path, ref }) : `git show failed: ${error.message}`)
 }
 
 /** The branch's own changes: from the merge base, so commits that landed on base since are not shown as reverted. */

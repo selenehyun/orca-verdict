@@ -106,10 +106,7 @@ export function panelModel(r: Review): PanelModel {
 /** Sections by what the person does. Inside one: verified first, then severity, then file and line. */
 function actionModel(r: Review): PanelModel {
   const rank = (f: Finding) => (f.confidence === 'plausible' ? 1 : 0)
-  const order = orderFindings(r)
-    .map((f, i) => ({ f, i }))
-    .sort((a, b) => rank(a.f) - rank(b.f) || a.i - b.i)
-    .map((x) => x.f)
+  const order = orderFindings(r).sort((a, b) => rank(a) - rank(b))
   const own = order.filter(needsDecision)
   const open = own.filter((f) => !f.decision)
   const section = (k: keyof typeof ACTION_LEVELS): SevSection => {

@@ -4,7 +4,7 @@
 import { CliProcess, type UsageListener } from './director'
 import { CodexProcess } from './agents'
 import type { Agent } from './agents'
-import { cliProblem, numbersOf, placeText, range } from './explainer'
+import { cliProblem, findingLines, numbersOf, placeText, range } from './explainer'
 import { coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 import type { ExplainAsk } from './explain'
 import { promptPath } from './pr-digest'
@@ -140,15 +140,11 @@ export function investigateArgs(model: string, effort: string, request?: string)
 }
 
 export function investigatePrompt(a: ExplainAsk): string {
-  const f = a.finding
   const at = a.stepId ? a.steps.findIndex((s) => s.id === a.stepId) : -1
   const step = at >= 0 ? a.steps[at] : undefined
   const where = step?.kind === 'code' ? placeText(step) : step?.kind === 'trace' ? step.hops.map(placeText).join(' → ') : step?.kind === 'claim' ? step.text : ''
   return [
-    `Finding ${f.id} [${f.severity}] head:${promptPath(f.file)} ${range(f.line, f.endLine)}: ${f.title}`,
-    `Claim: ${f.claim}`,
-    f.message && f.message !== f.claim ? `Message: ${f.message}` : '',
-    f.suggestion ? `Suggested fix: ${f.suggestion}` : '',
+    ...findingLines(a.finding),
     step ? `They asked at walkthrough step ${numbersOf(a.steps, at).join('')}: ${where}` : '',
     `Their request: "${a.text?.trim() ?? ''}"`,
     `Write the progress lines and "answer" in ${LANGUAGE_NAME[resolveLocale(a.locale)]}.`
@@ -200,9 +196,9 @@ export function toVerdict(raw: unknown): Omit<InvestigateResult, 'ms'> {
 /** As ExplainerOptions: `agent` picks the runner (codex: its sandbox's read-only mode, no gh, the web's index only). */
 export type InvestigatorOptions = { command: string[]; agent?: Agent; model: string; effort: string; totalMs?: number; onUsage?: UsageListener }
 
-/** Checks in flight, by request id; each is its own CLI process in the workspace. */
+/** One check, its own CLI process in the workspace. */
 export class Investigator {
-  private running = new Map<string, () => void>()
+  private stop?: () => void
   constructor(readonly opts: InvestigatorOptions) {}
 
   run(a: ExplainAsk, cwd: string, onProgress: (line: string) => void): Promise<InvestigateResult> {
@@ -219,12 +215,12 @@ export class Investigator {
         if (over) return
         over = true
         clearTimeout(timer)
-        this.running.delete(a.requestId)
+        this.stop = undefined
         proc.kill()
         resolve({ ...r, ms: since() })
       }
       const timer = setTimeout(() => end({ evidence: [], error: coded('live.timeout', { s: Math.round((this.opts.totalMs ?? INVESTIGATE_MS) / 1000) }) }), this.opts.totalMs ?? INVESTIGATE_MS)
-      this.running.set(a.requestId, () => end({ evidence: [], error: coded('live.cancelled') }))
+      this.stop = () => end({ evidence: [], error: coded('live.cancelled') })
       proc.send(
         investigatePrompt(a),
         (r) => {
@@ -239,13 +235,8 @@ export class Investigator {
     })
   }
 
-  cancel(requestId: string): boolean {
-    const stop = this.running.get(requestId)
-    stop?.()
-    return !!stop
-  }
-
-  close() {
-    for (const stop of [...this.running.values()]) stop()
+  /** Ends the check if it still runs; `run` answers that it was cancelled. */
+  cancel() {
+    this.stop?.()
   }
 }

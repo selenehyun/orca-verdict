@@ -259,8 +259,8 @@ export function guideFrame(
 const mac = () => /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '')
 /** The platform's shortcut modifier is down: Cmd on macOS, Ctrl elsewhere. */
 export const modKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (mac() ? e.metaKey : e.ctrlKey)
-/** A shortcut as this platform names it: ⌘ reads Ctrl+ off macOS. */
-export const keyLabel = (s: string) => (mac() ? s : s.replace(/⌘/g, 'Ctrl+'))
+/** A shortcut as this platform names it: ⌘ reads Ctrl+ and ⌥ Alt+ off macOS. */
+export const keyLabel = (s: string) => (mac() ? s : s.replace(/⌘/g, 'Ctrl+').replace(/⌥/g, 'Alt+'))
 /** `aria-keyshortcuts` for the modifier with Enter. */
 export const modEnter = () => (mac() ? 'Meta+Enter' : 'Control+Enter')
 /** While a popover, menu or dialog is open, keys are for it, never for the review behind, wherever the focus is (a redraw can

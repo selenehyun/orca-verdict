@@ -159,24 +159,33 @@ export function occurrences(files: ReviewFile[], word: string, side: Side): Plac
   return out
 }
 
-/** Words that open a block the way a method does: `if (x) {` defines nothing. Only that form: `const lock = …` and `async lock(k) {` are still found. */
-const CONTROL = new Set(['if', 'elif', 'for', 'foreach', 'while', 'until', 'unless', 'switch', 'catch', 'with', 'using', 'lock', 'fixed', 'synchronized'])
+/** Words that open a block the way a method does, in every language or in the files named: `if (x) {` defines nothing, but
+ *  `lock(key) {` does outside C#. Only that form: `const lock = …` and `async lock(k) {` are always found. */
+const CONTROL: [RegExp, string[]][] = [
+  [/(?:)/, ['if', 'elif', 'for', 'while', 'switch', 'catch']],
+  [/(?<!\.([cm]?[jt]sx?|vue|svelte|java|kts?|swift|dart|go|rs|astro|html?|g[jt]s))$/i, ['foreach', 'until', 'unless']], // also C++ (Qt), PHP, PowerShell, Perl
+  [/\.cs$/i, ['using', 'lock', 'fixed']],
+  [/\.(java|kts?|scala|groovy)$/i, ['synchronized']],
+  [/\.(kts?|groovy|[cm]?js)$/i, ['with']]
+]
 /** Where the identifier is declared in the diff (new side first), if it is. */
 export function definition(files: ReviewFile[], word: string): Place | undefined {
   if (!isIdent(word)) return undefined
   const w = escape(word)
-  const decl = [
+  const declIn = (path: string) => [
     new RegExp(`\\b(?:function\\*?|const|let|var|class|interface|type|enum|def|fn|func|struct)\\s+${w}(?![\\w$])`),
     // a method or a property holding a function: `  async name(a) {`, `name = (a) =>`, `name: function`
-    new RegExp(`^\\s*(?:(?:export|public|private|protected|static|async|readonly|override)\\s+)${CONTROL.has(word) ? '+' : '*'}${w}\\s*(?:<[^>]*>)?\\([^)]*\\)\\s*(?::[^{]+)?\\{\\s*$`),
+    new RegExp(`^\\s*(?:(?:export|public|private|protected|static|async|readonly|override)\\s+)${CONTROL.some(([files, words]) => files.test(path) && words.includes(word)) ? '+' : '*'}${w}\\s*(?:<[^>]*>)?\\([^)]*\\)\\s*(?::[^{]+)?\\{\\s*$`),
     new RegExp(`^\\s*(?:(?:export|public|private|protected|static|readonly)\\s+)*${w}\\s*[:=]\\s*(?:async\\s*)?(?:function\\b|\\([^)]*\\)\\s*=>)`)
   ]
   for (const side of ['new', 'old'] as const)
-    for (const f of files)
+    for (const f of files) {
+      const decl = declIn(f.path)
       for (const [line, text] of sideLines(f, side)) {
         const m = decl.map((re) => re.exec(text)).find(Boolean)
         if (m) return { path: f.path, side, line, col: text.search(new RegExp(`(?<![\\w$])${w}(?![\\w$])`)) + 1, len: word.length }
       }
+    }
   return undefined
 }
 
@@ -184,8 +193,14 @@ export function definition(files: ReviewFile[], word: string): Place | undefined
 export function refIn(text: string, files: ReviewFile[]): { path: string; line: number; endLine: number } | undefined {
   // Not the end of another name or of a path this review does not have (`./` aside). A letter of another script ends an ASCII
   // path's sentence (`은src/a.ts`) but is part of a name in that script.
+  // In an open `…` a name after a space is the end of another path written there (`my notes.md`); one with a folder is a path
+  // of its own after plain words, as in a command (`vitest src/a.ts`).
+  const partOf = (at: string, name: string) => {
+    const quotes = at.slice(at.lastIndexOf('\n') + 1).split('`')
+    return /\s$/.test(at) && quotes.length % 2 === 0 && (/[\\/]/.test(quotes.at(-1)!) || !name.includes('/') || !files.some((f) => f.path === name))
+  }
   const ends = (before: string, name: string) =>
-    before.endsWith(name) && !(/^[\w.]/.test(name) ? /[\w.\\/-]$/ : /[\p{L}\p{N}_.\\/-]$/u).test(before.slice(0, -name.length).replace(/(^|[^\w.\\/-])\.[\\/]$/, '$1'))
+    before.endsWith(name) && !partOf(before.slice(0, -name.length), name) && !(/^[\w.]/.test(name) ? /[\w.\\/-]$/ : /[\p{L}\p{N}_.\\/-]$/u).test(before.slice(0, -name.length).replace(/(^|[^\w.\\/-])\.[\\/]$/, '$1'))
   const longest = (names: { path: string; name: string }[]) => names.filter((x) => names.every((y) => y.name.length <= x.name.length))
   const whole = files.map(({ path }) => ({ path, name: path }))
   const parts = whole.flatMap(({ path }) => [...path.matchAll(/\//g)].map((x) => ({ path, name: path.slice(x.index + 1) })))

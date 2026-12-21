@@ -312,13 +312,23 @@ test('cues waiting for an event end on it; any click or key ends a hint', () => 
   assert.equal(r.cue, null)
   assert.deepEqual(r.ended.map((x) => `${x.cue.id}:${x.reason}`), ['hint:input'])
   assert.ok(h.drops.includes('next:input'))
-  const d = setup('active')
-  d.e.offer([cue('ring', 10, { id: 'dw', until: 'dwell', durationMs: 5000 })], 'director')
-  d.now()
-  d.e.user('dwell', 'btn.accept')
-  assert.equal(d.now().cue?.id, 'dw')
-  d.e.user('dwell', 'card')
-  assert.equal(d.now().cue, null)
+})
+
+test('a director plan whose first cue may not start leaves the rule remark its time', () => {
+  const s = setup('active')
+  s.e.offer([remark('rule', 'h', 'summary', '규칙이 한 말')], 'rule')
+  assert.equal(s.now().cue?.id, 'rule')
+  s.e.offer([{ ...remark('risk', 'h', 'risk', '다른 말'), target: { kind: 'element', id: 'card' } }], 'director') // a second remark this soon is refused
+  assert.equal(s.at(1900 - COALESCE_MS).cue?.id, 'rule')
+})
+
+test('a ring that takes the director’s longer caption stays long enough to read it', () => {
+  const s = setup('active')
+  const ring = (id: string, text: string) => cue('ring', 10, { id, text, durationMs: 300 })
+  s.e.offer([ring('rule', '짧음')], 'rule')
+  s.now()
+  s.e.offer([ring('dir', '다시 시도하는 조건이 응답 코드를 보지 않아서 5xx도 성공으로 끝나요')], 'director')
+  assert.equal(s.at(2000).cue?.text, '다시 시도하는 조건이 응답 코드를 보지 않아서 5xx도 성공으로 끝나요')
 })
 
 test('off shows nothing but a tutorial the person asked for; Esc cancels the tutorial', () => {

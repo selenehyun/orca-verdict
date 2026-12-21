@@ -189,7 +189,7 @@ flowchart LR
   E --> V[renderer.ts + anchors.ts]
 ```
 
-Each event gets the rules' cues at once; the director (when the CLI is there and the level's budget allows a cue) answers about a second later with a plan in the same catalog, which replaces them. Without the CLI, or signed out, the header says `커서: 규칙만` and the rules carry on. The director process starts when the review opens (one warm-up turn), restarts after 30 turns, and is asked only when the screen key changed; when a finding is focused it prefetches the hesitation plan.
+Each event gets the rules' cues at once; the director (when the CLI is there and the level's budget allows a cue) answers about a second later with a plan in the same catalog, which replaces them. Without the CLI, or signed out, the header says `커서: 규칙만` and the rules carry on. The director process starts when the review opens (one warm-up turn), restarts after 30 turns, ends when the cursor is turned off, the code changes or another review takes the tab (what was still on its way to it is not sent, or refused), and is asked only when the screen key changed; when a finding is focused it prefetches the hesitation plan.
 
 ### PR mode
 
@@ -239,7 +239,7 @@ The bottom bar's right side shows what this review's model calls cost so far (`�
 
 - Every model call is one `claude -p` turn; its stream-json `result` event carries the numbers. Measured on CLI 2.x: `total_cost_usd` and `modelUsage` add up over the process, while `usage`, `model_usage_since_last_result` (per model: `costUSD`, `inputTokens`, `outputTokens`, `cacheReadInputTokens`, `cacheCreationInputTokens`) and `duration_ms` are the turn's. The plugin reads the per-turn fields (`usageOf` in `src/cost.ts`), so a director process's tenth turn is not charged for the nine before it. A check may use a second model (the CLI summarizes WebFetch pages with Haiku); that shows as its own row.
 - On a Claude subscription the CLI reports the API list price: an estimate, not a bill. The tooltip says so.
-- Kept per person in `orca.storage` under `cost:<review id>` (review_create writes the id into the document; older files use a hash of the title and finding ids), never in the document, so the buffer stays clean. The editor tells the worker its key (`cost.bind`); the worker adds each call in one queue, so two editors on one review never lose a call and a call that ends after its editor closed still counts. Editors redraw from storage's `onDidChange`.
+- Kept per person in `orca.storage` under `cost:<review id>` (review_create writes the id into the document; older files use a hash of the title and finding ids), never in the document, so the buffer stays clean. Each request that calls a model carries the key of the review it was made for, and the worker adds the call there in one queue, so two editors on one review never lose a call and a call that ends after its editor closed still counts. Editors redraw from storage's `onDidChange`.
 - Agents may report their own spend: `usage: { costUsd?, inputTokens?, outputTokens?, cacheReadTokens?, cacheCreationTokens?, model?, durationMs? }` on `review_create` (리뷰 에이전트) and `review_attach_fix` (수정 에이전트, added up over calls), stored in the document as `agentUsage`.
 
 ### v4 reviews: what to do with each finding
@@ -376,7 +376,7 @@ A `decide` finding comes back `accepted` with `decision.choice`: fix it that way
 
 ```sh
 sh scripts/check.sh                # no symlinks, tsc, test, check, validate, release-entry, the stale bundle and README checks and smoke, once before pushing
-npx -p typescript tsc -p .
+npx -p typescript@7.1.2 tsc -p .
 orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
 orca plugin check . --json
 orca plugin validate . --json       # must show no warnings: src/validate.test.ts fails the tests otherwise

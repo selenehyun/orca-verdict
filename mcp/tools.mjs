@@ -647,6 +647,8 @@ var en = {
   "skills.run": "Run ({n})",
   "skills.waitFocus": "Goes on once you open the {workspace} workspace",
   "skills.running": "Skills are still running",
+  "skills.otherReview": "The tab shows another review or file now, so the skills were not sent",
+  "skills.askedBefore": "The agent was asked for its skill list a moment ago. Refresh to ask again.",
   "skills.noSession": "No agent session is open. Open the agent first and it sends its skill list.",
   "skills.sent": "Sent {name} to {agent}",
   "skills.cancel": "Cancel the rest",
@@ -1303,6 +1305,8 @@ var es = {
   "skills.run": "Ejecutar ({n})",
   "skills.waitFocus": "Contin\xFAa cuando abras el espacio de trabajo {workspace}",
   "skills.running": "Las habilidades siguen ejecut\xE1ndose",
+  "skills.otherReview": "La pesta\xF1a muestra ahora otra revisi\xF3n u otro archivo, as\xED que no se enviaron las habilidades",
+  "skills.askedBefore": "Ya se pidi\xF3 la lista de habilidades al agente hace un momento. Actualiza para pedirla de nuevo.",
   "skills.noSession": "No hay ninguna sesi\xF3n de agente abierta. Abre el agente primero y enviar\xE1 su lista de habilidades.",
   "skills.sent": "{name} enviado a {agent}",
   "skills.cancel": "Cancelar el resto",
@@ -1959,6 +1963,8 @@ var fr = {
   "skills.run": "Lancer ({n})",
   "skills.waitFocus": "Reprend quand vous ouvrez l'espace de travail {workspace}",
   "skills.running": "Des comp\xE9tences sont en cours",
+  "skills.otherReview": "L'onglet affiche maintenant une autre revue ou un autre fichier : les comp\xE9tences n'ont pas \xE9t\xE9 envoy\xE9es",
+  "skills.askedBefore": "La liste des comp\xE9tences vient d'\xEAtre demand\xE9e \xE0 l'agent. Actualisez pour la redemander.",
   "skills.noSession": "Aucune session d'agent ouverte. Ouvrez d'abord l'agent : il enverra sa liste de comp\xE9tences.",
   "skills.sent": "{name} envoy\xE9 \xE0 {agent}",
   "skills.cancel": "Annuler le reste",
@@ -2615,6 +2621,8 @@ var ja = {
   "skills.run": "\u5B9F\u884C ({n}\u4EF6)",
   "skills.waitFocus": "{workspace} \u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u958B\u304F\u3068\u7D9A\u3051\u307E\u3059",
   "skills.running": "\u30B9\u30AD\u30EB\u3092\u5B9F\u884C\u4E2D\u3067\u3059",
+  "skills.otherReview": "\u30BF\u30D6\u306B\u306F\u73FE\u5728\u3001\u5225\u306E\u30EC\u30D3\u30E5\u30FC\u307E\u305F\u306F\u5225\u306E\u30D5\u30A1\u30A4\u30EB\u304C\u8868\u793A\u3055\u308C\u3066\u3044\u308B\u305F\u3081\u3001\u30B9\u30AD\u30EB\u3092\u9001\u4FE1\u3057\u3066\u3044\u307E\u305B\u3093",
+  "skills.askedBefore": "\u30B9\u30AD\u30EB\u4E00\u89A7\u306F\u5C11\u3057\u524D\u306B\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u4F9D\u983C\u6E08\u307F\u3067\u3059\u3002\u66F4\u65B0\u3059\u308B\u3068\u3082\u3046\u4E00\u5EA6\u4F9D\u983C\u3057\u307E\u3059\u3002",
   "skills.noSession": "\u958B\u3044\u3066\u3044\u308B\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30BB\u30C3\u30B7\u30E7\u30F3\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u5148\u306B\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3092\u958B\u304F\u3068\u30B9\u30AD\u30EB\u4E00\u89A7\u304C\u5C4A\u304D\u307E\u3059\u3002",
   "skills.sent": "{agent} \u306B {name} \u3092\u9001\u308A\u307E\u3057\u305F",
   "skills.cancel": "\u6B8B\u308A\u3092\u53D6\u308A\u6D88\u3059",
@@ -3271,6 +3279,8 @@ var ko = {
   "skills.run": "\uC2E4\uD589 ({n}\uAC1C)",
   "skills.waitFocus": "{workspace} \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uC5F4\uBA74 \uC774\uC5B4\uC11C \uD574\uC694",
   "skills.running": "\uC2A4\uD0AC\uC744 \uC2E4\uD589\uD558\uB294 \uC911\uC774\uC5D0\uC694",
+  "skills.otherReview": "\uD0ED\uC5D0 \uC774\uC81C \uB2E4\uB978 \uB9AC\uBDF0\uB098 \uD30C\uC77C\uC774 \uC788\uC5B4\uC11C \uC2A4\uD0AC\uC744 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC5B4\uC694",
+  "skills.askedBefore": "\uC870\uAE08 \uC804\uC5D0 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC2A4\uD0AC \uBAA9\uB85D\uC744 \uC694\uCCAD\uD588\uC5B4\uC694. \uC0C8\uB85C\uACE0\uCE68\uD558\uBA74 \uB2E4\uC2DC \uC694\uCCAD\uD574\uC694.",
   "skills.noSession": "\uC5F4\uB9B0 \uC5D0\uC774\uC804\uD2B8 \uC138\uC158\uC774 \uC5C6\uC5B4\uC694. \uC5D0\uC774\uC804\uD2B8\uB97C \uBA3C\uC800 \uC5F4\uBA74 \uC2A4\uD0AC \uBAA9\uB85D\uC744 \uBCF4\uB0B4\uC694.",
   "skills.sent": "{agent}\uC5D0\uAC8C {name}\uC744(\uB97C) \uBCF4\uB0C8\uC5B4\uC694",
   "skills.cancel": "\uB0A8\uC740 \uC2A4\uD0AC \uCDE8\uC18C",
@@ -3927,6 +3937,8 @@ var pt = {
   "skills.run": "Executar ({n})",
   "skills.waitFocus": "Continua quando voc\xEA abrir o espa\xE7o de trabalho {workspace}",
   "skills.running": "As habilidades ainda est\xE3o em execu\xE7\xE3o",
+  "skills.otherReview": "A aba mostra agora outra revis\xE3o ou outro arquivo, ent\xE3o as habilidades n\xE3o foram enviadas",
+  "skills.askedBefore": "A lista de habilidades foi pedida ao agente h\xE1 pouco. Atualize para pedir de novo.",
   "skills.noSession": "Nenhuma sess\xE3o de agente aberta. Abra o agente primeiro e ele enviar\xE1 a lista de habilidades.",
   "skills.sent": "{name} enviado para {agent}",
   "skills.cancel": "Cancelar o restante",
@@ -4583,6 +4595,8 @@ var zh = {
   "skills.run": "\u8FD0\u884C\uFF08{n} \u4E2A\uFF09",
   "skills.waitFocus": "\u6253\u5F00 {workspace} \u5DE5\u4F5C\u533A\u540E\u7EE7\u7EED",
   "skills.running": "\u6280\u80FD\u4ECD\u5728\u8FD0\u884C",
+  "skills.otherReview": "\u6807\u7B7E\u9875\u73B0\u5728\u663E\u793A\u7684\u662F\u53E6\u4E00\u4EFD\u8BC4\u5BA1\u6216\u6587\u4EF6\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u6280\u80FD",
+  "skills.askedBefore": "\u521A\u521A\u5DF2\u5411\u667A\u80FD\u4F53\u8BF7\u6C42\u6280\u80FD\u5217\u8868\u3002\u5237\u65B0\u53EF\u518D\u6B21\u8BF7\u6C42\u3002",
   "skills.noSession": "\u6CA1\u6709\u6253\u5F00\u7684\u667A\u80FD\u4F53\u4F1A\u8BDD\u3002\u5148\u6253\u5F00\u667A\u80FD\u4F53\uFF0C\u5B83\u4F1A\u53D1\u9001\u6280\u80FD\u5217\u8868\u3002",
   "skills.sent": "\u5DF2\u5C06 {name} \u53D1\u9001\u7ED9 {agent}",
   "skills.cancel": "\u53D6\u6D88\u5176\u4F59",
@@ -4857,6 +4871,7 @@ var bothSides = (f) => {
 var REQUEST_KINDS = ["more", "trace", "question"];
 var ANSWER_CHOICES = ["why", "path", "fix", "more"];
 var isRepoPath = (v) => typeof v === "string" && v.trim() !== "" && !/^[\\/]|^[A-Za-z]:/.test(v) && !v.split(/[\\/]/).includes("..") && !v.includes("\0");
+var isTreePath = (v) => typeof v === "string" && isRepoPath(v.replace(/^\\+/, ""));
 var isRepoSlug = (owner, repo) => typeof owner === "string" && /^[A-Za-z0-9_-]+$/.test(owner) && typeof repo === "string" && /^[A-Za-z0-9._-]+$/.test(repo) && repo !== "." && repo !== "..";
 var unconfirmedOf = (o) => o.unconfirmed === true ? { unconfirmed: true } : {};
 var MAX_ERRORS = 20;
@@ -5050,7 +5065,7 @@ function parseReview(text2) {
           }
         }
       }
-      const explain = f.explain === void 0 ? void 0 : parseExplain(f.explain, `${at2}.explain`, err, (m) => repaired.push(m));
+      const explain = f.explain === void 0 ? void 0 : parseExplain(f.explain, `${at2}.explain`, err, (m) => repaired.push(m), (path) => newLines.has(path));
       const undoneAt = str2(f, "undoneAt", at2, true);
       const v4 = parseV4(f, at2, err);
       if (id && file && isLineNo(line) && ftitle && message !== void 0)
@@ -5277,12 +5292,12 @@ function parseThread(raw, at2, err) {
   return out;
 }
 function parseExplain(raw, at2, err, fix = () => {
-}) {
+}, shown = () => false) {
   if (!isObj3(raw)) return err(`${at2}: expected { steps, requests }`), void 0;
   const list = (key) => raw[key] === void 0 ? [] : Array.isArray(raw[key]) ? raw[key] : (err(`${at2}.${key}: expected an array`), []);
   const place = (o, pat) => {
     const bad = (m) => (err(`${pat}${m}`), void 0);
-    if (!isRepoPath(o.path)) return bad(".path: expected a path inside the repository");
+    if (!isRepoPath(o.path) && !(isTreePath(o.path) && shown(o.path))) return bad(".path: expected a path inside the repository");
     if (!oneOf(REFS, o.ref)) return bad('.ref: expected "base" or "head"');
     if (!isLineNo(o.line)) return bad(".line: expected a positive integer");
     if (o.endLine !== void 0 && (!isLineNo(o.endLine) || o.endLine < o.line)) return bad(".endLine: expected an integer >= line");
@@ -5633,21 +5648,21 @@ function* programs(name, path, more, tops) {
     }
   }
 }
+var unstartable = (e) => !!e && !!e.syscall?.startsWith("spawn") && !["EAGAIN", "EMFILE", "ENFILE", "ENOMEM", "E2BIG"].includes(String(e.code));
 var pathOr = (path) => path ?? (WIN ? "" : "/usr/bin:/bin");
 function execProgram(name, args, options, done, stdin) {
   const avoid = [fullPath(options.cwd ?? "."), ...args[0] === "-C" && args[1] ? [fullPath(options.cwd ?? ".", args[1])] : []];
   const tops = checkoutsOf(avoid);
   const files = isAbsolute(name) ? [name].filter((f) => fits(f, tops)).values() : programs(name, pathOr((options.env ?? process.env).PATH), [], tops);
   const env = envFor(tops, options.env);
-  const unstartable = (e) => !!e && !!e.syscall?.startsWith("spawn") && !["EAGAIN", "EMFILE", "ENFILE", "ENOMEM", "E2BIG"].includes(String(e.code));
   const start = (failed) => {
     const file = files.next().value;
-    if (!file) return void done(Object.assign(failed ?? new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
+    if (!file) return void done(failed ?? Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
     let child;
     try {
-      child = execFile(file, args, { ...options, env }, (e, out, err) => unstartable(e) ? start(e) : done(e, out, err));
+      child = execFile(file, args, { ...options, env }, (e, out, err) => unstartable(e) ? start(failed ?? e) : done(e, out, err));
     } catch (e) {
-      return unstartable(e) ? start(e) : void done(e, "", "");
+      return unstartable(e) ? start(failed ?? e) : void done(e, "", "");
     }
     if (stdin !== void 0) {
       child.stdin?.on("error", () => {
@@ -5664,7 +5679,7 @@ function gitPath(s, prefix = "") {
   const q = /^"((?:[^"\\]|\\.)*)"/.exec(s);
   const bytes2 = [];
   for (const [seg, e] of q?.[1].matchAll(/\\([0-7]{3}|.)|[^\\]+/g) ?? []) bytes2.push(...e === void 0 ? new TextEncoder().encode(seg) : [/^[0-7]/.test(e) ? parseInt(e, 8) : (C_ESC[e] ?? e).charCodeAt(0)]);
-  const path = q ? new TextDecoder().decode(new Uint8Array(bytes2)) : s.replace(/\t$/, "");
+  const path = q ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(new Uint8Array(bytes2)) : s.replace(/\t$/, "");
   return prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path;
 }
 function headerPath(rest) {
@@ -5741,12 +5756,12 @@ function parseUnifiedDiff(diff) {
 async function gitShow(cwd, ref, path) {
   const refs = ref.split("...");
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error("ref must be a plain git ref");
-  if (!isRepoPath(path)) throw new Error("path must be inside the repository");
+  if (!isTreePath(path)) throw new Error("path must be inside the repository");
   const at2 = refs.length === 2 ? (await run(cwd, ["merge-base", ...refs])).trim() : ref;
-  const text2 = await new Promise((resolve3) => execProgram("git", ["-C", cwd, "show", `${at2}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => resolve3(error ? void 0 : stdout)));
-  if (text2 !== void 0) return text2;
+  const { error, text: text2 } = await new Promise((resolve3) => execProgram("git", ["-C", cwd, "show", `${at2}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error2, text3) => resolve3({ error: error2, text: text3 })));
+  if (!error) return text2;
   const listed = await run(cwd, ["ls-tree", "--name-only", at2, "--", literal2(path)]).catch(() => void 0);
-  throw new Error(listed?.trim() === "" ? coded("git.noPath", { path, ref }) : `${path} is not in ${ref}`);
+  throw new Error(listed?.trim() === "" ? coded("git.noPath", { path, ref }) : `git show failed: ${error.message}`);
 }
 function gitDiff(cwd, base, head) {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error("base and head must be plain git refs"));
@@ -5808,7 +5823,7 @@ var PLAN_SCHEMA = {
           target: { type: "string" },
           text: { type: "string" },
           durationMs: { type: "integer" },
-          until: { type: "string", enum: ["time", "click", "key", "input", "scroll", "dwell"] },
+          until: { type: "string", enum: ["time", "click", "key", "input", "scroll"] },
           arrive: { type: "string", enum: ["", ...ARRIVES] }
         },
         required: ["form", "target", "text", "durationMs", "until", "arrive"],

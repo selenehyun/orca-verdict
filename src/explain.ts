@@ -60,11 +60,12 @@ export function verifyPlace(p: Pick<CodePlace, 'path' | 'ref' | 'line' | 'endLin
   // Matching text at a guessed line may be another function's (src/gh-model.ts place).
   const matched: Check = p.unconfirmed ? { ok: false, reason: coded('check.unconfirmed') } : { ok: true }
   if (p.snippet === undefined) return matched
-  const bare = codeLine // no \r, and a control character as the prompt showed it, which a quote may copy
+  const bare = (l: string) => l.replace(/\r$/, '')
   // Every line of it counts, a blank or whitespace-only one too; only the line ending after its last line is not one.
   const want = p.snippet.replace(/\r?\n$/, '').split('\n').map(bare)
-  const got = lines.slice(p.line - 1, p.line - 1 + Math.max(want.length, end - p.line + 1)).map(bare)
-  return want.join('\n') === got.join('\n') ? matched : { ok: false, reason: coded('check.mismatch', { line: p.line }) }
+  const got = lines.slice(p.line - 1, p.line - 1 + Math.max(want.length, end - p.line + 1))
+  // As written, or with a control character as the prompt showed it, which a quote may copy; never a real one for the file's own `\u001b`.
+  return want.length === got.length && got.every((l, i) => want[i] === bare(l) || want[i] === codeLine(l)) ? matched : { ok: false, reason: coded('check.mismatch', { line: p.line }) }
 }
 
 // ---- "이해 안 됨", answered on the spot (src/explainer.ts runs the model in the worker) ----

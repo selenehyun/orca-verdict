@@ -25,18 +25,23 @@ const GH_PATHS = process.platform === 'win32' ? ['gh'] : ['gh', '/opt/homebrew/b
 /** Runs `gh` (on PATH, then where Homebrew puts it: Orca started from the Dock has a short PATH). */
 export function ghExec(cwd?: string, timeout = 60_000): Exec {
   const once = (bin: string, args: string[], stdin?: string) =>
-    new Promise<ExecResult>((resolve) => {
+    new Promise<ExecResult & { failed?: string }>((resolve) => {
       execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
         const code = (error as { code?: unknown } | null)?.code
-        resolve({ code: typeof code === 'number' ? code : error ? -1 : 0, stdout: String(stdout), stderr: String(stderr), ...(code === 'ENOENT' ? { missing: true } : {}) })
+        const failed = (error as { syscall?: string } | null)?.syscall?.startsWith('spawn') ? error!.message : undefined // gh is there and did not start
+        resolve({ code: typeof code === 'number' ? code : error ? -1 : 0, stdout: String(stdout), stderr: String(stderr), ...(code === 'ENOENT' && !failed ? { missing: true } : {}), ...(failed ? { failed } : {}) })
       }, stdin ?? '')
     })
   // PATH first on every call (no cache): a gh put on PATH later wins over Homebrew's at once.
   return async (args, stdin) => {
+    let failed: string | undefined
     for (const bin of GH_PATHS) {
       const r = await once(bin, args, stdin)
-      if (!r.missing) return r
+      if (!r.missing && !r.failed) return r
+      failed ??= r.failed
     }
+    // Installed, but none of them starts (no right to run it): that, not "isn't installed". Nothing was sent, a write neither.
+    if (failed) throw new GhError('network', failed)
     return { code: -1, stdout: '', stderr: '', missing: true }
   }
 }

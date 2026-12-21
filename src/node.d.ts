@@ -16,6 +16,7 @@ declare module 'node:child_process' {
     stdout: { setEncoding(encoding: 'utf8'): void; destroy(): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
     stderr: { setEncoding(encoding: 'utf8'): void; destroy(): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
     on(event: 'exit' | 'close', fn: (code: number | null) => void): void
+    on(event: 'spawn', fn: () => void): void
     on(event: 'error', fn: (error: Error) => void): void
     kill: (signal?: 'SIGKILL') => boolean
     pid?: number
@@ -99,4 +100,5 @@ declare var process: {
   stdout: { write(chunk: string): boolean }
   stderr: { write(chunk: string): boolean }
   exitCode?: number
+  getActiveResourcesInfo(): string[]
 }

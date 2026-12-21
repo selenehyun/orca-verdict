@@ -31,6 +31,7 @@ async function realDirector() {
   const { Director, findCli } = await import(join(OUT, 'rd', 'director.mjs'))
   const { validateWarm } = await import(join(OUT, 'rd', 'pr-prompt.mjs'))
   let d = null
+  let usage
   let status = null
   let warming = null
   return {
@@ -39,9 +40,10 @@ async function realDirector() {
       // Never one inside this checkout: the harness runs in it.
       const cli = await findCli(undefined, process.env, 'claude', root)
       if (!cli) throw new Error('REAL_DIRECTOR: no claude CLI outside this checkout')
-      d = new Director({ command: [cli], model: process.env.MODEL ?? 'claude-haiku-5-5', effort: 'low', brief, onUsage: (u, w) => console.log('USAGE', w ? 'warm' : 'turn', JSON.stringify(u)) })
+      d = new Director({ command: [cli], model: process.env.MODEL ?? 'claude-haiku-5-5', effort: 'low', brief })
+      usage = (u, w) => console.log('USAGE', w ? 'warm' : 'turn', JSON.stringify(u))
       const t0 = performance.now()
-      await d.start()
+      await d.start(usage)
       console.log('DIRECTOR warm in', Math.round(performance.now() - t0), 'ms')
       const settle = () => (status = { available: !d.unavailable, model: 'real', effort: 'low', trace: 'on', ...(d.unavailable ? { reason: d.unavailable } : {}), ...(brief.pr ? { prWarm: d.prWarm ?? validateWarm(undefined, brief.pr) } : {}) })
       settle()
@@ -52,7 +54,7 @@ async function realDirector() {
       return status
     },
     async plan({ screen, key, prefetch }) {
-      const r = await d.plan(screen, key, prefetch === true)
+      const r = await d.plan(screen, key, prefetch === true, usage)
       console.log('PLAN', screen.event.kind, r.source, r.ms, 'ms', JSON.stringify(r.cues.map((c) => [c.form, c.kind, c.text, c.detail])), r.dropped.length ? 'dropped ' + r.dropped.join('; ') : '')
       const { raw: _raw, ...out } = r
       return out
@@ -305,6 +307,8 @@ if (process.argv[5] === 'finding-ask') {
   assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
   process.exit(0)
 }
+// GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
+// verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
 if (process.argv[5] === 'gh') {
   const fs = await import('node:fs')
   const scene = process.argv[6]
@@ -1120,6 +1124,208 @@ if (process.argv[5] === 'popup') {
   await key('Escape', 'Escape')
   // The cursor off (check.sh runs this scene so): no paid director call, whatever happened above.
   if (level === 'off') check(!(await ev('window.__opens ?? 0')), 'with the cursor off no director opens')
+  // The code changes while a big brief still crosses in pieces: that opening ends, so nothing of it comes after the close.
+  await ev(`(() => {
+    const H = window.__handlers
+    const calls = (window.__calls = [])
+    const texts = (window.__texts = {})
+    H['upload.part'] = async ({ token, text }) => (await new Promise((ok) => setTimeout(ok, 300)), (token ??= 'u' + Object.keys(texts).length), (texts[token] = (texts[token] ?? '') + text), { token })
+    H['director.open'] = async (x) => (calls.push('open ' + (x.upload ? JSON.parse(texts[x.upload]) : x).brief.code), { available: true, model: 'stub', effort: 'low' })
+    H['director.close'] = async () => (calls.push('close'), { ok: true })
+    H['director.plan'] = () => new Promise((ok) => (window.__answer = ok))
+    window.__head = (headSha, message) => { const r = JSON.parse(window.__text); window.__replace(JSON.stringify({ ...r, repo: { ...r.repo, headSha }, findings: r.findings.map((f) => (message ? { ...f, message, claim: undefined, explain: undefined } : f)) })) }
+    window.__head('a'.repeat(40), 'x'.repeat(30_000))
+  })()`)
+  await sleep(800)
+  await ev('window.__calls.length = 0')
+  await press('[data-anchor="header.level"]')
+  await press('.ac-menu button:nth-of-type(3)') // normal
+  await sleep(500)
+  await ev(`window.__head('b'.repeat(40))`)
+  await sleep(5000)
+  const calls = async () => (await ev('window.__calls')).map((c) => c.replace(/(\w)\1{39}/, '$1')).join(', ')
+  check((await calls()) === 'close, open b', `only the new code's director opens, after the close: ${await calls()}`)
+  // A plan asked of the director before the change answers late: it says nothing about the one there now.
+  await press('[data-anchor="row.post-not-idempotent"]')
+  for (let i = 0; i < 20 && !(await ev('!!window.__answer')); i++) await sleep(500)
+  check(await ev('!!window.__answer'), 'a plan is asked')
+  await ev(`window.__late = window.__answer; window.__head('c'.repeat(40))`)
+  await sleep(4000)
+  await ev(`window.__late({ cues: [], dropped: [], source: 'fallback', ms: 1, reason: 'director not open' })`)
+  await sleep(3000)
+  check((await calls()) === 'close, open b, close, open c', `a late answer of the ended director opens nothing: ${await calls()}`)
+  // The cursor turned off while a brief still crosses in pieces ends that opening.
+  await ev(`window.__calls.length = 0; window.__head('d'.repeat(40))`)
+  await sleep(300)
+  await press('[data-anchor="header.level"]')
+  await press('.ac-menu button:nth-of-type(1)') // off
+  await sleep(4000)
+  check((await calls()) === 'close, close', `turned off during the upload, nothing opens: ${await calls()}`)
+  // Orca refuses a close, and a plan, for too many messages: the close goes again and is older than the open that overtook it; the
+  // plan of the ended director does not go again.
+  await ev(`(() => {
+    const H = window.__handlers
+    const limited = (ms) => Object.assign(new Error('rate limited'), { code: 'rate_limited', retryAfterMs: ms })
+    const opened = H['director.open']
+    window.__turns = []
+    H['director.open'] = (x) => (window.__turns.push('open'), opened(x))
+    H['director.close'] = async ({ turn }) => { window.__turns.push('close ' + turn[1]); if (window.__turns.filter((c) => c === 'close ' + turn[1]).length === 1) throw limited(6000); return { ok: true } }
+    H['director.plan'] = async ({ turn }) => { window.__turns.push('plan ' + turn[1]); throw limited(2500) }
+  })()`)
+  await press('[data-anchor="header.level"]')
+  await press('.ac-menu button:nth-of-type(3)')
+  await sleep(4000)
+  await press('[data-anchor="row.post-not-idempotent"]')
+  const turns = async () => (await ev('window.__turns'))
+  for (let i = 0; i < 40 && !(await turns()).some((c) => c.startsWith('plan')); i++) await sleep(250)
+  const planned = (await turns()).find((c) => c.startsWith('plan'))
+  check(!!planned, 'a plan is asked of the reopened director')
+  const tries = (await turns()).filter((c) => c === planned).length
+  await ev(`window.__head('e'.repeat(40))`)
+  await sleep(8000)
+  const after = await turns()
+  check(after.filter((c) => c === planned).length === tries, `a refused plan ends with its director: ${after.join(', ')}`)
+  const closes = after.filter((c) => c.startsWith('close'))
+  check(closes.length === 2 && closes[0] === closes[1] && after.lastIndexOf('open') > after.indexOf(closes[0]) && after.lastIndexOf(closes[0]) > after.lastIndexOf('open'), `a refused close is sent again, as the older one: ${after.join(', ')}`)
+  // 리뷰 스킬: a list and its running mark belong to the workspace they were asked for.
+  await ev(`(() => {
+    const H = window.__handlers
+    window.__lists = []
+    H['skills.scan'] = async () => ({ list: [] })
+    H['skills.list'] = () => new Promise((ok) => window.__lists.push((name) => ok({ agent: 'claude', list: [{ name, description: '' }] })))
+    window.__bindTo = (ws) => { H['review.bind'] = async () => ({ workspacePath: ws, file: ws + '/r${REVIEW_EXT}' }); window.__pon['review.rebind'].forEach((f) => f()) }
+  })()`)
+  // A skill pressed before the tab's first bind has found its file goes to that file: it is the same review.
+  await ev(`(async () => {
+    const H = window.__handlers
+    window.__attachWas = H['agent.attach']
+    window.__typed = []
+    H['skills.run'] = async () => (window.__typed.push('run'), { agent: 'claude', terminalId: 't1' })
+    H['agent.attach'] = ({ start }) => (start ? new Promise((ok) => (window.__attach = () => ok({ workspace: { id: 'ws1', name: 'z' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } }))) : window.__attachWas())
+    await orca.storage.set('skills:/ws/z', { claude: { at: '2026-12-19T09:00:00Z', list: [{ name: 'early', description: '' }] } })
+    const r = JSON.parse(window.__text)
+    window.__replace(JSON.stringify({ ...r, repo: { ...r.repo, workspacePath: '/ws/z' } }))
+  })()`)
+  await sleep(500)
+  await press('.skills-btn')
+  await sleep(300)
+  await press('.skills-list label')
+  await press('.skills-pop button.primary')
+  await ev(`window.__bindTo('/ws/z')`)
+  await sleep(500)
+  await ev('window.__attach()')
+  await sleep(800)
+  check((await ev('window.__typed.join()')) === 'run', `a skill pressed before the first bind is sent once bound: ${await ev('window.__typed.join()')}`)
+  await ev(`window.__handlers['agent.attach'] = window.__attachWas; window.__lists.length = 0; window.__bindTo('/ws/a')`)
+  await sleep(1500)
+  await ev(`window.__bindTo('/ws/b')`)
+  await sleep(800)
+  check((await ev('window.__lists.length')) === 2, 'the second workspace asks for its own list while the first is on its way')
+  await ev(`window.__lists[0]('only-a')`)
+  await sleep(300)
+  await press('.skills-btn')
+  const listed = () => ev(`[...document.querySelectorAll('.skills-name')].map((e) => e.textContent).join()`)
+  check((await listed()) === '' && (await ev(`!!document.querySelector('.skills-pop .spin')`)), `the first one's answer is not the second's: ${await listed()}`)
+  await ev(`window.__lists[1]('code-review')`)
+  await sleep(300)
+  const kept = await ev(`Promise.all(['a', 'b'].map((ws) => orca.storage.get('skills:/ws/' + ws))).then((v) => v.map((x) => x?.claude?.list.map((s) => s.name).join()).join(' / '))`)
+  check((await listed()) === 'code-review' && kept === 'only-a / code-review', `each workspace keeps its own list: ${await listed()}, ${kept}`)
+  // What types into the session goes for the review it was pressed on, or not at all: another one comes while the session opens,
+  // or between a refused try and the next.
+  await ev(`(() => {
+    const H = window.__handlers
+    window.__typed = []
+    window.__other = (id) => window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id, title: 'Other ' + id }))
+    H['agent.attach'] = () => new Promise((ok) => (window.__attach = () => ok({ workspace: { id: 'ws1', name: 'b' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })))
+    H['skills.run'] = async () => (window.__typed.push('run'), { agent: 'claude', terminalId: 't1' })
+    H['skills.ask'] = async ({ force }) => {
+      if (!force) return new Promise((_, fail) => setTimeout(() => fail(new Error('not now')), 2000))
+      window.__typed.push('ask')
+      window.__other('other-review-2')
+      throw new Error('\\u2063i18n:handoff.notThisFile{"files":"x"}')
+    }
+  })()`)
+  await press('.skills-list label')
+  await press('.skills-pop button.primary')
+  await ev(`window.__pressedOn = window.__text; window.__other('other-review-1')`)
+  await sleep(300)
+  await ev('window.__attach()')
+  await sleep(800)
+  check((await ev('window.__typed.join()')) === '' && (await ev(`!document.body.textContent.includes('스킬을 보내지 않았어요') && !!document.querySelector('.skills-pop') && !document.querySelector('.skills-pop .fail-note, .skills-pop input:checked')`)), `the chosen skill is not sent for another review, whose popover and notices stay as they are: ${await ev('window.__typed.join()')}`)
+  await sleep(2000)
+  await press('.skills-head button') // refresh: refused as another review takes the file
+  await sleep(1500)
+  check((await ev('window.__typed.join()')) === 'ask', `an ask refused as another review came is not sent for that one: ${await ev('window.__typed.join()')}`)
+  // Back on the review the skill was pressed on: its tick and why it was not sent are there.
+  await ev(`window.__replace(window.__pressedOn)`)
+  await sleep(1000)
+  check(await ev(`!!document.querySelector('.skills-pop input:checked') && !!document.querySelector('.skills-pop .fail-note')?.textContent.includes('스킬을 보내지 않았어요')`), 'the tick and the refusal are kept with their review')
+  // Its run ends while another review is on screen: that one's popover stays open and nothing is said there.
+  await ev(`window.__handlers['skills.run'] = () => new Promise((ok) => (window.__ran = () => ok({ agent: 'claude', terminalId: 't1' })))`)
+  await press('.skills-pop .fail-note button')
+  await ev(`window.__handlers['skills.ask'] = async () => ({ skipped: true }); window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'other-review-2', title: 'Other 2', skills: undefined }))`)
+  await sleep(800)
+  check(await ev(`!!document.querySelector('.skills-pop') && !document.querySelector('.skills-pop .spin')`), 'a list ask that was skipped is not waited for')
+  await ev('window.__ran()')
+  await sleep(500)
+  check(await ev(`!!document.querySelector('.skills-pop') && !document.body.textContent.includes('code-review을(를) 보냈어요')`), 'a run that ends for another review leaves this popover and its notices alone')
+  // Another review in a tab whose bind was refused: its director is opened for its own ledger.
+  await ev(`(() => {
+    const H = window.__handlers
+    document.querySelector('.skills-btn').click() // keys reach the page again
+    window.__costs = []
+    const get = orca.storage.get
+    orca.storage.get = async (k) => (k === 'cost:other-review-3' && (await new Promise((ok) => setTimeout(ok, 6000))), get(k))
+    H['director.close'] = async () => ({ ok: true })
+    H['director.open'] = async (x) => (window.__costs.push((x.upload ? JSON.parse(window.__texts[x.upload]) : x).cost), { available: true, model: 'stub', effort: 'low' })
+    H['review.bind'] = async () => { throw new Error('\\u2063i18n:workspace.remote{"name":"feature","host":"ssh:devbox"}') }
+    window.__pon['review.rebind'].forEach((f) => f())
+  })()`)
+  await sleep(1000)
+  await ev(`(() => { const r = JSON.parse(window.__text); window.__costs.length = 0; window.__handlers['review.bind'] = async () => ({ workspacePath: '/ws/b', file: '/ws/b/r${REVIEW_EXT}' }); window.__replace(JSON.stringify({ ...r, id: 'other-review-3', title: 'Other 3', repo: { ...r.repo, headSha: 'f'.repeat(40) } })); document.activeElement.blur() })()`)
+  // The level changed while the new review still waits for storage opens its director; the draw after it opens no second one.
+  await key('l', 'KeyL')
+  await sleep(10_000) // its brief crosses in pieces
+  check((await ev('window.__costs.join()')) === 'cost:other-review-3', `the new review's director is booked on it: ${await ev('window.__costs.join()')}`)
+  await ev(`(() => { const r = JSON.parse(window.__text); window.__costs.length = 0; window.__replace(JSON.stringify({ ...r, id: 'without-head', repo: undefined })) })()`)
+  for (let i = 0; i < 40 && !(await ev('window.__costs.length')); i++) await sleep(250)
+  check((await ev('window.__costs.join()')) === 'cost:without-head', `a review without a head opens its director: ${await ev('window.__costs.join()')}`)
+  // Another review takes a PR's tab while its director waits for GitHub's facts, and storage is slow: the first one's never opens.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'orca', { configurable: true, set(v) {
+    Object.defineProperty(window, 'orca', { value: v, writable: true })
+    const H = window.__handlers, get = v.storage.get, load = H['gh.load']
+    window.__opened = []
+    const facts = new Promise((ok) => (window.__releaseFacts = ok))
+    H['gh.load'] = async (input) => {
+      await facts
+      const answer = await load(input)
+      answer.pr.body = 'Original PR description'
+      answer.first.viewed.items = [['src/cart.ts', 'VIEWED']]
+      return answer
+    }
+    H['director.open'] = async ({ brief, cost }) => (window.__opened.push(brief.title + ' ' + cost), window.__prBrief = brief.pr, { available: true, model: 'stub', effort: 'low' })
+    v.storage.get = async (k) => (k === 'cost:swapped' && (await new Promise((ok) => setTimeout(ok, 5000))), get(k))
+  } })` })
+  await cdp('Page.navigate', { url: `${site}/index.html?file=sandbox-pr1${REVIEW_EXT}&level=normal&mode=unified&gh=remote` })
+  for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('[data-anchor="header.level"]')`).catch(() => false)); i++) await sleep(250)
+  await sleep(1000)
+  await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'swapped', title: 'Swapped' }))`)
+  await sleep(13_000)
+  check((await ev('window.__opened.join()')) === 'Swapped cost:swapped', `only the review there now gets a director, on its own ledger: ${await ev('window.__opened.join()')}`)
+  await ev('window.__releaseFacts()')
+  for (let i = 0; i < 20 && !(await ev(`!!document.querySelector('[data-anchor="header.github"]')`)); i++) await sleep(250)
+  check(await ev(`!!document.querySelector('[data-anchor="header.github"]')`), 'the original PR facts are on screen')
+  const originalPr = await ev('JSON.parse(window.__text).github')
+  await ev(`window.__handlers['gh.load'] = () => new Promise(() => {})`)
+  for (const [id, github] of [
+    ['new-head', { ...originalPr, headSha: 'a'.repeat(40) }],
+    ['new-pr', { ...originalPr, number: 2, url: originalPr.url.replace(/1$/, '2') }]
+  ]) {
+    await ev(`window.__prBrief = null; window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: ${JSON.stringify(id)}, github: ${JSON.stringify(github)} }))`)
+    for (let i = 0; i < 32 && !(await ev('window.__prBrief')); i++) await sleep(250)
+    const brief = await ev('window.__prBrief')
+    check(brief?.url === github.url && brief.headSha === github.headSha && !brief.body && brief.files.every((f) => !f.viewed && f.threads === 0), `${id} opens without facts from the old snapshot`)
+  }
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's
