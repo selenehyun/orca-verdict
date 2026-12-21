@@ -2266,7 +2266,7 @@ async function legacySubmission(check) {
   })()`)
   check(await ev(`window.__backedUp?.sends?.length === 1`), 'restoring a failed submission keeps the disk recovery action and the unsaved draft')
 }
-async function noteSubmission(check, stale = false) {
+async function noteSubmission(check, stale) {
   bundle('src/format.ts', 'src/gh-model.ts')
   const { parseReview, textTag } = await import(join(OUT, 'rd', 'format.mjs'))
   const { diffSource } = await import(join(OUT, 'rd', 'gh-model.mjs'))
@@ -2290,14 +2290,31 @@ async function noteSubmission(check, stale = false) {
       const request = host.plugin.request
       host.plugin.request = async (name, args) => {
         if (name === 'review.bind') return { ...await request(name, args), diskTag: ${JSON.stringify(textTag(disk))} }
-        if (name === 'review.reload') { await new Promise((done) => setTimeout(done, 1500)); return { text: ${JSON.stringify(disk)} } }
+        if (name === 'review.reload') {
+          ${stale === 'refused' ? `return new Promise((_, reject) => { window.__denyReload = () => reject(new Error('Disk reload refused')) })` : `await new Promise((done) => setTimeout(done, 1500)); return { text: ${JSON.stringify(disk)} }`}
+        }
+        if (name === 'review.refreshDiff') {
+          const result = await request(name, args)
+          window.__hunksRead = result.files.some(f => f.hunks?.length)
+          return result
+        }
         return request(name, args)
       }
       Object.defineProperty(window, 'orca', { value: host, configurable: true, writable: true })
     } })` : ''}
   })()` })
-  await cdp('Page.navigate', { url: `${site}/index.html?file=sample${REVIEW_EXT}&level=off&mode=unified&home=1&persist=1${stale ? '' : '&nohunks=1'}` })
+  await cdp('Page.navigate', { url: `${site}/index.html?file=sample${REVIEW_EXT}&level=off&mode=unified&home=1&persist=1${stale === 'answer' ? '' : '&nohunks=1'}` })
   const restored = () => ev(`!!window.__doc?.review?.notes?.some(n => n.file === 'src/api/retry.ts' && n.line === 1 && n.text === 'Keep the first line of the retry options')`)
+  if (stale === 'refused') {
+    const gotDiff = () => ev('!!window.__denyReload && !!window.__hunksRead')
+    for (let i = 0; i < 40 && !(await gotDiff()); i++) await sleep(250)
+    check(await gotDiff(), 'diff reading can finish while disk reload is pending')
+    await ev('window.__denyReload()')
+    await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+    for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('.hintbar:has(code[title]) button')`)); i++) await sleep(250)
+    check(!(await restored()) && await ev(`!!document.querySelector('.hintbar:has(code[title]) button') && orca.storage.get(${JSON.stringify(key)}).then(Boolean)`), 'a refused disk reload keeps the submission for later recovery')
+    return
+  }
   for (let i = 0; i < 40 && !(await restored()); i++) await sleep(250)
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
   check(await restored(), 'a note on the same diff returns to its original line after hunks load')
@@ -2307,7 +2324,8 @@ if (process.argv[5] === 'legacy-submission') {
   const check = (ok, what) => { if (!ok) throw new Error(what); console.log('ok  ', what) }
   await legacySubmission(check)
   await noteSubmission(check)
-  await noteSubmission(check, true)
+  await noteSubmission(check, 'answer')
+  await noteSubmission(check, 'refused')
   process.exit(0)
 }
 // Popovers and late answers (node real.mjs quiet sample unified popup): with each popover and the cursor's menu open
@@ -2694,7 +2712,8 @@ if (process.argv[5] === 'popup') {
   }
   await legacySubmission(check)
   await noteSubmission(check)
-  await noteSubmission(check, true)
+  await noteSubmission(check, 'answer')
+  await noteSubmission(check, 'refused')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's
