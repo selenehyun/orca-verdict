@@ -354,16 +354,14 @@ if (process.argv[5] === 'monaco-icons') {
   await shot('diff')
   await ev(`document.querySelector('.file .monaco-diff-editor').closest('.file').scrollIntoView({ block: 'start' })`)
   await sleep(250)
-  await ev(`(async () => {
-    const { editor } = await import('../../vendor/monaco/monaco.js')
-    const visible = editor.getEditors().find(e => {
-      const node = e.getDomNode()
-      const bounds = node.getBoundingClientRect()
-      return node.closest('.editor.modified') && bounds.width > 0 && bounds.top >= 0 && bounds.top < innerHeight
-    })
-    visible.focus()
-    await visible.getAction('actions.find').run()
-  })()`)
+  const line = await ev(`[...document.querySelectorAll('.editor.modified .view-line')].map(e => {
+    const r = e.getBoundingClientRect()
+    return [r.left + 16, r.top + r.height / 2]
+  }).find(([x, y]) => document.elementFromPoint(x, y)?.closest('.editor.modified .view-line'))`)
+  await click(...line)
+  for (const type of ['rawKeyDown', 'keyUp']) {
+    await cdp('Input.dispatchKeyEvent', { type, key: 'f', code: 'KeyF', modifiers: process.platform === 'darwin' ? 4 : 2, windowsVirtualKeyCode: 70 })
+  }
   await sleep(500)
   const find = await read(['.find-widget .codicon-case-sensitive', '.find-widget .codicon-whole-word', '.find-widget .codicon-regex', '.find-widget .codicon-find-previous-match', '.find-widget .codicon-find-next-match', '.find-widget .codicon-widget-close'])
   await shot('find')
