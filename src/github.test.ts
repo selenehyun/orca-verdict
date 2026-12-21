@@ -31,6 +31,15 @@ const threadList = (nodes: unknown[]) => http(200, { data: { repository: { pullR
 /** A draft comment from its short name here, `id@updatedAt` (`=body`); after a `#`, the review's own body. */
 const draftNode = (name: string) => ({ id: name.split('@')[0], updatedAt: name.split(/[@=]/)[1], body: name.split('=')[1] ?? '' })
 const prNow = (p: PrMeta, comment?: unknown) => http(200, { data: { viewer: { login: p.viewer }, ...(comment ? { comment } : {}), repository: { pullRequest: { id: p.id, number: 7, url: p.url, title: 't', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: p.baseSha, baseRefName: p.baseRef, headRefOid: p.headSha, headRefName: 'b', reviews: { nodes: p.pending ? [{ id: p.pending.id, body: p.pending.mark?.split('#')[1] ?? '', commit: p.pending.commit ? { oid: p.pending.commit } : null, comments: { totalCount: p.pending.count, nodes: p.pending.mark?.split('#')[0] ? [draftNode(p.pending.mark.split('#')[0]!)] : [] } }] : [] } } } } })
+
+test('a superseded branch choice prevents opening a pending review for a new comment', async () => {
+  const { exec, calls } = fake((c) => c.query?.includes('reviewThreads') ? threadList([]) : prNow(pr))
+  const send = () => mutate(new GitHub(exec), ref, { viewer: pr.viewer, expectedHead: pr.headSha, diff: { head: pr.headSha, baseSha: pr.baseSha }, pending: null }, { op: 'thread', path: 'a.ts', body: 'review note' }, () => {
+    throw new GhError('changed', 'the branch PR choice')
+  })
+  await assert.rejects(send, /gh.err.changed/)
+  assert.deepEqual(calls.filter((c) => c.query?.startsWith('mutation')), [])
+})
 /** Sends `m` while GitHub is as `at` says (one list read changes it to `at.then`), from a screen that shows it so but
  *  for `seen`. `route` answers from the first write on; `calls` holds those, `reads` what was read before. */
 type At = { pr?: PrMeta; then?: PrMeta; comment?: { body: string; state: string } | null; threads?: unknown[]; reviews?: unknown[]; mergeBase?: string; /** The account a read after the write is made under. */ viewer?: string }

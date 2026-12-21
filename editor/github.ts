@@ -171,6 +171,7 @@ type Desk = {
   editFrom: string
   submitOpen: boolean
   submitEvent: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'
+  submitRevision: number
   /** The pending review (armKey) 폐기 was armed for: another one by the second press arms again, not discards. */
   discardArmed: string
   asked: Asked[]
@@ -186,7 +187,7 @@ type Desk = {
   /** Opened before the load said whose it was, and put together with the one that PR had (seat). */
   into?: Desk
 }
-const newDesk = (of: string): Desk => ({ of, drafts: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', discardArmed: '', asked: [], asking: new Set(), notice: '', held: new Map() })
+const newDesk = (of: string): Desk => ({ of, drafts: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', submitRevision: 0, discardArmed: '', asked: [], asking: new Set(), notice: '', held: new Map() })
 const nameOf = (x: Review): Named => ({ ...(x.id ? { id: x.id } : {}), title: x.title, findings: x.findings.map((f) => ({ id: f.id })) })
 /** The question cards of the review on screen; those of another round of its PR wait for that one. */
 const cards = () => desk.asked.filter((a) => r() && sameReview(a.review, r()!))
@@ -514,6 +515,10 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
   await refresh(true)
   if (!here() || !active()) return true
   if (diffSource(r()!) !== at) return false
+  const key = !r()?.github ? load?.key : undefined
+  const checkChoice = () => key ? orca.plugin.request('gh.checkChoice', { key }) : undefined
+  await checkChoice()
+  if (!here() || (key && load?.key !== key)) return true
   // Lines an outside write came without are read in first; unread here, the PR's own diff brings them, and each place still
   // moves from the diff it is on (held).
   await host.linesIn(here)
@@ -535,11 +540,13 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
   const { pr } = load
   const of = { github: { owner: pr.owner, repo: pr.repo, number: pr.number }, ...(review.repo ? { checkout: true as const } : {}) }
   // Checked after every read, right before each use: the same test the tab's outside writes go by (show).
-  const same = () => here() && diffSource(r()!) === diffSource(review)
+  const same = () => here() && (!key || key === load?.key) && diffSource(r()!) === diffSource(review)
   // A failed read counts by the same test: one made for a diff no longer shown says nothing of this one.
   const late = (e: unknown) => (same() ? Promise.reject(e) : undefined)
   const fresh = (await whole('gh.fresh', { ...of, keep: [...new Set([...usedPaths(review), ...boxPaths()])] }, LONG).catch(late))?.review
   if (!fresh || !same()) return false
+  await checkChoice()
+  if (!same()) return false
   const { asks } = carryReview(r()!, fresh, {}, held)
   // Unread, those places are marked unconfirmed instead.
   const { maps } = Object.keys(asks).length ? await whole('gh.lines', { ...of, asks }, LONG).catch((e: unknown) => (console.warn('places not read', e), { maps: {} })) : { maps: {} }
@@ -550,6 +557,8 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
   const { review: carried, changed, lost } = carryReview(now, fresh, maps, held)
   // With what the review holds added, the new diff may be more than a review file takes: the biggest files nothing is on go without their lines.
   const next = fitted(carried, boxPaths())
+  await checkChoice()
+  if (!same()) return false
   // A finding whose line the new diff no longer holds (its code gone, or its file) would sit on other code or
   // make the file unreadable: that round opens as its own file instead, as opening the PR again does, and this
   // one stays as it is. Lines something is on that do not fit the file: it stays too, and the person is told.
@@ -672,7 +681,7 @@ let sending: Promise<void> | undefined
 const cuts = new Map<string, number>()
 function redrawDraft(on: Desk, key: string) {
   if (on !== desk) return
-  const path = boxOf(key)?.path ?? threadOf(key)?.path
+  const path = boxOf(key)?.path ?? threadOf(key)?.path ?? on.asked.find((a) => key === `ask-more:${a.turns[0]?.id}`)?.path
   if (path) cuts.set(path, (cuts.get(path) ?? 0) + 1)
 }
 /** The one place a write leaves from. `from`: the desk its button was drawn for. */
@@ -702,6 +711,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const choice = choiceVersion
   const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
   const typed = draftKey && from.drafts.get(draftKey)
+  const verdictRevision = from.submitRevision
   // The diff's head only once the files are known to be that commit's.
   await ownCheck()
   const now = r()
@@ -719,18 +729,18 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     // Where the draft is now: another diff may have moved its box meanwhile, next to text already there (carryBoxes).
     const at = draftKey ? from.inflight : undefined
     const now = at ? from.drafts.get(at.key) : undefined
-    if (!at || now === typed) {
+    const keepVerdict = m.op === 'submit' && verdictRevision !== from.submitRevision
+    if (!at || (now === typed && !at.sent.includes('0'))) {
       if (at) dropSent(at.key, from)
-      done?.()
+      if (!keepVerdict) done?.()
     } else if (m.op === 'edit') from.editFrom = m.body // an edit replaces the whole comment: the box keeps all of it
-    else if (now) from.drafts.set(at.key, now.split('').filter((_, i) => at.sent[i] !== '1').join('').trim())
+    else if (now) from.drafts.set(at.key, now.split('').filter((_, i) => at.sent[i] !== '1').join(''))
     // On GitHub now: the box is drawn without it at once (sig), or what is typed while the PR is read would go on from the old text.
     if (draftKey) {
       from.inflight = undefined
       if (at) redrawDraft(from, at.key)
     }
-    // The review went out with its verdict: the next one starts at Comment, whatever was typed meanwhile.
-    if (m.op === 'submit') from.submitEvent = 'COMMENT'
+    if (m.op === 'submit' && !keepVerdict) from.submitEvent = 'COMMENT'
     if (m.op === 'viewed' && m.viewed) host.viewed?.()
     if (out.reconciled) host.flash(t('gh.reconciled'))
     // Viewed changes nothing the next write is checked against, so that one need not wait for it to show.
@@ -745,8 +755,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       status = 'error'
       error = from.notice
       from.notice = ''
-    }
-    else if (['gh.err.changed', 'gh.err.account', 'gh.err.notApplied'].includes(code ?? '')) await refresh(false)
+    } else if (['gh.err.changed', 'gh.err.account', 'gh.err.notApplied'].includes(code ?? '')) await refresh(false)
     if (code === 'gh.err.account' && from !== desk && from.of.split('@')[0] === desk.of.split('@')[0]) (desk.notice = from.notice), (from.notice = '') // the other account's desk is here now
   }
   from.inflight = undefined
@@ -781,8 +790,24 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
   if (!on.drafts.has(key) && initial) on.drafts.set(key, initial)
   const ta = h('textarea', { class: 'gh-input', rows: '3', placeholder, 'aria-label': placeholder, 'data-key': key, 'data-box': operation }) as HTMLTextAreaElement
   ta.value = on.drafts.get(key) ?? ''
+  let edit: { start: number; end: number; type: string } | undefined
+  ta.addEventListener('beforeinput', (e) => {
+    edit = { start: ta.selectionStart, end: ta.selectionEnd, type: e.inputType }
+  })
   ta.addEventListener('input', () => {
-    if (on.inflight?.key === key) on.inflight.sent = followSent(on.drafts.get(key) ?? '', ta.value, on.inflight.sent)
+    if (on.inflight?.key === key) {
+      const was = on.drafts.get(key) ?? ''
+      let range: [number, number] | undefined
+      if (edit) {
+        const { start, end, type } = edit
+        const removed = was.length - ta.value.length
+        if (['insertText', 'insertFromPaste', 'insertLineBreak', 'insertParagraph'].includes(type) || (type.startsWith('delete') && start !== end)) range = [start, end]
+        else if (removed > 0 && type === 'deleteContentBackward') range = [start - removed, end]
+        else if (removed > 0 && type === 'deleteContentForward') range = [start, end + removed]
+      }
+      on.inflight.sent = followSent(was, ta.value, on.inflight.sent, range)
+    }
+    edit = undefined
     on.drafts.set(key, ta.value)
     const x = threadOf(key)
     if (x) on.about.set(key, lineLabel(x))
@@ -1367,7 +1392,10 @@ function overlay(): HTMLElement | null {
   const radio = (ev: Desk['submitEvent']) => {
     const input = h('input', { type: 'radio', name: 'gh-event', value: ev }) as HTMLInputElement
     input.checked = desk.submitEvent === ev
-    input.addEventListener('change', () => (on.submitEvent = ev))
+    input.addEventListener('change', () => {
+      on.submitEvent = ev
+      on.submitRevision++
+    })
     return h('label', { class: 'gh-radio' }, input, h('span', {}, h('b', {}, t(`gh.event.${ev}`)), h('small', {}, t(`gh.eventDesc.${ev}`))))
   }
   const dialog = h(

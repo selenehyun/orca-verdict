@@ -13,7 +13,7 @@ import { text } from './i18n'
 import { branchPrOf, githubRequests, openCreatedPr, openPullRequest } from './gh-worker'
 import { run } from './git'
 import { ghPrChecks, prOfHead } from './github'
-import { makeRepo, tagsOf } from './test-repo'
+import { makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
 
 /** Runs `body` with an `ssh` that knows `gh-work` as github.com and `corp` as another host, and a `gh` whose answer is the JS `reply` (args, cwd, n = how often it ran) → [exit code, stdout, stderr]. */
@@ -476,11 +476,18 @@ test('the PR a person picked is looked for again each time: closed since, they a
   await git('branch', 'fix', 'main')
   for (const [k, v] of [['branch.fix.remote', 'upstream'], ['branch.fix.merge', 'refs/heads/fix'], ['remote.pushDefault', 'origin']]) await git('config', k!, v!)
   const sha = (await git('rev-parse', 'fix')).trim()
-  const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string }>> = {}
+  const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string; unpushed?: number }>> = {}
   githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => ({ id: 'w', name: 'w', path: root }) } as never)
   const tab = { panel: { id: 'tab' } }
   let key: string
   const open = (theirs: boolean) => `if (args.at(-1) === 'graphql') {
+  const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8'))
+  if (query.startsWith('mutation') && fs.existsSync(cwd + '/hold-read')) fs.writeFileSync(cwd + '/sent', '')
+  if (variables.number === 9 && fs.existsSync(cwd + '/hold-read')) {
+    fs.writeFileSync(cwd + '/reading', '')
+    const wait = new Int32Array(new SharedArrayBuffer(4))
+    while (!fs.existsSync(cwd + '/release-read')) Atomics.wait(wait, 0, 0, 20)
+  }
   const viewer = { login: 'me' }, none = { nodes: [], pageInfo: {} }
   const pullRequest = { id: 'P9', number: 9, state: 'OPEN', headRefOid: '${sha}', baseRefOid: 'b', reviews: none, reviewThreads: none, files: none }
   return api({ data: { viewer, repository: { pullRequest } } })
@@ -512,6 +519,21 @@ return [0, JSON.stringify(repo === 'o/app' ? [{ url: 'https://github.com/o/app/p
     const pinned = await handlers['gh.load']!({ github, repo: { head: 'fix', base: 'main' } }, tab)
     assert.deepEqual(await handlers['gh.mutate']!({ key: pinned.key, id: 'pinned', viewer: 'me', expectedHead: sha, diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, tab), {})
     assert.equal(await of(), 'me/app#4')
+    const branch = await handlers['gh.load']!({ repo: { head: 'fix', base: 'main' }, pick }, tab)
+    await writeFile(join(root, 'hold-read'), '')
+    const write = handlers['gh.mutate']!({ key: branch.key, id: 'race', viewer: 'me', expectedHead: sha, diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, tab).then(() => '', (e: Error) => e.message)
+    try {
+      await until(() => readFile(join(root, 'reading'), 'utf8').then(() => true, () => false), 'the old PR state read')
+      assert.equal(await of({ pick: { owner: 'me', repo: 'app', number: 4 } }), 'me/app#4')
+      await assert.rejects(async () => handlers['gh.checkChoice']!({ key: branch.key }, tab), /gh.err.changed/)
+    } finally {
+      await writeFile(join(root, 'release-read'), '')
+    }
+    assert.match(await write, /gh.err.changed/)
+    await assert.rejects(readFile(join(root, 'sent'), 'utf8'), /ENOENT/)
+    await git('switch', 'fix')
+    await git('commit', '--allow-empty', '-m', 'not pushed')
+    assert.equal((await handlers['gh.load']!({ github, repo: { head: 'fix', base: 'main' } }, tab)).unpushed, undefined)
   })
   await rm(root, { recursive: true, force: true })
 })
@@ -544,11 +566,11 @@ return [0, JSON.stringify(n ? [{ url: 'https://github.com/' + repo + '/pull/' + 
     const got = [await of()]
     await git('remote', 'set-url', '--push', 'origin', 'https://github.com/me/app.git')
     got.push(await of())
-    for (const spec of ['refs/heads/fix:refs/heads/review/fix', 'fix:review/fix', '+refs/heads/*:refs/heads/tim/*', 'refs/heads/*:refs/for/*']) {
+    for (const spec of ['refs/heads/fix:refs/heads/review/fix', 'fix:review/fix', 'heads/fix:refs/heads/review/fix', '+refs/heads/*:refs/heads/tim/*', 'refs/heads/*:refs/for/*']) {
       await git('config', 'remote.origin.push', spec)
       got.push(await of())
     }
-    assert.deepEqual(got, [1, 2, 3, 3, 4, 'noPr'])
+    assert.deepEqual(got, [1, 2, 3, 3, 3, 4, 'noPr'])
     await git('switch', '-q', 'fix')
     await git('config', 'remote.origin.push', 'HEAD:review/fix')
     assert.equal(await of(), 3)

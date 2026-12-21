@@ -441,12 +441,13 @@ export const diffSource = (r: Review) => JSON.stringify([r.files, r.github ?? nu
 const commitsOf = (r: Review) => JSON.stringify([r.github, r.repo])
 
 /** The markers of sent code units that survived one edit. Replacement text is unsent. */
-export function followSent(was: string, now: string, sent: string): string {
-  let pre = 0
-  while (pre < was.length && pre < now.length && was[pre] === now[pre]) pre++
-  let suf = 0
-  while (suf < was.length - pre && suf < now.length - pre && was[was.length - 1 - suf] === now[now.length - 1 - suf]) suf++
-  return sent.slice(0, pre) + '0'.repeat(now.length - pre - suf) + sent.slice(was.length - suf)
+export function followSent(was: string, now: string, sent: string, range?: readonly [number, number]): string {
+  if (!range) return '0'.repeat(now.length)
+  const [start, end] = range
+  const added = now.length - was.length + end - start
+  if (start < 0 || end < start || end > was.length || sent.length !== was.length || added < 0 || was.slice(0, start) !== now.slice(0, start) || was.slice(end) !== now.slice(start + added))
+    return '0'.repeat(now.length)
+  return sent.slice(0, start) + '0'.repeat(added) + sent.slice(end)
 }
 /** Files whose diff differs between the two reviews, added or dropped ones included. A status both name must agree (an added
  *  and a deleted file can have the same lines: none); one an older file left out says nothing. */

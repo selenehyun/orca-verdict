@@ -453,7 +453,7 @@ export type Applied = { reconciled?: boolean; pendingId?: string }
 /** Runs one write from what the person saw, once GitHub reads the same (readNow, changedSince). On an unknown outcome it reads
  *  GitHub back once: done counts as done, not done says so (the draft stays with the person), and when even
  *  that read fails the outcome stays unknown. Never sends the write a second time. */
-export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): Promise<Applied> {
+export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation, beforeWrite?: () => void): Promise<Applied> {
   const checked = async (as: Seen, op: Mutation) => {
     const now = await readNow(gh, ref, as, op)
     const changed = changedSince(as, now, op)
@@ -480,6 +480,7 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
   /** Opens a draft at the head shown. A lost answer is never taken for a draft found afterwards: that one may be the person's own from the web. */
   const openDraft = async (): Promise<string> => {
     try {
+      beforeWrite?.()
       const d = await gh.graphql<{ addPullRequestReview: { pullRequestReview: { id: string } } }>(M.addReview, { pr: pr.id, commit: seen.expectedHead }, { write: true })
       return (created = d.addPullRequestReview.pullRequestReview.id)
     } catch (e) {
@@ -577,6 +578,7 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
   }
   try {
     // shortcut: the account is checked in the last read, a separate gh process; a `gh auth switch` in the moment between that read and this write still writes as the new account. Pin one identity per write if gh ever offers one without handling its token.
+    beforeWrite?.()
     await run()
     return review ? { pendingId: review } : {}
   } catch (e) {
@@ -765,6 +767,7 @@ async function prsIn(exec: Exec, repo: string, args: string[]): Promise<Listed[]
 /** Per checkout and branch, the PR the person picked where more than one fits (gh.load). For the worker's life. */
 const picks = new Map<string, { ref: PrRef; order: number }>()
 let pickOrder = 0
+export type PrChoiceGuard = { version: number; check(): void }
 /** The PR of a branch: `head` (a checkout review's), else the checked-out one. The only lookup of a PR by branch or by the
  *  number its config pulls, by one rule for every caller; none is a `noPr` error. The branch's remote is read first and its
  *  repo named in every question: an equal name, number or commit in another repo is another PR.
@@ -783,7 +786,7 @@ let pickOrder = 0
  *  looked for among those that fit at every lookup: gone from them, the person is asked again, though only one is left.
  *  `open`: only an open one. `about`: the PR the caller has in mind, taken when it fits. `ask`: the person wants to pick
  *  again, so `whichPr` whatever fits. */
-export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; pick?: PrRef; about?: PrRef; expected?: PrRef; ask?: boolean; git?: (args: string[]) => Promise<string>; gh?: Exec } = {}): Promise<PrRef> {
+export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; pick?: PrRef; about?: PrRef; expected?: PrRef; guard?: (guard: PrChoiceGuard) => void; ask?: boolean; git?: (args: string[]) => Promise<string>; gh?: Exec } = {}): Promise<PrRef> {
   const order = o.pick ? ++pickOrder : 0
   const none = () => new GhError('noPr', '')
   const git = (...args: string[]) => (o.git ?? ((a: string[]) => run(cwd, a)))(args).then(printed, () => '')
@@ -815,10 +818,10 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
       const [goes = '', ref = ''] = (await git('for-each-ref', '--format=%(push:remotename)%00%(push:remoteref)', full)).split('\0')
       const unsaid = remotes.length === 1 ? remotes[0]! : 'origin' // git's own, when no config names one
       const specs = (await git('config', '--get-all', `remote.${goes || unsaid}.push`)).split('\n').map((l) => l.replace(/^\+/, '').split(':'))
-      const atHead = specs.some(([src]) => src === 'HEAD') && (await git('symbolic-ref', '-q', 'HEAD')) === full
+      const sources = await Promise.all(specs.map(([src]) => src && !src.includes('*') && git('rev-parse', '--symbolic-full-name', '--verify', '--end-of-options', src)))
       let wildcard = false
-      const targets = specs.flatMap(([src, dest]) => {
-        if (src === full || src === rest || (src === 'HEAD' && atHead)) return [dest || full]
+      const targets = specs.flatMap(([src, dest], i) => {
+        if (sources[i] === full) return [dest || full]
         if (wildcard || !src?.includes('*') || !dest?.includes('*')) return []
         const [before = '', after = ''] = src.split('*')
         if (full.length < before.length + after.length || !full.startsWith(before) || !full.endsWith(after)) return []
@@ -883,7 +886,8 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
   }
   const sure = await fits(places)
   const key = `${cwd}\0${full}`
-  const picked = o.pick ?? picks.get(key)?.ref
+  const remembered = picks.get(key)
+  const picked = o.pick ?? remembered?.ref
   // One picked of those it only may be is looked for there again.
   const wanted = o.about ?? picked
   const may = sure.prs.length && !o.ask && (!wanted || sure.prs.some((p) => samePr(wanted, p))) ? undefined : await fits(maybe)
@@ -900,6 +904,16 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
   }
   const { owner, repo, number } = told
   if (o.pick && samePr(o.pick, told) && order > (picks.get(key)?.order ?? 0)) picks.set(key, { ref: { owner, repo, number }, order })
+  if (o.guard) {
+    if (o.pick ? picks.get(key)?.order !== order : picks.get(key) !== remembered) throw new GhError('changed', 'the branch PR choice')
+    const version = picks.get(key)?.order ?? 0
+    o.guard({
+      version,
+      check() {
+        if ((picks.get(key)?.order ?? 0) !== version) throw new GhError('changed', 'the branch PR choice')
+      }
+    })
+  }
   return { owner, repo, number }
 }
 

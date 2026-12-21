@@ -5,7 +5,7 @@ import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { lstat, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, viewerNow, type Applied, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
 import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { writeAtomic } from './ask-reply'
@@ -27,7 +27,7 @@ type Deps = {
   /** The verified workspace of the file a review tab is bound to (worker.ts): a tab's requests run there only. */
   tabWs: (panel: string) => Promise<Workspace>
 }
-type Entry = { ref: PrRef; cwd?: string; head?: string; pinned?: boolean }
+type Entry = { ref: PrRef; cwd?: string; head?: string; pinned?: boolean; choice?: PrChoiceGuard }
 type Lists = { threads: GhThread[]; viewed: [string, ViewedState][] }
 
 const revParse = (cwd: string, ref: string) =>
@@ -253,24 +253,37 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   const toError = (e: unknown) => (e instanceof GhError ? new Error(e.message) : e)
 
-  const recheck = (e: Entry) => e.cwd && prOfHead(e.cwd, e.head, { expected: e.ref, about: e.pinned ? e.ref : undefined })
+  const recheck = async (e: Entry) => {
+    let choice: PrChoiceGuard | undefined
+    if (e.cwd) await prOfHead(e.cwd, e.head, { expected: e.ref, about: e.pinned ? e.ref : undefined, guard: (guard) => (choice = guard) })
+    return choice
+  }
+  orca.panels.handle('gh.checkChoice', ({ key }) => {
+    try {
+      entry(key).choice?.check()
+      return { ok: true as const }
+    } catch (e) {
+      throw toError(e)
+    }
+  })
 
   orca.panels.handle('gh.load', async ({ github, repo, pick, ask }, { panel }) => {
     const t0 = Date.now()
     try {
       let ref: PrRef | undefined = github ? { owner: github.owner, repo: github.repo, number: github.number } : undefined
       let cwd: string | undefined
+      let choice: PrChoiceGuard | undefined
       if (repo || !ref || pick || ask) cwd = (await deps.tabWs(panel.id)).path
-      if (!ref || pick || ask) ref = await prOfHead(cwd!, repo?.head, { pick, ask })
+      if (!ref || pick || ask) ref = await prOfHead(cwd!, repo?.head, { pick, ask, guard: (guard) => (choice = guard) })
       const gh = new GitHub(ghExec(cwd))
       const { meta, threads, viewed } = await readPr(gh, ref)
       const pr = await movedBase(gh, ref, meta, github ?? checkoutBase(repo))
       // Per checkout too: a URL review of the same PR must not drop this one's cwd.
       const pinned = !!github
-      const key = JSON.stringify([pr.viewer, ref.owner, ref.repo, ref.number, cwd, repo?.head, pinned])
-      cache.set(key, { ref, cwd, head: repo?.head, pinned })
+      const key = JSON.stringify([pr.viewer, ref.owner, ref.repo, ref.number, cwd, repo?.head, pinned, choice?.version])
+      cache.set(key, { ref, cwd, head: repo?.head, pinned, choice })
       const lists = { threads: splitThreads(threads), viewed: Object.entries(viewed) }
-      const localHead = cwd && repo ? await revParse(cwd, readHead(repo) ?? repo.head) : undefined
+      const localHead = !github && cwd && repo ? await revParse(cwd, readHead(repo) ?? repo.head) : undefined
       // Counted on the branch, not the pinned head: after a force-push the pinned commits are on no remote, yet nothing is unpushed.
       const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repo!.head, pr.headSha, ref) : 0
       orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
@@ -309,8 +322,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
     writing.add(lock)
     try {
-      await recheck(e)
-      return await mutate(new GitHub(ghExec(e.cwd)), e.ref, { expectedHead, diff, pending, viewer }, mutation)
+      const choice = await recheck(e)
+      return await mutate(new GitHub(ghExec(e.cwd)), e.ref, { expectedHead, diff, pending, viewer }, mutation, choice?.check)
     } catch (err) {
       throw toError(err)
     } finally {

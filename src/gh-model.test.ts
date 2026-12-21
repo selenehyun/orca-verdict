@@ -225,10 +225,12 @@ test('a refresh moves a box or question card with its lines, on either side; lin
 })
 
 test('typing in a draft on its way keeps new text between the sent pieces', () => {
-  const sent = followSent('one two', 'one more two', '1111111')
+  const sent = followSent('one two', 'one more two', '1111111', [4, 4])
   assert.equal(sent, '111100000111')
-  const withPrefix = followSent('one more two', 'Also: one more two', sent)
-  assert.equal(followSent('Also: one more two', 'Also: one more two!', withPrefix), '0000001111000001110')
+  assert.equal(followSent('fix this', 'fix that', '11111111', [0, 8]), '00000000')
+  assert.equal(followSent('fix this', 'fix that', '11111111'), '00000000')
+  const withPrefix = followSent('one more two', 'Also: one more two', sent, [0, 0])
+  assert.equal(followSent('Also: one more two', 'Also: one more two!', withPrefix, [18, 18]), '0000001111000001110')
 })
 
 test('a remote is a GitHub repo only by its host, in every way git writes it', () => {
