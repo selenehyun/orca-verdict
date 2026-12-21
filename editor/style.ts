@@ -68,6 +68,12 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 .host .gm::before { content: ''; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--sev); }
 .host .gm.decided::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--sev); }
 .host .gm.current::before { width: 10px; height: 10px; margin: -5px 0 0 -5px; box-shadow: 0 0 0 2px var(--orca-background), 0 0 0 4px var(--sev); }
+.host .question-band { box-shadow: inset 3px 0 rgb(var(--agent-line)); }
+.host .gm.question-wait::before, .host .gm.question-new::before { width: auto; height: auto; margin: 0; transform: translate(-50%, -50%); color: rgb(var(--agent-line)); background: none; box-shadow: none; line-height: 1; }
+.host .gm.question-wait::before { content: '•••'; font-size: 9px; letter-spacing: 1px; animation: question-pulse 2.8s ease-in-out infinite; }
+.host .gm.question-new::before { content: '•'; font-size: 20px; }
+@keyframes question-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .host .gm.question-wait::before { animation: none; } }
 .gm.tone-critical { --sev: var(--tone-critical); } .gm.tone-caution { --sev: var(--tone-caution); } .gm.tone-minor { --sev: var(--tone-minor); } .gm.tone-info { --sev: var(--tone-info); } .gm.tone-neutral { --sev: var(--tone-neutral); }
 /* Above Monaco's .view-lines, which otherwise covers view zones: real clicks and text selection in a card went to the code layer. */
 .zone { white-space: normal; font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); letter-spacing: normal; z-index: 1; }
@@ -292,6 +298,11 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .thread { margin-top: 12px; display: grid; gap: 8px; }
 .msg { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); }
 .msg.agent { background: color-mix(in srgb, var(--tone-info) 8%, var(--surface)); }
+.question-response { min-height: 36px; }
+.question-response .who::after { content: ' ·'; }
+.question-progress { color: var(--orca-muted-foreground); font-size: 12px; }
+.question-elapsed { display: inline-block; min-width: 4ch; font-variant-numeric: tabular-nums; }
+.question-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .msg .who { font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); margin-right: 8px; }
 /* Footer: the one sentence of what to do, then the buttons. */
 .card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 18px 12px 20px; border-top: 1px solid var(--line); flex: none; }

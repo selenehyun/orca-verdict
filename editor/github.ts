@@ -1048,7 +1048,7 @@ function sig(path: string): string {
 }
 
 // ---- questions about selected lines, answered in place ----
-const elapsed = (since: number) => {
+export const elapsed = (since: number) => {
   const s = Math.max(0, Math.floor((Date.now() - since) / 1000))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
@@ -1211,7 +1211,7 @@ function sessionChip(): HTMLElement | null {
   return busyBtn(opening ? label : [h('span', { class: `agent-dot ${a ? a.state : 'none'}`, 'aria-hidden': 'true' }), label], { class: 'btn agent-chip', title, 'data-anchor': 'header.agent' }, opening, () => void openSession())
 }
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
-async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest }, replyId?: string): Promise<{ terminalId: string } | undefined> {
+async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest; failed?: (error: string) => void }, replyId?: string): Promise<{ terminalId: string } | undefined> {
   const review = r()
   const pr = load ? `${load.pr.url} (head ${shortSha(load.pr.headSha)})` : review?.title ?? ''
   const how = finding
@@ -1230,7 +1230,8 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     host.render()
     return out
   } catch (e) {
-    host.flash(textOf(why(e)))
+    if (finding?.failed) finding.failed(why(e))
+    else host.flash(textOf(why(e)))
     return undefined
   }
 }

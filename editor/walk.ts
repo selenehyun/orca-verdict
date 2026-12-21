@@ -10,13 +10,14 @@ import * as monaco from '../vendor/monaco/monaco.js'
 import { withQuote } from '../src/cursor/interact'
 import { promptPath } from '../src/pr-digest'
 import { coded, locale, t, text as textOf } from '../src/i18n'
-import { sent, tab, waits, whole, why } from './pending'
+import { ofTab, sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { act, current, currentId, cursor, diffEl, draft, flash, focusBox, focusFinding, hub, inWorkspace, keepPopupFocus, mode, openMode, render, review, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
 import { addZone, button, h, newId, now, sections } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
+import { sameReview } from '../src/merge'
 import { LONG } from './github'
 
 // ---- explanations: whole files, checks, the walkthrough ----
@@ -256,10 +257,19 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   if (session) {
     live = undefined
     cursor?.thinking(false)
-    act({ type: 'request', id: f.id, request })
+    const asked = review!
+    const agentRequest = { ...request, agent: true as const, at: now() }
+    act({ type: 'request', id: f.id, request: agentRequest })
     const where = `${promptPath(f.file)}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`
     const context = [`Finding "${f.title}" (id ${f.id}) at ${where}: ${f.message}`, ...files.map((x) => `\`\`\` (from line ${x.from})\n${x.text}\n\`\`\``)].join('\n')
-    void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, { id: f.id, request })
+    void hub.askAgent([choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ') || t('agent.explainFinding'), context, {
+      id: f.id,
+      request: agentRequest,
+      failed: (error) => {
+        if (review && sameReview(asked, review) && !review.findings.find((x) => x.id === f.id)?.explain?.requests.find((q) => q.id === requestId)?.error)
+          act({ type: 'requestError', id: f.id, requestId, error })
+      }
+    })
     return render()
   }
   const r: { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask }, { timeoutMs: 60_000 })
@@ -313,6 +323,11 @@ async function investigateLive(asked: Live, ask: ExplainAsk) {
       x.id === l.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
     )
   })
+}
+export function cancelAgentQuestion(id: string, requestId: string) {
+  act({ type: 'requestError', id, requestId, error: coded('live.cancelled') })
+  void ofTab((tags) => orca.plugin.request('explain.cancel', { requestId, finding: { id, tags } }))
+    .catch((e) => flash(textOf(why(e))))
 }
 export function cancelLive() {
   const l = live

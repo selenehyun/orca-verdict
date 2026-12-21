@@ -8,7 +8,7 @@ import { levelOf, type Level } from '../../src/format'
 import { reasonLabel } from '../../src/decisions'
 import { inPopup } from '../../src/cursor/geometry'
 import { t } from '../../src/i18n'
-import { bulkIds, cleanFiles, groupTargets, listTitle, panelModel, stepRow, turnOf, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'
+import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, stepRow, turnOf, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'
 
 // The left panel's CSS (v5). Colours from --orca-* and the editor's --sev-* / --focus; the 3px severity
 // stripe on each row is the same colour as the open card's left rail.
@@ -113,6 +113,7 @@ export type PanelHost = {
   selected(): Set<string>
   setSelected(ids: Set<string>): void
   focus(id: string): void
+  newAnswer(id: string): boolean
   /** Opens a file's section; opening a finding-free file is what marks it seen. */
   showFile(path: string): void
   /** The review with only the findings the list shows (a skill chip's filter). */
@@ -328,7 +329,8 @@ function row(f: Finding, cur: string | undefined, opts: { group?: Group } = {}) 
   const badge = (x: Finding) => {
     const tx = turnOf(x)
     if (tx === 'agent') return h('span', { class: 'badge waiting' }, t('row.waiting'))
-    if (!x.decision && x.thread.at(-1)?.from === 'agent') return h('span', { class: 'badge answered' }, t('row.answered'))
+    const answer = latestAgentAnswer(x)
+    if (answer && (answer.requestId ? host?.newAnswer(x.id) : !x.decision)) return h('span', { class: 'badge answered' }, t('row.answered'))
     return tx === 'verify' ? h('span', { class: 'verify' }, t('row.verify')) : null
   }
   // v4 marks: not verified, raised by other reviewers too, decided before and to decide again.

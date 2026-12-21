@@ -654,6 +654,7 @@ export const pt: Catalog = {
   'agent.send': "Enviar",
   'agent.sentCard': "Enviado para {agent}. A resposta chega na thread deste apontamento.",
   'agent.sentTerminal': "Enviado para {agent}. A resposta sai no terminal dele: pressione o botão do agente para ler.",
+  'ask.waitingReply': 'Aguardando resposta',
   'ask.waiting': "O agente está respondendo… ",
   'ask.late': "Ainda não chegou resposta aqui. Se a sessão não tiver as ferramentas MCP do Verdict, a resposta está no terminal dela.",
   'ask.lateRestart': "Ainda não chegou resposta aqui. Esta sessão pode ter começado antes de o Verdict ter a ferramenta que responde aqui (review_reply): então a resposta está no terminal, e uma sessão reiniciada responde aqui.",

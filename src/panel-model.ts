@@ -1,16 +1,23 @@
 /** The left panel as data: sections, same-cause groups, counts, the bulk line of `batch` levels and the finding-free files.
  *  Pure: no DOM, no `orca`. The editor's panel (editor/panel/) only draws this. */
 import { findingState, orderFindings } from './decisions'
-import { fileStatus, type Finding, type Review, type ReviewFile, type Severity } from './format'
+import { fileStatus, type ExplainRequest, type Finding, type Review, type ReviewFile, type Severity } from './format'
 import { scaleOf, type Level } from './format'
 import { byAction, needsDecision, sectionOf, type ActionSection } from './decisions'
-import { t } from './i18n'
+import { coded, t } from './i18n'
+
+const AGENT_WAIT_S = 60
+export const agentQuestionError = (q: ExplainRequest) =>
+  q.error ?? (q.agent && Date.now() >= Date.parse(q.at) + AGENT_WAIT_S * 1000 ? coded('live.timeout', { s: AGENT_WAIT_S }) : undefined)
+export const latestAgentAnswer = (f: Finding) => f.thread.at(-1)?.from === 'agent' && f.thread.at(-1)
+export const waitingForAgent = (q: ExplainRequest) => !q.answeredAt && !q.answeredLive && !agentQuestionError(q)
 
 /** Whose turn a finding is: `todo`/`verify` are mine, `agent` waits on the agent, `draft`/`closed` are decided. */
 export type Turn = 'todo' | 'verify' | 'agent' | 'draft' | 'closed'
 export function turnOf(f: Finding): Turn {
+  if (f.explain?.requests.some((q) => q.agent && waitingForAgent(q))) return 'agent'
   if (f.decision) return f.decision.submitted ? 'closed' : 'draft'
-  if (findingState(f) === 'question' || f.explain?.requests.some((q) => !q.answeredAt && !q.answeredLive)) return 'agent'
+  if (findingState(f) === 'question' || f.explain?.requests.some(waitingForAgent)) return 'agent'
   return f.fix ? 'verify' : 'todo'
 }
 export const TURN_GLYPH: Record<Turn, string> = { todo: '○', verify: '◐', agent: '⋯', draft: '●', closed: '✓' }

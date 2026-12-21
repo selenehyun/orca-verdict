@@ -22,9 +22,10 @@ import { fillHunks, mergeReview, sameReview } from '../src/merge'
 import { diffSource } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
+import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, checksPill, delta, dropFailedChecks, gh, listenExplain, live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter } from '../src/cursor/geometry'
-import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill } from './cards'
+import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback } from './cards'
 
 const style = document.createElement('style')
 style.textContent = css
@@ -521,6 +522,7 @@ const panel = mountPanel({
   selected: () => selected,
   setSelected: (ids) => ((selected = ids), render()),
   focus: (id) => focusFinding(id),
+  newAnswer: (id) => delta().answered.includes(id),
   showFile,
   filtered: (r) => skills.filtered(r),
   opened: () => prefs.opened,
@@ -680,6 +682,7 @@ export function render() {
   const side = panel.render(r)
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   renderDiff(r)
+  updateQuestionFeedback()
   renderWalk()
   slots.bar.replaceChildren(renderBar())
   slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
@@ -944,7 +947,16 @@ function show(result: ParseResult, same = false) {
   }
   if (firstLoad || another) return void open(review, another)
   if (!drawn) return // the first draw is on its way, and shows this text
-  if (!same) draw()
+  if (!same) {
+    const finding = current()
+    const answer = finding && latestAgentAnswer(finding)
+    const row = answer && answer.requestId && document.querySelector(`.question-response[data-question="${CSS.escape(answer.requestId)}"]`)?.getBoundingClientRect()
+    const viewport = diffEl.getBoundingClientRect()
+    if (answer && answer.requestId && row && row.bottom > viewport.top && row.top < viewport.bottom &&
+        document.visibilityState === 'visible' && document.hasFocus() && delta().answered.includes(finding.id))
+      lookAt({ kind: 'finding', id: finding.id })
+    draw()
+  }
   if (review.github || (loaded && bound)) hub.sync(review)
   if (!loaded) return // loads reads it all, this text's too
   loadDiff(dropped)

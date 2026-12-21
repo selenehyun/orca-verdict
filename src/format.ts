@@ -39,7 +39,7 @@ export type Decision = {
 /** A human entry is a comment (question or note: the agent tells which). `handoff: false` = left for the
  *  agent to read; true or absent (older files, where every human entry was a question) = handed over, the
  *  finding waits on the agent until it replies. */
-export type ThreadEntry = { id: string; from: 'human' | 'agent'; text: string; at: string; handoff?: boolean }
+export type ThreadEntry = { id: string; from: 'human' | 'agent'; text: string; at: string; handoff?: boolean; requestId?: string }
 /** A fix the agent attached: a commit, or (no `commit`) the working tree's diff against `base` (HEAD's sha), not committed yet. */
 export type Fix = {
   commit?: string
@@ -73,7 +73,7 @@ export type Step = (
 ) & { live?: true }
 /** Written by the editor when the human wants more; the agent marks it answered when it adds steps.
  *  `answeredLive`: when the editor's on-the-spot explainer answered it (live steps); the agent still sees it. */
-export type ExplainRequest = { id: string; kind: 'more' | 'trace' | 'question'; text?: string; at: string; answeredAt?: string; answeredLive?: string }
+export type ExplainRequest = { id: string; kind: 'more' | 'trace' | 'question'; text?: string; at: string; answeredAt?: string; answeredLive?: string; agent?: true; error?: string }
 export type AnswerChoice = 'why' | 'path' | 'fix' | 'more'
 export type Verdict = 'confirmed' | 'refuted' | 'unknown'
 /** An on-the-spot answer to one "이해 안 됨" question: its own short track of steps beside the main
@@ -690,7 +690,8 @@ function parseThread(raw: unknown, at: string, err: (m: string) => void): Thread
     // Hand-written entries may lack an id; derive a stable one so merges by id still work.
     const id = typeof e.id === 'string' && e.id ? e.id : `${e.from}-${e.at}-${i}`
     if (e.handoff !== undefined && typeof e.handoff !== 'boolean') return err(`${eat}.handoff: expected a boolean`)
-    out.push({ id, from: e.from, text: e.text, at: e.at, ...(typeof e.handoff === 'boolean' ? { handoff: e.handoff } : {}) })
+    if (e.requestId !== undefined && typeof e.requestId !== 'string') return err(`${eat}.requestId: expected a string`)
+    out.push({ id, ...(typeof e.requestId === 'string' ? { requestId: e.requestId } : {}), from: e.from, text: e.text, at: e.at, ...(typeof e.handoff === 'boolean' ? { handoff: e.handoff } : {}) })
   })
   return out
 }
@@ -784,7 +785,9 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     if (q.text !== undefined && typeof q.text !== 'string') return err(`${qat}.text: expected a string`)
     if (q.answeredAt !== undefined && typeof q.answeredAt !== 'string') return err(`${qat}.answeredAt: expected a string`)
     if (q.answeredLive !== undefined && typeof q.answeredLive !== 'string') return err(`${qat}.answeredLive: expected a string`)
-    const next: ExplainRequest = { id, kind: q.kind, ...(typeof q.text === 'string' && q.text ? { text: q.text } : {}), at: q.at, ...(typeof q.answeredAt === 'string' ? { answeredAt: q.answeredAt } : {}), ...(typeof q.answeredLive === 'string' ? { answeredLive: q.answeredLive } : {}) }
+    if (q.agent !== undefined && q.agent !== true) return err(`${qat}.agent: expected true`)
+    if (q.error !== undefined && typeof q.error !== 'string') return err(`${qat}.error: expected a string`)
+    const next: ExplainRequest = { id, ...(q.agent === true ? { agent: true } : {}), ...(typeof q.error === 'string' ? { error: q.error } : {}), kind: q.kind, ...(typeof q.text === 'string' && q.text ? { text: q.text } : {}), at: q.at, ...(typeof q.answeredAt === 'string' ? { answeredAt: q.answeredAt } : {}), ...(typeof q.answeredLive === 'string' ? { answeredLive: q.answeredLive } : {}) }
     const k = requests.findIndex((x) => x.id === id)
     if (k < 0) return requests.push(next)
     // The same request written twice: one copy, with every mark either copy has (answeredLive, answeredAt).

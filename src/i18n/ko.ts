@@ -654,6 +654,7 @@ export const ko: Catalog = {
   'agent.send': "보내기",
   'agent.sentCard': "{agent}에게 보냈습니다. 답은 이 지적의 스레드로 옵니다.",
   'agent.sentTerminal': "{agent}에게 보냈습니다. 답은 터미널에 옵니다. 에이전트 버튼을 눌러 보세요.",
+  'ask.waitingReply': '답변 기다리는 중',
   'ask.waiting': "에이전트가 답하는 중… ",
   'ask.late': `아직 여기로 답이 오지 않았어요. 세션에 ${MCP_NAME} MCP 도구가 없으면 답은 터미널에 있어요.`,
   'ask.lateRestart': "아직 여기로 답이 오지 않았어요. 이 세션은 여기로 답하는 Verdict 도구(review_reply)가 생기기 전에 시작됐을 수 있어요. 그렇다면 답은 터미널에 있고, 세션을 다시 시작하면 다음부터 여기로 와요.",

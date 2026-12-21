@@ -9,6 +9,7 @@ export type Action =
   | { type: 'choose'; ids: string[]; choice: string; at: string }
   | { type: 'ask'; id: string; entryId: string; text: string; at: string; handoff: boolean }
   /** "이해 안 됨" and friends: ask the agent to explain more. */
+  | { type: 'requestError'; id: string; requestId: string; error: string }
   | { type: 'request'; id: string; request: ExplainRequest }
   /** Finish: every decision is marked submitted and the review handed to the agent. */
   | { type: 'submit'; at: string }
@@ -115,6 +116,13 @@ export function reduce(review: Review, action: Action): Result {
         }))
       }
     }
+    case 'requestError':
+      return {
+        review: withFindings(review, new Set([action.id]), (f) => !f.explain ? f : ({
+          ...f,
+          explain: { ...f.explain, requests: f.explain.requests.map((q) => q.id === action.requestId && !q.answeredAt ? { ...q, error: action.error } : q) }
+        }))
+      }
     case 'request':
       return {
         review: withFindings(review, new Set([action.id]), (f) => ({
